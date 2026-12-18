@@ -45,25 +45,17 @@ Builds directly on the support matrix in [studio-genetic-optimization.md](studio
 
 ### Slice 1: `MaximumReturnPolicy` support and unclassified-attempt accounting in `lines-optimizer-v2`
 
-- **Status:** in progress
+- **Status:** merged in #302
 - **Merge:** on green
 - **Depends on:** studio-genetic-optimization/4
 
-Picked for a build by the user on Dec 17, 2026.
+Unblocked all four `MaximumReturnPolicy` modes (`HardStop`, `CappedContinuation`, `NaturalLimit`, `PoolExclusion`) in `lines-optimizer-v2` (`crates/emotiona-contract/src/optimization/` `genome.rs`, `genetic.rs`, `mod.rs`, `variants.rs`, plus `lines.rs`, `maximum_return.rs`, `free_spins.rs`), updated `crates/emotiona-api/OPTIMIZATION.md`, and updated Studio's `fit-service.ts` decoder to accept zero-eligible `distinctPayouts: 0` payloads. Canonical patching unwraps and re-binds `emotiona-maximum-return-math` with byte-identical `math_hash` parity; training and holdout metrics emit additive serde-default policy telemetry (`eligibleRounds`, `clipped`, `overLimit`, `excluded`, `unclassified`, `maxPayout`) plus `maximumReturnPolicy` and `baselineHoldoutMetrics` on `GeneticReport`, score `PoolExclusion` strictly over `eligibleRounds` (rejecting `eligibleRounds == 0`), allow `NaturalLimit` constraints above `cap` with uncapped `u128` totals, reject `StepLimit`/`GridRepeatLimit` `unclassified > 0` attempts as `IncompleteNaturalEvidence` without falling back to unverified training candidates, and omit `holdoutConfidence` below 2 eligible rounds.
 
-Merge condition (user, 2026-12-17): "Slices are approved for merge on green; make sure mockups are followed."
+Rules:
 
-**Outcome** Unblock `CappedContinuation`, `NaturalLimit`, and `PoolExclusion` in `crates/emotiona-contract/src/optimization/` (`genome.rs`, `genetic.rs`, `mod.rs`) and `crates/emotiona-api/OPTIMIZATION.md` so both GA training and `HoldoutEvaluator` unwrap/re-bind `emotiona-maximum-return-math`, compute policy-accurate RTP/hit/variance metrics, and explicitly track `clipped`, `overLimit`, `excluded`, `unclassified`, and `maxPayout`.
-
-**Changes for members** Backend contract capability preparing `lines-optimizer-v2` for all four Maximum Return policies while preserving 100% backward compatibility with Hard Stop v1 and v2 inputs/reports.
-
-The slice covers:
-
-- **Canonical `emotiona-maximum-return-math` patching** in `crates/emotiona-contract/src/optimization/genome.rs`: unwrap outer `MaximumReturnPolicy` before patching inner layers (`lines`, `independent`, `win-rules`, `free-spins`, `topology`, `grid-effects`) and re-bind canonically, verified by `snapshot_for(&genome)` and `math_hash` parity tests.
-- **Policy-aware training & holdout metrics** in `crates/emotiona-contract/src/optimization/genetic.rs` and `mod.rs`: add additive serde-default telemetry fields (`eligibleRounds`, `clipped`, `overLimit`, `excluded`, `unclassified`, `maxPayout`) to candidate/holdout metrics; score `PoolExclusion` over `eligibleRounds` (rejecting `eligibleRounds == 0`), `NaturalLimit` over uncapped `u128` totals, and `CappedContinuation` over credited totals; reject trials with `unclassified > 0` (`StepLimit` / `GridRepeatLimit`) as `IncompleteNaturalEvidence`; keep `lines-optimizer-v1` untouched for legacy compatibility.
-- **API contract docs** in [OPTIMIZATION.md](../../crates/emotiona-api/OPTIMIZATION.md): document policy metrics and unclassified-attempt handling for `lines-optimizer-v2`.
-
-**Verify** Run `cargo test -p emotiona-contract`, `cargo test -p emotiona-api`, and `corepack pnpm check`, including deterministic replay and holdout tests for `CappedContinuation`, `NaturalLimit`, `PoolExclusion` (including all-excluded rejection), and `GridRepeatLimit`/`StepLimit` unclassified rejection.
+- Keep `lines-optimizer-v1` Hard-Stop only and omit additive policy telemetry fields on clean Hard Stop `lines-optimizer-v2` reports for full backward compatibility.
+- Reject any candidate with `unclassified > 0` (`StepLimit` / `GridRepeatLimit`) as `IncompleteNaturalEvidence` in both training and holdout, keep rejected baselines out of `best_metrics` / `best_loss_so_far`, and never fall back to unverified training candidates when holdout verification fails.
+- Score `PoolExclusion` strictly over `eligibleRounds` (rejecting `eligibleRounds == 0`), score `NaturalLimit` over uncapped `u128` totals with constraints allowed above `cap`, and omit `holdoutConfidence` when fewer than 2 eligible rounds exist.
 
 ### Slice 2: Non-line Win Rules (`Ways`/`Clusters`/`Topology`), Grid Effects refill weights, and Free Spins rule genes
 

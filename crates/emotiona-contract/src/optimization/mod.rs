@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     Amount,
     lines::CyclicLines,
+    maximum_return::RoundAward,
     resolution::ResolvedSnapshot,
     stream::{DrawStream, Seed},
 };
@@ -106,6 +107,10 @@ pub enum StopReason {
     TimeLimit,
 }
 
+fn is_zero_u32(value: &u32) -> bool {
+    *value == 0
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Metrics {
@@ -114,6 +119,41 @@ pub struct Metrics {
     #[serde(with = "units")]
     pub total_units: u128,
     pub distinct_payouts: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eligible_rounds: Option<u32>,
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub clipped: u32,
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub over_limit: u32,
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub excluded: u32,
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub unclassified: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_payout: Option<RoundAward>,
+}
+
+impl Metrics {
+    pub fn basic(rounds: u32, hits: u32, total_units: u128, distinct_payouts: usize) -> Self {
+        Self {
+            rounds,
+            hits,
+            total_units,
+            distinct_payouts,
+            eligible_rounds: None,
+            clipped: 0,
+            over_limit: 0,
+            excluded: 0,
+            unclassified: 0,
+            max_payout: None,
+        }
+    }
+
+    /// Denominator used for RTP, hit-rate, and variance scoring (`eligible_rounds`
+    /// under `PoolExclusion` or unclassified accounting; otherwise `rounds`).
+    pub fn scored_rounds(&self) -> u32 {
+        self.eligible_rounds.unwrap_or(self.rounds)
+    }
 }
 
 mod units {
@@ -387,12 +427,7 @@ impl<'a> Search<'a> {
             payouts.insert(payout);
         }
         Some((
-            Metrics {
-                rounds: classic.stops.len() as u32,
-                hits,
-                total_units,
-                distinct_payouts: payouts.len(),
-            },
+            Metrics::basic(classic.stops.len() as u32, hits, total_units, payouts.len()),
             payouts,
         ))
     }

@@ -73,6 +73,51 @@ pub struct RoundMaximumReturn {
     pub pool_eligible: bool,
 }
 
+/// Policy-resolved round outcome used by fast optimizer evaluation paths.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct FastRoundOutcome {
+    pub raw_award: RoundAward,
+    pub credited_award: RoundAward,
+    pub pool_eligible: bool,
+}
+
+impl FastRoundOutcome {
+    /// Resolve a single-spin uncapped raw total against `cap` and `policy`
+    /// identically to `round.rs`.
+    pub(crate) fn from_single_spin(
+        raw: u128,
+        cap: Amount,
+        policy: Option<MaximumReturnPolicy>,
+    ) -> Self {
+        let cap_u128 = u128::from(cap.0);
+        match policy.map(|p| p.kind) {
+            None => {
+                let credited = raw.min(cap_u128);
+                Self {
+                    raw_award: RoundAward(credited),
+                    credited_award: RoundAward(credited),
+                    pool_eligible: true,
+                }
+            }
+            Some(PolicyKind::CappedContinuation) => Self {
+                raw_award: RoundAward(raw),
+                credited_award: RoundAward(raw.min(cap_u128)),
+                pool_eligible: true,
+            },
+            Some(PolicyKind::NaturalLimit) => Self {
+                raw_award: RoundAward(raw),
+                credited_award: RoundAward(raw),
+                pool_eligible: true,
+            },
+            Some(PolicyKind::PoolExclusion) => Self {
+                raw_award: RoundAward(raw),
+                credited_award: RoundAward(raw),
+                pool_eligible: raw <= cap_u128,
+            },
+        }
+    }
+}
+
 /// Observations across all completed scanned rounds, including excluded rounds
 /// and eligible payouts outside the frozen allocation.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]

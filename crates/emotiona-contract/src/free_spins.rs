@@ -3,6 +3,7 @@ use crate::{
     Amount, Definition,
     independent::{CELLS, CellDraws},
     lines::spin_reveal_step,
+    maximum_return::{FastRoundOutcome, PolicyKind, RoundAward},
     require,
     resolution::ResolvedSnapshot,
     round::{
@@ -326,15 +327,15 @@ fn set(scope: Scope, id: &str, value: u32) -> Effect {
     }
 }
 
-/// Fast payout-only Free Spins evaluation used by the optimizer. Produces
-/// bit-for-bit identical payouts to [`play`] while avoiding per-spin event
-/// ledger allocations, falling back to [`play`] whenever a round approaches
-/// `MAX_STEPS`.
-pub(crate) fn fast_payout(
+/// Fast policy-aware Free Spins evaluation used by the optimizer. Produces
+/// bit-for-bit identical outcomes to [`play`] across all four Maximum Return
+/// policies while avoiding per-spin event ledger allocations, falling back to
+/// [`play`] whenever a round approaches `MAX_STEPS`.
+pub(crate) fn fast_outcome(
     snapshot: &ResolvedSnapshot,
     seed: Seed,
     cap: Amount,
-) -> Result<Amount, RoundError> {
+) -> Result<FastRoundOutcome, RoundError> {
     if cap.0 == 0 {
         return Err(RoundError::InvalidRules);
     }
@@ -347,6 +348,13 @@ pub(crate) fn fast_payout(
     let wins = snapshot
         .win_rules()
         .ok_or(RoundError::UnsupportedEvaluatorVersion)?;
+
+    let policy = snapshot.maximum_return_policy();
+    let stop_at_cap = policy.is_none();
+    let apply_cap = matches!(
+        policy.map(|p| p.kind),
+        None | Some(PolicyKind::CappedContinuation)
+    );
 
     let base_cells = CellDraws::new(base_def);
     let feat_cells = CellDraws::new(feat_def);
@@ -364,7 +372,8 @@ pub(crate) fn fast_payout(
     let mut stream = crate::stream::DrawStream::new(snapshot.stream_version(), seed)
         .map_err(RoundError::Stream)?;
     let cap_u128 = u128::from(cap.0);
-    let mut total = 0_u128;
+    let mut raw = 0_u128;
+    let mut credited = 0_u128;
     let mut steps = 1_u32;
 
     let base_grid = if let Some(cells) = &base_cells {
@@ -390,9 +399,19 @@ pub(crate) fn fast_payout(
     for candidate in &candidates {
         if candidate.accepted() {
             steps += 1;
-            total = (total + u128::from(candidate.amount.0)).min(cap_u128);
-            if total == cap_u128 {
-                return Ok(cap);
+            let amt = u128::from(candidate.amount.0);
+            raw += amt;
+            credited = if apply_cap {
+                (credited + amt).min(cap_u128)
+            } else {
+                credited + amt
+            };
+            if stop_at_cap && credited == cap_u128 {
+                return Ok(FastRoundOutcome {
+                    raw_award: RoundAward(credited),
+                    credited_award: RoundAward(credited),
+                    pool_eligible: true,
+                });
             }
         }
     }
@@ -403,26 +422,46 @@ pub(crate) fn fast_payout(
         .filter(|symbol| **symbol == config.symbol_id)
         .count();
     if base_scatters < config.entry_threshold {
-        return Ok(Amount(total as u64));
+        let pool_eligible =
+            policy.map(|p| p.kind) != Some(PolicyKind::PoolExclusion) || credited <= cap_u128;
+        return Ok(FastRoundOutcome {
+            raw_award: RoundAward(if stop_at_cap { credited } else { raw }),
+            credited_award: RoundAward(credited),
+            pool_eligible,
+        });
     }
 
     let mut remaining = config.initial_spins;
     let mut next_mult = config.initial_multiplier;
     steps += 4;
 
+    let fallback = || -> Result<FastRoundOutcome, RoundError> {
+        let round = play(
+            snapshot,
+            seed,
+            Rules {
+                cap: Some(cap),
+                ..Rules::default()
+            },
+            None,
+        )?;
+        Ok(match round.maximum_return() {
+            Some(mr) => FastRoundOutcome {
+                raw_award: mr.raw_award,
+                credited_award: mr.credited_award,
+                pool_eligible: mr.pool_eligible,
+            },
+            None => FastRoundOutcome {
+                raw_award: round.total(),
+                credited_award: round.total(),
+                pool_eligible: true,
+            },
+        })
+    };
+
     while remaining > 0 {
         if steps > MAX_STEPS - 256 {
-            return play(
-                snapshot,
-                seed,
-                Rules {
-                    cap: Some(cap),
-                    ..Rules::default()
-                },
-                None,
-            )?
-            .allocation_payout()
-            .ok_or(RoundError::AwardOverflow);
+            return fallback();
         }
         remaining -= 1;
         let current = next_mult;
@@ -451,14 +490,27 @@ pub(crate) fn fast_payout(
         for candidate in &candidates {
             if candidate.accepted() {
                 steps += 1;
+                if steps >= MAX_STEPS - 64 {
+                    return fallback();
+                }
                 let amount = candidate
                     .amount
                     .0
                     .checked_mul(u64::from(current))
                     .ok_or(RoundError::Evaluation("Free Spins award overflow"))?;
-                total = (total + u128::from(amount)).min(cap_u128);
-                if total == cap_u128 {
-                    return Ok(cap);
+                let amt = u128::from(amount);
+                raw += amt;
+                credited = if apply_cap {
+                    (credited + amt).min(cap_u128)
+                } else {
+                    credited + amt
+                };
+                if stop_at_cap && credited == cap_u128 {
+                    return Ok(FastRoundOutcome {
+                        raw_award: RoundAward(credited),
+                        credited_award: RoundAward(credited),
+                        pool_eligible: true,
+                    });
                 }
             }
         }
@@ -482,18 +534,14 @@ pub(crate) fn fast_payout(
     }
 
     if steps >= MAX_STEPS {
-        return play(
-            snapshot,
-            seed,
-            Rules {
-                cap: Some(cap),
-                ..Rules::default()
-            },
-            None,
-        )?
-        .allocation_payout()
-        .ok_or(RoundError::AwardOverflow);
+        return fallback();
     }
 
-    Ok(Amount(total as u64))
+    let pool_eligible =
+        policy.map(|p| p.kind) != Some(PolicyKind::PoolExclusion) || credited <= cap_u128;
+    Ok(FastRoundOutcome {
+        raw_award: RoundAward(if stop_at_cap { credited } else { raw }),
+        credited_award: RoundAward(credited),
+        pool_eligible,
+    })
 }

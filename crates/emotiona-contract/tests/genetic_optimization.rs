@@ -2,14 +2,16 @@ use std::collections::BTreeMap;
 
 use emotiona_contract::{
     Amount,
+    maximum_return::{PolicyKind, RoundAward},
     optimization::{
-        ArrangementLimit, AwardBounds, AwardKey, CountBounds, ExactLoss, GeneSpace, GeneSupport,
-        GeneticConfig, GeneticPreset, GeneticSearch, GeneticSettings, Method, Metrics,
-        PriorityWeights, StopLock, StripArrangementBounds, SupportBlockReason, WeightBounds,
-        WeightGeneSpec, derive_seeds, measure_seeds_fast, metrics_hit_ppm, metrics_rtp_ppm,
+        ArrangementLimit, AwardBounds, AwardKey, Constraints, CountBounds, ExactLoss, GeneSpace,
+        GeneSupport, GeneticConfig, GeneticPreset, GeneticSearch, GeneticSettings, Method, Metrics,
+        PriorityWeights, Rejection, Search as V1Search, Settings as V1Settings, StopLock,
+        StripArrangementBounds, WeightBounds, WeightGeneSpec, derive_seeds, measure_seeds_fast,
+        metrics_hit_ppm, metrics_rtp_ppm,
     },
     resolution::{ResolvedSnapshot, resolve_lines},
-    round::{Rules, play_resolved_round},
+    round::{RoundError, Rules, play_resolved_round},
 };
 use serde_json::{Value, json};
 
@@ -369,23 +371,51 @@ fn gene_support_matrix_enforced_across_all_evaluators() {
         }
     );
 
-    // 7. MaximumReturnPolicy blocks all genes
-    let mut mrp: Value = serde_json::from_str(ORCHARD_FREE_SPINS_JSON).unwrap();
-    mrp["maximumReturnPolicy"] = json!({"version": 1, "kind": "natural-limit"});
-    let mrp = resolve_lines(&mrp.to_string()).unwrap();
-    assert_eq!(
-        GeneSupport::for_snapshot(&mrp),
-        GeneSupport {
-            awards: false,
-            reel_counts: false,
-            base_weights: false,
-            feature_weights: false,
-            strip_arrangement: false,
-            blocked_reason: Some(SupportBlockReason::MaximumReturnPolicy),
-        }
-    );
-    let settings = orchard_settings(7, GeneticConfig::quick());
-    assert!(GeneticSearch::new(&mrp, &settings).is_none());
+    // 7. All non-HardStop MaximumReturnPolicy kinds are supported in lines-optimizer-v2,
+    //    while lines-optimizer-v1 continues to reject them.
+    for (kind_str, expected_kind) in [
+        ("capped-continuation", PolicyKind::CappedContinuation),
+        ("natural-limit", PolicyKind::NaturalLimit),
+        ("pool-exclusion", PolicyKind::PoolExclusion),
+    ] {
+        let mut mrp: Value = serde_json::from_str(ORCHARD_FREE_SPINS_JSON).unwrap();
+        mrp["maximumReturnPolicy"] = json!({"version": 1, "kind": kind_str});
+        let mrp = resolve_lines(&mrp.to_string()).unwrap();
+        assert_eq!(mrp.maximum_return_policy().unwrap().kind, expected_kind);
+        assert_eq!(
+            GeneSupport::for_snapshot(&mrp),
+            GeneSupport {
+                awards: true,
+                reel_counts: true,
+                base_weights: false,
+                feature_weights: true,
+                strip_arrangement: true,
+                blocked_reason: None,
+            }
+        );
+        let settings = orchard_settings(7, GeneticConfig::quick());
+        assert!(GeneticSearch::new(&mrp, &settings).is_some());
+
+        // Legacy lines-optimizer-v1 must still reject MaximumReturnPolicy drafts.
+        let v1_settings = V1Settings {
+            iterations: 8,
+            max_seconds: None,
+            samples: 16,
+            sample_seed: [7; 32],
+            cap: Amount(10_000_000),
+            target_rtp: Some(Amount(960_000)),
+            target_hit_ppm: None,
+            awards: Vec::new(),
+            counts: Vec::new(),
+            ties: Vec::new(),
+            award_order: Vec::new(),
+            stop_locks: Vec::new(),
+            count_locks: Vec::new(),
+            variants: None,
+            constraints: Default::default(),
+        };
+        assert!(V1Search::new(&mrp, &v1_settings).is_none());
+    }
 }
 
 #[test]
@@ -506,7 +536,7 @@ fn fast_payout_matches_play_resolved_round_on_orchard_free_spins() {
         let payout = round.allocation_payout().unwrap();
         ref_total += u128::from(payout.0);
         ref_hits += u32::from(payout.0 != 0);
-        ref_payouts.insert(payout);
+        ref_payouts.insert(RoundAward::from(payout));
     }
 
     assert_eq!(fast_metrics.rounds, 500);
@@ -523,12 +553,7 @@ fn exact_loss_matches_fit_ranking_rational_math() {
     // edits loss = 2/10 = 1/5; diversity loss = (16 - 8)/16 = 1/2.
     // Prioritize RTP weights: rtp=85, hit=25, edits=10, diversity=10 (total=130).
     // Weighted = (85*1 + 25*1 + 10*(1/5) + 10*(1/2)) / 130 = (85 + 25 + 2 + 5) / 130 = 117 / 130 = 9 / 10!
-    let metrics = Metrics {
-        rounds: 100,
-        hits: 30,
-        total_units: 91_000_000,
-        distinct_payouts: 8,
-    };
+    let metrics = Metrics::basic(100, 30, 91_000_000, 8);
     let loss = ExactLoss::compute(
         &metrics,
         2,
@@ -918,4 +943,1052 @@ fn orchard_free_spins_ga_beats_baseline_on_independent_held_out_seeds() {
         metrics_rtp_ppm(&base_unseen),
         metrics_hit_ppm(&base_unseen),
     );
+}
+
+#[test]
+fn maximum_return_policy_canonical_patching_matches_studio_math_hash() {
+    for kind in ["capped-continuation", "natural-limit", "pool-exclusion"] {
+        // 1. Orchard Free Spins with award + reel count + feature weight edits
+        let mut authoring: Value = serde_json::from_str(ORCHARD_FREE_SPINS_JSON).unwrap();
+        authoring["maximumReturnPolicy"] = json!({"version": 1, "kind": kind});
+        let source = resolve_lines(&authoring.to_string()).unwrap();
+        let settings = orchard_settings(11, GeneticConfig::quick());
+        let space = GeneSpace::new(&source, &settings).unwrap();
+        let mut genome = space.baseline_genome();
+
+        for (idx, award) in source.snapshot().definition.awards.iter().enumerate() {
+            if award.symbol_id == "seven" && award.count == 5 {
+                genome.awards[idx] = Amount(5_000_000);
+            }
+        }
+        genome.reel_counts[0] = vec![2, 3, 1, 3, 1, 2];
+        genome.feature_weights = vec![28, 16, 16, 12, 12, 8];
+
+        let (patched, edits) = space.snapshot_for(&genome).unwrap();
+        assert_eq!(
+            patched.maximum_return_policy(),
+            source.maximum_return_policy()
+        );
+        assert!(!edits.awards.is_empty());
+        assert!(!edits.counts.is_empty());
+        assert!(!edits.feature_weights.is_empty());
+
+        for entry in authoring["modes"][0]["awards"].as_array_mut().unwrap() {
+            if entry["symbolId"] == "seven" && entry["count"] == 5 {
+                entry["amount"] = json!(["5"]);
+            }
+        }
+        authoring["modes"][0]["strips"][0] = json!(patched.snapshot().definition.strips[0]);
+        authoring["modes"][1]["independentWeights"] = json!([
+            ["bell", 28],
+            ["cherry", 16],
+            ["diamond", 16],
+            ["lemon", 12],
+            ["seven", 12],
+            ["star", 8]
+        ]);
+        let studio = resolve_lines(&authoring.to_string()).unwrap();
+        assert_eq!(patched.math_hash(), studio.math_hash());
+        assert_eq!(patched.canonical_math(), studio.canonical_math());
+
+        // 2. Classic cyclic draft with award + reel count edits
+        let mut classic = json!({
+            "version": 1,
+            "id": "classic-mrp",
+            "modeId": "base",
+            "evaluatorVersion": 1,
+            "streamVersion": 1,
+            "maximumReturnPolicy": {"version": 1, "kind": kind},
+            "modes": [{
+                "id": "base",
+                "symbols": ["A", "B"],
+                "strips": [["A","B","B"], ["A","B"], ["A","B"], ["A","B"], ["A","B"]],
+                "lines": [{"id":"middle","rows":[1,1,1,1,1]}],
+                "awards": [
+                    {"symbolId":"A","count":3,"amount":["1.5"],"quantize":"exact"},
+                    {"symbolId":"A","count":4,"amount":["2.5"],"quantize":"exact"},
+                    {"symbolId":"A","count":5,"amount":["4"],"quantize":"exact"}
+                ]
+            }]
+        });
+        let classic_source = resolve_lines(&classic.to_string()).unwrap();
+        let classic_settings = GeneticSettings {
+            config: GeneticConfig::quick(),
+            max_seconds: None,
+            sample_seed: [1; 32],
+            cap: Amount(3_000_000),
+            target_rtp: Some(Amount(960_000)),
+            target_hit_ppm: None,
+            priority: PriorityWeights::prioritize_rtp(),
+            awards: vec![AwardBounds {
+                symbol_id: "A".into(),
+                count: 5,
+                min: Amount(3_000_000),
+                max: Amount(6_000_000),
+                increment: Amount(500_000),
+            }],
+            counts: Vec::new(),
+            ties: Vec::new(),
+            award_order: Vec::new(),
+            stop_locks: Vec::new(),
+            count_locks: Vec::new(),
+            base_weights: None,
+            feature_weights: None,
+            strip_arrangements: Vec::new(),
+            mirror_feature_source: None,
+            constraints: Default::default(),
+        };
+        let classic_space = GeneSpace::new(&classic_source, &classic_settings).unwrap();
+        let mut classic_genome = classic_space.baseline_genome();
+        classic_genome.awards[0] = Amount(5_500_000);
+        let (classic_patched, _) = classic_space.snapshot_for(&classic_genome).unwrap();
+        classic["modes"][0]["awards"][2]["amount"] = json!(["5.5"]);
+        let classic_studio = resolve_lines(&classic.to_string()).unwrap();
+        assert_eq!(classic_patched.math_hash(), classic_studio.math_hash());
+        assert_eq!(
+            classic_patched.canonical_math(),
+            classic_studio.canonical_math()
+        );
+
+        // 3. Grid Effects v7 (with Topology layout) + MaximumReturnPolicy + reel count edits
+        let mut grid_draft: Value =
+            serde_json::from_str::<Value>(include_str!("fixtures/grid-effects-v7-identity.json"))
+                .unwrap()["draft"]
+                .clone();
+        grid_draft["maximumReturnPolicy"] = json!({"version": 1, "kind": kind});
+        let grid_source = resolve_lines(&grid_draft.to_string()).unwrap();
+        let grid_settings = GeneticSettings {
+            config: GeneticConfig::quick(),
+            max_seconds: None,
+            sample_seed: [2; 32],
+            cap: Amount(5_000_000),
+            target_rtp: Some(Amount(960_000)),
+            target_hit_ppm: None,
+            priority: PriorityWeights::prioritize_rtp(),
+            awards: Vec::new(),
+            counts: vec![
+                CountBounds {
+                    reel: 0,
+                    symbol_id: "a".into(),
+                    min: 0,
+                    max: 2,
+                },
+                CountBounds {
+                    reel: 0,
+                    symbol_id: "star".into(),
+                    min: 0,
+                    max: 2,
+                },
+            ],
+            ties: Vec::new(),
+            award_order: Vec::new(),
+            stop_locks: Vec::new(),
+            count_locks: Vec::new(),
+            base_weights: None,
+            feature_weights: None,
+            strip_arrangements: Vec::new(),
+            mirror_feature_source: None,
+            constraints: Default::default(),
+        };
+        let grid_space = GeneSpace::new(&grid_source, &grid_settings).unwrap();
+        let mut grid_genome = grid_space.baseline_genome();
+        // Reel 0 symbols in sorted order: ["a", "star"]; baseline is [1, 1] -> mutate to [2, 0]
+        grid_genome.reel_counts[0] = vec![2, 0];
+        let (grid_patched, grid_edits) = grid_space.snapshot_for(&grid_genome).unwrap();
+        assert!(!grid_edits.counts.is_empty());
+        assert_eq!(
+            grid_patched.maximum_return_policy(),
+            grid_source.maximum_return_policy()
+        );
+        grid_draft["modes"][0]["strips"][0] = json!(grid_patched.snapshot().definition.strips[0]);
+        let grid_studio = resolve_lines(&grid_draft.to_string()).unwrap();
+        assert_eq!(grid_patched.math_hash(), grid_studio.math_hash());
+        assert_eq!(grid_patched.canonical_math(), grid_studio.canonical_math());
+    }
+}
+
+#[test]
+fn fast_outcome_matches_play_resolved_round_across_all_maximum_return_policies() {
+    let seeds = derive_seeds(b"mrp-parity-v2", [23; 32], 300);
+    // Low cap (2.0x wager) deliberately triggers clipped/overLimit/excluded rounds.
+    let cap = Amount(2_000_000);
+
+    for policy_kind in [
+        None,
+        Some("capped-continuation"),
+        Some("natural-limit"),
+        Some("pool-exclusion"),
+    ] {
+        // Test Orchard Free Spins, Classic Independent, and Grid Effects.
+        let mut orchard: Value = serde_json::from_str(ORCHARD_FREE_SPINS_JSON).unwrap();
+        let mut indep = json!({
+            "version": 1,
+            "id": "indep-mrp",
+            "modeId": "base",
+            "evaluatorVersion": 3,
+            "streamVersion": 1,
+            "modes": [{
+                "id": "base",
+                "symbols": ["A", "B"],
+                "independentWeights": [["A", 2], ["B", 1]],
+                "lines": [{"id":"middle","rows":[1,1,1,1,1]}, {"id":"top","rows":[0,0,0,0,0]}],
+                "awards": [
+                    {"symbolId":"A","count":3,"amount":["1.5"],"quantize":"exact"},
+                    {"symbolId":"A","count":4,"amount":["2.5"],"quantize":"exact"},
+                    {"symbolId":"A","count":5,"amount":["4"],"quantize":"exact"}
+                ]
+            }]
+        });
+        let mut grid: Value =
+            serde_json::from_str::<Value>(include_str!("fixtures/grid-effects-v7-identity.json"))
+                .unwrap()["draft"]
+                .clone();
+
+        if let Some(kind) = policy_kind {
+            let pol = json!({"version": 1, "kind": kind});
+            orchard["maximumReturnPolicy"] = pol.clone();
+            indep["maximumReturnPolicy"] = pol.clone();
+            grid["maximumReturnPolicy"] = pol;
+        }
+
+        for (label, draft) in [
+            ("orchard-free-spins", orchard),
+            ("independent", indep),
+            ("grid-effects", grid),
+        ] {
+            let snapshot = resolve_lines(&draft.to_string()).unwrap();
+            let (fast_metrics, _conf, fast_payouts) =
+                measure_seeds_fast(&snapshot, &seeds, cap).unwrap();
+
+            let mut ref_total = 0_u128;
+            let mut ref_hits = 0_u32;
+            let mut ref_eligible = 0_u32;
+            let mut ref_clipped = 0_u32;
+            let mut ref_over_limit = 0_u32;
+            let mut ref_excluded = 0_u32;
+            let mut ref_unclassified = 0_u32;
+            let mut ref_max: Option<RoundAward> = None;
+            let mut ref_payouts = std::collections::BTreeSet::new();
+
+            for &seed in &seeds {
+                let round = match play_resolved_round(
+                    &snapshot,
+                    seed,
+                    Rules {
+                        cap: Some(cap),
+                        ..Rules::default()
+                    },
+                ) {
+                    Ok(round) => round,
+                    Err(RoundError::GridRepeatLimit | RoundError::StepLimit) => {
+                        ref_unclassified += 1;
+                        continue;
+                    }
+                    Err(other) => panic!("{label} unexpected error: {other:?}"),
+                };
+                if let Some(mr) = round.maximum_return() {
+                    ref_over_limit += u32::from(mr.raw_award.0 > u128::from(cap.0));
+                    ref_clipped += u32::from(mr.raw_award.0 > mr.credited_award.0);
+                    ref_excluded += u32::from(!mr.pool_eligible);
+                    ref_max = ref_max.max(Some(mr.raw_award));
+                    if !mr.pool_eligible {
+                        continue;
+                    }
+                    ref_eligible += 1;
+                    ref_total += mr.credited_award.0;
+                    ref_hits += u32::from(mr.credited_award.0 != 0);
+                    ref_payouts.insert(mr.credited_award);
+                } else {
+                    ref_eligible += 1;
+                    ref_total += round.total().0;
+                    ref_hits += u32::from(round.total().0 != 0);
+                    ref_payouts.insert(round.total());
+                }
+            }
+
+            assert_eq!(fast_metrics.rounds, 300, "{label} {policy_kind:?}");
+            assert_eq!(
+                fast_metrics.total_units, ref_total,
+                "{label} {policy_kind:?}"
+            );
+            assert_eq!(fast_metrics.hits, ref_hits, "{label} {policy_kind:?}");
+            assert_eq!(
+                fast_metrics.distinct_payouts,
+                ref_payouts.len(),
+                "{label} {policy_kind:?}"
+            );
+            assert_eq!(fast_payouts, ref_payouts, "{label} {policy_kind:?}");
+            assert_eq!(
+                fast_metrics.unclassified, ref_unclassified,
+                "{label} {policy_kind:?}"
+            );
+            if policy_kind.is_some() {
+                assert_eq!(
+                    fast_metrics.eligible_rounds,
+                    Some(ref_eligible),
+                    "{label} {policy_kind:?}"
+                );
+                assert_eq!(fast_metrics.clipped, ref_clipped, "{label} {policy_kind:?}");
+                assert_eq!(
+                    fast_metrics.over_limit, ref_over_limit,
+                    "{label} {policy_kind:?}"
+                );
+                assert_eq!(
+                    fast_metrics.excluded, ref_excluded,
+                    "{label} {policy_kind:?}"
+                );
+                assert_eq!(fast_metrics.max_payout, ref_max, "{label} {policy_kind:?}");
+            } else if ref_unclassified == 0 {
+                assert_eq!(fast_metrics.eligible_rounds, None);
+                assert_eq!(fast_metrics.max_payout, None);
+            }
+        }
+    }
+}
+
+#[test]
+fn maximum_return_policy_training_holdout_and_all_excluded_rejection() {
+    // Small classic cyclic game (2 × 1 × 1 × 1 × 1 = 2 exact stops):
+    // stop [0,0,0,0,0] -> "A" × 5 on middle line -> raw 5.0x
+    // stop [1,0,0,0,0] -> "B" on reel 0 -> raw 0.0x
+    // With cap = 2.0x:
+    // - CappedContinuation: credited [2.0, 0.0] -> total 2.0, eligible 2, clipped 1, over_limit 1, max 5.0 -> RTP 1.0x
+    // - NaturalLimit:       credited [5.0, 0.0] -> total 5.0, eligible 2, clipped 0, over_limit 1, max 5.0 -> RTP 2.5x
+    // - PoolExclusion:      eligible [0.0] only -> total 0.0, eligible 1, excluded 1, over_limit 1, max 5.0 -> RTP 0.0x
+    let make_classic = |policy: Option<&str>, reel0: Value| {
+        let mut v = json!({
+            "version": 1,
+            "id": "classic-policy-test",
+            "modeId": "base",
+            "evaluatorVersion": 1,
+            "streamVersion": 1,
+            "modes": [{
+                "id": "base",
+                "symbols": ["A", "B"],
+                "strips": [reel0, ["A"], ["A"], ["A"], ["A"]],
+                "lines": [{"id":"middle","rows":[1,1,1,1,1]}],
+                "awards": [
+                    {"symbolId":"A","count":3,"amount":["2"],"quantize":"exact"},
+                    {"symbolId":"A","count":4,"amount":["3"],"quantize":"exact"},
+                    {"symbolId":"A","count":5,"amount":["5"],"quantize":"exact"}
+                ]
+            }]
+        });
+        if let Some(kind) = policy {
+            v["maximumReturnPolicy"] = json!({"version": 1, "kind": kind});
+        }
+        resolve_lines(&v.to_string()).unwrap()
+    };
+
+    let base_settings = |cap: Amount| GeneticSettings {
+        config: GeneticConfig {
+            preset: GeneticPreset::Custom,
+            generations: 2,
+            population_size: 4,
+            training_rounds: 32,
+            holdout_rounds: 256,
+            holdout_top_k: 2,
+            elitism_count: None,
+            tournament_size: None,
+            crossover_rate_ppm: None,
+            mutation_rate_ppm: None,
+        },
+        max_seconds: None,
+        sample_seed: [9; 32],
+        cap,
+        target_rtp: Some(Amount(1_000_000)),
+        target_hit_ppm: None,
+        priority: PriorityWeights::prioritize_rtp(),
+        awards: Vec::new(),
+        counts: Vec::new(),
+        ties: Vec::new(),
+        award_order: Vec::new(),
+        stop_locks: Vec::new(),
+        count_locks: Vec::new(),
+        base_weights: None,
+        feature_weights: None,
+        strip_arrangements: Vec::new(),
+        mirror_feature_source: None,
+        constraints: Default::default(),
+    };
+
+    // 1. HardStop omits all additive JSON fields for backward compatibility.
+    let hs = make_classic(None, json!(["A", "B"]));
+    let hs_settings = base_settings(Amount(2_000_000));
+    let hs_search = GeneticSearch::new(&hs, &hs_settings).unwrap();
+    let hs_report = hs_search.report(&hs_search.run_all(), None, false);
+    let hs_json: Value = serde_json::to_value(&hs_report).unwrap();
+    assert!(hs_json.get("maximumReturnPolicy").is_none());
+    let hs_bm = hs_json["baselineMetrics"].as_object().unwrap();
+    assert!(!hs_bm.contains_key("eligibleRounds"));
+    assert!(!hs_bm.contains_key("clipped"));
+    assert!(!hs_bm.contains_key("overLimit"));
+    assert!(!hs_bm.contains_key("excluded"));
+    assert!(!hs_bm.contains_key("unclassified"));
+    assert!(!hs_bm.contains_key("maxPayout"));
+
+    // 2. CappedContinuation exact enumeration
+    let cc = make_classic(Some("capped-continuation"), json!(["A", "B"]));
+    let cc_settings = base_settings(Amount(2_000_000));
+    let cc_search = GeneticSearch::new(&cc, &cc_settings).unwrap();
+    let cc_report = cc_search.report(&cc_search.run_all(), None, false);
+    assert_eq!(
+        cc_report.maximum_return_policy.unwrap().kind,
+        PolicyKind::CappedContinuation
+    );
+    let cc_bm = cc_report.baseline_metrics.as_ref().unwrap();
+    assert_eq!(cc_bm.rounds, 2);
+    assert_eq!(cc_bm.eligible_rounds, Some(2));
+    assert_eq!(cc_bm.total_units, 2_000_000);
+    assert_eq!(cc_bm.hits, 1);
+    assert_eq!(cc_bm.clipped, 1);
+    assert_eq!(cc_bm.over_limit, 1);
+    assert_eq!(cc_bm.excluded, 0);
+    assert_eq!(cc_bm.max_payout, Some(RoundAward(5_000_000)));
+    assert_eq!(metrics_rtp_ppm(cc_bm), 1_000_000);
+
+    // 3. NaturalLimit exact enumeration (uncapped total = 5.0x -> RTP = 2.5x)
+    let nl = make_classic(Some("natural-limit"), json!(["A", "B"]));
+    let nl_settings = base_settings(Amount(2_000_000));
+    let nl_search = GeneticSearch::new(&nl, &nl_settings).unwrap();
+    let nl_report = nl_search.report(&nl_search.run_all(), None, false);
+    let nl_bm = nl_report.baseline_metrics.as_ref().unwrap();
+    assert_eq!(nl_bm.total_units, 5_000_000);
+    assert_eq!(nl_bm.clipped, 0);
+    assert_eq!(nl_bm.over_limit, 1);
+    assert_eq!(nl_bm.max_payout, Some(RoundAward(5_000_000)));
+    assert_eq!(metrics_rtp_ppm(nl_bm), 2_500_000);
+
+    // 4. PoolExclusion exact enumeration (1 excluded, 1 eligible 0.0x -> RTP = 0.0x, hit = 0%)
+    let pe = make_classic(Some("pool-exclusion"), json!(["A", "B"]));
+    let pe_settings = base_settings(Amount(2_000_000));
+    let pe_search = GeneticSearch::new(&pe, &pe_settings).unwrap();
+    let pe_report = pe_search.report(&pe_search.run_all(), None, false);
+    let pe_bm = pe_report.baseline_metrics.as_ref().unwrap();
+    assert_eq!(pe_bm.rounds, 2);
+    assert_eq!(pe_bm.eligible_rounds, Some(1));
+    assert_eq!(pe_bm.excluded, 1);
+    assert_eq!(pe_bm.over_limit, 1);
+    assert_eq!(pe_bm.total_units, 0);
+    assert_eq!(pe_bm.hits, 0);
+    assert_eq!(pe_bm.max_payout, Some(RoundAward(5_000_000)));
+    assert_eq!(metrics_rtp_ppm(pe_bm), 0);
+    assert_eq!(metrics_hit_ppm(pe_bm), 0);
+
+    // 5. PoolExclusion where ALL rounds are excluded -> eligibleRounds == 0 -> rejected!
+    let pe_all = make_classic(Some("pool-exclusion"), json!(["A"]));
+    let pe_all_settings = base_settings(Amount(2_000_000));
+    let pe_all_search = GeneticSearch::new(&pe_all, &pe_all_settings).unwrap();
+    let pe_all_report = pe_all_search.report(&pe_all_search.run_all(), None, false);
+    assert!(pe_all_report.ranked.is_empty());
+    assert!(
+        pe_all_report
+            .rejections
+            .get(&Rejection::IncompleteNaturalEvidence)
+            .copied()
+            .unwrap_or(0)
+            >= 1
+    );
+    let pe_all_bm = pe_all_report.baseline_metrics.as_ref().unwrap();
+    assert_eq!(pe_all_bm.eligible_rounds, Some(0));
+    assert_eq!(pe_all_bm.excluded, 1);
+
+    // 6. Sampled GA + holdout run under PoolExclusion on Orchard Free Spins with cap = 2.0x
+    let mut orchard_pe: Value = serde_json::from_str(ORCHARD_FREE_SPINS_JSON).unwrap();
+    orchard_pe["maximumReturnPolicy"] = json!({"version": 1, "kind": "pool-exclusion"});
+    let orchard_pe = resolve_lines(&orchard_pe.to_string()).unwrap();
+    let mut pe_ga_settings = orchard_settings(
+        5,
+        GeneticConfig {
+            preset: GeneticPreset::Custom,
+            generations: 3,
+            population_size: 8,
+            training_rounds: 64,
+            holdout_rounds: 256,
+            holdout_top_k: 4,
+            elitism_count: None,
+            tournament_size: None,
+            crossover_rate_ppm: None,
+            mutation_rate_ppm: None,
+        },
+    );
+    pe_ga_settings.cap = Amount(2_000_000);
+    let pe_ga_search = GeneticSearch::new(&orchard_pe, &pe_ga_settings).unwrap();
+    let pe_ga_report = pe_ga_search.report(&pe_ga_search.run_all(), None, false);
+    assert!(pe_ga_report.holdout_verified);
+    assert_eq!(
+        pe_ga_report.maximum_return_policy.unwrap().kind,
+        PolicyKind::PoolExclusion
+    );
+    let bm = pe_ga_report.baseline_metrics.as_ref().unwrap();
+    assert!(bm.excluded > 0);
+    assert_eq!(bm.eligible_rounds, Some(bm.rounds - bm.excluded));
+    assert!(!pe_ga_report.ranked.is_empty());
+}
+
+#[test]
+fn unclassified_step_limit_and_grid_repeat_limit_rejected_as_incomplete_natural_evidence() {
+    // 1. Free Spins StepLimit: 100% scatter trigger + 100% retrigger every spin -> StepLimit on every seed.
+    //    Test both HardStop (cap above step-limited payout) and CappedContinuation (small cap, continues past cap).
+    let mut fs_loop: Value =
+        serde_json::from_str(include_str!("fixtures/free-spins-v5.json")).unwrap();
+    fs_loop["modes"][0]["strips"] = json!([["star"], ["star"], ["star"], ["star"], ["star"]]);
+    fs_loop["modes"][1]["strips"] = json!([["star"], ["star"], ["star"], ["star"], ["star"]]);
+    fs_loop["freeSpins"]["entryThreshold"] = json!(1);
+    fs_loop["freeSpins"]["retriggerThreshold"] = json!(1);
+    fs_loop["freeSpins"]["initialSpins"] = json!(10);
+    fs_loop["freeSpins"]["retriggerSpins"] = json!(10);
+    let fs_snapshot = resolve_lines(&fs_loop.to_string()).unwrap();
+
+    let mut fs_settings = GeneticSettings {
+        config: GeneticConfig {
+            preset: GeneticPreset::Custom,
+            generations: 2,
+            population_size: 4,
+            training_rounds: 32,
+            holdout_rounds: 256,
+            holdout_top_k: 2,
+            elitism_count: None,
+            tournament_size: None,
+            crossover_rate_ppm: None,
+            mutation_rate_ppm: None,
+        },
+        max_seconds: None,
+        sample_seed: [1; 32],
+        cap: Amount(1_000_000_000_000),
+        target_rtp: Some(Amount(960_000)),
+        target_hit_ppm: None,
+        priority: PriorityWeights::prioritize_rtp(),
+        awards: Vec::new(),
+        counts: Vec::new(),
+        ties: Vec::new(),
+        award_order: Vec::new(),
+        stop_locks: Vec::new(),
+        count_locks: Vec::new(),
+        base_weights: None,
+        feature_weights: None,
+        strip_arrangements: Vec::new(),
+        mirror_feature_source: None,
+        constraints: Default::default(),
+    };
+    assert_eq!(
+        play_resolved_round(
+            &fs_snapshot,
+            [0; 32],
+            Rules {
+                cap: Some(fs_settings.cap),
+                ..Rules::default()
+            }
+        )
+        .unwrap_err(),
+        RoundError::StepLimit
+    );
+    let fs_search = GeneticSearch::new(&fs_snapshot, &fs_settings).unwrap();
+    let fs_report = fs_search.report(&fs_search.run_all(), None, false);
+    assert!(fs_report.ranked.is_empty());
+    assert!(!fs_report.holdout_verified);
+    assert!(
+        fs_report
+            .rejections
+            .get(&Rejection::IncompleteNaturalEvidence)
+            .copied()
+            .unwrap_or(0)
+            >= 1
+    );
+    let fs_bm = fs_report.baseline_metrics.as_ref().unwrap();
+    assert_eq!(fs_bm.unclassified, 32);
+    assert_eq!(fs_bm.eligible_rounds, Some(0));
+
+    // Under CappedContinuation, even a small cap continues spinning and hits StepLimit!
+    let mut fs_cc = fs_loop.clone();
+    fs_cc["maximumReturnPolicy"] = json!({"version": 1, "kind": "capped-continuation"});
+    let fs_cc_snapshot = resolve_lines(&fs_cc.to_string()).unwrap();
+    fs_settings.cap = Amount(5_000_000);
+    assert_eq!(
+        play_resolved_round(
+            &fs_cc_snapshot,
+            [0; 32],
+            Rules {
+                cap: Some(fs_settings.cap),
+                ..Rules::default()
+            }
+        )
+        .unwrap_err(),
+        RoundError::StepLimit
+    );
+    let fs_cc_search = GeneticSearch::new(&fs_cc_snapshot, &fs_settings).unwrap();
+    let fs_cc_report = fs_cc_search.report(&fs_cc_search.run_all(), None, false);
+    assert!(fs_cc_report.ranked.is_empty());
+    assert_eq!(
+        fs_cc_report.baseline_metrics.as_ref().unwrap().unclassified,
+        32
+    );
+
+    // 2. Grid Effects GridRepeatLimit: cascade refills the winning symbol indefinitely past limit=1.
+    let mut ge_loop: Value =
+        serde_json::from_str(include_str!("fixtures/free-spins-v5.json")).unwrap();
+    ge_loop["evaluatorVersion"] = json!(7);
+    ge_loop.as_object_mut().unwrap().remove("freeSpins");
+    ge_loop["winRules"]["rules"]
+        .as_array_mut()
+        .unwrap()
+        .truncate(1);
+    ge_loop["gridEffects"] = json!({
+        "repeat": "cascade",
+        "limit": 1,
+        "refill": [["star", 1]],
+        "actions": []
+    });
+    let ge_snapshot = resolve_lines(&ge_loop.to_string()).unwrap();
+    assert_eq!(
+        play_resolved_round(&ge_snapshot, [0; 32], Rules::default()).unwrap_err(),
+        RoundError::GridRepeatLimit
+    );
+
+    let ge_search = GeneticSearch::new(&ge_snapshot, &fs_settings).unwrap();
+    let ge_report = ge_search.report(&ge_search.run_all(), None, false);
+    assert!(ge_report.ranked.is_empty());
+    assert!(!ge_report.holdout_verified);
+    assert!(
+        ge_report
+            .rejections
+            .get(&Rejection::IncompleteNaturalEvidence)
+            .copied()
+            .unwrap_or(0)
+            >= 1
+    );
+    let ge_bm = ge_report.baseline_metrics.as_ref().unwrap();
+    assert_eq!(ge_bm.unclassified, 32);
+    assert_eq!(ge_bm.eligible_rounds, Some(0));
+}
+
+#[test]
+fn holdout_rejections_preserve_report_invariants_and_never_promote_unverified_candidates() {
+    // Part A (H1 reproduction): HardStop Orchard Free Spins with adjustable genes and an
+    // unobserved required payout -> holdout executes, nothing verifies, baseline_metrics
+    // stays on training_rounds (matching holdout_verified = false) and baseline_holdout_metrics
+    // preserves holdout diagnostics.
+    let orchard = resolve_lines(ORCHARD_FREE_SPINS_JSON).unwrap();
+    let mut h1_settings = orchard_settings(
+        7,
+        GeneticConfig {
+            preset: GeneticPreset::Custom,
+            generations: 2,
+            population_size: 4,
+            training_rounds: 32,
+            holdout_rounds: 256,
+            holdout_top_k: 2,
+            elitism_count: None,
+            tournament_size: None,
+            crossover_rate_ppm: None,
+            mutation_rate_ppm: None,
+        },
+    );
+    h1_settings.constraints = Constraints {
+        required_payouts: vec![Amount(9_999_999)],
+        ..Constraints::default()
+    };
+    let h1_search = GeneticSearch::new(&orchard, &h1_settings).unwrap();
+    assert_eq!(h1_search.holdout_steps(), 1);
+    let h1_report = h1_search.report(&h1_search.run_all(), None, false);
+    assert!(!h1_report.holdout_verified);
+    assert!(h1_report.ranked.is_empty());
+    assert_eq!(h1_report.baseline_metrics.as_ref().unwrap().rounds, 32);
+    assert_eq!(
+        h1_report.baseline_holdout_metrics.as_ref().unwrap().rounds,
+        256
+    );
+    assert!(h1_report.baseline_holdout_confidence.is_none());
+    assert!(h1_report.generations[0].best_metrics.is_none());
+
+    // Part B (M2): A GridEffects draft with adjustable awards where a rare cascade repeat limit
+    // misses all 32 training seeds (so candidates enter the archive) but triggers during the
+    // 256-round holdout pass -> holdout rejects every finalist, ranked stays empty (never falls
+    // back to unverified training archive), and holdout rejections are recorded.
+    let mut rare_ge: Value =
+        serde_json::from_str(include_str!("fixtures/free-spins-v5.json")).unwrap();
+    rare_ge["evaluatorVersion"] = json!(7);
+    rare_ge.as_object_mut().unwrap().remove("freeSpins");
+    rare_ge["winRules"]["rules"]
+        .as_array_mut()
+        .unwrap()
+        .truncate(1);
+    let mut reel0 = vec![json!("a"); 99];
+    reel0.push(json!("star"));
+    rare_ge["modes"][0]["strips"] = json!([reel0, ["a"], ["a"], ["a"], ["a"]]);
+    rare_ge["modes"][0]["lines"] = json!([{"id": "middle", "rows": [1, 1, 1, 1, 1]}]);
+    rare_ge["modes"][0]["awards"] = json!([
+        {"symbolId": "a", "count": 3, "amount": ["1"], "quantize": "exact"}
+    ]);
+    rare_ge["winRules"]["rules"][0] = json!({
+        "id": "star-scatter",
+        "kind": "scatter",
+        "direction": "left-to-right",
+        "minimum": 1,
+        "priority": 1,
+        "exclusive": false,
+        "overlap": true,
+        "within": "highest",
+        "symbols": ["star"],
+        "awards": [{"count": 1, "amount": "1000000"}]
+    });
+    rare_ge["gridEffects"] = json!({
+        "repeat": "cascade",
+        "limit": 1,
+        "refill": [["star", 1]],
+        "actions": []
+    });
+    let rare_snapshot = resolve_lines(&rare_ge.to_string()).unwrap();
+    // Pick a deterministic seed where 32 training seeds have 0 unclassified rounds and 256 holdout
+    // seeds have >= 1 unclassified round.
+    let rare_seed = (0_u8..=255)
+        .map(|b| [b; 32])
+        .find(|&seed| {
+            let train = derive_seeds(b"emotiona-ga-train-v2", seed, 32);
+            let holdout = derive_seeds(b"emotiona-ga-holdout-v2", seed, 256);
+            let (tm, _, _) =
+                measure_seeds_fast(&rare_snapshot, &train, Amount(50_000_000)).unwrap();
+            let (hm, _, _) =
+                measure_seeds_fast(&rare_snapshot, &holdout, Amount(50_000_000)).unwrap();
+            tm.unclassified == 0 && hm.unclassified > 0
+        })
+        .expect("deterministic seed with clean training and unclassified holdout");
+
+    let rare_settings = GeneticSettings {
+        config: GeneticConfig {
+            preset: GeneticPreset::Custom,
+            generations: 2,
+            population_size: 4,
+            training_rounds: 32,
+            holdout_rounds: 256,
+            holdout_top_k: 2,
+            elitism_count: None,
+            tournament_size: None,
+            crossover_rate_ppm: None,
+            mutation_rate_ppm: None,
+        },
+        max_seconds: None,
+        sample_seed: rare_seed,
+        cap: Amount(50_000_000),
+        target_rtp: Some(Amount(960_000)),
+        target_hit_ppm: None,
+        priority: PriorityWeights::prioritize_rtp(),
+        awards: vec![AwardBounds {
+            symbol_id: "a".into(),
+            count: 3,
+            min: Amount(500_000),
+            max: Amount(2_000_000),
+            increment: Amount(500_000),
+        }],
+        counts: Vec::new(),
+        ties: Vec::new(),
+        award_order: Vec::new(),
+        stop_locks: Vec::new(),
+        count_locks: Vec::new(),
+        base_weights: None,
+        feature_weights: None,
+        strip_arrangements: Vec::new(),
+        mirror_feature_source: None,
+        constraints: Default::default(),
+    };
+    let rare_search = GeneticSearch::new(&rare_snapshot, &rare_settings).unwrap();
+    assert_eq!(rare_search.holdout_steps(), 1);
+    let rare_state = rare_search.run_all();
+    assert!(
+        !rare_state.generations.is_empty() && rare_state.generations[0].best_metrics.is_some(),
+        "training passed cleanly so archive was populated"
+    );
+    let rare_report = rare_search.report(&rare_state, None, false);
+    assert!(!rare_report.holdout_verified);
+    assert!(
+        rare_report.ranked.is_empty(),
+        "must never fall back to unverified training candidates when holdout rejects all finalists"
+    );
+    assert_eq!(rare_report.baseline_metrics.as_ref().unwrap().rounds, 32);
+    let rare_bh = rare_report.baseline_holdout_metrics.as_ref().unwrap();
+    assert_eq!(rare_bh.rounds, 256);
+    assert!(rare_bh.unclassified > 0);
+    assert!(
+        rare_report
+            .rejections
+            .get(&Rejection::IncompleteNaturalEvidence)
+            .copied()
+            .unwrap_or(0)
+            >= 1
+    );
+
+    // Part C (H2 + L1): All-unclassified Free Spins baseline WITH adjustable reel counts so
+    // holdout runs and Gen 0 has empty best_metrics while preserving baseline diagnostics.
+    let mut fs_bad: Value =
+        serde_json::from_str(include_str!("fixtures/free-spins-v5.json")).unwrap();
+    fs_bad["modes"][0]["strips"] =
+        json!([["star", "star"], ["star"], ["star"], ["star"], ["star"]]);
+    fs_bad["modes"][1]["strips"] = json!([["star"], ["star"], ["star"], ["star"], ["star"]]);
+    fs_bad["freeSpins"]["entryThreshold"] = json!(1);
+    fs_bad["freeSpins"]["retriggerThreshold"] = json!(1);
+    fs_bad["freeSpins"]["initialSpins"] = json!(10);
+    fs_bad["freeSpins"]["retriggerSpins"] = json!(10);
+    let fs_bad_snapshot = resolve_lines(&fs_bad.to_string()).unwrap();
+    let fs_bad_settings = GeneticSettings {
+        config: GeneticConfig {
+            preset: GeneticPreset::Custom,
+            generations: 2,
+            population_size: 4,
+            training_rounds: 32,
+            holdout_rounds: 256,
+            holdout_top_k: 2,
+            elitism_count: None,
+            tournament_size: None,
+            crossover_rate_ppm: None,
+            mutation_rate_ppm: None,
+        },
+        max_seconds: None,
+        sample_seed: [3; 32],
+        cap: Amount(1_000_000_000_000),
+        target_rtp: Some(Amount(960_000)),
+        target_hit_ppm: None,
+        priority: PriorityWeights::prioritize_rtp(),
+        awards: Vec::new(),
+        counts: vec![
+            CountBounds {
+                reel: 0,
+                symbol_id: "a".into(),
+                min: 0,
+                max: 2,
+            },
+            CountBounds {
+                reel: 0,
+                symbol_id: "star".into(),
+                min: 0,
+                max: 2,
+            },
+        ],
+        ties: Vec::new(),
+        award_order: Vec::new(),
+        stop_locks: Vec::new(),
+        count_locks: Vec::new(),
+        base_weights: None,
+        feature_weights: None,
+        strip_arrangements: Vec::new(),
+        mirror_feature_source: None,
+        constraints: Default::default(),
+    };
+    let fs_bad_search = GeneticSearch::new(&fs_bad_snapshot, &fs_bad_settings).unwrap();
+    assert_eq!(fs_bad_search.holdout_steps(), 1);
+    let fs_bad_report = fs_bad_search.report(&fs_bad_search.run_all(), None, false);
+    assert_eq!(
+        fs_bad_report
+            .baseline_training_metrics
+            .as_ref()
+            .unwrap()
+            .unclassified,
+        32
+    );
+    assert_eq!(
+        fs_bad_report
+            .baseline_training_metrics
+            .as_ref()
+            .unwrap()
+            .eligible_rounds,
+        Some(0)
+    );
+    assert_eq!(
+        fs_bad_report
+            .baseline_training_metrics
+            .as_ref()
+            .unwrap()
+            .distinct_payouts,
+        0
+    );
+    // Gen 0 had only unsafe baseline/mutants (or safe mutants found via reel-count change);
+    // verify no unsafe candidate with unclassified > 0 ever ranked.
+    for candidate in &fs_bad_report.ranked {
+        assert_eq!(candidate.training_metrics.unclassified, 0);
+        if let Some(hm) = &candidate.holdout_metrics {
+            assert_eq!(hm.unclassified, 0);
+        }
+    }
+
+    // Part D (L1 nit): Verify an all-rejected Gen 0 does NOT poison `best_loss_so_far` to 0:
+    // Use an exact classic game where Gen 0 only evaluates unsafe/rejected candidates (via
+    // PoolExclusion cap=2.0x on an all-5x baseline) and later generations discover progressively
+    // better valid awards, asserting a genuine breakthrough (`is_breakthrough == true`) fires.
+    let mut recover_json = json!({
+        "version": 1,
+        "id": "recover-breakthrough",
+        "modeId": "base",
+        "evaluatorVersion": 1,
+        "streamVersion": 1,
+        "maximumReturnPolicy": {"version": 1, "kind": "pool-exclusion"},
+        "modes": [{
+            "id": "base",
+            "symbols": ["A"],
+            "strips": [["A"], ["A"], ["A"], ["A"], ["A"]],
+            "lines": [{"id":"middle","rows":[1,1,1,1,1]}],
+            "awards": [
+                {"symbolId":"A","count":3,"amount":["1"],"quantize":"exact"},
+                {"symbolId":"A","count":4,"amount":["2"],"quantize":"exact"},
+                {"symbolId":"A","count":5,"amount":["50"],"quantize":"exact"}
+            ]
+        }]
+    });
+    let recover_snap = resolve_lines(&recover_json.to_string()).unwrap();
+    // Pick a deterministic seed where Gen 0 has best_metrics == None (all rejected) and a later
+    // generation finds a valid candidate followed by a >= 2% breakthrough improvement.
+    let recover_settings_for = |seed_byte: u8| GeneticSettings {
+        config: GeneticConfig {
+            preset: GeneticPreset::Custom,
+            generations: 16,
+            population_size: 4,
+            training_rounds: 32,
+            holdout_rounds: 256,
+            holdout_top_k: 2,
+            elitism_count: None,
+            tournament_size: None,
+            crossover_rate_ppm: None,
+            mutation_rate_ppm: None,
+        },
+        max_seconds: None,
+        sample_seed: [seed_byte; 32],
+        cap: Amount(5_000_000),
+        target_rtp: Some(Amount(1_000_000)),
+        target_hit_ppm: None,
+        priority: PriorityWeights::prioritize_rtp(),
+        awards: vec![AwardBounds {
+            symbol_id: "A".into(),
+            count: 5,
+            min: Amount(1_000_000),
+            max: Amount(50_000_000),
+            increment: Amount(250_000),
+        }],
+        counts: Vec::new(),
+        ties: Vec::new(),
+        award_order: Vec::new(),
+        stop_locks: Vec::new(),
+        count_locks: Vec::new(),
+        base_weights: None,
+        feature_weights: None,
+        strip_arrangements: Vec::new(),
+        mirror_feature_source: None,
+        constraints: Default::default(),
+    };
+    let mut saw_unpoisoned_breakthrough = false;
+    for seed_byte in 0_u8..=64 {
+        let s = recover_settings_for(seed_byte);
+        let search = GeneticSearch::new(&recover_snap, &s).unwrap();
+        let report = search.report(&search.run_all(), None, false);
+        if report.generations[0].best_metrics.is_none()
+            && report.generations.iter().skip(1).any(|g| g.is_breakthrough)
+        {
+            saw_unpoisoned_breakthrough = true;
+            break;
+        }
+    }
+    assert!(
+        saw_unpoisoned_breakthrough,
+        "an all-rejected Gen 0 must not poison best_loss_so_far and suppress later breakthroughs"
+    );
+    let _ = &mut recover_json;
+}
+
+#[test]
+fn natural_limit_allows_constraints_above_cap_and_single_eligible_round_omits_confidence() {
+    // M1: NaturalLimit accepts min_rtp, max_rtp, and required_payouts above cap, while
+    // HardStop, CappedContinuation, and PoolExclusion reject them.
+    let make = |policy: Option<&str>| {
+        let mut v = json!({
+            "version": 1,
+            "id": "natural-constraints",
+            "modeId": "base",
+            "evaluatorVersion": 1,
+            "streamVersion": 1,
+            "modes": [{
+                "id": "base",
+                "symbols": ["A", "B"],
+                "strips": [["A", "B"], ["A"], ["A"], ["A"], ["A"]],
+                "lines": [{"id":"middle","rows":[1,1,1,1,1]}],
+                "awards": [
+                    {"symbolId":"A","count":3,"amount":["2"],"quantize":"exact"},
+                    {"symbolId":"A","count":4,"amount":["3"],"quantize":"exact"},
+                    {"symbolId":"A","count":5,"amount":["5"],"quantize":"exact"}
+                ]
+            }]
+        });
+        if let Some(kind) = policy {
+            v["maximumReturnPolicy"] = json!({"version": 1, "kind": kind});
+        }
+        resolve_lines(&v.to_string()).unwrap()
+    };
+
+    let settings = GeneticSettings {
+        config: GeneticConfig::quick(),
+        max_seconds: None,
+        sample_seed: [4; 32],
+        cap: Amount(2_000_000),
+        target_rtp: Some(Amount(2_500_000)),
+        target_hit_ppm: None,
+        priority: PriorityWeights::prioritize_rtp(),
+        awards: Vec::new(),
+        counts: Vec::new(),
+        ties: Vec::new(),
+        award_order: Vec::new(),
+        stop_locks: Vec::new(),
+        count_locks: Vec::new(),
+        base_weights: None,
+        feature_weights: None,
+        strip_arrangements: Vec::new(),
+        mirror_feature_source: None,
+        constraints: Constraints {
+            min_rtp: Some(Amount(2_100_000)),
+            max_rtp: Some(Amount(2_600_000)),
+            min_hit_ppm: None,
+            max_hit_ppm: None,
+            required_payouts: vec![Amount(5_000_000)],
+        },
+    };
+
+    let nl = make(Some("natural-limit"));
+    let nl_search = GeneticSearch::new(&nl, &settings).expect("NaturalLimit accepts bounds > cap");
+    let nl_report = nl_search.report(&nl_search.run_all(), None, false);
+    assert_eq!(nl_report.ranked.len(), 1);
+    assert_eq!(nl_report.ranked[0].training_metrics.total_units, 5_000_000);
+
+    for other in [None, Some("capped-continuation"), Some("pool-exclusion")] {
+        let snap = make(other);
+        assert!(
+            GeneticSearch::new(&snap, &settings).is_none(),
+            "policy {other:?} must reject constraints above cap"
+        );
+    }
+
+    // L2: PoolExclusion with exactly 1 eligible round omits HoldoutConfidence instead of
+    // returning a fake zero-width interval.
+    let pe = make(Some("pool-exclusion"));
+    let seeds = derive_seeds(b"single-eligible", [1; 32], 32);
+    // Find 2 seeds: one yielding "A" (excluded at cap 2.0x) and one yielding "B" (eligible 0.0x).
+    let mut excluded_seed = None;
+    let mut eligible_seed = None;
+    for &seed in &seeds {
+        let (m, _, _) = measure_seeds_fast(&pe, &[seed], Amount(2_000_000)).unwrap();
+        if m.excluded == 1 && excluded_seed.is_none() {
+            excluded_seed = Some(seed);
+        } else if m.eligible_rounds == Some(1) && eligible_seed.is_none() {
+            eligible_seed = Some(seed);
+        }
+    }
+    let pair = [excluded_seed.unwrap(), eligible_seed.unwrap()];
+    let (m1, conf1, _) = measure_seeds_fast(&pe, &pair, Amount(2_000_000)).unwrap();
+    assert_eq!(m1.rounds, 2);
+    assert_eq!(m1.eligible_rounds, Some(1));
+    assert_eq!(m1.excluded, 1);
+    assert!(conf1.is_none());
+
+    let triple = [
+        excluded_seed.unwrap(),
+        eligible_seed.unwrap(),
+        eligible_seed.unwrap(),
+    ];
+    let (m2, conf2, _) = measure_seeds_fast(&pe, &triple, Amount(2_000_000)).unwrap();
+    assert_eq!(m2.eligible_rounds, Some(2));
+    assert!(conf2.is_some());
 }

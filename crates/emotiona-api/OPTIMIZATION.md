@@ -100,8 +100,42 @@ deterministic multi-gene Genetic Algorithm with independent holdout verification
   (cyclic base reel counts), `baseWeights` (independent base cell weights),
   `featureWeights` (Free Spins independent cell weights), and `stripArrangements`
   (cyclic strip arrangement/length mutations, mutually exclusive with `counts` on
-  the same reel). The Gene × Evaluator support matrix is enforced deterministically
-  and `MaximumReturnPolicy` drafts remain blocked.
+  the same reel). The Gene × Evaluator support matrix is enforced deterministically.
+- **Maximum Return policies and unclassified attempts:** `lines-optimizer-v2`
+  supports all four `MaximumReturnPolicy` modes while preserving full backward
+  compatibility for `lines-optimizer-v1` (which remains Hard-Stop only):
+  - `HardStop` (default when `maximumReturnPolicy` is omitted): stops immediately
+    at `cap`; additive policy telemetry fields are omitted on clean runs.
+  - `CappedContinuation`: plays every spin to completion, credits `min(raw, cap)`,
+    and records `eligibleRounds`, `clipped`, `overLimit`, and `maxPayout`
+    (uncapped raw maximum across all completed rounds).
+  - `NaturalLimit`: scores exact uncapped `u128` totals (`totalUnits`), allows
+    `constraints.minRtp`, `constraints.maxRtp`, and `constraints.requiredPayouts`
+    above `cap` (up to `u64::MAX`), and records `eligibleRounds`, `overLimit`,
+    and `maxPayout`.
+  - `PoolExclusion`: scores RTP, hit rate, distinct payouts, loss, and holdout
+    confidence intervals strictly over pool-eligible rounds (`eligibleRounds`),
+    records `excluded`, `overLimit`, and `maxPayout` (raw maximum across all
+    completed rounds, including excluded rounds), and rejects any trial with
+    `eligibleRounds == 0` as `incomplete-natural-evidence`.
+  - Unclassified attempts (`StepLimit` in Free Spins / Grid Effects, and
+    `GridRepeatLimit` in Grid Effects) are counted in `unclassified` (with
+    `eligibleRounds` emitted whenever `unclassified > 0` or a non-default policy
+    is active); any trial (including holdout finalists) with `unclassified > 0`
+    is rejected as `incomplete-natural-evidence` so unsafe configurations never
+    rank or appear as `generations[].bestMetrics`, while baseline diagnostics
+    retain exact `unclassified` / `excluded` counts.
+  - Holdout verification & rejections: `report.rejections` accumulates both
+    training-generation and holdout-stage rejections (so totals may exceed the
+    sum of per-generation `rejections`). When holdout executes and no finalist
+    verifies, `holdoutVerified` is `false`, `ranked` is empty (never falling
+    back to unverified training candidates), `baselineMetrics` remains on the
+    training bank, and `baselineHoldoutMetrics` carries the holdout-bank
+    baseline diagnostics. `holdoutConfidence` is omitted whenever fewer than 2
+    eligible holdout rounds are observed.
+  - Additive serde-default fields on `Metrics` (`eligibleRounds`, `clipped`,
+    `overLimit`, `excluded`, `unclassified`, `maxPayout`) and `GeneticReport`
+    (`maximumReturnPolicy`, `baselineHoldoutMetrics`) are omitted when unused.
 - **Configuration & steps:** Supply `config` (`preset`: `quick`, `standard`,
   `deep`, or `custom`; `generations` `1–64`, `populationSize` `4–64`,
   `trainingRounds` `32–4,096`, `holdoutRounds` `256–32,768`, `holdoutTopK`
