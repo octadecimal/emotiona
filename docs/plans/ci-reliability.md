@@ -47,8 +47,10 @@ This plan coordinates cleanly with active `frontend-rust-isolation` and `saved-g
 
 ### Slice 1: Vitest environment split, timeout resilience, and async leak cleanup
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/331 (d04d501ac5a82e9e4707e2eaae32576bc9765682) on Dec 18, 2026.
 
 **Outcome** All 55 DOM-free `.test.ts` Studio unit tests run in Node without spawning `jsdom`, long integration tests no longer hit spurious 5-second CPU timeouts, and `studio:test` runs with zero `not wrapped in act(...)` or suspended-in-`act` warnings even when full console output is enabled.
 
@@ -74,8 +76,10 @@ The slice covers:
 
 ### Slice 2: Deterministic Vite dev prebundling, race-free tour E2E, and shared CTA helpers
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/331 (d04d501ac5a82e9e4707e2eaae32576bc9765682) on Dec 18, 2026.
 
 **Outcome** Vite's E2E dev server prebundles Studio's runtime dependencies up front (preventing mid-test optimization reloads while keeping all 8 dev-fixture E2E specs green), Quick Tour E2E separates deterministic step-by-step navigation from live autoplay verification across both `desktop` and `narrow-phone`, and high-churn Welcome/Tour launch controls are centralized in shared test helpers while retaining exact copy unit and E2E coverage.
 
