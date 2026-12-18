@@ -1,5 +1,6 @@
 use crate::{
     Amount, Definition,
+    composed::{GridDimensions, HeldCell, HoldScope},
     independent::CellDraws,
     lines::reveal_step,
     require,
@@ -9,7 +10,7 @@ use crate::{
         play_round_with_event_budget,
     },
     stream::Seed,
-    win_rules::WinRules,
+    win_rules::{Layout, WinRules},
 };
 use serde::{Deserialize, Serialize};
 use std::{cell::RefCell, num::NonZeroU32};
@@ -24,34 +25,38 @@ type Position = [usize; 2];
 type Grid = [[Option<String>; 3]; 5];
 type Mask = [[bool; 3]; 5];
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Config {
-    repeat: Repeat,
-    limit: u8,
-    refill: Vec<(String, u32)>,
-    actions: Vec<Action>,
+pub struct Config {
+    pub(crate) repeat: Repeat,
+    pub(crate) limit: u8,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) refill: Vec<(String, u32)>,
+    pub(crate) actions: Vec<Action>,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
-enum Repeat {
+pub(crate) enum Repeat {
+    None,
     Cascade,
     Respin,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Action {
-    id: String,
-    kind: ActionKind,
-    select: Selection,
+pub(crate) struct Action {
+    pub(crate) id: String,
+    pub(crate) kind: ActionKind,
+    pub(crate) select: Selection,
     #[serde(
         default,
         deserialize_with = "coin_values",
         skip_serializing_if = "Option::is_none"
     )]
-    values: Option<Vec<(Amount, u32)>>,
+    pub(crate) values: Option<Vec<(Amount, u32)>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) scope: Option<HoldScope>,
 }
 
 fn coin_values<'de, D: serde::Deserializer<'de>>(
@@ -62,18 +67,19 @@ fn coin_values<'de, D: serde::Deserializer<'de>>(
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
-enum ActionKind {
+pub(crate) enum ActionKind {
     Mystery,
     Expand,
     Hold,
     Collect,
+    Lock,
     Remove,
     Refill,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
-enum Selection {
+pub(crate) enum Selection {
     All,
     Symbol { id: String },
     Position { column: usize, row: usize },
@@ -121,11 +127,84 @@ impl Config {
         Ok(next)
     }
 
+    pub(crate) fn actions_iter(&self) -> impl Iterator<Item = &Action> {
+        self.actions.iter()
+    }
+
+    pub(crate) fn has_lock_actions(&self) -> bool {
+        self.actions
+            .iter()
+            .any(|action| action.kind == ActionKind::Lock)
+    }
+
+    pub(crate) fn has_feature_scoped_hold(&self) -> bool {
+        self.actions.iter().any(|action| {
+            action.kind == ActionKind::Hold && action.scope == Some(HoldScope::Feature)
+        })
+    }
+
+    pub(crate) fn cascade_limit(&self) -> u8 {
+        if self.repeat == Repeat::Cascade {
+            self.limit
+        } else {
+            0
+        }
+    }
+
+    pub(crate) fn can_remove_trigger_symbol(
+        &self,
+        symbol_id: &str,
+        layout: Option<&Layout>,
+    ) -> bool {
+        self.actions.iter().any(|action| {
+            matches!(action.kind, ActionKind::Collect | ActionKind::Remove)
+                && match &action.select {
+                    Selection::All | Selection::Random => true,
+                    Selection::Symbol { id } => id == symbol_id,
+                    Selection::Position { column, row } => {
+                        layout.is_none_or(|l| l.is_active([*column, *row]))
+                    }
+                }
+        })
+    }
+
+    pub(crate) fn check_coin_overflow(
+        &self,
+        active_cells: usize,
+        max_coin_mult: u32,
+    ) -> Result<(), &'static str> {
+        let cells = active_cells as u128;
+        let mult = u128::from(max_coin_mult);
+        for action in &self.actions {
+            if let Some(values) = &action.values {
+                for (amount, _) in values {
+                    let scaled = u128::from(amount.0)
+                        .checked_mul(cells)
+                        .and_then(|v| v.checked_mul(mult))
+                        .ok_or("Coin award can exceed the exact payout limit")?;
+                    require(
+                        scaled <= u128::from(u64::MAX),
+                        "Coin award can exceed the exact payout limit",
+                    )?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn normalize(
         &mut self,
         definition: &Definition,
         rules: &WinRules,
     ) -> Result<(), &'static str> {
+        require(
+            self.repeat != Repeat::None,
+            "Evaluator 7 requires cascade or respin repeat",
+        )?;
+        require(
+            !self.has_lock_actions() && self.actions.iter().all(|a| a.scope.is_none()),
+            "Evaluator 7 does not support lock actions or hold scopes",
+        )?;
         require(
             (1..=MAX_REPEATS).contains(&self.limit),
             "invalid grid repeat limit",
@@ -144,7 +223,10 @@ impl Config {
         for action in &mut self.actions {
             require(
                 valid_id(&action.id)
-                    && !matches!(action.id.as_str(), "cascade" | "respin" | "forced-grid")
+                    && !matches!(
+                        action.id.as_str(),
+                        "cascade" | "respin" | "forced-grid" | "carry-lock"
+                    )
                     && ids.insert(action.id.as_str()),
                 "invalid or duplicate grid action ID",
             )?;
@@ -184,6 +266,92 @@ impl Config {
         }
         Ok(())
     }
+
+    pub(crate) fn normalize_for_v8(
+        &mut self,
+        symbols: &[String],
+        dimensions: GridDimensions,
+        layout: Option<&Layout>,
+    ) -> Result<(), &'static str> {
+        match self.repeat {
+            Repeat::None => require(self.limit == 0, "repeat 'none' requires limit 0")?,
+            Repeat::Cascade | Repeat::Respin => require(
+                (1..=MAX_REPEATS).contains(&self.limit),
+                "invalid grid repeat limit",
+            )?,
+        }
+        require(self.actions.len() <= MAX_ACTIONS, "too many grid actions")?;
+        let needs_refill = self.repeat != Repeat::None
+            || self
+                .actions
+                .iter()
+                .any(|action| matches!(action.kind, ActionKind::Mystery | ActionKind::Refill));
+        if needs_refill {
+            require(
+                self.refill.len() <= symbols.len()
+                    && self.refill.iter().all(|(id, _)| symbols.contains(id)),
+                "unknown grid refill symbol",
+            )?;
+            normalize_weights(&mut self.refill)?;
+        } else {
+            require(
+                self.refill.is_empty(),
+                "unused grid refill weights must be omitted when repeat is none",
+            )?;
+        }
+        let mut ids = std::collections::HashSet::new();
+        for action in &mut self.actions {
+            require(
+                valid_id(&action.id)
+                    && !matches!(
+                        action.id.as_str(),
+                        "cascade" | "respin" | "forced-grid" | "carry-lock"
+                    )
+                    && ids.insert(action.id.as_str()),
+                "invalid or duplicate grid action ID",
+            )?;
+            if action.kind != ActionKind::Hold {
+                require(
+                    action.scope.is_none(),
+                    "hold scope is allowed only on hold actions",
+                )?;
+            } else if action.scope == Some(HoldScope::Spin) {
+                action.scope = None;
+            }
+            match &action.select {
+                Selection::Symbol { id } => require(
+                    symbols.contains(id) && !matches!(action.kind, ActionKind::Refill),
+                    "invalid grid action symbol",
+                )?,
+                Selection::Position { column, row } => {
+                    require(
+                        *column < dimensions.reels
+                            && *row < dimensions.rows
+                            && layout.is_none_or(|l| l.is_active([*column, *row])),
+                        "invalid grid position",
+                    )?;
+                }
+                _ => (),
+            }
+            match (action.kind, &mut action.values) {
+                (ActionKind::Collect | ActionKind::Lock, Some(values)) => {
+                    require(
+                        values.len() <= 8
+                            && values
+                                .iter()
+                                .all(|(amount, _)| (1..=MAX_COIN).contains(&amount.0)),
+                        "invalid weighted coin values",
+                    )?;
+                    normalize_weights(values)?;
+                }
+                (ActionKind::Collect | ActionKind::Lock, None) | (_, Some(_)) => {
+                    return Err("coin values are required only for collection and lock actions");
+                }
+                _ => (),
+            }
+        }
+        Ok(())
+    }
 }
 
 pub(crate) fn normalize_weights<T: Ord>(rows: &mut [(T, u32)]) -> Result<(), &'static str> {
@@ -215,12 +383,16 @@ pub(crate) fn normalize_weights<T: Ord>(rows: &mut [(T, u32)]) -> Result<(), &'s
 #[serde(rename_all = "camelCase")]
 pub struct Transformation {
     pub(crate) action: String,
-    operation: &'static str,
-    before: Grid,
-    pub(crate) after: Grid,
+    pub(crate) operation: &'static str,
+    pub(crate) before: Vec<Vec<Option<String>>>,
+    pub(crate) after: Vec<Vec<Option<String>>>,
     pub(crate) positions: Vec<Position>,
-    held: Vec<Position>,
-    draw_sequences: Vec<usize>,
+    pub(crate) held: Vec<Position>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) held_cells: Vec<HeldCell>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) locked_values: Vec<(Position, Amount)>,
+    pub(crate) draw_sequences: Vec<usize>,
     pub(crate) collected: Amount,
 }
 
@@ -380,12 +552,18 @@ impl<'a> GridRound<'a> {
                     }
                     let columns = match &context.events()[sequence - 1].payload {
                         Payload::GridRevealed { columns, .. }
-                        | Payload::CellsRevealed { columns } => columns,
+                        | Payload::CellsRevealed { columns, .. } => columns,
                         _ => return Err("missing starting grid"),
                     };
-                    state.grid = columns
-                        .each_ref()
-                        .map(|column| column.each_ref().map(|id| Some(id.clone())));
+                    state.grid = std::array::from_fn(|column| {
+                        std::array::from_fn(|row| {
+                            columns
+                                .get(column)
+                                .and_then(|col| col.get(row))
+                                .cloned()
+                                .flatten()
+                        })
+                    });
                     if let Some(symbol) = self.forced {
                         state.stage = Stage::Work(Work {
                             operation: Operation::Forced(symbol),
@@ -506,10 +684,15 @@ impl<'a> GridRound<'a> {
                     return Ok(Effect::TransformGrid(Box::new(Transformation {
                         action: id.to_owned(),
                         operation: name,
-                        before,
-                        after: state.grid.clone(),
+                        before: before
+                            .into_iter()
+                            .map(|col| col.into_iter().collect())
+                            .collect(),
+                        after: state.grid.iter().map(|col| col.to_vec()).collect(),
                         positions: changed,
                         held,
+                        held_cells: Vec::new(),
+                        locked_values: Vec::new(),
                         draw_sequences: work.drawn,
                         collected,
                     })));
@@ -563,6 +746,7 @@ impl<'a> GridRound<'a> {
                     }
                     let repeat = self.config.repeat;
                     let selected = match repeat {
+                        Repeat::None => Vec::new(),
                         Repeat::Cascade => {
                             let mut remove = [[false; 3]; 5];
                             for winner in candidates.iter().filter(|win| win.accepted()) {
@@ -643,6 +827,9 @@ impl<'a> Work<'a> {
                 }
                 ("forced-grid", "forced-grid")
             }
+            Operation::Repeat(Repeat::None) => {
+                unreachable!("Repeat::None never schedules a repeat work step")
+            }
             Operation::Repeat(Repeat::Respin) => {
                 draws.clone_from(&self.positions);
                 ("respin", "respin")
@@ -682,7 +869,7 @@ impl<'a> Work<'a> {
                         }
                         "remove"
                     }
-                    ActionKind::Collect => "collect",
+                    ActionKind::Collect | ActionKind::Lock => "collect",
                     ActionKind::Expand => {
                         for (column, cells) in after.iter_mut().enumerate() {
                             if let Some(&[_, row]) =

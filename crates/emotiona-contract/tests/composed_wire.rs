@@ -1,0 +1,1020 @@
+use emotiona_contract::{
+    composed::{
+        COMPOSED_MATH_TAG, EVALUATOR_VERSION as COMPOSED_VERSION, GridDimensions, MAX_STEPS_V8,
+    },
+    lines::enumerate_round_awards,
+    resolution::{read_canonical_lines, resolve_lines},
+    win_rules::{Candidate, total},
+};
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+
+fn base_win_rules() -> Value {
+    json!({
+        "between": "sum",
+        "stack": "highest",
+        "wilds": [],
+        "multipliers": [],
+        "rules": [{
+            "id": "paylines",
+            "kind": "line",
+            "direction": "left-to-right",
+            "minimum": 3,
+            "priority": 10,
+            "exclusive": false,
+            "overlap": true,
+            "within": "highest-per-path",
+            "symbols": [],
+            "awards": []
+        }]
+    })
+}
+
+fn composed_5x3_draft() -> Value {
+    json!({
+        "version": 1,
+        "evaluatorVersion": COMPOSED_VERSION,
+        "streamVersion": 1,
+        "id": "composed-demo",
+        "modeId": "base",
+        "dimensions": { "reels": 5, "rows": 3 },
+        "modes": [
+            {
+                "id": "base",
+                "symbols": ["a", "b", "coin", "star"],
+                "strips": [
+                    ["a", "b", "coin", "star"],
+                    ["a", "b", "coin", "star"],
+                    ["a", "b", "coin", "star"],
+                    ["a", "b", "coin", "star"],
+                    ["a", "b", "coin", "star"]
+                ],
+                "lines": [
+                    { "id": "mid", "rows": [1, 1, 1, 1, 1] },
+                    { "id": "top", "rows": [0, 0, 0, 0, 0] }
+                ],
+                "awards": [
+                    { "symbolId": "a", "count": 3, "amount": ["1"], "quantize": "exact" },
+                    { "symbolId": "b", "count": 3, "amount": ["2"], "quantize": "exact" }
+                ],
+                "winRules": base_win_rules(),
+                "gridEffects": {
+                    "repeat": "cascade",
+                    "limit": 3,
+                    "refill": [["a", 4], ["b", 3], ["coin", 2], ["star", 1]],
+                    "actions": [
+                        { "id": "spin-hold", "kind": "hold", "select": { "kind": "symbol", "id": "star" }, "scope": "spin" }
+                    ]
+                }
+            },
+            {
+                "id": "free-spins",
+                "parent": "base",
+                "strips": [
+                    ["a", "a", "star"],
+                    ["a", "a", "star"],
+                    ["a", "a", "star"],
+                    ["a", "b", "star"],
+                    ["a", "b", "star"]
+                ],
+                "awards": [
+                    { "symbolId": "a", "count": 3, "amount": ["2"], "quantize": "exact" },
+                    { "symbolId": "b", "count": 3, "amount": ["4"], "quantize": "exact" }
+                ],
+                "gridEffects": null
+            },
+            {
+                "id": "hold-spin",
+                "parent": "base",
+                "independentWeights": [["a", 7], ["coin", 3]],
+                "lines": [
+                    { "id": "mid", "rows": [1, 1, 1, 1, 1] },
+                    { "id": "top", "rows": [0, 0, 0, 0, 0] }
+                ],
+                "winRules": base_win_rules(),
+                "gridEffects": {
+                    "repeat": "none",
+                    "limit": 0,
+                    "actions": [
+                        {
+                            "id": "lock-coins",
+                            "kind": "lock",
+                            "select": { "kind": "symbol", "id": "coin" },
+                            "values": [["1000000", 3], ["5000000", 1]]
+                        }
+                    ]
+                }
+            }
+        ],
+        "features": [
+            {
+                "modeId": "free-spins",
+                "priority": 100,
+                "trigger": {
+                    "symbolId": "star",
+                    "from": ["base"],
+                    "entryThreshold": 3,
+                    "timing": "settled"
+                },
+                "behavior": {
+                    "kind": "additive",
+                    "initialSpins": 8,
+                    "retriggerThreshold": 3,
+                    "retriggerSpins": 4,
+                    "multiplier": {
+                        "initial": 1,
+                        "increment": 1,
+                        "stepOn": "spin",
+                        "resetPerSpin": false,
+                        "multiplyCoins": false
+                    }
+                }
+            },
+            {
+                "modeId": "hold-spin",
+                "priority": 50,
+                "trigger": {
+                    "symbolId": "coin",
+                    "from": ["base"],
+                    "entryThreshold": 6,
+                    "timing": "settled"
+                },
+                "behavior": {
+                    "kind": "reset",
+                    "initialSpins": 3,
+                    "carryTriggerHolds": true,
+                    "fullGridBonus": "50000000",
+                    "multiplier": {
+                        "initial": 1,
+                        "increment": 0,
+                        "stepOn": "spin",
+                        "resetPerSpin": false,
+                        "multiplyCoins": true
+                    }
+                }
+            }
+        ],
+        "maximumReturnPolicy": { "version": 1, "kind": "capped-continuation" }
+    })
+}
+
+fn composed_6x4_ways_draft() -> Value {
+    json!({
+        "version": 1,
+        "evaluatorVersion": COMPOSED_VERSION,
+        "streamVersion": 1,
+        "id": "composed-6x4",
+        "modeId": "base",
+        "dimensions": { "reels": 6, "rows": 4 },
+        "layout": { "heights": [4, 4, 4, 4, 4, 4], "inactive": [[0, 3], [5, 0]] },
+        "modes": [
+            {
+                "id": "base",
+                "symbols": ["a", "b", "sc", "w"],
+                "strips": [
+                    ["a", "b", "sc", "w"],
+                    ["a", "b", "sc", "w"],
+                    ["a", "b", "sc", "w"],
+                    ["a", "b", "sc", "w"],
+                    ["a", "b", "sc", "w"],
+                    ["a", "b", "sc", "w"]
+                ],
+                "lines": [],
+                "awards": [],
+                "winRules": {
+                    "between": "sum",
+                    "stack": "product",
+                    "wilds": [{ "symbolId": "w", "excludes": ["sc"], "ownPay": false }],
+                    "multipliers": [{ "symbolId": "w", "factor": 2, "scope": "substitution" }],
+                    "rules": [
+                        {
+                            "id": "ways-6x4",
+                            "kind": "ways",
+                            "direction": "left-to-right",
+                            "minimum": 3,
+                            "priority": 20,
+                            "exclusive": false,
+                            "overlap": true,
+                            "within": "sum",
+                            "symbols": ["a", "b"],
+                            "awards": [
+                                { "count": 3, "amount": "500000" },
+                                { "count": 6, "amount": "2000000" }
+                            ]
+                        },
+                        {
+                            "id": "clusters",
+                            "kind": "cluster",
+                            "direction": "left-to-right",
+                            "minimum": 5,
+                            "priority": 10,
+                            "exclusive": false,
+                            "overlap": true,
+                            "within": "highest-per-path",
+                            "symbols": ["b"],
+                            "adjacency": "orthogonal",
+                            "awards": [
+                                { "count": 5, "amount": "1500000" }
+                            ]
+                        }
+                    ]
+                }
+            },
+            {
+                "id": "bonus",
+                "parent": "base",
+                "independentWeights": [["a", 4], ["b", 4], ["sc", 1], ["w", 1]]
+            }
+        ],
+        "features": [
+            {
+                "modeId": "bonus",
+                "priority": 10,
+                "trigger": {
+                    "symbolId": "sc",
+                    "from": ["base"],
+                    "entryThreshold": 3,
+                    "timing": "initial"
+                },
+                "behavior": {
+                    "kind": "additive",
+                    "initialSpins": 6,
+                    "retriggerThreshold": 3,
+                    "retriggerSpins": 3,
+                    "multiplier": {
+                        "initial": 2,
+                        "increment": 1,
+                        "stepOn": "cascade",
+                        "resetPerSpin": true,
+                        "multiplyCoins": false
+                    }
+                }
+            }
+        ]
+    })
+}
+
+fn evaluate_v6_vs_v8(
+    win_rules_json: Value,
+    symbols: &[&str],
+    lines: Vec<Value>,
+    awards: Vec<Value>,
+    grid: &[[&str; 3]; 5],
+) -> (Vec<Candidate>, Vec<Candidate>) {
+    let strips: Vec<Vec<&str>> = (0..5).map(|_| symbols.to_vec()).collect();
+
+    // v6 (topology) draft: attach default 5x3 layout inside winRules so v6 evaluates it.
+    let mut v6_wr = win_rules_json.clone();
+    v6_wr.as_object_mut().unwrap().insert(
+        "layout".to_owned(),
+        json!({ "heights": [3, 3, 3, 3, 3], "inactive": [] }),
+    );
+    let v6_draft = json!({
+        "version": 1,
+        "evaluatorVersion": 6,
+        "streamVersion": 1,
+        "id": "parity-v6",
+        "modeId": "base",
+        "modes": [{
+            "id": "base",
+            "symbols": symbols,
+            "strips": strips,
+            "lines": lines,
+            "awards": awards
+        }],
+        "winRules": v6_wr
+    });
+    let v6_resolved = resolve_lines(&v6_draft.to_string()).expect("v6 draft must resolve");
+    let v6_cands = v6_resolved
+        .win_rules()
+        .expect("v6 win rules")
+        .evaluate(&v6_resolved.snapshot().definition, grid);
+
+    // v8 (composed) draft: no layout inside winRules.
+    let v8_draft = json!({
+        "version": 1,
+        "evaluatorVersion": COMPOSED_VERSION,
+        "streamVersion": 1,
+        "id": "parity-v8",
+        "modeId": "base",
+        "dimensions": { "reels": 5, "rows": 3 },
+        "modes": [{
+            "id": "base",
+            "symbols": symbols,
+            "strips": strips,
+            "lines": lines,
+            "awards": awards,
+            "winRules": win_rules_json
+        }]
+    });
+    let v8_resolved = resolve_lines(&v8_draft.to_string()).expect("v8 draft must resolve");
+    let composed = v8_resolved.composed().expect("v8 composed");
+    let dyn_grid: Vec<Vec<Option<&str>>> = grid
+        .iter()
+        .map(|col| col.iter().map(|&s| Some(s)).collect())
+        .collect();
+    let v8_cands = composed.base.win_rules.evaluate_composed(
+        &composed.base.lines,
+        &composed.base.awards,
+        composed.dimensions,
+        composed.layout.as_ref(),
+        &dyn_grid,
+    );
+
+    (v6_cands, v8_cands)
+}
+
+fn accepted_cells(candidates: &[Candidate]) -> BTreeSet<[usize; 2]> {
+    candidates
+        .iter()
+        .filter(|c| c.accepted())
+        .flat_map(|c| c.positions.iter().copied())
+        .collect()
+}
+
+#[test]
+fn v8_resolution_round_trips_canonical_math_and_elides_equal_to_base_overrides() {
+    let draft = composed_5x3_draft();
+    let resolved = resolve_lines(&draft.to_string()).expect("v8 draft should resolve");
+    assert_eq!(resolved.snapshot().evaluator_version, COMPOSED_VERSION);
+    assert!(resolved.is_multi_spin());
+    assert_eq!(resolved.default_step_limit(), MAX_STEPS_V8);
+    assert!(
+        enumerate_round_awards(&resolved, None, 1_000_000).is_err(),
+        "v8 multi-spin snapshot must never fall through to single-spin exact enumeration"
+    );
+
+    // Canonical math is wrapped by maximum-return tag and elides equal-to-base sections.
+    let parsed: Value = serde_json::from_slice(resolved.canonical_math()).unwrap();
+    assert_eq!(parsed[0], "emotiona-maximum-return-math");
+    let inner = &parsed[1];
+    assert_eq!(inner[0], COMPOSED_MATH_TAG);
+    assert_eq!(inner[1], COMPOSED_VERSION);
+    // Base spin-scoped hold canonicalizes by omitting "scope".
+    assert!(inner[5][6]["actions"][0].get("scope").is_none());
+
+    // Feature overrides: sorted by modeId: ["free-spins", ...], ["hold-spin", ...]
+    let overrides = inner[6].as_array().unwrap();
+    assert_eq!(overrides.len(), 2);
+    assert_eq!(overrides[0][0], "free-spins");
+    let fs_ov = overrides[0][1].as_object().unwrap();
+    assert!(!fs_ov.contains_key("symbols"));
+    assert!(fs_ov.contains_key("source"));
+    assert!(!fs_ov.contains_key("lines"));
+    assert!(fs_ov.contains_key("awards"));
+    assert!(!fs_ov.contains_key("winRules"));
+    assert_eq!(fs_ov.get("gridEffects"), Some(&Value::Null));
+
+    assert_eq!(overrides[1][0], "hold-spin");
+    let hs_ov = overrides[1][1].as_object().unwrap();
+    assert!(!hs_ov.contains_key("symbols"));
+    assert!(hs_ov.contains_key("source"));
+    // Identical lines and winRules in hold-spin MUST be elided!
+    assert!(!hs_ov.contains_key("lines"));
+    assert!(!hs_ov.contains_key("awards"));
+    assert!(!hs_ov.contains_key("winRules"));
+    assert!(hs_ov["gridEffects"].get("refill").is_none());
+
+    // Reopening canonical math produces byte-identical canonical_math and math_hash.
+    let reopened =
+        read_canonical_lines(resolved.canonical_math()).expect("canonical v8 math should reopen");
+    assert_eq!(reopened.canonical_math(), resolved.canonical_math());
+    assert_eq!(reopened.math_hash(), resolved.math_hash());
+    assert!(reopened.is_multi_spin());
+    assert_eq!(reopened.default_step_limit(), MAX_STEPS_V8);
+
+    // Omitting "scope": "spin" on base hold produces identical math_hash.
+    let mut draft_no_scope = draft.clone();
+    draft_no_scope["modes"][0]["gridEffects"]["actions"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("scope");
+    let resolved_no_scope =
+        resolve_lines(&draft_no_scope.to_string()).expect("omitted spin scope should resolve");
+    assert_eq!(resolved_no_scope.math_hash(), resolved.math_hash());
+}
+
+#[test]
+fn v8_canonical_reader_rejects_redundant_equal_to_base_overrides() {
+    // Use an unwrapped draft (no maximumReturnPolicy) so canonical bytes are the direct tuple.
+    let mut draft = composed_5x3_draft();
+    draft.as_object_mut().unwrap().remove("maximumReturnPolicy");
+    let resolved = resolve_lines(&draft.to_string()).unwrap();
+    let canonical: Value = serde_json::from_slice(resolved.canonical_math()).unwrap();
+    let base_tuple = &canonical[5];
+
+    // Inject redundant equal-to-base sections into free-spins override (overrides[0][1]).
+    for (field, base_idx) in [("symbols", 1usize), ("lines", 3), ("winRules", 5)] {
+        let mut tampered = canonical.clone();
+        tampered[6][0][1]
+            .as_object_mut()
+            .unwrap()
+            .insert(field.to_owned(), base_tuple[base_idx].clone());
+        let bytes = serde_json::to_vec(&tampered).unwrap();
+        assert!(
+            read_canonical_lines(&bytes).is_err(),
+            "redundant equal-to-base `{field}` override must be rejected"
+        );
+    }
+
+    // Also test redundant source, awards, and equal gridEffects object.
+    let mut tampered_awards = canonical.clone();
+    tampered_awards[6][1][1]
+        .as_object_mut()
+        .unwrap()
+        .insert("awards".to_owned(), base_tuple[4].clone());
+    assert!(read_canonical_lines(&serde_json::to_vec(&tampered_awards).unwrap()).is_err());
+
+    let mut tampered_grid = canonical.clone();
+    tampered_grid[6][0][1]
+        .as_object_mut()
+        .unwrap()
+        .insert("gridEffects".to_owned(), base_tuple[6].clone());
+    assert!(read_canonical_lines(&serde_json::to_vec(&tampered_grid).unwrap()).is_err());
+
+    // And test redundant `"gridEffects": null` when base has no gridEffects.
+    let no_grid_draft = composed_6x4_ways_draft();
+    let resolved_ng = resolve_lines(&no_grid_draft.to_string()).unwrap();
+    let mut tampered_null_grid: Value =
+        serde_json::from_slice(resolved_ng.canonical_math()).unwrap();
+    tampered_null_grid[6][0][1]
+        .as_object_mut()
+        .unwrap()
+        .insert("gridEffects".to_owned(), Value::Null);
+    assert!(read_canonical_lines(&serde_json::to_vec(&tampered_null_grid).unwrap()).is_err());
+}
+
+#[test]
+fn v8_validation_rejects_invalid_dimensions_rules_and_features() {
+    let base_draft = composed_5x3_draft();
+
+    // 1. Invalid dimensions (0x3, 9x3, 8x9) rejected; 8x8 accepted.
+    for dims in [
+        json!({ "reels": 0, "rows": 3 }),
+        json!({ "reels": 9, "rows": 3 }),
+        json!({ "reels": 8, "rows": 9 }),
+    ] {
+        let mut d = base_draft.clone();
+        d["dimensions"] = dims;
+        assert!(resolve_lines(&d.to_string()).is_err());
+    }
+
+    // 2. Mode-local winRules.layout rejected in v8.
+    let mut d = base_draft.clone();
+    d["modes"][0]["winRules"]["layout"] = json!({ "heights": [3, 3, 3, 3, 3], "inactive": [] });
+    assert!(resolve_lines(&d.to_string()).is_err());
+
+    // 3. Base mode feature-scoped hold rejected.
+    let mut d = base_draft.clone();
+    d["modes"][0]["gridEffects"]["actions"][0]["scope"] = json!("feature");
+    assert!(resolve_lines(&d.to_string()).is_err());
+
+    // 4. Base mode Lock action rejected.
+    let mut d = base_draft.clone();
+    d["modes"][0]["gridEffects"]["actions"] = json!([{
+        "id": "bad-lock",
+        "kind": "lock",
+        "select": { "kind": "symbol", "id": "coin" },
+        "values": [["1000000", 1]]
+    }]);
+    assert!(resolve_lines(&d.to_string()).is_err());
+
+    // 5. Lock action in Additive feature rejected.
+    let mut d = base_draft.clone();
+    d["modes"][1]["gridEffects"] = json!({
+        "repeat": "none",
+        "limit": 0,
+        "actions": [{
+            "id": "bad-fs-lock",
+            "kind": "lock",
+            "select": { "kind": "symbol", "id": "star" },
+            "values": [["1000000", 1]]
+        }]
+    });
+    assert!(resolve_lines(&d.to_string()).is_err());
+
+    // 6. Reset feature with 0 trigger locks, 2 trigger locks, or non-symbol lock rejected.
+    let mut d = base_draft.clone();
+    d["modes"][2]["gridEffects"] = Value::Null;
+    assert!(resolve_lines(&d.to_string()).is_err());
+
+    let mut d = base_draft.clone();
+    d["modes"][2]["gridEffects"]["actions"] = json!([
+        { "id": "l1", "kind": "lock", "select": { "kind": "symbol", "id": "coin" }, "values": [["1000000", 1]] },
+        { "id": "l2", "kind": "lock", "select": { "kind": "symbol", "id": "coin" }, "values": [["2000000", 1]] }
+    ]);
+    assert!(resolve_lines(&d.to_string()).is_err());
+
+    let mut d = base_draft.clone();
+    d["modes"][2]["gridEffects"]["actions"] = json!([
+        { "id": "l1", "kind": "lock", "select": { "kind": "all" }, "values": [["1000000", 1]] }
+    ]);
+    assert!(resolve_lines(&d.to_string()).is_err());
+
+    // 7. carryTriggerHolds + accumulated rejected.
+    let mut d = base_draft.clone();
+    d["features"][1]["trigger"]["timing"] = json!("accumulated");
+    assert!(resolve_lines(&d.to_string()).is_err());
+
+    // 8. Settled timing conflicts with collect/remove (Symbol==trigger, All, Random, active Position).
+    for sel in [
+        json!({ "kind": "symbol", "id": "star" }),
+        json!({ "kind": "all" }),
+        json!({ "kind": "random" }),
+        json!({ "kind": "position", "column": 0, "row": 0 }),
+    ] {
+        let mut d = base_draft.clone();
+        d["modes"][0]["gridEffects"]["actions"] = json!([{
+            "id": "rm",
+            "kind": "remove",
+            "select": sel
+        }]);
+        assert!(resolve_lines(&d.to_string()).is_err());
+    }
+    // Collecting a DIFFERENT symbol under settled timing IS allowed.
+    let mut d = base_draft.clone();
+    d["modes"][0]["gridEffects"]["actions"] = json!([{
+        "id": "collect-a",
+        "kind": "collect",
+        "select": { "kind": "symbol", "id": "a" },
+        "values": [["1000000", 1]]
+    }]);
+    assert!(resolve_lines(&d.to_string()).is_ok());
+
+    // 9. stepOn: "spin" with resetPerSpin: true rejected.
+    let mut d = base_draft.clone();
+    d["features"][0]["behavior"]["multiplier"]["resetPerSpin"] = json!(true);
+    assert!(resolve_lines(&d.to_string()).is_err());
+
+    // 10. Unused refill with repeat: "none" rejected.
+    let mut d = base_draft.clone();
+    d["modes"][2]["gridEffects"]["refill"] = json!([["a", 1]]);
+    assert!(resolve_lines(&d.to_string()).is_err());
+
+    // 11. Reserved action ID "carry-lock" rejected.
+    let mut d = base_draft.clone();
+    d["modes"][2]["gridEffects"]["actions"][0]["id"] = json!("carry-lock");
+    assert!(resolve_lines(&d.to_string()).is_err());
+
+    // 12. Stack::Product checked u128 overflow on 6x4 grid does not panic and rejects cleanly.
+    let mut d6 = composed_6x4_ways_draft();
+    d6["modes"][0]["winRules"]["multipliers"] =
+        json!([{ "symbolId": "w", "factor": 16, "scope": "grid" }]);
+    assert!(resolve_lines(&d6.to_string()).is_err());
+
+    // 13. Base-only v8 (no features, no gridEffects) has is_multi_spin() == false.
+    let base_only = json!({
+        "version": 1,
+        "evaluatorVersion": COMPOSED_VERSION,
+        "streamVersion": 1,
+        "id": "base-only-v8",
+        "modeId": "base",
+        "modes": [{
+            "id": "base",
+            "symbols": ["a"],
+            "strips": [["a"], ["a"], ["a"], ["a"], ["a"]],
+            "lines": [{ "id": "mid", "rows": [1, 1, 1, 1, 1] }],
+            "awards": [{ "symbolId": "a", "count": 3, "amount": ["1"], "quantize": "exact" }],
+            "winRules": base_win_rules()
+        }]
+    });
+    let r_base = resolve_lines(&base_only.to_string()).unwrap();
+    assert!(!r_base.is_multi_spin());
+}
+
+#[test]
+fn v8_exact_ways_parity_matches_v6_across_all_edge_cases() {
+    // Fixture 1: `highest-per-path`, symbols A and B, with one shared way made only of wilds.
+    // v6 pays 3_000_000 (NOT 4_000_000) because the shared wild-only way pays once.
+    {
+        let wr = json!({
+            "between": "sum",
+            "stack": "highest",
+            "wilds": [{ "symbolId": "w", "excludes": [], "ownPay": false }],
+            "multipliers": [],
+            "rules": [{
+                "id": "ways",
+                "kind": "ways",
+                "direction": "left-to-right",
+                "minimum": 3,
+                "priority": 10,
+                "exclusive": false,
+                "overlap": true,
+                "within": "highest-per-path",
+                "symbols": ["a", "b"],
+                "awards": [{ "count": 3, "amount": "1000000" }]
+            }]
+        });
+        // Reel 0: [w, a, b], Reel 1: [w, x, x], Reel 2: [w, x, x]
+        // A ways: [w,w,w] + [a,w,w] = 2 ways; B ways: [w,w,w] + [b,w,w] = 2 ways.
+        // Shared [w,w,w] counts once => 3 ways total = 3_000_000.
+        let grid = [
+            ["w", "a", "b"],
+            ["w", "x", "x"],
+            ["w", "x", "x"],
+            ["x", "x", "x"],
+            ["x", "x", "x"],
+        ];
+        let (v6, v8) = evaluate_v6_vs_v8(wr, &["a", "b", "w", "x"], vec![], vec![], &grid);
+        assert_eq!(total(&v6), 3_000_000);
+        assert_eq!(total(&v8), 3_000_000);
+        assert_eq!(accepted_cells(&v6), accepted_cells(&v8));
+    }
+
+    // Fixture 2: Earlier `overlap: false` rule takes cell [0,0], then Ways with `overlap: true`.
+    // v6 rejects only the ways touching [0,0] and pays 1_000_001 (NOT 1).
+    {
+        let wr = json!({
+            "between": "sum",
+            "stack": "highest",
+            "wilds": [],
+            "multipliers": [],
+            "rules": [
+                {
+                    "id": "blocker",
+                    "kind": "pattern",
+                    "direction": "left-to-right",
+                    "minimum": 1,
+                    "priority": 20,
+                    "exclusive": false,
+                    "overlap": false,
+                    "within": "highest",
+                    "symbols": ["a"],
+                    "patterns": [[[0, 0]]],
+                    "awards": [{ "count": 1, "amount": "1" }]
+                },
+                {
+                    "id": "ways",
+                    "kind": "ways",
+                    "direction": "left-to-right",
+                    "minimum": 3,
+                    "priority": 10,
+                    "exclusive": false,
+                    "overlap": true,
+                    "within": "sum",
+                    "symbols": ["a"],
+                    "awards": [{ "count": 3, "amount": "1000000" }]
+                }
+            ]
+        });
+        let grid = [
+            ["a", "a", "x"],
+            ["a", "x", "x"],
+            ["a", "x", "x"],
+            ["x", "x", "x"],
+            ["x", "x", "x"],
+        ];
+        let (v6, v8) = evaluate_v6_vs_v8(wr, &["a", "x"], vec![], vec![], &grid);
+        assert_eq!(total(&v6), 1_000_001);
+        assert_eq!(total(&v8), 1_000_001);
+        assert_eq!(accepted_cells(&v6), accepted_cells(&v8));
+    }
+
+    // Fixture 3a: `within: highest` + `stack: highest` tied ways pick lexicographically first way
+    // `[0,0],[1,1],[2,0]` (NOT `[0,1],[1,1],[2,0]`).
+    {
+        let wr = json!({
+            "between": "sum",
+            "stack": "highest",
+            "wilds": [{ "symbolId": "w", "excludes": [], "ownPay": false }],
+            "multipliers": [{ "symbolId": "w", "factor": 2, "scope": "match" }],
+            "rules": [{
+                "id": "ways",
+                "kind": "ways",
+                "direction": "left-to-right",
+                "minimum": 3,
+                "priority": 10,
+                "exclusive": false,
+                "overlap": true,
+                "within": "highest",
+                "symbols": ["a"],
+                "awards": [{ "count": 3, "amount": "1000000" }]
+            }]
+        });
+        // Reel 0: [a, w, x], Reel 1: [x, w, x], Reel 2: [a, x, x].
+        // Both [0,0],[1,1],[2,0] and [0,1],[1,1],[2,0] achieve max factor 2x => pick [0,0],[1,1],[2,0].
+        let grid = [
+            ["a", "w", "x"],
+            ["x", "w", "x"],
+            ["a", "x", "x"],
+            ["x", "x", "x"],
+            ["x", "x", "x"],
+        ];
+        let (v6, v8) = evaluate_v6_vs_v8(wr, &["a", "w", "x"], vec![], vec![], &grid);
+        assert_eq!(total(&v6), 2_000_000);
+        assert_eq!(total(&v8), 2_000_000);
+        let expected_cells: BTreeSet<[usize; 2]> = [[0, 0], [1, 1], [2, 0]].into_iter().collect();
+        assert_eq!(accepted_cells(&v6), expected_cells);
+        assert_eq!(accepted_cells(&v8), expected_cells);
+    }
+
+    // Fixture 3b: `within: highest` + `stack: highest` with Grid-scoped multiplier dominating cell
+    // multipliers -> must pick lowest matching row on every reel.
+    {
+        let wr = json!({
+            "between": "sum",
+            "stack": "highest",
+            "wilds": [{ "symbolId": "w", "excludes": [], "ownPay": false }],
+            "multipliers": [
+                { "symbolId": "w", "factor": 2, "scope": "match" },
+                { "symbolId": "g", "factor": 5, "scope": "grid" }
+            ],
+            "rules": [{
+                "id": "ways",
+                "kind": "ways",
+                "direction": "left-to-right",
+                "minimum": 3,
+                "priority": 10,
+                "exclusive": false,
+                "overlap": true,
+                "within": "highest",
+                "symbols": ["a"],
+                "awards": [{ "count": 3, "amount": "1000000" }]
+            }]
+        });
+        let grid = [
+            ["a", "w", "x"],
+            ["a", "w", "x"],
+            ["a", "w", "x"],
+            ["g", "x", "x"],
+            ["x", "x", "x"],
+        ];
+        let (v6, v8) = evaluate_v6_vs_v8(wr, &["a", "g", "w", "x"], vec![], vec![], &grid);
+        assert_eq!(total(&v6), 5_000_000);
+        assert_eq!(total(&v8), 5_000_000);
+        let expected_cells: BTreeSet<[usize; 2]> = [[0, 0], [1, 0], [2, 0]].into_iter().collect();
+        assert_eq!(accepted_cells(&v6), expected_cells);
+        assert_eq!(accepted_cells(&v8), expected_cells);
+    }
+
+    // Exhaustive differential sweep across stack x within x direction x scope on rich grids.
+    let grids = [
+        [
+            ["a", "w", "b"],
+            ["w", "a", "g"],
+            ["b", "w", "a"],
+            ["a", "b", "w"],
+            ["w", "a", "b"],
+        ],
+        [
+            ["w", "a", "x"],
+            ["b", "w", "a"],
+            ["w", "x", "b"],
+            ["g", "a", "w"],
+            ["a", "w", "x"],
+        ],
+    ];
+    for stack in ["highest", "additive-bonus", "product"] {
+        for within in ["sum", "highest", "highest-per-path"] {
+            for direction in ["left-to-right", "right-to-left", "both"] {
+                for scope in ["match", "substitution"] {
+                    let wr = json!({
+                        "between": "sum",
+                        "stack": stack,
+                        "wilds": [{ "symbolId": "w", "excludes": ["g", "x"], "ownPay": false }],
+                        "multipliers": [
+                            { "symbolId": "w", "factor": 2, "scope": scope },
+                            { "symbolId": "g", "factor": 3, "scope": "grid" }
+                        ],
+                        "rules": [{
+                            "id": "ways",
+                            "kind": "ways",
+                            "direction": direction,
+                            "minimum": 3,
+                            "priority": 10,
+                            "exclusive": false,
+                            "overlap": true,
+                            "within": within,
+                            "symbols": ["a", "b"],
+                            "awards": [
+                                { "count": 3, "amount": "100000" },
+                                { "count": 4, "amount": "250000" },
+                                { "count": 5, "amount": "1000000" }
+                            ]
+                        }]
+                    });
+                    for grid in &grids {
+                        let (v6, v8) = evaluate_v6_vs_v8(
+                            wr.clone(),
+                            &["a", "b", "g", "w", "x"],
+                            vec![],
+                            vec![],
+                            grid,
+                        );
+                        assert_eq!(
+                            total(&v6),
+                            total(&v8),
+                            "payout mismatch for stack={stack} within={within} dir={direction} scope={scope}"
+                        );
+                        assert_eq!(
+                            accepted_cells(&v6),
+                            accepted_cells(&v8),
+                            "cell union mismatch for stack={stack} within={within} dir={direction} scope={scope}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn v8_non_5x3_6x4_and_8x8_resolve_and_evaluate() {
+    // 6x4 full grid with 4^6 = 4096 Ways (> MAX_CANDIDATES = 4000) resolves & collapses to 1 candidate!
+    let full_6x4 = json!({
+        "version": 1,
+        "evaluatorVersion": COMPOSED_VERSION,
+        "streamVersion": 1,
+        "id": "full-6x4",
+        "modeId": "base",
+        "dimensions": { "reels": 6, "rows": 4 },
+        "modes": [{
+            "id": "base",
+            "symbols": ["a", "b", "w"],
+            "strips": [["a"], ["a"], ["a"], ["a"], ["a"], ["a"]],
+            "lines": [{ "id": "bottom", "rows": [3, 3, 3, 3, 3, 3] }],
+            "awards": [{ "symbolId": "a", "count": 6, "amount": ["10"], "quantize": "exact" }],
+            "winRules": {
+                "between": "sum",
+                "stack": "product",
+                "wilds": [{ "symbolId": "w", "excludes": [], "ownPay": false }],
+                "multipliers": [{ "symbolId": "w", "factor": 2, "scope": "match" }],
+                "rules": [
+                    {
+                        "id": "ways",
+                        "kind": "ways",
+                        "direction": "left-to-right",
+                        "minimum": 3,
+                        "priority": 20,
+                        "exclusive": false,
+                        "overlap": true,
+                        "within": "sum",
+                        "symbols": ["a"],
+                        "awards": [{ "count": 6, "amount": "1000" }]
+                    },
+                    {
+                        "id": "line",
+                        "kind": "line",
+                        "direction": "left-to-right",
+                        "minimum": 3,
+                        "priority": 10,
+                        "exclusive": false,
+                        "overlap": true,
+                        "within": "highest-per-path",
+                        "symbols": ["a"],
+                        "awards": []
+                    }
+                ]
+            }
+        }]
+    });
+    let resolved = resolve_lines(&full_6x4.to_string()).expect("6x4 full Ways should resolve");
+    let composed = resolved.composed().unwrap();
+    assert_eq!(composed.dimensions, GridDimensions { reels: 6, rows: 4 });
+    // Grid filled with "a" except cell [5,3] = "w" (2x match multiplier on cell bit 23 > u16!).
+    let mut grid = vec![vec![Some("a"); 4]; 6];
+    grid[5][3] = Some("w");
+    let cands = composed.base.win_rules.evaluate_composed(
+        &composed.base.lines,
+        &composed.base.awards,
+        composed.dimensions,
+        composed.layout.as_ref(),
+        &grid,
+    );
+    let ways_cand = cands
+        .iter()
+        .find(|c| c.rule_id == "ways" && c.accepted())
+        .unwrap();
+    let ways_json = serde_json::to_value(ways_cand).unwrap();
+    assert_eq!(ways_cand.ways, Some(4096));
+    assert_eq!(ways_json["ways"], 4096);
+    // Reel 5 has 3x "a" (1x) + 1x "w" (2x) => sum = 5, other 5 reels sum = 4 each => 4^5 * 5 = 5120.
+    assert_eq!(ways_json["multiplier"], "5120");
+    assert_eq!(ways_cand.amount.0, 5_120_000);
+    // Bottom payline [3,3,3,3,3,3] hits cell [5,3] = "w" (2x) => 10_000_000 * 2 = 20_000_000.
+    let line_cand = cands
+        .iter()
+        .find(|c| c.rule_id == "line" && c.accepted())
+        .unwrap();
+    assert_eq!(line_cand.amount.0, 20_000_000);
+
+    // 8x8 grid (64 cells, testing bit 63 in u64 mask!) resolves & evaluates cell [7, 7].
+    let grid_8x8 = json!({
+        "version": 1,
+        "evaluatorVersion": COMPOSED_VERSION,
+        "streamVersion": 1,
+        "id": "grid-8x8",
+        "modeId": "base",
+        "dimensions": { "reels": 8, "rows": 8 },
+        "modes": [{
+            "id": "base",
+            "symbols": ["a"],
+            "strips": [["a"], ["a"], ["a"], ["a"], ["a"], ["a"], ["a"], ["a"]],
+            "lines": [],
+            "awards": [],
+            "winRules": {
+                "between": "sum",
+                "stack": "highest",
+                "wilds": [],
+                "multipliers": [],
+                "rules": [{
+                    "id": "corner",
+                    "kind": "pattern",
+                    "direction": "left-to-right",
+                    "minimum": 2,
+                    "priority": 10,
+                    "exclusive": false,
+                    "overlap": true,
+                    "within": "highest",
+                    "symbols": ["a"],
+                    "patterns": [[[0, 0], [7, 7]]],
+                    "awards": [{ "count": 2, "amount": "5000000" }]
+                }]
+            }
+        }]
+    });
+    let r8 = resolve_lines(&grid_8x8.to_string()).expect("8x8 grid should resolve");
+    let c8 = r8.composed().unwrap();
+    let g8 = vec![vec![Some("a"); 8]; 8];
+    let cands8 = c8.base.win_rules.evaluate_composed(
+        &c8.base.lines,
+        &c8.base.awards,
+        c8.dimensions,
+        c8.layout.as_ref(),
+        &g8,
+    );
+    assert_eq!(total(&cands8), 5_000_000);
+}
+
+#[test]
+fn v8_accepts_drafts_above_256kib_while_v1_rejects_them() {
+    // Build a ~300 KiB draft using long strips (up to 4096 stops per reel) — valid in v8, rejected in v1.
+    let long_strip: Vec<String> = (0..4096)
+        .map(|i| format!("sym_{:02}_{:04}", i % 10, i % 10))
+        .collect();
+    let symbols: Vec<String> = (0..10).map(|i| format!("sym_{i:02}_{i:04}")).collect();
+    let mut strips = Vec::new();
+    for _ in 0..5 {
+        strips.push(long_strip.clone());
+    }
+    let v8_large = json!({
+        "version": 1,
+        "evaluatorVersion": COMPOSED_VERSION,
+        "streamVersion": 1,
+        "id": "large-v8",
+        "modeId": "base",
+        "dimensions": { "reels": 5, "rows": 3 },
+        "modes": [{
+            "id": "base",
+            "symbols": symbols,
+            "strips": strips,
+            "lines": [{ "id": "mid", "rows": [1, 1, 1, 1, 1] }],
+            "awards": [{ "symbolId": "sym_00_0000", "count": 3, "amount": ["1"], "quantize": "exact" }],
+            "winRules": base_win_rules()
+        }]
+    })
+    .to_string();
+    assert!(
+        v8_large.len() > 256 * 1024,
+        "test draft must exceed 256 KiB"
+    );
+    let resolved = resolve_lines(&v8_large).expect("v8 should accept >256 KiB draft up to 1 MiB");
+    let reopened =
+        read_canonical_lines(resolved.canonical_math()).expect("reopen >256 KiB v8 math");
+    assert_eq!(reopened.math_hash(), resolved.math_hash());
+
+    let v1_large = json!({
+        "version": 1,
+        "evaluatorVersion": 1,
+        "streamVersion": 1,
+        "id": "large-v1",
+        "modeId": "base",
+        "modes": [{
+            "id": "base",
+            "symbols": symbols,
+            "strips": strips,
+            "lines": [{ "id": "mid", "rows": [1, 1, 1, 1, 1] }],
+            "awards": [{ "symbolId": "sym_00_0000", "count": 3, "amount": "1" }]
+        }]
+    })
+    .to_string();
+    assert!(v1_large.len() > 256 * 1024);
+    assert!(
+        resolve_lines(&v1_large).is_err(),
+        "v1 must preserve its 256 KiB byte limit"
+    );
+}
+
+#[test]
+fn v8_pins_shared_rust_ts_parity_vectors() {
+    let r5 = resolve_lines(&composed_5x3_draft().to_string()).unwrap();
+    let r6 = resolve_lines(&composed_6x4_ways_draft().to_string()).unwrap();
+    assert_eq!(
+        r5.math_hash(),
+        "b400a4cff1e0ac8d2f9082c0450e3eabd34a3803563e9a2beb332308beed1fd9"
+    );
+    assert_eq!(
+        r6.math_hash(),
+        "40dc2e7c90f8c6a0f162eab957e528afec00ff33779454304b7a84e4b0d118b0"
+    );
+}

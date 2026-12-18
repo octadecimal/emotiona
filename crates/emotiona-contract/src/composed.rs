@@ -1,0 +1,445 @@
+//! Unified composable Evaluator 8 (`emotiona-composed-math`) domain types and validation.
+use crate::{
+    Amount, Award,
+    grid_effects::{self, ActionKind, Selection},
+    require,
+    resolution::valid_id,
+    win_rules::{Layout, WinRules},
+};
+use serde::{Deserialize, Serialize};
+use std::cmp::Reverse;
+use std::collections::BTreeSet;
+
+pub const EVALUATOR_VERSION: u32 = 8;
+pub const MAX_BYTES_V8: usize = 1024 * 1024;
+pub const MAX_STEPS_V8: u32 = 16_384;
+pub const MAX_REELS: usize = 8;
+pub const MAX_ROWS: usize = 8;
+pub const MAX_CELLS: usize = 64;
+pub const MAX_FEATURES: usize = 8;
+pub const MAX_LINES_V8: usize = 1024;
+pub const MAX_AWARDS_V8: usize = 128 * MAX_REELS;
+pub const COMPOSED_MATH_TAG: &str = "emotiona-composed-math";
+
+pub const DEFAULT_DIMENSIONS: GridDimensions = GridDimensions { reels: 5, rows: 3 };
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct GridDimensions {
+    pub reels: usize,
+    pub rows: usize,
+}
+
+impl Default for GridDimensions {
+    fn default() -> Self {
+        DEFAULT_DIMENSIONS
+    }
+}
+
+impl GridDimensions {
+    pub fn validate(self) -> Result<(), &'static str> {
+        require(
+            (1..=MAX_REELS).contains(&self.reels)
+                && (1..=MAX_ROWS).contains(&self.rows)
+                && self.reels.saturating_mul(self.rows) <= MAX_CELLS,
+            "invalid grid dimensions",
+        )
+    }
+
+    pub const fn cells(self) -> usize {
+        self.reels * self.rows
+    }
+
+    pub fn positions(self) -> impl Iterator<Item = [usize; 2]> {
+        (0..self.reels).flat_map(move |reel| (0..self.rows).map(move |row| [reel, row]))
+    }
+
+    pub const fn bit(self, [reel, row]: [usize; 2]) -> u64 {
+        1_u64 << (reel * self.rows + row)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum HoldScope {
+    #[default]
+    Spin,
+    Feature,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HeldCell {
+    pub position: [usize; 2],
+    pub scope: HoldScope,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum TriggerTiming {
+    Initial,
+    Settled,
+    Accumulated,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum StepOn {
+    Spin,
+    Cascade,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MultiplierConfig {
+    pub initial: u32,
+    pub increment: u32,
+    pub step_on: StepOn,
+    pub reset_per_spin: bool,
+    pub multiply_coins: bool,
+}
+
+impl MultiplierConfig {
+    pub fn max_feature_multiplier(self, cascade_limit: u8) -> Result<u32, &'static str> {
+        require(self.initial > 0, "Invalid feature starting multiplier")?;
+        require(
+            !(self.step_on == StepOn::Spin && self.reset_per_spin),
+            "Spin-stepped multipliers cannot reset per spin",
+        )?;
+        let steps = if self.step_on == StepOn::Cascade && self.reset_per_spin {
+            u128::from(cascade_limit)
+        } else {
+            u128::from(MAX_STEPS_V8)
+        };
+        let max = u128::from(self.increment)
+            .checked_mul(steps)
+            .and_then(|increase| u128::from(self.initial).checked_add(increase))
+            .ok_or("Feature multiplier can exceed the counter limit")?;
+        u32::try_from(max).map_err(|_| "Feature multiplier can exceed the counter limit")
+    }
+
+    pub fn max_coin_multiplier(self, cascade_limit: u8) -> Result<u32, &'static str> {
+        let max_feature = self.max_feature_multiplier(cascade_limit)?;
+        Ok(if self.multiply_coins { max_feature } else { 1 })
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FeatureTrigger {
+    pub symbol_id: String,
+    pub from: Vec<String>,
+    pub entry_threshold: usize,
+    pub timing: TriggerTiming,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(
+    tag = "kind",
+    rename_all = "kebab-case",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum FeatureBehavior {
+    Additive {
+        initial_spins: u32,
+        retrigger_threshold: usize,
+        retrigger_spins: u32,
+        multiplier: MultiplierConfig,
+    },
+    Reset {
+        initial_spins: u32,
+        carry_trigger_holds: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        full_grid_bonus: Option<Amount>,
+        multiplier: MultiplierConfig,
+    },
+}
+
+impl FeatureBehavior {
+    pub fn multiplier(&self) -> MultiplierConfig {
+        match self {
+            Self::Additive { multiplier, .. } | Self::Reset { multiplier, .. } => *multiplier,
+        }
+    }
+
+    pub fn is_reset(&self) -> bool {
+        matches!(self, Self::Reset { .. })
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct FeatureConfig {
+    pub mode_id: String,
+    pub priority: u16,
+    pub trigger: FeatureTrigger,
+    pub behavior: FeatureBehavior,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ModeSource {
+    Cyclic(Vec<Vec<String>>),
+    Independent(Vec<(String, u32)>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ComposedLine {
+    pub id: String,
+    pub rows: Vec<usize>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ComposedModeDefinition {
+    pub mode_id: String,
+    pub symbols: Vec<String>,
+    pub source: ModeSource,
+    pub lines: Vec<ComposedLine>,
+    pub awards: Vec<Award>,
+    pub win_rules: WinRules,
+    pub grid_effects: Option<grid_effects::Config>,
+}
+
+#[derive(Debug)]
+pub struct Resolved {
+    pub dimensions: GridDimensions,
+    pub layout: Option<Layout>,
+    pub base: ComposedModeDefinition,
+    pub feature_modes: Vec<ComposedModeDefinition>,
+    pub features: Vec<FeatureConfig>,
+}
+
+impl Resolved {
+    pub fn is_multi_spin(&self) -> bool {
+        !self.features.is_empty() || self.base.grid_effects.is_some()
+    }
+
+    pub fn mode(&self, mode_id: &str) -> Option<&ComposedModeDefinition> {
+        if self.base.mode_id == mode_id {
+            Some(&self.base)
+        } else {
+            self.feature_modes
+                .iter()
+                .find(|mode| mode.mode_id == mode_id)
+        }
+    }
+
+    pub fn active_cell_count(&self) -> usize {
+        match &self.layout {
+            Some(layout) => layout.positions_for(self.dimensions).count(),
+            None => self.dimensions.cells(),
+        }
+    }
+
+    pub fn has_topology(&self) -> bool {
+        self.layout.is_some()
+            || self.base.win_rules.has_topology_rules()
+            || self
+                .feature_modes
+                .iter()
+                .any(|mode| mode.win_rules.has_topology_rules())
+    }
+
+    pub fn has_features(&self) -> bool {
+        !self.features.is_empty()
+    }
+
+    pub fn has_grid_effects(&self) -> bool {
+        self.base.grid_effects.is_some()
+            || self
+                .feature_modes
+                .iter()
+                .any(|mode| mode.grid_effects.is_some())
+    }
+
+    pub fn has_locked_coins(&self) -> bool {
+        self.features
+            .iter()
+            .any(|feature| feature.behavior.is_reset())
+    }
+}
+
+pub(crate) fn normalize_features(
+    features: &mut [FeatureConfig],
+    base: &ComposedModeDefinition,
+    feature_modes: &mut [ComposedModeDefinition],
+    dimensions: GridDimensions,
+    layout: Option<&Layout>,
+) -> Result<(), &'static str> {
+    require(features.len() <= MAX_FEATURES, "too many features")?;
+    let active_cells = match layout {
+        Some(layout) => layout.positions_for(dimensions).count(),
+        None => dimensions.cells(),
+    };
+
+    // Validate base mode grid_effects does not use feature-only actions/scopes.
+    if let Some(grid) = &base.grid_effects {
+        require(
+            !grid.has_lock_actions() && !grid.has_feature_scoped_hold(),
+            "Base mode cannot use feature-scoped holds or lock actions",
+        )?;
+    }
+
+    features.sort_unstable_by(|a, b| {
+        (Reverse(a.priority), &a.mode_id).cmp(&(Reverse(b.priority), &b.mode_id))
+    });
+
+    let mut seen_modes = BTreeSet::new();
+    for feature in features.iter_mut() {
+        require(
+            valid_id(&feature.mode_id)
+                && feature.mode_id != base.mode_id
+                && seen_modes.insert(feature.mode_id.clone()),
+            "Features require unique mode IDs distinct from the base mode",
+        )?;
+
+        feature.trigger.from.sort_unstable();
+        require(
+            feature
+                .trigger
+                .from
+                .windows(2)
+                .all(|pair| pair[0] != pair[1]),
+            "Duplicate feature trigger source mode",
+        )?;
+        // v8.0 forbids cycles and nested feature entry: features trigger only from the resolved base mode.
+        require(
+            feature.trigger.from.len() == 1 && feature.trigger.from[0] == base.mode_id,
+            "Features must trigger from the base mode in v8",
+        )?;
+
+        let mode = feature_modes
+            .iter_mut()
+            .find(|mode| mode.mode_id == feature.mode_id)
+            .ok_or("Unknown feature mode reference")?;
+
+        require(
+            base.symbols.contains(&feature.trigger.symbol_id)
+                && mode.symbols.contains(&feature.trigger.symbol_id),
+            "Feature trigger symbol must be enabled in both base and feature modes",
+        )?;
+        require(
+            (1..=active_cells).contains(&feature.trigger.entry_threshold),
+            "Invalid feature entry threshold",
+        )?;
+
+        if feature.trigger.timing == TriggerTiming::Settled
+            && let Some(base_grid) = &base.grid_effects
+        {
+            require(
+                !base_grid.can_remove_trigger_symbol(&feature.trigger.symbol_id, layout),
+                "Settled trigger timing conflicts with a base collect or remove action",
+            )?;
+        }
+
+        let cascade_limit = mode
+            .grid_effects
+            .as_ref()
+            .map_or(0, grid_effects::Config::cascade_limit);
+        let max_feature_mult = feature
+            .behavior
+            .multiplier()
+            .max_feature_multiplier(cascade_limit)?;
+        let max_coin_mult = feature
+            .behavior
+            .multiplier()
+            .max_coin_multiplier(cascade_limit)?;
+
+        match &feature.behavior {
+            FeatureBehavior::Additive {
+                initial_spins,
+                retrigger_threshold,
+                retrigger_spins,
+                ..
+            } => {
+                require(
+                    (1..=MAX_STEPS_V8).contains(initial_spins)
+                        && (1..=MAX_STEPS_V8).contains(retrigger_spins)
+                        && (1..=active_cells).contains(retrigger_threshold),
+                    "Invalid additive feature spin counts or retrigger threshold",
+                )?;
+                if let Some(grid) = &mode.grid_effects {
+                    require(
+                        !grid.has_lock_actions(),
+                        "Lock actions are allowed only in Reset features",
+                    )?;
+                    if feature.trigger.timing == TriggerTiming::Settled {
+                        require(
+                            !grid.can_remove_trigger_symbol(&feature.trigger.symbol_id, layout),
+                            "Settled retrigger timing conflicts with a feature collect or remove action",
+                        )?;
+                    }
+                }
+            }
+            FeatureBehavior::Reset {
+                initial_spins,
+                carry_trigger_holds,
+                full_grid_bonus,
+                ..
+            } => {
+                require(
+                    (1..=MAX_STEPS_V8).contains(initial_spins),
+                    "Invalid Reset feature spin count",
+                )?;
+                require(
+                    !(*carry_trigger_holds && feature.trigger.timing == TriggerTiming::Accumulated),
+                    "carryTriggerHolds cannot use accumulated trigger timing",
+                )?;
+                if let Some(bonus) = full_grid_bonus {
+                    require(bonus.0 > 0, "Full-grid bonus must be positive")?;
+                    let scaled = u128::from(bonus.0)
+                        .checked_mul(u128::from(max_coin_mult))
+                        .ok_or("Full-grid bonus exceeds exact payout limit")?;
+                    require(
+                        scaled <= u128::from(u64::MAX),
+                        "Full-grid bonus exceeds exact payout limit",
+                    )?;
+                }
+                let grid = mode
+                    .grid_effects
+                    .as_ref()
+                    .ok_or("Reset feature requires Grid Effects with a lock action")?;
+                let trigger_locks = grid
+                    .actions_iter()
+                    .filter(|action| {
+                        action.kind == ActionKind::Lock
+                            && matches!(
+                                &action.select,
+                                Selection::Symbol { id } if id == &feature.trigger.symbol_id
+                            )
+                    })
+                    .count();
+                require(
+                    trigger_locks == 1,
+                    "Reset feature requires exactly one symbol-selected lock action on its trigger symbol",
+                )?;
+            }
+        }
+
+        // Verify win-rule and coin overflow bounds under this feature's max multiplier.
+        mode.win_rules.normalize_for_v8(
+            &mode.symbols,
+            &mode.lines,
+            &mode.awards,
+            dimensions,
+            layout,
+            max_feature_mult,
+        )?;
+        if let Some(grid) = &mode.grid_effects {
+            grid.check_coin_overflow(active_cells, max_coin_mult)?;
+        }
+    }
+
+    // Check base-mode coin overflow under base multiplier (1x).
+    if let Some(grid) = &base.grid_effects {
+        grid.check_coin_overflow(active_cells, 1)?;
+    }
+
+    // Ensure every feature_mode referenced in feature_modes corresponds to a declared feature.
+    require(
+        feature_modes.len() == features.len(),
+        "Unused or missing feature mode definition",
+    )?;
+    feature_modes.sort_unstable_by(|a, b| a.mode_id.cmp(&b.mode_id));
+    Ok(())
+}

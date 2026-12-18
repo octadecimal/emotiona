@@ -1,5 +1,6 @@
 use crate::{
     Amount, Definition,
+    composed::{GridDimensions, HeldCell, MAX_STEPS_V8},
     independent::{CELLS, CellDraws},
     lines::{LINES_EVALUATOR_VERSION, LinesEvaluator, cyclic_window},
     maximum_return::{PolicyKind, RoundAward, RoundMaximumReturn},
@@ -64,7 +65,9 @@ impl RoundError {
             || (self == Self::StepLimit
                 && matches!(
                     snapshot.snapshot().evaluator_version,
-                    crate::free_spins::EVALUATOR_VERSION | crate::grid_effects::EVALUATOR_VERSION
+                    crate::free_spins::EVALUATOR_VERSION
+                        | crate::grid_effects::EVALUATOR_VERSION
+                        | crate::composed::EVALUATOR_VERSION
                 ))
     }
 }
@@ -133,7 +136,10 @@ pub enum Completion {
     rename_all_fields = "camelCase"
 )]
 pub enum Payload {
-    RoundStarted,
+    RoundStarted {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        dimensions: Option<GridDimensions>,
+    },
     SpinStarted,
     Drawn {
         id: String,
@@ -142,11 +148,19 @@ pub enum Payload {
         rejected: u32,
     },
     GridRevealed {
-        stops: [u32; 5],
-        columns: Box<[[String; 3]; 5]>,
+        stops: Vec<u32>,
+        columns: Vec<Vec<Option<String>>>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        held_cells: Vec<HeldCell>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        locked_values: Vec<([usize; 2], Amount)>,
     },
     CellsRevealed {
-        columns: Box<[[String; 3]; 5]>,
+        columns: Vec<Vec<Option<String>>>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        held_cells: Vec<HeldCell>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        locked_values: Vec<([usize; 2], Amount)>,
     },
     WinRulesEvaluated {
         candidates: Vec<Candidate>,
@@ -185,6 +199,8 @@ pub struct GeneratedRound {
     version: u32,
     stream_version: u32,
     evaluator_version: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    dimensions: Option<GridDimensions>,
     snapshot_id: String,
     seed: Seed,
     wager: Amount,
@@ -196,6 +212,9 @@ pub struct GeneratedRound {
 }
 
 impl GeneratedRound {
+    pub fn dimensions(&self) -> Option<GridDimensions> {
+        self.dimensions
+    }
     pub fn events(&self) -> &[Event] {
         &self.events
     }
@@ -348,7 +367,7 @@ pub(crate) fn play_round_with_event_budget(
     evaluator: &(impl Evaluation + ?Sized),
     event_bytes: Option<usize>,
 ) -> Result<GeneratedRound, RoundError> {
-    validate_rules(rules)?;
+    validate_rules_for(rules, resolved.default_step_limit())?;
     let version = evaluator.version();
     if version != resolved.snapshot().evaluator_version {
         return Err(RoundError::UnsupportedEvaluatorVersion);
@@ -388,7 +407,12 @@ pub(crate) fn play_mode_round(
 }
 
 fn validate_rules(rules: Rules) -> Result<(), RoundError> {
-    if !(1..=MAX_STEPS).contains(&rules.step_limit) || rules.cap == Some(Amount(0)) {
+    validate_rules_for(rules, MAX_STEPS)
+}
+
+fn validate_rules_for(rules: Rules, max_steps: u32) -> Result<(), RoundError> {
+    let cap_limit = max_steps.clamp(MAX_STEPS, MAX_STEPS_V8);
+    if !(1..=cap_limit).contains(&rules.step_limit) || rules.cap == Some(Amount(0)) {
         return Err(RoundError::InvalidRules);
     }
     Ok(())
@@ -423,7 +447,8 @@ fn play_identified_round(
         events: Vec::new(),
         event_budget: event_bytes.map(EventBudget),
     };
-    state.record(Amount(0), Payload::RoundStarted)?;
+    let dimensions = resolved.composed().map(|composed| composed.dimensions);
+    state.record(Amount(0), Payload::RoundStarted { dimensions })?;
     for _ in 0..rules.step_limit {
         let effect = evaluator
             .step(&Context { state: &state })
@@ -435,6 +460,7 @@ fn play_identified_round(
                 version: ROUND_VERSION,
                 stream_version,
                 evaluator_version,
+                dimensions,
                 snapshot_id: snapshot_id.into(),
                 seed,
                 wager: Amount(1_000_000),
@@ -565,9 +591,13 @@ impl State<'_> {
                 let columns = CellDraws::new(self.active_definition())
                     .and_then(|draws| draws.grid(tickets))
                     .ok_or(RoundError::Evaluation("invalid independent cell tickets"))?
-                    .map(|column| column.map(str::to_owned));
+                    .into_iter()
+                    .map(|column| column.into_iter().map(|s| Some(s.to_owned())).collect())
+                    .collect();
                 Payload::CellsRevealed {
-                    columns: Box::new(columns),
+                    columns,
+                    held_cells: Vec::new(),
+                    locked_values: Vec::new(),
                 }
             }
             Effect::EvaluateWinRules { candidates } => Payload::WinRulesEvaluated { candidates },
@@ -651,11 +681,15 @@ impl State<'_> {
     }
 
     fn reveal(&self, stops: [u32; 5]) -> Result<Payload, RoundError> {
-        let columns =
-            cyclic_window(self.active_definition(), stops)?.map(|column| column.map(str::to_owned));
+        let columns = cyclic_window(self.active_definition(), stops)?
+            .into_iter()
+            .map(|column| column.into_iter().map(|s| Some(s.to_owned())).collect())
+            .collect();
         Ok(Payload::GridRevealed {
-            stops,
-            columns: Box::new(columns),
+            stops: stops.to_vec(),
+            columns,
+            held_cells: Vec::new(),
+            locked_values: Vec::new(),
         })
     }
 }

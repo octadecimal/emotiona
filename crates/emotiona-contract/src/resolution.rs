@@ -1,12 +1,21 @@
+mod composed;
 mod exact;
 
 use crate::{Amount, Award, Definition, Line, Snapshot, require};
 use crate::{
+    composed::{
+        self as composed_model, EVALUATOR_VERSION as COMPOSED_VERSION, FeatureConfig,
+        GridDimensions, MAX_AWARDS_V8, MAX_BYTES_V8, MAX_FEATURES, MAX_LINES_V8, MAX_REELS,
+        MAX_STEPS_V8,
+    },
     free_spins::{self, EVALUATOR_VERSION as FREE_SPINS_VERSION},
     grid_effects::{self, EVALUATOR_VERSION as GRID_EFFECTS_VERSION},
     maximum_return::MaximumReturnPolicy,
+    round::{MAX_STEPS, Rules},
     stream::STREAM_VERSION,
-    win_rules::{EVALUATOR_VERSION as WIN_RULES_VERSION, TOPOLOGY_EVALUATOR_VERSION, WinRules},
+    win_rules::{
+        EVALUATOR_VERSION as WIN_RULES_VERSION, Layout, TOPOLOGY_EVALUATOR_VERSION, WinRules,
+    },
 };
 use crate::{independent, lines::LINES_EVALUATOR_VERSION};
 use exact::Quantize;
@@ -94,11 +103,17 @@ struct Draft {
     presentation: Option<Object<Presentation>>,
     target_hash: Option<String>,
     #[serde(default, deserialize_with = "present_object")]
+    dimensions: Option<Object<GridDimensions>>,
+    #[serde(default, deserialize_with = "present_object")]
+    layout: Option<Object<Layout>>,
+    #[serde(default, deserialize_with = "present_object")]
     win_rules: Option<Object<WinRules>>,
     #[serde(default, deserialize_with = "present_object")]
     free_spins: Option<Object<free_spins::Config>>,
     #[serde(default, deserialize_with = "present_object")]
     grid_effects: Option<Object<grid_effects::Config>>,
+    #[serde(default)]
+    features: Option<Bounded<Object<FeatureConfig>, MAX_FEATURES>>,
     #[serde(default, deserialize_with = "present_object")]
     maximum_return_policy: Option<Object<MaximumReturnPolicy>>,
 }
@@ -116,24 +131,46 @@ pub struct Presentation {
     pub layout: String,
 }
 
+#[derive(Default)]
+enum ModeGridEffects {
+    #[default]
+    Inherit,
+    Disabled,
+    Override(grid_effects::Config),
+}
+
+impl<'de> Deserialize<'de> for ModeGridEffects {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = Option::<Object<grid_effects::Config>>::deserialize(deserializer)?;
+        Ok(match value {
+            None => Self::Disabled,
+            Some(Object(config)) => Self::Override(config),
+        })
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Mode {
     id: String,
     parent: Option<String>,
     symbols: Option<Bounded<String, MAX_SYMBOLS>>,
-    strips: Option<[Bounded<String, MAX_STOPS>; 5]>,
+    strips: Option<Bounded<Bounded<String, MAX_STOPS>, MAX_REELS>>,
     #[serde(rename = "independentWeights")]
     independent_weights: Option<Bounded<(String, u32), MAX_SYMBOLS>>,
-    lines: Option<Bounded<Object<AuthorLine>, MAX_LINES>>,
-    awards: Option<Bounded<Object<AuthorAward>, MAX_AWARDS>>,
+    lines: Option<Bounded<Object<AuthorLine>, MAX_LINES_V8>>,
+    awards: Option<Bounded<Object<AuthorAward>, MAX_AWARDS_V8>>,
+    #[serde(rename = "winRules", default, deserialize_with = "present_object")]
+    win_rules: Option<Object<WinRules>>,
+    #[serde(rename = "gridEffects", default)]
+    grid_effects: ModeGridEffects,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct AuthorLine {
     id: String,
-    rows: [u32; 5],
+    rows: Bounded<u32, MAX_REELS>,
 }
 
 #[derive(Deserialize)]
@@ -156,10 +193,39 @@ pub struct ResolvedSnapshot {
     win_rules: Option<WinRules>,
     free_spins: Option<free_spins::Resolved>,
     grid_effects: Option<grid_effects::Config>,
+    composed: Option<composed_model::Resolved>,
     maximum_return_policy: Option<MaximumReturnPolicy>,
 }
 
 impl ResolvedSnapshot {
+    pub fn composed(&self) -> Option<&composed_model::Resolved> {
+        self.composed.as_ref()
+    }
+
+    pub fn is_multi_spin(&self) -> bool {
+        self.free_spins.is_some()
+            || self.grid_effects.is_some()
+            || self
+                .composed
+                .as_ref()
+                .is_some_and(composed_model::Resolved::is_multi_spin)
+    }
+
+    pub fn default_step_limit(&self) -> u32 {
+        if self.snapshot.evaluator_version == COMPOSED_VERSION {
+            MAX_STEPS_V8
+        } else {
+            MAX_STEPS
+        }
+    }
+
+    pub fn default_rules(&self, cap: Option<Amount>) -> Rules {
+        Rules {
+            step_limit: self.default_step_limit(),
+            cap,
+        }
+    }
+
     pub fn maximum_return_policy(&self) -> Option<MaximumReturnPolicy> {
         self.maximum_return_policy
     }
@@ -242,9 +308,29 @@ fn definition(draft: &Draft, mode_id: &str) -> Result<Definition, &'static str> 
     for Object(mode) in &draft.modes.0 {
         require(valid_id(&mode.id), "invalid mode ID")?;
         require(
+            mode.win_rules.is_none() && matches!(mode.grid_effects, ModeGridEffects::Inherit),
+            "per-mode winRules and gridEffects require Evaluator 8",
+        )?;
+        require(
             mode.strips.is_none() || mode.independent_weights.is_none(),
             "mixed Lines sources",
         )?;
+        if let Some(strips) = &mode.strips {
+            require(strips.0.len() == 5, "invalid strip")?;
+        }
+        if let Some(lines) = &mode.lines {
+            require(
+                lines.0.len() <= MAX_LINES
+                    && lines.0.iter().all(|Object(line)| line.rows.0.len() == 5),
+                "invalid lines",
+            )?;
+        }
+        if let Some(awards) = &mode.awards {
+            require(
+                awards.0.len() <= MAX_AWARDS,
+                "array exceeds resolution limit",
+            )?;
+        }
         require(
             modes.insert(mode.id.as_str(), mode).is_none(),
             "duplicate mode ID",
@@ -280,9 +366,18 @@ fn definition(draft: &Draft, mode_id: &str) -> Result<Definition, &'static str> 
     };
     let mut lines: Vec<_> = lines
         .iter()
-        .map(|Object(line)| Line {
-            id: line.id.clone(),
-            rows: line.rows.map(|row| row as usize),
+        .map(|Object(line)| {
+            let rows: [usize; 5] = [
+                line.rows.0[0] as usize,
+                line.rows.0[1] as usize,
+                line.rows.0[2] as usize,
+                line.rows.0[3] as usize,
+                line.rows.0[4] as usize,
+            ];
+            Line {
+                id: line.id.clone(),
+                rows,
+            }
         })
         .collect();
     lines.sort_unstable_by(|left, right| left.id.cmp(&right.id));
@@ -309,7 +404,7 @@ fn definition(draft: &Draft, mode_id: &str) -> Result<Definition, &'static str> 
             .strips
             .as_ref()
             .map_or_else(Default::default, |strips| {
-                std::array::from_fn(|index| strips[index].0.clone())
+                std::array::from_fn(|index| strips.0[index].0.clone())
             }),
         independent_weights,
         lines,
@@ -419,8 +514,13 @@ fn bind_maximum_return(
         .map_err(|error| error.to_string())?;
     let bytes = serde_json::to_vec(&(MAXIMUM_RETURN_MATH_TAG, base, policy))
         .map_err(|error| error.to_string())?;
+    let max_bytes = if resolved.composed.is_some() {
+        MAX_BYTES_V8
+    } else {
+        MAX_BYTES
+    };
     require(
-        bytes.len() <= MAX_BYTES,
+        bytes.len() <= max_bytes,
         "canonical math exceeds byte limit",
     )?;
     resolved.math_hash = format!("{:x}", Sha256::digest(&bytes));
@@ -486,9 +586,12 @@ fn bind_free_spins(
 /// absent from this format. Mode and event-path identities are retained.
 pub fn read_canonical_lines(bytes: &[u8]) -> Result<ResolvedSnapshot, String> {
     require(
-        bytes.len() <= MAX_BYTES,
+        bytes.len() <= MAX_BYTES_V8,
         "canonical math exceeds byte limit",
     )?;
+    if bytes.starts_with(br#"["emotiona-composed-math","#) {
+        return composed::read_canonical_composed(bytes);
+    }
     if bytes.starts_with(br#"["emotiona-maximum-return-math","#) {
         let (tag, base, Object(policy)): (
             &str,
@@ -512,6 +615,10 @@ pub fn read_canonical_lines(bytes: &[u8]) -> Result<ResolvedSnapshot, String> {
             .clone_from(&resolved.math_hash);
         return Ok(resolved);
     }
+    require(
+        bytes.len() <= MAX_BYTES,
+        "canonical math exceeds byte limit",
+    )?;
     if bytes.starts_with(br#"["emotiona-grid-effects-math","#) {
         let (tag, version, base, Object(config)): (
             String,
@@ -675,15 +782,44 @@ pub fn read_canonical_lines(bytes: &[u8]) -> Result<ResolvedSnapshot, String> {
         win_rules: None,
         free_spins: None,
         grid_effects: None,
+        composed: None,
         maximum_return_policy: None,
     })
 }
 
 /// Resolves bounded v1 Lines authoring JSON into executable math and an immutable identity.
 pub fn resolve_lines(json: &str) -> Result<ResolvedSnapshot, String> {
-    require(json.len() <= MAX_BYTES, "draft exceeds byte limit")?;
+    require(json.len() <= MAX_BYTES_V8, "draft exceeds byte limit")?;
     let Object(draft): Object<Draft> =
         serde_json::from_str(json).map_err(|error| error.to_string())?;
+    require(valid_id(&draft.id), "invalid definition ID")?;
+    if let Some(Object(value)) = &draft.presentation {
+        require(
+            value.label.len() <= 1024 && value.layout.len() <= 1024,
+            "presentation exceeds byte limit",
+        )?;
+    }
+    if let Some(hash) = &draft.target_hash {
+        require(
+            hash.len() == 64
+                && hash
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)),
+            "invalid target hash",
+        )?;
+    }
+    if draft.evaluator_version == COMPOSED_VERSION {
+        require(
+            draft.version == 1 && draft.stream_version == STREAM_VERSION,
+            "unsupported version",
+        )?;
+        return composed::resolve_draft_v8(draft);
+    }
+    require(json.len() <= MAX_BYTES, "draft exceeds byte limit")?;
+    require(
+        draft.dimensions.is_none() && draft.layout.is_none() && draft.features.is_none(),
+        "dimensions, top-level layout, and features require Evaluator 8",
+    )?;
     require(
         draft.version == 1
             && draft.stream_version == STREAM_VERSION
@@ -709,22 +845,6 @@ pub fn resolve_lines(json: &str) -> Result<ResolvedSnapshot, String> {
             ),
         "unsupported version",
     )?;
-    require(valid_id(&draft.id), "invalid definition ID")?;
-    if let Some(Object(value)) = &draft.presentation {
-        require(
-            value.label.len() <= 1024 && value.layout.len() <= 1024,
-            "presentation exceeds byte limit",
-        )?;
-    }
-    if let Some(hash) = &draft.target_hash {
-        require(
-            hash.len() == 64
-                && hash
-                    .bytes()
-                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)),
-            "invalid target hash",
-        )?;
-    }
     let mut snapshot = resolve_source(&draft, &draft.mode_id)?;
     require(
         draft.win_rules.is_some() || draft.evaluator_version == snapshot.evaluator_version,
@@ -764,6 +884,7 @@ pub fn resolve_lines(json: &str) -> Result<ResolvedSnapshot, String> {
         win_rules,
         free_spins: None,
         grid_effects: None,
+        composed: None,
         maximum_return_policy: None,
     };
     let resolved = match (draft.free_spins, feature, draft.grid_effects) {

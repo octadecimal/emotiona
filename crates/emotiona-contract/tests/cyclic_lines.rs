@@ -40,7 +40,7 @@ fn registered_evaluator_replays_the_v1_seed_and_credits_distinct_lines_at_the_ca
     );
     let round = result.unwrap();
     let events = round.events();
-    assert!(matches!(events[0].payload, Payload::RoundStarted));
+    assert!(matches!(events[0].payload, Payload::RoundStarted { .. }));
     assert!(matches!(events[1].payload, Payload::SpinStarted));
     for (reel, (bound, value)) in [(2, 0), (3, 1), (2, 0), (3, 2), (2, 0)]
         .into_iter()
@@ -54,9 +54,11 @@ fn registered_evaluator_replays_the_v1_seed_and_credits_distinct_lines_at_the_ca
     }
     assert!(matches!(
         &events[7].payload,
-        Payload::GridRevealed { stops: [0, 1, 0, 2, 0], columns } if **columns == [
-            ["a", "b", "a"], ["a", "a", "b"], ["a", "a", "a"], ["a", "b", "b"], ["a", "b", "a"]
-        ]
+        Payload::GridRevealed { stops, columns, .. }
+            if stops.as_slice() == [0, 1, 0, 2, 0]
+                && columns.iter().map(|col| col.iter().map(|c| c.as_deref().unwrap_or("")).collect::<Vec<_>>()).collect::<Vec<_>>() == [
+                    ["a", "b", "a"], ["a", "a", "b"], ["a", "a", "a"], ["a", "b", "b"], ["a", "b", "a"]
+                ]
     ));
     assert!(matches!(
         &events[8].payload,
@@ -205,9 +207,10 @@ fn seeded_rounds_match_reference_credits_across_all_stop_tuples() {
         let mut seed = [0; 32];
         seed[..4].copy_from_slice(&index.to_be_bytes());
         let round = play_resolved_round(&snapshot, seed, Rules::default()).unwrap();
-        let Payload::GridRevealed { stops, .. } = round.events()[7].payload else {
+        let Payload::GridRevealed { stops, .. } = &round.events()[7].payload else {
             panic!("expected grid reveal");
         };
+        let stops: [u32; 5] = stops.as_slice().try_into().unwrap();
         let expected = reference(&snapshot.snapshot().definition, stops);
         let credits: Vec<_> = round
             .events()

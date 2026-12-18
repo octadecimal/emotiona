@@ -13,7 +13,18 @@ export const gridActions = [
   "remove",
   "refill",
 ] as const;
+export const gridActionsV8 = [
+  "mystery",
+  "expand",
+  "hold",
+  "collect",
+  "lock",
+  "remove",
+  "refill",
+] as const;
 const repeats = ["cascade", "respin"] as const;
+export const repeatsV8 = ["none", "cascade", "respin"] as const;
+const holdScopes = ["spin", "feature"] as const;
 
 function choice<const T extends readonly string[]>(
   input: unknown,
@@ -32,13 +43,29 @@ function id(input: unknown) {
   return input;
 }
 
-function position(column: unknown, row: unknown): [number, number] {
+function position(
+  column: unknown,
+  row: unknown,
+  dimensions: { readonly reels: number; readonly rows: number } = {
+    reels: 5,
+    rows: 3,
+  },
+): [number, number] {
   const cell = [index(column), index(row)] as const;
-  ensure(cell[0] < 5 && cell[1] < 3, "Invalid grid position.");
+  ensure(
+    cell[0] < dimensions.reels && cell[1] < dimensions.rows,
+    "Invalid grid position.",
+  );
   return [...cell];
 }
 
-function selection(input: unknown) {
+function selection(
+  input: unknown,
+  dimensions: { readonly reels: number; readonly rows: number } = {
+    reels: 5,
+    rows: 3,
+  },
+) {
   ensure(
     typeof input === "object" && input !== null && "kind" in input,
     "Missing grid selection.",
@@ -55,7 +82,7 @@ function selection(input: unknown) {
     }
     case "position": {
       const wire = object(input, "kind column row");
-      const [column, row] = position(wire.column, wire.row);
+      const [column, row] = position(wire.column, wire.row, dimensions);
       return { kind, column, row };
     }
     default:
@@ -117,7 +144,7 @@ function readAction(input: unknown) {
   const actionId = id(wire.id);
   const select = selection(wire.select);
   ensure(
-    !["cascade", "respin", "forced-grid"].includes(actionId),
+    !["cascade", "respin", "forced-grid", "carry-lock"].includes(actionId),
     "Reserved grid action ID.",
   );
   ensure(
@@ -165,25 +192,243 @@ export function readGridEffects(input: unknown) {
 
 export type GridEffectsConfig = Readonly<ReturnType<typeof readGridEffects>>;
 
-export function readGridTransformation(input: unknown) {
+function readActionV8(
+  input: unknown,
+  symbols: readonly string[],
+  dimensions: { readonly reels: number; readonly rows: number },
+  layout:
+    | {
+        readonly heights: readonly number[];
+        readonly inactive: readonly (readonly [number, number])[];
+      }
+    | undefined,
+) {
+  ensure(
+    typeof input === "object" && input !== null && "kind" in input,
+    "Missing grid action.",
+  );
+  const kind = choice(input.kind, gridActionsV8);
+  const hasScope = "scope" in input && input.scope !== undefined;
+  const allowed =
+    kind === "collect" || kind === "lock"
+      ? "id kind select values"
+      : kind === "hold" && hasScope
+        ? "id kind select scope"
+        : "id kind select";
+  const wire = object(input, allowed);
+  const actionId = id(wire.id);
+  const select = selection(wire.select, dimensions);
+  ensure(
+    !["cascade", "respin", "forced-grid", "carry-lock"].includes(actionId),
+    "Reserved grid action ID.",
+  );
+  ensure(
+    kind !== "refill" || select.kind !== "symbol",
+    "Refill selects empty cells.",
+  );
+  if (select.kind === "symbol") {
+    ensure(symbols.includes(select.id), "Invalid grid action symbol.");
+  }
+  if (select.kind === "position" && layout) {
+    ensure(
+      select.row < (layout.heights[select.column] ?? 0) &&
+        !layout.inactive.some(
+          ([col, row]) => col === select.column && row === select.row,
+        ),
+      "Grid action position is inactive.",
+    );
+  }
+  const rawScope =
+    kind === "hold" && hasScope ? choice(wire.scope, holdScopes) : undefined;
+  const scope = rawScope === "feature" ? "feature" : undefined;
+  return {
+    id: actionId,
+    kind,
+    select,
+    ...(kind === "collect" || kind === "lock"
+      ? {
+          values: weighted(
+            wire.values,
+            coinValue,
+            8,
+            (left, right) => left.length - right.length || lexical(left, right),
+          ),
+        }
+      : {}),
+    ...(scope !== undefined && { scope }),
+  };
+}
+
+export type GridEffectActionV8 = Readonly<ReturnType<typeof readActionV8>>;
+
+export function readGridEffectsV8(
+  input: unknown,
+  symbols: readonly string[],
+  dimensions: { readonly reels: number; readonly rows: number },
+  layout:
+    | {
+        readonly heights: readonly number[];
+        readonly inactive: readonly (readonly [number, number])[];
+      }
+    | undefined,
+) {
+  const hasRefill =
+    typeof input === "object" &&
+    input !== null &&
+    "refill" in input &&
+    input.refill !== undefined;
   const wire = object(
     input,
-    "kind action operation before after positions held drawSequences collected",
+    hasRefill ? "repeat limit refill actions" : "repeat limit actions",
   );
+  const repeat = choice(wire.repeat, repeatsV8);
+  const limit = index(wire.limit);
+  if (repeat === "none") {
+    ensure(limit === 0, "repeat 'none' requires limit 0");
+  } else {
+    ensure(limit >= 1 && limit <= maxGridRepeats, "Invalid grid repeat limit.");
+  }
+  ensure(
+    Array.isArray(wire.actions) && wire.actions.length <= maxGridActions,
+    "Too many grid actions.",
+  );
+  const actions = array(wire.actions, (item) =>
+    readActionV8(item, symbols, dimensions, layout),
+  );
+  ensure(
+    new Set(actions.map((action) => action.id)).size === actions.length,
+    "Duplicate grid action ID.",
+  );
+  const needsRefill =
+    repeat !== "none" ||
+    actions.some((a) => a.kind === "mystery" || a.kind === "refill");
+  let refill: [string, number][] | undefined;
+  if (needsRefill) {
+    ensure(hasRefill, "Grid refill weights are required.");
+    refill = weighted(wire.refill, id, symbols.length, lexical);
+    ensure(
+      refill.every(([symbolId]) => symbols.includes(symbolId)),
+      "Unknown grid refill symbol.",
+    );
+  } else if (hasRefill) {
+    ensure(
+      Array.isArray(wire.refill) && wire.refill.length === 0,
+      "unused grid refill weights must be omitted when repeat is none",
+    );
+  }
+  return {
+    repeat,
+    limit,
+    ...(refill !== undefined && refill.length > 0 ? { refill } : {}),
+    actions,
+  };
+}
+
+export type GridEffectsConfigV8 = Readonly<
+  ReturnType<typeof readGridEffectsV8>
+>;
+
+export function hasLockActions(config: GridEffectsConfigV8): boolean {
+  return config.actions.some((action) => action.kind === "lock");
+}
+
+export function hasFeatureScopedHold(config: GridEffectsConfigV8): boolean {
+  return config.actions.some(
+    (action) => action.kind === "hold" && action.scope === "feature",
+  );
+}
+
+export function gridCascadeLimit(config: GridEffectsConfigV8): number {
+  return config.repeat === "cascade" ? config.limit : 0;
+}
+
+export function canGridRemoveTriggerSymbol(
+  config: GridEffectsConfigV8,
+  symbolId: string,
+  layout:
+    | {
+        readonly heights: readonly number[];
+        readonly inactive: readonly (readonly [number, number])[];
+      }
+    | undefined,
+): boolean {
+  return config.actions.some((action) => {
+    if (action.kind !== "collect" && action.kind !== "remove") return false;
+    switch (action.select.kind) {
+      case "all":
+      case "random":
+        return true;
+      case "symbol":
+        return action.select.id === symbolId;
+      case "position": {
+        const { column, row } = action.select;
+        return (
+          !layout ||
+          (row < (layout.heights[column] ?? 0) &&
+            !layout.inactive.some(([c, r]) => c === column && r === row))
+        );
+      }
+    }
+  });
+}
+
+export function checkGridCoinOverflow(
+  config: GridEffectsConfigV8,
+  activeCellCount: number,
+  maxCoinMult: number,
+) {
+  const maxU64 = (1n << 64n) - 1n;
+  for (const action of config.actions) {
+    if (!action.values) continue;
+    for (const [value] of action.values) {
+      const scaled =
+        BigInt(value) * BigInt(activeCellCount) * BigInt(maxCoinMult);
+      ensure(scaled <= maxU64, "Coin award can exceed the exact payout limit");
+    }
+  }
+}
+
+export function readGridTransformation(
+  input: unknown,
+  dimensions: { readonly reels: number; readonly rows: number } = {
+    reels: 5,
+    rows: 3,
+  },
+) {
+  const hasHeldCells =
+    typeof input === "object" &&
+    input !== null &&
+    "heldCells" in input &&
+    input.heldCells !== undefined;
+  const hasLockedValues =
+    typeof input === "object" &&
+    input !== null &&
+    "lockedValues" in input &&
+    input.lockedValues !== undefined;
+  const wire = object(
+    input,
+    `kind action operation before after positions held${hasHeldCells ? " heldCells" : ""}${hasLockedValues ? " lockedValues" : ""} drawSequences collected`,
+  );
+  const maxCells = dimensions.reels * dimensions.rows;
   const grid = (value: unknown) =>
     array(
       value,
-      (column) => array(column, (cell) => (cell === null ? null : id(cell)), 3),
-      5,
+      (column) =>
+        array(
+          column,
+          (cell) => (cell === null ? null : id(cell)),
+          dimensions.rows,
+        ),
+      dimensions.reels,
     );
   const cells = (value: unknown) => {
     ensure(
-      Array.isArray(value) && value.length <= 15,
+      Array.isArray(value) && value.length <= maxCells,
       "Too many grid positions.",
     );
     const positions = array(value, (cell) => {
       const [column, row] = array(cell, index, 2);
-      return position(column, row);
+      return position(column, row, dimensions);
     });
     ensure(
       new Set(positions.map(String)).size === positions.length,
@@ -191,22 +436,46 @@ export function readGridTransformation(input: unknown) {
     );
     return positions;
   };
+  const heldCells = hasHeldCells
+    ? array(wire.heldCells, (entry) => {
+        const cell = object(entry, "position scope");
+        const [column, row] = array(cell.position, index, 2);
+        return {
+          position: position(column, row, dimensions),
+          scope: choice(cell.scope, holdScopes),
+        };
+      })
+    : undefined;
+  const lockedValues = hasLockedValues
+    ? array(wire.lockedValues, (entry): [[number, number], bigint] => {
+        ensure(
+          Array.isArray(entry) && entry.length === 2,
+          "Invalid locked coin value.",
+        );
+        const [column, row] = array(entry[0], index, 2);
+        return [position(column, row, dimensions), amount(entry[1])];
+      })
+    : undefined;
   ensure(
-    Array.isArray(wire.drawSequences) && wire.drawSequences.length <= 16,
+    Array.isArray(wire.drawSequences) &&
+      wire.drawSequences.length <= maxCells + 1,
     "Too many grid draws.",
   );
   return {
     kind: "grid-transformed" as const,
     action: id(wire.action),
     operation: choice(wire.operation, [
-      ...gridActions,
+      ...gridActionsV8,
       ...repeats,
       "forced-grid",
+      "carry-lock",
     ] as const),
     before: grid(wire.before),
     after: grid(wire.after),
     positions: cells(wire.positions),
     held: cells(wire.held),
+    ...(heldCells !== undefined && { heldCells }),
+    ...(lockedValues !== undefined && { lockedValues }),
     drawSequences: array(wire.drawSequences, index),
     collected: amount(wire.collected),
   };

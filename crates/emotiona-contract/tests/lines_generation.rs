@@ -419,11 +419,11 @@ fn classifies_every_fixture_stop_tuple_by_the_complete_earned_return() {
     let mut counts = BTreeMap::new();
     for outcome in discovery.outcomes() {
         let round = run.replay(outcome).unwrap();
-        let stops = round
+        let stops: [u32; 5] = round
             .events()
             .iter()
-            .find_map(|event| match event.payload {
-                Payload::GridRevealed { stops, .. } => Some(stops),
+            .find_map(|event| match &event.payload {
+                Payload::GridRevealed { stops, .. } => stops.as_slice().try_into().ok(),
                 _ => None,
             })
             .unwrap();

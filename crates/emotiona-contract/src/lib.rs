@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize, Serializer};
 use std::collections::HashSet;
 
+pub mod composed;
 pub mod feasibility;
 pub mod free_spins;
 pub mod generation;
@@ -62,7 +63,7 @@ pub struct Line {
     pub rows: [usize; 5],
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Award {
     pub symbol_id: String,

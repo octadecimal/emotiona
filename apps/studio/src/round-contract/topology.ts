@@ -36,17 +36,32 @@ function cellKey(cell: Cell) {
   return cell.join(",");
 }
 
-export function readCell(value: unknown): Cell {
+export function readCell(
+  value: unknown,
+  dimensions: { readonly reels: number; readonly rows: number } = {
+    reels: 5,
+    rows: 3,
+  },
+): Cell {
   const [reel, row] = array(value, index, 2);
   ensure(
-    reel !== undefined && reel < 5 && row !== undefined && row < 3,
+    reel !== undefined &&
+      reel < dimensions.reels &&
+      row !== undefined &&
+      row < dimensions.rows,
     "Invalid win position.",
   );
   return [reel, row];
 }
 
-function readCells(value: unknown) {
-  const cells = array(value, readCell);
+function readCells(
+  value: unknown,
+  dimensions: { readonly reels: number; readonly rows: number } = {
+    reels: 5,
+    rows: 3,
+  },
+) {
+  const cells = array(value, (cell) => readCell(cell, dimensions));
   ensure(
     new Set(cells.map(cellKey)).size === cells.length,
     "Use distinct cells.",
@@ -54,21 +69,27 @@ function readCells(value: unknown) {
   return cells.sort(byCell);
 }
 
-export function readLayout(value: unknown): Layout {
+export function readLayout(
+  value: unknown,
+  dimensions: { readonly reels: number; readonly rows: number } = {
+    reels: 5,
+    rows: 3,
+  },
+): Layout {
   const wire = object(value, "heights inactive");
-  const heights = array(wire.heights, index, 5);
+  const heights = array(wire.heights, index, dimensions.reels);
   ensure(
-    heights.every((height) => height >= 1 && height <= 3),
-    "Use one to three rows on each of five reels.",
+    heights.every((height) => height >= 1 && height <= dimensions.rows),
+    "Layout heights must match grid dimensions.",
   );
-  const inactive = readCells(wire.inactive);
+  const inactive = readCells(wire.inactive, dimensions);
   ensure(
     inactive.every(([reel, row]) => row < (heights[reel] ?? 0)),
     "Inactive cells must be inside the layout.",
   );
   const active = activeCells({ heights, inactive });
   ensure(
-    new Set(active.map(([reel]) => reel)).size === 5,
+    new Set(active.map(([reel]) => reel)).size === dimensions.reels,
     "Keep at least one active cell on each reel.",
   );
   return { heights, inactive };
@@ -76,10 +97,14 @@ export function readLayout(value: unknown): Layout {
 
 export function readPatterns(
   value: unknown,
-  layout: Layout,
+  layout: Layout | undefined,
   awards: readonly { count: number }[],
+  dimensions: { readonly reels: number; readonly rows: number } = {
+    reels: 5,
+    rows: 3,
+  },
 ) {
-  const patterns = array(value, readCells);
+  const patterns = array(value, (item) => readCells(item, dimensions));
   ensure(
     patterns.length >= 1 && patterns.length <= 32,
     "Configure 1–32 patterns per rule.",
@@ -87,8 +112,11 @@ export function readPatterns(
   ensure(
     patterns.every(
       (cells) =>
-        cells.every((cell) => isActive(layout, cell)) &&
-        awards.some(({ count }) => count === cells.length),
+        cells.every((cell) =>
+          layout
+            ? isActive(layout, cell)
+            : cell[0] < dimensions.reels && cell[1] < dimensions.rows,
+        ) && awards.some(({ count }) => count === cells.length),
     ),
     "Each pattern needs distinct active cells and an award at its size.",
   );
@@ -113,8 +141,18 @@ type TopologyRule = {
   patterns?: readonly (readonly Cell[])[];
 };
 
-export function topologyWork(layout: Layout, rule: TopologyRule) {
-  const count = activeCells(layout).length;
+export function topologyWork(
+  layout: Layout | undefined,
+  rule: TopologyRule,
+  dimensions: { readonly reels: number; readonly rows: number } = {
+    reels: 5,
+    rows: 3,
+  },
+  collapsedWays = false,
+) {
+  const count = layout
+    ? activeCells(layout).length
+    : dimensions.reels * dimensions.rows;
   if (rule.kind === "pattern")
     return (rule.patterns?.length ?? 0) * rule.symbols.length;
   if (rule.kind === "cluster")
@@ -124,10 +162,16 @@ export function topologyWork(layout: Layout, rule: TopologyRule) {
         0,
       ) * rule.symbols.length
     );
-  const sizes = layout.heights.map(
-    (height, reel) =>
-      height - layout.inactive.filter(([column]) => column === reel).length,
-  );
+  if (collapsedWays) {
+    const dirs = rule.direction === "both" ? 2 : 1;
+    return dirs * rule.symbols.length;
+  }
+  const sizes = layout
+    ? layout.heights.map(
+        (height, reel) =>
+          height - layout.inactive.filter(([column]) => column === reel).length,
+      )
+    : Array.from({ length: dimensions.reels }, () => dimensions.rows);
   const work = (reels: readonly number[]) =>
     rule.awards.reduce(
       (total, { count }) =>
@@ -137,7 +181,7 @@ export function topologyWork(layout: Layout, rule: TopologyRule) {
     );
   return (
     ((rule.direction !== "right-to-left" ? work(sizes) : 0) +
-      (rule.direction !== "left-to-right" ? work(sizes.reverse()) : 0)) *
+      (rule.direction !== "left-to-right" ? work([...sizes].reverse()) : 0)) *
     rule.symbols.length
   );
 }

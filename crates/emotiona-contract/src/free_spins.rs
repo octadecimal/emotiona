@@ -168,9 +168,15 @@ impl Evaluation for FreeSpins<'_> {
                 }
                 let reveal = events.len() - 1;
                 let columns = grid(&events[reveal].payload)?;
-                let symbols = columns
-                    .each_ref()
-                    .map(|column| column.each_ref().map(String::as_str));
+                let symbols: [[&str; 3]; 5] = std::array::from_fn(|col| {
+                    std::array::from_fn(|row| {
+                        columns
+                            .get(col)
+                            .and_then(|c| c.get(row))
+                            .and_then(|s| s.as_deref())
+                            .unwrap_or("")
+                    })
+                });
                 let mut candidates = self.wins.evaluate(definition, &symbols);
                 for candidate in &mut candidates {
                     candidate.id = format!("spin-{reveal}.{}", candidate.id);
@@ -262,7 +268,7 @@ impl FreeSpins<'_> {
         let count = grid(&context.events()[reveal].payload)?
             .iter()
             .flatten()
-            .filter(|symbol| **symbol == self.config.symbol_id)
+            .filter(|symbol| symbol.as_deref() == Some(self.config.symbol_id.as_str()))
             .count();
         if !in_feature {
             return Ok(
@@ -305,9 +311,11 @@ fn consume(context: &Context<'_>) -> Result<(Phase, Effect), &'static str> {
     })
 }
 
-fn grid(payload: &Payload) -> Result<&[[String; 3]; 5], &'static str> {
+fn grid(payload: &Payload) -> Result<&[Vec<Option<String>>], &'static str> {
     match payload {
-        Payload::GridRevealed { columns, .. } | Payload::CellsRevealed { columns } => Ok(columns),
+        Payload::GridRevealed { columns, .. } | Payload::CellsRevealed { columns, .. } => {
+            Ok(columns)
+        }
         _ => Err("missing Free Spins grid"),
     }
 }

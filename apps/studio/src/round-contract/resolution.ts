@@ -1,13 +1,33 @@
 import { freeSpinsVersion, readFreeSpins } from "./free-spins";
-import { gridEffectsVersion, readGridEffects } from "./grid-effects";
+import {
+  gridEffectsVersion,
+  readGridEffects,
+  readGridEffectsV8,
+} from "./grid-effects";
+import type { GridEffectsConfigV8 } from "./grid-effects";
+import {
+  composedEvaluatorVersion,
+  composedMathTag,
+  defaultDimensions,
+  maxComposedAwards,
+  maxComposedBytes,
+  maxComposedFeatures,
+  maxComposedLines,
+  readDimensions,
+  readFeatureConfig,
+  sortFeatures,
+  validateComposedFeatures,
+} from "./composed";
+import type { FeatureConfig, GridDimensions } from "./composed";
 import { readDefinition } from "./consumer";
 import {
   independentEvaluatorVersion,
   normalizeIndependentWeights,
   readIndependentWeights,
 } from "./independent";
-import { readWinRules, winRulesVersion } from "./win-rules";
-import { topologyEvaluatorVersion, usesTopology } from "./topology";
+import { readWinRules, readWinRulesV8, winRulesVersion } from "./win-rules";
+import { readLayout, topologyEvaluatorVersion, usesTopology } from "./topology";
+import type { Layout } from "./topology";
 import {
   maximumReturnMathTag,
   readMaximumReturnPolicy,
@@ -71,13 +91,20 @@ function readAward(value: unknown) {
   } as const;
 }
 
-function readMode(value: unknown) {
+type ModeGridEffectsRaw =
+  | { readonly kind: "inherit" }
+  | { readonly kind: "disabled" }
+  | { readonly kind: "override"; readonly value: unknown };
+
+function readMode(value: unknown, v8: boolean) {
   const wire = object(
     value,
-    "id parent symbols strips independentWeights lines awards",
+    v8
+      ? "id parent symbols strips independentWeights lines awards winRules gridEffects"
+      : "id parent symbols strips independentWeights lines awards",
   );
   const strips = optional(wire.strips, (value) =>
-    list(value, (strip) => list(strip, string), 5),
+    list(value, (strip) => list(strip, string), v8 ? undefined : 5),
   );
   const independentWeights = optional(
     wire.independentWeights,
@@ -87,6 +114,11 @@ function readMode(value: unknown) {
     strips === null || independentWeights === null,
     "mixed Lines sources",
   );
+  const gridEffects: ModeGridEffectsRaw = !Object.hasOwn(wire, "gridEffects")
+    ? { kind: "inherit" }
+    : wire.gridEffects === null
+      ? { kind: "disabled" }
+      : { kind: "override", value: wire.gridEffects };
   return {
     id: id(wire.id),
     parent: optional(wire.parent, string),
@@ -100,10 +132,15 @@ function readMode(value: unknown) {
     lines: optional(wire.lines, (value) =>
       list(value, (item) => {
         const line = object(item, "id rows");
-        return { id: string(line.id), rows: list(line.rows, integer, 5) };
+        return {
+          id: string(line.id),
+          rows: list(line.rows, integer, v8 ? undefined : 5),
+        };
       }),
     ),
     awards: optional(wire.awards, (value) => list(value, readAward)),
+    winRules: Object.hasOwn(wire, "winRules") ? wire.winRules : undefined,
+    gridEffects,
   };
 }
 
@@ -207,39 +244,353 @@ function resolveMode(
   return { definition, math, sourceVersion };
 }
 
-/** Validates bounded v1 Lines authoring JSON and prepares its canonical bytes. */
-export function resolveLinesMath(json: string) {
-  const draft = object(
-    readDraftJson(json),
-    "version evaluatorVersion streamVersion id modeId modes presentation targetHash winRules freeSpins gridEffects maximumReturnPolicy",
-  );
-  const { version, evaluatorVersion, streamVersion } = draft;
+function resolveComposedMode(
+  chain: Mode[],
+  draftWinRules: unknown,
+  draftGridEffects: unknown,
+  dimensions: GridDimensions,
+  layout: Layout | undefined,
+) {
+  const modeId = chain[0]?.id;
+  requireValue(modeId, "missing resolved mode");
+  const symbols = inherited(chain, (mode) => mode.symbols)
+    .map(id)
+    .sort(byId);
   requireValue(
-    version === 1 &&
-      streamVersion === 1 &&
-      (draft.winRules === undefined
-        ? evaluatorVersion === 1 ||
-          evaluatorVersion === independentEvaluatorVersion
-        : evaluatorVersion === winRulesVersion ||
-          evaluatorVersion === topologyEvaluatorVersion ||
-          evaluatorVersion === freeSpinsVersion ||
-          evaluatorVersion === gridEffectsVersion) &&
-      (evaluatorVersion === freeSpinsVersion) ===
-        (draft.freeSpins !== undefined) &&
-      (evaluatorVersion === gridEffectsVersion) ===
-        (draft.gridEffects !== undefined),
-    "unsupported version",
+    symbols.length > 0 && new Set(symbols).size === symbols.length,
+    "invalid symbol IDs",
   );
-  const definitionId = id(draft.id);
-  const modeId = id(draft.modeId);
+  const source = inherited(chain, (mode) => mode.source);
+  const independentWeights =
+    source.independentWeights &&
+    normalizeIndependentWeights(source.independentWeights, symbols);
+  let strips: string[][] | undefined;
+  if (!independentWeights) {
+    requireValue(
+      source.strips !== undefined &&
+        source.strips.length === dimensions.reels &&
+        source.strips.every(
+          (strip) =>
+            strip.length > 0 && strip.every((sym) => symbols.includes(sym)),
+        ),
+      "invalid strip",
+    );
+    strips = source.strips;
+  }
+  const linesRaw = inherited(chain, (mode) => mode.lines);
+  requireValue(linesRaw.length <= maxComposedLines, "too many lines");
+  const lines = linesRaw
+    .map((line) => ({ id: id(line.id), rows: line.rows }))
+    .sort((left, right) => byId(left.id, right.id));
+  const lineGeometries = new Set<string>();
+  requireValue(
+    new Set(lines.map((l) => l.id)).size === lines.length &&
+      lines.every(
+        (line) =>
+          line.rows.length === dimensions.reels &&
+          line.rows.every((row) => row >= 0 && row < dimensions.rows) &&
+          (() => {
+            const key = line.rows.join(",");
+            if (lineGeometries.has(key)) return false;
+            lineGeometries.add(key);
+            return true;
+          })(),
+      ),
+    "invalid lines",
+  );
+  const awardsRaw = inherited(chain, (mode) => mode.awards);
+  requireValue(awardsRaw.length <= maxComposedAwards, "too many awards");
+  const awards = awardsRaw
+    .map(({ symbolId, count, amount, quantize }) => ({
+      symbolId,
+      count,
+      amount: awardUnits(amount, quantize),
+    }))
+    .sort(
+      (left, right) =>
+        byId(left.symbolId, right.symbolId) || left.count - right.count,
+    );
+  const awardKeys = new Set<string>();
+  requireValue(
+    awards.every((award) => {
+      const key = `${award.symbolId}:${award.count}`;
+      if (awardKeys.has(key)) return false;
+      awardKeys.add(key);
+      return (
+        symbols.includes(award.symbolId) &&
+        award.count >= 1 &&
+        award.count <= dimensions.reels &&
+        BigInt(award.amount) > 0n
+      );
+    }),
+    "invalid awards",
+  );
+
+  let rawWinRules: unknown = draftWinRules;
+  for (const mode of chain) {
+    if (mode.winRules !== undefined) {
+      rawWinRules = mode.winRules;
+      break;
+    }
+  }
+  requireValue(rawWinRules !== undefined, "Evaluator 8 requires Win Rules");
+  const winRules = readWinRulesV8(
+    rawWinRules,
+    { symbols, lines, awards },
+    dimensions,
+    layout,
+    1,
+  );
+
+  let rawGrid: unknown = draftGridEffects;
+  let resolvedGridDisabled = false;
+  for (const mode of chain) {
+    if (mode.gridEffects.kind === "disabled") {
+      resolvedGridDisabled = true;
+      break;
+    }
+    if (mode.gridEffects.kind === "override") {
+      rawGrid = mode.gridEffects.value;
+      break;
+    }
+  }
+  const gridEffects: GridEffectsConfigV8 | null =
+    resolvedGridDisabled || rawGrid === undefined
+      ? null
+      : readGridEffectsV8(rawGrid, symbols, dimensions, layout);
+
+  const canonicalSource = independentWeights ? { independentWeights } : strips!;
+  const canonicalLines = lines.map(({ id, rows }) => [id, rows] as const);
+  const canonicalAwards = awards.map(
+    ({ symbolId, count, amount }) => [symbolId, count, amount] as const,
+  );
+
+  return {
+    modeId,
+    symbols,
+    strips,
+    independentWeights,
+    lines,
+    awards,
+    rawWinRules,
+    winRules,
+    gridEffects,
+    canonicalSource,
+    canonicalLines,
+    canonicalAwards,
+  };
+}
+
+function resolveComposedDraft(
+  draft: Record<string, unknown>,
+  definitionId: string,
+  modeId: string,
+  version: number,
+  streamVersion: number,
+  presentation: { label: string; layout: string } | null,
+  targetHash: string | null,
+) {
+  requireValue(
+    draft.freeSpins === undefined,
+    "Evaluator 8 uses features instead of legacy freeSpins",
+  );
+  const dimensions =
+    draft.dimensions === undefined
+      ? defaultDimensions
+      : readDimensions(draft.dimensions);
+  const layout =
+    draft.layout === undefined
+      ? undefined
+      : readLayout(draft.layout, dimensions);
+
   const modes = new Map<string, Mode>();
-  for (const mode of list(draft.modes, readMode)) {
+  for (const mode of list(draft.modes, (m) => readMode(m, true))) {
     requireValue(!modes.has(mode.id), "duplicate mode ID");
     modes.set(mode.id, mode);
   }
   for (const mode of modes.keys()) inheritance(mode, modes);
-  const chain = inheritance(modeId, modes);
 
+  const base = resolveComposedMode(
+    inheritance(modeId, modes),
+    draft.winRules,
+    draft.gridEffects,
+    dimensions,
+    layout,
+  );
+
+  const rawFeatures =
+    draft.features === undefined ? [] : list(draft.features, readFeatureConfig);
+  requireValue(rawFeatures.length <= maxComposedFeatures, "too many features");
+  const features: FeatureConfig[] = sortFeatures(rawFeatures);
+
+  const featureModeMap = new Map<
+    string,
+    ReturnType<typeof resolveComposedMode>
+  >();
+  for (const feature of features) {
+    requireValue(
+      !featureModeMap.has(feature.modeId),
+      "duplicate feature mode ID",
+    );
+    featureModeMap.set(
+      feature.modeId,
+      resolveComposedMode(
+        inheritance(feature.modeId, modes),
+        draft.winRules,
+        draft.gridEffects,
+        dimensions,
+        layout,
+      ),
+    );
+  }
+
+  validateComposedFeatures(
+    features,
+    {
+      modeId: base.modeId,
+      symbols: base.symbols,
+      gridEffects: base.gridEffects,
+    },
+    featureModeMap,
+    dimensions,
+    layout,
+    (featModeId, maxMult) => {
+      const fm = featureModeMap.get(featModeId)!;
+      readWinRulesV8(
+        fm.rawWinRules,
+        { symbols: fm.symbols, lines: fm.lines, awards: fm.awards },
+        dimensions,
+        layout,
+        maxMult,
+      );
+    },
+  );
+
+  const baseSymbolsJson = JSON.stringify(base.symbols);
+  const baseSourceJson = JSON.stringify(base.canonicalSource);
+  const baseLinesJson = JSON.stringify(base.canonicalLines);
+  const baseAwardsJson = JSON.stringify(base.canonicalAwards);
+  const baseWinRulesJson = JSON.stringify(base.winRules);
+  const baseGridEffectsJson = JSON.stringify(base.gridEffects);
+
+  const sortedFeatureModes = [...featureModeMap.values()].sort((a, b) =>
+    byId(a.modeId, b.modeId),
+  );
+  const featureOverrides = sortedFeatureModes.map((fm) => {
+    const sparse: Record<string, unknown> = {};
+    if (JSON.stringify(fm.symbols) !== baseSymbolsJson)
+      sparse.symbols = fm.symbols;
+    if (JSON.stringify(fm.canonicalSource) !== baseSourceJson)
+      sparse.source = fm.canonicalSource;
+    if (JSON.stringify(fm.canonicalLines) !== baseLinesJson)
+      sparse.lines = fm.canonicalLines;
+    if (JSON.stringify(fm.canonicalAwards) !== baseAwardsJson)
+      sparse.awards = fm.canonicalAwards;
+    if (JSON.stringify(fm.winRules) !== baseWinRulesJson)
+      sparse.winRules = fm.winRules;
+    if (JSON.stringify(fm.gridEffects) !== baseGridEffectsJson)
+      sparse.gridEffects = fm.gridEffects;
+    return [fm.modeId, sparse] as const;
+  });
+
+  const baseTuple = [
+    base.modeId,
+    base.symbols,
+    base.canonicalSource,
+    base.canonicalLines,
+    base.canonicalAwards,
+    base.winRules,
+    base.gridEffects,
+  ];
+  const executableMath = [
+    composedMathTag,
+    composedEvaluatorVersion,
+    streamVersion,
+    dimensions,
+    layout ?? null,
+    baseTuple,
+    featureOverrides,
+    features,
+  ];
+  const maximumReturnPolicy = readMaximumReturnPolicy(
+    draft.maximumReturnPolicy,
+  );
+  const canonicalMath = JSON.stringify(
+    maximumReturnPolicy
+      ? [maximumReturnMathTag, executableMath, maximumReturnPolicy]
+      : executableMath,
+  );
+  requireValue(
+    new TextEncoder().encode(canonicalMath).length <= maxComposedBytes,
+    "canonical math exceeds byte limit",
+  );
+
+  const definition = {
+    version,
+    id: definitionId,
+    modeId: base.modeId,
+    symbols: base.symbols,
+    strips: base.strips ?? Array.from({ length: dimensions.reels }, () => []),
+    lines: base.lines,
+    awards: base.awards,
+    ...(base.independentWeights && {
+      independentWeights: base.independentWeights,
+    }),
+  };
+
+  return {
+    version,
+    evaluatorVersion: composedEvaluatorVersion,
+    streamVersion,
+    dimensions,
+    layout,
+    definition,
+    canonicalMath,
+    freeSpins: undefined,
+    gridEffects: undefined,
+    winRules: undefined,
+    composed: {
+      dimensions,
+      layout,
+      base,
+      featureModes: sortedFeatureModes,
+      features,
+    },
+    maximumReturnPolicy,
+    presentation,
+    targetHash,
+  };
+}
+
+/** Validates bounded v1 Lines authoring JSON and prepares its canonical bytes. */
+export function resolveLinesMath(json: string) {
+  const raw = readDraftJson(json);
+  const isV8 =
+    typeof raw === "object" &&
+    raw !== null &&
+    !Array.isArray(raw) &&
+    "evaluatorVersion" in raw &&
+    (raw as Record<string, unknown>).evaluatorVersion ===
+      composedEvaluatorVersion;
+  if (!isV8) {
+    requireValue(
+      new TextEncoder().encode(json).length <= 256 * 1024,
+      "draft exceeds byte limit",
+    );
+    if (typeof raw === "object" && raw !== null && !Array.isArray(raw)) {
+      requireValue(
+        Object.keys(raw).length <= 12,
+        "object exceeds resolution limit",
+      );
+    }
+  }
+  const draft = object(
+    raw,
+    "version evaluatorVersion streamVersion id modeId modes presentation targetHash dimensions layout winRules freeSpins gridEffects features maximumReturnPolicy",
+  );
+  const { version, evaluatorVersion, streamVersion } = draft;
+  const definitionId = id(draft.id);
+  const modeId = id(draft.modeId);
   const presentation = optional(draft.presentation, (value) => {
     const wire = object(value, "label layout");
     const label = string(wire.label);
@@ -257,6 +608,54 @@ export function resolveLinesMath(json: string) {
     requireValue(/^[0-9a-f]{64}$/u.test(hash), "invalid target hash");
     return hash;
   });
+
+  if (evaluatorVersion === composedEvaluatorVersion) {
+    requireValue(version === 1 && streamVersion === 1, "unsupported version");
+    return resolveComposedDraft(
+      draft,
+      definitionId,
+      modeId,
+      version,
+      streamVersion,
+      presentation,
+      targetHash,
+    );
+  }
+
+  requireValue(
+    draft.dimensions === undefined &&
+      draft.layout === undefined &&
+      draft.features === undefined,
+    "dimensions, top-level layout, and features require Evaluator 8",
+  );
+  requireValue(
+    version === 1 &&
+      streamVersion === 1 &&
+      (draft.winRules === undefined
+        ? evaluatorVersion === 1 ||
+          evaluatorVersion === independentEvaluatorVersion
+        : evaluatorVersion === winRulesVersion ||
+          evaluatorVersion === topologyEvaluatorVersion ||
+          evaluatorVersion === freeSpinsVersion ||
+          evaluatorVersion === gridEffectsVersion) &&
+      (evaluatorVersion === freeSpinsVersion) ===
+        (draft.freeSpins !== undefined) &&
+      (evaluatorVersion === gridEffectsVersion) ===
+        (draft.gridEffects !== undefined),
+    "unsupported version",
+  );
+  const modes = new Map<string, Mode>();
+  for (const mode of list(draft.modes, (m) => readMode(m, false))) {
+    requireValue(!modes.has(mode.id), "duplicate mode ID");
+    requireValue(
+      (mode.lines === null || mode.lines.length <= 243) &&
+        (mode.awards === null || mode.awards.length <= 640),
+      "array exceeds resolution limit",
+    );
+    modes.set(mode.id, mode);
+  }
+  for (const mode of modes.keys()) inheritance(mode, modes);
+  const chain = inheritance(modeId, modes);
   const { definition, math, sourceVersion } = resolveMode(
     chain,
     definitionId,
@@ -371,6 +770,9 @@ export function resolveLinesMath(json: string) {
     freeSpins,
     gridEffects,
     winRules,
+    composed: undefined,
+    dimensions: undefined,
+    layout: undefined,
     maximumReturnPolicy,
     presentation,
     targetHash,
@@ -388,6 +790,9 @@ export async function resolveLines(json: string) {
     freeSpins,
     gridEffects,
     winRules,
+    composed,
+    dimensions,
+    layout,
     maximumReturnPolicy,
     presentation,
     targetHash,
@@ -405,6 +810,9 @@ export async function resolveLines(json: string) {
     freeSpins,
     gridEffects,
     winRules,
+    ...(composed && { composed }),
+    ...(dimensions && { dimensions }),
+    ...(layout && { layout }),
     ...(maximumReturnPolicy && { maximumReturnPolicy }),
     mathHash,
     presentation,

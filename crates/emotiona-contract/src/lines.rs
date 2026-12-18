@@ -193,7 +193,7 @@ pub fn enumerate_round_awards(
     if cap == Some(Amount(0)) {
         return Err(EnumerationError::InvalidCap);
     }
-    if snapshot.free_spins().is_some() || snapshot.grid_effects().is_some() {
+    if snapshot.is_multi_spin() {
         return Err(EnumerationError::MultiSpin);
     }
     let definition = &snapshot.snapshot().definition;
@@ -356,12 +356,20 @@ impl Evaluation for LinesEvaluator<'_> {
         }
         let events = context.events();
         let columns = match &events[reveal].payload {
-            Payload::GridRevealed { columns, .. } | Payload::CellsRevealed { columns } => columns,
+            Payload::GridRevealed { columns, .. } | Payload::CellsRevealed { columns, .. } => {
+                columns
+            }
             _ => return Err("missing Lines grid"),
         };
-        let grid = columns
-            .each_ref()
-            .map(|column| column.each_ref().map(String::as_str));
+        let grid: [[&str; 3]; 5] = array::from_fn(|reel| {
+            array::from_fn(|row| {
+                columns
+                    .get(reel)
+                    .and_then(|col| col.get(row))
+                    .and_then(|cell| cell.as_deref())
+                    .unwrap_or("")
+            })
+        });
         let next = match &events[events.len() - 1].payload {
             Payload::GridRevealed { .. } | Payload::CellsRevealed { .. } => 0,
             Payload::AwardApplied { id, .. } => {

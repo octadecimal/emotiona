@@ -92,7 +92,7 @@ impl<'p> Cursor<'p> {
         };
         if self.control.is_none() {
             let on = match event.payload {
-                Payload::RoundStarted => On::RoundStart,
+                Payload::RoundStarted { .. } => On::RoundStart,
                 Payload::SpinStarted => On::SpinStart,
                 Payload::GridRevealed { .. } => On::GridRevealed,
                 Payload::FeatureEntered => On::FeatureEnter,
