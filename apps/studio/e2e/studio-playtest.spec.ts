@@ -111,13 +111,16 @@ test("plays Natural live draft from Game, runs manual + Auto-Spin Stop-on-Featur
   });
   await expect(playtest).toBeVisible();
 
-  // Defaults to Natural live draft, Final Pool disabled with no run, honest Natural expected n/a
+  // Defaults to Natural live draft, Final Pool disabled with no run, sound on by default, honest Natural expected n/a
   await expect(
     playtest.getByRole("button", { name: "Natural", exact: true }),
   ).toHaveAttribute("aria-pressed", "true");
   await expect(
     playtest.getByRole("button", { name: "Final Pool", exact: true }),
   ).toBeDisabled();
+  await expect(
+    playtest.getByRole("button", { name: /🔔 On/u }),
+  ).toHaveAttribute("aria-pressed", "true");
 
   const rail = playtest.getByRole("complementary", {
     name: "Playtest session telemetry",
@@ -367,4 +370,127 @@ test("enforces 390px phone ergonomics, >=44px touch targets, 46px thumb Spin but
   await expect(
     playtest.getByRole("img", { name: "5 by 3 reel grid" }),
   ).toHaveAttribute("data-dropping", "false");
+});
+
+test("keeps cabinet and telemetry geometry rock-solid across idle, spinning, Free Spins, and settled states", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(60_000);
+  const phone = isPhoneViewport(page);
+  const owner =
+    testInfo.project.name === "desktop" ? "playtest-desktop" : "playtest-phone";
+  if (phone) {
+    await page.setViewportSize({ width: 390, height: 844 });
+  } else {
+    await page.setViewportSize({ width: 1280, height: 800 });
+  }
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await signIn(page, owner);
+
+  await page.getByRole("button", { name: "Start Orchard Free Spins" }).click();
+  await page.getByRole("button", { name: "Playtest", exact: true }).click();
+  const playtest = page.getByRole("region", {
+    name: "Emotiona Studio Interactive Playtest",
+  });
+  await expect(playtest).toBeVisible();
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await Promise.all(
+      document
+        .getAnimations()
+        .filter((animation) => {
+          const timing = animation.effect?.getTiming();
+          return timing !== undefined && Number.isFinite(timing.iterations);
+        })
+        .map((animation) => animation.finished.catch(() => undefined)),
+    );
+  });
+
+  const snapshotLayout = async () =>
+    playtest.evaluate((root) => {
+      const scrollY = window.scrollY;
+      const box = (selector: string) => {
+        const el = root.querySelector(selector);
+        if (!el) return null;
+        const rect = el.getBoundingClientRect();
+        return {
+          y: Math.round(rect.top + scrollY),
+          width: Math.round(rect.width),
+          height: Math.round(rect.height),
+        };
+      };
+      return {
+        cmdStrip: box(".pt-cmd-strip"),
+        hud: box(".pt-cabinet-hud"),
+        reels: box(".pt-reel-stage"),
+        outcome: box(".pt-outcome-strip"),
+        spin: box(".pt-spin-primary"),
+        autoGroup: box(".pt-auto-group"),
+        cabinet: box(".pt-cabinet"),
+        rail: box(".pt-rail"),
+        bankroll: box(".pt-bankroll-card"),
+        chart: box(".pt-chart-box"),
+        kpis: box(".pt-kpi-grid"),
+        conv: box(".pt-conv-box"),
+        ribbon: box(".pt-ribbon"),
+      };
+    });
+
+  // 1. Capture idle geometry
+  const idle = await snapshotLayout();
+  expect(idle.hud).not.toBeNull();
+  expect(idle.outcome).not.toBeNull();
+  expect(idle.spin).not.toBeNull();
+  expect(idle.autoGroup).not.toBeNull();
+  expect(idle.cabinet).not.toBeNull();
+  expect(idle.rail).not.toBeNull();
+
+  // 2. Run Auto-Spin at 2x speed until Free Spins triggers (animated, not reduced-motion!)
+  await playtest.getByRole("button", { name: "2×", exact: true }).click();
+  await playtest.getByRole("button", { name: "Auto 50" }).click();
+
+  // Check geometry while Auto-Spin is actively running (Stop button shown)
+  const stopBtn = playtest.getByRole("button", { name: /^Stop \(\d+\)$/u });
+  await expect(stopBtn).toBeVisible();
+  const duringAuto = await snapshotLayout();
+  expect(duringAuto).toEqual(idle);
+
+  // Wait for Free Spins HUD mode to appear (Skip feature visible!) and verify ZERO shift
+  const skipBtn = playtest.getByRole("button", { name: "Skip feature" });
+  const paused = playtest.getByText(/Auto-Spin paused on Feature entry/u);
+  let capturedFeature = false;
+  for (let attempt = 0; attempt < 2 && !capturedFeature; attempt++) {
+    if (attempt > 0) {
+      await playtest.getByRole("button", { name: "Auto 50" }).click();
+    }
+    try {
+      await expect(skipBtn).toBeVisible({ timeout: 25_000 });
+      const duringFeature = await snapshotLayout();
+      expect(duringFeature).toEqual(idle);
+      capturedFeature = true;
+    } catch {
+      if (await paused.isVisible().catch(() => false)) {
+        break;
+      }
+    }
+  }
+  expect(capturedFeature).toBe(true);
+
+  // Skip feature -> settles to final Free Spins state with chips + Inspect events enabled
+  if (await skipBtn.isVisible().catch(() => false)) {
+    await skipBtn.click();
+  }
+  await expect(paused).toBeVisible({ timeout: 10_000 });
+  const settled = await snapshotLayout();
+  expect(settled).toEqual(idle);
+
+  // Desktop 1280x800 zero-scroll holds even after spins and populated ribbon
+  if (!phone) {
+    const metrics = await page.evaluate(() => ({
+      scrollHeight: document.documentElement.scrollHeight,
+      scrollWidth: document.documentElement.scrollWidth,
+    }));
+    expect(metrics.scrollHeight).toBeLessThanOrEqual(800);
+    expect(metrics.scrollWidth).toBeLessThanOrEqual(1280);
+  }
 });
