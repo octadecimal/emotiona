@@ -128,7 +128,7 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   await button(page, "Start Pocket Free Spins").click();
   const help = button(page, "Help");
   await help.press("Enter");
-  const gameHelp = page.getByRole("dialog", { name: "Guided tours" });
+  const gameHelp = page.getByRole("dialog", { name: "Live tour" });
   await expect(gameHelp).toBeVisible();
   await expect(
     gameHelp.getByRole("button", { name: /Game\s+Current/u }),
@@ -223,7 +223,7 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
 
   await button(page, "Continue to Generate").click();
   await help.press("Enter");
-  const generateHelp = page.getByRole("dialog", { name: "Guided tours" });
+  const generateHelp = page.getByRole("dialog", { name: "Live tour" });
   await expect(generateHelp).toBeVisible();
   await expect(
     generateHelp.getByRole("button", { name: /Generate\s+Current/u }),

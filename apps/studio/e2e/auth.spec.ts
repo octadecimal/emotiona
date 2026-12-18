@@ -165,7 +165,7 @@ test("renders Sign-in Feature Showcase responsively across phone and desktop wid
       page.locator('.showcase-frame[data-surface="sign-in"]'),
     ).toBeVisible();
     await expect(
-      page.getByRole("button", { name: /Tour this stage/i }),
+      page.getByRole("button", { name: /Start tour here/i }),
     ).toHaveCount(0);
 
     const overflow = await page.evaluate(

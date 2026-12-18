@@ -23,7 +23,7 @@ import { TourHostContext } from "../tour-v1/signals";
 import type { TourHostContextValue, TourLaunchId } from "../tour-v1/signals";
 import { createStudioDraft } from "./draft";
 import type { StudioDraft, StudioSelection } from "./draft";
-import { ReturnIcon, StrokeIcon } from "./icons";
+import { LiveTourIcon, ReturnIcon, StrokeIcon } from "./icons";
 import { availableStages, landingStage, readStage } from "./registry";
 import type { Stage, StudioRegistry, StudioSource } from "./registry";
 import { StudioShell } from "./shell";
@@ -940,41 +940,55 @@ export function StudioPreviewHost<Draft>({
                 {registry.tourSource ? (
                   <>
                     <div
-                      className="studio-welcome-tours"
-                      role="group"
-                      aria-label="Studio tours"
+                      className="studio-welcome-tour-card"
+                      role="region"
+                      aria-label="Hands-free live tour"
                     >
+                      <div className="studio-welcome-tour-card-top">
+                        <span className="studio-welcome-tour-eyebrow">
+                          <span
+                            className="studio-welcome-tour-dot"
+                            aria-hidden="true"
+                          />
+                          Hands-free Tour
+                        </span>
+                        <span className="studio-welcome-tour-meta">
+                          Live in Studio · ~3m
+                        </span>
+                      </div>
+                      <p className="studio-welcome-tour-desc">
+                        Drives a real game across all 6 stages inside Studio.
+                        Pause, step back, or take over anytime.
+                      </p>
+                      <div
+                        className="studio-welcome-tour-stages"
+                        aria-hidden="true"
+                      >
+                        <span>Game</span>
+                        <span className="sep">›</span>
+                        <span>Targets</span>
+                        <span className="sep">›</span>
+                        <span>Optimize</span>
+                        <span className="sep">›</span>
+                        <span>Generate</span>
+                        <span className="sep">›</span>
+                        <span>Analyze</span>
+                        <span className="sep">›</span>
+                        <span>Export</span>
+                      </div>
                       <button
                         type="button"
                         className="studio-welcome-tour-quick"
-                        data-tour="welcome-quick-tour"
+                        data-tour="welcome-live-tour"
                         onClick={() => startTour("quick")}
                       >
-                        <span className="studio-welcome-tour-label">
-                          <StrokeIcon size={15}>
-                            <path
-                              d="M12 2.5 14.3 9.7 21.5 12l-7.2 2.3L12 21.5l-2.3-7.2L2.5 12l7.2-2.3Z"
-                              fill="currentColor"
-                              stroke="none"
-                            />
-                          </StrokeIcon>
-                          Quick Tour
-                        </span>{" "}
-                        <span className="studio-tour-pill studio-tour-pill-on-accent">
-                          Guided · ~50s
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        className="studio-welcome-tour-full"
-                        data-tour="welcome-take-tour"
-                        onClick={() => startTour("full")}
-                      >
-                        <span className="studio-welcome-tour-label">
-                          Full Tour
-                        </span>{" "}
-                        <span className="studio-tour-pill studio-tour-pill-muted">
-                          Interactive · ~10m
+                        <LiveTourIcon size={15} />
+                        <span>Start live tour</span>
+                        <span
+                          className="studio-welcome-tour-arrow"
+                          aria-hidden="true"
+                        >
+                          →
                         </span>
                       </button>
                     </div>

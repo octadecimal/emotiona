@@ -837,7 +837,7 @@ function FeatureShowcaseDeck({
                   data-tour-stage={currentSlide.tourId}
                   onClick={() => onTourStage(currentSlide.tourId)}
                 >
-                  Tour this stage →
+                  Start tour here →
                 </button>
               )}
             </div>

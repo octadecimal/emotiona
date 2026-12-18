@@ -1179,9 +1179,7 @@ describe("Help and Return focus restoration across rest, condensed and phone sta
 
       const help = screen.getByRole("button", { name: "Help" });
       await user.click(help);
-      expect(
-        screen.getByRole("dialog", { name: "Guided tours" }),
-      ).toBeVisible();
+      expect(screen.getByRole("dialog", { name: "Live tour" })).toBeVisible();
       await user.keyboard("{Escape}");
       expect(help).toHaveFocus();
 

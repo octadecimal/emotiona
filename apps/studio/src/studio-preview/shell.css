@@ -1802,14 +1802,86 @@
   font-family: var(--font-sans);
 }
 
-/* Option A Welcome Tour Hero & Secondary Workspace Actions */
-.studio-welcome-tours {
+/* Option B Welcome Live Tour Card & Secondary Workspace Actions */
+.studio-welcome-tour-card {
+  margin-top: 18px;
+  width: 100%;
+  max-width: 440px;
+  padding: 15px 16px;
+  border-radius: 13px;
+  border: 1px solid rgba(104, 229, 202, 0.36);
+  background: linear-gradient(
+    155deg,
+    rgba(23, 47, 58, 0.8),
+    rgba(11, 21, 33, 0.92)
+  );
+  box-shadow:
+    0 14px 28px rgba(5, 12, 22, 0.44),
+    0 0 22px rgba(104, 229, 202, 0.08),
+    inset 0 1px 0 rgba(196, 242, 255, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.studio-welcome-tour-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.studio-welcome-tour-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--preview-accent);
+  white-space: nowrap;
+}
+
+.studio-welcome-tour-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--preview-accent);
+  box-shadow: 0 0 8px var(--preview-accent);
+}
+
+.studio-welcome-tour-meta {
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(104, 229, 202, 0.3);
+  background: rgba(104, 229, 202, 0.11);
+  color: #c5f2e7;
+  font-size: 11px;
+  font-weight: 640;
+  white-space: nowrap;
+}
+
+.studio-welcome-tour-desc {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.46;
+  color: #d3dfec;
+}
+
+.studio-welcome-tour-stages {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
-  max-width: 100%;
-  margin-top: 22px;
-  margin-bottom: 14px;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #8ea5be;
+}
+
+.studio-welcome-tour-stages .sep {
+  color: #4b6178;
 }
 
 @keyframes studio-quick-tour-sheen {
@@ -1839,12 +1911,6 @@
   }
 }
 
-.studio-welcome-tour-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-}
-
 .studio-welcome-tour-quick {
   position: relative;
   overflow: hidden;
@@ -1852,16 +1918,17 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 8px;
+  width: 100%;
   min-height: 46px;
-  padding: 8px 14px 8px 18px;
+  padding: 8px 16px;
   border: 0;
   border-radius: 10px;
   background: linear-gradient(135deg, #7ef0d6 0%, #5fdcc0 52%, #48c9ae 100%);
   color: #07221e;
   font: inherit;
   font-size: 15px;
-  font-weight: 660;
+  font-weight: 680;
   letter-spacing: -0.015em;
   white-space: nowrap;
   cursor: pointer;
@@ -1872,6 +1939,11 @@
     0 0 0 1px rgba(104, 229, 202, 0.35),
     0 8px 24px -6px rgba(104, 229, 202, 0.45),
     inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.studio-welcome-tour-arrow {
+  opacity: 0.74;
+  line-height: 1;
 }
 
 .studio-welcome-tour-quick::after {
@@ -1908,69 +1980,9 @@
 }
 
 .studio-welcome-tour-quick:focus-visible,
-.studio-welcome-tour-full:focus-visible,
 .studio-welcome-builder-btn:focus-visible {
   outline: 2px solid var(--preview-accent);
   outline-offset: 3px;
-}
-
-.studio-welcome-tour-full {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  min-height: 46px;
-  padding: 8px 14px 8px 16px;
-  border: 1px solid #3c5268;
-  border-radius: 10px;
-  background: linear-gradient(
-    180deg,
-    rgba(28, 43, 58, 0.92),
-    rgba(18, 29, 41, 0.94)
-  );
-  color: var(--preview-text);
-  font: inherit;
-  font-size: 15px;
-  font-weight: 620;
-  letter-spacing: -0.015em;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    border-color 150ms ease,
-    background 150ms ease,
-    transform 150ms ease;
-}
-
-.studio-welcome-tour-full:hover {
-  border-color: #68e5ca85;
-  background: linear-gradient(
-    180deg,
-    rgba(35, 53, 71, 0.96),
-    rgba(22, 35, 49, 0.96)
-  );
-  transform: translateY(-1px);
-}
-
-.studio-tour-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 650;
-  letter-spacing: 0.01em;
-}
-
-.studio-tour-pill-on-accent {
-  background: rgba(7, 34, 30, 0.16);
-  border: 1px solid rgba(7, 34, 30, 0.18);
-  color: #07221e;
-}
-
-.studio-tour-pill-muted {
-  background: rgba(104, 229, 202, 0.09);
-  border: 1px solid rgba(104, 229, 202, 0.22);
-  color: #a8c4d6;
 }
 
 .studio-welcome-builder {
@@ -1978,6 +1990,9 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  width: 100%;
+  max-width: 440px;
+  margin-top: 14px;
   padding-top: 12px;
   border-top: 1px solid rgba(148, 179, 206, 0.14);
 }
@@ -2141,21 +2156,41 @@
     padding-block: 14px 32px;
   }
 
-  .studio-welcome-tours {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    width: 100%;
+  .studio-welcome-tour-card {
+    max-width: none;
+    margin-top: 12px;
+    padding: 12px;
+    border-radius: 12px;
     gap: 8px;
-    margin-top: 14px;
-    margin-bottom: 10px;
   }
 
-  .studio-welcome-tour-quick,
-  .studio-welcome-tour-full {
+  .studio-welcome-tour-card-top {
+    gap: 6px;
+  }
+
+  .studio-welcome-tour-eyebrow {
+    font-size: 10px;
+    letter-spacing: 0.045em;
+  }
+
+  .studio-welcome-tour-meta {
+    padding: 2px 7px;
+    font-size: 10px;
+  }
+
+  .studio-welcome-tour-desc {
+    font-size: 12.5px;
+    line-height: 1.42;
+  }
+
+  .studio-welcome-tour-stages {
+    display: none;
+  }
+
+  .studio-welcome-tour-quick {
     width: 100%;
-    justify-content: space-between;
     min-height: 44px;
-    padding: 8px 12px;
+    padding: 8px 14px;
     font-size: 14px;
   }
 
@@ -2163,7 +2198,9 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
     width: 100%;
+    max-width: none;
     gap: 8px;
+    margin-top: 10px;
     padding-top: 10px;
   }
 

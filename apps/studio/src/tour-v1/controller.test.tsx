@@ -46,26 +46,14 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
       </StudioPreviewHost>,
     );
 
-    await user.click(
-      screen.getByRole("button", { name: /Full Tour\s+Interactive · ~10m/u }),
-    );
-
-    // Welcome intro card inside sandbox
-    const introCard = await screen.findByRole("dialog", {
-      name: /Welcome to the Studio guided tour/u,
-    });
-    expect(introCard).toBeVisible();
-    expect(screen.getAllByText("Tour sandbox").length).toBeGreaterThan(0);
-
-    await user.click(
-      within(introCard).getByRole("button", { name: "Start tour" }),
-    );
+    await user.click(screen.getByRole("button", { name: /Start tour here/i }));
 
     // Step 1: Overview explain — Next is primary, no "Your turn" badge
     const step1 = await screen.findByRole("dialog", {
       name: /Meet the live 5×3 Game overview/u,
     });
     expect(step1).toBeVisible();
+    expect(screen.getAllByText("Tour sandbox").length).toBeGreaterThan(0);
     expect(within(step1).queryByText("Your turn")).toBeNull();
     expect(within(step1).getByRole("button", { name: "Next" })).toHaveClass(
       "tour-v1-btn-primary",
@@ -155,10 +143,10 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
 
     // Welcome screen restored and storage + URL are byte-identical
     expect(
-      screen.getByRole("button", { name: /Quick Tour\s+Guided · ~50s/u }),
+      screen.getByRole("button", { name: /Start live tour/u }),
     ).toBeVisible();
     expect(
-      screen.getByRole("button", { name: /Full Tour\s+Interactive · ~10m/u }),
+      screen.getByRole("button", { name: /Start tour here/u }),
     ).toBeVisible();
     expect(snapshotStorage(localStorage)).toEqual(beforeLocal);
     expect(snapshotStorage(sessionStorage)).toEqual(beforeSession);
@@ -179,9 +167,7 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
     const beforeLocal = snapshotStorage(localStorage);
     const beforeSession = snapshotStorage(sessionStorage);
 
-    await user.click(
-      screen.getByRole("button", { name: /Quick Tour\s+Guided · ~50s/u }),
-    );
+    await user.click(screen.getByRole("button", { name: /Start live tour/u }));
 
     const step1 = await screen.findByRole("dialog", {
       name: /Author real slot math visually/u,
@@ -233,7 +219,7 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
 
     // Launch Game › Overview from the Help popover while in Targets
     await user.click(screen.getByRole("button", { name: "Help" }));
-    const popover = screen.getByRole("dialog", { name: "Guided tours" });
+    const popover = screen.getByRole("dialog", { name: "Live tour" });
     await user.click(
       within(popover).getByRole("button", { name: "Game subsections" }),
     );

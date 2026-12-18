@@ -4,7 +4,7 @@ import type { KeyboardEvent } from "react";
 import { tourCatalog } from "../tour-v1/catalog";
 import { useTourHost } from "../tour-v1/signals";
 import type { TourLaunchId } from "../tour-v1/signals";
-import { ChevronDownIcon, HelpIcon } from "./icons";
+import { ChevronDownIcon, HelpIcon, LiveTourIcon } from "./icons";
 import type { Stage } from "./registry";
 import "./workflow-help.css";
 
@@ -97,12 +97,12 @@ export function WorkflowHelp({
           sideOffset={8}
           collisionPadding={12}
           role="dialog"
-          aria-label="Guided tours"
+          aria-label="Live tour"
           className="studio-preview studio-help-popover"
           onKeyDown={handleKeyDown}
         >
           <div className="studio-help-popover-head">
-            <h2 className="studio-help-popover-title">Guided tours</h2>
+            <h2 className="studio-help-popover-title">Live tour</h2>
             {tourActive && (
               <span className="studio-help-active-pill">Tour active</span>
             )}
@@ -116,28 +116,20 @@ export function WorkflowHelp({
                   className="studio-help-quick-btn"
                   onClick={() => launch("quick")}
                 >
-                  <span>
-                    {tourHost?.launchId === "quick"
-                      ? "Restart quick tour"
-                      : "Quick tour"}
+                  <span className="studio-help-quick-label">
+                    <LiveTourIcon size={13} />
+                    <span>
+                      {tourHost?.launchId === "quick"
+                        ? "Restart live tour"
+                        : "Start live tour"}
+                    </span>
                   </span>{" "}
                   <span className="studio-help-duration-pill studio-help-duration-pill-accent">
-                    ~50s
+                    Hands-free · ~3m
                   </span>
                 </button>
-                <button
-                  type="button"
-                  className="studio-help-primary-btn"
-                  onClick={() => launch("full")}
-                >
-                  <span>
-                    {tourHost?.launchId === "full"
-                      ? "Restart full tour"
-                      : "Run full tour"}
-                  </span>{" "}
-                  <span className="studio-help-duration-pill">~10m</span>
-                </button>
               </div>
+              <p className="studio-help-section-label">Jump to a stage</p>
               <ul className="studio-help-stage-list" aria-label="Switch tour">
                 {tourCatalog
                   .filter((node) => node.available)
@@ -202,22 +194,17 @@ export function WorkflowHelp({
                   disabled={!canLaunch}
                   onClick={() => launch("quick")}
                 >
-                  <span>Quick tour</span>{" "}
+                  <span className="studio-help-quick-label">
+                    <LiveTourIcon size={13} />
+                    <span>Start live tour</span>
+                  </span>{" "}
                   <span className="studio-help-duration-pill studio-help-duration-pill-accent">
-                    Guided · ~50s
+                    Hands-free · ~3m
                   </span>
                 </button>
-                <button
-                  type="button"
-                  className="studio-help-primary-btn"
-                  disabled={!canLaunch}
-                  onClick={() => launch("full")}
-                >
-                  <span>Run full tour</span>{" "}
-                  <span className="studio-help-duration-pill">
-                    Interactive · ~10m
-                  </span>
-                </button>
+                <p className="studio-help-subnote">
+                  Drives all 6 stages inside Studio. Pause or take over anytime.
+                </p>
               </div>
               {pendingBlocked && (
                 <p className="studio-help-notice" role="status">
@@ -225,6 +212,7 @@ export function WorkflowHelp({
                   tour.
                 </p>
               )}
+              <p className="studio-help-section-label">Jump to a stage</p>
               <ul className="studio-help-stage-list" aria-label="Stage tours">
                 {tourCatalog.map((stageNode) => {
                   const hasChildren = stageNode.children.length > 0;

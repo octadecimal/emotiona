@@ -37,6 +37,24 @@ export function HelpIcon({ className }: { className?: string | undefined }) {
   );
 }
 
+export function LiveTourIcon({
+  size = 15,
+  className,
+}: {
+  size?: number;
+  className?: string | undefined;
+}) {
+  return (
+    <StrokeIcon size={size} className={className}>
+      <path
+        d="M5 3.2 19.6 11.4l-6.4 1.6-3.1 6.3Z"
+        fill="currentColor"
+        stroke="none"
+      />
+    </StrokeIcon>
+  );
+}
+
 export function ReturnIcon({ className }: { className?: string | undefined }) {
   return (
     <StrokeIcon className={className}>

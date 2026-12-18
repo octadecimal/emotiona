@@ -170,7 +170,7 @@ describe("sign-in page", () => {
     );
   });
 
-  it("renders FeatureShowcase without Tour this stage and auto-cycles while heading or Username is focused", () => {
+  it("renders FeatureShowcase without Start tour here and auto-cycles while heading or Username is focused", () => {
     vi.useFakeTimers();
     stubLocation("/sign-in");
     stubApi(() => unauthenticated());
@@ -180,7 +180,7 @@ describe("sign-in page", () => {
       container.querySelector('.showcase-frame[data-surface="sign-in"]'),
     ).not.toBeNull();
     expect(
-      screen.queryByRole("button", { name: /Tour this stage/i }),
+      screen.queryByRole("button", { name: /Start tour here/i }),
     ).toBeNull();
 
     const heading = screen.getByRole("heading", {

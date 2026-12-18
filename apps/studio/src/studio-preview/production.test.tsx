@@ -45,7 +45,7 @@ it("guides the feature example through optional fitting with stage-aware tour he
     const trigger = screen.getByRole("button", { name: "Help" });
     trigger.focus();
     await user.keyboard("{Enter}");
-    const dialog = screen.getByRole("dialog", { name: "Guided tours" });
+    const dialog = screen.getByRole("dialog", { name: "Live tour" });
     expect(dialog).toBeVisible();
     const current = within(dialog).getByRole("button", {
       name: new RegExp(`^${stage}\\s+Current$`, "u"),
