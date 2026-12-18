@@ -126,27 +126,17 @@ Rules:
 
 ### Slice 3: Studio 0.x browser and settings lifecycle UI and end-to-end verification
 
-- **Status:** in progress
+- **Status:** merged in #337
 - **Merge:** on green
 - **Depends on:** Slice 2
 
-Picked for a build by the user on Dec 18, 2026.
+Wired rename, duplicate, archive, restore (re-enabling editing in place), delete (leaving cleanly to Welcome), and dialog-scoped autosave pause through `SaveController`, `useSavedGames`, and `StudioLayout`. Added an Archived scope tab (with account-wide counts), sequence/scope-guarded deduplicated pagination, and owned-row Rename, Duplicate, Archive/Restore, and Delete permanently (Radix AlertDialog) actions in `GameBrowser` while keeping Public rows view-only. Added a Manage game section and archived read-only notice with one-click Restore in `GameSettings`, fixed Studio 1.x mobile lifecycle dialog stacking above the phone Draft & Save sheet scrim, and verified both Studio 1.x and Legacy 0.x lifecycles end-to-end across desktop (`1280×800`) and phone (`390×844`) viewports in `apps/studio/e2e/saved-game-lifecycle.spec.ts`.
 
-**Outcome** Legacy Studio 0.x `GameBrowser` and `GameSettings` expose Rename, Duplicate, Archive/Restore, and Delete permanently flows, and a Playwright E2E spec verifies the full saved-game lifecycle across desktop and phone viewports.
+Rules:
 
-**Changes for members** In legacy Studio 0.x, the Open game picker adds an Archived tab and owned-row lifecycle controls, and Game settings adds a Manage game section for Rename, Duplicate, Archive/Restore, and Delete permanently.
-
-The slice covers:
-
-- `apps/studio/src/games/save-controller.ts`, `use-saved-games.ts`, and `apps/studio/src/studio.tsx`:
-  - Wire rename, duplicate, archive, restore (re-enabling editing in place), and delete (leaving cleanly to Welcome) through `useSavedGames` and `StudioLayout`.
-- `apps/studio/src/games/game-views.tsx`, `game-settings.tsx`, `saved-games.css`, `game-settings.css`:
-  - Add **Archived** scope tab (with account-wide counts) and owned-row Rename, Duplicate, Archive/Restore, and Delete permanently (Radix AlertDialog) actions in `GameBrowser`; keep Public rows view-only.
-  - Add a **Manage game** section in `GameSettings` with Rename, Duplicate, Archive/Restore (including a clear archived read-only notice with one-click Restore), and Delete permanently (danger confirmation), responsive on desktop and phone (`>= 44px` touch targets).
-- `apps/studio/e2e/saved-game-lifecycle.spec.ts`:
-  - Real API + browser verification across desktop (`1280×800`) and phone (`390×844`) viewports covering: save a Lines draft → generate & bookmark a run → search and find the game on Welcome → rename → duplicate (verify independent copy survives) → archive (verify it moves to Archived tab and shared/public access is revoked) → restore → delete permanently (verify removal from list, clean return to Welcome, and reclaimed reserved bytes).
-
-**Verify** `corepack pnpm check` and `corepack pnpm exec nx run studio:e2e -- apps/studio/e2e/saved-game-lifecycle.spec.ts` plus existing `saved-games` browser specs.
+- `SaveController.setAutosavePaused(true)` pauses background autosave timers while archive or delete confirmations are open, while `setArchived(true, { discard: false })` explicitly flushes the current in-memory draft and rejects archiving if unsaved edits remain.
+- `GameBrowser` guards list and pagination requests with a monotonic sequence ref and `loadedScope` check so stale pagination replies never append across scope/search changes, and deduplicates appended pagination rows by `gameId`.
+- Lifecycle confirmation dialogs opened over `GameBrowser`, `GameSettings`, or the Studio 1.x mobile Draft & Save sheet stack at `z-index: 40/41` (above `.game-settings-panel` at `31` and `.studio-preview-sheet` at `21`).
 
 ## Considered and set aside
 
