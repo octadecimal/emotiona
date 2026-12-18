@@ -143,19 +143,179 @@ test("returns to sign-in when the session expires", async ({
   ).toBeVisible();
 });
 
+test("renders Sign-in Feature Showcase responsively across phone and desktop widths without clipping or overflow", async ({
+  page,
+  isMobile,
+}) => {
+  const sizes = isMobile
+    ? [
+        { width: 320, height: 640 },
+        { width: 390, height: 844 },
+      ]
+    : [
+        { width: 1280, height: 800 },
+        { width: 1440, height: 900 },
+      ];
+
+  for (const size of sizes) {
+    await page.setViewportSize(size);
+    await page.goto("/sign-in");
+
+    await expect(
+      page.locator('.showcase-frame[data-surface="sign-in"]'),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /Tour this stage/i }),
+    ).toHaveCount(0);
+
+    const overflow = await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+
+    if (size.width <= 760) {
+      const [panelTop, deckTop] = await Promise.all([
+        page
+          .locator(".sign-in-panel")
+          .evaluate((el) => el.getBoundingClientRect().top),
+        page
+          .locator(".showcase-deck-column")
+          .evaluate((el) => el.getBoundingClientRect().top),
+      ]);
+      expect(panelTop).toBeLessThan(deckTop);
+    }
+
+    const tabs = page.locator(".showcase-stage-tab");
+    await expect(tabs).toHaveCount(5);
+    for (let i = 0; i < 5; i += 1) {
+      await tabs.nth(i).click();
+      const activeCard = page.locator(`.showcase-card[data-index="${i}"]`);
+      await expect(activeCard).toHaveAttribute("data-pos", "0");
+      const metrics = await activeCard.evaluate((el) => ({
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight,
+      }));
+      expect(metrics.scrollHeight).toBeLessThanOrEqual(metrics.clientHeight);
+    }
+  }
+});
+
+test("hands off active slide and elapsed progress from Sign-in to Welcome and clears handoff storage", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/sign-in");
+
+  // Select Slide 03 (Genetic) and let progress run briefly while typing credentials.
+  await page.getByRole("tab", { name: /Genetic/i }).click();
+  await page.mouse.move(0, 0);
+  await page.waitForTimeout(800);
+
+  await signIn(page, "studio-member", "test");
+  await expect(welcome(page)).toBeVisible();
+
+  // Welcome opens on the exact saved slide with negative animationDelay and handoff already cleared.
+  const geneticTab = page.getByRole("tab", { name: /Genetic/i });
+  await expect(geneticTab).toHaveAttribute("aria-selected", "true");
+  const delay = await geneticTab
+    .locator(".showcase-tab-fill")
+    .evaluate((el) => (el as HTMLElement).style.animationDelay);
+  expect(delay).toMatch(/^-\d+ms$/u);
+
+  const leftover = await page.evaluate(() =>
+    sessionStorage.getItem("emotiona:showcase:handoff"),
+  );
+  expect(leftover).toBeNull();
+});
+
+test("does not replay a stale handoff on Welcome after a deep-link sign-in", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/sign-in?next=%2F%3Fstudio-preview%3Dgame");
+  await page.getByRole("tab", { name: /Generate/i }).click();
+  await signIn(page, "studio-member", "test");
+  await expect(page).toHaveURL(/\/\?studio-preview=game$/u);
+
+  const stored = await page.evaluate(() =>
+    sessionStorage.getItem("emotiona:showcase:handoff"),
+  );
+  expect(stored).toBeNull();
+
+  await page.goto("/");
+  await expect(welcome(page)).toBeVisible();
+  await expect(page.getByRole("tab", { name: /Reels/i })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+});
+
 test.describe("release server", () => {
   const staticDir = process.env.EMOTIONA_E2E_STATIC_DIR ?? "";
   const apiPort = Number(process.env.EMOTIONA_E2E_API_PORT ?? 44178);
   test.use({ baseURL: `http://127.0.0.1:${apiPort}` });
 
-  test("shows only sign-in to signed-out visitors and Studio after sign-in", async ({
+  test("shows only sign-in to signed-out visitors and keeps Studio chunks out of sign-in.html manifest closure", async ({
     page,
   }) => {
+    interface ManifestChunk {
+      file: string;
+      imports?: string[];
+      css?: string[];
+      assets?: string[];
+    }
     const manifest = JSON.parse(
       readFileSync(join(staticDir, ".vite", "manifest.json"), "utf8"),
-    ) as Record<string, { file: string }>;
+    ) as Record<string, ManifestChunk>;
     const studioEntry = manifest["index.html"]?.file;
     expect(studioEntry).toBeTruthy();
+
+    // Walk sign-in.html's static import closure identically to crates/emotiona-api/src/site.rs.
+    const signInEntry = manifest["sign-in.html"];
+    expect(signInEntry).toBeTruthy();
+    const visitedKeys = new Set<string>(["sign-in.html"]);
+    const queue: string[] = ["sign-in.html"];
+    const publicFiles = new Set<string>();
+    while (queue.length > 0) {
+      const key = queue.pop()!;
+      const chunk = manifest[key];
+      expect(chunk).toBeTruthy();
+      publicFiles.add(chunk!.file);
+      for (const cssFile of chunk!.css ?? []) publicFiles.add(cssFile);
+      for (const assetFile of chunk!.assets ?? []) publicFiles.add(assetFile);
+      for (const imp of chunk!.imports ?? []) {
+        if (!visitedKeys.has(imp)) {
+          visitedKeys.add(imp);
+          queue.push(imp);
+        }
+      }
+    }
+
+    expect(publicFiles.has(studioEntry!)).toBe(false);
+    const forbiddenKeyPattern =
+      /(?:^|\/)(?:studio-preview|tour-v1|generation|analysis|export|games|accounts)(?:\/|$)/u;
+    for (const key of visitedKeys) {
+      expect(key).not.toMatch(forbiddenKeyPattern);
+    }
+
+    const forbiddenMarkers = [
+      "Explore Solar Ridge",
+      "Create your game",
+      "Orchard Free Spins",
+      "/api/generation",
+      "/api/v1/plan",
+      "TourController",
+    ];
+    for (const relFile of publicFiles) {
+      if (!relFile.endsWith(".js") && !relFile.endsWith(".css")) continue;
+      const body = readFileSync(join(staticDir, relFile), "utf8");
+      for (const marker of forbiddenMarkers) {
+        expect(body, `${relFile} leaked ${marker}`).not.toContain(marker);
+      }
+    }
 
     const code: string[] = [];
     const pending: Promise<void>[] = [];

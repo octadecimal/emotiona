@@ -1,6 +1,14 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { peekShowcaseHandoff, SHOWCASE_HANDOFF_KEY } from "../showcase/handoff";
+import { SHOWCASE_SLIDES } from "../showcase/feature-showcase";
 import { stubLocation } from "./location-stub";
 import { SignIn } from "./sign-in";
 
@@ -30,7 +38,11 @@ async function fillAndSubmit(
   await user.type(screen.getByLabelText("Password"), `${password}{Enter}`);
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  sessionStorage.clear();
+});
 
 describe("sign-in page", () => {
   it("shows the form, lead and focused heading when signed out", async () => {
@@ -156,5 +168,105 @@ describe("sign-in page", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Emotiona could not be reached. Check the connection and reload.",
     );
+  });
+
+  it("renders FeatureShowcase without Tour this stage and auto-cycles while heading or Username is focused", () => {
+    vi.useFakeTimers();
+    stubLocation("/sign-in");
+    stubApi(() => unauthenticated());
+
+    const { container } = render(<SignIn />);
+    expect(
+      container.querySelector('.showcase-frame[data-surface="sign-in"]'),
+    ).not.toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /Tour this stage/i }),
+    ).toBeNull();
+
+    const heading = screen.getByRole("heading", {
+      name: "Sign in to Emotiona Studio",
+    });
+    expect(heading).toHaveFocus();
+    expect(screen.getByRole("tabpanel")).toHaveTextContent(
+      SHOWCASE_SLIDES[0]!.title,
+    );
+
+    act(() => {
+      screen.getByLabelText("Username").focus();
+    });
+    expect(screen.getByLabelText("Username")).toHaveFocus();
+
+    act(() => {
+      vi.advanceTimersByTime(6000);
+    });
+    expect(screen.getByRole("tabpanel")).toHaveTextContent(
+      SHOWCASE_SLIDES[1]!.title,
+    );
+  });
+
+  it("keeps the plain recovery card unchanged without showcase or landscape when onRecovery is set", () => {
+    stubLocation("/workspace");
+    stubApi(() => unauthenticated());
+
+    const { container } = render(
+      <SignIn onRecovery={vi.fn(() => Promise.resolve())} />,
+    );
+    expect(container.querySelector(".sign-in-card")).not.toBeNull();
+    expect(container.querySelector(".sign-in-showcase")).toBeNull();
+    expect(container.querySelector(".showcase-frame")).toBeNull();
+    expect(container.querySelector(".landscape-art")).toBeNull();
+  });
+
+  it("saves showcase handoff on explicit Welcome login only (not deep links or mount-time redirects)", async () => {
+    // 1. Mount-time already-signed-in redirect to "/" must NOT save handoff.
+    const firstNav = stubLocation("/sign-in");
+    stubApi(() => Response.json(me));
+    const firstRender = render(<SignIn />);
+    await waitFor(() => expect(firstNav.replace).toHaveBeenCalledWith("/"));
+    expect(sessionStorage.getItem(SHOWCASE_HANDOFF_KEY)).toBeNull();
+    firstRender.unmount();
+
+    // 2. Explicit deep-link login must NOT save handoff.
+    const deepNav = stubLocation("/sign-in?next=%2F%3Fstudio-draft%3Dabc");
+    const user = userEvent.setup();
+    let signedIn = false;
+    stubApi((path) => {
+      if (path === "/api/auth/login") {
+        signedIn = true;
+        return Response.json(me);
+      }
+      return signedIn ? Response.json(me) : unauthenticated();
+    });
+    const deepRender = render(<SignIn />);
+    fireEvent.click(screen.getByRole("tab", { name: /Genetic/i }));
+    await fillAndSubmit(user);
+    await waitFor(() =>
+      expect(deepNav.replace).toHaveBeenCalledWith("/?studio-draft=abc"),
+    );
+    expect(sessionStorage.getItem(SHOWCASE_HANDOFF_KEY)).toBeNull();
+    deepRender.unmount();
+
+    // 3. Explicit Welcome login DOES save the active slide and pause state.
+    const rootNav = stubLocation("/sign-in");
+    signedIn = false;
+    stubApi((path) => {
+      if (path === "/api/auth/login") {
+        signedIn = true;
+        return Response.json(me);
+      }
+      return signedIn ? Response.json(me) : unauthenticated();
+    });
+    render(<SignIn />);
+    fireEvent.click(screen.getByRole("tab", { name: /Generate/i }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Pause feature showcase" }),
+    );
+    await fillAndSubmit(user);
+    await waitFor(() => expect(rootNav.replace).toHaveBeenCalledWith("/"));
+
+    const saved = peekShowcaseHandoff();
+    expect(saved).not.toBeNull();
+    expect(saved?.activeSlide).toBe(3);
+    expect(saved?.userPaused).toBe(true);
   });
 });

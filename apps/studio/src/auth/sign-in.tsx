@@ -1,6 +1,12 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Brand } from "../brand";
+import { FeatureShowcaseHero } from "../showcase/feature-showcase";
+import {
+  isWelcomeHandoffDestination,
+  saveShowcaseHandoff,
+} from "../showcase/handoff";
+import type { ShowcasePlaybackSnapshot } from "../showcase/handoff";
 import { fetchAccount, safeNext, signIn } from "./client";
 import type { Account } from "./client";
 
@@ -47,6 +53,9 @@ export function SignIn({
   const heading = useRef<HTMLHeadingElement>(null);
   const username = useRef<HTMLInputElement>(null);
   const password = useRef<HTMLInputElement>(null);
+  const showcaseSnapshotRef = useRef<(() => ShowcasePlaybackSnapshot) | null>(
+    null,
+  );
   const errorId = useId();
   const [notice] = useState(() =>
     onRecovery ? "expired" : noticeFromLocation(),
@@ -92,7 +101,11 @@ export function SignIn({
           setSubmitting(false);
           return;
         }
-        window.location.replace(destination());
+        const dest = destination();
+        if (isWelcomeHandoffDestination(dest)) {
+          saveShowcaseHandoff(showcaseSnapshotRef.current?.());
+        }
+        window.location.replace(dest);
         return;
       }
       setSubmitting(false);
@@ -121,6 +134,85 @@ export function SignIn({
               ? "This browser did not keep the sign-in. Allow cookies for this site and try again."
               : null;
 
+  const formContent = (
+    <>
+      <h1 ref={heading} tabIndex={-1}>
+        <span className="sign-in-heading-lead">Sign in to</span>{" "}
+        <span className="inline-block max-w-full whitespace-nowrap">
+          Emotiona Studio
+        </span>
+      </h1>
+      <p className="sign-in-lead">
+        Emotiona Studio is private. Use the account you were given.
+      </p>
+      {notice && (
+        <p className="sign-in-notice" role="status">
+          {notices[notice]}
+        </p>
+      )}
+      {onRecovery && (
+        <p>
+          Pending work is locked in this tab. Sign in to the same account to
+          recover it.
+        </p>
+      )}
+      {recoveryFailed && (
+        <p role="alert">
+          Pending work could not be recovered. Check the connection and try
+          again.
+        </p>
+      )}
+      <form className="sign-in-form" onSubmit={(e) => void submit(e)}>
+        <div className="name-field">
+          <label htmlFor="sign-in-username">Username</label>
+          <input
+            ref={username}
+            id="sign-in-username"
+            name="username"
+            autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
+            required
+          />
+        </div>
+        <div className="name-field">
+          <label htmlFor="sign-in-password">Password</label>
+          <input
+            ref={password}
+            id="sign-in-password"
+            name="password"
+            type="password"
+            autoComplete="current-password"
+            required
+            aria-invalid={problem === "invalid"}
+            aria-describedby={message ? errorId : undefined}
+          />
+        </div>
+        {message && (
+          <p id={errorId} className="sign-in-error" role="alert">
+            {message}
+          </p>
+        )}
+        <button
+          className="button button-primary"
+          type="submit"
+          disabled={submitting}
+        >
+          {submitting ? "Signing in…" : "Sign in"}
+        </button>
+        {onAbandon && (
+          <button
+            type="button"
+            className="button button-secondary"
+            onClick={onAbandon}
+          >
+            Discard pending work
+          </button>
+        )}
+      </form>
+    </>
+  );
+
   return (
     <>
       <header className="studio-header">
@@ -128,82 +220,20 @@ export function SignIn({
           <Brand />
         </div>
       </header>
-      <main className="sign-in">
-        <section className="sign-in-card">
-          <h1 ref={heading} tabIndex={-1}>
-            <span className="sign-in-heading-lead">Sign in to</span>{" "}
-            <span className="inline-block max-w-full">Emotiona Studio</span>
-          </h1>
-          <p className="sign-in-lead">
-            Emotiona Studio is private. Use the account you were given.
-          </p>
-          {notice && (
-            <p className="sign-in-notice" role="status">
-              {notices[notice]}
-            </p>
-          )}
-          {onRecovery && (
-            <p>
-              Pending work is locked in this tab. Sign in to the same account to
-              recover it.
-            </p>
-          )}
-          {recoveryFailed && (
-            <p role="alert">
-              Pending work could not be recovered. Check the connection and try
-              again.
-            </p>
-          )}
-          <form className="sign-in-form" onSubmit={(e) => void submit(e)}>
-            <div className="name-field">
-              <label htmlFor="sign-in-username">Username</label>
-              <input
-                ref={username}
-                id="sign-in-username"
-                name="username"
-                autoComplete="username"
-                autoCapitalize="none"
-                spellCheck={false}
-                required
-              />
-            </div>
-            <div className="name-field">
-              <label htmlFor="sign-in-password">Password</label>
-              <input
-                ref={password}
-                id="sign-in-password"
-                name="password"
-                type="password"
-                autoComplete="current-password"
-                required
-                aria-invalid={problem === "invalid"}
-                aria-describedby={message ? errorId : undefined}
-              />
-            </div>
-            {message && (
-              <p id={errorId} className="sign-in-error" role="alert">
-                {message}
-              </p>
-            )}
-            <button
-              className="button button-primary"
-              type="submit"
-              disabled={submitting}
-            >
-              {submitting ? "Signing in…" : "Sign in"}
-            </button>
-            {onAbandon && (
-              <button
-                type="button"
-                className="button button-secondary"
-                onClick={onAbandon}
-              >
-                Discard pending work
-              </button>
-            )}
-          </form>
-        </section>
-      </main>
+      {onRecovery ? (
+        <main className="sign-in">
+          <section className="sign-in-card">{formContent}</section>
+        </main>
+      ) : (
+        <main className="sign-in sign-in-showcase">
+          <FeatureShowcaseHero
+            surface="sign-in"
+            snapshotRef={showcaseSnapshotRef}
+          >
+            <div className="sign-in-panel">{formContent}</div>
+          </FeatureShowcaseHero>
+        </main>
+      )}
     </>
   );
 }
