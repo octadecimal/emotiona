@@ -110,14 +110,26 @@ struct FastMode {
 }
 
 #[derive(Clone, Copy, Debug)]
+enum FastFeatureBehavior {
+    Additive {
+        retrigger_threshold: usize,
+        retrigger_spins: u32,
+    },
+    Reset {
+        carry_trigger_holds: bool,
+        full_grid_bonus: Option<u64>,
+        lock_action_index: usize,
+    },
+}
+
+#[derive(Clone, Copy, Debug)]
 struct FastFeature {
     trigger_sym: u16,
     entry_threshold: usize,
     timing: TriggerTiming,
     initial_spins: u32,
-    retrigger_threshold: usize,
-    retrigger_spins: u32,
     multiplier: MultiplierConfig,
+    behavior: FastFeatureBehavior,
 }
 
 #[derive(Debug)]
@@ -132,7 +144,7 @@ pub(crate) struct FastComposed {
     /// Index into `Resolved.feature_modes` for fallback `evaluate_composed` access.
     feature_mode_indices: Vec<usize>,
     features: Vec<FastFeature>,
-    has_reset: bool,
+    has_carry_reset: bool,
 }
 
 impl FastComposed {
@@ -248,7 +260,15 @@ impl FastComposed {
         };
 
         let base = compile_mode(&resolved.base);
-        let has_reset = resolved.features.iter().any(|f| f.behavior.is_reset());
+        let has_carry_reset = resolved.features.iter().any(|f| {
+            matches!(
+                f.behavior,
+                FeatureBehavior::Reset {
+                    carry_trigger_holds: true,
+                    ..
+                }
+            )
+        });
         let mut feature_modes = Vec::with_capacity(resolved.features.len());
         let mut feature_mode_indices = Vec::with_capacity(resolved.features.len());
         let mut features = Vec::with_capacity(resolved.features.len());
@@ -259,34 +279,55 @@ impl FastComposed {
                 .position(|m| m.mode_id == feat.mode_id)
                 .expect("validated feature mode");
             feature_mode_indices.push(mode_idx);
-            feature_modes.push(compile_mode(&resolved.feature_modes[mode_idx]));
-            let (initial_spins, retrigger_threshold, retrigger_spins, multiplier) =
-                match feat.behavior {
-                    FeatureBehavior::Additive {
-                        initial_spins,
+            let compiled_mode = compile_mode(&resolved.feature_modes[mode_idx]);
+            let (initial_spins, multiplier, behavior) = match feat.behavior {
+                FeatureBehavior::Additive {
+                    initial_spins,
+                    retrigger_threshold,
+                    retrigger_spins,
+                    multiplier,
+                } => (
+                    initial_spins,
+                    multiplier,
+                    FastFeatureBehavior::Additive {
                         retrigger_threshold,
                         retrigger_spins,
-                        multiplier,
-                    } => (
+                    },
+                ),
+                FeatureBehavior::Reset {
+                    initial_spins,
+                    carry_trigger_holds,
+                    full_grid_bonus,
+                    multiplier,
+                } => {
+                    let lock_action_index = compiled_mode
+                        .grid_effects
+                        .as_ref()
+                        .and_then(|cfg| {
+                            cfg.actions
+                                .iter()
+                                .position(|action| action.kind == ActionKind::Lock)
+                        })
+                        .expect("validated Reset feature has unique lock action");
+                    (
                         initial_spins,
-                        retrigger_threshold,
-                        retrigger_spins,
                         multiplier,
-                    ),
-                    FeatureBehavior::Reset {
-                        initial_spins,
-                        multiplier,
-                        ..
-                    } => (initial_spins, 1, 1, multiplier),
-                };
+                        FastFeatureBehavior::Reset {
+                            carry_trigger_holds,
+                            full_grid_bonus: full_grid_bonus.map(|amt| amt.0),
+                            lock_action_index,
+                        },
+                    )
+                }
+            };
+            feature_modes.push(compiled_mode);
             features.push(FastFeature {
                 trigger_sym: sym_to_id[feat.trigger.symbol_id.as_str()],
                 entry_threshold: feat.trigger.entry_threshold,
                 timing: feat.trigger.timing,
                 initial_spins,
-                retrigger_threshold,
-                retrigger_spins,
                 multiplier,
+                behavior,
             });
         }
 
@@ -299,7 +340,7 @@ impl FastComposed {
             feature_modes,
             feature_mode_indices,
             features,
-            has_reset,
+            has_carry_reset,
         }
     }
 }
@@ -327,11 +368,6 @@ pub fn fast_outcome_with_draws(
         .composed()
         .ok_or(RoundError::UnsupportedEvaluatorVersion)?;
     let fast = resolved.fast();
-    if fast.has_reset {
-        return Err(RoundError::Evaluation(
-            "Reset features are not yet supported",
-        ));
-    }
 
     let policy = snapshot.maximum_return_policy();
     let stop_at_cap = policy.is_none();
@@ -384,7 +420,12 @@ pub fn fast_outcome_with_draws(
     // Base spin
     let mut base_initial_counts = [0_usize; MAX_FEATURES];
     let mut base_accumulated_counts = [0_usize; MAX_FEATURES];
+    let mut base_initial_grid = [EMPTY_SYM; MAX_CELLS];
+    let mut base_settled_grid = [EMPTY_SYM; MAX_CELLS];
     let mut feature_held = 0_u64;
+    let mut locked_mask = 0_u64;
+    let mut locked_amounts = [0_u64; MAX_CELLS];
+    let mut locked_this_spin = false;
 
     let hit_cap = run_spin(
         fast,
@@ -393,7 +434,15 @@ pub fn fast_outcome_with_draws(
         &resolved.base,
         None,
         &mut grid,
+        if fast.has_carry_reset {
+            Some(&mut base_initial_grid)
+        } else {
+            None
+        },
         &mut feature_held,
+        &mut locked_mask,
+        &mut locked_amounts,
+        &mut locked_this_spin,
         &mut stream,
         &mut draws,
         &mut steps,
@@ -428,6 +477,10 @@ pub fn fast_outcome_with_draws(
         return fallback();
     }
 
+    if fast.has_carry_reset {
+        base_settled_grid = grid;
+    }
+
     // Evaluate all base triggers in canonical order before entering any feature.
     let mut pending = [0_usize; MAX_FEATURES];
     let mut pending_len = 0_usize;
@@ -456,9 +509,62 @@ pub fn fast_outcome_with_draws(
         let mut current_mult = mult_cfg.initial;
         let mut next_mult = mult_cfg.initial;
         feature_held = 0;
+        locked_mask = 0;
+        grid = [EMPTY_SYM; MAX_CELLS];
 
         // EnterFeature + 4 FeatureInit SetVariable effects.
         steps += 5;
+
+        if let FastFeatureBehavior::Reset {
+            carry_trigger_holds: true,
+            lock_action_index,
+            ..
+        } = feat.behavior
+        {
+            let frozen = match feat.timing {
+                TriggerTiming::Initial => &base_initial_grid,
+                TriggerTiming::Settled => &base_settled_grid,
+                TriggerTiming::Accumulated => {
+                    return Err(RoundError::Evaluation(
+                        "carryTriggerHolds cannot use accumulated trigger timing",
+                    ));
+                }
+            };
+            let lock_values = feat_mode
+                .grid_effects
+                .as_ref()
+                .and_then(|cfg| cfg.actions[lock_action_index].values.as_ref())
+                .expect("validated lock coin values");
+            let bound = lock_values.bound();
+            let mut carried_count = 0_u32;
+            let mut active = fast.active_mask;
+            while active != 0 {
+                let cell = active.trailing_zeros() as usize;
+                active &= active - 1;
+                if frozen[cell] == feat.trigger_sym {
+                    let ticket = stream.draw(bound).map_err(RoundError::Stream)?.value;
+                    draws += 1;
+                    carried_count += 1;
+                    let bit = 1_u64 << cell;
+                    grid[cell] = feat.trigger_sym;
+                    feature_held |= bit;
+                    locked_mask |= bit;
+                    locked_amounts[cell] = lock_values.pick(ticket);
+                }
+            }
+            if carried_count > 0 {
+                // carried_count Draw effects + 1 TransformGrid("carry-lock")
+                steps += carried_count + 1;
+            }
+            if fast.active_mask & !feature_held == 0 {
+                remaining = 0;
+                // ResetEarlyExit SetVariable(spins-remaining, 0)
+                steps += 1;
+            }
+            if steps >= MAX_STEPS_V8 - FALLBACK_STEP_MARGIN {
+                return fallback();
+            }
+        }
 
         while remaining > 0 {
             if steps >= MAX_STEPS_V8 - FALLBACK_STEP_MARGIN {
@@ -486,6 +592,7 @@ pub fn fast_outcome_with_draws(
             let spin_start_feature_held = feature_held;
             let mut feat_initial_count = 0_usize;
             let mut feat_accumulated_count = 0_usize;
+            locked_this_spin = false;
 
             let hit_cap = run_spin(
                 fast,
@@ -494,7 +601,11 @@ pub fn fast_outcome_with_draws(
                 feat_def,
                 Some(feat_idx),
                 &mut grid,
+                None,
                 &mut feature_held,
+                &mut locked_mask,
+                &mut locked_amounts,
+                &mut locked_this_spin,
                 &mut stream,
                 &mut draws,
                 &mut steps,
@@ -537,21 +648,110 @@ pub fn fast_outcome_with_draws(
                 steps += 1;
             }
 
-            // Retrigger check (counting only non-spin_start_feature_held active cells).
-            let count = match feat.timing {
-                TriggerTiming::Initial => feat_initial_count,
-                TriggerTiming::Settled => count_sym_fast(
-                    &grid,
-                    fast.active_mask & !spin_start_feature_held,
-                    feat.trigger_sym,
-                ),
-                TriggerTiming::Accumulated => feat_accumulated_count,
+            match feat.behavior {
+                FastFeatureBehavior::Additive {
+                    retrigger_threshold,
+                    retrigger_spins,
+                } => {
+                    // Retrigger check (counting only non-spin_start_feature_held active cells).
+                    let count = match feat.timing {
+                        TriggerTiming::Initial => feat_initial_count,
+                        TriggerTiming::Settled => count_sym_fast(
+                            &grid,
+                            fast.active_mask & !spin_start_feature_held,
+                            feat.trigger_sym,
+                        ),
+                        TriggerTiming::Accumulated => feat_accumulated_count,
+                    };
+                    if count >= retrigger_threshold {
+                        remaining = remaining
+                            .checked_add(retrigger_spins)
+                            .ok_or(RoundError::Evaluation("composed feature spins overflow"))?;
+                        steps += 1;
+                    }
+                }
+                FastFeatureBehavior::Reset { .. } => {
+                    if fast.active_mask & !feature_held == 0 {
+                        if remaining != 0 {
+                            steps += 1;
+                        }
+                        break;
+                    } else if locked_this_spin {
+                        remaining = feat.initial_spins;
+                        steps += 1;
+                    }
+                }
+            }
+        }
+
+        if let FastFeatureBehavior::Reset {
+            full_grid_bonus, ..
+        } = feat.behavior
+        {
+            let coin_mult = if mult_cfg.multiply_coins {
+                current_mult
+            } else {
+                1
             };
-            if count >= feat.retrigger_threshold {
-                remaining = remaining
-                    .checked_add(feat.retrigger_spins)
-                    .ok_or(RoundError::Evaluation("composed feature spins overflow"))?;
+            if fast.active_mask & !feature_held == 0
+                && let Some(bonus) = full_grid_bonus
+            {
+                let amount = bonus
+                    .checked_mul(u64::from(coin_mult))
+                    .ok_or(RoundError::Evaluation("composed full-grid bonus overflow"))?;
                 steps += 1;
+                if apply_credit(
+                    amount,
+                    &mut raw,
+                    &mut credited,
+                    cap_u128,
+                    stop_at_cap,
+                    apply_cap,
+                ) {
+                    if steps > MAX_STEPS_V8 - FALLBACK_STEP_MARGIN {
+                        return fallback();
+                    }
+                    return Ok((
+                        FastRoundOutcome {
+                            raw_award: RoundAward(credited),
+                            credited_award: RoundAward(credited),
+                            pool_eligible: true,
+                        },
+                        draws,
+                    ));
+                }
+            }
+            let mut settle_mask = locked_mask;
+            while settle_mask != 0 {
+                let cell = settle_mask.trailing_zeros() as usize;
+                settle_mask &= settle_mask - 1;
+                let amount = locked_amounts[cell]
+                    .checked_mul(u64::from(coin_mult))
+                    .ok_or(RoundError::Evaluation("composed coin settlement overflow"))?;
+                steps += 1;
+                if apply_credit(
+                    amount,
+                    &mut raw,
+                    &mut credited,
+                    cap_u128,
+                    stop_at_cap,
+                    apply_cap,
+                ) {
+                    if steps > MAX_STEPS_V8 - FALLBACK_STEP_MARGIN {
+                        return fallback();
+                    }
+                    return Ok((
+                        FastRoundOutcome {
+                            raw_award: RoundAward(credited),
+                            credited_award: RoundAward(credited),
+                            pool_eligible: true,
+                        },
+                        draws,
+                    ));
+                }
+            }
+            if steps >= MAX_STEPS_V8 - FALLBACK_STEP_MARGIN {
+                return fallback();
             }
         }
 
@@ -577,6 +777,25 @@ pub fn fast_outcome_with_draws(
     ))
 }
 
+#[inline]
+fn apply_credit(
+    amount: u64,
+    raw: &mut u128,
+    credited: &mut u128,
+    cap_u128: u128,
+    stop_at_cap: bool,
+    apply_cap: bool,
+) -> bool {
+    let amt = u128::from(amount);
+    *raw += amt;
+    *credited = if apply_cap {
+        (*credited + amt).min(cap_u128)
+    } else {
+        *credited + amt
+    };
+    stop_at_cap && *credited == cap_u128
+}
+
 #[allow(clippy::too_many_arguments)]
 #[inline]
 fn run_spin(
@@ -586,7 +805,11 @@ fn run_spin(
     mode_def: &ComposedModeDefinition,
     active_feature: Option<usize>,
     grid: &mut [u16; MAX_CELLS],
+    save_initial_grid: Option<&mut [u16; MAX_CELLS]>,
     feature_held: &mut u64,
+    locked_mask: &mut u64,
+    locked_amounts: &mut [u64; MAX_CELLS],
+    locked_this_spin: &mut bool,
     stream: &mut DrawStream,
     draws: &mut u64,
     steps: &mut u32,
@@ -656,6 +879,10 @@ fn run_spin(
             }
             *steps += draw_count + 1;
         }
+    }
+
+    if let Some(dst) = save_initial_grid {
+        *dst = *grid;
     }
 
     // Initial trigger counts
@@ -785,14 +1012,8 @@ fn run_spin(
                             .ok_or(RoundError::Evaluation("composed coin collection overflow"))?;
                         // draws + TransformGrid + CollectCredit
                         *steps += pos_len as u32 + 2;
-                        let amt = u128::from(collected);
-                        *raw += amt;
-                        *credited = if apply_cap {
-                            (*credited + amt).min(cap_u128)
-                        } else {
-                            *credited + amt
-                        };
-                        if stop_at_cap && *credited == cap_u128 {
+                        if apply_credit(collected, raw, credited, cap_u128, stop_at_cap, apply_cap)
+                        {
                             return Ok(true);
                         }
                     }
@@ -826,7 +1047,19 @@ fn run_spin(
                         *steps += 1;
                     }
                     ActionKind::Lock => {
-                        return Err(RoundError::Evaluation("Lock actions are not yet supported"));
+                        let values = action.values.as_ref().expect("validated lock coin values");
+                        let bound = values.bound();
+                        for &cell in &pos_buf[..pos_len] {
+                            let ticket = stream.draw(bound).map_err(RoundError::Stream)?.value;
+                            *draws += 1;
+                            let bit = 1_u64 << cell;
+                            *feature_held |= bit;
+                            *locked_mask |= bit;
+                            locked_amounts[cell as usize] = values.pick(ticket);
+                        }
+                        *locked_this_spin = true;
+                        // draws + TransformGrid (no immediate credit)
+                        *steps += pos_len as u32 + 1;
                     }
                 }
             }
@@ -855,14 +1088,7 @@ fn run_spin(
                 .amount
                 .checked_mul(u64::from(mult))
                 .ok_or(RoundError::Evaluation("composed award overflow"))?;
-            let amt = u128::from(amount);
-            *raw += amt;
-            *credited = if apply_cap {
-                (*credited + amt).min(cap_u128)
-            } else {
-                *credited + amt
-            };
-            if stop_at_cap && *credited == cap_u128 {
+            if apply_credit(amount, raw, credited, cap_u128, stop_at_cap, apply_cap) {
                 return Ok(true);
             }
         }

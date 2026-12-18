@@ -12,7 +12,11 @@ use crate::{
     },
     stream::Seed,
 };
-use std::{cell::RefCell, collections::VecDeque, num::NonZeroU32};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, VecDeque},
+    num::NonZeroU32,
+};
 
 pub(crate) const REMAINING: &str = "spins-remaining";
 pub(crate) const COUNTER_MODE: &str = "counter-mode";
@@ -34,6 +38,15 @@ pub struct ForcedComposedOptions {
     /// For any Additive feature entered, force a single retrigger on its last
     /// originally awarded spin (suppressing natural retriggers while active).
     pub force_final_spin_retrigger: bool,
+    /// For any Reset (Hold & Spin) feature entered, ensure at least one unheld
+    /// active cell receives the trigger symbol on its final spin
+    /// (`spins-remaining == 0`) via a `forced-grid` transformation if none
+    /// landed naturally, demonstrating a counter reset back to `initialSpins`.
+    pub force_final_spin_reset: bool,
+    /// For any Reset (Hold & Spin) feature entered, fill all remaining unheld
+    /// active cells with the feature's trigger symbol on its first spin via a
+    /// `forced-grid` transformation so `lock` completes a full grid.
+    pub force_hold_spin_full_grid: bool,
 }
 
 pub(crate) fn play(
@@ -67,15 +80,6 @@ fn play_inner(
     let composed = resolved
         .composed()
         .ok_or(RoundError::UnsupportedEvaluatorVersion)?;
-    if composed
-        .features
-        .iter()
-        .any(|feature| feature.behavior.is_reset())
-    {
-        return Err(RoundError::Evaluation(
-            "Reset features are not yet supported",
-        ));
-    }
     if let Some(opts) = &forced {
         if let Some(symbol) = &opts.forced_base_symbol
             && !composed.base.symbols.contains(symbol)
@@ -94,11 +98,17 @@ fn play_inner(
     }
 
     let mut inactive = 0_u64;
-    if let Some(layout) = &composed.layout {
-        for pos in composed.dimensions.positions() {
-            if !layout.is_active(pos) {
-                inactive |= composed.dimensions.bit(pos);
-            }
+    let mut active_mask = 0_u64;
+    for pos in composed.dimensions.positions() {
+        let bit = composed.dimensions.bit(pos);
+        if composed
+            .layout
+            .as_ref()
+            .is_none_or(|layout| layout.is_active(pos))
+        {
+            active_mask |= bit;
+        } else {
+            inactive |= bit;
         }
     }
     let feature_count = composed.features.len();
@@ -109,12 +119,16 @@ fn play_inner(
         forced,
         state: RefCell::new(EngineState {
             inactive,
+            active_mask,
             grid: empty_grid,
             spin_held: 0,
             feature_held: 0,
             spin_start_feature_held: 0,
+            locked_values: BTreeMap::new(),
+            locked_this_spin: false,
             repeats: 0,
             active_feature: None,
+            feature_entry_seq: 0,
             pending_features: VecDeque::new(),
             base_initial_counts: vec![0; feature_count],
             base_accumulated_counts: vec![0; feature_count],
@@ -126,6 +140,7 @@ fn play_inner(
             feature_initial_count: 0,
             feature_accumulated_count: 0,
             forced_retriggered: false,
+            forced_hold_spin_filled: false,
             stage: Stage::SpinStart,
         }),
     };
@@ -141,12 +156,16 @@ struct ComposedRound<'a> {
 
 struct EngineState<'a> {
     inactive: u64,
+    active_mask: u64,
     grid: Grid,
     spin_held: u64,
     feature_held: u64,
     spin_start_feature_held: u64,
+    locked_values: BTreeMap<Position, Amount>,
+    locked_this_spin: bool,
     repeats: u8,
     active_feature: Option<usize>,
+    feature_entry_seq: usize,
     pending_features: VecDeque<usize>,
     base_initial_counts: Vec<usize>,
     base_accumulated_counts: Vec<usize>,
@@ -158,6 +177,7 @@ struct EngineState<'a> {
     feature_initial_count: usize,
     feature_accumulated_count: usize,
     forced_retriggered: bool,
+    forced_hold_spin_filled: bool,
     stage: Stage<'a>,
 }
 
@@ -168,6 +188,21 @@ impl EngineState<'_> {
 
     fn blocked(&self, dimensions: GridDimensions, pos: Position) -> bool {
         self.blocked_mask() & dimensions.bit(pos) != 0
+    }
+
+    fn all_active_held(&self) -> bool {
+        self.active_mask & !self.feature_held == 0
+    }
+
+    fn clear_feature_state(&mut self) {
+        self.active_feature = None;
+        self.feature_held = 0;
+        self.spin_held = 0;
+        self.spin_start_feature_held = 0;
+        self.locked_values.clear();
+        self.locked_this_spin = false;
+        self.forced_retriggered = false;
+        self.forced_hold_spin_filled = false;
     }
 }
 
@@ -182,6 +217,9 @@ enum Stage<'a> {
         active_unheld: Vec<Position>,
     },
     ForcedBaseGrid,
+    ForcedFeatureGrid {
+        positions: Vec<Position>,
+    },
     Action(usize),
     Select {
         action: usize,
@@ -203,8 +241,18 @@ enum Stage<'a> {
     SpinSettled,
     FeatureRetriggerCheck,
     FeatureConsume,
+    ResetEarlyExit,
+    FeatureSettleBonus,
+    FeatureSettleCoins {
+        coins: Vec<(Position, Amount)>,
+        next: usize,
+    },
     NextFeature,
     FeatureInit(u8),
+    CarryLock {
+        positions: Vec<Position>,
+        drawn: Vec<usize>,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -310,6 +358,10 @@ fn held_cells_list(dimensions: GridDimensions, spin_held: u64, feature_held: u64
         .collect()
 }
 
+fn locked_values_list(locked: &BTreeMap<Position, Amount>) -> Vec<(Position, Amount)> {
+    locked.iter().map(|(&pos, &amt)| (pos, amt)).collect()
+}
+
 fn set_counter(scope: Scope, id: &str, value: u32) -> Effect {
     Effect::SetVariable {
         scope,
@@ -389,7 +441,8 @@ impl<'a> ComposedRound<'a> {
         }
     }
 
-    fn post_reveal_stage(&self, state: &EngineState<'a>) -> Stage<'a> {
+    fn post_reveal_stage(&self, state: &mut EngineState<'a>) -> Stage<'a> {
+        let dims = self.composed.dimensions;
         if state.active_feature.is_none()
             && self
                 .forced
@@ -397,6 +450,43 @@ impl<'a> ComposedRound<'a> {
                 .is_some_and(|opts| opts.forced_base_symbol.is_some())
         {
             return Stage::ForcedBaseGrid;
+        }
+        if let Some(feat_idx) = state.active_feature
+            && let Some(opts) = &self.forced
+        {
+            let feature = &self.composed.features[feat_idx];
+            if feature.behavior.is_reset() {
+                let trigger_sym = feature.trigger.symbol_id.as_str();
+                if opts.force_hold_spin_full_grid && !state.forced_hold_spin_filled {
+                    state.forced_hold_spin_filled = true;
+                    let positions: Vec<Position> = dims
+                        .positions()
+                        .filter(|&pos @ [col, row]| {
+                            !state.blocked(dims, pos)
+                                && state.grid[col][row].as_deref() != Some(trigger_sym)
+                        })
+                        .collect();
+                    if !positions.is_empty() {
+                        return Stage::ForcedFeatureGrid { positions };
+                    }
+                } else if opts.force_final_spin_reset
+                    && state.spins_remaining == 0
+                    && !state.forced_retriggered
+                {
+                    state.forced_retriggered = true;
+                    let already_present = dims.positions().any(|pos @ [col, row]| {
+                        !state.blocked(dims, pos)
+                            && state.grid[col][row].as_deref() == Some(trigger_sym)
+                    });
+                    if !already_present
+                        && let Some(pos) = dims.positions().find(|&pos| !state.blocked(dims, pos))
+                    {
+                        return Stage::ForcedFeatureGrid {
+                            positions: vec![pos],
+                        };
+                    }
+                }
+            }
         }
         let mode = self.current_mode(state.active_feature);
         if mode.grid_effects.is_some() {
@@ -415,10 +505,10 @@ impl<'a> ComposedRound<'a> {
         drawn: Vec<usize>,
     ) -> Stage<'a> {
         let slots = match action.kind {
-            ActionKind::Mystery | ActionKind::Refill | ActionKind::Collect => positions.clone(),
-            ActionKind::Expand | ActionKind::Hold | ActionKind::Remove | ActionKind::Lock => {
-                Vec::new()
+            ActionKind::Mystery | ActionKind::Refill | ActionKind::Collect | ActionKind::Lock => {
+                positions.clone()
             }
+            ActionKind::Expand | ActionKind::Hold | ActionKind::Remove => Vec::new(),
         };
         Stage::Work(Work {
             operation: Operation::Action(action),
@@ -444,6 +534,7 @@ impl<'a> ComposedRound<'a> {
                     state.spin_held = 0;
                     state.repeats = 0;
                     state.spin_start_feature_held = state.feature_held;
+                    state.locked_this_spin = false;
                     if state.active_feature.is_some() {
                         state.stage = Stage::FeatureSpinMultiplier;
                     } else {
@@ -571,12 +662,13 @@ impl<'a> ComposedRound<'a> {
                         state.grid = new_grid;
                         self.record_initial_counts(state);
                         let held_cells = held_cells_list(dims, state.spin_held, state.feature_held);
+                        let locked_values = locked_values_list(&state.locked_values);
                         state.stage = self.post_reveal_stage(state);
                         return Ok(Effect::RevealComposedGrid {
                             stops,
                             columns: state.grid.clone(),
                             held_cells,
-                            locked_values: Vec::new(),
+                            locked_values,
                         });
                     }
                     ModeSource::Independent(weights) => {
@@ -606,11 +698,12 @@ impl<'a> ComposedRound<'a> {
                         state.grid = new_grid;
                         self.record_initial_counts(state);
                         let held_cells = held_cells_list(dims, state.spin_held, state.feature_held);
+                        let locked_values = locked_values_list(&state.locked_values);
                         state.stage = self.post_reveal_stage(state);
                         return Ok(Effect::RevealComposedCells {
                             columns: state.grid.clone(),
                             held_cells,
-                            locked_values: Vec::new(),
+                            locked_values,
                         });
                     }
                 },
@@ -649,6 +742,41 @@ impl<'a> ComposedRound<'a> {
                         collected: Amount(0),
                     })));
                 }
+                Stage::ForcedFeatureGrid { positions } => {
+                    let feat_idx = state
+                        .active_feature
+                        .ok_or("missing active feature for forced feature grid")?;
+                    let symbol = &self.composed.features[feat_idx].trigger.symbol_id;
+                    let before = state.grid.clone();
+                    for &[col, row] in &positions {
+                        state.grid[col][row] = Some(symbol.clone());
+                    }
+                    self.record_initial_counts(state);
+                    let changed: Vec<Position> = dims
+                        .positions()
+                        .filter(|&[col, row]| before[col][row] != state.grid[col][row])
+                        .collect();
+                    let held = held_positions(dims, state.spin_held, state.feature_held);
+                    let held_cells = held_cells_list(dims, state.spin_held, state.feature_held);
+                    let locked_values = locked_values_list(&state.locked_values);
+                    state.stage = if mode.grid_effects.is_some() {
+                        Stage::Action(0)
+                    } else {
+                        Stage::Evaluate
+                    };
+                    return Ok(Effect::TransformGrid(Box::new(Transformation {
+                        action: "forced-grid".to_owned(),
+                        operation: "forced-grid",
+                        before,
+                        after: state.grid.clone(),
+                        positions: changed,
+                        held,
+                        held_cells,
+                        locked_values,
+                        draw_sequences: Vec::new(),
+                        collected: Amount(0),
+                    })));
+                }
                 Stage::Action(index) => {
                     let Some(grid_cfg) = &mode.grid_effects else {
                         state.stage = Stage::Evaluate;
@@ -658,9 +786,6 @@ impl<'a> ComposedRound<'a> {
                         state.stage = Stage::Evaluate;
                         continue;
                     };
-                    if action.kind == ActionKind::Lock {
-                        return Err("Lock actions are not yet supported");
-                    }
                     let positions: Vec<Position> = dims
                         .positions()
                         .filter(|&pos @ [col, row]| {
@@ -716,7 +841,9 @@ impl<'a> ComposedRound<'a> {
                         .ok_or("missing grid effects config")?;
                     let draw_start = usize::from(work.has_random_draw);
                     let coin_values = match work.operation {
-                        Operation::Action(action) if action.kind == ActionKind::Collect => {
+                        Operation::Action(action)
+                            if matches!(action.kind, ActionKind::Collect | ActionKind::Lock) =>
+                        {
                             action.values.as_deref()
                         }
                         _ => None,
@@ -837,7 +964,15 @@ impl<'a> ComposedRound<'a> {
                                     "expand"
                                 }
                                 ActionKind::Lock => {
-                                    return Err("Lock actions are not yet supported");
+                                    let values = coin_values.ok_or("missing lock coin values")?;
+                                    for (&pos, &draw_seq) in work.slots.iter().zip(drawn) {
+                                        let ticket = draw_value(context, draw_seq)?;
+                                        let amount = *pick(values, ticket);
+                                        state.feature_held |= dims.bit(pos);
+                                        state.locked_values.insert(pos, amount);
+                                    }
+                                    state.locked_this_spin = true;
+                                    "lock"
                                 }
                             };
                             (op, action.id.as_str())
@@ -867,6 +1002,7 @@ impl<'a> ComposedRound<'a> {
 
                     let held = held_positions(dims, state.spin_held, state.feature_held);
                     let held_cells = held_cells_list(dims, state.spin_held, state.feature_held);
+                    let locked_values = locked_values_list(&state.locked_values);
 
                     state.stage = if collected.0 > 0 {
                         Stage::CollectCredit {
@@ -894,7 +1030,7 @@ impl<'a> ComposedRound<'a> {
                         positions: changed,
                         held,
                         held_cells,
-                        locked_values: Vec::new(),
+                        locked_values,
                         draw_sequences: work.drawn,
                         collected,
                     })));
@@ -1110,48 +1246,68 @@ impl<'a> ComposedRound<'a> {
                         .active_feature
                         .ok_or("missing active feature for retrigger check")?;
                     let feature = &self.composed.features[feat_idx];
-                    let FeatureBehavior::Additive {
-                        retrigger_threshold,
-                        retrigger_spins,
-                        ..
-                    } = feature.behavior
-                    else {
-                        return Err("Reset features are not yet supported");
-                    };
-                    let count = match feature.trigger.timing {
-                        TriggerTiming::Initial => state.feature_initial_count,
-                        TriggerTiming::Settled => count_symbol(
-                            &state.grid,
-                            dims,
-                            state.inactive,
-                            state.spin_start_feature_held,
-                            &feature.trigger.symbol_id,
-                        ),
-                        TriggerTiming::Accumulated => state.feature_accumulated_count,
-                    };
-                    let retriggered = if self
-                        .forced
-                        .as_ref()
-                        .is_some_and(|opts| opts.force_final_spin_retrigger)
-                    {
-                        state.spins_remaining == 0
-                            && !std::mem::replace(&mut state.forced_retriggered, true)
-                    } else {
-                        count >= retrigger_threshold
-                    };
-                    if retriggered {
-                        state.spins_remaining = state
-                            .spins_remaining
-                            .checked_add(retrigger_spins)
-                            .ok_or("composed feature spins overflow")?;
-                        state.stage = Stage::FeatureConsume;
-                        return Ok(set_counter(
-                            Scope::Feature,
-                            REMAINING,
-                            state.spins_remaining,
-                        ));
+                    match feature.behavior {
+                        FeatureBehavior::Additive {
+                            retrigger_threshold,
+                            retrigger_spins,
+                            ..
+                        } => {
+                            let count = match feature.trigger.timing {
+                                TriggerTiming::Initial => state.feature_initial_count,
+                                TriggerTiming::Settled => count_symbol(
+                                    &state.grid,
+                                    dims,
+                                    state.inactive,
+                                    state.spin_start_feature_held,
+                                    &feature.trigger.symbol_id,
+                                ),
+                                TriggerTiming::Accumulated => state.feature_accumulated_count,
+                            };
+                            let retriggered = if self
+                                .forced
+                                .as_ref()
+                                .is_some_and(|opts| opts.force_final_spin_retrigger)
+                            {
+                                state.spins_remaining == 0
+                                    && !std::mem::replace(&mut state.forced_retriggered, true)
+                            } else {
+                                count >= retrigger_threshold
+                            };
+                            if retriggered {
+                                state.spins_remaining = state
+                                    .spins_remaining
+                                    .checked_add(retrigger_spins)
+                                    .ok_or("composed feature spins overflow")?;
+                                state.stage = Stage::FeatureConsume;
+                                return Ok(set_counter(
+                                    Scope::Feature,
+                                    REMAINING,
+                                    state.spins_remaining,
+                                ));
+                            }
+                            state.stage = Stage::FeatureConsume;
+                        }
+                        FeatureBehavior::Reset { initial_spins, .. } => {
+                            if state.all_active_held() {
+                                if state.spins_remaining != 0 {
+                                    state.spins_remaining = 0;
+                                    state.stage = Stage::FeatureSettleBonus;
+                                    return Ok(set_counter(Scope::Feature, REMAINING, 0));
+                                }
+                                state.stage = Stage::FeatureSettleBonus;
+                            } else if state.locked_this_spin {
+                                state.spins_remaining = initial_spins;
+                                state.stage = Stage::FeatureConsume;
+                                return Ok(set_counter(
+                                    Scope::Feature,
+                                    REMAINING,
+                                    state.spins_remaining,
+                                ));
+                            } else {
+                                state.stage = Stage::FeatureConsume;
+                            }
+                        }
                     }
-                    state.stage = Stage::FeatureConsume;
                 }
                 Stage::FeatureConsume => {
                     if let Some(next_remaining) = state.spins_remaining.checked_sub(1) {
@@ -1163,33 +1319,105 @@ impl<'a> ComposedRound<'a> {
                             state.spins_remaining,
                         ));
                     }
-                    state.active_feature = None;
-                    state.feature_held = 0;
-                    state.spin_held = 0;
-                    state.spin_start_feature_held = 0;
-                    state.forced_retriggered = false;
+                    if state
+                        .active_feature
+                        .is_some_and(|idx| self.composed.features[idx].behavior.is_reset())
+                    {
+                        state.stage = Stage::FeatureSettleBonus;
+                        continue;
+                    }
+                    state.clear_feature_state();
+                    state.stage = Stage::NextFeature;
+                    return Ok(Effect::ExitFeature);
+                }
+                Stage::ResetEarlyExit => {
+                    state.spins_remaining = 0;
+                    state.stage = Stage::FeatureSettleBonus;
+                    return Ok(set_counter(Scope::Feature, REMAINING, 0));
+                }
+                Stage::FeatureSettleBonus => {
+                    let feat_idx = state
+                        .active_feature
+                        .ok_or("missing active feature for settlement")?;
+                    let FeatureBehavior::Reset {
+                        full_grid_bonus,
+                        multiplier,
+                        ..
+                    } = self.composed.features[feat_idx].behavior
+                    else {
+                        return Err("unexpected bonus settlement for non-reset feature");
+                    };
+                    let coins = locked_values_list(&state.locked_values);
+                    state.stage = Stage::FeatureSettleCoins { coins, next: 0 };
+                    if state.all_active_held()
+                        && let Some(bonus) = full_grid_bonus
+                    {
+                        let coin_mult = if multiplier.multiply_coins {
+                            state.current_multiplier
+                        } else {
+                            1
+                        };
+                        let amount = bonus
+                            .0
+                            .checked_mul(u64::from(coin_mult))
+                            .ok_or("composed full-grid bonus overflow")?;
+                        return Ok(Effect::Credit {
+                            id: format!("feat-{}-full-grid", state.feature_entry_seq),
+                            amount: Amount(amount),
+                        });
+                    }
+                }
+                Stage::FeatureSettleCoins { coins, next } => {
+                    if let Some(&([col, row], coin_value)) = coins.get(next) {
+                        let feat_idx = state
+                            .active_feature
+                            .ok_or("missing active feature for coin settlement")?;
+                        let mult = self.composed.features[feat_idx].behavior.multiplier();
+                        let coin_mult = if mult.multiply_coins {
+                            state.current_multiplier
+                        } else {
+                            1
+                        };
+                        let amount = coin_value
+                            .0
+                            .checked_mul(u64::from(coin_mult))
+                            .ok_or("composed coin settlement overflow")?;
+                        let entry_seq = state.feature_entry_seq;
+                        state.stage = Stage::FeatureSettleCoins {
+                            coins,
+                            next: next + 1,
+                        };
+                        return Ok(Effect::Credit {
+                            id: format!("feat-{entry_seq}-lock-{col}-{row}"),
+                            amount: Amount(amount),
+                        });
+                    }
+                    state.clear_feature_state();
                     state.stage = Stage::NextFeature;
                     return Ok(Effect::ExitFeature);
                 }
                 Stage::NextFeature => {
                     if let Some(feat_idx) = state.pending_features.pop_front() {
                         let feature = &self.composed.features[feat_idx];
-                        let FeatureBehavior::Additive {
-                            initial_spins,
-                            multiplier,
-                            ..
-                        } = feature.behavior
-                        else {
-                            return Err("Reset features are not yet supported");
+                        let (initial_spins, multiplier) = match feature.behavior {
+                            FeatureBehavior::Additive {
+                                initial_spins,
+                                multiplier,
+                                ..
+                            }
+                            | FeatureBehavior::Reset {
+                                initial_spins,
+                                multiplier,
+                                ..
+                            } => (initial_spins, multiplier),
                         };
+                        state.clear_feature_state();
                         state.active_feature = Some(feat_idx);
+                        state.feature_entry_seq = sequence;
                         state.spins_remaining = initial_spins;
                         state.current_multiplier = multiplier.initial;
                         state.next_multiplier = multiplier.initial;
-                        state.feature_held = 0;
-                        state.spin_held = 0;
-                        state.spin_start_feature_held = 0;
-                        state.forced_retriggered = false;
+                        state.grid = vec![vec![None; dims.rows]; dims.reels];
                         state.stage = Stage::FeatureInit(0);
                         return Ok(Effect::EnterFeature {
                             mode: feature.mode_id.clone(),
@@ -1197,36 +1425,139 @@ impl<'a> ComposedRound<'a> {
                     }
                     return Ok(Effect::Finish);
                 }
-                Stage::FeatureInit(step) => match step {
-                    0 => {
-                        state.stage = Stage::FeatureInit(1);
-                        return Ok(set_counter(
-                            Scope::Feature,
-                            REMAINING,
-                            state.spins_remaining,
-                        ));
+                Stage::FeatureInit(step) => {
+                    let feat_idx = state
+                        .active_feature
+                        .ok_or("missing active feature during initialization")?;
+                    let feature = &self.composed.features[feat_idx];
+                    match step {
+                        0 => {
+                            state.stage = Stage::FeatureInit(1);
+                            return Ok(set_counter(
+                                Scope::Feature,
+                                REMAINING,
+                                state.spins_remaining,
+                            ));
+                        }
+                        1 => {
+                            state.stage = Stage::FeatureInit(2);
+                            let mode_label = if feature.behavior.is_reset() {
+                                "reset"
+                            } else {
+                                "additive"
+                            };
+                            return Ok(set_text(Scope::Feature, COUNTER_MODE, mode_label));
+                        }
+                        2 => {
+                            state.stage = Stage::FeatureInit(3);
+                            return Ok(set_counter(
+                                Scope::Feature,
+                                NEXT_MULTIPLIER,
+                                state.next_multiplier,
+                            ));
+                        }
+                        _ => {
+                            state.stage = match feature.behavior {
+                                FeatureBehavior::Reset {
+                                    carry_trigger_holds: true,
+                                    ..
+                                } => {
+                                    let frozen = match feature.trigger.timing {
+                                        TriggerTiming::Initial => state
+                                            .base_initial_grid
+                                            .as_ref()
+                                            .ok_or("missing frozen base initial grid")?,
+                                        TriggerTiming::Settled => state
+                                            .base_settled_grid
+                                            .as_ref()
+                                            .ok_or("missing frozen base settled grid")?,
+                                        TriggerTiming::Accumulated => {
+                                            return Err(
+                                                "carryTriggerHolds cannot use accumulated trigger timing",
+                                            );
+                                        }
+                                    };
+                                    let trigger_sym = feature.trigger.symbol_id.as_str();
+                                    let carried: Vec<Position> = dims
+                                        .positions()
+                                        .filter(|&pos @ [col, row]| {
+                                            state.inactive & dims.bit(pos) == 0
+                                                && frozen[col][row].as_deref() == Some(trigger_sym)
+                                        })
+                                        .collect();
+                                    if carried.is_empty() {
+                                        Stage::FeatureConsume
+                                    } else {
+                                        Stage::CarryLock {
+                                            positions: carried,
+                                            drawn: Vec::new(),
+                                        }
+                                    }
+                                }
+                                _ => Stage::FeatureConsume,
+                            };
+                            return Ok(set_counter(
+                                Scope::Feature,
+                                CURRENT_MULTIPLIER,
+                                state.current_multiplier,
+                            ));
+                        }
                     }
-                    1 => {
-                        state.stage = Stage::FeatureInit(2);
-                        return Ok(set_text(Scope::Feature, COUNTER_MODE, "additive"));
+                }
+                Stage::CarryLock {
+                    positions,
+                    mut drawn,
+                } => {
+                    let feat_idx = state
+                        .active_feature
+                        .ok_or("missing active feature for carry-lock")?;
+                    let lock_values = mode
+                        .grid_effects
+                        .as_ref()
+                        .and_then(|cfg| cfg.lock_values())
+                        .ok_or("missing lock action values for carry-lock")?;
+                    if let Some(&[col, row]) = positions.get(drawn.len()) {
+                        let bound = weight_bound(lock_values);
+                        let entry_seq = state.feature_entry_seq;
+                        drawn.push(sequence);
+                        state.stage = Stage::CarryLock { positions, drawn };
+                        return Ok(Effect::Draw {
+                            id: format!("carry-{entry_seq}-{col}-{row}"),
+                            bound,
+                        });
                     }
-                    2 => {
-                        state.stage = Stage::FeatureInit(3);
-                        return Ok(set_counter(
-                            Scope::Feature,
-                            NEXT_MULTIPLIER,
-                            state.next_multiplier,
-                        ));
+                    let before = vec![vec![None; dims.rows]; dims.reels];
+                    let mut after = vec![vec![None; dims.rows]; dims.reels];
+                    let trigger_sym = &self.composed.features[feat_idx].trigger.symbol_id;
+                    for (&pos @ [col, row], &draw_seq) in positions.iter().zip(&drawn) {
+                        let ticket = draw_value(context, draw_seq)?;
+                        let amount = *pick(lock_values, ticket);
+                        after[col][row] = Some(trigger_sym.clone());
+                        state.feature_held |= dims.bit(pos);
+                        state.locked_values.insert(pos, amount);
                     }
-                    _ => {
-                        state.stage = Stage::FeatureConsume;
-                        return Ok(set_counter(
-                            Scope::Feature,
-                            CURRENT_MULTIPLIER,
-                            state.current_multiplier,
-                        ));
-                    }
-                },
+                    state.grid = after.clone();
+                    let held = held_positions(dims, state.spin_held, state.feature_held);
+                    let held_cells = held_cells_list(dims, state.spin_held, state.feature_held);
+                    let locked_values = locked_values_list(&state.locked_values);
+                    state.stage = if state.all_active_held() {
+                        Stage::ResetEarlyExit
+                    } else {
+                        Stage::FeatureConsume
+                    };
+                    return Ok(Effect::TransformGrid(Box::new(Transformation {
+                        action: "carry-lock".to_owned(),
+                        operation: "carry-lock",
+                        before,
+                        after,
+                        positions,
+                        held,
+                        held_cells,
+                        locked_values,
+                        draw_sequences: drawn,
+                        collected: Amount(0),
+                    })));
+                }
             }
         }
     }

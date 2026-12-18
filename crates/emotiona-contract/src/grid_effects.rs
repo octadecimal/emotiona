@@ -147,6 +147,13 @@ impl Config {
             .any(|action| action.kind == ActionKind::Lock)
     }
 
+    pub(crate) fn lock_values(&self) -> Option<&[(Amount, u32)]> {
+        self.actions
+            .iter()
+            .find(|action| action.kind == ActionKind::Lock)
+            .and_then(|action| action.values.as_deref())
+    }
+
     pub(crate) fn has_feature_scoped_hold(&self) -> bool {
         self.actions.iter().any(|action| {
             action.kind == ActionKind::Hold && action.scope == Some(HoldScope::Feature)
