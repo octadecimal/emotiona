@@ -273,7 +273,7 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
       );
 
       await user.click(
-        screen.getByRole("button", { name: /Quick Tour\s+Guided · ~50s/u }),
+        screen.getByRole("button", { name: /Start live tour/u }),
       );
 
       const step1 = await screen.findByRole("dialog", {
