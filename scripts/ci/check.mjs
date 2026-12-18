@@ -21,6 +21,7 @@ export function checkJobs(
   deployChecks,
   browserApi,
   release,
+  releaseStudioPreview,
   rustChanged,
   deployChanged,
   releaseChanged,
@@ -40,6 +41,13 @@ export function checkJobs(
   const validPath = docsOnly === 'true' && path === 'none'
     || docsOnly === 'false' && ['regular', 'trusted'].includes(path);
   const expectedDeployChecks = docsOnly === 'false' && deployChanged === 'true' ? 'success' : 'skipped';
+  const useStudioPreviewRelease =
+    eventName === 'pull_request' &&
+    docsOnly === 'false' &&
+    rustChanged === 'false' &&
+    releaseChanged === 'false';
+  const expectedRelease = docsOnly === 'false' && !useStudioPreviewRelease ? 'success' : 'skipped';
+  const expectedReleaseStudioPreview = useStudioPreviewRelease ? 'success' : 'skipped';
   if (
     !validFlags ||
     !validPath ||
@@ -48,10 +56,12 @@ export function checkJobs(
     trustedWorkspace !== (path === 'trusted' ? 'success' : 'skipped') ||
     browser !== (docsOnly === 'false' ? 'success' : 'skipped') ||
     deployChecks !== expectedDeployChecks ||
-    [browserApi, release].some((result) => result !== (docsOnly === 'false' ? 'success' : 'skipped'))
+    browserApi !== (docsOnly === 'false' ? 'success' : 'skipped') ||
+    release !== expectedRelease ||
+    releaseStudioPreview !== expectedReleaseStudioPreview
   ) {
     throw new Error(
-      `Required CI jobs did not complete as expected (event_name=${eventName}, docs_only=${docsOnly}, rust_changed=${rustChanged}, deploy_changed=${deployChanged}, release_changed=${releaseChanged}, path=${path}, hygiene=${hygiene}, workspace=${workspace}, workspace_trusted=${trustedWorkspace}, browser=${browser}, deploy_checks=${deployChecks}, browser_api=${browserApi}, release=${release}).`,
+      `Required CI jobs did not complete as expected (event_name=${eventName}, docs_only=${docsOnly}, rust_changed=${rustChanged}, deploy_changed=${deployChanged}, release_changed=${releaseChanged}, path=${path}, hygiene=${hygiene}, workspace=${workspace}, workspace_trusted=${trustedWorkspace}, browser=${browser}, deploy_checks=${deployChecks}, browser_api=${browserApi}, release=${release}, release_studio_preview=${releaseStudioPreview}).`,
     );
   }
 }
@@ -152,7 +162,7 @@ if (import.meta.main) {
   const [command, ...args] = process.argv.slice(2);
   if (command === 'workspace') {
     console.log(`path=${selectWorkspace(args[0])}`);
-  } else if (command === 'jobs' && args.length === 13) {
+  } else if (command === 'jobs' && args.length === 14) {
     checkJobs(...args);
   } else if (command === 'shard-jobs') {
     checkShardJobs(JSON.parse(readFileSync(0, 'utf8')).flatMap((page) => page.jobs));
@@ -163,6 +173,6 @@ if (import.meta.main) {
     }
     console.log('Desktop and narrow-phone test IDs match the unsharded inventory.');
   } else {
-    throw new Error('Use check.mjs workspace DOCS_ONLY, jobs DOCS_ONLY PATH HYGIENE WORKSPACE TRUSTED_WORKSPACE BROWSER DEPLOY_CHECKS BROWSER_API RELEASE RUST_CHANGED DEPLOY_CHANGED RELEASE_CHANGED EVENT_NAME, shard-jobs, or browser INVENTORY SHARD_1 SHARD_2 SHARD_3 SHARD_4');
+    throw new Error('Use check.mjs workspace DOCS_ONLY, jobs DOCS_ONLY PATH HYGIENE WORKSPACE TRUSTED_WORKSPACE BROWSER DEPLOY_CHECKS BROWSER_API RELEASE RELEASE_STUDIO_PREVIEW RUST_CHANGED DEPLOY_CHANGED RELEASE_CHANGED EVENT_NAME, shard-jobs, or browser INVENTORY SHARD_1 SHARD_2 SHARD_3 SHARD_4');
   }
 }
