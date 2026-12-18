@@ -5,8 +5,9 @@ use std::{
 
 use emotiona_contract::{
     optimization::{
-        Attempt, Candidate, DRIVER_V2, GenerationSnapshot, GeneticCheckpoint, GeneticSearch,
-        GeneticSettings, Method, Metrics, Rejection, Search, Settings, StopReason,
+        Attempt, Candidate, ConfirmationStatus, DRIVER_V2, GenerationSnapshot, GeneticCheckpoint,
+        GeneticSearch, GeneticSettings, Method, Metrics, Rejection, Search, Settings, StopReason,
+        TargetStopConfig,
     },
     resolution::{read_canonical_lines, resolve_lines},
 };
@@ -23,6 +24,8 @@ use super::{
 const DRIVER: &str = "lines-optimizer-v1";
 pub(super) const OPTIMIZER_V2_DRIVER: &str = DRIVER_V2;
 pub(super) const OPTIMIZER_V2_BATCH: u32 = 2;
+const OPTIMIZER_V2_UNTIL_TARGET_BATCH: u32 = 12;
+const OPTIMIZER_V2_UNTIL_TARGET_SLICE_MS: u64 = 450;
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -228,12 +231,18 @@ pub(super) fn prepare_v2(
     let snapshot_hash = source.math_hash().to_owned();
     let eligible_edits = search.space().eligible_edits();
     let archive_limit = search.archive_limit();
-    let report_ranked_limit = if search.holdout_steps() > 0 && settings.max_seconds.is_none() {
-        settings.config.holdout_top_k as usize + 1
+    let is_until_target = search.is_until_target();
+    let report_ranked_limit =
+        if search.holdout_steps() > 0 && (is_until_target || settings.max_seconds.is_none()) {
+            settings.config.holdout_top_k as usize + 1
+        } else {
+            archive_limit + 1
+        };
+    let gen_count = if is_until_target {
+        64
     } else {
-        archive_limit + 1
+        (search.total_generations() + 1) as usize
     };
-    let gen_count = (search.total_generations() + 1) as usize;
     let pop = settings.config.population_size as usize;
     let strip_arr_count = settings.strip_arrangements.len();
     let input = InputV2 {
@@ -251,10 +260,21 @@ pub(super) fn prepare_v2(
     // and durable (12 MiB) reservation limits, rejecting oversized configurations up front.
     let edit_budget = 112 * eligible_edits.max(1) + strip_arr_count * 2048;
     let gen_bytes = 768 + edit_budget + pop * 280;
-    let eval_cache_bytes = gen_count * pop * 220;
+    let eval_cache_entries = if is_until_target {
+        2_048
+    } else {
+        gen_count * pop
+    };
+    let eval_cache_bytes = eval_cache_entries * 220;
     let archive_bytes = archive_limit * (1024 + edit_budget);
+    let screened_bytes = if is_until_target {
+        32 * (1024 + edit_budget) + 64 * 1024
+    } else {
+        0
+    };
     let report_ranked_bytes = report_ranked_limit * (1024 + edit_budget);
-    let checkpoint_est = gen_count * gen_bytes + eval_cache_bytes + archive_bytes + 64 * 1024;
+    let checkpoint_est =
+        gen_count * gen_bytes + eval_cache_bytes + archive_bytes + screened_bytes + 64 * 1024;
     let report_est = gen_count * gen_bytes + report_ranked_bytes + 64 * 1024;
     let max_reservation = if ephemeral {
         7 * 1024 * 1024
@@ -275,6 +295,7 @@ pub(super) fn prepare_v2(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn evaluate_v2(
     bytes: &[u8],
     snapshot_hash: &str,
@@ -282,6 +303,8 @@ pub(super) fn evaluate_v2(
     cursor: u32,
     checkpoint: &[u8],
     elapsed_seconds: u64,
+    stop_requested: bool,
+    heartbeat_expired: bool,
 ) -> Option<(Progress, Option<u64>)> {
     let started = Instant::now();
     if bytes.len() > MAX_INPUT || cursor >= step_count {
@@ -317,6 +340,56 @@ pub(super) fn evaluate_v2(
         .max_seconds
         .map(|seconds| Duration::from_secs(u64::from(seconds).saturating_sub(elapsed_seconds)));
     let evals_before = state.total_evaluated;
+
+    if search.is_until_target() {
+        if stop_requested || heartbeat_expired {
+            search.finalize_early(&mut state, StopReason::UserStopped);
+        } else if remaining.is_some_and(|duration| started.elapsed() >= duration) {
+            search.finalize_early(&mut state, StopReason::SafetyLimit);
+        } else {
+            let slice = Duration::from_millis(OPTIMIZER_V2_UNTIL_TARGET_SLICE_MS);
+            for step_idx in 0..OPTIMIZER_V2_UNTIL_TARGET_BATCH {
+                if search.is_complete(&state) {
+                    break;
+                }
+                if remaining.is_some_and(|duration| started.elapsed() >= duration) {
+                    search.finalize_early(&mut state, StopReason::SafetyLimit);
+                    break;
+                }
+                if step_idx > 0 && started.elapsed() >= slice {
+                    break;
+                }
+                if !search.step(&mut state) {
+                    break;
+                }
+            }
+        }
+
+        let elapsed_secs = started.elapsed().as_secs_f64();
+        let evals_delta = state.total_evaluated.saturating_sub(evals_before);
+        let evals_per_second = if evals_delta > 0 && elapsed_secs > 0.0 {
+            Some(((f64::from(evals_delta) / elapsed_secs).round() as u64).max(1))
+        } else {
+            None
+        };
+        let next_cursor = state.completed_steps;
+        let result = if search.is_complete(&state) {
+            let report = search.report(&state, input.target_hash.clone(), false);
+            Some(serde_json::to_vec(&report).ok()?)
+        } else {
+            None
+        };
+        return Some((
+            Progress {
+                cursor: next_cursor,
+                ids: serde_json::to_vec(&state).ok()?,
+                result,
+                failure: None,
+            },
+            evals_per_second,
+        ));
+    }
+
     let mut timed_out = false;
     for _ in 0..OPTIMIZER_V2_BATCH {
         if state.completed_steps >= step_count {
@@ -357,6 +430,10 @@ pub(super) fn evaluate_v2(
     ))
 }
 
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ProgressV2<'a> {
@@ -376,6 +453,24 @@ struct ProgressV2<'a> {
     method: Method,
     training_rounds: usize,
     holdout_rounds: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    confirm_rounds: Option<usize>,
+    #[serde(skip_serializing_if = "is_false")]
+    until_target: bool,
+    #[serde(skip_serializing_if = "is_false")]
+    stop_requested: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    target_stop: Option<TargetStopConfig>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    last_confirmation: Option<&'a ConfirmationStatus>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    best_screened_rtp_ppm: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    best_screened_hit_ppm: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    training_epoch: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    active_training_rounds: Option<u32>,
     total_generations: u32,
     generations_completed: u32,
     holdout_steps: u32,
@@ -421,13 +516,19 @@ pub(super) fn progress_v2(
     let total_generations = search.total_generations();
     let holdout_steps = search.holdout_steps();
     let gen_steps = total_generations + 1;
+    let is_until = search.is_until_target();
     let phase = match snapshot.job.state.as_str() {
         "succeeded" => "complete",
         "cancelled" => "cancelled",
         "failed" if snapshot.job.failure.as_deref() == Some("time_limit") => "time-limit",
         "failed" => "failed",
         "queued" if snapshot.job.cursor == 0 => "queued",
-        _ if holdout_steps > 0 && snapshot.job.cursor >= gen_steps => "holdout",
+        _ if holdout_steps > 0
+            && (snapshot.job.cursor >= gen_steps
+                || (is_until && (snapshot.stop_requested || state.target_reached))) =>
+        {
+            "holdout"
+        }
         _ => "evolving",
     };
     let generations: Vec<&GenerationSnapshot> = state
@@ -435,6 +536,9 @@ pub(super) fn progress_v2(
         .iter()
         .filter(|entry| entry.generation >= since_gen)
         .collect();
+    let active_training_rounds =
+        (is_until && state.fine_tune_rounds > 0).then_some(state.fine_tune_rounds);
+    let best_screened = is_until.then(|| state.best_screened_summary()).flatten();
     let payload = ProgressV2 {
         version: 2,
         driver: OPTIMIZER_V2_DRIVER,
@@ -450,8 +554,19 @@ pub(super) fn progress_v2(
         method: search.method(),
         training_rounds: search.training_rounds(),
         holdout_rounds: search.holdout_rounds(),
+        confirm_rounds: is_until.then(|| search.confirm_rounds()).filter(|&r| r > 0),
+        until_target: is_until,
+        stop_requested: is_until && snapshot.stop_requested,
+        target_stop: search.target_stop(),
+        last_confirmation: is_until
+            .then_some(state.last_confirmation.as_ref())
+            .flatten(),
+        best_screened_rtp_ppm: best_screened.map(|(rtp, _)| rtp),
+        best_screened_hit_ppm: best_screened.map(|(_, hit)| hit),
+        training_epoch: (is_until && state.training_epoch > 0).then_some(state.training_epoch),
+        active_training_rounds,
         total_generations,
-        generations_completed: state.generations.len().saturating_sub(1) as u32,
+        generations_completed: state.completed_generation_count(),
         holdout_steps,
         population_size: input.settings.config.population_size,
         total_evaluated: state.total_evaluated,

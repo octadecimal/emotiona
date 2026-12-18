@@ -3554,6 +3554,8 @@ async fn optimizer_v2_preserves_pre_slice2_input_bytes_and_rejects_oversized_eph
         0,
         b"[]",
         0,
+        false,
+        false,
     );
     assert!(
         evaluated.is_some(),
@@ -3728,6 +3730,8 @@ async fn optimizer_v2_preserves_pre_slice2_input_bytes_and_rejects_oversized_eph
             cursor,
             &checkpoint,
             0,
+            false,
+            false,
         )
         .expect("step evaluates");
         cursor = prog.cursor;
@@ -3741,6 +3745,8 @@ async fn optimizer_v2_preserves_pre_slice2_input_bytes_and_rejects_oversized_eph
         cursor,
         &checkpoint,
         120,
+        false,
+        false,
     )
     .expect("timeout produces report");
     assert_eq!(timed_out_prog.failure, Some("time_limit"));
@@ -3753,4 +3759,200 @@ async fn optimizer_v2_preserves_pre_slice2_input_bytes_and_rejects_oversized_eph
         "timed-out report ({used} bytes) exceeded reservation ({} bytes)",
         long_prepared.reservation
     );
+}
+
+#[tokio::test]
+async fn optimizer_v2_until_target_stop_endpoint_heartbeat_and_safety_cap() {
+    let store = Store::new();
+    let auth = &store.auth;
+    let session = auth.sign_in("a", "test", "127.0.0.1").unwrap();
+    let cookie = format!("__Host-emotiona_session={}", session.token);
+    let checkpoints = std::sync::Arc::new(super::Checkpoints::default());
+    let router =
+        crate::app_with_checkpoints(crate::Config::new(auth.clone()), checkpoints.clone()).unwrap();
+
+    let draft: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../emotiona-contract/tests/fixtures/orchard-free-spins.json"
+    ))
+    .unwrap();
+    let make_submission = |job_id: &str, max_seconds: u32, generations: u32| {
+        json!({
+            "version": 1,
+            "driver": "lines-optimizer-v2",
+            "id": job_id,
+            "owner": "a",
+            "ephemeral": true,
+            "draft": draft,
+            "settings": {
+                "config": {
+                    "preset": "until-target",
+                    "generations": generations,
+                    "populationSize": 4,
+                    "trainingRounds": 32,
+                    "holdoutRounds": 256,
+                    "holdoutTopK": 2,
+                    "targetStop": {
+                        "rtpTolerancePpm": 100,
+                        "hitTolerancePpm": 500,
+                        "confirmRounds": 32000
+                    }
+                },
+                "maxSeconds": max_seconds,
+                "sampleSeed": vec![33u8; 32],
+                "cap": "20000000",
+                "targetRtp": "10000",
+                "targetHitPpm": 950000,
+                "awards": [
+                    { "symbolId": "cherry", "count": 3, "min": "100000", "max": "2000000", "increment": "100000" }
+                ]
+            }
+        })
+    };
+
+    // 1. User graceful `POST /stop` -> runs holdout & succeeds with stopReason = "user-stopped".
+    let stop_id = id(910);
+    let (status, _) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        "/api/generation/jobs",
+        Some(make_submission(&stop_id, 600, 120)),
+    )
+    .await;
+    assert_eq!(status, 202);
+    worker::tick_with_cache(auth, false, &checkpoints, || true).unwrap();
+
+    let (status, prog) = api_call(
+        &router,
+        &cookie,
+        "GET",
+        &format!("/api/generation/jobs/{stop_id}/progress?since=0"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(prog["untilTarget"], true);
+    assert_eq!(prog["targetStop"]["rtpTolerancePpm"], 100);
+    assert_eq!(prog["state"], "running");
+
+    let (status, stopped_job) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        &format!("/api/generation/jobs/{stop_id}/stop"),
+        Some(json!({ "owner": "a" })),
+    )
+    .await;
+    assert_eq!(status, 200, "{stopped_job}");
+
+    worker::tick_with_cache(auth, false, &checkpoints, || true).unwrap();
+    let (status, result) = api_call(
+        &router,
+        &cookie,
+        "GET",
+        &format!("/api/generation/jobs/{stop_id}/result"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{result}");
+    assert_eq!(result["stopReason"], "user-stopped");
+    assert_eq!(result["holdoutVerified"], true);
+    assert!(!result["ranked"].as_array().unwrap().is_empty());
+
+    // 2. Client-polling heartbeat: polling `/progress` refreshes heartbeat; 61s without polling
+    //    gracefully finalizes via holdout with stopReason = "user-stopped".
+    let hb_id = id(911);
+    let (status, _) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        "/api/generation/jobs",
+        Some(make_submission(&hb_id, 600, 120)),
+    )
+    .await;
+    assert_eq!(status, 202);
+    store.advance(40);
+    let (status, _) = api_call(
+        &router,
+        &cookie,
+        "GET",
+        &format!("/api/generation/jobs/{hb_id}/progress?since=0"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200);
+    store.advance(30); // 70s since creation, but only 30s since last poll -> still running!
+    worker::tick_with_cache(auth, false, &checkpoints, || true).unwrap();
+    let (status, mid) = api_call(
+        &router,
+        &cookie,
+        "GET",
+        &format!("/api/generation/jobs/{hb_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(mid["state"], "running");
+
+    // Advance 61s with NO polls -> heartbeat expires and gracefully finishes via holdout!
+    store.advance(61);
+    worker::tick_with_cache(auth, false, &checkpoints, || true).unwrap();
+    let (status, hb_result) = api_call(
+        &router,
+        &cookie,
+        "GET",
+        &format!("/api/generation/jobs/{hb_id}/result"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{hb_result}");
+    assert_eq!(hb_result["stopReason"], "user-stopped");
+    assert_eq!(hb_result["holdoutVerified"], true);
+
+    // 3. Soft wall-clock safety cap (`maxSeconds`) finishes via holdout with stopReason = "safety-limit"
+    //    and state = "succeeded" (never failed: time_limit).
+    let cap_id = id(912);
+    let (status, _) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        "/api/generation/jobs",
+        Some(make_submission(&cap_id, 90, 500)),
+    )
+    .await;
+    assert_eq!(status, 202);
+    store.advance(50);
+    let (status, _) = api_call(
+        &router,
+        &cookie,
+        "GET",
+        &format!("/api/generation/jobs/{cap_id}/progress?since=0"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200);
+    store.advance(45); // 95s elapsed (>= 90s cap), only 45s since poll -> safety-limit!
+    worker::tick_with_cache(auth, false, &checkpoints, || true).unwrap();
+    let (status, cap_job) = api_call(
+        &router,
+        &cookie,
+        "GET",
+        &format!("/api/generation/jobs/{cap_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(cap_job["state"], "succeeded");
+    assert!(cap_job["failure"].is_null());
+    let (status, cap_result) = api_call(
+        &router,
+        &cookie,
+        "GET",
+        &format!("/api/generation/jobs/{cap_id}/result"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{cap_result}");
+    assert_eq!(cap_result["stopReason"], "safety-limit");
+    assert_eq!(cap_result["holdoutVerified"], true);
 }

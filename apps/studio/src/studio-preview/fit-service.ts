@@ -19,6 +19,9 @@ const reasons = [
   "space-exhausted",
   "iteration-limit",
   "time-limit",
+  "target-reached",
+  "user-stopped",
+  "safety-limit",
 ] as const;
 const rejectionReasons = [
   "award-order",
@@ -101,40 +104,48 @@ function metrics(
   rounds: number,
   cap: bigint,
   allowUncapped = false,
+  maxRounds?: number,
 ) {
   const wire = record(value);
+  const actualRounds =
+    maxRounds !== undefined
+      ? integer(wire.rounds, rounds, maxRounds)
+      : wire.rounds === rounds
+        ? rounds
+        : invalid();
   const totalUnits = units(wire.totalUnits);
-  if (
-    wire.rounds !== rounds ||
-    (!allowUncapped && BigInt(totalUnits) > cap * BigInt(rounds))
-  )
+  if (!allowUncapped && BigInt(totalUnits) > cap * BigInt(actualRounds))
     return invalid();
   const eligibleRounds =
     wire.eligibleRounds === undefined
-      ? rounds
-      : integer(wire.eligibleRounds, 0, rounds);
+      ? actualRounds
+      : integer(wire.eligibleRounds, 0, actualRounds);
   const hits = integer(wire.hits, 0, eligibleRounds);
   if (eligibleRounds === 0 && (totalUnits !== "0" || hits !== 0)) {
     return invalid();
   }
   const clipped =
-    wire.clipped === undefined ? undefined : integer(wire.clipped, 0, rounds);
+    wire.clipped === undefined
+      ? undefined
+      : integer(wire.clipped, 0, actualRounds);
   const overLimit =
     wire.overLimit === undefined
       ? undefined
-      : integer(wire.overLimit, 0, rounds);
+      : integer(wire.overLimit, 0, actualRounds);
   const excluded =
-    wire.excluded === undefined ? undefined : integer(wire.excluded, 0, rounds);
+    wire.excluded === undefined
+      ? undefined
+      : integer(wire.excluded, 0, actualRounds);
   const unclassified =
     wire.unclassified === undefined
       ? undefined
-      : integer(wire.unclassified, 0, rounds);
-  if (eligibleRounds + (excluded ?? 0) + (unclassified ?? 0) > rounds) {
+      : integer(wire.unclassified, 0, actualRounds);
+  if (eligibleRounds + (excluded ?? 0) + (unclassified ?? 0) > actualRounds) {
     return invalid();
   }
   const minDistinct = eligibleRounds === 0 ? 0 : 1;
   return {
-    rounds,
+    rounds: actualRounds,
     totalUnits,
     hits,
     distinctPayouts: integer(wire.distinctPayouts, minDistinct, eligibleRounds),
@@ -338,6 +349,10 @@ function readStatus(value: unknown, request: Request) {
 
 export async function cancelFit({ id, owner }: Pick<Request, "id" | "owner">) {
   await json(`/${id}/cancel`, JSON.stringify({ owner }));
+}
+
+export async function stopFit({ id, owner }: Pick<Request, "id" | "owner">) {
+  await json(`/${id}/stop`, JSON.stringify({ owner }));
 }
 
 export async function runFit(
@@ -583,9 +598,44 @@ function decodeRejectionsMap(value: unknown) {
   const entries = Object.entries(record(value));
   return entries.map(([reason, count]) => ({
     reason: choice(reason, rejectionReasons),
-    count: integer(count, 1, 100_000),
+    count: integer(count, 1, 10_000_000),
   }));
 }
+
+function decodeTargetStopConfig(value: unknown) {
+  const wire = record(value);
+  return {
+    ...(wire.rtpTolerancePpm !== undefined && {
+      rtpTolerancePpm: integer(wire.rtpTolerancePpm, 100, 50_000),
+    }),
+    ...(wire.hitTolerancePpm !== undefined && {
+      hitTolerancePpm: integer(wire.hitTolerancePpm, 500, 50_000),
+    }),
+    ...(wire.confirmRounds !== undefined && {
+      confirmRounds: integer(wire.confirmRounds, 32_000, 512_000),
+    }),
+  };
+}
+
+export type GeneticTargetStop = ReturnType<typeof decodeTargetStopConfig>;
+
+function decodeConfirmationStatus(value: unknown, allowUncapped = false) {
+  const wire = record(value);
+  return {
+    checks: integer(wire.checks, 1, 100_000),
+    generation: integer(wire.generation, 0, 25_000),
+    roundsChecked: integer(wire.roundsChecked, 1, 512_000),
+    rtpPpm: nonNegativeTelemetry(wire.rtpPpm, allowUncapped),
+    hitPpm: integer(wire.hitPpm, 0, 1_000_000),
+    passed: typeof wire.passed === "boolean" ? wire.passed : invalid(),
+    trainingEpoch: integer(wire.trainingEpoch, 0, 100_000),
+    trainingRounds: integer(wire.trainingRounds, 1, 4_096),
+  };
+}
+
+export type GeneticConfirmationStatus = ReturnType<
+  typeof decodeConfirmationStatus
+>;
 
 function decodePopulationPoint(value: unknown, allowUncapped = false) {
   const wire = record(value);
@@ -613,10 +663,11 @@ function decodeGenerationSnapshot(
   trainingRounds: number,
   cap: bigint,
   allowUncapped = false,
+  maxTrainingRounds?: number,
 ) {
   const wire = record(value);
   return {
-    generation: integer(wire.generation, 0, 64),
+    generation: integer(wire.generation, 0, 25_000),
     bestSnapshotHash: hash(wire.bestSnapshotHash),
     bestLoss: decodeExactLoss(wire.bestLoss),
     bestLossPpm: nonNegativeTelemetry(wire.bestLossPpm, allowUncapped),
@@ -627,7 +678,13 @@ function decodeGenerationSnapshot(
     bestMetrics:
       wire.bestMetrics === undefined || wire.bestMetrics === null
         ? null
-        : metrics(wire.bestMetrics, trainingRounds, cap, allowUncapped),
+        : metrics(
+            wire.bestMetrics,
+            trainingRounds,
+            cap,
+            allowUncapped,
+            maxTrainingRounds,
+          ),
     bestEdits: decodeGeneticEdits(wire.bestEdits),
     isBreakthrough:
       typeof wire.isBreakthrough === "boolean"
@@ -638,8 +695,8 @@ function decodeGenerationSnapshot(
     ),
     rejectedCount: integer(wire.rejectedCount, 0, 64),
     rejections: decodeRejectionsMap(wire.rejections),
-    uniqueEvaluated: integer(wire.uniqueEvaluated, 0, 100_000),
-    totalEvaluated: integer(wire.totalEvaluated, 0, 100_000),
+    uniqueEvaluated: integer(wire.uniqueEvaluated, 0, 10_000_000),
+    totalEvaluated: integer(wire.totalEvaluated, 0, 10_000_000),
   };
 }
 
@@ -664,11 +721,13 @@ export function decodeGeneticProgress(
     wire.snapshotHash !== expected.mathHash
   )
     return invalid();
-  const seedCount = integer(wire.seedCount, 1, 66);
+  const seedCount = integer(wire.seedCount, 1, 25_002);
   const cursor = integer(wire.cursor, 0, seedCount);
   const trainingRounds = integer(wire.trainingRounds, 1, 4_096);
   const holdoutRounds = integer(wire.holdoutRounds, 0, 32_768);
   const allowUncapped = Boolean(expected.allowUncapped);
+  const untilTarget = wire.untilTarget === true;
+  const maxTrainingRounds = untilTarget ? 4_096 : undefined;
   return {
     id: expected.id,
     state: choice(wire.state, [
@@ -687,16 +746,46 @@ export function decodeGeneticProgress(
     phase: choice(wire.phase, geneticPhases),
     cursor,
     seedCount,
-    since: integer(wire.since, 0, 65),
+    since: integer(wire.since, 0, 25_001),
     method: choice(wire.method, ["sampled", "exact"]),
     trainingRounds,
     holdoutRounds,
-    totalGenerations: integer(wire.totalGenerations, 0, 64),
-    generationsCompleted: integer(wire.generationsCompleted, 0, 64),
+    ...(wire.confirmRounds !== undefined && {
+      confirmRounds: integer(wire.confirmRounds, 32_000, 512_000),
+    }),
+    ...(untilTarget && { untilTarget: true }),
+    ...(wire.stopRequested === true && { stopRequested: true }),
+    ...(wire.targetStop !== undefined && {
+      targetStop: decodeTargetStopConfig(wire.targetStop),
+    }),
+    ...(wire.lastConfirmation !== undefined &&
+      wire.lastConfirmation !== null && {
+        lastConfirmation: decodeConfirmationStatus(
+          wire.lastConfirmation,
+          allowUncapped,
+        ),
+      }),
+    ...(wire.bestScreenedRtpPpm !== undefined && {
+      bestScreenedRtpPpm: nonNegativeTelemetry(
+        wire.bestScreenedRtpPpm,
+        allowUncapped,
+      ),
+    }),
+    ...(wire.bestScreenedHitPpm !== undefined && {
+      bestScreenedHitPpm: integer(wire.bestScreenedHitPpm, 0, 1_000_000),
+    }),
+    ...(wire.trainingEpoch !== undefined && {
+      trainingEpoch: integer(wire.trainingEpoch, 0, 100_000),
+    }),
+    ...(wire.activeTrainingRounds !== undefined && {
+      activeTrainingRounds: integer(wire.activeTrainingRounds, 1, 4_096),
+    }),
+    totalGenerations: integer(wire.totalGenerations, 0, 25_000),
+    generationsCompleted: integer(wire.generationsCompleted, 0, 25_000),
     holdoutSteps: integer(wire.holdoutSteps, 0, 1),
     populationSize: integer(wire.populationSize, 4, 64),
-    totalEvaluated: integer(wire.totalEvaluated, 0, 100_000),
-    uniqueEvaluated: integer(wire.uniqueEvaluated, 0, 100_000),
+    totalEvaluated: integer(wire.totalEvaluated, 0, 10_000_000),
+    uniqueEvaluated: integer(wire.uniqueEvaluated, 0, 10_000_000),
     ...(wire.evalsPerSecond !== undefined && {
       evalsPerSecond: integer(wire.evalsPerSecond, 1, Number.MAX_SAFE_INTEGER),
     }),
@@ -717,6 +806,7 @@ export function decodeGeneticProgress(
         trainingRounds,
         expected.cap,
         allowUncapped,
+        maxTrainingRounds,
       ),
     ),
   };
@@ -763,6 +853,19 @@ export function decodeGeneticReport(
       : maximumReturnPolicy?.kind === "natural-limit";
   const trainingRounds = integer(wire.trainingRounds, 1, 4_096);
   const holdoutRounds = integer(wire.holdoutRounds, 0, 32_768);
+  const targetStop =
+    wire.targetStop === undefined || wire.targetStop === null
+      ? undefined
+      : decodeTargetStopConfig(wire.targetStop);
+  const confirmRounds =
+    wire.confirmRounds === undefined || wire.confirmRounds === null
+      ? undefined
+      : integer(wire.confirmRounds, 32_000, 512_000);
+  const maxTrainingRounds = targetStop !== undefined ? 4_096 : undefined;
+  const maxHoldoutRounds =
+    confirmRounds !== undefined
+      ? Math.max(holdoutRounds, confirmRounds)
+      : undefined;
   const holdoutVerified =
     typeof wire.holdoutVerified === "boolean"
       ? wire.holdoutVerified
@@ -786,16 +889,23 @@ export function decodeGeneticReport(
       genome: decodeCompactGenome(row.genome),
       edits: decodeGeneticEdits(row.edits),
       editCount: integer(row.editCount, 0, 1024),
-      firstGeneration: integer(row.firstGeneration, 0, 64),
+      firstGeneration: integer(row.firstGeneration, 0, 25_000),
       origin: choice(row.origin, geneticOrigins),
       trainingMetrics: metrics(
         row.trainingMetrics,
         trainingRounds,
         cap,
         allowUncapped,
+        maxTrainingRounds,
       ),
       holdoutMetrics: hasHoldout
-        ? metrics(row.holdoutMetrics, holdoutRounds, cap, allowUncapped)
+        ? metrics(
+            row.holdoutMetrics,
+            holdoutRounds,
+            cap,
+            allowUncapped,
+            maxHoldoutRounds,
+          )
         : null,
       holdoutConfidence:
         row.holdoutConfidence === undefined || row.holdoutConfidence === null
@@ -815,13 +925,21 @@ export function decodeGeneticReport(
     ...(maximumReturnPolicy && { maximumReturnPolicy }),
     trainingRounds,
     holdoutRounds,
-    totalGenerations: integer(wire.totalGenerations, 0, 64),
-    generationsCompleted: integer(wire.generationsCompleted, 0, 64),
+    ...(confirmRounds !== undefined && { confirmRounds }),
+    ...(targetStop !== undefined && { targetStop }),
+    ...(wire.confirmationChecks !== undefined && {
+      confirmationChecks: integer(wire.confirmationChecks, 0, 100_000),
+    }),
+    ...(wire.trainingEpoch !== undefined && {
+      trainingEpoch: integer(wire.trainingEpoch, 0, 100_000),
+    }),
+    totalGenerations: integer(wire.totalGenerations, 0, 25_000),
+    generationsCompleted: integer(wire.generationsCompleted, 0, 25_000),
     populationSize: integer(wire.populationSize, 4, 64),
     eligibleEdits: integer(wire.eligibleEdits, 0, 1024),
     priority,
-    totalEvaluated: integer(wire.totalEvaluated, 0, 100_000),
-    uniqueEvaluated: integer(wire.uniqueEvaluated, 0, 100_000),
+    totalEvaluated: integer(wire.totalEvaluated, 0, 10_000_000),
+    uniqueEvaluated: integer(wire.uniqueEvaluated, 0, 10_000_000),
     holdoutVerified,
     stopReason,
     baseline:
@@ -859,7 +977,13 @@ export function decodeGeneticReport(
     ranked,
     rejections: decodeRejectionsMap(wire.rejections),
     generations: list(wire.generations, 65, (entry) =>
-      decodeGenerationSnapshot(entry, trainingRounds, cap, allowUncapped),
+      decodeGenerationSnapshot(
+        entry,
+        trainingRounds,
+        cap,
+        allowUncapped,
+        maxTrainingRounds,
+      ),
     ),
   };
 }
@@ -925,7 +1049,9 @@ export async function runGeneticFit(
   const { id, owner, authoring, settings, ephemeral } = request;
   const ephemeralField = ephemeral === true ? `,"ephemeral":true` : "";
   const body = `{"version":1,"driver":"${geneticDriver}","id":${JSON.stringify(id)},"owner":${JSON.stringify(owner)}${ephemeralField},"settings":${JSON.stringify(settings)},"draft":${authoring}}`;
-  const deadline = Date.now() + (settings.maxSeconds + 45) * 1_000;
+  const deadline =
+    Date.now() +
+    (settings.maxSeconds + (settings.config.targetStop ? 120 : 45)) * 1_000;
   const cap = BigInt(settings.cap);
 
   // Initial enqueue uses the standard non-retryable POST path.

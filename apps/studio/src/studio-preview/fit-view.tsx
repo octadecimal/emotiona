@@ -56,10 +56,15 @@ import type {
   FitReport,
   GeneticHoldoutConfidence,
   GeneticOrigin,
+  GeneticTargetStop,
 } from "./fit-service";
 import { fitSession } from "./fit-session";
 import type { FitStrategy, GeneticState } from "./fit-session";
 import {
+  DEFAULT_CONFIRM_ROUNDS,
+  DEFAULT_HIT_TOLERANCE_PPM,
+  DEFAULT_RTP_TOLERANCE_PPM,
+  DEFAULT_UNTIL_TARGET_MAX_SECONDS,
   fitArrangementHelp,
   fitBlockReason,
   fitCountScope,
@@ -68,6 +73,7 @@ import {
   geneticGeneSupport,
   geneticPresets,
   plannedExactPayouts,
+  scopeCanChangeHitRate,
 } from "./fit-settings";
 import type {
   FitScope,
@@ -891,6 +897,7 @@ function SwarmPanel({
   latticeReport,
   latticeRanking,
   reachableCeilingHitPct,
+  targetStop,
 }: {
   isLattice: boolean;
   timeline: EvolutionTimeline;
@@ -904,6 +911,7 @@ function SwarmPanel({
   latticeReport: FitReport | undefined;
   latticeRanking: LatticeReportState["ranking"] | undefined;
   reachableCeilingHitPct: number | null;
+  targetStop?: GeneticTargetStop | undefined;
 }) {
   const [focusedDotIdx, setFocusedDotIdx] = useState(0);
   const dotRefs = useRef<(SVGGElement | null)[]>([]);
@@ -1328,6 +1336,51 @@ function SwarmPanel({
                 Scope ceiling ≈ {reachableCeilingHitPct.toFixed(1)}% hit (base
                 strips locked)
               </text>
+            </g>
+          )}
+
+          {/* Target tolerance zone (Until target mode) */}
+          {!isLattice && targetStop && (
+            <g className="opt-target-zone" aria-hidden="true">
+              {(() => {
+                const hasRtpTol =
+                  targetStop.rtpTolerancePpm !== undefined &&
+                  targetRtpPct !== null;
+                const hasHitTol = targetStop.hitTolerancePpm !== undefined;
+                const rtpTolPct = (targetStop.rtpTolerancePpm ?? 0) / 10_000;
+                const hitTolPct = (targetStop.hitTolerancePpm ?? 0) / 10_000;
+                const rawX1 = hasRtpTol ? sx(targetRtpPct - rtpTolPct) : 46;
+                const rawX2 = hasRtpTol ? sx(targetRtpPct + rtpTolPct) : 446;
+                const rawY1 = hasHitTol ? sy(targetHitPct + hitTolPct) : 14;
+                const rawY2 = hasHitTol ? sy(targetHitPct - hitTolPct) : 174;
+                const w = hasRtpTol
+                  ? Math.max(10, rawX2 - rawX1)
+                  : rawX2 - rawX1;
+                const h = hasHitTol
+                  ? Math.max(10, rawY2 - rawY1)
+                  : rawY2 - rawY1;
+                const x = hasRtpTol
+                  ? Math.max(46, Math.min(446 - w, tx - w / 2))
+                  : 46;
+                const y = hasHitTol
+                  ? Math.max(14, Math.min(174 - h, ty - h / 2))
+                  : 14;
+                return (
+                  <rect
+                    x={x}
+                    y={y}
+                    width={w}
+                    height={h}
+                    rx={3}
+                    fill="#68e5ca"
+                    fillOpacity={0.1}
+                    stroke="#68e5ca"
+                    strokeOpacity={0.62}
+                    strokeWidth={1.1}
+                    strokeDasharray="3 2"
+                  />
+                );
+              })()}
             </g>
           )}
 
@@ -2910,12 +2963,14 @@ export function FitView({
 
   const activeFrame = useMemo(() => {
     if (timeline.frames.length === 0) return undefined;
-    return (
-      timeline.frames.find((f) => f.generation === playCursor) ??
-      timeline.frames[
-        Math.min(playCursor, Math.max(0, timeline.frames.length - 1))
-      ]
-    );
+    const exact = timeline.frames.find((f) => f.generation === playCursor);
+    if (exact) return exact;
+    // Compacted Until-target timelines may omit intermediate generations; pick the latest frame <= playCursor.
+    for (let i = timeline.frames.length - 1; i >= 0; i -= 1) {
+      const frame = timeline.frames[i];
+      if (frame && frame.generation <= playCursor) return frame;
+    }
+    return timeline.frames[0];
   }, [playCursor, timeline.frames]);
 
   // Active states for current strategy
@@ -3192,10 +3247,17 @@ export function FitView({
     if (activeRunning) {
       if (isLattice) return { label: "Comparing trials", beacon: "live" };
       if (geneticState.kind === "running") {
+        if (geneticState.stopping)
+          return { label: "Verifying best", beacon: "live" };
         if (geneticState.phase === "queued")
           return { label: "Queued", beacon: "live" };
         if (geneticState.phase === "holdout")
           return { label: "Verifying holdout", beacon: "live" };
+        if (geneticState.untilTarget)
+          return {
+            label: playing || reducedMotion ? "Until target" : "Paused",
+            beacon: playing ? "live" : "",
+          };
       }
       return {
         label: playing || reducedMotion ? "Evolving" : "Paused",
@@ -3203,6 +3265,13 @@ export function FitView({
       };
     }
     if (activeGeneticReport) {
+      const stopReason = activeGeneticReport.comparison.report.stopReason;
+      if (stopReason === "target-reached")
+        return { label: "Target reached", beacon: "" };
+      if (stopReason === "user-stopped")
+        return { label: "Stopped · verified", beacon: "" };
+      if (stopReason === "safety-limit")
+        return { label: "Safety cap · verified", beacon: "warn" };
       if (reachableGap) return { label: "Best in scope", beacon: "warn" };
       return {
         label: isVerifiedGenetic ? "Verified" : "Complete",
@@ -3265,11 +3334,33 @@ export function FitView({
     playCursor,
   ]);
 
+  const activeTargetStop: GeneticTargetStop | undefined =
+    !isLattice && geneticState.kind === "running"
+      ? geneticState.targetStop
+      : !isLattice && activeGeneticReport
+        ? activeGeneticReport.comparison.report.targetStop
+        : !isLattice
+          ? geneticConfig.targetStop
+          : undefined;
+
+  const isUntilTargetRunning =
+    !isLattice &&
+    geneticState.kind === "running" &&
+    Boolean(geneticState.untilTarget);
+
   const strategyPillText = isLattice
     ? `Lattice · ${activeReport?.comparison.report.pointsInBudget ?? 64} trials`
     : isVerifiedGenetic
       ? `Holdout · ${(activeGeneticReport?.comparison.report.holdoutRounds ?? geneticConfig.holdoutRounds).toLocaleString("en-US")}r ✓`
-      : `Genetic · ${geneticConfig.populationSize} pop · ${geneticConfig.trainingRounds}r`;
+      : isUntilTargetRunning &&
+          geneticState.bestScreenedRtpPpm !== undefined &&
+          geneticState.bestScreenedHitPpm !== undefined
+        ? `Best ${(geneticState.bestScreenedRtpPpm / 10_000).toFixed(2)}% / ${(geneticState.bestScreenedHitPpm / 10_000).toFixed(1)}%${geneticState.lastConfirmation ? ` · #${geneticState.lastConfirmation.checks}` : ""}`
+        : isUntilTargetRunning && geneticState.lastConfirmation
+          ? `Screen #${geneticState.lastConfirmation.checks} · ${Math.round(geneticState.lastConfirmation.roundsChecked / 1_000)}kr${geneticState.activeTrainingRounds ? ` · ${geneticState.activeTrainingRounds}r train` : ""}`
+          : activeTargetStop
+            ? `Until target · ${activeTargetStop.rtpTolerancePpm !== undefined ? `±${(activeTargetStop.rtpTolerancePpm / 10_000).toFixed(2)}pp` : ""}${activeTargetStop.rtpTolerancePpm !== undefined && activeTargetStop.hitTolerancePpm !== undefined ? " / " : ""}${activeTargetStop.hitTolerancePpm !== undefined ? `±${(activeTargetStop.hitTolerancePpm / 10_000).toFixed(2)}pp hit` : ""}`
+            : `Genetic · ${geneticConfig.populationSize} pop · ${geneticConfig.trainingRounds}r`;
 
   const strategyPillClass = isLattice
     ? "bfs"
@@ -3325,7 +3416,7 @@ export function FitView({
   };
 
   const handlePresetPick = (key: keyof typeof geneticPresets) => {
-    actions.setGeneticConfig(geneticPresets[key]);
+    actions.setGeneticConfig(geneticPresets[key], { customTargetStop: false });
   };
 
   const handleKnobChange = (
@@ -3338,9 +3429,85 @@ export function FitView({
     const clamped = Math.max(min, Math.min(max, Math.round(raw)));
     actions.setGeneticConfig({
       ...geneticConfig,
-      preset: "custom",
+      preset: geneticConfig.targetStop ? "until-target" : "custom",
       [field]: clamped,
     });
+  };
+
+  const handleTargetStopToggle = (metric: "rtp" | "hit", enabled: boolean) => {
+    const current = geneticConfig.targetStop;
+    if (!current) return;
+    const next = {
+      ...(metric === "rtp"
+        ? enabled
+          ? {
+              rtpTolerancePpm:
+                current.rtpTolerancePpm ?? DEFAULT_RTP_TOLERANCE_PPM,
+            }
+          : {}
+        : current.rtpTolerancePpm !== undefined
+          ? { rtpTolerancePpm: current.rtpTolerancePpm }
+          : {}),
+      ...(metric === "hit"
+        ? enabled
+          ? {
+              hitTolerancePpm:
+                current.hitTolerancePpm ?? DEFAULT_HIT_TOLERANCE_PPM,
+            }
+          : {}
+        : current.hitTolerancePpm !== undefined
+          ? { hitTolerancePpm: current.hitTolerancePpm }
+          : {}),
+      confirmRounds: current.confirmRounds ?? DEFAULT_CONFIRM_ROUNDS,
+    };
+    if (
+      next.rtpTolerancePpm === undefined &&
+      next.hitTolerancePpm === undefined
+    ) {
+      return;
+    }
+    actions.setGeneticConfig(
+      { ...geneticConfig, targetStop: next },
+      { customTargetStop: true },
+    );
+  };
+
+  const handleTargetToleranceChange = (
+    metric: "rtp" | "hit",
+    ppValue: number,
+  ) => {
+    const current = geneticConfig.targetStop;
+    if (!current || !Number.isFinite(ppValue)) return;
+    const minPpm = metric === "rtp" ? 100 : 500;
+    const ppm = Math.max(
+      minPpm,
+      Math.min(50_000, Math.round(ppValue * 10_000)),
+    );
+    actions.setGeneticConfig(
+      {
+        ...geneticConfig,
+        targetStop: {
+          ...current,
+          ...(metric === "rtp"
+            ? { rtpTolerancePpm: ppm }
+            : { hitTolerancePpm: ppm }),
+        },
+      },
+      { customTargetStop: true },
+    );
+  };
+
+  const handleConfirmRoundsChange = (raw: number) => {
+    const current = geneticConfig.targetStop;
+    if (!current || !Number.isFinite(raw)) return;
+    const clamped = Math.max(32_000, Math.min(512_000, Math.round(raw)));
+    actions.setGeneticConfig(
+      {
+        ...geneticConfig,
+        targetStop: { ...current, confirmRounds: clamped },
+      },
+      { customTargetStop: true },
+    );
   };
 
   const handleToggleChimes = () => {
@@ -3412,6 +3579,34 @@ export function FitView({
         onCta: startRun,
       };
     }
+    if (activeGeneticReport) {
+      const report = activeGeneticReport.comparison.report;
+      if (report.stopReason === "target-reached") {
+        const confirmCount =
+          report.ranked[0]?.holdoutMetrics?.rounds ??
+          report.confirmRounds ??
+          report.holdoutRounds;
+        return {
+          kind: "ok" as const,
+          text:
+            report.method === "exact"
+              ? `Target reached at Gen ${report.generationsCompleted} · exact enumeration.`
+              : `Target reached at Gen ${report.generationsCompleted} · confirmed on ${confirmCount.toLocaleString("en-US")} independent rounds.`,
+        };
+      }
+      if (report.stopReason === "user-stopped") {
+        return {
+          kind: "ok" as const,
+          text: `Stopped at Gen ${report.generationsCompleted} · best candidates verified on holdout.`,
+        };
+      }
+      if (report.stopReason === "safety-limit") {
+        return {
+          kind: "warn" as const,
+          text: `Safety cap reached at Gen ${report.generationsCompleted} · best verified candidates in scope shown.`,
+        };
+      }
+    }
     if (reachableGap && reachableCeilingHitPct !== null) {
       return {
         kind: "warn" as const,
@@ -3433,7 +3628,7 @@ export function FitView({
   }, [
     activeBlockReason,
     activeError,
-    activeGeneticReport?.priorityDiverged,
+    activeGeneticReport,
     geneticExcludedBlocked,
     isApplied,
     isCancelled,
@@ -3482,6 +3677,10 @@ export function FitView({
                   {latticeState.kind === "running"
                     ? (latticeState.seedCount ?? 64)
                     : (activeReport?.comparison.report.pointsInBudget ?? 64)}
+                </>
+              ) : isUntilTargetRunning ? (
+                <>
+                  Gen <strong>{geneticState.generationsCompleted}</strong>
                 </>
               ) : (
                 <>
@@ -3566,6 +3765,17 @@ export function FitView({
                   🔔
                 </button>
               </div>
+            )}
+
+            {isUntilTargetRunning && (
+              <button
+                type="button"
+                className="studio-preview-outline opt-cmd-btn opt-stop-verify-btn"
+                disabled={Boolean(geneticState.stopping)}
+                onClick={actions.stop}
+              >
+                {geneticState.stopping ? "Verifying…" : "Stop & verify"}
+              </button>
             )}
 
             {activeRunning && (
@@ -3702,7 +3912,9 @@ export function FitView({
           <strong style={{ fontSize: "12.5px", color: "#f1f5fc" }}>
             {isLattice
               ? "Lattice (BFS) · 64 trials"
-              : `Genetic · ${geneticConfig.preset === "custom" ? "Custom" : geneticConfig.preset[0]?.toUpperCase() + geneticConfig.preset.slice(1)} (${geneticConfig.generations}×${geneticConfig.populationSize})`}
+              : geneticConfig.preset === "until-target"
+                ? `Genetic · Until target (≤${geneticConfig.generations}g)`
+                : `Genetic · ${geneticConfig.preset === "custom" ? "Custom" : geneticConfig.preset[0]?.toUpperCase() + geneticConfig.preset.slice(1)} (${geneticConfig.generations}×${geneticConfig.populationSize})`}
           </strong>
           <span className="opt-muted" style={{ fontSize: "11px" }}>
             {isLattice
@@ -3753,6 +3965,7 @@ export function FitView({
           latticeReport={activeReport?.comparison.report}
           latticeRanking={activeReport?.ranking}
           reachableCeilingHitPct={reachableCeilingHitPct}
+          targetStop={activeTargetStop}
         />
         <RibbonPanel
           isLattice={isLattice}
@@ -3968,6 +4181,21 @@ export function FitView({
                           {code}
                         </span>
                         Champ {code}
+                        {row.candidate.holdoutMetrics &&
+                          activeGeneticReport &&
+                          row.candidate.holdoutMetrics.rounds >
+                            activeGeneticReport.comparison.report
+                              .holdoutRounds && (
+                            <span
+                              className="opt-deep-pill"
+                              title={`Confirmed on ${row.candidate.holdoutMetrics.rounds.toLocaleString("en-US")} independent rounds`}
+                            >
+                              {Math.round(
+                                row.candidate.holdoutMetrics.rounds / 1_000,
+                              )}
+                              k✓
+                            </span>
+                          )}
                       </span>
                       <span className="opt-hide-sm opt-muted">
                         G{row.candidate.firstGeneration}
@@ -4629,6 +4857,7 @@ export function FitView({
                         ["quick", "Quick", "16×16 · 256r"],
                         ["standard", "Standard", "24×24 · 512r"],
                         ["deep", "Deep", "40×32 · 1024r"],
+                        ["until-target", "Until target", "±0.20pp · 256k✓"],
                       ] as const
                     ).map(([key, label, sub]) => (
                       <button
@@ -4644,27 +4873,182 @@ export function FitView({
                       </button>
                     ))}
                   </div>
+                  {geneticConfig.targetStop && (
+                    <div
+                      className="opt-threshold-box"
+                      aria-label="Target stopping tolerances"
+                    >
+                      <div className="opt-threshold-row">
+                        <label className="opt-threshold-toggle">
+                          <input
+                            type="checkbox"
+                            disabled={
+                              activeRunning || applying || targetRtpPct === null
+                            }
+                            checked={
+                              geneticConfig.targetStop.rtpTolerancePpm !==
+                              undefined
+                            }
+                            onChange={(e) =>
+                              handleTargetStopToggle(
+                                "rtp",
+                                e.currentTarget.checked,
+                              )
+                            }
+                          />
+                          <span>RTP ±</span>
+                        </label>
+                        <input
+                          type="number"
+                          aria-label="RTP tolerance in percentage points"
+                          className="opt-threshold-input"
+                          min={0.01}
+                          max={5}
+                          step={0.05}
+                          disabled={
+                            activeRunning ||
+                            applying ||
+                            geneticConfig.targetStop.rtpTolerancePpm ===
+                              undefined
+                          }
+                          value={Number(
+                            (
+                              (geneticConfig.targetStop.rtpTolerancePpm ??
+                                DEFAULT_RTP_TOLERANCE_PPM) / 10_000
+                            ).toFixed(2),
+                          )}
+                          onChange={(e) =>
+                            handleTargetToleranceChange(
+                              "rtp",
+                              Number(e.currentTarget.value),
+                            )
+                          }
+                        />
+                        <span className="opt-threshold-unit">pp</span>
+                      </div>
+                      <div className="opt-threshold-row">
+                        <label className="opt-threshold-toggle">
+                          <input
+                            type="checkbox"
+                            disabled={activeRunning || applying}
+                            checked={
+                              geneticConfig.targetStop.hitTolerancePpm !==
+                              undefined
+                            }
+                            onChange={(e) =>
+                              handleTargetStopToggle(
+                                "hit",
+                                e.currentTarget.checked,
+                              )
+                            }
+                          />
+                          <span>Hit ±</span>
+                        </label>
+                        <input
+                          type="number"
+                          aria-label="Hit rate tolerance in percentage points"
+                          className="opt-threshold-input"
+                          min={0.05}
+                          max={5}
+                          step={0.05}
+                          disabled={
+                            activeRunning ||
+                            applying ||
+                            geneticConfig.targetStop.hitTolerancePpm ===
+                              undefined
+                          }
+                          value={Number(
+                            (
+                              (geneticConfig.targetStop.hitTolerancePpm ??
+                                DEFAULT_HIT_TOLERANCE_PPM) / 10_000
+                            ).toFixed(2),
+                          )}
+                          onChange={(e) =>
+                            handleTargetToleranceChange(
+                              "hit",
+                              Number(e.currentTarget.value),
+                            )
+                          }
+                        />
+                        <span className="opt-threshold-unit">pp</span>
+                      </div>
+                      {!scopeCanChangeHitRate(currentDraft, geneticScope) && (
+                        <p className="opt-threshold-note">
+                          Hit rate is unchanged by an award-only scope.
+                        </p>
+                      )}
+                    </div>
+                  )}
                   <details className="opt-knobs-details">
                     <summary>Custom GA &amp; holdout knobs</summary>
                     <div className="opt-knobs-grid">
                       <label className="opt-knob">
-                        <span>Generations</span>
+                        <span>
+                          {geneticConfig.targetStop
+                            ? "Max gens (cap)"
+                            : "Generations"}
+                        </span>
                         <input
                           type="number"
-                          min={8}
-                          max={64}
+                          min={geneticConfig.targetStop ? 50 : 8}
+                          max={geneticConfig.targetStop ? 25000 : 64}
                           disabled={activeRunning || applying}
                           value={geneticConfig.generations}
                           onChange={(e) =>
                             handleKnobChange(
                               "generations",
                               Number(e.currentTarget.value),
-                              8,
-                              64,
+                              geneticConfig.targetStop ? 50 : 8,
+                              geneticConfig.targetStop ? 25000 : 64,
                             )
                           }
                         />
                       </label>
+                      {geneticConfig.targetStop && (
+                        <>
+                          <label className="opt-knob">
+                            <span>Max time (s)</span>
+                            <input
+                              type="number"
+                              min={60}
+                              max={3600}
+                              step={60}
+                              disabled={activeRunning || applying}
+                              value={
+                                geneticConfig.maxSeconds ??
+                                DEFAULT_UNTIL_TARGET_MAX_SECONDS
+                              }
+                              onChange={(e) =>
+                                handleKnobChange(
+                                  "maxSeconds",
+                                  Number(e.currentTarget.value),
+                                  60,
+                                  3600,
+                                )
+                              }
+                            />
+                          </label>
+                          <label className="opt-knob">
+                            <span>Deep confirm</span>
+                            <input
+                              type="number"
+                              min={32000}
+                              max={512000}
+                              step={32000}
+                              disabled={activeRunning || applying}
+                              value={
+                                geneticConfig.targetStop.confirmRounds ??
+                                DEFAULT_CONFIRM_ROUNDS
+                              }
+                              onChange={(e) =>
+                                handleConfirmRoundsChange(
+                                  Number(e.currentTarget.value),
+                                )
+                              }
+                            />
+                          </label>
+                        </>
+                      )}
                       <label className="opt-knob">
                         <span>Population</span>
                         <input

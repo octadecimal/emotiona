@@ -934,4 +934,230 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
     expect(session.geneticScope.get().paytableSymbolId).toBeUndefined();
     expect(within(rail).queryByText("Cherry only")).not.toBeInTheDocument();
   });
+
+  it("supports Until target preset, editable tolerances, award-only Hit auto-disable, and Stop & verify", async () => {
+    const user = userEvent.setup();
+    const { draft, container } = renderOptimize(
+      decodeLinesDraft(orchardFreeSpins),
+    );
+    const rail = screen.getByRole("complementary", { name: "Optimize tuning" });
+
+    // Pick Until target preset -> shows editable tolerance inputs & Swarm target tolerance box
+    await user.click(
+      within(rail).getByRole("button", { name: /Until target/u }),
+    );
+    const rtpInput = within(rail).getByLabelText(
+      "RTP tolerance in percentage points",
+    );
+    const hitInput = within(rail).getByLabelText(
+      "Hit rate tolerance in percentage points",
+    );
+    expect(rtpInput).toHaveValue(0.2);
+    expect(hitInput).toHaveValue(0.5);
+    expect(container.querySelector(".opt-target-zone")).not.toBeNull();
+
+    // Switching to an award-only scope auto-disables Hit tolerance and discloses why
+    await user.click(within(rail).getByLabelText(/Base reel counts/i));
+    await user.click(within(rail).getByLabelText(/Free Spins weights/i));
+    expect(hitInput).toBeDisabled();
+    expect(
+      within(rail).getByText(/Hit rate is unchanged by an award-only scope/u),
+    ).toBeInTheDocument();
+
+    // Re-enable Base reel counts -> Hit tolerance re-enables automatically
+    await user.click(within(rail).getByLabelText(/Base reel counts/i));
+    expect(hitInput).toBeEnabled();
+
+    // Test Stop & verify while running an Until target job
+    const original = draft.revision.get().value;
+    const identity = await fitIdentity(original);
+    let stopped = false;
+    let pollCount = 0;
+    const stopCalls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string | URL, init?: RequestInit) => {
+        const path = String(url);
+        if (path === "/api/generation/jobs") {
+          const body =
+            typeof init?.body === "string"
+              ? (JSON.parse(init.body) as { id?: string })
+              : {};
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                id: body.id ?? "until-stop",
+                state: "queued",
+                snapshotHash: identity.mathHash,
+                seedCount: 502,
+                cursor: 0,
+              }),
+            ),
+          );
+        }
+        if (path.endsWith("/stop")) {
+          const jobId = path.split("/")[4] ?? "until-stop";
+          stopCalls.push(path);
+          stopped = true;
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                id: jobId,
+                state: "running",
+                snapshotHash: identity.mathHash,
+                seedCount: 502,
+                cursor: 2,
+              }),
+            ),
+          );
+        }
+        if (path.includes("/progress")) {
+          pollCount += 1;
+          const jobId = path.split("/")[4] ?? "until-stop";
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                version: 2,
+                driver: "lines-optimizer-v2",
+                id: jobId,
+                state: stopped && pollCount >= 2 ? "succeeded" : "running",
+                phase: stopped && pollCount >= 2 ? "complete" : "evolving",
+                snapshotHash: identity.mathHash,
+                cursor: 2,
+                seedCount: 502,
+                since: 0,
+                method: "sampled",
+                trainingRounds: 512,
+                holdoutRounds: 16_384,
+                confirmRounds: 256_000,
+                untilTarget: true,
+                stopRequested: stopped,
+                targetStop: {
+                  rtpTolerancePpm: 1_000,
+                  hitTolerancePpm: 2_500,
+                  confirmRounds: 256_000,
+                },
+                totalGenerations: 500,
+                generationsCompleted: 1,
+                holdoutSteps: 1,
+                populationSize: 24,
+                totalEvaluated: 48,
+                uniqueEvaluated: 45,
+                rejections: {},
+                generations: [],
+              }),
+            ),
+          );
+        }
+        if (path.endsWith("/result")) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                version: 2,
+                driver: "lines-optimizer-v2",
+                snapshotHash: identity.mathHash,
+                targetHash: identity.targetHash,
+                method: "sampled",
+                support: {
+                  awards: true,
+                  reelCounts: true,
+                  baseWeights: false,
+                  featureWeights: true,
+                  stripArrangement: true,
+                },
+                trainingRounds: 512,
+                holdoutRounds: 16_384,
+                confirmRounds: 256_000,
+                targetStop: {
+                  rtpTolerancePpm: 1_000,
+                  hitTolerancePpm: 2_500,
+                  confirmRounds: 256_000,
+                },
+                confirmationChecks: 1,
+                totalGenerations: 500,
+                generationsCompleted: 1,
+                populationSize: 24,
+                eligibleEdits: 48,
+                priority: fitPresets.rtp.weights,
+                totalEvaluated: 48,
+                uniqueEvaluated: 45,
+                holdoutVerified: true,
+                stopReason: "user-stopped",
+                baselineMetrics: {
+                  rounds: 16_384,
+                  hits: 5_000,
+                  totalUnits: String(16_384 * 940_000),
+                  distinctPayouts: 12,
+                },
+                ranked: [
+                  {
+                    snapshotHash: identity.mathHash,
+                    genome: {
+                      awards: [],
+                      reelCounts: [],
+                      baseWeights: [],
+                      featureWeights: [],
+                      stripArrangements: [],
+                    },
+                    edits: {
+                      awards: [],
+                      counts: [],
+                      baseWeights: [],
+                      featureWeights: [],
+                      stripArrangements: [],
+                    },
+                    editCount: 0,
+                    firstGeneration: 0,
+                    origin: "baseline",
+                    trainingMetrics: {
+                      rounds: 512,
+                      hits: 156,
+                      totalUnits: String(512 * 940_000),
+                      distinctPayouts: 12,
+                    },
+                    holdoutMetrics: {
+                      rounds: 16_384,
+                      hits: 5_000,
+                      totalUnits: String(16_384 * 940_000),
+                      distinctPayouts: 12,
+                    },
+                    holdoutConfidence: {
+                      rtpLowPpm: 920_000,
+                      rtpHighPpm: 960_000,
+                      rtpSePpm: 10_000,
+                      hitLowPpm: 298_000,
+                      hitHighPpm: 312_000,
+                    },
+                    trainingLoss: { numerator: "1", denominator: "10" },
+                    holdoutLoss: { numerator: "1", denominator: "10" },
+                  },
+                ],
+                rejections: {},
+                generations: [],
+              }),
+            ),
+          );
+        }
+        return Promise.reject(new Error(`Unexpected path: ${path}`));
+      }),
+    );
+
+    const session = fitSession(draft);
+    const runPromise = session.start("test", {
+      sampleSeed: Array<number>(32).fill(12),
+    });
+
+    const stopBtn = await screen.findByRole("button", {
+      name: "Stop & verify",
+    });
+    await user.click(stopBtn);
+    await runPromise;
+
+    expect(stopCalls).toHaveLength(1);
+    expect(
+      screen.getByText(
+        /Stopped at Gen 1 · best candidates verified on holdout/u,
+      ),
+    ).toBeInTheDocument();
+  });
 });
