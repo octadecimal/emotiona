@@ -364,6 +364,7 @@
 }
 
 .studio-export-tile {
+  position: relative;
   display: grid;
   place-items: center;
   height: 52px;
@@ -371,6 +372,24 @@
   border: 1px solid #304056;
   border-radius: 7px;
   background: linear-gradient(140deg, #223247, #17212e);
+}
+
+.studio-export-tile[data-locked="true"] {
+  border-color: #eab308;
+  background: linear-gradient(140deg, #2d2a19, #1d1b12);
+}
+
+.studio-export-tile-coin {
+  position: absolute;
+  bottom: 2px;
+  right: 3px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: rgba(234, 179, 8, 0.92);
+  color: #14120a;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.35;
 }
 
 .studio-export-tile[data-win="true"] {

@@ -362,3 +362,144 @@ test("replays Free Spins and a capped cascade from signed-in Studio downloads", 
     creditedAward: 1_000_000n,
   });
 });
+
+const holdSpinStudy = {
+  version: 1,
+  evaluatorVersion: 8,
+  streamVersion: 1,
+  id: "hold-spin-export-study",
+  modeId: "base",
+  dimensions: { reels: 5, rows: 3 },
+  modes: [
+    {
+      id: "base",
+      symbols: ["coin", "blank"],
+      strips: [
+        ["coin", "coin", "coin"],
+        ["coin", "coin", "coin"],
+        ["coin", "coin", "coin"],
+        ["coin", "coin", "coin"],
+        ["blank", "blank", "blank"],
+      ],
+      lines: [{ id: "middle", rows: [1, 1, 1, 1, 1] }],
+      awards: [
+        { symbolId: "blank", count: 5, amount: ["1"], quantize: "exact" },
+      ],
+      winRules: {
+        between: "sum",
+        stack: "highest",
+        wilds: [],
+        multipliers: [],
+        rules: [
+          {
+            id: "paylines",
+            kind: "line",
+            direction: "left-to-right",
+            minimum: 3,
+            priority: 10,
+            exclusive: false,
+            overlap: true,
+            within: "highest-per-path",
+            symbols: ["blank"],
+            awards: [],
+          },
+        ],
+      },
+    },
+    {
+      id: "hold-spin",
+      parent: "base",
+      strips: [
+        ["coin", "coin", "coin"],
+        ["coin", "coin", "coin"],
+        ["coin", "coin", "coin"],
+        ["coin", "coin", "coin"],
+        ["coin", "coin", "coin"],
+      ],
+      gridEffects: {
+        repeat: "none",
+        limit: 0,
+        actions: [
+          {
+            id: "lock-coins",
+            kind: "lock",
+            select: { kind: "symbol", id: "coin" },
+            scope: "feature",
+            values: [["1000000", 1]],
+          },
+        ],
+      },
+    },
+  ],
+  features: [
+    {
+      modeId: "hold-spin",
+      priority: 100,
+      trigger: {
+        symbolId: "coin",
+        from: ["base"],
+        entryThreshold: 3,
+        timing: "initial",
+      },
+      behavior: {
+        kind: "reset",
+        initialSpins: 3,
+        carryTriggerHolds: true,
+        fullGridBonus: "5000000",
+        multiplier: {
+          initial: 1,
+          increment: 0,
+          stepOn: "spin",
+          resetPerSpin: false,
+          multiplyCoins: false,
+        },
+      },
+    },
+  ],
+};
+
+test("exports and replays a verified v8 Hold & Spin archive with carry-lock, lock, full-grid bonus, and deferred coins", async ({
+  page,
+}, info) => {
+  test.setTimeout(90_000);
+  await page.goto("/");
+  const owner =
+    info.project.name === "desktop"
+      ? "feature-export-desktop"
+      : "feature-export-phone";
+  await page.getByLabel("Username").fill(owner);
+  await page.getByLabel("Password").fill("test");
+  await button(page, "Sign in").click();
+  await expect(
+    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+  ).toBeVisible();
+
+  const holdSpinId = await retain(
+    page,
+    owner,
+    holdSpinStudy as unknown as typeof study,
+    "20000000",
+    "20000000",
+  );
+  await button(page, "Start Pocket Lines").click();
+  await saveDraft(page);
+
+  await selectRun(page, holdSpinId);
+  await button(page, "Round replay").click();
+  await event(page, /Grid transformed · carry-lock/u);
+  await closePhonePanelSheet(page);
+  await expect(
+    page.getByRole("table", { name: "Revealed grid" }).getByText("1×"),
+  ).toHaveCount(12);
+
+  const verifiedRound = await download(page, info, holdSpinId, 20);
+  const ops = verifiedRound.events.flatMap(({ payload }) =>
+    payload.kind === "grid-transformed" ? [payload.operation] : [],
+  );
+  expect(ops).toEqual(["carry-lock", "lock"]);
+  const awardIds = verifiedRound.events.flatMap(({ payload }) =>
+    payload.kind === "award-applied" ? [payload.id] : [],
+  );
+  expect(awardIds.some((id) => /-full-grid$/u.test(id))).toBe(true);
+  expect(awardIds.filter((id) => /-lock-\d+-\d+$/u.test(id))).toHaveLength(15);
+});

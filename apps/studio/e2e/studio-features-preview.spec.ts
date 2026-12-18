@@ -758,3 +758,284 @@ test("composes Free Spins + Cascades + overridden Free Spins strips/paytable acr
     exportRegion.getByRole("button", { name: "Package", exact: true }),
   ).toBeVisible();
 });
+
+test("authors Hold & Spin alongside Free Spins with priority ordering, forced/seeded tests, Playtest, Generate, Analyze attribution, and Export", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await page.goto("/?studio-preview=game");
+  await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
+  await page.getByRole("button", { name: "Features", exact: true }).click();
+
+  // 1. Enable Hold & Spin: verify default Lock action, Mode Selector entry, and lock removal guard.
+  await page.getByRole("button", { name: "Enable Hold & Spin" }).click();
+  const modeSelect = page.getByRole("combobox", {
+    name: "Game mode",
+    exact: true,
+  });
+  await expect(
+    modeSelect.getByRole("option", { name: "Hold & Spin" }),
+  ).toHaveCount(1);
+
+  const gridCard = page.getByRole("region", { name: "Per-mode Grid Effects" });
+  await expect(gridCard).toContainText("Lock weighted coins (Hold & Spin)");
+  await gridCard.getByRole("button", { name: "Remove action 1" }).click();
+  await expect(page.getByRole("alert")).toContainText(/Lock action/u);
+  await expect(gridCard).toContainText("Lock weighted coins (Hold & Spin)");
+
+  // 2. Compose Free Spins alongside Hold & Spin -> simultaneous sibling flow graph with priority swap.
+  await page.getByRole("button", { name: "Enable Free Spins" }).click();
+  const siblingFlow = page.getByRole("group", { name: "Feature flow" });
+  await expect(
+    siblingFlow.locator('[data-sibling="free-spins"]'),
+  ).toHaveAttribute("data-rank", "1");
+  await expect(
+    siblingFlow.locator('[data-sibling="hold-spin"]'),
+  ).toHaveAttribute("data-rank", "2");
+
+  // Raise Hold & Spin priority above Free Spins, switch trigger symbol to Diamond (auto-syncing Lock),
+  // and set threshold=1 so Hold & Spin triggers reliably and lands in starterMix exact buckets (2x/3x/5x/10x/25x).
+  await siblingFlow.getByRole("button", { name: /3\+ Bells/u }).click();
+  const entryInspector = await openUtilityPanel(page, "Inspector");
+  await entryInspector
+    .getByLabel("Trigger & lock symbol")
+    .selectOption("diamond");
+  await entryInspector
+    .getByLabel("Trigger priority (higher runs first)")
+    .fill("150");
+  await entryInspector.getByText("Custom values", { exact: true }).click();
+  await entryInspector.getByLabel("Entry threshold").fill("1");
+  await entryInspector
+    .getByRole("button", { name: "Apply custom values" })
+    .click();
+  await closePhonePanelSheet(page);
+  await expect(gridCard).toContainText("Diamond");
+
+  await expect(
+    siblingFlow.locator('[data-sibling="hold-spin"]'),
+  ).toHaveAttribute("data-rank", "1");
+  await expect(
+    siblingFlow.locator('[data-sibling="free-spins"]'),
+  ).toHaveAttribute("data-rank", "2");
+
+  // Configure Full-grid bonus (50x) and deep-link straight into Hold & Spin Paytable mode.
+  await siblingFlow.getByRole("button", { name: /Bonus & mult/u }).click();
+  const bonusInspector = await openUtilityPanel(page, "Inspector");
+  await bonusInspector
+    .getByRole("group", { name: "Full-grid bonus presets" })
+    .getByRole("button", { name: "50×", exact: true })
+    .click();
+  await closePhonePanelSheet(page);
+  await expect(siblingFlow).toContainText("Full grid +50×");
+
+  await siblingFlow.getByRole("button", { name: /^Hold & Spin/u }).click();
+  const hsModeInspector = await openUtilityPanel(page, "Inspector");
+  await hsModeInspector
+    .getByRole("button", { name: "Edit Paytable ↗", exact: true })
+    .click();
+  await closePhonePanelSheet(page);
+  await expect(modeSelect).toHaveValue("hold-spin");
+  await expect(
+    page.getByRole("region", { name: "Hold & Spin inheritance" }),
+  ).toBeVisible();
+
+  // 3. Features Test: forced Hold & Spin reset, forced full-grid bonus, and simultaneous both-features test.
+  await page.getByRole("button", { name: "Features", exact: true }).click();
+  await page.getByRole("button", { name: "Test", exact: true }).click();
+
+  const hsResetPromise = page.waitForResponse((response) =>
+    response.url().endsWith("/api/studio/feature-test"),
+  );
+  await page
+    .getByRole("button", { name: "Force Hold & Spin reset", exact: true })
+    .click();
+  const hsResetRes = await hsResetPromise;
+  expect(hsResetRes.ok()).toBe(true);
+  expect(await hsResetRes.json()).toMatchObject({ kind: "forced-composed" });
+  const player = page.getByRole("region", { name: "Test scenario" });
+  const stream = player.getByRole("listbox", { name: "Event stream" });
+  await expect(
+    stream.getByRole("option", { name: /Grid action · carry-lock/u }),
+  ).toHaveCount(1);
+  await expect(
+    stream.getByRole("option", { name: /Award · feat-\d+-lock-/u }).first(),
+  ).toBeVisible();
+
+  const hsFullPromise = page.waitForResponse((response) =>
+    response.url().endsWith("/api/studio/feature-test"),
+  );
+  await page
+    .getByRole("button", { name: "Force Hold & Spin full grid", exact: true })
+    .click();
+  const hsFullRes = await hsFullPromise;
+  expect(hsFullRes.ok()).toBe(true);
+  const fullStream = page
+    .getByRole("region", { name: "Test scenario" })
+    .getByRole("listbox", { name: "Event stream" });
+  await expect(
+    fullStream.getByRole("option", { name: /Award · feat-\d+-full-grid/u }),
+  ).toHaveCount(1);
+
+  const bothPromise = page.waitForResponse((response) =>
+    response.url().endsWith("/api/studio/feature-test"),
+  );
+  await page
+    .getByRole("button", { name: "Force both features", exact: true })
+    .click();
+  const bothRes = await bothPromise;
+  expect(bothRes.ok()).toBe(true);
+  const bothPayload = (await bothRes.json()) as {
+    events: { modePath: string[]; payload: { kind: string } }[];
+  };
+  const enteredOrder = bothPayload.events
+    .filter((e) => e.payload.kind === "feature-entered")
+    .map((e) => e.modePath.at(-1));
+  expect(enteredOrder).toEqual(["hold-spin", "free-spins"]);
+
+  // 4. Playtest: verify desktop 1280x800 zero-scroll & narrow-phone >= 44px touch targets + Hold & Spin playback.
+  await page.getByRole("button", { name: "Playtest", exact: true }).click();
+  const playtest = page.getByRole("region", {
+    name: "Emotiona Studio Interactive Playtest",
+  });
+  await expect(playtest).toBeVisible();
+  if (!isPhoneViewport(page)) {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const metrics = await page.evaluate(() => ({
+      scrollHeight: document.documentElement.scrollHeight,
+      scrollWidth: document.documentElement.scrollWidth,
+    }));
+    expect(metrics.scrollHeight).toBeLessThanOrEqual(800);
+    expect(metrics.scrollWidth).toBeLessThanOrEqual(1280);
+  } else {
+    const spinBox = await playtest
+      .getByRole("button", { name: /SPIN · 1×/u })
+      .boundingBox();
+    expect(spinBox).not.toBeNull();
+    expect(spinBox!.height).toBeGreaterThanOrEqual(44);
+  }
+  await playtest.getByRole("button", { name: "Turbo", exact: true }).click();
+  for (let spin = 1; spin <= 8; spin += 1) {
+    await playtest.getByRole("button", { name: /SPIN · 1×/u }).click();
+    await expect(
+      playtest.getByText(new RegExp(`Spin #${spin} settled`, "u")),
+    ).toBeVisible({
+      timeout: 15_000,
+    });
+    if (
+      await playtest
+        .getByText(/Hold & Spin \(/u)
+        .isVisible()
+        .catch(() => false)
+    ) {
+      break;
+    }
+  }
+  await expect(playtest.getByText(/Hold & Spin \(/u)).toBeVisible();
+  await playtest.getByRole("button", { name: "Inspect events →" }).click();
+  const rail = playtest.getByRole("complementary", {
+    name: "Playtest session telemetry",
+  });
+  await expect(
+    rail
+      .getByRole("list", { name: "Seeded round events" })
+      .getByRole("button", { name: /Deferred locked coin/u })
+      .first(),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "← Back to Game" }).click();
+
+  // 5. Generate -> Analyze Hold & Spin attribution -> Verified Export readiness.
+  const openRunRail = async () => {
+    const saved = page.getByRole("region", { name: "Saved results" });
+    if (await saved.isVisible().catch(() => false)) return;
+    const runTab = page
+      .getByRole("group", { name: "Inspector views" })
+      .getByRole("button", { name: "Run" });
+    if (await runTab.isVisible().catch(() => false)) {
+      await runTab.click();
+    } else {
+      await page
+        .getByRole("region", { name: "Live search" })
+        .getByRole("button", { name: "Budget", exact: true })
+        .click();
+    }
+    await expect(saved).toBeVisible();
+  };
+
+  await openStage(page, "Generate");
+  await openRunRail();
+  await page
+    .getByRole("group", { name: "Budget preset" })
+    .getByRole("button", { name: "Preview", exact: true })
+    .click();
+  const jobStarted = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/generation/jobs" &&
+      response.request().method() === "POST",
+  );
+  await page.getByRole("button", { name: "Start search", exact: true }).click();
+  const jobResponse = await jobStarted;
+  expect(jobResponse.status(), await jobResponse.text()).toBe(202);
+  const postedPayload = jobResponse.request().postDataJSON() as {
+    draft?: { evaluatorVersion?: number; features?: { modeId?: string }[] };
+  };
+  expect(postedPayload.draft?.evaluatorVersion).toBe(8);
+  expect(
+    postedPayload.draft?.features?.some((f) => f.modeId === "hold-spin"),
+  ).toBe(true);
+  const createdJob = (await jobResponse.json()) as { id: string };
+  await expect
+    .poll(
+      async () =>
+        (
+          await page.request.get(`/api/generation/jobs/${createdJob.id}/result`)
+        ).status(),
+      { timeout: 30_000 },
+    )
+    .toBe(200);
+  await openRunRail();
+  const savedRun = page
+    .getByRole("region", { name: "Saved results" })
+    .getByRole("button", {
+      name: `Result ${createdJob.id.slice(0, 8)}`,
+    });
+  await expect(savedRun).toBeVisible({ timeout: 15_000 });
+  if ((await savedRun.getAttribute("aria-pressed")) !== "true") {
+    await savedRun.click();
+  }
+  await closePhonePanelSheet(page);
+
+  await openStage(page, "Analyze");
+  const analyzeRegion = page.getByRole("region", {
+    name: "Analyze",
+    exact: true,
+  });
+  await expect(
+    analyzeRegion.getByRole("heading", { name: "Overview", exact: true }),
+  ).toBeVisible({ timeout: 15_000 });
+  const analysisNav = page.getByRole("navigation", { name: "Analysis views" });
+  await analysisNav
+    .getByRole("button", { name: "Features", exact: true })
+    .click();
+  const featuresBreakdown = page.locator(
+    '[data-tour="analyze-breakdown-features"]',
+  );
+  await expect(featuresBreakdown).toBeVisible({ timeout: 15_000 });
+  await expect(featuresBreakdown).toContainText("base / hold-spin");
+  await expect(featuresBreakdown).toContainText(
+    "Counter resets per paid round",
+  );
+  await expect(featuresBreakdown).toContainText("Deferred locked coins RTP");
+
+  await openStage(page, "Export");
+  const exportRegion = page.getByRole("region", {
+    name: "Export",
+    exact: true,
+  });
+  await expect(exportRegion).toBeVisible({ timeout: 15_000 });
+  await expect(
+    exportRegion.getByRole("button", { name: "Round replay", exact: true }),
+  ).toBeVisible();
+  await expect(
+    exportRegion.getByRole("button", { name: "Package", exact: true }),
+  ).toBeVisible();
+});

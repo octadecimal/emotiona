@@ -91,22 +91,43 @@ function frame(review: Readiness, events: Replay["events"], event: Event) {
   let grid: Grid | undefined;
   let wins:
     Extract<Event["payload"], { kind: "win-rules-evaluated" }> | undefined;
+  let lockedValues = new Map<string, bigint>();
   for (let index = 0; index <= event.sequence; index++) {
     const payload = events[index]?.payload;
     switch (payload?.kind) {
       case "spin-started":
       case "feature-entered":
+        grid = undefined;
+        wins = undefined;
+        break;
       case "feature-exited":
         grid = undefined;
         wins = undefined;
+        lockedValues = new Map();
         break;
       case "grid-revealed":
       case "cells-revealed":
         grid = payload.columns;
+        if (payload.lockedValues) {
+          lockedValues = new Map(
+            payload.lockedValues.map(([[col, row], amount]) => [
+              `${col},${row}`,
+              amount,
+            ]),
+          );
+        }
         break;
       case "grid-transformed":
         grid = payload.after;
         wins = undefined;
+        if (payload.lockedValues) {
+          lockedValues = new Map(
+            payload.lockedValues.map(([[col, row], amount]) => [
+              `${col},${row}`,
+              amount,
+            ]),
+          );
+        }
         break;
       case "win-rules-evaluated":
         wins = payload;
@@ -133,6 +154,7 @@ function frame(review: Readiness, events: Replay["events"], event: Event) {
   return {
     grid,
     positions: new Set(positions?.map((position) => position.join(","))),
+    lockedValues,
   };
 }
 
@@ -239,10 +261,12 @@ function ReplayGrid({
   draft,
   grid,
   positions,
+  lockedValues,
 }: {
   draft: EditorProps<LinesDraft>["draft"];
   grid: Grid | undefined;
   positions: ReadonlySet<string>;
+  lockedValues: ReadonlyMap<string, bigint>;
 }) {
   const { value } = useStudioValue(draft.revision);
   if (!grid) {
@@ -298,14 +322,21 @@ function ReplayGrid({
               );
             }
             const symbol = resolveSymbol(symbolId, value.symbols);
+            const lockedAmount = lockedValues.get(`${reel},${row}`);
             return (
               <div
                 key={reel}
                 role="cell"
                 className="studio-export-tile"
                 data-win={win ? "true" : undefined}
+                data-locked={lockedAmount !== undefined ? "true" : undefined}
               >
                 <SymbolGlyph symbol={symbol} />
+                {lockedAmount !== undefined && (
+                  <span className="studio-export-tile-coin">
+                    {multiplier(lockedAmount)}
+                  </span>
+                )}
                 <span className="studio-preview-sr-only">{symbol.name}</span>
                 {win && (
                   <>
@@ -400,6 +431,7 @@ export function RoundReplay({
               draft={draft}
               grid={frameState.grid}
               positions={frameState.positions}
+              lockedValues={frameState.lockedValues}
             />
             <div className="studio-export-row" role="status">
               <strong>{title}</strong>
