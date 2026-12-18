@@ -502,7 +502,7 @@ describe("FeatureShowcaseHero", () => {
     expect(tabs[0]).toHaveAttribute("aria-selected", "true");
   });
 
-  it("wires Tour this stage button to each slide tourId and omits it when onTourStage is unset", () => {
+  it("wires Start tour here button to each slide tourId and omits it when onTourStage is unset", () => {
     vi.useFakeTimers();
     setReducedMotion(false);
 
@@ -526,7 +526,7 @@ describe("FeatureShowcaseHero", () => {
       act(() => {
         fireEvent.click(tabs[i]!);
       });
-      const tourBtn = screen.getByRole("button", { name: /Tour this stage/i });
+      const tourBtn = screen.getByRole("button", { name: /Start tour here/i });
       expect(tourBtn).toHaveAttribute("data-tour-stage", expectedIds[i]);
       act(() => {
         fireEvent.click(tourBtn);
@@ -540,7 +540,7 @@ describe("FeatureShowcaseHero", () => {
       </FeatureShowcaseHero>,
     );
     expect(
-      screen.queryByRole("button", { name: /Tour this stage/i }),
+      screen.queryByRole("button", { name: /Start tour here/i }),
     ).toBeNull();
   });
 

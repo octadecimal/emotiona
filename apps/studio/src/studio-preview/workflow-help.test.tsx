@@ -36,16 +36,13 @@ describe("WorkflowHelp tour popover", () => {
     const trigger = screen.getByRole("button", { name: "Help" });
     await user.click(trigger);
 
-    const popover = screen.getByRole("dialog", { name: "Guided tours" });
+    const popover = screen.getByRole("dialog", { name: "Live tour" });
     expect(popover).toBeVisible();
 
-    const quickTour = within(popover).getByRole("button", {
-      name: /^Quick tour\s+Guided · ~50s$/u,
+    const liveTour = within(popover).getByRole("button", {
+      name: /^Start live tour\s+Hands-free · ~3m$/u,
     });
-    const runFull = within(popover).getByRole("button", {
-      name: /^Run full tour\s+Interactive · ~10m$/u,
-    });
-    expect(quickTour).toBeVisible();
+    expect(liveTour).toBeVisible();
     const gameStage = within(popover).getByRole("button", {
       name: /^Game\s+Current$/u,
     });
@@ -70,13 +67,11 @@ describe("WorkflowHelp tour popover", () => {
     ).toBeVisible();
 
     // Arrow key navigation across enabled buttons
-    quickTour.focus();
-    await user.keyboard("{ArrowDown}");
-    expect(runFull).toHaveFocus();
+    liveTour.focus();
     await user.keyboard("{ArrowDown}");
     expect(gameStage).toHaveFocus();
     await user.keyboard("{ArrowUp}");
-    expect(runFull).toHaveFocus();
+    expect(liveTour).toHaveFocus();
 
     // Escape closes popover and restores focus to trigger
     await user.keyboard("{Escape}");
@@ -97,7 +92,9 @@ describe("WorkflowHelp tour popover", () => {
 
     await user.click(screen.getByRole("button", { name: "Help" }));
     await user.click(
-      screen.getByRole("button", { name: /^Quick tour\s+Guided · ~50s$/u }),
+      screen.getByRole("button", {
+        name: /^Start live tour\s+Hands-free · ~3m$/u,
+      }),
     );
     expect(startTour).toHaveBeenCalledWith("quick");
 
@@ -113,11 +110,8 @@ describe("WorkflowHelp tour popover", () => {
 
     await user.click(screen.getByRole("button", { name: "Help" }));
     expect(
-      screen.getByRole("button", { name: /^Quick tour\s+Guided · ~50s$/u }),
-    ).toBeDisabled();
-    expect(
       screen.getByRole("button", {
-        name: /^Run full tour\s+Interactive · ~10m$/u,
+        name: /^Start live tour\s+Hands-free · ~3m$/u,
       }),
     ).toBeDisabled();
     expect(
@@ -143,12 +137,39 @@ describe("WorkflowHelp tour popover", () => {
     );
 
     await user.click(screen.getByRole("button", { name: "Help" }));
-    const popover = screen.getByRole("dialog", { name: "Guided tours" });
+    const popover = screen.getByRole("dialog", { name: "Live tour" });
     expect(within(popover).getByText("Tour active")).toBeVisible();
     expect(
-      within(popover).getByRole("button", { name: /^Quick tour\s+~50s$/u }),
+      within(popover).getByRole("button", {
+        name: /^Start live tour\s+Hands-free · ~3m$/u,
+      }),
     ).toBeVisible();
     await user.click(within(popover).getByRole("button", { name: "End tour" }));
     expect(endTour).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows Restart live tour when the live tour is active", async () => {
+    const user = userEvent.setup();
+    const startTour = vi.fn();
+    const host = makeTourHost({
+      active: true,
+      launchId: "quick",
+      startTour,
+    });
+
+    render(
+      <TourHostContext.Provider value={host}>
+        <WorkflowHelp stage="game" />
+      </TourHostContext.Provider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Help" }));
+    const popover = screen.getByRole("dialog", { name: "Live tour" });
+    const restartBtn = within(popover).getByRole("button", {
+      name: /^Restart live tour\s+Hands-free · ~3m$/u,
+    });
+    expect(restartBtn).toBeVisible();
+    await user.click(restartBtn);
+    expect(startTour).toHaveBeenCalledWith("quick");
   });
 });
