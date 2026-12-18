@@ -896,12 +896,25 @@ describe("Live Math Cabinet playback, Auto-Spin, choreography, and reduced motio
       />,
     );
 
-    // Stop on Feature is checked by default; audio is off by default
+    // Stop on Feature is checked by default; audio is on by default and toggleable
     expect(screen.getByLabelText(/Stop on Feature/i)).toBeChecked();
+    const audioBtn = screen.getByRole("button", { name: /🔔 On/i });
+    expect(audioBtn).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(audioBtn);
     expect(screen.getByRole("button", { name: /🔔 Off/i })).toHaveAttribute(
       "aria-pressed",
       "false",
     );
+    fireEvent.click(screen.getByRole("button", { name: /🔔 Off/i }));
+    expect(screen.getByRole("button", { name: /🔔 On/i })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    // Inspect events button stays mounted (disabled until a spin settles) to prevent layout shift
+    expect(
+      screen.getByRole("button", { name: "Inspect events →" }),
+    ).toBeDisabled();
 
     fireEvent.click(screen.getByRole("button", { name: "Auto 10" }));
 

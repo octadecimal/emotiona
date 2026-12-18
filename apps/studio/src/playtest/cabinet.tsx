@@ -234,16 +234,18 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
           <span className={`pt-hud-badge ${frame.hudBadgeTone}`}>
             {frame.hudBadge}
           </span>
-          <span>{frame.hudText}</span>
+          <span className="pt-hud-text" title={frame.hudText}>
+            {frame.hudText}
+          </span>
         </div>
         <div className="pt-hud-right">
-          <span>
+          <span className="pt-hud-meta">
             {frame.hudMetaLabel} <strong>{frame.hudMetaValue}</strong>
           </span>
           {frame.showSkipFeature && (
             <button
               type="button"
-              className="pt-mini-icon-btn"
+              className="pt-mini-icon-btn pt-hud-skip"
               onClick={onSkipFeature}
             >
               Skip feature
@@ -267,9 +269,23 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
       />
 
       <div className="pt-outcome-strip" aria-live="polite">
-        <div className="pt-outcome-payout">
-          <span className={amountClass}>{frame.amountText}</span>
-          <span className="pt-outcome-sub">{frame.outcomeSub}</span>
+        <div className="pt-outcome-top">
+          <div className="pt-outcome-payout">
+            <span className={amountClass}>{frame.amountText}</span>
+            <span className="pt-outcome-sub" title={frame.outcomeSub}>
+              {frame.outcomeSub}
+            </span>
+          </div>
+          {onInspectLatest && (
+            <button
+              type="button"
+              className="pt-inspect-link"
+              disabled={!frame.canInspectLatest}
+              onClick={onInspectLatest}
+            >
+              Inspect events →
+            </button>
+          )}
         </div>
         <div className="pt-outcome-chips">
           {frame.chips.map((chip, index) => (
@@ -280,15 +296,6 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
               {chip.text}
             </span>
           ))}
-          {frame.canInspectLatest && onInspectLatest && (
-            <button
-              type="button"
-              className="pt-inspect-link"
-              onClick={onInspectLatest}
-            >
-              Inspect events →
-            </button>
-          )}
         </div>
       </div>
 
