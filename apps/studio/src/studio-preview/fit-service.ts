@@ -1,7 +1,12 @@
 import { reportUnauthenticated } from "../auth/client";
+import {
+  readMaximumReturnPolicy,
+  type MaximumReturnKind,
+} from "../round-contract/maximum-return";
 import type {
   CandidateEdits,
   CompactGenome,
+  FreeSpinsRuleEdit,
   GeneticCandidateEdits,
 } from "./fit-candidate";
 import type { FitSettings, GeneticFitSettings } from "./fit-settings";
@@ -84,25 +89,63 @@ function list<T>(value: unknown, max: number, read: (item: unknown) => T) {
     : invalid();
 }
 
+const maxU128 = (1n << 128n) - 1n;
+
 function units(value: unknown) {
-  return string(value, /^(0|[1-9]\d{0,23})$/u);
+  const raw = string(value, /^(0|[1-9]\d{0,38})$/u);
+  return BigInt(raw) <= maxU128 ? raw : invalid();
 }
 
-function metrics(value: unknown, rounds: number, cap: bigint) {
+function metrics(
+  value: unknown,
+  rounds: number,
+  cap: bigint,
+  allowUncapped = false,
+) {
   const wire = record(value);
   const totalUnits = units(wire.totalUnits);
-  if (wire.rounds !== rounds || BigInt(totalUnits) > cap * BigInt(rounds))
+  if (
+    wire.rounds !== rounds ||
+    (!allowUncapped && BigInt(totalUnits) > cap * BigInt(rounds))
+  )
     return invalid();
   const eligibleRounds =
     wire.eligibleRounds === undefined
       ? rounds
       : integer(wire.eligibleRounds, 0, rounds);
+  const hits = integer(wire.hits, 0, eligibleRounds);
+  if (eligibleRounds === 0 && (totalUnits !== "0" || hits !== 0)) {
+    return invalid();
+  }
+  const clipped =
+    wire.clipped === undefined ? undefined : integer(wire.clipped, 0, rounds);
+  const overLimit =
+    wire.overLimit === undefined
+      ? undefined
+      : integer(wire.overLimit, 0, rounds);
+  const excluded =
+    wire.excluded === undefined ? undefined : integer(wire.excluded, 0, rounds);
+  const unclassified =
+    wire.unclassified === undefined
+      ? undefined
+      : integer(wire.unclassified, 0, rounds);
+  if (eligibleRounds + (excluded ?? 0) + (unclassified ?? 0) > rounds) {
+    return invalid();
+  }
   const minDistinct = eligibleRounds === 0 ? 0 : 1;
   return {
     rounds,
     totalUnits,
-    hits: integer(wire.hits, 0, eligibleRounds),
+    hits,
     distinctPayouts: integer(wire.distinctPayouts, minDistinct, eligibleRounds),
+    ...(wire.eligibleRounds !== undefined && { eligibleRounds }),
+    ...(clipped !== undefined && { clipped }),
+    ...(overLimit !== undefined && { overLimit }),
+    ...(excluded !== undefined && { excluded }),
+    ...(unclassified !== undefined && { unclassified }),
+    ...(wire.maxPayout !== undefined && {
+      maxPayout: units(wire.maxPayout),
+    }),
   };
 }
 
@@ -339,8 +382,15 @@ function symbolId(value: unknown) {
   return string(value, /^[A-Za-z0-9_.-]{1,64}$/u);
 }
 
-function nonNegativeInt(value: unknown, max: number) {
-  return integer(value, 0, max);
+function nonNegativeTelemetry(value: unknown, allowUncapped = false) {
+  if (!allowUncapped) return integer(value, 0, Number.MAX_SAFE_INTEGER);
+  return typeof value === "number" &&
+    Number.isFinite(value) &&
+    value >= 0 &&
+    Math.floor(value) === value &&
+    value <= 1e25
+    ? value
+    : invalid();
 }
 
 function decodeExactLoss(value: unknown) {
@@ -351,12 +401,12 @@ function decodeExactLoss(value: unknown) {
   };
 }
 
-function decodeHoldoutConfidence(value: unknown) {
+function decodeHoldoutConfidence(value: unknown, allowUncapped = false) {
   const wire = record(value);
   return {
-    rtpLowPpm: nonNegativeInt(wire.rtpLowPpm, Number.MAX_SAFE_INTEGER),
-    rtpHighPpm: nonNegativeInt(wire.rtpHighPpm, Number.MAX_SAFE_INTEGER),
-    rtpSePpm: nonNegativeInt(wire.rtpSePpm, Number.MAX_SAFE_INTEGER),
+    rtpLowPpm: nonNegativeTelemetry(wire.rtpLowPpm, allowUncapped),
+    rtpHighPpm: nonNegativeTelemetry(wire.rtpHighPpm, allowUncapped),
+    rtpSePpm: nonNegativeTelemetry(wire.rtpSePpm, allowUncapped),
     hitLowPpm: integer(wire.hitLowPpm, 0, 1_000_000),
     hitHighPpm: integer(wire.hitHighPpm, 0, 1_000_000),
   };
@@ -432,6 +482,57 @@ function decodeGeneticEdits(value: unknown): GeneticCandidateEdits {
               patch: decodeStripPatch(row.patch),
             };
           }),
+    ...(wire.ruleAwards !== undefined && {
+      ruleAwards: list(wire.ruleAwards, 256, (item) => {
+        const row = record(item);
+        return {
+          ruleId: symbolId(row.ruleId),
+          count: integer(row.count, 1, 15),
+          amount: units(row.amount),
+        };
+      }),
+    }),
+    ...(wire.gridRefillWeights !== undefined && {
+      gridRefillWeights: list(wire.gridRefillWeights, 128, (item) => {
+        const row = record(item);
+        return {
+          symbolId: symbolId(row.symbolId),
+          weight: integer(row.weight, 1, 10_000),
+        };
+      }),
+    }),
+    ...(wire.gridCollectWeights !== undefined && {
+      gridCollectWeights: list(wire.gridCollectWeights, 64, (item) => {
+        const row = record(item);
+        return {
+          actionId: symbolId(row.actionId),
+          amount: units(row.amount),
+          weight: integer(row.weight, 1, 10_000),
+        };
+      }),
+    }),
+    ...(wire.freeSpinsRules !== undefined &&
+      wire.freeSpinsRules !== null && {
+        freeSpinsRules: decodeFreeSpinsRules(wire.freeSpinsRules),
+      }),
+  };
+}
+
+function decodeFreeSpinsRules(value: unknown): FreeSpinsRuleEdit {
+  const wire = record(value);
+  return {
+    ...(wire.initialSpins !== undefined && {
+      initialSpins: integer(wire.initialSpins, 1, 4_096),
+    }),
+    ...(wire.retriggerSpins !== undefined && {
+      retriggerSpins: integer(wire.retriggerSpins, 1, 4_096),
+    }),
+    ...(wire.initialMultiplier !== undefined && {
+      initialMultiplier: integer(wire.initialMultiplier, 1, 0xffff_ffff),
+    }),
+    ...(wire.multiplierIncrement !== undefined && {
+      multiplierIncrement: integer(wire.multiplierIncrement, 0, 0xffff_ffff),
+    }),
   };
 }
 
@@ -458,6 +559,23 @@ function decodeCompactGenome(value: unknown): CompactGenome {
       wire.stripArrangements === undefined
         ? []
         : list(wire.stripArrangements, 5, decodeStripPatch),
+    ...(wire.ruleAwards !== undefined && {
+      ruleAwards: list(wire.ruleAwards, 256, (v) => units(v)),
+    }),
+    ...(wire.gridRefillWeights !== undefined && {
+      gridRefillWeights: list(wire.gridRefillWeights, 128, (w) =>
+        integer(w, 1, 10_000),
+      ),
+    }),
+    ...(wire.gridCollectWeights !== undefined && {
+      gridCollectWeights: list(wire.gridCollectWeights, 8, (group) =>
+        list(group, 8, (w) => integer(w, 1, 10_000)),
+      ),
+    }),
+    ...(wire.freeSpinsRules !== undefined &&
+      wire.freeSpinsRules !== null && {
+        freeSpinsRules: decodeFreeSpinsRules(wire.freeSpinsRules),
+      }),
   };
 }
 
@@ -469,18 +587,18 @@ function decodeRejectionsMap(value: unknown) {
   }));
 }
 
-function decodePopulationPoint(value: unknown) {
+function decodePopulationPoint(value: unknown, allowUncapped = false) {
   const wire = record(value);
   return {
     snapshotHash: hash(wire.snapshotHash),
-    rtpPpm: nonNegativeInt(wire.rtpPpm, Number.MAX_SAFE_INTEGER),
+    rtpPpm: nonNegativeTelemetry(wire.rtpPpm, allowUncapped),
     hitPpm: integer(wire.hitPpm, 0, 1_000_000),
-    lossPpm: nonNegativeInt(wire.lossPpm, Number.MAX_SAFE_INTEGER),
+    lossPpm: nonNegativeTelemetry(wire.lossPpm, allowUncapped),
     editCount: integer(wire.editCount, 0, 1024),
     distinctPayouts: integer(wire.distinctPayouts, 1, 100_000),
     origin: choice(wire.origin, geneticOrigins),
     ...(wire.parentRtpPpm !== undefined && {
-      parentRtpPpm: nonNegativeInt(wire.parentRtpPpm, Number.MAX_SAFE_INTEGER),
+      parentRtpPpm: nonNegativeTelemetry(wire.parentRtpPpm, allowUncapped),
     }),
     ...(wire.parentHitPpm !== undefined && {
       parentHitPpm: integer(wire.parentHitPpm, 0, 1_000_000),
@@ -494,27 +612,30 @@ function decodeGenerationSnapshot(
   value: unknown,
   trainingRounds: number,
   cap: bigint,
+  allowUncapped = false,
 ) {
   const wire = record(value);
   return {
     generation: integer(wire.generation, 0, 64),
     bestSnapshotHash: hash(wire.bestSnapshotHash),
     bestLoss: decodeExactLoss(wire.bestLoss),
-    bestLossPpm: nonNegativeInt(wire.bestLossPpm, Number.MAX_SAFE_INTEGER),
-    medianLossPpm: nonNegativeInt(wire.medianLossPpm, Number.MAX_SAFE_INTEGER),
-    p25LossPpm: nonNegativeInt(wire.p25LossPpm, Number.MAX_SAFE_INTEGER),
-    p75LossPpm: nonNegativeInt(wire.p75LossPpm, Number.MAX_SAFE_INTEGER),
-    worstLossPpm: nonNegativeInt(wire.worstLossPpm, Number.MAX_SAFE_INTEGER),
+    bestLossPpm: nonNegativeTelemetry(wire.bestLossPpm, allowUncapped),
+    medianLossPpm: nonNegativeTelemetry(wire.medianLossPpm, allowUncapped),
+    p25LossPpm: nonNegativeTelemetry(wire.p25LossPpm, allowUncapped),
+    p75LossPpm: nonNegativeTelemetry(wire.p75LossPpm, allowUncapped),
+    worstLossPpm: nonNegativeTelemetry(wire.worstLossPpm, allowUncapped),
     bestMetrics:
       wire.bestMetrics === undefined || wire.bestMetrics === null
         ? null
-        : metrics(wire.bestMetrics, trainingRounds, cap),
+        : metrics(wire.bestMetrics, trainingRounds, cap, allowUncapped),
     bestEdits: decodeGeneticEdits(wire.bestEdits),
     isBreakthrough:
       typeof wire.isBreakthrough === "boolean"
         ? wire.isBreakthrough
         : invalid(),
-    population: list(wire.population, 64, decodePopulationPoint),
+    population: list(wire.population, 64, (pt) =>
+      decodePopulationPoint(pt, allowUncapped),
+    ),
     rejectedCount: integer(wire.rejectedCount, 0, 64),
     rejections: decodeRejectionsMap(wire.rejections),
     uniqueEvaluated: integer(wire.uniqueEvaluated, 0, 100_000),
@@ -528,7 +649,12 @@ export type GeneticGenerationSnapshot = ReturnType<
 
 export function decodeGeneticProgress(
   input: unknown,
-  expected: { id: string; mathHash: string; cap: bigint },
+  expected: {
+    id: string;
+    mathHash: string;
+    cap: bigint;
+    allowUncapped?: boolean;
+  },
 ) {
   const wire = record(input);
   if (
@@ -542,6 +668,7 @@ export function decodeGeneticProgress(
   const cursor = integer(wire.cursor, 0, seedCount);
   const trainingRounds = integer(wire.trainingRounds, 1, 4_096);
   const holdoutRounds = integer(wire.holdoutRounds, 0, 32_768);
+  const allowUncapped = Boolean(expected.allowUncapped);
   return {
     id: expected.id,
     state: choice(wire.state, [
@@ -577,10 +704,20 @@ export function decodeGeneticProgress(
       wire.baselineTrainingMetrics === undefined ||
       wire.baselineTrainingMetrics === null
         ? null
-        : metrics(wire.baselineTrainingMetrics, trainingRounds, expected.cap),
+        : metrics(
+            wire.baselineTrainingMetrics,
+            trainingRounds,
+            expected.cap,
+            allowUncapped,
+          ),
     rejections: decodeRejectionsMap(wire.rejections),
     generations: list(wire.generations, 65, (entry) =>
-      decodeGenerationSnapshot(entry, trainingRounds, expected.cap),
+      decodeGenerationSnapshot(
+        entry,
+        trainingRounds,
+        expected.cap,
+        allowUncapped,
+      ),
     ),
   };
 }
@@ -593,6 +730,7 @@ export function decodeGeneticReport(
     mathHash: string;
     targetHash: string;
     settings: GeneticFitSettings;
+    expectedPolicyKind?: MaximumReturnKind | null;
   },
   status: { cursor: number; seedCount: number; failure: unknown },
 ) {
@@ -609,6 +747,20 @@ export function decodeGeneticReport(
     return invalid();
 
   const method = choice(wire.method, ["sampled", "exact"]);
+  const maximumReturnPolicy =
+    wire.maximumReturnPolicy === undefined || wire.maximumReturnPolicy === null
+      ? undefined
+      : readMaximumReturnPolicy(wire.maximumReturnPolicy);
+  if (
+    expected.expectedPolicyKind !== undefined &&
+    (maximumReturnPolicy?.kind ?? null) !== expected.expectedPolicyKind
+  ) {
+    return invalid();
+  }
+  const allowUncapped =
+    expected.expectedPolicyKind !== undefined
+      ? expected.expectedPolicyKind === "natural-limit"
+      : maximumReturnPolicy?.kind === "natural-limit";
   const trainingRounds = integer(wire.trainingRounds, 1, 4_096);
   const holdoutRounds = integer(wire.holdoutRounds, 0, 32_768);
   const holdoutVerified =
@@ -636,14 +788,19 @@ export function decodeGeneticReport(
       editCount: integer(row.editCount, 0, 1024),
       firstGeneration: integer(row.firstGeneration, 0, 64),
       origin: choice(row.origin, geneticOrigins),
-      trainingMetrics: metrics(row.trainingMetrics, trainingRounds, cap),
+      trainingMetrics: metrics(
+        row.trainingMetrics,
+        trainingRounds,
+        cap,
+        allowUncapped,
+      ),
       holdoutMetrics: hasHoldout
-        ? metrics(row.holdoutMetrics, holdoutRounds, cap)
+        ? metrics(row.holdoutMetrics, holdoutRounds, cap, allowUncapped)
         : null,
       holdoutConfidence:
         row.holdoutConfidence === undefined || row.holdoutConfidence === null
           ? null
-          : decodeHoldoutConfidence(row.holdoutConfidence),
+          : decodeHoldoutConfidence(row.holdoutConfidence, allowUncapped),
       trainingLoss: decodeExactLoss(row.trainingLoss),
       holdoutLoss:
         row.holdoutLoss === undefined || row.holdoutLoss === null
@@ -655,6 +812,7 @@ export function decodeGeneticReport(
   const baselineRounds = holdoutVerified ? holdoutRounds : trainingRounds;
   return {
     method,
+    ...(maximumReturnPolicy && { maximumReturnPolicy }),
     trainingRounds,
     holdoutRounds,
     totalGenerations: integer(wire.totalGenerations, 0, 64),
@@ -669,21 +827,39 @@ export function decodeGeneticReport(
     baseline:
       wire.baselineMetrics === undefined || wire.baselineMetrics === null
         ? null
-        : metrics(wire.baselineMetrics, baselineRounds, cap),
+        : metrics(wire.baselineMetrics, baselineRounds, cap, allowUncapped),
     baselineTraining:
       wire.baselineTrainingMetrics === undefined ||
       wire.baselineTrainingMetrics === null
         ? null
-        : metrics(wire.baselineTrainingMetrics, trainingRounds, cap),
+        : metrics(
+            wire.baselineTrainingMetrics,
+            trainingRounds,
+            cap,
+            allowUncapped,
+          ),
+    baselineHoldout:
+      wire.baselineHoldoutMetrics === undefined ||
+      wire.baselineHoldoutMetrics === null
+        ? null
+        : metrics(
+            wire.baselineHoldoutMetrics,
+            holdoutRounds,
+            cap,
+            allowUncapped,
+          ),
     baselineHoldoutConfidence:
       wire.baselineHoldoutConfidence === undefined ||
       wire.baselineHoldoutConfidence === null
         ? null
-        : decodeHoldoutConfidence(wire.baselineHoldoutConfidence),
+        : decodeHoldoutConfidence(
+            wire.baselineHoldoutConfidence,
+            allowUncapped,
+          ),
     ranked,
     rejections: decodeRejectionsMap(wire.rejections),
     generations: list(wire.generations, 65, (entry) =>
-      decodeGenerationSnapshot(entry, trainingRounds, cap),
+      decodeGenerationSnapshot(entry, trainingRounds, cap, allowUncapped),
     ),
   };
 }
@@ -698,6 +874,8 @@ interface GeneticRequest {
   readonly mathHash: string;
   readonly targetHash: string;
   readonly settings: GeneticFitSettings;
+  readonly expectedPolicyKind?: MaximumReturnKind | null;
+  readonly allowUncapped?: boolean;
   readonly ephemeral?: boolean;
 }
 
@@ -761,7 +939,12 @@ export async function runGeneticFit(
     try {
       const progress = decodeGeneticProgress(
         await pollJson(`/${id}/progress?since=${nextGen}`),
-        { id, mathHash: request.mathHash, cap },
+        {
+          id,
+          mathHash: request.mathHash,
+          cap,
+          ...(request.allowUncapped ? { allowUncapped: true } : {}),
+        },
       );
       backoffMs = 250;
       const lastGen = progress.generations[progress.generations.length - 1];

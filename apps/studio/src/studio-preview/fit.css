@@ -97,6 +97,10 @@
   overflow: hidden;
 }
 
+.opt-cmd-left:has(.opt-cmd-pill.policy) {
+  gap: 5px;
+}
+
 .opt-beacon {
   width: 8px;
   height: 8px;
@@ -190,6 +194,13 @@
   border-color: #68502e;
   background: #261e14;
   color: #ffd099;
+}
+
+.opt-cmd-pill.policy {
+  border-color: #3b4f68;
+  background: #132030;
+  color: #9ec8f5;
+  padding: 2px 5px;
 }
 
 .opt-cmd-right {
@@ -1075,9 +1086,30 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  flex: 1;
+  min-width: 0;
   font-size: 11px;
   cursor: pointer;
   color: #f1f5fc;
+}
+
+.opt-row-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.studio-preview .opt-clear-filter {
+  min-height: 18px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid #2e485c;
+  background: #112030;
+  color: #77c5fa;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1.2;
 }
 
 .opt-check-item input[type="checkbox"] {
@@ -1284,6 +1316,42 @@
   white-space: nowrap;
 }
 
+.opt-policy-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.opt-policy-pill {
+  font-size: 9.5px;
+  font-weight: 600;
+  color: #bcc7d8;
+  background: #0b131e;
+  border: 1px solid #2a3b52;
+  padding: 1px 6px;
+  border-radius: 5px;
+  white-space: nowrap;
+}
+
+.opt-policy-pill.is-warn {
+  color: #ffd099;
+  background: #261e14;
+  border-color: #68502e;
+}
+
+.opt-policy-pill.is-info {
+  color: #60d3ee;
+  background: #152c38;
+  border-color: #29596e;
+}
+
+.opt-policy-pill.is-err {
+  color: #ffb3c3;
+  background: #351926;
+  border-color: #6b3847;
+}
+
 .opt-cand-stats {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -1317,6 +1385,7 @@
 
 .opt-diff-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 3px;
   max-height: 158px;
   overflow-y: auto;
@@ -1328,6 +1397,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+  min-width: 0;
   padding: 4px 7px;
   border-radius: 6px;
   background: #0c131e;
@@ -1350,6 +1420,7 @@
   font-weight: 650;
   color: #f1f5fc;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .opt-loss-bars {
@@ -1549,6 +1620,12 @@
 
   .opt-check-item {
     min-height: 44px;
+    padding: 0 7px 0 0;
+  }
+
+  .opt-check-item label {
+    min-height: 44px;
+    padding: 6px 0 6px 7px;
   }
 
   .studio-preview .opt-rail button {

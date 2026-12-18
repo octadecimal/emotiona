@@ -25,6 +25,25 @@ export interface StripArrangementEdit {
   readonly patch: StripPatch;
 }
 
+export interface RuleAwardEdit {
+  readonly ruleId: string;
+  readonly count: number;
+  readonly amount: string;
+}
+
+export interface GridCoinWeightEdit {
+  readonly actionId: string;
+  readonly amount: string;
+  readonly weight: number;
+}
+
+export interface FreeSpinsRuleEdit {
+  readonly initialSpins?: number;
+  readonly retriggerSpins?: number;
+  readonly initialMultiplier?: number;
+  readonly multiplierIncrement?: number;
+}
+
 export interface GeneticCandidateEdits {
   readonly awards: readonly {
     readonly symbolId: string;
@@ -39,6 +58,10 @@ export interface GeneticCandidateEdits {
   readonly baseWeights: readonly WeightEdit[];
   readonly featureWeights: readonly WeightEdit[];
   readonly stripArrangements: readonly StripArrangementEdit[];
+  readonly ruleAwards?: readonly RuleAwardEdit[];
+  readonly gridRefillWeights?: readonly WeightEdit[];
+  readonly gridCollectWeights?: readonly GridCoinWeightEdit[];
+  readonly freeSpinsRules?: FreeSpinsRuleEdit;
 }
 
 export interface CompactGenome {
@@ -47,6 +70,10 @@ export interface CompactGenome {
   readonly baseWeights: readonly number[];
   readonly featureWeights: readonly number[];
   readonly stripArrangements: readonly StripPatch[];
+  readonly ruleAwards?: readonly string[];
+  readonly gridRefillWeights?: readonly number[];
+  readonly gridCollectWeights?: readonly (readonly number[])[];
+  readonly freeSpinsRules?: FreeSpinsRuleEdit;
 }
 
 export async function fitIdentity(draft: LinesDraft) {
@@ -313,6 +340,184 @@ export async function resolveGeneticCandidate(
   );
   if (edits.featureWeights.length > 0 && nextFeatureWeights) {
     nextDraft = { ...nextDraft, featureWeights: nextFeatureWeights };
+  }
+
+  // 4. Non-line Win Rules awards
+  const ruleAwardEdits = edits.ruleAwards ?? [];
+  if (ruleAwardEdits.length > 0) {
+    const winRules = nextDraft.winRules;
+    const ruleSpecs = settings.ruleAwards ?? [];
+    if (!winRules || ruleSpecs.length === 0)
+      throw new Error("The candidate changes a protected Win Rule award.");
+    const updates = new Map<string, string>();
+    for (const edit of ruleAwardEdits) {
+      const key = `${edit.ruleId}:${edit.count}`;
+      const bound = ruleSpecs.find(
+        (entry) => entry.ruleId === edit.ruleId && entry.count === edit.count,
+      );
+      const amount = BigInt(edit.amount);
+      if (
+        !bound ||
+        amount < BigInt(bound.min) ||
+        amount > BigInt(bound.max) ||
+        amount % BigInt(bound.increment) !== 0n ||
+        updates.has(key)
+      )
+        throw new Error("The candidate changes a protected Win Rule award.");
+      updates.set(key, edit.amount);
+    }
+    const nextRules = winRules.rules.map((rule) => {
+      if (rule.kind === "line") return rule;
+      const nextAwards = rule.awards.map((award) => {
+        const updated = updates.get(`${rule.id}:${award.count}`);
+        return updated === undefined ? award : { ...award, amount: updated };
+      });
+      for (let i = 0; i + 1 < rule.awards.length; i += 1) {
+        const origLo = rule.awards[i];
+        const origHi = rule.awards[i + 1];
+        const nextLo = nextAwards[i];
+        const nextHi = nextAwards[i + 1];
+        if (
+          origLo &&
+          origHi &&
+          nextLo &&
+          nextHi &&
+          BigInt(origLo.amount) <= BigInt(origHi.amount) &&
+          BigInt(nextLo.amount) > BigInt(nextHi.amount)
+        ) {
+          throw new Error(
+            "The candidate changes protected Win Rule award order.",
+          );
+        }
+      }
+      return { ...rule, awards: nextAwards };
+    });
+    nextDraft = {
+      ...nextDraft,
+      winRules: {
+        ...winRules,
+        rules: nextRules,
+      },
+    };
+  }
+
+  // 5. Grid Effects refill and Collect coin weights
+  const gridRefillEdits = edits.gridRefillWeights ?? [];
+  const gridCollectEdits = edits.gridCollectWeights ?? [];
+  if (gridRefillEdits.length > 0 || gridCollectEdits.length > 0) {
+    const gridEffects = nextDraft.gridEffects;
+    if (!gridEffects)
+      throw new Error("The candidate changes protected Grid Effects weights.");
+    let nextRefill = gridEffects.refill;
+    if (gridRefillEdits.length > 0) {
+      const spec = settings.gridRefillWeights;
+      if (!spec)
+        throw new Error("The candidate changes protected refill weights.");
+      const updates = new Map<string, number>();
+      for (const edit of gridRefillEdits) {
+        const bound = spec.bounds.find(
+          (entry) => entry.symbolId === edit.symbolId,
+        );
+        if (
+          !bound ||
+          !Number.isInteger(edit.weight) ||
+          edit.weight < bound.min ||
+          edit.weight > bound.max ||
+          updates.has(edit.symbolId)
+        )
+          throw new Error("The candidate changes a protected refill weight.");
+        updates.set(edit.symbolId, edit.weight);
+      }
+      nextRefill = spec.baseline.map(
+        ([id, weight]) => [id, updates.get(id) ?? weight] as [string, number],
+      );
+    }
+    let nextActions = gridEffects.actions;
+    if (gridCollectEdits.length > 0) {
+      const specs = settings.gridCollectWeights ?? [];
+      const byAction = new Map<string, Map<string, number>>();
+      for (const edit of gridCollectEdits) {
+        const spec = specs.find((entry) => entry.actionId === edit.actionId);
+        const bound = spec?.bounds.find(
+          (entry) => entry.amount === edit.amount,
+        );
+        let actionMap = byAction.get(edit.actionId);
+        if (!actionMap) {
+          actionMap = new Map();
+          byAction.set(edit.actionId, actionMap);
+        }
+        if (
+          !bound ||
+          !Number.isInteger(edit.weight) ||
+          edit.weight < bound.min ||
+          edit.weight > bound.max ||
+          actionMap.has(edit.amount)
+        )
+          throw new Error("The candidate changes a protected coin weight.");
+        actionMap.set(edit.amount, edit.weight);
+      }
+      nextActions = gridEffects.actions.map((action) => {
+        const updates = byAction.get(action.id);
+        const spec = specs.find((entry) => entry.actionId === action.id);
+        if (!updates || !spec || action.kind !== "collect") return action;
+        return {
+          ...action,
+          values: spec.baseline.map(
+            ([amount, weight]) =>
+              [amount, updates.get(amount) ?? weight] as [string, number],
+          ),
+        };
+      });
+    }
+    nextDraft = {
+      ...nextDraft,
+      gridEffects: {
+        ...gridEffects,
+        refill: nextRefill,
+        actions: nextActions,
+      },
+    };
+  }
+
+  // 6. Free Spins rule genes
+  const fsEdits = edits.freeSpinsRules;
+  if (fsEdits) {
+    const fs = nextDraft.freeSpins;
+    const bounds = settings.freeSpinsRules;
+    if (!fs || !bounds)
+      throw new Error("The candidate changes protected Free Spins rules.");
+    const check = (
+      val: number | undefined,
+      bound: { readonly min: number; readonly max: number } | undefined,
+    ) => {
+      if (val === undefined) return undefined;
+      if (
+        !bound ||
+        !Number.isInteger(val) ||
+        val < bound.min ||
+        val > bound.max
+      )
+        throw new Error("The candidate changes a protected Free Spins rule.");
+      return val;
+    };
+    const initialSpins = check(fsEdits.initialSpins, bounds.initialSpins);
+    const retriggerSpins = check(fsEdits.retriggerSpins, bounds.retriggerSpins);
+    const initialMultiplier = check(
+      fsEdits.initialMultiplier,
+      bounds.initialMultiplier,
+    );
+    const multiplierIncrement = check(
+      fsEdits.multiplierIncrement,
+      bounds.multiplierIncrement,
+    );
+    const nextFs = {
+      ...fs,
+      ...(initialSpins !== undefined && { initialSpins }),
+      ...(retriggerSpins !== undefined && { retriggerSpins }),
+      ...(initialMultiplier !== undefined && { initialMultiplier }),
+      ...(multiplierIncrement !== undefined && { multiplierIncrement }),
+    };
+    nextDraft = { ...nextDraft, freeSpins: nextFs };
   }
 
   decodeLinesDraft(nextDraft);

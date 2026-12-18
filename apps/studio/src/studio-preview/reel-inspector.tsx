@@ -3,8 +3,8 @@ import { useStudioSelector, useStudioValue } from "./draft";
 import { fitSession } from "./fit-session";
 import {
   fitArrangementHelp,
-  fitBlockReason,
   fitCountScope,
+  geneticGeneSupport,
 } from "./fit-settings";
 import { gameView } from "./lines-game-view";
 import type { LinesDraft, LinesSymbol, ReelStop } from "./lines-draft";
@@ -138,10 +138,9 @@ function ReelSymbolSummary({
   symbol: LinesSymbol;
 }) {
   const fit = fitSession(draft);
-  const searching = useStudioSelector(
-    fit.state,
-    (state) => state.kind === "running",
-  );
+  const searching =
+    useStudioSelector(fit.state, (state) => state.kind === "running") ||
+    useStudioSelector(fit.geneticState, (state) => state.kind === "running");
   const view = reelViewing(draft);
   const strip = value.strips[reel] ?? [];
   const count = countStops(strip, symbol.id);
@@ -162,9 +161,9 @@ function ReelSymbolSummary({
   const countLocked = rules.counts.some(
     ({ symbolId }) => symbolId === symbol.id,
   );
-  const showFit =
-    available.includes("optimize") && value.source !== "independent";
-  const fitBlocked = fitBlockReason(value);
+  const support = geneticGeneSupport(value);
+  const showFit = available.includes("optimize") && support.reelCounts;
+  const fitBlocked = support.blockedReason;
   const scope = { kind: "reel", reel } as const;
   const fitExcluded = fitCountScope(value, scope).excluded.length > 0;
 
@@ -318,7 +317,16 @@ function ReelSymbolSummary({
                   pending || Boolean(fitBlocked) || (fitExcluded && !searching)
                 }
                 onClick={() => {
-                  fit.setScope(scope);
+                  if (!searching) {
+                    fit.openGeneticScope({
+                      awards: false,
+                      reelCounts: true,
+                      baseWeights: false,
+                      featureWeights: false,
+                      stripArrangement: false,
+                      reel,
+                    });
+                  }
                   openStage("optimize");
                 }}
               >
@@ -331,7 +339,14 @@ function ReelSymbolSummary({
                 className="studio-preview-outline"
                 disabled={pending || Boolean(fitBlocked)}
                 onClick={() => {
-                  fit.setScope({ kind: "arrangement", reel });
+                  fit.openGeneticScope({
+                    awards: false,
+                    reelCounts: false,
+                    baseWeights: false,
+                    featureWeights: false,
+                    stripArrangement: true,
+                    reel,
+                  });
                   openStage("optimize");
                 }}
               >

@@ -1,10 +1,12 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { resolveLines } from "../round-contract/resolution";
 import { createStudioDraft } from "./draft";
+import { fitSession } from "./fit-session";
 import { decodeLinesDraft, linesAuthoringJson } from "./lines-draft";
 import { orchardLines } from "./lines-starter";
+import { orchardFreeSpins } from "./orchard-free-spins";
 import { studioPreviewRegistry } from "./production";
 import { StudioShell } from "./shell";
 
@@ -231,4 +233,59 @@ it("portals the reel inspector on header selection, toggles scroll modes, and re
   expect(screen.queryByRole("group", { name: "Reel bank" })).toBeNull();
   await user.selectOptions(inspector.getByLabelText("Draw source"), "cyclic");
   expect(draft.revision.get().value.source).toBe("cyclic");
+});
+
+it("enables Fit this reel and Fit arrangement on Free Spins with CappedContinuation and pre-selects genetic scopes", async () => {
+  const user = userEvent.setup();
+  const realGame = decodeLinesDraft({
+    ...orchardFreeSpins,
+    maximumReturnPolicy: { version: 1, kind: "capped-continuation" },
+  });
+  const draft = createStudioDraft(realGame, decodeLinesDraft, "base");
+  const onStage = vi.fn();
+  render(
+    <StudioShell
+      available={["game", "targets", "optimize"]}
+      draft={draft}
+      registry={studioPreviewRegistry}
+      source={studioPreviewRegistry.sources[0]!}
+      modes={studioPreviewRegistry.modes(realGame)}
+      stage="game"
+      visible
+      onStage={onStage}
+      exitButton={null}
+    />,
+  );
+  await user.click(screen.getByRole("button", { name: "Reels" }));
+  const bank = within(screen.getByRole("group", { name: "Reel bank" }));
+  await user.click(
+    bank.getAllByRole("button", { name: /Reel 1, stop 1,/u })[0]!,
+  );
+  const inspector = within(
+    screen.getByRole("complementary", { name: "Inspector" }),
+  );
+  const fitReelBtn = inspector.getByRole("button", { name: "Fit this reel" });
+  const fitArrBtn = inspector.getByRole("button", { name: "Fit arrangement" });
+  expect(fitReelBtn).toBeEnabled();
+  expect(fitArrBtn).toBeEnabled();
+
+  await user.click(fitReelBtn);
+  expect(onStage).toHaveBeenCalledWith("optimize");
+  const session = fitSession(draft);
+  expect(session.strategy.get()).toBe("genetic");
+  expect(session.geneticScope.get()).toMatchObject({
+    awards: false,
+    reelCounts: true,
+    stripArrangement: false,
+    reel: 0,
+  });
+
+  await user.click(fitArrBtn);
+  expect(session.strategy.get()).toBe("genetic");
+  expect(session.geneticScope.get()).toMatchObject({
+    awards: false,
+    reelCounts: false,
+    stripArrangement: true,
+    reel: 0,
+  });
 });

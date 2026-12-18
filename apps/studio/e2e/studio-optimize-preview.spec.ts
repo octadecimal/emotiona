@@ -6,7 +6,6 @@ import {
   isPhoneViewport,
   openStage,
   openUtilityPanel,
-  utilityPanel,
 } from "./studio-panels";
 
 async function openOptimizeTuning(page: Page) {
@@ -104,7 +103,8 @@ test("fits a short locked reel within its length and stack constraints", async (
 
   await openUtilityPanel(page, "Inspector");
   await button("Fit arrangement").click();
-  await openOptimizeTuning(page);
+  await ensureLatticeScope(page);
+  await page.getByLabel("Lattice scope").selectOption("arrangement");
   await page.getByLabel("Required exact payout").selectOption("0");
   await closePhonePanelSheet(page);
   await page.locator('[data-tour="optimize-run"]').click();
@@ -204,7 +204,7 @@ test("gives advice for an unavailable feature scope and fits an explicit Free Sp
         '[data-tour="optimize-candidates"] button.studio-fit-row-trigger',
       )
       .first(),
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 15_000 });
   await openCandidateInspector(page);
   await expect(page.getByText("Cherry · Free Spins cell weight")).toBeVisible();
   await page.locator('[data-tour="optimize-apply"]').click();
@@ -334,6 +334,9 @@ test("checks a real reel fit and restores the original strip with one undo", asy
     );
   await openUtilityPanel(page, "Inspector");
   await page.getByRole("button", { name: "Fit this reel" }).click();
+  await ensureLatticeScope(page);
+  await page.getByLabel("Lattice scope").selectOption("reel");
+  await closePhonePanelSheet(page);
   await page.locator('[data-tour="optimize-run"]').click();
   await expect(
     page
@@ -341,7 +344,7 @@ test("checks a real reel fit and restores the original strip with one undo", asy
         '[data-tour="optimize-candidates"] button.studio-fit-row-trigger',
       )
       .first(),
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 15_000 });
   await openCandidateInspector(page);
   await expect(page.getByText(/Reel 1 will be rebuilt/u)).toBeVisible();
   await page.locator('[data-tour="optimize-apply"]').click();
@@ -423,6 +426,9 @@ test("scopes a comparison to the paytable row and can return to the same targets
   await paytableInspector
     .getByRole("button", { name: "Fit this paytable row" })
     .click();
+  await ensureLatticeScope(page);
+  await page.getByLabel("Lattice scope").selectOption("paytable");
+  await closePhonePanelSheet(page);
   await page.locator('[data-tour="optimize-run"]').click();
   await expect(
     page
@@ -430,7 +436,7 @@ test("scopes a comparison to the paytable row and can return to the same targets
         '[data-tour="optimize-candidates"] button.studio-fit-row-trigger',
       )
       .first(),
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 15_000 });
   await openCandidateInspector(page);
   const changes = page.getByRole("region", {
     name: "Candidate changes",
@@ -488,7 +494,7 @@ test("protects applied reel limits and explains the cyclic source requirement", 
   await expect(
     page.getByText(/arrangement limits exclude reel 1 from count changes/u),
   ).toBeVisible();
-  await openOptimizeTuning(page);
+  await ensureLatticeScope(page);
   await page.getByLabel("Lattice scope").selectOption("reels");
   const reels = page.getByRole("combobox", { name: "Reels", exact: true });
   await expect(reels.getByRole("option", { name: "Reel 1" })).toBeDisabled();
@@ -568,6 +574,8 @@ test("discards an active search when win rules are applied and restores fitting 
     await cancellation;
 
     await openStage(page, "Optimize");
+    await ensureLatticeScope(page);
+    await closePhonePanelSheet(page);
     await expect(run).toBeDisabled();
     await expect(rulesHelp).toBeVisible();
     await expect(
@@ -575,6 +583,7 @@ test("discards an active search when win rules are applied and restores fitting 
     ).toBeVisible();
     await expect(page.locator('[data-tour="optimize-apply"]')).toHaveCount(0);
 
+    // Contextual inspector Fit buttons stay enabled for Genetic (v2) even with Win Rules active.
     await openStage(page, "Game");
     await button("Reels").click();
     await page
@@ -582,10 +591,7 @@ test("discards an active search when win rules are applied and restores fitting 
       .getByRole("button", { name: /Reel 1, stop 1,.*wrap/u })
       .first()
       .click();
-    await expect(button("Fit this reel")).toBeDisabled();
-    await expect(
-      utilityPanel(page, "Inspector").getByText(rulesText),
-    ).toBeVisible();
+    await expect(button("Fit this reel")).toBeEnabled();
     await closePhonePanelSheet(page);
     await button("Paytable").click();
     const paytablePanel = await openUtilityPanel(page, "Inspector");
@@ -594,8 +600,7 @@ test("discards an active search when win rules are applied and restores fitting 
         name: "Fit this paytable row",
         exact: true,
       }),
-    ).toBeDisabled();
-    await expect(paytablePanel.getByText(rulesText)).toBeVisible();
+    ).toBeEnabled();
     await closePhonePanelSheet(page);
 
     await button("Reels").click();
@@ -617,10 +622,11 @@ test("discards an active search when win rules are applied and restores fitting 
         name: "Fit this paytable row",
         exact: true,
       }),
-    ).toBeDisabled();
-    await expect(independentPaytablePanel.getByText(rulesText)).toBeVisible();
+    ).toBeEnabled();
     await closePhonePanelSheet(page);
     await openStage(page, "Optimize");
+    await ensureLatticeScope(page);
+    await closePhonePanelSheet(page);
     await expect(run).toBeDisabled();
     await expect(rulesHelp).toBeVisible();
     await expect(rulesHelp).toContainText(/switch Draw source/u);

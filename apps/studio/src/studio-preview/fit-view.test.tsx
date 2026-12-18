@@ -689,4 +689,249 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
       within(dialog).getByRole("button", { name: "Apply Candidate A" }),
     ).toBeInTheDocument();
   });
+
+  it("shows conditional extended gene toggles, Maximum Return policy badge, Clipped/Excluded/Unclassified diagnostics, and extended parameter diffs", async () => {
+    const user = userEvent.setup();
+    const policyDraft = decodeLinesDraft({
+      ...orchardFreeSpins,
+      maximumReturnPolicy: { version: 1, kind: "pool-exclusion" },
+      winRules: {
+        between: "sum",
+        stack: "highest",
+        wilds: [],
+        multipliers: [],
+        rules: [
+          {
+            id: "scatter-star",
+            kind: "scatter",
+            direction: "left-to-right",
+            minimum: 3,
+            priority: 1,
+            exclusive: false,
+            overlap: true,
+            within: "highest",
+            symbols: ["star"],
+            awards: [{ count: 3, amount: "2000000" }],
+          },
+        ],
+      },
+    });
+    const { draft } = renderOptimize(policyDraft);
+
+    // Command bar displays active Maximum Return policy badge
+    expect(screen.getByText("Pool exclusion")).toBeInTheDocument();
+
+    // Tuning rail shows conditional Win rule awards and Free Spins rules checkboxes
+    const rail = screen.getByRole("complementary", { name: "Optimize tuning" });
+    const ruleAwardsBox = within(rail).getByRole("checkbox", {
+      name: /Win rule awards/u,
+    });
+    const fsRulesBox = within(rail).getByRole("checkbox", {
+      name: /Free Spins rules/u,
+    });
+    expect(ruleAwardsBox).toBeChecked();
+    expect(fsRulesBox).not.toBeChecked();
+    await user.click(fsRulesBox);
+    expect(fsRulesBox).toBeChecked();
+
+    // Seed a PoolExclusion report with Excluded rounds + Rule Award & Free Spins rule edits
+    const original = draft.revision.get().value;
+    const identity = await fitIdentity(original);
+    const nextDraft = decodeLinesDraft({
+      ...original,
+      winRules: {
+        ...original.winRules!,
+        rules: original.winRules!.rules.map((rule) =>
+          rule.id === "scatter-star"
+            ? { ...rule, awards: [{ count: 3, amount: "2500000" }] }
+            : rule,
+        ),
+      },
+      freeSpins: {
+        ...original.freeSpins!,
+        initialSpins: original.freeSpins!.initialSpins + 2,
+      },
+    });
+    const candidateHash = (await resolveLines(linesAuthoringJson(nextDraft)))
+      .mathHash;
+    const edits = {
+      awards: [],
+      counts: [],
+      baseWeights: [],
+      featureWeights: [],
+      stripArrangements: [],
+      ruleAwards: [{ ruleId: "scatter-star", count: 3, amount: "2500000" }],
+      freeSpinsRules: { initialSpins: original.freeSpins!.initialSpins + 2 },
+    };
+    const holdoutMetrics = {
+      rounds: 8192,
+      eligibleRounds: 8180,
+      excluded: 12,
+      overLimit: 12,
+      hits: 2800,
+      totalUnits: "7800000000",
+      distinctPayouts: 16,
+      maxPayout: "1500000000",
+    };
+    const trainMetrics = {
+      rounds: 256,
+      eligibleRounds: 254,
+      excluded: 2,
+      hits: 85,
+      totalUnits: "242000000",
+      distinctPayouts: 12,
+    };
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((path: string, init?: RequestInit) => {
+        if (path === "/api/generation/jobs") {
+          const body =
+            typeof init?.body === "string"
+              ? (JSON.parse(init.body) as { id?: string })
+              : {};
+          return Promise.resolve(
+            Response.json({
+              id: body.id ?? "ga-policy",
+              snapshotHash: identity.mathHash,
+              seedCount: 3,
+              cursor: 0,
+              state: "queued",
+              failure: null,
+            }),
+          );
+        }
+        if (path.includes("/progress")) {
+          const jobId = path.split("/")[4] ?? "ga-policy";
+          return Promise.resolve(
+            Response.json({
+              version: 2,
+              driver: "lines-optimizer-v2",
+              id: jobId,
+              state: "succeeded",
+              failure: null,
+              phase: "complete",
+              snapshotHash: identity.mathHash,
+              targetHash: identity.targetHash,
+              cursor: 3,
+              seedCount: 3,
+              since: 0,
+              method: "sampled",
+              trainingRounds: 256,
+              holdoutRounds: 8192,
+              totalGenerations: 1,
+              generationsCompleted: 1,
+              holdoutSteps: 1,
+              populationSize: 16,
+              totalEvaluated: 16,
+              uniqueEvaluated: 12,
+              baselineTrainingMetrics: trainMetrics,
+              rejections: {},
+              generations: [],
+            }),
+          );
+        }
+        if (path.endsWith("/result")) {
+          return Promise.resolve(
+            Response.json({
+              version: 2,
+              driver: "lines-optimizer-v2",
+              snapshotHash: identity.mathHash,
+              targetHash: identity.targetHash,
+              method: "sampled",
+              maximumReturnPolicy: { version: 1, kind: "pool-exclusion" },
+              trainingRounds: 256,
+              holdoutRounds: 8192,
+              totalGenerations: 1,
+              generationsCompleted: 1,
+              populationSize: 16,
+              eligibleEdits: 10,
+              priority: fitPresets.rtp.weights,
+              totalEvaluated: 16,
+              uniqueEvaluated: 12,
+              holdoutVerified: true,
+              stopReason: "iteration-limit",
+              baselineMetrics: holdoutMetrics,
+              baselineTrainingMetrics: trainMetrics,
+              ranked: [
+                {
+                  snapshotHash: candidateHash,
+                  genome: {
+                    awards: [],
+                    reelCounts: [],
+                    baseWeights: [],
+                    featureWeights: [],
+                    stripArrangements: [],
+                  },
+                  edits,
+                  editCount: 2,
+                  firstGeneration: 1,
+                  origin: "elite",
+                  trainingMetrics: trainMetrics,
+                  holdoutMetrics,
+                  holdoutConfidence: {
+                    rtpLowPpm: 940_000,
+                    rtpHighPpm: 970_000,
+                    rtpSePpm: 7_500,
+                    hitLowPpm: 332_000,
+                    hitHighPpm: 352_000,
+                  },
+                  trainingLoss: { numerator: "1", denominator: "20" },
+                  holdoutLoss: { numerator: "1", denominator: "25" },
+                },
+              ],
+              rejections: {},
+              generations: [],
+            }),
+          );
+        }
+        return Promise.reject(new Error(`Unexpected path: ${path}`));
+      }),
+    );
+
+    const session = fitSession(draft);
+    session.setGeneticConfig(geneticPresets.quick);
+    await session.start("test", { sampleSeed: Array<number>(32).fill(9) });
+
+    // Holdout footer shows Excluded diagnostic and eligible rounds
+    const leaderboard = screen.getByRole("region", { name: "Top champions" });
+    expect(
+      within(leaderboard).getByText(/8,180\/8,192 eligible/u),
+    ).toBeInTheDocument();
+    expect(within(leaderboard).getByText(/Excluded 12/u)).toBeInTheDocument();
+
+    // Candidate inspector displays policy badge, Excluded diagnostic, and Rule/FS Rule diffs
+    await user.click(
+      within(leaderboard).getByRole("button", { name: /Champ A/u }),
+    );
+    const candRail = screen.getByRole("complementary", { name: "Candidate A" });
+    expect(within(candRail).getByText("Pool exclusion")).toBeInTheDocument();
+    expect(within(candRail).getByText("Excluded 12")).toBeInTheDocument();
+    expect(
+      within(candRail).getByText(/scatter-star · 3 matches/u),
+    ).toBeInTheDocument();
+    expect(within(candRail).getByText(/Initial spins/u)).toBeInTheDocument();
+  });
+
+  it("displays and clears paytableSymbolId row filter when opened from Paytable inspector (H3)", async () => {
+    const user = userEvent.setup();
+    const { draft } = renderOptimize(decodeLinesDraft(orchardFreeSpins));
+    const session = fitSession(draft);
+    session.openGeneticScope({
+      awards: true,
+      reelCounts: false,
+      baseWeights: false,
+      featureWeights: false,
+      stripArrangement: false,
+      paytableSymbolId: "cherry",
+    });
+
+    const rail = screen.getByRole("complementary", { name: "Optimize tuning" });
+    expect(await within(rail).findByText("Cherry only")).toBeInTheDocument();
+    await user.click(
+      within(rail).getByRole("button", { name: "Clear paytable row filter" }),
+    );
+    expect(session.geneticScope.get().paytableSymbolId).toBeUndefined();
+    expect(within(rail).queryByText("Cherry only")).not.toBeInTheDocument();
+  });
 });

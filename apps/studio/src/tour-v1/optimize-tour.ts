@@ -31,7 +31,17 @@ function ensureGeneticTourConfig(draft: StudioDraft<LinesDraft>): void {
     activeScope.reelCounts !== expectedScope.reelCounts ||
     activeScope.baseWeights !== expectedScope.baseWeights ||
     activeScope.featureWeights !== expectedScope.featureWeights ||
-    activeScope.stripArrangement !== expectedScope.stripArrangement
+    activeScope.stripArrangement !== expectedScope.stripArrangement ||
+    Boolean(activeScope.ruleAwards) !== Boolean(expectedScope.ruleAwards) ||
+    Boolean(activeScope.gridRefillWeights) !==
+      Boolean(expectedScope.gridRefillWeights) ||
+    Boolean(activeScope.gridCollectWeights) !==
+      Boolean(expectedScope.gridCollectWeights) ||
+    Boolean(activeScope.freeSpinsRules) !==
+      Boolean(expectedScope.freeSpinsRules) ||
+    activeScope.paytableSymbolId !== expectedScope.paytableSymbolId ||
+    activeScope.reel !== expectedScope.reel ||
+    activeScope.requiredPayout !== expectedScope.requiredPayout
   ) {
     session.setGeneticScope(expectedScope);
   }

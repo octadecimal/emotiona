@@ -1,8 +1,13 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import { createStudioDraft } from "./draft";
+import { fitSession } from "./fit-session";
 import { StudioPreviewEntry, StudioPreviewHost } from "./host";
+import { decodeLinesDraft } from "./lines-draft";
+import { orchardFreeSpins } from "./orchard-free-spins";
 import { studioPreviewRegistry } from "./production";
+import { StudioShell } from "./shell";
 
 it("locks an exact pay only after validating its increment and restores it on undo", async () => {
   const user = userEvent.setup();
@@ -307,4 +312,44 @@ it("portals the paytable inspector without duplicating labels and supports unloc
   await user.click(screen.getByRole("button", { name: "Game" }));
   await user.click(inspector.getByRole("button", { name: "Find on reels →" }));
   expect(screen.getByRole("group", { name: "Reel bank" })).toBeVisible();
+});
+
+it("enables Fit this paytable row on Free Spins with PoolExclusion and pre-selects the matching genetic scope", async () => {
+  const user = userEvent.setup();
+  const realGame = decodeLinesDraft({
+    ...orchardFreeSpins,
+    maximumReturnPolicy: { version: 1, kind: "pool-exclusion" },
+  });
+  const draft = createStudioDraft(realGame, decodeLinesDraft, "base");
+  const onStage = vi.fn();
+  render(
+    <StudioShell
+      available={["game", "targets", "optimize"]}
+      draft={draft}
+      registry={studioPreviewRegistry}
+      source={studioPreviewRegistry.sources[0]!}
+      modes={studioPreviewRegistry.modes(realGame)}
+      stage="game"
+      visible
+      onStage={onStage}
+      exitButton={null}
+    />,
+  );
+  await user.click(screen.getByRole("button", { name: "Paytable" }));
+  const inspector = within(
+    screen.getByRole("complementary", { name: "Inspector" }),
+  );
+  const fitBtn = inspector.getByRole("button", {
+    name: "Fit this paytable row",
+  });
+  expect(fitBtn).toBeEnabled();
+  await user.click(fitBtn);
+  expect(onStage).toHaveBeenCalledWith("optimize");
+  const session = fitSession(draft);
+  expect(session.strategy.get()).toBe("genetic");
+  expect(session.geneticScope.get()).toMatchObject({
+    awards: true,
+    reelCounts: false,
+    paytableSymbolId: "cherry",
+  });
 });

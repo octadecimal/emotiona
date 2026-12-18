@@ -117,13 +117,15 @@ export interface EvolutionTimeline {
 }
 
 export function metricsToRtpPct(metrics: FitMetrics): number {
-  if (metrics.rounds <= 0) return 0;
-  return Number(BigInt(metrics.totalUnits)) / (metrics.rounds * 10_000);
+  const scored = metrics.eligibleRounds ?? metrics.rounds;
+  if (scored <= 0) return 0;
+  return Number(BigInt(metrics.totalUnits)) / (scored * 10_000);
 }
 
 export function metricsToHitPct(metrics: FitMetrics): number {
-  if (metrics.rounds <= 0) return 0;
-  return (metrics.hits / metrics.rounds) * 100;
+  const scored = metrics.eligibleRounds ?? metrics.rounds;
+  if (scored <= 0) return 0;
+  return (metrics.hits / scored) * 100;
 }
 
 function editSignatureMap(edits: GeneticCandidateEdits): Map<string, string> {
@@ -145,6 +147,26 @@ function editSignatureMap(edits: GeneticCandidateEdits): Map<string, string> {
       `ar:${s.reel}`,
       `${s.patch.length}:${s.patch.stops.map(([i, id]) => `${i}=${id}`).join(",")}`,
     );
+  }
+  for (const r of edits.ruleAwards ?? []) {
+    map.set(`ra:${r.ruleId}:${r.count}`, r.amount);
+  }
+  for (const w of edits.gridRefillWeights ?? []) {
+    map.set(`gr:${w.symbolId}`, String(w.weight));
+  }
+  for (const c of edits.gridCollectWeights ?? []) {
+    map.set(`gc:${c.actionId}:${c.amount}`, String(c.weight));
+  }
+  if (edits.freeSpinsRules) {
+    const fs = edits.freeSpinsRules;
+    if (fs.initialSpins !== undefined)
+      map.set("fs:initialSpins", String(fs.initialSpins));
+    if (fs.retriggerSpins !== undefined)
+      map.set("fs:retriggerSpins", String(fs.retriggerSpins));
+    if (fs.initialMultiplier !== undefined)
+      map.set("fs:initialMultiplier", String(fs.initialMultiplier));
+    if (fs.multiplierIncrement !== undefined)
+      map.set("fs:multiplierIncrement", String(fs.multiplierIncrement));
   }
   return map;
 }
