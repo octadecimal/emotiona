@@ -97,8 +97,10 @@ All slices stay strictly inside `crates/emotiona-api/src/games/`, `crates/emotio
 
 ### Slice 1: Backend schema, lifecycle operations, and lease-safe quota reclamation
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
+
+Picked for a build by the user on Dec 18, 2026.
 
 **Outcome** `/api/games` supports listing active vs. archived owned games with title-only search, scope-matched keyset cursors, and account-wide counts; renaming; archiving/restoring (revoking public/shared-revision access and blocking mutating writes and new/follow-up jobs with `409 game_archived`); duplicating into an independent active game with consistent 0.x history floor; and permanently deleting with FK-safe cascading and lease-safe reclamation of `generation_jobs` and `export_packages`.
 
@@ -124,9 +126,11 @@ The slice covers:
 
 ### Slice 2: Typed client, job game-ID wiring, Studio 1.x lifecycle UI, and 0.x archived-game guard
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build by the user on Dec 18, 2026.
 
 **Outcome** Studio 1.x members can search, filter (Active / Archived with account-wide counts), rename, duplicate, archive/restore, and permanently delete saved games from Welcome and the Draft popover; Studio passes `gameId` on saved-game generation and optimizer jobs so deletion reclaims them; and Legacy 0.x `SaveController` safely opens archived games as read-only so Slice 2 deploys cleanly before Slice 3 adds the full 0.x management UI.
 
@@ -157,9 +161,11 @@ The slice covers:
 
 ### Slice 3: Studio 0.x browser and settings lifecycle UI and end-to-end verification
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 2
+
+Picked for a build by the user on Dec 18, 2026.
 
 **Outcome** Legacy Studio 0.x `GameBrowser` and `GameSettings` expose Rename, Duplicate, Archive/Restore, and Delete permanently flows, and a Playwright E2E spec verifies the full saved-game lifecycle across desktop and phone viewports.
 
