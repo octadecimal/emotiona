@@ -1,3 +1,4 @@
+// Temporary probe comment for Slice 5 frontend-only release_studio_preview verification.
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/inter";
