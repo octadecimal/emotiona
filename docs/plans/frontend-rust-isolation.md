@@ -97,24 +97,15 @@ The slice covers:
 
 ### Slice 3: Cache compiled `browser_api` binaries in CI
 
-- **Status:** in progress
+- **Status:** merged in #327
 - **Merge:** on green
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/323 (96b235b8bb2b0eb7da966a3443c38477ac7e6d4e) on Dec 18, 2026.
+Pinned `browser_api` in `.github/workflows/ci.yml` to `ubuntu-24.04` and added SHA-pinned `actions/cache/restore` and `actions/cache/save` steps keyed on `runner.arch` and `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, and `crates/**`. Exact cache hits skip `Swatinem/rust-cache`, Cargo compilation, and `actions/cache/save` while still verifying and uploading both binaries; cache misses build, verify, and save both binaries before `Swatinem/rust-cache` post-job cleanup runs.
 
-**Outcome** The CI `browser_api` job restores precompiled `emotiona-api` and `examples/inspect` binaries in seconds on cache hit and reliably saves them on cache miss before `Swatinem/rust-cache`'s post-job cleanup runs, while keeping `browser_api` strictly separate from production `main` release builds.
+Rules:
 
-The slice covers:
-
-- Pinning `browser_api` in `.github/workflows/ci.yml` to `runs-on: ubuntu-24.04` (matching `release` and `deploy` so glibc ABI stays permanently compatible with both `browser` shards and Slice 5's PR preview handoff, and stabilizing the OS component of the cache key).
-- Using separate SHA-pinned `actions/cache/restore` and `actions/cache/save` steps in `browser_api` (Decision 3) so binary saving happens explicitly before `Swatinem/rust-cache`'s post-job `cleanTargetDir` cleanup deletes `target/release/emotiona-api` and `target/release/examples/inspect`:
-  - Step 1 (`id: bin-cache`): `actions/cache/restore@<40-char-sha>` for paths `target/release/emotiona-api` and `target/release/examples/inspect` with exact key `browser-api-v1-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'crates/**') }}` and no `restore-keys` (never restoring a binary built from different Rust inputs).
-  - Step 2 & 3 (gated on `steps.bin-cache.outputs.cache-hit != 'true'`): `Swatinem/rust-cache` and `cargo build --locked --release -p emotiona-api --bin emotiona-api -p emotiona-export --example inspect` so exact hits skip both Cargo compilation and `Swatinem/rust-cache` restore/save overhead.
-  - Step 4: post-cache/build verification (`chmod +x` and asserting both binaries exist as non-empty regular executable files).
-  - Step 5 (gated on `steps.bin-cache.outputs.cache-hit != 'true'`): `actions/cache/save@<40-char-sha>` with the same exact key and paths, running immediately after verification while both binaries are guaranteed present on disk.
-  - Step 6: `actions/upload-artifact` uploading `browser-api-${{ github.run_attempt }}` unchanged.
-
-**Verify** Run `bash deploy/ci/test-deploy.sh` and `node --test scripts/ci/check.test.mjs`, push the PR and confirm in CI that `browser_api` builds, verifies, and explicitly saves the binary cache on a cold key (check the `actions/cache/save` step log confirms a saved cache even when `Swatinem/rust-cache` runs cleanup), all four `browser` shards pass using the uploaded artifact, and a follow-up push (or rerun) logs an exact `actions/cache/restore` hit and skips `Swatinem/rust-cache`, `cargo build`, and `actions/cache/save`.
+- Keep `browser_api` pinned to `ubuntu-24.04` and strictly separate from production `main` release builds.
+- Use exact-key `actions/cache/restore` with no `restore-keys`, and run `actions/cache/save` immediately after binary verification so `Swatinem/rust-cache` post-job cleanup cannot remove `target/release/emotiona-api` or `target/release/examples/inspect` first.
 
 ### Slice 4: Scope PR workspace and deploy checks by changed paths
 
