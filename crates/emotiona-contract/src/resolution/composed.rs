@@ -71,7 +71,7 @@ fn canonical_awards_out(awards: &[Award]) -> Vec<(&str, usize, String)> {
         .collect()
 }
 
-pub(super) fn encode_composed_math(
+pub(crate) fn encode_composed_math(
     resolved: &composed::Resolved,
     stream_version: u32,
 ) -> Result<Vec<u8>, String> {

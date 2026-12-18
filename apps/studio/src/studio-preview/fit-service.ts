@@ -472,17 +472,17 @@ function decodeGeneticEdits(value: unknown): GeneticCandidateEdits {
             const row = record(item);
             return {
               symbolId: symbolId(row.symbolId),
-              count: integer(row.count, 1, 5),
+              count: integer(row.count, 1, 8),
               amount: units(row.amount),
             };
           }),
     counts:
       wire.counts === undefined
         ? []
-        : list(wire.counts, 320, (item) => {
+        : list(wire.counts, 512, (item) => {
             const row = record(item);
             return {
-              reel: integer(row.reel, 0, 4),
+              reel: integer(row.reel, 0, 7),
               symbolId: symbolId(row.symbolId),
               count: integer(row.count, 0, 4096),
             };
@@ -510,10 +510,10 @@ function decodeGeneticEdits(value: unknown): GeneticCandidateEdits {
     stripArrangements:
       wire.stripArrangements === undefined
         ? []
-        : list(wire.stripArrangements, 5, (item) => {
+        : list(wire.stripArrangements, 8, (item) => {
             const row = record(item);
             return {
-              reel: integer(row.reel, 0, 4),
+              reel: integer(row.reel, 0, 7),
               patch: decodeStripPatch(row.patch),
             };
           }),
@@ -522,7 +522,7 @@ function decodeGeneticEdits(value: unknown): GeneticCandidateEdits {
         const row = record(item);
         return {
           ruleId: symbolId(row.ruleId),
-          count: integer(row.count, 1, 15),
+          count: integer(row.count, 1, 64),
           amount: units(row.amount),
         };
       }),
@@ -557,10 +557,10 @@ function decodeFreeSpinsRules(value: unknown): FreeSpinsRuleEdit {
   const wire = record(value);
   return {
     ...(wire.initialSpins !== undefined && {
-      initialSpins: integer(wire.initialSpins, 1, 4_096),
+      initialSpins: integer(wire.initialSpins, 1, 16_384),
     }),
     ...(wire.retriggerSpins !== undefined && {
-      retriggerSpins: integer(wire.retriggerSpins, 1, 4_096),
+      retriggerSpins: integer(wire.retriggerSpins, 1, 16_384),
     }),
     ...(wire.initialMultiplier !== undefined && {
       initialMultiplier: integer(wire.initialMultiplier, 1, 0xffff_ffff),
@@ -579,7 +579,7 @@ function decodeCompactGenome(value: unknown): CompactGenome {
     reelCounts:
       wire.reelCounts === undefined
         ? []
-        : list(wire.reelCounts, 5, (reel) =>
+        : list(wire.reelCounts, 8, (reel) =>
             list(reel, 128, (c) => integer(c, 0, 4096)),
           ),
     baseWeights:
@@ -593,7 +593,7 @@ function decodeCompactGenome(value: unknown): CompactGenome {
     stripArrangements:
       wire.stripArrangements === undefined
         ? []
-        : list(wire.stripArrangements, 5, decodeStripPatch),
+        : list(wire.stripArrangements, 8, decodeStripPatch),
     ...(wire.ruleAwards !== undefined && {
       ruleAwards: list(wire.ruleAwards, 256, (v) => units(v)),
     }),

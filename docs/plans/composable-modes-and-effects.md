@@ -142,19 +142,17 @@ Rules:
 
 ### Slice 5: `lines-optimizer-v2` parity for `v8` across existing gene families
 
-- **Status:** in progress
+- **Status:** merged in #341
 - **Merge:** on green
 - **Depends on:** Slice 4
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/317 (af5f6c721a82ce88b79da9ce4e082540a0b845b3) on 2026-12-18.
-
-Wire `Evaluator 8` into `lines-optimizer-v2` (`crates/emotiona-contract/src/optimization/` `genome.rs`, `genetic.rs`, `mod.rs`, `variants.rs`, `crates/emotiona-api/src/jobs/optimizer.rs`, `OPTIMIZATION.md`, and `apps/studio/src/studio-preview/` `fit-settings.ts`, `fit-candidate.ts`, `fit-service.ts`) for all currently supported gene families (`awards`, `reel_counts`, `base_weights`, `feature_weights`, `strip_arrangement`, `rule_awards`, `grid_refill_weights`, `grid_collect_weights`, `free_spins_rules`) plus `v8` `composed::fast_outcome` execution across all four `MaximumReturnPolicy` modes and `#308`'s `Until target` confirmation funnel. Add explicit per-mode inheritance flags (`inheritedFromBase`) in `GeneticSettings` and bump the checkpoint version cleanly.
+Wired `Evaluator 8` (`emotiona-composed-math`) into `lines-optimizer-v2` across all existing gene families (`awards`, `reel_counts`, `base_weights`, `feature_weights`, `strip_arrangement`, `rule_awards`, `grid_refill_weights`, `grid_collect_weights`, `free_spins_rules`) while preserving `v1..=v7` behavior intact: updated `crates/emotiona-contract/src/{optimization/{genome.rs,genetic.rs,mod.rs,variants.rs},win_rules.rs,grid_effects.rs,resolution.rs,resolution/composed.rs}` with dimension-aware `v8` `GeneSupport::for_snapshot` and `GeneSpace` (strictly omitting `grid_refill_weights` when `repeat == Repeat::None` without `Mystery`/`Refill`), explicit `ModeInheritanceFlags` (`inheritedFromBase`) on `GeneticSettings` (propagating base mutations only to inherited feature sections and never clobbering explicit overrides, with one-time initial sparse-override fallback when omitted), `InnerPatcher::Composed` re-encoding mutated `v8` snapshots through `encode_composed_math` + `read_canonical_lines` so equal-to-base overrides elide canonically with byte-identical Rust ↔ Studio `mathHash` parity, `composed::fast_outcome` execution (`MAX_STEPS_V8 = 16_384`) across all four `MaximumReturnPolicy` modes and `#308`'s `Until target` 3-stage confirmation funnel with `StepLimit` rejected as `IncompleteNaturalEvidence`, and `CHECKPOINT_VERSION = 2` compatibility checks in `crates/emotiona-api/src/jobs/optimizer.rs` + `OPTIMIZATION.md`; updated `apps/studio/src/studio-preview/{fit-settings.ts,fit-candidate.ts,fit-service.ts}` with `gridEffectsUsesRefill`, `geneticGeneSupportForResolved`, `inheritedFromBase` serialization, optional `refill` handling, and `v8` report/genome decoder bounds; and added Rust contract, API, and Studio Vitest tests (`composed_optimization.rs`, `jobs/tests.rs`, `fit-genetic.test.ts`).
 
 Rules:
 
-- Guarantee zero regression when Slice 6 cuts Studio feature drafts over to `v8`: every existing Studio starter (`Orchard Free Spins`, `Pocket Free Spins`, Grid Effects drafts, Topology drafts) must optimize identically or better under `v8` with byte-identical Rust `snapshot_for(&genome)` ↔ Studio `mathHash` parity (including eliding evolved overrides that happen to equal base).
-- Omit `grid_refill_weights` when a `v8` mode has `repeat: "none"` and no `mystery`/`refill` action, and use explicit `inheritedFromBase` flags rather than inferring inheritance from identical canonical bytes.
-- Preserve `Until target` 3-stage confirmation, bounded checkpoint reservations (`7 MiB` / `12 MiB`), `MAX_STEPS_V8 = 16_384`, and zero unclassified-candidate admission (`StepLimit` rejected as `IncompleteNaturalEvidence`).
+- Guarantee zero regression when Slice 6 cuts Studio feature drafts over to `v8`: keep `v8` `Orchard Free Spins`, `Pocket Free Spins`, Cascading Free Spins, Grid Effects, Topology, and Hold & Spin drafts optimizing cleanly with byte-identical Rust `snapshot_for(&genome)` ↔ Studio `resolveLinesMath` `mathHash` parity (including eliding evolved overrides that match base).
+- Omit `grid_refill_weights` when a `v8` mode has `repeat: "none"` and no `mystery`/`refill` action, and honor explicit `inheritedFromBase` flags rather than re-inferring inheritance from canonical bytes after mutations.
+- Preserve `Until target` 3-stage confirmation, bounded checkpoint reservations (`7 MiB` / `12 MiB`), `CHECKPOINT_VERSION = 2` rejection of stale checkpoints, `MAX_STEPS_V8 = 16_384`, and zero unclassified-candidate admission (`StepLimit` rejected as `IncompleteNaturalEvidence`).
 
 ### Slice 6: Studio Reactive Mode Selector, per-mode Game overrides, and `v8` cutover
 

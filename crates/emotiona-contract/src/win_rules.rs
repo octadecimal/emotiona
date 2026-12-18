@@ -195,6 +195,30 @@ impl WinRules {
         Ok(next)
     }
 
+    /// Clones these rules, updates matching non-line `rule.awards`, and re-normalizes for `v8`.
+    pub(crate) fn with_patched_awards_v8(
+        &self,
+        symbols: &[String],
+        lines: &[ComposedLine],
+        awards: &[Award],
+        dimensions: GridDimensions,
+        layout: Option<&Layout>,
+        updates: &BTreeMap<(String, usize), Amount>,
+    ) -> Result<Self, &'static str> {
+        let mut next = self.clone();
+        for rule in &mut next.rules {
+            if rule.kind != Kind::Line {
+                for award in &mut rule.awards {
+                    if let Some(&amount) = updates.get(&(rule.id.clone(), award.count)) {
+                        award.amount = amount;
+                    }
+                }
+            }
+        }
+        next.normalize_for_v8(symbols, lines, awards, dimensions, layout, 1)?;
+        Ok(next)
+    }
+
     pub(crate) fn version(&self) -> u32 {
         if self.layout.is_some() {
             TOPOLOGY_EVALUATOR_VERSION

@@ -11,10 +11,10 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::{
-    Amount, free_spins, grid_effects, independent,
+    Amount, composed, free_spins, grid_effects, independent,
     lines::{self, CyclicLines, MatchDisposition, cyclic_window, trace_grid},
     maximum_return::{FastRoundOutcome, MaximumReturnPolicy, PolicyKind, RoundAward},
-    resolution::ResolvedSnapshot,
+    resolution::{ResolvedSnapshot, valid_id},
     round::{RoundError, Rules, play_resolved_round},
     stream::{DrawStream, Seed},
     win_rules,
@@ -27,11 +27,13 @@ use super::{
         CompactGenome, FreeSpinsRuleBounds, GeneSpace, GeneSupport, GeneticEdits,
         GridCollectWeightsSpec, MAX_V2_ARRANGEMENTS, MAX_V2_AWARD_ORDER, MAX_V2_AWARDS,
         MAX_V2_COLLECT_ACTIONS, MAX_V2_COUNTS, MAX_V2_RULE_AWARDS, MAX_V2_TIES, MAX_V2_WEIGHTS,
-        RuleAwardBounds, RuleAwardKey, StripArrangementBounds, WeightGeneSpec,
+        ModeInheritanceFlags, RuleAwardBounds, RuleAwardKey, StripArrangementBounds,
+        WeightGeneSpec,
     },
 };
 
 pub const DRIVER_V2: &str = "lines-optimizer-v2";
+pub const CHECKPOINT_VERSION: u8 = 2;
 pub const MAX_GENERATIONS: u32 = 64;
 pub const MAX_UNTIL_TARGET_GENERATIONS: u32 = 25_000;
 pub const DEFAULT_UNTIL_TARGET_GENERATIONS: u32 = 5_000;
@@ -620,6 +622,8 @@ pub struct GeneticSettings {
     pub free_spins_rules: Option<FreeSpinsRuleBounds>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mirror_feature_source: Option<bool>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub inherited_from_base: BTreeMap<String, ModeInheritanceFlags>,
     #[serde(default)]
     pub constraints: Constraints,
 }
@@ -657,8 +661,10 @@ impl GeneticSettings {
             && self.ties.len() <= MAX_V2_TIES
             && self.ties.iter().map(Vec::len).sum::<usize>() <= MAX_V2_AWARDS * 2
             && self.award_order.len() <= MAX_V2_AWARD_ORDER
-            && self.stop_locks.len() <= 5 * 4096
-            && self.count_locks.len() <= 5 * 128
+            && self.stop_locks.len() <= composed::MAX_REELS * 4096
+            && self.count_locks.len() <= composed::MAX_REELS * 128
+            && self.inherited_from_base.len() <= composed::MAX_FEATURES
+            && self.inherited_from_base.keys().all(|k| valid_id(k))
             && self
                 .base_weights
                 .as_ref()
@@ -882,6 +888,12 @@ pub struct GeneticCheckpoint {
 }
 
 impl GeneticCheckpoint {
+    pub fn is_compatible(&self, cursor: u32, baseline_hash: &str) -> bool {
+        self.version == CHECKPOINT_VERSION
+            && self.completed_steps == cursor
+            && self.baseline_hash == baseline_hash
+    }
+
     pub fn completed_generation_count(&self) -> u32 {
         if self.generations_completed > 0 {
             self.generations_completed
@@ -1146,7 +1158,7 @@ impl<'a> GeneticSearch<'a> {
 
     pub fn initial_checkpoint(&self) -> GeneticCheckpoint {
         GeneticCheckpoint {
-            version: 1,
+            version: CHECKPOINT_VERSION,
             completed_steps: 0,
             rng_counter: 0,
             current_population: Vec::new(),
@@ -2499,6 +2511,7 @@ fn fast_round_outcome(
             Ok(FastRoundOutcome::from_single_spin(raw, cap, policy))
         }
         free_spins::EVALUATOR_VERSION => free_spins::fast_outcome(snapshot, seed, cap),
+        composed::EVALUATOR_VERSION => composed::fast_outcome(snapshot, seed, cap),
         grid_effects::EVALUATOR_VERSION => {
             let round = play_resolved_round(
                 snapshot,

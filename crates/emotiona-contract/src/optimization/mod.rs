@@ -17,20 +17,20 @@ use crate::{
 };
 
 pub use genetic::{
-    CONFIRM_CHUNK_ROUNDS, ConfirmationStatus, DEFAULT_CONFIRM_ROUNDS, DEFAULT_HIT_TOLERANCE_PPM,
-    DEFAULT_RTP_TOLERANCE_PPM, DEFAULT_UNTIL_TARGET_GENERATIONS, DEFAULT_UNTIL_TARGET_MAX_SECONDS,
-    DRIVER_V2, DeterministicRng, ExactLoss, GenerationSnapshot, GeneticCandidate,
-    GeneticCheckpoint, GeneticConfig, GeneticPreset, GeneticReport, GeneticSearch, GeneticSettings,
-    HoldoutConfidence, IndividualOrigin, MAX_CONFIRM_ROUNDS, MAX_TOLERANCE_PPM,
-    MAX_UNTIL_TARGET_GENERATIONS, MAX_UNTIL_TARGET_SECONDS, MIN_CONFIRM_ROUNDS,
+    CHECKPOINT_VERSION, CONFIRM_CHUNK_ROUNDS, ConfirmationStatus, DEFAULT_CONFIRM_ROUNDS,
+    DEFAULT_HIT_TOLERANCE_PPM, DEFAULT_RTP_TOLERANCE_PPM, DEFAULT_UNTIL_TARGET_GENERATIONS,
+    DEFAULT_UNTIL_TARGET_MAX_SECONDS, DRIVER_V2, DeterministicRng, ExactLoss, GenerationSnapshot,
+    GeneticCandidate, GeneticCheckpoint, GeneticConfig, GeneticPreset, GeneticReport,
+    GeneticSearch, GeneticSettings, HoldoutConfidence, IndividualOrigin, MAX_CONFIRM_ROUNDS,
+    MAX_TOLERANCE_PPM, MAX_UNTIL_TARGET_GENERATIONS, MAX_UNTIL_TARGET_SECONDS, MIN_CONFIRM_ROUNDS,
     MIN_HIT_TOLERANCE_PPM, MIN_RTP_TOLERANCE_PPM, PopulationPoint, PriorityWeights,
     TargetStopConfig, derive_seeds, measure_seeds_fast, metrics_hit_ppm, metrics_rtp_ppm,
 };
 pub use genome::{
     CompactGenome, FreeSpinsRuleBounds, FreeSpinsRuleGenome, GeneSpace, GeneSupport, GeneticEdits,
-    GridCoinWeightBounds, GridCoinWeightEdit, GridCollectWeightsSpec, RuleAwardBounds,
-    RuleAwardEdit, RuleAwardKey, StripArrangementBounds, StripArrangementEdit, SupportBlockReason,
-    U32Bounds, WeightBounds, WeightEdit, WeightGeneSpec,
+    GridCoinWeightBounds, GridCoinWeightEdit, GridCollectWeightsSpec, ModeInheritanceFlags,
+    RuleAwardBounds, RuleAwardEdit, RuleAwardKey, StripArrangementBounds, StripArrangementEdit,
+    SupportBlockReason, U32Bounds, WeightBounds, WeightEdit, WeightGeneSpec,
 };
 pub use parameters::{
     AwardBounds, AwardEdit, AwardKey, CountBounds, CountEdit, CountLock, Edits, StopLock,

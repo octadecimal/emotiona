@@ -1,6 +1,6 @@
 import { webcrypto } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { resolveLines } from "../round-contract/resolution";
+import { resolveLines, resolveLinesMath } from "../round-contract/resolution";
 import { createStudioDraft } from "./draft";
 import { fitIdentity, resolveGeneticCandidate } from "./fit-candidate";
 import { fitPresets } from "./fit-ranking";
@@ -13,7 +13,9 @@ import {
   fitGeneticSettings,
   geneticBlockReason,
   geneticGeneSupport,
+  geneticGeneSupportForResolved,
   geneticPresets,
+  gridEffectsUsesRefill,
   scopeCanChangeHitRate,
 } from "./fit-settings";
 import { fitHit, fitRtp } from "./fit-ranking";
@@ -1348,4 +1350,467 @@ it("computes scope- and priority-aware default Until target tolerances and valid
   );
   expect(report.stopReason).toBe("target-reached");
   expect(report.ranked[0]?.holdoutMetrics?.rounds).toBe(256_000);
+});
+
+it("recognizes v8 gene support, omits gridRefillWeights when repeat is none without mystery/refill, and serializes inheritedFromBase", async () => {
+  const classicRules = {
+    between: "sum",
+    stack: "highest",
+    rules: [
+      {
+        id: "lines",
+        kind: "line",
+        direction: "left-to-right",
+        minimum: 3,
+        priority: 10,
+        exclusive: false,
+        overlap: true,
+        within: "highest-per-path",
+        symbols: [],
+        awards: [],
+      },
+    ],
+    wilds: [],
+    multipliers: [],
+  };
+
+  // 1. v8 Pocket Free Spins (independent base + independent additive feature)
+  const pocketV8 = resolveLinesMath(
+    JSON.stringify({
+      version: 1,
+      evaluatorVersion: 8,
+      streamVersion: 1,
+      id: "pocket-v8",
+      modeId: "base",
+      dimensions: { reels: 5, rows: 3 },
+      winRules: classicRules,
+      modes: [
+        {
+          id: "base",
+          symbols: ["A", "B", "S"],
+          independentWeights: [
+            ["A", 2],
+            ["B", 4],
+            ["S", 2],
+          ],
+          lines: [{ id: "middle", rows: [1, 1, 1, 1, 1] }],
+          awards: [
+            { symbolId: "A", count: 3, amount: ["2"], quantize: "exact" },
+            { symbolId: "B", count: 3, amount: ["1"], quantize: "exact" },
+          ],
+        },
+        {
+          id: "free-spins",
+          parent: "base",
+          independentWeights: [
+            ["A", 4],
+            ["B", 2],
+            ["S", 2],
+          ],
+        },
+      ],
+      features: [
+        {
+          modeId: "free-spins",
+          priority: 10,
+          trigger: {
+            symbolId: "S",
+            from: ["base"],
+            entryThreshold: 4,
+            timing: "initial",
+          },
+          behavior: {
+            kind: "additive",
+            initialSpins: 5,
+            retriggerThreshold: 5,
+            retriggerSpins: 3,
+            multiplier: {
+              initial: 2,
+              increment: 0,
+              stepOn: "spin",
+              resetPerSpin: false,
+              multiplyCoins: false,
+            },
+          },
+        },
+      ],
+    }),
+  );
+  expect(geneticGeneSupportForResolved(pocketV8)).toMatchObject({
+    awards: true,
+    reelCounts: false,
+    baseWeights: true,
+    featureWeights: true,
+    stripArrangement: false,
+    ruleAwards: false,
+    gridRefillWeights: false,
+    gridCollectWeights: false,
+    freeSpinsRules: true,
+  });
+
+  // 2. v8 Grid Effects with repeat: "none" and NO mystery/refill strictly omits gridRefillWeights
+  const repeatNoneCollect = resolveLinesMath(
+    JSON.stringify({
+      version: 1,
+      evaluatorVersion: 8,
+      streamVersion: 1,
+      id: "none-collect-v8",
+      modeId: "base",
+      dimensions: { reels: 5, rows: 3 },
+      winRules: classicRules,
+      gridEffects: {
+        repeat: "none",
+        limit: 0,
+        actions: [
+          {
+            id: "coin",
+            kind: "collect",
+            select: { kind: "symbol", id: "C" },
+            values: [
+              ["2000000", 1],
+              ["5000000", 3],
+            ],
+          },
+        ],
+      },
+      modes: [
+        {
+          id: "base",
+          symbols: ["A", "B", "C"],
+          strips: [
+            ["A", "B", "C"],
+            ["B", "A", "C"],
+            ["C", "A", "B"],
+            ["A", "C", "B"],
+            ["B", "C", "A"],
+          ],
+          lines: [{ id: "middle", rows: [1, 1, 1, 1, 1] }],
+          awards: [
+            { symbolId: "A", count: 3, amount: ["1"], quantize: "exact" },
+          ],
+        },
+      ],
+    }),
+  );
+  expect(geneticGeneSupportForResolved(repeatNoneCollect)).toMatchObject({
+    awards: true,
+    reelCounts: true,
+    stripArrangement: true,
+    gridRefillWeights: false,
+    gridCollectWeights: true,
+    freeSpinsRules: false,
+  });
+  expect(
+    gridEffectsUsesRefill({
+      repeat: "none",
+      refill: [["A", 1]],
+      actions: [{ kind: "hold" }],
+    }),
+  ).toBe(false);
+  expect(
+    gridEffectsUsesRefill({
+      repeat: "none",
+      refill: [["A", 1]],
+      actions: [{ kind: "mystery" }],
+    }),
+  ).toBe(true);
+
+  // 3. v8 Hold & Spin (Reset feature only -> freeSpinsRules: false, featureWeights: false)
+  const holdSpinV8 = resolveLinesMath(
+    JSON.stringify({
+      version: 1,
+      evaluatorVersion: 8,
+      streamVersion: 1,
+      id: "hold-spin-v8",
+      modeId: "base",
+      dimensions: { reels: 5, rows: 3 },
+      winRules: classicRules,
+      modes: [
+        {
+          id: "base",
+          symbols: ["A", "B", "C"],
+          strips: [
+            ["A", "B", "C"],
+            ["B", "A", "C"],
+            ["C", "A", "B"],
+            ["A", "C", "B"],
+            ["B", "C", "A"],
+          ],
+          lines: [{ id: "middle", rows: [1, 1, 1, 1, 1] }],
+          awards: [
+            { symbolId: "A", count: 3, amount: ["1"], quantize: "exact" },
+          ],
+        },
+        {
+          id: "hold-spin",
+          parent: "base",
+          independentWeights: [
+            ["A", 4],
+            ["B", 4],
+            ["C", 2],
+          ],
+          gridEffects: {
+            repeat: "none",
+            limit: 0,
+            actions: [
+              {
+                id: "lock-c",
+                kind: "lock",
+                select: { kind: "symbol", id: "C" },
+                values: [["1000000", 1]],
+                scope: "feature",
+              },
+            ],
+          },
+        },
+      ],
+      features: [
+        {
+          modeId: "hold-spin",
+          priority: 10,
+          trigger: {
+            symbolId: "C",
+            from: ["base"],
+            entryThreshold: 3,
+            timing: "initial",
+          },
+          behavior: {
+            kind: "reset",
+            initialSpins: 3,
+            carryTriggerHolds: true,
+            multiplier: {
+              initial: 1,
+              increment: 0,
+              stepOn: "spin",
+              resetPerSpin: false,
+              multiplyCoins: false,
+            },
+          },
+        },
+      ],
+    }),
+  );
+  expect(geneticGeneSupportForResolved(holdSpinV8)).toMatchObject({
+    awards: true,
+    reelCounts: true,
+    baseWeights: false,
+    featureWeights: false,
+    stripArrangement: true,
+    freeSpinsRules: false,
+  });
+
+  // 4. fitGeneticSettings serializes inheritedFromBase cleanly (both derived and explicit)
+  const orchard = decodeLinesDraft(orchardFreeSpins);
+  const derivedSettings = fitGeneticSettings(
+    orchard,
+    defaultGeneticScope(orchard),
+    geneticPresets.quick,
+    fitPresets.rtp.weights,
+    Array<number>(32).fill(7),
+  );
+  expect(derivedSettings.inheritedFromBase).toEqual({
+    "free-spins": {
+      source: false,
+      awards: true,
+      lines: true,
+      winRules: true,
+      gridEffects: true,
+    },
+  });
+
+  const explicitSettings = fitGeneticSettings(
+    orchard,
+    defaultGeneticScope(orchard),
+    geneticPresets.quick,
+    fitPresets.rtp.weights,
+    Array<number>(32).fill(7),
+    {
+      inheritedFromBase: {
+        "free-spins": {
+          source: false,
+          awards: false,
+          lines: true,
+          winRules: true,
+          gridEffects: false,
+        },
+      },
+    },
+  );
+  expect(explicitSettings.inheritedFromBase).toEqual({
+    "free-spins": {
+      source: false,
+      awards: false,
+      lines: true,
+      winRules: true,
+      gridEffects: false,
+    },
+  });
+
+  // 5. decodeGeneticReport accepts v8 ranges (initialSpins <= 16_384, 6-reel counts, count <= 64 ruleAwards)
+  const identity = await fitIdentity(orchard);
+  const v8Decoded = decodeGeneticReport(
+    {
+      version: 2,
+      driver: "lines-optimizer-v2",
+      snapshotHash: identity.mathHash,
+      targetHash: identity.targetHash,
+      method: "sampled",
+      support: {
+        awards: true,
+        reelCounts: true,
+        baseWeights: false,
+        featureWeights: true,
+        stripArrangement: true,
+        ruleAwards: true,
+        freeSpinsRules: true,
+      },
+      trainingRounds: 256,
+      holdoutRounds: 8_192,
+      totalGenerations: 16,
+      generationsCompleted: 16,
+      populationSize: 16,
+      eligibleEdits: 24,
+      priority: fitPresets.rtp.weights,
+      totalEvaluated: 256,
+      uniqueEvaluated: 200,
+      holdoutVerified: true,
+      stopReason: "iteration-limit",
+      baselineMetrics: {
+        rounds: 8_192,
+        hits: 2_500,
+        totalUnits: String(8_192 * 940_000),
+        distinctPayouts: 12,
+      },
+      ranked: [
+        {
+          snapshotHash: "c".repeat(64),
+          genome: {
+            awards: [],
+            reelCounts: [
+              [2, 2],
+              [2, 2],
+              [2, 2],
+              [2, 2],
+              [2, 2],
+              [2, 2],
+            ],
+            baseWeights: [],
+            featureWeights: [],
+            stripArrangements: [],
+            ruleAwards: ["1000000"],
+            freeSpinsRules: { initialSpins: 16_384, retriggerSpins: 8_192 },
+          },
+          edits: {
+            awards: [{ symbolId: "bell", count: 6, amount: "4000000" }],
+            counts: [{ reel: 5, symbolId: "bell", count: 2 }],
+            baseWeights: [],
+            featureWeights: [],
+            stripArrangements: [
+              { reel: 5, patch: { length: 8, stops: [[0, "bell"]] } },
+            ],
+            ruleAwards: [{ ruleId: "cluster", count: 24, amount: "5000000" }],
+            freeSpinsRules: { initialSpins: 16_384, retriggerSpins: 8_192 },
+          },
+          editCount: 4,
+          firstGeneration: 2,
+          origin: "mutation",
+          trainingMetrics: {
+            rounds: 256,
+            hits: 80,
+            totalUnits: String(256 * 960_000),
+            distinctPayouts: 12,
+          },
+          holdoutMetrics: {
+            rounds: 8_192,
+            hits: 2_600,
+            totalUnits: String(8_192 * 960_000),
+            distinctPayouts: 14,
+          },
+          trainingLoss: { numerator: "1", denominator: "50" },
+          holdoutLoss: { numerator: "1", denominator: "60" },
+        },
+      ],
+      rejections: {},
+      generations: [],
+    },
+    {
+      mathHash: identity.mathHash,
+      targetHash: identity.targetHash,
+      settings: derivedSettings,
+      expectedPolicyKind: null,
+    },
+    { cursor: 18, seedCount: 18, failure: null },
+  );
+  expect(v8Decoded.ranked[0]?.edits.freeSpinsRules?.initialSpins).toBe(16_384);
+  expect(v8Decoded.ranked[0]?.edits.counts[0]?.reel).toBe(5);
+  expect(v8Decoded.ranked[0]?.edits.ruleAwards?.[0]?.count).toBe(24);
+
+  // 6. Byte-for-byte Rust snapshot_for(&genome) <-> Studio resolveLines mathHash parity
+  //    when an evolved v8 featureWeights override matches base and gets canonically elided.
+  const evolvedPocketV8 = JSON.stringify({
+    version: 1,
+    evaluatorVersion: 8,
+    streamVersion: 1,
+    id: "pocket-free-spins-v8",
+    modeId: "base",
+    dimensions: { reels: 5, rows: 3 },
+    winRules: classicRules,
+    modes: [
+      {
+        id: "base",
+        symbols: ["A", "B", "S"],
+        independentWeights: [
+          ["A", 2],
+          ["B", 4],
+          ["S", 2],
+        ],
+        lines: [{ id: "middle", rows: [1, 1, 1, 1, 1] }],
+        awards: [
+          { symbolId: "A", count: 3, amount: ["3"], quantize: "exact" },
+          { symbolId: "A", count: 4, amount: ["4"], quantize: "exact" },
+          { symbolId: "A", count: 5, amount: ["8"], quantize: "exact" },
+          { symbolId: "B", count: 3, amount: ["1"], quantize: "exact" },
+          { symbolId: "B", count: 5, amount: ["3"], quantize: "exact" },
+        ],
+      },
+      {
+        id: "free-spins",
+        parent: "base",
+        independentWeights: [
+          ["A", 2],
+          ["B", 4],
+          ["S", 2],
+        ],
+      },
+    ],
+    features: [
+      {
+        modeId: "free-spins",
+        priority: 10,
+        trigger: {
+          symbolId: "S",
+          from: ["base"],
+          entryThreshold: 4,
+          timing: "initial",
+        },
+        behavior: {
+          kind: "additive",
+          initialSpins: 5,
+          retriggerThreshold: 5,
+          retriggerSpins: 3,
+          multiplier: {
+            initial: 2,
+            increment: 0,
+            stepOn: "spin",
+            resetPerSpin: false,
+            multiplyCoins: false,
+          },
+        },
+      },
+    ],
+  });
+  const resolvedEvolvedV8 = await resolveLines(evolvedPocketV8);
+  expect(resolvedEvolvedV8.mathHash).toBe(
+    "7142734bba3799eb73ecd842661b6640f0148f05eee64872ace3610d8fe811ca",
+  );
 });

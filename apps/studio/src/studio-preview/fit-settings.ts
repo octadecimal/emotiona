@@ -1,4 +1,5 @@
 import { awardUnits } from "../round-contract/resolution-exact";
+import type { resolveLinesMath } from "../round-contract/resolution";
 import type { AllocationFraction } from "../targets/allocation-fraction";
 import { buildAllocationLedger } from "../targets/lines-allocation";
 import { mixHitRate } from "../targets/live-mix";
@@ -395,6 +396,37 @@ export function defaultTargetStopFor(
   };
 }
 
+export interface ModeInheritanceFlags {
+  readonly source?: boolean;
+  readonly awards?: boolean;
+  readonly lines?: boolean;
+  readonly winRules?: boolean;
+  readonly gridEffects?: boolean;
+}
+
+export function gridEffectsUsesRefill(
+  gridEffects:
+    | {
+        readonly repeat: string;
+        readonly refill?: readonly (readonly [string, number])[];
+        readonly actions: readonly { readonly kind: string }[];
+      }
+    | undefined
+    | null,
+): boolean {
+  if (!gridEffects) return false;
+  const needsRefill =
+    gridEffects.repeat !== "none" ||
+    gridEffects.actions.some(
+      (action) => action.kind === "mystery" || action.kind === "refill",
+    );
+  return (
+    needsRefill &&
+    gridEffects.refill !== undefined &&
+    gridEffects.refill.length > 0
+  );
+}
+
 export interface GeneticGeneSupport {
   readonly awards: boolean;
   readonly reelCounts: boolean;
@@ -421,7 +453,7 @@ export function geneticGeneSupport(draft: LinesDraft): GeneticGeneSupport {
       (rule) => rule.kind !== "line" && rule.awards.length > 0,
     ),
   );
-  const hasGridEffects = draft.gridEffects !== undefined;
+  const hasGridRefill = gridEffectsUsesRefill(draft.gridEffects);
   const hasGridCollect = Boolean(
     draft.gridEffects?.actions.some(
       (action) =>
@@ -437,9 +469,110 @@ export function geneticGeneSupport(draft: LinesDraft): GeneticGeneSupport {
     featureWeights: hasFeatureWeights,
     stripArrangement: !isIndependent,
     ruleAwards: hasRuleAwards,
-    gridRefillWeights: hasGridEffects,
+    gridRefillWeights: hasGridRefill,
     gridCollectWeights: hasGridCollect,
     freeSpinsRules: draft.freeSpins !== undefined,
+    winRulesNonLineDisclosure: false,
+    gridEffectsDisclosure: false,
+  };
+}
+
+function legacyFeatureHasIndependentWeights(canonicalMath: string): boolean {
+  let parsed: unknown = JSON.parse(canonicalMath);
+  if (
+    Array.isArray(parsed) &&
+    parsed[0] === "emotiona-maximum-return-math" &&
+    parsed.length === 3
+  ) {
+    parsed = parsed[1];
+  }
+  if (
+    Array.isArray(parsed) &&
+    parsed[0] === "emotiona-free-spins-math" &&
+    Array.isArray(parsed[3])
+  ) {
+    const source: unknown = parsed[3][7];
+    return (
+      typeof source === "object" &&
+      source !== null &&
+      !Array.isArray(source) &&
+      "independentWeights" in source
+    );
+  }
+  return false;
+}
+
+export function geneticGeneSupportForResolved(
+  resolved: ReturnType<typeof resolveLinesMath>,
+): GeneticGeneSupport {
+  if (resolved.composed) {
+    const { base, featureModes, features } = resolved.composed;
+    const isIndependent = base.independentWeights !== undefined;
+    const firstAdditive = features.find(
+      (feat) => feat.behavior.kind === "additive",
+    );
+    const firstAdditiveMode = firstAdditive
+      ? featureModes.find((mode) => mode.modeId === firstAdditive.modeId)
+      : undefined;
+    const hasLineRule = base.winRules.rules.some(
+      (rule) => rule.kind === "line",
+    );
+    const hasRuleAwards = base.winRules.rules.some(
+      (rule) => rule.kind !== "line" && rule.awards.length > 0,
+    );
+    const hasGridRefill = gridEffectsUsesRefill(base.gridEffects);
+    const hasGridCollect = Boolean(
+      base.gridEffects?.actions.some(
+        (action) =>
+          action.kind === "collect" &&
+          action.values !== undefined &&
+          action.values.length > 0,
+      ),
+    );
+    return {
+      awards: base.awards.length > 0 && hasLineRule,
+      reelCounts: !isIndependent,
+      baseWeights: isIndependent,
+      featureWeights: firstAdditiveMode?.independentWeights !== undefined,
+      stripArrangement: !isIndependent,
+      ruleAwards: hasRuleAwards,
+      gridRefillWeights: hasGridRefill,
+      gridCollectWeights: hasGridCollect,
+      freeSpinsRules: firstAdditive !== undefined,
+      winRulesNonLineDisclosure: false,
+      gridEffectsDisclosure: false,
+    };
+  }
+  const isIndependent = resolved.definition.independentWeights !== undefined;
+  const hasLineRule =
+    resolved.winRules === undefined ||
+    resolved.winRules.rules.some((rule) => rule.kind === "line");
+  const hasRuleAwards = Boolean(
+    resolved.winRules?.rules.some(
+      (rule) => rule.kind !== "line" && rule.awards.length > 0,
+    ),
+  );
+  const hasGridRefill = gridEffectsUsesRefill(resolved.gridEffects);
+  const hasGridCollect = Boolean(
+    resolved.gridEffects?.actions.some(
+      (action) =>
+        action.kind === "collect" &&
+        action.values !== undefined &&
+        action.values.length > 0,
+    ),
+  );
+  return {
+    awards: resolved.definition.awards.length > 0 && hasLineRule,
+    reelCounts: !isIndependent,
+    baseWeights: isIndependent,
+    featureWeights:
+      resolved.freeSpins !== undefined &&
+      legacyFeatureHasIndependentWeights(resolved.canonicalMath),
+    stripArrangement: !isIndependent,
+    ruleAwards: hasRuleAwards,
+    gridRefillWeights: hasGridRefill,
+    gridCollectWeights: hasGridCollect,
+    freeSpinsRules: resolved.freeSpins !== undefined,
     winRulesNonLineDisclosure: false,
     gridEffectsDisclosure: false,
   };
@@ -563,6 +696,7 @@ function buildRuleAwardBounds(draft: LinesDraft, cap: bigint) {
 }
 
 function buildGridRefillWeightsSpec(draft: LinesDraft) {
+  if (!gridEffectsUsesRefill(draft.gridEffects)) return undefined;
   const refill = draft.gridEffects?.refill;
   if (!refill || refill.length === 0) return undefined;
   const baseline = [...refill]
@@ -675,6 +809,9 @@ export function fitGeneticSettings(
   config: GeneticConfigInput,
   priority: FitWeights,
   sampleSeed: number[],
+  options?: {
+    readonly inheritedFromBase?: Readonly<Record<string, ModeInheritanceFlags>>;
+  },
 ) {
   const support = geneticGeneSupport(draft);
   if (support.blockedReason) throw new Error(support.blockedReason);
@@ -833,6 +970,23 @@ export function fitGeneticSettings(
     );
   }
 
+  const inheritedFromBase:
+    Readonly<Record<string, ModeInheritanceFlags>> | undefined =
+    options?.inheritedFromBase &&
+    Object.keys(options.inheritedFromBase).length > 0
+      ? options.inheritedFromBase
+      : draft.freeSpins
+        ? {
+            [draft.freeSpins.modeId]: {
+              source: draft.featureWeights === undefined,
+              awards: true,
+              lines: true,
+              winRules: true,
+              gridEffects: true,
+            },
+          }
+        : undefined;
+
   return {
     config: {
       preset: config.preset,
@@ -884,6 +1038,7 @@ export function fitGeneticSettings(
     ...(draft.freeSpins && {
       mirrorFeatureSource: draft.featureWeights === undefined,
     }),
+    ...(inheritedFromBase && { inheritedFromBase }),
     constraints: {
       requiredPayouts,
     },

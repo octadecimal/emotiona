@@ -1,6 +1,8 @@
 mod composed;
 mod exact;
 
+pub(crate) use composed::encode_composed_math;
+
 use crate::{Amount, Award, Definition, Line, Snapshot, require};
 use crate::{
     composed::{
