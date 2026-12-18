@@ -1,0 +1,1846 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Emotiona · Studio Genetic Optimization · Slice 3 Specification (Zero-Scroll Evolution Cockpit)</title>
+<style>
+*{box-sizing:border-box}
+:root{
+  --bg:#0b0f16;
+  --raised:#111620;
+  --surface:#131923;
+  --input:#0c111a;
+  --hover:#283747;
+  --border:#2a3545;
+  --control:#364557;
+  --text:#f1f5fc;
+  --secondary:#bcc7d8;
+  --muted:#a5b6cc;
+  --dim:#7d8aa0;
+  --accent:#68e5ca;
+  --accent-soft:#203b3d;
+  --ink:#092622;
+  --warning:#ffbd75;
+  --warning-soft:#2e2418;
+  --rose:#ff869f;
+  --rose-soft:#351926;
+  --violet:#b79cf9;
+  --violet-soft:#261f3d;
+  --cyan:#60d3ee;
+  --cyan-soft:#152c38;
+  --sky:#77c5fa;
+  /* Matches apps/studio/src/studio-preview/shell.css:24 exactly */
+  --gutter:max(22px,calc((100% - 1160px)/2));
+}
+html,body{
+  margin:0;
+  background:var(--bg);
+  color:var(--text);
+  color-scheme:dark;
+  font:13px/1.4 var(--font-sans, "Inter Variable", Inter, system-ui, -apple-system, "Segoe UI", sans-serif);
+  font-variant-numeric:tabular-nums;
+}
+button,input,select{font:inherit;color:inherit}
+button{
+  cursor:pointer;
+  border:0;
+  border-radius:7px;
+  background:transparent;
+  padding:6px 10px;
+  font-size:12px;
+  font-weight:550;
+  line-height:1.2;
+  transition:background-color 120ms ease,border-color 120ms ease,color 120ms ease,box-shadow 140ms ease;
+}
+button:hover:not(:disabled){background:var(--hover);color:#fff}
+button:focus-visible,input:focus-visible,select:focus-visible,[tabindex="0"]:focus-visible{
+  outline:2px solid var(--accent);outline-offset:2px;
+}
+button:disabled{opacity:.42;cursor:default;background:transparent}
+.primary{background:var(--accent);color:var(--ink);font-weight:650}
+.primary:hover:not(:disabled){background:#9cf5e1;color:var(--ink)}
+.soft{background:var(--accent-soft);color:var(--accent)}
+.soft:hover:not(:disabled){background:#284c4f;color:#9cf5e1}
+.outline{border:1px solid var(--control)}
+.outline:hover:not(:disabled){border-color:#4f6580}
+.danger-outline{border:1px solid #6b3847;color:var(--rose)}
+.danger-outline:hover:not(:disabled){background:var(--rose-soft);border-color:var(--rose);color:#ffb3c3}
+.warn-pill{background:var(--warning-soft);border:1px solid #6b5233;color:var(--warning)}
+.muted{color:var(--muted)}
+.dim{color:var(--dim)}
+.green{color:var(--accent)}
+.gold{color:var(--warning)}
+.violet{color:var(--violet)}
+.cyan{color:var(--cyan)}
+.rose{color:var(--rose)}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* Study harness bar (mockup review chrome — excluded from real StudioShell height) */
+#study{
+  display:flex;align-items:center;gap:6px;flex-wrap:wrap;
+  padding:6px 14px;background:#080c12;border-bottom:1px solid #1e2836;
+  font-size:11px;color:var(--muted);
+}
+#study b{color:var(--text);margin-right:auto;letter-spacing:-.2px}
+#study .seg{display:inline-flex;gap:2px;padding:2px;background:#101722;border:1px solid #243244;border-radius:7px;flex-wrap:wrap}
+#study .seg button{padding:4px 7px;font-size:11px;border-radius:5px;color:var(--muted)}
+#study .seg button.on{background:var(--accent-soft);color:var(--accent)}
+
+.viewport-stage{display:flex;justify-content:center;background:#06090f;min-height:0}
+.viewport-stage.framed{padding:14px}
+.shell{position:relative;width:100%;background:var(--bg);min-width:0}
+.viewport-stage.framed .shell{
+  border:1px solid #253244;border-radius:12px;overflow:hidden;
+  box-shadow:0 24px 60px rgba(0,0,0,.55);
+}
+
+/* Studio 1.x Shell Chrome (illustrative of StudioShell; real shell keeps components) */
+.top-chrome{background:var(--raised);border-bottom:1px solid var(--border)}
+.hdr{display:flex;align-items:center;gap:8px;padding:8px var(--gutter) 0}
+.brand{display:flex;align-items:center;gap:8px;font-size:15.5px;font-weight:700;letter-spacing:-.5px}
+.brand svg{width:24px;height:24px;flex:none}
+.game-name{
+  margin-left:4px;padding-left:12px;border-left:1px solid var(--border);
+  font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.spacer{flex:1}
+.hdr-group{display:flex;align-items:center;gap:3px}
+.hdr-group.sep{padding-left:8px;border-left:1px solid var(--border)}
+.hdr-group button{padding:5px 8px;font-size:12px;color:var(--muted)}
+.hdr-group button.on{background:var(--accent-soft);color:var(--accent)}
+.hdr-icon{width:28px;height:28px;padding:0;display:inline-grid;place-items:center}
+.draft-btn{display:inline-flex;align-items:center;gap:6px;color:var(--text)!important}
+.dot{width:7px;height:7px;border-radius:99px;background:var(--accent);display:inline-block}
+.stages{
+  display:flex;gap:2px;margin-top:6px;padding:0 var(--gutter);
+  border-top:1px solid var(--border);background:var(--raised);
+}
+.stages button{
+  border-radius:0;padding:7px 14px;border-bottom:2px solid transparent;
+  color:var(--muted);font-size:12.5px;
+}
+.stages button.on{border-bottom-color:var(--accent);color:var(--accent)}
+
+/* Compact Optimize Hero (60px desktop budget; omits 3rd-line SelectedRun) */
+.hero{
+  position:relative;isolation:isolate;overflow:hidden;
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  min-height:60px;padding:10px var(--gutter);
+  background:linear-gradient(90deg,#121d2a 0%,#132231 60%,#121c29 100%);
+  border-bottom:1px solid #1d2a3a;
+}
+.hero svg.art{
+  position:absolute;top:0;right:0;z-index:-1;width:58%;height:100%;pointer-events:none;
+  mask-image:linear-gradient(90deg,transparent,#000 45%);
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 45%);
+}
+.hero-title{display:flex;align-items:baseline;gap:10px;min-width:0}
+.hero h1{margin:0;font-size:20px;font-weight:700;letter-spacing:-.75px;line-height:1.15}
+.hero-sub{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hero-meta{display:flex;align-items:center;gap:6px;flex:none}
+.hero-chip{
+  display:inline-flex;align-items:center;gap:5px;
+  padding:4px 9px;border-radius:99px;
+  background:#0c1623d9;border:1px solid #2b3d53;
+  color:var(--secondary);font-size:11px;font-weight:550;white-space:nowrap;
+}
+.hero-chip b{color:var(--text)}
+.hero-chip .chip-dot{width:6px;height:6px;border-radius:99px;background:var(--warning)}
+
+/* Main Zero-Scroll Cockpit Grid */
+.work{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) 300px;
+  gap:14px;
+  padding:10px var(--gutter) 10px;
+  align-items:stretch;
+}
+.main-col{display:grid;gap:8px;min-width:0;align-content:start}
+.card{
+  background:var(--surface);
+  border:1px solid var(--border);
+  border-radius:10px;
+  min-width:0;
+}
+
+/* 1. Unified Single-Row Command Strip */
+.cmdbar{
+  position:relative;overflow:hidden;
+  display:flex;flex-direction:column;
+  background:linear-gradient(180deg,#16202e,#121924);
+  border:1px solid #2c3b4f;border-radius:10px;
+}
+.cmd-main{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  min-height:42px;padding:5px 10px 7px;
+}
+.cmd-left{display:flex;align-items:center;gap:7px;min-width:0;flex-wrap:nowrap;overflow:hidden}
+.beacon{
+  width:8px;height:8px;border-radius:99px;flex:none;
+  background:var(--accent);box-shadow:0 0 10px var(--accent);
+}
+.beacon.idle{background:#647892;box-shadow:none}
+.beacon.warn{background:var(--warning);box-shadow:0 0 10px var(--warning)}
+.beacon.err{background:var(--rose);box-shadow:0 0 10px var(--rose)}
+.beacon.live{animation:pulse 1.25s ease-in-out infinite}
+@keyframes pulse{0%,100%{transform:scale(1);opacity:1}50%{transform:scale(1.38);opacity:.55}}
+.cmd-phase{font-size:12.5px;font-weight:700;color:var(--text);white-space:nowrap}
+.cmd-cursor{font-size:11.5px;color:var(--secondary);white-space:nowrap}
+.cmd-cursor strong{color:var(--text);font-weight:700}
+.cmd-pill{
+  display:inline-flex;align-items:center;gap:4px;flex:none;
+  padding:2px 6px;border-radius:5px;
+  background:#0d1623;border:1px solid #263549;
+  font-size:10.5px;color:var(--muted);white-space:nowrap;
+}
+.cmd-pill b{color:var(--accent);font-weight:650}
+.cmd-pill.ga{border-color:#264c4a;background:#10252a;color:#93efe0}
+.cmd-pill.bfs{border-color:#3b4963;background:#161e2e;color:#b8c7e0}
+.cmd-pill.holdout{border-color:#68502e;background:#261e14;color:#ffd099}
+.cmd-right{display:flex;align-items:center;gap:5px;flex:none}
+.vcr{
+  display:inline-flex;align-items:center;gap:2px;
+  padding:2px;border-radius:8px;
+  background:#0b121e;border:1px solid #253447;
+}
+.vcr button{padding:3px 6px;font-size:11.5px;border-radius:6px;min-height:26px}
+.vcr .play-btn{min-width:58px}
+.vcr .spd-btn{min-width:34px;color:var(--secondary)}
+.vcr .bell-btn.on{background:var(--accent-soft);color:var(--accent)}
+.cmd-subrow{
+  display:none;align-items:center;justify-content:space-between;gap:8px;
+  padding:5px 10px 7px;border-top:1px solid #243347;
+  background:#141b28;font-size:11px;color:var(--secondary);
+}
+.cmd-subrow.show{display:flex}
+.cmd-subrow.is-warn{background:#231b13;border-top-color:#574228;color:#ffd4a3}
+.cmd-subrow.is-err{background:#29151f;border-top-color:#622c40;color:#ffb4c4}
+.cmd-progress{position:absolute;left:0;right:0;bottom:0;height:2.5px;background:#1d293a}
+.cmd-progress i{
+  display:block;height:100%;width:0%;
+  background:linear-gradient(90deg,#3ec6b1,#68e5ca,#a3ffec);
+  box-shadow:0 0 10px #68e5ca88;
+  transition:width 90ms linear;
+}
+.cmd-progress.holdout i{background:linear-gradient(90deg,#68e5ca,#ffbd75)}
+
+/* 2. Evolution Hero Row (258px desktop) */
+.evo-row{
+  display:grid;
+  grid-template-columns:1.12fr 1fr;
+  gap:8px;
+  min-width:0;
+}
+.panel-card{
+  padding:9px 11px 8px;
+  display:flex;flex-direction:column;
+  background:radial-gradient(ellipse at 50% 0%,#172436,transparent 62%),var(--surface);
+}
+.panel-head{
+  display:flex;align-items:center;justify-content:space-between;gap:6px;
+  margin-bottom:6px;flex-wrap:nowrap;min-width:0;
+}
+.panel-head h2{
+  margin:0;font-size:13px;font-weight:700;letter-spacing:-.2px;
+  display:flex;align-items:baseline;gap:6px;white-space:nowrap;min-width:0;
+}
+.panel-head small{font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.legend-row{display:flex;align-items:center;gap:7px;font-size:10.5px;color:var(--muted);flex:none}
+.lg{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.lg i{width:7px;height:7px;border-radius:99px;display:inline-block}
+
+/* 2A. 2D Population Swarm (and Lattice Trial Plane) */
+.swarm-wrap{
+  position:relative;flex:1;
+  min-height:196px;
+  border-radius:8px;
+  background:
+    radial-gradient(circle at 67% 41%,rgba(255,189,117,.08),transparent 36%),
+    radial-gradient(circle at 67% 41%,rgba(104,229,202,.05),transparent 58%),
+    #0b111c;
+  border:1px solid #223044;
+  overflow:hidden;
+}
+.swarm-svg{display:block;width:100%;height:196px}
+.swarm-tip{
+  position:absolute;top:7px;left:8px;right:8px;
+  display:flex;align-items:center;gap:6px;width:fit-content;max-width:calc(100% - 16px);
+  padding:3px 8px;border-radius:6px;
+  background:#0d1522eb;border:1px solid #2c3e54;
+  font-size:10.5px;color:var(--secondary);
+  backdrop-filter:blur(6px);
+  pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.swarm-tip b{color:var(--text)}
+.swarm-tip .tag{
+  padding:1px 5px;border-radius:4px;font-size:9.5px;font-weight:700;text-transform:uppercase;letter-spacing:.4px;flex:none;
+}
+.swarm-tip .tag.elite{background:var(--accent-soft);color:var(--accent)}
+.swarm-tip .tag.holdout{background:var(--warning-soft);color:var(--warning)}
+.swarm-tip .tag.cross{background:var(--cyan-soft);color:var(--cyan)}
+.swarm-tip .tag.mut{background:var(--violet-soft);color:var(--violet)}
+.swarm-tip .tag.base{background:#1b2636;color:var(--muted)}
+.swarm-dot{cursor:pointer;outline:none}
+.swarm-dot:focus-visible circle.hit-ring{stroke:#ffffff;stroke-width:2;stroke-opacity:1}
+
+/* 2B. Fitness Ribbon + 4 KPIs + Accessible Scrubber */
+.kpi-strip{
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;
+  margin-bottom:6px;
+}
+.kpi{
+  padding:5px 6px;border-radius:7px;
+  background:#0d1420;border:1px solid #223044;
+  min-width:0;
+}
+.kpi span{display:block;font-size:9px;color:var(--dim);text-transform:uppercase;letter-spacing:.45px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kpi strong{display:block;margin-top:1px;font-size:13px;font-weight:750;letter-spacing:-.3px;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kpi em{font-style:normal;font-size:9.5px;font-weight:600;margin-left:2px}
+.ribbon-wrap{
+  position:relative;
+  border-radius:8px;
+  background:#0b111c;border:1px solid #223044;
+  overflow:hidden;
+}
+.ribbon-svg{display:block;width:100%;height:112px}
+.metric-tabs{display:inline-flex;gap:2px;padding:2px;border-radius:6px;background:#0b111c;border:1px solid #243347;flex:none}
+.metric-tabs button{padding:2px 7px;font-size:10.5px;min-height:20px;border-radius:4px;color:var(--muted);white-space:nowrap}
+.metric-tabs button.on{background:var(--accent-soft);color:var(--accent)}
+
+/* Integrated Accessible Scrubber */
+.scrubber{
+  display:flex;align-items:center;gap:8px;
+  margin-top:7px;padding:4px 8px;
+  border-radius:7px;background:#0d1420;border:1px solid #213044;
+}
+.scrubber-label{font-size:10.5px;color:var(--muted);white-space:nowrap;min-width:54px}
+.scrubber-label b{color:var(--text)}
+.scrub-track{
+  position:relative;flex:1;height:18px;display:flex;align-items:center;
+}
+.scrub-rail{position:absolute;left:0;right:0;height:4px;border-radius:99px;background:#1f2c3f}
+.scrub-fill{position:absolute;left:0;height:4px;border-radius:99px;background:linear-gradient(90deg,#3ec6b1,#68e5ca)}
+.scrub-diamond{
+  position:absolute;top:50%;width:7px;height:7px;
+  transform:translate(-50%,-50%) rotate(45deg);
+  background:var(--warning);border:1px solid #0b111c;
+  box-shadow:0 0 6px #ffbd7588;pointer-events:none;
+}
+.scrub-input{position:relative;z-index:2;width:100%;margin:0;opacity:0;cursor:pointer;height:18px}
+.scrub-thumb{
+  position:absolute;top:50%;width:11px;height:11px;border-radius:99px;
+  transform:translate(-50%,-50%);
+  background:#fff;border:2px solid var(--accent);
+  box-shadow:0 0 8px #68e5caaa;pointer-events:none;
+}
+.scrub-track:has(.scrub-input:focus-visible) .scrub-thumb{
+  box-shadow:0 0 0 3px #0b111c,0 0 0 5px var(--accent);
+}
+
+/* 3. Bottom Bento Deck (204px desktop) */
+.bento-row{
+  display:grid;
+  grid-template-columns:1.12fr 1fr;
+  gap:8px;
+  min-width:0;
+}
+
+/* 3A. Live Champion Genome Strip */
+.genome-grid{
+  display:grid;
+  grid-template-columns:repeat(5,minmax(0,1fr));
+  gap:5px;
+  flex:1;
+}
+.gene{
+  position:relative;
+  display:flex;flex-direction:column;justify-content:space-between;
+  padding:5px 6px 5px;border-radius:7px;
+  background:#0d1420;border:1px solid #223044;
+  min-width:0;transition:border-color 180ms ease,box-shadow 180ms ease,background-color 180ms ease;
+}
+.gene.changed{border-color:#2b5756;background:#0e1b23}
+.gene.flash-c{border-color:var(--cyan);box-shadow:0 0 0 1px #60d3ee44,inset 0 0 12px #60d3ee1c}
+.gene.flash-m{border-color:var(--violet);box-shadow:0 0 0 1px #b79cf944,inset 0 0 12px #b79cf91c}
+.gene-top{display:flex;align-items:center;justify-content:space-between;gap:3px}
+.gene-kind{
+  font-size:8.5px;font-weight:750;letter-spacing:.45px;text-transform:uppercase;
+  padding:1px 4px;border-radius:3px;white-space:nowrap;
+}
+.gene-kind.aw{background:#152d30;color:var(--accent)}
+.gene-kind.rl{background:var(--cyan-soft);color:var(--cyan)}
+.gene-kind.wt{background:var(--violet-soft);color:var(--violet)}
+.gene-pip{font-size:9px;font-weight:750;line-height:1}
+.gene-name{
+  margin-top:3px;font-size:10.5px;font-weight:650;color:var(--secondary);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.gene-val{
+  margin-top:2px;font-size:11.5px;font-weight:750;color:var(--text);
+  display:flex;align-items:baseline;justify-content:space-between;gap:3px;white-space:nowrap;
+}
+.gene-val .delta{font-size:9.5px;font-weight:700}
+.gene-bar{height:3px;margin-top:4px;border-radius:99px;background:#1e2a3b;overflow:hidden}
+.gene-bar i{display:block;height:100%;border-radius:99px;background:var(--accent);transition:width 180ms ease}
+.gene.rl-gene .gene-bar i{background:var(--cyan)}
+.gene.wt-gene .gene-bar i{background:var(--violet)}
+.genome-foot{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  margin-top:6px;font-size:10px;color:var(--dim);
+}
+.genome-foot code{font-size:10px;color:var(--secondary);background:#0c131e;padding:1px 5px;border-radius:4px;border:1px solid #223044;white-space:nowrap}
+
+/* 3B. Holdout-Verified Top Champions Leaderboard */
+.champ-table{display:grid;gap:4px;flex:1;align-content:start}
+.champ-hdr,.champ-row{
+  display:grid;
+  grid-template-columns:1.22fr .5fr .72fr .62fr .44fr .9fr;
+  align-items:center;gap:5px;
+  padding:0 7px;
+}
+.champ-hdr{
+  font-size:9.5px;font-weight:650;color:var(--dim);text-transform:uppercase;letter-spacing:.45px;
+  padding-bottom:2px;
+}
+.champ-row{
+  min-height:28px;border-radius:7px;
+  background:#0d1420;border:1px solid #202d40;
+  font-size:11px;text-align:left;width:100%;padding:4px 7px;
+}
+.champ-row:hover{background:#142032;border-color:#344a65}
+.champ-row.sel{background:#13262d;border-color:var(--accent);box-shadow:0 0 0 1px #68e5ca33}
+.champ-row.base-row{background:#0b1019;border-style:dashed;border-color:#233144;color:var(--muted)}
+.rank-id{display:inline-flex;align-items:center;gap:5px;font-weight:650;color:var(--text);min-width:0;white-space:nowrap}
+.rank-badge{
+  width:18px;height:18px;border-radius:5px;flex:none;
+  display:inline-grid;place-items:center;
+  font-size:10px;font-weight:800;color:#081218;
+  background:var(--rc,var(--accent));
+}
+.loss-cell{display:flex;align-items:center;gap:4px;justify-content:flex-end}
+.mini-bar{width:30px;height:5px;border-radius:99px;background:#1c2838;overflow:hidden;display:flex}
+.mini-bar i{display:block;height:100%}
+.lb-foot{
+  display:flex;align-items:center;justify-content:space-between;gap:6px;
+  margin-top:4px;font-size:10px;color:var(--dim);
+}
+
+/* Right Rail Inspector (300px sticky, internal scroll only) */
+.rail{
+  display:flex;flex-direction:column;
+  background:var(--surface);border:1px solid var(--border);border-radius:10px;
+  overflow:hidden;
+  max-height:534px;
+}
+.rail-head{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:7px 12px;border-bottom:1px solid #223044;background:#111824;
+  flex:none;
+}
+.rail-head h2{margin:0;font-size:13px;font-weight:700}
+.rail-seg{
+  display:grid;grid-template-columns:1fr 1fr;gap:3px;
+  margin:7px 10px 0;padding:3px;border-radius:8px;
+  background:#0b111b;border:1px solid #223044;flex:none;
+}
+.rail-seg button{padding:4px 8px;font-size:11.5px;border-radius:6px;color:var(--muted)}
+.rail-seg button.on{background:var(--accent-soft);color:var(--accent);font-weight:650}
+.rail-body{
+  padding:8px 10px 10px;overflow-y:auto;flex:1;
+  display:grid;gap:7px;align-content:start;
+}
+.rail-sec{display:grid;gap:4px}
+.rail-sec h3{
+  margin:0;font-size:10px;font-weight:700;letter-spacing:.55px;
+  text-transform:uppercase;color:var(--dim);
+  display:flex;align-items:center;justify-content:space-between;
+}
+.strat-seg{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.strat-btn{
+  padding:5px 8px;border-radius:7px;border:1px solid #29384d;background:#0d1420;
+  font-size:11.5px;color:var(--secondary);text-align:center;
+}
+.strat-btn.on{border-color:var(--accent);background:#12292d;color:var(--accent);font-weight:650}
+.check-list{display:grid;gap:3px}
+.check-item{
+  display:flex;align-items:center;justify-content:space-between;gap:6px;
+  padding:4px 7px;border-radius:7px;
+  background:#0d1420;border:1px solid #213044;cursor:pointer;
+}
+.check-item:has(input:checked){border-color:#2e5558;background:#0f1d24}
+.check-item label{display:flex;align-items:center;gap:6px;font-size:11px;cursor:pointer;color:var(--text)}
+.check-item small{font-size:9.5px;color:var(--muted);white-space:nowrap}
+.inline-select-row{
+  display:grid;grid-template-columns:1fr 1fr;gap:5px;
+}
+.mini-field{display:grid;gap:2px}
+.mini-field span{font-size:9.5px;color:var(--dim)}
+.mini-field select{
+  width:100%;padding:4px 6px;border-radius:6px;
+  background:#0b121e;border:1px solid #2c3d53;font-size:11px;color:var(--text);
+}
+.preset-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.preset-card{
+  padding:5px 5px;border-radius:7px;border:1px solid #263549;background:#0d1420;
+  text-align:left;display:grid;gap:1px;
+}
+.preset-card b{font-size:11px;color:var(--text)}
+.preset-card small{font-size:9px;color:var(--dim)}
+.preset-card.on{border-color:var(--accent);background:#132a2d}
+.preset-card.on b{color:var(--accent)}
+.knobs-details{
+  border-radius:7px;border:1px solid #223044;background:#0c121d;padding:5px 8px;
+}
+.knobs-details summary{font-size:10.5px;color:var(--secondary);cursor:pointer;font-weight:600}
+.knobs-grid{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:6px}
+.knob{display:grid;gap:2px}
+.knob span{font-size:9.5px;color:var(--dim)}
+.knob input{
+  width:100%;padding:3px 6px;border-radius:5px;
+  background:#080d16;border:1px solid #2b3c52;font-size:11px;color:var(--text);
+}
+.prio-pills{display:grid;grid-template-columns:repeat(2,1fr);gap:4px}
+.prio-pills button{
+  padding:4px 6px;border-radius:6px;border:1px solid #263549;background:#0d1420;
+  font-size:10.5px;color:var(--secondary);text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.prio-pills button.on{border-color:var(--accent);background:#132a2d;color:var(--accent)}
+.prot-list{margin:6px 0 0;padding-left:14px;display:grid;gap:3px;font-size:10.5px;color:var(--muted)}
+
+/* Candidate Inspector diff */
+.cand-hero{
+  padding:8px 9px;border-radius:8px;
+  background:linear-gradient(180deg,#12282d,#0e1b23);border:1px solid #2c5f5d;
+  display:grid;gap:4px;
+}
+.cand-hero-top{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.cand-hero strong{font-size:12.5px;color:var(--text)}
+.hash-pill{font-size:9.5px;color:var(--accent);background:#0a191d;border:1px solid #254f4e;padding:2px 6px;border-radius:99px;white-space:nowrap}
+.cand-stats{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:3px}
+.cand-stat{background:#0b131e;border:1px solid #1e2e40;border-radius:6px;padding:4px 6px}
+.cand-stat span{display:block;font-size:9px;color:var(--dim)}
+.cand-stat b{font-size:11.5px;color:var(--text)}
+.cand-stat small{display:block;font-size:9px;color:var(--muted);margin-top:1px}
+.diff-list{display:grid;gap:3px}
+.diff-row{
+  display:flex;align-items:center;justify-content:space-between;gap:6px;
+  padding:4px 7px;border-radius:6px;background:#0c131e;border:1px solid #202e40;
+  font-size:10.5px;
+}
+.diff-row .dl{color:var(--secondary);display:flex;align-items:center;gap:5px}
+.diff-row .dr{font-weight:650;color:var(--text);white-space:nowrap}
+.loss-bars{display:grid;gap:4px}
+.lbar-row{display:grid;gap:2px;font-size:10px}
+.lbar-top{display:flex;justify-content:space-between;color:var(--secondary)}
+.lbar-track{height:4px;border-radius:99px;background:#1c2838;overflow:hidden}
+.lbar-track i{display:block;height:100%;border-radius:99px}
+
+/* Status Footer (32px) */
+.footer{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:7px var(--gutter);
+  border-top:1px solid var(--border);background:var(--raised);
+  font-size:11px;color:var(--dim);
+}
+.footer b{color:var(--secondary);font-weight:600}
+
+/* Phone inline launch, sheet & bottom bar (hidden on desktop) */
+.phone-launch,.phone-bar,.phone-sheet-backdrop{display:none}
+
+/* Taller 1440×900 comfort upgrade */
+.shell.tall .swarm-wrap,.shell.tall .swarm-svg{height:234px;min-height:234px}
+.shell.tall .ribbon-svg{height:144px}
+.shell.tall .rail{max-height:604px}
+.shell.tall .gene{padding:7px 7px 6px}
+
+/* Tablet layout (641–1099px) */
+.shell.tablet .work{grid-template-columns:minmax(0,1fr) 232px;gap:10px;padding:10px 14px}
+.shell.tablet .evo-row,.shell.tablet .bento-row{grid-template-columns:1fr}
+.shell.tablet .rail{max-height:none}
+.shell.tablet .hero-sub,.shell.tablet .hero-meta{display:none}
+.shell.tablet .cmd-main{flex-wrap:wrap;gap:6px}
+
+@media (max-width: 1099px) and (min-width: 641px){
+  .shell:not(.phone){--gutter:14px}
+  .shell:not(.phone) .work{grid-template-columns:minmax(0,1fr) 232px;gap:10px;padding:10px 14px}
+  .shell:not(.phone) .evo-row,.shell:not(.phone) .bento-row{grid-template-columns:1fr}
+  .shell:not(.phone) .rail{max-height:none}
+  .shell:not(.phone) .hero-sub,.shell:not(.phone) .hero-meta{display:none}
+  .shell:not(.phone) .cmd-main{flex-wrap:wrap;gap:6px}
+}
+
+/* Phone layout (<= 640px — applies both via @media and via .shell.phone study toggle) */
+.shell.phone{--gutter:10px}
+.shell.phone .stages,.shell.phone .hdr-group.sep,.shell.phone .hero-meta,.shell.phone .hero-sub,.shell.phone .rail,.shell.phone .footer{display:none}
+.shell.phone .hdr{padding:6px 10px;gap:4px}
+.shell.phone .hdr button{min-height:44px;min-width:44px}
+.shell.phone .brand span{font-size:14px}
+.shell.phone .game-name{font-size:12px;padding-left:8px}
+.shell.phone .hero{min-height:44px;padding:6px 10px}
+.shell.phone .hero h1{font-size:16px}
+.shell.phone .work{grid-template-columns:1fr;padding:8px 10px 10px}
+.shell.phone .evo-row,.shell.phone .bento-row{grid-template-columns:1fr}
+.shell.phone .cmd-main{flex-wrap:wrap;padding:6px 8px 8px;gap:6px}
+.shell.phone .cmd-left{width:100%;flex-wrap:wrap;gap:5px}
+.shell.phone .cmd-right{width:100%;flex-wrap:wrap;gap:6px}
+.shell.phone .vcr{width:100%;justify-content:space-between}
+.shell.phone .vcr button{flex:1;min-height:44px;min-width:44px;padding:6px 4px}
+.shell.phone .cmd-right > button{flex:1;min-height:44px}
+.shell.phone .panel-head{flex-wrap:wrap;row-gap:4px}
+.shell.phone .panel-head h2{width:100%;justify-content:space-between}
+.shell.phone .legend-row{width:100%;justify-content:flex-start;flex-wrap:wrap}
+.shell.phone .metric-tabs{width:100%}
+.shell.phone .metric-tabs button{flex:1;min-height:44px;font-size:11.5px}
+.shell.phone .scrubber{min-height:44px}
+.shell.phone .scrub-input{height:44px}
+.shell.phone .genome-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.shell.phone .kpi-strip{grid-template-columns:repeat(2,minmax(0,1fr))}
+.shell.phone .champ-hdr,.shell.phone .champ-row{grid-template-columns:1.25fr .68fr .62fr .72fr}
+.shell.phone .champ-row{min-height:44px}
+.shell.phone .hide-sm{display:none}
+.shell.phone .phone-launch.is-idle{
+  display:grid;gap:6px;padding:9px;border-radius:10px;
+  background:var(--surface);border:1px solid var(--border);
+}
+.shell.phone .phone-launch button{min-height:44px}
+.shell.phone .phone-bar{
+  display:grid;grid-template-columns:repeat(6,1fr);gap:2px;
+  padding:4px 4px;border-top:1px solid var(--border);background:var(--raised);
+}
+.shell.phone .phone-bar button{font-size:10px;padding:6px 2px;min-height:44px;color:var(--muted)}
+.shell.phone .phone-bar button.on{color:var(--accent);background:var(--accent-soft)}
+.shell.phone .phone-sheet-backdrop.open{
+  display:flex;flex-direction:column;justify-content:flex-end;
+  position:absolute;inset:0;z-index:20;
+  background:rgba(5,9,15,.72);backdrop-filter:blur(2px);
+}
+
+@media (max-width: 640px){
+  .shell{--gutter:10px}
+  .shell .stages,.shell .hdr-group.sep,.shell .hero-meta,.shell .hero-sub,.shell .rail,.shell .footer{display:none}
+  .shell .hdr{padding:6px 10px;gap:4px}
+  .shell .hdr button{min-height:44px;min-width:44px}
+  .shell .brand span{font-size:14px}
+  .shell .game-name{font-size:12px;padding-left:8px}
+  .shell .hero{min-height:44px;padding:6px 10px}
+  .shell .hero h1{font-size:16px}
+  .shell .work{grid-template-columns:1fr;padding:8px 10px 10px}
+  .shell .evo-row,.shell .bento-row{grid-template-columns:1fr}
+  .shell .cmd-main{flex-wrap:wrap;padding:6px 8px 8px;gap:6px}
+  .shell .cmd-left{width:100%;flex-wrap:wrap;gap:5px}
+  .shell .cmd-right{width:100%;flex-wrap:wrap;gap:6px}
+  .shell .vcr{width:100%;justify-content:space-between}
+  .shell .vcr button{flex:1;min-height:44px;min-width:44px;padding:6px 4px}
+  .shell .cmd-right > button{flex:1;min-height:44px}
+  .shell .panel-head{flex-wrap:wrap;row-gap:4px}
+  .shell .panel-head h2{width:100%;justify-content:space-between}
+  .shell .legend-row{width:100%;justify-content:flex-start;flex-wrap:wrap}
+  .shell .metric-tabs{width:100%}
+  .shell .metric-tabs button{flex:1;min-height:44px;font-size:11.5px}
+  .shell .scrubber{min-height:44px}
+  .shell .scrub-input{height:44px}
+  .shell .genome-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .shell .kpi-strip{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .shell .champ-hdr,.shell .champ-row{grid-template-columns:1.25fr .68fr .62fr .72fr}
+  .shell .champ-row{min-height:44px}
+  .shell .hide-sm{display:none}
+  .shell .phone-launch.is-idle{
+    display:grid;gap:6px;padding:9px;border-radius:10px;
+    background:var(--surface);border:1px solid var(--border);
+  }
+  .shell .phone-launch button{min-height:44px}
+  .shell .phone-bar{
+    display:grid;grid-template-columns:repeat(6,1fr);gap:2px;
+    padding:4px 4px;border-top:1px solid var(--border);background:var(--raised);
+  }
+  .shell .phone-bar button{font-size:10px;padding:6px 2px;min-height:44px;color:var(--muted)}
+  .shell .phone-bar button.on{color:var(--accent);background:var(--accent-soft)}
+  .shell .phone-sheet-backdrop.open{
+    display:flex;flex-direction:column;justify-content:flex-end;
+    position:absolute;inset:0;z-index:20;
+    background:rgba(5,9,15,.72);backdrop-filter:blur(2px);
+  }
+  #btn-tuning-open{display:inline-flex!important}
+}
+.phone-sheet{
+  background:var(--surface);border-top:1px solid #354760;border-radius:14px 14px 0 0;
+  max-height:76%;display:flex;flex-direction:column;overflow:hidden;
+  box-shadow:0 -16px 40px rgba(0,0,0,.6);
+}
+.phone-sheet-grab{width:36px;height:4px;border-radius:99px;background:#3a4c63;margin:8px auto 2px}
+.phone-sheet button{min-height:44px}
+</style>
+</head>
+<body>
+
+<div id="study" aria-label="Mockup study controls">
+  <b>Studio Genetic Optimization · Slice 3 Spec</b>
+  <span>State</span>
+  <div class="seg" id="state-seg">
+    <button data-state="idle">Idle</button>
+    <button data-state="evolving" class="on">Evolving (Live)</button>
+    <button data-state="holdout">Holdout Verified</button>
+    <button data-state="inspect">Candidate A</button>
+    <button data-state="applied">Applied / Undo</button>
+    <button data-state="reachable">Best in Scope</button>
+    <button data-state="lattice">Lattice (BFS)</button>
+    <button data-state="stale">Stale / Alert</button>
+  </div>
+  <span>Viewport</span>
+  <div class="seg" id="vp-seg">
+    <button data-vp="1280" class="on">1280×800</button>
+    <button data-vp="1440">1440×900</button>
+    <button data-vp="tablet">Tablet 900</button>
+    <button data-vp="phone">Phone 320</button>
+    <button data-vp="phone-sheet">Phone Sheet</button>
+  </div>
+</div>
+
+<div class="viewport-stage" id="vp-stage">
+<div class="shell" id="shell" data-stage="optimize">
+
+  <!-- StudioShell Top Chrome -->
+  <div class="top-chrome">
+    <header class="hdr">
+      <div class="brand">
+        <svg viewBox="0 0 28 28" fill="none" aria-hidden="true">
+          <rect width="28" height="28" rx="7" fill="#182a34"/>
+          <path d="M6 18.5C9.5 11 13 9 16 14.5C18.2 18.5 20.4 13.5 22.5 9.5" stroke="#68e5ca" stroke-width="2.2" stroke-linecap="round"/>
+          <circle cx="22.5" cy="9.5" r="2.2" fill="#ffbd75"/>
+        </svg>
+        <span>Emotiona</span>
+      </div>
+      <div class="game-name">Orchard Free Spins</div>
+      <div class="spacer"></div>
+      <div class="hdr-group">
+        <button class="draft-btn"><i class="dot"></i>Saved</button>
+        <button class="hdr-icon" title="Undo" aria-label="Undo">↶</button>
+        <button class="hdr-icon" title="Redo" aria-label="Redo">↷</button>
+      </div>
+      <div class="hdr-group sep">
+        <button>Math</button>
+        <button class="on" aria-pressed="true">Inspector</button>
+        <button class="hdr-icon" title="Guided tour" aria-label="Help">?</button>
+      </div>
+    </header>
+    <nav class="stages" aria-label="Studio stages">
+      <button>Game</button>
+      <button>Targets</button>
+      <button class="on" aria-current="page">Optimize</button>
+      <button>Generate</button>
+      <button>Analyze</button>
+      <button>Export</button>
+    </nav>
+  </div>
+
+  <!-- Compact Optimize Hero (60px desktop; omits 3rd-line SelectedRun) -->
+  <section class="hero">
+    <svg class="art" viewBox="0 0 640 80" preserveAspectRatio="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#68e5ca" stop-opacity=".18"/>
+          <stop offset="60%" stop-color="#60d3ee" stop-opacity=".08"/>
+          <stop offset="100%" stop-color="#b79cf9" stop-opacity=".14"/>
+        </linearGradient>
+      </defs>
+      <path d="M0 80 L0 56 Q90 28 180 46 T360 32 T540 44 L640 24 L640 80 Z" fill="url(#sky)"/>
+      <path d="M120 62 Q220 20 330 42 T560 18" stroke="#68e5ca" stroke-opacity=".28" stroke-width="1.5" fill="none"/>
+      <circle cx="330" cy="42" r="3" fill="#68e5ca" fill-opacity=".6"/>
+      <circle cx="560" cy="18" r="3.5" fill="#ffbd75" fill-opacity=".8"/>
+    </svg>
+    <div class="hero-title">
+      <h1>Optimize</h1>
+      <span class="hero-sub">Evolve unlocked awards, base reel counts &amp; Free Spins weights with holdout verification</span>
+    </div>
+    <div class="hero-meta">
+      <span class="hero-chip"><i class="chip-dot"></i>Target <b>96.00% RTP</b> · <b>35.0% Hit</b></span>
+      <span class="hero-chip" id="hero-scope-chip">Scope <b>Awards + Reels + FS Weights</b></span>
+    </div>
+  </section>
+
+  <!-- Main Zero-Scroll Cockpit -->
+  <main class="work" data-tour="optimize-card">
+    <div class="main-col">
+
+      <!-- 1. Unified Single-Row Command Strip -->
+      <section class="cmdbar" aria-label="Optimization controls">
+        <div class="cmd-main">
+          <div class="cmd-left">
+            <span class="beacon live" id="beacon"></span>
+            <span class="cmd-phase" role="status" id="cmd-phase">Evolving</span>
+            <span class="cmd-cursor" id="cmd-cursor">Gen <strong>16</strong> / 24</span>
+            <span class="cmd-pill ga" id="cmd-strat">Genetic · 24 pop · 512r</span>
+            <span class="cmd-pill" id="cmd-rate"><b>215</b> evals/s</span>
+          </div>
+          <div class="cmd-right">
+            <div class="vcr" id="vcr-deck" role="group" aria-label="Playback controls">
+              <button id="btn-start" title="Generation 0" aria-label="Jump to baseline">⏮</button>
+              <button id="btn-play" class="play-btn soft" aria-pressed="false">▶ Play</button>
+              <button id="btn-spd" class="spd-btn" title="Playback speed">1×</button>
+              <button id="btn-end" title="Final generation" aria-label="Jump to end">⏭</button>
+              <button id="btn-bell" class="bell-btn" title="Harmonic breakthrough chimes (off by default)" aria-pressed="false" aria-label="Toggle chimes">🔔</button>
+            </div>
+            <button class="danger-outline" id="btn-cancel">Cancel</button>
+            <button class="outline" id="btn-undo" style="display:none">Undo fit</button>
+            <button class="outline" id="btn-tuning-open" style="display:none">Tuning</button>
+            <button class="primary" id="btn-primary">Run evolution</button>
+            <button class="soft" id="btn-generate" style="display:none">Generate →</button>
+          </div>
+        </div>
+        <div class="cmd-subrow" id="cmd-subrow" aria-live="polite"></div>
+        <div class="cmd-progress" id="cmd-prog"><i id="cmd-prog-fill" style="width:66%"></i></div>
+      </section>
+
+      <!-- Phone quick launch bar (visible ONLY when <= 640px AND idle) -->
+      <div class="phone-launch" id="phone-launch">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <strong style="font-size:12.5px">Genetic · Standard (24×24)</strong>
+          <span class="muted" style="font-size:11px">Awards + Reels + FS Wt</span>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr auto;gap:6px">
+          <button class="primary" id="phone-run-btn">Run evolution</button>
+          <button class="outline" id="phone-tuning-btn">Tuning</button>
+        </div>
+      </div>
+
+      <!-- 2. Evolution Hero Row: 2D Swarm / Trial Plane + Fitness Ribbon / Convergence -->
+      <div class="evo-row">
+        <!-- 2A. 2D Population Swarm (switches cleanly to Trial Space in Lattice BFS) -->
+        <section class="card panel-card" aria-label="Population swarm">
+          <div class="panel-head">
+            <h2 id="swarm-title">Population swarm <small id="swarm-sub">24 genomes · Gen 16 · 0 blocked</small></h2>
+            <div class="legend-row" id="swarm-legend">
+              <span class="lg"><i style="background:var(--accent)"></i>Elite</span>
+              <span class="lg"><i style="background:var(--cyan)"></i>Cross</span>
+              <span class="lg"><i style="background:var(--violet)"></i>Mutate</span>
+            </div>
+          </div>
+          <div class="swarm-wrap">
+            <div class="swarm-tip" id="swarm-tip">
+              <span class="tag elite" id="tip-tag">Elite</span>
+              <b id="tip-name">Gen 16 Leader</b>
+              <span id="tip-metrics">95.84% RTP · 34.4% Hit · Loss 0.068</span>
+            </div>
+            <svg class="swarm-svg" id="swarm-svg" viewBox="0 0 460 196" preserveAspectRatio="xMidYMid meet"></svg>
+          </div>
+        </section>
+
+        <!-- 2B. Fitness Ribbon + 4 KPIs + Accessible Lockstep Scrubber -->
+        <section class="card panel-card" aria-label="Fitness convergence">
+          <div class="panel-head">
+            <h2 id="ribbon-title">Fitness ribbon <small id="ribbon-sub">Best / Median / Spread</small></h2>
+            <div class="metric-tabs" id="metric-tabs" role="group" aria-label="Chart metric">
+              <button data-metric="loss" class="on" aria-pressed="true">Loss</button>
+              <button data-metric="rtp" aria-pressed="false">RTP</button>
+              <button data-metric="hit" aria-pressed="false">Hit</button>
+            </div>
+          </div>
+          <div class="kpi-strip">
+            <div class="kpi">
+              <span id="kpi-1-lbl">Best Loss</span>
+              <strong class="green" id="kpi-loss">0.068<em class="green">-83%</em></strong>
+            </div>
+            <div class="kpi">
+              <span id="kpi-2-lbl">RTP Gap</span>
+              <strong id="kpi-gap">-0.16<em class="muted">pp</em></strong>
+            </div>
+            <div class="kpi">
+              <span id="kpi-3-lbl">Operators</span>
+              <strong id="kpi-ops" style="font-size:11.5px;margin-top:2px">2E · 15C · 7M</strong>
+            </div>
+            <div class="kpi">
+              <span id="kpi-4-lbl">Unique</span>
+              <strong id="kpi-evals">224<em class="dim">/385</em></strong>
+            </div>
+          </div>
+          <div class="ribbon-wrap">
+            <svg class="ribbon-svg" id="ribbon-svg" viewBox="0 0 400 112" preserveAspectRatio="none" role="img" aria-label="Optimization convergence trace"></svg>
+          </div>
+          <div class="scrubber" id="scrubber-bar">
+            <span class="scrubber-label" id="scrub-lbl">Gen <b id="scrub-gen">16</b>/24</span>
+            <div class="scrub-track" id="scrub-track">
+              <div class="scrub-rail"></div>
+              <div class="scrub-fill" id="scrub-fill" style="width:66%"></div>
+              <div id="scrub-diamonds"></div>
+              <div class="scrub-thumb" id="scrub-thumb" style="left:66%"></div>
+              <input class="scrub-input" id="scrub-input" type="range" min="0" max="24" value="16" aria-label="Scrub generation">
+            </div>
+            <span class="muted" style="font-size:10px;white-space:nowrap" id="scrub-bt">◆ 7 breakthroughs</span>
+          </div>
+        </section>
+      </div>
+
+      <!-- 3. Bottom Bento Row: Live Mutating Champion Genome + Holdout-Verified Leaderboard -->
+      <div class="bento-row">
+        <!-- 3A. Live Champion Genome Strip -->
+        <section class="card panel-card" aria-label="Champion genome">
+          <div class="panel-head">
+            <h2 id="genome-title">Champion genome <small id="genome-sub">10 genes · 6 evolved</small></h2>
+            <div class="metric-tabs" id="gene-filter" role="group" aria-label="Filter genes">
+              <button data-gf="all" class="on" aria-pressed="true">All</button>
+              <button data-gf="aw" aria-pressed="false">Awards</button>
+              <button data-gf="rl" aria-pressed="false">Reels</button>
+              <button data-gf="wt" aria-pressed="false">FS Wt</button>
+            </div>
+          </div>
+          <div class="genome-grid" id="genome-grid"></div>
+          <div class="genome-foot">
+            <span id="genome-prot-foot">Tied awards synced · 24 locked rules preserved</span>
+            <code id="genome-hash">sha256: 62c22c…2c10 ✓</code>
+          </div>
+        </section>
+
+        <!-- 3B. Top Champions Leaderboard (preserves optimize-candidates & .studio-fit-row-trigger) -->
+        <section class="card panel-card" aria-label="Top champions" data-tour="optimize-candidates">
+          <div class="panel-head">
+            <h2 id="lb-title">Top champions <small id="lb-sub">Training 512r · holdout pending</small></h2>
+            <small class="green" id="lb-badge">Prioritize RTP</small>
+          </div>
+          <div class="champ-table" id="champ-table"></div>
+          <div class="lb-foot" id="lb-foot">
+            <span>Final Apply ranks on 16,384 fresh holdout rounds</span>
+            <span class="muted">±1.9pp RTP CI</span>
+          </div>
+        </section>
+      </div>
+
+    </div>
+
+    <!-- Active Right Rail Inspector (<StageInspector> Tuning | Candidate) -->
+    <aside class="rail" aria-label="Optimize inspector">
+      <div class="rail-head">
+        <h2 id="rail-title">Optimize tuning</h2>
+        <button class="hdr-icon" title="Close inspector" aria-label="Close">×</button>
+      </div>
+      <div class="rail-seg" role="group" aria-label="Inspector views">
+        <button id="tab-tuning" class="on" aria-pressed="true">Tuning</button>
+        <button id="tab-cand" aria-pressed="false">Candidate A</button>
+      </div>
+
+      <!-- Tuning Panel -->
+      <div class="rail-body" id="panel-tuning">
+        <div class="rail-sec">
+          <h3>Search strategy</h3>
+          <div class="strat-seg" role="group" aria-label="Search strategy">
+            <button class="strat-btn on" id="strat-ga" aria-pressed="true">Genetic (GA)</button>
+            <button class="strat-btn" id="strat-bfs" aria-pressed="false">Lattice (BFS)</button>
+          </div>
+        </div>
+
+        <div class="rail-sec" data-tour="optimize-scope">
+          <h3>Allowed changes <span class="green" id="gene-count-pill">10 genes</span></h3>
+          <div class="check-list">
+            <div class="check-item">
+              <label><input type="checkbox" checked id="chk-awards"> Paytable awards</label>
+              <small>4 groups (0.1×)</small>
+            </div>
+            <div class="check-item">
+              <label><input type="checkbox" checked id="chk-reels"> Base reel counts</label>
+              <small>2 reels · cyclic</small>
+            </div>
+            <div class="check-item">
+              <label><input type="checkbox" checked id="chk-fswt"> Free Spins weights</label>
+              <small>6 symbols</small>
+            </div>
+            <div class="check-item">
+              <label><input type="checkbox" id="chk-arr"> Reel arrangement</label>
+              <small>excl. w/ counts</small>
+            </div>
+          </div>
+          <div class="inline-select-row">
+            <label class="mini-field">
+              <span>Reels</span>
+              <select aria-label="Reels scope">
+                <option selected>All eligible (5)</option>
+                <option>Reel 1</option>
+                <option>Reel 2</option>
+                <option>Reel 3</option>
+              </select>
+            </label>
+            <label class="mini-field">
+              <span>Required payout</span>
+              <select aria-label="Required exact payout">
+                <option selected>None</option>
+                <option>0.5×</option>
+                <option>1×</option>
+                <option>2×</option>
+                <option>10×</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        <div class="rail-sec" id="ga-budget-sec">
+          <h3>Evolution + holdout budget</h3>
+          <div class="preset-grid" id="preset-grid" role="group" aria-label="GA budget presets">
+            <button class="preset-card" data-preset="quick" aria-pressed="false"><b>Quick</b><small>16×16 · 256r</small></button>
+            <button class="preset-card on" data-preset="std" aria-pressed="true"><b>Standard</b><small>24×24 · 512r</small></button>
+            <button class="preset-card" data-preset="deep" aria-pressed="false"><b>Deep</b><small>40×32 · 1024r</small></button>
+          </div>
+          <details class="knobs-details">
+            <summary>Custom GA &amp; holdout knobs</summary>
+            <div class="knobs-grid">
+              <label class="knob"><span>Generations</span><input type="number" value="24" min="8" max="64"></label>
+              <label class="knob"><span>Population</span><input type="number" value="24" min="8" max="48"></label>
+              <label class="knob"><span>Elites</span><input type="number" value="2" min="1" max="4"></label>
+              <label class="knob"><span>Tournament k</span><input type="number" value="3" min="2" max="4"></label>
+              <label class="knob"><span>Crossover %</span><input type="number" value="75" min="40" max="95"></label>
+              <label class="knob"><span>Mutation % (decay)</span><input type="number" value="30" min="5" max="60"></label>
+              <label class="knob"><span>Training rounds</span><input type="number" value="512" min="128" max="1024"></label>
+              <label class="knob"><span>Holdout rounds</span><input type="number" value="16384" min="4096" max="32768"></label>
+            </div>
+          </details>
+        </div>
+
+        <div class="rail-sec" data-tour="optimize-priority">
+          <h3>Priority goal (frozen)</h3>
+          <div class="prio-pills" id="prio-pills" role="group" aria-label="Priority presets">
+            <button class="on" aria-pressed="true">Prioritize RTP</button>
+            <button aria-pressed="false">Prioritize hit rate</button>
+            <button aria-pressed="false">Prioritize fewer edits</button>
+            <button aria-pressed="false">Prioritize diversity</button>
+          </div>
+          <details class="knobs-details">
+            <summary>Advanced weights (85 / 25 / 10 / 10)</summary>
+            <div class="knobs-grid">
+              <label class="knob"><span>RTP (85)</span><input type="range" min="0" max="100" value="85"></label>
+              <label class="knob"><span>Hit rate (25)</span><input type="range" min="0" max="100" value="25"></label>
+              <label class="knob"><span>Edits (10)</span><input type="range" min="0" max="100" value="10"></label>
+              <label class="knob"><span>Diversity (10)</span><input type="range" min="0" max="100" value="10"></label>
+            </div>
+          </details>
+        </div>
+
+        <details class="knobs-details">
+          <summary>Protected values (24 rules)</summary>
+          <ul class="prot-list">
+            <li>Star (FS scatter) exempt from cross-tier order</li>
+            <li>Lemon 4× &amp; Star 4× tied at 1.5× → move together</li>
+            <li>All 5 base strip lengths fixed at 12 stops</li>
+            <li>1 Star scatter stop locked per base reel</li>
+          </ul>
+        </details>
+
+        <button class="primary" id="rail-run-btn" style="width:100%;min-height:34px">Run evolution</button>
+      </div>
+
+      <!-- Candidate Panel -->
+      <div class="rail-body" id="panel-cand" style="display:none">
+        <div class="cand-hero">
+          <div class="cand-hero-top">
+            <strong id="cand-title">Champion A · Holdout verified</strong>
+            <span class="hash-pill" id="cand-hash">7f4a91…c21e ✓</span>
+          </div>
+          <small class="muted" id="cand-sub">16,384 fresh holdout rounds · canonical hash verified</small>
+          <div class="cand-stats">
+            <div class="cand-stat">
+              <span>Holdout RTP (95% CI)</span>
+              <b class="green" id="cand-rtp">91.8% → 95.8%</b>
+              <small id="cand-rtp-ci">93.9%–97.7% (±1.9pp)</small>
+            </div>
+            <div class="cand-stat">
+              <span>Holdout Hit (95% CI)</span>
+              <b class="cyan" id="cand-hit">31.2% → 34.8%</b>
+              <small id="cand-hit-ci">34.1%–35.5% (±0.7pp)</small>
+            </div>
+          </div>
+        </div>
+
+        <div class="rail-sec">
+          <h3>Verified parameter diff <span class="green" id="cand-edits-lbl">6 edits</span></h3>
+          <div class="diff-list" id="cand-diffs"></div>
+        </div>
+
+        <div class="rail-sec">
+          <h3>Priority loss · <span class="green" id="cand-loss-lbl">0.041</span></h3>
+          <div class="loss-bars" id="cand-loss-bars"></div>
+        </div>
+
+        <div style="display:grid;gap:6px">
+          <button class="primary" id="cand-apply-btn" data-tour="optimize-apply" style="width:100%;min-height:34px">Apply Champion A</button>
+          <button class="outline" id="cand-back-tuning" style="width:100%">Edit search tuning</button>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Compact Status Footer (32px) -->
+  <footer class="footer">
+    <span id="footer-left"><b>Orchard Free Spins</b> · <code>lines-optimizer-v2</code> (Awards + Base Reels + FS Weights) · 512r train / 16,384r holdout</span>
+    <span>Seed <b>0x4f72…0001</b> · Canonical hash verified</span>
+  </footer>
+
+  <!-- Phone Stage Bottom Toolbar (visible <= 640px) -->
+  <nav class="phone-bar" aria-label="Mobile stages">
+    <button>Game</button>
+    <button>Targets</button>
+    <button class="on" aria-current="page">Optimize</button>
+    <button>Generate</button>
+    <button>Analyze</button>
+    <button>Export</button>
+  </nav>
+
+  <!-- PhonePanelsSheet Preview (320px modal inspector sheet) -->
+  <div class="phone-sheet-backdrop" id="phone-sheet-backdrop" role="dialog" aria-modal="true" aria-label="Optimize inspector sheet">
+    <div class="phone-sheet">
+      <div class="phone-sheet-grab"></div>
+      <div class="rail-head">
+        <h2>Optimize tuning</h2>
+        <button class="hdr-icon" id="phone-sheet-close" aria-label="Close sheet" style="min-width:44px;min-height:44px">×</button>
+      </div>
+      <div class="rail-seg" role="group" aria-label="Mobile inspector views">
+        <button class="on" aria-pressed="true">Tuning</button>
+        <button aria-pressed="false">Candidate A</button>
+      </div>
+      <div class="rail-body" style="padding:10px 12px 14px">
+        <div class="rail-sec">
+          <h3>Search strategy</h3>
+          <div class="strat-seg">
+            <button class="strat-btn on" aria-pressed="true">Genetic (GA)</button>
+            <button class="strat-btn" aria-pressed="false">Lattice (BFS)</button>
+          </div>
+        </div>
+        <div class="rail-sec">
+          <h3>Allowed changes <span class="green">10 genes</span></h3>
+          <div class="check-list">
+            <div class="check-item" style="min-height:44px"><label><input type="checkbox" checked> Paytable awards</label><small>4 groups</small></div>
+            <div class="check-item" style="min-height:44px"><label><input type="checkbox" checked> Base reel counts</label><small>cyclic</small></div>
+            <div class="check-item" style="min-height:44px"><label><input type="checkbox" checked> Free Spins weights</label><small>6 symbols</small></div>
+          </div>
+        </div>
+        <button class="primary" id="phone-sheet-run" style="width:100%">Run evolution (24×24)</button>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+
+<script>
+// Mathematically consistent simulation for Orchard Free Spins:
+// Unlocked scope: Awards (0.1x steps, Lemon 4x + Star 4x tied) + Base Reel Counts (shifts hit rate 31.2% -> 35%) + FS Weights
+const TARGET_RTP = 96.0, TARGET_HIT = 35.0;
+const BASE_RTP = 91.8, BASE_HIT = 31.2, BASE_LOSS = 0.402;
+const TOTAL_GENS = 24, POP_SIZE = 24;
+
+// 10 representative unlocked genes across Awards, Base Reel Counts, and Free Spins Weights
+const GENES_META = [
+  { id: 'cherry3',  kind: 'aw', name: 'Cherry 3×',       base: 0.5, unit: '×',  min: 0.2, max: 1.4, step: 0.1 },
+  { id: 'lemStar4', kind: 'aw', name: 'Lem+Star 4×',     base: 1.5, unit: '×',  min: 1.0, max: 2.8, step: 0.1 },
+  { id: 'bell4',    kind: 'aw', name: 'Bell 4×',         base: 2.5, unit: '×',  min: 1.6, max: 4.2, step: 0.1 },
+  { id: 'seven5',   kind: 'aw', name: 'Seven 5×',        base: 3.5, unit: '×',  min: 2.5, max: 5.5, step: 0.1 },
+  { id: 'r1Cherry', kind: 'rl', name: 'R1 Cherry',       base: 4,   unit: 'st', min: 2,   max: 6,   step: 1 },
+  { id: 'r3Cherry', kind: 'rl', name: 'R3 Cherry',       base: 3,   unit: 'st', min: 2,   max: 6,   step: 1 },
+  { id: 'wBell',    kind: 'wt', name: 'FS Bell',         base: 40,  unit: 'w',  min: 12,  max: 56,  step: 1 },
+  { id: 'wStar',    kind: 'wt', name: 'FS Star',         base: 4,   unit: 'w',  min: 2,   max: 14,  step: 1 },
+  { id: 'wDiam',    kind: 'wt', name: 'FS Diamond',      base: 16,  unit: 'w',  min: 4,   max: 36,  step: 1 },
+  { id: 'wSeven',   kind: 'wt', name: 'FS Seven',        base: 12,  unit: 'w',  min: 4,   max: 32,  step: 1 },
+];
+
+// Exact 6 changed genes in Champion A (Cherry 3x, Lem+Star 4x tied, Bell 4x, R1 Cherry, R3 Cherry, FS Bell)
+const CHAMP_A_GENES = [0.7, 1.8, 2.9, 3.5, 5, 4, 34, 4, 16, 12];
+const BREAKTHROUGHS = [1, 3, 6, 9, 13, 16, 22];
+
+function seeded(seed) {
+  let s = seed >>> 0;
+  return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+}
+
+function countEdits(genes) {
+  return GENES_META.filter((m, i) => genes[i] !== m.base).length;
+}
+
+const history = [];
+const rng = seeded(0x4f726368);
+let prevRtp = BASE_RTP, prevHit = BASE_HIT, prevLoss = BASE_LOSS;
+let prevGenes = GENES_META.map(g => g.base);
+let cumUnique = 1;
+
+for (let g = 0; g <= TOTAL_GENS; g++) {
+  const t = g / TOTAL_GENS;
+  const ease = 1 - Math.pow(1 - t, 2.0);
+  const spread = Math.max(0.45, (1 - ease) * 4.5 + 0.45);
+  const pop = [];
+  let bestRtp = prevRtp, bestHit = prevHit, bestLoss = prevLoss;
+  let genes = [...prevGenes];
+  let flash = {};
+
+  if (g === 0) {
+    pop.push({ idx: 0, rtp: BASE_RTP, hit: BASE_HIT, loss: BASE_LOSS, kind: 'base', prevRtp: BASE_RTP, prevHit: BASE_HIT });
+  } else {
+    const btIdx = BREAKTHROUGHS.indexOf(g);
+    if (btIdx >= 0) {
+      const k = (btIdx + 1) / BREAKTHROUGHS.length;
+      const ke = 1 - Math.pow(1 - k, 1.8);
+      bestRtp = +(BASE_RTP + (95.82 - BASE_RTP) * ke).toFixed(2);
+      bestHit = +(BASE_HIT + (34.8 - BASE_HIT) * ke).toFixed(1);
+      bestLoss = +(Math.max(0.041, BASE_LOSS * (1 - 0.90 * ke))).toFixed(3);
+      genes = GENES_META.map((m, idx) => {
+        const target = CHAMP_A_GENES[idx];
+        const raw = m.base + (target - m.base) * ke;
+        const snapped = Math.round(raw / m.step) * m.step;
+        const val = Math.max(m.min, Math.min(m.max, +snapped.toFixed(1)));
+        if (val !== prevGenes[idx]) flash[m.id] = rng() < 0.6 ? 'c' : 'm';
+        return val;
+      });
+    }
+    const elites = 2, crossCount = 15;
+    const prevGenPop = history[g - 1].pop;
+    for (let i = 0; i < POP_SIZE; i++) {
+      const parent = prevGenPop[Math.min(i, prevGenPop.length - 1)];
+      if (i === 0) {
+        pop.push({ idx: i, rtp: bestRtp, hit: bestHit, loss: bestLoss, kind: 'elite', prevRtp: prevRtp, prevHit: prevHit });
+      } else if (i < elites) {
+        const r = +(bestRtp + (rng() - 0.5) * spread * 0.4).toFixed(2);
+        const h = +(bestHit + (rng() - 0.5) * spread * 0.4).toFixed(1);
+        const l = +(bestLoss + rng() * 0.016).toFixed(3);
+        pop.push({ idx: i, rtp: r, hit: h, loss: l, kind: 'elite', prevRtp: parent.rtp, prevHit: parent.hit });
+      } else if (i < elites + crossCount) {
+        const r = +(bestRtp + (rng() - 0.52) * spread * 1.45).toFixed(2);
+        const h = +(bestHit + (rng() - 0.5) * spread * 1.55).toFixed(1);
+        const l = +(Math.max(bestLoss + 0.006, Math.hypot((r - TARGET_RTP)/5, (h - TARGET_HIT)/5) * 0.35 + 0.02)).toFixed(3);
+        pop.push({ idx: i, rtp: r, hit: h, loss: l, kind: 'cross', prevRtp: parent.rtp, prevHit: parent.hit });
+      } else {
+        const r = +(bestRtp + (rng() - 0.5) * spread * 2.1).toFixed(2);
+        const h = +(bestHit + (rng() - 0.5) * spread * 2.1).toFixed(1);
+        const l = +(Math.max(bestLoss + 0.015, Math.hypot((r - TARGET_RTP)/5, (h - TARGET_HIT)/5) * 0.38 + 0.025)).toFixed(3);
+        pop.push({ idx: i, rtp: r, hit: h, loss: l, kind: 'mut', prevRtp: parent.rtp, prevHit: parent.hit });
+      }
+    }
+    cumUnique += Math.max(7, Math.round(POP_SIZE * (0.82 - 0.42 * ease)));
+  }
+
+  const losses = pop.map(p => p.loss).sort((a, b) => a - b);
+  const median = losses[Math.floor(losses.length / 2)] ?? bestLoss;
+  const worst = losses[losses.length - 1] ?? bestLoss;
+  const hashHex = ((0x7f4a9100 + g * 2654435761) >>> 0).toString(16).padStart(8, '0');
+  history.push({
+    gen: g, pop, bestRtp, bestHit, bestLoss, median, worst, genes, flash,
+    repaired: g === 0 ? 0 : 3 + (g % 3),
+    blocked: g === 0 ? 0 : (g % 5 === 0 ? 1 : 0),
+    uniqueEvals: cumUnique,
+    totalSlots: g * POP_SIZE + 1,
+    hash: `${hashHex.slice(0, 6)}…${hashHex.slice(-4)}`,
+  });
+  prevRtp = bestRtp; prevHit = bestHit; prevLoss = bestLoss; prevGenes = genes;
+}
+
+// Verified archive candidates whose edit counts EXACTLY match their changed genes!
+const CHAMPIONS = [
+  { code: 'A', color: '#68e5ca', gen: 22, rtp: 95.82, hit: 34.8, rtpCi: '93.9–97.7%', hitCi: '34.1–35.5%', loss: 0.041, hash: '7f4a91…c21e', parts: [0.036, 0.040, 0.60, 0.125], genes: CHAMP_A_GENES },
+  { code: 'B', color: '#b79cf9', gen: 16, rtp: 95.64, hit: 34.4, rtpCi: '93.7–97.5%', hitCi: '33.7–35.1%', loss: 0.068, hash: '3c82b4…9a02', parts: [0.072, 0.120, 0.50, 0.125], genes: [0.7, 1.7, 2.8, 3.5, 5, 3, 35, 4, 16, 12] },
+  { code: 'C', color: '#ffbd75', gen: 13, rtp: 95.31, hit: 33.9, rtpCi: '93.4–97.2%', hitCi: '33.2–34.6%', loss: 0.104, hash: '9e11d7…4f88', parts: [0.138, 0.220, 0.50, 0.188], genes: [0.6, 1.7, 2.8, 3.5, 5, 3, 36, 4, 16, 12] },
+  { code: 'D', color: '#77c5fa', gen: 9,  rtp: 94.76, hit: 33.4, rtpCi: '92.9–96.6%', hitCi: '32.7–34.1%', loss: 0.158, hash: '1b5c0a…7e11', parts: [0.248, 0.320, 0.40, 0.188], genes: [0.6, 1.6, 2.7, 3.5, 5, 3, 40, 4, 16, 12] },
+];
+
+// Deterministic Lattice (BFS) 64-trial points (single/two-axis steps near baseline)
+const LATTICE_POINTS = Array.from({ length: 20 }, (_, i) => ({
+  idx: i,
+  trial: i === 0 ? 0 : i * 3,
+  rtp: +(BASE_RTP + (i % 5) * 0.42 - 0.4 + Math.floor(i / 5) * 0.28).toFixed(2),
+  hit: +(BASE_HIT + (i % 4) * 0.25 - 0.2).toFixed(1),
+  loss: +(Math.max(0.21, BASE_LOSS - i * 0.009)).toFixed(3),
+  kind: i === 0 ? 'base' : i === 18 ? 'elite' : 'cross',
+}));
+
+let curGen = 16;
+let playing = false;
+let speedIdx = 1;
+const SPEEDS = [0.5, 1, 2, 4];
+let soundOn = false;
+let activeMetric = 'loss';
+let geneFilter = 'all';
+let selectedChamp = 'B';
+let mode = 'evolving';
+let focusedDotIdx = 0;
+let timer = null;
+let audioCtx = null;
+
+function playChime(stepIdx) {
+  if (!soundOn) return;
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    const scale = [523.25, 587.33, 659.25, 783.99, 880.0, 987.77, 1046.5];
+    const freq = scale[Math.min(stepIdx, scale.length - 1)];
+    const now = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator(), g = audioCtx.createGain();
+    osc.type = 'sine'; osc.frequency.setValueAtTime(freq, now);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(0.06, now + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
+    osc.connect(g); g.connect(audioCtx.destination);
+    osc.start(now); osc.stop(now + 0.44);
+  } catch {}
+}
+
+const SX = rtp => 40 + ((Math.max(88, Math.min(100, rtp)) - 88) / 12) * 402;
+const SY = hit => 172 - ((Math.max(27, Math.min(39, hit)) - 27) / 12) * 150;
+
+function renderSwarm(snap) {
+  const svg = document.getElementById('swarm-svg');
+  const isLat = mode === 'lattice';
+  const isReach = mode === 'reachable';
+  const tx = SX(TARGET_RTP), ty = SY(TARGET_HIT);
+  const bx = SX(BASE_RTP), by = SY(BASE_HIT);
+
+  let html = '';
+  for (const r of [90, 92, 94, 96, 98]) {
+    const x = SX(r);
+    html += `<line x1="${x}" y1="14" x2="${x}" y2="174" stroke="#1b2637" stroke-width="1"/>`;
+    html += `<text x="${x}" y="189" text-anchor="middle" fill="#6f8099" font-size="9.5">${r}%</text>`;
+  }
+  for (const h of [29, 32, 35, 38]) {
+    const y = SY(h);
+    html += `<line x1="36" y1="${y}" x2="446" y2="${y}" stroke="#1b2637" stroke-width="1"/>`;
+    html += `<text x="31" y="${y + 3}" text-anchor="end" fill="#6f8099" font-size="9.5">${h}%</text>`;
+  }
+  html += `<text x="444" y="189" text-anchor="end" fill="#7d8aa0" font-size="9">RTP →</text>`;
+  html += `<text x="12" y="170" fill="#7d8aa0" font-size="8.5" transform="rotate(-90 12 170)">Hit Rate ↑</text>`;
+
+  // Reachable frontier ceiling when demonstrating narrow scope (Awards + FS Weights only)
+  if (isReach) {
+    const fy = SY(31.6);
+    html += `<rect x="36" y="14" width="410" height="${fy - 14}" fill="#ffbd75" fill-opacity=".04"/>`;
+    html += `<line x1="36" y1="${fy}" x2="446" y2="${fy}" stroke="#ffbd75" stroke-opacity=".55" stroke-dasharray="4 3"/>`;
+    html += `<text x="442" y="${fy - 5}" text-anchor="end" fill="#ffbd75" font-size="9">Scope ceiling ≈ 31.6% hit (base strips locked)</text>`;
+  }
+
+  // Target crosshair & rings
+  html += `<circle cx="${tx}" cy="${ty}" r="54" fill="none" stroke="#ffbd75" stroke-opacity=".11" stroke-dasharray="3 3"/>`;
+  html += `<circle cx="${tx}" cy="${ty}" r="28" fill="none" stroke="#ffbd75" stroke-opacity=".2" stroke-dasharray="2 2"/>`;
+  html += `<line x1="${tx - 11}" y1="${ty}" x2="${tx + 11}" y2="${ty}" stroke="#ffbd75" stroke-width="1.3" stroke-opacity=".85"/>`;
+  html += `<line x1="${tx}" y1="${ty - 11}" x2="${tx}" y2="${ty + 11}" stroke="#ffbd75" stroke-width="1.3" stroke-opacity=".85"/>`;
+  html += `<circle cx="${tx}" cy="${ty}" r="4.5" fill="none" stroke="#ffbd75" stroke-width="1.5"/>`;
+  html += `<text x="${tx + 9}" y="${ty - 9}" fill="#ffbd75" font-size="9.5" font-weight="650">Target</text>`;
+
+  // Baseline marker
+  html += `<circle cx="${bx}" cy="${by}" r="4.5" fill="#182233" stroke="#899bb4" stroke-width="1.4" stroke-dasharray="2 1.5"/>`;
+  html += `<text x="${bx + 7}" y="${by + 11}" fill="#899bb4" font-size="9">Baseline</text>`;
+
+  const colorMap = { elite: '#68e5ca', cross: '#60d3ee', mut: '#b79cf9', base: '#a5b6cc' };
+  let points;
+  if (isLat) {
+    points = LATTICE_POINTS;
+  } else if (isReach) {
+    points = snap.pop.map(p => ({ ...p, hit: Math.min(31.5, +(p.hit - 3.1).toFixed(1)) }));
+  } else {
+    points = snap.pop;
+    if (snap.gen > 0) {
+      const pts = history.slice(0, snap.gen + 1).map(h => `${SX(h.bestRtp).toFixed(1)},${SY(h.bestHit).toFixed(1)}`).join(' ');
+      html += `<polyline points="${pts}" fill="none" stroke="#68e5ca" stroke-opacity=".42" stroke-width="1.5" stroke-dasharray="3 2"/>`;
+    }
+  }
+
+  points.forEach((p, idx) => {
+    const x = SX(p.rtp), y = SY(p.hit);
+    if (!isLat && snap.gen > 0 && p.prevRtp !== undefined) {
+      const px = SX(p.prevRtp), py = SY(isReach ? Math.min(31.5, p.prevHit - 3.1) : p.prevHit);
+      html += `<line x1="${px.toFixed(1)}" y1="${py.toFixed(1)}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="${colorMap[p.kind]}" stroke-opacity="${p.kind === 'elite' ? '.32' : '.14'}" stroke-width="1"/>`;
+    }
+    const isLeader = isLat ? p.kind === 'elite' : (idx === 0 && snap.gen > 0);
+    const r = isLeader ? 5.5 : (p.kind === 'elite' ? 4.3 : 3.5);
+    const label = isLat
+      ? `Trial ${p.trial}, ${p.rtp}% RTP, ${p.hit}% hit, loss ${p.loss}`
+      : `Genome ${idx + 1} (${p.kind}), ${p.rtp}% RTP, ${p.hit}% hit, loss ${p.loss}`;
+    html += `<g class="swarm-dot" role="button" tabindex="${idx === focusedDotIdx ? '0' : '-1'}" data-i="${idx}" aria-label="${label}">
+      ${isLeader ? `<circle cx="${x}" cy="${y}" r="11" fill="#68e5ca" fill-opacity=".14"/>` : ''}
+      <circle class="hit-ring" cx="${x}" cy="${y}" r="${r + 4}" fill="transparent" stroke="transparent"/>
+      <circle cx="${x}" cy="${y}" r="${r}" fill="${colorMap[p.kind]}" fill-opacity="${isLeader ? '1' : '.82'}" ${isLeader ? 'stroke="#ffffff" stroke-width="1.6"' : ''}/>
+    </g>`;
+  });
+  svg.innerHTML = html;
+
+  const dots = [...svg.querySelectorAll('.swarm-dot')];
+  dots.forEach((el, idx) => {
+    const activate = () => { focusedDotIdx = idx; updateTip(points[idx], snap.gen, isLat); };
+    el.addEventListener('mouseenter', activate);
+    el.addEventListener('focus', activate);
+    el.addEventListener('keydown', e => {
+      if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); const n = (idx + 1) % dots.length; dots[n].setAttribute('tabindex', '0'); el.setAttribute('tabindex', '-1'); dots[n].focus(); }
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); const n = (idx - 1 + dots.length) % dots.length; dots[n].setAttribute('tabindex', '0'); el.setAttribute('tabindex', '-1'); dots[n].focus(); }
+      else if (e.key === 'Home') { e.preventDefault(); dots[0].setAttribute('tabindex', '0'); el.setAttribute('tabindex', '-1'); dots[0].focus(); }
+      else if (e.key === 'End') { e.preventDefault(); const last = dots.length - 1; dots[last].setAttribute('tabindex', '0'); el.setAttribute('tabindex', '-1'); dots[last].focus(); }
+    });
+  });
+  const active = points[Math.min(focusedDotIdx, points.length - 1)] || points[0];
+  if (active) updateTip(active, snap.gen, isLat);
+}
+
+function updateTip(p, gen, isLat) {
+  const tag = document.getElementById('tip-tag');
+  const name = document.getElementById('tip-name');
+  const metrics = document.getElementById('tip-metrics');
+  if (isLat) {
+    tag.className = `tag ${p.kind === 'elite' ? 'elite' : 'base'}`;
+    tag.textContent = p.kind === 'elite' ? 'Best trial' : p.kind === 'base' ? 'Baseline' : 'Trial';
+    name.textContent = p.trial === 0 ? 'Current Draft' : `Trial ${p.trial}`;
+  } else {
+    const isVerified = mode === 'holdout' || mode === 'inspect' || mode === 'applied';
+    const labels = { elite: isVerified && p.idx === 0 ? 'Holdout ✓' : 'Elite', cross: 'Crossover', mut: 'Mutated', base: 'Baseline' };
+    tag.className = `tag ${isVerified && p.idx === 0 ? 'holdout' : p.kind}`;
+    tag.textContent = labels[p.kind];
+    name.textContent = p.idx === 0 && gen > 0 ? (isVerified ? 'Champion A' : `Gen ${gen} Leader`) : p.kind === 'base' ? 'Current Draft' : `Genome #${p.idx + 1}`;
+  }
+  metrics.textContent = `${p.rtp.toFixed(2)}% RTP · ${p.hit.toFixed(1)}% Hit · Loss ${p.loss.toFixed(3)}`;
+}
+
+function renderRibbon(snap) {
+  const svg = document.getElementById('ribbon-svg');
+  const isLat = mode === 'lattice';
+  const W = 400, H = 112, padL = 32, padR = 10, padT = 10, padB = 18;
+  const gw = W - padL - padR, gh = H - padT - padB;
+  const xAt = g => padL + (g / TOTAL_GENS) * gw;
+
+  const val = (h, kind) => {
+    if (activeMetric === 'loss') return kind === 'best' ? h.bestLoss : kind === 'med' ? h.median : h.worst;
+    if (activeMetric === 'rtp') return kind === 'best' ? h.bestRtp : kind === 'med' ? h.bestRtp - (h.median - h.bestLoss) * 3 : h.bestRtp - (h.worst - h.bestLoss) * 4;
+    return kind === 'best' ? h.bestHit : kind === 'med' ? h.bestHit - (h.median - h.bestLoss) * 2.5 : h.bestHit - (h.worst - h.bestLoss) * 3.5;
+  };
+  const minV = activeMetric === 'loss' ? 0 : activeMetric === 'rtp' ? 89 : 28;
+  const maxV = activeMetric === 'loss' ? 0.46 : activeMetric === 'rtp' ? 97.5 : 36.5;
+  const yAt = v => padT + (1 - Math.max(0, Math.min(1, (v - minV) / (maxV - minV)))) * gh;
+
+  let html = `<defs><linearGradient id="rbFill" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0%" stop-color="#68e5ca" stop-opacity=".24"/><stop offset="100%" stop-color="#68e5ca" stop-opacity="0"/>
+  </linearGradient></defs>`;
+
+  const ticks = activeMetric === 'loss' ? [0.05, 0.2, 0.35] : activeMetric === 'rtp' ? [91, 94, 96] : [30, 33, 35];
+  for (const tk of ticks) {
+    const y = yAt(tk);
+    const isTarget = (activeMetric === 'rtp' && tk === 96) || (activeMetric === 'hit' && tk === 35);
+    html += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="${isTarget ? '#ffbd75' : '#1b2637'}" stroke-opacity="${isTarget ? '.55' : '1'}" stroke-dasharray="${isTarget ? '3 3' : ''}"/>`;
+    html += `<text x="${padL - 4}" y="${y + 3}" text-anchor="end" fill="${isTarget ? '#ffbd75' : '#6f8099'}" font-size="8.5">${activeMetric === 'loss' ? tk.toFixed(2) : tk + '%'}</text>`;
+  }
+
+  if (isLat) {
+    // Classic Lattice BFS step convergence (no spread band, no breakthrough diamonds)
+    const steps = [[0, 0.402], [4, 0.34], [11, 0.295], [22, 0.258], [39, 0.232], [54, 0.214], [64, 0.214]];
+    const pts = steps.map(([tr, l]) => `${(padL + (tr / 64) * gw).toFixed(1)},${yAt(activeMetric === 'loss' ? l : activeMetric === 'rtp' ? 91.8 + (0.402 - l) * 9 : 31.2 + (0.402 - l) * 4).toFixed(1)}`);
+    html += `<polyline points="${pts.join(' ')}" fill="none" stroke="#77c5fa" stroke-width="2" stroke-linejoin="round"/>`;
+    for (const tr of [0, 16, 32, 48, 64]) {
+      html += `<text x="${padL + (tr / 64) * gw}" y="${H - 4}" text-anchor="middle" fill="#6f8099" font-size="8.5">T${tr}</text>`;
+    }
+    svg.innerHTML = html;
+    return;
+  }
+
+  const shown = history.slice(0, snap.gen + 1);
+  if (shown.length > 1) {
+    const topPts = shown.map(h => `${xAt(h.gen).toFixed(1)},${yAt(val(h, 'best')).toFixed(1)}`);
+    const botPts = [...shown].reverse().map(h => `${xAt(h.gen).toFixed(1)},${yAt(val(h, 'worst')).toFixed(1)}`);
+    html += `<polygon points="${topPts.concat(botPts).join(' ')}" fill="#60d3ee" fill-opacity=".10"/>`;
+    const medPts = shown.map(h => `${xAt(h.gen).toFixed(1)},${yAt(val(h, 'med')).toFixed(1)}`).join(' ');
+    html += `<polyline points="${medPts}" fill="none" stroke="#77c5fa" stroke-opacity=".58" stroke-width="1.2" stroke-dasharray="3 2.5"/>`;
+    html += `<polygon points="${topPts.join(' ')} ${xAt(snap.gen).toFixed(1)},${H - padB} ${xAt(0).toFixed(1)},${H - padB}" fill="url(#rbFill)"/>`;
+    html += `<polyline points="${topPts.join(' ')}" fill="none" stroke="#68e5ca" stroke-width="2.1" stroke-linejoin="round"/>`;
+  }
+  for (const bt of BREAKTHROUGHS) {
+    if (bt > snap.gen) continue;
+    const h = history[bt];
+    const x = xAt(bt), y = yAt(val(h, 'best'));
+    html += `<polygon points="${x},${y-4.2} ${x+4.2},${y} ${x},${y+4.2} ${x-4.2},${y}" fill="#ffbd75" stroke="#0b111c" stroke-width="1"/>`;
+  }
+  const cx = xAt(snap.gen), cy = yAt(val(snap, 'best'));
+  html += `<line x1="${cx}" y1="${padT}" x2="${cx}" y2="${H - padB}" stroke="#68e5ca" stroke-opacity=".45" stroke-width="1"/>`;
+  html += `<circle cx="${cx}" cy="${cy}" r="3.6" fill="#68e5ca" stroke="#ffffff" stroke-width="1.3"/>`;
+  for (const gx of [0, 6, 12, 18, 24]) {
+    html += `<text x="${xAt(gx)}" y="${H - 4}" text-anchor="middle" fill="#6f8099" font-size="8.5">G${gx}</text>`;
+  }
+  svg.innerHTML = html;
+}
+
+function renderGenome(snap) {
+  const grid = document.getElementById('genome-grid');
+  const items = GENES_META.filter(m => geneFilter === 'all' || m.kind === geneFilter);
+  const changedCount = countEdits(snap.genes);
+  document.getElementById('genome-sub').textContent = `${GENES_META.length} genes · ${changedCount} evolved`;
+  document.getElementById('genome-hash').textContent = `sha256: ${snap.hash} ✓`;
+  const kindLbl = { aw: 'Award', rl: 'Reel', wt: 'FS Wt' };
+  const fmt = (m, v) => m.unit === '×' ? `${v.toFixed(1)}×` : m.unit === 'st' ? `${v}st` : `${v}`;
+
+  grid.innerHTML = items.map(m => {
+    const idx = GENES_META.indexOf(m);
+    const val = snap.genes[idx];
+    const changed = val !== m.base;
+    const fl = mode === 'lattice' ? null : snap.flash[m.id];
+    const pct = Math.max(6, Math.min(100, ((val - m.min) / (m.max - m.min)) * 100));
+    const diff = +(val - m.base).toFixed(1);
+    const sign = diff > 0 ? '+' : '';
+    const cls = ['gene', m.kind === 'wt' ? 'wt-gene' : m.kind === 'rl' ? 'rl-gene' : '', changed ? 'changed' : '', fl ? `flash-${fl}` : ''].filter(Boolean).join(' ');
+    return `<div class="${cls}" title="${m.name}: baseline ${fmt(m, m.base)} → ${fmt(m, val)}">
+      <div class="gene-top">
+        <span class="gene-kind ${m.kind}">${kindLbl[m.kind]}</span>
+        ${fl ? `<span class="gene-pip ${fl === 'c' ? 'cyan' : 'violet'}">${fl === 'c' ? 'C' : 'M'}</span>` : ''}
+      </div>
+      <div class="gene-name">${m.name}</div>
+      <div class="gene-val">
+        <span>${fmt(m, val)}</span>
+        ${changed ? `<span class="delta ${diff > 0 ? 'green' : 'gold'}">${sign}${diff}</span>` : `<span class="dim" style="font-size:9.5px">base</span>`}
+      </div>
+      <div class="gene-bar"><i style="width:${pct.toFixed(0)}%"></i></div>
+    </div>`;
+  }).join('');
+}
+
+function activeChampionsFor(gen) {
+  if (mode === 'idle') return [];
+  if (mode === 'lattice') {
+    return [
+      { code: '1', color: '#77c5fa', gen: 54, rtp: 93.42, hit: 31.8, edits: 2, loss: 0.214, hash: '5a90e1…8d12', rtpCi: '91.5–95.3%', hitCi: '31.1–32.5%', parts: [0.51, 0.64, 0.20, 0.25], genes: [0.6, 1.5, 2.6, 3.5, 4, 3, 40, 4, 16, 12] },
+      { code: '2', color: '#b79cf9', gen: 39, rtp: 93.10, hit: 31.6, edits: 2, loss: 0.232, hash: '2f19a3…4c01', rtpCi: '91.2–95.0%', hitCi: '30.9–32.3%', parts: [0.58, 0.68, 0.20, 0.25], genes: [0.6, 1.5, 2.5, 3.5, 4, 3, 40, 4, 16, 12] },
+      { code: '3', color: '#ffbd75', gen: 22, rtp: 92.65, hit: 31.4, edits: 1, loss: 0.258, hash: '8d44b0…1e90', rtpCi: '90.7–94.6%', hitCi: '30.7–32.1%', parts: [0.67, 0.72, 0.10, 0.25], genes: [0.6, 1.5, 2.5, 3.5, 4, 3, 40, 4, 16, 12] },
+    ];
+  }
+  return CHAMPIONS.filter(c => c.gen <= gen);
+}
+
+function renderLeaderboard(snap) {
+  const tbl = document.getElementById('champ-table');
+  const isLat = mode === 'lattice';
+  const isVerified = mode === 'holdout' || mode === 'inspect' || mode === 'applied' || mode === 'reachable';
+  const visible = activeChampionsFor(snap.gen);
+  if (visible.length && !visible.some(c => c.code === selectedChamp)) selectedChamp = visible[0].code;
+
+  document.getElementById('lb-title').innerHTML = isLat
+    ? `Ranked trials <small id="lb-sub">64 shared stop tuples</small>`
+    : `Top champions <small id="lb-sub">${isVerified ? 'Holdout verified · 16,384r' : 'Training 512r · holdout pending'}</small>`;
+  document.getElementById('lb-foot').innerHTML = isLat
+    ? `<span>Breadth-first lattice · local 1–2 step neighborhood</span><span class="muted">64 / 64 trials</span>`
+    : isVerified
+      ? `<span class="green">✓ Ranked on 16,384 fresh holdout rounds</span><span class="muted">±1.9pp RTP · ±0.7pp Hit</span>`
+      : `<span>Top 8 finalists verify on 16,384 holdout rounds at G24</span><span class="muted">Apply gated on holdout</span>`;
+
+  let html = `<div class="champ-hdr">
+    <span>${isLat ? 'Trial' : 'Champion'}</span><span class="hide-sm">${isLat ? 'Step' : 'Gen'}</span><span>RTP</span><span>Hit</span><span class="hide-sm">Edits</span><span style="text-align:right">Loss</span>
+  </div>`;
+  html += `<div class="champ-row base-row">
+    <span class="rank-id"><span class="rank-badge" style="--rc:#56667c;color:#e4ebf5">0</span>Baseline</span>
+    <span class="hide-sm">${isLat ? 'T0' : 'G0'}</span>
+    <span>${BASE_RTP.toFixed(2)}%</span>
+    <span>${BASE_HIT.toFixed(1)}%</span>
+    <span class="hide-sm">0</span>
+    <span class="loss-cell"><b>${BASE_LOSS.toFixed(3)}</b></span>
+  </div>`;
+
+  for (const c of visible) {
+    const sel = selectedChamp === c.code;
+    const edits = countEdits(c.genes);
+    const barW = Math.min(100, Math.round((c.loss / BASE_LOSS) * 100));
+    html += `<button class="champ-row studio-fit-row-trigger${sel ? ' sel' : ''}" data-champ="${c.code}" aria-pressed="${sel}">
+      <span class="rank-id"><span class="rank-badge" style="--rc:${c.color}">${c.code}</span>${isLat ? `Trial ${c.gen}` : `Champ ${c.code}`}</span>
+      <span class="hide-sm muted">${isLat ? `T${c.gen}` : `G${c.gen}`}</span>
+      <span class="green">${c.rtp.toFixed(2)}%</span>
+      <span>${c.hit.toFixed(1)}%</span>
+      <span class="hide-sm muted">${edits}</span>
+      <span class="loss-cell">
+        <span class="mini-bar"><i style="width:${barW}%;background:${c.color}"></i></span>
+        <b>${c.loss.toFixed(3)}</b>
+      </span>
+    </button>`;
+  }
+  tbl.innerHTML = html;
+  tbl.querySelectorAll('button[data-champ]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      selectedChamp = btn.dataset.champ;
+      openInspectorTab('cand');
+      renderCandidatePanel();
+      renderLeaderboard(history[curGen]);
+    });
+  });
+}
+
+function renderCandidatePanel() {
+  const visible = activeChampionsFor(curGen);
+  const c = visible.find(x => x.code === selectedChamp) || visible[0] || CHAMPIONS[0];
+  const edits = countEdits(c.genes);
+  const isVerified = mode === 'holdout' || mode === 'inspect' || mode === 'applied' || mode === 'reachable';
+  const kindLbl = { aw: 'Award', rl: 'Reel', wt: 'FS Wt' };
+  const fmt = (m, v) => m.unit === '×' ? `${v.toFixed(1)}×` : m.unit === 'st' ? `${v} stops` : `${v}`;
+
+  document.getElementById('tab-cand').textContent = `Candidate ${c.code}`;
+  document.getElementById('cand-title').textContent = `Champion ${c.code} · ${isVerified ? 'Holdout verified' : `Gen ${c.gen} (training)`}`;
+  document.getElementById('cand-hash').textContent = `${c.hash} ✓`;
+  document.getElementById('cand-sub').textContent = isVerified
+    ? '16,384 fresh holdout rounds · canonical hash verified'
+    : '512 shared training rounds · holdout runs at Gen 24';
+  document.getElementById('cand-rtp').textContent = `${BASE_RTP.toFixed(1)}% → ${c.rtp.toFixed(1)}%`;
+  document.getElementById('cand-rtp-ci').textContent = `95% CI ${c.rtpCi} (±1.9pp)`;
+  document.getElementById('cand-hit').textContent = `${BASE_HIT.toFixed(1)}% → ${c.hit.toFixed(1)}%`;
+  document.getElementById('cand-hit-ci').textContent = `95% CI ${c.hitCi} (±0.7pp)`;
+  document.getElementById('cand-edits-lbl').textContent = `${edits} ${edits === 1 ? 'edit' : 'edits'}`;
+  document.getElementById('cand-loss-lbl').textContent = c.loss.toFixed(3);
+
+  const applyBtn = document.getElementById('cand-apply-btn');
+  applyBtn.disabled = !isVerified || mode === 'stale';
+  applyBtn.textContent = mode === 'applied'
+    ? `Champion ${c.code} applied ✓`
+    : isVerified ? `Apply Champion ${c.code}` : 'Waiting for holdout verification…';
+
+  const diffs = GENES_META.map((m, i) => ({ m, val: c.genes[i] })).filter(({ m, val }) => val !== m.base);
+  document.getElementById('cand-diffs').innerHTML = diffs.map(({ m, val }) => `<div class="diff-row">
+    <span class="dl"><span class="gene-kind ${m.kind}">${kindLbl[m.kind]}</span>${m.name}</span>
+    <span class="dr">${fmt(m, m.base)} → <span class="green">${fmt(m, val)}</span></span>
+  </div>`).join('');
+
+  const goals = [
+    { name: 'RTP accuracy', color: '#68e5ca', val: c.parts[0], w: 85 },
+    { name: 'Hit rate accuracy', color: '#77c5fa', val: c.parts[1], w: 25 },
+    { name: 'Fewer edits', color: '#b79cf9', val: c.parts[2], w: 10 },
+    { name: 'Outcome diversity', color: '#ffbd75', val: c.parts[3], w: 10 },
+  ];
+  document.getElementById('cand-loss-bars').innerHTML = goals.map(g => `<div class="lbar-row">
+    <div class="lbar-top"><span>${g.name} (wt ${g.w})</span><b>${g.val.toFixed(3)}</b></div>
+    <div class="lbar-track"><i style="width:${Math.min(100, g.val * 140).toFixed(0)}%;background:${g.color}"></i></div>
+  </div>`).join('');
+}
+
+function renderDiamonds() {
+  document.getElementById('scrub-diamonds').innerHTML = BREAKTHROUGHS.map(bt =>
+    `<span class="scrub-diamond" style="left:${(bt / TOTAL_GENS * 100).toFixed(2)}%" title="Breakthrough at Gen ${bt}"></span>`
+  ).join('');
+}
+
+function renderAll() {
+  const snap = history[curGen];
+  const isLat = mode === 'lattice';
+  const pct = isLat ? 100 : (curGen / TOTAL_GENS) * 100;
+  document.getElementById('cmd-prog-fill').style.width = `${pct.toFixed(1)}%`;
+  document.getElementById('cmd-prog').classList.toggle('holdout', mode === 'holdout' || mode === 'inspect');
+  document.getElementById('scrub-fill').style.width = `${pct.toFixed(1)}%`;
+  document.getElementById('scrub-thumb').style.left = `${pct.toFixed(1)}%`;
+  document.getElementById('scrub-input').value = curGen;
+  document.getElementById('scrub-gen').textContent = curGen;
+  document.getElementById('scrubber-bar').style.display = isLat ? 'none' : 'flex';
+  document.getElementById('vcr-deck').style.display = isLat ? 'none' : 'inline-flex';
+  document.getElementById('phone-launch').classList.toggle('is-idle', mode === 'idle');
+
+  const beacon = document.getElementById('beacon');
+  const phase = document.getElementById('cmd-phase');
+  const subrow = document.getElementById('cmd-subrow');
+  const btnCancel = document.getElementById('btn-cancel');
+  const btnUndo = document.getElementById('btn-undo');
+  const btnPrimary = document.getElementById('btn-primary');
+  const btnGen = document.getElementById('btn-generate');
+  const btnTuneOpen = document.getElementById('btn-tuning-open');
+  const stratPill = document.getElementById('cmd-strat');
+  const ratePill = document.getElementById('cmd-rate');
+
+  subrow.className = 'cmd-subrow'; subrow.innerHTML = '';
+  btnCancel.style.display = 'none';
+  btnUndo.style.display = 'none';
+  btnGen.style.display = 'none';
+  btnTuneOpen.style.display = document.getElementById('shell').classList.contains('phone') ? 'inline-flex' : 'none';
+  btnPrimary.style.display = 'inline-flex';
+  btnPrimary.disabled = false;
+
+  if (mode === 'idle') {
+    beacon.className = 'beacon idle';
+    phase.textContent = 'Ready to evolve';
+    btnPrimary.textContent = 'Run evolution';
+  } else if (mode === 'evolving') {
+    beacon.className = playing ? 'beacon live' : 'beacon';
+    phase.textContent = playing ? 'Evolving' : 'Paused';
+    btnCancel.style.display = 'inline-flex';
+    btnPrimary.style.display = 'none';
+  } else if (mode === 'holdout' || mode === 'inspect') {
+    beacon.className = 'beacon';
+    phase.textContent = 'Verified';
+    btnPrimary.textContent = `Apply Champion ${selectedChamp} →`;
+    btnGen.style.display = 'inline-flex';
+  } else if (mode === 'applied') {
+    beacon.className = 'beacon';
+    phase.textContent = 'Applied Champion A';
+    btnUndo.style.display = 'inline-flex';
+    btnPrimary.style.display = 'none';
+    btnGen.style.display = 'inline-flex';
+    subrow.className = 'cmd-subrow show';
+    subrow.innerHTML = `<span>Draft updated in one undoable revision · canonical hash <code>7f4a91…c21e</code> verified.</span><span class="green">Ready for Generate</span>`;
+  } else if (mode === 'reachable') {
+    beacon.className = 'beacon warn';
+    phase.textContent = 'Best in scope';
+    btnPrimary.textContent = `Apply Champion A →`;
+    subrow.className = 'cmd-subrow show is-warn';
+    subrow.innerHTML = `<span><b>35.0% hit rate lies above this scope's ceiling (~31.6%).</b> Enable Base reel counts to move hit rate, or apply the closest RTP fit.</span><button class="outline" id="enable-reels-cta" style="min-height:24px;padding:2px 8px;flex:none">Enable reel counts</button>`;
+  } else if (mode === 'lattice') {
+    beacon.className = 'beacon';
+    phase.textContent = 'Complete · Lattice';
+    btnPrimary.textContent = 'Apply Trial 54 →';
+    btnGen.style.display = 'inline-flex';
+  } else if (mode === 'stale') {
+    beacon.className = 'beacon err';
+    phase.textContent = 'Stale comparison';
+    btnPrimary.textContent = 'Re-run evolution';
+    subrow.className = 'cmd-subrow show is-err';
+    subrow.innerHTML = `<span><b>Draft changed since this search started.</b> Previous champions are locked from Apply until re-run on the live draft.</span>`;
+  }
+
+  stratPill.className = `cmd-pill ${isLat ? 'bfs' : (mode === 'holdout' || mode === 'inspect') ? 'holdout' : 'ga'}`;
+  stratPill.textContent = isLat
+    ? 'Lattice · 64 trials'
+    : (mode === 'holdout' || mode === 'inspect') ? 'Holdout · 16,384r ✓' : 'Genetic · 24 pop · 512r';
+  const showRate = mode === 'evolving' || mode === 'lattice';
+  ratePill.style.display = showRate ? 'inline-flex' : 'none';
+  ratePill.innerHTML = isLat ? `<b>128</b> trials/s` : `<b>215</b> evals/s`;
+
+  document.getElementById('cmd-cursor').innerHTML = isLat
+    ? `Trial <strong>64</strong> / 64`
+    : `Gen <strong>${curGen}</strong> / ${TOTAL_GENS}`;
+  const blockedTxt = snap.blocked > 0 ? ` · ${snap.blocked} blocked` : '';
+  document.getElementById('swarm-title').innerHTML = isLat
+    ? `Trial space <small id="swarm-sub">64 deterministic lattice points</small>`
+    : `Population swarm <small id="swarm-sub">${curGen === 0 ? 'Baseline vs Target' : `${POP_SIZE} genomes · ${snap.repaired} repaired${blockedTxt}`}</small>`;
+  document.getElementById('swarm-legend').innerHTML = isLat
+    ? `<span class="lg"><i style="background:var(--accent)"></i>Best</span><span class="lg"><i style="background:var(--cyan)"></i>Trial</span>`
+    : `<span class="lg"><i style="background:var(--accent)"></i>Elite</span><span class="lg"><i style="background:var(--cyan)"></i>Cross</span><span class="lg"><i style="background:var(--violet)"></i>Mutate</span>`;
+  document.getElementById('ribbon-title').innerHTML = isLat
+    ? `Convergence <small id="ribbon-sub">Best trial loss</small>`
+    : `Fitness ribbon <small id="ribbon-sub">Best / Median / Spread</small>`;
+
+  const dropPct = Math.round((1 - snap.bestLoss / BASE_LOSS) * 100);
+  document.getElementById('kpi-loss').innerHTML = isLat
+    ? `0.214<em class="green">-47%</em>`
+    : `${snap.bestLoss.toFixed(3)}${dropPct > 0 ? `<em class="green">-${dropPct}%</em>` : ''}`;
+  const gap = isLat ? -2.58 : (snap.bestRtp - TARGET_RTP);
+  document.getElementById('kpi-gap').innerHTML = `${gap >= 0 ? '+' : ''}${gap.toFixed(2)}<em class="muted">pp</em>`;
+  document.getElementById('kpi-3-lbl').textContent = isLat ? 'Method' : 'Operators';
+  document.getElementById('kpi-ops').textContent = isLat ? 'Sampled · 64r' : (curGen === 0 ? 'Baseline' : '2E · 15C · 7M');
+  document.getElementById('kpi-4-lbl').textContent = isLat ? 'Eligible' : 'Unique';
+  document.getElementById('kpi-evals').innerHTML = isLat ? `58<em class="dim">/64</em>` : `${snap.uniqueEvals}<em class="dim">/${snap.totalSlots}</em>`;
+  document.getElementById('btn-play').textContent = playing ? '⏸ Pause' : '▶ Play';
+  document.getElementById('btn-play').setAttribute('aria-pressed', String(playing));
+
+  renderSwarm(snap);
+  renderRibbon(snap);
+  renderGenome(snap);
+  renderLeaderboard(snap);
+  renderCandidatePanel();
+}
+
+function openInspectorTab(tab) {
+  const isT = tab === 'tuning';
+  document.getElementById('tab-tuning').classList.toggle('on', isT);
+  document.getElementById('tab-cand').classList.toggle('on', !isT);
+  document.getElementById('tab-tuning').setAttribute('aria-pressed', String(isT));
+  document.getElementById('tab-cand').setAttribute('aria-pressed', String(!isT));
+  document.getElementById('panel-tuning').style.display = isT ? 'grid' : 'none';
+  document.getElementById('panel-cand').style.display = isT ? 'none' : 'grid';
+  document.getElementById('rail-title').textContent = isT ? 'Optimize tuning' : `Candidate ${selectedChamp}`;
+}
+
+function startLoop() {
+  stopLoop();
+  const interval = Math.max(120, Math.round(420 / SPEEDS[speedIdx]));
+  timer = setInterval(() => {
+    if (!playing) return;
+    if (curGen < TOTAL_GENS) {
+      curGen++;
+      const btIdx = BREAKTHROUGHS.indexOf(curGen);
+      if (btIdx >= 0) playChime(btIdx);
+      renderAll();
+    } else {
+      playing = false;
+      mode = 'holdout';
+      selectedChamp = 'A';
+      renderAll();
+      stopLoop();
+    }
+  }, interval);
+}
+function stopLoop() { if (timer) { clearInterval(timer); timer = null; } }
+
+function setStudyState(next) {
+  mode = next;
+  document.querySelectorAll('#state-seg button').forEach(b => b.classList.toggle('on', b.dataset.state === next));
+  const isLat = next === 'lattice';
+  document.getElementById('ga-budget-sec').style.display = isLat ? 'none' : 'grid';
+  document.getElementById('strat-ga').classList.toggle('on', !isLat);
+  document.getElementById('strat-bfs').classList.toggle('on', isLat);
+  document.getElementById('strat-ga').setAttribute('aria-pressed', String(!isLat));
+  document.getElementById('strat-bfs').setAttribute('aria-pressed', String(isLat));
+
+  if (next === 'idle') { playing = false; stopLoop(); curGen = 0; openInspectorTab('tuning'); }
+  else if (next === 'evolving') { curGen = 16; playing = false; stopLoop(); selectedChamp = 'B'; openInspectorTab('tuning'); }
+  else if (next === 'holdout') { playing = false; stopLoop(); curGen = TOTAL_GENS; selectedChamp = 'A'; openInspectorTab('tuning'); }
+  else if (next === 'inspect') { playing = false; stopLoop(); curGen = TOTAL_GENS; selectedChamp = 'A'; openInspectorTab('cand'); }
+  else if (next === 'applied') { playing = false; stopLoop(); curGen = TOTAL_GENS; selectedChamp = 'A'; openInspectorTab('cand'); }
+  else if (next === 'reachable') { playing = false; stopLoop(); curGen = TOTAL_GENS; selectedChamp = 'A'; openInspectorTab('tuning'); }
+  else if (next === 'lattice') { playing = false; stopLoop(); curGen = 12; selectedChamp = '1'; openInspectorTab('tuning'); }
+  else if (next === 'stale') { playing = false; stopLoop(); curGen = TOTAL_GENS; selectedChamp = 'A'; openInspectorTab('cand'); }
+  renderAll();
+}
+
+function setViewport(vp) {
+  document.querySelectorAll('#vp-seg button').forEach(x => x.classList.toggle('on', x.dataset.vp === vp));
+  const stage = document.getElementById('vp-stage');
+  const shell = document.getElementById('shell');
+  const sheet = document.getElementById('phone-sheet-backdrop');
+  shell.className = 'shell';
+  shell.style.width = '';
+  stage.classList.remove('framed');
+  sheet.classList.remove('open');
+  if (vp === '1440') { shell.classList.add('tall'); shell.style.width = '1440px'; stage.classList.add('framed'); }
+  else if (vp === 'tablet') { shell.classList.add('tablet'); shell.style.width = '900px'; stage.classList.add('framed'); }
+  else if (vp === 'phone') { shell.classList.add('phone'); shell.style.width = '320px'; stage.classList.add('framed'); }
+  else if (vp === 'phone-sheet') { shell.classList.add('phone'); shell.style.width = '320px'; stage.classList.add('framed'); sheet.classList.add('open'); }
+  else { shell.style.width = '1280px'; stage.classList.add('framed'); }
+  renderAll();
+}
+
+document.querySelectorAll('#state-seg button').forEach(b => b.addEventListener('click', () => setStudyState(b.dataset.state)));
+document.querySelectorAll('#vp-seg button').forEach(b => b.addEventListener('click', () => setViewport(b.dataset.vp)));
+document.getElementById('btn-play').addEventListener('click', () => {
+  if (curGen >= TOTAL_GENS) curGen = 0;
+  mode = 'evolving'; playing = !playing;
+  if (playing) startLoop(); else stopLoop();
+  renderAll();
+});
+document.getElementById('btn-start').addEventListener('click', () => { playing = false; stopLoop(); curGen = 0; mode = 'idle'; renderAll(); });
+document.getElementById('btn-end').addEventListener('click', () => { playing = false; stopLoop(); curGen = TOTAL_GENS; mode = 'holdout'; selectedChamp = 'A'; renderAll(); });
+document.getElementById('btn-spd').addEventListener('click', e => { speedIdx = (speedIdx + 1) % SPEEDS.length; e.currentTarget.textContent = `${SPEEDS[speedIdx]}×`; if (playing) startLoop(); });
+document.getElementById('btn-bell').addEventListener('click', e => { soundOn = !soundOn; e.currentTarget.classList.toggle('on', soundOn); e.currentTarget.setAttribute('aria-pressed', String(soundOn)); if (soundOn) playChime(3); });
+document.getElementById('scrub-input').addEventListener('input', e => { playing = false; stopLoop(); curGen = Number(e.currentTarget.value); mode = curGen === 0 ? 'idle' : curGen === TOTAL_GENS ? 'holdout' : 'evolving'; renderAll(); });
+document.getElementById('tab-tuning').addEventListener('click', () => openInspectorTab('tuning'));
+document.getElementById('tab-cand').addEventListener('click', () => openInspectorTab('cand'));
+document.getElementById('cand-back-tuning').addEventListener('click', () => openInspectorTab('tuning'));
+document.getElementById('strat-ga').addEventListener('click', () => setStudyState('evolving'));
+document.getElementById('strat-bfs').addEventListener('click', () => setStudyState('lattice'));
+document.getElementById('btn-cancel').addEventListener('click', () => { playing = false; stopLoop(); setStudyState('idle'); });
+document.getElementById('btn-undo').addEventListener('click', () => setStudyState('holdout'));
+document.getElementById('btn-primary').addEventListener('click', () => {
+  if (mode === 'idle' || mode === 'stale') { curGen = 1; mode = 'evolving'; playing = true; startLoop(); renderAll(); }
+  else { setStudyState('applied'); }
+});
+document.getElementById('cand-apply-btn').addEventListener('click', () => setStudyState('applied'));
+document.getElementById('rail-run-btn').addEventListener('click', () => { curGen = 1; mode = 'evolving'; playing = true; startLoop(); renderAll(); });
+document.getElementById('phone-run-btn').addEventListener('click', () => { curGen = 1; mode = 'evolving'; playing = true; startLoop(); renderAll(); });
+document.getElementById('phone-tuning-btn').addEventListener('click', () => document.getElementById('phone-sheet-backdrop').classList.add('open'));
+document.getElementById('btn-tuning-open').addEventListener('click', () => document.getElementById('phone-sheet-backdrop').classList.add('open'));
+document.getElementById('phone-sheet-close').addEventListener('click', () => document.getElementById('phone-sheet-backdrop').classList.remove('open'));
+document.getElementById('phone-sheet-run').addEventListener('click', () => { document.getElementById('phone-sheet-backdrop').classList.remove('open'); curGen = 1; mode = 'evolving'; playing = true; startLoop(); renderAll(); });
+
+document.querySelectorAll('#metric-tabs button').forEach(b => b.addEventListener('click', () => {
+  activeMetric = b.dataset.metric;
+  document.querySelectorAll('#metric-tabs button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); });
+  renderRibbon(history[curGen]);
+}));
+document.querySelectorAll('#gene-filter button').forEach(b => b.addEventListener('click', () => {
+  geneFilter = b.dataset.gf;
+  document.querySelectorAll('#gene-filter button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); });
+  renderGenome(history[curGen]);
+}));
+document.querySelectorAll('#preset-grid button').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('#preset-grid button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); });
+}));
+document.querySelectorAll('#prio-pills button').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('#prio-pills button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); });
+}));
+
+// Support optional URL hash / query params for automated multi-state & viewport captures
+const params = new URLSearchParams(location.search);
+renderDiamonds();
+setStudyState(params.get('state') || 'holdout');
+if (params.get('vp')) setViewport(params.get('vp'));
+</script>
+</body>
+</html>
