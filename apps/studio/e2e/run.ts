@@ -5,6 +5,14 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  CARGO_E2E_BUILD_ARGS,
+  isBinCacheDisabled,
+  parseE2eArgs,
+  resolveDefaultBinaryPaths,
+  resolveOrBuildE2eBinaries,
+} from "./bin-cache.ts";
+import type { BuiltBinaries } from "./bin-cache.ts";
 import { flakySummary, flakyTests } from "./flaky.ts";
 
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
@@ -98,44 +106,29 @@ async function freePorts(): Promise<[number, number]> {
   return [studioPort, apiPort];
 }
 
+const { noBinCache, playwrightArgs } = parseE2eArgs(process.argv.slice(2));
+
 // The API serves the built Studio files, and the browser signs in to a real
 // account store, so both are prepared here before Playwright starts.
-if (process.env.EMOTIONA_E2E_PREBUILT_API !== "true") {
-  run(
-    "cargo",
-    [
-      "build",
-      "--locked",
-      "--release",
-      "-p",
-      "emotiona-api",
-      "--bin",
-      "emotiona-api",
-      "-p",
-      "emotiona-export",
-      "--example",
-      "inspect",
-    ],
+let binaries: BuiltBinaries;
+if (process.env.EMOTIONA_E2E_PREBUILT_API === "true") {
+  binaries = resolveDefaultBinaryPaths(repoRoot, process.env, process.platform);
+} else if (isBinCacheDisabled(process.env, noBinCache, process.platform)) {
+  run("cargo", [...CARGO_E2E_BUILD_ARGS], repoRoot);
+  binaries = resolveDefaultBinaryPaths(repoRoot, process.env, process.platform);
+} else {
+  binaries = await resolveOrBuildE2eBinaries({
     repoRoot,
-  );
+    env: process.env,
+    platform: process.platform,
+  });
 }
 
 const scratch = await mkdtemp(join(tmpdir(), "emotiona-e2e-"));
 const dataDir = join(scratch, "data");
 const staticDir = join(scratch, "dist");
-const releaseDir = join(
-  process.env.CARGO_TARGET_DIR ?? join(repoRoot, "target"),
-  "release",
-);
-const binary = join(
-  releaseDir,
-  process.platform === "win32" ? "emotiona-api.exe" : "emotiona-api",
-);
-const consumer = join(
-  releaseDir,
-  "examples",
-  process.platform === "win32" ? "inspect.exe" : "inspect",
-);
+const binary = binaries.apiBin;
+const consumer = binaries.inspectBin;
 
 try {
   // Run Vite's own entry with this Node, so the path needs no shell quoting.
@@ -174,24 +167,20 @@ try {
 
   const [studioPort, apiPort] = await freePorts();
   const cli = fileURLToPath(import.meta.resolve("@playwright/test/cli"));
-  const tests = spawn(
-    process.execPath,
-    [cli, "test", ...process.argv.slice(2)],
-    {
-      stdio: "inherit",
-      env: {
-        ...process.env,
-        EMOTIONA_E2E_STUDIO_PORT: String(studioPort),
-        EMOTIONA_E2E_API_PORT: String(apiPort),
-        EMOTIONA_E2E_API_BIN: binary,
-        EMOTIONA_E2E_PACKAGE_CONSUMER: consumer,
-        EMOTIONA_DATA_DIR: dataDir,
-        EMOTIONA_E2E_STATIC_DIR: staticDir,
-        EMOTIONA_E2E_AUTH_FILE: join(scratch, "member.json"),
-        ...(jsonReport ? { EMOTIONA_E2E_JSON_REPORT: jsonReport } : {}),
-      },
+  const tests = spawn(process.execPath, [cli, "test", ...playwrightArgs], {
+    stdio: "inherit",
+    env: {
+      ...process.env,
+      EMOTIONA_E2E_STUDIO_PORT: String(studioPort),
+      EMOTIONA_E2E_API_PORT: String(apiPort),
+      EMOTIONA_E2E_API_BIN: binary,
+      EMOTIONA_E2E_PACKAGE_CONSUMER: consumer,
+      EMOTIONA_DATA_DIR: dataDir,
+      EMOTIONA_E2E_STATIC_DIR: staticDir,
+      EMOTIONA_E2E_AUTH_FILE: join(scratch, "member.json"),
+      ...(jsonReport ? { EMOTIONA_E2E_JSON_REPORT: jsonReport } : {}),
     },
-  );
+  });
   // Playwright exits 0 when every failed test passed on its retry and non-zero
   // when any test failed every attempt; that exit code is the job's result.
   process.exitCode = await new Promise<number>((resolve, reject) => {
