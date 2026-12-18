@@ -152,13 +152,35 @@ deterministic multi-gene Genetic Algorithm with independent holdout verification
     `overLimit`, `excluded`, `unclassified`, `maxPayout`) and `GeneticReport`
     (`maximumReturnPolicy`, `baselineHoldoutMetrics`) are omitted when unused.
 - **Configuration & steps:** Supply `config` (`preset`: `quick`, `standard`,
-  `deep`, or `custom`; `generations` `1–64`, `populationSize` `4–64`,
+  `deep`, `until-target`, or `custom`; `generations` `1–64` for fixed budgets
+  or `1–25,000` soft safety cap when `targetStop` is set, `populationSize` `4–64`,
   `trainingRounds` `32–4,096`, `holdoutRounds` `256–32,768`, `holdoutTopK`
   `1–16`) and `priority` (`rtp`, `hit`, `edits`, `diversity` weights matching
   Studio ranking). Small pure-classic cyclic drafts use exact enumeration and skip
   holdout (`holdoutSteps = 0`); sampled runs perform `1` final holdout step over
   Baseline + top `K` unique archive finalists. `seedCount = totalGenerations + 1 + holdoutSteps`,
-  and worker claims advance up to `OPTIMIZER_V2_BATCH = 2` steps per lease.
+  and worker claims advance up to `OPTIMIZER_V2_BATCH = 2` steps per lease (or
+  up to `12` time-sliced steps for `until-target`).
+- **Indefinite `until-target` mode (`targetStop`):** Set `config.targetStop`
+  (`rtpTolerancePpm` in `100–50,000` ppm, default `2,000` ppm = `±0.20pp`;
+  `hitTolerancePpm` in `500–50,000` ppm, default `5,000` ppm = `±0.50pp`,
+  at least one present; optional `confirmRounds` in `32,000–512,000`, default
+  `256,000`; soft `maxSeconds` up to `3,600`, default `900`). Exact drafts stop immediately
+  with `stopReason: "target-reached"` once metrics satisfy the tolerance. Sampled
+  drafts evolve with cyclical 24-generation annealing waves and 16-generation
+  stagnation restarts, screen promising archive leaders on fresh `holdoutRounds`
+  seeds (rotating training seeds on training overfits and bumping training rounds
+  up to `4×` when close), and promote passing finalists to chunked `32,000`-round
+  deep confirmation with per-chunk 95% CI futility pruning. Checkpoints compact
+  `generations` (`<= 64`, retaining Gen 0, breakthroughs, and recent tail) and
+  `eval_cache` (`<= 2,048`) to remain within storage reservations.
+- **Graceful stop & client heartbeat:** `POST /api/generation/jobs/{id}/stop`
+  (owner-authenticated `{ owner }`) flags an active `lines-optimizer-v2` job to
+  finalize through holdout verification and succeed with `stopReason: "user-stopped"`
+  rather than discarding progress like `/cancel`. Active `until-target` runs also
+  track client `/progress` heartbeats and gracefully finalize after 60 seconds
+  without a client poll; reaching the soft generation or `maxSeconds` safety cap
+  finalizes through holdout with `stopReason: "safety-limit"` and `state: "succeeded"`.
 - **Permit-free streaming `/progress?since=<gen>`:** `GET /api/generation/jobs/{id}/progress?since=<gen>`
   verifies owner authorization and input/checkpoint digests directly against
   `generation_jobs` without joining `generation_runs` and without consuming a

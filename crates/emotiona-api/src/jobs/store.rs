@@ -445,6 +445,7 @@ pub(super) struct OptimizerV2Snapshot {
     pub(super) job: Job,
     pub(super) input: Vec<u8>,
     pub(super) checkpoint: Vec<u8>,
+    pub(super) stop_requested: bool,
 }
 
 pub(super) enum ProgressLookup {
@@ -453,7 +454,7 @@ pub(super) enum ProgressLookup {
     Missing,
 }
 
-type ProgressRow = (Job, Option<String>, Vec<u8>, Vec<u8>, String);
+type ProgressRow = (Job, Option<String>, Vec<u8>, Vec<u8>, String, bool);
 
 /// Owner- and digest-verified read path for `lines-optimizer-v2` `/progress`.
 /// Reads directly from `generation_jobs` and `generation_artifacts` without
@@ -470,7 +471,7 @@ pub(super) fn lookup_progress_driver(
             .query_row(
                 "SELECT j.id, j.state, j.input_digest, j.snapshot_hash, j.seed_count,
                         j.cursor, j.expires_at, j.failure, j.driver,
-                        i.bytes, j.retained, j.checkpoint_digest
+                        i.bytes, j.retained, j.checkpoint_digest, j.stop_requested
                  FROM generation_jobs j
                  JOIN generation_artifacts i
                    ON i.owner = j.owner AND i.job_id = j.id AND i.kind = 'input'
@@ -483,11 +484,18 @@ pub(super) fn lookup_progress_driver(
                     let mut job = view(row)?;
                     let driver: Option<String> = row.get(8)?;
                     job.driver.clone_from(&driver);
-                    Ok((job, driver, row.get(9)?, row.get(10)?, row.get(11)?))
+                    Ok((
+                        job,
+                        driver,
+                        row.get(9)?,
+                        row.get(10)?,
+                        row.get(11)?,
+                        row.get(12)?,
+                    ))
                 },
             )
             .optional()?;
-        let Some((job, driver, input, checkpoint, saved_digest)) = row else {
+        let Some((job, driver, input, checkpoint, saved_digest, stop_requested)) = row else {
             return Ok(ProgressLookup::Missing);
         };
         if driver.as_deref() != Some(super::optimizer::OPTIMIZER_V2_DRIVER) {
@@ -502,6 +510,7 @@ pub(super) fn lookup_progress_driver(
             job,
             input,
             checkpoint,
+            stop_requested,
         })))
     })
 }
@@ -741,6 +750,28 @@ pub(super) fn confirm_analysis_artifacts(
             |row| row.get::<_, bool>(0),
         )?;
         if matches { Ok(()) } else { Err(Error::Missing) }
+    })
+}
+
+pub(super) fn stop_optimizer(auth: &Auth, account: &CurrentAccount, id: &str) -> Result<Job> {
+    write(auth, |tx, now| {
+        authorize(tx, account, now)?;
+        let owner = account.account_id;
+        let job = find(tx, owner, id, now)?.ok_or(Error::Missing)?;
+        if job.driver.as_deref() != Some(super::optimizer::OPTIMIZER_V2_DRIVER) {
+            return Err(Error::Conflict);
+        }
+        match job.state.as_str() {
+            "succeeded" => Ok(job),
+            "queued" | "running" => {
+                tx.execute(
+                    "UPDATE generation_jobs SET stop_requested = 1 WHERE owner = ?1 AND id = ?2",
+                    (owner, id),
+                )?;
+                find(tx, owner, id, now)?.ok_or(Error::Missing)
+            }
+            _ => Err(Error::Conflict),
+        }
     })
 }
 

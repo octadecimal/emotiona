@@ -18,19 +18,22 @@ import {
   rankGeneticFits,
 } from "./fit-ranking";
 import type { FitGoal, FitPreset, FitWeights } from "./fit-ranking";
-import { cancelFit, runFit, runGeneticFit } from "./fit-service";
+import { cancelFit, runFit, runGeneticFit, stopFit } from "./fit-service";
 import type {
   FitCandidate,
   FitMetrics,
   FitReport,
   GeneticCandidate,
+  GeneticConfirmationStatus,
   GeneticGenerationSnapshot,
   GeneticPhase,
   GeneticReport,
+  GeneticTargetStop,
   RejectionReason,
 } from "./fit-service";
 import {
   defaultGeneticScope,
+  defaultTargetStopFor,
   fitBlockReason,
   fitGeneticSettings,
   fitSettings,
@@ -101,6 +104,15 @@ export type GeneticState =
       generationsCompleted: number;
       trainingRounds: number;
       holdoutRounds: number;
+      confirmRounds?: number;
+      untilTarget?: boolean;
+      stopping?: boolean;
+      targetStop?: GeneticTargetStop;
+      lastConfirmation?: GeneticConfirmationStatus;
+      bestScreenedRtpPpm?: number;
+      bestScreenedHitPpm?: number;
+      trainingEpoch?: number;
+      activeTrainingRounds?: number;
       totalEvaluated: number;
       uniqueEvaluated: number;
       evalsPerSecond?: number;
@@ -173,6 +185,7 @@ function createFitSession(draft: Draft) {
     }
   });
   const geneticConfig = signal<GeneticConfigInput>(geneticPresets.standard);
+  let customTargetStop = false;
   const state = signal<State>({ kind: "idle" });
   const geneticState = signal<GeneticState>({ kind: "idle" });
   const applying = signal(false);
@@ -183,6 +196,28 @@ function createFitSession(draft: Draft) {
     weights: fitPresets.rtp.weights,
   });
   let activeJob: { id: string; owner: string } | undefined;
+
+  function syncDefaultTargetStop(
+    nextScope: GeneticScope,
+    nextWeights: FitWeights,
+  ) {
+    const cfg = geneticConfig.get();
+    if (!cfg.targetStop || customTargetStop) return;
+    const defaults = defaultTargetStopFor(
+      draft.revision.get().value,
+      nextScope,
+      nextWeights,
+    );
+    geneticConfig.set({
+      ...cfg,
+      targetStop: {
+        ...defaults,
+        ...(cfg.targetStop.confirmRounds !== undefined && {
+          confirmRounds: cfg.targetStop.confirmRounds,
+        }),
+      },
+    });
+  }
 
   function reset(kind: "idle" | "stale" | "cancelled") {
     activeJob = undefined;
@@ -341,6 +376,7 @@ function createFitSession(draft: Draft) {
       customGeneticScope = true;
       geneticState.set({ kind: "idle" });
       geneticScope.set(next);
+      syncDefaultTargetStop(next, priority.get().weights);
     },
     openGeneticScope(next: GeneticScope) {
       if (
@@ -353,10 +389,36 @@ function createFitSession(draft: Draft) {
       strategy.set("genetic");
       reset("idle");
       geneticScope.set(next);
+      syncDefaultTargetStop(next, priority.get().weights);
     },
-    setGeneticConfig(next: GeneticConfigInput) {
+    setGeneticConfig(
+      next: GeneticConfigInput,
+      options?: { readonly customTargetStop?: boolean },
+    ) {
       if (applying.get() || geneticState.get().kind === "running") return;
       geneticState.set({ kind: "idle" });
+      if (options?.customTargetStop !== undefined) {
+        customTargetStop = options.customTargetStop;
+      } else if (!next.targetStop) {
+        customTargetStop = false;
+      }
+      if (next.preset === "until-target" && !customTargetStop) {
+        const defaults = defaultTargetStopFor(
+          draft.revision.get().value,
+          geneticScope.get(),
+          priority.get().weights,
+        );
+        geneticConfig.set({
+          ...next,
+          targetStop: {
+            ...defaults,
+            ...(next.targetStop?.confirmRounds !== undefined && {
+              confirmRounds: next.targetStop.confirmRounds,
+            }),
+          },
+        });
+        return;
+      }
       geneticConfig.set(next);
     },
     setMode(mode: Priority["mode"]) {
@@ -366,7 +428,10 @@ function createFitSession(draft: Draft) {
       const current = priority.get();
       const weights =
         preset === "custom" ? current.custom : fitPresets[preset].weights;
-      if (weights) updatePriority({ ...current, preset, weights });
+      if (weights) {
+        updatePriority({ ...current, preset, weights });
+        syncDefaultTargetStop(geneticScope.get(), weights);
+      }
     },
     setWeight(goal: FitGoal, value: number) {
       if (!Number.isInteger(value) || value < 0 || value > 100) return;
@@ -378,6 +443,7 @@ function createFitSession(draft: Draft) {
         weights,
         custom: weights,
       });
+      syncDefaultTargetStop(geneticScope.get(), weights);
     },
     setScope(next: FitScope) {
       if (applying.get() || state.get().kind === "running") return;
@@ -525,6 +591,7 @@ function createFitSession(draft: Draft) {
         if (active() && draft.revision.get() !== revision) reset("stale");
       });
       const cfg = geneticConfig.get();
+      const isUntil = cfg.targetStop !== undefined;
       geneticState.set({
         kind: "running",
         cursor: 0,
@@ -533,6 +600,8 @@ function createFitSession(draft: Draft) {
         generationsCompleted: 0,
         trainingRounds: cfg.trainingRounds,
         holdoutRounds: cfg.holdoutRounds,
+        ...(isUntil && { untilTarget: true }),
+        ...(cfg.targetStop && { targetStop: cfg.targetStop }),
         totalEvaluated: 0,
         uniqueEvaluated: 0,
         baselineTraining: null,
@@ -584,9 +653,26 @@ function createFitSession(draft: Draft) {
             for (const gen of progress.generations) {
               streamed.set(gen.generation, gen);
             }
+            if (streamed.size > 256) {
+              const sorted = Array.from(streamed.values()).sort(
+                (a, b) => a.generation - b.generation,
+              );
+              const keep = new Set<number>([sorted[0]?.generation ?? 0]);
+              for (const g of sorted.slice(-192)) keep.add(g.generation);
+              for (const g of sorted) {
+                if (g.isBreakthrough && keep.size < 256) keep.add(g.generation);
+              }
+              for (const key of streamed.keys()) {
+                if (!keep.has(key)) streamed.delete(key);
+              }
+            }
             const generations = Array.from(streamed.values()).sort(
               (a, b) => a.generation - b.generation,
             );
+            const prevRunning = geneticState.get();
+            const stopping =
+              progress.stopRequested === true ||
+              (prevRunning.kind === "running" && prevRunning.stopping === true);
             geneticState.set({
               kind: "running",
               cursor: progress.cursor,
@@ -596,6 +682,27 @@ function createFitSession(draft: Draft) {
               generationsCompleted: progress.generationsCompleted,
               trainingRounds: progress.trainingRounds,
               holdoutRounds: progress.holdoutRounds,
+              ...(progress.confirmRounds !== undefined && {
+                confirmRounds: progress.confirmRounds,
+              }),
+              ...(progress.untilTarget && { untilTarget: true }),
+              ...(stopping && { stopping: true }),
+              ...(progress.targetStop && { targetStop: progress.targetStop }),
+              ...(progress.lastConfirmation && {
+                lastConfirmation: progress.lastConfirmation,
+              }),
+              ...(progress.bestScreenedRtpPpm !== undefined && {
+                bestScreenedRtpPpm: progress.bestScreenedRtpPpm,
+              }),
+              ...(progress.bestScreenedHitPpm !== undefined && {
+                bestScreenedHitPpm: progress.bestScreenedHitPpm,
+              }),
+              ...(progress.trainingEpoch !== undefined && {
+                trainingEpoch: progress.trainingEpoch,
+              }),
+              ...(progress.activeTrainingRounds !== undefined && {
+                activeTrainingRounds: progress.activeTrainingRounds,
+              }),
               totalEvaluated: progress.totalEvaluated,
               uniqueEvaluated: progress.uniqueEvaluated,
               ...(progress.evalsPerSecond !== undefined && {
@@ -684,6 +791,13 @@ function createFitSession(draft: Draft) {
         geneticState.get().kind === "running"
       )
         reset("cancelled");
+    },
+    stop(this: void) {
+      const current = geneticState.get();
+      if (current.kind !== "running" || current.stopping || !activeJob) return;
+      const job = activeJob;
+      geneticState.set({ ...current, stopping: true });
+      void stopFit(job).catch(() => undefined);
     },
     async apply() {
       if (strategy.get() === "genetic") {

@@ -280,7 +280,20 @@ export function fitBlockReason(draft: LinesDraft, scope?: FitScope) {
   return undefined;
 }
 
-export type GeneticPresetKey = "quick" | "standard" | "deep" | "custom";
+export type GeneticPresetKey =
+  "quick" | "standard" | "deep" | "until-target" | "custom";
+
+export const DEFAULT_RTP_TOLERANCE_PPM = 2_000; // ±0.20pp
+export const DEFAULT_HIT_TOLERANCE_PPM = 5_000; // ±0.50pp
+export const DEFAULT_CONFIRM_ROUNDS = 256_000;
+export const DEFAULT_UNTIL_TARGET_GENERATIONS = 5_000;
+export const DEFAULT_UNTIL_TARGET_MAX_SECONDS = 900;
+
+export interface TargetStopConfigInput {
+  readonly rtpTolerancePpm?: number;
+  readonly hitTolerancePpm?: number;
+  readonly confirmRounds?: number;
+}
 
 export interface GeneticConfigInput {
   readonly preset: GeneticPresetKey;
@@ -289,10 +302,12 @@ export interface GeneticConfigInput {
   readonly trainingRounds: number;
   readonly holdoutRounds: number;
   readonly holdoutTopK: number;
+  readonly maxSeconds?: number;
   readonly elitismCount?: number;
   readonly tournamentSize?: number;
   readonly crossoverRatePpm?: number;
   readonly mutationRatePpm?: number;
+  readonly targetStop?: TargetStopConfigInput;
 }
 
 export const geneticPresets: Readonly<
@@ -322,7 +337,63 @@ export const geneticPresets: Readonly<
     holdoutRounds: 16_384,
     holdoutTopK: 8,
   },
+  "until-target": {
+    preset: "until-target",
+    generations: DEFAULT_UNTIL_TARGET_GENERATIONS,
+    populationSize: 24,
+    trainingRounds: 512,
+    holdoutRounds: 16_384,
+    holdoutTopK: 8,
+    maxSeconds: DEFAULT_UNTIL_TARGET_MAX_SECONDS,
+    targetStop: {
+      rtpTolerancePpm: DEFAULT_RTP_TOLERANCE_PPM,
+      hitTolerancePpm: DEFAULT_HIT_TOLERANCE_PPM,
+      confirmRounds: DEFAULT_CONFIRM_ROUNDS,
+    },
+  },
 };
+
+export function scopeCanChangeHitRate(
+  draft: LinesDraft,
+  scope: GeneticScope,
+): boolean {
+  const support = geneticGeneSupport(draft);
+  return (
+    (scope.reelCounts && support.reelCounts) ||
+    (scope.baseWeights && support.baseWeights) ||
+    (scope.featureWeights && support.featureWeights) ||
+    (scope.stripArrangement && support.stripArrangement) ||
+    (Boolean(scope.gridRefillWeights) && support.gridRefillWeights) ||
+    (Boolean(scope.freeSpinsRules) && support.freeSpinsRules)
+  );
+}
+
+export function defaultTargetStopFor(
+  draft: LinesDraft,
+  scope: GeneticScope,
+  priority: FitWeights,
+): TargetStopConfigInput {
+  const target = fitTargets(draft);
+  const canMoveHit = scopeCanChangeHitRate(draft, scope);
+  const enableRtp = target.rtp !== null && priority.rtp > 0;
+  const enableHit = priority.hit > 0 && canMoveHit;
+  if (!enableRtp && !enableHit) {
+    return target.rtp !== null
+      ? {
+          rtpTolerancePpm: DEFAULT_RTP_TOLERANCE_PPM,
+          confirmRounds: DEFAULT_CONFIRM_ROUNDS,
+        }
+      : {
+          hitTolerancePpm: DEFAULT_HIT_TOLERANCE_PPM,
+          confirmRounds: DEFAULT_CONFIRM_ROUNDS,
+        };
+  }
+  return {
+    ...(enableRtp && { rtpTolerancePpm: DEFAULT_RTP_TOLERANCE_PPM }),
+    ...(enableHit && { hitTolerancePpm: DEFAULT_HIT_TOLERANCE_PPM }),
+    confirmRounds: DEFAULT_CONFIRM_ROUNDS,
+  };
+}
 
 export interface GeneticGeneSupport {
   readonly awards: boolean;
@@ -738,6 +809,30 @@ export function fitGeneticSettings(
     );
   }
 
+  const targetStop = config.targetStop
+    ? {
+        ...(config.targetStop.rtpTolerancePpm !== undefined &&
+          target.rtp !== null && {
+            rtpTolerancePpm: config.targetStop.rtpTolerancePpm,
+          }),
+        ...(config.targetStop.hitTolerancePpm !== undefined && {
+          hitTolerancePpm: config.targetStop.hitTolerancePpm,
+        }),
+        ...(config.targetStop.confirmRounds !== undefined && {
+          confirmRounds: config.targetStop.confirmRounds,
+        }),
+      }
+    : undefined;
+  if (
+    targetStop !== undefined &&
+    targetStop.rtpTolerancePpm === undefined &&
+    targetStop.hitTolerancePpm === undefined
+  ) {
+    throw new Error(
+      "Enable at least one target tolerance (RTP or Hit rate) for Until target mode.",
+    );
+  }
+
   return {
     config: {
       preset: config.preset,
@@ -758,8 +853,13 @@ export function fitGeneticSettings(
       ...(config.mutationRatePpm !== undefined && {
         mutationRatePpm: config.mutationRatePpm,
       }),
+      ...(targetStop !== undefined && { targetStop }),
     },
-    maxSeconds: geneticMaxSeconds,
+    maxSeconds:
+      config.maxSeconds ??
+      (targetStop !== undefined
+        ? DEFAULT_UNTIL_TARGET_MAX_SECONDS
+        : geneticMaxSeconds),
     sampleSeed,
     cap: target.cap.toString(),
     targetRtp: target.rtp === null ? null : goal(target.rtp).toString(),

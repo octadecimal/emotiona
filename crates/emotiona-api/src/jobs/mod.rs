@@ -170,6 +170,7 @@ pub(crate) fn routes() -> Router<AppState> {
         .route("/api/generation/jobs", post(enqueue))
         .route("/api/generation/jobs/{id}", get(status))
         .route("/api/generation/jobs/{id}/cancel", post(cancel))
+        .route("/api/generation/jobs/{id}/stop", post(stop))
         .route("/api/generation/jobs/{id}/pause", post(pause))
         .route("/api/generation/jobs/{id}/resume", post(resume))
         .route("/api/generation/jobs/{id}/extend", post(extend))
@@ -309,7 +310,13 @@ async fn enqueue(
             prepared.job.ephemeral = input.ephemeral;
             store::enqueue_run(&state.auth, &account, &input.id, prepared, None)?
         } else {
-            store::enqueue(&state.auth, &account, &input.id, input.prepare()?)?
+            let job = store::enqueue(&state.auth, &account, &input.id, input.prepare()?)?;
+            if job.driver.as_deref() == Some(optimizer::OPTIMIZER_V2_DRIVER) {
+                state
+                    .generation_checkpoints
+                    .touch_heartbeat(&job.id, state.auth.now_secs());
+            }
+            job
         };
         Ok((StatusCode::ACCEPTED, Json(job)))
     })
@@ -336,6 +343,9 @@ async fn status(
         let mut job = store::get(&state.auth, &account, &id, state.generation_stub)?;
         let rate = state.generation_checkpoints.rounds_per_second(&job.id);
         if job.driver.as_deref() == Some(optimizer::OPTIMIZER_V2_DRIVER) {
+            state
+                .generation_checkpoints
+                .touch_heartbeat(&job.id, state.auth.now_secs());
             job.evals_per_second = rate;
         } else {
             job.rounds_per_second = rate;
@@ -364,6 +374,20 @@ async fn cancel(
     check_owner(&control.owner, &account)?;
     blocking(move || store::cancel(&state.auth, &account, &id, state.generation_stub).map(Json))
         .await
+}
+
+async fn stop(
+    State(state): State<AppState>,
+    Extension(account): Extension<CurrentAccount>,
+    Path(id): Path<String>,
+    request: Request,
+) -> Result<Json<store::Job>> {
+    if !valid_id(&id) {
+        return Err(Error::Missing);
+    }
+    let control: Control = body(request, 1024).await?;
+    check_owner(&control.owner, &account)?;
+    blocking(move || store::stop_optimizer(&state.auth, &account, &id).map(Json)).await
 }
 
 async fn pause(
@@ -659,6 +683,9 @@ async fn progress(
     let job_id = id.clone();
     match blocking(move || store::lookup_progress_driver(&auth, &acct, &job_id)).await? {
         store::ProgressLookup::OptimizerV2(snapshot) => {
+            state
+                .generation_checkpoints
+                .touch_heartbeat(&id, state.auth.now_secs());
             let rate = state.generation_checkpoints.rounds_per_second(&id);
             let bytes =
                 blocking(move || optimizer::progress_v2(&snapshot, query.since, rate)).await?;

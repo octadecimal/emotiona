@@ -289,3 +289,38 @@ test("supports clean Lattice (BFS) mode coexistence alongside Genetic (GA)", asy
     page.getByRole("region", { name: "Population swarm" }),
   ).toBeVisible();
 });
+
+test("supports Until target mode with editable tolerances, Swarm target zone, and Stop & verify", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
+  await openStage(page, "Optimize");
+
+  if (isPhoneViewport(page)) {
+    await page.locator('[data-tour="optimize-priorities-trigger"]').click();
+  }
+  const rail = isPhoneViewport(page)
+    ? page.getByRole("dialog", { name: "Optimize tuning" })
+    : page.getByRole("complementary", { name: "Optimize tuning" });
+  await rail.getByRole("button", { name: /Until target/u }).click();
+
+  const rtpTol = rail.getByLabel("RTP tolerance in percentage points");
+  const hitTol = rail.getByLabel("Hit rate tolerance in percentage points");
+  await expect(rtpTol).toHaveValue("0.2");
+  await expect(hitTol).toHaveValue("0.5");
+
+  await closePhonePanelSheet(page);
+  await expect(page.locator(".opt-target-zone")).toBeVisible();
+
+  if (!isPhoneViewport(page)) {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollHeight),
+    ).toBeLessThanOrEqual(800);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollHeight),
+    ).toBeLessThanOrEqual(900);
+  }
+});
