@@ -1,0 +1,1103 @@
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { GenerationReport } from "../generation/report";
+import type { SavedGenerationRun } from "../generation/selection";
+import { readPlayback } from "../round-player/source";
+import { createStudioDraft } from "../studio-preview/draft";
+import {
+  decodeLinesDraft,
+  linesMode,
+  type LinesDraft,
+} from "../studio-preview/lines-draft";
+import { orchardFreeSpins } from "../studio-preview/orchard-free-spins";
+import type { StudioSource } from "../studio-preview/registry";
+import * as playtestClient from "./client";
+import type { PlaytestRound } from "./client";
+import { PlaytestView } from "./playtest-view";
+import { resolvePlaytestSource } from "./source-model";
+
+const mockSelection = {
+  owner: "tester",
+  storage: "memory" as const,
+  current: null as SavedGenerationRun | null,
+  report: null as GenerationReport | null,
+  saved: [] as readonly SavedGenerationRun[],
+  select: vi.fn(),
+  remember: vi.fn(),
+};
+
+vi.mock("../generation/selection", () => ({
+  useGenerationSelection: () => mockSelection,
+}));
+
+const MOCK_HASH = "a".repeat(64);
+const OTHER_HASH = "b".repeat(64);
+const INPUT_DIGEST = "c".repeat(64);
+const RESULT_DIGEST = "d".repeat(64);
+const RUN_ID = "8f2a9c10deadbeef0123456789abcdef";
+
+vi.mock("../round-contract/resolution", async () => {
+  const actual = await vi.importActual<
+    typeof import("../round-contract/resolution")
+  >("../round-contract/resolution");
+  return {
+    ...actual,
+    resolveLines: vi.fn(() =>
+      Promise.resolve({
+        mathHash: currentResolvedHash,
+        winRules: undefined,
+      }),
+    ),
+  };
+});
+
+let currentResolvedHash = MOCK_HASH;
+
+const originalMatchMedia = Object.getOwnPropertyDescriptor(
+  window,
+  "matchMedia",
+);
+
+function mockReducedMotion(reduced: boolean) {
+  Object.defineProperty(window, "matchMedia", {
+    configurable: true,
+    writable: true,
+    value: (query: string) => ({
+      media: query,
+      matches: query.includes("prefers-reduced-motion") ? reduced : false,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: () => true,
+    }),
+  });
+}
+
+function makeDraft(): LinesDraft {
+  return decodeLinesDraft(orchardFreeSpins);
+}
+
+const orchardSource: StudioSource = {
+  id: "orchard-free-spins",
+  name: "Orchard Free Spins",
+  label: "Orchard Free Spins",
+  kind: "template",
+  input: () => orchardFreeSpins,
+};
+
+function makeRun(): SavedGenerationRun {
+  return {
+    id: RUN_ID,
+    inputDigest: INPUT_DIGEST,
+    resultDigest: RESULT_DIGEST,
+  };
+}
+
+function makeReport(
+  overrides: Partial<GenerationReport> = {},
+): GenerationReport {
+  return {
+    snapshotHash: MOCK_HASH,
+    runHash: "e".repeat(64),
+    sourceJob: null,
+    retentionPolicy: "per-bucket",
+    saturated: false,
+    searched: 1000,
+    unclassifiedAttempts: 0,
+    maximumReturn: undefined,
+    seedBudget: 1000,
+    maxRetained: 512,
+    retained: 120,
+    missingKeys: 0,
+    missingProbability: 0,
+    assignedRtp: 96,
+    shortfalls: [],
+    groups: [
+      {
+        id: "0",
+        name: "No win",
+        minimum: 1,
+        retained: 60,
+        covered: 1,
+        chance: 65,
+        retentionCap: 100,
+        saturatedCount: 0,
+        saturated: false,
+        buckets: [
+          {
+            payout: 0n,
+            probability: 65,
+            diversity: {
+              distinctSeeds: 60,
+              grids: 60,
+              patterns: 1,
+              experiences: 1,
+            },
+            retentionCap: 100,
+            saturated: false,
+          },
+        ],
+      },
+      {
+        id: "10000000",
+        name: "10×",
+        minimum: 1,
+        retained: 10,
+        covered: 1,
+        chance: 6.5,
+        retentionCap: 100,
+        saturatedCount: 0,
+        saturated: false,
+        buckets: [
+          {
+            payout: 10_000_000n,
+            probability: 6.5,
+            diversity: {
+              distinctSeeds: 10,
+              grids: 10,
+              patterns: 4,
+              experiences: 3,
+            },
+            retentionCap: 100,
+            saturated: false,
+          },
+        ],
+      },
+    ],
+    ...overrides,
+  };
+}
+
+function makeSeedBytes(byte: number): number[] {
+  return Array.from({ length: 32 }, (_, offset) => (byte + offset) & 0xff);
+}
+
+function makeBaseRound(
+  index: number,
+  options: {
+    payout?: bigint;
+    nearMiss?: boolean;
+    source?: "natural" | "weighted";
+  } = {},
+): PlaytestRound {
+  const payout = options.payout ?? 0n;
+  const seed = makeSeedBytes(0x10 + index);
+  const seedTag = seed
+    .slice(0, 4)
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+  const columns = options.nearMiss
+    ? [
+        ["star", "lemon", "bell"],
+        ["cherry", "bell", "star"],
+        ["bell", "diamond", "cherry"],
+        ["lemon", "cherry", "seven"],
+        ["seven", "lemon", "bell"],
+      ]
+    : payout > 0n
+      ? [
+          ["cherry", "bell", "lemon"],
+          ["lemon", "bell", "cherry"],
+          ["cherry", "bell", "seven"],
+          ["seven", "lemon", "cherry"],
+          ["diamond", "cherry", "bell"],
+        ]
+      : [
+          ["cherry", "lemon", "bell"],
+          ["lemon", "bell", "cherry"],
+          ["bell", "diamond", "seven"],
+          ["cherry", "seven", "lemon"],
+          ["seven", "cherry", "bell"],
+        ];
+
+  const events: Record<string, unknown>[] = [
+    {
+      sequence: 0,
+      modePath: ["base"],
+      delta: "0",
+      runningTotal: "0",
+      payload: { kind: "round-started" },
+    },
+    {
+      sequence: 1,
+      modePath: ["base"],
+      delta: "0",
+      runningTotal: "0",
+      payload: { kind: "spin-started" },
+    },
+    {
+      sequence: 2,
+      modePath: ["base"],
+      delta: "0",
+      runningTotal: "0",
+      payload: { kind: "grid-revealed", stops: [0, 0, 0, 0, 0], columns },
+    },
+  ];
+
+  if (payout > 0n) {
+    events.push({
+      sequence: events.length,
+      modePath: ["base"],
+      delta: payout.toString(),
+      runningTotal: payout.toString(),
+      payload: {
+        kind: "award-applied",
+        id: "middle",
+        requested: payout.toString(),
+      },
+    });
+  }
+  events.push({
+    sequence: events.length,
+    modePath: ["base"],
+    delta: "0",
+    runningTotal: payout.toString(),
+    payload: { kind: "round-completed", reason: "finished" },
+  });
+
+  const roundWire = {
+    version: 1,
+    streamVersion: 1,
+    evaluatorVersion: 1,
+    snapshotId: MOCK_HASH,
+    seed,
+    wager: "1000000",
+    rules: { stepLimit: 4096, cap: "10000000" },
+    total: payout.toString(),
+    events,
+  };
+  const playback = readPlayback({
+    kind: options.source ?? "natural",
+    protocol: "seeded-v1",
+    round: roundWire,
+  });
+
+  return {
+    index,
+    seedTag,
+    payout,
+    featureEntries: 0,
+    snapshotId: MOCK_HASH,
+    seed,
+    playback,
+  };
+}
+
+function makeFreeSpinsRound(index: number): PlaytestRound {
+  const seed = makeSeedBytes(0x40 + index);
+  const seedTag = seed
+    .slice(0, 4)
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+
+  const drawEvents = (startSeq: number, modePath: string[]) =>
+    [0, 1, 2, 3, 4].map((reel) => ({
+      sequence: startSeq + reel,
+      modePath,
+      delta: "0",
+      runningTotal: "0",
+      payload: {
+        kind: "drawn",
+        id: `reel-${reel}`,
+        bound: 16,
+        value: 0,
+        rejected: 0,
+      },
+    }));
+
+  const events: Record<string, unknown>[] = [];
+  let running = 0n;
+  const push = (
+    modePath: string[],
+    payload: Record<string, unknown>,
+    delta = 0n,
+  ) => {
+    running += delta;
+    events.push({
+      sequence: events.length,
+      modePath,
+      delta: delta.toString(),
+      runningTotal: running.toString(),
+      payload,
+    });
+  };
+
+  push(["base"], { kind: "round-started" });
+  push(["base"], { kind: "spin-started" });
+  for (const d of drawEvents(events.length, ["base"])) {
+    push(["base"], d.payload);
+  }
+  const baseRevealSeq = events.length;
+  push(["base"], {
+    kind: "grid-revealed",
+    stops: [0, 0, 0, 0, 0],
+    columns: [
+      ["star", "lemon", "cherry"],
+      ["cherry", "bell", "lemon"],
+      ["star", "diamond", "cherry"],
+      ["bell", "cherry", "star"],
+      ["lemon", "seven", "cherry"],
+    ],
+  });
+  push(["base"], { kind: "win-rules-evaluated", candidates: [] });
+  expect(baseRevealSeq).toBe(7);
+
+  // Enter Free Spins
+  push(["base", "free-spins"], { kind: "feature-entered" });
+  push(["base", "free-spins"], {
+    kind: "variable-set",
+    scope: "feature",
+    id: "spins-remaining",
+    previous: null,
+    value: { type: "counter", value: 2 },
+  });
+  push(["base", "free-spins"], {
+    kind: "variable-set",
+    scope: "feature",
+    id: "next-multiplier",
+    previous: null,
+    value: { type: "counter", value: 1 },
+  });
+
+  // Free spin 1: win +2x and retrigger +1 spin
+  push(["base", "free-spins"], {
+    kind: "variable-set",
+    scope: "feature",
+    id: "spins-remaining",
+    previous: { type: "counter", value: 2 },
+    value: { type: "counter", value: 1 },
+  });
+  push(["base", "free-spins"], { kind: "spin-started" });
+  for (const d of drawEvents(events.length, ["base", "free-spins"])) {
+    push(["base", "free-spins"], d.payload);
+  }
+  const sub1Reveal = events.length;
+  push(["base", "free-spins"], {
+    kind: "grid-revealed",
+    stops: [0, 0, 0, 0, 0],
+    columns: [
+      ["bell", "bell", "cherry"],
+      ["lemon", "bell", "star"],
+      ["cherry", "bell", "star"],
+      ["star", "lemon", "cherry"],
+      ["seven", "cherry", "lemon"],
+    ],
+  });
+  push(["base", "free-spins"], {
+    kind: "win-rules-evaluated",
+    candidates: [
+      {
+        id: `spin-${sub1Reveal}.win-0`,
+        ruleId: "lines",
+        lineId: "middle",
+        symbolId: "bell",
+        positions: [
+          [0, 1],
+          [1, 1],
+          [2, 1],
+        ],
+        base: "2000000",
+        bonuses: [],
+        multiplier: "1",
+        amount: "2000000",
+        disposition: "accepted",
+      },
+    ],
+  });
+  push(["base", "free-spins"], {
+    kind: "variable-set",
+    scope: "spin",
+    id: "current-multiplier",
+    previous: null,
+    value: { type: "counter", value: 1 },
+  });
+  push(
+    ["base", "free-spins"],
+    {
+      kind: "award-applied",
+      id: `spin-${sub1Reveal}.win-0`,
+      requested: "2000000",
+    },
+    2_000_000n,
+  );
+  push(["base", "free-spins"], {
+    kind: "variable-set",
+    scope: "feature",
+    id: "next-multiplier",
+    previous: { type: "counter", value: 1 },
+    value: { type: "counter", value: 2 },
+  });
+  // Retrigger: 1 -> 2 spins remaining
+  push(["base", "free-spins"], {
+    kind: "variable-set",
+    scope: "feature",
+    id: "spins-remaining",
+    previous: { type: "counter", value: 1 },
+    value: { type: "counter", value: 2 },
+  });
+
+  // Free spin 2: hits hard cap at 10x
+  push(["base", "free-spins"], {
+    kind: "variable-set",
+    scope: "feature",
+    id: "spins-remaining",
+    previous: { type: "counter", value: 2 },
+    value: { type: "counter", value: 1 },
+  });
+  push(["base", "free-spins"], { kind: "spin-started" });
+  for (const d of drawEvents(events.length, ["base", "free-spins"])) {
+    push(["base", "free-spins"], d.payload);
+  }
+  const sub2Reveal = events.length;
+  push(["base", "free-spins"], {
+    kind: "grid-revealed",
+    stops: [0, 0, 0, 0, 0],
+    columns: [
+      ["seven", "seven", "cherry"],
+      ["seven", "seven", "lemon"],
+      ["seven", "seven", "bell"],
+      ["seven", "seven", "cherry"],
+      ["seven", "seven", "lemon"],
+    ],
+  });
+  push(["base", "free-spins"], {
+    kind: "win-rules-evaluated",
+    candidates: [
+      {
+        id: `spin-${sub2Reveal}.win-0`,
+        ruleId: "lines",
+        lineId: "middle",
+        symbolId: "seven",
+        positions: [
+          [0, 1],
+          [1, 1],
+          [2, 1],
+          [3, 1],
+          [4, 1],
+        ],
+        base: "5000000",
+        bonuses: [],
+        multiplier: "1",
+        amount: "5000000",
+        disposition: "accepted",
+      },
+    ],
+  });
+  push(["base", "free-spins"], {
+    kind: "variable-set",
+    scope: "spin",
+    id: "current-multiplier",
+    previous: null,
+    value: { type: "counter", value: 2 },
+  });
+  push(
+    ["base", "free-spins"],
+    {
+      kind: "award-applied",
+      id: `spin-${sub2Reveal}.win-0`,
+      requested: "10000000",
+    },
+    8_000_000n,
+  );
+  push(["base", "free-spins"], { kind: "round-completed", reason: "hard-cap" });
+
+  const roundWire = {
+    version: 1,
+    streamVersion: 1,
+    evaluatorVersion: 5,
+    snapshotId: MOCK_HASH,
+    seed,
+    wager: "1000000",
+    rules: { stepLimit: 4096, cap: "10000000" },
+    total: "10000000",
+    events,
+  };
+  const playback = readPlayback({
+    kind: "natural",
+    protocol: "seeded-v1",
+    round: roundWire,
+  });
+
+  return {
+    index,
+    seedTag,
+    payout: 10_000_000n,
+    featureEntries: 1,
+    snapshotId: MOCK_HASH,
+    seed,
+    playback,
+  };
+}
+
+function makeGridEffectsRound(index: number): PlaytestRound {
+  const seed = makeSeedBytes(0x70 + index);
+  const seedTag = seed
+    .slice(0, 4)
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+  const before = [
+    ["cherry", "bell", "cherry"],
+    ["lemon", "star", "lemon"],
+    ["cherry", "bell", "lemon"],
+    ["bell", "cherry", "seven"],
+    ["seven", "bell", "cherry"],
+  ];
+  const after = [
+    ["diamond", "bell", "cherry"],
+    ["diamond", "star", "lemon"],
+    ["diamond", "bell", "lemon"],
+    ["bell", "cherry", "seven"],
+    ["seven", "bell", "cherry"],
+  ];
+
+  const events: Record<string, unknown>[] = [];
+  let running = 0n;
+  const push = (payload: Record<string, unknown>, delta = 0n) => {
+    running += delta;
+    events.push({
+      sequence: events.length,
+      modePath: ["base"],
+      delta: delta.toString(),
+      runningTotal: running.toString(),
+      payload,
+    });
+  };
+
+  push({ kind: "round-started" });
+  push({ kind: "spin-started" });
+  for (let reel = 0; reel < 5; reel++) {
+    push({
+      kind: "drawn",
+      id: `reel-${reel}`,
+      bound: 16,
+      value: 0,
+      rejected: 0,
+    });
+  }
+  push({ kind: "grid-revealed", stops: [0, 0, 0, 0, 0], columns: before });
+
+  // Hold action
+  push({
+    kind: "grid-transformed",
+    action: "lock-stars",
+    operation: "hold",
+    before,
+    after: before,
+    positions: [],
+    held: [
+      [1, 1],
+      [3, 2],
+    ],
+    drawSequences: [],
+    collected: "0",
+  });
+  // Evaluate initial grid (no win)
+  push({ kind: "win-rules-evaluated", candidates: [] });
+  // Cascade repeat changing 3 top cells while keeping held cells
+  const drawSeq = events.length;
+  push({
+    kind: "drawn",
+    id: `grid-${drawSeq}-0`,
+    bound: 6,
+    value: 4,
+    rejected: 0,
+  });
+  push({
+    kind: "grid-transformed",
+    action: "cascade",
+    operation: "cascade",
+    before,
+    after,
+    positions: [
+      [0, 0],
+      [1, 0],
+      [2, 0],
+    ],
+    held: [
+      [1, 1],
+      [3, 2],
+    ],
+    drawSequences: [drawSeq],
+    collected: "0",
+  });
+  const evalSeq = events.length;
+  push({
+    kind: "win-rules-evaluated",
+    candidates: [
+      {
+        id: `grid-${evalSeq}.win-0`,
+        ruleId: "lines",
+        lineId: "top",
+        symbolId: "diamond",
+        positions: [
+          [0, 0],
+          [1, 0],
+          [2, 0],
+        ],
+        base: "2000000",
+        bonuses: [],
+        multiplier: "1",
+        amount: "2000000",
+        disposition: "accepted",
+      },
+    ],
+  });
+  push(
+    {
+      kind: "award-applied",
+      id: `grid-${evalSeq}.win-0`,
+      requested: "2000000",
+    },
+    2_000_000n,
+  );
+  push({ kind: "round-completed", reason: "finished" });
+
+  const roundWire = {
+    version: 1,
+    streamVersion: 1,
+    evaluatorVersion: 7,
+    snapshotId: MOCK_HASH,
+    seed,
+    wager: "1000000",
+    rules: { stepLimit: 4096, cap: "10000000" },
+    total: "2000000",
+    events,
+  };
+  const playback = readPlayback({
+    kind: "natural",
+    protocol: "seeded-v1",
+    round: roundWire,
+  });
+
+  return {
+    index,
+    seedTag,
+    payout: 2_000_000n,
+    featureEntries: 0,
+    snapshotId: MOCK_HASH,
+    seed,
+    playback,
+  };
+}
+
+afterEach(() => {
+  mockSelection.current = null;
+  mockSelection.report = null;
+  currentResolvedHash = MOCK_HASH;
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  if (originalMatchMedia) {
+    Object.defineProperty(window, "matchMedia", originalMatchMedia);
+  } else {
+    Reflect.deleteProperty(window, "matchMedia");
+  }
+});
+
+describe("Playtest source model (Decision 2)", () => {
+  it("defaults to Natural from Game/Targets/Optimize and Final Pool from Generate/Analyze/Export when complete", () => {
+    const run = makeRun();
+    const completeReport = makeReport();
+
+    for (const stage of ["game", "targets", "optimize"] as const) {
+      const resolved = resolvePlaytestSource({
+        fromStage: stage,
+        draftMathHash: MOCK_HASH,
+        selectedRun: run,
+        runReport: completeReport,
+      });
+      expect(resolved.defaultSource).toBe("natural-draft");
+      expect(resolved.finalAvailable).toBe(true);
+      expect(resolved.showFrozenNatural).toBe(false);
+    }
+
+    for (const stage of ["generate", "analyze", "export"] as const) {
+      const resolved = resolvePlaytestSource({
+        fromStage: stage,
+        draftMathHash: MOCK_HASH,
+        selectedRun: run,
+        runReport: completeReport,
+      });
+      expect(resolved.defaultSource).toBe("final");
+      expect(resolved.notice).toBeNull();
+    }
+
+    // Fallback to Natural with notice when no run exists from Analyze
+    const noRun = resolvePlaytestSource({
+      fromStage: "analyze",
+      draftMathHash: MOCK_HASH,
+      selectedRun: null,
+      runReport: null,
+    });
+    expect(noRun.defaultSource).toBe("natural-draft");
+    expect(noRun.finalAvailable).toBe(false);
+    expect(noRun.notice?.kind).toBe("no-run");
+  });
+
+  it("shows Frozen Run · Natural third pill only when draft mathHash diverges from the selected run", async () => {
+    mockSelection.current = makeRun();
+    mockSelection.report = makeReport({ snapshotHash: MOCK_HASH });
+    currentResolvedHash = OTHER_HASH;
+
+    const draft = createStudioDraft(
+      makeDraft(),
+      decodeLinesDraft,
+      linesMode.id,
+    );
+    const openStage = vi.fn();
+
+    render(
+      <PlaytestView
+        draft={draft}
+        source={orchardSource}
+        returnStage="analyze"
+        launchOptions={{ fromStage: "analyze" }}
+        onClose={vi.fn()}
+        openStage={openStage}
+      />,
+    );
+
+    const frozenBtn = await screen.findByRole("button", {
+      name: "Frozen Run · Natural",
+    });
+    expect(frozenBtn).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      /Draft changed since Run 8f2a9c10/i,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Re-run Generate" }));
+    expect(openStage).toHaveBeenCalledWith("generate");
+  });
+
+  it("disables Final Pool on incomplete coverage with exact missing percentage and Generate shortcut", () => {
+    mockSelection.current = makeRun();
+    const provisional = makeReport({
+      missingKeys: 1,
+      missingProbability: 6.5,
+      groups: [
+        {
+          id: "10000000",
+          name: "10×",
+          minimum: 1,
+          retained: 0,
+          covered: 0,
+          chance: 6.5,
+          retentionCap: 100,
+          saturatedCount: 0,
+          saturated: false,
+          buckets: [
+            {
+              payout: 10_000_000n,
+              probability: 6.5,
+              diversity: {
+                distinctSeeds: 0,
+                grids: 0,
+                patterns: 0,
+                experiences: 0,
+              },
+              retentionCap: 100,
+              saturated: false,
+            },
+          ],
+        },
+      ],
+    });
+    mockSelection.report = provisional;
+
+    const draft = createStudioDraft(
+      makeDraft(),
+      decodeLinesDraft,
+      linesMode.id,
+    );
+    const openStage = vi.fn();
+
+    render(
+      <PlaytestView
+        draft={draft}
+        source={orchardSource}
+        returnStage="generate"
+        launchOptions={{ fromStage: "generate" }}
+        onClose={vi.fn()}
+        openStage={openStage}
+      />,
+    );
+
+    const finalBtn = screen.getByRole("button", { name: "Final Pool" });
+    expect(finalBtn).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Natural" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(
+      /6\.5% missing probability coverage/i,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(
+      /10× bucket unfilled/i,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Extend Generate →" }));
+    expect(openStage).toHaveBeenCalledWith("generate");
+  });
+});
+
+describe("Live Math Cabinet playback, Auto-Spin, choreography, and reduced motion", () => {
+  it("batches Auto-Spin up to 10 spins, stops on Feature entry by default, and aborts in-flight fetch on New seed", async () => {
+    mockReducedMotion(true);
+    const draft = createStudioDraft(
+      makeDraft(),
+      decodeLinesDraft,
+      linesMode.id,
+    );
+
+    const signals: AbortSignal[] = [];
+    const fetchSpy = vi
+      .spyOn(playtestClient, "fetchNaturalPlaytest")
+      .mockImplementation(async (request, signal) => {
+        signals.push(signal);
+        if (request.startIndex === 0 && signals.length === 1) {
+          // Spin 0: 0x loss, Spin 1: Free Spins entry (should pause Auto-Spin!)
+          return {
+            version: 1,
+            source: "natural-draft",
+            snapshotId: request.mathHash,
+            sessionSeed: request.sessionSeed,
+            startIndex: 0,
+            rounds: [
+              makeBaseRound(0, { payout: 0n }),
+              makeFreeSpinsRound(1),
+              makeBaseRound(2, { payout: 0n }),
+            ],
+          };
+        }
+        // Second call stays pending until aborted
+        return await new Promise((_, reject) => {
+          signal.addEventListener("abort", () =>
+            reject(new DOMException("Aborted", "AbortError")),
+          );
+        });
+      });
+
+    render(
+      <PlaytestView
+        draft={draft}
+        source={orchardSource}
+        returnStage="game"
+        launchOptions={{ fromStage: "game" }}
+        onClose={vi.fn()}
+        openStage={vi.fn()}
+      />,
+    );
+
+    // Stop on Feature is checked by default; audio is off by default
+    expect(screen.getByLabelText(/Stop on Feature/i)).toBeChecked();
+    expect(screen.getByRole("button", { name: /🔔 Off/i })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Auto 10" }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Auto-Spin paused on Feature entry/i),
+      ).toBeInTheDocument();
+    });
+
+    // Verified lookahead batch requested count: 10 and committed exactly 2 spins (stopping on feature!)
+    expect(fetchSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ count: 10, startIndex: 0 }),
+      expect.any(AbortSignal),
+    );
+    expect(screen.getByText(/Spin #2 settled/i)).toBeInTheDocument();
+
+    // Start another spin that hangs in-flight, then click New seed to verify AbortController cancellation
+    fireEvent.click(screen.getByRole("button", { name: /SPIN · 1×/i }));
+    await waitFor(() => expect(signals).toHaveLength(2));
+    expect(signals[1]?.aborted).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "New seed" }));
+    expect(signals[1]?.aborted).toBe(true);
+    expect(screen.getByText(/Fresh session/i)).toBeInTheDocument();
+  });
+
+  it("plays Free Spins sub-spin choreography with multiplier, retrigger, hard-cap, and Skip feature", async () => {
+    mockReducedMotion(false);
+    vi.useFakeTimers();
+    const draft = createStudioDraft(
+      makeDraft(),
+      decodeLinesDraft,
+      linesMode.id,
+    );
+
+    vi.spyOn(playtestClient, "fetchNaturalPlaytest").mockResolvedValue({
+      version: 1,
+      source: "natural-draft",
+      snapshotId: MOCK_HASH,
+      sessionSeed: "1".repeat(64),
+      startIndex: 0,
+      rounds: [makeFreeSpinsRound(0)],
+    });
+
+    render(
+      <PlaytestView
+        draft={draft}
+        source={orchardSource}
+        returnStage="game"
+        launchOptions={{ fromStage: "game" }}
+        onClose={vi.fn()}
+        openStage={vi.fn()}
+      />,
+    );
+
+    await act(() => Promise.resolve());
+
+    await act(() => {
+      fireEvent.click(screen.getByRole("button", { name: /SPIN · 1×/i }));
+      return Promise.resolve().then(() => Promise.resolve());
+    });
+
+    // Advance past base reel drop (290ms) -> Free Spins entry banner
+    await act(async () => {
+      vi.advanceTimersByTime(300);
+      await Promise.resolve();
+    });
+    expect(screen.getByText("FREE SPINS!")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Skip feature" }),
+    ).toBeInTheDocument();
+
+    // Advance past entry banner (520ms) -> Free Spin 1 with 1x mult & retrigger
+    await act(async () => {
+      vi.advanceTimersByTime(530);
+      await Promise.resolve();
+    });
+    expect(screen.getByText(/Free Spin 1 of 3 · 1× mult/i)).toBeInTheDocument();
+    expect(screen.getByText(/Retrigger · \+1 spin/i)).toBeInTheDocument();
+
+    // Click Skip feature -> immediately settles to final hard-cap state
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Skip feature" }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByText(/Spin #1 settled/i)).toBeInTheDocument();
+    expect(screen.getByText(/Hard cap · 10×/i)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Skip feature" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("plays Grid Effects cascade choreography with HELD and DROP cell badges", async () => {
+    mockReducedMotion(false);
+    vi.useFakeTimers();
+    const draft = createStudioDraft(
+      makeDraft(),
+      decodeLinesDraft,
+      linesMode.id,
+    );
+
+    vi.spyOn(playtestClient, "fetchNaturalPlaytest").mockResolvedValue({
+      version: 1,
+      source: "natural-draft",
+      snapshotId: MOCK_HASH,
+      sessionSeed: "1".repeat(64),
+      startIndex: 0,
+      rounds: [makeGridEffectsRound(0)],
+    });
+
+    render(
+      <PlaytestView
+        draft={draft}
+        source={orchardSource}
+        returnStage="game"
+        launchOptions={{ fromStage: "game" }}
+        onClose={vi.fn()}
+        openStage={vi.fn()}
+      />,
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /SPIN · 1×/i }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // Base drop -> hold step (step 1)
+    await act(async () => {
+      vi.advanceTimersByTime(300);
+      await Promise.resolve();
+    });
+    expect(screen.getByText(/Grid Effects · Hold/i)).toBeInTheDocument();
+    const grid = screen.getByRole("img", { name: "5 by 3 reel grid" });
+    expect(within(grid).getAllByText("HELD")).toHaveLength(2);
+
+    // Advance to cascade step (step 2) -> HELD + DROP badges
+    await act(async () => {
+      vi.advanceTimersByTime(630);
+      await Promise.resolve();
+    });
+    expect(screen.getByText(/Grid Effects · Cascade 2/i)).toBeInTheDocument();
+    expect(within(grid).getAllByText("HELD")).toHaveLength(2);
+    expect(within(grid).getAllByText("DROP")).toHaveLength(3);
+
+    // Settle
+    await act(async () => {
+      vi.advanceTimersByTime(630);
+      await Promise.resolve();
+    });
+    expect(screen.getByText(/Spin #1 settled/i)).toBeInTheDocument();
+    expect(screen.getByText("+2×")).toBeInTheDocument();
+  });
+
+  it("settles immediately with zero animation delay under prefers-reduced-motion: reduce", async () => {
+    mockReducedMotion(true);
+    const draft = createStudioDraft(
+      makeDraft(),
+      decodeLinesDraft,
+      linesMode.id,
+    );
+
+    vi.spyOn(playtestClient, "fetchNaturalPlaytest").mockResolvedValue({
+      version: 1,
+      source: "natural-draft",
+      snapshotId: MOCK_HASH,
+      sessionSeed: "1".repeat(64),
+      startIndex: 0,
+      rounds: [makeFreeSpinsRound(0)],
+    });
+
+    render(
+      <PlaytestView
+        draft={draft}
+        source={orchardSource}
+        returnStage="game"
+        launchOptions={{ fromStage: "game" }}
+        onClose={vi.fn()}
+        openStage={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /SPIN · 1×/i }));
+
+    // Immediately settles without waiting for animation timers
+    await waitFor(() => {
+      expect(screen.getByText(/Spin #1 settled/i)).toBeInTheDocument();
+    });
+    expect(screen.getByText("+10×")).toBeInTheDocument();
+    expect(
+      screen.getByRole("img", { name: "5 by 3 reel grid" }),
+    ).toHaveAttribute("data-dropping", "false");
+  });
+});

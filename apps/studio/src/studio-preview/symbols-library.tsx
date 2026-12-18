@@ -162,7 +162,8 @@ function overviewGridSymbols(
 function GameOverview({
   draft,
   inspect,
-}: Pick<EditorProps<LinesDraft>, "draft" | "inspect">) {
+  openPlaytest,
+}: Pick<EditorProps<LinesDraft>, "draft" | "inspect" | "openPlaytest">) {
   const draftValue = useStudioSelector(draft.revision, ({ value }) => value);
   const centers = useStudioValue(reelViewing(draft).centers);
   const selection = useStudioValue(draft.selection);
@@ -212,17 +213,31 @@ function GameOverview({
         <span className="studio-overview-hint">
           Select a symbol to inspect it
         </span>
-        <button
-          type="button"
-          className="studio-preview-soft"
-          data-tour="overview-shuffle"
-          onClick={() => {
-            setShuffleSeed((seed) => seed + 1);
-            emitTourEvent({ type: "overview:shuffle" });
-          }}
-        >
-          Shuffle grid
-        </button>
+        <div className="studio-preview-actions">
+          {openPlaytest && (
+            <button
+              type="button"
+              className="studio-preview-outline"
+              disabled={pending}
+              onClick={() =>
+                openPlaytest({ fromStage: "game", source: "natural-draft" })
+              }
+            >
+              ▶ Playtest
+            </button>
+          )}
+          <button
+            type="button"
+            className="studio-preview-soft"
+            data-tour="overview-shuffle"
+            onClick={() => {
+              setShuffleSeed((seed) => seed + 1);
+              emitTourEvent({ type: "overview:shuffle" });
+            }}
+          >
+            Shuffle grid
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -293,7 +308,11 @@ export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
         ))}
       </div>
       {view === "Overview" ? (
-        <GameOverview draft={draft} inspect={inspect} />
+        <GameOverview
+          draft={draft}
+          inspect={inspect}
+          {...(props.openPlaytest ? { openPlaytest: props.openPlaytest } : {})}
+        />
       ) : view === "Reels" ? (
         <ReelsEditor {...props} />
       ) : view === "Paytable" ? (

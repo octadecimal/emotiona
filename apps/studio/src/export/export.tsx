@@ -105,7 +105,12 @@ function RunSelector({
   );
 }
 
-export function Export({ draft, stage, openStage }: EditorProps<LinesDraft>) {
+export function Export({
+  draft,
+  stage,
+  openStage,
+  openPlaytest,
+}: EditorProps<LinesDraft>) {
   const selection = useGenerationSelection();
   const tourHost = useTourHost();
   const run = selection?.current;
@@ -140,6 +145,7 @@ export function Export({ draft, stage, openStage }: EditorProps<LinesDraft>) {
           draft={draft}
           selection={selection}
           openStage={openStage}
+          {...(openPlaytest ? { openPlaytest } : {})}
         />
       </div>
     );
@@ -148,7 +154,18 @@ export function Export({ draft, stage, openStage }: EditorProps<LinesDraft>) {
     <div className="studio-export-flow">
       <div className="studio-export-top">
         <strong>Export</strong>
-        <RunSelector selection={selection} run={run} />
+        <div className="studio-preview-actions">
+          {openPlaytest && (
+            <button
+              type="button"
+              className="studio-preview-outline"
+              onClick={() => openPlaytest({ fromStage: "export" })}
+            >
+              ▶ Playtest
+            </button>
+          )}
+          <RunSelector selection={selection} run={run} />
+        </div>
       </div>
       <section className="studio-preview-card">
         <h2>Readiness</h2>
@@ -183,12 +200,14 @@ function ReviewRun({
   owner,
   selection,
   openStage,
+  openPlaytest,
 }: {
   draft: EditorProps<LinesDraft>["draft"];
   run: SavedGenerationRun;
   owner: string;
   selection: GenerationSelection;
   openStage: EditorProps<LinesDraft>["openStage"];
+  openPlaytest?: EditorProps<LinesDraft>["openPlaytest"];
 }) {
   const [state, setState] = useState<
     { data: Readiness } | { error: string } | null
@@ -230,6 +249,7 @@ function ReviewRun({
         input={input}
         selection={selection}
         openStage={openStage}
+        {...(openPlaytest ? { openPlaytest } : {})}
         invalidate={(error) => setState({ error })}
       />
     );
@@ -239,7 +259,18 @@ function ReviewRun({
     <>
       <div className="studio-export-top">
         <strong>Run {run.id.slice(0, 8)}</strong>
-        <RunSelector selection={selection} run={run} />
+        <div className="studio-preview-actions">
+          {openPlaytest && (
+            <button
+              type="button"
+              className="studio-preview-outline"
+              onClick={() => openPlaytest({ fromStage: "export" })}
+            >
+              ▶ Playtest run
+            </button>
+          )}
+          <RunSelector selection={selection} run={run} />
+        </div>
       </div>
       <section className="studio-preview-card">
         <h2>Readiness</h2>
@@ -293,6 +324,7 @@ function RunEvidence({
   input,
   selection,
   openStage,
+  openPlaytest,
   invalidate,
 }: {
   review: Readiness;
@@ -302,6 +334,7 @@ function RunEvidence({
   input: RunDraftIdentity | null | undefined;
   selection: GenerationSelection;
   openStage: EditorProps<LinesDraft>["openStage"];
+  openPlaytest?: EditorProps<LinesDraft>["openPlaytest"];
   invalidate: (message: string) => void;
 }) {
   const { openInspector } = useStageInspector();
@@ -391,7 +424,18 @@ function RunEvidence({
             plan <code>{review.planHash.slice(0, 12)}</code>
           </small>
         </div>
-        <RunSelector selection={selection} run={run} />
+        <div className="studio-preview-actions">
+          {openPlaytest && (
+            <button
+              type="button"
+              className="studio-preview-outline"
+              onClick={() => openPlaytest({ fromStage: "export" })}
+            >
+              ▶ Playtest run
+            </button>
+          )}
+          <RunSelector selection={selection} run={run} />
+        </div>
       </div>
       <nav aria-label="Export views" className="studio-export-tabs">
         {views.map((name) => (

@@ -732,6 +732,7 @@ export function SamplingView({
   onSessionStateChange,
   convergenceState,
   onConvergenceStateChange,
+  onPlaytest,
 }: {
   selection: SampleSelection;
   analysis: Analysis;
@@ -741,6 +742,7 @@ export function SamplingView({
   onSessionStateChange?: (state: SessionReplayState | null) => void;
   convergenceState?: ConvergenceInspectorState | null;
   onConvergenceStateChange?: (state: ConvergenceInspectorState | null) => void;
+  onPlaytest?: (() => void) | undefined;
 }) {
   const heading = useId();
   const sessions = view === "Sessions";
@@ -914,6 +916,15 @@ export function SamplingView({
                 >
                   Resample
                 </button>
+                {onPlaytest && (
+                  <button
+                    type="button"
+                    className="studio-preview-outline"
+                    onClick={onPlaytest}
+                  >
+                    ▶ Playtest interactively
+                  </button>
+                )}
               </div>
             </div>
             <label className="analysis-sampling-seed analysis-sampling-seed-inline">
