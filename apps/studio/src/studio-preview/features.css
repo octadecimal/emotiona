@@ -745,6 +745,31 @@
   border-radius: 8px;
 }
 
+.studio-grid-mode-card h3 {
+  font-size: 15px;
+  letter-spacing: -0.25px;
+}
+
+.studio-grid-mode-body,
+.studio-grid-mode-empty {
+  display: grid;
+  gap: 10px;
+}
+
+.studio-grid-mode-policy {
+  margin-top: 0;
+}
+
+.studio-feature-warning {
+  margin: 4px 0 8px;
+  padding: 7px 9px;
+  border: 1px solid #6b4f26;
+  border-radius: 6px;
+  background: #271e12;
+  color: #ffd59a;
+  font-size: 11.5px;
+}
+
 /* Phone responsive layout (6.html @media max-width: 640px) */
 
 @media (max-width: 640px) {
@@ -798,5 +823,14 @@
 
   .studio-preview .studio-feature-playbar button {
     padding: 7px;
+  }
+
+  .studio-grid-mode-policy {
+    flex-wrap: wrap;
+  }
+
+  .studio-preview .studio-grid-mode-policy button,
+  .studio-preview .studio-feature-switch button {
+    min-height: 44px;
   }
 }

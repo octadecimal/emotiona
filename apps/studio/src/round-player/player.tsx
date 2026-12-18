@@ -40,7 +40,13 @@ function EventDetails({ event }: { event: PlaybackEvent }) {
           <Stat label="Rejected words" value={String(payload.rejected)} />
         </>
       );
-    case "grid-transformed":
+    case "grid-transformed": {
+      const featureHeldCount = payload.heldCells
+        ? payload.heldCells.filter((c) => c.scope === "feature").length
+        : 0;
+      const spinHeldCount = payload.heldCells
+        ? payload.heldCells.length - featureHeldCount
+        : payload.held.length;
       return (
         <>
           <Stat
@@ -48,6 +54,12 @@ function EventDetails({ event }: { event: PlaybackEvent }) {
             value={String(payload.positions.length)}
           />
           <Stat label="Held cells" value={String(payload.held.length)} />
+          {featureHeldCount > 0 && (
+            <Stat label="Sticky (feature)" value={String(featureHeldCount)} />
+          )}
+          {payload.heldCells && spinHeldCount > 0 && (
+            <Stat label="Held (spin)" value={String(spinHeldCount)} />
+          )}
           {payload.drawSequences.length > 0 && (
             <Stat
               label="Draw events"
@@ -64,11 +76,19 @@ function EventDetails({ event }: { event: PlaybackEvent }) {
           )}
         </>
       );
+    }
     case "win-rules-evaluated":
       return payload.candidates.map((candidate) => (
         <Stat
           key={candidate.id}
-          label={[candidate.ruleId, candidate.lineId, candidate.symbolId]
+          label={[
+            candidate.ruleId,
+            candidate.lineId,
+            candidate.symbolId,
+            "ways" in candidate && candidate.ways && candidate.ways > 1
+              ? `${candidate.ways} ways`
+              : null,
+          ]
             .filter(Boolean)
             .join(" · ")}
           value={
@@ -97,38 +117,47 @@ function Grid({
   accepted,
   changed,
   held,
+  featureHeld,
 }: {
   columns: (string | null)[][];
   label: string;
   accepted?: ReadonlySet<string>;
   changed?: ReadonlySet<string>;
   held?: ReadonlySet<string>;
+  featureHeld?: ReadonlySet<string>;
 }) {
+  const rowCount = columns[0]?.length ?? 3;
   return (
     <table aria-label={label} className="round-player-grid">
       <tbody>
-        {[0, 1, 2].map((row) => (
+        {Array.from({ length: rowCount }, (_, row) => (
           <tr key={row}>
             {columns.map((column, reel) => {
               const symbol = column[row] ?? "Empty";
               const position = `${reel},${row}`;
               const win = accepted?.has(position);
               const edited = changed?.has(position);
-              const sticky = held?.has(position);
+              const isFeatureSticky = featureHeld?.has(position);
+              const sticky = held?.has(position) || isFeatureSticky;
               return (
                 <td
                   key={reel}
                   data-accepted={win ?? false}
                   data-changed={edited}
                   data-held={sticky}
+                  data-hold-scope={
+                    isFeatureSticky ? "feature" : sticky ? "spin" : undefined
+                  }
                   aria-label={
                     win
                       ? `${symbol}, accepted position`
                       : edited
                         ? `${symbol}, changed cell`
-                        : sticky
-                          ? `${symbol}, held cell`
-                          : undefined
+                        : isFeatureSticky
+                          ? `${symbol}, feature sticky held cell`
+                          : sticky
+                            ? `${symbol}, held cell`
+                            : undefined
                   }
                 >
                   {win && <span aria-hidden="true">✓ </span>}
@@ -203,7 +232,8 @@ function PlaybackSession({ playback }: { playback: RoundPlayback }) {
   }
 
   if (!current || !frame) return null;
-  const { grid, reveal, forced, positions, variables, held } = frame;
+  const { grid, reveal, forced, positions, variables, held, featureHeld } =
+    frame;
   const change =
     current.payload.kind === "grid-transformed" ? current.payload : undefined;
   const changed = new Set(change?.positions.map(String));
@@ -241,6 +271,7 @@ function PlaybackSession({ playback }: { playback: RoundPlayback }) {
                 accepted={positions}
                 changed={changed}
                 held={held}
+                featureHeld={featureHeld}
               />
               <dl className="round-player-stats">
                 {"stops" in grid && (

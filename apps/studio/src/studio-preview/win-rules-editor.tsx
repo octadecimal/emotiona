@@ -627,16 +627,10 @@ export function WinRulesEditor({
         ) : (
           <button
             type="button"
-            disabled={value.freeSpins !== undefined}
             onClick={() => change({ ...settings, layout: fullLayout })}
           >
             Enable custom layout
           </button>
-        )}
-        {!isChild && value.freeSpins && (
-          <p>
-            Free Spins use structured Win Rules with the classic 5×3 layout.
-          </p>
         )}
         <div className="studio-win-fields">
           <Mode

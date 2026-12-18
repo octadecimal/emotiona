@@ -2324,7 +2324,7 @@ function CandidateDiffList({
       });
     }
     for (const w of geneticEdits.gridRefillWeights ?? []) {
-      const before = original.gridEffects?.refill.find(
+      const before = original.gridEffects?.refill?.find(
         ([id]) => id === w.symbolId,
       )?.[1];
       rows.push({
@@ -4619,7 +4619,7 @@ export function FitView({
                             Grid refill weights
                           </label>
                           <small>
-                            {currentDraft.gridEffects?.refill.length ?? 0}{" "}
+                            {currentDraft.gridEffects?.refill?.length ?? 0}{" "}
                             symbols
                           </small>
                         </div>

@@ -5,6 +5,7 @@ import {
   closePhonePanelSheet,
   isPhoneViewport,
   openSavedHistory,
+  openStage,
   openUtilityPanel,
   redoDraft,
   saveDraft,
@@ -498,4 +499,262 @@ test("switches game modes with reactive ModeSelector, overrides per-mode section
     .click();
   await expect(modeSelect).toHaveValue("base");
   await expect(modeSelect).toBeDisabled();
+});
+
+test("composes Free Spins + Cascades + overridden Free Spins strips/paytable across Features, Test, Playtest, Generate, Analyze, and Export", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/?studio-preview=game");
+  await page.getByRole("button", { name: "Start Pocket Free Spins" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Game overview" }),
+  ).toBeVisible();
+
+  // 1. Verify no mutual-exclusion lock between Free Spins and custom Topology layout.
+  await page.getByRole("button", { name: "Win Rules", exact: true }).click();
+  await page.getByText("Configure win rules", { exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Enable custom layout", exact: true }),
+  ).toBeEnabled();
+
+  // 2. Compose Base Cascades + Free Spins Sticky Holds + cascade-stepped multiplier in Features.
+  await page.getByRole("button", { name: "Features", exact: true }).click();
+  const gridCard = page.getByRole("region", { name: "Per-mode Grid Effects" });
+  await expect(gridCard).toBeVisible();
+
+  await gridCard
+    .getByRole("button", { name: "Enable Grid Effects", exact: true })
+    .click();
+  await gridCard.getByLabel("Repeat behavior").selectOption("cascade");
+  await gridCard.getByLabel("Repeat limit").fill("1");
+  await gridCard
+    .getByRole("button", { name: "Apply repeat and weights", exact: true })
+    .click();
+
+  await gridCard
+    .getByRole("group", { name: "Grid Effects mode" })
+    .getByRole("button", { name: "Free Spins", exact: true })
+    .click();
+  await gridCard
+    .getByRole("button", { name: "Override in Free Spins", exact: true })
+    .click();
+  await gridCard.getByLabel("Hold duration").selectOption("feature");
+  await gridCard
+    .getByRole("button", { name: "Apply action", exact: true })
+    .click();
+  await expect(gridCard).toContainText("Sticky across Free Spins");
+
+  if (isPhoneViewport(page)) {
+    const heights = await gridCard.evaluate((el) => {
+      const buttons = Array.from(
+        el.querySelectorAll<HTMLElement>(
+          ".studio-feature-switch button, .studio-grid-mode-policy button",
+        ),
+      );
+      return buttons.map((btn) => btn.getBoundingClientRect().height);
+    });
+    for (const h of heights) {
+      expect(h).toBeGreaterThanOrEqual(44);
+    }
+  }
+
+  // Configure cascade-stepped multiplier with resetPerSpin in the Free Spins Inspector.
+  const flow = page.getByRole("group", { name: "Feature flow" });
+  await flow.getByRole("button", { name: /Win multiplier/i }).click();
+  const multInspector = await openUtilityPanel(page, "Inspector");
+  await multInspector
+    .getByRole("group", { name: "Step multiplier on" })
+    .getByRole("button", { name: "Each cascade", exact: true })
+    .click();
+  await multInspector.getByLabel("Increase after each cascade").check();
+  await multInspector.getByLabel("Reset multiplier each free spin").check();
+  await closePhonePanelSheet(page);
+
+  // 3. Use mode-switching deep link (Edit Paytable ↗) and override Free Spins paytable + cyclic strips.
+  await flow.getByRole("button", { name: /^Free Spins/ }).click();
+  const fsInspector = await openUtilityPanel(page, "Inspector");
+  await fsInspector
+    .getByRole("button", { name: "Edit Paytable ↗", exact: true })
+    .click();
+  await closePhonePanelSheet(page);
+
+  const modeSelect = page.getByRole("combobox", {
+    name: "Game mode",
+    exact: true,
+  });
+  await expect(modeSelect).toHaveValue("free-spins");
+  const inheritance = page.getByRole("region", {
+    name: "Free Spins inheritance",
+  });
+  await inheritance
+    .getByRole("button", { name: "Override", exact: true })
+    .click();
+  await page.getByRole("button", { name: /Cherry, 3 matches/u }).click();
+  const payInspector = await openUtilityPanel(page, "Inspector");
+  await payInspector
+    .getByRole("button", { name: "Enter exact award", exact: true })
+    .click();
+  await payInspector.getByLabel("Award ×").fill("2");
+  await payInspector
+    .getByRole("button", { name: "Apply & lock", exact: true })
+    .click();
+  await closePhonePanelSheet(page);
+
+  // Override Free Spins cyclic strips as well.
+  await page.getByRole("button", { name: "Reels", exact: true }).click();
+  await expect(modeSelect).toHaveValue("free-spins");
+  await inheritance
+    .getByRole("button", { name: "Override", exact: true })
+    .click();
+  await expect(inheritance).toContainText("Overridden in Free Spins");
+
+  // 4. Features Test: verify composed forced grid + Free Spins entry & forced retrigger on v8.
+  await page.getByRole("button", { name: "Features", exact: true }).click();
+  await page.getByRole("button", { name: "Test", exact: true }).click();
+  await page.getByLabel("Enter Free Spins on forced grid").check();
+  await page.getByLabel("Forced grid symbol").selectOption("cherry");
+  const forcedGridResponse = page.waitForResponse((response) =>
+    response.url().endsWith("/api/studio/feature-test"),
+  );
+  await page
+    .getByRole("button", { name: "Run forced grid", exact: true })
+    .click();
+  const forcedGridRes = await forcedGridResponse;
+  expect(forcedGridRes.ok()).toBe(true);
+  expect(await forcedGridRes.json()).toMatchObject({ kind: "forced-composed" });
+  const player = page.getByRole("region", { name: "Test scenario" });
+  const stream = player.getByRole("listbox", { name: "Event stream" });
+  await expect(
+    stream.getByRole("option", { name: /Grid action · cascade/u }),
+  ).toHaveCount(1);
+  await expect(
+    stream.getByRole("option", { name: /Feature entered/u }),
+  ).toHaveCount(1);
+
+  // 5. Playtest: verify desktop 1280x800 zero-scroll, phone >=44px targets, spin & Spin Inspector.
+  await page.getByRole("button", { name: "Playtest", exact: true }).click();
+  const playtest = page.getByRole("region", {
+    name: "Emotiona Studio Interactive Playtest",
+  });
+  await expect(playtest).toBeVisible();
+  if (!isPhoneViewport(page)) {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const metrics = await page.evaluate(() => ({
+      scrollHeight: document.documentElement.scrollHeight,
+      scrollWidth: document.documentElement.scrollWidth,
+    }));
+    expect(metrics.scrollHeight).toBeLessThanOrEqual(800);
+    expect(metrics.scrollWidth).toBeLessThanOrEqual(1280);
+  } else {
+    const spinBox = await playtest
+      .getByRole("button", { name: /SPIN · 1×/u })
+      .boundingBox();
+    expect(spinBox).not.toBeNull();
+    expect(spinBox!.height).toBeGreaterThanOrEqual(44);
+  }
+  await playtest.getByRole("button", { name: "Turbo", exact: true }).click();
+  await playtest.getByRole("button", { name: /SPIN · 1×/u }).click();
+  await expect(playtest.getByText(/Spin #1 settled/u)).toBeVisible();
+  await playtest.getByRole("button", { name: "Inspect events →" }).click();
+  const rail = playtest.getByRole("complementary", {
+    name: "Playtest session telemetry",
+  });
+  await expect(
+    rail
+      .getByRole("list", { name: "Seeded round events" })
+      .getByRole("button", { name: /Feature entered/u }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "← Back to Game" }).click();
+
+  // 6. Generate -> Analyze -> Export on the composed v8 game.
+  const openRunRail = async () => {
+    const saved = page.getByRole("region", { name: "Saved results" });
+    if (await saved.isVisible().catch(() => false)) return;
+    const runTab = page
+      .getByRole("group", { name: "Inspector views" })
+      .getByRole("button", { name: "Run" });
+    if (await runTab.isVisible().catch(() => false)) {
+      await runTab.click();
+    } else {
+      await page
+        .getByRole("region", { name: "Live search" })
+        .getByRole("button", { name: "Budget", exact: true })
+        .click();
+    }
+    await expect(saved).toBeVisible();
+  };
+
+  await openStage(page, "Generate");
+  await openRunRail();
+  await page
+    .getByRole("group", { name: "Budget preset" })
+    .getByRole("button", { name: "Preview", exact: true })
+    .click();
+  const jobStarted = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/api/generation/jobs" &&
+      response.request().method() === "POST",
+  );
+  await page.getByRole("button", { name: "Start search", exact: true }).click();
+  const jobResponse = await jobStarted;
+  expect(jobResponse.status(), await jobResponse.text()).toBe(202);
+  const postedPayload = jobResponse.request().postDataJSON() as {
+    draft?: { evaluatorVersion?: number; gridEffects?: unknown };
+  };
+  expect(postedPayload.draft?.evaluatorVersion).toBe(8);
+  const createdJob = (await jobResponse.json()) as { id: string };
+  await expect
+    .poll(
+      async () =>
+        (
+          await page.request.get(`/api/generation/jobs/${createdJob.id}/result`)
+        ).status(),
+      { timeout: 30_000 },
+    )
+    .toBe(200);
+  await openRunRail();
+  const savedRun = page
+    .getByRole("region", { name: "Saved results" })
+    .getByRole("button", {
+      name: `Result ${createdJob.id.slice(0, 8)}`,
+    });
+  await expect(savedRun).toBeVisible({ timeout: 15_000 });
+  if ((await savedRun.getAttribute("aria-pressed")) !== "true") {
+    await savedRun.click();
+  }
+  await closePhonePanelSheet(page);
+
+  await openStage(page, "Analyze");
+  const analyzeRegion = page.getByRole("region", {
+    name: "Analyze",
+    exact: true,
+  });
+  await expect(
+    analyzeRegion.getByRole("heading", { name: "Overview", exact: true }),
+  ).toBeVisible({ timeout: 15_000 });
+  const analysisNav = page.getByRole("navigation", { name: "Analysis views" });
+  await analysisNav
+    .getByRole("button", { name: "Features", exact: true })
+    .click();
+  await expect(
+    page.locator('[data-tour="analyze-breakdown-features"]'),
+  ).toBeVisible({ timeout: 15_000 });
+  await expect(
+    page.locator('[data-tour="analyze-breakdown-features"]'),
+  ).toContainText("base / free-spins");
+
+  await openStage(page, "Export");
+  const exportRegion = page.getByRole("region", {
+    name: "Export",
+    exact: true,
+  });
+  await expect(exportRegion).toBeVisible({ timeout: 15_000 });
+  await expect(
+    exportRegion.getByRole("button", { name: "Round replay", exact: true }),
+  ).toBeVisible();
+  await expect(
+    exportRegion.getByRole("button", { name: "Package", exact: true }),
+  ).toBeVisible();
 });

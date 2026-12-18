@@ -1,4 +1,4 @@
-import type { GridEffectsConfig } from "../round-contract/grid-effects";
+import type { GridEffectsConfigV8 } from "../round-contract/grid-effects";
 import { classicWinRules } from "../round-contract/win-rules";
 import type { WinRules } from "../round-contract/win-rules";
 import type {
@@ -47,7 +47,7 @@ export interface ModeOverride {
   readonly paytable?: ModePaytableOverride;
   readonly lines?: readonly DraftLine[];
   readonly winRules?: ModeWinRules;
-  readonly gridEffects?: GridEffectsConfig | null;
+  readonly gridEffects?: GridEffectsConfigV8 | null;
 }
 
 export interface ModeInfo {
@@ -219,7 +219,9 @@ function baseWinRulesSnapshot(draft: LinesDraft): ModeWinRules {
   return stripWinRulesLayout(draft.winRules ?? classicWinRules);
 }
 
-function baseGridEffectsSnapshot(draft: LinesDraft): GridEffectsConfig | null {
+function baseGridEffectsSnapshot(
+  draft: LinesDraft,
+): GridEffectsConfigV8 | null {
   return draft.gridEffects ? structuredClone(draft.gridEffects) : null;
 }
 
@@ -294,7 +296,7 @@ export function resolveModeDraft(
       }
     : draft.winRules;
 
-  const resolvedGridEffects: GridEffectsConfig | undefined =
+  const resolvedGridEffects: GridEffectsConfigV8 | undefined =
     gridEffectsOverridden
       ? (override.gridEffects ?? undefined)
       : draft.gridEffects;
@@ -333,7 +335,7 @@ export function resolveModeDraft(
     delete (resolvedDraft as { winRules?: WinRules }).winRules;
   }
   if (resolvedGridEffects === undefined) {
-    delete (resolvedDraft as { gridEffects?: GridEffectsConfig }).gridEffects;
+    delete (resolvedDraft as { gridEffects?: GridEffectsConfigV8 }).gridEffects;
   }
 
   return {
@@ -422,6 +424,35 @@ export function revertAllSections(
   if (modeId === linesMode.id) return draft;
   if (!draft.modeOverrides?.[modeId]) return draft;
   return setModeOverride(draft, modeId, undefined);
+}
+
+/**
+ * Sets a mode's Grid Effects directly:
+ * - On Base: `undefined` / `null` clears `draft.gridEffects`; an object sets it.
+ * - On a child mode: `undefined` reverts to Inherit from Base, `null` explicitly
+ *   disables Grid Effects in this mode, and an object overrides Grid Effects.
+ */
+export function setModeGridEffects(
+  draft: LinesDraft,
+  modeId: string,
+  next: GridEffectsConfigV8 | null | undefined,
+): LinesDraft {
+  if (modeId === linesMode.id) {
+    if (!next) {
+      const updated = { ...draft };
+      delete updated.gridEffects;
+      return updated;
+    }
+    return { ...draft, gridEffects: next };
+  }
+  if (next === undefined) {
+    return revertSection(draft, modeId, "gridEffects");
+  }
+  const existing = draft.modeOverrides?.[modeId] ?? {};
+  return setModeOverride(draft, modeId, {
+    ...existing,
+    gridEffects: next,
+  });
 }
 
 /**

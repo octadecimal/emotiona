@@ -509,6 +509,21 @@
   box-shadow: 0 0 12px rgba(255, 203, 130, 0.25);
 }
 
+.pt-cell.is-feature-held {
+  border-color: var(--pt-lavender);
+  background: linear-gradient(180deg, #2b2148 0%, #191430 100%);
+  box-shadow:
+    0 0 14px rgba(171, 151, 248, 0.32),
+    inset 0 0 0 1px rgba(171, 151, 248, 0.45);
+}
+
+.pt-cell.is-win.is-feature-held {
+  border-color: var(--pt-mint);
+  box-shadow:
+    0 0 14px rgba(104, 229, 202, 0.3),
+    inset 0 0 0 1.5px rgba(171, 151, 248, 0.7);
+}
+
 .pt-cell.is-changed {
   animation: ptPopIn 260ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -529,6 +544,11 @@
 .pt-cell-tag.held {
   background: var(--pt-gold);
   color: #241807;
+}
+
+.pt-cell-tag.feature-held {
+  background: var(--pt-lavender);
+  color: #19102e;
 }
 
 .pt-cell-tag.new {

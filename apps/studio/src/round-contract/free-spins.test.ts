@@ -170,12 +170,14 @@ it("drops stale automatic provenance and reports incompatible feature adoption",
   expect(() => decodeLinesDraft(value)).toThrow(
     "also adopt Paytable and win rules",
   );
-  expect(() =>
-    decodeLinesDraft({
-      ...value,
-      winRules: { ...classicWinRules, layout: fullLayout },
-    }),
-  ).toThrow("Switch layouts in Win Rules");
+  // Composable v8 allows Free Spins with custom topology layouts and drops autoFreeSpinsWinRules.
+  const withLayout = decodeLinesDraft({
+    ...value,
+    winRules: { ...classicWinRules, layout: fullLayout },
+  });
+  expect(withLayout.freeSpins).toEqual(identity.draft.freeSpins);
+  expect(withLayout.winRules?.layout).toEqual(fullLayout);
+  expect(withLayout.autoFreeSpinsWinRules).toBeUndefined();
   expect(() =>
     decodeLinesDraft({
       ...value,

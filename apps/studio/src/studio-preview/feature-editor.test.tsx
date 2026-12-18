@@ -1,7 +1,17 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it } from "vitest";
+import { resolveLines } from "../round-contract/resolution";
+import { fullLayout } from "../round-contract/topology";
+import { classicWinRules } from "../round-contract/win-rules";
 import { StudioPreviewEntry, StudioPreviewHost } from "./host";
+import {
+  decodeLinesDraft,
+  linesAuthoringJson,
+  withoutFreeSpins,
+  withoutGridEffects,
+} from "./lines-draft";
+import { orchardLines } from "./lines-starter";
 import { studioPreviewRegistry } from "./production";
 import { phoneMediaQuery } from "./sticky-chrome";
 
@@ -147,4 +157,341 @@ it("opens immediate 5×3 Test replay and steps without opening the phone modal s
   await user.click(within(replay).getByRole("button", { name: "← Back" }));
   expect(replay).toHaveTextContent("Paid spin");
   expect(screen.queryByRole("dialog", { name: "Inspector" })).toBeNull();
+});
+
+it("composes Free Spins + Topology Ways + Base Cascades + Free Spins Sticky Holds + disabled null override and resolves valid Evaluator 8", async () => {
+  const waysWinRules = {
+    ...classicWinRules,
+    layout: {
+      heights: [3, 3, 2, 3, 3],
+      inactive: [] as [number, number][],
+    },
+    wilds: [{ symbolId: "diamond", ownPay: false, excludes: ["star"] }],
+    rules: [
+      {
+        id: "ways-main",
+        kind: "ways" as const,
+        direction: "left-to-right" as const,
+        minimum: 3,
+        priority: 0,
+        exclusive: false,
+        overlap: true,
+        within: "sum" as const,
+        symbols: ["cherry", "lemon", "bell", "diamond"],
+        awards: [
+          { count: 3, amount: "1000000" },
+          { count: 4, amount: "2000000" },
+          { count: 5, amount: "5000000" },
+        ],
+      },
+    ],
+  };
+
+  // 1. Composed: Topology Ways + Free Spins (accumulated, cascade-stepped multiplier with resetPerSpin & multiplyCoins)
+  //    + Base Cascades + Free Spins Sticky Wilds (repeat: "none", scope: "feature", omitted refill)
+  const stickyComposed = decodeLinesDraft({
+    ...orchardLines,
+    winRules: waysWinRules,
+    freeSpins: {
+      modeId: "free-spins",
+      symbolId: "star",
+      entryThreshold: 3,
+      retriggerThreshold: 3,
+      initialSpins: 5,
+      retriggerSpins: 3,
+      initialMultiplier: 1,
+      multiplierIncrement: 2,
+      timing: "accumulated",
+      stepOn: "cascade",
+      resetPerSpin: true,
+      multiplyCoins: true,
+    },
+    gridEffects: {
+      repeat: "cascade",
+      limit: 3,
+      refill: orchardLines.symbols.map(({ id }) => [id, 1]),
+      actions: [
+        {
+          id: "base-collect",
+          kind: "collect",
+          select: { kind: "symbol", id: "bell" },
+          values: [
+            ["1000000", 3],
+            ["2000000", 1],
+          ],
+        },
+      ],
+    },
+    modeOverrides: {
+      "free-spins": {
+        gridEffects: {
+          repeat: "none",
+          limit: 0,
+          actions: [
+            {
+              id: "sticky-wild",
+              kind: "hold",
+              select: { kind: "symbol", id: "diamond" },
+              scope: "feature",
+            },
+          ],
+        },
+      },
+    },
+  });
+
+  const stickyJson = linesAuthoringJson(stickyComposed);
+  const stickyParsed = JSON.parse(stickyJson) as {
+    evaluatorVersion: number;
+    layout: { heights: number[] };
+    winRules: Record<string, unknown>;
+    features: {
+      trigger: { timing: string };
+      behavior: {
+        multiplier: {
+          stepOn: string;
+          resetPerSpin: boolean;
+          multiplyCoins: boolean;
+        };
+      };
+    }[];
+    modes: { id: string; gridEffects?: Record<string, unknown> | null }[];
+  };
+  expect(stickyParsed.evaluatorVersion).toBe(8);
+  expect(stickyParsed.layout.heights).toEqual([3, 3, 2, 3, 3]);
+  expect("layout" in stickyParsed.winRules).toBe(false);
+  expect(stickyParsed.features[0]?.trigger.timing).toBe("accumulated");
+  expect(stickyParsed.features[0]?.behavior.multiplier).toMatchObject({
+    stepOn: "cascade",
+    resetPerSpin: true,
+    multiplyCoins: true,
+  });
+  expect(stickyParsed.modes[1]?.gridEffects).toMatchObject({
+    repeat: "none",
+    limit: 0,
+    actions: [{ id: "sticky-wild", kind: "hold", scope: "feature" }],
+  });
+  expect("refill" in (stickyParsed.modes[1]?.gridEffects ?? {})).toBe(false);
+
+  const resolvedSticky = await resolveLines(stickyJson);
+  expect(resolvedSticky.snapshot.evaluatorVersion).toBe(8);
+  expect(resolvedSticky.composed?.features).toHaveLength(1);
+  expect(resolvedSticky.composed?.base.gridEffects?.repeat).toBe("cascade");
+  expect(
+    resolvedSticky.composed?.featureModes[0]?.gridEffects?.actions[0],
+  ).toMatchObject({ kind: "hold", scope: "feature" });
+
+  // 2. Composed with Free Spins Grid Effects explicitly disabled (null) + settled timing
+  const disabledFsGrid = decodeLinesDraft({
+    ...stickyComposed,
+    freeSpins: {
+      ...stickyComposed.freeSpins!,
+      timing: "settled",
+      stepOn: "spin",
+      resetPerSpin: false,
+    },
+    modeOverrides: {
+      "free-spins": {
+        gridEffects: null,
+      },
+    },
+  });
+  const disabledJson = linesAuthoringJson(disabledFsGrid);
+  const resolvedDisabled = await resolveLines(disabledJson);
+  expect(resolvedDisabled.composed?.base.gridEffects?.repeat).toBe("cascade");
+  expect(resolvedDisabled.composed?.featureModes[0]?.gridEffects).toBeNull();
+
+  // 3. Rejects settled timing when a base collect/remove action targets the trigger symbol.
+  expect(() =>
+    decodeLinesDraft({
+      ...orchardLines,
+      winRules: { ...classicWinRules, layout: fullLayout },
+      freeSpins: {
+        modeId: "free-spins",
+        symbolId: "star",
+        entryThreshold: 3,
+        retriggerThreshold: 3,
+        initialSpins: 3,
+        retriggerSpins: 2,
+        initialMultiplier: 1,
+        multiplierIncrement: 1,
+        timing: "settled",
+      },
+      gridEffects: {
+        repeat: "cascade",
+        limit: 2,
+        refill: orchardLines.symbols.map(({ id }) => [id, 1]),
+        actions: [
+          {
+            id: "collect-star",
+            kind: "collect",
+            select: { kind: "symbol", id: "star" },
+            values: [["1000000", 1]],
+          },
+        ],
+      },
+    }),
+  ).toThrow(/Settled trigger timing conflicts/u);
+
+  // 4. Rejects spin-stepped multiplier with resetPerSpin: true.
+  expect(() =>
+    decodeLinesDraft({
+      ...orchardLines,
+      winRules: classicWinRules,
+      freeSpins: {
+        modeId: "free-spins",
+        symbolId: "star",
+        entryThreshold: 3,
+        retriggerThreshold: 3,
+        initialSpins: 3,
+        retriggerSpins: 2,
+        initialMultiplier: 1,
+        multiplierIncrement: 1,
+        stepOn: "spin",
+        resetPerSpin: true,
+      },
+    }),
+  ).toThrow(/cannot reset per spin/u);
+
+  // 5. Ownership transfer: disabling Free Spins while Grid Effects remain preserves Win Rules.
+  const bothAuto = decodeLinesDraft({
+    ...orchardLines,
+    winRules: classicWinRules,
+    autoFreeSpinsWinRules: true,
+    freeSpins: {
+      modeId: "free-spins",
+      symbolId: "star",
+      entryThreshold: 3,
+      retriggerThreshold: 3,
+      initialSpins: 2,
+      retriggerSpins: 3,
+      initialMultiplier: 1,
+      multiplierIncrement: 1,
+    },
+    gridEffects: {
+      repeat: "cascade",
+      limit: 2,
+      refill: orchardLines.symbols.map(({ id }) => [id, 1]),
+      actions: [],
+    },
+  });
+  const onlyGrid = decodeLinesDraft(withoutFreeSpins(bothAuto));
+  expect(onlyGrid.freeSpins).toBeUndefined();
+  expect(onlyGrid.gridEffects?.repeat).toBe("cascade");
+  expect(onlyGrid.autoGridEffectsWinRules).toBe(true);
+  const backToClassic = decodeLinesDraft(withoutGridEffects(onlyGrid));
+  expect(backToClassic.winRules).toBeUndefined();
+});
+
+it("composes Grid Effects with Free Spins in UI, exposes v8 timing/multiplier controls, and deep-links straight into Free Spins mode", async () => {
+  const user = userEvent.setup();
+  render(
+    <StudioPreviewHost
+      registry={studioPreviewRegistry}
+      viewer="features-composable-ui"
+    >
+      <StudioPreviewEntry />
+    </StudioPreviewHost>,
+  );
+
+  await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
+  await user.click(screen.getByRole("button", { name: "Features" }));
+  await user.click(screen.getByRole("button", { name: "Enable Free Spins" }));
+
+  // Enable Base Grid Effects alongside Free Spins inside the unified Features tab.
+  const gridCard = screen.getByRole("region", {
+    name: "Per-mode Grid Effects",
+  });
+  await user.click(
+    within(gridCard).getByRole("button", { name: "Enable Grid Effects" }),
+  );
+  expect(within(gridCard).getByLabelText("Repeat behavior")).toBeVisible();
+
+  // Switch Per-mode Grid Effects to Free Spins -> Override in Free Spins -> Sticky across Free Spins.
+  await user.click(
+    within(
+      within(gridCard).getByRole("group", { name: "Grid Effects mode" }),
+    ).getByRole("button", { name: "Free Spins" }),
+  );
+  await user.click(
+    within(gridCard).getByRole("button", { name: "Override in Free Spins" }),
+  );
+  expect(within(gridCard).getByLabelText("Hold duration")).toBeVisible();
+  await user.selectOptions(
+    within(gridCard).getByLabelText("Hold duration"),
+    "feature",
+  );
+  await user.click(
+    within(gridCard).getByRole("button", { name: "Apply action" }),
+  );
+  expect(gridCard).toHaveTextContent("Sticky across Free Spins");
+
+  // Disable Grid Effects in Free Spins explicitly (null), then revert to Inherit.
+  await user.click(
+    within(gridCard).getByRole("button", { name: "Disable in Free Spins" }),
+  );
+  expect(gridCard).toHaveTextContent(/explicitly disabled during Free Spins/i);
+
+  // Configure v8 trigger timing & cascade multiplier controls in right-rail Inspector.
+  const inspector = within(
+    screen.getByRole("complementary", { name: "Inspector" }),
+  );
+  const timingGroup = inspector.getByRole("group", {
+    name: "Trigger timing presets",
+  });
+  await user.click(
+    within(timingGroup).getByRole("button", { name: "Accumulated" }),
+  );
+  expect(
+    within(timingGroup).getByRole("button", { name: "Accumulated" }),
+  ).toHaveAttribute("aria-pressed", "true");
+
+  const flow = screen.getByRole("group", { name: "Feature flow" });
+  await user.click(
+    within(flow).getByRole("button", { name: /Win multiplier/i }),
+  );
+  const stepOnGroup = inspector.getByRole("group", {
+    name: "Step multiplier on",
+  });
+  await user.click(
+    within(stepOnGroup).getByRole("button", { name: "Each cascade" }),
+  );
+  expect(
+    inspector.getByLabelText("Reset multiplier each free spin"),
+  ).toBeVisible();
+  await user.click(inspector.getByLabelText("Reset multiplier each free spin"));
+  await user.click(inspector.getByLabelText("Multiply collected coins"));
+  expect(inspector.getByLabelText("Multiply collected coins")).toBeChecked();
+
+  // Mode-switching deep links switch active Game mode to "free-spins" and open the target tab.
+  const modeSelect = screen.getByRole("combobox", { name: "Game mode" });
+  expect(modeSelect).toHaveValue("base");
+  await user.click(within(flow).getByRole("button", { name: /^Free Spins/ }));
+  await user.click(inspector.getByRole("button", { name: "Edit Paytable ↗" }));
+  expect(modeSelect).toHaveValue("free-spins");
+  expect(
+    screen.getByRole("region", { name: "Free Spins inheritance" }),
+  ).toBeVisible();
+
+  await user.click(screen.getByRole("button", { name: "Features" }));
+  await user.selectOptions(modeSelect, "base");
+  await user.click(
+    within(screen.getByRole("group", { name: "Feature flow" })).getByRole(
+      "button",
+      { name: /^Free Spins/ },
+    ),
+  );
+  await user.click(inspector.getByRole("button", { name: "Edit Reels ↗" }));
+  expect(modeSelect).toHaveValue("free-spins");
+
+  await user.click(screen.getByRole("button", { name: "Features" }));
+  await user.selectOptions(modeSelect, "base");
+  await user.click(
+    within(screen.getByRole("group", { name: "Feature flow" })).getByRole(
+      "button",
+      { name: /^Free Spins/ },
+    ),
+  );
+  await user.click(inspector.getByRole("button", { name: "Edit Win Rules ↗" }));
+  expect(modeSelect).toHaveValue("free-spins");
 });

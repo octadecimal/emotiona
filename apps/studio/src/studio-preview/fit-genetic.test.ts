@@ -811,7 +811,7 @@ it("builds and verifies ruleAwards, gridRefillWeights, gridCollectWeights, and f
     },
     gridEffects: {
       ...waysGridDraft.gridEffects!,
-      refill: waysGridDraft.gridEffects!.refill.map(([id, w]) =>
+      refill: waysGridDraft.gridEffects!.refill!.map(([id, w]) =>
         id === "cherry"
           ? ([id, 5] as [string, number])
           : ([id, w] as [string, number]),
