@@ -103,7 +103,7 @@ export const gameSymbolsSteps: readonly TourStepDef[] = [
     kind: "action",
     target: '[data-tour="symbol-inspector-sliders"]',
     title: "Nudge Weight or Clustering",
-    body: "Move the Weight or Clustering slider in the Inspector to adjust how often or tightly this symbol lands—nudging a slider also locks that setting for future fits.",
+    body: "Move the Weight or Clustering slider in the Inspector to adjust how often or tightly this symbol lands. Nudging a slider also locks that setting for future fits.",
     autoAdvance: false,
     entry: { stage: "game", gameView: "Symbols" },
     before: (ctx) => {
@@ -163,7 +163,7 @@ export const gameReelsSteps: readonly TourStepDef[] = [
     kind: "explain",
     target: '[data-tour="reels-bank"]',
     title: "Read cyclic reel strips and seams",
-    body: "Each column shows a cyclic strip centered on the visible 3-row window. The amber bar marks stop 1—the wrap seam where the strip loops.",
+    body: "Each column shows a cyclic strip centered on the visible 3-row window. The amber bar marks stop 1, the wrap seam where the strip loops.",
     entry: { stage: "game", gameView: "Reels" },
   },
   {

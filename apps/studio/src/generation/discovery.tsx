@@ -1258,7 +1258,7 @@ function SeedDecisionMatrix({
         ) : (
           <>
             <span className="generation-s-meta">
-              Ready to stream live seed evaluations — <b>Mint = Kept</b>,{" "}
+              Ready to stream live seed evaluations: <b>Mint = Kept</b>,{" "}
               <b>Amber = Discarded</b>
             </span>
             <span className="generation-s-badge is-kept">Standby</span>
@@ -2673,7 +2673,7 @@ export function ShortfallCard({
   const reasonText = failureMessage
     ? failureMessage
     : hasGap
-      ? "Required variety is still short. Increasing pattern weights cannot supply distinct outcomes — extend the search budget to retain more seeds."
+      ? "Required variety is still short. Increasing pattern weights cannot supply distinct outcomes; extend the search budget to retain more seeds."
       : "All required seed counts are met. Replay and mathematical verification stay pending until export.";
 
   return (

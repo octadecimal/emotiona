@@ -60,7 +60,7 @@ export const analyzeResultsSteps: readonly TourStepDef[] = [
     kind: "explain",
     target: '[data-tour="analyze-overview"]',
     title: "Inspect Overview KPIs and the Range Inspector",
-    body: "Analyze evaluates your verified run’s exact rational math—comparing Natural odds, Planned targets, and Final weighted pools. Click any payout range bar to inspect exact awards in the right-rail Range inspector.",
+    body: "Analyze evaluates your verified run’s exact rational math, comparing Natural odds, Planned targets, and Final weighted pools. Click any payout range bar to inspect exact awards in the right-rail Range inspector.",
     allowTargetInteraction: true,
     entry: { stage: "analyze", analyzeView: "Overview", requiresRun: true },
     before: async (ctx, signal) => {
@@ -288,7 +288,7 @@ export const analyzeExperimentsSteps: readonly TourStepDef[] = [
     kind: "explain",
     target: '[data-tour="analyze-convergence"]',
     title: "Track RTP convergence and confidence intervals",
-    body: "Convergence plots cumulative RTP across seeded round checkpoints alongside a shaded 95% confidence band and the known target reference—showing how quickly observed play stabilizes.",
+    body: "Convergence plots cumulative RTP across seeded round checkpoints alongside a shaded 95% confidence band and the known target reference, showing how quickly observed play stabilizes.",
     allowTargetInteraction: true,
     preparingMessage: "Running convergence sample…",
     entry: { stage: "analyze", analyzeView: "Convergence", requiresRun: true },

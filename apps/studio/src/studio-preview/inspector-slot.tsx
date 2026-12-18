@@ -33,12 +33,14 @@ interface StageInspectorHostStore {
   ) => void;
   readonly unregisterInstance: (stage: Stage, instanceId: symbol) => void;
   readonly openInspector: () => void;
+  readonly closeInspector: () => void;
 }
 
 interface StageInspectorScopeValue {
   readonly stageId: Stage | undefined;
   readonly active: boolean;
   readonly openInspector: () => void;
+  readonly closeInspector: () => void;
 }
 
 const StageInspectorHostContext = createContext<StageInspectorHostStore | null>(
@@ -49,13 +51,19 @@ const StageInspectorScopeContext = createContext<StageInspectorScopeValue>({
   stageId: undefined,
   active: false,
   openInspector: () => undefined,
+  closeInspector: () => undefined,
 });
 
 export function useStageInspector(): StageInspectorScopeValue {
   return useContext(StageInspectorScopeContext);
 }
 
-export function useStageInspectorHost(openInspector: () => void) {
+const noop = () => undefined;
+
+export function useStageInspectorHost(
+  openInspector: () => void,
+  closeInspector: () => void = noop,
+) {
   const [hosts, setHosts] = useState<
     Readonly<Partial<Record<Stage, HTMLDivElement | null>>>
   >({});
@@ -135,8 +143,15 @@ export function useStageInspectorHost(openInspector: () => void) {
       registerInstance,
       unregisterInstance,
       openInspector,
+      closeInspector,
     }),
-    [hosts, registerInstance, unregisterInstance, openInspector],
+    [
+      hosts,
+      registerInstance,
+      unregisterInstance,
+      openInspector,
+      closeInspector,
+    ],
   );
 
   return {
@@ -164,16 +179,18 @@ export function StageInspectorScopeProvider({
   stageId,
   active,
   openInspector,
+  closeInspector = noop,
   children,
 }: {
   stageId: Stage;
   active: boolean;
   openInspector: () => void;
+  closeInspector?: () => void;
   children: ReactNode;
 }) {
   const value = useMemo<StageInspectorScopeValue>(
-    () => ({ stageId, active, openInspector }),
-    [stageId, active, openInspector],
+    () => ({ stageId, active, openInspector, closeInspector }),
+    [stageId, active, openInspector, closeInspector],
   );
   return (
     <StageInspectorScopeContext.Provider value={value}>

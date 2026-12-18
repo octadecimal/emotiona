@@ -554,7 +554,7 @@ export function compileTour(
         target: "body",
         placement: "center",
         title: "Quick tour complete",
-        body: "You went from 5×3 reel math and exact payout targets to live Rust seed discovery, convergence analytics, and cryptographically verified round replay—all inside an isolated sandbox. Ready to go deeper?",
+        body: "You went from 5×3 reel math and exact payout targets to live Rust seed discovery, convergence analytics, and cryptographically verified round replay, all inside an isolated sandbox. Ready to go deeper?",
         entry: wrapupEntry,
         before: async (ctx, signal) => {
           await ctx.closeSheet?.(signal);
@@ -753,7 +753,7 @@ export function compileTour(
         target: "body",
         placement: "center",
         title: "You’ve completed the Studio guided tour",
-        body: "You walked end-to-end through Game, Targets, Optimize, Generate, Analyze, and Export inside an isolated Orchard Free Spins sandbox. Choose where you’d like to go next—or reopen any section anytime from the ? Help menu.",
+        body: "You walked end-to-end through Game, Targets, Optimize, Generate, Analyze, and Export inside an isolated Orchard Free Spins sandbox. Choose where you’d like to go next, or reopen any section anytime from the ? Help menu.",
         entry: wrapupEntry,
         before: async (ctx, signal) => {
           await ctx.closeSheet?.(signal);
