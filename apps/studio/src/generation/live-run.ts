@@ -116,6 +116,7 @@ export function useLiveGeneration(
     let queuedTicks = 0;
     let pendingTerminal: GenerationJob | null = null;
     let finished = false;
+    let deliveredResult = false;
 
     function stop(state: Connection, message: string) {
       request.abort();
@@ -221,8 +222,11 @@ export function useLiveGeneration(
           if (
             !previous ||
             previous.searched < report.searched ||
-            (resultReport !== null && !previous.recentSeeds && recentSeeds)
+            (resultReport !== null && !deliveredResult)
           ) {
+            if (resultReport !== null) {
+              deliveredResult = true;
+            }
             const { elapsed, segment } = clock.current;
             setFrames((frames) => [
               ...frames.slice(-(maxFrames - 1)),
