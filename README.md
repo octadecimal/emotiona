@@ -57,6 +57,14 @@ arguments or verifying changes to local tools or dependencies. Run
 `node --test scripts/ci/cargo-cache.test.mjs scripts/ci/studio-cache.test.mjs`
 to check reuse and invalidation in isolated workspaces.
 
+Local Studio browser E2E runs (`corepack pnpm exec nx run studio:e2e`)
+automatically reuse content-addressed `emotiona-api` and `inspect` release
+binaries across worktrees when Rust inputs and the active toolchain match,
+bypassing the cache whenever build-affecting environment overrides or custom
+Cargo configuration files are present. Set `EMOTIONA_E2E_BIN_CACHE_DIR` to
+override the cache directory, or disable reuse for a run with
+`EMOTIONA_E2E_BIN_CACHE=false` or `--no-bin-cache`.
+
 ### Run Studio
 
 Studio needs a signed-in account, and accounts live in a data directory. Create

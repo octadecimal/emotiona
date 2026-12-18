@@ -22,7 +22,9 @@
       "{workspaceRoot}/docs/solar-ridge/reference/*.json",
       "{workspaceRoot}/docs/solar-ridge/service/*.json",
       "{workspaceRoot}/docs/symbol-model/v2/*.json",
-      "{workspaceRoot}/docs/reel-strips/v3/*.json"
+      "{workspaceRoot}/docs/reel-strips/v3/*.json",
+      "{workspaceRoot}/scripts/ci/cargo-cache-input.mjs",
+      "{workspaceRoot}/scripts/ci/cargo-cache-input.d.ts"
     ],
     "studioCheck": ["studioWorkspace", "studioSources", "studioFixtures"]
   },
