@@ -15,6 +15,8 @@ import type { LinesDraft, LinesSymbol } from "./lines-draft";
 import { gameView } from "./lines-game-view";
 import { evaluateScenario } from "./lines-scenario-client";
 import type { ScenarioResult } from "./lines-scenario-client";
+import { ModeInheritanceBar } from "./mode-inheritance-bar";
+import { effectiveModeId, resolveModeDraft } from "./mode-overrides";
 import { PathBoard, PathOverlay } from "./path-board";
 import type { EditorProps } from "./registry";
 import { emitTourEvent } from "../tour-v1/signals";
@@ -138,10 +140,12 @@ function ruleDescription(
 function QuickAwardField({
   label,
   value,
+  disabled = false,
   onCommit,
 }: {
   label: string;
   value: string;
+  disabled?: boolean;
   onCommit: (next: string) => void;
 }) {
   const [text, setText] = useState(value);
@@ -153,16 +157,22 @@ function QuickAwardField({
         min="0.1"
         step="0.1"
         required
+        disabled={disabled}
         value={text}
         onChange={(event) => {
           const next = event.currentTarget.value;
           setText(next);
         }}
         onBlur={() => {
-          if (text.trim() && text !== value) onCommit(text.trim());
+          if (!disabled && text.trim() && text !== value) onCommit(text.trim());
         }}
         onKeyDown={(event) => {
-          if (event.key === "Enter" && text.trim() && text !== value) {
+          if (
+            !disabled &&
+            event.key === "Enter" &&
+            text.trim() &&
+            text !== value
+          ) {
             event.preventDefault();
             onCommit(text.trim());
           }
@@ -179,6 +189,8 @@ function ScenarioStageInspector({
   resultSummary,
   ruleAwardText,
   error,
+  readOnly,
+  modeLabel,
   onUpdateRule,
   editLines,
   openPaytable,
@@ -189,6 +201,8 @@ function ScenarioStageInspector({
   resultSummary: string;
   ruleAwardText: string;
   error: string;
+  readOnly: boolean;
+  modeLabel: string;
   onUpdateRule: (label: string, patch: Partial<Rule>) => void;
   editLines: () => void;
   openPaytable: () => void;
@@ -220,6 +234,7 @@ function ScenarioStageInspector({
               Direction
               <select
                 value={rule.direction}
+                disabled={readOnly}
                 onChange={(event) =>
                   onUpdateRule("Change win rule direction", {
                     direction: choice(event.currentTarget.value, directions),
@@ -237,6 +252,7 @@ function ScenarioStageInspector({
               Minimum matches
               <select
                 value={String(lineMinValue)}
+                disabled={readOnly}
                 onChange={(event) => {
                   const minimum = Number(event.currentTarget.value);
                   if (Number.isInteger(minimum) && minimum >= 1 && minimum <= 5)
@@ -251,8 +267,9 @@ function ScenarioStageInspector({
               </select>
             </label>
             <p>
-              Each enabled line uses its longest match. A disabled award pays
-              zero.
+              {readOnly
+                ? `Inherited from Base game. Override ${modeLabel} win rules to edit.`
+                : "Each enabled line uses its longest match. A disabled award pays zero."}
             </p>
           </>
         ) : rule.kind === "ways" ? (
@@ -263,6 +280,7 @@ function ScenarioStageInspector({
               Direction
               <select
                 value={rule.direction}
+                disabled={readOnly}
                 onChange={(event) =>
                   onUpdateRule("Change win rule direction", {
                     direction: choice(event.currentTarget.value, directions),
@@ -285,6 +303,7 @@ function ScenarioStageInspector({
                     : "Award ×"
                 }
                 value={award.amount}
+                disabled={readOnly}
                 onCommit={(amount) =>
                   onUpdateRule("Update grid award", {
                     awards: rule.awards.map((entry, offset) =>
@@ -307,6 +326,7 @@ function ScenarioStageInspector({
                     : "Award ×"
                 }
                 value={award.amount}
+                disabled={readOnly}
                 onCommit={(amount) =>
                   onUpdateRule("Update grid award", {
                     awards: rule.awards.map((entry, offset) =>
@@ -348,7 +368,12 @@ function ScenarioStageInspector({
 
 export function ScenarioInspector({ draft }: { draft: Draft }) {
   const view = useStudioValue(gameView(draft));
-  const { value } = useStudioValue(draft.revision);
+  const { value: rootValue } = useStudioValue(draft.revision);
+  const storedMode = useStudioValue(draft.mode);
+  const value = resolveModeDraft(
+    rootValue,
+    effectiveModeId(rootValue, storedMode),
+  ).draft;
   if (view === "Win Rules") return null;
   return (
     <div className="studio-path-inspector">
@@ -380,12 +405,22 @@ export function LinesScenario({
   editLines: () => void;
   openPaytable: () => void;
 }) {
-  const { value } = useStudioValue(draft.revision);
+  const { value: rootValue } = useStudioValue(draft.revision);
+  const storedMode = useStudioValue(draft.mode);
+  const resolved = resolveModeDraft(
+    rootValue,
+    effectiveModeId(rootValue, storedMode),
+  );
+  const value = resolved.draft;
+  const readOnly = resolved.isChild && resolved.inherited.winRules;
   const { openInspector } = useStageInspector();
   const views = scenarioView(draft);
   const buffer = winRulesBuffer(draft);
   const pendingRules = useStudioValue(buffer);
-  const settings = editableWinRules(value.winRules, pendingRules);
+  const settings = editableWinRules(
+    value.winRules,
+    readOnly ? undefined : pendingRules,
+  );
   const painted = useStudioValue(views.columns);
   const selectedBrush = useStudioValue(views.brush);
   const selectedTrace = useStudioValue(views.trace);
@@ -406,7 +441,7 @@ export function LinesScenario({
         column.map((id, row) => (isActive(layout, [reel, row]) ? id : null)),
       )
     : columns;
-  const body = `{"draft":${linesAuthoringJson(value)},"columns":${JSON.stringify(activeColumns)}}`;
+  const body = `{"draft":${linesAuthoringJson(rootValue)},"columns":${JSON.stringify(activeColumns)},"modeId":${JSON.stringify(resolved.modeId)}}`;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -532,6 +567,7 @@ export function LinesScenario({
     label: string,
     updater: (current: WinRules) => WinRules,
   ) {
+    if (readOnly) return;
     const next = updater(settings);
     if (pendingRules) {
       buffer.set(next);
@@ -540,7 +576,7 @@ export function LinesScenario({
       return;
     }
     try {
-      commitWinRules(draft, label, next);
+      commitWinRules(draft, label, next, resolved.modeId);
       setRuleError("");
     } catch (error) {
       setRuleError(
@@ -558,6 +594,15 @@ export function LinesScenario({
         data-tour="win-rules-workspace"
         aria-label="Painted scenario"
       >
+        <ModeInheritanceBar
+          draft={draft}
+          resolved={resolved}
+          section="winRules"
+          onTransition={() => {
+            buffer.set(undefined);
+            setRuleError("");
+          }}
+        />
         <header className="studio-path-heading">
           <div>
             <div className="studio-path-eyebrow">Test grid</div>
@@ -746,6 +791,7 @@ export function LinesScenario({
           <b>Across rules</b>
           <select
             aria-label="Award resolution"
+            disabled={readOnly}
             value={settings.between}
             onChange={(event) => {
               const between = choice(event.currentTarget.value, betweenModes);
@@ -762,7 +808,7 @@ export function LinesScenario({
           </select>
         </div>
         <div className="studio-preview-line studio-path-disclosures">
-          <WinRulesEditor draft={draft} value={value} />
+          <WinRulesEditor draft={draft} value={value} resolved={resolved} />
           {displayResult &&
             (trace.length > 0 || (candidates && candidates.length > 0)) && (
               <section
@@ -894,6 +940,8 @@ export function LinesScenario({
                 : "—"
             }
             error={ruleError}
+            readOnly={readOnly}
+            modeLabel={resolved.modeLabel}
             onUpdateRule={(label, patch) =>
               updateSettings(label, (current) => ({
                 ...current,

@@ -9,6 +9,13 @@ import {
 import { gameView } from "./lines-game-view";
 import type { LinesDraft, LinesSymbol, ReelStop } from "./lines-draft";
 import {
+  editModeSection,
+  effectiveModeId,
+  modeEditLabel,
+  resolveModeDraft,
+} from "./mode-overrides";
+import type { ResolvedModeDraft } from "./mode-overrides";
+import {
   countStops,
   maxReelLength,
   reelConstraints,
@@ -119,7 +126,7 @@ function ReelSymbolSummary({
   inspect,
   openStage,
   available,
-  value,
+  resolved,
   revisionId,
   pending,
   reel,
@@ -130,13 +137,15 @@ function ReelSymbolSummary({
   inspect: EditorProps<LinesDraft>["inspect"];
   openStage: EditorProps<LinesDraft>["openStage"];
   available: EditorProps<LinesDraft>["available"];
-  value: LinesDraft;
+  resolved: ResolvedModeDraft;
   revisionId: number;
   pending: boolean;
   reel: number;
   position: ReelStop | undefined;
   symbol: LinesSymbol;
 }) {
+  const value = resolved.draft;
+  const readOnly = resolved.isChild && resolved.inherited.reels;
   const fit = fitSession(draft);
   const searching =
     useStudioSelector(fit.state, (state) => state.kind === "running") ||
@@ -161,14 +170,15 @@ function ReelSymbolSummary({
   const countLocked = rules.counts.some(
     ({ symbolId }) => symbolId === symbol.id,
   );
-  const support = geneticGeneSupport(value);
-  const showFit = available.includes("optimize") && support.reelCounts;
+  const support = geneticGeneSupport(draft.revision.get().value);
+  const showFit =
+    !resolved.isChild && available.includes("optimize") && support.reelCounts;
   const fitBlocked = support.blockedReason;
   const scope = { kind: "reel", reel } as const;
   const fitExcluded = fitCountScope(value, scope).excluded.length > 0;
 
   function arm(action: StopEdit) {
-    if (!position || draft.pending.get()) return;
+    if (readOnly || !position || draft.pending.get()) return;
     view.tool.set({ action, from: position, revision: revisionId });
   }
 
@@ -233,7 +243,7 @@ function ReelSymbolSummary({
           <button
             type="button"
             className="studio-preview-outline studio-preview-full"
-            disabled={pending || locked}
+            disabled={readOnly || pending || locked}
             onClick={() => arm("swap")}
           >
             Swap this stop
@@ -259,7 +269,7 @@ function ReelSymbolSummary({
             <button
               type="button"
               className="studio-preview-outline"
-              disabled={pending || locked}
+              disabled={readOnly || pending || locked}
               onClick={() => arm("move")}
             >
               Move this stop
@@ -267,7 +277,7 @@ function ReelSymbolSummary({
             <button
               type="button"
               className="studio-preview-outline"
-              disabled={pending}
+              disabled={readOnly || pending}
               onClick={() => arm("copy")}
             >
               Copy this stop
@@ -275,13 +285,23 @@ function ReelSymbolSummary({
             <button
               type="button"
               className="studio-preview-outline"
-              disabled={pending}
+              disabled={readOnly || pending}
               onClick={() => {
-                if (draft.pending.get()) return;
+                if (readOnly || draft.pending.get()) return;
                 view.tool.set(null);
                 draft.edit(
-                  locked ? "Unlock reel stop" : "Lock reel stop",
-                  (current) => toggleStopLock(current, position),
+                  modeEditLabel(
+                    draft.revision.get().value,
+                    resolved.modeId,
+                    locked ? "Unlock reel stop" : "Lock reel stop",
+                  ),
+                  (current) =>
+                    editModeSection(
+                      current,
+                      resolved.modeId,
+                      "reels",
+                      (modeDraft) => toggleStopLock(modeDraft, position),
+                    ),
                 );
               }}
             >
@@ -290,20 +310,30 @@ function ReelSymbolSummary({
             <button
               type="button"
               className="studio-preview-outline"
-              disabled={pending}
+              disabled={readOnly || pending}
               onClick={() => {
-                if (draft.pending.get()) return;
+                if (readOnly || draft.pending.get()) return;
                 draft.edit(
-                  countLocked ? "Unlock symbol count" : "Lock symbol count",
+                  modeEditLabel(
+                    draft.revision.get().value,
+                    resolved.modeId,
+                    countLocked ? "Unlock symbol count" : "Lock symbol count",
+                  ),
                   (current) =>
-                    setReelConstraints(current, {
-                      ...rules,
-                      counts: countLocked
-                        ? rules.counts.filter(
-                            ({ symbolId }) => symbolId !== symbol.id,
-                          )
-                        : [...rules.counts, { symbolId: symbol.id, count }],
-                    }),
+                    editModeSection(
+                      current,
+                      resolved.modeId,
+                      "reels",
+                      (modeDraft) =>
+                        setReelConstraints(modeDraft, {
+                          ...rules,
+                          counts: countLocked
+                            ? rules.counts.filter(
+                                ({ symbolId }) => symbolId !== symbol.id,
+                              )
+                            : [...rules.counts, { symbolId: symbol.id, count }],
+                        }),
+                    ),
                 );
               }}
             >
@@ -370,6 +400,7 @@ function ReelSymbolSummary({
 
 export function ReelsStageInspector(
   props: EditorProps<LinesDraft> & {
+    resolved: ResolvedModeDraft;
     reel: number;
     position: ReelStop | undefined;
     settingUpIndependent: boolean;
@@ -381,12 +412,15 @@ export function ReelsStageInspector(
     inspect,
     openStage,
     available,
+    resolved,
     reel,
     position,
     settingUpIndependent,
     onChangeSource,
   } = props;
-  const { id, value } = useStudioValue(draft.revision);
+  const { id, value: rootValue } = useStudioValue(draft.revision);
+  const value = resolved.draft;
+  const readOnly = resolved.isChild && resolved.inherited.reels;
   const pending = useStudioValue(draft.pending);
   const selection = useStudioValue(draft.selection);
   const [notice, setNotice] = useState<{
@@ -412,7 +446,7 @@ export function ReelsStageInspector(
       <div className="studio-reel-inspector">
         <DrawSourceDisclosure
           source={source}
-          disabled={pending || settingUpIndependent}
+          disabled={readOnly || pending || settingUpIndependent}
           defaultOpen
           onChangeSource={onChangeSource}
         />
@@ -424,30 +458,39 @@ export function ReelsStageInspector(
   }
 
   function rebuild(nextLength: number) {
-    if (draft.pending.get()) return;
+    if (readOnly || draft.pending.get()) return;
     try {
-      draft.edit(`Rebuild reel ${activeReel + 1}`, (current) => {
-        const currentStrip = current.strips[activeReel];
-        if (!currentStrip) return current;
-        if (nextLength === currentStrip.length) {
-          return regenerateReel(
-            current,
-            activeReel,
-            reelWeightRows(current, activeReel),
-          );
-        }
-        const fill = current.symbols.find(({ enabled }) => enabled)?.id ?? "";
-        const resized = resizeReels(
-          current,
-          new Map([[activeReel, nextLength]]),
-          fill,
-        );
-        return regenerateReel(
-          resized,
-          activeReel,
-          reelWeightRows(resized, activeReel),
-        );
-      });
+      draft.edit(
+        modeEditLabel(
+          rootValue,
+          resolved.modeId,
+          `Rebuild reel ${activeReel + 1}`,
+        ),
+        (current) =>
+          editModeSection(current, resolved.modeId, "reels", (modeDraft) => {
+            const currentStrip = modeDraft.strips[activeReel];
+            if (!currentStrip) return modeDraft;
+            if (nextLength === currentStrip.length) {
+              return regenerateReel(
+                modeDraft,
+                activeReel,
+                reelWeightRows(modeDraft, activeReel),
+              );
+            }
+            const fill =
+              modeDraft.symbols.find(({ enabled }) => enabled)?.id ?? "";
+            const resized = resizeReels(
+              modeDraft,
+              new Map([[activeReel, nextLength]]),
+              fill,
+            );
+            return regenerateReel(
+              resized,
+              activeReel,
+              reelWeightRows(resized, activeReel),
+            );
+          }),
+      );
       setNotice({
         reel: activeReel,
         notice: {
@@ -468,13 +511,15 @@ export function ReelsStageInspector(
     <div className="studio-reel-inspector">
       <h2>Reel {activeReel + 1}</h2>
       <RebuildReelForm
-        key={`${id}:${activeReel}:${strip.length}`}
+        key={`${resolved.modeId}:${id}:${activeReel}:${strip.length}`}
         length={strip.length}
-        pending={pending}
+        pending={readOnly || pending}
         onRebuild={rebuild}
       />
       <p className="studio-symbol-note">
-        Replaces this strip using symbol weights. Other reels stay intact.
+        {readOnly
+          ? `Inherited from Base game. Override ${resolved.modeLabel} reels to edit.`
+          : "Replaces this strip using symbol weights. Other reels stay intact."}
       </p>
       {visibleNotice && (
         <p
@@ -494,7 +539,7 @@ export function ReelsStageInspector(
           inspect={inspect}
           openStage={openStage}
           available={available}
-          value={value}
+          resolved={resolved}
           revisionId={id}
           pending={pending}
           reel={activeReel}
@@ -505,12 +550,14 @@ export function ReelsStageInspector(
       <div className="studio-reel-disclosures">
         <DrawSourceDisclosure
           source={source}
-          disabled={pending}
+          disabled={readOnly || pending}
           onChangeSource={onChangeSource}
         />
         <ReelLengthControls
           draft={draft}
           value={value}
+          modeId={resolved.modeId}
+          readOnly={readOnly}
           reel={activeReel}
           pending={pending}
           revision={id}
@@ -518,9 +565,11 @@ export function ReelsStageInspector(
         <details className="studio-reel-lengths">
           <summary>Weights and arrangement</summary>
           <ReelFrequencyControls
-            key={`${id}:${activeReel}`}
+            key={`${resolved.modeId}:${id}:${activeReel}`}
             draft={draft}
             value={value}
+            modeId={resolved.modeId}
+            readOnly={readOnly}
             pending={pending}
             reel={activeReel}
           />
@@ -535,7 +584,13 @@ export function ReelInspector(
 ) {
   const { draft, inspect, openStage, available, position } = props;
   const view = useStudioValue(gameView(draft));
-  const { id, value } = useStudioValue(draft.revision);
+  const { id, value: rootValue } = useStudioValue(draft.revision);
+  const storedMode = useStudioValue(draft.mode);
+  const resolved = resolveModeDraft(
+    rootValue,
+    effectiveModeId(rootValue, storedMode),
+  );
+  const value = resolved.draft;
   const pending = useStudioValue(draft.pending);
   const symbolId = value.strips[position.reel]?.[position.stop];
   const symbol = value.symbols.find((item) => item.id === symbolId);
@@ -548,7 +603,7 @@ export function ReelInspector(
         inspect={inspect}
         openStage={openStage}
         available={available}
-        value={value}
+        resolved={resolved}
         revisionId={id}
         pending={pending}
         reel={position.reel}
@@ -562,5 +617,10 @@ export function ReelInspector(
 export function useSelectedStop(draft: EditorProps<LinesDraft>["draft"]) {
   const selection = useStudioValue(draft.selection);
   const { value } = useStudioValue(draft.revision);
-  return selectedStop(value, selection);
+  const storedMode = useStudioValue(draft.mode);
+  const active = resolveModeDraft(
+    value,
+    effectiveModeId(value, storedMode),
+  ).draft;
+  return selectedStop(active, selection);
 }

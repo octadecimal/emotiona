@@ -41,9 +41,20 @@ export function previewDefinition(text: string) {
     );
   if (Object.keys(wire).length !== 4)
     throw new Error("Unexpected fields in the Lines editor definition.");
-  const input = readRecord(wire.draft);
+  const rawInput = readRecord(wire.draft);
+  const input = { ...rawInput };
+  // Normalize legacy top-level featureWeights before unknown-key validation so
+  // older Studio editor definitions import cleanly into modeOverrides.
+  const hadLegacyFeatureWeights = input.featureWeights !== undefined;
   const draft = decodeLinesDraft(decodeEditorJson(JSON.stringify(input)));
-  const unknown = Object.keys(input).find((key) => !Object.hasOwn(draft, key));
+  const knownKeys = new Set(Object.keys(draft));
+  if (hadLegacyFeatureWeights && draft.freeSpins) {
+    knownKeys.add("featureWeights");
+  }
+  if (input.modeOverrides !== undefined) {
+    knownKeys.add("modeOverrides");
+  }
+  const unknown = Object.keys(input).find((key) => !knownKeys.has(key));
   if (unknown) throw new Error(`Unsupported draft setting “${unknown}”.`);
   const targets = input.targets === undefined ? {} : readRecord(input.targets);
   const unknownTarget = Object.entries(targets).find(([key, value]) => {

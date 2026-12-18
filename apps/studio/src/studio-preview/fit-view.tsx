@@ -37,6 +37,7 @@ import type {
   EvolutionTimeline,
 } from "./evolution-timeline";
 import type { GeneticCandidateEdits } from "./fit-candidate";
+import { featureIndependentWeights } from "./mode-overrides";
 import {
   fitEditCount,
   fitGoals,
@@ -571,7 +572,7 @@ function buildGenomeTiles(
             ? "FS Rules"
             : "Base Wt";
   if (useFeatureWeights) {
-    const rows = draft.featureWeights ?? [];
+    const rows = featureIndependentWeights(draft) ?? [];
     for (const [id, baseVal] of rows) {
       const sym = draft.symbols.find((s) => s.id === id);
       if (!sym?.enabled || sym.weight.policy === "Locked") continue;
@@ -2286,7 +2287,7 @@ function CandidateDiffList({
       });
     }
     for (const w of geneticEdits.featureWeights) {
-      const before = original.featureWeights?.find(
+      const before = featureIndependentWeights(original)?.find(
         ([id]) => id === w.symbolId,
       )?.[1];
       rows.push({
@@ -2403,7 +2404,7 @@ function CandidateDiffList({
       )?.[1];
       const after = (
         latticeVariants.feature
-          ? preview.featureWeights
+          ? featureIndependentWeights(preview)
           : cellWeightRows(preview)
       )?.find(([id]) => id === latticeVariants.symbolId)?.[1];
       rows.push({
@@ -4565,7 +4566,9 @@ export function FitView({
                             Free Spins weights
                           </label>
                           <small>
-                            {currentDraft.featureWeights?.length ?? 0} symbols
+                            {featureIndependentWeights(currentDraft)?.length ??
+                              0}{" "}
+                            symbols
                           </small>
                         </div>
                       )}

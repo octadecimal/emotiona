@@ -3,6 +3,13 @@ import { useStudioValue } from "./draft";
 import type { StudioSelection } from "./draft";
 import { StageInspector } from "./inspector-slot";
 import type { LinesDraft, LinesSymbol } from "./lines-draft";
+import { ModeInheritanceBar } from "./mode-inheritance-bar";
+import {
+  editModeSection,
+  effectiveModeId,
+  modeEditLabel,
+  resolveModeDraft,
+} from "./mode-overrides";
 import { PaytableStageInspector } from "./paytable-inspector";
 import {
   applyPayRow,
@@ -129,11 +136,19 @@ export function Paytable({
   openStage,
   available,
 }: EditorProps<LinesDraft>) {
-  const { id, value } = useStudioValue(draft.revision);
+  const { id, value: rootValue } = useStudioValue(draft.revision);
+  const storedMode = useStudioValue(draft.mode);
+  const resolved = resolveModeDraft(
+    rootValue,
+    effectiveModeId(rootValue, storedMode),
+  );
+  const value = resolved.draft;
+  const readOnly = resolved.isChild && resolved.inherited.paytable;
   const selected = useStudioValue(draft.selection);
   const pending = useStudioValue(draft.pending);
   const [preview, setPreview] = useState<{
     revision: number;
+    modeId: string;
     selection: StudioSelection | null;
     shape: Progression;
   }>();
@@ -153,7 +168,10 @@ export function Paytable({
     (count) => count >= 3 || lowCounts.has(count),
   );
   const shape =
-    preview?.revision === id && preview.selection === selected
+    !readOnly &&
+    preview?.revision === id &&
+    preview.modeId === resolved.modeId &&
+    preview.selection === selected
       ? preview.shape
       : undefined;
   const result =
@@ -180,6 +198,7 @@ export function Paytable({
 
   function apply() {
     if (
+      readOnly ||
       !symbol ||
       !proposed?.size ||
       draft.pending.get() ||
@@ -187,8 +206,16 @@ export function Paytable({
     )
       return;
     try {
-      draft.edit(`Fit ${symbol.name} paytable row`, (current) =>
-        applyPayRow(current, symbol.id, proposed),
+      draft.edit(
+        modeEditLabel(
+          rootValue,
+          resolved.modeId,
+          `Fit ${symbol.name} paytable row`,
+        ),
+        (current) =>
+          editModeSection(current, resolved.modeId, "paytable", (modeDraft) =>
+            applyPayRow(modeDraft, symbol.id, proposed),
+          ),
       );
       closePreview();
     } catch (error) {
@@ -204,11 +231,21 @@ export function Paytable({
           draft={draft}
           openStage={openStage}
           available={available}
+          resolved={resolved}
           symbol={symbol}
           count={activeCount}
         />
       </StageInspector>
       <section className="studio-preview-card studio-paytable">
+        <ModeInheritanceBar
+          draft={draft}
+          resolved={resolved}
+          section="paytable"
+          onTransition={() => {
+            setPreview(undefined);
+            setApplyError("");
+          }}
+        />
         <div className="studio-pay-header">
           <h2>Paytable</h2>
           <small>× base wager</small>
@@ -303,12 +340,14 @@ export function Paytable({
                 <button
                   key={option}
                   type="button"
-                  disabled={pending}
+                  disabled={readOnly || pending}
                   aria-pressed={shape === option}
                   onClick={() => {
+                    if (readOnly) return;
                     setApplyError("");
                     setPreview({
                       revision: id,
+                      modeId: resolved.modeId,
                       selection: selected,
                       shape: option,
                     });

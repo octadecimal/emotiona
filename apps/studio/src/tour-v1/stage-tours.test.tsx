@@ -6,6 +6,10 @@ import {
   decodeLinesDraft,
   type LinesDraft,
 } from "../studio-preview/lines-draft";
+import {
+  featureIndependentWeights,
+  withFeatureIndependentWeights,
+} from "../studio-preview/mode-overrides";
 import { orchardFreeSpins } from "../studio-preview/orchard-free-spins";
 import type { Stage } from "../studio-preview/registry";
 import { targetSelection, targetView } from "../targets/live-mix-display";
@@ -213,17 +217,21 @@ describe("Generate stage tour steps and canonical reset", () => {
   it("resets mutated sandbox draft to canonical Orchard Free Spins when entering Generate", async () => {
     const draft = createOrchardDraft();
     // Mutate the sandbox draft as if the user edited Targets or applied an Optimize fit.
-    draft.edit("Tour mutation", (value: LinesDraft) => ({
-      ...value,
-      featureWeights: value.featureWeights?.map(([id, weight]) =>
-        id === "bell" ? ([id, weight + 10] as const) : ([id, weight] as const),
+    draft.edit("Tour mutation", (value: LinesDraft) =>
+      withFeatureIndependentWeights(
+        value,
+        featureIndependentWeights(value)?.map(([id, weight]) =>
+          id === "bell"
+            ? ([id, weight + 10] as const)
+            : ([id, weight] as const),
+        ),
       ),
-    }));
+    );
     expect(draft.dirty.get()).toBe(true);
     expect(
-      draft.revision
-        .get()
-        .value.featureWeights?.find(([id]) => id === "bell")?.[1],
+      featureIndependentWeights(draft.revision.get().value)?.find(
+        ([id]) => id === "bell",
+      )?.[1],
     ).toBe(50);
 
     const sandboxRoot = document.createElement("div");
@@ -263,9 +271,9 @@ describe("Generate stage tour steps and canonical reset", () => {
     ).toBeVisible();
     expect(draft.dirty.get()).toBe(false);
     expect(
-      draft.revision
-        .get()
-        .value.featureWeights?.find(([id]) => id === "bell")?.[1],
+      featureIndependentWeights(draft.revision.get().value)?.find(
+        ([id]) => id === "bell",
+      )?.[1],
     ).toBe(40);
 
     sandboxRoot.remove();

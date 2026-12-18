@@ -1,6 +1,10 @@
 import { maxCellWeight } from "../round-contract/independent";
 import type { LinesDraft } from "./lines-draft";
 import {
+  featureIndependentWeights,
+  withFeatureIndependentWeights,
+} from "./mode-overrides";
+import {
   assertReelConstraints,
   countStops,
   reelConstraints,
@@ -62,7 +66,9 @@ export function stripArrangementSpec(draft: LinesDraft, reel: number) {
 }
 
 export function weightGeneSpec(draft: LinesDraft, feature: boolean) {
-  const original = feature ? draft.featureWeights : cellWeightRows(draft);
+  const original = feature
+    ? featureIndependentWeights(draft)
+    : cellWeightRows(draft);
   if (!original) return undefined;
   const baseline = [...original]
     .sort(([a], [b]) => (a < b ? -1 : Number(a !== b)))
@@ -105,7 +111,9 @@ function applyStrip(draft: LinesDraft, reel: number, patch: StripPatch) {
 }
 
 export function distributionSymbols(draft: LinesDraft, feature: boolean) {
-  const rows = feature ? draft.featureWeights : cellWeightRows(draft);
+  const rows = feature
+    ? featureIndependentWeights(draft)
+    : cellWeightRows(draft);
   return draft.symbols.filter(
     ({ id, enabled, weight }) =>
       enabled &&
@@ -119,7 +127,9 @@ function weightVariants(
   scope: Extract<VariantScope, { kind: "distribution" }>,
 ) {
   const { feature, symbolId } = scope;
-  const original = feature ? draft.featureWeights : cellWeightRows(draft);
+  const original = feature
+    ? featureIndependentWeights(draft)
+    : cellWeightRows(draft);
   const symbol = distributionSymbols(draft, feature).find(
     ({ id }) => id === symbolId,
   );
@@ -306,7 +316,7 @@ export function variantDraft(
   if (value === undefined)
     throw new Error("The candidate is outside the frozen distribution search.");
   const original = variants.feature
-    ? draft.featureWeights
+    ? featureIndependentWeights(draft)
     : cellWeightRows(draft);
   const weights = original?.map(
     ([id, weight]) => [id, id === variants.symbolId ? value : weight] as const,
@@ -314,6 +324,6 @@ export function variantDraft(
   if (!weights)
     throw new Error("The selected distribution has no weight override.");
   return variants.feature
-    ? { ...draft, featureWeights: weights }
+    ? withFeatureIndependentWeights(draft, weights)
     : { ...draft, cellWeights: weights };
 }

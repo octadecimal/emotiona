@@ -1200,11 +1200,19 @@ function parts(draft: LinesDraft) {
     },
     features: {
       freeSpins: draft.freeSpins,
-      featureWeights: draft.featureWeights,
       gridEffects: draft.gridEffects,
+      modeOverrides: draft.modeOverrides,
     },
     targets: draft.targets,
   };
+}
+
+export function adoptRevisionParts(
+  current: LinesDraft,
+  source: LinesDraft,
+  choices: readonly Group[],
+) {
+  return adopt(current, source, choices);
 }
 
 function adopt(

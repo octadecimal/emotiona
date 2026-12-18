@@ -1,21 +1,23 @@
 import type { LinesDraft } from "../studio-preview/lines-draft";
+import { linesMode, resolveModeDraft } from "../studio-preview/mode-overrides";
 import { cellWeightRows } from "../studio-preview/reel-source";
 
 function maximumTriggerCount(
   draft: LinesDraft,
   symbolId: string,
-  feature: boolean,
+  modeId: string,
 ) {
-  const weights =
-    (feature ? draft.featureWeights : undefined) ??
-    (draft.source === "independent" ? cellWeightRows(draft) : undefined);
-  if (weights)
-    return weights.some(([id, weight]) => id === symbolId && weight > 0)
+  const active = resolveModeDraft(draft, modeId).draft;
+  if (active.source === "independent") {
+    return cellWeightRows(active).some(
+      ([id, weight]) => id === symbolId && weight > 0,
+    )
       ? 15
       : 0;
+  }
 
   // A cyclic draw reveals three consecutive stops per reel, including wrap.
-  return draft.strips.reduce(
+  return active.strips.reduce(
     (total, strip) =>
       total +
       strip.reduce(
@@ -34,19 +36,20 @@ function maximumTriggerCount(
 
 export function preserveFeatureTrigger(before: LinesDraft, after: LinesDraft) {
   if (!before.freeSpins) return after;
-  const { symbolId, entryThreshold, retriggerThreshold } = before.freeSpins;
+  const { modeId, symbolId, entryThreshold, retriggerThreshold } =
+    before.freeSpins;
 
-  const breaksTrigger = (feature: boolean, threshold: number) => {
-    const from = maximumTriggerCount(before, symbolId, feature);
-    const to = maximumTriggerCount(after, symbolId, feature);
+  const breaksTrigger = (targetModeId: string, threshold: number) => {
+    const from = maximumTriggerCount(before, symbolId, targetModeId);
+    const to = maximumTriggerCount(after, symbolId, targetModeId);
     return (from >= threshold && to < threshold) || (from > 0 && to === 0);
   };
 
-  if (breaksTrigger(false, entryThreshold))
+  if (breaksTrigger(linesMode.id, entryThreshold))
     throw new Error(
       `This reel change would make the Free Spins entry trigger “${symbolId}” unreachable.`,
     );
-  if (breaksTrigger(true, retriggerThreshold))
+  if (breaksTrigger(modeId, retriggerThreshold))
     throw new Error(
       `This reel change would make the Free Spins retrigger “${symbolId}” unreachable.`,
     );

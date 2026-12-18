@@ -2,6 +2,10 @@ import { awardUnits } from "../round-contract/resolution-exact";
 import { resolveLines } from "../round-contract/resolution";
 import { decodeLinesDraft, linesAuthoringJson } from "./lines-draft";
 import type { LinesDraft } from "./lines-draft";
+import {
+  featureIndependentWeights,
+  withFeatureIndependentWeights,
+} from "./mode-overrides";
 import { multiplier, payKey } from "./paytable-model";
 import { assertReelConstraints, countStops } from "./reel-constraints";
 import { cellWeightRows } from "./reel-source";
@@ -337,12 +341,12 @@ export async function resolveGeneticCandidate(
     nextDraft = { ...nextDraft, cellWeights: nextBaseWeights };
   }
   const nextFeatureWeights = applyWeightEdits(
-    nextDraft.featureWeights,
+    featureIndependentWeights(nextDraft),
     edits.featureWeights,
     settings.featureWeights,
   );
   if (edits.featureWeights.length > 0 && nextFeatureWeights) {
-    nextDraft = { ...nextDraft, featureWeights: nextFeatureWeights };
+    nextDraft = withFeatureIndependentWeights(nextDraft, nextFeatureWeights);
   }
 
   // 4. Non-line Win Rules awards

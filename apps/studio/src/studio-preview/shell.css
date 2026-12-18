@@ -1289,6 +1289,14 @@
   font-weight: 550;
 }
 
+@media (max-width: 720px) {
+  .studio-preview-mode select {
+    min-height: 44px;
+    padding: 8px 12px;
+    font-size: 13px;
+  }
+}
+
 /* Draft popover (desktop) & Draft bottom sheet (phone) */
 
 .studio-preview-draft-popover[hidden],

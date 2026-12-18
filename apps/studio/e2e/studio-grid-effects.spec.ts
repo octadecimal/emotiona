@@ -107,7 +107,7 @@ test("authors ordered grid actions, replays a real round and reopens the same ma
   await expect(hash).toHaveText(original ?? "");
 });
 
-test("reports an exhausted authored cascade without offering a replay", async ({
+test("settles an authored cascade cleanly at its repeat limit", async ({
   page,
 }) => {
   await page.goto("/?studio-preview=game");
@@ -125,8 +125,12 @@ test("reports an exhausted authored cascade without offering a replay", async ({
   await click("Test");
   await page.getByLabel("Forced grid symbol").selectOption("cherry");
   await click("Run forced grid");
-  await expect(page.getByRole("alert")).toContainText(
-    "winning cells at its repeat limit",
-  );
-  await expect(page.getByLabel("Event stream")).toHaveCount(0);
+  const scenario = page.getByRole("region", { name: "Test scenario" });
+  await expect(scenario).toBeVisible();
+  await expect(
+    scenario.getByRole("option", { name: /Grid action · cascade/u }),
+  ).toHaveCount(1);
+  await expect(
+    scenario.getByRole("option", { name: /Round complete/u }),
+  ).toBeVisible();
 });

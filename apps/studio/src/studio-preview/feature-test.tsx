@@ -385,16 +385,19 @@ export function FeatureTest({ value }: { value: LinesDraft }) {
         parsedDraft !== null &&
         "evaluatorVersion" in parsedDraft &&
         parsedDraft.evaluatorVersion === composedEvaluatorVersion;
-      const forcedSymbol =
-        forced && gridEffects && typeof symbol === "string"
+      const forcedOptions = !forced
+        ? ""
+        : gridEffects && typeof symbol === "string"
           ? `,"forcedSymbol":${JSON.stringify(symbol)}`
-          : "";
+          : isV8 && config
+            ? `,"forceEnterFeatures":[${JSON.stringify(config.modeId)}],"forceFinalSpinRetrigger":true`
+            : "";
       const expectedExecution = {
         stepLimit: isV8 ? maxComposedSteps : 4096,
         cap: value.targets.cap,
         policy: value.maximumReturnPolicy,
       };
-      const body = `{"draft":${draft},"seed":${JSON.stringify(Array.from(bytes))},"rules":{"stepLimit":${expectedExecution.stepLimit},"cap":"${expectedExecution.cap.toString()}"}${forced ? ',"includeExecutionEvidence":true' : ""}${forcedSymbol}}`;
+      const body = `{"draft":${draft},"seed":${JSON.stringify(Array.from(bytes))},"rules":{"stepLimit":${expectedExecution.stepLimit},"cap":"${expectedExecution.cap.toString()}"}${forced ? ',"includeExecutionEvidence":true' : ""}${forcedOptions}}`;
       const response = await sendStudioRequest(
         forced ? "/api/studio/feature-test" : "/api/studio/seeded-round",
         body,

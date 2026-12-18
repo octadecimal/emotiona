@@ -1,6 +1,10 @@
 {
   "version": 1,
-  "evaluatorVersion": 5,
+  "evaluatorVersion": 8,
+  "streamVersion": 1,
+  "id": "orchard-lines",
+  "modeId": "base",
+  "dimensions": { "reels": 5, "rows": 3 },
   "winRules": {
     "between": "sum",
     "stack": "highest",
@@ -21,19 +25,31 @@
       }
     ]
   },
-  "freeSpins": {
-    "modeId": "free-spins",
-    "symbolId": "star",
-    "entryThreshold": 3,
-    "retriggerThreshold": 3,
-    "initialSpins": 4,
-    "retriggerSpins": 2,
-    "initialMultiplier": 3,
-    "multiplierIncrement": 1
-  },
-  "streamVersion": 1,
-  "id": "orchard-lines",
-  "modeId": "base",
+  "features": [
+    {
+      "modeId": "free-spins",
+      "priority": 0,
+      "trigger": {
+        "symbolId": "star",
+        "from": ["base"],
+        "entryThreshold": 3,
+        "timing": "initial"
+      },
+      "behavior": {
+        "kind": "additive",
+        "initialSpins": 4,
+        "retriggerThreshold": 3,
+        "retriggerSpins": 2,
+        "multiplier": {
+          "initial": 3,
+          "increment": 1,
+          "stepOn": "spin",
+          "resetPerSpin": false,
+          "multiplyCoins": false
+        }
+      }
+    }
+  ],
   "modes": [
     {
       "id": "base",

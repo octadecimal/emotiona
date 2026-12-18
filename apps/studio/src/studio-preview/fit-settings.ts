@@ -6,6 +6,10 @@ import { mixHitRate } from "../targets/live-mix";
 import { activeLines, tiers } from "./lines-draft";
 import type { LinesDraft } from "./lines-draft";
 import {
+  featureIndependentWeights,
+  inheritedFromBaseForDraft,
+} from "./mode-overrides";
+import {
   fitVariants,
   stripArrangementSpec,
   weightGeneSpec,
@@ -262,7 +266,7 @@ export function fitBlockReason(draft: LinesDraft, scope?: FitScope) {
     return "Fit requires the Hard stop maximum return policy.";
   if (scope?.kind === "distribution") {
     if (scope.feature)
-      return !draft.freeSpins || !draft.featureWeights
+      return !draft.freeSpins || !featureIndependentWeights(draft)
         ? "Enable Free Spins and override its source with cell weights in Features to fit a feature distribution."
         : undefined;
     if (draft.freeSpins || draft.winRules)
@@ -444,7 +448,9 @@ export interface GeneticGeneSupport {
 
 export function geneticGeneSupport(draft: LinesDraft): GeneticGeneSupport {
   const isIndependent = draft.source === "independent";
-  const hasFeatureWeights = Boolean(draft.freeSpins && draft.featureWeights);
+  const hasFeatureWeights = Boolean(
+    draft.freeSpins && featureIndependentWeights(draft),
+  );
   const hasLineRule =
     draft.winRules === undefined ||
     draft.winRules.rules.some((rule) => rule.kind === "line");
@@ -975,17 +981,7 @@ export function fitGeneticSettings(
     options?.inheritedFromBase &&
     Object.keys(options.inheritedFromBase).length > 0
       ? options.inheritedFromBase
-      : draft.freeSpins
-        ? {
-            [draft.freeSpins.modeId]: {
-              source: draft.featureWeights === undefined,
-              awards: true,
-              lines: true,
-              winRules: true,
-              gridEffects: true,
-            },
-          }
-        : undefined;
+      : inheritedFromBaseForDraft(draft);
 
   return {
     config: {
@@ -1036,7 +1032,8 @@ export function fitGeneticSettings(
     ...(gridCollectWeights.length > 0 && { gridCollectWeights }),
     ...(freeSpinsRules && { freeSpinsRules }),
     ...(draft.freeSpins && {
-      mirrorFeatureSource: draft.featureWeights === undefined,
+      mirrorFeatureSource:
+        draft.modeOverrides?.[draft.freeSpins.modeId]?.reels === undefined,
     }),
     ...(inheritedFromBase && { inheritedFromBase }),
     constraints: {

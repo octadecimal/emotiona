@@ -3,6 +3,13 @@ import type { StudioDraft, StudioSelection } from "./draft";
 import { stopId } from "./reel-edits";
 import type { StopEdit } from "./reel-edits";
 import type { LinesDraft, ReelStop } from "./lines-draft";
+import { effectiveModeId, resolveModeDraft } from "./mode-overrides";
+
+function activeReelDraft(draft: StudioDraft<LinesDraft>): LinesDraft {
+  const { value } = draft.revision.get();
+  return resolveModeDraft(value, effectiveModeId(value, draft.mode.get()))
+    .draft;
+}
 
 export function wrap(stop: number, length: number) {
   return ((stop % length) + length) % length;
@@ -41,19 +48,19 @@ type Draft = StudioDraft<LinesDraft>;
 
 function createReelViewing(draft: Draft) {
   // Stop positions are session view state. Only the edit actions touch history.
+  const initial = activeReelDraft(draft);
   const centers = signal<readonly number[]>(
-    draft.revision.get().value.strips.map((strip) => wrap(1, strip.length)),
+    initial.strips.map((strip) => wrap(1, strip.length)),
   );
   const activeReel = signal(0);
   const linked = signal(true);
   const tool = signal<StopTool | null>(null);
-  let lengths = draft.revision.get().value.strips.map((strip) => strip.length);
+  let lengths = initial.strips.map((strip) => strip.length);
 
-  draft.revision.subscribe(() => {
+  function syncToActiveMode() {
     tool.set(null);
-    const nextLengths = draft.revision
-      .get()
-      .value.strips.map((strip) => strip.length);
+    const active = activeReelDraft(draft);
+    const nextLengths = active.strips.map((strip) => strip.length);
     if (nextLengths.some((length, index) => length !== lengths[index])) {
       centers.set(
         nextLengths.map((length, index) =>
@@ -61,15 +68,15 @@ function createReelViewing(draft: Draft) {
         ),
       );
       lengths = nextLengths;
-      const selection = draft.selection.get();
-      if (
-        selection?.kind === "reel-stop" &&
-        !selectedStop(draft.revision.get().value, selection)
-      ) {
-        draft.select(null);
-      }
     }
-  });
+    const selection = draft.selection.get();
+    if (selection?.kind === "reel-stop" && !selectedStop(active, selection)) {
+      draft.select(null);
+    }
+  }
+
+  draft.revision.subscribe(syncToActiveMode);
+  draft.mode.subscribe(syncToActiveMode);
 
   return {
     centers,
@@ -78,7 +85,7 @@ function createReelViewing(draft: Draft) {
     tool,
     shift(reel: number, delta: number) {
       if (!delta) return;
-      const { strips } = draft.revision.get().value;
+      const { strips } = activeReelDraft(draft);
       const current = centers.get();
       centers.set(
         strips.map((strip, index) =>
@@ -104,7 +111,7 @@ export function reelViewing(draft: Draft) {
 }
 
 export function findOnReel(draft: Draft, symbol: string) {
-  const value = draft.revision.get().value;
+  const value = activeReelDraft(draft);
   if (value.source === "independent") return;
   const view = reelViewing(draft);
   const { strips } = value;

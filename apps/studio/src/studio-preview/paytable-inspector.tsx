@@ -6,6 +6,13 @@ import { geneticGeneSupport } from "./fit-settings";
 import type { LinesDraft, LinesSymbol } from "./lines-draft";
 import { gameView } from "./lines-game-view";
 import {
+  editModeSection,
+  effectiveModeId,
+  modeEditLabel,
+  resolveModeDraft,
+} from "./mode-overrides";
+import type { ResolvedModeDraft } from "./mode-overrides";
+import {
   defaultIncrement,
   editPay,
   payPolicies,
@@ -43,10 +50,14 @@ function field(form: FormData, key: string) {
 
 function DefaultIncrement({
   draft,
+  modeId,
+  readOnly,
   initial,
   restoreFocus,
 }: {
   draft: EditorProps<LinesDraft>["draft"];
+  modeId: string;
+  readOnly: boolean;
   initial: string;
   restoreFocus: RefObject<boolean>;
 }) {
@@ -66,9 +77,18 @@ function DefaultIncrement({
   }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (readOnly) return;
     try {
-      draft.edit("Set default pay increment", (value) =>
-        setDefaultIncrement(value, input),
+      draft.edit(
+        modeEditLabel(
+          draft.revision.get().value,
+          modeId,
+          "Set default pay increment",
+        ),
+        (value) =>
+          editModeSection(value, modeId, "paytable", (modeDraft) =>
+            setDefaultIncrement(modeDraft, input),
+          ),
       );
       reset();
     } catch (error) {
@@ -89,7 +109,7 @@ function DefaultIncrement({
           }}
           inputMode="decimal"
           value={input}
-          disabled={pending && !editing}
+          disabled={readOnly || (pending && !editing)}
           onChange={(event) => {
             setInput(event.currentTarget.value);
             setEditing(true);
@@ -125,7 +145,7 @@ function PayFields({
   openStage,
   available,
   revisionId,
-  value,
+  resolved,
   symbol,
   count,
   restoreFocus,
@@ -135,12 +155,14 @@ function PayFields({
   openStage?: EditorProps<LinesDraft>["openStage"];
   available?: EditorProps<LinesDraft>["available"];
   revisionId: number;
-  value: LinesDraft;
+  resolved: ResolvedModeDraft;
   symbol: LinesSymbol;
   count: number;
   restoreFocus: RefObject<boolean>;
   showFooter: boolean;
 }) {
+  const value = resolved.draft;
+  const readOnly = resolved.isChild && resolved.inherited.paytable;
   const cell = { symbolId: symbol.id, count };
   const current = readPayCell(value, cell);
   const basis = current.amount ?? current.rule?.previous ?? current.increment;
@@ -159,7 +181,7 @@ function PayFields({
   const amountInput = useRef<HTMLInputElement>(null);
   const focusAmountOnMount = useRef(false);
   const restoreIncrementFocus = useRef(false);
-  const editable = !pending || editing;
+  const editable = !readOnly && (!pending || editing);
   const inherited = value.paytable?.increment ?? defaultIncrement;
   const initialOverride =
     current.rule?.increment ??
@@ -186,9 +208,10 @@ function PayFields({
     }
   }
 
-  const support = geneticGeneSupport(value);
+  const support = geneticGeneSupport(draft.revision.get().value);
   const fitBlocked = support.blockedReason;
   const showFit =
+    !resolved.isChild &&
     Boolean(openStage) &&
     Boolean(available?.includes("optimize")) &&
     support.awards;
@@ -206,6 +229,7 @@ function PayFields({
   }
 
   function touch() {
+    if (readOnly) return;
     setEditing(true);
     draft.setPending(true, "game", resetState);
     setError("");
@@ -219,13 +243,26 @@ function PayFields({
 
   function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (readOnly) return;
     const form = new FormData(event.currentTarget);
     try {
-      draft.edit(`Edit ${symbol.name} · ${count} matches`, (currentDraft) =>
-        editPay(currentDraft, cell, {
-          ...input,
-          amount: field(form, "amount"),
-        }),
+      draft.edit(
+        modeEditLabel(
+          draft.revision.get().value,
+          resolved.modeId,
+          `Edit ${symbol.name} · ${count} matches`,
+        ),
+        (currentDraft) =>
+          editModeSection(
+            currentDraft,
+            resolved.modeId,
+            "paytable",
+            (modeDraft) =>
+              editPay(modeDraft, cell, {
+                ...input,
+                amount: field(form, "amount"),
+              }),
+          ),
       );
       reset();
     } catch (error) {
@@ -235,14 +272,26 @@ function PayFields({
   }
 
   function unlock() {
-    if (draft.pending.get()) return;
+    if (readOnly || draft.pending.get()) return;
     try {
-      draft.edit(`Unlock ${symbol.name} · ${count} matches`, (currentDraft) =>
-        editPay(currentDraft, cell, {
-          ...input,
-          policy: "Auto",
-          amount: "",
-        }),
+      draft.edit(
+        modeEditLabel(
+          draft.revision.get().value,
+          resolved.modeId,
+          `Unlock ${symbol.name} · ${count} matches`,
+        ),
+        (currentDraft) =>
+          editModeSection(
+            currentDraft,
+            resolved.modeId,
+            "paytable",
+            (modeDraft) =>
+              editPay(modeDraft, cell, {
+                ...input,
+                policy: "Auto",
+                amount: "",
+              }),
+          ),
       );
     } catch (error) {
       if (!(error instanceof Error)) throw error;
@@ -522,8 +571,10 @@ function PayFields({
           <details className="studio-pay-disclosure">
             <summary>Paytable settings</summary>
             <DefaultIncrement
-              key={revisionId}
+              key={`${resolved.modeId}:${revisionId}`}
               draft={draft}
+              modeId={resolved.modeId}
+              readOnly={readOnly}
               initial={inherited}
               restoreFocus={restoreIncrementFocus}
             />
@@ -531,8 +582,9 @@ function PayFields({
           <div className="studio-preview-line studio-pay-footnote">
             <small>Increment · {current.increment}×</small>
             <p className="studio-pay-help">
-              Applies to this cell only. Row suggestions are previews until you
-              apply them.
+              {readOnly
+                ? `Inherited from Base game. Override ${resolved.modeLabel} paytable to edit.`
+                : "Applies to this cell only. Row suggestions are previews until you apply them."}
             </p>
           </div>
         </>
@@ -545,23 +597,25 @@ export function PaytableStageInspector({
   draft,
   openStage,
   available,
+  resolved,
   symbol,
   count,
 }: Pick<EditorProps<LinesDraft>, "draft" | "openStage" | "available"> & {
+  resolved: ResolvedModeDraft;
   symbol: LinesSymbol | undefined;
   count: number;
 }) {
-  const { id, value } = useStudioValue(draft.revision);
+  const { id } = useStudioValue(draft.revision);
   const restoreFocus = useRef(false);
   return symbol ? (
     <div data-tour="paytable-inspector">
       <PayFields
-        key={`${id}:${symbol.id}:${count}`}
+        key={`${resolved.modeId}:${id}:${symbol.id}:${count}`}
         draft={draft}
         openStage={openStage}
         available={available}
         revisionId={id}
-        value={value}
+        resolved={resolved}
         symbol={symbol}
         count={count}
         restoreFocus={restoreFocus}
@@ -582,7 +636,13 @@ export function PaytableInspector({
   count: number;
 }) {
   const view = useStudioValue(gameView(draft));
-  const { id, value } = useStudioValue(draft.revision);
+  const { id, value: rootValue } = useStudioValue(draft.revision);
+  const storedMode = useStudioValue(draft.mode);
+  const resolved = resolveModeDraft(
+    rootValue,
+    effectiveModeId(rootValue, storedMode),
+  );
+  const value = resolved.draft;
   const restoreFocus = useRef(false);
   if (view === "Paytable") return null;
   const symbol = value.symbols.find(
@@ -591,10 +651,10 @@ export function PaytableInspector({
   return symbol ? (
     <div data-tour="paytable-inspector">
       <PayFields
-        key={`${id}:${symbolId}:${count}`}
+        key={`${resolved.modeId}:${id}:${symbolId}:${count}`}
         draft={draft}
         revisionId={id}
-        value={value}
+        resolved={resolved}
         symbol={symbol}
         count={count}
         restoreFocus={restoreFocus}

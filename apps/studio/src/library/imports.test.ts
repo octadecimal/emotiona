@@ -5,6 +5,7 @@ import {
   decodeLinesDraft,
   linesAuthoringJson,
 } from "../studio-preview/lines-draft";
+import { featureIndependentWeights } from "../studio-preview/mode-overrides";
 import {
   adoptLibraryParts,
   exportDefinition,
@@ -145,7 +146,9 @@ describe("Studio library imports", () => {
     });
     const applied = previewTable(table, override, "strips");
     expect(applied.strips[0]).toEqual(["seven", "cherry", "bell"]);
-    expect(applied.featureWeights).toEqual(override.featureWeights);
+    expect(featureIndependentWeights(applied)).toEqual(
+      featureIndependentWeights(override),
+    );
     expect(applied.freeSpins).toEqual(override.freeSpins);
     expect(applied.autoFreeSpinsWinRules).toBe(true);
     expect(
@@ -159,7 +162,9 @@ describe("Studio library imports", () => {
     const updated = previewTable(dormant, independent, "strips");
     expect(updated.strips.flat()).not.toContain("seven");
     expect(updated.cellWeights).toEqual(independent.cellWeights);
-    expect(updated.featureWeights).toEqual(independent.featureWeights);
+    expect(featureIndependentWeights(updated)).toEqual(
+      featureIndependentWeights(independent),
+    );
   });
 
   it("maps symbol IDs for selected dependencies without modifying either draft", () => {

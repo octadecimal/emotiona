@@ -5,9 +5,11 @@ use serde_json::value::RawValue;
 use sha2::{Digest, Sha256};
 
 use crate::{
-    Amount, free_spins, independent, lines,
-    resolution::{ResolvedSnapshot, read_canonical_lines},
-    round::{Rules, play_resolved_round_bounded},
+    Amount,
+    composed::{self, FeatureBehavior, ModeSource},
+    free_spins, independent, lines,
+    resolution::{ResolvedSnapshot, encode_composed_math, read_canonical_lines},
+    round::play_resolved_round_bounded,
     stream::Seed,
 };
 
@@ -120,17 +122,48 @@ impl Variants {
                 values,
             } => {
                 let selected = if *feature && version == free_spins::EVALUATOR_VERSION {
-                    source.free_spins().map(|feature| &feature.definition)
+                    source.free_spins().map(|feature| {
+                        (
+                            feature.definition.symbols.as_slice(),
+                            feature.definition.independent_weights.as_ref(),
+                        )
+                    })
+                } else if *feature && version == composed::EVALUATOR_VERSION {
+                    source
+                        .composed()
+                        .and_then(first_additive_mode)
+                        .map(|(_, mode)| {
+                            (
+                                mode.symbols.as_slice(),
+                                match &mode.source {
+                                    ModeSource::Independent(w) => Some(w),
+                                    ModeSource::Cyclic(_) => None,
+                                },
+                            )
+                        })
                 } else if !feature && version == independent::EVALUATOR_VERSION {
-                    Some(definition)
+                    Some((
+                        definition.symbols.as_slice(),
+                        definition.independent_weights.as_ref(),
+                    ))
+                } else if !feature && version == composed::EVALUATOR_VERSION {
+                    source.composed().map(|comp| {
+                        (
+                            comp.base.symbols.as_slice(),
+                            match &comp.base.source {
+                                ModeSource::Independent(w) => Some(w),
+                                ModeSource::Cyclic(_) => None,
+                            },
+                        )
+                    })
                 } else {
                     None
                 };
-                selected.is_some_and(|selected| {
-                    weights.len() <= selected.symbols.len()
+                selected.is_some_and(|(symbols, current_weights)| {
+                    weights.len() <= symbols.len()
                         && weights.windows(2).all(|pair| pair[0].0 < pair[1].0)
                         && weights.iter().all(|(id, weight)| {
-                            selected.symbols.contains(id) && *weight <= independent::MAX_WEIGHT
+                            symbols.contains(id) && *weight <= independent::MAX_WEIGHT
                         })
                         && min <= max
                         && *max <= independent::MAX_WEIGHT
@@ -138,8 +171,7 @@ impl Variants {
                             .iter()
                             .any(|(id, weight)| id == symbol_id && (*min..=*max).contains(weight))
                         && values.iter().all(|value| (*min..=*max).contains(value))
-                        && normalized_weights(weights).as_ref()
-                            == selected.independent_weights.as_ref()
+                        && normalized_weights(weights).as_ref() == current_weights
                 })
             }
         }
@@ -210,6 +242,41 @@ impl Variants {
                     .ok_or(invalid)?
                     .1 = value;
                 let weights = normalized_weights(&weights).ok_or(invalid)?;
+                if let Some(comp) = source.composed() {
+                    let mut base = comp.base.clone();
+                    let mut feature_modes = comp.feature_modes.clone();
+                    let mut features = comp.features.clone();
+                    if *feature {
+                        let (mode_id, _) = first_additive_mode(comp).ok_or(invalid)?;
+                        feature_modes
+                            .iter_mut()
+                            .find(|mode| mode.mode_id == mode_id)
+                            .ok_or(invalid)?
+                            .source = ModeSource::Independent(weights);
+                    } else {
+                        base.source = ModeSource::Independent(weights);
+                    }
+                    composed::normalize_features(
+                        &mut features,
+                        &base,
+                        &mut feature_modes,
+                        comp.dimensions,
+                        comp.layout.as_ref(),
+                    )
+                    .map_err(|_| invalid)?;
+                    let next_resolved = composed::Resolved {
+                        dimensions: comp.dimensions,
+                        layout: comp.layout.clone(),
+                        base,
+                        feature_modes,
+                        features,
+                        fast: std::sync::OnceLock::new(),
+                    };
+                    let composed_bytes =
+                        encode_composed_math(&next_resolved, source.stream_version())
+                            .map_err(|_| invalid)?;
+                    return read_canonical_lines(&composed_bytes).map_err(|_| invalid);
+                }
                 let new_source = serde_json::json!({ "independentWeights": weights });
                 if *feature {
                     let [tag, version, base, mode, config]: [&RawValue; 5] =
@@ -342,17 +409,14 @@ pub(super) fn measure(
 ) -> Option<(Metrics, BTreeSet<Amount>)> {
     let mut payouts = BTreeSet::new();
     let (mut total_units, mut hits) = (0, 0);
+    let rules = snapshot.default_rules(Some(cap));
+    let max_bytes = if snapshot.composed().is_some() {
+        2 * 1024 * 1024
+    } else {
+        512 * 1024
+    };
     for &seed in seeds {
-        let round = play_resolved_round_bounded(
-            snapshot,
-            seed,
-            Rules {
-                cap: Some(cap),
-                ..Rules::default()
-            },
-            512 * 1024,
-        )
-        .ok()?;
+        let round = play_resolved_round_bounded(snapshot, seed, rules, max_bytes).ok()?;
         let payout = round.allocation_payout()?;
         total_units += u128::from(payout.0);
         hits += u32::from(payout.0 != 0);
@@ -362,4 +426,17 @@ pub(super) fn measure(
         Metrics::basic(seeds.len() as u32, hits, total_units, payouts.len()),
         payouts,
     ))
+}
+
+fn first_additive_mode(
+    comp: &composed::Resolved,
+) -> Option<(&str, &composed::ComposedModeDefinition)> {
+    comp.features.iter().find_map(|feat| {
+        matches!(feat.behavior, FeatureBehavior::Additive { .. }).then(|| {
+            let mode = comp
+                .mode(&feat.mode_id)
+                .expect("validated composed feature mode");
+            (feat.mode_id.as_str(), mode)
+        })
+    })
 }

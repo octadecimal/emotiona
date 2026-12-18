@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import { maxCellWeight } from "../round-contract/independent";
 import type { StudioDraft } from "./draft";
 import type { LinesDraft } from "./lines-draft";
+import { editModeSection, linesMode, modeEditLabel } from "./mode-overrides";
 import { countStops, maxReelLength, reelConstraints } from "./reel-constraints";
 import { cellWeightRows } from "./reel-source";
 import {
@@ -16,6 +17,8 @@ import type { ReelWeight } from "./reel-weighting";
 interface Props {
   draft: StudioDraft<LinesDraft>;
   value: LinesDraft;
+  modeId?: string;
+  readOnly?: boolean;
   pending: boolean;
   reel: number;
   onCloseSourceSetup?: () => void;
@@ -27,6 +30,8 @@ const percent = (count: number, total: number) =>
 export function ReelFrequencyControls({
   draft,
   value,
+  modeId = linesMode.id,
+  readOnly = false,
   pending,
   reel,
   onCloseSourceSetup,
@@ -87,31 +92,34 @@ export function ReelFrequencyControls({
 
   function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (draft.pending.get() && !editing) return;
+    if (readOnly || (draft.pending.get() && !editing)) return;
     try {
       if (total === 0)
         throw new Error("Enter at least one positive relative weight.");
+      const baseLabel = settingUpSource
+        ? "Switch to independent cells"
+        : independent
+          ? "Apply independent weights"
+          : `Regenerate reel ${reel + 1}`;
       draft.edit(
-        settingUpSource
-          ? "Switch to independent cells"
-          : independent
-            ? "Apply independent weights"
-            : `Regenerate reel ${reel + 1}`,
+        modeEditLabel(draft.revision.get().value, modeId, baseLabel),
         (current) =>
-          independent
-            ? {
-                ...current,
-                source: "independent",
-                cellWeights: symbols.map(({ id }) => [id, weights[id] ?? 0]),
-              }
-            : regenerateReel(
-                current,
-                reel,
-                arrangement.map((row) => ({
-                  ...row,
-                  weight: weights[row.symbolId] ?? 0,
-                })),
-              ),
+          editModeSection(current, modeId, "reels", (modeDraft) =>
+            independent
+              ? {
+                  ...modeDraft,
+                  source: "independent",
+                  cellWeights: symbols.map(({ id }) => [id, weights[id] ?? 0]),
+                }
+              : regenerateReel(
+                  modeDraft,
+                  reel,
+                  arrangement.map((row) => ({
+                    ...row,
+                    weight: weights[row.symbolId] ?? 0,
+                  })),
+                ),
+          ),
       );
       setProblem("");
       setEditing(false);
@@ -128,7 +136,7 @@ export function ReelFrequencyControls({
 
   return (
     <form onSubmit={apply}>
-      <fieldset disabled={pending && !editing}>
+      <fieldset disabled={readOnly || (pending && !editing)}>
         <legend>
           {settingUpSource
             ? "Set independent weights"
@@ -277,8 +285,15 @@ export function ReelFrequencyControls({
             disabled={pending}
             onClick={() =>
               draft.edit(
-                `Clear reel ${reel + 1} arrangement limits`,
-                (current) => clearArrangementLimits(current, reel),
+                modeEditLabel(
+                  draft.revision.get().value,
+                  modeId,
+                  `Clear reel ${reel + 1} arrangement limits`,
+                ),
+                (current) =>
+                  editModeSection(current, modeId, "reels", (modeDraft) =>
+                    clearArrangementLimits(modeDraft, reel),
+                  ),
               )
             }
           >

@@ -1,0 +1,76 @@
+.studio-mode-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 36px;
+  padding: 6px 10px;
+  margin-bottom: 10px;
+  border: 1px solid #2b3a4a;
+  border-radius: 8px;
+  background: #121c29;
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.studio-mode-bar.is-overridden {
+  border-color: rgb(51 192 163 / 42%);
+  background: rgb(51 192 163 / 9%);
+}
+
+.studio-mode-bar-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: var(--preview-muted, #9db1c7);
+  font-weight: 550;
+}
+
+.studio-mode-bar.is-overridden .studio-mode-bar-status {
+  color: #dff8f1;
+}
+
+.studio-mode-bar-dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #6f869c;
+}
+
+.studio-mode-bar.is-overridden .studio-mode-bar-dot {
+  background: var(--preview-accent, #33c0a3);
+}
+
+.studio-mode-bar-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 6px;
+}
+
+.studio-mode-bar-actions button {
+  min-height: 28px;
+  padding: 4px 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+@media (max-width: 720px) {
+  .studio-mode-bar {
+    flex-wrap: wrap;
+    padding: 8px 10px;
+  }
+
+  .studio-mode-bar-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .studio-mode-bar-actions button {
+    min-height: 44px;
+    padding: 8px 14px;
+    font-size: 13px;
+  }
+}

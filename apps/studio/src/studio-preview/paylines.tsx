@@ -4,6 +4,15 @@ import { StageInspector } from "./inspector-slot";
 import { activeLines, maxDraftLines, possibleLines } from "./lines-draft";
 import type { DraftLine, LinesDraft } from "./lines-draft";
 import { gameView } from "./lines-game-view";
+import { ModeInheritanceBar } from "./mode-inheritance-bar";
+import {
+  editModeSection,
+  effectiveModeId,
+  linesMode,
+  modeEditLabel,
+  resolveModeDraft,
+} from "./mode-overrides";
+import type { ResolvedModeDraft } from "./mode-overrides";
 import { PathBoard, PathOverlay, pathPositions } from "./path-board";
 import {
   generatePaths,
@@ -41,10 +50,18 @@ function sameRows(a: readonly number[], b: readonly number[]) {
 
 function replacePaths(
   draft: Draft,
+  modeId: string,
   label: string,
   lines: readonly DraftLine[],
 ) {
-  draft.edit(label, (value) => ({ ...value, lines }));
+  draft.edit(
+    modeEditLabel(draft.revision.get().value, modeId, label),
+    (value) =>
+      editModeSection(value, modeId, "lines", (modeDraft) => ({
+        ...modeDraft,
+        lines,
+      })),
+  );
 }
 
 function heatStyle(count: number, max: number) {
@@ -55,18 +72,26 @@ function heatStyle(count: number, max: number) {
 
 function PaylinesStageInspector({
   draft,
+  resolved,
   selectedIndex,
   canRemove,
   onRemoveSelected,
   testRules,
 }: {
   draft: Draft;
+  resolved?: ResolvedModeDraft;
   selectedIndex?: number;
   canRemove?: boolean;
   onRemoveSelected?: () => void;
   testRules?: () => void;
 }) {
-  const { value } = useStudioValue(draft.revision);
+  const { value: rootValue } = useStudioValue(draft.revision);
+  const storedMode = useStudioValue(draft.mode);
+  const activeResolved =
+    resolved ??
+    resolveModeDraft(rootValue, effectiveModeId(rootValue, storedMode));
+  const value = activeResolved.draft;
+  const readOnly = activeResolved.isChild && activeResolved.inherited.lines;
   const [count, setCount] = useState("20");
   const coverage = pathCoverage(value.lines);
   const min = Math.min(...coverage);
@@ -111,6 +136,7 @@ function PaylinesStageInspector({
         <form
           onSubmit={(event) => {
             event.preventDefault();
+            if (readOnly) return;
             const requested = Number(count);
             if (
               !Number.isInteger(requested) ||
@@ -120,6 +146,7 @@ function PaylinesStageInspector({
               return;
             replacePaths(
               draft,
+              activeResolved.modeId,
               "Generate distinct lines",
               generatePaths(requested),
             );
@@ -134,6 +161,7 @@ function PaylinesStageInspector({
               max={possibleLines}
               step={1}
               required
+              disabled={readOnly}
               value={count}
               onChange={(event) => setCount(event.currentTarget.value)}
             />
@@ -141,12 +169,14 @@ function PaylinesStageInspector({
           <button
             type="submit"
             className="studio-preview-outline studio-preview-full"
+            disabled={readOnly}
           >
             Generate lines
           </button>
           <p>
-            Replaces this set. Favors even coverage and shorter steps. Undo
-            restores the previous set.
+            {readOnly
+              ? `Inherited from Base game. Override ${activeResolved.modeLabel} paylines to edit.`
+              : "Replaces this set. Favors even coverage and shorter steps. Undo restores the previous set."}
           </p>
         </form>
       </div>
@@ -154,6 +184,7 @@ function PaylinesStageInspector({
         <button
           type="button"
           className="studio-preview-outline studio-preview-full"
+          disabled={readOnly}
           onClick={onRemoveSelected}
         >
           Remove line {selectedIndex}
@@ -176,7 +207,14 @@ export function Paylines({
   draft: Draft;
   testRules: () => void;
 }) {
-  const { value } = useStudioValue(draft.revision);
+  const { value: rootValue } = useStudioValue(draft.revision);
+  const storedMode = useStudioValue(draft.mode);
+  const resolved = resolveModeDraft(
+    rootValue,
+    effectiveModeId(rootValue, storedMode),
+  );
+  const value = resolved.draft;
+  const readOnly = resolved.isChild && resolved.inherited.lines;
   const centers = useStudioValue(reelViewing(draft).centers);
   const independent = value.source === "independent";
   const view = pathView(draft);
@@ -189,7 +227,7 @@ export function Paylines({
   const coverage = pathCoverage(value.lines);
   const max = Math.max(...coverage);
   const availablePath = unusedPath(value.lines);
-  const canAdd = value.lines.length < maxDraftLines;
+  const canAdd = !readOnly && value.lines.length < maxDraftLines;
   const selectedIndex = selected ? value.lines.indexOf(selected) + 1 : 0;
   const matching =
     selected &&
@@ -210,8 +248,9 @@ export function Paylines({
   );
 
   function change(label: string, lines: readonly DraftLine[]) {
+    if (readOnly) return false;
     try {
-      replacePaths(draft, label, lines);
+      replacePaths(draft, resolved.modeId, label, lines);
       setError("");
       return true;
     } catch (error) {
@@ -255,6 +294,12 @@ export function Paylines({
         data-tour="paylines-editor"
         aria-label="Payline editor"
       >
+        <ModeInheritanceBar
+          draft={draft}
+          resolved={resolved}
+          section="lines"
+          onTransition={() => setError("")}
+        />
         <header className="studio-path-heading">
           <h2>
             {selected ? (
@@ -333,13 +378,14 @@ export function Paylines({
               <button
                 key={index}
                 type="button"
-                disabled={!selected}
+                disabled={readOnly || !selected}
                 aria-pressed={onPath}
                 data-muted={!onPath && lens !== "Coverage" ? "true" : undefined}
                 aria-label={`Reel ${reel + 1}, row ${row + 1}${lens === "Coverage" ? `, ${count} enabled paths` : ""}`}
                 style={lens === "Coverage" ? heatStyle(count, max) : undefined}
                 onClick={() => {
-                  if (!selected || selected.rows[reel] === row) return;
+                  if (readOnly || !selected || selected.rows[reel] === row)
+                    return;
                   update(
                     {
                       ...selected,
@@ -384,7 +430,11 @@ export function Paylines({
           </p>
         )}
         <div className="studio-path-heading">
-          <h3>Base lines</h3>
+          <h3>
+            {resolved.modeId === linesMode.id
+              ? "Base lines"
+              : `${resolved.modeLabel} lines`}
+          </h3>
           <small>
             {enabled.length} / {value.lines.length} enabled · {possibleLines}{" "}
             possible
@@ -393,6 +443,7 @@ export function Paylines({
         <div className="studio-preview-actions studio-path-tools">
           <select
             aria-label="Load preset"
+            disabled={readOnly}
             value=""
             onChange={(event) => {
               const count = Number(event.currentTarget.value);
@@ -413,7 +464,7 @@ export function Paylines({
             type="button"
             data-tour="paylines-add-line"
             className="studio-preview-outline"
-            disabled={!canAdd || !availablePath}
+            disabled={readOnly || !canAdd || !availablePath}
             onClick={() => {
               if (availablePath) add(availablePath);
             }}
@@ -425,7 +476,7 @@ export function Paylines({
               <button
                 type="button"
                 className="studio-preview-outline"
-                disabled={!canAdd}
+                disabled={readOnly || !canAdd}
                 onClick={() => add(selected.rows, true)}
               >
                 Duplicate
@@ -433,6 +484,7 @@ export function Paylines({
               <button
                 type="button"
                 className="studio-preview-outline"
+                disabled={readOnly}
                 onClick={() => {
                   const rows = selected.rows.map((row) => 2 - row);
                   if (rows.some((row, index) => row !== selected.rows[index]))
@@ -444,6 +496,7 @@ export function Paylines({
               <button
                 type="button"
                 className="studio-preview-outline"
+                disabled={readOnly}
                 onClick={() => {
                   update(
                     { ...selected, enabled: selected.enabled === false },
@@ -492,6 +545,7 @@ export function Paylines({
       <StageInspector title="Inspector">
         <PaylinesStageInspector
           draft={draft}
+          resolved={resolved}
           selectedIndex={selectedIndex}
           canRemove={Boolean(selected && value.lines.length > 1)}
           onRemoveSelected={removeSelected}

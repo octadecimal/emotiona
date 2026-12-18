@@ -93,7 +93,7 @@ test("authors, tests and reopens a Free Spins definition", async ({ page }) => {
   expect(naturalResponse.ok()).toBe(true);
   const naturalRound: unknown = await naturalResponse.json();
   expect(naturalRound).toMatchObject({
-    evaluatorVersion: 5,
+    evaluatorVersion: 8,
     snapshotId: changed,
   });
   expect(
@@ -114,7 +114,7 @@ test("authors, tests and reopens a Free Spins definition", async ({ page }) => {
   const forcedResponse = await forced;
   expect(forcedResponse.ok()).toBe(true);
   const forcedRound: unknown = await forcedResponse.json();
-  expect(forcedRound).toMatchObject({ kind: "forced-final-spin" });
+  expect(forcedRound).toMatchObject({ kind: "forced-composed" });
   expect(() => readSeededLedger(forcedRound)).toThrow();
   const player = page.getByRole("region", { name: "Test scenario" });
   const stream = player.getByRole("listbox", { name: "Event stream" });
@@ -418,4 +418,84 @@ test("adopts feature and payout revisions without losing Win Rules ownership", a
   await comparison.adopt.click();
   await closeDraftMenu(page);
   await expect(hash).toHaveText(explicitHash ?? "");
+});
+
+test("switches game modes with reactive ModeSelector, overrides per-mode sections with undo/revert, and falls back on disable", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: /Orchard Free Spins/i })
+    .first()
+    .click();
+
+  const modeSelect = page.getByRole("combobox", {
+    name: "Game mode",
+    exact: true,
+  });
+  await expect(modeSelect).toBeEnabled();
+  await expect(modeSelect).toHaveValue("base");
+  await modeSelect.selectOption("free-spins");
+  await expect(modeSelect).toHaveValue("free-spins");
+
+  // Overview shows the compact inheritance bar without horizontal overflow.
+  const inheritance = page.getByRole("region", {
+    name: "Free Spins inheritance",
+  });
+  await expect(inheritance).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  if (isPhoneViewport(page)) {
+    const heights = await page.evaluate(() => {
+      const modeEl = document.querySelector<HTMLElement>(
+        ".studio-preview-mode select",
+      );
+      const buttons = Array.from(
+        document.querySelectorAll<HTMLElement>(".studio-mode-bar button"),
+      );
+      return [
+        modeEl?.getBoundingClientRect().height ?? 0,
+        ...buttons.map((button) => button.getBoundingClientRect().height),
+      ];
+    });
+    for (const height of heights) {
+      expect(height).toBeGreaterThanOrEqual(44);
+    }
+  }
+
+  // Paytable starts inherited (read-only), then overrides and reverts in single undoable steps.
+  await page.getByRole("button", { name: "Paytable", exact: true }).click();
+  await expect(inheritance).toContainText("Inherited from Base game");
+  await inheritance
+    .getByRole("button", { name: "Override", exact: true })
+    .click();
+  await expect(inheritance).toContainText("Overridden in Free Spins");
+  await undoDraft(page);
+  await expect(inheritance).toContainText("Inherited from Base game");
+  await redoDraft(page);
+  await expect(inheritance).toContainText("Overridden in Free Spins");
+  await inheritance
+    .getByRole("button", { name: "Revert to Base", exact: true })
+    .click();
+  await expect(inheritance).toContainText("Inherited from Base game");
+
+  // Win Rules scenario requests include modeId: "free-spins" while viewing Free Spins.
+  const scenarioRequest = page.waitForRequest(
+    (request) =>
+      request.url().endsWith("/api/studio/lines-scenario") &&
+      (request.postData() ?? "").includes('"modeId":"free-spins"'),
+  );
+  await page.getByRole("button", { name: "Win Rules", exact: true }).click();
+  await scenarioRequest;
+
+  // Disabling Free Spins automatically falls back to Base game.
+  await page.getByRole("button", { name: "Features", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Disable Free Spins", exact: true })
+    .click();
+  await expect(modeSelect).toHaveValue("base");
+  await expect(modeSelect).toBeDisabled();
 });

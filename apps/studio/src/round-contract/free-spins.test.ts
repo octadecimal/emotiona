@@ -106,6 +106,26 @@ it("rejects a trigger symbol missing from either mode", async () => {
 });
 
 it("pins inherited and feature-only weighted authoring including zero filtering", async () => {
+  // Legacy v5 codec hash remains pinned unchanged.
+  expect((await resolveLines(JSON.stringify(identity.draft))).mathHash).toBe(
+    identity.inheritedHash,
+  );
+  const legacyWeighted = {
+    ...identity.draft,
+    modes: [
+      identity.draft.modes[0],
+      {
+        id: "free-spins",
+        parent: "base",
+        independentWeights: [["a", 12]],
+      },
+    ],
+  };
+  expect((await resolveLines(JSON.stringify(legacyWeighted))).mathHash).toBe(
+    identity.weightedHash,
+  );
+
+  // Studio feature drafts cut over to Evaluator 8 with legacy featureWeights normalized.
   const base = decodeLinesDraft({
     ...orchardLines,
     symbols: orchardLines.symbols
@@ -119,8 +139,10 @@ it("pins inherited and feature-only weighted authoring including zero filtering"
     winRules: identity.draft.winRules,
     freeSpins: identity.draft.freeSpins,
   });
-  const inherited = await resolveLines(linesAuthoringJson(base));
-  expect(inherited.mathHash).toBe(identity.inheritedHash);
+  const inheritedAuthoring = linesAuthoringJson(base);
+  const inherited = await resolveLines(inheritedAuthoring);
+  expect(inherited.snapshot.evaluatorVersion).toBe(8);
+  expect(inherited.composed?.features).toHaveLength(1);
 
   const weighted = decodeLinesDraft({
     ...base,
@@ -128,12 +150,15 @@ it("pins inherited and feature-only weighted authoring including zero filtering"
   });
   const authoring = linesAuthoringJson(weighted);
   expect(JSON.parse(authoring)).toMatchObject({
+    evaluatorVersion: 8,
     modes: [
       { id: "base", strips: identity.draft.modes[0]?.strips },
       { id: "free-spins", parent: "base", independentWeights: [["a", 12]] },
     ],
   });
-  expect((await resolveLines(authoring)).mathHash).toBe(identity.weightedHash);
+  const resolvedWeighted = await resolveLines(authoring);
+  expect(resolvedWeighted.snapshot.evaluatorVersion).toBe(8);
+  expect(resolvedWeighted.mathHash).not.toBe(inherited.mathHash);
 });
 
 it("drops stale automatic provenance and reports incompatible feature adoption", () => {

@@ -21,6 +21,10 @@ import {
 import { fitHit, fitRtp } from "./fit-ranking";
 import { metricsToHitPct, metricsToRtpPct } from "./evolution-timeline";
 import { decodeLinesDraft, linesAuthoringJson } from "./lines-draft";
+import {
+  featureIndependentWeights,
+  withFeatureIndependentWeights,
+} from "./mode-overrides";
 import { orchardLines } from "./lines-starter";
 import { orchardFreeSpins } from "./orchard-free-spins";
 
@@ -138,17 +142,21 @@ it("verifies full-genome multi-layer candidate hash before enabling Apply and re
   );
 
   // Apply multi-layer edits directly to construct expected mathHash.
-  const expectedNext = decodeLinesDraft({
-    ...original,
-    awards: original.awards.map((award) =>
-      award.symbolId === "seven" && award.count === 5
-        ? { ...award, multiplier: "5" }
-        : award,
+  const expectedNext = decodeLinesDraft(
+    withFeatureIndependentWeights(
+      {
+        ...original,
+        awards: original.awards.map((award) =>
+          award.symbolId === "seven" && award.count === 5
+            ? { ...award, multiplier: "5" }
+            : award,
+        ),
+      },
+      featureIndependentWeights(original)?.map(([id, w]) =>
+        id === "bell" ? ([id, 28] as const) : ([id, w] as const),
+      ),
     ),
-    featureWeights: original.featureWeights?.map(([id, w]) =>
-      id === "bell" ? ([id, 28] as const) : ([id, w] as const),
-    ),
-  });
+  );
   const expectedHash = (await resolveLines(linesAuthoringJson(expectedNext)))
     .mathHash;
 
@@ -166,7 +174,9 @@ it("verifies full-genome multi-layer candidate hash before enabling Apply and re
     settings,
   );
   expect(resolved.awards).toEqual(expectedNext.awards);
-  expect(resolved.featureWeights).toEqual(expectedNext.featureWeights);
+  expect(featureIndependentWeights(resolved)).toEqual(
+    featureIndependentWeights(expectedNext),
+  );
 
   // Tampered snapshotHash must be rejected.
   await expect(
@@ -182,17 +192,21 @@ it("streams /progress?since=<gen>, retries transient 429/network failures withou
   const original = decodeLinesDraft(orchardFreeSpins);
   const identity = await fitIdentity(original);
 
-  const expectedNext = decodeLinesDraft({
-    ...original,
-    awards: original.awards.map((award) =>
-      award.symbolId === "seven" && award.count === 5
-        ? { ...award, multiplier: "5" }
-        : award,
+  const expectedNext = decodeLinesDraft(
+    withFeatureIndependentWeights(
+      {
+        ...original,
+        awards: original.awards.map((award) =>
+          award.symbolId === "seven" && award.count === 5
+            ? { ...award, multiplier: "5" }
+            : award,
+        ),
+      },
+      featureIndependentWeights(original)?.map(([id, w]) =>
+        id === "bell" ? ([id, 28] as const) : ([id, w] as const),
+      ),
     ),
-    featureWeights: original.featureWeights?.map(([id, w]) =>
-      id === "bell" ? ([id, 28] as const) : ([id, w] as const),
-    ),
-  });
+  );
   const candidateHash = (await resolveLines(linesAuthoringJson(expectedNext)))
     .mathHash;
 
@@ -444,8 +458,8 @@ it("streams /progress?since=<gen>, retries transient 429/network failures withou
   // Apply & Undo preserve exact draft history.
   await fit.apply();
   expect(draft.revision.get().value.awards).toEqual(expectedNext.awards);
-  expect(draft.revision.get().value.featureWeights).toEqual(
-    expectedNext.featureWeights,
+  expect(featureIndependentWeights(draft.revision.get().value)).toEqual(
+    featureIndependentWeights(expectedNext),
   );
   fit.undo();
   expect(draft.revision.get().value).toBe(original);
