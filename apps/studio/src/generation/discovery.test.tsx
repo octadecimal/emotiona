@@ -199,7 +199,14 @@ describe("Discovery", () => {
       </InspectorHarness>,
     );
 
+    // Chimes default to on; toggling off and back on persists and unlocks audio.
+    expect(
+      screen.getByRole("button", { name: "Chimes on" }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Chimes on" }));
+    expect(localStorage.getItem("emotiona:generation-chimes")).toBe("off");
     fireEvent.click(screen.getByRole("button", { name: "Chimes off" }));
+    expect(localStorage.getItem("emotiona:generation-chimes")).toBe("on");
     expect(activateSuccessChime).toHaveBeenCalledTimes(1);
     expect(playBucketChime).not.toHaveBeenCalled();
 
@@ -259,11 +266,14 @@ describe("Discovery", () => {
       fireEvent.click(speedButton);
       expect(speedButton).toHaveTextContent("1×");
 
-      fireEvent.click(screen.getByRole("button", { name: "Chimes off" }));
+      expect(
+        screen.getByRole("button", { name: "Chimes on" }),
+      ).toBeInTheDocument();
       expect(playBucketChime).not.toHaveBeenCalled();
 
       // Clicking Replay resets to t=0 silently, then timer ticks advance into t=200 and chime once.
       fireEvent.click(screen.getByRole("button", { name: "↺ Replay" }));
+      expect(activateSuccessChime).toHaveBeenCalledTimes(1);
       expect(playBucketChime).not.toHaveBeenCalled();
 
       await act(() => vi.advanceTimersByTimeAsync(350));
@@ -731,5 +741,110 @@ describe("Discovery", () => {
       legacyMatrix.querySelector(".generation-seed-ticker")?.textContent,
     ).toContain("Discarded · reason unavailable");
     legacyView.unmount();
+  });
+
+  it("plays a softer chime on quota met and a full chime on saturation during timeline playback", () => {
+    const callbacks = new Map<number, FrameRequestCallback>();
+    let nextId = 1;
+    let fakeNow = 0;
+    const perfSpy = vi
+      .spyOn(performance, "now")
+      .mockImplementation(() => fakeNow);
+    const rafSpy = vi
+      .spyOn(window, "requestAnimationFrame")
+      .mockImplementation((cb) => {
+        const id = nextId++;
+        callbacks.set(id, cb);
+        return id;
+      });
+    const cafSpy = vi
+      .spyOn(window, "cancelAnimationFrame")
+      .mockImplementation((id) => {
+        callbacks.delete(id);
+      });
+
+    try {
+      const outcomes = Array.from({ length: 6 }, (_, i) => ({
+        ordinal: (i + 1) * 10,
+        seedTag: `seed-${i + 1}`,
+      }));
+      const report: GenerationReport = {
+        ...makeReport({
+          retained: 6,
+          minimum: 2,
+          retentionPolicy: "per-bucket",
+          retentionCap: 6,
+          saturated: true,
+        }),
+        searched: 100,
+        retained: 6,
+        maxRetained: 6,
+        groups: [
+          {
+            ...makeReport({
+              retained: 6,
+              minimum: 2,
+              retentionPolicy: "per-bucket",
+              retentionCap: 6,
+              saturated: true,
+            }).groups[0]!,
+            retainedOutcomes: outcomes,
+            buckets: [
+              {
+                payout: 5n,
+                probability: 0.25,
+                retentionCap: 6,
+                saturated: true,
+                outcomes,
+                diversity: {
+                  distinctSeeds: 6,
+                  grids: 6,
+                  patterns: 1,
+                  experiences: 6,
+                },
+              },
+            ],
+          },
+        ],
+      };
+
+      render(
+        <InspectorHarness openInspector={vi.fn()}>
+          <Discovery
+            frames={[{ time: 0, segment: 0, report }]}
+            liveRunning={false}
+          />
+        </InspectorHarness>,
+      );
+
+      // Speed up to 4× (3600ms total) and start replay from draw 0
+      const speedButton = screen.getByRole("button", {
+        name: "Playback speed",
+      });
+      fireEvent.click(speedButton); // 2×
+      fireEvent.click(speedButton); // 4×
+      fireEvent.click(screen.getByRole("button", { name: "↺ Replay" }));
+
+      // Advance RAF frames through quota (draw 21) and saturation (draw 61)
+      for (let step = 0; step < 80; step += 1) {
+        fakeNow += 60;
+        const pending = [...callbacks.values()];
+        callbacks.clear();
+        act(() => {
+          pending.forEach((cb) => cb(fakeNow));
+        });
+      }
+
+      // Quota met plays the softer chime; saturation plays the full chime
+      expect(playBucketChime).toHaveBeenCalledWith(523, 0, {
+        gain: 0.042,
+        duration: 0.26,
+      });
+      expect(playBucketChime).toHaveBeenCalledWith(523, 0);
+    } finally {
+      perfSpy.mockRestore();
+      rafSpy.mockRestore();
+      cafSpy.mockRestore();
+    }
   });
 });

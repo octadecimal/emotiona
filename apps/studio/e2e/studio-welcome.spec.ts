@@ -7,6 +7,14 @@ test("keeps Welcome actions usable on phones and wide desktops", async ({
   const width = isMobile ? 320 : 1920;
   await page.setViewportSize({ width, height: isMobile ? 640 : 1080 });
   await page.goto("/");
+  const quickTour = page.getByRole("button", {
+    name: /Quick Tour\s+Guided · ~50s/u,
+  });
+  await expect(quickTour).toBeInViewport({ ratio: 1 });
+  const fullTour = page.getByRole("button", {
+    name: /Full Tour\s+Interactive · ~10m/u,
+  });
+  await expect(fullTour).toBeInViewport({ ratio: 1 });
   const quick = page.getByRole("button", { name: "Quick start", exact: true });
   await expect(quick).toBeInViewport({ ratio: 1 });
   const templates = page.getByRole("region", { name: "Templates" });

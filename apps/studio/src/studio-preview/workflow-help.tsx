@@ -110,13 +110,34 @@ export function WorkflowHelp({
 
           {tourActive ? (
             <>
-              <button
-                type="button"
-                className="studio-help-primary-btn"
-                onClick={() => launch("full")}
-              >
-                <span>Restart full tour</span>
-              </button>
+              <div className="studio-help-tour-actions">
+                <button
+                  type="button"
+                  className="studio-help-quick-btn"
+                  onClick={() => launch("quick")}
+                >
+                  <span>
+                    {tourHost?.launchId === "quick"
+                      ? "Restart quick tour"
+                      : "Quick tour"}
+                  </span>{" "}
+                  <span className="studio-help-duration-pill studio-help-duration-pill-accent">
+                    ~50s
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="studio-help-primary-btn"
+                  onClick={() => launch("full")}
+                >
+                  <span>
+                    {tourHost?.launchId === "full"
+                      ? "Restart full tour"
+                      : "Run full tour"}
+                  </span>{" "}
+                  <span className="studio-help-duration-pill">~10m</span>
+                </button>
+              </div>
               <ul className="studio-help-stage-list" aria-label="Switch tour">
                 {tourCatalog
                   .filter((node) => node.available)
@@ -174,14 +195,30 @@ export function WorkflowHelp({
             </>
           ) : (
             <>
-              <button
-                type="button"
-                className="studio-help-primary-btn"
-                disabled={!canLaunch}
-                onClick={() => launch("full")}
-              >
-                <span>Run full tour</span>
-              </button>
+              <div className="studio-help-tour-actions">
+                <button
+                  type="button"
+                  className="studio-help-quick-btn"
+                  disabled={!canLaunch}
+                  onClick={() => launch("quick")}
+                >
+                  <span>Quick tour</span>{" "}
+                  <span className="studio-help-duration-pill studio-help-duration-pill-accent">
+                    Guided · ~50s
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="studio-help-primary-btn"
+                  disabled={!canLaunch}
+                  onClick={() => launch("full")}
+                >
+                  <span>Run full tour</span>{" "}
+                  <span className="studio-help-duration-pill">
+                    Interactive · ~10m
+                  </span>
+                </button>
+              </div>
               {pendingBlocked && (
                 <p className="studio-help-notice" role="status">
                   Apply or discard your pending inspector edit before starting a

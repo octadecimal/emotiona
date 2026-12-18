@@ -900,41 +900,104 @@ export function StudioPreviewHost<Draft>({
                     ? "Design a reel game, balance its payouts, and verify every round."
                     : "Draft changes are session-only."}
                 </p>
-                {(primarySource || recent) && (
-                  <div className="welcome-actions">
-                    {primarySource && (
+                {registry.tourSource ? (
+                  <>
+                    <div
+                      className="studio-welcome-tours"
+                      role="group"
+                      aria-label="Studio tours"
+                    >
                       <button
                         type="button"
-                        className="button studio-preview-primary"
-                        onClick={() => start(primarySource)}
+                        className="studio-welcome-tour-quick"
+                        data-tour="welcome-quick-tour"
+                        onClick={() => startTour("quick")}
                       >
-                        <StrokeIcon size={17}>
-                          <path d="M6 4 19 12 6 20Z" fill="currentColor" />
-                        </StrokeIcon>
-                        {primarySource.label}
+                        <span className="studio-welcome-tour-label">
+                          <StrokeIcon size={15}>
+                            <path
+                              d="M12 2.5 14.3 9.7 21.5 12l-7.2 2.3L12 21.5l-2.3-7.2L2.5 12l7.2-2.3Z"
+                              fill="currentColor"
+                              stroke="none"
+                            />
+                          </StrokeIcon>
+                          Quick Tour
+                        </span>{" "}
+                        <span className="studio-tour-pill studio-tour-pill-on-accent">
+                          Guided · ~50s
+                        </span>
                       </button>
-                    )}
-                    {registry.tourSource && (
                       <button
                         type="button"
-                        className="button button-secondary"
+                        className="studio-welcome-tour-full"
                         data-tour="welcome-take-tour"
                         onClick={() => startTour("full")}
                       >
-                        Take the tour
+                        <span className="studio-welcome-tour-label">
+                          Full Tour
+                        </span>{" "}
+                        <span className="studio-tour-pill studio-tour-pill-muted">
+                          Interactive · ~10m
+                        </span>
                       </button>
+                    </div>
+                    {(primarySource || recent) && (
+                      <div className="studio-welcome-builder">
+                        <span className="studio-welcome-builder-label">
+                          Or jump in:
+                        </span>
+                        {primarySource && (
+                          <button
+                            type="button"
+                            className="studio-welcome-builder-btn"
+                            onClick={() => start(primarySource)}
+                          >
+                            <StrokeIcon size={15}>
+                              <path d="M6 4 19 12 6 20Z" fill="currentColor" />
+                            </StrokeIcon>
+                            {primarySource.label}
+                          </button>
+                        )}
+                        {recent && (
+                          <button
+                            type="button"
+                            className="studio-welcome-builder-btn"
+                            onClick={() => start(recent, true)}
+                          >
+                            <ReturnIcon />
+                            Reopen draft
+                          </button>
+                        )}
+                      </div>
                     )}
-                    {recent && (
-                      <button
-                        type="button"
-                        className="button button-secondary"
-                        onClick={() => start(recent, true)}
-                      >
-                        <ReturnIcon />
-                        Reopen draft
-                      </button>
-                    )}
-                  </div>
+                  </>
+                ) : (
+                  (primarySource || recent) && (
+                    <div className="welcome-actions">
+                      {primarySource && (
+                        <button
+                          type="button"
+                          className="button studio-preview-primary"
+                          onClick={() => start(primarySource)}
+                        >
+                          <StrokeIcon size={17}>
+                            <path d="M6 4 19 12 6 20Z" fill="currentColor" />
+                          </StrokeIcon>
+                          {primarySource.label}
+                        </button>
+                      )}
+                      {recent && (
+                        <button
+                          type="button"
+                          className="button button-secondary"
+                          onClick={() => start(recent, true)}
+                        >
+                          <ReturnIcon />
+                          Reopen draft
+                        </button>
+                      )}
+                    </div>
+                  )
                 )}
                 {recent && (
                   <p className="session-note">

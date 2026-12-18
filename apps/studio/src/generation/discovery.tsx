@@ -69,9 +69,9 @@ export function vesselShade(index: number): string {
 
 function readChimesPreference(): boolean {
   try {
-    return localStorage.getItem(chimesStorageKey) === "on";
+    return localStorage.getItem(chimesStorageKey) !== "off";
   } catch {
-    return false;
+    return true;
   }
 }
 
@@ -1895,6 +1895,28 @@ export const Discovery = memo(function Discovery({
             });
           }
         }
+        if (sound && timeline.fillMilestones !== timeline.quotaMilestones) {
+          const hitSet = hit ? new Set(hit.groupIds) : null;
+          let quotaOffset = 0;
+          for (const milestone of timeline.quotaMilestones) {
+            if (prev < milestone.draw && next >= milestone.draw) {
+              for (const groupId of milestone.groupIds) {
+                if (hitSet?.has(groupId)) continue;
+                const groupIdx = Math.max(
+                  0,
+                  timeline.groups.findIndex((g) => g.id === groupId),
+                );
+                const freq =
+                  chimeFrequencies[groupIdx % chimeFrequencies.length] ?? 523;
+                playBucketChime(freq, quotaOffset * 0.06, {
+                  gain: 0.042,
+                  duration: 0.26,
+                });
+                quotaOffset += 1;
+              }
+            }
+          }
+        }
         currentDraw = next;
         setTimelineDraw(next);
         if (next >= timeline.searched) {
@@ -2068,6 +2090,7 @@ export const Discovery = memo(function Discovery({
       if (playing) {
         setPlaying(false);
       } else {
+        if (sound) activateSuccessChime();
         if (
           activeTimelineDraw !== null &&
           activeTimelineDraw >= timeline.searched
@@ -2093,10 +2116,12 @@ export const Discovery = memo(function Discovery({
         setFrameCursor(null);
         setPlaying(false);
       } else if (first) {
+        if (sound) activateSuccessChime();
         setFrameCursor(first.time);
         setPlaying(true);
       }
     } else {
+      if (sound) activateSuccessChime();
       setPlaying(true);
     }
   }

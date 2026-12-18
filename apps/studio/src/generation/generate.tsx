@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { activateSuccessChime } from "../playback/success-chime";
 import { useStudioSelector } from "../studio-preview/draft";
 import {
   StageInspector,
@@ -421,6 +422,7 @@ function RailBudgetForm({
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canSubmit || (payoutOnly && !payoutOnlyApproved)) return;
+    activateSuccessChime();
     if (source) extend(source, budget, approvedRevision);
     else start(budget, approvedRevision);
   }
@@ -1805,6 +1807,7 @@ function GenerateWorkspace({
                     if (roundTargetsRevision !== undefined) {
                       openRunRail();
                     } else {
+                      activateSuccessChime();
                       start({
                         seedBudget: activePresetBudget.seedBudget,
                         maxRetained: activePresetBudget.maxRetained,

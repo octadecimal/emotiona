@@ -213,6 +213,7 @@ interface TourCardContextValue {
   readonly onContinue: () => void;
   readonly onEnd: () => void;
   readonly hasPersonalGame: boolean;
+  readonly onSwitchToFull?: (() => void) | undefined;
   readonly onKeepSandbox?: (() => void) | undefined;
   readonly onReturnToWelcome?: (() => void) | undefined;
 }
@@ -242,6 +243,7 @@ function TourCard({
   onContinue,
   onEnd,
   hasPersonalGame,
+  onSwitchToFull,
   onKeepSandbox,
   onReturnToWelcome,
 }: TourCardProps) {
@@ -251,9 +253,10 @@ function TourCard({
   const { step } = compiled;
   const isAction = step.kind === "action";
   const isStayAction = isAction && step.autoAdvance === false;
+  const isQuickWrapup = step.id === "tour-quick-complete-wrapup";
   const isWrapup =
-    step.id === "tour-complete-wrapup" &&
-    Boolean(onKeepSandbox || onReturnToWelcome);
+    (step.id === "tour-complete-wrapup" || isQuickWrapup) &&
+    Boolean(onKeepSandbox || onReturnToWelcome || onSwitchToFull);
   const showContinue =
     isAtEnd &&
     compiled.isLeafEnd &&
@@ -330,10 +333,19 @@ function TourCard({
           role="group"
           aria-label="Choose where to go next"
         >
-          {onKeepSandbox && (
+          {isQuickWrapup && onSwitchToFull && (
             <button
               type="button"
               className="tour-v1-btn tour-v1-btn-primary tour-v1-wrapup-btn"
+              onClick={onSwitchToFull}
+            >
+              Take Full Interactive Tour (~10m)
+            </button>
+          )}
+          {onKeepSandbox && (
+            <button
+              type="button"
+              className={`tour-v1-btn ${isQuickWrapup && onSwitchToFull ? "tour-v1-btn-secondary" : "tour-v1-btn-primary"} tour-v1-wrapup-btn`}
               onClick={onKeepSandbox}
             >
               Explore demo sandbox
@@ -351,7 +363,7 @@ function TourCard({
           {onReturnToWelcome && (
             <button
               type="button"
-              className={`tour-v1-btn ${hasPersonalGame ? "tour-v1-btn-quiet" : "tour-v1-btn-secondary"} tour-v1-wrapup-btn`}
+              className={`tour-v1-btn ${hasPersonalGame || isQuickWrapup ? "tour-v1-btn-quiet" : "tour-v1-btn-secondary"} tour-v1-wrapup-btn`}
               onClick={onReturnToWelcome}
             >
               Back to welcome
@@ -1221,6 +1233,15 @@ function TourSession<Draft>({
     onContinue: handleContinue,
     onEnd: handleEnd,
     hasPersonalGame,
+    onSwitchToFull:
+      launchId === "quick"
+        ? () => {
+            abortRef.current?.abort();
+            discardPendingIfNeeded();
+            setPinToolbar(false);
+            onLaunchChange("full");
+          }
+        : undefined,
     onKeepSandbox: onKeepSandbox
       ? () => {
           abortRef.current?.abort();
