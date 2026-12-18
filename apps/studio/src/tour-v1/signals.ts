@@ -99,6 +99,59 @@ export interface TourStepContext {
 
 export type TourStepKind = "intro" | "explain" | "action";
 
+export type TourDemoAction =
+  | {
+      readonly type: "wait";
+      readonly ms: number;
+    }
+  | {
+      readonly type: "click";
+      readonly selector: string;
+      readonly moveMs?: number | undefined;
+      readonly hoverMs?: number | undefined;
+      readonly afterMs?: number | undefined;
+      readonly fallback?: ((ctx: TourStepContext) => void) | undefined;
+    }
+  | {
+      readonly type: "click-sequence";
+      readonly selector: string;
+      readonly times: number;
+      readonly intervalMs?: number | undefined;
+      readonly moveMs?: number | undefined;
+      readonly hoverMs?: number | undefined;
+      readonly afterMs?: number | undefined;
+    }
+  | {
+      readonly type: "slider";
+      readonly selector: string;
+      readonly delta: number;
+      readonly moveMs?: number | undefined;
+      readonly dragMs?: number | undefined;
+      readonly afterMs?: number | undefined;
+    }
+  | {
+      readonly type: "type";
+      readonly selector: string;
+      readonly value: string;
+      readonly moveMs?: number | undefined;
+      readonly keyDelayMs?: number | undefined;
+      readonly afterMs?: number | undefined;
+    }
+  | {
+      readonly type: "custom";
+      readonly run: (
+        ctx: TourStepContext,
+        signal: AbortSignal,
+      ) => Promise<void> | void;
+      readonly afterMs?: number | undefined;
+    };
+
+export interface TourExitClick {
+  readonly selector: string;
+  readonly closeSheetFirst?: boolean | undefined;
+  readonly moveMs?: number | undefined;
+}
+
 export interface TourStepDef {
   readonly id: string;
   readonly kind: TourStepKind;
@@ -109,6 +162,20 @@ export interface TourStepDef {
   readonly placement?: Placement | "auto" | "center" | undefined;
   readonly isFixed?: boolean | undefined;
   readonly pinToolbar?: boolean | undefined;
+  /**
+   * Minimum dwell time in milliseconds when autoplay is active.
+   */
+  readonly autoPlayMs?: number | undefined;
+  /**
+   * Optional sequence of virtual-mouse interactions played while autoplay is
+   * active on this step.
+   */
+  readonly demoActions?: readonly TourDemoAction[] | undefined;
+  /**
+   * Optional navigation button clicked by the virtual mouse right before
+   * advancing to the next step (e.g. a Game sub-tab or top-header stage tab).
+   */
+  readonly exitClick?: TourExitClick | undefined;
   /**
    * For action steps: whether satisfying the action advances automatically to
    * the next step. Defaults to `true`. Set `false` on repeatable or continuous

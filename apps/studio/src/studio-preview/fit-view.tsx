@@ -3864,6 +3864,7 @@ export function FitView({
                       key={row.candidate.snapshotHash}
                       type="button"
                       className={`opt-champ-row studio-fit-row-trigger${selected ? " sel" : ""}`}
+                      data-rank={idx + 1}
                       aria-pressed={selected}
                       data-selected={selected ? "true" : undefined}
                       onClick={() => {
@@ -3932,6 +3933,7 @@ export function FitView({
                       key={row.candidate.snapshotHash}
                       type="button"
                       className={`opt-champ-row studio-fit-row-trigger${selected ? " sel" : ""}`}
+                      data-rank={idx + 1}
                       aria-pressed={selected}
                       data-selected={selected ? "true" : undefined}
                       onClick={() => {

@@ -17,6 +17,12 @@
   gap: 12px;
 }
 
+.analysis-overview-panels {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+
 .analysis-layout .studio-preview-card {
   padding: 13px;
 }

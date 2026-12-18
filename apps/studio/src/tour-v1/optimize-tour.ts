@@ -16,7 +16,7 @@ function asLinesDraft(ctx: TourStepContext): StudioDraft<LinesDraft> {
   return ctx.draft as unknown as StudioDraft<LinesDraft>;
 }
 
-function ensureGeneticTourConfig(draft: StudioDraft<LinesDraft>): void {
+export function ensureGeneticTourConfig(draft: StudioDraft<LinesDraft>): void {
   const session = fitSession(draft);
   const currentState = session.geneticState.get();
   if (currentState.kind === "running" || currentState.kind === "report") return;
@@ -80,7 +80,7 @@ async function waitForSelector(
   });
 }
 
-async function waitForGeneticReport(
+export async function waitForGeneticReport(
   draft: StudioDraft<LinesDraft>,
   signal: AbortSignal,
 ): Promise<void> {
@@ -127,7 +127,7 @@ async function waitForGeneticReport(
   });
 }
 
-async function waitForGeneticCandidatePreview(
+export async function waitForGeneticCandidatePreview(
   draft: StudioDraft<LinesDraft>,
   signal: AbortSignal,
 ): Promise<void> {

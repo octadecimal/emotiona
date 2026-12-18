@@ -429,9 +429,13 @@ export function LinesScenario({
   }, [body, attempt]);
 
   const current = evaluation?.body === body ? evaluation : undefined;
+  const evaluating = !current;
   const result = current && "result" in current ? current.result : undefined;
-  const trace = result?.trace ?? [];
-  const candidates = result?.candidates;
+  const displayResult =
+    result ??
+    (evaluation && "result" in evaluation ? evaluation.result : undefined);
+  const trace = displayResult?.trace ?? [];
+  const candidates = displayResult?.candidates;
   const ruleWinners =
     candidates?.filter(({ disposition }) => disposition === "accepted") ?? [];
   const selectedCandidate = candidates?.find(({ id }) => id === selectedTrace);
@@ -560,9 +564,18 @@ export function LinesScenario({
             <h2>{activeRule ? ruleTitle(activeRule, symbols) : "Line wins"}</h2>
           </div>
           <div className="studio-path-award-summary">
+            <span
+              className={`studio-path-spinner${evaluating ? " is-active" : ""}`}
+              aria-hidden="true"
+            />
             <small>Round award</small>
-            <output className="studio-path-big-win" aria-label="Scenario award">
-              {result ? formatAmount(result.total) : "—"}
+            <output
+              className="studio-path-big-win"
+              aria-label="Scenario award"
+              aria-busy={evaluating || undefined}
+              data-evaluating={evaluating ? "true" : undefined}
+            >
+              {displayResult ? formatAmount(displayResult.total) : "—"}
             </output>
           </div>
         </header>
@@ -672,7 +685,11 @@ export function LinesScenario({
           Choose a symbol, then select a grid position. Manual scenarios can use
           unreachable grids and do not count toward seed quotas.
         </p>
-        {!current && <p role="status">Evaluating grid…</p>}
+        {evaluating && (
+          <span className="studio-preview-sr-only" role="status">
+            Evaluating grid…
+          </span>
+        )}
         {current && "error" in current && (
           <div>
             <p role="alert" className="studio-path-warning">
@@ -746,7 +763,7 @@ export function LinesScenario({
         </div>
         <div className="studio-preview-line studio-path-disclosures">
           <WinRulesEditor draft={draft} value={value} />
-          {result &&
+          {displayResult &&
             (trace.length > 0 || (candidates && candidates.length > 0)) && (
               <section
                 className="studio-scenario-trace"

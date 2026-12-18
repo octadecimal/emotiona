@@ -175,7 +175,7 @@ function GameOverview({
   const lineCount = activeLines(draftValue.lines).length;
 
   return (
-    <div className="studio-preview-card">
+    <div className="studio-preview-card" data-tour="overview-card">
       <div className="studio-symbol-section-title">
         <h2>Game overview</h2>
         <small>
@@ -328,7 +328,7 @@ export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
           openPaytable={() => open("Paytable")}
         />
       ) : (
-        <div className="studio-preview-card">
+        <div className="studio-preview-card" data-tour="symbols-card">
           <div className="studio-symbol-section-title">
             <h2>Symbol library</h2>
             <small>

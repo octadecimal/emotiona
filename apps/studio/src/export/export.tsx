@@ -264,6 +264,7 @@ function ReviewRun({
             <button
               type="button"
               className="studio-preview-outline"
+              data-tour="export-playtest-run"
               onClick={() => openPlaytest({ fromStage: "export" })}
             >
               ▶ Playtest run
@@ -429,6 +430,7 @@ function RunEvidence({
             <button
               type="button"
               className="studio-preview-outline"
+              data-tour="export-playtest-run"
               onClick={() => openPlaytest({ fromStage: "export" })}
             >
               ▶ Playtest run

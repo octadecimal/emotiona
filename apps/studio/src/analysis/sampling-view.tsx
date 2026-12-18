@@ -600,7 +600,10 @@ function ConvergenceResults({
     ? distribution.ranges.at(-1)?.probability
     : null;
   return (
-    <>
+    <div
+      className="analysis-overview-panels"
+      data-tour="analyze-convergence-panels"
+    >
       <section
         className="studio-preview-card analysis-sample-card"
         data-tour="analyze-convergence"
@@ -719,7 +722,7 @@ function ConvergenceResults({
           <code>{sample.seed}</code>
         </p>
       </section>
-    </>
+    </div>
   );
 }
 
@@ -846,6 +849,7 @@ export function SamplingView({
         className="analysis-sampling"
         hidden={hidden}
         aria-label="Sessions"
+        data-tour="analyze-sessions-stage"
       >
         <div className="analysis-header">
           <h2 id={heading} className="analysis-header-title">

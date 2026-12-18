@@ -284,7 +284,11 @@ export function Paylines({
                 key={name}
                 type="button"
                 data-tour={
-                  name === "All" ? "paylines-overlay-toggle" : undefined
+                  name === "All"
+                    ? "paylines-overlay-toggle"
+                    : name === "Coverage"
+                      ? "paylines-coverage-toggle"
+                      : undefined
                 }
                 className={lens === name ? "studio-preview-soft" : undefined}
                 aria-pressed={lens === name}
@@ -407,6 +411,7 @@ export function Paylines({
           </select>
           <button
             type="button"
+            data-tour="paylines-add-line"
             className="studio-preview-outline"
             disabled={!canAdd || !availablePath}
             onClick={() => {

@@ -208,6 +208,78 @@ function chooseBalance(
     }
   }
   if (best) return best.values;
+  if (flexible.length >= 2) {
+    let lowest = flexible[0];
+    let highest = flexible[0];
+    for (const entry of flexible) {
+      if (lowest && lessThan(entry.mean, lowest.mean)) lowest = entry;
+      if (highest && lessThan(highest.mean, entry.mean)) highest = entry;
+    }
+    if (lowest && highest && lessThan(lowest.mean, highest.mean)) {
+      let fixedMass = zeroProbability;
+      let fixedRtp = zero;
+      const middle: typeof flexible = [];
+      for (const [index, bucket] of measured.entries()) {
+        const isFlex = flexible.some((entry) => entry.index === index);
+        if (!isFlex) {
+          fixedMass = sum(fixedMass, bucket.probability);
+          if (bucket.contribution === null)
+            throw new RangeError("Define the range mean before balancing RTP.");
+          fixedRtp = sum(fixedRtp, bucket.contribution);
+        } else if (index !== lowest.index && index !== highest.index) {
+          const match = flexible.find((entry) => entry.index === index);
+          if (match) middle.push(match);
+        }
+      }
+      if (!lessThan(one, fixedMass) && !lessThan(targetRtp, fixedRtp)) {
+        const remaining = difference(one, fixedMass);
+        const required = difference(targetRtp, fixedRtp);
+        const minRtp = product(remaining, lowest.mean);
+        const maxRtp = product(remaining, highest.mean);
+        if (!lessThan(required, minRtp) && !lessThan(maxRtp, required)) {
+          let midMass = zero;
+          let midRtp = zero;
+          for (const entry of middle) {
+            midMass = sum(midMass, entry.bucket.probability);
+            midRtp = sum(midRtp, product(entry.bucket.probability, entry.mean));
+          }
+          let scale = one;
+          if (midMass.numerator > 0n) {
+            const capMass = quotient(remaining, midMass);
+            if (lessThan(capMass, scale)) scale = capMass;
+            const lowExcess = difference(midRtp, product(midMass, lowest.mean));
+            if (lowExcess.numerator > 0n) {
+              const capLow = quotient(difference(required, minRtp), lowExcess);
+              if (lessThan(capLow, scale)) scale = capLow;
+            }
+            const highSlack = difference(
+              product(midMass, highest.mean),
+              midRtp,
+            );
+            if (highSlack.numerator > 0n) {
+              const capHigh = quotient(difference(maxRtp, required), highSlack);
+              if (lessThan(capHigh, scale)) scale = capHigh;
+            }
+          }
+          const remAfterMid = difference(remaining, product(scale, midMass));
+          const reqAfterMid = difference(required, product(scale, midRtp));
+          const high = quotient(
+            difference(reqAfterMid, product(remAfterMid, lowest.mean)),
+            difference(highest.mean, lowest.mean),
+          );
+          const low = difference(remAfterMid, high);
+          const values = new Map<number, AllocationFraction>([
+            [lowest.index, low],
+            [highest.index, high],
+          ]);
+          for (const entry of middle) {
+            values.set(entry.index, product(scale, entry.bucket.probability));
+          }
+          return values;
+        }
+      }
+    }
+  }
   if (lockedRangeEditRtp) {
     // A large change can need probability from several donor ranges.
     // Moving all flexible mass to an extreme bounds the reachable RTP;

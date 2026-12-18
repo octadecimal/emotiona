@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import type {
+  CSSProperties,
   KeyboardEvent as ReactKeyboardEvent,
   RefObject,
   SVGAttributes,
@@ -38,6 +39,13 @@ import type {
   TourLaunchId,
   TourStepContext,
 } from "./signals";
+import {
+  INITIAL_VIRTUAL_CURSOR,
+  runDemoChoreography,
+  runExitClick,
+  TourVirtualCursor,
+  type VirtualCursorState,
+} from "./virtual-cursor";
 import "./tour.css";
 
 export interface TourControllerProps<Draft> {
@@ -65,6 +73,7 @@ const INNER_RADIX_LAYER_SELECTOR =
 
 const TARGET_WAIT_TIMEOUT_MS = 2500;
 const LOADING_REVEAL_DELAY_MS = 150;
+const DEFAULT_AUTOPLAY_MS = 6900;
 
 export function isElementVisibleInTour(element: HTMLElement): boolean {
   if (!element.isConnected) return false;
@@ -204,6 +213,11 @@ interface TourCardContextValue {
   readonly isOffTrack: boolean;
   readonly canGoBack: boolean;
   readonly docked: boolean;
+  readonly autoPlaySupported: boolean;
+  readonly autoPlayActive: boolean;
+  readonly autoPlayDurationMs: number;
+  readonly autoPlayBarKey: string;
+  readonly onToggleAutoPlay?: (() => void) | undefined;
   readonly onBack: () => void;
   readonly onNext: () => void;
   readonly onSkipStep: () => void;
@@ -225,6 +239,86 @@ interface TourCardProps extends TourCardContextValue {
   readonly floating?: boolean | undefined;
 }
 
+interface ConfettiPiece {
+  readonly id: number;
+  readonly color: string;
+  readonly dx: string;
+  readonly peakY: string;
+  readonly fallY: string;
+  readonly rot: string;
+  readonly delay: string;
+  readonly duration: string;
+  readonly width: string;
+  readonly height: string;
+}
+
+const CONFETTI_COLORS = [
+  "#68e5ca",
+  "#ffcb82",
+  "#ab97f8",
+  "#7dd3fc",
+  "#f1f5fc",
+] as const;
+
+const CONFETTI_PIECES: readonly ConfettiPiece[] = Array.from(
+  { length: 34 },
+  (_, index) => {
+    const spread = index / 33 - 0.5;
+    const jitter = ((index * 37) % 19) - 9;
+    const dx = Math.round(spread * 580 + jitter * 4);
+    const peakY = -Math.round(70 + ((index * 53) % 120));
+    const fallY = Math.round(180 + ((index * 41) % 160));
+    const rot = `${(index % 2 === 0 ? 1 : -1) * (240 + ((index * 71) % 360))}deg`;
+    const delay = `${(index * 29) % 260}ms`;
+    const duration = `${1850 + ((index * 67) % 650)}ms`;
+    const isRibbon = index % 3 !== 0;
+    return {
+      id: index,
+      color: CONFETTI_COLORS[index % CONFETTI_COLORS.length] ?? "#68e5ca",
+      dx: `${dx}px`,
+      peakY: `${peakY}px`,
+      fallY: `${fallY}px`,
+      rot,
+      delay,
+      duration,
+      width: isRibbon ? "6px" : "7px",
+      height: isRibbon ? "13px" : "7px",
+    };
+  },
+);
+
+function TourConfettiBurst() {
+  if (typeof document === "undefined") return null;
+  return createPortal(
+    <div
+      className="tour-v1-confetti-layer"
+      aria-hidden="true"
+      data-tour-confetti="active"
+    >
+      {CONFETTI_PIECES.map((piece) => (
+        <span
+          key={piece.id}
+          className="tour-v1-confetti-piece"
+          style={
+            {
+              backgroundColor: piece.color,
+              width: piece.width,
+              height: piece.height,
+              animationDelay: piece.delay,
+              animationDuration: piece.duration,
+              "--confetti-dx": piece.dx,
+              "--confetti-peak-y": piece.peakY,
+              "--confetti-fall-y": piece.fallY,
+              "--confetti-rot": piece.rot,
+            } as CSSProperties
+          }
+        />
+      ))}
+    </div>,
+    document.body,
+  );
+}
+
 function TourCard({
   compiled,
   isCompleted,
@@ -232,6 +326,11 @@ function TourCard({
   isOffTrack,
   canGoBack,
   docked,
+  autoPlaySupported,
+  autoPlayActive,
+  autoPlayDurationMs,
+  autoPlayBarKey,
+  onToggleAutoPlay,
   floating,
   tooltipProps,
   onBack,
@@ -293,8 +392,30 @@ function TourCard({
       className={`tour-v1-card${docked ? " tour-v1-card-docked" : ""}${floating ? " tour-v1-card-floating" : ""}`}
       onKeyDown={handleKeyDown}
     >
+      {autoPlaySupported && !isWrapup && !isOffTrack && (
+        <div className="tour-v1-autoplay-track" aria-hidden="true">
+          <div
+            key={autoPlayBarKey}
+            className={`tour-v1-autoplay-fill${autoPlayActive ? "" : " tour-v1-autoplay-fill-paused"}`}
+            style={{ animationDuration: `${autoPlayDurationMs}ms` }}
+          />
+        </div>
+      )}
       <div className="tour-v1-header">
         <span className="tour-v1-breadcrumb">{compiled.breadcrumb}</span>
+        {autoPlaySupported && !isWrapup && !isOffTrack && onToggleAutoPlay && (
+          <button
+            type="button"
+            className="tour-v1-playback-btn"
+            aria-pressed={autoPlayActive}
+            aria-label={
+              autoPlayActive ? "Pause tour autoplay" : "Resume tour autoplay"
+            }
+            onClick={onToggleAutoPlay}
+          >
+            {autoPlayActive ? "❚❚ Pause" : "▶ Play"}
+          </button>
+        )}
         {isAction && isCompleted && (
           <span className="tour-v1-badge" role="status">
             Completed ✓
@@ -333,7 +454,8 @@ function TourCard({
           role="group"
           aria-label="Choose where to go next"
         >
-          {isQuickWrapup && onSwitchToFull && (
+          {isQuickWrapup && <TourConfettiBurst />}
+          {!isQuickWrapup && onSwitchToFull && (
             <button
               type="button"
               className="tour-v1-btn tour-v1-btn-primary tour-v1-wrapup-btn"
@@ -345,10 +467,10 @@ function TourCard({
           {onKeepSandbox && (
             <button
               type="button"
-              className={`tour-v1-btn ${isQuickWrapup && onSwitchToFull ? "tour-v1-btn-secondary" : "tour-v1-btn-primary"} tour-v1-wrapup-btn`}
+              className="tour-v1-btn tour-v1-btn-primary tour-v1-wrapup-btn"
               onClick={onKeepSandbox}
             >
-              Explore demo sandbox
+              {isQuickWrapup ? "Continue playing" : "Explore demo sandbox"}
             </button>
           )}
           {hasPersonalGame && (
@@ -363,7 +485,7 @@ function TourCard({
           {onReturnToWelcome && (
             <button
               type="button"
-              className={`tour-v1-btn ${hasPersonalGame || isQuickWrapup ? "tour-v1-btn-quiet" : "tour-v1-btn-secondary"} tour-v1-wrapup-btn`}
+              className={`tour-v1-btn ${hasPersonalGame ? "tour-v1-btn-quiet" : "tour-v1-btn-secondary"} tour-v1-wrapup-btn`}
               onClick={onReturnToWelcome}
             >
               Back to welcome
@@ -615,6 +737,22 @@ function TourSession<Draft>({
   const [reduceMotion] = useState(() =>
     matchesMedia("(prefers-reduced-motion: reduce)"),
   );
+  const supportsAutoPlay = launchId === "quick";
+  const [autoPlay, setAutoPlay] = useState(
+    () => supportsAutoPlay && !reduceMotion,
+  );
+  const [autoPlayEpoch, setAutoPlayEpoch] = useState(0);
+  const [exitingVisitKey, setExitingVisitKey] = useState<string | null>(null);
+
+  const virtualCursorSignalRef =
+    useRef<ReturnType<typeof signal<VirtualCursorState>>>(null);
+  if (virtualCursorSignalRef.current === null) {
+    virtualCursorSignalRef.current = signal<VirtualCursorState>(
+      INITIAL_VIRTUAL_CURSOR,
+    );
+  }
+  const virtualCursorSignal = virtualCursorSignalRef.current;
+  const syntheticDepthRef = useRef(0);
 
   const stageSignalRef =
     useRef<ReturnType<typeof signal<Stage | undefined>>>(null);
@@ -877,6 +1015,7 @@ function TourSession<Draft>({
   const expectedEntry = current?.step.entry;
   const isOffTrack =
     isReady &&
+    exitingVisitKey !== visitKey &&
     expectedEntry !== undefined &&
     (stage !== expectedEntry.stage ||
       (expectedEntry.gameView !== undefined &&
@@ -949,11 +1088,13 @@ function TourSession<Draft>({
       sheetDock,
     ) !== null;
   const detachedCompleted = isReady && isStepCompleted && !hasVisibleTarget;
+  const isExitingStep = exitingVisitKey === visitKey;
   const joyrideActive =
     isReady &&
     sheetDock === null &&
     !isOffTrack &&
     !detachedCompleted &&
+    !isExitingStep &&
     current !== undefined;
 
   useEffect(() => {
@@ -1056,7 +1197,7 @@ function TourSession<Draft>({
     }
     return {
       className: "tour-v1-spotlight-ring tour-v1-spotlight-explain",
-      stroke: "rgba(165, 182, 204, 0.42)",
+      stroke: "rgba(165, 182, 204, 0.56)",
       strokeWidth: 1.5,
     };
   }, [current, isStepCompleted, reduceMotion]);
@@ -1095,6 +1236,8 @@ function TourSession<Draft>({
 
   function handleEnd() {
     abortRef.current?.abort();
+    setExitingVisitKey(null);
+    virtualCursorSignal.set(INITIAL_VIRTUAL_CURSOR);
     discardPendingIfNeeded();
     setPinToolbar(false);
     onEnd();
@@ -1102,16 +1245,34 @@ function TourSession<Draft>({
 
   function handleBack() {
     if (visit.index <= 0) return;
+    setAutoPlay(false);
+    setExitingVisitKey(null);
+    virtualCursorSignal.set(INITIAL_VIRTUAL_CURSOR);
     discardPendingIfNeeded();
     setVisit({ index: visit.index - 1, attempt: 0 });
   }
 
   function handleNext() {
+    setExitingVisitKey(null);
+    virtualCursorSignal.set(INITIAL_VIRTUAL_CURSOR);
     if (isAtEnd) {
       handleEnd();
       return;
     }
     setVisit({ index: visit.index + 1, attempt: 0 });
+  }
+
+  function handleToggleAutoPlay() {
+    setExitingVisitKey(null);
+    setAutoPlay((prev) => {
+      const next = !prev;
+      if (next) {
+        setAutoPlayEpoch((epoch) => epoch + 1);
+      } else {
+        virtualCursorSignal.set(INITIAL_VIRTUAL_CURSOR);
+      }
+      return next;
+    });
   }
 
   function handleTryAgain() {
@@ -1204,6 +1365,145 @@ function TourSession<Draft>({
     onLaunchChange(current.nextLaunchId);
   }
 
+  const stepCanAutoAdvance =
+    supportsAutoPlay &&
+    isReady &&
+    !isOffTrack &&
+    !isAtEnd &&
+    current !== undefined &&
+    (current.step.kind !== "action" ||
+      (current.step.demoActions !== undefined &&
+        current.step.demoActions.length > 0));
+
+  const autoPlayDurationMs = current?.step.autoPlayMs ?? DEFAULT_AUTOPLAY_MS;
+  const autoPlayRunning = autoPlay && stepCanAutoAdvance;
+
+  const advanceFromAutoPlay = useEffectEvent((fromIndex: number) => {
+    setExitingVisitKey(null);
+    const prev = virtualCursorSignal.get();
+    virtualCursorSignal.set(
+      prev.visible ? { ...prev, pressing: false } : INITIAL_VIRTUAL_CURSOR,
+    );
+    if (fromIndex + 1 < compiledSteps.length) {
+      setVisit({ index: fromIndex + 1, attempt: 0 });
+    }
+  });
+
+  // Pause autoplay automatically if the user directly clicks inside the workspace.
+  useEffect(() => {
+    if (!autoPlayRunning) return;
+    const root = sandboxRootRef.current;
+    const dock = sheetDock;
+    const targets = [root, dock].filter(
+      (node): node is HTMLElement => node !== null,
+    );
+    if (targets.length === 0) return;
+
+    function handleManualPointerDown(event: PointerEvent) {
+      if (!event.isTrusted || syntheticDepthRef.current > 0) return;
+      const target = event.target;
+      if (target instanceof HTMLElement && target.closest("[data-tour-card]")) {
+        return;
+      }
+      setAutoPlay(false);
+      virtualCursorSignal.set(INITIAL_VIRTUAL_CURSOR);
+    }
+
+    for (const node of targets) {
+      node.addEventListener("pointerdown", handleManualPointerDown, true);
+    }
+    return () => {
+      for (const node of targets) {
+        node.removeEventListener("pointerdown", handleManualPointerDown, true);
+      }
+    };
+  }, [autoPlayRunning, sandboxRootRef, sheetDock, virtualCursorSignal]);
+
+  // Drive step autoplay timer + Virtual Mouse choreography for Quick Tour.
+  useEffect(() => {
+    if (!autoPlayRunning || !current) {
+      virtualCursorSignal.set(INITIAL_VIRTUAL_CURSOR);
+      return;
+    }
+
+    const controller = new AbortController();
+    const { signal: abortSignal } = controller;
+    const stepIndex = visit.index;
+    const activeVisitKey = visitKey;
+    const demoActions = current.step.demoActions;
+    const exitClick = current.step.exitClick;
+    let advancing = false;
+
+    const preExitMs = exitClick
+      ? Math.max(0, autoPlayDurationMs - 900)
+      : autoPlayDurationMs;
+
+    const timerPromise = new Promise<void>((resolve) => {
+      const onAbort = () => {
+        window.clearTimeout(timer);
+        resolve();
+      };
+      const timer = window.setTimeout(() => {
+        abortSignal.removeEventListener("abort", onAbort);
+        resolve();
+      }, preExitMs);
+      abortSignal.addEventListener("abort", onAbort, { once: true });
+    });
+
+    const driver = {
+      getState: () => virtualCursorSignal.get(),
+      update: (updater: (prev: VirtualCursorState) => VirtualCursorState) => {
+        virtualCursorSignal.set(updater(virtualCursorSignal.get()));
+      },
+      runSynthetic: (fn: () => void) => {
+        syntheticDepthRef.current += 1;
+        try {
+          fn();
+        } finally {
+          syntheticDepthRef.current -= 1;
+        }
+      },
+      reduceMotion,
+    };
+
+    const demoPromise =
+      demoActions && demoActions.length > 0
+        ? runDemoChoreography(
+            demoActions,
+            buildStepContext(),
+            driver,
+            abortSignal,
+          )
+        : Promise.resolve();
+
+    void Promise.all([timerPromise, demoPromise]).then(async () => {
+      if (abortSignal.aborted) return;
+      if (exitClick) {
+        setExitingVisitKey(activeVisitKey);
+        await runExitClick(exitClick, buildStepContext(), driver, abortSignal);
+        if (abortSignal.aborted) return;
+      }
+      advancing = true;
+      advanceFromAutoPlay(stepIndex);
+    });
+
+    return () => {
+      controller.abort();
+      if (!advancing) {
+        virtualCursorSignal.set(INITIAL_VIRTUAL_CURSOR);
+      }
+    };
+  }, [
+    autoPlayDurationMs,
+    autoPlayEpoch,
+    autoPlayRunning,
+    current,
+    reduceMotion,
+    virtualCursorSignal,
+    visit.index,
+    visitKey,
+  ]);
+
   if (!current) {
     const unavailable = (
       <TourStatusCard
@@ -1224,6 +1524,11 @@ function TourSession<Draft>({
     isOffTrack,
     canGoBack: visit.index > 0,
     docked: sheetDock !== null,
+    autoPlaySupported: stepCanAutoAdvance,
+    autoPlayActive: autoPlayRunning,
+    autoPlayDurationMs,
+    autoPlayBarKey: `${visitKey}:${autoPlayEpoch}`,
+    onToggleAutoPlay: stepCanAutoAdvance ? handleToggleAutoPlay : undefined,
     onBack: handleBack,
     onNext: handleNext,
     onSkipStep: handleSkipStep,
@@ -1285,6 +1590,7 @@ function TourSession<Draft>({
           {announcement}
         </div>
         {sheetDock ? createPortal(loadingCard, sheetDock) : loadingCard}
+        <TourVirtualCursor cursorSignal={virtualCursorSignal} />
       </>
     );
   }
@@ -1311,6 +1617,20 @@ function TourSession<Draft>({
     );
   }
 
+  // While the Virtual Mouse is gliding to and clicking the next sub-tab or
+  // header nav button, unmount Joyride cleanly so the previous card never
+  // detaches or jumps near the cursor before the next step mounts.
+  if (isExitingStep) {
+    return (
+      <>
+        <div className="tour-v1-sr-only" role="status" aria-live="polite">
+          {announcement}
+        </div>
+        <TourVirtualCursor cursorSignal={virtualCursorSignal} />
+      </>
+    );
+  }
+
   // When a phone modal Radix Dialog sheet is open, dock TourCard inside it
   // instead of mounting Joyride's overlay/tooltip outside the focus trap.
   if (sheetDock !== null) {
@@ -1320,6 +1640,7 @@ function TourSession<Draft>({
           {announcement}
         </div>
         {createPortal(<TourCard {...cardContextValue} />, sheetDock)}
+        <TourVirtualCursor cursorSignal={virtualCursorSignal} />
       </>
     );
   }
@@ -1351,12 +1672,13 @@ function TourSession<Draft>({
           steps={joyrideSteps}
           tooltipComponent={TourTooltipBridge}
           options={{
-            arrowColor: "#131923",
-            arrowSize: 8,
+            arrowBase: 22,
+            arrowColor: "#68e5ca",
+            arrowSize: 12,
             dismissKeyAction: false,
             offset: 14,
             overlayClickAction: false,
-            overlayColor: "rgba(6, 10, 17, 0.72)",
+            overlayColor: "rgba(6, 10, 17, 0.34)",
             scrollDuration: reduceMotion ? 0 : 280,
             scrollOffset: stickyHeight + 16,
             skipBeacon: true,
@@ -1395,8 +1717,13 @@ function TourSession<Draft>({
           }}
           styles={{
             ...(spotlightStyle ? { spotlight: spotlightStyle } : {}),
+            arrow: {
+              filter: "drop-shadow(0 0 7px rgba(104, 229, 202, 0.62))",
+            },
             tooltip: {
-              width: "min(352px, calc(100vw - 24px))",
+              width: phone
+                ? "calc(100vw - 20px)"
+                : "min(372px, calc(100vw - 24px))",
               padding: 0,
               backgroundColor: "transparent",
               ...(reduceMotion ? { transition: "none" } : {}),
@@ -1407,7 +1734,7 @@ function TourSession<Draft>({
               event.type === EVENTS.ERROR ||
               event.type === EVENTS.TARGET_NOT_FOUND
             ) {
-              if (isStepCompleted) return;
+              if (isStepCompleted || exitingVisitKey === visitKey) return;
               setPrepState({
                 status: "error",
                 visitKey,
@@ -1419,6 +1746,7 @@ function TourSession<Draft>({
           }}
         />
       </TourCardContext.Provider>
+      <TourVirtualCursor cursorSignal={virtualCursorSignal} />
     </>
   );
 }

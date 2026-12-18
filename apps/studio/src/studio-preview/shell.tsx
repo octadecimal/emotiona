@@ -1170,6 +1170,7 @@ export function StudioShell<Draft>({
                 <button
                   type="button"
                   className="studio-playtest-back-btn"
+                  data-tour="playtest-back"
                   onClick={closePlaytest}
                 >
                   ← Back to {playtestReturnLabel}

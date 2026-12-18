@@ -592,6 +592,7 @@ function FeatureTargetControls<Draft extends TargetDraft>({
         One entry per N rounds
         <input
           type="number"
+          data-tour="targets-feature-frequency"
           min="1"
           step="1"
           value={frequencyText}
@@ -602,6 +603,7 @@ function FeatureTargetControls<Draft extends TargetDraft>({
         Mean feature award ×
         <input
           type="number"
+          data-tour="targets-feature-mean"
           min="0"
           step="any"
           value={meanText}
@@ -616,6 +618,7 @@ function FeatureTargetControls<Draft extends TargetDraft>({
       </div>
       <button
         type="button"
+        data-tour="targets-feature-apply"
         className="studio-preview-outline studio-preview-full"
         disabled={!calculation.ok}
         onClick={applyFeatureTarget}
@@ -671,10 +674,12 @@ export function TargetInspector<Draft extends TargetDraft>({
     );
   }
   return (
-    <TargetControls
-      key={selection?.kind === "target" ? selection.id : "initial"}
-      draft={draft}
-      selection={target}
-    />
+    <div data-tour="targets-inspector-shell">
+      <TargetControls
+        key={selection?.kind === "target" ? selection.id : "initial"}
+        draft={draft}
+        selection={target}
+      />
+    </div>
   );
 }

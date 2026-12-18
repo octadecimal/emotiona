@@ -120,7 +120,11 @@ export function ReelsEditor(props: EditorProps<LinesDraft>) {
           onChangeSource={changeSource}
         />
       </StageInspector>
-      <section className="studio-preview-card studio-reels" aria-label="Reels">
+      <section
+        className="studio-preview-card studio-reels"
+        aria-label="Reels"
+        data-tour="reels-workspace"
+      >
         {settingUpIndependent && (
           <div className="studio-reel-lengths">
             <ReelFrequencyControls
