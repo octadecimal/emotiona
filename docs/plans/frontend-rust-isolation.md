@@ -1,8 +1,8 @@
 # Frontend and Rust build isolation
 
-**Status:** proposed
+**Status:** complete
 
-Proposed on Dec 18, 2026. No slices are authorized yet.
+Proposed on Dec 18, 2026. All five slices merged on Dec 18, 2026 (#330, #334, #327, #335, and #346).
 
 [Planning index](../plans.md)
 
@@ -34,6 +34,7 @@ The workspace dependency graph is strictly asymmetric: `crates/` has zero refere
 3. Cache compiled `target/release/emotiona-api` and `target/release/examples/inspect` in the CI `browser_api` job via `actions/cache` keyed on runner OS/arch and the hash of `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, and `crates/**`, falling back to `Swatinem/rust-cache` and `cargo build --locked --release` on cache miss. Keep `browser_api` strictly as a test/PR-preview binary, never used for `main` production releases (user, Dec 18, 2026).
 4. On `pull_request` when Rust and release inputs are unchanged (`rust_changed == 'false'` and `release_changed == 'false'`), verify release packaging in Studio-only preview mode (Option A): reuse the current run's `browser_api` `emotiona-api` binary to run 2× clean `studio:build` reproducibility checks, `package.sh`, `stamp.ts verify`, and `smoke.sh`. On `push` to `main` and on Rust or release-input PRs, keep `release` 100% unchanged: clean from-source double build of both `emotiona-api` and Studio, full reproducibility check, smoke test, and upload/deploy on `main` (user, Dec 18, 2026).
 5. Every slice in this plan uses `- **Merge:** on green` (user, Dec 18, 2026).
+6. Live frontend-only draft probe PR verification for CI path-scoping slices (Slices 4 and 5) runs post-merge targeting `main` rather than pre-merge targeting an unmerged slice branch, keeping `scripts/release/history.ts` base-branch PR reconciliation strict (user, Dec 18, 2026; promoted from #335).
 
 ## Slices
 
