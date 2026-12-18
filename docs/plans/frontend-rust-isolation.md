@@ -46,8 +46,10 @@ Slices 1 and 3 are independent and can start immediately in parallel. Once Slice
 
 ### Slice 1: Fix local Nx caching, fixture inputs, and scoped Studio checks
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/323 (96b235b8bb2b0eb7da966a3443c38477ac7e6d4e) on Dec 18, 2026.
 
 **Outcome** Local Nx caching works on Windows GNU and MSVC for Rust checks, includes all Rust and Studio fixture inputs, caches deterministic Studio checks cleanly without breaking the outputless remote-cache protocol, runs both local-cache regression suites in CI, and provides fast local Studio and affected check commands alongside full `corepack pnpm check`.
 
@@ -67,9 +69,11 @@ The slice covers:
 
 ### Slice 2: Add content-addressed local E2E binary cache
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/323 (96b235b8bb2b0eb7da966a3443c38477ac7e6d4e) on Dec 18, 2026.
 
 **Outcome** Local `studio:e2e` runs across worktrees automatically reuse content-addressed `emotiona-api` and `examples/inspect` release binaries whenever Rust inputs and toolchain match, avoiding ~2-minute cold builds and multi-gigabyte per-worktree `target/` directories while remaining fail-closed against env overrides, custom target dirs, mid-build edits, and concurrent races.
 
@@ -93,8 +97,10 @@ The slice covers:
 
 ### Slice 3: Cache compiled `browser_api` binaries in CI
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/323 (96b235b8bb2b0eb7da966a3443c38477ac7e6d4e) on Dec 18, 2026.
 
 **Outcome** The CI `browser_api` job restores precompiled `emotiona-api` and `examples/inspect` binaries in seconds on cache hit and reliably saves them on cache miss before `Swatinem/rust-cache`'s post-job cleanup runs, while keeping `browser_api` strictly separate from production `main` release builds.
 
@@ -112,9 +118,11 @@ The slice covers:
 
 ### Slice 4: Scope PR workspace and deploy checks by changed paths
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/323 (96b235b8bb2b0eb7da966a3443c38477ac7e6d4e) on Dec 18, 2026.
 
 **Outcome** Frontend-only pull requests skip Rust toolchain setup, Cargo tests/checks in `workspace`, and `deploy_checks` when deploy/workflow/CI inputs are untouched, saving ~5.5–8.5 runner-minutes per PR, while Rust/fixture/CI PRs and all non-docs `push` to `main` runs continue executing the full workspace and deploy suites.
 
@@ -143,9 +151,11 @@ The slice covers:
 
 ### Slice 5: Reuse `browser_api` binary for Studio-only PR release verification
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 3 and Slice 4
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/323 (96b235b8bb2b0eb7da966a3443c38477ac7e6d4e) on Dec 18, 2026.
 
 **Outcome** Frontend-only pull requests verify Studio build reproducibility, Tailwind non-runtime isolation, release packaging, history stamping, and `smoke.sh` end-to-end in ~25s via a dedicated `release_studio_preview` job that reuses the current run's `browser_api` binary, while the `release` job on `push` to `main` and Rust/release PRs remains 100% unchanged in dependencies, timing, clean from-source double build, and `deploy` handoff.
 
