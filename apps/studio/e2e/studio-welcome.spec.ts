@@ -33,7 +33,7 @@ test("keeps Welcome actions usable on phones and wide desktops", async ({
   }
   const rows = new Set(boxes.map((box) => box.top));
   expect(rows.size).toBe(isMobile ? 4 : 1);
-  const footer = page.getByRole("contentinfo");
+  const footer = page.locator("footer.studio-preview-start-footer");
   await expect(
     footer.getByRole("link", { name: "Dylan Heyes" }),
   ).toHaveAttribute("href", "https://www.octadecimal.com");

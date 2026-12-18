@@ -1763,19 +1763,23 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
   });
 
   it("shows the copyright notice and Built with Upshot badge in the Welcome footer", () => {
-    render(
+    const { container } = render(
       <StudioPreviewHost registry={studioPreviewRegistry} viewer="footer-test">
         <div>legacy</div>
       </StudioPreviewHost>,
     );
 
-    const footer = screen.getByRole("contentinfo");
-    const author = within(footer).getByRole("link", { name: "Dylan Heyes" });
+    const footer = container.querySelector<HTMLElement>(
+      "footer.studio-preview-start-footer",
+    );
+    if (!footer) throw new Error("expected Welcome footer");
+    const scope = within(footer);
+    const author = scope.getByRole("link", { name: "Dylan Heyes" });
     expect(author).toHaveAttribute("href", "https://www.octadecimal.com");
     expect(author).toHaveAttribute("target", "_blank");
     expect(author).toHaveAttribute("rel", "noopener noreferrer");
 
-    const license = within(footer).getByRole("link", {
+    const license = scope.getByRole("link", {
       name: "Noncommercial License",
     });
     expect(license).toHaveAttribute(
@@ -1785,7 +1789,7 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
     expect(license).toHaveAttribute("target", "_blank");
     expect(license).toHaveAttribute("rel", "noopener noreferrer");
 
-    const badge = within(footer).getByRole("link", {
+    const badge = scope.getByRole("link", {
       name: /Built with\s*Upshot\s*upshot-plugin\.com/u,
     });
     expect(badge).toHaveAttribute("href", "https://www.upshot-plugin.com");
