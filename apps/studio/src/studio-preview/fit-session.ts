@@ -455,6 +455,7 @@ function createFitSession(draft: Draft) {
       owner: string,
       options?: {
         readonly ephemeral?: boolean | undefined;
+        readonly gameId?: string | undefined;
         readonly sampleSeed?: readonly number[] | undefined;
       },
     ) {
@@ -511,6 +512,9 @@ function createFitSession(draft: Draft) {
             ...job,
             ...identity,
             settings,
+            ...(!options?.ephemeral && options?.gameId !== undefined
+              ? { gameId: options.gameId }
+              : {}),
             ...(options?.ephemeral ? { ephemeral: true } : {}),
           },
           active,
@@ -565,6 +569,7 @@ function createFitSession(draft: Draft) {
       owner: string,
       options?: {
         readonly ephemeral?: boolean | undefined;
+        readonly gameId?: string | undefined;
         readonly sampleSeed?: readonly number[] | undefined;
       },
     ) {
@@ -645,6 +650,9 @@ function createFitSession(draft: Draft) {
               revision.value.maximumReturnPolicy?.kind ?? null,
             ...(revision.value.maximumReturnPolicy?.kind === "natural-limit"
               ? { allowUncapped: true }
+              : {}),
+            ...(!options?.ephemeral && options?.gameId !== undefined
+              ? { gameId: options.gameId }
               : {}),
             ...(options?.ephemeral ? { ephemeral: true } : {}),
           },

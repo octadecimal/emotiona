@@ -33,6 +33,7 @@ const historyKey = "emotionaStudioPreviewDraft";
 const PreviewEntry = createContext<ReactNode>(null);
 const PreviewActivity = createContext({ active: false, legacyVisible: true });
 const PreviewViewer = createContext("");
+const StudioSavedGameId = createContext<string | undefined>(undefined);
 
 export function StudioPreviewEntry() {
   return useContext(PreviewEntry);
@@ -44,6 +45,36 @@ export function useStudioPreviewActivity() {
 
 export function useStudioPreviewViewer() {
   return useContext(PreviewViewer);
+}
+
+export function useStudioSavedGameId() {
+  return useContext(StudioSavedGameId);
+}
+
+export function StudioSavedGameIdProvider({
+  gameId,
+  children,
+}: {
+  gameId: string | undefined;
+  children: ReactNode;
+}) {
+  return (
+    <StudioSavedGameId.Provider value={gameId}>
+      {children}
+    </StudioSavedGameId.Provider>
+  );
+}
+
+export function StudioPreviewViewerProvider({
+  viewer,
+  children,
+}: {
+  viewer: string;
+  children: ReactNode;
+}) {
+  return (
+    <PreviewViewer.Provider value={viewer}>{children}</PreviewViewer.Provider>
+  );
 }
 
 interface OpenDraft<Draft> {
@@ -71,10 +102,22 @@ export interface SavedDraft<Draft> {
   value: Draft;
 }
 
+export interface ArchivedDraftInfo {
+  readonly gameId: string;
+  readonly title: string;
+  readonly archivedAt: number;
+  readonly hasStudioDraft: boolean;
+}
+
 export interface PreviewPersistence<Draft> {
   load: (id: string, signal: AbortSignal) => Promise<SavedDraft<Draft>>;
   accessDenied: (error: unknown) => boolean;
-  Chooser: ComponentType<{ open: (saved: SavedDraft<Draft>) => void }>;
+  archived?: (error: unknown) => ArchivedDraftInfo | null;
+  Chooser: ComponentType<{
+    open: (saved: SavedDraft<Draft>) => void;
+    archivedDeepLink?: ArchivedDraftInfo | null;
+    onClearArchivedDeepLink?: () => void;
+  }>;
   History: ComponentType<PreviewHistoryProps<Draft>>;
 }
 
@@ -238,6 +281,9 @@ export function StudioPreviewHost<Draft>({
   } | null>(null);
   const [confirmExit, setConfirmExit] = useState(false);
   const [sourceError, setSourceError] = useState("");
+  const [archivedLink, setArchivedLink] = useState<ArchivedDraftInfo | null>(
+    null,
+  );
   const [leavingForLegacy, setLeavingForLegacy] = useState(false);
   const [loadingSaved, setLoadingSaved] = useState(false);
   const entryButton = useRef<HTMLButtonElement>(null);
@@ -317,6 +363,7 @@ export function StudioPreviewHost<Draft>({
     writeRoute(requested, next.id);
     setOpened({ ...next, saved });
     setSourceError("");
+    setArchivedLink(null);
     setSurface("draft");
   }
 
@@ -345,14 +392,22 @@ export function StudioPreviewHost<Draft>({
       (error: unknown) => {
         if (abort.signal.aborted) return;
         setLoadingSaved(false);
+        const archived = persistence.archived?.(error) ?? null;
+        if (archived) {
+          setArchivedLink(archived);
+          setSourceError("");
+          return;
+        }
         if (persistence.accessDenied(error)) {
           routeSaved(undefined);
           writeRoute();
+          setArchivedLink(null);
           setSourceError(
             "This Lines draft is unavailable for the current account.",
           );
           return;
         }
+        setArchivedLink(null);
         setSourceError(
           error instanceof Error
             ? error.message
@@ -579,6 +634,7 @@ export function StudioPreviewHost<Draft>({
         directEntry ? directPath : undefined,
       );
       setSourceError("");
+      setArchivedLink(null);
       setOpened(next);
       setSurface("draft");
     } catch {
@@ -699,81 +755,84 @@ export function StudioPreviewHost<Draft>({
         <div hidden={!showDraft} inert={!showDraft}>
           <GenerationSelectionProvider key={viewer} owner={viewer}>
             <PreviewViewer.Provider value={viewer}>
-              <StudioShell
-                key={opened.id}
-                available={available}
-                draft={opened.draft}
-                registry={registry}
-                source={opened.source}
-                modes={opened.modes}
-                stage={stage}
-                visible={showDraft}
-                onStage={(requested) => {
-                  if (requested === stage) return;
-                  writeRoute(requested, opened.id, "pushState");
-                  setOpened({ ...opened, requested });
-                }}
-                savedHistory={
-                  SavedHistory &&
-                  showDraft && (
-                    <SavedHistory
-                      draft={opened.draft}
-                      name={opened.source.name}
-                      saved={opened.saved}
-                      attach={(saved) => {
-                        routeSaved(saved.id);
-                        setOpened((current) =>
-                          current?.id === opened.id
-                            ? {
-                                ...current,
-                                saved,
-                                source: {
-                                  ...current.source,
-                                  id: saved.id,
-                                  name: saved.title,
-                                },
-                              }
-                            : current,
-                        );
-                      }}
-                      open={openSaved}
-                      close={() => {
-                        routeSaved(undefined);
-                        writeRoute();
-                        setOpened(null);
-                        setSurface("chooser");
-                      }}
-                    />
-                  )
-                }
-                exitButton={
-                  <button
-                    ref={exitButton}
-                    type="button"
-                    className="studio-preview-tool-button"
-                    aria-label={
-                      directEntry && !legacyHref
-                        ? "Studio home"
-                        : "Return to existing Studio"
-                    }
-                    data-tooltip={
-                      directEntry && !legacyHref
-                        ? "Studio home"
-                        : "Return to existing Studio"
-                    }
-                    onClick={requestExit}
-                  >
-                    <ReturnIcon className="studio-preview-tool-icon" />
-                    <span className="studio-preview-tool-label">
-                      {directEntry && !legacyHref
-                        ? "Studio home"
-                        : "Return to existing Studio"}
-                    </span>
-                  </button>
-                }
-                {...(releaseVersion !== undefined && { releaseVersion })}
-                saved={savedId !== undefined}
-              />
+              <StudioSavedGameId.Provider value={savedId}>
+                <StudioShell
+                  key={opened.id}
+                  available={available}
+                  draft={opened.draft}
+                  registry={registry}
+                  source={opened.source}
+                  modes={opened.modes}
+                  stage={stage}
+                  visible={showDraft}
+                  onStage={(requested) => {
+                    if (requested === stage) return;
+                    writeRoute(requested, opened.id, "pushState");
+                    setOpened({ ...opened, requested });
+                  }}
+                  savedHistory={
+                    SavedHistory &&
+                    showDraft && (
+                      <SavedHistory
+                        draft={opened.draft}
+                        name={opened.source.name}
+                        saved={opened.saved}
+                        attach={(saved) => {
+                          routeSaved(saved.id);
+                          setOpened((current) =>
+                            current?.id === opened.id
+                              ? {
+                                  ...current,
+                                  saved,
+                                  source: {
+                                    ...current.source,
+                                    id: saved.id,
+                                    name: saved.title,
+                                    label: saved.title,
+                                  },
+                                }
+                              : current,
+                          );
+                        }}
+                        open={openSaved}
+                        close={() => {
+                          routeSaved(undefined);
+                          writeRoute();
+                          setOpened(null);
+                          setSurface("chooser");
+                        }}
+                      />
+                    )
+                  }
+                  exitButton={
+                    <button
+                      ref={exitButton}
+                      type="button"
+                      className="studio-preview-tool-button"
+                      aria-label={
+                        directEntry && !legacyHref
+                          ? "Studio home"
+                          : "Return to existing Studio"
+                      }
+                      data-tooltip={
+                        directEntry && !legacyHref
+                          ? "Studio home"
+                          : "Return to existing Studio"
+                      }
+                      onClick={requestExit}
+                    >
+                      <ReturnIcon className="studio-preview-tool-icon" />
+                      <span className="studio-preview-tool-label">
+                        {directEntry && !legacyHref
+                          ? "Studio home"
+                          : "Return to existing Studio"}
+                      </span>
+                    </button>
+                  }
+                  {...(releaseVersion !== undefined && { releaseVersion })}
+                  saved={savedId !== undefined}
+                />
+              </StudioSavedGameId.Provider>
             </PreviewViewer.Provider>
           </GenerationSelectionProvider>
           <AlertDialog.Root
@@ -1064,7 +1123,15 @@ export function StudioPreviewHost<Draft>({
                 className="studio-welcome-saved"
                 aria-label="Saved games"
               >
-                <SavedChooser open={openSaved} />
+                <SavedChooser
+                  open={openSaved}
+                  archivedDeepLink={archivedLink}
+                  onClearArchivedDeepLink={() => {
+                    setArchivedLink(null);
+                    routeSaved(undefined);
+                    writeRoute();
+                  }}
+                />
               </section>
             )}
             {templateSources.length > 0 && (

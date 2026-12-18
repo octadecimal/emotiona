@@ -111,38 +111,18 @@ Rules:
 
 ### Slice 2: Typed client, job game-ID wiring, Studio 1.x lifecycle UI, and 0.x archived-game guard
 
-- **Status:** in progress
+- **Status:** merged in #328
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build by the user on Dec 18, 2026.
+Added strict TypeScript decoders and lifecycle client methods (`renameGame`, `setArchived`, `duplicateGame`, `deleteGame`, `GameScope = "owned" | "archived" | "public"`, `counts`, `archivedAt`, `hasStudioDraft`) in `games/client.ts` and `revision-client.ts`, wired `useStudioSavedGameId()` into Generate, Sweep, and Optimize job submissions, guarded Legacy 0.x `SaveController` against editing archived games, and replaced the Studio 1.x Welcome saved-games dropdown and Draft popover controls with searchable Active/Archived lifecycle management, archived deep-link recovery, and cross-tab `409 game_archived`/`404 game_not_found` edit recovery.
 
-**Outcome** Studio 1.x members can search, filter (Active / Archived with account-wide counts), rename, duplicate, archive/restore, and permanently delete saved games from Welcome and the Draft popover; Studio passes `gameId` on saved-game generation and optimizer jobs so deletion reclaims them; and Legacy 0.x `SaveController` safely opens archived games as read-only so Slice 2 deploys cleanly before Slice 3 adds the full 0.x management UI.
+Rules:
 
-**Changes for members** The Studio 1.x Welcome saved-games dropdown becomes a searchable Active/Archived list with Rename, Duplicate, Archive/Restore, and Delete controls; the in-draft popover adds Rename, Duplicate, Archive, and Delete permanently; and archived games cannot be silently edited into failed autosaves in either Studio 1.x or 0.x.
-
-The slice covers:
-
-- `apps/studio/src/games/client.ts` and `apps/studio/src/studio-preview/revision-client.ts`:
-  - Strict decoders for `archivedAt`, `hasStudioDraft`, `counts`, `LifecycleReceipt`, `DuplicateReceipt`, `DeleteReceipt`, and `Scope = "owned" | "archived" | "public"`.
-  - Client methods `renameGame`, `setArchived`, `duplicateGame`, `deleteGame` with stable `operationId` retry support and `game_archived` error handling.
-- `apps/studio/src/studio-preview/host.tsx`, `apps/studio/src/generation/` (`client.ts`, `generate.tsx`), `apps/studio/src/analysis/` (`sweep-jobs.ts` and its caller), and `apps/studio/src/studio-preview/` (`fit-service.ts`, `fit-session.ts`, `fit-view.tsx`):
-  - Expose the currently open saved game's ID via a lightweight `useStudioSavedGameId()` context from `host.tsx` (alongside `PreviewViewer`), and pass `gameId` on saved-game generation, parameter-sweep, and optimizer submissions so permanent delete reclaims those jobs and exports.
-- `apps/studio/src/games/save-controller.ts`:
-  - Treat open owned games with `archivedAt !== null` (or a `409 game_archived` response) as read-only (`editable = false`, explicit non-retryable archived issue) so any 0.x game archived from Studio 1.x Welcome degrades safely until Slice 3 ships.
-- `apps/studio/src/studio-preview/saved-history.tsx` and `saved-history.css` (plus archived deep-link recovery in `host.tsx`):
-  - Replace the `<select>` in `SavedChooser` with a compact, searchable Active / Archived list (deduplicating paginated rows by `gameId`) showing title, badges (`Lines` / `Legacy 0.x`, `Public` / `Private`, `Archived`), last-saved/archived timestamp, and row actions:
-    - Active rows: Open, Rename (Radix Dialog), Duplicate, Archive (confirming public/shared revocation when `visibility === "public"`), Delete permanently (Radix AlertDialog naming the game and noting permanent removal of draft, named revisions, and associated generation runs/exports while independent copies and templates stay intact).
-    - Archived rows: **Restore & Open**, Restore, Duplicate & Open, Delete permanently (no trap opening an archived game into an editable workspace). Direct URL deep-links (`?studio-draft=<archivedId>`) show a clean Welcome recovery card offering Restore & Open, Duplicate, or Delete.
-  - Add Rename, Duplicate, Archive, and Delete permanently to `SavedHistory` inside the Draft popover:
-    - **Duplicate (normal active draft):** Disabled while `dirty || pending` (matching `Fork revision` and `Open another Lines draft`), with an inline hint ("Save changes before duplicating") so `duplicateGame` always reflects the saved draft without silently dropping unsaved edits.
-    - **Archive:** Flushes or prompts to save/discard unsaved edits first, then calls `setArchived(true)` and `close()` to return to Welcome.
-    - **Delete permanently:** Radix AlertDialog confirmation → `deleteGame` → `close()` + clear `localStorage` draft keys.
-    - **Cross-tab `409 game_archived` recovery:** Cancel `saveRetry`, pause autosave, and display an in-popover recovery banner offering **"Restore and retry save"** (restores the game and saves the tab's current edits) and **"Save edits as new game"** (creates a fresh active game via `create` + `save` from the tab's current in-memory draft and calls `attach(...)` so zero unsaved edits are lost).
-    - **Cross-tab `404 game_not_found` recovery (deleted elsewhere):** Cancel `saveRetry`, pause autosave, omit the dead `sourceGameId` from `PersonalLibrary`, and display an in-popover recovery banner offering **"Save as new game"** (creates a fresh active game via `create` + `save` from the tab's current in-memory draft and calls `attach(...)`) and **"Discard and return to Welcome"** (`close()`).
-  - Keep `Shared revision` banner and `PersonalLibrary` intact, preserve compact Welcome layout, and maintain `>= 44px` touch targets on phone widths (`<= 640px`).
-
-**Verify** `corepack pnpm check` plus focused Vitest suites (`apps/studio/src/games/saved-games.test.ts`, `apps/studio/src/studio-preview/saved-history.test.tsx`) covering search, Active/Archived filtering, pagination deduplication, rename, duplicate (disabled when dirty), archive/restore (including dirty-draft archive), cross-tab `409 game_archived` and `404 game_not_found` recovery preserving unsaved edits, delete confirmation/cancel/confirm, job `gameId` propagation across Generate, Optimize, and Sweep, and 0.x `SaveController` read-only handling of archived games.
+- `games/client.ts` `list` strictly decodes `counts` on `"owned"` and `"archived"` scopes (omitting it on `"public"`), and `OwnedEntry` strictly requires `archivedAt: number | null` and `hasStudioDraft: boolean`.
+- `useStudioSavedGameId()` exposes the open saved game's ID inside normal Studio 1.x drafts and remains `undefined` in tour sandboxes and unsaved drafts; Generate, Sweep, and Optimize pass `gameId` only on non-ephemeral saved-game runs.
+- `SaveController` treats owned games with `archivedAt !== null` or `409 game_archived` responses as read-only (`editable = false`, non-retryable `kind: "archived"` issue) without retrying mutations.
+- Studio 1.x Welcome `SavedChooser` renders saved-game Open buttons with accessible names `Open <title>` and blocks direct opens of archived drafts via `ArchivedGame` deep-link recovery; deleting a game clears `revision`, `stage`, and `selection` storage keys for that `(owner, gameId)`.
 
 ### Slice 3: Studio 0.x browser and settings lifecycle UI and end-to-end verification
 

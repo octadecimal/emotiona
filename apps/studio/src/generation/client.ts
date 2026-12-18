@@ -237,15 +237,17 @@ export function submitGeneration(
     plan: object;
     settings: GenerationSettings;
     sweep?: SweepProvenance;
+    gameId?: string;
     ephemeral?: boolean;
   },
   signal: AbortSignal,
 ) {
-  const { ephemeral, ...rest } = input;
+  const { ephemeral, gameId, ...rest } = input;
   return jobRequest(jobs, input.id, signal, {
     version: 1,
     driver: "lines-generation-v1",
     ...rest,
+    ...(gameId !== undefined ? { gameId } : {}),
     ...(ephemeral === true ? { ephemeral: true } : {}),
   });
 }

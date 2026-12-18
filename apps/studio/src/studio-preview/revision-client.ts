@@ -1,4 +1,13 @@
 import { createGamesClient, GamesError, readRecord } from "../games/client";
+import type {
+  DeleteReceipt,
+  DuplicateReceipt,
+  GameCounts,
+  GameCursor,
+  LifecycleReceipt,
+  OwnedEntry,
+  Visibility,
+} from "../games/client";
 import { validGameId } from "../targets/service";
 import { decodeLinesDraft, linesAuthoringJson } from "./lines-draft";
 import type { LinesDraft } from "./lines-draft";
@@ -90,6 +99,25 @@ export type Revision = ReturnType<typeof readRevision>;
 
 export class LegacyGame extends Error {}
 
+export interface ArchivedGameInfo {
+  readonly gameId: string;
+  readonly title: string;
+  readonly archivedAt: number;
+  readonly hasStudioDraft: boolean;
+}
+
+export class ArchivedGame extends Error {
+  constructor(readonly game: ArchivedGameInfo) {
+    super("This saved game is archived.");
+  }
+}
+
+export interface OwnedGamePage {
+  readonly games: OwnedEntry[];
+  readonly next: GameCursor | null;
+  readonly counts: GameCounts;
+}
+
 export function createRevisionClient(owner: string) {
   const games = createGamesClient((path, init) => fetch(path, init));
 
@@ -113,13 +141,87 @@ export function createRevisionClient(owner: string) {
     };
   }
 
+  async function listGames(
+    scope: "owned" | "archived",
+    options: { search?: string; after?: GameCursor; limit?: number } = {},
+    signal?: AbortSignal,
+  ): Promise<OwnedGamePage> {
+    const context = await games.connect(owner, signal);
+    const page = await games.list(context, scope, options, signal);
+    const owned: OwnedEntry[] = [];
+    for (const entry of page.games) {
+      if (entry.access !== "owner")
+        throw new GamesError(
+          "invalid_response",
+          "The saved-game service sent an invalid response.",
+          0,
+        );
+      owned.push(entry);
+    }
+    if (!page.counts)
+      throw new GamesError(
+        "invalid_response",
+        "The saved-game service sent an invalid response.",
+        0,
+      );
+    return { games: owned, next: page.next, counts: page.counts };
+  }
+
   return {
-    async owned(
-      after?: NonNullable<Parameters<typeof games.list>[2]>["after"],
+    listGames,
+    async owned(after?: GameCursor, signal?: AbortSignal) {
+      return listGames("owned", after ? { after } : {}, signal);
+    },
+    async renameGame(
+      gameId: string,
+      title: string,
+      id: string,
       signal?: AbortSignal,
-    ) {
+    ): Promise<LifecycleReceipt> {
+      requireId(gameId);
       const context = await games.connect(owner, signal);
-      return games.list(context, "owned", after ? { after } : {}, signal);
+      return games.renameGame(
+        context,
+        { gameId, title, operationId: id },
+        signal,
+      );
+    },
+    async setArchived(
+      gameId: string,
+      archived: boolean,
+      id: string,
+      signal?: AbortSignal,
+    ): Promise<LifecycleReceipt> {
+      requireId(gameId);
+      const context = await games.connect(owner, signal);
+      return games.setArchived(
+        context,
+        { gameId, archived, operationId: id },
+        signal,
+      );
+    },
+    async duplicateGame(
+      gameId: string,
+      id: string,
+      options?: { readonly title?: string; readonly visibility?: Visibility },
+      signal?: AbortSignal,
+    ): Promise<DuplicateReceipt> {
+      requireId(gameId);
+      const context = await games.connect(owner, signal);
+      return games.duplicateGame(
+        context,
+        { gameId, operationId: id, ...options },
+        signal,
+      );
+    },
+    async deleteGame(
+      gameId: string,
+      id: string,
+      signal?: AbortSignal,
+    ): Promise<DeleteReceipt> {
+      requireId(gameId);
+      const context = await games.connect(owner, signal);
+      return games.deleteGame(context, { gameId, operationId: id }, signal);
     },
     async game(gameId: string, signal?: AbortSignal) {
       const context = await games.connect(owner, signal);
@@ -138,6 +240,13 @@ export function createRevisionClient(owner: string) {
           "This Lines draft is private.",
           404,
         );
+      if (game.archivedAt !== null)
+        throw new ArchivedGame({
+          gameId: id,
+          title: game.title,
+          archivedAt: game.archivedAt,
+          hasStudioDraft: game.hasStudioDraft,
+        });
       const wire = readRecord(
         await games.versioned(
           context,

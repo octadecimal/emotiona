@@ -34,6 +34,11 @@ export const SYMBOL_MODEL = "symbols";
 export const SYMBOL_DRAFT_VERSION = 1;
 
 export type Visibility = "public" | "private";
+export type GameScope = "owned" | "archived" | "public";
+export interface GameCounts {
+  readonly active: number;
+  readonly archived: number;
+}
 export interface Audience {
   readonly visibility: Visibility;
   readonly visibilityRevision: number;
@@ -41,6 +46,23 @@ export interface Audience {
 export interface Receipt extends Audience {
   readonly gameId: string;
   readonly contentRevision: number;
+}
+export interface LifecycleReceipt extends Receipt {
+  readonly title: string;
+  readonly savedAt: number;
+  readonly archivedAt: number | null;
+}
+export interface DuplicateReceipt extends LifecycleReceipt {
+  readonly archivedAt: null;
+  readonly hasStudioDraft: boolean;
+}
+export interface DeleteReceipt {
+  readonly gameId: string;
+  readonly deleted: true;
+  readonly reclaimedJobs: number;
+  readonly deferredJobs: number;
+  readonly reclaimedExports: number;
+  readonly deferredExports: number;
 }
 interface Identity {
   readonly gameId: string;
@@ -51,6 +73,8 @@ export interface OwnedEntry extends Identity, Receipt {
   readonly access: "owner";
   readonly createdAt: number;
   readonly savedAt: number;
+  readonly archivedAt: number | null;
+  readonly hasStudioDraft: boolean;
 }
 export interface PublicEntry extends Identity {
   readonly access: "public";
@@ -79,7 +103,8 @@ export interface PublicGame extends PublicEntry {
 }
 type Game = OwnerGame | PublicGame;
 
-type Cursor = { readonly time: number; readonly gameId: string };
+export type GameCursor = { readonly time: number; readonly gameId: string };
+type Cursor = GameCursor;
 
 type VersionedRunOrigin =
   | { readonly origin: "generated" }
@@ -257,6 +282,12 @@ export const isSessionFailure = (error: unknown) =>
   error instanceof GamesError &&
   (error.status === 401 || error.code === "account_context_changed");
 
+export const isGameArchivedError = (error: unknown) =>
+  error instanceof GamesError && error.code === "game_archived";
+
+export const isGameNotFoundError = (error: unknown) =>
+  error instanceof GamesError && error.code === "game_not_found";
+
 export const wireSize = (value: string) =>
   new TextEncoder().encode(value).length;
 
@@ -341,11 +372,102 @@ function audience(record: Record<string, unknown>): Audience {
   };
 }
 
+function boolean(value: unknown): boolean {
+  if (typeof value !== "boolean") return invalid();
+  return value;
+}
+
 function receipt(record: Record<string, unknown>): Receipt {
   return {
     ...audience(record),
     gameId: id(record.gameId),
     contentRevision: integer(record.contentRevision, 1),
+  };
+}
+
+function decodeGameCounts(value: unknown): GameCounts {
+  const raw = readRecord(value);
+  exactFields(raw, ["active", "archived"]);
+  return {
+    active: integer(raw.active),
+    archived: integer(raw.archived),
+  };
+}
+
+function decodeLifecycleReceipt(
+  value: unknown,
+  expectedGameId?: string,
+): LifecycleReceipt {
+  const raw = readRecord(value);
+  exactFields(raw, [
+    "gameId",
+    "title",
+    "visibility",
+    "visibilityRevision",
+    "contentRevision",
+    "savedAt",
+    "archivedAt",
+  ]);
+  const decoded: LifecycleReceipt = {
+    ...receipt(raw),
+    title: text(raw.title, 512),
+    savedAt: integer(raw.savedAt),
+    archivedAt: optional(raw.archivedAt, integer),
+  };
+  if (expectedGameId !== undefined && decoded.gameId !== expectedGameId)
+    return invalid();
+  return decoded;
+}
+
+function decodeDuplicateReceipt(
+  value: unknown,
+  sourceGameId: string,
+): DuplicateReceipt {
+  const raw = readRecord(value);
+  exactFields(raw, [
+    "gameId",
+    "title",
+    "visibility",
+    "visibilityRevision",
+    "contentRevision",
+    "savedAt",
+    "archivedAt",
+    "hasStudioDraft",
+  ]);
+  if (raw.archivedAt !== null) return invalid();
+  const decoded: DuplicateReceipt = {
+    ...receipt(raw),
+    title: text(raw.title, 512),
+    savedAt: integer(raw.savedAt),
+    archivedAt: null,
+    hasStudioDraft: boolean(raw.hasStudioDraft),
+  };
+  if (decoded.gameId === sourceGameId) return invalid();
+  return decoded;
+}
+
+function decodeDeleteReceipt(
+  value: unknown,
+  expectedGameId: string,
+): DeleteReceipt {
+  const raw = readRecord(value);
+  exactFields(raw, [
+    "gameId",
+    "deleted",
+    "reclaimedJobs",
+    "deferredJobs",
+    "reclaimedExports",
+    "deferredExports",
+  ]);
+  const gameId = id(raw.gameId);
+  if (gameId !== expectedGameId || raw.deleted !== true) return invalid();
+  return {
+    gameId,
+    deleted: true,
+    reclaimedJobs: integer(raw.reclaimedJobs),
+    deferredJobs: integer(raw.deferredJobs),
+    reclaimedExports: integer(raw.reclaimedExports),
+    deferredExports: integer(raw.deferredExports),
   };
 }
 
@@ -362,6 +484,8 @@ function entry(record: Record<string, unknown>): GameEntry {
       access: "owner",
       createdAt: integer(record.createdAt),
       savedAt: integer(record.savedAt),
+      archivedAt: optional(record.archivedAt, integer),
+      hasStudioDraft: boolean(record.hasStudioDraft),
     };
   }
   if (record.access === "public") {
@@ -826,23 +950,141 @@ export function createGamesClient(
     },
     async list(
       context: string,
-      scope: "owned" | "public",
+      scope: GameScope,
       options: { search?: string; after?: Cursor; limit?: number } = {},
       signal?: AbortSignal,
-    ) {
+    ): Promise<{
+      games: GameEntry[];
+      next: Cursor | null;
+      counts?: GameCounts;
+    }> {
       const page = readRecord(
         await read(context, { type: "list", scope, ...options }, signal),
       );
       const games = boundedArray(page.games, 20, (raw) =>
         entry(readRecord(raw)),
       );
+      if (scope === "public") {
+        if (
+          games.some((game) => game.access !== "public") ||
+          page.counts !== undefined
+        )
+          return invalid();
+        return { games, next: optional(page.next, decodeCursor) };
+      }
+      const archivedScope = scope === "archived";
       if (
         games.some(
-          (game) => game.access !== (scope === "owned" ? "owner" : "public"),
+          (game) =>
+            game.access !== "owner" ||
+            (game.archivedAt !== null) !== archivedScope,
         )
       )
         return invalid();
-      return { games, next: optional(page.next, decodeCursor) };
+      return {
+        games,
+        next: optional(page.next, decodeCursor),
+        counts: decodeGameCounts(page.counts),
+      };
+    },
+    async renameGame(
+      context: string,
+      input: {
+        readonly gameId: string;
+        readonly title: string;
+        readonly operationId: string;
+      },
+      signal?: AbortSignal,
+    ): Promise<LifecycleReceipt> {
+      const decoded = decodeLifecycleReceipt(
+        await read(
+          context,
+          {
+            type: "renameGame",
+            operationId: input.operationId,
+            gameId: input.gameId,
+            title: input.title,
+          },
+          signal,
+        ),
+        input.gameId,
+      );
+      if (decoded.archivedAt !== null) return invalid();
+      return decoded;
+    },
+    async setArchived(
+      context: string,
+      input: {
+        readonly gameId: string;
+        readonly archived: boolean;
+        readonly operationId: string;
+      },
+      signal?: AbortSignal,
+    ): Promise<LifecycleReceipt> {
+      const decoded = decodeLifecycleReceipt(
+        await read(
+          context,
+          {
+            type: "setArchived",
+            operationId: input.operationId,
+            gameId: input.gameId,
+            archived: input.archived,
+          },
+          signal,
+        ),
+        input.gameId,
+      );
+      if ((decoded.archivedAt !== null) !== input.archived) return invalid();
+      if (input.archived && decoded.visibility !== "private") return invalid();
+      return decoded;
+    },
+    async duplicateGame(
+      context: string,
+      input: {
+        readonly gameId: string;
+        readonly operationId: string;
+        readonly title?: string;
+        readonly visibility?: Visibility;
+      },
+      signal?: AbortSignal,
+    ): Promise<DuplicateReceipt> {
+      return decodeDuplicateReceipt(
+        await read(
+          context,
+          {
+            type: "duplicateGame",
+            operationId: input.operationId,
+            gameId: input.gameId,
+            ...(input.title !== undefined ? { title: input.title } : {}),
+            ...(input.visibility !== undefined
+              ? { visibility: input.visibility }
+              : {}),
+          },
+          signal,
+        ),
+        input.gameId,
+      );
+    },
+    async deleteGame(
+      context: string,
+      input: {
+        readonly gameId: string;
+        readonly operationId: string;
+      },
+      signal?: AbortSignal,
+    ): Promise<DeleteReceipt> {
+      return decodeDeleteReceipt(
+        await read(
+          context,
+          {
+            type: "deleteGame",
+            operationId: input.operationId,
+            gameId: input.gameId,
+          },
+          signal,
+        ),
+        input.gameId,
+      );
     },
     async recent(context: string, signal?: AbortSignal) {
       const result = readRecord(

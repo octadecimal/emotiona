@@ -7,6 +7,7 @@ import {
 import { useGenerationSelection } from "../generation/selection";
 import { resolveLines } from "../round-contract/resolution";
 import { useStudioValue, type StudioDraft } from "../studio-preview/draft";
+import { useStudioSavedGameId } from "../studio-preview/host";
 import { useStageInspector } from "../studio-preview/inspector-slot";
 import type { LinesDraft } from "../studio-preview/lines-draft";
 import { SymbolGlyph } from "../studio-preview/symbol-glyph";
@@ -310,6 +311,7 @@ export function ParameterSweep({
 }) {
   const { openInspector } = useStageInspector();
   const selection = useGenerationSelection();
+  const savedGameId = useStudioSavedGameId();
   const revision = useStudioValue(draft.revision);
   const pending = useStudioValue(draft.pending);
   const [target, setTarget] = useState("");
@@ -429,6 +431,7 @@ export function ParameterSweep({
             index,
             studyId,
             sourceMathHash: mathHash,
+            ...(savedGameId !== undefined ? { gameId: savedGameId } : {}),
             signal,
             publish: (result) => publish(index, result),
           });

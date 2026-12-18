@@ -65,6 +65,8 @@ function game(gameId = A, contentRevision = 1, drafts = {}, working = {}) {
     owner: OPERATOR,
     createdAt: 2,
     savedAt: 2,
+    archivedAt: null as number | null,
+    hasStudioDraft: false,
     lastOpenedAt: null,
     working: {
       activeModel: "solar-ridge",
@@ -774,10 +776,13 @@ describe("owned game autosave", () => {
     expect(h.controller.updateDraft(edit("7"))).toBe(false);
     h.use(() => json({ games: "invalid", next: null }));
     await expect(h.client.list(CONTEXT, "owned")).rejects.toThrow();
-    h.use(() => json({ games: [], next: null }));
+    h.use(() =>
+      json({ games: [], next: null, counts: { active: 0, archived: 0 } }),
+    );
     await expect(h.client.list(CONTEXT, "owned")).resolves.toEqual({
       games: [],
       next: null,
+      counts: { active: 0, archived: 0 },
     });
   });
 
@@ -1568,4 +1573,292 @@ it("hydrates verified reel evidence separately from Playback and keeps unsupport
   expect((await older.client.runs(CONTEXT, A, 1)).runs).toEqual([
     { availability: "unavailable", ordinal: 1, runId: RUN },
   ]);
+});
+
+describe("saved-game lifecycle client and 0.x archived-game guard", () => {
+  it("decodes owned/archived/public list scopes and lifecycle receipts strictly", async () => {
+    const h = harness();
+    const ownedRow = {
+      access: "owner",
+      gameId: A,
+      title: "Alpha",
+      owner: OPERATOR,
+      createdAt: 10,
+      savedAt: 20,
+      contentRevision: 2,
+      visibility: "private",
+      visibilityRevision: 1,
+      archivedAt: null,
+      hasStudioDraft: true,
+    };
+    const archivedRow = {
+      ...ownedRow,
+      gameId: B,
+      title: "Archived Beta",
+      archivedAt: 30,
+      hasStudioDraft: false,
+    };
+
+    h.use(() =>
+      json({
+        games: [ownedRow],
+        next: null,
+        counts: { active: 1, archived: 1 },
+      }),
+    );
+    await expect(h.client.list(CONTEXT, "owned")).resolves.toEqual({
+      games: [ownedRow],
+      next: null,
+      counts: { active: 1, archived: 1 },
+    });
+
+    h.use(() =>
+      json({
+        games: [archivedRow],
+        next: { time: 30, gameId: B },
+        counts: { active: 1, archived: 1 },
+      }),
+    );
+    await expect(h.client.list(CONTEXT, "archived")).resolves.toEqual({
+      games: [archivedRow],
+      next: { time: 30, gameId: B },
+      counts: { active: 1, archived: 1 },
+    });
+
+    // Reject missing counts on owned/archived, or archived row inside owned scope
+    h.use(() => json({ games: [ownedRow], next: null }));
+    await expect(h.client.list(CONTEXT, "owned")).rejects.toThrow();
+    h.use(() =>
+      json({
+        games: [archivedRow],
+        next: null,
+        counts: { active: 0, archived: 1 },
+      }),
+    );
+    await expect(h.client.list(CONTEXT, "owned")).rejects.toThrow();
+
+    // Public list must omit counts
+    h.use(() =>
+      json({
+        games: [
+          {
+            access: "public",
+            gameId: B,
+            title: "Shared",
+            owner: "other",
+            publicChangedAt: 50,
+            publicRevision: 1,
+          },
+        ],
+        next: null,
+      }),
+    );
+    await expect(h.client.list(CONTEXT, "public")).resolves.toEqual({
+      games: [
+        {
+          access: "public",
+          gameId: B,
+          title: "Shared",
+          owner: "other",
+          publicChangedAt: 50,
+          publicRevision: 1,
+        },
+      ],
+      next: null,
+    });
+
+    // renameGame
+    h.use(() =>
+      json({
+        gameId: A,
+        title: "Renamed",
+        visibility: "private",
+        visibilityRevision: 1,
+        contentRevision: 2,
+        savedAt: 25,
+        archivedAt: null,
+      }),
+    );
+    await expect(
+      h.client.renameGame(CONTEXT, {
+        gameId: A,
+        title: "Renamed",
+        operationId: "rename-1",
+      }),
+    ).resolves.toEqual({
+      gameId: A,
+      title: "Renamed",
+      visibility: "private",
+      visibilityRevision: 1,
+      contentRevision: 2,
+      savedAt: 25,
+      archivedAt: null,
+    });
+    expect(h.requests.at(-1)).toEqual({
+      type: "renameGame",
+      operationId: "rename-1",
+      gameId: A,
+      title: "Renamed",
+    });
+
+    // setArchived (archive + restore)
+    h.use(() =>
+      json({
+        gameId: A,
+        title: "Renamed",
+        visibility: "private",
+        visibilityRevision: 2,
+        contentRevision: 2,
+        savedAt: 25,
+        archivedAt: 40,
+      }),
+    );
+    await expect(
+      h.client.setArchived(CONTEXT, {
+        gameId: A,
+        archived: true,
+        operationId: "archive-1",
+      }),
+    ).resolves.toMatchObject({
+      gameId: A,
+      archivedAt: 40,
+      visibility: "private",
+    });
+
+    // Reject inconsistent archived receipt (visibility still public when archiving)
+    h.use(() =>
+      json({
+        gameId: A,
+        title: "Renamed",
+        visibility: "public",
+        visibilityRevision: 2,
+        contentRevision: 2,
+        savedAt: 25,
+        archivedAt: 40,
+      }),
+    );
+    await expect(
+      h.client.setArchived(CONTEXT, {
+        gameId: A,
+        archived: true,
+        operationId: "archive-bad",
+      }),
+    ).rejects.toThrow();
+
+    // duplicateGame
+    h.use(() =>
+      json({
+        gameId: B,
+        title: "Renamed (Copy)",
+        visibility: "private",
+        visibilityRevision: 1,
+        contentRevision: 2,
+        savedAt: 45,
+        archivedAt: null,
+        hasStudioDraft: true,
+      }),
+    );
+    await expect(
+      h.client.duplicateGame(CONTEXT, {
+        gameId: A,
+        operationId: "dup-1",
+      }),
+    ).resolves.toEqual({
+      gameId: B,
+      title: "Renamed (Copy)",
+      visibility: "private",
+      visibilityRevision: 1,
+      contentRevision: 2,
+      savedAt: 45,
+      archivedAt: null,
+      hasStudioDraft: true,
+    });
+    // Reject duplicate receipt returning the source gameId
+    h.use(() =>
+      json({
+        gameId: A,
+        title: "Renamed (Copy)",
+        visibility: "private",
+        visibilityRevision: 1,
+        contentRevision: 2,
+        savedAt: 45,
+        archivedAt: null,
+        hasStudioDraft: true,
+      }),
+    );
+    await expect(
+      h.client.duplicateGame(CONTEXT, { gameId: A, operationId: "dup-bad" }),
+    ).rejects.toThrow();
+
+    // deleteGame
+    h.use(() =>
+      json({
+        gameId: A,
+        deleted: true,
+        reclaimedJobs: 2,
+        deferredJobs: 1,
+        reclaimedExports: 1,
+        deferredExports: 0,
+      }),
+    );
+    await expect(
+      h.client.deleteGame(CONTEXT, { gameId: A, operationId: "del-1" }),
+    ).resolves.toEqual({
+      gameId: A,
+      deleted: true,
+      reclaimedJobs: 2,
+      deferredJobs: 1,
+      reclaimedExports: 1,
+      deferredExports: 0,
+    });
+  });
+
+  it("opens an archived owned 0.x game read-only with a non-retryable archived issue", async () => {
+    const h = harness();
+    h.stored = { ...game(), archivedAt: 1_700_000_000 };
+    expect(await h.controller.open(OPERATOR, A)).toBe(true);
+    const snap = h.controller.getSnapshot();
+    expect(snap).toMatchObject({
+      phase: "open",
+      editable: false,
+      saveStatus: "Saved",
+      issue: { kind: "archived" },
+      contentIssue: { kind: "archived" },
+    });
+    expect(h.controller.updateDraft(edit("99"))).toBe(false);
+    expect(
+      h.controller.select({
+        activeModel: "solar-ridge",
+        view: "targets",
+        selectedRunId: null,
+      }),
+    ).toBe(false);
+    expect(h.controller.setVisibility("public")).toBe(false);
+    const sentBefore = h.requests.length;
+    expect(await h.controller.retry()).toBe(true);
+    expect(h.requests.length).toBe(sentBefore);
+  });
+
+  it("switches an open 0.x game to read-only archived state on 409 game_archived", async () => {
+    const h = harness();
+    expect(await h.controller.open(OPERATOR, A)).toBe(true);
+    h.use((op) =>
+      op.type === "saveDraft" ? failure("game_archived", 409) : h.server(op),
+    );
+    expect(h.controller.updateDraft(edit("55"))).toBe(true);
+    expect(await h.controller.flush()).toBe(false);
+    expect(h.controller.getSnapshot()).toMatchObject({
+      phase: "open",
+      editable: false,
+      dirty: true,
+      saveStatus: "Not saved",
+      issue: { kind: "archived" },
+      contentIssue: { kind: "archived" },
+    });
+    expect(h.controller.updateDraft(edit("56"))).toBe(false);
+    expect(h.controller.setVisibility("public")).toBe(false);
+    const sentBefore = h.requests.length;
+    expect(await h.controller.retry()).toBe(false);
+    expect(h.requests.length).toBe(sentBefore);
+  });
 });

@@ -50,7 +50,8 @@ type SaveIssue =
       readonly message: string;
       readonly retryAt: number;
     }
-  | { readonly kind: "queue-full"; readonly message: string };
+  | { readonly kind: "queue-full"; readonly message: string }
+  | { readonly kind: "archived"; readonly message: string };
 
 type DraftStatus = "ready" | "corrupt" | "unsupported";
 type SaveStatus = "Saving" | "Saved" | "Not saved";
@@ -217,9 +218,18 @@ function supportsModel(workspace: Workspace, model: string): boolean {
   }
 }
 
+function isArchived(workspace: Workspace): boolean {
+  return (
+    workspace.game.archivedAt !== null ||
+    workspace.contentIssue?.kind === "archived" ||
+    workspace.visibilityIssue?.kind === "archived"
+  );
+}
+
 function isEditable(workspace: Workspace): boolean {
   const { activeModel, view } = optimisticSelection(workspace);
   return (
+    !isArchived(workspace) &&
     supportsModel(workspace, activeModel) &&
     (view === "targets" || view === "run")
   );
@@ -255,6 +265,11 @@ const queueFull: SaveIssue = {
   kind: "queue-full",
   message:
     "The pending changes reached the recovery limit. Save them before adding more.",
+};
+const archivedIssue: SaveIssue = {
+  kind: "archived",
+  message:
+    "This game is archived and read-only. Restore it before making changes.",
 };
 
 function audienceReview(
@@ -377,7 +392,9 @@ export class SaveController {
         contentIssue: work.contentIssue,
         visibilityIssue: work.visibilityIssue,
         saveStatus:
-          issue && issue.kind !== "queue-full"
+          issue &&
+          issue.kind !== "queue-full" &&
+          (issue.kind !== "archived" || unsaved)
             ? "Not saved"
             : unsaved
               ? "Saving"
@@ -436,7 +453,7 @@ export class SaveController {
       reelDraftStatus: reelDraft?.status ?? "ready",
       pending: [],
       verifiedRuns: new Map(),
-      contentIssue: null,
+      contentIssue: game.archivedAt !== null ? archivedIssue : null,
       visibilityIssue: null,
       recoveryFailure: null,
       sharing: null,
@@ -821,6 +838,7 @@ export class SaveController {
       !work ||
       this.locked ||
       this.loadAbort ||
+      isArchived(work) ||
       work.sharing ||
       work.recovering ||
       work.recovery ||
@@ -1096,6 +1114,19 @@ export class SaveController {
       } else if (
         error instanceof GamesError &&
         error.status === 409 &&
+        error.code === "game_archived"
+      ) {
+        this.update({
+          sharing: null,
+          contentIssue: archivedIssue,
+          visibilityIssue:
+            this.workspace.sharing !== null
+              ? archivedIssue
+              : this.workspace.visibilityIssue,
+        });
+      } else if (
+        error instanceof GamesError &&
+        error.status === 409 &&
         error.code === "game_revision_conflict"
       ) {
         this.update({ contentIssue: conflict });
@@ -1210,6 +1241,16 @@ export class SaveController {
       if (!this.isCurrent(epoch) || !this.workspace) return;
       if (isSessionFailure(error)) {
         this.lock();
+      } else if (
+        error instanceof GamesError &&
+        error.status === 409 &&
+        error.code === "game_archived"
+      ) {
+        this.update({
+          sharing: null,
+          contentIssue: archivedIssue,
+          visibilityIssue: archivedIssue,
+        });
       } else if (
         error instanceof GamesError &&
         error.status === 409 &&
@@ -1426,17 +1467,33 @@ export class SaveController {
         account,
       );
       if (epoch !== this.epoch) return false;
+      const nextGame = freeze({
+        ...this.applyAudience(work.game, latest),
+        archivedAt: latest.archivedAt,
+        hasStudioDraft: latest.hasStudioDraft,
+      });
+      const archivedNow = latest.archivedAt !== null;
       this.update({
         epoch,
-        game: this.applyAudience(work.game, latest),
+        game: nextGame,
+        sharing: archivedNow ? null : work.sharing,
         symbolsSupported: this.client.supportsSymbols(context),
         reelsSupported: this.client.supportsReels(context),
         recovering: false,
-        contentIssue:
-          latest.contentRevision === work.game.contentRevision
-            ? refreshedIssue(work.contentIssue, latest)
+        contentIssue: archivedNow
+          ? archivedIssue
+          : latest.contentRevision === work.game.contentRevision
+            ? work.contentIssue?.kind === "archived"
+              ? null
+              : refreshedIssue(work.contentIssue, latest)
             : conflict,
-        visibilityIssue: refreshedIssue(work.visibilityIssue, latest),
+        visibilityIssue: archivedNow
+          ? work.sharing !== null
+            ? archivedIssue
+            : refreshedIssue(work.visibilityIssue, latest)
+          : work.visibilityIssue?.kind === "archived"
+            ? null
+            : refreshedIssue(work.visibilityIssue, latest),
       });
       this.locked = false;
       this.signedOut = false;

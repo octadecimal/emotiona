@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import { resolveLines } from "../round-contract/resolution";
 import { activateSuccessChime } from "../playback/success-chime";
 import { useStudioSelector } from "../studio-preview/draft";
+import { useStudioSavedGameId } from "../studio-preview/host";
 import {
   StageInspector,
   useStageInspector,
@@ -1648,6 +1649,7 @@ function GenerateWorkspace({
 }) {
   const selection = useGenerationSelection();
   const tourHost = useTourHost();
+  const savedGameId = useStudioSavedGameId();
   const storage = selection?.storage ?? "persistent";
   const {
     active: stageActive,
@@ -1875,6 +1877,7 @@ function GenerateWorkspace({
         ),
       );
     }
+    const gameId = !ephemeral ? savedGameId : undefined;
     void enqueue(id, budget, (signal) =>
       submitGeneration(
         {
@@ -1883,6 +1886,7 @@ function GenerateWorkspace({
           draft: authoring,
           plan,
           settings,
+          ...(gameId !== undefined ? { gameId } : {}),
           ...(ephemeral ? { ephemeral: true } : {}),
         },
         signal,

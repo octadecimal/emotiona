@@ -19,6 +19,7 @@ import { phoneMediaQuery } from "./sticky-chrome";
 
 vi.mock("./host", () => ({
   useStudioPreviewViewer: () => "test",
+  useStudioSavedGameId: () => undefined,
 }));
 
 const originalMatchMedia = Object.getOwnPropertyDescriptor(

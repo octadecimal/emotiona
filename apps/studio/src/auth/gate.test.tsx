@@ -67,7 +67,11 @@ const emptyWorkspace: Handler = (path, init) => {
   if (path !== "/api/games") return Response.json(me);
   return init?.method === "GET"
     ? Response.json({ version: 1, context: "a".repeat(43) })
-    : Response.json({ games: [], next: null });
+    : Response.json({
+        games: [],
+        next: null,
+        counts: { active: 0, archived: 0 },
+      });
 };
 
 afterEach(() => vi.unstubAllGlobals());
@@ -206,6 +210,8 @@ describe("AuthGate", () => {
       owner: me.username,
       createdAt: 2,
       savedAt: 2,
+      archivedAt: null,
+      hasStudioDraft: false,
       lastOpenedAt: null,
       working: {
         activeModel: "solar-ridge",

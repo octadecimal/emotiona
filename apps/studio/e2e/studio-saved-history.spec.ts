@@ -213,10 +213,7 @@ test("reopens private Lines, reconciles a stale save, adopts with undo and copie
   await switchMenu
     .getByRole("button", { name: "Open another Lines draft" })
     .click();
-  await page
-    .getByRole("combobox", { name: "Saved game", exact: true })
-    .selectOption({ label: name });
-  await page.getByRole("button", { name: "Open saved game" }).click();
+  await page.getByRole("button", { name: `Open ${name}`, exact: true }).click();
   await page
     .getByRole("group", { name: "Game views" })
     .getByRole("button", { name: "Symbols", exact: true })

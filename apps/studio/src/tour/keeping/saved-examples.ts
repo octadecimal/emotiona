@@ -69,6 +69,8 @@ const owner = {
   contentRevision: 5,
   visibility: "private",
   visibilityRevision: 1,
+  archivedAt: null,
+  hasStudioDraft: false,
   lastOpenedAt: time + 600,
   working: {
     activeModel: FIXED_MODEL,

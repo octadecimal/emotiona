@@ -60,6 +60,7 @@ export async function runSweepPoint({
   index,
   studyId,
   sourceMathHash,
+  gameId,
   signal,
   publish,
 }: {
@@ -69,6 +70,7 @@ export async function runSweepPoint({
   index: number;
   studyId: string;
   sourceMathHash: string;
+  gameId?: string;
   signal: AbortSignal;
   publish: (result: PointResult) => void;
 }): Promise<PointResult> {
@@ -94,6 +96,7 @@ export async function runSweepPoint({
           awardUnits: point.units,
           ...(sweep.payoutOnly && { payoutOnly: true }),
         },
+        ...(gameId !== undefined ? { gameId } : {}),
       },
       timeout(),
     );

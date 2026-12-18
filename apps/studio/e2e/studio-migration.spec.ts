@@ -88,10 +88,7 @@ test("previews a private legacy result before making an independent Lines copy",
   const { gameId, title } = await legacyGame(page, "private");
   const source = await operation(page, { type: "detail", gameId });
   await page.goto("/studio/1");
-  await page
-    .getByRole("combobox", { name: "Saved game", exact: true })
-    .selectOption(gameId);
-  await button(page, "Open saved game").click();
+  await button(page, `Open ${title}`).click();
   await expect(page).toHaveURL(new RegExp(`/games/${gameId}$`, "u"));
   await expect(page.getByRole("heading", { name: title })).toBeVisible();
   await expect(
