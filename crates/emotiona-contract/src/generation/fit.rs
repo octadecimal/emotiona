@@ -1,6 +1,6 @@
 use super::{
     Bucket, Discovery, Error, Generation, Outcome,
-    discovery::revealed_grid,
+    discovery::revealed_columns,
     pool::{FULL_SHARE, share},
 };
 use crate::{
@@ -304,16 +304,24 @@ impl Generation<'_> {
 
     fn metrics(&self, outcome: &Outcome, round: &GeneratedRound) -> Result<Vec<Metric>, Error> {
         let mut metrics = BTreeSet::new();
-        let grid = revealed_grid(round).ok_or(Error::InvalidTrace)?;
-        let layout = self.snapshot.win_rules().and_then(|rules| rules.layout());
+        let grid = revealed_columns(round).ok_or(Error::InvalidTrace)?;
+        let layout = self
+            .snapshot
+            .composed()
+            .and_then(|composed| composed.layout.as_ref())
+            .or_else(|| self.snapshot.win_rules().and_then(|rules| rules.layout()));
+        let is_classic = self.snapshot.win_rules().is_none() && self.snapshot.composed().is_none();
         for (column, cells) in grid.iter().enumerate() {
             let active = |row| layout.is_none_or(|layout| layout.is_active([column, row]));
-            for (row, symbol) in cells.iter().enumerate().filter(|(row, _)| active(*row)) {
+            for (row, cell) in cells.iter().enumerate().filter(|(row, _)| active(*row)) {
+                let Some(symbol) = cell.as_deref() else {
+                    continue;
+                };
                 metrics.insert(Metric(
                     Family::Symbols,
                     format!("Reel {} · {symbol}", column + 1),
                 ));
-                if row > 0 && active(row - 1) && cells[row - 1] == *symbol {
+                if row > 0 && active(row - 1) && cells[row - 1].as_deref() == Some(symbol) {
                     metrics.insert(Metric(
                         Family::Stacks,
                         format!("Reel {} · {symbol}", column + 1),
@@ -341,7 +349,7 @@ impl Generation<'_> {
                     }));
                 }
                 Payload::AwardApplied { id, .. } if event.delta.0 > 0 => {
-                    let line = if self.snapshot.win_rules().is_none() {
+                    let line = if is_classic {
                         Some(id.as_str())
                     } else {
                         candidates.get(id.as_str()).copied()

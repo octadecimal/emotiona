@@ -667,8 +667,7 @@ fn reads_independent_cells_and_rejects_future_evaluators() {
             .iter()
             .any(|event| event["payload"]["kind"] == "cells-revealed")
     );
-    for version in [0, 2, 8] {
-        assert!(required_event_capabilities(version).is_err());
+    for version in [0, 2, 9] {
         let unrecognized = repack(unpack(&archive), |manifest, bodies| {
             let mut math: Value = serde_json::from_slice(&bodies[0]).unwrap();
             math[3] = json!(version);
@@ -2052,4 +2051,430 @@ fn per_bucket_early_stop_with_unmet_minimum_reports_shortfall_and_accepts_develo
     assert_eq!(verified.seed_shortfalls[0].required, Amount(2));
     assert_eq!(verified.seed_shortfalls[0].actual, Amount(0));
     assert!(verified.round.is_some());
+}
+
+fn prepare_v8_archive(
+    draft: &Value,
+    seed_prefix: [u8; 24],
+    budget: u32,
+) -> (
+    emotiona_contract::resolution::ResolvedSnapshot,
+    Vec<u8>,
+    u32,
+) {
+    use emotiona_contract::{
+        feasibility::{DiversityMinima, ExactTarget},
+        round::play_resolved_round,
+    };
+    use std::collections::BTreeSet;
+
+    let snapshot = resolve_lines(&draft.to_string()).unwrap();
+    let settings = Settings {
+        seed_prefix,
+        seed_budget: budget,
+        evidence_seeds: budget.min(32),
+        enumeration_limit: 0,
+        max_retained: budget,
+        retention_policy: RetentionPolicy::GlobalLimit,
+    };
+    let cap = Amount(500_000_000);
+    let mut payouts = BTreeSet::new();
+    for i in 0..budget.min(32) {
+        let mut seed = [0u8; 32];
+        seed[..24].copy_from_slice(&seed_prefix);
+        seed[24..].copy_from_slice(&u64::from(i).to_be_bytes());
+        if let Ok(round) = play_resolved_round(&snapshot, seed, snapshot.default_rules(Some(cap)))
+            && let Some(p) = round.allocation_payout()
+        {
+            payouts.insert(p);
+        }
+    }
+    let count = payouts.len() as u64;
+    let plan = PlanInput {
+        cap,
+        hit_rate: None,
+        rtp: None,
+        exacts: payouts
+            .iter()
+            .map(|&payout| ExactTarget {
+                payout,
+                probability: share(1, count),
+                minima: DiversityMinima::default(),
+            })
+            .collect(),
+        ranges: vec![],
+    };
+    let run = Generation::prepare(&snapshot, &plan, settings).unwrap();
+    let mut discovery = run.start();
+    run.scan(&mut discovery, 0..budget).unwrap();
+    let first_ordinal = discovery.outcomes().next().unwrap().ordinal;
+    let archive = encode_run_package(
+        Kind::Verified,
+        Origin {
+            run_id: "v8-run".into(),
+            revision_id: Some("v8-rev".into()),
+            input_digest: "a".repeat(64),
+            result_digest: "b".repeat(64),
+        },
+        &run,
+        &snapshot,
+        &discovery,
+        usize::MAX,
+    )
+    .unwrap();
+    (snapshot, archive, first_ordinal)
+}
+
+fn assert_tampered_archive_fails(archive: &[u8]) {
+    // 1. Tampered weight in pool.ndjson
+    let tampered_weight = repack(unpack(archive), |_manifest, bodies| {
+        let mut pool_rows = records(&bodies[2]);
+        let old_num: u128 = pool_rows[0]["weight"]["numerator"]
+            .as_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        pool_rows[0]["weight"]["numerator"] = json!((old_num + 1).to_string());
+        bodies[2] = encode_records(pool_rows);
+    });
+    assert!(read_run_package(tampered_weight.as_slice(), None).is_err());
+
+    // 2. Missing round in events.ndjson
+    let missing_round = repack(unpack(archive), |_manifest, bodies| {
+        let mut event_rows = records(&bodies[3]);
+        assert!(event_rows.len() > 1);
+        event_rows.pop();
+        bodies[3] = encode_records(event_rows);
+    });
+    assert!(read_run_package(missing_round.as_slice(), None).is_err());
+
+    // 3. Mismatched award in events.ndjson
+    let mismatched_award = repack(unpack(archive), |_manifest, bodies| {
+        let mut event_rows = records(&bodies[3]);
+        let old_total: u64 = event_rows[0]["total"].as_str().unwrap().parse().unwrap();
+        event_rows[0]["total"] = json!((old_total + 1_000_000).to_string());
+        bodies[3] = encode_records(event_rows);
+    });
+    assert!(read_run_package(mismatched_award.as_slice(), None).is_err());
+}
+
+#[test]
+fn verifies_and_guards_v8_cascading_free_spins_with_overridden_strips_and_paytable() {
+    let draft = json!({
+        "version": 1,
+        "evaluatorVersion": 8,
+        "streamVersion": 1,
+        "id": "v8-cascading-fs-export",
+        "modeId": "base",
+        "dimensions": { "reels": 5, "rows": 3 },
+        "modes": [
+            {
+                "id": "base",
+                "symbols": ["A", "B", "S"],
+                "strips": [
+                    ["A", "B", "S", "A"],
+                    ["A", "S", "B", "A"],
+                    ["S", "A", "B", "A"],
+                    ["A", "B", "A", "S"],
+                    ["B", "A", "S", "A"]
+                ],
+                "lines": [{ "id": "mid", "rows": [1, 1, 1, 1, 1] }],
+                "awards": [
+                    { "symbolId": "A", "count": 3, "amount": ["1"], "quantize": "exact" },
+                    { "symbolId": "B", "count": 3, "amount": ["2"], "quantize": "exact" }
+                ],
+                "winRules": {
+                    "between": "sum",
+                    "stack": "highest",
+                    "wilds": [],
+                    "multipliers": [],
+                    "rules": [{
+                        "id": "paylines",
+                        "kind": "line",
+                        "direction": "left-to-right",
+                        "minimum": 3,
+                        "priority": 10,
+                        "exclusive": false,
+                        "overlap": true,
+                        "within": "highest-per-path",
+                        "symbols": ["A", "B"],
+                        "awards": []
+                    }]
+                },
+                "gridEffects": {
+                    "repeat": "cascade",
+                    "limit": 2,
+                    "refill": [["A", 50], ["B", 50]],
+                    "actions": []
+                }
+            },
+            {
+                "id": "free-spins",
+                "parent": "base",
+                "strips": [
+                    ["A", "A", "B", "S"],
+                    ["A", "A", "S", "B"],
+                    ["A", "S", "A", "B"],
+                    ["A", "A", "B", "A"],
+                    ["A", "B", "A", "A"]
+                ],
+                "awards": [
+                    { "symbolId": "A", "count": 3, "amount": ["3"], "quantize": "exact" },
+                    { "symbolId": "B", "count": 3, "amount": ["4"], "quantize": "exact" }
+                ]
+            }
+        ],
+        "features": [{
+            "modeId": "free-spins",
+            "priority": 10,
+            "trigger": {
+                "symbolId": "S",
+                "from": ["base"],
+                "entryThreshold": 3,
+                "timing": "initial"
+            },
+            "behavior": {
+                "kind": "additive",
+                "initialSpins": 2,
+                "retriggerThreshold": 3,
+                "retriggerSpins": 1,
+                "multiplier": {
+                    "initial": 2,
+                    "increment": 1,
+                    "stepOn": "cascade",
+                    "resetPerSpin": false,
+                    "multiplyCoins": false
+                }
+            }
+        }]
+    });
+
+    let (snapshot, archive, first_ordinal) = prepare_v8_archive(&draft, [3; 24], 24);
+    assert_eq!(
+        required_event_capabilities(&snapshot).unwrap(),
+        vec![
+            EventCapability::FeatureTransitions,
+            EventCapability::ScopedVariables,
+            EventCapability::GridTransformations,
+        ]
+    );
+    let verified = read_run_package(archive.as_slice(), Some(first_ordinal)).unwrap();
+    assert_eq!(verified.version, FEATURE_VERSION);
+    assert_eq!(
+        verified.required_event_capabilities,
+        vec![
+            EventCapability::FeatureTransitions,
+            EventCapability::ScopedVariables,
+            EventCapability::GridTransformations,
+        ]
+    );
+    assert_eq!(verified.total_mass, share(1, 1));
+    assert!(verified.round.is_some());
+
+    assert_tampered_archive_fails(&archive);
+
+    // Stripping a required capability from manifest must fail verification.
+    let missing_cap = repack(unpack(&archive), |manifest, _| {
+        manifest["requiredEventCapabilities"] = json!(["feature-transitions", "scoped-variables"]);
+    });
+    rejects(
+        missing_cap,
+        "archive version or required event capabilities disagree",
+    );
+}
+
+#[test]
+fn verifies_and_guards_v8_hold_and_spin_package() {
+    let draft = json!({
+        "version": 1,
+        "evaluatorVersion": 8,
+        "streamVersion": 1,
+        "id": "v8-hold-spin-export",
+        "modeId": "base",
+        "dimensions": { "reels": 4, "rows": 2 },
+        "modes": [
+            {
+                "id": "base",
+                "symbols": ["A", "COIN"],
+                "independentWeights": [["A", 50], ["COIN", 50]],
+                "lines": [{ "id": "top", "rows": [0, 0, 0, 0] }],
+                "awards": [
+                    { "symbolId": "A", "count": 3, "amount": ["1"], "quantize": "exact" }
+                ],
+                "winRules": {
+                    "between": "sum",
+                    "stack": "highest",
+                    "wilds": [],
+                    "multipliers": [],
+                    "rules": [{
+                        "id": "paylines",
+                        "kind": "line",
+                        "direction": "left-to-right",
+                        "minimum": 3,
+                        "priority": 10,
+                        "exclusive": false,
+                        "overlap": true,
+                        "within": "highest-per-path",
+                        "symbols": ["A"],
+                        "awards": []
+                    }]
+                }
+            },
+            {
+                "id": "hold-spin",
+                "parent": "base",
+                "independentWeights": [["A", 40], ["COIN", 60]],
+                "gridEffects": {
+                    "repeat": "none",
+                    "limit": 0,
+                    "actions": [{
+                        "id": "lock-coins",
+                        "kind": "lock",
+                        "scope": "feature",
+                        "select": { "kind": "symbol", "id": "COIN" },
+                        "values": [["2000000", 1], ["5000000", 1]]
+                    }]
+                }
+            }
+        ],
+        "features": [{
+            "modeId": "hold-spin",
+            "priority": 10,
+            "trigger": {
+                "symbolId": "COIN",
+                "from": ["base"],
+                "entryThreshold": 3,
+                "timing": "initial"
+            },
+            "behavior": {
+                "kind": "reset",
+                "initialSpins": 3,
+                "carryTriggerHolds": true,
+                "fullGridBonus": "10000000",
+                "multiplier": {
+                    "initial": 1,
+                    "increment": 0,
+                    "stepOn": "spin",
+                    "resetPerSpin": false,
+                    "multiplyCoins": false
+                }
+            }
+        }]
+    });
+
+    let (snapshot, archive, first_ordinal) = prepare_v8_archive(&draft, [4; 24], 24);
+    assert_eq!(
+        required_event_capabilities(&snapshot).unwrap(),
+        vec![
+            EventCapability::FeatureTransitions,
+            EventCapability::ScopedVariables,
+            EventCapability::GridTransformations,
+            EventCapability::LockedCoins,
+        ]
+    );
+    let verified = read_run_package(archive.as_slice(), Some(first_ordinal)).unwrap();
+    assert_eq!(verified.version, FEATURE_VERSION);
+    assert_eq!(
+        verified.required_event_capabilities,
+        vec![
+            EventCapability::FeatureTransitions,
+            EventCapability::ScopedVariables,
+            EventCapability::GridTransformations,
+            EventCapability::LockedCoins,
+        ]
+    );
+    assert_eq!(verified.total_mass, share(1, 1));
+    assert!(verified.round.is_some());
+
+    assert_tampered_archive_fails(&archive);
+
+    let missing_locked_cap = repack(unpack(&archive), |manifest, _| {
+        manifest["requiredEventCapabilities"] = json!([
+            "feature-transitions",
+            "scoped-variables",
+            "grid-transformations"
+        ]);
+    });
+    rejects(
+        missing_locked_cap,
+        "archive version or required event capabilities disagree",
+    );
+}
+
+#[test]
+fn v8_allows_definition_and_records_above_256_kib_while_legacy_enforces_256_kib() {
+    // Build a valid v8 draft whose canonical definition.json exceeds 256 KiB (well under 1 MiB).
+    let long_strip: Vec<String> = (0..3500)
+        .map(|i| {
+            if i % 2 == 0 {
+                "SYM_ALPHA_001".to_owned()
+            } else {
+                "SYM_BETA_002".to_owned()
+            }
+        })
+        .collect();
+    let base_strips: Vec<Vec<String>> = (0..5).map(|_| long_strip.clone()).collect();
+    let v8_large = json!({
+        "version": 1,
+        "evaluatorVersion": 8,
+        "streamVersion": 1,
+        "id": "v8-large-def",
+        "modeId": "base",
+        "dimensions": { "reels": 5, "rows": 3 },
+        "modes": [{
+            "id": "base",
+            "symbols": ["SYM_ALPHA_001", "SYM_BETA_002"],
+            "strips": base_strips,
+            "lines": [{ "id": "mid", "rows": [1, 1, 1, 1, 1] }],
+            "awards": [
+                { "symbolId": "SYM_ALPHA_001", "count": 3, "amount": ["1"], "quantize": "exact" },
+                { "symbolId": "SYM_BETA_002", "count": 3, "amount": ["2"], "quantize": "exact" }
+            ],
+            "winRules": {
+                "between": "sum",
+                "stack": "highest",
+                "wilds": [],
+                "multipliers": [],
+                "rules": [{
+                    "id": "paylines",
+                    "kind": "line",
+                    "direction": "left-to-right",
+                    "minimum": 3,
+                    "priority": 10,
+                    "exclusive": false,
+                    "overlap": true,
+                    "within": "highest-per-path",
+                    "symbols": ["SYM_ALPHA_001", "SYM_BETA_002"],
+                    "awards": []
+                }]
+            }
+        }]
+    });
+    let (snapshot, archive, first_ordinal) = prepare_v8_archive(&v8_large, [5; 24], 8);
+    assert!(
+        snapshot.canonical_math().len() > 256 * 1024,
+        "expected v8 canonical math > 256 KiB, got {} bytes",
+        snapshot.canonical_math().len()
+    );
+    let verified = read_run_package(archive.as_slice(), Some(first_ordinal)).unwrap();
+    assert!(verified.required_event_capabilities.is_empty());
+    assert!(verified.round.is_some());
+
+    // Wire helper: next_record_with_limit allows > 256 KiB for v8 (2 MiB) while legacy MAX_RECORD stays 256 KiB.
+    let big_payload = format!("{{\"pad\":\"{}\"}}\n", "x".repeat(300 * 1024));
+    let mut buf = Vec::new();
+    let legacy_err =
+        crate::wire::next_record::<Value>(&mut big_payload.as_bytes(), &mut buf).unwrap_err();
+    assert!(
+        legacy_err
+            .to_string()
+            .contains("NDJSON record exceeds bounds")
+    );
+    let v8_ok = crate::wire::next_record_with_limit::<Value>(
+        &mut big_payload.as_bytes(),
+        &mut buf,
+        crate::wire::MAX_RECORD_V8,
+    )
+    .unwrap();
+    assert!(v8_ok.is_some());
 }

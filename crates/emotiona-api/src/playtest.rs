@@ -18,7 +18,8 @@ use serde_json::value::RawValue;
 use sha2::{Digest, Sha256};
 
 use crate::{
-    ApiError, AppState, MAX_RESPONSE_BYTES, encode_round_with_limit, handle, request::json_body,
+    ApiError, AppState, MAX_RESPONSE_BYTES, MAX_V8_REQUEST_BYTES, encode_round_with_limit,
+    handle_with_limit, request::json_body,
 };
 
 pub(crate) const MAX_PLAYTEST_BATCH: u32 = 25;
@@ -124,9 +125,13 @@ pub(super) async fn natural(
     State(state): State<AppState>,
     request: Request,
 ) -> Result<Response, ApiError> {
-    handle(request, Some(state.run_limit), state.run_gate, |body| {
-        calculate_natural(body, MAX_RESPONSE_BYTES)
-    })
+    handle_with_limit(
+        request,
+        Some(state.run_limit),
+        state.run_gate,
+        MAX_V8_REQUEST_BYTES,
+        |body| calculate_natural(body, MAX_RESPONSE_BYTES),
+    )
     .await
 }
 

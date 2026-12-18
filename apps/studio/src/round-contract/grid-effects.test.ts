@@ -169,7 +169,7 @@ it("accepts the settled grid ledger and excludes it from Free Spins Targets evid
   expect(readSeededLedger(round)).toHaveLength(round.events.length);
   expect(isFreeSpinsAuthoring(JSON.stringify(identity.draft))).toBe(false);
   await expect(readTargetRound(round)).rejects.toThrow(
-    "Targets needs evaluator 5 evidence.",
+    "Targets needs evaluator 5 or 8 evidence.",
   );
 });
 

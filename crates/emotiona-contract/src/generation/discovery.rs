@@ -403,12 +403,15 @@ impl Generation<'_> {
         round: &GeneratedRound,
         payout: Amount,
     ) -> Result<Outcome, Error> {
-        let grid = revealed_grid(round).ok_or(Error::InvalidTrace)?;
         let Some(Payload::RoundCompleted { reason }) =
             round.events().last().map(|event| &event.payload)
         else {
             return Err(Error::InvalidTrace);
         };
+        if self.snapshot.composed().is_some() {
+            return self.describe_composed(index, round, payout);
+        }
+        let grid = revealed_grid(round).ok_or(Error::InvalidTrace)?;
         if self.snapshot.free_spins().is_some() {
             return self.describe_free_spins(index, round, payout);
         }
@@ -660,6 +663,177 @@ impl Generation<'_> {
             )?,
         })
     }
+
+    fn describe_composed(
+        &self,
+        index: u32,
+        round: &GeneratedRound,
+        payout: Amount,
+    ) -> Result<Outcome, Error> {
+        type AwardSpec<'a> = (
+            String,
+            Option<String>,
+            Option<String>,
+            Vec<[usize; 2]>,
+            Option<u64>,
+            usize,
+        );
+        let mut grids: Vec<&[Vec<Option<String>>]> = Vec::new();
+        let mut current_grid: Option<&[Vec<Option<String>>]> = None;
+        let mut awards = BTreeMap::<String, AwardSpec<'_>>::new();
+        let mut locked_actions = BTreeMap::<[usize; 2], String>::new();
+        let mut entry_seqs: Vec<usize> = Vec::new();
+        let mut pattern = Vec::new();
+        let mut transforms = Vec::new();
+        let mut state = Vec::new();
+        for event in round.events() {
+            match &event.payload {
+                Payload::GridRevealed { columns, .. } | Payload::CellsRevealed { columns, .. } => {
+                    grids.push(columns.as_slice());
+                    current_grid = Some(columns.as_slice());
+                    awards.clear();
+                }
+                Payload::GridTransformed(change) => {
+                    grids.push(change.after.as_slice());
+                    current_grid = Some(change.after.as_slice());
+                    transforms.push(&event.payload);
+                    for &(pos, _) in &change.locked_values {
+                        locked_actions
+                            .entry(pos)
+                            .or_insert_with(|| change.action.clone());
+                    }
+                    if change.collected.0 > 0 {
+                        awards.insert(
+                            format!("grid-{}.collection", event.sequence),
+                            (
+                                change.action.clone(),
+                                None,
+                                None,
+                                change.positions.clone(),
+                                None,
+                                grids.len(),
+                            ),
+                        );
+                    }
+                }
+                Payload::WinRulesEvaluated { candidates } => {
+                    for win in candidates.iter().filter(|win| win.accepted()) {
+                        awards.insert(
+                            win.id.clone(),
+                            (
+                                win.rule_id.clone(),
+                                win.line_id.clone(),
+                                Some(win.symbol_id.clone()),
+                                win.positions.clone(),
+                                win.ways,
+                                grids.len(),
+                            ),
+                        );
+                    }
+                }
+                Payload::FeatureEntered => {
+                    entry_seqs.push(event.sequence);
+                    locked_actions.clear();
+                    state.push((grids.len(), &event.mode_path, &event.payload));
+                }
+                Payload::FeatureExited => {
+                    entry_seqs.pop();
+                    locked_actions.clear();
+                    state.push((grids.len(), &event.mode_path, &event.payload));
+                }
+                Payload::VariableSet { .. } | Payload::RoundCompleted { .. } => {
+                    state.push((grids.len(), &event.mode_path, &event.payload));
+                }
+                Payload::AwardApplied { id, requested } => {
+                    let (rule, line, symbol, cells, ways, grid_idx) =
+                        if let Some(award) = awards.remove(id) {
+                            award
+                        } else if let Some(entry_seq) = entry_seqs.last().copied() {
+                            if let Some((rule, symbol, cells)) = parse_composed_feature_award(
+                                id,
+                                entry_seq,
+                                &locked_actions,
+                                current_grid,
+                            ) {
+                                (rule, None, symbol, cells, None, grids.len())
+                            } else {
+                                return Err(Error::InvalidTrace);
+                            }
+                        } else {
+                            return Err(Error::InvalidTrace);
+                        };
+                    pattern.push((
+                        grid_idx,
+                        rule,
+                        line,
+                        symbol,
+                        cells,
+                        ways,
+                        *requested,
+                        event.delta,
+                    ));
+                }
+                _ => {}
+            }
+        }
+        if grids.is_empty() {
+            return Err(Error::InvalidTrace);
+        }
+        let positions: Vec<_> = pattern
+            .iter()
+            .map(|(grid_idx, rule, line, symbol, cells, ways, _, _)| {
+                (grid_idx, rule, line, symbol, cells, ways)
+            })
+            .collect();
+        Ok(Outcome {
+            ordinal: index,
+            seed: self.settings.seed(index),
+            payout,
+            raw_award: round.maximum_return().map(|evidence| evidence.raw_award),
+            trace_hash: digest_hex(b"emotiona-lines-trace-v1\0", round)?,
+            grid_hash: digest_hex(b"emotiona-composed-grids-v8\0", &grids)?,
+            pattern_hash: digest_hex(b"emotiona-composed-pattern-v8\0", &positions)?,
+            experience_hash: digest_hex(
+                b"emotiona-composed-experience-v8\0",
+                &(grids, &pattern, transforms, state),
+            )?,
+        })
+    }
+}
+
+pub(super) fn parse_composed_feature_award(
+    id: &str,
+    entry_seq: usize,
+    locked_actions: &BTreeMap<[usize; 2], String>,
+    current_grid: Option<&[Vec<Option<String>>]>,
+) -> Option<(String, Option<String>, Vec<[usize; 2]>)> {
+    let rest = id.strip_prefix("feat-")?;
+    let rest = rest.strip_prefix(&entry_seq.to_string())?;
+    if rest == "-full-grid" {
+        return Some(("full-grid-bonus".to_owned(), None, Vec::new()));
+    }
+    let coords = rest.strip_prefix("-lock-")?;
+    let (col_str, row_str) = coords.split_once('-')?;
+    let col: usize = col_str.parse().ok()?;
+    let row: usize = row_str.parse().ok()?;
+    let action = locked_actions.get(&[col, row])?;
+    let symbol = current_grid
+        .and_then(|grid| grid.get(col))
+        .and_then(|column| column.get(row))
+        .and_then(|cell| cell.clone());
+    Some((action.clone(), symbol, vec![[col, row]]))
+}
+
+pub(super) fn revealed_columns(round: &GeneratedRound) -> Option<&[Vec<Option<String>>]> {
+    round
+        .events()
+        .iter()
+        .find_map(|event| match &event.payload {
+            Payload::GridRevealed { columns, .. } | Payload::CellsRevealed { columns, .. } => {
+                Some(columns.as_slice())
+            }
+            _ => None,
+        })
 }
 
 pub(super) fn revealed_grid(round: &GeneratedRound) -> Option<[[String; 3]; 5]> {

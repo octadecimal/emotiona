@@ -13,6 +13,10 @@ import {
 } from "../generation/client";
 import type { RetentionPolicy } from "../generation/client";
 import type { SavedGenerationRun } from "../generation/selection";
+import {
+  composedEvaluatorVersion,
+  composedMathTag,
+} from "../round-contract/composed";
 import { freeSpinsVersion } from "../round-contract/free-spins";
 import { gridEffectsVersion } from "../round-contract/grid-effects";
 import { independentEvaluatorVersion } from "../round-contract/independent";
@@ -99,6 +103,100 @@ const capabilitiesByEvaluator = new Map<number, readonly string[]>([
   [gridEffectsVersion, ["topology-win-rules", "grid-transformations"]],
 ]);
 
+function hasTopologyRules(winRules: unknown): boolean {
+  if (
+    typeof winRules !== "object" ||
+    winRules === null ||
+    Array.isArray(winRules)
+  )
+    return false;
+  const rules: unknown = (winRules as Record<string, unknown>).rules;
+  if (!Array.isArray(rules)) return false;
+  return rules.some(
+    (rule: unknown) =>
+      typeof rule === "object" &&
+      rule !== null &&
+      "kind" in rule &&
+      (rule.kind === "ways" ||
+        rule.kind === "pattern" ||
+        rule.kind === "cluster"),
+  );
+}
+
+export function requiredEventCapabilitiesForDefinition(
+  evaluatorVersion: number,
+  baseDefinition: readonly unknown[],
+): readonly string[] | undefined {
+  if (evaluatorVersion === composedEvaluatorVersion) {
+    if (
+      baseDefinition.length !== 8 ||
+      baseDefinition[0] !== composedMathTag ||
+      baseDefinition[1] !== composedEvaluatorVersion
+    ) {
+      return undefined;
+    }
+    const layout = baseDefinition[4];
+    const baseTuple = baseDefinition[5];
+    const featureOverrides = baseDefinition[6];
+    const features = baseDefinition[7];
+    if (
+      !Array.isArray(baseTuple) ||
+      baseTuple.length !== 7 ||
+      !Array.isArray(featureOverrides) ||
+      !Array.isArray(features)
+    ) {
+      return undefined;
+    }
+    const hasFeatures = features.length > 0;
+    const hasLockedCoins = features.some((feature) => {
+      if (typeof feature !== "object" || feature === null) return false;
+      const behavior = (feature as Record<string, unknown>).behavior;
+      return (
+        typeof behavior === "object" &&
+        behavior !== null &&
+        "kind" in behavior &&
+        behavior.kind === "reset"
+      );
+    });
+    const baseWinRules: unknown = baseTuple[5];
+    const baseGridEffects: unknown = baseTuple[6];
+    let hasTopology = layout !== null || hasTopologyRules(baseWinRules);
+    let hasGridEffects = baseGridEffects !== null;
+    for (const entry of featureOverrides) {
+      if (!Array.isArray(entry) || entry.length !== 2) return undefined;
+      const sparse: unknown = entry[1];
+      if (
+        typeof sparse !== "object" ||
+        sparse === null ||
+        Array.isArray(sparse)
+      )
+        return undefined;
+      const record = sparse as Record<string, unknown>;
+      if (record.winRules !== undefined && hasTopologyRules(record.winRules)) {
+        hasTopology = true;
+      }
+      if (record.gridEffects !== undefined && record.gridEffects !== null) {
+        hasGridEffects = true;
+      }
+    }
+    const capabilities: string[] = [];
+    if (hasFeatures) {
+      capabilities.push("feature-transitions", "scoped-variables");
+    }
+    if (hasTopology) {
+      capabilities.push("topology-win-rules");
+    }
+    if (hasGridEffects) {
+      capabilities.push("grid-transformations");
+    }
+    if (hasLockedCoins) {
+      capabilities.push("locked-coins");
+    }
+    return capabilities;
+  }
+  return capabilitiesByEvaluator.get(evaluatorVersion);
+}
+
 export function readReadiness(value: unknown) {
   const data = generationRecord(value);
   const nullableText = (value: unknown) =>
@@ -132,8 +230,14 @@ export function readReadiness(value: unknown) {
       retentionPolicy = settings.retentionPolicy;
     }
   }
+  const baseDefinition = maximumReturnPolicy
+    ? list(definition[1], 10)
+    : definition;
   const evaluatorVersion = count(data.evaluatorVersion);
-  const expected = capabilitiesByEvaluator.get(evaluatorVersion);
+  const expected = requiredEventCapabilitiesForDefinition(
+    evaluatorVersion,
+    baseDefinition,
+  );
   const delivered = data.requiredEventCapabilities;
   const blocked = {
     verified: nullableText(data.verifiedBlock),
@@ -185,7 +289,7 @@ export function readReadiness(value: unknown) {
       };
     }),
     definition,
-    baseDefinition: maximumReturnPolicy ? list(definition[1], 10) : definition,
+    baseDefinition,
     maximumReturnPolicy,
     targets,
     retentionPolicy,

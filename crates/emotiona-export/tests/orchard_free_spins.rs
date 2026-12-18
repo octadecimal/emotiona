@@ -282,7 +282,6 @@ fn orchard_free_spins_preview_verified_over_200_random_prefixes() {
     ))
     .unwrap();
     let plan = orchard_free_spins_plan();
-    let evaluator = snapshot.snapshot().evaluator_version;
 
     // 1 pinned tour prefix + 200 pseudo-random prefixes = 201 prefixes total.
     let prefixes: Vec<(usize, [u8; 24])> = std::iter::once(TOUR_SEED_PREFIX)
@@ -351,7 +350,7 @@ fn orchard_free_spins_preview_verified_over_200_random_prefixes() {
                         "prefix #{index} Free Spins-only outcome did not enter free-spins"
                     );
 
-                    let shortfalls = check_run_eligibility(Kind::Verified, evaluator, &pool)
+                    let shortfalls = check_run_eligibility(Kind::Verified, snapshot, &pool)
                         .unwrap_or_else(|error| {
                             panic!("prefix #{index} Verified eligibility failed: {error}")
                         });

@@ -42,7 +42,12 @@ async fn forced_feature_tests_require_a_session_and_a_bounded_v5_request() {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     let router = signed_in(router, &site.sign_in().await);
 
-    let (status, _) = post(router.clone(), PATH, " ".repeat(65_537)).await;
+    let (status, _) = post(
+        router.clone(),
+        PATH,
+        " ".repeat(1024 * 1024 + 64 * 1024 + 1),
+    )
+    .await;
     assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
 
     let mut value = input();

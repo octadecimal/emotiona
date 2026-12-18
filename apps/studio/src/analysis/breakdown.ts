@@ -9,6 +9,7 @@ import {
   requireGenerationOwner,
 } from "../generation/client";
 import { readDiversityComparison } from "../generation/diversity";
+import { maxComposedSteps } from "../round-contract/composed";
 import { readSeededRound } from "../round-contract/seeded";
 import {
   lessThan,
@@ -114,7 +115,7 @@ export function readBreakdown(
   const seeds = integer(wire.seeds, selectedOutcomes.size);
   if (seeds !== selectedOutcomes.size) invalidGeneration();
   const eventSequence = (value: unknown) => {
-    const sequence = integer(value, 4096);
+    const sequence = integer(value, maxComposedSteps + 1);
     if (!sequence) invalidGeneration();
     return sequence;
   };

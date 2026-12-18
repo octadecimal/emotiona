@@ -228,6 +228,23 @@ describe("playtest request serialization", () => {
         rules: { stepLimit: 4097, cap: null },
       }),
     ).toThrow(PlaytestEvidenceError);
+    // Evaluator 8 drafts accept up to 16,384 steps and reject 16,385
+    expect(
+      JSON.parse(
+        serializeNaturalPlaytestRequest({
+          ...baseNatural,
+          draft: { version: 1, evaluatorVersion: 8, id: "v8-demo" },
+          rules: { stepLimit: 16_384, cap: null },
+        }),
+      ),
+    ).toMatchObject({ rules: { stepLimit: 16_384, cap: null } });
+    expect(() =>
+      serializeNaturalPlaytestRequest({
+        ...baseNatural,
+        draft: { version: 1, evaluatorVersion: 8, id: "v8-demo" },
+        rules: { stepLimit: 16_385, cap: null },
+      }),
+    ).toThrow(PlaytestEvidenceError);
     expect(() =>
       serializeNaturalPlaytestRequest({
         ...baseNatural,

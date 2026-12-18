@@ -1,4 +1,8 @@
 import { useEffect, useRef, useState } from "react";
+import {
+  composedEvaluatorVersion,
+  maxComposedSteps,
+} from "../round-contract/composed";
 import type { FreeSpinsConfig } from "../round-contract/free-spins";
 import { RoundPlayer } from "../round-player/player";
 import { readFeatureTestPlayback, readPlayback } from "../round-player/source";
@@ -375,12 +379,18 @@ export function FeatureTest({ value }: { value: LinesDraft }) {
       const bytes = new Uint8Array(32);
       new DataView(bytes.buffer).setUint32(28, seedNumber);
       const draft = linesAuthoringJson(value);
+      const parsedDraft: unknown = JSON.parse(draft);
+      const isV8 =
+        typeof parsedDraft === "object" &&
+        parsedDraft !== null &&
+        "evaluatorVersion" in parsedDraft &&
+        parsedDraft.evaluatorVersion === composedEvaluatorVersion;
       const forcedSymbol =
         forced && gridEffects && typeof symbol === "string"
           ? `,"forcedSymbol":${JSON.stringify(symbol)}`
           : "";
       const expectedExecution = {
-        stepLimit: 4096,
+        stepLimit: isV8 ? maxComposedSteps : 4096,
         cap: value.targets.cap,
         policy: value.maximumReturnPolicy,
       };
@@ -410,7 +420,11 @@ export function FeatureTest({ value }: { value: LinesDraft }) {
           readFeatureTestPlayback(
             data,
             expectedExecution,
-            gridEffects ? "forced-grid-effects" : "forced-final-spin",
+            isV8
+              ? "forced-composed"
+              : gridEffects
+                ? "forced-grid-effects"
+                : "forced-final-spin",
           ),
         );
       } else {

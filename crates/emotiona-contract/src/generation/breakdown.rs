@@ -1,9 +1,9 @@
-use super::{Discovery, Error, Generation, Outcome};
+use super::{Discovery, Error, Generation, Outcome, discovery::parse_composed_feature_award};
 use crate::{
     Amount,
     feasibility::Share,
     lines::{MatchDisposition, trace_grid},
-    round::{Event, GeneratedRound, MAX_STEPS, Payload, RoundError, Scope, Variable},
+    round::{Event, GeneratedRound, Payload, RoundError, Scope, Variable},
     win_rules::Candidate,
 };
 use serde::Serialize;
@@ -148,7 +148,9 @@ impl InspectionBudget {
             Err(Error::Replay(RoundError::LedgerLimit)) => {
                 // A failed replay returns no event count. Charge the maximum
                 // possible ledger length and separately bound these large attempts.
-                self.events = self.events.saturating_sub(MAX_STEPS as usize + 2);
+                self.events = self
+                    .events
+                    .saturating_sub(generation.snapshot.default_step_limit() as usize + 2);
                 self.oversized_ledgers -= 1;
                 Ok(None)
             }
@@ -290,9 +292,14 @@ fn record_round(
     let mut classic = BTreeMap::new();
     let mut candidates: BTreeMap<&str, &Candidate> = BTreeMap::new();
     let mut collection = None;
-    let mut grid = [[None; 3]; 5];
+    let mut entry_seqs: Vec<usize> = Vec::new();
+    let mut counter_modes: Vec<Option<&str>> = Vec::new();
+    let mut locked_actions = BTreeMap::<[usize; 2], String>::new();
+    let mut grid: Vec<Vec<Option<String>>> = Vec::new();
     let mut grid_sequence = 0;
     let mut first_grid = None;
+    let is_classic =
+        generation.snapshot.win_rules().is_none() && generation.snapshot.composed().is_none();
     for event in round.events() {
         let reference = EventRef {
             ordinal,
@@ -302,17 +309,15 @@ fn record_round(
             Payload::GridRevealed { columns, .. } | Payload::CellsRevealed { columns, .. } => {
                 first_grid.get_or_insert(event.sequence);
                 grid_sequence = event.sequence;
-                grid = std::array::from_fn(|reel| {
-                    std::array::from_fn(|row| {
-                        columns
-                            .get(reel)
-                            .and_then(|c| c.get(row))
-                            .and_then(|cell| cell.as_deref())
-                    })
-                });
-                if generation.snapshot.win_rules().is_none() {
+                grid = columns.clone();
+                if is_classic {
                     let columns: [[&str; 3]; 5] = std::array::from_fn(|reel| {
-                        std::array::from_fn(|row| grid[reel][row].unwrap_or(""))
+                        std::array::from_fn(|row| {
+                            grid.get(reel)
+                                .and_then(|col| col.get(row))
+                                .and_then(|cell| cell.as_deref())
+                                .unwrap_or("")
+                        })
                     });
                     classic = trace_grid(&generation.snapshot.snapshot().definition, &columns)
                         .into_iter()
@@ -330,17 +335,15 @@ fn record_round(
             }
             Payload::GridTransformed(change) => {
                 grid_sequence = event.sequence;
-                grid = std::array::from_fn(|reel| {
-                    std::array::from_fn(|row| {
-                        change
-                            .after
-                            .get(reel)
-                            .and_then(|c| c.get(row))
-                            .and_then(|cell| cell.as_deref())
-                    })
-                });
+                grid = change.after.clone();
+                for &(pos, _) in &change.locked_values {
+                    locked_actions
+                        .entry(pos)
+                        .or_insert_with(|| change.action.clone());
+                }
                 candidates.clear();
-                collection = Some((format!("grid-{}.collection", event.sequence), change));
+                collection = (change.collected.0 > 0)
+                    .then(|| (format!("grid-{}.collection", event.sequence), change));
             }
             Payload::WinRulesEvaluated { candidates: wins } => {
                 candidates = wins
@@ -350,6 +353,9 @@ fn record_round(
                     .collect();
             }
             Payload::FeatureEntered => {
+                entry_seqs.push(event.sequence);
+                counter_modes.push(None);
+                locked_actions.clear();
                 let feature = features.entry(event.mode_path.clone()).or_default();
                 feature.visits_per_round = &feature.visits_per_round + weight;
                 if entries.insert(&event.mode_path) {
@@ -357,14 +363,31 @@ fn record_round(
                 }
                 example(&mut feature.entries, reference);
             }
+            Payload::FeatureExited => {
+                entry_seqs.pop();
+                counter_modes.pop();
+                locked_actions.clear();
+            }
+            Payload::VariableSet {
+                scope: Scope::Feature,
+                id,
+                value: Variable::Text(mode),
+                ..
+            } if id == "counter-mode" => {
+                if let Some(current) = counter_modes.last_mut() {
+                    *current = Some(*mode);
+                }
+            }
             Payload::VariableSet {
                 scope: Scope::Feature,
                 id,
                 previous: Some(Variable::Counter(previous)),
                 value: Variable::Counter(next),
-            } if generation.snapshot.free_spins().is_some()
-                && id == crate::free_spins::REMAINING
-                && next > previous =>
+            } if id == crate::free_spins::REMAINING
+                && next > previous
+                && (generation.snapshot.free_spins().is_some()
+                    || (generation.snapshot.composed().is_some()
+                        && counter_modes.last().copied().flatten() == Some("additive"))) =>
             {
                 let feature = features
                     .get_mut(&event.mode_path)
@@ -376,25 +399,34 @@ fn record_round(
                 let (rule, line, symbol, positions) = if let Some(win) = candidates.get(id.as_str())
                 {
                     (
-                        Some(win.rule_id.as_str()),
-                        win.line_id.as_deref(),
-                        Some(win.symbol_id.as_str()),
-                        win.positions.as_slice(),
+                        Some(win.rule_id.clone()),
+                        win.line_id.clone(),
+                        Some(win.symbol_id.clone()),
+                        win.positions.clone(),
                     )
                 } else if let Some(win) = classic.get(id.as_str()) {
                     (
                         None,
-                        Some(id.as_str()),
-                        Some(win.symbol_id),
-                        win.positions.as_slice(),
+                        Some(id.clone()),
+                        Some(win.symbol_id.to_owned()),
+                        win.positions.clone(),
                     )
                 } else if let Some((_, change)) = collection.as_ref().filter(|(key, _)| key == id) {
                     (
-                        Some(change.action.as_str()),
+                        Some(change.action.clone()),
                         None,
                         None,
-                        change.positions.as_slice(),
+                        change.positions.clone(),
                     )
+                } else if let Some(entry_seq) = entry_seqs.last().copied()
+                    && let Some((rule, symbol, positions)) = parse_composed_feature_award(
+                        id,
+                        entry_seq,
+                        &locked_actions,
+                        Some(grid.as_slice()),
+                    )
+                {
+                    (Some(rule), None, symbol, positions)
                 } else {
                     return Err(Error::InvalidTrace);
                 };
@@ -402,8 +434,11 @@ fn record_round(
                     .iter()
                     .copied()
                     .filter(|&[column, row]| {
-                        symbol.is_some_and(|symbol| {
-                            grid[column][row].is_some_and(|cell| cell != symbol)
+                        symbol.as_deref().is_some_and(|symbol| {
+                            grid.get(column)
+                                .and_then(|col| col.get(row))
+                                .and_then(|cell| cell.as_deref())
+                                .is_some_and(|cell| cell != symbol)
                         })
                     })
                     .collect();
@@ -411,12 +446,12 @@ fn record_round(
                     event,
                     award: Award {
                         mode: event.mode_path.clone(),
-                        rule: rule.map(str::to_owned),
-                        line: line.map(str::to_owned),
-                        symbol: symbol.map(str::to_owned),
+                        rule,
+                        line,
+                        symbol,
                     },
                     requested: *requested,
-                    positions: positions.to_vec(),
+                    positions,
                     grid_sequence,
                     substitutes,
                 });
@@ -568,10 +603,314 @@ mod tests {
             oversized_ledgers: 1,
         };
         assert!(budget.replay(&run, first).unwrap().is_none());
-        assert_eq!(budget.events, MAX_EVENTS - MAX_STEPS as usize - 2);
+        assert_eq!(
+            budget.events,
+            MAX_EVENTS - crate::round::MAX_STEPS as usize - 2
+        );
         // Even a replay that fits the ledger limit cannot start once the
         // budget for failed attempts is exhausted.
         budget.ledger_bytes = MAX_LEDGER_BYTES;
         assert!(budget.replay(&run, second).unwrap().is_none());
+    }
+
+    #[test]
+    fn v8_discovery_and_breakdown_classify_cascading_free_spins_collect_ways_and_hold_spin() {
+        use serde_json::json;
+
+        // 1. Cascading Free Spins (with collapsed Ways, immediate collect, overridden feature paytable, and retriggers)
+        let fs_draft = json!({
+            "version": 1,
+            "evaluatorVersion": 8,
+            "streamVersion": 1,
+            "id": "v8-fs-breakdown",
+            "modeId": "base",
+            "dimensions": { "reels": 5, "rows": 3 },
+            "modes": [
+                {
+                    "id": "base",
+                    "symbols": ["A", "B", "C", "S"],
+                    "independentWeights": [["A", 30], ["B", 30], ["C", 15], ["S", 25]],
+                    "lines": [{ "id": "mid", "rows": [1, 1, 1, 1, 1] }],
+                    "awards": [
+                        { "symbolId": "A", "count": 3, "amount": ["1"], "quantize": "exact" },
+                        { "symbolId": "B", "count": 3, "amount": ["1"], "quantize": "exact" }
+                    ],
+                    "winRules": {
+                        "between": "sum",
+                        "stack": "highest",
+                        "wilds": [],
+                        "multipliers": [],
+                        "rules": [{
+                            "id": "ways",
+                            "kind": "ways",
+                            "direction": "left-to-right",
+                            "minimum": 3,
+                            "priority": 10,
+                            "exclusive": false,
+                            "overlap": true,
+                            "within": "sum",
+                            "symbols": ["A", "B"],
+                            "awards": [{ "count": 3, "amount": "1000000" }]
+                        }]
+                    },
+                    "gridEffects": {
+                        "repeat": "cascade",
+                        "limit": 2,
+                        "refill": [["A", 50], ["B", 50]],
+                        "actions": [{
+                            "id": "coin-collect",
+                            "kind": "collect",
+                            "select": { "kind": "symbol", "id": "C" },
+                            "values": [["500000", 1]]
+                        }]
+                    }
+                },
+                {
+                    "id": "free-spins",
+                    "parent": "base",
+                    "independentWeights": [["A", 40], ["B", 20], ["S", 40]],
+                    "gridEffects": {
+                        "repeat": "cascade",
+                        "limit": 2,
+                        "refill": [["A", 60], ["B", 40]],
+                        "actions": []
+                    }
+                }
+            ],
+            "features": [{
+                "modeId": "free-spins",
+                "priority": 10,
+                "trigger": {
+                    "symbolId": "S",
+                    "from": ["base"],
+                    "entryThreshold": 3,
+                    "timing": "initial"
+                },
+                "behavior": {
+                    "kind": "additive",
+                    "initialSpins": 2,
+                    "retriggerThreshold": 3,
+                    "retriggerSpins": 1,
+                    "multiplier": {
+                        "initial": 2,
+                        "increment": 1,
+                        "stepOn": "cascade",
+                        "resetPerSpin": true,
+                        "multiplyCoins": false
+                    }
+                }
+            }]
+        });
+        let fs_snapshot = resolve_lines(&fs_draft.to_string()).unwrap();
+        let fs_settings = Settings {
+            seed_prefix: [1; 24],
+            seed_budget: 64,
+            evidence_seeds: 32,
+            enumeration_limit: 100,
+            max_retained: 64,
+            retention_policy: Default::default(),
+        };
+        // Find observed payouts across 32 seeds so plan is guaranteed feasible.
+        let mut fs_payouts = BTreeSet::new();
+        for i in 0..32 {
+            let round = crate::round::play_resolved_round(
+                &fs_snapshot,
+                fs_settings.seed(i),
+                fs_snapshot.default_rules(Some(Amount(200_000_000))),
+            )
+            .unwrap();
+            if let Some(p) = round.allocation_payout() {
+                fs_payouts.insert(p);
+            }
+        }
+        let exact_count = fs_payouts.len() as u64;
+        let fs_plan = PlanInput {
+            cap: Amount(200_000_000),
+            hit_rate: None,
+            rtp: None,
+            exacts: fs_payouts
+                .iter()
+                .map(|&payout| ExactTarget {
+                    payout,
+                    probability: share(1, exact_count),
+                    minima: DiversityMinima::default(),
+                })
+                .collect(),
+            ranges: vec![],
+        };
+        let fs_run = Generation::prepare(&fs_snapshot, &fs_plan, fs_settings).unwrap();
+        let mut fs_disc = fs_run.start();
+        fs_run.scan(&mut fs_disc, 0..64).unwrap();
+        assert!(fs_disc.outcomes().len() > 0);
+        let fs_breakdown = fs_run.breakdown(&fs_disc, None).unwrap();
+        assert_eq!(fs_breakdown.unexamined, share(0, 1));
+        assert!(
+            fs_breakdown
+                .awards
+                .iter()
+                .any(|(award, _)| award.rule.as_deref() == Some("coin-collect")),
+            "expected immediate collect attribution in breakdown"
+        );
+        assert!(
+            fs_breakdown
+                .awards
+                .iter()
+                .any(|(award, _)| award.rule.as_deref() == Some("ways")),
+            "expected collapsed Ways attribution in breakdown"
+        );
+        let fs_feature = fs_breakdown
+            .features
+            .iter()
+            .find(|(path, _)| path == &["base", "free-spins"])
+            .map(|(_, feature)| feature)
+            .expect("expected free-spins feature stats");
+        assert!(fs_feature.retriggers_per_round > share(0, 1));
+
+        // 2. Hold & Spin (6x4 non-5x3 grid, carryTriggerHolds, fullGridBonus, deferred lock coins, Reset counter)
+        let hs_draft = json!({
+            "version": 1,
+            "evaluatorVersion": 8,
+            "streamVersion": 1,
+            "id": "v8-hs-breakdown",
+            "modeId": "base",
+            "dimensions": { "reels": 4, "rows": 2 },
+            "modes": [
+                {
+                    "id": "base",
+                    "symbols": ["A", "COIN"],
+                    "independentWeights": [["A", 2], ["COIN", 3]],
+                    "lines": [{ "id": "top", "rows": [0, 0, 0, 0] }],
+                    "awards": [
+                        { "symbolId": "A", "count": 3, "amount": ["1"], "quantize": "exact" }
+                    ],
+                    "winRules": {
+                        "between": "sum",
+                        "stack": "highest",
+                        "wilds": [],
+                        "multipliers": [],
+                        "rules": [{
+                            "id": "paylines",
+                            "kind": "line",
+                            "direction": "left-to-right",
+                            "minimum": 3,
+                            "priority": 10,
+                            "exclusive": false,
+                            "overlap": true,
+                            "within": "highest-per-path",
+                            "symbols": ["A"],
+                            "awards": []
+                        }]
+                    }
+                },
+                {
+                    "id": "hold-spin",
+                    "parent": "base",
+                    "independentWeights": [["A", 3], ["COIN", 7]],
+                    "gridEffects": {
+                        "repeat": "none",
+                        "limit": 0,
+                        "actions": [{
+                            "id": "lock-coins",
+                            "kind": "lock",
+                            "scope": "feature",
+                            "select": { "kind": "symbol", "id": "COIN" },
+                            "values": [["2000000", 1]]
+                        }]
+                    }
+                }
+            ],
+            "features": [{
+                "modeId": "hold-spin",
+                "priority": 10,
+                "trigger": {
+                    "symbolId": "COIN",
+                    "from": ["base"],
+                    "entryThreshold": 3,
+                    "timing": "initial"
+                },
+                "behavior": {
+                    "kind": "reset",
+                    "initialSpins": 3,
+                    "carryTriggerHolds": true,
+                    "fullGridBonus": "10000000",
+                    "multiplier": {
+                        "initial": 1,
+                        "increment": 0,
+                        "stepOn": "spin",
+                        "resetPerSpin": false,
+                        "multiplyCoins": false
+                    }
+                }
+            }]
+        });
+        let hs_snapshot = resolve_lines(&hs_draft.to_string()).unwrap();
+        let hs_settings = Settings {
+            seed_prefix: [2; 24],
+            seed_budget: 64,
+            evidence_seeds: 32,
+            enumeration_limit: 100,
+            max_retained: 64,
+            retention_policy: Default::default(),
+        };
+        let mut hs_payouts = BTreeSet::new();
+        for i in 0..32 {
+            let round = crate::round::play_resolved_round(
+                &hs_snapshot,
+                hs_settings.seed(i),
+                hs_snapshot.default_rules(Some(Amount(200_000_000))),
+            )
+            .unwrap();
+            if let Some(p) = round.allocation_payout() {
+                hs_payouts.insert(p);
+            }
+        }
+        let hs_count = hs_payouts.len() as u64;
+        let hs_plan = PlanInput {
+            cap: Amount(200_000_000),
+            hit_rate: None,
+            rtp: None,
+            exacts: hs_payouts
+                .iter()
+                .map(|&payout| ExactTarget {
+                    payout,
+                    probability: share(1, hs_count),
+                    minima: DiversityMinima::default(),
+                })
+                .collect(),
+            ranges: vec![],
+        };
+        let hs_run = Generation::prepare(&hs_snapshot, &hs_plan, hs_settings).unwrap();
+        let mut hs_disc = hs_run.start();
+        hs_run.scan(&mut hs_disc, 0..64).unwrap();
+        let hs_breakdown = hs_run.breakdown(&hs_disc, None).unwrap();
+        assert_eq!(hs_breakdown.unexamined, share(0, 1));
+        assert!(
+            hs_breakdown
+                .awards
+                .iter()
+                .any(|(award, _)| award.rule.as_deref() == Some("full-grid-bonus")),
+            "expected fullGridBonus attribution in Hold & Spin breakdown"
+        );
+        assert!(
+            hs_breakdown
+                .awards
+                .iter()
+                .any(|(award, _)| award.rule.as_deref() == Some("lock-coins")
+                    || award.rule.as_deref() == Some("carry-lock")),
+            "expected deferred lock coin attribution in Hold & Spin breakdown"
+        );
+        let hs_feature = hs_breakdown
+            .features
+            .iter()
+            .find(|(path, _)| path == &["base", "hold-spin"])
+            .map(|(_, feature)| feature)
+            .expect("expected hold-spin feature stats");
+        assert!(hs_feature.entry_probability > share(0, 1));
+        assert_eq!(
+            hs_feature.retriggers_per_round,
+            share(0, 1),
+            "Hold & Spin counter resets must NOT be counted as Free Spins retriggers"
+        );
+        assert!(hs_feature.retriggers.is_empty());
     }
 }

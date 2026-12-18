@@ -7,6 +7,7 @@ import {
   requireGenerationOwner,
 } from "../generation/client";
 import type { SavedGenerationRun } from "../generation/selection";
+import { maxComposedSteps } from "../round-contract/composed";
 import {
   readRoundMaximumReturn,
   roundAward,
@@ -87,7 +88,7 @@ export function readSampleDraw(
       ? roundAward(row.payout)
       : amount(row.payout);
   const featureEntries = row.featureEntries;
-  if (!isCount(featureEntries, 4096)) invalidGeneration();
+  if (!isCount(featureEntries, maxComposedSteps)) invalidGeneration();
   const maximumReturn = readRoundMaximumReturn(row.maximumReturn);
   if (!policy) {
     if (payout > cap) invalidGeneration();

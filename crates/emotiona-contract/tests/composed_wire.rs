@@ -3,7 +3,7 @@ use emotiona_contract::{
     composed::{
         COMPOSED_MATH_TAG, EVALUATOR_VERSION as COMPOSED_VERSION, GridDimensions, MAX_STEPS_V8,
     },
-    feasibility::{SupportError, inspect_support},
+    feasibility::{NaturalSupport, inspect_support},
     lines::{EnumerationError, enumerate_round_awards, evaluate_scenario},
     resolution::{read_canonical_lines, resolve_lines},
     win_rules::{Candidate, total},
@@ -621,12 +621,9 @@ fn v8_validation_rejects_invalid_dimensions_rules_and_features() {
         enumerate_round_awards(&r_base, None, 1_000_000).err(),
         Some(EnumerationError::UnsupportedEvaluator)
     );
-    assert_eq!(
-        inspect_support(&r_base, Amount(10_000_000), 1_000_000, &[], 0).err(),
-        Some(SupportError::Enumeration(
-            EnumerationError::UnsupportedEvaluator
-        ))
-    );
+    let support = inspect_support(&r_base, Amount(10_000_000), 1_000_000, &[], 0).unwrap();
+    assert_eq!(support.natural(), &NaturalSupport::Seeded);
+    assert_eq!(support.identity().rules().step_limit, MAX_STEPS_V8);
     assert!(evaluate_scenario(&r_base, [["a"; 3]; 5]).is_err());
 }
 

@@ -174,13 +174,15 @@ pub(super) async fn natural(
 
 fn distribution(snapshot: &ResolvedSnapshot, cap: Amount, limit: u64) -> Result<Distribution> {
     let evaluator_version = snapshot.snapshot().evaluator_version;
-    if !matches!(
-        evaluator_version,
-        LINES_EVALUATOR_VERSION
-            | independent::EVALUATOR_VERSION
-            | win_rules::EVALUATOR_VERSION
-            | win_rules::TOPOLOGY_EVALUATOR_VERSION
-    ) {
+    if snapshot.is_multi_spin()
+        || !matches!(
+            evaluator_version,
+            LINES_EVALUATOR_VERSION
+                | independent::EVALUATOR_VERSION
+                | win_rules::EVALUATOR_VERSION
+                | win_rules::TOPOLOGY_EVALUATOR_VERSION
+        )
+    {
         return Ok(Distribution::Unsupported { evaluator_version });
     }
     let policy = snapshot.maximum_return_policy();

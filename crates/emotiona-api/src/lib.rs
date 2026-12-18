@@ -51,6 +51,7 @@ pub use auth::{AccountSummary, Auth, AuthError, Clock, Role};
 use site::Site;
 
 const MAX_REQUEST_BYTES: usize = 64 * 1024;
+const MAX_V8_REQUEST_BYTES: usize = 1024 * 1024 + 64 * 1024;
 const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 const MAX_SYMBOL_FILE_BYTES: usize = 16 * 1024 * 1024;
 /// Seconds a client should wait before resending a request that got `service_busy`.
@@ -690,6 +691,8 @@ async fn handle_with_limit(
                     "request_too_large",
                     if request_limit == MAX_REQUEST_BYTES {
                         "Send only the run inputs in a body of at most 64 KiB."
+                    } else if request_limit == MAX_V8_REQUEST_BYTES {
+                        "Send the game draft and request inputs in a body of at most 1 MiB + 64 KiB."
                     } else if request_limit == MAX_SYMBOL_FILE_BYTES {
                         "Open an Emotiona symbol JSON file of at most 16 MiB."
                     } else {

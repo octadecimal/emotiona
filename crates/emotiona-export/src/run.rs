@@ -19,7 +19,10 @@ use sha2::{Digest, Sha256};
 
 use crate::{
     archive, invalid, listed_entry, require,
-    wire::{FILES, File, FileEvidence, MAX_RECORD, Record, canonical_json, next_record, valid_id},
+    wire::{
+        DEFINITION_V8, FILES, File, FileEvidence, MAX_RECORD, MAX_RECORD_V8, Record,
+        canonical_json, next_record_with_limit, valid_id,
+    },
 };
 
 pub use capabilities::{EventCapability, required_event_capabilities};
@@ -279,8 +282,10 @@ pub fn encode_run_package_with_supplements(
         snapshot.math_hash() == run.allocation().identity().math_hash(),
         "definition identity disagrees with the frozen run",
     )?;
-    let evaluator = snapshot.snapshot().evaluator_version;
-    let event_capabilities = required_event_capabilities(evaluator)?;
+    let event_capabilities = required_event_capabilities(snapshot)?;
+    let is_v8 = snapshot.composed().is_some();
+    let max_record = if is_v8 { MAX_RECORD_V8 } else { MAX_RECORD };
+    let definition_file = if is_v8 { &DEFINITION_V8 } else { &FILES[0] };
     let pool = run.build_pool(discovery).map_err(engine)?;
     let seed_shortfalls = verify_minima(kind, &pool)?;
     let checkpoint = discovery.checkpoint().map_err(engine)?;
@@ -293,7 +298,12 @@ pub fn encode_run_package_with_supplements(
     };
     let definition = [snapshot.canonical_math(), b"\n"].concat();
     let targets = encode(&targets)?;
-    check_size(definition.len(), FILES[0].limit as usize)?;
+    let definition_limit = if is_v8 {
+        DEFINITION_V8.limit as usize
+    } else {
+        256 * 1024 + 1
+    };
+    check_size(definition.len(), definition_limit)?;
     check_size(targets.len(), FILES[1].limit as usize)?;
     let fixed = definition.len() + targets.len();
     let mut rows = Vec::new();
@@ -301,10 +311,10 @@ pub fn encode_run_package_with_supplements(
     let mut event_count = 0;
     for (row, outcome) in expected_rows(&pool) {
         let round = run.replay(outcome).map_err(engine)?;
-        capabilities::check_events(event_capabilities, round.events())?;
+        capabilities::check_events(&event_capabilities, round.events())?;
         event_count += round.events().len() as u32;
-        append_record(&mut rows, &row, FILES[2].limit)?;
-        append_record(&mut events, &round, FILES[3].limit)?;
+        append_record(&mut rows, &row, FILES[2].limit, max_record)?;
+        append_record(&mut events, &round, FILES[3].limit, max_record)?;
         check_size(fixed + rows.len() + events.len(), max_bytes)?;
     }
     let odds = Odds {
@@ -314,8 +324,9 @@ pub fn encode_run_package_with_supplements(
         round_count: discovery.outcomes().len() as u32,
         event_count,
     };
-    let mut bodies: Vec<_> = FILES
-        .iter()
+    let core_files = [definition_file, &FILES[1], &FILES[2], &FILES[3]];
+    let mut bodies: Vec<_> = core_files
+        .into_iter()
         .zip([definition, targets, rows, events])
         .collect();
     if supplements.math_report {
@@ -344,8 +355,7 @@ pub fn encode_run_package_with_supplements(
             !event_capabilities.is_empty(),
             run.settings().retention_policy,
         ),
-        required_event_capabilities: (!event_capabilities.is_empty())
-            .then(|| event_capabilities.to_vec()),
+        required_event_capabilities: (!event_capabilities.is_empty()).then_some(event_capabilities),
         maximum_return,
         kind,
         origin,
@@ -389,10 +399,10 @@ fn replay_evidence(odds: &Odds, checkpoint: &[u8], ledger_hash: &str) -> io::Res
 
 pub fn check_run_eligibility(
     kind: Kind,
-    evaluator: u32,
+    snapshot: &ResolvedSnapshot,
     pool: &Pool,
 ) -> io::Result<Vec<SeedShortfall>> {
-    required_event_capabilities(evaluator)?;
+    required_event_capabilities(snapshot)?;
     verify_minima(kind, pool)
 }
 
@@ -462,7 +472,7 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
         )?;
     }
 
-    let mut entry = listed_entry(&mut archive, &FILES[0], &manifest.files[0])?;
+    let mut entry = listed_entry(&mut archive, &DEFINITION_V8, &manifest.files[0])?;
     let mut math = Vec::new();
     entry.read_to_end(&mut math)?;
     entry.finish(Some(&manifest.files[0].sha256))?;
@@ -471,13 +481,19 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
             .ok_or_else(|| invalid("missing definition terminator"))?,
     )
     .map_err(invalid)?;
-    let event_capabilities = required_event_capabilities(snapshot.snapshot().evaluator_version)?;
+    let max_record = if snapshot.composed().is_some() {
+        MAX_RECORD_V8
+    } else {
+        MAX_RECORD
+    };
+    let event_capabilities = required_event_capabilities(&snapshot)?;
     require(
         if event_capabilities.is_empty() {
             manifest.version != FEATURE_VERSION && manifest.required_event_capabilities.is_none()
         } else {
             matches!(manifest.version, FEATURE_VERSION | PER_BUCKET_VERSION)
-                && manifest.required_event_capabilities.as_deref() == Some(event_capabilities)
+                && manifest.required_event_capabilities.as_deref()
+                    == Some(event_capabilities.as_slice())
         },
         "archive version or required event capabilities disagree with the definition",
     )?;
@@ -580,7 +596,7 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
     let mut pool = Vec::with_capacity(expected.len());
     let mut payout_weights = BTreeMap::<Amount, Share>::new();
     for (row, _) in &expected {
-        let delivered: RunPoolRound = required_record(&mut reader, &mut buffer)?;
+        let delivered: RunPoolRound = required_record(&mut reader, &mut buffer, max_record)?;
         require(
             &delivered == row,
             "pool row differs from frozen allocation and seed",
@@ -599,9 +615,9 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
     let mut round = None;
     let mut event_count = 0;
     for (row, outcome) in expected {
-        let delivered: Value = required_record(&mut reader, &mut buffer)?;
+        let delivered: Value = required_record(&mut reader, &mut buffer, max_record)?;
         let replay = run.replay(outcome).map_err(engine)?;
-        capabilities::check_events(event_capabilities, replay.events())?;
+        capabilities::check_events(&event_capabilities, replay.events())?;
         require(
             encode(&replay)? == buffer,
             "delivered events differ from deterministic replay",
@@ -659,7 +675,7 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
     archive::finish(archive)?;
     Ok(RunPackage {
         version: manifest.version,
-        required_event_capabilities: event_capabilities.to_vec(),
+        required_event_capabilities: event_capabilities,
         kind: manifest.kind,
         origin: manifest.origin,
         math_hash: manifest.math_hash,
@@ -760,9 +776,14 @@ fn encode(value: &impl Serialize) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
-fn append_record(output: &mut Vec<u8>, value: &impl Serialize, limit: u64) -> io::Result<()> {
+fn append_record(
+    output: &mut Vec<u8>,
+    value: &impl Serialize,
+    limit: u64,
+    max_record: usize,
+) -> io::Result<()> {
     let bytes = encode(value)?;
-    check_size(bytes.len(), MAX_RECORD)?;
+    check_size(bytes.len(), max_record)?;
     check_size(output.len() + bytes.len(), limit as usize)?;
     output.extend(bytes);
     Ok(())
@@ -779,8 +800,10 @@ fn typed_entry<T: Record + Serialize>(entry: &mut archive::Entry<'_>) -> io::Res
 fn required_record<T: Record + Serialize>(
     reader: &mut impl io::BufRead,
     buffer: &mut Vec<u8>,
+    max_record: usize,
 ) -> io::Result<T> {
-    let record = next_record(reader, buffer)?.ok_or_else(|| invalid("missing archive record"))?;
+    let record = next_record_with_limit(reader, buffer, max_record)?
+        .ok_or_else(|| invalid("missing archive record"))?;
     require(encode(&record)? == *buffer, "noncanonical typed record")?;
     Ok(record)
 }

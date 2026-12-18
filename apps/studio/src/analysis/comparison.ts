@@ -1,4 +1,8 @@
 import {
+  composedEvaluatorVersion,
+  composedMathTag,
+} from "../round-contract/composed";
+import {
   digestPattern,
   generationRecord,
   invalidGeneration,
@@ -52,8 +56,111 @@ function wrappedExecution(input: unknown) {
   return base ? { base, winRules: null } : null;
 }
 
+function composedReelModel(source: unknown) {
+  if (Array.isArray(source) && source.length > 0) return "Cyclic strips";
+  if (
+    source !== null &&
+    typeof source === "object" &&
+    "independentWeights" in source &&
+    Array.isArray(source.independentWeights)
+  )
+    return "Independent cells";
+  return null;
+}
+
+function composedExecution(input: unknown) {
+  if (!Array.isArray(input) || input.length !== 8) return null;
+  const [
+    tag,
+    evaluator,
+    stream,
+    dimensions,
+    ,
+    baseTuple,
+    featureOverrides,
+    features,
+  ] = input as unknown[];
+  if (
+    tag !== composedMathTag ||
+    evaluator !== composedEvaluatorVersion ||
+    !positiveVersion(stream) ||
+    typeof dimensions !== "object" ||
+    dimensions === null ||
+    !Array.isArray(baseTuple) ||
+    baseTuple.length !== 7 ||
+    !Array.isArray(featureOverrides) ||
+    !Array.isArray(features)
+  )
+    return null;
+  const dims = dimensions as Record<string, unknown>;
+  if (!positiveVersion(dims.reels) || !positiveVersion(dims.rows)) return null;
+  const [mode, , source] = baseTuple as unknown[];
+  const reelModel = composedReelModel(source);
+  if (typeof mode !== "string" || !reelModel) return null;
+  const overrideModels = new Map<string, string>();
+  for (const entry of featureOverrides) {
+    if (!Array.isArray(entry) || entry.length !== 2) return null;
+    const [overrideMode, sparse] = entry as unknown[];
+    if (
+      typeof overrideMode !== "string" ||
+      typeof sparse !== "object" ||
+      sparse === null ||
+      Array.isArray(sparse)
+    )
+      return null;
+    const record = sparse as Record<string, unknown>;
+    if (record.source !== undefined) {
+      const overrideModel = composedReelModel(record.source);
+      if (!overrideModel) return null;
+      overrideModels.set(overrideMode, overrideModel);
+    }
+  }
+  const featureModes: {
+    modeId: string;
+    kind: string;
+    reelModel: string;
+  }[] = [];
+  for (const feature of features) {
+    if (typeof feature !== "object" || feature === null) return null;
+    const record = feature as Record<string, unknown>;
+    const behavior = record.behavior;
+    if (
+      typeof record.modeId !== "string" ||
+      typeof behavior !== "object" ||
+      behavior === null ||
+      !("kind" in behavior) ||
+      typeof behavior.kind !== "string"
+    )
+      return null;
+    featureModes.push({
+      modeId: record.modeId,
+      kind: behavior.kind,
+      reelModel: overrideModels.get(record.modeId) ?? reelModel,
+    });
+  }
+  return {
+    base: {
+      snapshot: 1,
+      definition: 1,
+      evaluator,
+      stream,
+      mode,
+      reelModel,
+    },
+    winRules: evaluator,
+    freeSpins: null,
+    composed: {
+      dimensions: { reels: dims.reels, rows: dims.rows },
+      features: featureModes,
+    },
+  };
+}
+
 function execution(input: unknown) {
   const entries: unknown[] = Array.isArray(input) ? input : [];
+  if (entries[0] === composedMathTag) {
+    return composedExecution(input);
+  }
   if (entries[0] === "emotiona-free-spins-math") {
     const [, version, math, featureMath] = entries;
     const base = wrappedExecution(math);
@@ -63,6 +170,13 @@ function execution(input: unknown) {
       base?.winRules &&
       feature
       ? { ...base, freeSpins: { version, math: feature } }
+      : null;
+  }
+  if (entries[0] === "emotiona-grid-effects-math") {
+    const [, version, math] = entries;
+    const base = wrappedExecution(math);
+    return entries.length === 4 && positiveVersion(version) && base
+      ? { ...base, freeSpins: null, gridEffects: version }
       : null;
   }
   const base = wrappedExecution(input);

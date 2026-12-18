@@ -90,17 +90,24 @@ pub(super) struct Sweep {
 
 impl Sweep {
     fn validate(&self, snapshot: &ResolvedSnapshot) -> Result<()> {
+        let max_count = snapshot
+            .composed()
+            .map_or(5_u8, |composed| composed.dimensions.reels as u8);
+        let awards = snapshot.composed().map_or(
+            snapshot.snapshot().definition.awards.as_slice(),
+            |composed| composed.base.awards.as_slice(),
+        );
         if !valid_id(&self.study_id)
             || self.source_math_hash.len() != 64
             || !self
                 .source_math_hash
                 .bytes()
                 .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-            || !(1..=5).contains(&self.match_count)
+            || !(1..=max_count).contains(&self.match_count)
             || self.point > 2
             || self.award_units.0 == 0
             || (self.point == 1 && self.source_math_hash != snapshot.math_hash())
-            || !snapshot.snapshot().definition.awards.iter().any(|award| {
+            || !awards.iter().any(|award| {
                 award.symbol_id == self.symbol_id
                     && award.count == self.match_count as usize
                     && award.amount == self.award_units
@@ -245,7 +252,7 @@ impl VerifiedProgress {
             .build_pool(&self.discovery)
             .map_err(|_| Error::Corrupt)?;
         let evaluator = self.snapshot.snapshot().evaluator_version;
-        let check = |kind| emotiona_export::check_run_eligibility(kind, evaluator, &pool);
+        let check = |kind| emotiona_export::check_run_eligibility(kind, &self.snapshot, &pool);
         let verified = check(emotiona_export::Kind::Verified);
         let development = check(emotiona_export::Kind::Development);
         let message = |result: &std::io::Result<_>| result.as_ref().err().map(ToString::to_string);
@@ -286,7 +293,7 @@ impl VerifiedProgress {
             "runHash": run.run_hash(),
             "distributionHash": run.distribution_hash().map_err(|_| Error::Corrupt)?,
             "evaluatorVersion": evaluator,
-            "requiredEventCapabilities": emotiona_export::required_event_capabilities(evaluator).ok(),
+            "requiredEventCapabilities": emotiona_export::required_event_capabilities(&self.snapshot).ok(),
             "streamVersion": self.snapshot.stream_version(),
             "roundCount": self.discovery.outcomes().len(),
             "maximum": self.discovery.outcomes().map(|outcome| outcome.payout).max(),
