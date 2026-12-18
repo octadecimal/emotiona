@@ -17,7 +17,7 @@ use std::{
 };
 
 const DATABASE_FILE: &str = "accounts.sqlite3";
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 4;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_PASSWORD_BYTES: usize = 1024;
 const SALT_BYTES: usize = 16;
@@ -60,6 +60,12 @@ CREATE TABLE account_logins (
     client TEXT NOT NULL
 );
 CREATE INDEX account_logins_account ON account_logins(account_id, logged_in_at DESC, id DESC);
+";
+
+/// Migration 4. Tracks the last client address on each live session so resumed
+/// visits after an idle gap or from a new IP can be recorded.
+const SCHEMA_4: &str = "
+ALTER TABLE sessions ADD COLUMN client TEXT NOT NULL DEFAULT '';
 ";
 
 impl Auth {
@@ -369,6 +375,9 @@ fn migrate(connection: &mut Connection) -> Result<(), AuthError> {
     if version < 3 {
         transaction.execute_batch(SCHEMA_3)?;
     }
+    if version < 4 {
+        transaction.execute_batch(SCHEMA_4)?;
+    }
     if version < SCHEMA_VERSION {
         transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     }
@@ -412,7 +421,7 @@ mod tests {
     #[test]
     fn creates_schema_and_reopens() {
         let (dir, auth) = auth();
-        assert_eq!(user_version(dir.path()), 3);
+        assert_eq!(user_version(dir.path()), 4);
         let tables: Vec<String> = {
             let connection = raw(dir.path());
             let mut statement = connection
@@ -431,7 +440,7 @@ mod tests {
         auth.create_member("alice", "secret").unwrap();
         drop(auth);
         let reopened = Auth::open(dir.path()).unwrap();
-        assert_eq!(user_version(dir.path()), 3);
+        assert_eq!(user_version(dir.path()), 4);
         assert_eq!(
             reopened.create_member("alice", "secret"),
             Err(AuthError::UsernameTaken)
@@ -442,12 +451,12 @@ mod tests {
     fn refuses_newer_database_version() {
         let dir = tempfile::tempdir().unwrap();
         raw(dir.path())
-            .execute_batch("PRAGMA user_version = 4")
+            .execute_batch("PRAGMA user_version = 5")
             .unwrap();
         assert_eq!(
             Auth::open(dir.path()).err(),
             Some(AuthError::Storage(
-                "database version 4 is newer than this release".into()
+                "database version 5 is newer than this release".into()
             ))
         );
     }
@@ -488,6 +497,74 @@ mod tests {
             })
             .collect();
         assert_eq!(summary.recent_logins, expected);
+    }
+
+    #[test]
+    fn records_resumed_visits_and_ip_changes_as_sessions() {
+        let now = Arc::new(AtomicU64::new(1_700_000_000));
+        let now_clock = Arc::clone(&now);
+        let dir = tempfile::tempdir().unwrap();
+        let auth = Auth::open(dir.path())
+            .unwrap()
+            .with_clock(Clock::new(move || {
+                SystemTime::UNIX_EPOCH + Duration::from_secs(now_clock.load(Ordering::Relaxed))
+            }));
+        auth.create_member("alice", "secret").unwrap();
+
+        let session = auth.sign_in("alice", "secret", "10.0.0.1").unwrap();
+        assert_eq!(
+            auth.account("alice").unwrap().recent_logins,
+            vec![LoginRecord {
+                logged_in_at: 1_700_000_000,
+                client: "10.0.0.1".into(),
+            }]
+        );
+
+        // Activity within 30 minutes from the same IP updates last_seen_at without adding a log entry.
+        now.store(1_700_000_000 + 120, Ordering::Relaxed);
+        assert!(
+            auth.authenticate_from(&session.token, "10.0.0.1")
+                .unwrap()
+                .is_some()
+        );
+        assert_eq!(auth.account("alice").unwrap().recent_logins.len(), 1);
+
+        // Passive poll after 30+ minutes does not record a resumed session.
+        now.store(1_700_000_000 + 2_000, Ordering::Relaxed);
+        assert!(auth.authenticate_passive(&session.token).unwrap().is_some());
+        assert_eq!(auth.account("alice").unwrap().recent_logins.len(), 1);
+
+        // Active request after 30+ minutes idle records a resumed session.
+        assert!(
+            auth.authenticate_from(&session.token, "10.0.0.1")
+                .unwrap()
+                .is_some()
+        );
+        // Active request shortly after from a different IP also records a session.
+        now.store(1_700_000_000 + 2_010, Ordering::Relaxed);
+        assert!(
+            auth.authenticate_from(&session.token, "10.0.0.2")
+                .unwrap()
+                .is_some()
+        );
+
+        assert_eq!(
+            auth.account("alice").unwrap().recent_logins,
+            vec![
+                LoginRecord {
+                    logged_in_at: 1_700_002_010,
+                    client: "10.0.0.2".into(),
+                },
+                LoginRecord {
+                    logged_in_at: 1_700_002_000,
+                    client: "10.0.0.1".into(),
+                },
+                LoginRecord {
+                    logged_in_at: 1_700_000_000,
+                    client: "10.0.0.1".into(),
+                },
+            ]
+        );
     }
 
     #[test]
@@ -862,7 +939,7 @@ mod tests {
                 .unwrap();
         }
         let auth = Auth::open(dir.path()).unwrap();
-        assert_eq!(user_version(dir.path()), 3);
+        assert_eq!(user_version(dir.path()), 4);
         let version: i64 = raw(dir.path())
             .query_row(
                 "SELECT credential_version FROM accounts WHERE username = 'old'",
@@ -920,7 +997,7 @@ mod tests {
         // Opening twice is harmless: the second run finds version 2.
         drop(Auth::open(dir.path()).unwrap());
         let auth = Auth::open(dir.path()).unwrap();
-        assert_eq!(user_version(dir.path()), 3);
+        assert_eq!(user_version(dir.path()), 4);
         assert_eq!(session_rows(dir.path(), "sleeper"), 0);
         assert_eq!(session_rows(dir.path(), "active"), 1);
 

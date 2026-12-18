@@ -473,13 +473,13 @@ function AccountRow({
       <details className="account-logins">
         <summary className="account-logins-toggle">
           {recentLogins.length === 0
-            ? "No logins recorded"
-            : `Last ${recentLogins.length} ${recentLogins.length === 1 ? "login" : "logins"}`}
+            ? "No sessions recorded"
+            : `Last ${recentLogins.length} ${recentLogins.length === 1 ? "session" : "sessions"}`}
         </summary>
         {recentLogins.length > 0 && (
           <div
             className="account-login-list"
-            aria-label={`Recent logins for ${username}`}
+            aria-label={`Recent sessions for ${username}`}
           >
             {recentLogins.map((login, index) => (
               <div
