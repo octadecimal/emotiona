@@ -8,6 +8,7 @@ import {
 } from "react";
 import type { CSSProperties, KeyboardEvent } from "react";
 import { awardUnits } from "../round-contract/resolution-exact";
+import { maximumReturnLabels } from "../round-contract/maximum-return";
 import { fraction } from "../targets/allocation-fraction";
 import { decimalText, multiplier } from "../targets/live-mix-display";
 import { emitTourEvent, useTourHost } from "../tour-v1/signals";
@@ -128,21 +129,96 @@ type GeneFilter = "all" | "aw" | "rl" | "wt";
 type InspectorMode = "tuning" | "candidate";
 
 function hitInterval(metrics: FitMetrics) {
-  const { hits, rounds } = metrics;
-  const p = hits / rounds;
+  const scored = metrics.eligibleRounds ?? metrics.rounds;
+  if (scored <= 0) {
+    return {
+      range: "—",
+      halfPp: 0,
+    };
+  }
+  const { hits } = metrics;
+  const p = hits / scored;
   const z = 1.96;
   const z2 = z ** 2;
-  const center = p + z2 / (2 * rounds);
-  const half = z * Math.sqrt((p * (1 - p)) / rounds + z2 / (4 * rounds ** 2));
+  const center = p + z2 / (2 * scored);
+  const half = z * Math.sqrt((p * (1 - p)) / scored + z2 / (4 * scored ** 2));
   const lo =
-    100 * Math.max(0, Math.min(1, (center - half) / (1 + z2 / rounds)));
+    100 * Math.max(0, Math.min(1, (center - half) / (1 + z2 / scored)));
   const hi =
-    100 * Math.max(0, Math.min(1, (center + half) / (1 + z2 / rounds)));
+    100 * Math.max(0, Math.min(1, (center + half) / (1 + z2 / scored)));
   const halfPp = (hi - lo) / 2;
   return {
     range: `${lo.toFixed(1)}%–${hi.toFixed(1)}%`,
     halfPp,
   };
+}
+
+interface PolicyDiagnosticPill {
+  readonly key: string;
+  readonly label: string;
+  readonly tone: "warn" | "err" | "info";
+}
+
+function policyDiagnostics(
+  metrics: FitMetrics | null | undefined,
+): readonly PolicyDiagnosticPill[] {
+  if (!metrics) return [];
+  const pills: PolicyDiagnosticPill[] = [];
+  if (metrics.clipped && metrics.clipped > 0) {
+    pills.push({
+      key: "clipped",
+      label: `Clipped ${metrics.clipped.toLocaleString("en-US")}`,
+      tone: "warn",
+    });
+  }
+  if (metrics.excluded && metrics.excluded > 0) {
+    pills.push({
+      key: "excluded",
+      label: `Excluded ${metrics.excluded.toLocaleString("en-US")}`,
+      tone: "warn",
+    });
+  }
+  if (
+    metrics.overLimit &&
+    metrics.overLimit > 0 &&
+    !metrics.clipped &&
+    !metrics.excluded
+  ) {
+    pills.push({
+      key: "overLimit",
+      label: `Over limit ${metrics.overLimit.toLocaleString("en-US")}`,
+      tone: "info",
+    });
+  }
+  if (metrics.unclassified && metrics.unclassified > 0) {
+    pills.push({
+      key: "unclassified",
+      label: `Unclassified ${metrics.unclassified.toLocaleString("en-US")}`,
+      tone: "err",
+    });
+  }
+  return pills;
+}
+
+function countGeneticEdits(edits: GeneticCandidateEdits): number {
+  const fs = edits.freeSpinsRules;
+  const fsCount = fs
+    ? Number(fs.initialSpins !== undefined) +
+      Number(fs.retriggerSpins !== undefined) +
+      Number(fs.initialMultiplier !== undefined) +
+      Number(fs.multiplierIncrement !== undefined)
+    : 0;
+  return (
+    edits.awards.length +
+    edits.counts.length +
+    edits.baseWeights.length +
+    edits.featureWeights.length +
+    edits.stripArrangements.length +
+    (edits.ruleAwards?.length ?? 0) +
+    (edits.gridRefillWeights?.length ?? 0) +
+    (edits.gridCollectWeights?.length ?? 0) +
+    fsCount
+  );
 }
 
 function holdoutRtpCi(conf: GeneticHoldoutConfidence | null) {
@@ -265,7 +341,7 @@ interface GenomeTile {
   readonly currentVal: number;
   readonly minVal: number;
   readonly maxVal: number;
-  readonly unit: "×" | "st" | "w";
+  readonly unit: "×" | "st" | "w" | "sp";
   readonly changed: boolean;
   readonly flash?: "c" | "m" | undefined;
 }
@@ -316,6 +392,21 @@ function buildGenomeTiles(
   for (const w of edits.featureWeights) {
     featureWeightEditMap.set(w.symbolId, w.weight);
   }
+  const ruleAwardEditMap = new Map<string, number>();
+  for (const r of edits.ruleAwards ?? []) {
+    ruleAwardEditMap.set(
+      `${r.ruleId}:${r.count}`,
+      Number(BigInt(r.amount)) / 1_000_000,
+    );
+  }
+  const gridRefillEditMap = new Map<string, number>();
+  for (const w of edits.gridRefillWeights ?? []) {
+    gridRefillEditMap.set(w.symbolId, w.weight);
+  }
+  const gridCollectEditMap = new Map<string, number>();
+  for (const w of edits.gridCollectWeights ?? []) {
+    gridCollectEditMap.set(`${w.actionId}:${w.amount}`, w.weight);
+  }
 
   // 1. Awards
   if (scope.awards && support.awards) {
@@ -352,6 +443,34 @@ function buildGenomeTiles(
         changed: Math.abs(currentVal - baseVal) > 1e-6,
         flash: flashedGenes?.get(flashKey),
       });
+    }
+  }
+
+  // 1b. Non-line Win Rules awards
+  if (scope.ruleAwards && support.ruleAwards) {
+    for (const rule of draft.winRules?.rules ?? []) {
+      if (rule.kind === "line") continue;
+      for (const award of rule.awards) {
+        const baseVal = Number(BigInt(award.amount)) / 1_000_000;
+        const currentVal =
+          ruleAwardEditMap.get(`${rule.id}:${award.count}`) ?? baseVal;
+        const minVal = Math.max(0.1, baseVal * 0.25);
+        const maxVal = Math.max(baseVal * 4, currentVal, baseVal + 0.1);
+        const flashKey = `ra:${rule.id}:${award.count}`;
+        awardTiles.push({
+          key: flashKey,
+          kind: "aw",
+          kindLabel: "Rule",
+          name: `${rule.id} ${award.count}×`,
+          baseVal,
+          currentVal,
+          minVal,
+          maxVal,
+          unit: "×",
+          changed: Math.abs(currentVal - baseVal) > 1e-6,
+          flash: flashedGenes?.get(flashKey),
+        });
+      }
     }
   }
 
@@ -421,10 +540,26 @@ function buildGenomeTiles(
     }
   }
 
-  // 3. Base or Free Spins cell weights
+  // 3. Base or Free Spins cell weights, Grid Effects weights, Free Spins rules
   const useFeatureWeights = scope.featureWeights && support.featureWeights;
   const useBaseWeights = scope.baseWeights && support.baseWeights;
-  const weightLabel = useFeatureWeights ? "FS Wt" : "Base Wt";
+  const useGridRefill =
+    Boolean(scope.gridRefillWeights) && support.gridRefillWeights;
+  const useGridCollect =
+    Boolean(scope.gridCollectWeights) && support.gridCollectWeights;
+  const useFreeSpinsRules =
+    Boolean(scope.freeSpinsRules) && support.freeSpinsRules;
+  const weightLabel = useFeatureWeights
+    ? "FS Wt"
+    : useBaseWeights
+      ? "Base Wt"
+      : useGridRefill
+        ? "Refill"
+        : useGridCollect
+          ? "Coins"
+          : useFreeSpinsRules
+            ? "FS Rules"
+            : "Base Wt";
   if (useFeatureWeights) {
     const rows = draft.featureWeights ?? [];
     for (const [id, baseVal] of rows) {
@@ -481,14 +616,139 @@ function buildGenomeTiles(
     }
   }
 
+  if (useGridRefill) {
+    for (const [id, baseVal] of draft.gridEffects?.refill ?? []) {
+      const sym = draft.symbols.find((s) => s.id === id);
+      if (sym?.weight.policy === "Locked") continue;
+      const currentVal = gridRefillEditMap.get(id) ?? baseVal;
+      const minVal =
+        sym?.weight.policy === "Bounded" ? Math.max(1, sym.weight.min) : 1;
+      const maxVal =
+        sym?.weight.policy === "Bounded"
+          ? Math.max(sym.weight.max, baseVal, currentVal)
+          : Math.max(60, baseVal * 3, currentVal);
+      const flashKey = `gr:${id}`;
+      weightTiles.push({
+        key: flashKey,
+        kind: "wt",
+        kindLabel: "Refill",
+        name: `Refill ${sym?.name ?? id}`,
+        baseVal,
+        currentVal,
+        minVal,
+        maxVal,
+        unit: "w",
+        changed: currentVal !== baseVal,
+        flash: flashedGenes?.get(flashKey),
+      });
+    }
+  }
+
+  if (useGridCollect) {
+    for (const action of draft.gridEffects?.actions ?? []) {
+      if (action.kind !== "collect" || !action.values) continue;
+      for (const [amount, baseVal] of action.values) {
+        const currentVal =
+          gridCollectEditMap.get(`${action.id}:${amount}`) ?? baseVal;
+        const flashKey = `gc:${action.id}:${amount}`;
+        weightTiles.push({
+          key: flashKey,
+          kind: "wt",
+          kindLabel: "Coin",
+          name: `Coin ${multiplier(BigInt(amount))}`,
+          baseVal,
+          currentVal,
+          minVal: 1,
+          maxVal: Math.max(20, baseVal * 3, currentVal),
+          unit: "w",
+          changed: currentVal !== baseVal,
+          flash: flashedGenes?.get(flashKey),
+        });
+      }
+    }
+  }
+
+  if (useFreeSpinsRules && draft.freeSpins) {
+    const fs = draft.freeSpins;
+    const fsEdits = edits.freeSpinsRules;
+    const fsFields: readonly {
+      key: string;
+      name: string;
+      baseVal: number;
+      currentVal: number;
+      minVal: number;
+      maxVal: number;
+      unit: "sp" | "×";
+    }[] = [
+      {
+        key: "fs:initialSpins",
+        name: "Initial spins",
+        baseVal: fs.initialSpins,
+        currentVal: fsEdits?.initialSpins ?? fs.initialSpins,
+        minVal: Math.max(1, Math.floor(fs.initialSpins / 2)),
+        maxVal: Math.max(fs.initialSpins + 6, fs.initialSpins * 2),
+        unit: "sp",
+      },
+      {
+        key: "fs:retriggerSpins",
+        name: "Retrigger spins",
+        baseVal: fs.retriggerSpins,
+        currentVal: fsEdits?.retriggerSpins ?? fs.retriggerSpins,
+        minVal: Math.max(1, Math.floor(fs.retriggerSpins / 2)),
+        maxVal: Math.max(fs.retriggerSpins + 4, fs.retriggerSpins * 2),
+        unit: "sp",
+      },
+      {
+        key: "fs:initialMultiplier",
+        name: "Start mult",
+        baseVal: fs.initialMultiplier,
+        currentVal: fsEdits?.initialMultiplier ?? fs.initialMultiplier,
+        minVal: 1,
+        maxVal: Math.max(
+          fs.initialMultiplier,
+          Math.min(
+            16,
+            Math.max(fs.initialMultiplier + 3, fs.initialMultiplier * 2),
+          ),
+        ),
+        unit: "×",
+      },
+      {
+        key: "fs:multiplierIncrement",
+        name: "Mult step",
+        baseVal: fs.multiplierIncrement,
+        currentVal: fsEdits?.multiplierIncrement ?? fs.multiplierIncrement,
+        minVal: 0,
+        maxVal: Math.max(
+          fs.multiplierIncrement,
+          Math.min(
+            8,
+            Math.max(fs.multiplierIncrement + 2, fs.multiplierIncrement * 2),
+          ),
+        ),
+        unit: "×",
+      },
+    ];
+    for (const f of fsFields) {
+      weightTiles.push({
+        key: f.key,
+        kind: "wt",
+        kindLabel: "FS Rule",
+        name: f.name,
+        baseVal: f.baseVal,
+        currentVal: f.currentVal,
+        minVal: f.minVal,
+        maxVal: Math.max(f.maxVal, f.currentVal),
+        unit: f.unit,
+        changed: f.currentVal !== f.baseVal,
+        flash: flashedGenes?.get(f.key),
+      });
+    }
+  }
+
   const allTiles = [...awardTiles, ...reelTiles, ...weightTiles];
   const totalUnlocked = allTiles.length;
-  const totalEvolved =
-    edits.awards.length +
-    edits.counts.length +
-    edits.baseWeights.length +
-    edits.featureWeights.length +
-    edits.stripArrangements.length;
+  const totalEvolved = countGeneticEdits(edits);
 
   // Select up to 10 key tiles with balanced representation across Awards, Reels, and Weights,
   // prioritizing mutated genes inside each group so `All` always showcases multi-layer evolution.
@@ -537,6 +797,7 @@ function formatGeneValue(tile: GenomeTile, val: number) {
     return `${Number.isInteger(val) ? val.toFixed(1) : val.toFixed(1)}×`;
   }
   if (tile.unit === "st") return `${Math.round(val)}st`;
+  if (tile.unit === "sp") return `${Math.round(val)}sp`;
   return `${Math.round(val)}`;
 }
 
@@ -551,11 +812,17 @@ function scopeSummaryLabel(draft: LinesDraft, scope: GeneticScope) {
   const support = geneticGeneSupport(draft);
   const parts: string[] = [];
   if (scope.awards && support.awards) parts.push("Awards");
+  if (scope.ruleAwards && support.ruleAwards) parts.push("Rule Awards");
   if (scope.reelCounts && support.reelCounts && !scope.stripArrangement)
     parts.push("Reels");
   if (scope.stripArrangement && support.stripArrangement) parts.push("Strips");
   if (scope.baseWeights && support.baseWeights) parts.push("Base Wt");
   if (scope.featureWeights && support.featureWeights) parts.push("FS Wt");
+  if (scope.gridRefillWeights && support.gridRefillWeights)
+    parts.push("Refill Wt");
+  if (scope.gridCollectWeights && support.gridCollectWeights)
+    parts.push("Coin Wt");
+  if (scope.freeSpinsRules && support.freeSpinsRules) parts.push("FS Rules");
   return parts.length > 0 ? parts.join(" + ") : "No genes selected";
 }
 
@@ -1980,10 +2247,97 @@ function CandidateDiffList({
         key: `ar:${s.reel}`,
         kind: "rl",
         kindLabel: "Strip",
-        label: `Reel ${s.reel + 1} arrangement`,
-        before: `${oldLen} stops`,
-        after: `${s.patch.length} stops (${s.patch.stops.length} changed)`,
+        label: `R${s.reel + 1} strip`,
+        before: `${oldLen}st`,
+        after: `${s.patch.length}st (${s.patch.stops.length} Δ)`,
       });
+    }
+    for (const r of geneticEdits.ruleAwards ?? []) {
+      const beforeAmt = original.winRules?.rules
+        .find((rule) => rule.id === r.ruleId)
+        ?.awards.find((award) => award.count === r.count)?.amount;
+      rows.push({
+        key: `ra:${r.ruleId}:${r.count}`,
+        kind: "aw",
+        kindLabel: "Rule",
+        label: `${r.ruleId} · ${r.count} matches`,
+        before: beforeAmt ? multiplier(BigInt(beforeAmt)) : "—",
+        after: multiplier(BigInt(r.amount)),
+      });
+    }
+    for (const w of geneticEdits.gridRefillWeights ?? []) {
+      const before = original.gridEffects?.refill.find(
+        ([id]) => id === w.symbolId,
+      )?.[1];
+      rows.push({
+        key: `gr:${w.symbolId}`,
+        kind: "wt",
+        kindLabel: "Refill",
+        label: `Refill ${symbolName(original, w.symbolId)}`,
+        before: `${before ?? "—"}`,
+        after: `${w.weight}`,
+      });
+    }
+    for (const w of geneticEdits.gridCollectWeights ?? []) {
+      const action = original.gridEffects?.actions.find(
+        (entry) => entry.id === w.actionId && entry.kind === "collect",
+      );
+      const before =
+        action?.kind === "collect"
+          ? action.values?.find(([amt]) => amt === w.amount)?.[1]
+          : undefined;
+      rows.push({
+        key: `gc:${w.actionId}:${w.amount}`,
+        kind: "wt",
+        kindLabel: "Coin",
+        label: `${w.actionId} · ${multiplier(BigInt(w.amount))}`,
+        before: `${before ?? "—"}`,
+        after: `${w.weight}`,
+      });
+    }
+    if (geneticEdits.freeSpinsRules && original.freeSpins) {
+      const fs = original.freeSpins;
+      const fsEdits = geneticEdits.freeSpinsRules;
+      if (fsEdits.initialSpins !== undefined) {
+        rows.push({
+          key: "fs:initialSpins",
+          kind: "wt",
+          kindLabel: "FS Rule",
+          label: "Initial spins",
+          before: `${fs.initialSpins}`,
+          after: `${fsEdits.initialSpins}`,
+        });
+      }
+      if (fsEdits.retriggerSpins !== undefined) {
+        rows.push({
+          key: "fs:retriggerSpins",
+          kind: "wt",
+          kindLabel: "FS Rule",
+          label: "Retrigger spins",
+          before: `${fs.retriggerSpins}`,
+          after: `${fsEdits.retriggerSpins}`,
+        });
+      }
+      if (fsEdits.initialMultiplier !== undefined) {
+        rows.push({
+          key: "fs:initialMultiplier",
+          kind: "wt",
+          kindLabel: "FS Rule",
+          label: "Start multiplier",
+          before: `${fs.initialMultiplier}×`,
+          after: `${fsEdits.initialMultiplier}×`,
+        });
+      }
+      if (fsEdits.multiplierIncrement !== undefined) {
+        rows.push({
+          key: "fs:multiplierIncrement",
+          kind: "wt",
+          kindLabel: "FS Rule",
+          label: "Multiplier step",
+          before: `+${fs.multiplierIncrement}×`,
+          after: `+${fsEdits.multiplierIncrement}×`,
+        });
+      }
     }
   } else if (latticeCandidate) {
     if (latticeVariants?.kind === "weights" && preview) {
@@ -2564,6 +2918,20 @@ export function FitView({
     () => fitCountScope(currentDraft, scope),
     [currentDraft, scope],
   );
+  const geneticCountScope = useMemo(
+    () =>
+      geneticScope.reelCounts &&
+      support.reelCounts &&
+      !geneticScope.stripArrangement
+        ? fitCountScope(
+            currentDraft,
+            geneticScope.reel !== undefined
+              ? { kind: "reel", reel: geneticScope.reel }
+              : { kind: "all", awards: false, reels: true },
+          )
+        : { included: [], excluded: [] },
+    [currentDraft, geneticScope, support.reelCounts],
+  );
   const latticeMayFitAwards =
     scope.kind === "paytable" || (scope.kind === "all" && scope.awards);
   const latticeExcludedBlocked =
@@ -2572,11 +2940,31 @@ export function FitView({
     (scope.kind === "all" || scope.kind === "reel") &&
     latticeCountScope.included.length === 0 &&
     latticeCountScope.excluded.length > 0;
+  const geneticOtherGenesEnabled =
+    (geneticScope.awards && support.awards) ||
+    (geneticScope.baseWeights && support.baseWeights) ||
+    (geneticScope.featureWeights && support.featureWeights) ||
+    (geneticScope.stripArrangement && support.stripArrangement) ||
+    (Boolean(geneticScope.ruleAwards) && support.ruleAwards) ||
+    (Boolean(geneticScope.gridRefillWeights) && support.gridRefillWeights) ||
+    (Boolean(geneticScope.gridCollectWeights) && support.gridCollectWeights) ||
+    (Boolean(geneticScope.freeSpinsRules) && support.freeSpinsRules);
+  const geneticExcludedBlocked =
+    !isLattice &&
+    geneticScope.reelCounts &&
+    support.reelCounts &&
+    !geneticScope.stripArrangement &&
+    !geneticOtherGenesEnabled &&
+    geneticCountScope.included.length === 0 &&
+    geneticCountScope.excluded.length > 0;
+  const excludedReels = isLattice
+    ? latticeCountScope.excluded
+    : geneticCountScope.excluded;
   const latticeExcludedNote =
-    isLattice && latticeCountScope.excluded.length > 0
+    excludedReels.length > 0
       ? `Applied arrangement limits exclude ${
-          latticeCountScope.excluded.length === 1 ? "reel" : "reels"
-        } ${latticeCountScope.excluded.map((r) => r + 1).join(", ")} from count changes. ${fitArrangementHelp}`
+          excludedReels.length === 1 ? "reel" : "reels"
+        } ${excludedReels.map((r) => r + 1).join(", ")} from count changes. ${fitArrangementHelp}`
       : undefined;
 
   const activeBlockReason = isLattice
@@ -2591,7 +2979,8 @@ export function FitView({
     !pending &&
     weightTotal > 0 &&
     !activeBlockReason &&
-    !latticeExcludedBlocked;
+    !latticeExcludedBlocked &&
+    !geneticExcludedBlocked;
 
   const isVerifiedGenetic = Boolean(
     activeGeneticReport?.comparison.report.holdoutVerified,
@@ -2896,11 +3285,18 @@ export function FitView({
       | "reelCounts"
       | "baseWeights"
       | "featureWeights"
-      | "stripArrangement",
+      | "stripArrangement"
+      | "ruleAwards"
+      | "gridRefillWeights"
+      | "gridCollectWeights"
+      | "freeSpinsRules",
     checked: boolean,
   ) => {
+    const { paytableSymbolId, ...restScope } = geneticScope;
     const next: GeneticScope = {
-      ...geneticScope,
+      ...restScope,
+      ...(field !== "awards" &&
+        paytableSymbolId !== undefined && { paytableSymbolId }),
       [field]: checked,
       // Enforce mutual exclusion between Base reel counts and Reel arrangement
       ...(field === "reelCounts" && checked ? { stripArrangement: false } : {}),
@@ -2976,7 +3372,10 @@ export function FitView({
         text: "Draft changed since this search started. Previous comparison no longer matches the live draft.",
       };
     }
-    if (latticeExcludedNote) {
+    if (
+      (latticeExcludedBlocked || geneticExcludedBlocked) &&
+      latticeExcludedNote
+    ) {
       return { kind: "warn" as const, text: latticeExcludedNote };
     }
     if (isApplied) {
@@ -3002,6 +3401,9 @@ export function FitView({
         onCta: () => handleGeneToggle("reelCounts", true),
       };
     }
+    if (latticeExcludedNote) {
+      return { kind: "warn" as const, text: latticeExcludedNote };
+    }
     if (isCancelled) {
       return {
         kind: "ok" as const,
@@ -3013,9 +3415,11 @@ export function FitView({
     activeBlockReason,
     activeError,
     activeGeneticReport?.priorityDiverged,
+    geneticExcludedBlocked,
     isApplied,
     isCancelled,
     isStale,
+    latticeExcludedBlocked,
     latticeExcludedNote,
     reachableCeilingHitPct,
     reachableGap,
@@ -3024,6 +3428,10 @@ export function FitView({
   ]);
 
   const showGenerateCta = available.includes("generate") && !activeRunning;
+
+  const activePolicyKind =
+    activeGeneticReport?.comparison.report.maximumReturnPolicy?.kind ??
+    currentDraft.maximumReturnPolicy?.kind;
 
   const leaderboardBaseline =
     activeGeneticReport?.comparison.report.baseline ?? baselineMetrics;
@@ -3065,6 +3473,11 @@ export function FitView({
             <span className={`opt-cmd-pill ${strategyPillClass}`}>
               {strategyPillText}
             </span>
+            {!isLattice && activePolicyKind && (
+              <span className="opt-cmd-pill policy">
+                {maximumReturnLabels[activePolicyKind]}
+              </span>
+            )}
             {evalsPerSecond !== undefined && (
               <span className="opt-cmd-pill">
                 <b>{evalsPerSecond.toLocaleString("en-US")}</b> evals/s
@@ -3587,11 +4000,7 @@ export function FitView({
                   </span>
                   <span>{activeFrame.bestHitPct.toFixed(1)}%</span>
                   <span className="opt-hide-sm opt-muted">
-                    {activeFrame.bestEdits.awards.length +
-                      activeFrame.bestEdits.counts.length +
-                      activeFrame.bestEdits.baseWeights.length +
-                      activeFrame.bestEdits.featureWeights.length +
-                      activeFrame.bestEdits.stripArrangements.length}
+                    {countGeneticEdits(activeFrame.bestEdits)}
                   </span>
                   <span className="opt-loss-cell">
                     <b>{activeFrame.bestLoss.toFixed(3)}</b>
@@ -3612,13 +4021,22 @@ export function FitView({
               </>
             ) : isVerifiedGenetic && selectedGeneticRow ? (
               (() => {
+                const selectedMetrics = geneticCandidateMetrics(
+                  selectedGeneticRow.candidate,
+                );
                 const rtpCi = holdoutRtpCi(
                   selectedGeneticRow.candidate.holdoutConfidence,
                 );
                 const hitCi = holdoutHitCi(
                   selectedGeneticRow.candidate.holdoutConfidence,
-                  geneticCandidateMetrics(selectedGeneticRow.candidate),
+                  selectedMetrics,
                 );
+                const diag = policyDiagnostics(selectedMetrics);
+                const eligibleNote =
+                  selectedMetrics.eligibleRounds !== undefined &&
+                  selectedMetrics.eligibleRounds < selectedMetrics.rounds
+                    ? `${selectedMetrics.eligibleRounds.toLocaleString("en-US")}/${selectedMetrics.rounds.toLocaleString("en-US")} eligible`
+                    : undefined;
                 return (
                   <>
                     <span className="opt-green">
@@ -3628,10 +4046,39 @@ export function FitView({
                         geneticConfig.holdoutRounds
                       ).toLocaleString("en-US")}{" "}
                       fresh holdout rounds
+                      {eligibleNote ? ` (${eligibleNote})` : ""}
                     </span>
                     <span className="opt-muted">
+                      {diag.length > 0
+                        ? `${diag.map((p) => p.label).join(" · ")} · `
+                        : ""}
                       {rtpCi ? `±${rtpCi.halfPp.toFixed(1)}pp RTP · ` : ""}±
                       {hitCi.halfPp.toFixed(1)}pp Hit
+                    </span>
+                  </>
+                );
+              })()
+            ) : activeGeneticReport &&
+              activeGeneticReport.ranking.length === 0 ? (
+              (() => {
+                const holdoutBase =
+                  activeGeneticReport.comparison.report.baselineHoldout ??
+                  activeGeneticReport.comparison.report.baseline;
+                const diag = policyDiagnostics(holdoutBase);
+                return (
+                  <>
+                    <span className="opt-gold">
+                      {holdoutBase?.unclassified
+                        ? `Unclassified ${holdoutBase.unclassified.toLocaleString("en-US")} · incomplete natural evidence`
+                        : holdoutBase?.excluded &&
+                            holdoutBase.eligibleRounds === 0
+                          ? `Excluded ${holdoutBase.excluded.toLocaleString("en-US")} · no pool-eligible rounds`
+                          : "No candidates verified on holdout"}
+                    </span>
+                    <span className="opt-muted">
+                      {diag.length > 0
+                        ? diag.map((p) => p.label).join(" · ")
+                        : "Adjust scope or targets"}
                     </span>
                   </>
                 );
@@ -3742,9 +4189,66 @@ export function FitView({
                           />
                           Paytable awards
                         </label>
-                        <small>
-                          {currentDraft.paytable?.increment ?? "0.1"}×
-                        </small>
+                        {geneticScope.awards &&
+                        support.awards &&
+                        geneticScope.paytableSymbolId ? (
+                          <span className="opt-row-filter">
+                            <small>
+                              {symbolName(
+                                currentDraft,
+                                geneticScope.paytableSymbolId,
+                              )}{" "}
+                              only
+                            </small>
+                            <button
+                              type="button"
+                              className="opt-clear-filter"
+                              aria-label="Clear paytable row filter"
+                              disabled={activeRunning || applying}
+                              onClick={() => {
+                                const rest: GeneticScope = {
+                                  awards: geneticScope.awards,
+                                  reelCounts: geneticScope.reelCounts,
+                                  baseWeights: geneticScope.baseWeights,
+                                  featureWeights: geneticScope.featureWeights,
+                                  stripArrangement:
+                                    geneticScope.stripArrangement,
+                                  ...(geneticScope.ruleAwards !== undefined && {
+                                    ruleAwards: geneticScope.ruleAwards,
+                                  }),
+                                  ...(geneticScope.gridRefillWeights !==
+                                    undefined && {
+                                    gridRefillWeights:
+                                      geneticScope.gridRefillWeights,
+                                  }),
+                                  ...(geneticScope.gridCollectWeights !==
+                                    undefined && {
+                                    gridCollectWeights:
+                                      geneticScope.gridCollectWeights,
+                                  }),
+                                  ...(geneticScope.freeSpinsRules !==
+                                    undefined && {
+                                    freeSpinsRules: geneticScope.freeSpinsRules,
+                                  }),
+                                  ...(geneticScope.reel !== undefined && {
+                                    reel: geneticScope.reel,
+                                  }),
+                                  ...(geneticScope.requiredPayout !==
+                                    undefined && {
+                                    requiredPayout: geneticScope.requiredPayout,
+                                  }),
+                                };
+                                actions.setGeneticScope(rest);
+                              }}
+                            >
+                              All
+                            </button>
+                          </span>
+                        ) : (
+                          <small>
+                            {currentDraft.paytable?.increment ?? "0.1"}×
+                          </small>
+                        )}
                       </div>
 
                       {support.reelCounts && (
@@ -3814,6 +4318,98 @@ export function FitView({
                         </div>
                       )}
 
+                      {support.ruleAwards && (
+                        <div className="opt-check-item">
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={Boolean(geneticScope.ruleAwards)}
+                              disabled={activeRunning || applying}
+                              onChange={(e) =>
+                                handleGeneToggle(
+                                  "ruleAwards",
+                                  e.currentTarget.checked,
+                                )
+                              }
+                            />
+                            Win rule awards
+                          </label>
+                          <small>
+                            {(currentDraft.winRules?.rules ?? []).reduce(
+                              (sum, rule) =>
+                                rule.kind === "line"
+                                  ? sum
+                                  : sum + rule.awards.length,
+                              0,
+                            )}{" "}
+                            awards
+                          </small>
+                        </div>
+                      )}
+
+                      {support.gridRefillWeights && (
+                        <div className="opt-check-item">
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={Boolean(geneticScope.gridRefillWeights)}
+                              disabled={activeRunning || applying}
+                              onChange={(e) =>
+                                handleGeneToggle(
+                                  "gridRefillWeights",
+                                  e.currentTarget.checked,
+                                )
+                              }
+                            />
+                            Grid refill weights
+                          </label>
+                          <small>
+                            {currentDraft.gridEffects?.refill.length ?? 0}{" "}
+                            symbols
+                          </small>
+                        </div>
+                      )}
+
+                      {support.gridCollectWeights && (
+                        <div className="opt-check-item">
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={Boolean(geneticScope.gridCollectWeights)}
+                              disabled={activeRunning || applying}
+                              onChange={(e) =>
+                                handleGeneToggle(
+                                  "gridCollectWeights",
+                                  e.currentTarget.checked,
+                                )
+                              }
+                            />
+                            Collect coin weights
+                          </label>
+                          <small>opt-in</small>
+                        </div>
+                      )}
+
+                      {support.freeSpinsRules && (
+                        <div className="opt-check-item">
+                          <label>
+                            <input
+                              type="checkbox"
+                              checked={Boolean(geneticScope.freeSpinsRules)}
+                              disabled={activeRunning || applying}
+                              onChange={(e) =>
+                                handleGeneToggle(
+                                  "freeSpinsRules",
+                                  e.currentTarget.checked,
+                                )
+                              }
+                            />
+                            Free Spins rules
+                          </label>
+                          <small>opt-in</small>
+                        </div>
+                      )}
+
                       {support.stripArrangement && (
                         <div className="opt-check-item">
                           <label>
@@ -3836,50 +4432,92 @@ export function FitView({
                     </div>
 
                     <div className="opt-inline-select-row">
-                      {support.reelCounts && (
-                        <label className="opt-mini-field">
-                          <span>Reels</span>
-                          <select
-                            aria-label="Reels scope"
-                            disabled={activeRunning || applying}
-                            value={
-                              geneticScope.reel === undefined
-                                ? "all"
-                                : String(geneticScope.reel)
-                            }
-                            onChange={(e) => {
-                              const raw = e.currentTarget.value;
-                              const next: GeneticScope = {
-                                awards: geneticScope.awards,
-                                reelCounts: geneticScope.reelCounts,
-                                baseWeights: geneticScope.baseWeights,
-                                featureWeights: geneticScope.featureWeights,
-                                stripArrangement: geneticScope.stripArrangement,
-                                ...(geneticScope.paytableSymbolId !==
-                                  undefined && {
-                                  paytableSymbolId:
-                                    geneticScope.paytableSymbolId,
-                                }),
-                                ...(geneticScope.requiredPayout !==
-                                  undefined && {
-                                  requiredPayout: geneticScope.requiredPayout,
-                                }),
-                                ...(raw !== "all" && { reel: Number(raw) }),
-                              };
-                              actions.setGeneticScope(next);
-                            }}
-                          >
-                            <option value="all">
-                              All eligible ({currentDraft.strips.length})
-                            </option>
-                            {currentDraft.strips.map((_, idx) => (
-                              <option key={idx} value={String(idx)}>
-                                Reel {idx + 1}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                      )}
+                      {support.reelCounts &&
+                        (() => {
+                          const excludedAllReels = new Set(
+                            fitCountScope(currentDraft, {
+                              kind: "all",
+                              awards: false,
+                              reels: true,
+                            }).excluded,
+                          );
+                          const eligibleCount = geneticScope.stripArrangement
+                            ? currentDraft.strips.length
+                            : currentDraft.strips.length -
+                              excludedAllReels.size;
+                          return (
+                            <label className="opt-mini-field">
+                              <span>Reels</span>
+                              <select
+                                aria-label="Reels scope"
+                                disabled={activeRunning || applying}
+                                value={
+                                  geneticScope.reel === undefined
+                                    ? "all"
+                                    : String(geneticScope.reel)
+                                }
+                                onChange={(e) => {
+                                  const raw = e.currentTarget.value;
+                                  const next: GeneticScope = {
+                                    awards: geneticScope.awards,
+                                    reelCounts: geneticScope.reelCounts,
+                                    baseWeights: geneticScope.baseWeights,
+                                    featureWeights: geneticScope.featureWeights,
+                                    stripArrangement:
+                                      geneticScope.stripArrangement,
+                                    ...(geneticScope.ruleAwards !==
+                                      undefined && {
+                                      ruleAwards: geneticScope.ruleAwards,
+                                    }),
+                                    ...(geneticScope.gridRefillWeights !==
+                                      undefined && {
+                                      gridRefillWeights:
+                                        geneticScope.gridRefillWeights,
+                                    }),
+                                    ...(geneticScope.gridCollectWeights !==
+                                      undefined && {
+                                      gridCollectWeights:
+                                        geneticScope.gridCollectWeights,
+                                    }),
+                                    ...(geneticScope.freeSpinsRules !==
+                                      undefined && {
+                                      freeSpinsRules:
+                                        geneticScope.freeSpinsRules,
+                                    }),
+                                    ...(geneticScope.paytableSymbolId !==
+                                      undefined && {
+                                      paytableSymbolId:
+                                        geneticScope.paytableSymbolId,
+                                    }),
+                                    ...(geneticScope.requiredPayout !==
+                                      undefined && {
+                                      requiredPayout:
+                                        geneticScope.requiredPayout,
+                                    }),
+                                    ...(raw !== "all" && { reel: Number(raw) }),
+                                  };
+                                  actions.setGeneticScope(next);
+                                }}
+                              >
+                                <option value="all">
+                                  All eligible ({eligibleCount})
+                                </option>
+                                {currentDraft.strips.map((_, idx) => (
+                                  <option
+                                    key={idx}
+                                    value={String(idx)}
+                                    disabled={
+                                      !geneticScope.stripArrangement &&
+                                      excludedAllReels.has(idx)
+                                    }
+                                  >
+                                    Reel {idx + 1}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          );
+                        })()}
 
                       <label className="opt-mini-field">
                         <span>Required payout</span>
@@ -3895,6 +4533,22 @@ export function FitView({
                               baseWeights: geneticScope.baseWeights,
                               featureWeights: geneticScope.featureWeights,
                               stripArrangement: geneticScope.stripArrangement,
+                              ...(geneticScope.ruleAwards !== undefined && {
+                                ruleAwards: geneticScope.ruleAwards,
+                              }),
+                              ...(geneticScope.gridRefillWeights !==
+                                undefined && {
+                                gridRefillWeights:
+                                  geneticScope.gridRefillWeights,
+                              }),
+                              ...(geneticScope.gridCollectWeights !==
+                                undefined && {
+                                gridCollectWeights:
+                                  geneticScope.gridCollectWeights,
+                              }),
+                              ...(geneticScope.freeSpinsRules !== undefined && {
+                                freeSpinsRules: geneticScope.freeSpinsRules,
+                              }),
                               ...(geneticScope.reel !== undefined && {
                                 reel: geneticScope.reel,
                               }),
@@ -4312,6 +4966,17 @@ function GeneticCandidateInspector({
   const rtpCi = holdoutRtpCi(cand.holdoutConfidence);
   const hitCi = holdoutHitCi(cand.holdoutConfidence, metrics);
   const totalLoss = fractionNumber(selectedRow.loss);
+  const policy =
+    reportState.comparison.report.maximumReturnPolicy ??
+    draft.maximumReturnPolicy;
+  const diagnostics = policyDiagnostics(metrics);
+  const requiredPayout =
+    reportState.comparison.settings.constraints?.requiredPayouts[0];
+  const eligibleRatio =
+    metrics.eligibleRounds !== undefined &&
+    metrics.eligibleRounds < metrics.rounds
+      ? `${metrics.eligibleRounds.toLocaleString("en-US")}/${metrics.rounds.toLocaleString("en-US")} eligible`
+      : undefined;
 
   return (
     <>
@@ -4334,6 +4999,36 @@ function GeneticCandidateInspector({
             ? `${reportState.comparison.report.holdoutRounds.toLocaleString("en-US")} fresh holdout rounds · canonical hash verified`
             : `${reportState.comparison.report.trainingRounds} shared training rounds`}
         </small>
+        {(policy || diagnostics.length > 0) && (
+          <div className="opt-policy-row">
+            {policy && (
+              <span className="opt-policy-pill">
+                {maximumReturnLabels[policy.kind]}
+              </span>
+            )}
+            {diagnostics.map((pill) => (
+              <span
+                key={pill.key}
+                className={`opt-policy-pill is-${pill.tone}`}
+              >
+                {pill.label}
+              </span>
+            ))}
+            {Boolean(
+              metrics.overLimit && metrics.overLimit > 0 && metrics.maxPayout,
+            ) && (
+              <span className="opt-policy-pill">
+                Max {multiplier(BigInt(metrics.maxPayout ?? "0"))}
+              </span>
+            )}
+          </div>
+        )}
+        {requiredPayout !== undefined && (
+          <small className="opt-gold">
+            Required payout · {multiplier(BigInt(requiredPayout))} must appear
+            in the sample.
+          </small>
+        )}
         <div className="opt-cand-stats">
           <div className="opt-cand-stat">
             <span>{verified ? "Holdout RTP (95% CI)" : "Training RTP"}</span>
@@ -4346,7 +5041,9 @@ function GeneticCandidateInspector({
             <small>
               {rtpCi
                 ? `${rtpCi.range} (±${rtpCi.halfPp.toFixed(1)}pp)`
-                : `${metrics.rounds.toLocaleString("en-US")} rounds`}
+                : eligibleRatio
+                  ? `${eligibleRatio} rounds`
+                  : `${metrics.rounds.toLocaleString("en-US")} rounds`}
             </small>
           </div>
           <div className="opt-cand-stat">

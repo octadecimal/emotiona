@@ -139,6 +139,10 @@ describe("Optimize stage tour steps", () => {
       baseWeights: false,
       featureWeights: true,
       stripArrangement: false,
+      ruleAwards: false,
+      gridRefillWeights: false,
+      gridCollectWeights: false,
+      freeSpinsRules: false,
     });
     expect(session.geneticConfig.get().preset).toBe("quick");
 

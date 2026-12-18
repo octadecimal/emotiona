@@ -8,11 +8,14 @@ import { decodeGeneticProgress, decodeGeneticReport } from "./fit-service";
 import { fitSession } from "./fit-session";
 import {
   defaultGeneticScope,
+  fitBlockReason,
   fitGeneticSettings,
   geneticBlockReason,
   geneticGeneSupport,
   geneticPresets,
 } from "./fit-settings";
+import { fitHit, fitRtp } from "./fit-ranking";
+import { metricsToHitPct, metricsToRtpPct } from "./evolution-timeline";
 import { decodeLinesDraft, linesAuthoringJson } from "./lines-draft";
 import { orchardLines } from "./lines-starter";
 import { orchardFreeSpins } from "./orchard-free-spins";
@@ -37,6 +40,10 @@ it("exempts active Free Spins scatter from cross-tier order on Orchard Free Spin
     baseWeights: false,
     featureWeights: true,
     stripArrangement: false,
+    ruleAwards: false,
+    gridRefillWeights: false,
+    gridCollectWeights: false,
+    freeSpinsRules: false,
   });
 
   const settings = fitGeneticSettings(
@@ -68,7 +75,7 @@ it("exempts active Free Spins scatter from cross-tier order on Orchard Free Spin
   ).toBe(true);
 });
 
-it("enforces the Gene × Evaluator support matrix and MaximumReturnPolicy block", () => {
+it("enforces the Gene × Evaluator support matrix and unblocks all MaximumReturnPolicy modes in v2 while keeping v1 Hard-Stop only", () => {
   const cyclic = decodeLinesDraft(orchardLines);
   expect(geneticGeneSupport(cyclic)).toMatchObject({
     awards: true,
@@ -76,6 +83,10 @@ it("enforces the Gene × Evaluator support matrix and MaximumReturnPolicy block"
     baseWeights: false,
     featureWeights: false,
     stripArrangement: true,
+    ruleAwards: false,
+    gridRefillWeights: false,
+    gridCollectWeights: false,
+    freeSpinsRules: false,
   });
 
   const indep = decodeLinesDraft({ ...orchardLines, source: "independent" });
@@ -94,16 +105,22 @@ it("enforces the Gene × Evaluator support matrix and MaximumReturnPolicy block"
     baseWeights: false,
     featureWeights: true,
     stripArrangement: true,
+    freeSpinsRules: true,
   });
 
-  const mrp = decodeLinesDraft({
-    ...orchardFreeSpins,
-    maximumReturnPolicy: { version: 1, kind: "natural-limit" },
-  });
-  expect(geneticGeneSupport(mrp).blockedReason).toMatch(/Hard stop/u);
-  expect(geneticBlockReason(mrp, defaultGeneticScope(orchard))).toMatch(
-    /Hard stop/u,
-  );
+  for (const kind of [
+    "capped-continuation",
+    "natural-limit",
+    "pool-exclusion",
+  ] as const) {
+    const mrp = decodeLinesDraft({
+      ...orchardFreeSpins,
+      maximumReturnPolicy: { version: 1, kind },
+    });
+    expect(geneticGeneSupport(mrp).blockedReason).toBeUndefined();
+    expect(geneticBlockReason(mrp, defaultGeneticScope(mrp))).toBeUndefined();
+    expect(fitBlockReason(mrp)).toMatch(/Hard stop/u);
+  }
 });
 
 it("verifies full-genome multi-layer candidate hash before enabling Apply and rejects tampering", async () => {
@@ -557,4 +574,563 @@ it("decodes zero-eligible unclassified baseline metrics and unverified holdout r
   expect(report.ranked).toEqual([]);
   expect(report.baseline?.rounds).toBe(32);
   expect(report.baseline?.distinctPayouts).toBe(0);
+  expect(report.baselineHoldout?.unclassified).toBe(256);
+});
+
+it("decodes NaturalLimit uncapped totals and scores PoolExclusion strictly over eligibleRounds", () => {
+  const nlDraft = decodeLinesDraft({
+    ...orchardFreeSpins,
+    maximumReturnPolicy: { version: 1, kind: "natural-limit" },
+  });
+  const settings = fitGeneticSettings(
+    nlDraft,
+    defaultGeneticScope(nlDraft),
+    {
+      ...geneticPresets.quick,
+      generations: 1,
+      populationSize: 4,
+      trainingRounds: 32,
+      holdoutRounds: 64,
+      holdoutTopK: 2,
+    },
+    fitPresets.rtp.weights,
+    Array<number>(32).fill(4),
+  );
+  const cap = BigInt(settings.cap);
+  const uncappedTotal = (cap * 64n + 5_000_000n).toString();
+  const baselineHash = "c".repeat(64);
+  const targetHash = "d".repeat(64);
+
+  const progress = decodeGeneticProgress(
+    {
+      version: 2,
+      driver: "lines-optimizer-v2",
+      id: "job-nl",
+      state: "running",
+      phase: "evolving",
+      snapshotHash: baselineHash,
+      cursor: 1,
+      seedCount: 3,
+      since: 0,
+      method: "sampled",
+      trainingRounds: 32,
+      holdoutRounds: 64,
+      totalGenerations: 1,
+      generationsCompleted: 0,
+      holdoutSteps: 1,
+      populationSize: 4,
+      totalEvaluated: 4,
+      uniqueEvaluated: 4,
+      baselineTrainingMetrics: {
+        rounds: 32,
+        hits: 10,
+        totalUnits: (cap * 32n + 2_000_000n).toString(),
+        distinctPayouts: 5,
+        eligibleRounds: 32,
+        overLimit: 2,
+        maxPayout: (cap + 2_000_000n).toString(),
+      },
+      rejections: {},
+      generations: [],
+    },
+    { id: "job-nl", mathHash: baselineHash, cap, allowUncapped: true },
+  );
+  expect(progress.baselineTrainingMetrics?.overLimit).toBe(2);
+
+  const report = decodeGeneticReport(
+    {
+      version: 2,
+      driver: "lines-optimizer-v2",
+      snapshotHash: baselineHash,
+      targetHash,
+      method: "sampled",
+      maximumReturnPolicy: { version: 1, kind: "natural-limit" },
+      trainingRounds: 32,
+      holdoutRounds: 64,
+      totalGenerations: 1,
+      generationsCompleted: 1,
+      populationSize: 4,
+      eligibleEdits: 2,
+      priority: fitPresets.rtp.weights,
+      totalEvaluated: 4,
+      uniqueEvaluated: 4,
+      holdoutVerified: true,
+      stopReason: "iteration-limit",
+      baselineMetrics: {
+        rounds: 64,
+        hits: 20,
+        totalUnits: uncappedTotal,
+        distinctPayouts: 8,
+        eligibleRounds: 64,
+        overLimit: 3,
+        maxPayout: (cap + 5_000_000n).toString(),
+      },
+      ranked: [],
+      rejections: {},
+      generations: [],
+    },
+    { mathHash: baselineHash, targetHash, settings },
+    { cursor: 3, seedCount: 3, failure: null },
+  );
+  expect(report.maximumReturnPolicy?.kind).toBe("natural-limit");
+  expect(report.baseline?.overLimit).toBe(3);
+
+  // PoolExclusion metrics score RTP and hit rate strictly over eligibleRounds (handling 0 cleanly).
+  const poolMetrics = {
+    rounds: 100,
+    eligibleRounds: 80,
+    excluded: 20,
+    hits: 40,
+    totalUnits: "80000000",
+    distinctPayouts: 5,
+  };
+  expect(metricsToRtpPct(poolMetrics)).toBeCloseTo(100, 6);
+  expect(metricsToHitPct(poolMetrics)).toBeCloseTo(50, 6);
+  expect(fitRtp(poolMetrics)).toEqual({ numerator: 1n, denominator: 1n });
+  expect(fitHit(poolMetrics)).toEqual({ numerator: 1n, denominator: 2n });
+
+  const allExcluded = {
+    rounds: 100,
+    eligibleRounds: 0,
+    excluded: 100,
+    hits: 0,
+    totalUnits: "0",
+    distinctPayouts: 0,
+  };
+  expect(metricsToRtpPct(allExcluded)).toBe(0);
+  expect(metricsToHitPct(allExcluded)).toBe(0);
+  expect(fitRtp(allExcluded)).toEqual({ numerator: 0n, denominator: 1n });
+  expect(fitHit(allExcluded)).toEqual({ numerator: 0n, denominator: 1n });
+});
+
+it("builds and verifies ruleAwards, gridRefillWeights, gridCollectWeights, and freeSpinsRules candidates with mathHash parity", async () => {
+  const waysGridDraft = decodeLinesDraft({
+    ...orchardLines,
+    maximumReturnPolicy: { version: 1, kind: "pool-exclusion" },
+    winRules: {
+      between: "sum",
+      stack: "highest",
+      wilds: [],
+      multipliers: [],
+      rules: [
+        {
+          id: "scatter-star",
+          kind: "scatter",
+          direction: "left-to-right",
+          minimum: 3,
+          priority: 1,
+          exclusive: false,
+          overlap: true,
+          within: "highest",
+          symbols: ["star"],
+          awards: [
+            { count: 3, amount: "2000000" },
+            { count: 4, amount: "6000000" },
+          ],
+        },
+      ],
+    },
+    gridEffects: {
+      repeat: "cascade",
+      limit: 2,
+      refill: [
+        ["bell", 2],
+        ["cherry", 4],
+        ["diamond", 2],
+        ["lemon", 4],
+        ["seven", 2],
+        ["star", 2],
+      ],
+      actions: [
+        {
+          id: "coin-drop",
+          kind: "collect",
+          select: { kind: "symbol", id: "star" },
+          values: [
+            ["1000000", 6],
+            ["5000000", 2],
+          ],
+        },
+      ],
+    },
+  });
+
+  const support = geneticGeneSupport(waysGridDraft);
+  expect(support.ruleAwards).toBe(true);
+  expect(support.gridRefillWeights).toBe(true);
+  expect(support.gridCollectWeights).toBe(true);
+  expect(support.freeSpinsRules).toBe(false);
+
+  const scope = {
+    ...defaultGeneticScope(waysGridDraft),
+    gridCollectWeights: true,
+  };
+  const settings = fitGeneticSettings(
+    waysGridDraft,
+    scope,
+    geneticPresets.quick,
+    fitPresets.rtp.weights,
+    Array<number>(32).fill(7),
+  );
+  expect(settings.ruleAwards).toHaveLength(2);
+  expect(settings.gridRefillWeights?.bounds.length).toBeGreaterThan(0);
+  expect(settings.gridCollectWeights?.[0]?.actionId).toBe("coin-drop");
+
+  const expectedGridNext = decodeLinesDraft({
+    ...waysGridDraft,
+    winRules: {
+      ...waysGridDraft.winRules!,
+      rules: waysGridDraft.winRules!.rules.map((rule) =>
+        rule.id === "scatter-star"
+          ? {
+              ...rule,
+              awards: rule.awards.map((a) =>
+                a.count === 3 ? { ...a, amount: "2500000" } : a,
+              ),
+            }
+          : rule,
+      ),
+    },
+    gridEffects: {
+      ...waysGridDraft.gridEffects!,
+      refill: waysGridDraft.gridEffects!.refill.map(([id, w]) =>
+        id === "cherry"
+          ? ([id, 5] as [string, number])
+          : ([id, w] as [string, number]),
+      ),
+      actions: waysGridDraft.gridEffects!.actions.map((a) =>
+        a.id === "coin-drop" && a.kind === "collect"
+          ? {
+              ...a,
+              values: a.values!.map(([amt, w]) =>
+                amt === "5000000"
+                  ? ([amt, 3] as [string, number])
+                  : ([amt, w] as [string, number]),
+              ),
+            }
+          : a,
+      ),
+    },
+  });
+  const gridHash = (await resolveLines(linesAuthoringJson(expectedGridNext)))
+    .mathHash;
+
+  const resolvedGrid = await resolveGeneticCandidate(
+    waysGridDraft,
+    {
+      snapshotHash: gridHash,
+      edits: {
+        awards: [],
+        counts: [],
+        baseWeights: [],
+        featureWeights: [],
+        stripArrangements: [],
+        ruleAwards: [{ ruleId: "scatter-star", count: 3, amount: "2500000" }],
+        gridRefillWeights: [{ symbolId: "cherry", weight: 5 }],
+        gridCollectWeights: [
+          { actionId: "coin-drop", amount: "5000000", weight: 3 },
+        ],
+      },
+    },
+    settings,
+  );
+  expect((await resolveLines(linesAuthoringJson(resolvedGrid))).mathHash).toBe(
+    gridHash,
+  );
+
+  // Opt-in Free Spins rules
+  const fsDraft = decodeLinesDraft(orchardFreeSpins);
+  const fsSettings = fitGeneticSettings(
+    fsDraft,
+    { ...defaultGeneticScope(fsDraft), freeSpinsRules: true },
+    geneticPresets.quick,
+    fitPresets.rtp.weights,
+    Array<number>(32).fill(8),
+  );
+  expect(fsSettings.freeSpinsRules).toBeDefined();
+
+  const expectedFsNext = decodeLinesDraft({
+    ...fsDraft,
+    freeSpins: {
+      ...fsDraft.freeSpins!,
+      initialSpins: fsDraft.freeSpins!.initialSpins + 2,
+      initialMultiplier: fsDraft.freeSpins!.initialMultiplier + 1,
+    },
+  });
+  const fsHash = (await resolveLines(linesAuthoringJson(expectedFsNext)))
+    .mathHash;
+  const resolvedFs = await resolveGeneticCandidate(
+    fsDraft,
+    {
+      snapshotHash: fsHash,
+      edits: {
+        awards: [],
+        counts: [],
+        baseWeights: [],
+        featureWeights: [],
+        stripArrangements: [],
+        freeSpinsRules: {
+          initialSpins: fsDraft.freeSpins!.initialSpins + 2,
+          initialMultiplier: fsDraft.freeSpins!.initialMultiplier + 1,
+        },
+      },
+    },
+    fsSettings,
+  );
+  expect(resolvedFs.freeSpins?.initialSpins).toBe(
+    fsDraft.freeSpins!.initialSpins + 2,
+  );
+  expect(resolvedFs.freeSpins?.initialMultiplier).toBe(
+    fsDraft.freeSpins!.initialMultiplier + 1,
+  );
+
+  // Out-of-bounds Free Spins rule edit must be rejected.
+  await expect(
+    resolveGeneticCandidate(
+      fsDraft,
+      {
+        snapshotHash: fsHash,
+        edits: {
+          awards: [],
+          counts: [],
+          baseWeights: [],
+          featureWeights: [],
+          stripArrangements: [],
+          freeSpinsRules: { initialSpins: 4096 },
+        },
+      },
+      fsSettings,
+    ),
+  ).rejects.toThrow(/protected Free Spins rule/u);
+
+  // openGeneticScope switches strategy from lattice to genetic and scopes cleanly.
+  const studioDraft = createStudioDraft(fsDraft, decodeLinesDraft, "base");
+  const session = fitSession(studioDraft);
+  session.setStrategy("lattice");
+  session.openGeneticScope({
+    awards: true,
+    reelCounts: false,
+    baseWeights: false,
+    featureWeights: false,
+    stripArrangement: false,
+    paytableSymbolId: "cherry",
+  });
+  expect(session.strategy.get()).toBe("genetic");
+  expect(session.geneticScope.get().paytableSymbolId).toBe("cherry");
+
+  // H2: Free Spins multiplier/increment baselines above 16 / 8 stay within emitted bounds.
+  const highMultFs = decodeLinesDraft({
+    ...fsDraft,
+    freeSpins: {
+      ...fsDraft.freeSpins!,
+      initialMultiplier: 20,
+      multiplierIncrement: 10,
+    },
+  });
+  const highMultSettings = fitGeneticSettings(
+    highMultFs,
+    { ...defaultGeneticScope(highMultFs), freeSpinsRules: true },
+    geneticPresets.quick,
+    fitPresets.rtp.weights,
+    Array<number>(32).fill(9),
+  );
+  expect(highMultSettings.freeSpinsRules?.initialMultiplier.max).toBe(20);
+  expect(highMultSettings.freeSpinsRules?.multiplierIncrement.max).toBe(10);
+
+  // M3: Ways-only game with no line rule sets support.awards = false even when draft.awards is non-empty.
+  expect(geneticGeneSupport(waysGridDraft).awards).toBe(false);
+
+  // L3: Win-rule award order inversion is rejected by resolveGeneticCandidate.
+  await expect(
+    resolveGeneticCandidate(
+      waysGridDraft,
+      {
+        snapshotHash: gridHash,
+        edits: {
+          awards: [],
+          counts: [],
+          baseWeights: [],
+          featureWeights: [],
+          stripArrangements: [],
+          ruleAwards: [
+            { ruleId: "scatter-star", count: 3, amount: "8000000" },
+            { ruleId: "scatter-star", count: 4, amount: "2500000" },
+          ],
+        },
+      },
+      settings,
+    ),
+  ).rejects.toThrow(/Win Rule award order/u);
+});
+
+it("rejects tampered policy/metrics reports (L1) and decodes extreme NaturalLimit ppm telemetry (L2)", () => {
+  const hardStop = decodeLinesDraft(orchardFreeSpins);
+  const hsSettings = fitGeneticSettings(
+    hardStop,
+    defaultGeneticScope(hardStop),
+    {
+      ...geneticPresets.quick,
+      generations: 1,
+      populationSize: 4,
+      trainingRounds: 32,
+      holdoutRounds: 64,
+      holdoutTopK: 2,
+    },
+    fitPresets.rtp.weights,
+    Array<number>(32).fill(5),
+  );
+  const h = "e".repeat(64);
+  const t = "f".repeat(64);
+  const baseReport = {
+    version: 2,
+    driver: "lines-optimizer-v2",
+    snapshotHash: h,
+    targetHash: t,
+    method: "sampled",
+    trainingRounds: 32,
+    holdoutRounds: 64,
+    totalGenerations: 1,
+    generationsCompleted: 1,
+    populationSize: 4,
+    eligibleEdits: 2,
+    priority: fitPresets.rtp.weights,
+    totalEvaluated: 4,
+    uniqueEvaluated: 4,
+    holdoutVerified: false,
+    stopReason: "iteration-limit",
+    baselineMetrics: {
+      rounds: 32,
+      hits: 10,
+      totalUnits: "30000000",
+      distinctPayouts: 5,
+    },
+    ranked: [],
+    rejections: {},
+    generations: [],
+  };
+
+  // Hard Stop draft must reject a report claiming natural-limit.
+  expect(() =>
+    decodeGeneticReport(
+      {
+        ...baseReport,
+        maximumReturnPolicy: { version: 1, kind: "natural-limit" },
+      },
+      {
+        mathHash: h,
+        targetHash: t,
+        settings: hsSettings,
+        expectedPolicyKind: null,
+      },
+      { cursor: 2, seedCount: 2, failure: null },
+    ),
+  ).toThrow(/invalid evidence/u);
+
+  // PoolExclusion draft must reject a report with its policy stripped.
+  expect(() =>
+    decodeGeneticReport(
+      baseReport,
+      {
+        mathHash: h,
+        targetHash: t,
+        settings: hsSettings,
+        expectedPolicyKind: "pool-exclusion",
+      },
+      { cursor: 2, seedCount: 2, failure: null },
+    ),
+  ).toThrow(/invalid evidence/u);
+
+  // eligibleRounds: 0 with nonzero totalUnits must be rejected.
+  expect(() =>
+    decodeGeneticReport(
+      {
+        ...baseReport,
+        baselineMetrics: {
+          rounds: 32,
+          eligibleRounds: 0,
+          excluded: 32,
+          hits: 0,
+          totalUnits: "1000000",
+          distinctPayouts: 0,
+        },
+      },
+      {
+        mathHash: h,
+        targetHash: t,
+        settings: hsSettings,
+        expectedPolicyKind: null,
+      },
+      { cursor: 2, seedCount: 2, failure: null },
+    ),
+  ).toThrow(/invalid evidence/u);
+
+  // eligibleRounds + unclassified > rounds must be rejected.
+  expect(() =>
+    decodeGeneticReport(
+      {
+        ...baseReport,
+        baselineMetrics: {
+          rounds: 32,
+          eligibleRounds: 1,
+          unclassified: 32,
+          hits: 1,
+          totalUnits: "1000000",
+          distinctPayouts: 1,
+        },
+      },
+      {
+        mathHash: h,
+        targetHash: t,
+        settings: hsSettings,
+        expectedPolicyKind: null,
+      },
+      { cursor: 2, seedCount: 2, failure: null },
+    ),
+  ).toThrow(/invalid evidence/u);
+
+  // Total above u128::MAX must be rejected.
+  expect(() =>
+    decodeGeneticReport(
+      {
+        ...baseReport,
+        maximumReturnPolicy: { version: 1, kind: "natural-limit" },
+        baselineMetrics: {
+          rounds: 32,
+          hits: 1,
+          totalUnits: "340282366920938463463374607431768211456",
+          distinctPayouts: 1,
+        },
+      },
+      {
+        mathHash: h,
+        targetHash: t,
+        settings: hsSettings,
+        expectedPolicyKind: "natural-limit",
+      },
+      { cursor: 2, seedCount: 2, failure: null },
+    ),
+  ).toThrow(/invalid evidence/u);
+
+  // L2: NaturalLimit extreme ppm above MAX_SAFE_INTEGER decodes cleanly.
+  const extreme = decodeGeneticReport(
+    {
+      ...baseReport,
+      maximumReturnPolicy: { version: 1, kind: "natural-limit" },
+      baselineHoldoutConfidence: {
+        rtpLowPpm: 1e18,
+        rtpHighPpm: 1.8e19,
+        rtpSePpm: 1e17,
+        hitLowPpm: 100_000,
+        hitHighPpm: 500_000,
+      },
+    },
+    {
+      mathHash: h,
+      targetHash: t,
+      settings: hsSettings,
+      expectedPolicyKind: "natural-limit",
+    },
+    { cursor: 2, seedCount: 2, failure: null },
+  );
+  expect(extreme.baselineHoldoutConfidence?.rtpHighPpm).toBe(1.8e19);
 });

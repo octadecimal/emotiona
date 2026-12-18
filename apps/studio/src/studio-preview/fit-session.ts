@@ -134,6 +134,44 @@ function createFitSession(draft: Draft) {
   const geneticScope = signal<GeneticScope>(
     defaultGeneticScope(draft.revision.get().value),
   );
+  let customGeneticScope = false;
+  draft.revision.subscribe(() => {
+    const value = draft.revision.get().value;
+    if (!customGeneticScope) {
+      geneticScope.set(defaultGeneticScope(value));
+      return;
+    }
+    const current = geneticScope.get();
+    if (
+      current.paytableSymbolId &&
+      !value.awards.some((a) => a.symbolId === current.paytableSymbolId)
+    ) {
+      const next: GeneticScope = {
+        awards: current.awards,
+        reelCounts: current.reelCounts,
+        baseWeights: current.baseWeights,
+        featureWeights: current.featureWeights,
+        stripArrangement: current.stripArrangement,
+        ...(current.ruleAwards !== undefined && {
+          ruleAwards: current.ruleAwards,
+        }),
+        ...(current.gridRefillWeights !== undefined && {
+          gridRefillWeights: current.gridRefillWeights,
+        }),
+        ...(current.gridCollectWeights !== undefined && {
+          gridCollectWeights: current.gridCollectWeights,
+        }),
+        ...(current.freeSpinsRules !== undefined && {
+          freeSpinsRules: current.freeSpinsRules,
+        }),
+        ...(current.reel !== undefined && { reel: current.reel }),
+        ...(current.requiredPayout !== undefined && {
+          requiredPayout: current.requiredPayout,
+        }),
+      };
+      geneticScope.set(next);
+    }
+  });
   const geneticConfig = signal<GeneticConfigInput>(geneticPresets.standard);
   const state = signal<State>({ kind: "idle" });
   const geneticState = signal<GeneticState>({ kind: "idle" });
@@ -300,7 +338,20 @@ function createFitSession(draft: Draft) {
     },
     setGeneticScope(next: GeneticScope) {
       if (applying.get() || geneticState.get().kind === "running") return;
+      customGeneticScope = true;
       geneticState.set({ kind: "idle" });
+      geneticScope.set(next);
+    },
+    openGeneticScope(next: GeneticScope) {
+      if (
+        applying.get() ||
+        state.get().kind === "running" ||
+        geneticState.get().kind === "running"
+      )
+        return;
+      customGeneticScope = true;
+      strategy.set("genetic");
+      reset("idle");
       geneticScope.set(next);
     },
     setGeneticConfig(next: GeneticConfigInput) {
@@ -521,6 +572,11 @@ function createFitSession(draft: Draft) {
             ...job,
             ...identity,
             settings,
+            expectedPolicyKind:
+              revision.value.maximumReturnPolicy?.kind ?? null,
+            ...(revision.value.maximumReturnPolicy?.kind === "natural-limit"
+              ? { allowUncapped: true }
+              : {}),
             ...(options?.ephemeral ? { ephemeral: true } : {}),
           },
           active,

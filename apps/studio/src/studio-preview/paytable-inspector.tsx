@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import type { FormEvent, RefObject } from "react";
 import { useStudioSelector, useStudioValue } from "./draft";
 import { fitSession } from "./fit-session";
-import { fitBlockReason } from "./fit-settings";
+import { geneticGeneSupport } from "./fit-settings";
 import type { LinesDraft, LinesSymbol } from "./lines-draft";
 import { gameView } from "./lines-game-view";
 import {
@@ -153,10 +153,9 @@ function PayFields({
   const [resetKey, setResetKey] = useState(0);
   const pending = useStudioValue(draft.pending);
   const fit = fitSession(draft);
-  const searching = useStudioSelector(
-    fit.state,
-    (state) => state.kind === "running",
-  );
+  const searching =
+    useStudioSelector(fit.state, (state) => state.kind === "running") ||
+    useStudioSelector(fit.geneticState, (state) => state.kind === "running");
   const amountInput = useRef<HTMLInputElement>(null);
   const focusAmountOnMount = useRef(false);
   const restoreIncrementFocus = useRef(false);
@@ -187,11 +186,12 @@ function PayFields({
     }
   }
 
-  const fitBlocked = fitBlockReason(value);
+  const support = geneticGeneSupport(value);
+  const fitBlocked = support.blockedReason;
   const showFit =
     Boolean(openStage) &&
     Boolean(available?.includes("optimize")) &&
-    (value.source !== "independent" || value.winRules !== undefined);
+    support.awards;
 
   function resetState() {
     setPolicy(current.policy);
@@ -495,10 +495,16 @@ function PayFields({
               className="studio-preview-outline studio-preview-full"
               disabled={pending || Boolean(fitBlocked)}
               onClick={() => {
-                fit.setScope({
-                  kind: "paytable",
-                  symbolId: symbol.id,
-                });
+                if (!searching) {
+                  fit.openGeneticScope({
+                    awards: true,
+                    reelCounts: false,
+                    baseWeights: false,
+                    featureWeights: false,
+                    stripArrangement: false,
+                    paytableSymbolId: symbol.id,
+                  });
+                }
                 openStage("optimize");
               }}
             >

@@ -71,10 +71,16 @@ export function fitWeightTotal(weights: FitWeights, hasRtp: boolean) {
   );
 }
 
-export const fitRtp = ({ totalUnits, rounds }: FitMetrics) =>
-  fraction(BigInt(totalUnits), BigInt(rounds) * 1_000_000n);
-export const fitHit = ({ hits, rounds }: FitMetrics) =>
-  fraction(BigInt(hits), BigInt(rounds));
+export const fitRtp = ({ totalUnits, rounds, eligibleRounds }: FitMetrics) => {
+  const scored = eligibleRounds ?? rounds;
+  return scored <= 0
+    ? fraction(0n)
+    : fraction(BigInt(totalUnits), BigInt(scored) * 1_000_000n);
+};
+export const fitHit = ({ hits, rounds, eligibleRounds }: FitMetrics) => {
+  const scored = eligibleRounds ?? rounds;
+  return scored <= 0 ? fraction(0n) : fraction(BigInt(hits), BigInt(scored));
+};
 export const fitEditCount = (
   { edits, iteration }: FitCandidate,
   usesVariants = false,
