@@ -1,12 +1,25 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { runSweepPoint } from "../analysis/sweep-jobs";
-import { prepareSweep, sweepParameters } from "../analysis/sweep";
-import { submitGeneration } from "../generation/client";
+import { ParameterSweep } from "../analysis/parameter-sweep";
+import { sweepParameters } from "../analysis/sweep";
+import { Generate } from "../generation/generate";
+import { GenerationSelectionProvider } from "../generation/selection";
 import { createStudioDraft } from "./draft";
 import { fitSession } from "./fit-session";
-import { StudioPreviewHost, StudioSavedGameIdProvider } from "./host";
+import { FitView } from "./fit-view";
+import {
+  StudioPreviewHost,
+  StudioPreviewViewerProvider,
+  StudioSavedGameIdProvider,
+} from "./host";
+import {
+  StageInspectorHostProvider,
+  StageInspectorPortalHosts,
+  StageInspectorScopeProvider,
+  useStageInspectorHost,
+} from "./inspector-slot";
+import type { Stage } from "./registry";
 import { decodeLinesDraft, linesAuthoringJson } from "./lines-draft";
 import { orchardLines } from "./lines-starter";
 import { studioPreviewRegistry } from "./production";
@@ -17,6 +30,14 @@ import {
   dedupeOwnedGames,
 } from "./saved-history";
 import { DraftHistorySlot } from "./shell";
+
+function deferred<T>() {
+  let settle: (value: T) => void = () => {};
+  const promise = new Promise<T>((resolve) => {
+    settle = resolve;
+  });
+  return { promise, settle };
+}
 
 const OWNER = "tester";
 const CONTEXT = "c".repeat(43);
@@ -106,7 +127,8 @@ function createMockGamesServer(initial: GameRecord[]) {
     initial.map((item) => [item.gameId, { ...item }]),
   );
   const operations: ApiOp[] = [];
-  let intercept: ((op: ApiOp) => Response | undefined) | undefined;
+  let intercept:
+    ((op: ApiOp) => Response | Promise<Response> | undefined) | undefined;
   let listPageSize = 20;
   let duplicateId = GAME_NEW;
   let createdId = GAME_NEW;
@@ -147,6 +169,21 @@ function createMockGamesServer(initial: GameRecord[]) {
       case "listStudioTemplates":
         return Response.json({ templates: [] });
       case "saveStudioTemplate":
+        if (
+          typeof operation.sourceGameId === "string" &&
+          !games.has(operation.sourceGameId)
+        ) {
+          return Response.json(
+            {
+              error: {
+                code: "game_not_found",
+                message: "Game or run not found.",
+                path: null,
+              },
+            },
+            { status: 404 },
+          );
+        }
         return Response.json({
           templateId: "55555555-5555-4555-8555-555555555555",
           title: String(operation.title),
@@ -438,7 +475,9 @@ function createMockGamesServer(initial: GameRecord[]) {
     games,
     operations,
     fetchMock,
-    setIntercept: (fn?: (op: ApiOp) => Response | undefined) => {
+    setIntercept: (
+      fn?: (op: ApiOp) => Response | Promise<Response> | undefined,
+    ) => {
       intercept = fn;
     },
     setPageSize: (size: number) => {
@@ -574,10 +613,10 @@ describe("SavedChooser lifecycle management", () => {
       /Delete “Old Archive” permanently\?/,
     );
     expect(deleteDialog).toHaveTextContent(
-      /associated saved-game generation runs and exports/i,
+      /generation runs or exports linked to this saved game \(active downloads finish first\)/i,
     );
     expect(deleteDialog).toHaveTextContent(
-      /Independent copies and personal templates stay intact/i,
+      /Pre-save runs, independent copies, and personal templates stay intact/i,
     );
     await user.click(
       within(deleteDialog).getByRole("button", { name: "Cancel" }),
@@ -685,6 +724,82 @@ describe("SavedChooser lifecycle management", () => {
     expect(
       await screen.findByRole("heading", { name: "Game overview" }),
     ).toBeVisible();
+  });
+
+  it("ignores stale More games responses after scope change and hides stale-scope rows while switching tabs", async () => {
+    const user = userEvent.setup();
+    const g1 = makeGame(GAME_1, "Active One");
+    const g2 = makeGame(GAME_2, "Active Two");
+    const g3 = makeGame(GAME_3, "Archived Three", {
+      archivedAt: 1_700_000_500,
+    });
+    const server = createMockGamesServer([g1, g2, g3]);
+    const morePage = deferred<Response>();
+    const archivedLoad = deferred<Response>();
+
+    server.setIntercept((op) => {
+      if (op.type !== "list") return undefined;
+      if (op.scope === "owned" && !op.after) {
+        return Response.json({
+          games: [toOwnerEntry(g1)],
+          next: { time: g1.savedAt, gameId: g1.gameId },
+          counts: { active: 2, archived: 1 },
+        });
+      }
+      if (op.scope === "owned" && op.after) {
+        return morePage.promise;
+      }
+      if (op.scope === "archived") {
+        return archivedLoad.promise;
+      }
+      return undefined;
+    });
+
+    const persistence = createPreviewPersistence(OWNER, () => null);
+    render(
+      <div className="studio-preview">
+        <persistence.Chooser open={vi.fn()} />
+      </div>,
+    );
+
+    expect(await screen.findByText("Active One")).toBeVisible();
+
+    // Start slow "More games" request, then switch to Archived before it settles
+    await user.click(screen.getByRole("button", { name: "More games" }));
+    await user.click(screen.getByRole("button", { name: /^Archived\s*1$/ }));
+
+    // While Archived is loading, Active One must NOT be rendered with Archived Restore buttons
+    expect(screen.queryByText("Active One")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Restore/i }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("Loading saved games…")).toBeVisible();
+
+    // Resolve the Archived scope load
+    archivedLoad.settle(
+      Response.json({
+        games: [toOwnerEntry(g3)],
+        next: null,
+        counts: { active: 2, archived: 1 },
+      }),
+    );
+    expect(await screen.findByText("Archived Three")).toBeVisible();
+
+    // Now resolve the stale "More games" response from the previous Active scope
+    morePage.settle(
+      Response.json({
+        games: [toOwnerEntry(g2)],
+        next: { time: g2.savedAt, gameId: g2.gameId },
+        counts: { active: 2, archived: 1 },
+      }),
+    );
+    await new Promise((resolve) => window.setTimeout(resolve, 20));
+
+    // Stale Active Two must NOT be appended into Archived, and More games must stay absent
+    expect(screen.queryByText("Active Two")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "More games" }),
+    ).not.toBeInTheDocument();
   });
 });
 
@@ -922,15 +1037,170 @@ describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
     ).toBeNull();
     clearSavedDraftStorage(OWNER, GAME_1);
   });
+
+  it("replaces stale failed saveRetry on Save & archive so latest edits are persisted before archiving", async () => {
+    const user = userEvent.setup();
+    const server = createMockGamesServer([makeGame(GAME_1, "My Slot")]);
+    let failFirstSave = true;
+    server.setIntercept((op) => {
+      if (op.type === "saveVersionedDraft" && failFirstSave) {
+        failFirstSave = false;
+        return Response.json(
+          {
+            error: {
+              code: "internal_error",
+              message: "Temporary save failure.",
+              path: null,
+            },
+          },
+          { status: 500 },
+        );
+      }
+      return undefined;
+    });
+    const { draft, close } = renderHistory();
+
+    draft.edit("First edit", (value) => ({
+      ...value,
+      symbols: value.symbols.map((s, i) =>
+        i === 0 ? { ...s, name: "Stale Gem" } : s,
+      ),
+    }));
+    await user.click(screen.getByRole("button", { name: "Save draft" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /Temporary save failure/i,
+    );
+
+    // Edit again after failed save so saveRetry holds stale payload
+    draft.edit("Second edit", (value) => ({
+      ...value,
+      symbols: value.symbols.map((s, i) =>
+        i === 0 ? { ...s, name: "Latest Edit Gem" } : s,
+      ),
+    }));
+
+    await user.click(screen.getByRole("button", { name: "Archive" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(
+      within(dialog).getByRole("button", { name: "Save & archive" }),
+    );
+    await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+    expect(server.games.get(GAME_1)?.editor).toContain("Latest Edit Gem");
+    expect(server.games.get(GAME_1)?.archivedAt).not.toBeNull();
+  });
+
+  it("pauses autosave while the dirty-archive prompt is open so Discard edits & archive never saves", async () => {
+    const user = userEvent.setup();
+    const server = createMockGamesServer([makeGame(GAME_1, "My Slot")]);
+    const { draft, close } = renderHistory();
+
+    draft.edit("Temporary edit", (value) => ({
+      ...value,
+      symbols: value.symbols.map((s, i) =>
+        i === 0 ? { ...s, name: "Should Not Autosave" } : s,
+      ),
+    }));
+    await user.click(screen.getByRole("button", { name: "Archive" }));
+    const dialog = await screen.findByRole("alertdialog");
+
+    // Wait longer than the 750ms autosave debounce while prompt is open
+    await new Promise((resolve) => window.setTimeout(resolve, 900));
+    expect(
+      server.operations.some((op) => op.type === "saveVersionedDraft"),
+    ).toBe(false);
+
+    await user.click(
+      within(dialog).getByRole("button", { name: "Discard edits & archive" }),
+    );
+    await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+    expect(
+      server.operations.some((op) => op.type === "saveVersionedDraft"),
+    ).toBe(false);
+    expect(server.games.get(GAME_1)?.archivedAt).not.toBeNull();
+  });
+
+  it("enters deleted-draft recovery when PersonalLibrary hits 404 game_not_found after a cross-tab delete", async () => {
+    const user = userEvent.setup();
+    const server = createMockGamesServer([makeGame(GAME_1, "My Slot")]);
+    renderHistory();
+
+    // Wait for clean mount to load revisions, then delete the game in another tab
+    await waitFor(() =>
+      expect(server.operations.some((op) => op.type === "revisions")).toBe(
+        true,
+      ),
+    );
+    server.games.delete(GAME_1);
+
+    await user.click(screen.getByText("Personal library"));
+    await user.click(
+      await screen.findByRole("button", { name: "Save draft as template" }),
+    );
+
+    // SavedHistory must enter deleted-draft recovery and omit dead sourceGameId
+    expect(
+      await screen.findByRole("region", { name: "Deleted draft recovery" }),
+    ).toBeVisible();
+
+    // Retrying "Save draft as template" now omits sourceGameId and succeeds
+    await user.click(
+      screen.getByRole("button", { name: "Save draft as template" }),
+    );
+    await waitFor(() => {
+      const templateOps = server.operations.filter(
+        (op) => op.type === "saveStudioTemplate",
+      );
+      expect(templateOps).toHaveLength(2);
+      expect(templateOps[0]).toHaveProperty("sourceGameId", GAME_1);
+      expect(templateOps[1]).not.toHaveProperty("sourceGameId");
+    });
+  });
+
+  it("aborts archiving and shows an error when checking game sharing status fails transiently", async () => {
+    const user = userEvent.setup();
+    const server = createMockGamesServer([
+      makeGame(GAME_1, "Public Slot", { visibility: "public" }),
+    ]);
+    server.setIntercept((op) => {
+      if (op.type === "detail") {
+        return Response.json(
+          {
+            error: {
+              code: "service_unavailable",
+              message: "Service temporarily unavailable.",
+              path: null,
+            },
+          },
+          { status: 503 },
+        );
+      }
+      return undefined;
+    });
+    const { close } = renderHistory();
+
+    await user.click(await screen.findByRole("button", { name: "Archive" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /Could not verify this game’s sharing status before archiving/i,
+    );
+    expect(server.operations.some((op) => op.type === "setArchived")).toBe(
+      false,
+    );
+    expect(close).not.toHaveBeenCalled();
+  });
 });
 
-describe("job gameId propagation across Generate, Optimize, and Sweep", () => {
-  it("passes gameId on generation, sweep, and optimizer submissions and omits it for ephemeral runs", async () => {
+describe("component-level useStudioSavedGameId() propagation across Generate, Sweep, and Optimize", () => {
+  function stubGenerationEndpoint() {
     const submittedBodies: Array<Record<string, unknown>> = [];
     vi.stubGlobal(
       "fetch",
       vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
         const path = requestUrl(input);
+        if (path === "/api/auth/me") {
+          return Promise.resolve(
+            Response.json({ username: OWNER, role: "member" }),
+          );
+        }
         if (path === "/api/generation/jobs" && typeof init?.body === "string") {
           const parsed = JSON.parse(init.body) as Record<string, unknown>;
           submittedBodies.push(parsed);
@@ -950,95 +1220,166 @@ describe("job gameId propagation across Generate, Optimize, and Sweep", () => {
         return Promise.resolve(new Response(null, { status: 404 }));
       }),
     );
+    return submittedBodies;
+  }
 
-    // 1. Generate client
-    await expect(
-      submitGeneration(
-        {
-          owner: OWNER,
-          id: "a".repeat(32),
-          draft: {},
-          plan: {},
-          settings: {
-            seedPrefix: [1, 2, 3],
-            seedBudget: 64,
-            maxRetained: 64,
-            evidenceSeeds: 16,
-            enumerationLimit: 1000,
-          },
-          gameId: GAME_1,
-        },
-        new AbortController().signal,
-      ),
-    ).rejects.toThrow(/Restore the archived game/i);
-    expect(submittedBodies[0]?.gameId).toBe(GAME_1);
+  const noop = () => {};
+  function InspectorWrapper({
+    stage,
+    children,
+  }: {
+    stage: Stage;
+    children: React.ReactNode;
+  }) {
+    const host = useStageInspectorHost(noop, noop);
+    return (
+      <StageInspectorHostProvider store={host.store}>
+        <StageInspectorScopeProvider
+          stageId={stage}
+          active
+          openInspector={noop}
+          closeInspector={noop}
+        >
+          {children}
+        </StageInspectorScopeProvider>
+        <StageInspectorPortalHosts
+          stages={[stage]}
+          activeStage={stage}
+          available
+          setStageHost={host.setStageHost}
+        />
+      </StageInspectorHostProvider>
+    );
+  }
 
-    // 2. Sweep point
+  it("propagates useStudioSavedGameId() from Generate component to /api/generation/jobs", async () => {
+    const user = userEvent.setup();
+    const submittedBodies = stubGenerationEndpoint();
     const draft = createStudioDraft(
       decodeLinesDraft(orchardLines),
       decodeLinesDraft,
       "base",
     );
-    const prepared = (() => {
-      for (const param of sweepParameters(draft.revision.get().value)) {
-        const centerAmount = Number(param.amount);
-        const step = Number(param.increment);
-        if (centerAmount <= step) continue;
-        try {
-          return prepareSweep(
-            draft.revision.get(),
-            param.cell,
-            String(centerAmount - step),
-            String(centerAmount + step),
-            64,
-            undefined,
-          );
-        } catch {
-          /* Try next unlocked parameter */
-        }
-      }
-      throw new Error("No sweepable parameter found");
-    })();
-    await expect(
-      runSweepPoint({
-        owner: OWNER,
-        sweep: prepared,
-        point: prepared.points[1]!,
-        index: 1,
-        studyId: "b".repeat(32),
-        sourceMathHash: "c".repeat(64),
-        gameId: GAME_1,
-        signal: new AbortController().signal,
-        publish: () => {},
-      }),
-    ).rejects.toThrow(/Restore the archived game/i);
-    expect(submittedBodies[1]?.gameId).toBe(GAME_1);
 
-    // 3. Optimizer (genetic + lattice) via fitSession
-    const session = fitSession(draft);
-    await session.start(OWNER, { gameId: GAME_1 });
-    expect(submittedBodies[2]?.gameId).toBe(GAME_1);
-    expect(session.geneticState.get()).toMatchObject({
-      kind: "error",
-      message: "Restore the archived game before making changes.",
+    render(
+      <GenerationSelectionProvider owner={OWNER} storage="memory">
+        <StudioSavedGameIdProvider gameId={GAME_1}>
+          <InspectorWrapper stage="generate">
+            <Generate
+              stage="generate"
+              draft={draft}
+              available={["game", "targets", "generate"]}
+              openStage={noop}
+              inspect={noop}
+            />
+          </InspectorWrapper>
+        </StudioSavedGameIdProvider>
+      </GenerationSelectionProvider>,
+    );
+
+    const startButtons = await screen.findAllByRole("button", {
+      name: /Start search/i,
     });
+    await user.click(startButtons[0]!);
+    await waitFor(() =>
+      expect(submittedBodies.length).toBeGreaterThanOrEqual(1),
+    );
+    expect(submittedBodies[0]?.gameId).toBe(GAME_1);
+    expect(submittedBodies[0]?.driver).toBe("lines-generation-v1");
+  });
 
-    // Ephemeral tour run must NOT attach gameId
+  it("propagates useStudioSavedGameId() from ParameterSweep component to /api/generation/jobs", async () => {
+    const user = userEvent.setup();
+    const submittedBodies = stubGenerationEndpoint();
+    const draft = createStudioDraft(
+      decodeLinesDraft(orchardLines),
+      decodeLinesDraft,
+      "base",
+    );
+    const param = sweepParameters(draft.revision.get().value).find(
+      (p) =>
+        p.label.includes("Diamond") && Number(p.amount) > Number(p.increment),
+    )!;
+    const centerAmount = Number(param.amount);
+    const step = Number(param.increment);
+
+    render(
+      <GenerationSelectionProvider owner={OWNER} storage="memory">
+        <StudioSavedGameIdProvider gameId={GAME_1}>
+          <InspectorWrapper stage="analyze">
+            <ParameterSweep draft={draft} owner={OWNER} />
+          </InspectorWrapper>
+        </StudioSavedGameIdProvider>
+      </GenerationSelectionProvider>,
+    );
+
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Award" }),
+      param.key,
+    );
+    await user.type(
+      screen.getByRole("textbox", { name: /Lower award/i }),
+      String(centerAmount - step),
+    );
+    await user.type(
+      screen.getByRole("textbox", { name: /Upper award/i }),
+      String(centerAmount + step),
+    );
+    await user.click(screen.getByRole("button", { name: "Preview sweep" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Start sweep" }),
+    );
+    await waitFor(() =>
+      expect(submittedBodies.length).toBeGreaterThanOrEqual(1),
+    );
+    expect(submittedBodies[0]?.gameId).toBe(GAME_1);
+    expect(submittedBodies[0]?.sweep).toBeDefined();
+  });
+
+  it("propagates useStudioSavedGameId() from FitView component and omits gameId on ephemeral runs", async () => {
+    const user = userEvent.setup();
+    const submittedBodies = stubGenerationEndpoint();
+    const draft = createStudioDraft(
+      decodeLinesDraft(orchardLines),
+      decodeLinesDraft,
+      "base",
+    );
+
+    render(
+      <StudioPreviewViewerProvider viewer={OWNER}>
+        <StudioSavedGameIdProvider gameId={GAME_1}>
+          <InspectorWrapper stage="optimize">
+            <FitView
+              stage="optimize"
+              draft={draft}
+              available={["game", "targets", "optimize", "generate"]}
+              openStage={noop}
+              inspect={noop}
+            />
+          </InspectorWrapper>
+        </StudioSavedGameIdProvider>
+      </StudioPreviewViewerProvider>,
+    );
+
+    const runButtons = await screen.findAllByRole("button", {
+      name: /Run evolution/i,
+    });
+    await user.click(runButtons[0]!);
+    await waitFor(() =>
+      expect(submittedBodies.length).toBeGreaterThanOrEqual(1),
+    );
+    expect(submittedBodies[0]?.gameId).toBe(GAME_1);
+    expect(submittedBodies[0]?.driver).toBe("lines-optimizer-v2");
+
+    // Ephemeral tour runs omit gameId; lattice runs propagate gameId
+    const session = fitSession(draft);
     await session.start(OWNER, { gameId: GAME_1, ephemeral: true });
-    expect(submittedBodies[3]?.gameId).toBeUndefined();
-    expect(submittedBodies[3]?.ephemeral).toBe(true);
+    expect(submittedBodies[1]?.gameId).toBeUndefined();
+    expect(submittedBodies[1]?.ephemeral).toBe(true);
 
-    // Lattice fit also propagates gameId
     session.setStrategy("lattice");
     await session.start(OWNER, { gameId: GAME_1 });
-    expect(submittedBodies[4]?.gameId).toBe(GAME_1);
-
-    // Provider renders cleanly
-    render(
-      <StudioSavedGameIdProvider gameId={GAME_1}>
-        <span data-testid="ctx">ok</span>
-      </StudioSavedGameIdProvider>,
-    );
-    expect(screen.getByTestId("ctx")).toBeVisible();
+    expect(submittedBodies[2]?.gameId).toBe(GAME_1);
+    expect(submittedBodies[2]?.driver).toBe("lines-optimizer-v1");
   });
 });

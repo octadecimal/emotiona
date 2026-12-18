@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { isGameNotFoundError } from "../games/client";
 import { useStudioValue } from "../studio-preview/draft";
 import type { StudioDraft } from "../studio-preview/draft";
 import type { LinesDraft } from "../studio-preview/lines-draft";
@@ -68,6 +69,7 @@ interface LibraryPanelProps {
   shared?: LibraryRevision;
   name?: string;
   sourceGameId?: string;
+  onSourceGameMissing?: () => void;
 }
 
 export function PersonalLibrary(
@@ -98,6 +100,7 @@ function LibraryPanel({
   shared,
   name,
   sourceGameId,
+  onSourceGameMissing,
   current,
   pending,
   dirty,
@@ -210,8 +213,16 @@ function LibraryPanel({
       `template:${title}:${sourceGameId ?? ""}:${source ?? ""}`,
       () => crypto.randomUUID(),
     );
-    if (revision) await client.saveRevision(id, revision);
-    else if (current) await client.save(id, title, current, sourceGameId);
+    try {
+      if (revision) await client.saveRevision(id, revision);
+      else if (current) await client.save(id, title, current, sourceGameId);
+    } catch (error) {
+      if (sourceGameId && isGameNotFoundError(error)) {
+        retry.current = undefined;
+        onSourceGameMissing?.();
+      }
+      throw error;
+    }
     const entries = await client.list();
     retry.current = undefined;
     setTemplates(entries);

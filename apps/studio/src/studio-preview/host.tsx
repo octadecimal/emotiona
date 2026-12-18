@@ -65,6 +65,18 @@ export function StudioSavedGameIdProvider({
   );
 }
 
+export function StudioPreviewViewerProvider({
+  viewer,
+  children,
+}: {
+  viewer: string;
+  children: ReactNode;
+}) {
+  return (
+    <PreviewViewer.Provider value={viewer}>{children}</PreviewViewer.Provider>
+  );
+}
+
 interface OpenDraft<Draft> {
   id: string;
   source: StudioSource;
