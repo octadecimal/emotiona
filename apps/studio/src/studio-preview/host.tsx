@@ -1087,13 +1087,85 @@ export function StudioPreviewHost<Draft>({
                 </div>
               </section>
             )}
-            {(!directEntry || legacyHref) && (
-              <div className="studio-preview-start-footer">
-                <button type="button" onClick={exit}>
-                  Return to existing Studio
-                </button>
+            <footer className="studio-preview-start-footer">
+              <div className="studio-welcome-footer-meta">
+                {(!directEntry || legacyHref) && (
+                  <button type="button" onClick={exit}>
+                    Return to existing Studio
+                  </button>
+                )}
+                <p className="studio-welcome-copyright">
+                  © 2026{" "}
+                  <a
+                    href="https://www.octadecimal.com"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Dylan Heyes
+                  </a>
+                  <span aria-hidden="true"> · </span>
+                  <a
+                    href="https://github.com/octadecimal/emotiona/blob/main/LICENSE"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Noncommercial License
+                  </a>
+                </p>
               </div>
-            )}
+              <a
+                className="studio-upshot-badge"
+                href="https://www.upshot-plugin.com"
+                target="_blank"
+                rel="noopener noreferrer"
+                title="Built with Upshot — www.upshot-plugin.com"
+              >
+                <span className="studio-upshot-badge-left">
+                  <svg
+                    className="studio-upshot-badge-mark"
+                    viewBox="0 0 512 512"
+                    aria-hidden="true"
+                  >
+                    <rect width="512" height="512" rx="112" fill="#16233B" />
+                    <rect
+                      x="6"
+                      y="6"
+                      width="500"
+                      height="500"
+                      rx="106"
+                      fill="none"
+                      stroke="#34476C"
+                      strokeWidth="14"
+                    />
+                    <path
+                      d="M168 214V298a88 88 0 0 0 176 0V172"
+                      fill="none"
+                      stroke="#F4F1EA"
+                      strokeWidth="40"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                    <circle cx="344" cy="158" r="56" fill="#16233B" />
+                    <circle cx="344" cy="158" r="42" fill="#F6A623" />
+                  </svg>
+                  <span className="studio-upshot-badge-stack">
+                    <span className="studio-upshot-badge-eyebrow">
+                      Built with
+                    </span>
+                    <span className="studio-upshot-badge-name">Upshot</span>
+                  </span>
+                </span>
+                <span className="studio-upshot-badge-right">
+                  <span>upshot-plugin.com</span>
+                  <span
+                    className="studio-upshot-badge-arrow"
+                    aria-hidden="true"
+                  >
+                    ↗
+                  </span>
+                </span>
+              </a>
+            </footer>
           </main>
         </>
       )}
