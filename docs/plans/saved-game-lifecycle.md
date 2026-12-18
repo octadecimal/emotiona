@@ -1,6 +1,6 @@
 # Saved-game lifecycle management
 
-**Status:** proposed
+**Status:** complete
 
 Proposed on Dec 18, 2026 to give Studio members full lifecycle control over saved games—search, rename, duplicate, soft-archive/restore, and permanent delete with lease-safe storage quota reclamation—across both Studio 1.x and legacy Studio 0.x.
 
@@ -19,6 +19,7 @@ Proposed on Dec 18, 2026 to give Studio members full lifecycle control over save
 1. **Best judgment on design details without a multi-turn brainstorm:** Proceed directly to a tight Upshot plan using the established Studio 1.x and 0.x design systems, asking the owner only if genuinely blocked. (Owner directive, Dec 18, 2026)
 2. **Cleanest design without backwards-compatibility shims:** Prefer clean schema, protocol, and UI semantics rather than preserving legacy wire shims or rollback-only complexity. (Owner directive, Dec 18, 2026)
 3. **Claude Opus (`claude-opus-5-5`) for independent reviews and `on green` merge policy:** Review the plan draft and slices with `claude-opus-5-5`, and merge the plan and slices on green. (Owner directive, Dec 18, 2026)
+4. **Archived games hidden from owner `recent()` while preserving restore history:** Archiving deletes non-owner `workspace_recent` rows while keeping the owner's row, and `recent()` filters `g.archived_at IS NULL` so archived games are hidden from both non-owner and owner recent lists and reappear for the owner upon restore. (Promoted from Slice 1, PR #320, Dec 18, 2026)
 
 ## Proposed design
 
