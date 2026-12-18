@@ -776,7 +776,7 @@ h2[tabindex="-1"]:focus {
 }
 
 .sign-in.sign-in-showcase {
-  width: min(1020px, calc(100% - 32px));
+  width: min(1120px, calc(100% - 32px));
   margin: 36px auto 40px;
 }
 
