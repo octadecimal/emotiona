@@ -1,0 +1,1796 @@
+use std::{
+    cmp::Ordering,
+    collections::{BTreeMap, BTreeSet},
+    num::NonZeroU32,
+};
+
+use num_bigint::BigUint;
+use num_rational::Ratio;
+use num_traits::{ToPrimitive, Zero};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use crate::{
+    Amount, free_spins, grid_effects, independent,
+    lines::{self, CyclicLines, MatchDisposition, cyclic_window, trace_grid},
+    resolution::ResolvedSnapshot,
+    round::{Rules, play_resolved_round},
+    stream::{DrawStream, Seed},
+    win_rules,
+};
+
+use super::{
+    AwardBounds, AwardKey, Constraints, CountBounds, CountLock, MAX_EXACT_STOPS, MAX_PATH_CHECKS,
+    Method, Metrics, PPM, Rejection, StopLock, StopReason,
+    genome::{
+        CompactGenome, GeneSpace, GeneSupport, GeneticEdits, MAX_V2_ARRANGEMENTS,
+        MAX_V2_AWARD_ORDER, MAX_V2_AWARDS, MAX_V2_COUNTS, MAX_V2_TIES, MAX_V2_WEIGHTS,
+        StripArrangementBounds, WeightGeneSpec,
+    },
+};
+
+pub const DRIVER_V2: &str = "lines-optimizer-v2";
+pub const MAX_GENERATIONS: u32 = 64;
+pub const MIN_POPULATION: u32 = 4;
+pub const MAX_POPULATION: u32 = 64;
+pub const MIN_TRAINING_ROUNDS: u32 = 32;
+pub const MAX_TRAINING_ROUNDS: u32 = 4_096;
+pub const MIN_HOLDOUT_ROUNDS: u32 = 256;
+pub const MAX_HOLDOUT_ROUNDS: u32 = 32_768;
+pub const MAX_HOLDOUT_TOP_K: u32 = 16;
+
+const ARCHIVE_LIMIT: usize = 128;
+const DIVERSITY_GOAL: usize = 16;
+const ODDS_GAP_DENOM: u128 = 50_000; // 5% of 1_000_000 ppm
+const Z_95: f64 = 1.959_963_984_540_054;
+
+/// Counter-based SHA-256 deterministic PRNG whose entire state is `(seed, counter)`.
+#[derive(Clone, Debug)]
+pub struct DeterministicRng {
+    seed: Seed,
+    counter: u64,
+    cached_block: u64,
+    words: [u64; 4],
+    has_cache: bool,
+}
+
+impl DeterministicRng {
+    pub fn new(seed: Seed) -> Self {
+        Self::from_counter(seed, 0)
+    }
+
+    pub fn from_counter(seed: Seed, counter: u64) -> Self {
+        Self {
+            seed,
+            counter,
+            cached_block: 0,
+            words: [0; 4],
+            has_cache: false,
+        }
+    }
+
+    pub fn counter(&self) -> u64 {
+        self.counter
+    }
+
+    pub fn next_u64(&mut self) -> u64 {
+        let block = self.counter / 4;
+        let lane = (self.counter % 4) as usize;
+        if !self.has_cache || self.cached_block != block {
+            let digest = Sha256::new()
+                .chain_update(b"emotiona-ga-rng-v2")
+                .chain_update(self.seed)
+                .chain_update(block.to_be_bytes())
+                .finalize();
+            for i in 0..4 {
+                let offset = i * 8;
+                self.words[i] = u64::from_be_bytes([
+                    digest[offset],
+                    digest[offset + 1],
+                    digest[offset + 2],
+                    digest[offset + 3],
+                    digest[offset + 4],
+                    digest[offset + 5],
+                    digest[offset + 6],
+                    digest[offset + 7],
+                ]);
+            }
+            self.cached_block = block;
+            self.has_cache = true;
+        }
+        self.counter += 1;
+        self.words[lane]
+    }
+
+    /// Unbiased uniform integer in `0..bound`.
+    pub fn gen_u64(&mut self, bound: u64) -> u64 {
+        if bound <= 1 {
+            return 0;
+        }
+        let threshold = (u64::MAX - bound + 1) % bound;
+        loop {
+            let value = self.next_u64();
+            if value >= threshold {
+                return value % bound;
+            }
+        }
+    }
+
+    pub fn gen_u32(&mut self, bound: u32) -> u32 {
+        self.gen_u64(u64::from(bound)) as u32
+    }
+
+    pub fn gen_usize(&mut self, bound: usize) -> usize {
+        self.gen_u64(bound as u64) as usize
+    }
+
+    pub fn gen_bool(&mut self, prob_ppm: u32) -> bool {
+        if prob_ppm == 0 {
+            return false;
+        }
+        if prob_ppm >= PPM {
+            return true;
+        }
+        self.gen_u32(PPM) < prob_ppm
+    }
+}
+
+/// Priority weights matching `apps/studio/src/studio-preview/fit-ranking.ts`.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PriorityWeights {
+    pub rtp: u32,
+    pub hit: u32,
+    pub edits: u32,
+    pub diversity: u32,
+}
+
+impl PriorityWeights {
+    pub const fn prioritize_rtp() -> Self {
+        Self {
+            rtp: 85,
+            hit: 25,
+            edits: 10,
+            diversity: 10,
+        }
+    }
+
+    pub const fn prioritize_edits() -> Self {
+        Self {
+            rtp: 10,
+            hit: 5,
+            edits: 90,
+            diversity: 5,
+        }
+    }
+
+    pub const fn prioritize_hit() -> Self {
+        Self {
+            rtp: 10,
+            hit: 90,
+            edits: 5,
+            diversity: 5,
+        }
+    }
+
+    pub const fn prioritize_diversity() -> Self {
+        Self {
+            rtp: 5,
+            hit: 10,
+            edits: 5,
+            diversity: 95,
+        }
+    }
+
+    pub fn active_total(&self, has_rtp: bool, has_hit: bool) -> u32 {
+        (if has_rtp { self.rtp } else { 0 })
+            + (if has_hit { self.hit } else { 0 })
+            + self.edits
+            + self.diversity
+    }
+
+    pub fn valid(&self, has_rtp: bool, has_hit: bool) -> bool {
+        self.rtp <= 100
+            && self.hit <= 100
+            && self.edits <= 100
+            && self.diversity <= 100
+            && self.active_total(has_rtp, has_hit) > 0
+    }
+}
+
+impl Default for PriorityWeights {
+    fn default() -> Self {
+        Self::prioritize_rtp()
+    }
+}
+
+/// Exact reduced rational fitness loss matching `weightedFitLoss` in `fit-ranking.ts`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ExactLoss {
+    pub numerator: u128,
+    pub denominator: u128,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ExactLossWire {
+    numerator: String,
+    denominator: String,
+}
+
+impl Serialize for ExactLoss {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        ExactLossWire {
+            numerator: self.numerator.to_string(),
+            denominator: self.denominator.to_string(),
+        }
+        .serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for ExactLoss {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let wire = ExactLossWire::deserialize(deserializer)?;
+        let numerator: u128 = wire.numerator.parse().map_err(serde::de::Error::custom)?;
+        let denominator: u128 = wire.denominator.parse().map_err(serde::de::Error::custom)?;
+        if denominator == 0 {
+            return Err(serde::de::Error::custom("zero denominator"));
+        }
+        Ok(Self::new(numerator, denominator))
+    }
+}
+
+fn gcd_u128(mut a: u128, mut b: u128) -> u128 {
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    a
+}
+
+impl ExactLoss {
+    pub fn new(numerator: u128, denominator: u128) -> Self {
+        debug_assert!(denominator > 0);
+        let g = gcd_u128(numerator, denominator);
+        Self {
+            numerator: numerator / g,
+            denominator: denominator / g,
+        }
+    }
+
+    pub fn zero() -> Self {
+        Self {
+            numerator: 0,
+            denominator: 1,
+        }
+    }
+
+    /// Compute exact rational weighted loss matching `fit-ranking.ts`:
+    /// - `rtpLoss = |totalUnits / (rounds * 1e6) - targetRtp / 1e6| / (5 / 100)`
+    /// - `hitLoss = |hits / rounds - targetHitPpm / 1e6| / (5 / 100)`
+    /// - `editsLoss = edits / eligibleEdits`
+    /// - `diversityLoss = max(0, 16 - distinctPayouts) / 16`
+    pub fn compute(
+        metrics: &Metrics,
+        edits: usize,
+        eligible_edits: usize,
+        target_rtp: Option<Amount>,
+        target_hit_ppm: Option<u32>,
+        weights: PriorityWeights,
+    ) -> Self {
+        let rounds = u128::from(metrics.rounds.max(1));
+        let total_weight =
+            u128::from(weights.active_total(target_rtp.is_some(), target_hit_ppm.is_some()));
+        if total_weight == 0 {
+            return Self::zero();
+        }
+        let odds_den = BigUint::from(rounds * ODDS_GAP_DENOM);
+        let mut acc = Ratio::new(BigUint::zero(), BigUint::from(1_u32));
+
+        if let Some(target) = target_rtp
+            && weights.rtp > 0
+        {
+            let gap = metrics.total_units.abs_diff(u128::from(target.0) * rounds);
+            let term = Ratio::new(
+                BigUint::from(gap) * BigUint::from(weights.rtp),
+                odds_den.clone(),
+            );
+            acc += term;
+        }
+
+        if let Some(target_hit) = target_hit_ppm
+            && weights.hit > 0
+        {
+            let gap = (u128::from(metrics.hits) * u128::from(PPM))
+                .abs_diff(u128::from(target_hit) * rounds);
+            let term = Ratio::new(BigUint::from(gap) * BigUint::from(weights.hit), odds_den);
+            acc += term;
+        }
+
+        if weights.edits > 0 && eligible_edits > 0 {
+            let term = Ratio::new(
+                BigUint::from(edits as u128 * u128::from(weights.edits)),
+                BigUint::from(eligible_edits as u128),
+            );
+            acc += term;
+        }
+
+        if weights.diversity > 0 {
+            let deficit = DIVERSITY_GOAL.saturating_sub(metrics.distinct_payouts);
+            let term = Ratio::new(
+                BigUint::from(deficit as u128 * u128::from(weights.diversity)),
+                BigUint::from(DIVERSITY_GOAL as u128),
+            );
+            acc += term;
+        }
+
+        let weighted = acc / Ratio::new(BigUint::from(total_weight), BigUint::from(1_u32));
+        let num = weighted.numer().to_u128().unwrap_or(u128::MAX);
+        let den = weighted.denom().to_u128().unwrap_or(1).max(1);
+        Self::new(num, den)
+    }
+
+    /// Loss scaled by 1,000,000 (rounded half-up) for compact UI telemetry charts.
+    pub fn to_ppm(self) -> u64 {
+        let scaled = Ratio::new(
+            BigUint::from(self.numerator) * BigUint::from(PPM),
+            BigUint::from(self.denominator),
+        );
+        let rounded = scaled.round().to_integer();
+        rounded.to_u64().unwrap_or(u64::MAX)
+    }
+
+    /// True when `next` is a genuine `>= 2%` improvement over `previous`.
+    pub fn is_breakthrough(previous: Self, next: Self) -> bool {
+        if previous.numerator == 0 || next >= previous {
+            return false;
+        }
+        // next * 100 <= previous * 98  <=>  next.num * prev.den * 100 <= prev.num * next.den * 98
+        let lhs = BigUint::from(next.numerator) * BigUint::from(previous.denominator) * 100_u32;
+        let rhs = BigUint::from(previous.numerator) * BigUint::from(next.denominator) * 98_u32;
+        lhs <= rhs
+    }
+}
+
+impl Ord for ExactLoss {
+    fn cmp(&self, other: &Self) -> Ordering {
+        if let (Some(lhs), Some(rhs)) = (
+            self.numerator.checked_mul(other.denominator),
+            other.numerator.checked_mul(self.denominator),
+        ) {
+            lhs.cmp(&rhs)
+        } else {
+            let lhs = BigUint::from(self.numerator) * BigUint::from(other.denominator);
+            let rhs = BigUint::from(other.numerator) * BigUint::from(self.denominator);
+            lhs.cmp(&rhs)
+        }
+    }
+}
+
+impl PartialOrd for ExactLoss {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum GeneticPreset {
+    Quick,
+    #[default]
+    Standard,
+    Deep,
+    Custom,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GeneticConfig {
+    #[serde(default)]
+    pub preset: GeneticPreset,
+    pub generations: u32,
+    pub population_size: u32,
+    pub training_rounds: u32,
+    pub holdout_rounds: u32,
+    pub holdout_top_k: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub elitism_count: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tournament_size: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crossover_rate_ppm: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mutation_rate_ppm: Option<u32>,
+}
+
+impl GeneticConfig {
+    pub const fn quick() -> Self {
+        Self {
+            preset: GeneticPreset::Quick,
+            generations: 16,
+            population_size: 16,
+            training_rounds: 256,
+            holdout_rounds: 8_192,
+            holdout_top_k: 8,
+            elitism_count: None,
+            tournament_size: None,
+            crossover_rate_ppm: None,
+            mutation_rate_ppm: None,
+        }
+    }
+
+    pub const fn standard() -> Self {
+        Self {
+            preset: GeneticPreset::Standard,
+            generations: 24,
+            population_size: 24,
+            training_rounds: 512,
+            holdout_rounds: 16_384,
+            holdout_top_k: 8,
+            elitism_count: None,
+            tournament_size: None,
+            crossover_rate_ppm: None,
+            mutation_rate_ppm: None,
+        }
+    }
+
+    pub const fn deep() -> Self {
+        Self {
+            preset: GeneticPreset::Deep,
+            generations: 40,
+            population_size: 32,
+            training_rounds: 1_024,
+            holdout_rounds: 16_384,
+            holdout_top_k: 8,
+            elitism_count: None,
+            tournament_size: None,
+            crossover_rate_ppm: None,
+            mutation_rate_ppm: None,
+        }
+    }
+
+    pub fn elitism(&self) -> usize {
+        self.elitism_count
+            .unwrap_or_else(|| (self.population_size / 6).clamp(2, 4)) as usize
+    }
+
+    pub fn tournament(&self) -> usize {
+        self.tournament_size.unwrap_or(3) as usize
+    }
+
+    pub fn crossover_rate_ppm(&self) -> u32 {
+        self.crossover_rate_ppm.unwrap_or(750_000)
+    }
+
+    pub fn mutation_rate_ppm(&self) -> u32 {
+        self.mutation_rate_ppm.unwrap_or(350_000)
+    }
+
+    fn valid(&self) -> bool {
+        (1..=MAX_GENERATIONS).contains(&self.generations)
+            && (MIN_POPULATION..=MAX_POPULATION).contains(&self.population_size)
+            && (MIN_TRAINING_ROUNDS..=MAX_TRAINING_ROUNDS).contains(&self.training_rounds)
+            && (MIN_HOLDOUT_ROUNDS..=MAX_HOLDOUT_ROUNDS).contains(&self.holdout_rounds)
+            && (1..=MAX_HOLDOUT_TOP_K).contains(&self.holdout_top_k)
+            && self
+                .elitism_count
+                .is_none_or(|e| (1..=(self.population_size / 2).max(1)).contains(&e))
+            && self.tournament_size.is_none_or(|t| (2..=6).contains(&t))
+            && self.crossover_rate_ppm.is_none_or(|r| r <= PPM)
+            && self.mutation_rate_ppm.is_none_or(|r| r <= PPM)
+    }
+}
+
+impl Default for GeneticConfig {
+    fn default() -> Self {
+        Self::standard()
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GeneticSettings {
+    #[serde(default)]
+    pub config: GeneticConfig,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_seconds: Option<u32>,
+    pub sample_seed: Seed,
+    pub cap: Amount,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_rtp: Option<Amount>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_hit_ppm: Option<u32>,
+    #[serde(default)]
+    pub priority: PriorityWeights,
+    #[serde(default)]
+    pub awards: Vec<AwardBounds>,
+    #[serde(default)]
+    pub counts: Vec<CountBounds>,
+    #[serde(default)]
+    pub ties: Vec<Vec<AwardKey>>,
+    #[serde(default)]
+    pub award_order: Vec<[AwardKey; 2]>,
+    #[serde(default)]
+    pub stop_locks: Vec<StopLock>,
+    #[serde(default)]
+    pub count_locks: Vec<CountLock>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_weights: Option<WeightGeneSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feature_weights: Option<WeightGeneSpec>,
+    #[serde(default)]
+    pub strip_arrangements: Vec<StripArrangementBounds>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mirror_feature_source: Option<bool>,
+    #[serde(default)]
+    pub constraints: Constraints,
+}
+
+impl GeneticSettings {
+    pub fn valid(&self) -> bool {
+        let c = &self.constraints;
+        self.config.valid()
+            && self
+                .max_seconds
+                .is_none_or(|seconds| (1..=300).contains(&seconds))
+            && self.cap.0 > 0
+            && (self.target_rtp.is_some() || self.target_hit_ppm.is_some())
+            && self.target_hit_ppm.is_none_or(|hit| hit <= PPM)
+            && self
+                .priority
+                .valid(self.target_rtp.is_some(), self.target_hit_ppm.is_some())
+            && self.awards.len() <= MAX_V2_AWARDS
+            && self.counts.len() <= MAX_V2_COUNTS
+            && self.ties.len() <= MAX_V2_TIES
+            && self.ties.iter().map(Vec::len).sum::<usize>() <= MAX_V2_AWARDS * 2
+            && self.award_order.len() <= MAX_V2_AWARD_ORDER
+            && self.stop_locks.len() <= 5 * 4096
+            && self.count_locks.len() <= 5 * 128
+            && self
+                .base_weights
+                .as_ref()
+                .is_none_or(|w| w.bounds.len() <= MAX_V2_WEIGHTS)
+            && self
+                .feature_weights
+                .as_ref()
+                .is_none_or(|w| w.bounds.len() <= MAX_V2_WEIGHTS)
+            && self.strip_arrangements.len() <= MAX_V2_ARRANGEMENTS
+            && c.min_rtp.unwrap_or(Amount(0)) <= c.max_rtp.unwrap_or(self.cap)
+            && c.max_rtp.is_none_or(|rtp| rtp <= self.cap)
+            && c.min_hit_ppm.unwrap_or(0) <= c.max_hit_ppm.unwrap_or(PPM)
+            && c.max_hit_ppm.is_none_or(|hit| hit <= PPM)
+            && c.required_payouts.len() <= 32
+            && c.required_payouts.iter().all(|payout| *payout <= self.cap)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum IndividualOrigin {
+    Baseline,
+    Seeded,
+    Elite,
+    Crossover,
+    Mutation,
+    Immigrant,
+}
+
+/// Nominal 95% confidence bounds from independent holdout verification (in ppm).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HoldoutConfidence {
+    pub rtp_low_ppm: u64,
+    pub rtp_high_ppm: u64,
+    pub rtp_se_ppm: u64,
+    pub hit_low_ppm: u32,
+    pub hit_high_ppm: u32,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PopulationPoint {
+    pub snapshot_hash: String,
+    pub rtp_ppm: u64,
+    pub hit_ppm: u32,
+    pub loss_ppm: u64,
+    pub edit_count: u32,
+    pub distinct_payouts: usize,
+    pub origin: IndividualOrigin,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_rtp_ppm: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_hit_ppm: Option<u32>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GenerationSnapshot {
+    pub generation: u32,
+    pub best_snapshot_hash: String,
+    pub best_loss: ExactLoss,
+    pub best_loss_ppm: u64,
+    pub median_loss_ppm: u64,
+    pub p25_loss_ppm: u64,
+    pub p75_loss_ppm: u64,
+    pub worst_loss_ppm: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub best_metrics: Option<Metrics>,
+    pub best_edits: GeneticEdits,
+    pub is_breakthrough: bool,
+    pub population: Vec<PopulationPoint>,
+    pub rejected_count: u32,
+    pub rejections: BTreeMap<Rejection, u32>,
+    pub unique_evaluated: u32,
+    pub total_evaluated: u32,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GeneticCandidate {
+    pub snapshot_hash: String,
+    pub genome: CompactGenome,
+    pub edits: GeneticEdits,
+    pub edit_count: u32,
+    pub first_generation: u32,
+    pub origin: IndividualOrigin,
+    pub training_metrics: Metrics,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub holdout_metrics: Option<Metrics>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub holdout_confidence: Option<HoldoutConfidence>,
+    pub training_loss: ExactLoss,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub holdout_loss: Option<ExactLoss>,
+}
+
+impl GeneticCandidate {
+    pub fn effective_metrics(&self) -> &Metrics {
+        self.holdout_metrics
+            .as_ref()
+            .unwrap_or(&self.training_metrics)
+    }
+
+    pub fn effective_loss(&self) -> ExactLoss {
+        self.holdout_loss.unwrap_or(self.training_loss)
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PopulationMember {
+    genome: CompactGenome,
+    snapshot_hash: String,
+    origin: IndividualOrigin,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    parent_rtp_ppm: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    parent_hit_ppm: Option<u32>,
+    loss: ExactLoss,
+    rtp_ppm: u64,
+    hit_ppm: u32,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CachedEval {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    metrics: Option<Metrics>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rejection: Option<Rejection>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GeneticCheckpoint {
+    pub version: u8,
+    pub completed_steps: u32,
+    pub rng_counter: u64,
+    current_population: Vec<PopulationMember>,
+    archive: BTreeMap<String, GeneticCandidate>,
+    eval_cache: BTreeMap<String, CachedEval>,
+    pub generations: Vec<GenerationSnapshot>,
+    pub baseline_hash: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub baseline_training_metrics: Option<Metrics>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub baseline_holdout_metrics: Option<Metrics>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub baseline_holdout_confidence: Option<HoldoutConfidence>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub holdout_verified: Vec<GeneticCandidate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    best_loss_so_far: Option<ExactLoss>,
+    pub total_rejections: BTreeMap<Rejection, u32>,
+    pub total_evaluated: u32,
+    pub unique_evaluated: u32,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GeneticReport {
+    pub version: u8,
+    pub driver: String,
+    pub snapshot_hash: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_hash: Option<String>,
+    pub method: Method,
+    pub support: GeneSupport,
+    pub training_rounds: usize,
+    pub holdout_rounds: usize,
+    pub total_generations: u32,
+    pub generations_completed: u32,
+    pub population_size: u32,
+    pub eligible_edits: usize,
+    pub priority: PriorityWeights,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_seconds: Option<u32>,
+    pub total_evaluated: u32,
+    pub unique_evaluated: u32,
+    pub holdout_verified: bool,
+    pub stop_reason: StopReason,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub baseline_metrics: Option<Metrics>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub baseline_training_metrics: Option<Metrics>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub baseline_holdout_confidence: Option<HoldoutConfidence>,
+    pub ranked: Vec<GeneticCandidate>,
+    pub rejections: BTreeMap<Rejection, u32>,
+    pub generations: Vec<GenerationSnapshot>,
+}
+
+enum EvalPlan {
+    ExactClassic { stops: Vec<[u32; 5]> },
+    SampledClassicFixedStops { stops: Vec<[u32; 5]> },
+    SampledSeeds { seeds: Vec<Seed> },
+}
+
+pub struct GeneticSearch<'a> {
+    source: &'a ResolvedSnapshot,
+    settings: &'a GeneticSettings,
+    space: GeneSpace<'a>,
+    eval_plan: EvalPlan,
+    exact: bool,
+}
+
+pub fn derive_seeds(domain: &[u8], sample_seed: Seed, count: u32) -> Vec<Seed> {
+    (0..count)
+        .map(|index| {
+            Sha256::new()
+                .chain_update(domain)
+                .chain_update(sample_seed)
+                .chain_update(index.to_be_bytes())
+                .finalize()
+                .into()
+        })
+        .collect()
+}
+
+impl<'a> GeneticSearch<'a> {
+    pub fn new(source: &'a ResolvedSnapshot, settings: &'a GeneticSettings) -> Option<Self> {
+        if source.maximum_return_policy().is_some() || !settings.valid() {
+            return None;
+        }
+        let space = GeneSpace::new(source, settings)?;
+        let definition = &source.snapshot().definition;
+        let version = source.snapshot().evaluator_version;
+        let is_pure_classic_cyclic = version == lines::LINES_EVALUATOR_VERSION
+            && definition.independent_weights.is_none()
+            && source.win_rules().is_none()
+            && source.free_spins().is_none()
+            && source.grid_effects().is_none();
+
+        let (eval_plan, exact) =
+            if is_pure_classic_cyclic && settings.strip_arrangements.is_empty() {
+                let lengths = definition.strips.each_ref().map(|strip| {
+                    NonZeroU32::new(strip.len() as u32).expect("validated strip lengths")
+                });
+                let combinations = lengths.iter().try_fold(1_u64, |acc, length| {
+                    acc.checked_mul(u64::from(length.get()))
+                });
+                let paths = definition.lines.len().max(1) as u64;
+                let exact_cap = MAX_EXACT_STOPS.min(MAX_PATH_CHECKS / paths);
+                if let Some(combinations) = combinations
+                    && combinations <= exact_cap
+                {
+                    let stops = (0..combinations)
+                        .map(|mut index| {
+                            let mut tuple = [0; 5];
+                            for (stop, length) in tuple.iter_mut().zip(lengths).rev() {
+                                *stop = (index % u64::from(length.get())) as u32;
+                                index /= u64::from(length.get());
+                            }
+                            tuple
+                        })
+                        .collect();
+                    (EvalPlan::ExactClassic { stops }, true)
+                } else {
+                    let seeds = derive_seeds(
+                        b"emotiona-ga-train-v2",
+                        settings.sample_seed,
+                        settings.config.training_rounds,
+                    );
+                    let mut stops = Vec::with_capacity(seeds.len());
+                    for seed in seeds {
+                        let mut stream = DrawStream::new(source.stream_version(), seed).ok()?;
+                        let mut tuple = [0; 5];
+                        for (stop, length) in tuple.iter_mut().zip(lengths) {
+                            *stop = stream.draw(length).ok()?.value;
+                        }
+                        stops.push(tuple);
+                    }
+                    (EvalPlan::SampledClassicFixedStops { stops }, false)
+                }
+            } else {
+                let seeds = derive_seeds(
+                    b"emotiona-ga-train-v2",
+                    settings.sample_seed,
+                    settings.config.training_rounds,
+                );
+                (EvalPlan::SampledSeeds { seeds }, false)
+            };
+
+        Some(Self {
+            source,
+            settings,
+            space,
+            eval_plan,
+            exact,
+        })
+    }
+
+    pub fn space(&self) -> &GeneSpace<'a> {
+        &self.space
+    }
+
+    pub fn method(&self) -> Method {
+        if self.exact {
+            Method::Exact
+        } else {
+            Method::Sampled
+        }
+    }
+
+    pub fn training_rounds(&self) -> usize {
+        match &self.eval_plan {
+            EvalPlan::ExactClassic { stops } | EvalPlan::SampledClassicFixedStops { stops } => {
+                stops.len()
+            }
+            EvalPlan::SampledSeeds { seeds } => seeds.len(),
+        }
+    }
+
+    pub fn holdout_rounds(&self) -> usize {
+        if self.exact || !self.space.has_adjustable_genes() {
+            0
+        } else {
+            self.settings.config.holdout_rounds as usize
+        }
+    }
+
+    pub fn total_generations(&self) -> u32 {
+        if self.space.has_adjustable_genes() {
+            self.settings.config.generations
+        } else {
+            0
+        }
+    }
+
+    pub fn holdout_steps(&self) -> u32 {
+        u32::from(!self.exact && self.space.has_adjustable_genes())
+    }
+
+    /// Total worker steps: Gen 0 + `total_generations` evolved generations + `holdout_steps`.
+    pub fn total_steps(&self) -> u32 {
+        self.total_generations() + 1 + self.holdout_steps()
+    }
+
+    pub fn snapshot_for(
+        &self,
+        genome: &CompactGenome,
+    ) -> Result<(ResolvedSnapshot, GeneticEdits), Rejection> {
+        self.space.snapshot_for(genome)
+    }
+
+    pub fn initial_checkpoint(&self) -> GeneticCheckpoint {
+        GeneticCheckpoint {
+            version: 1,
+            completed_steps: 0,
+            rng_counter: 0,
+            current_population: Vec::new(),
+            archive: BTreeMap::new(),
+            eval_cache: BTreeMap::new(),
+            generations: Vec::new(),
+            baseline_hash: self.source.math_hash().to_owned(),
+            baseline_training_metrics: None,
+            baseline_holdout_metrics: None,
+            baseline_holdout_confidence: None,
+            holdout_verified: Vec::new(),
+            best_loss_so_far: None,
+            total_rejections: BTreeMap::new(),
+            total_evaluated: 0,
+            unique_evaluated: 0,
+        }
+    }
+
+    /// Advance the deterministic GA by exactly one step (one generation, or the final holdout pass).
+    /// Returns `true` if a step was executed, `false` if already complete.
+    pub fn step(&self, state: &mut GeneticCheckpoint) -> bool {
+        let total = self.total_steps();
+        if state.completed_steps >= total {
+            return false;
+        }
+        let gen_steps = self.total_generations() + 1;
+        if state.completed_steps < gen_steps {
+            let generation = state.completed_steps;
+            self.run_generation(state, generation);
+        } else {
+            self.run_holdout(state);
+        }
+        state.completed_steps += 1;
+        true
+    }
+
+    /// Run all steps to completion without intermediate persistence.
+    pub fn run_all(&self) -> GeneticCheckpoint {
+        let mut state = self.initial_checkpoint();
+        while self.step(&mut state) {}
+        state
+    }
+
+    pub fn report(
+        &self,
+        state: &GeneticCheckpoint,
+        target_hash: Option<String>,
+        timed_out: bool,
+    ) -> GeneticReport {
+        let holdout_done = !state.holdout_verified.is_empty();
+        let ranked = if holdout_done {
+            state.holdout_verified.clone()
+        } else {
+            let mut list: Vec<GeneticCandidate> = state.archive.values().cloned().collect();
+            list.sort_by(|a, b| {
+                a.effective_loss()
+                    .cmp(&b.effective_loss())
+                    .then_with(|| a.snapshot_hash.cmp(&b.snapshot_hash))
+            });
+            list
+        };
+        let baseline_metrics = if holdout_done {
+            state
+                .baseline_holdout_metrics
+                .clone()
+                .or_else(|| state.baseline_training_metrics.clone())
+        } else {
+            state.baseline_training_metrics.clone()
+        };
+        let stop_reason = if timed_out {
+            StopReason::TimeLimit
+        } else if !self.space.has_adjustable_genes() {
+            StopReason::NoAdjustableParameters
+        } else {
+            StopReason::IterationLimit
+        };
+        let generations_completed = state.generations.len().saturating_sub(1) as u32;
+        GeneticReport {
+            version: 2,
+            driver: DRIVER_V2.to_owned(),
+            snapshot_hash: self.source.math_hash().to_owned(),
+            target_hash,
+            method: self.method(),
+            support: self.space.support(),
+            training_rounds: self.training_rounds(),
+            holdout_rounds: self.holdout_rounds(),
+            total_generations: self.total_generations(),
+            generations_completed,
+            population_size: self.settings.config.population_size,
+            eligible_edits: self.space.eligible_edits(),
+            priority: self.settings.priority,
+            max_seconds: self.settings.max_seconds,
+            total_evaluated: state.total_evaluated,
+            unique_evaluated: state.unique_evaluated,
+            holdout_verified: holdout_done,
+            stop_reason,
+            baseline_metrics,
+            baseline_training_metrics: state.baseline_training_metrics.clone(),
+            baseline_holdout_confidence: state.baseline_holdout_confidence,
+            ranked,
+            rejections: state.total_rejections.clone(),
+            generations: state.generations.clone(),
+        }
+    }
+
+    fn run_generation(&self, state: &mut GeneticCheckpoint, generation: u32) {
+        let mut rng = DeterministicRng::from_counter(self.settings.sample_seed, state.rng_counter);
+        let pop_size = if !self.space.has_adjustable_genes() {
+            1
+        } else {
+            self.settings.config.population_size as usize
+        };
+
+        let proposals: Vec<(CompactGenome, IndividualOrigin, Option<u64>, Option<u32>)> =
+            if generation == 0 {
+                self.propose_gen0(pop_size, &mut rng)
+            } else {
+                self.propose_evolved(state, generation, pop_size, &mut rng)
+            };
+
+        let mut next_population: Vec<PopulationMember> = Vec::with_capacity(proposals.len());
+        let mut pop_points: Vec<PopulationPoint> = Vec::with_capacity(proposals.len());
+        let mut gen_rejections: BTreeMap<Rejection, u32> = BTreeMap::new();
+        let mut gen_rejected_count = 0_u32;
+
+        for (genome, origin, parent_rtp_ppm, parent_hit_ppm) in proposals {
+            state.total_evaluated += 1;
+            let (snapshot, edits) = match self.space.snapshot_for(&genome) {
+                Ok(val) => val,
+                Err(reason) => {
+                    *gen_rejections.entry(reason).or_default() += 1;
+                    *state.total_rejections.entry(reason).or_default() += 1;
+                    gen_rejected_count += 1;
+                    if generation == 0
+                        && origin == IndividualOrigin::Baseline
+                        && state.baseline_training_metrics.is_none()
+                    {
+                        state.baseline_training_metrics = self
+                            .measure_training(self.source)
+                            .map(|(metrics, _)| metrics);
+                    }
+                    continue;
+                }
+            };
+
+            let hash = snapshot.math_hash().to_owned();
+            let cached = if let Some(existing) = state.eval_cache.get(&hash) {
+                existing.clone()
+            } else {
+                state.unique_evaluated += 1;
+                let result = match self.measure_training(&snapshot) {
+                    None => CachedEval {
+                        metrics: None,
+                        rejection: Some(Rejection::IncompleteNaturalEvidence),
+                    },
+                    Some((metrics, payouts)) => {
+                        let rejection = self.check_constraints(&metrics, &payouts);
+                        CachedEval {
+                            metrics: Some(metrics),
+                            rejection,
+                        }
+                    }
+                };
+                state.eval_cache.insert(hash.clone(), result.clone());
+                result
+            };
+
+            if generation == 0 && origin == IndividualOrigin::Baseline {
+                state.baseline_training_metrics = cached.metrics.clone();
+            }
+
+            if let Some(reason) = cached.rejection {
+                *gen_rejections.entry(reason).or_default() += 1;
+                *state.total_rejections.entry(reason).or_default() += 1;
+                gen_rejected_count += 1;
+                continue;
+            }
+
+            let metrics = cached.metrics.expect("eligible cached eval has metrics");
+            let edit_count = edits.len();
+            let loss = self.loss_for(&metrics, edit_count);
+            let rtp_ppm = metrics_rtp_ppm(&metrics);
+            let hit_ppm = metrics_hit_ppm(&metrics);
+
+            // Archive deduplication by snapshot_hash: keep lowest edit_count genome
+            // (and lexicographically smallest canonical genome on ties).
+            let replace_archive = match state.archive.get(&hash) {
+                None => true,
+                Some(existing) => {
+                    (edit_count as u32) < existing.edit_count
+                        || ((edit_count as u32) == existing.edit_count && genome < existing.genome)
+                }
+            };
+            if replace_archive {
+                let first_gen = state
+                    .archive
+                    .get(&hash)
+                    .map_or(generation, |e| e.first_generation);
+                state.archive.insert(
+                    hash.clone(),
+                    GeneticCandidate {
+                        snapshot_hash: hash.clone(),
+                        genome: genome.clone(),
+                        edits,
+                        edit_count: edit_count as u32,
+                        first_generation: first_gen,
+                        origin,
+                        training_metrics: metrics.clone(),
+                        holdout_metrics: None,
+                        holdout_confidence: None,
+                        training_loss: loss,
+                        holdout_loss: None,
+                    },
+                );
+            }
+
+            pop_points.push(PopulationPoint {
+                snapshot_hash: hash.clone(),
+                rtp_ppm,
+                hit_ppm,
+                loss_ppm: loss.to_ppm(),
+                edit_count: edit_count as u32,
+                distinct_payouts: metrics.distinct_payouts,
+                origin,
+                parent_rtp_ppm,
+                parent_hit_ppm,
+            });
+            next_population.push(PopulationMember {
+                genome,
+                snapshot_hash: hash,
+                origin,
+                parent_rtp_ppm,
+                parent_hit_ppm,
+                loss,
+                rtp_ppm,
+                hit_ppm,
+            });
+        }
+
+        // Prune archive deterministically while always retaining baseline if present.
+        if state.archive.len() > ARCHIVE_LIMIT {
+            let mut entries: Vec<(String, ExactLoss)> = state
+                .archive
+                .iter()
+                .map(|(h, c)| (h.clone(), c.training_loss))
+                .collect();
+            entries.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+            let mut keep: BTreeSet<String> = entries
+                .into_iter()
+                .take(ARCHIVE_LIMIT)
+                .map(|(h, _)| h)
+                .collect();
+            keep.insert(state.baseline_hash.clone());
+            state.archive.retain(|h, _| keep.contains(h));
+        }
+
+        next_population.sort_by(|a, b| {
+            a.loss
+                .cmp(&b.loss)
+                .then_with(|| a.snapshot_hash.cmp(&b.snapshot_hash))
+        });
+
+        let mut sorted_losses: Vec<u64> = pop_points.iter().map(|p| p.loss_ppm).collect();
+        sorted_losses.sort_unstable();
+        let (median_loss_ppm, p25_loss_ppm, p75_loss_ppm, worst_loss_ppm) =
+            if sorted_losses.is_empty() {
+                (0, 0, 0, 0)
+            } else {
+                let n = sorted_losses.len();
+                (
+                    sorted_losses[n / 2],
+                    sorted_losses[n / 4],
+                    sorted_losses[(n * 3) / 4],
+                    sorted_losses[n - 1],
+                )
+            };
+
+        let best_entry = state.archive.values().min_by(|a, b| {
+            a.training_loss
+                .cmp(&b.training_loss)
+                .then_with(|| a.snapshot_hash.cmp(&b.snapshot_hash))
+        });
+
+        let (best_snapshot_hash, best_loss, best_metrics, best_edits) =
+            if let Some(best) = best_entry {
+                (
+                    best.snapshot_hash.clone(),
+                    best.training_loss,
+                    Some(best.training_metrics.clone()),
+                    best.edits.clone(),
+                )
+            } else {
+                let fallback_loss = state
+                    .baseline_training_metrics
+                    .as_ref()
+                    .map_or_else(ExactLoss::zero, |m| self.loss_for(m, 0));
+                (
+                    state.baseline_hash.clone(),
+                    fallback_loss,
+                    state.baseline_training_metrics.clone(),
+                    GeneticEdits::default(),
+                )
+            };
+
+        let is_breakthrough = match state.best_loss_so_far {
+            None => false,
+            Some(prev) => ExactLoss::is_breakthrough(prev, best_loss),
+        };
+        if state.best_loss_so_far.is_none_or(|prev| best_loss < prev) {
+            state.best_loss_so_far = Some(best_loss);
+        }
+
+        state.generations.push(GenerationSnapshot {
+            generation,
+            best_snapshot_hash,
+            best_loss,
+            best_loss_ppm: best_loss.to_ppm(),
+            median_loss_ppm,
+            p25_loss_ppm,
+            p75_loss_ppm,
+            worst_loss_ppm,
+            best_metrics,
+            best_edits,
+            is_breakthrough,
+            population: pop_points,
+            rejected_count: gen_rejected_count,
+            rejections: gen_rejections,
+            unique_evaluated: state.unique_evaluated,
+            total_evaluated: state.total_evaluated,
+        });
+        state.current_population = next_population;
+        state.rng_counter = rng.counter();
+    }
+
+    fn propose_gen0(
+        &self,
+        pop_size: usize,
+        rng: &mut DeterministicRng,
+    ) -> Vec<(CompactGenome, IndividualOrigin, Option<u64>, Option<u32>)> {
+        let baseline = self.space.baseline_genome();
+        let mut proposals = Vec::with_capacity(pop_size);
+        proposals.push((baseline.clone(), IndividualOrigin::Baseline, None, None));
+        let remaining = pop_size.saturating_sub(1);
+        let local_count = (remaining * 3) / 4;
+        for i in 0..remaining {
+            let genome = if i < local_count {
+                // Local perturbations around baseline spanning fine to medium steps.
+                let strength = 0.25 + 0.75 * ((i as f64) / (local_count.max(1) as f64));
+                self.space.mutate(&baseline, rng, strength, 400_000, true)
+            } else {
+                // Broad random coverage of gene bounds for global exploration.
+                self.space.random_genome(rng)
+            };
+            proposals.push((genome, IndividualOrigin::Seeded, None, None));
+        }
+        proposals
+    }
+
+    fn propose_evolved(
+        &self,
+        state: &GeneticCheckpoint,
+        generation: u32,
+        pop_size: usize,
+        rng: &mut DeterministicRng,
+    ) -> Vec<(CompactGenome, IndividualOrigin, Option<u64>, Option<u32>)> {
+        let mut proposals = Vec::with_capacity(pop_size);
+        let total_gens = self.total_generations().max(1);
+        let progress = f64::from(generation.saturating_sub(1)) / f64::from(total_gens);
+        // Annealed strength: 1.0 early -> 0.25 late.
+        let strength = (1.0 - 0.75 * progress).clamp(0.25, 1.0);
+        let base_mut_ppm = self.settings.config.mutation_rate_ppm();
+        let annealed_mut_ppm =
+            ((f64::from(base_mut_ppm) * (1.0 - 0.55 * progress)).round() as u32).max(80_000);
+        let crossover_ppm = self.settings.config.crossover_rate_ppm();
+        let tournament_k = self.settings.config.tournament();
+
+        // Build parent pool from previous population, falling back to archive or baseline.
+        let pool: Vec<PopulationMember> = if !state.current_population.is_empty() {
+            state.current_population.clone()
+        } else if !state.archive.is_empty() {
+            let mut list: Vec<PopulationMember> = state
+                .archive
+                .values()
+                .map(|c| PopulationMember {
+                    genome: c.genome.clone(),
+                    snapshot_hash: c.snapshot_hash.clone(),
+                    origin: c.origin,
+                    parent_rtp_ppm: None,
+                    parent_hit_ppm: None,
+                    loss: c.training_loss,
+                    rtp_ppm: metrics_rtp_ppm(&c.training_metrics),
+                    hit_ppm: metrics_hit_ppm(&c.training_metrics),
+                })
+                .collect();
+            list.sort_by(|a, b| {
+                a.loss
+                    .cmp(&b.loss)
+                    .then_with(|| a.snapshot_hash.cmp(&b.snapshot_hash))
+            });
+            list
+        } else {
+            let baseline = self.space.baseline_genome();
+            proposals.push((baseline.clone(), IndividualOrigin::Baseline, None, None));
+            while proposals.len() < pop_size {
+                proposals.push((
+                    self.space.random_genome(rng),
+                    IndividualOrigin::Immigrant,
+                    None,
+                    None,
+                ));
+            }
+            return proposals;
+        };
+
+        // 1. Elitism: carry top unique hashes from previous generation (or archive).
+        let elite_target = self.settings.config.elitism().min(pop_size);
+        let mut seen_elites = BTreeSet::new();
+        for member in &pool {
+            if proposals.len() >= elite_target {
+                break;
+            }
+            if seen_elites.insert(member.snapshot_hash.clone()) {
+                proposals.push((
+                    member.genome.clone(),
+                    IndividualOrigin::Elite,
+                    Some(member.rtp_ppm),
+                    Some(member.hit_ppm),
+                ));
+            }
+        }
+
+        // 2. Reserve ~10% immigrant slots for diversity when pop >= 8.
+        let immigrant_slots = if pop_size >= 8 {
+            (pop_size / 10).max(1)
+        } else {
+            0
+        };
+        let bred_target = pop_size.saturating_sub(immigrant_slots);
+
+        while proposals.len() < bred_target {
+            let parent_a = tournament_select(&pool, tournament_k, rng);
+            if pool.len() >= 2 && rng.gen_bool(crossover_ppm) {
+                let mut parent_b = tournament_select(&pool, tournament_k, rng);
+                if parent_b.snapshot_hash == parent_a.snapshot_hash {
+                    parent_b = &pool[rng.gen_usize(pool.len())];
+                }
+                let mut child = self
+                    .space
+                    .crossover(&parent_a.genome, &parent_b.genome, rng);
+                let is_clone = child == parent_a.genome || child == parent_b.genome;
+                child =
+                    self.space
+                        .mutate(&child, rng, strength * 0.85, annealed_mut_ppm / 2, is_clone);
+                proposals.push((
+                    child,
+                    IndividualOrigin::Crossover,
+                    Some(parent_a.rtp_ppm),
+                    Some(parent_a.hit_ppm),
+                ));
+            } else {
+                let child =
+                    self.space
+                        .mutate(&parent_a.genome, rng, strength, annealed_mut_ppm, true);
+                proposals.push((
+                    child,
+                    IndividualOrigin::Mutation,
+                    Some(parent_a.rtp_ppm),
+                    Some(parent_a.hit_ppm),
+                ));
+            }
+        }
+
+        while proposals.len() < pop_size {
+            // Mix pure random immigrants with strong mutations of the current best.
+            let genome = if rng.gen_bool(500_000) {
+                self.space.random_genome(rng)
+            } else {
+                self.space.mutate(&pool[0].genome, rng, 0.75, 500_000, true)
+            };
+            proposals.push((
+                genome,
+                IndividualOrigin::Immigrant,
+                Some(pool[0].rtp_ppm),
+                Some(pool[0].hit_ppm),
+            ));
+        }
+
+        proposals
+    }
+
+    fn run_holdout(&self, state: &mut GeneticCheckpoint) {
+        let holdout_count = self.settings.config.holdout_rounds;
+        let holdout_seeds = derive_seeds(
+            b"emotiona-ga-holdout-v2",
+            self.settings.sample_seed,
+            holdout_count,
+        );
+
+        // 1. Always score Baseline on the independent holdout bank.
+        if let Some((metrics, confidence, _)) = self.measure_holdout(self.source, &holdout_seeds) {
+            state.baseline_holdout_metrics = Some(metrics);
+            state.baseline_holdout_confidence = Some(confidence);
+        }
+
+        // 2. Select top K unique archive finalists: take top half strictly by training_loss,
+        //    then fill remaining slots with diverse archive leaders (distinct edit-count / hit-rate
+        //    profiles) so holdout verification evaluates genuinely distinct solutions instead of
+        //    near-clones of a single training-bank branch.
+        let top_k = self.settings.config.holdout_top_k as usize;
+        let mut finalists: Vec<GeneticCandidate> = state
+            .archive
+            .values()
+            .filter(|c| c.snapshot_hash != state.baseline_hash)
+            .cloned()
+            .collect();
+        finalists.sort_by(|a, b| {
+            a.training_loss
+                .cmp(&b.training_loss)
+                .then_with(|| a.snapshot_hash.cmp(&b.snapshot_hash))
+        });
+
+        let mut selected: Vec<GeneticCandidate> = Vec::with_capacity(top_k + 1);
+        let mut picked_hashes: BTreeSet<String> = BTreeSet::new();
+        let direct_slots = top_k.div_ceil(2);
+        for candidate in finalists.iter().take(direct_slots) {
+            picked_hashes.insert(candidate.snapshot_hash.clone());
+            selected.push(candidate.clone());
+        }
+        // Diverse fill: greedily pick candidates whose (edit_count, hit_ppm bucket, rtp_ppm bucket)
+        // differs from already-selected finalists, preferring lowest training_loss.
+        let profile = |c: &GeneticCandidate| {
+            (
+                c.edit_count / 3,
+                metrics_hit_ppm(&c.training_metrics) / 25_000,
+                metrics_rtp_ppm(&c.training_metrics) / 30_000,
+            )
+        };
+        let mut seen_profiles: BTreeSet<(u32, u32, u64)> = selected.iter().map(profile).collect();
+        for candidate in &finalists {
+            if selected.len() >= top_k {
+                break;
+            }
+            if picked_hashes.contains(&candidate.snapshot_hash) {
+                continue;
+            }
+            if seen_profiles.insert(profile(candidate)) {
+                picked_hashes.insert(candidate.snapshot_hash.clone());
+                selected.push(candidate.clone());
+            }
+        }
+        for candidate in &finalists {
+            if selected.len() >= top_k {
+                break;
+            }
+            if picked_hashes.insert(candidate.snapshot_hash.clone()) {
+                selected.push(candidate.clone());
+            }
+        }
+        if let Some(baseline_candidate) = state.archive.get(&state.baseline_hash) {
+            selected.push(baseline_candidate.clone());
+        }
+
+        let mut verified = Vec::with_capacity(selected.len());
+        for mut candidate in selected {
+            let Ok((snapshot, _)) = self.space.snapshot_for(&candidate.genome) else {
+                continue;
+            };
+            if snapshot.math_hash() != candidate.snapshot_hash {
+                continue;
+            }
+            let (metrics, confidence) = if candidate.snapshot_hash == state.baseline_hash
+                && let (Some(m), Some(c)) = (
+                    state.baseline_holdout_metrics.clone(),
+                    state.baseline_holdout_confidence,
+                ) {
+                (m, c)
+            } else if let Some((m, c, _)) = self.measure_holdout(&snapshot, &holdout_seeds) {
+                (m, c)
+            } else {
+                continue;
+            };
+            let holdout_loss = self.loss_for(&metrics, candidate.edit_count as usize);
+            candidate.holdout_metrics = Some(metrics);
+            candidate.holdout_confidence = Some(confidence);
+            candidate.holdout_loss = Some(holdout_loss);
+            verified.push(candidate);
+        }
+
+        verified.sort_by(|a, b| {
+            a.effective_loss()
+                .cmp(&b.effective_loss())
+                .then_with(|| a.snapshot_hash.cmp(&b.snapshot_hash))
+        });
+        state.holdout_verified = verified;
+    }
+
+    fn loss_for(&self, metrics: &Metrics, edits: usize) -> ExactLoss {
+        ExactLoss::compute(
+            metrics,
+            edits,
+            self.space.eligible_edits(),
+            self.settings.target_rtp,
+            self.settings.target_hit_ppm,
+            self.settings.priority,
+        )
+    }
+
+    fn measure_training(&self, snapshot: &ResolvedSnapshot) -> Option<(Metrics, BTreeSet<Amount>)> {
+        match &self.eval_plan {
+            EvalPlan::ExactClassic { stops } | EvalPlan::SampledClassicFixedStops { stops } => {
+                measure_classic_stops(snapshot, stops, self.settings.cap)
+            }
+            EvalPlan::SampledSeeds { seeds } => {
+                measure_seeds_fast(snapshot, seeds, self.settings.cap).map(|(m, _, p)| (m, p))
+            }
+        }
+    }
+
+    fn measure_holdout(
+        &self,
+        snapshot: &ResolvedSnapshot,
+        seeds: &[Seed],
+    ) -> Option<(Metrics, HoldoutConfidence, BTreeSet<Amount>)> {
+        measure_seeds_fast(snapshot, seeds, self.settings.cap)
+    }
+
+    fn check_constraints(
+        &self,
+        metrics: &Metrics,
+        payouts: &BTreeSet<Amount>,
+    ) -> Option<Rejection> {
+        let c = &self.settings.constraints;
+        let rounds = u128::from(metrics.rounds);
+        let any_bound = c.min_rtp.is_some()
+            || c.max_rtp.is_some()
+            || c.min_hit_ppm.is_some()
+            || c.max_hit_ppm.is_some();
+        if !self.exact && any_bound {
+            return Some(Rejection::IncompleteNaturalEvidence);
+        }
+        if c.min_rtp
+            .is_some_and(|min| metrics.total_units < u128::from(min.0) * rounds)
+            || c.max_rtp
+                .is_some_and(|max| metrics.total_units > u128::from(max.0) * rounds)
+        {
+            return Some(Rejection::RtpBounds);
+        }
+        let hits = u128::from(metrics.hits) * u128::from(PPM);
+        if c.min_hit_ppm
+            .is_some_and(|min| hits < u128::from(min) * rounds)
+            || c.max_hit_ppm
+                .is_some_and(|max| hits > u128::from(max) * rounds)
+        {
+            return Some(Rejection::HitBounds);
+        }
+        if c.required_payouts
+            .iter()
+            .any(|payout| !payouts.contains(payout))
+        {
+            return Some(if self.exact {
+                Rejection::RequiredPayoutMissing
+            } else {
+                Rejection::RequiredPayoutUnobserved
+            });
+        }
+        None
+    }
+}
+
+fn tournament_select<'a>(
+    pool: &'a [PopulationMember],
+    k: usize,
+    rng: &mut DeterministicRng,
+) -> &'a PopulationMember {
+    let mut best = &pool[rng.gen_usize(pool.len())];
+    for _ in 1..k.min(pool.len()) {
+        let contender = &pool[rng.gen_usize(pool.len())];
+        if contender.loss < best.loss
+            || (contender.loss == best.loss && contender.snapshot_hash < best.snapshot_hash)
+        {
+            best = contender;
+        }
+    }
+    best
+}
+
+pub fn metrics_rtp_ppm(metrics: &Metrics) -> u64 {
+    let rounds = u128::from(metrics.rounds.max(1));
+    ((metrics.total_units * 2 + rounds) / (2 * rounds)).min(u128::from(u64::MAX)) as u64
+}
+
+pub fn metrics_hit_ppm(metrics: &Metrics) -> u32 {
+    let rounds = u64::from(metrics.rounds.max(1));
+    let num = u64::from(metrics.hits) * u64::from(PPM);
+    ((num * 2 + rounds) / (2 * rounds)).min(u64::from(PPM)) as u32
+}
+
+fn measure_classic_stops(
+    snapshot: &ResolvedSnapshot,
+    stops: &[[u32; 5]],
+    cap: Amount,
+) -> Option<(Metrics, BTreeSet<Amount>)> {
+    let definition = &snapshot.snapshot().definition;
+    let evaluator = CyclicLines::new(definition);
+    let mut total_units = 0_u128;
+    let mut hits = 0_u32;
+    let mut payouts = BTreeSet::new();
+    for &tuple in stops {
+        let payout = evaluator.total_at(definition, tuple, Some(cap)).ok()?;
+        total_units += u128::from(payout.0);
+        hits += u32::from(payout.0 != 0);
+        payouts.insert(payout);
+    }
+    Some((
+        Metrics {
+            rounds: stops.len() as u32,
+            hits,
+            total_units,
+            distinct_payouts: payouts.len(),
+        },
+        payouts,
+    ))
+}
+
+fn fast_round_payout(snapshot: &ResolvedSnapshot, seed: Seed, cap: Amount) -> Option<Amount> {
+    let version = snapshot.snapshot().evaluator_version;
+    let def = &snapshot.snapshot().definition;
+    match version {
+        lines::LINES_EVALUATOR_VERSION => {
+            let lengths = def
+                .strips
+                .each_ref()
+                .map(|strip| NonZeroU32::new(strip.len() as u32).expect("validated strip lengths"));
+            let mut stream = DrawStream::new(snapshot.stream_version(), seed).ok()?;
+            let mut stops = [0_u32; 5];
+            for (stop, length) in stops.iter_mut().zip(lengths) {
+                *stop = stream.draw(length).ok()?.value;
+            }
+            CyclicLines::new(def).total_at(def, stops, Some(cap)).ok()
+        }
+        independent::EVALUATOR_VERSION => {
+            let cells = independent::CellDraws::new(def)?;
+            let mut stream = DrawStream::new(snapshot.stream_version(), seed).ok()?;
+            let mut tickets = [0_u32; 15];
+            for ticket in &mut tickets {
+                *ticket = stream.draw(cells.bound).ok()?.value;
+            }
+            let grid = cells.grid(tickets)?;
+            let mut total = 0_u128;
+            let cap_u128 = u128::from(cap.0);
+            for trace in trace_grid(def, &grid) {
+                for candidate in trace.matches {
+                    if candidate.disposition == MatchDisposition::Accepted {
+                        total = (total + u128::from(candidate.amount.0)).min(cap_u128);
+                        if total == cap_u128 {
+                            return Some(cap);
+                        }
+                    }
+                }
+            }
+            Some(Amount(total as u64))
+        }
+        win_rules::EVALUATOR_VERSION | win_rules::TOPOLOGY_EVALUATOR_VERSION => {
+            let rules = snapshot.win_rules()?;
+            let mut stream = DrawStream::new(snapshot.stream_version(), seed).ok()?;
+            let grid = if let Some(cells) = independent::CellDraws::new(def) {
+                let mut tickets = [0_u32; 15];
+                for ticket in &mut tickets {
+                    *ticket = stream.draw(cells.bound).ok()?.value;
+                }
+                cells.grid(tickets)?
+            } else {
+                let lengths = def.strips.each_ref().map(|strip| {
+                    NonZeroU32::new(strip.len() as u32).expect("validated strip lengths")
+                });
+                let mut stops = [0_u32; 5];
+                for (stop, length) in stops.iter_mut().zip(lengths) {
+                    *stop = stream.draw(length).ok()?.value;
+                }
+                cyclic_window(def, stops).ok()?
+            };
+            let mut total = 0_u128;
+            let cap_u128 = u128::from(cap.0);
+            for candidate in rules.evaluate(def, &grid) {
+                if candidate.accepted() {
+                    total = (total + u128::from(candidate.amount.0)).min(cap_u128);
+                    if total == cap_u128 {
+                        return Some(cap);
+                    }
+                }
+            }
+            Some(Amount(total as u64))
+        }
+        free_spins::EVALUATOR_VERSION => free_spins::fast_payout(snapshot, seed, cap).ok(),
+        grid_effects::EVALUATOR_VERSION => play_resolved_round(
+            snapshot,
+            seed,
+            Rules {
+                cap: Some(cap),
+                ..Rules::default()
+            },
+        )
+        .ok()?
+        .allocation_payout(),
+        _ => None,
+    }
+}
+
+/// Evaluate `snapshot` across `seeds` and compute both `Metrics` and nominal 95% confidence bounds.
+pub fn measure_seeds_fast(
+    snapshot: &ResolvedSnapshot,
+    seeds: &[Seed],
+    cap: Amount,
+) -> Option<(Metrics, HoldoutConfidence, BTreeSet<Amount>)> {
+    let mut payouts = BTreeSet::new();
+    let mut total_units = 0_u128;
+    let mut hits = 0_u32;
+    // Welford online variance in wager-units (`payout / 1e6`) for numerical stability.
+    let mut mean = 0.0_f64;
+    let mut m2 = 0.0_f64;
+    let mut count = 0_u64;
+
+    // Pre-build cyclic evaluator once for v1 classic lines.
+    let classic_eval = (snapshot.snapshot().evaluator_version == lines::LINES_EVALUATOR_VERSION)
+        .then(|| CyclicLines::new(&snapshot.snapshot().definition));
+    let classic_lengths = classic_eval.as_ref().map(|_| {
+        snapshot
+            .snapshot()
+            .definition
+            .strips
+            .each_ref()
+            .map(|strip| NonZeroU32::new(strip.len() as u32).expect("validated strip lengths"))
+    });
+
+    for &seed in seeds {
+        let payout = if let (Some(eval), Some(lengths)) = (&classic_eval, classic_lengths) {
+            let mut stream = DrawStream::new(snapshot.stream_version(), seed).ok()?;
+            let mut stops = [0_u32; 5];
+            for (stop, length) in stops.iter_mut().zip(lengths) {
+                *stop = stream.draw(length).ok()?.value;
+            }
+            eval.total_at(&snapshot.snapshot().definition, stops, Some(cap))
+                .ok()?
+        } else {
+            fast_round_payout(snapshot, seed, cap)?
+        };
+        total_units += u128::from(payout.0);
+        hits += u32::from(payout.0 != 0);
+        payouts.insert(payout);
+
+        count += 1;
+        let x = (payout.0 as f64) / (PPM as f64);
+        let delta = x - mean;
+        mean += delta / (count as f64);
+        let delta2 = x - mean;
+        m2 += delta * delta2;
+    }
+
+    let rounds = seeds.len() as u32;
+    let metrics = Metrics {
+        rounds,
+        hits,
+        total_units,
+        distinct_payouts: payouts.len(),
+    };
+    let confidence = compute_holdout_confidence(&metrics, m2);
+    Some((metrics, confidence, payouts))
+}
+
+fn compute_holdout_confidence(metrics: &Metrics, m2: f64) -> HoldoutConfidence {
+    let n = f64::from(metrics.rounds.max(1));
+    let rtp_mean = (metrics.total_units as f64) / (n * f64::from(PPM));
+    let variance = if metrics.rounds > 1 {
+        (m2 / (n - 1.0)).max(0.0)
+    } else {
+        0.0
+    };
+    let rtp_se = (variance / n).sqrt();
+    let rtp_half = Z_95 * rtp_se;
+    let rtp_low_ppm = ((rtp_mean - rtp_half).max(0.0) * f64::from(PPM)).round() as u64;
+    let rtp_high_ppm = ((rtp_mean + rtp_half).max(0.0) * f64::from(PPM)).round() as u64;
+    let rtp_se_ppm = (rtp_se * f64::from(PPM)).round() as u64;
+
+    // Wilson 95% score interval for hit rate.
+    let p = f64::from(metrics.hits) / n;
+    let z2 = Z_95 * Z_95;
+    let denom = 1.0 + z2 / n;
+    let center = (p + z2 / (2.0 * n)) / denom;
+    let margin = (Z_95 / denom) * ((p * (1.0 - p) + z2 / (4.0 * n)) / n).max(0.0).sqrt();
+    let hit_low_ppm = ((center - margin).clamp(0.0, 1.0) * f64::from(PPM)).round() as u32;
+    let hit_high_ppm = ((center + margin).clamp(0.0, 1.0) * f64::from(PPM)).round() as u32;
+
+    HoldoutConfidence {
+        rtp_low_ppm,
+        rtp_high_ppm,
+        rtp_se_ppm,
+        hit_low_ppm,
+        hit_high_ppm,
+    }
+}

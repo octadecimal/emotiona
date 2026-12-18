@@ -325,3 +325,175 @@ fn set(scope: Scope, id: &str, value: u32) -> Effect {
         value: Variable::Counter(value),
     }
 }
+
+/// Fast payout-only Free Spins evaluation used by the optimizer. Produces
+/// bit-for-bit identical payouts to [`play`] while avoiding per-spin event
+/// ledger allocations, falling back to [`play`] whenever a round approaches
+/// `MAX_STEPS`.
+pub(crate) fn fast_payout(
+    snapshot: &ResolvedSnapshot,
+    seed: Seed,
+    cap: Amount,
+) -> Result<Amount, RoundError> {
+    if cap.0 == 0 {
+        return Err(RoundError::InvalidRules);
+    }
+    let resolved_fs = snapshot
+        .free_spins()
+        .ok_or(RoundError::UnsupportedEvaluatorVersion)?;
+    let config = &resolved_fs.config;
+    let base_def = &snapshot.snapshot().definition;
+    let feat_def = &resolved_fs.definition;
+    let wins = snapshot
+        .win_rules()
+        .ok_or(RoundError::UnsupportedEvaluatorVersion)?;
+
+    let base_cells = CellDraws::new(base_def);
+    let feat_cells = CellDraws::new(feat_def);
+    let base_lengths = base_cells.is_none().then(|| {
+        base_def.strips.each_ref().map(|strip| {
+            std::num::NonZeroU32::new(strip.len() as u32).expect("validated strip lengths")
+        })
+    });
+    let feat_lengths = feat_cells.is_none().then(|| {
+        feat_def.strips.each_ref().map(|strip| {
+            std::num::NonZeroU32::new(strip.len() as u32).expect("validated strip lengths")
+        })
+    });
+
+    let mut stream = crate::stream::DrawStream::new(snapshot.stream_version(), seed)
+        .map_err(RoundError::Stream)?;
+    let cap_u128 = u128::from(cap.0);
+    let mut total = 0_u128;
+    let mut steps = 1_u32;
+
+    let base_grid = if let Some(cells) = &base_cells {
+        let mut tickets = [0_u32; CELLS];
+        for ticket in &mut tickets {
+            *ticket = stream.draw(cells.bound).map_err(RoundError::Stream)?.value;
+        }
+        steps += CELLS as u32 + 2;
+        cells
+            .grid(tickets)
+            .ok_or(RoundError::Evaluation("invalid independent cell tickets"))?
+    } else {
+        let lengths = base_lengths.expect("cyclic strips");
+        let mut stops = [0_u32; 5];
+        for (stop, bound) in stops.iter_mut().zip(lengths) {
+            *stop = stream.draw(bound).map_err(RoundError::Stream)?.value;
+        }
+        steps += 7;
+        crate::lines::cyclic_window(base_def, stops)?
+    };
+
+    let candidates = wins.evaluate(base_def, &base_grid);
+    for candidate in &candidates {
+        if candidate.accepted() {
+            steps += 1;
+            total = (total + u128::from(candidate.amount.0)).min(cap_u128);
+            if total == cap_u128 {
+                return Ok(cap);
+            }
+        }
+    }
+
+    let base_scatters = base_grid
+        .iter()
+        .flatten()
+        .filter(|symbol| **symbol == config.symbol_id)
+        .count();
+    if base_scatters < config.entry_threshold {
+        return Ok(Amount(total as u64));
+    }
+
+    let mut remaining = config.initial_spins;
+    let mut next_mult = config.initial_multiplier;
+    steps += 4;
+
+    while remaining > 0 {
+        if steps > MAX_STEPS - 256 {
+            return play(
+                snapshot,
+                seed,
+                Rules {
+                    cap: Some(cap),
+                    ..Rules::default()
+                },
+                None,
+            )?
+            .allocation_payout()
+            .ok_or(RoundError::AwardOverflow);
+        }
+        remaining -= 1;
+        let current = next_mult;
+        steps += 2;
+
+        let feat_grid = if let Some(cells) = &feat_cells {
+            let mut tickets = [0_u32; CELLS];
+            for ticket in &mut tickets {
+                *ticket = stream.draw(cells.bound).map_err(RoundError::Stream)?.value;
+            }
+            steps += CELLS as u32 + 3;
+            cells
+                .grid(tickets)
+                .ok_or(RoundError::Evaluation("invalid independent cell tickets"))?
+        } else {
+            let lengths = feat_lengths.expect("cyclic strips");
+            let mut stops = [0_u32; 5];
+            for (stop, bound) in stops.iter_mut().zip(lengths) {
+                *stop = stream.draw(bound).map_err(RoundError::Stream)?.value;
+            }
+            steps += 8;
+            crate::lines::cyclic_window(feat_def, stops)?
+        };
+
+        let candidates = wins.evaluate(feat_def, &feat_grid);
+        for candidate in &candidates {
+            if candidate.accepted() {
+                steps += 1;
+                let amount = candidate
+                    .amount
+                    .0
+                    .checked_mul(u64::from(current))
+                    .ok_or(RoundError::Evaluation("Free Spins award overflow"))?;
+                total = (total + u128::from(amount)).min(cap_u128);
+                if total == cap_u128 {
+                    return Ok(cap);
+                }
+            }
+        }
+
+        next_mult = current
+            .checked_add(config.multiplier_increment)
+            .ok_or(RoundError::Evaluation("Free Spins multiplier overflow"))?;
+        steps += 2;
+
+        let feat_scatters = feat_grid
+            .iter()
+            .flatten()
+            .filter(|symbol| **symbol == config.symbol_id)
+            .count();
+        if feat_scatters >= config.retrigger_threshold {
+            remaining = remaining
+                .checked_add(config.retrigger_spins)
+                .ok_or(RoundError::Evaluation("Free Spins counter overflow"))?;
+            steps += 1;
+        }
+    }
+
+    if steps >= MAX_STEPS {
+        return play(
+            snapshot,
+            seed,
+            Rules {
+                cap: Some(cap),
+                ..Rules::default()
+            },
+            None,
+        )?
+        .allocation_payout()
+        .ok_or(RoundError::AwardOverflow);
+    }
+
+    Ok(Amount(total as u64))
+}

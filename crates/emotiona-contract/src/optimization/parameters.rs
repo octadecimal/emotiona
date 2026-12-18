@@ -51,27 +51,27 @@ pub struct CountLock {
     pub count: u32,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AwardEdit {
-    symbol_id: String,
-    count: usize,
-    amount: Amount,
+    pub symbol_id: String,
+    pub count: usize,
+    pub amount: Amount,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CountEdit {
-    reel: usize,
-    symbol_id: String,
-    count: u32,
+    pub reel: usize,
+    pub symbol_id: String,
+    pub count: u32,
 }
 
-#[derive(Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Edits {
-    awards: Vec<AwardEdit>,
-    counts: Vec<CountEdit>,
+    pub awards: Vec<AwardEdit>,
+    pub counts: Vec<CountEdit>,
 }
 
 /// Freeze the v1 cyclic wire shape explicitly. An alternate or tagged source
@@ -470,7 +470,11 @@ impl Parameters {
     }
 }
 
-fn rebuild(strip: &mut [String], locks: &BTreeSet<usize>, delta: &mut BTreeMap<&str, i64>) {
+pub(super) fn rebuild(
+    strip: &mut [String],
+    locks: &BTreeSet<usize>,
+    delta: &mut BTreeMap<&str, i64>,
+) {
     let mut replacements = Vec::new();
     for (stop, id) in strip.iter().enumerate().rev() {
         if !locks.contains(&stop)
