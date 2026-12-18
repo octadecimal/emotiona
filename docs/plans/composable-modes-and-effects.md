@@ -86,9 +86,11 @@ The nine slices maintain continuous production deployability on `main` (never br
 
 ### Slice 1: `v8` wire format, variable dimensions, exact Ways aggregation, and per-mode resolution
 
-- **Status:** authorized on Dec 18, 2026
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** studio-features/5, optimize-real-games/3
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/317 (af5f6c721a82ce88b79da9ce4e082540a0b845b3) on 2026-12-18.
 
 Implement the `Evaluator 8` (`emotiona-composed-math`) wire format, `GridDimensions` (`1..=8 × 1..=8`, `<= 64` cells; `5×3` default), game-wide `Layout` generalized to `dimensions`, `u64` cell masks with stride `dimensions.rows`, checked `u128` `Stack::Product` and `max_ways` overflow checks, exact Ways aggregation (collapsing only when every rule has `overlap == true`, handling `Within::Sum`, `Within::HighestPerPath` pure-wild sharing without double-counting, and `Within::Highest` lexicographic `Stack::Highest` tie-breaks, falling back to bounded per-way enumeration when any rule has `overlap == false` or heterogeneous multi-wild substitution ambiguity), per-mode `winRules` and `gridEffects` (`inherit | none | override`) resolution with strict elide-when-equal-to-base canonical encoding and `1 MiB` `v8` draft/canonical byte limits (`resolution.rs`, `resolution-json.ts`, and `resolution.ts`), `ResolvedSnapshot::is_multi_spin()` + `default_step_limit()`, self-contained `v8` event payloads (`dimensions`, scoped `held`, `lockedValues`), and Rust ↔ TypeScript (`apps/studio/src/round-contract/`) `mathHash` parity. Prove distribution parity with `v5`–`v7` configurations (including fixtures for wild-only shared ways under `highest-per-path`, cross-rule `overlap: false` + Ways, and `within: highest` + `stack: highest` tie-break) plus non-`5×3` (`6×4` Ways/Cluster/Lines) contract tests.
 
@@ -100,9 +102,11 @@ Rules:
 
 ### Slice 2: Composable Free Spins × Grid Effects × Topology engine and fast path
 
-- **Status:** authorized on Dec 18, 2026
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/317 (af5f6c721a82ce88b79da9ce4e082540a0b845b3) on 2026-12-18.
 
 Implement `Evaluator 8` execution (`crates/emotiona-contract/src/composed.rs`, `round.rs`, `grid_effects.rs`, `feasibility/support.rs`) for Base × Topology × Grid Effects × Additive Features (Free Spins): `repeat: none | cascade | respin` (optional `refill` when unused; clean settle on cascade limit), `ActionKind::Hold` with `spin | feature` scope (rejecting `feature` scope in base mode), cyclic vs. independent reveal rules with held/inactive cells, `initial | settled | accumulated` trigger timing on active cells (counting only non-feature-held cells for `Additive` retriggers to prevent sticky infinite loops), `MultiplierConfig` (`stepOn: "spin" | "cascade"`, `resetPerSpin`, explicit `multiplyCoins` for immediate `collect`, explicit `MAX_STEPS_V8` overflow bounds in Rust and TS), canonical simultaneous sibling trigger ordering (`Reverse(priority), modeId` with frozen base trigger snapshots), `MAX_STEPS_V8 = 16_384` (propagated via `default_step_limit()` / `SnapshotIdentity::rules` and `round-contract/seeded.ts`, with `StepLimit` in `is_unclassified_attempt`), forced scenario helpers, and `composed::fast_outcome` verified bit-for-bit against `play_resolved_round` across all four `MaximumReturnPolicy` modes.
 
@@ -114,9 +118,11 @@ Rules:
 
 ### Slice 3: Hold & Spin engine and locked coin settlement
 
-- **Status:** authorized on Dec 18, 2026
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 2
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/317 (af5f6c721a82ce88b79da9ce4e082540a0b845b3) on 2026-12-18.
 
 Extend `Evaluator 8` (`crates/emotiona-contract/src/composed.rs`, `grid_effects.rs`, `resolution.rs`, and TS `round-contract/`) with atomic `ActionKind::Lock` (`values`, `scope: "feature"`, restricted to `Reset` features), reserved `"carry-lock"` action ID, the tagged `FeatureBehavior::Reset` variant (Hold & Spin: `initialSpins`, `carryTriggerHolds`, optional `fullGridBonus`, `MultiplierConfig` with `multiplyCoins`, reset to `initialSpins` iff `>= 1` cell is newly locked by that feature's unique `lock` action during the spin, early exit when all active cells are held), explicit entry `carry-lock` drawing and `GridTransformed` event (`before` all-`None`, `after` carried symbols + `None`, `current-multiplier` initialized before any entry-time settlement), deterministic exit settlement order (last wins → `fullGridBonus` → per-cell locked coin credits in `(column, row)` order → `ExitFeature`), checked `u128` overflow checks, `composed::fast_outcome` parity, and forced Hold & Spin scenario helpers.
 
@@ -128,9 +134,11 @@ Rules:
 
 ### Slice 4: API, Export, Discovery, Breakdown, Targets, and Round Player parity for `v8`
 
-- **Status:** authorized on Dec 18, 2026
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 3
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/317 (af5f6c721a82ce88b79da9ce4e082540a0b845b3) on 2026-12-18.
 
 Bring all non-optimizer backend and Studio boundary consumers to full `Evaluator 8` parity and align `16_384` step limits, `1 MiB` draft/input/revision payload limits, and `2 MiB` export record limits: `crates/emotiona-contract/src/generation/{discovery.rs,breakdown.rs}`, `crates/emotiona-export/src/{wire.rs,run.rs,run/capabilities.rs,run/tests.rs}`, `crates/emotiona-api/src/{lib.rs,seeded_round.rs,lines_scenario.rs,lines_feasibility.rs,playtest.rs,games/revision_protocol.rs,jobs/{input.rs,generation.rs,analysis.rs,playtest.rs,sampling.rs}}`, and `apps/studio/src/{round-player/{frame.ts,source.ts},export/client.ts,games/client.ts,targets/{round-evidence.ts,round-partition-view.tsx},analysis/{comparison.ts,breakdown.ts,sampling.ts},playtest/client.ts,studio-preview/feature-test.tsx}`. Add `modeId` support to `lines_scenario.rs`, replace evaluator-version capability maps with snapshot-driven derivation, and handle `fullGridBonus`, deferred `lock` coin credits, and `Reset` counter resets distinctly from Free Spins retriggers.
 
@@ -142,9 +150,11 @@ Rules:
 
 ### Slice 5: `lines-optimizer-v2` parity for `v8` across existing gene families
 
-- **Status:** authorized on Dec 18, 2026
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 4
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/317 (af5f6c721a82ce88b79da9ce4e082540a0b845b3) on 2026-12-18.
 
 Wire `Evaluator 8` into `lines-optimizer-v2` (`crates/emotiona-contract/src/optimization/` `genome.rs`, `genetic.rs`, `mod.rs`, `variants.rs`, `crates/emotiona-api/src/jobs/optimizer.rs`, `OPTIMIZATION.md`, and `apps/studio/src/studio-preview/` `fit-settings.ts`, `fit-candidate.ts`, `fit-service.ts`) for all currently supported gene families (`awards`, `reel_counts`, `base_weights`, `feature_weights`, `strip_arrangement`, `rule_awards`, `grid_refill_weights`, `grid_collect_weights`, `free_spins_rules`) plus `v8` `composed::fast_outcome` execution across all four `MaximumReturnPolicy` modes and `#308`'s `Until target` confirmation funnel. Add explicit per-mode inheritance flags (`inheritedFromBase`) in `GeneticSettings` and bump the checkpoint version cleanly.
 
@@ -156,9 +166,11 @@ Rules:
 
 ### Slice 6: Studio Reactive Mode Selector, per-mode Game overrides, and `v8` cutover
 
-- **Status:** authorized on Dec 18, 2026
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 5
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/317 (af5f6c721a82ce88b79da9ce4e082540a0b845b3) on 2026-12-18.
 
 Implement the shared per-mode authoring model and reactive hero `<ModeSelector>` across `apps/studio/src/studio-preview/` (`lines-draft.ts`, `mode-overrides.ts`, `production.ts`, `host.tsx`, `shell.tsx`, `symbols-library.tsx`, `reels-editor.tsx`, `reel-inspector.tsx`, `paytable.tsx`, `paytable-inspector.tsx`, `paylines.tsx`, `lines-scenario.tsx`, `saved-history.tsx`) and `apps/studio/src/library/` (`imports.ts`, `feature-trigger.ts`). Add grouped `ModeOverride` sections (`reels`, `paytable`, `lines`, `winRules`, `gridEffects`), the compact single-line `ModeInheritanceBar` (Inherit / Override / Detach all / Revert to Base), mode-aware `lines-scenario` testing (`modeId`), cross-mode `changeSymbolParticipation` and `preserveFeatureTrigger`, legacy `featureWeights` normalization in `previewDefinition`, and Studio's `linesAuthoringJson` cutover to `v8` for feature/override drafts (updating starter and tour fixtures).
 
@@ -170,9 +182,11 @@ Rules:
 
 ### Slice 7: Composable Free Spins × Grid Effects editor and Playtest/Analyze playback
 
-- **Status:** authorized on Dec 18, 2026
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 6
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/317 (af5f6c721a82ce88b79da9ce4e082540a0b845b3) on 2026-12-18.
 
 Unify `apps/studio/src/studio-preview/` (`feature-editor.tsx`, `grid-effects-editor.tsx`, `feature-test.tsx`, `features.css`) and update Interactive Playtest (`apps/studio/src/playtest/` `cabinet.tsx`, `telemetry.tsx`, `inspector.tsx`, `playtest-view.tsx`, `playtest.css`) + Analyze (`apps/studio/src/analysis/`) so designers can compose **Free Spins**, **Topology Win Rules**, and **per-mode Grid Effects** (`None` / `Cascade` / `Respin`, `spin` vs. `feature` sticky holds, `spin` vs. `cascade` multiplier progression with `resetPerSpin`, `multiplyCoins`, `initial` / `settled` / `accumulated` trigger timing) on the same game and immediately playtest, inspect, and analyze the composed rounds.
 
@@ -184,9 +198,11 @@ Rules:
 
 ### Slice 8: Hold & Spin editor and Playtest/Analyze playback
 
-- **Status:** authorized on Dec 18, 2026
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 7
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/317 (af5f6c721a82ce88b79da9ce4e082540a0b845b3) on 2026-12-18.
 
 Add **Hold & Spin** (`FeatureBehavior::Reset` + atomic `ActionKind::Lock` + `carryTriggerHolds` + `fullGridBonus` + `multiplyCoins`) authoring to the unified Features editor (`feature-editor.tsx`, `grid-effects-editor.tsx`, `feature-test.tsx`, `features.css`) alongside simultaneous Base → Free Spins + Hold & Spin sibling flow graphs, and add Hold & Spin choreography and attribution to Interactive Playtest (`cabinet.tsx`, `telemetry.tsx`, `inspector.tsx`, `playtest.css`) and Analyze (`apps/studio/src/analysis/`).
 
@@ -198,9 +214,11 @@ Rules:
 
 ### Slice 9: `lines-optimizer-v2` per-mode feature genes and variance-reduced training
 
-- **Status:** authorized on Dec 18, 2026
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 8
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/317 (af5f6c721a82ce88b79da9ce4e082540a0b845b3) on 2026-12-18.
 
 Extend `lines-optimizer-v2` (`crates/emotiona-contract/src/optimization/` `genome.rs`, `genetic.rs`, `mod.rs`, `variants.rs`, `crates/emotiona-api/src/jobs/optimizer.rs`, `OPTIMIZATION.md`, and `apps/studio/src/studio-preview/` `fit-settings.ts`, `fit-candidate.ts`, `fit-service.ts`, `fit-view.tsx`, `fit.css`) to co-evolve **mode-ID-keyed per-mode feature genes** when overridden (`featureReelCounts`, `featureStripArrangement`, `featureAwards`, per-mode `gridRefillWeights`, `lock`/`collect` coin weights, and Hold & Spin rule knobs) alongside a training-only variance-reduced conditional-expectation estimator for rare features seeded from real base trigger states, keeping screening and deep confirmation strictly on unbiased natural rounds.
 
