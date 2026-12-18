@@ -8,7 +8,7 @@ mod verified;
 
 use super::protocol::{
     Audience, INITIAL_MODEL, MAX_DRAFTS, MAX_GAMES, Operation, Prepared, View, Visibility,
-    new_context,
+    default_duplicate_title, new_context,
 };
 use crate::{Auth, auth::CurrentAccount};
 use read::{Game, GameList, GameView, RecentGames};
@@ -29,6 +29,7 @@ pub(super) enum StoreError {
     Revision,
     Audience(Audience),
     OperationReused,
+    Archived,
     Limit,
     Invalid,
     RunUnavailable,
@@ -46,6 +47,7 @@ impl From<rusqlite::Error> for StoreError {
 #[serde(untagged)]
 pub(super) enum Output {
     Saved(Receipt),
+    Raw(StoredJson),
     Detail(GameView),
     List(GameList),
     Recent(RecentGames),
@@ -85,6 +87,56 @@ impl Receipt {
             visibility: game.audience.visibility,
         }
     }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LifecycleReceipt {
+    game_id: String,
+    title: String,
+    visibility: Visibility,
+    visibility_revision: i64,
+    content_revision: i64,
+    saved_at: i64,
+    archived_at: Option<i64>,
+}
+
+impl LifecycleReceipt {
+    fn from_game(game: &Game) -> Self {
+        Self {
+            game_id: game.id.clone(),
+            title: game.title.clone(),
+            visibility: game.audience.visibility,
+            visibility_revision: game.audience.visibility_revision,
+            content_revision: game.content_revision,
+            saved_at: game.saved_at,
+            archived_at: game.archived_at,
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DuplicateReceipt {
+    game_id: String,
+    title: String,
+    visibility: Visibility,
+    visibility_revision: i64,
+    content_revision: i64,
+    saved_at: i64,
+    archived_at: Option<i64>,
+    has_studio_draft: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DeleteReceipt {
+    game_id: String,
+    deleted: bool,
+    reclaimed_jobs: u64,
+    deferred_jobs: u64,
+    reclaimed_exports: u64,
+    deferred_exports: u64,
 }
 
 #[derive(Serialize)]
@@ -152,6 +204,7 @@ pub(super) fn execute(
     let write = matches!(
         input,
         Prepared::Write { .. }
+            | Prepared::Lifecycle { .. }
             | Prepared::Other(Operation::Open { .. } | Operation::Position { .. })
     );
     authorized(auth, account, Some(context), write, |tx, now| match input {
@@ -173,6 +226,19 @@ pub(super) fn execute(
                 )
             })?;
             Ok(Output::Saved(receipt))
+        }
+        Prepared::Lifecycle {
+            operation,
+            digest,
+            new_id,
+        } => {
+            let operation_id = operation.write_id().ok_or(StoreError::Invalid)?;
+            let is_delete = matches!(operation, Operation::DeleteGame { .. });
+            let receipt =
+                with_lifecycle_receipt(tx, member, now, operation_id, &digest, is_delete, || {
+                    execute_lifecycle(tx, member, now, &operation, new_id.as_deref())
+                })?;
+            Ok(Output::Raw(receipt))
         }
         Prepared::Other(operation) => read_game(tx, member, now, operation),
     })
@@ -232,7 +298,334 @@ fn previous_receipt(
         read::owned_game(tx, member, &receipt.game_id)?;
         return Ok(Some(receipt));
     }
+    let reused_lifecycle: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM workspace_lifecycle_operations WHERE account_id = ?1 AND operation_id = ?2)",
+        (member, operation_id),
+        |row| row.get(0),
+    )?;
+    if reused_lifecycle {
+        return Err(StoreError::OperationReused);
+    }
     Ok(None)
+}
+
+fn with_lifecycle_receipt(
+    tx: &Transaction<'_>,
+    member: i64,
+    now: i64,
+    operation_id: &str,
+    digest: &[u8; 32],
+    is_delete: bool,
+    modify: impl FnOnce() -> Result<(String, String)>,
+) -> Result<StoredJson> {
+    let previous: Option<(Vec<u8>, String, String)> = tx
+        .query_row(
+            "SELECT digest, game_id, receipt FROM workspace_lifecycle_operations
+             WHERE account_id = ?1 AND operation_id = ?2",
+            (member, operation_id),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?;
+    if let Some((previous_digest, game_id, receipt)) = previous {
+        if previous_digest != digest.as_slice() {
+            return Err(StoreError::OperationReused);
+        }
+        if !is_delete {
+            read::owned_game(tx, member, &game_id)?;
+        }
+        return Ok(StoredJson(receipt));
+    }
+    let reused_write: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM workspace_operations WHERE account_id = ?1 AND operation_id = ?2)",
+        (member, operation_id),
+        |row| row.get(0),
+    )?;
+    if reused_write {
+        return Err(StoreError::OperationReused);
+    }
+    let (game_id, receipt) = modify()?;
+    tx.execute(
+        "INSERT INTO workspace_lifecycle_operations
+         (account_id, operation_id, digest, game_id, receipt, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        (
+            member,
+            operation_id,
+            digest.as_slice(),
+            &game_id,
+            &receipt,
+            now,
+        ),
+    )?;
+    tx.execute(
+        "DELETE FROM workspace_lifecycle_operations
+         WHERE account_id = ?1 AND operation_id IN (
+             SELECT operation_id FROM workspace_lifecycle_operations
+             WHERE account_id = ?1
+             ORDER BY created_at DESC, operation_id DESC
+             LIMIT -1 OFFSET 256
+         )",
+        [member],
+    )?;
+    Ok(StoredJson(receipt))
+}
+
+fn encode_receipt(game_id: String, receipt: &impl Serialize) -> Result<(String, String)> {
+    let encoded =
+        serde_json::to_string(receipt).map_err(|error| StoreError::Storage(error.to_string()))?;
+    Ok((game_id, encoded))
+}
+
+fn execute_lifecycle(
+    tx: &Transaction<'_>,
+    member: i64,
+    now: i64,
+    operation: &Operation,
+    new_id: Option<&str>,
+) -> Result<(String, String)> {
+    match operation {
+        Operation::RenameGame { game_id, title, .. } => {
+            rename_game(tx, member, now, game_id, title)
+        }
+        Operation::SetArchived {
+            game_id, archived, ..
+        } => set_archived(tx, member, now, game_id, *archived),
+        Operation::DuplicateGame {
+            game_id,
+            title,
+            visibility,
+            ..
+        } => {
+            let new_id = new_id.ok_or(StoreError::Invalid)?;
+            duplicate_game(
+                tx,
+                member,
+                now,
+                game_id,
+                new_id,
+                title.as_deref(),
+                visibility.unwrap_or(Visibility::Private),
+            )
+        }
+        Operation::DeleteGame { game_id, .. } => delete_game(tx, member, now, game_id),
+        _ => Err(StoreError::Invalid),
+    }
+}
+
+fn rename_game(
+    tx: &Transaction<'_>,
+    member: i64,
+    now: i64,
+    game_id: &str,
+    title: &str,
+) -> Result<(String, String)> {
+    let mut game = read::owned_game(tx, member, game_id)?;
+    game.require_active()?;
+    tx.execute(
+        "UPDATE workspace_games SET title = ?2, saved_at = ?3 WHERE id = ?1",
+        (game_id, title, now),
+    )?;
+    game.title = title.to_owned();
+    game.saved_at = now;
+    let receipt = LifecycleReceipt::from_game(&game);
+    encode_receipt(game.id, &receipt)
+}
+
+fn set_archived(
+    tx: &Transaction<'_>,
+    member: i64,
+    now: i64,
+    game_id: &str,
+    archived: bool,
+) -> Result<(String, String)> {
+    let mut game = read::owned_game(tx, member, game_id)?;
+    if archived {
+        if game.archived_at.is_none() {
+            if game.audience.visibility == Visibility::Public {
+                game.audience.visibility_revision = tx.query_row(
+                    "UPDATE workspace_games
+                     SET archived_at = ?2, visibility = 'private',
+                         visibility_revision = visibility_revision + 1
+                     WHERE id = ?1
+                     RETURNING visibility_revision",
+                    (game_id, now),
+                    |row| row.get(0),
+                )?;
+                game.audience.visibility = Visibility::Private;
+            } else {
+                tx.execute(
+                    "UPDATE workspace_games SET archived_at = ?2 WHERE id = ?1",
+                    (game_id, now),
+                )?;
+            }
+            game.archived_at = Some(now);
+        }
+        tx.execute(
+            "DELETE FROM workspace_recent WHERE game_id = ?1 AND member_id <> ?2",
+            (game_id, member),
+        )?;
+    } else if game.archived_at.is_some() {
+        tx.execute(
+            "UPDATE workspace_games SET archived_at = NULL, saved_at = ?2 WHERE id = ?1",
+            (game_id, now),
+        )?;
+        game.archived_at = None;
+        game.saved_at = now;
+    }
+    let receipt = LifecycleReceipt::from_game(&game);
+    encode_receipt(game.id, &receipt)
+}
+
+fn duplicate_game(
+    tx: &Transaction<'_>,
+    member: i64,
+    now: i64,
+    source_id: &str,
+    new_id: &str,
+    title: Option<&str>,
+    visibility: Visibility,
+) -> Result<(String, String)> {
+    let source = read::owned_game(tx, member, source_id)?;
+    let new_title = match title {
+        Some(title) => title.to_owned(),
+        None => default_duplicate_title(&source.title),
+    };
+    create(tx, member, new_id, &new_title, visibility, now)?;
+
+    let studio_draft: Option<(String, Option<String>)> = tx
+        .query_row(
+            "SELECT definition, dependencies FROM workspace_versioned_drafts WHERE game_id = ?1",
+            [source_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let has_studio_draft = if let Some((definition, dependencies)) = studio_draft {
+        tx.execute(
+            "INSERT INTO workspace_versioned_drafts (game_id, version, definition, dependencies)
+             VALUES (?1, 1, ?2, ?3)",
+            (new_id, definition, dependencies),
+        )?;
+        tx.execute(
+            "INSERT INTO workspace_draft_editor (game_id, source)
+             SELECT ?2, source FROM workspace_draft_editor WHERE game_id = ?1",
+            (source_id, new_id),
+        )?;
+        let origin = serde_json::json!({
+            "kind": "duplicate",
+            "gameId": source_id,
+            "title": source.title,
+        });
+        tx.execute(
+            "INSERT INTO workspace_studio_origins (game_id, origin) VALUES (?1, ?2)",
+            (new_id, origin.to_string()),
+        )?;
+        true
+    } else {
+        false
+    };
+
+    let source_model: String = tx.query_row(
+        "SELECT active_model FROM workspace_working WHERE game_id = ?1",
+        [source_id],
+        |row| row.get(0),
+    )?;
+    let updated_working = if source_model != INITIAL_MODEL {
+        tx.execute(
+            "UPDATE workspace_working SET active_model = ?2, view = 'targets', selected_run_id = NULL
+             WHERE game_id = ?1",
+            (new_id, &source_model),
+        )?;
+        true
+    } else {
+        false
+    };
+    let copied_drafts = tx.execute(
+        "INSERT INTO workspace_drafts (game_id, model, draft)
+         SELECT ?2, model, draft FROM workspace_drafts WHERE game_id = ?1",
+        (source_id, new_id),
+    )?;
+
+    let mut new_game = read::owned_game(tx, member, new_id)?;
+    if updated_working || copied_drafts > 0 {
+        update_content(tx, &mut new_game, now, false)?;
+        snapshots::initial_copy_revision(tx, &new_game.id)?;
+    }
+
+    let receipt = DuplicateReceipt {
+        game_id: new_game.id.clone(),
+        title: new_title,
+        visibility: new_game.audience.visibility,
+        visibility_revision: new_game.audience.visibility_revision,
+        content_revision: new_game.content_revision,
+        saved_at: now,
+        archived_at: None,
+        has_studio_draft,
+    };
+    encode_receipt(new_game.id, &receipt)
+}
+
+fn delete_game(
+    tx: &Transaction<'_>,
+    member: i64,
+    now: i64,
+    game_id: &str,
+) -> Result<(String, String)> {
+    read::owned_game(tx, member, game_id)?;
+
+    // Break non-cascading cross-table and self-referential foreign keys first.
+    tx.execute(
+        "UPDATE workspace_working SET view = 'targets', selected_run_id = NULL WHERE game_id = ?1",
+        [game_id],
+    )?;
+    tx.execute(
+        "UPDATE workspace_recent SET selected_run_id = NULL WHERE game_id = ?1",
+        [game_id],
+    )?;
+    tx.execute(
+        "UPDATE workspace_runs SET source_id = NULL WHERE game_id = ?1",
+        [game_id],
+    )?;
+    tx.execute(
+        "UPDATE workspace_named_revisions SET parent_id = NULL WHERE game_id = ?1",
+        [game_id],
+    )?;
+
+    // Delete child tables in dependency order before deleting workspace_games.
+    for statement in [
+        "DELETE FROM workspace_revision_shares WHERE game_id = ?1",
+        "DELETE FROM workspace_revision_editor WHERE game_id = ?1",
+        "DELETE FROM workspace_named_revisions WHERE game_id = ?1",
+        "DELETE FROM workspace_revision_definitions WHERE game_id = ?1",
+        "DELETE FROM workspace_revision_math WHERE game_id = ?1",
+        "DELETE FROM workspace_revision_operations WHERE game_id = ?1",
+        "DELETE FROM workspace_draft_editor WHERE game_id = ?1",
+        "DELETE FROM workspace_studio_origins WHERE game_id = ?1",
+        "DELETE FROM workspace_versioned_drafts WHERE game_id = ?1",
+        "DELETE FROM workspace_drafts WHERE game_id = ?1",
+        "DELETE FROM workspace_working WHERE game_id = ?1",
+        "DELETE FROM workspace_recent WHERE game_id = ?1",
+        "DELETE FROM workspace_runs WHERE game_id = ?1",
+        "DELETE FROM workspace_operations WHERE game_id = ?1",
+        "DELETE FROM workspace_working_history WHERE game_id = ?1",
+        "DELETE FROM workspace_draft_history WHERE game_id = ?1",
+        "DELETE FROM workspace_run_history WHERE game_id = ?1",
+        "DELETE FROM workspace_history_revisions WHERE game_id = ?1",
+        "DELETE FROM workspace_history_floor WHERE game_id = ?1",
+        "DELETE FROM workspace_games WHERE id = ?1",
+    ] {
+        tx.execute(statement, [game_id])?;
+    }
+
+    let reclaimed = crate::jobs::retention::reclaim_for_game(tx, member, game_id, now)?;
+    let receipt = DeleteReceipt {
+        game_id: game_id.to_owned(),
+        deleted: true,
+        reclaimed_jobs: reclaimed.reclaimed_jobs,
+        deferred_jobs: reclaimed.deferred_jobs,
+        reclaimed_exports: reclaimed.reclaimed_exports,
+        deferred_exports: reclaimed.deferred_exports,
+    };
+    encode_receipt(game_id.to_owned(), &receipt)
 }
 
 fn write_game(
@@ -258,6 +651,7 @@ fn write_game(
             ..
         } => {
             let mut game = read::owned_game(tx, member, game_id)?;
+            game.require_active()?;
             game.check_content(*expected_content_revision)?;
             save_draft(tx, game_id, model, draft)?;
             update_content(tx, &mut game, now, false)?;
@@ -272,6 +666,7 @@ fn write_game(
             ..
         } => {
             let mut game = read::owned_game(tx, member, game_id)?;
+            game.require_active()?;
             game.check_content(*expected_content_revision)?;
             set_selection(tx, game_id, active_model, *view, selected_run_id.as_deref())?;
             update_content(tx, &mut game, now, false)?;
@@ -431,6 +826,7 @@ fn change_visibility(
     visibility: Visibility,
 ) -> Result<Game> {
     let mut game = read::owned_game(tx, member, id)?;
+    game.require_active()?;
     if game.audience.visibility_revision != expected_visibility {
         return Err(StoreError::Audience(game.audience));
     }

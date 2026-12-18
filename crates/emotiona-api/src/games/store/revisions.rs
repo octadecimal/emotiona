@@ -182,6 +182,7 @@ fn apply(
                     editor,
                     ..
                 } => {
+                    game.require_active()?;
                     let current = draft_version(tx, game_id)?;
                     if current != *expected_draft_version {
                         return Err(StoreError::Revision);
@@ -191,6 +192,10 @@ fn apply(
                     let serialized = evidence.as_ref().map(Value::to_string);
                     write_draft(tx, game_id, version, definition, serialized.as_deref())?;
                     write_editor(tx, game_id, editor.as_deref())?;
+                    tx.execute(
+                        "UPDATE workspace_games SET saved_at = ?2 WHERE id = ?1",
+                        (game_id, now),
+                    )?;
                     Ok(
                         json!({"gameId": game_id, "draftVersion": version, "dependencies": evidence}),
                     )
@@ -199,7 +204,10 @@ fn apply(
                     expected_draft_version,
                     name,
                     ..
-                } => name_revision(tx, game_id, *expected_draft_version, name, now),
+                } => {
+                    game.require_active()?;
+                    name_revision(tx, game_id, *expected_draft_version, name, now)
+                }
                 Action::Revisions { before } => list(tx, &game, *before),
                 Action::SetRevisionSharing {
                     revision_id,
@@ -207,14 +215,17 @@ fn apply(
                     expected_share_version,
                     shared,
                     ..
-                } => share(
-                    tx,
-                    &game,
-                    revision_id,
-                    *expected_visibility_revision,
-                    *expected_share_version,
-                    *shared,
-                ),
+                } => {
+                    game.require_active()?;
+                    share(
+                        tx,
+                        &game,
+                        revision_id,
+                        *expected_visibility_revision,
+                        *expected_share_version,
+                        *shared,
+                    )
+                }
                 _ => Err(StoreError::Invalid),
             }
         }
@@ -335,6 +346,10 @@ fn name_revision(
          SELECT game_id, ?2, source FROM workspace_draft_editor WHERE game_id = ?1",
         (game, &id),
     )?;
+    tx.execute(
+        "UPDATE workspace_games SET saved_at = ?2 WHERE id = ?1",
+        (game, now),
+    )?;
     Ok(json!({"gameId": game, "revisionId": id, "draftVersion": expected}))
 }
 
@@ -380,7 +395,8 @@ impl Revision {
     }
 
     fn shared(&self, game: &read::Game) -> bool {
-        game.audience.visibility == Visibility::Public
+        game.archived_at.is_none()
+            && game.audience.visibility == Visibility::Public
             && self.audience_revision == Some(game.audience.visibility_revision)
     }
 

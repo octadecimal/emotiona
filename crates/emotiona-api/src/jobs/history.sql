@@ -53,14 +53,15 @@ SELECT j.owner, j.id, j.created_at, j.expires_at,
        END AS provenance,
        i.digest AS artifact_input_digest, o.digest AS result_digest,
        i.size + coalesce(o.size, 0) + length(j.retained) + coalesce(length(s.details), 0) AS bytes,
-       b.job_id IS NOT NULL AS bookmarked
+       b.job_id IS NOT NULL AS bookmarked,
+       j.game_id
 FROM generation_runs r
 JOIN generation_jobs j ON j.owner = r.owner AND j.id = r.job_id
 JOIN generation_artifacts i ON i.owner = j.owner AND i.job_id = j.id AND i.kind = 'input'
 LEFT JOIN generation_artifacts o ON o.owner = j.owner AND o.job_id = j.id AND o.kind = 'result'
 LEFT JOIN generation_sweep_points s ON s.owner = j.owner AND s.job_id = j.id
 LEFT JOIN generation_bookmarks b ON b.owner = j.owner AND b.job_id = j.id
-WHERE j.ephemeral = 0;
+WHERE j.ephemeral = 0 AND j.purged = 0;
 CREATE TABLE IF NOT EXISTS generation_expired_history (
     owner INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     id TEXT NOT NULL,
@@ -72,6 +73,7 @@ CREATE TABLE IF NOT EXISTS generation_expired_history (
     cursor INTEGER NOT NULL,
     failure TEXT,
     provenance TEXT,
+    game_id TEXT,
     PRIMARY KEY (owner, id)
 ) STRICT;
 CREATE INDEX IF NOT EXISTS generation_history_age
@@ -85,10 +87,13 @@ BEGIN
         ORDER BY created_at DESC, id DESC LIMIT -1 OFFSET 256
     );
 END;
-CREATE TRIGGER IF NOT EXISTS archive_generation_history
+DROP TRIGGER IF EXISTS archive_generation_history;
+CREATE TRIGGER archive_generation_history
 BEFORE DELETE ON generation_jobs
+WHEN old.purged = 0
 BEGIN
     INSERT INTO generation_expired_history
-    SELECT owner, id, created_at, expires_at, state, snapshot_hash, seed_count, cursor, failure, provenance
+        (owner, id, created_at, expires_at, state, snapshot_hash, seed_count, cursor, failure, provenance, game_id)
+    SELECT owner, id, created_at, expires_at, state, snapshot_hash, seed_count, cursor, failure, provenance, game_id
     FROM generation_live_history WHERE owner = old.owner AND id = old.id AND expires_at IS NOT NULL;
 END;

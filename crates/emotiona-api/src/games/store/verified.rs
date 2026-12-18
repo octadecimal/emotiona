@@ -378,6 +378,7 @@ pub(super) fn check_write(
     audience: Audience,
 ) -> Result<read::Game> {
     let game = read::owned_game(tx, member, game_id)?;
+    game.require_active()?;
     if game.audience != audience {
         return Err(StoreError::Audience(game.audience));
     }

@@ -2800,3 +2800,1003 @@ async fn studio_templates_preserve_owned_draft_provenance_and_retry_revoked_shar
         StatusCode::NOT_FOUND
     );
 }
+
+#[tokio::test]
+async fn lifecycle_search_counts_pagination_and_non_owner_isolation() {
+    let site = site().without_static();
+    site.auth.create_member(READER, PASSWORD).unwrap();
+    let router = site.router();
+    let owner = Client::new(&router, MEMBER).await;
+    let reader = Client::new(&router, READER).await;
+
+    let g1 = owner.create(&router, "c1", "Alpha Game", "private").await;
+    site.advance(10);
+    let g2 = owner
+        .create(&router, "c2", "Beta tester match", "private")
+        .await;
+    site.advance(10);
+    let g3 = owner.create(&router, "c3", "Gamma Game", "public").await;
+    completed(&site, &g3);
+    site.advance(10);
+    let g4 = owner
+        .create(&router, "c4", "Delta Archived", "private")
+        .await;
+
+    // Give g1 a Studio 1.x versioned draft (which also bumps g1's saved_at past g2/g3/g4!).
+    site.advance(10);
+    owner
+        .ok(
+            &router,
+            json!({
+                "type": "saveVersionedDraft",
+                "operationId": "sv1",
+                "gameId": g1,
+                "expectedDraftVersion": 0,
+                "definition": lines_definition("Alpha", "1"),
+                "editor": "{}"
+            }),
+        )
+        .await;
+
+    // Archive g4 so we have 3 active and 1 archived.
+    site.advance(10);
+    let arch = owner
+        .ok(
+            &router,
+            json!({"type": "setArchived", "operationId": "arch-g4", "gameId": g4, "archived": true}),
+        )
+        .await;
+    assert_eq!(arch["archivedAt"], START + 50);
+
+    // Non-owner gets 404 on every lifecycle write and on archived game reads.
+    for op in [
+        json!({"type": "renameGame", "operationId": "r-nope", "gameId": g1, "title": "Stolen"}),
+        json!({"type": "setArchived", "operationId": "a-nope", "gameId": g1, "archived": true}),
+        json!({"type": "duplicateGame", "operationId": "d-nope", "gameId": g1}),
+        json!({"type": "deleteGame", "operationId": "del-nope", "gameId": g1}),
+        json!({"type": "detail", "gameId": g4}),
+        json!({"type": "open", "gameId": g4}),
+    ] {
+        let resp = reader.send(&router, op).await;
+        assert_eq!(
+            (resp.0, code(&resp)),
+            (StatusCode::NOT_FOUND, "game_not_found")
+        );
+    }
+
+    // Title-only search on `owned`: searching owner's own username ("tester") matches ONLY g2 ("Beta tester match"),
+    // NOT g1 or g3, while account-wide `counts` still reports { active: 3, archived: 1 }!
+    let searched = owner
+        .ok(
+            &router,
+            json!({"type": "list", "scope": "owned", "search": MEMBER}),
+        )
+        .await;
+    assert_eq!(searched["counts"], json!({"active": 3, "archived": 1}));
+    let ids: Vec<&str> = searched["games"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| g["gameId"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, vec![g2.as_str()]);
+
+    // Title-only search on `archived`: searching owner's own username returns 0 matches while counts stay {3, 1}.
+    let arch_search = owner
+        .ok(
+            &router,
+            json!({"type": "list", "scope": "archived", "search": MEMBER}),
+        )
+        .await;
+    assert_eq!(arch_search["counts"], json!({"active": 3, "archived": 1}));
+    assert!(arch_search["games"].as_array().unwrap().is_empty());
+
+    // Public scope STILL matches owner's username and omits `counts`.
+    let pub_search = reader
+        .ok(
+            &router,
+            json!({"type": "list", "scope": "public", "search": MEMBER}),
+        )
+        .await;
+    assert!(pub_search.get("counts").is_none());
+    assert_eq!(pub_search["games"].as_array().unwrap().len(), 1);
+    assert_eq!(pub_search["games"][0]["gameId"], g3);
+
+    // Multi-page cursor pagination on `owned` ordered by (saved_at DESC, id DESC):
+    // Current saved_at order: g1 (START+40, hasStudioDraft: true), g3 (START+20), g2 (START+10).
+    let p1 = owner
+        .ok(
+            &router,
+            json!({"type": "list", "scope": "owned", "limit": 2}),
+        )
+        .await;
+    assert_eq!(p1["counts"], json!({"active": 3, "archived": 1}));
+    assert_eq!(p1["games"][0]["gameId"], g1);
+    assert_eq!(p1["games"][0]["hasStudioDraft"], true);
+    assert!(p1["games"][0]["archivedAt"].is_null());
+    assert_eq!(p1["games"][1]["gameId"], g3);
+    assert_eq!(p1["games"][1]["hasStudioDraft"], false);
+    assert_eq!(p1["next"]["time"], START + 20);
+    assert_eq!(p1["next"]["gameId"], g3);
+
+    let p2 = owner
+        .ok(
+            &router,
+            json!({"type": "list", "scope": "owned", "limit": 2, "after": p1["next"]}),
+        )
+        .await;
+    assert_eq!(p2["counts"], json!({"active": 3, "archived": 1}));
+    assert_eq!(p2["games"].as_array().unwrap().len(), 1);
+    assert_eq!(p2["games"][0]["gameId"], g2);
+    assert!(p2["next"].is_null());
+
+    // Re-saving the oldest active game (g2) via renameGame bumps its saved_at to the top!
+    site.advance(10);
+    let renamed = owner
+        .ok(
+            &router,
+            json!({"type": "renameGame", "operationId": "ren-g2", "gameId": g2, "title": "Beta Renamed"}),
+        )
+        .await;
+    assert_eq!(renamed["title"], "Beta Renamed");
+    assert_eq!(renamed["savedAt"], START + 60);
+    assert!(renamed["archivedAt"].is_null());
+
+    // Multi-page cursor pagination after bumping g2 visits g2 -> g1 -> g3 without missing any game.
+    let mut seen = Vec::new();
+    let mut cursor = Value::Null;
+    loop {
+        let mut req = json!({"type": "list", "scope": "owned", "limit": 1});
+        if !cursor.is_null() {
+            req["after"] = cursor;
+        }
+        let page = owner.ok(&router, req).await;
+        for row in page["games"].as_array().unwrap() {
+            seen.push(row["gameId"].as_str().unwrap().to_owned());
+        }
+        if page["next"].is_null() {
+            break;
+        }
+        cursor = page["next"].clone();
+    }
+    assert_eq!(seen, vec![g2.clone(), g1.clone(), g3.clone()]);
+
+    // Archive g2 later than g4 and verify `archived` scope paginates by archived_at DESC.
+    site.advance(10);
+    owner
+        .ok(
+            &router,
+            json!({"type": "setArchived", "operationId": "arch-g2", "gameId": g2, "archived": true}),
+        )
+        .await;
+    let a1 = owner
+        .ok(
+            &router,
+            json!({"type": "list", "scope": "archived", "limit": 1}),
+        )
+        .await;
+    assert_eq!(a1["counts"], json!({"active": 2, "archived": 2}));
+    assert_eq!(a1["games"][0]["gameId"], g2);
+    assert_eq!(a1["next"]["time"], START + 70);
+    let a2 = owner
+        .ok(
+            &router,
+            json!({"type": "list", "scope": "archived", "limit": 1, "after": a1["next"]}),
+        )
+        .await;
+    assert_eq!(a2["games"][0]["gameId"], g4);
+    assert!(a2["next"].is_null());
+}
+
+#[tokio::test]
+async fn archiving_revokes_public_and_shared_access_and_enforces_operation_matrix() {
+    let site = site().without_static();
+    site.auth.create_member(READER, PASSWORD).unwrap();
+    let router = site.router();
+    let owner = Client::new(&router, MEMBER).await;
+    let reader = Client::new(&router, READER).await;
+
+    let game = owner
+        .create(&router, "pub-1", "Shared Public", "public")
+        .await;
+    // Append a real 0.x run (contentRevision -> 2, publishes to Scope::Public) and a 0.x draft (contentRevision -> 3).
+    let run_receipt = owner
+        .ok(&router, append(&game, RUN, "app-1", 1, solar(90_000)))
+        .await;
+    assert_eq!(run_receipt["contentRevision"], 2);
+    let draft_receipt = owner
+        .ok(
+            &router,
+            draft("dr-1", &game, 2, "symbols", json!({"name": "v0"})),
+        )
+        .await;
+    assert_eq!(draft_receipt["contentRevision"], 3);
+
+    // Save a Studio 1.x draft + editor, name a revision, and share it publicly.
+    let definition = lines_definition("ArchivedLines", "1");
+    owner
+        .ok(
+            &router,
+            json!({
+                "type": "saveVersionedDraft",
+                "operationId": "svd-1",
+                "gameId": game,
+                "expectedDraftVersion": 0,
+                "definition": definition,
+                "editor": "{\"tab\":\"symbols\"}"
+            }),
+        )
+        .await;
+    let rev = owner
+        .ok(
+            &router,
+            json!({
+                "type": "nameRevision",
+                "operationId": "nr-1",
+                "gameId": game,
+                "expectedDraftVersion": 1,
+                "name": "Published rev"
+            }),
+        )
+        .await;
+    let rev_id = rev["revisionId"].as_str().unwrap().to_owned();
+    owner
+        .ok(
+            &router,
+            json!({
+                "type": "setRevisionSharing",
+                "operationId": "share-1",
+                "gameId": game,
+                "revisionId": rev_id,
+                "expectedVisibilityRevision": 1,
+                "expectedShareVersion": 0,
+                "shared": true
+            }),
+        )
+        .await;
+
+    // Owner and non-owner open the public game (creating workspace_recent rows) and reader reads the shared revision.
+    owner
+        .ok(&router, json!({"type": "open", "gameId": game}))
+        .await;
+    assert_eq!(
+        owner.ok(&router, json!({"type": "recent"})).await["games"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    reader
+        .ok(&router, json!({"type": "open", "gameId": game}))
+        .await;
+    reader
+        .ok(
+            &router,
+            json!({"type": "revision", "gameId": game, "revisionId": rev_id}),
+        )
+        .await;
+    assert_eq!(
+        reader.ok(&router, json!({"type": "recent"})).await["games"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+
+    // Archive the public game.
+    site.advance(20);
+    let archived = owner
+        .ok(
+            &router,
+            json!({"type": "setArchived", "operationId": "arch-1", "gameId": game, "archived": true}),
+        )
+        .await;
+    assert_eq!(archived["visibility"], "private");
+    assert_eq!(archived["visibilityRevision"], 2);
+    assert_eq!(archived["archivedAt"], START + 20);
+
+    // Second archive call with a new operationId is idempotent (keeps original archivedAt & visibilityRevision).
+    site.advance(5);
+    let archived_again = owner
+        .ok(
+            &router,
+            json!({"type": "setArchived", "operationId": "arch-2", "gameId": game, "archived": true}),
+        )
+        .await;
+    assert_eq!(archived_again, archived);
+
+    // Public list, owner recent, non-owner recent, and non-owner game/revision reads/copies are hidden/revoked.
+    assert!(
+        reader
+            .ok(&router, json!({"type": "list", "scope": "public"}))
+            .await["games"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        owner.ok(&router, json!({"type": "recent"})).await["games"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        reader.ok(&router, json!({"type": "recent"})).await["games"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    for op in [
+        json!({"type": "detail", "gameId": game}),
+        json!({"type": "open", "gameId": game}),
+        json!({"type": "runs", "gameId": game}),
+        json!({"type": "run", "gameId": game, "runId": RUN}),
+        json!({"type": "revision", "gameId": game, "revisionId": rev_id}),
+        json!({"type": "copyRevision", "operationId": "r-cr", "gameId": game, "revisionId": rev_id, "title": "Nope"}),
+        json!({"type": "saveStudioRevisionTemplate", "templateId": UNKNOWN, "gameId": game, "revisionId": rev_id, "title": "Nope"}),
+    ] {
+        assert_eq!(reader.send(&router, op).await.0, StatusCode::NOT_FOUND);
+    }
+
+    // All 9 mutating writes are blocked for the owner with 409 game_archived.
+    let archived_audience = json!({"visibility": "private", "visibilityRevision": 2});
+    for op in [
+        draft("m-draft", &game, 3, "solar-ridge", json!({"a": 1})),
+        json!({
+            "type": "setSelection", "operationId": "m-sel", "gameId": game,
+            "expectedContentRevision": 3, "activeModel": "solar-ridge", "view": "targets", "selectedRunId": null
+        }),
+        json!({
+            "type": "saveVersionedDraft", "operationId": "m-svd", "gameId": game,
+            "expectedDraftVersion": 1, "definition": definition, "editor": "{}"
+        }),
+        json!({
+            "type": "nameRevision", "operationId": "m-nr", "gameId": game,
+            "expectedDraftVersion": 1, "name": "Blocked"
+        }),
+        json!({
+            "type": "appendRun", "operationId": "m-app", "gameId": game,
+            "runId": "22222222-2222-4222-8222-222222222222",
+            "expectedContentRevision": 3, "expectedAudience": archived_audience,
+            "origin": "generated", "spec": solar(90_000)
+        }),
+        json!({
+            "type": "replaceSwaps", "operationId": "m-swap", "gameId": game, "runId": RUN,
+            "expectedContentRevision": 3, "expectedAudience": archived_audience,
+            "swaps": []
+        }),
+        visibility("m-vis", &game, 2, 3, "public"),
+        json!({
+            "type": "setRevisionSharing", "operationId": "m-share", "gameId": game,
+            "revisionId": rev_id, "expectedVisibilityRevision": 2, "expectedShareVersion": 1, "shared": true
+        }),
+        json!({"type": "renameGame", "operationId": "m-ren", "gameId": game, "title": "Blocked"}),
+    ] {
+        let resp = owner.send(&router, op.clone()).await;
+        assert_eq!(
+            (resp.0, code(&resp)),
+            (StatusCode::CONFLICT, "game_archived"),
+            "expected 409 game_archived for {op}"
+        );
+    }
+
+    // Owner read-only inspection still succeeds on the archived game.
+    let detail = owner
+        .ok(&router, json!({"type": "detail", "gameId": game}))
+        .await;
+    assert_eq!(detail["archivedAt"], START + 20);
+    owner
+        .ok(&router, json!({"type": "open", "gameId": game}))
+        .await;
+    owner
+        .ok(&router, json!({"type": "runs", "gameId": game}))
+        .await;
+    owner
+        .ok(
+            &router,
+            json!({"type": "run", "gameId": game, "runId": RUN}),
+        )
+        .await;
+    owner
+        .ok(&router, json!({"type": "versionedDraft", "gameId": game}))
+        .await;
+    owner
+        .ok(&router, json!({"type": "revisions", "gameId": game}))
+        .await;
+    owner
+        .ok(
+            &router,
+            json!({"type": "revision", "gameId": game, "revisionId": rev_id}),
+        )
+        .await;
+
+    // Owner non-mutating forks into fresh active games or templates succeed on the archived game.
+    let dup = owner
+        .ok(
+            &router,
+            json!({"type": "duplicateGame", "operationId": "fork-dup", "gameId": game}),
+        )
+        .await;
+    assert!(dup["archivedAt"].is_null());
+    assert_eq!(dup["visibility"], "private");
+    owner
+        .ok(
+            &router,
+            json!({
+                "type": "copyRun", "operationId": "fork-cr", "gameId": game,
+                "runId": RUN, "expectedRevision": 3, "visibility": "private"
+            }),
+        )
+        .await;
+    owner
+        .ok(
+            &router,
+            json!({
+                "type": "copyRevision", "operationId": "fork-crev", "gameId": game,
+                "revisionId": rev_id, "title": "From archived rev"
+            }),
+        )
+        .await;
+    owner
+        .ok(
+            &router,
+            json!({
+                "type": "copyConflict", "operationId": "fork-cc", "gameId": game,
+                "baseContentRevision": 3, "title": "Conflict fork", "changes": []
+            }),
+        )
+        .await;
+    owner
+        .ok(
+            &router,
+            json!({
+                "type": "copyLegacyDraft", "operationId": "fork-cld", "title": "Legacy fork",
+                "source": {"kind": "draft", "gameId": game, "revision": 3, "model": "symbols"},
+                "definition": definition, "editor": "{}"
+            }),
+        )
+        .await;
+    owner
+        .ok(
+            &router,
+            json!({
+                "type": "saveStudioTemplate", "templateId": UNKNOWN, "sourceGameId": game,
+                "title": "From archived draft", "definition": definition, "editor": "{}"
+            }),
+        )
+        .await;
+    owner
+        .ok(
+            &router,
+            json!({
+                "type": "saveStudioRevisionTemplate",
+                "templateId": "00000000-0000-4000-8000-000000000009",
+                "gameId": game, "revisionId": rev_id, "title": "From archived rev"
+            }),
+        )
+        .await;
+
+    // Restore clears archivedAt, bumps savedAt, leaves visibility private, and re-enables mutations.
+    site.advance(30);
+    let restored = owner
+        .ok(
+            &router,
+            json!({"type": "setArchived", "operationId": "restore-1", "gameId": game, "archived": false}),
+        )
+        .await;
+    assert!(restored["archivedAt"].is_null());
+    assert_eq!(restored["visibility"], "private");
+    assert_eq!(restored["visibilityRevision"], 2);
+    assert_eq!(restored["savedAt"], START + 55);
+
+    // Restoring brings the game back to the owner's recent list while non-owners stay removed.
+    let owner_recent = owner.ok(&router, json!({"type": "recent"})).await;
+    assert_eq!(owner_recent["games"].as_array().unwrap().len(), 1);
+    assert_eq!(owner_recent["games"][0]["gameId"], game);
+    assert!(
+        reader.ok(&router, json!({"type": "recent"})).await["games"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+
+    let renamed = owner
+        .ok(
+            &router,
+            json!({"type": "renameGame", "operationId": "ren-restored", "gameId": game, "title": "Back Active"}),
+        )
+        .await;
+    assert_eq!(renamed["title"], "Back Active");
+}
+
+#[tokio::test]
+async fn duplicate_game_copies_studio_and_legacy_drafts_aligns_history_floor_and_enforces_max_games()
+ {
+    let site = site().without_static();
+    let router = site.router();
+    let owner = Client::new(&router, MEMBER).await;
+
+    // Multi-byte UTF-8 title at MAX_TITLE_BYTES (128 x 4-byte emoji = 512 bytes).
+    let long_title = "🎰".repeat(128);
+    assert_eq!(long_title.len(), 512);
+    let source = owner
+        .create(&router, "src-create", &long_title, "public")
+        .await;
+
+    // Add 0.x draft, set activeModel to "symbols", and add Studio 1.x draft + editor.
+    owner
+        .ok(
+            &router,
+            draft("src-d1", &source, 1, "symbols", json!({"slots": 5})),
+        )
+        .await;
+    owner
+        .ok(
+            &router,
+            json!({
+                "type": "setSelection", "operationId": "src-sel", "gameId": source,
+                "expectedContentRevision": 2, "activeModel": "symbols", "view": "targets", "selectedRunId": null
+            }),
+        )
+        .await;
+    let definition = lines_definition("Duplicated", "2");
+    owner
+        .ok(
+            &router,
+            json!({
+                "type": "saveVersionedDraft", "operationId": "src-svd", "gameId": source,
+                "expectedDraftVersion": 0, "definition": definition, "editor": "{\"zoom\":2}"
+            }),
+        )
+        .await;
+
+    // Duplicate without explicit title/visibility -> UTF-8-safe truncated "<prefix> (Copy)", private, aligned floor=2.
+    let dup = owner
+        .ok(
+            &router,
+            json!({"type": "duplicateGame", "operationId": "dup-1", "gameId": source}),
+        )
+        .await;
+    let dup_id = dup["gameId"].as_str().unwrap().to_owned();
+    let dup_title = dup["title"].as_str().unwrap();
+    assert!(dup_title.len() <= 512, "title must fit MAX_TITLE_BYTES");
+    assert!(dup_title.ends_with(" (Copy)"), "{dup_title}");
+    assert_eq!(dup["visibility"], "private");
+    assert!(dup["archivedAt"].is_null());
+    assert_eq!(dup["hasStudioDraft"], true);
+    assert_eq!(dup["contentRevision"], 2);
+
+    // Check Studio 1.x draft, editor, and duplicate origin.
+    let dup_vd = owner
+        .ok(&router, json!({"type": "versionedDraft", "gameId": dup_id}))
+        .await;
+    assert_eq!(dup_vd["draftVersion"], 1);
+    assert_eq!(dup_vd["definition"], definition);
+    assert_eq!(dup_vd["editor"], "{\"zoom\":2}");
+    assert_eq!(
+        dup_vd["origin"],
+        json!({"kind": "duplicate", "gameId": source, "title": long_title})
+    );
+
+    // Check 0.x working state and drafts.
+    let dup_detail = owner
+        .ok(&router, json!({"type": "detail", "gameId": dup_id}))
+        .await;
+    assert_eq!(dup_detail["working"]["activeModel"], "symbols");
+    assert_eq!(dup_detail["working"]["view"], "targets");
+    assert!(dup_detail["working"]["selectedRunId"].is_null());
+    assert_eq!(
+        dup_detail["working"]["drafts"]["symbols"],
+        json!({"slots": 5})
+    );
+
+    // copyConflict from the duplicated game's base revision (2) must preserve copied 0.x drafts!
+    let recovered = owner
+        .ok(
+            &router,
+            json!({
+                "type": "copyConflict",
+                "operationId": "dup-cc",
+                "gameId": dup_id,
+                "baseContentRevision": 2,
+                "title": "Conflict from duplicate",
+                "changes": []
+            }),
+        )
+        .await;
+    let rec_detail = owner
+        .ok(
+            &router,
+            json!({"type": "detail", "gameId": recovered["gameId"]}),
+        )
+        .await;
+    assert_eq!(rec_detail["working"]["activeModel"], "symbols");
+    assert_eq!(
+        rec_detail["working"]["drafts"]["symbols"],
+        json!({"slots": 5})
+    );
+
+    // Enforces MAX_GAMES (4096) on duplicateGame.
+    {
+        let db = raw(&site);
+        let owner_id: i64 = db
+            .query_row(
+                "SELECT id FROM accounts WHERE username = ?1",
+                [MEMBER],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let existing: i64 = db
+            .query_row(
+                "SELECT count(*) FROM workspace_games WHERE owner_id = ?1",
+                [owner_id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let tx = db.unchecked_transaction().unwrap();
+        for idx in existing..4096 {
+            let gid = format!("00000000-0000-4000-8000-{idx:012}");
+            tx.execute(
+                "INSERT INTO workspace_games (id, owner_id, title, visibility, created_at, saved_at)
+                 VALUES (?1, ?2, 'Filler', 'private', ?3, ?3)",
+                (&gid, owner_id, START as i64),
+            )
+            .unwrap();
+            tx.execute(
+                "INSERT INTO workspace_working (game_id, active_model, view) VALUES (?1, 'solar-ridge', 'targets')",
+                [&gid],
+            )
+            .unwrap();
+        }
+        tx.commit().unwrap();
+    }
+    let at_limit = owner
+        .send(
+            &router,
+            json!({"type": "duplicateGame", "operationId": "dup-limit", "gameId": source}),
+        )
+        .await;
+    assert_eq!(
+        (at_limit.0, code(&at_limit)),
+        (StatusCode::UNPROCESSABLE_ENTITY, "game_storage_limit")
+    );
+}
+
+#[tokio::test]
+async fn delete_game_cascades_complex_fks_reclaims_jobs_and_exports_and_preserves_idempotency_and_copies()
+ {
+    let site = site().without_static();
+    site.auth.create_member(READER, PASSWORD).unwrap();
+    let router = site.router();
+    let owner = Client::new(&router, MEMBER).await;
+    let reader = Client::new(&router, READER).await;
+
+    let game = owner
+        .create(&router, "op-create", "Complex Game", "public")
+        .await;
+    let run1 = RUN;
+    let run2 = "22222222-2222-4222-8222-222222222222";
+    // Append run1 and chained variant run2 (so workspace_runs.source_id is populated AND workspace_working.view = 'run'!).
+    owner
+        .ok(&router, append(&game, run1, "op-r1", 1, solar(90_000)))
+        .await;
+    owner
+        .ok(
+            &router,
+            json!({
+                "type": "appendRun", "operationId": "op-r2", "gameId": game, "runId": run2,
+                "expectedContentRevision": 2, "expectedAudience": {"visibility": "public", "visibilityRevision": 1},
+                "origin": "variant", "sourceRunId": run1, "spec": solar(90_000)
+            }),
+        )
+        .await;
+    // Reader opens and pins selected_run_id in workspace_recent.
+    reader
+        .ok(&router, json!({"type": "open", "gameId": game}))
+        .await;
+    reader
+        .ok(
+            &router,
+            json!({"type": "position", "gameId": game, "selectedRunId": run2}),
+        )
+        .await;
+    // Add 0.x draft + Studio 1.x draft + editor + chained named revisions (parent_id populated) + share.
+    owner
+        .ok(
+            &router,
+            draft("op-d0", &game, 3, "solar-ridge", json!({"x": 1})),
+        )
+        .await;
+    let def1 = lines_definition("Rev1", "1");
+    let def2 = lines_definition("Rev2", "2");
+    owner
+        .ok(
+            &router,
+            json!({
+                "type": "saveVersionedDraft", "operationId": "op-svd1", "gameId": game,
+                "expectedDraftVersion": 0, "definition": def1, "editor": "{}"
+            }),
+        )
+        .await;
+    let rev1 = owner
+        .ok(
+            &router,
+            json!({
+                "type": "nameRevision", "operationId": "op-nr1", "gameId": game,
+                "expectedDraftVersion": 1, "name": "R1"
+            }),
+        )
+        .await;
+    owner
+        .ok(
+            &router,
+            json!({
+                "type": "saveVersionedDraft", "operationId": "op-svd2", "gameId": game,
+                "expectedDraftVersion": 1, "definition": def2, "editor": "{}"
+            }),
+        )
+        .await;
+    let rev2 = owner
+        .ok(
+            &router,
+            json!({
+                "type": "nameRevision", "operationId": "op-nr2", "gameId": game,
+                "expectedDraftVersion": 2, "name": "R2"
+            }),
+        )
+        .await;
+    owner
+        .ok(
+            &router,
+            json!({
+                "type": "setRevisionSharing", "operationId": "op-sh", "gameId": game,
+                "revisionId": rev2["revisionId"], "expectedVisibilityRevision": 1,
+                "expectedShareVersion": 0, "shared": true
+            }),
+        )
+        .await;
+
+    // Create independent copies & personal template that MUST survive deletion!
+    let dup = owner
+        .ok(
+            &router,
+            json!({"type": "duplicateGame", "operationId": "op-dup", "gameId": game}),
+        )
+        .await;
+    let copy_run = owner
+        .ok(
+            &router,
+            json!({
+                "type": "copyRun", "operationId": "op-crun", "gameId": game,
+                "runId": run2, "expectedRevision": 4, "visibility": "private"
+            }),
+        )
+        .await;
+    let copy_rev = owner
+        .ok(
+            &router,
+            json!({
+                "type": "copyRevision", "operationId": "op-crev", "gameId": game,
+                "revisionId": rev1["revisionId"], "title": "Independent rev copy"
+            }),
+        )
+        .await;
+    owner
+        .ok(
+            &router,
+            json!({
+                "type": "saveStudioTemplate", "templateId": UNKNOWN, "sourceGameId": game,
+                "title": "Independent template", "definition": def2, "editor": "{}"
+            }),
+        )
+        .await;
+
+    // Perform a rename before delete so we can test retrying renameGame after delete -> 404.
+    owner
+        .ok(
+            &router,
+            json!({"type": "renameGame", "operationId": "op-ren-before-del", "gameId": game, "title": "Renamed"}),
+        )
+        .await;
+
+    // Attach draft, optimizer, and revision generation_jobs + a released export_packages reservation to `game`.
+    {
+        let db = raw(&site);
+        let owner_id: i64 = db
+            .query_row(
+                "SELECT id FROM accounts WHERE username = ?1",
+                [MEMBER],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let start = START as i64;
+        for (jid, driver, state, expires_at, gid) in [
+            (
+                "10000000000000000000000000000001",
+                "lines-generation-v1",
+                "succeeded",
+                Some(start + 86_400),
+                Some(game.as_str()),
+            ),
+            (
+                "10000000000000000000000000000002",
+                "lines-optimizer-v2",
+                "queued",
+                None,
+                Some(game.as_str()),
+            ),
+            (
+                "10000000000000000000000000000003",
+                "lines-generation-v1",
+                "succeeded",
+                Some(start + 86_400),
+                None,
+            ),
+        ] {
+            db.execute(
+                "INSERT INTO generation_jobs
+                 (owner, id, state, input_digest, snapshot_hash, seed_count, cursor, retained,
+                  checkpoint_digest, reserved_bytes, created_at, expires_at, driver, game_id)
+                 VALUES (?1, ?2, ?3, 'in', 'snap', 64, 64, X'5B5D', 'chk', 10240, ?4, ?5, ?6, ?7)",
+                rusqlite::params![owner_id, jid, state, start, expires_at, driver, gid],
+            )
+            .unwrap();
+            let input_bytes = if gid.is_none() {
+                json!({"revision": {"gameId": game, "revisionId": rev1["revisionId"]}}).to_string()
+            } else {
+                "{}".to_owned()
+            };
+            db.execute(
+                "INSERT INTO generation_artifacts (owner, job_id, kind, digest, bytes, expires_at)
+                 VALUES (?1, ?2, 'input', 'd', ?3, ?4)",
+                rusqlite::params![owner_id, jid, input_bytes.as_bytes(), expires_at],
+            )
+            .unwrap();
+        }
+        db.execute(
+            "INSERT INTO generation_bookmarks (owner, job_id) VALUES (?1, '10000000000000000000000000000001')",
+            [owner_id],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO artifact_reservations (owner, key, bytes, expires_at) VALUES (?1, 'exp-k1', 4096, ?2)",
+            (owner_id, start + 900),
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO export_packages
+             (owner, id, run, reservation_key, kind, input_digest, result_digest, state, bytes, sha256, binding)
+             VALUES (?1, 'p1', '10000000000000000000000000000001', 'exp-k1', 'development', 'i', 'r', 'released', X'0102', 's', 'b')",
+            [owner_id],
+        )
+        .unwrap();
+    }
+
+    // Delete the game permanently!
+    let del_op = json!({"type": "deleteGame", "operationId": "op-del-1", "gameId": game});
+    let deleted = owner.ok(&router, del_op.clone()).await;
+    assert_eq!(
+        deleted,
+        json!({
+            "gameId": game,
+            "deleted": true,
+            "reclaimedJobs": 3,
+            "deferredJobs": 0,
+            "reclaimedExports": 1,
+            "deferredExports": 0
+        })
+    );
+
+    // Byte-identical receipt on retry even though the game row is gone.
+    let retry_raw = send(
+        &router,
+        &owner.cookie,
+        Method::POST,
+        Some(json!({"version": 1, "context": owner.context, "operation": del_op})),
+    )
+    .await;
+    assert_eq!(retry_raw.0, StatusCode::OK);
+    assert_eq!(retry_raw.1, deleted);
+
+    // Cross-table and same-table operationId reuse checks return 409 operation_id_reused!
+    let reuse_lifecycle = owner
+        .send(
+            &router,
+            json!({"type": "renameGame", "operationId": "op-del-1", "gameId": dup["gameId"], "title": "Clash"}),
+        )
+        .await;
+    assert_eq!(
+        (reuse_lifecycle.0, code(&reuse_lifecycle)),
+        (StatusCode::CONFLICT, "operation_id_reused")
+    );
+    let reuse_into_writes = owner
+        .send(&router, create("op-del-1", "Clash", "private"))
+        .await;
+    assert_eq!(
+        (reuse_into_writes.0, code(&reuse_into_writes)),
+        (StatusCode::CONFLICT, "operation_id_reused")
+    );
+    let reuse_from_writes = owner
+        .send(
+            &router,
+            json!({"type": "renameGame", "operationId": "op-crun", "gameId": dup["gameId"], "title": "Clash"}),
+        )
+        .await;
+    assert_eq!(
+        (reuse_from_writes.0, code(&reuse_from_writes)),
+        (StatusCode::CONFLICT, "operation_id_reused")
+    );
+
+    // Retrying a pre-delete renameGame operationId after the target game was deleted returns 404.
+    let stale_rename = owner
+        .send(
+            &router,
+            json!({"type": "renameGame", "operationId": "op-ren-before-del", "gameId": game, "title": "Renamed"}),
+        )
+        .await;
+    assert_eq!(
+        (stale_rename.0, code(&stale_rename)),
+        (StatusCode::NOT_FOUND, "game_not_found")
+    );
+
+    // Quota reclaimed (0 reserved bytes left for owner) and deleted game is gone.
+    let history_req = authed(Request::get("/api/generation/history"), &owner.cookie)
+        .body(Body::empty())
+        .unwrap();
+    let (h_status, h_body) = router
+        .clone()
+        .oneshot(history_req)
+        .await
+        .unwrap()
+        .into_parts();
+    assert_eq!(h_status.status, StatusCode::OK);
+    let h_json: Value = serde_json::from_slice(&body_bytes(h_body).await).unwrap();
+    assert_eq!(h_json["reservedBytes"], 0);
+    assert!(h_json["runs"].as_array().unwrap().is_empty());
+
+    // Independent copies and personal template remain completely intact!
+    owner
+        .ok(&router, json!({"type": "detail", "gameId": dup["gameId"]}))
+        .await;
+    owner
+        .ok(
+            &router,
+            json!({"type": "detail", "gameId": copy_run["gameId"]}),
+        )
+        .await;
+    owner
+        .ok(
+            &router,
+            json!({"type": "detail", "gameId": copy_rev["gameId"]}),
+        )
+        .await;
+    owner
+        .ok(
+            &router,
+            json!({"type": "studioTemplate", "templateId": UNKNOWN}),
+        )
+        .await;
+
+    // Pruning: >256 lifecycle operations per account retains only the latest 256.
+    for i in 0..260u32 {
+        owner
+            .ok(
+                &router,
+                json!({
+                    "type": "renameGame",
+                    "operationId": format!("prune-{i:04}"),
+                    "gameId": dup["gameId"],
+                    "title": format!("Title {i}")
+                }),
+            )
+            .await;
+    }
+    let stored_ops: i64 = raw(&site)
+        .query_row(
+            "SELECT count(*) FROM workspace_lifecycle_operations",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(stored_ops, 256);
+}
