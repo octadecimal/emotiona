@@ -110,6 +110,18 @@ export function CloseIcon({ className }: { className?: string | undefined }) {
   );
 }
 
+export function PlaytestIcon({
+  className,
+}: {
+  className?: string | undefined;
+}) {
+  return (
+    <StrokeIcon size={17} className={className}>
+      <path d="M7 5.5v13l11-6.5z" fill="currentColor" stroke="none" />
+    </StrokeIcon>
+  );
+}
+
 export function StageIcon({
   stage,
   className,

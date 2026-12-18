@@ -38,12 +38,29 @@ export const panelOrder: readonly Panel[] = [
   "jobs",
 ];
 
+export type PlaytestPreferredSource = "natural-draft" | "natural" | "final";
+
+export interface PlaytestLaunchOptions {
+  readonly fromStage?: Stage | undefined;
+  readonly source?: PlaytestPreferredSource | undefined;
+}
+
+export interface PlaytestWorkspaceProps<Draft> {
+  readonly draft: StudioDraft<Draft>;
+  readonly source: StudioSource;
+  readonly returnStage: Stage | undefined;
+  readonly launchOptions: PlaytestLaunchOptions | null;
+  readonly onClose: () => void;
+  readonly openStage: (stage: Stage) => void;
+}
+
 export interface EditorProps<Draft> {
   readonly draft: StudioDraft<Draft>;
   readonly stage: Stage | undefined;
   readonly available: readonly Stage[];
   readonly inspect: (selected: StudioSelection) => void;
   readonly openStage: (stage: Stage) => void;
+  readonly openPlaytest?: (options?: PlaytestLaunchOptions) => void;
 }
 
 export interface StudioEditor<Draft> {
@@ -82,6 +99,7 @@ export interface StudioRegistry<Draft> {
   readonly panelCapabilities?: Readonly<
     Partial<Record<Panel, readonly string[]>>
   >;
+  readonly playtest?: ComponentType<PlaytestWorkspaceProps<Draft>>;
   readonly issueCount?: (draft: StudioDraft<Draft>) => number;
   readonly footerSummary?: (
     draft: StudioDraft<Draft>,

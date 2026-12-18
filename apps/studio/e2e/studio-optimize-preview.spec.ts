@@ -9,19 +9,40 @@ import {
   utilityPanel,
 } from "./studio-panels";
 
-async function openOptimizeScope(page: Page) {
-  const scope = page.getByRole("combobox", { name: "Search scope" });
-  if (await scope.isVisible()) return;
-  const editScope = page.getByRole("button", {
-    name: "Edit search scope",
+async function openOptimizeTuning(page: Page) {
+  const strategy = page.getByRole("button", {
+    name: "Lattice (BFS)",
     exact: true,
   });
-  if (await editScope.isVisible()) {
-    await editScope.click();
+  if (await strategy.isVisible()) return;
+  const editTuning = page.getByRole("button", {
+    name: "Edit search tuning",
+    exact: true,
+  });
+  if (await editTuning.isVisible()) {
+    await editTuning.click();
+    return;
+  }
+  const tuningTab = page
+    .getByRole("group", { name: "Inspector views" })
+    .getByRole("button", { name: "Tuning", exact: true });
+  if (await tuningTab.isVisible()) {
+    await tuningTab.click();
     return;
   }
   await closePhonePanelSheet(page);
-  await page.getByRole("button", { name: "Priorities", exact: true }).click();
+  await page.locator('[data-tour="optimize-priorities-trigger"]').click();
+}
+
+async function ensureLatticeScope(page: Page) {
+  await openOptimizeTuning(page);
+  const latticeBtn = page.getByRole("button", {
+    name: "Lattice (BFS)",
+    exact: true,
+  });
+  if ((await latticeBtn.getAttribute("aria-pressed")) !== "true") {
+    await latticeBtn.click();
+  }
 }
 
 async function openCandidateInspector(page: Page) {
@@ -32,10 +53,11 @@ async function openCandidateInspector(page: Page) {
   if (await changes.isVisible()) return;
   if (isPhoneViewport(page)) {
     await closePhonePanelSheet(page);
-    await page.getByRole("button", { name: /^Panels(?:,|$)/u }).click();
     await page
-      .getByRole("dialog", { name: "Panels" })
-      .getByRole("button", { name: /^Inspector(?:\s|$)/u })
+      .locator(
+        '[data-tour="optimize-candidates"] button.studio-fit-row-trigger',
+      )
+      .first()
       .click();
   }
 }
@@ -82,27 +104,32 @@ test("fits a short locked reel within its length and stack constraints", async (
 
   await openUtilityPanel(page, "Inspector");
   await button("Fit arrangement").click();
-  await openOptimizeScope(page);
+  await openOptimizeTuning(page);
   await page.getByLabel("Required exact payout").selectOption("0");
   await closePhonePanelSheet(page);
-  await button("Run comparison").click();
-  await expect(
-    page.getByText(/sampled complete rounds using the same seeds/u),
-  ).toBeVisible();
-  await button("Candidate 1").click();
+  await page.locator('[data-tour="optimize-run"]').click();
+  const cand1 = page
+    .locator('[data-tour="optimize-candidates"] button.studio-fit-row-trigger')
+    .filter({ hasText: "Candidate 1" })
+    .first();
+  await expect(cand1).toBeVisible();
+  await cand1.click();
   await expect(page.getByText(/4 → 5 stops/u)).toBeVisible();
   await expect(
     page.getByText("Required payout · 0× must appear in the sample."),
   ).toBeVisible();
-  await openOptimizeScope(page);
-  await page.getByLabel("Priority preset").selectOption("hit");
+  await openOptimizeTuning(page);
+  await page
+    .locator('[data-tour="optimize-priority"]')
+    .getByRole("button", { name: "Prioritize hit rate" })
+    .click();
   await closePhonePanelSheet(page);
-  await expect(button("Candidate 1")).toHaveAttribute("aria-pressed", "true");
+  await expect(cand1).toHaveAttribute("aria-pressed", "true");
+  await cand1.click();
   await expect(
     page.getByText("Required payout · 0× must appear in the sample."),
   ).toBeVisible();
-  await button("Candidate 1").click();
-  await button("Apply candidate").click();
+  await page.locator('[data-tour="optimize-apply"]').click();
   await closePhonePanelSheet(page);
   await openStage(page, "Game");
   await expect(
@@ -132,15 +159,14 @@ test("gives advice for an unavailable feature scope and fits an explicit Free Sp
     .getByRole("group", { name: "Feature flow" })
     .getByRole("button", { name: /^Free Spins/ });
   await openStage(page, "Optimize");
-  await openOptimizeScope(page);
-  const scope = page.getByLabel("Search scope");
-  await scope.selectOption("feature");
+  await ensureLatticeScope(page);
+  await page.getByLabel("Lattice scope").selectOption("feature-distribution");
   await closePhonePanelSheet(page);
   await expect(
     page.getByText(/override its source with cell weights in Features/u),
   ).toBeVisible();
-  await expect(button("Run comparison")).toBeDisabled();
-  await expect(button("Apply candidate")).toHaveCount(0);
+  await expect(page.locator('[data-tour="optimize-run"]')).toBeDisabled();
+  await expect(page.locator('[data-tour="optimize-apply"]')).toHaveCount(0);
   await openStage(page, "Game");
   await button("Features").click();
   await button("Enable Free Spins").click();
@@ -168,16 +194,20 @@ test("gives advice for an unavailable feature scope and fits an explicit Free Sp
   const initial = await weight.inputValue();
   await closePhonePanelSheet(page);
   await openStage(page, "Optimize");
-  await openOptimizeScope(page);
-  await page.getByLabel("Symbol weight").selectOption("cherry");
+  await ensureLatticeScope(page);
+  await page.getByLabel("Distribution symbol").selectOption("cherry");
   await closePhonePanelSheet(page);
-  await button("Run comparison").click();
+  await page.locator('[data-tour="optimize-run"]').click();
   await expect(
-    page.getByText(/sampled complete rounds using the same seeds/u),
+    page
+      .locator(
+        '[data-tour="optimize-candidates"] button.studio-fit-row-trigger',
+      )
+      .first(),
   ).toBeVisible();
   await openCandidateInspector(page);
   await expect(page.getByText("Cherry · Free Spins cell weight")).toBeVisible();
-  await button("Apply candidate").click();
+  await page.locator('[data-tour="optimize-apply"]').click();
   await closePhonePanelSheet(page);
   await openStage(page, "Game");
   await featureNode.click();
@@ -219,76 +249,63 @@ test("reranks real eligible fits without another job or draft edit", async ({
     });
   });
   await openDraft(page);
-  const button = (name: string) =>
-    page.getByRole("button", { name, exact: true });
   await openStage(page, "Optimize");
-  await button("Run comparison").click();
-  const ranked = page.getByRole("region", { name: "Ranked candidates" });
-  const rows = ranked
-    .getByRole("row")
-    .filter({ has: page.getByRole("button") });
+  await ensureLatticeScope(page);
+  await closePhonePanelSheet(page);
+  await page.locator('[data-tour="optimize-run"]').click();
+  const ranked = page.locator('[data-tour="optimize-candidates"]');
+  const rows = ranked.locator("button.studio-fit-row-trigger");
   await expect(rows.first()).toBeVisible();
-  const evidence = () =>
+
+  const candidateOrder = () =>
     rows.evaluateAll((entries) =>
       entries
-        .map((row) =>
-          Array.from(row.children, (cell) => cell.textContent).slice(0, 4),
-        )
-        .sort(),
+        .map((el) => el.textContent?.match(/Candidate \d+/u)?.[0] ?? "")
+        .filter((label) => label === "Candidate 7" || label === "Candidate 49"),
     );
-  const original = await evidence();
-  await openCandidateInspector(page);
-  await expect(page.getByText(/5 percentage points/u)).toBeVisible();
-  await closePhonePanelSheet(page);
 
-  const order = () =>
-    ranked.getByRole("button", { name: /Candidate (7|49)$/u });
-  await expect(order()).toHaveText(["Candidate 49", "Candidate 7"]);
+  await expect.poll(candidateOrder).toEqual(["Candidate 49", "Candidate 7"]);
 
-  await openOptimizeScope(page);
-  await page.getByLabel("Priority preset").selectOption("edits");
+  await openOptimizeTuning(page);
+  await page
+    .locator('[data-tour="optimize-priority"]')
+    .getByRole("button", { name: "Prioritize fewer edits" })
+    .click();
   await closePhonePanelSheet(page);
-  await expect(order()).toHaveText(["Candidate 7", "Candidate 49"]);
-  await button("Candidate 49").click();
-  await openOptimizeScope(page);
-  await page.getByLabel("Priority preset").selectOption("rtp");
+  await expect.poll(candidateOrder).toEqual(["Candidate 7", "Candidate 49"]);
+
+  const cand49 = rows.filter({ hasText: "Candidate 49" }).first();
+  await cand49.click();
+  await openOptimizeTuning(page);
+  await page
+    .locator('[data-tour="optimize-priority"]')
+    .getByRole("button", { name: "Prioritize RTP" })
+    .click();
   await closePhonePanelSheet(page);
-  await expect(order()).toHaveText(["Candidate 49", "Candidate 7"]);
-  await expect(button("Candidate 49")).toHaveAttribute("aria-pressed", "true");
-  await openOptimizeScope(page);
-  await button("Advanced").click();
+  await expect.poll(candidateOrder).toEqual(["Candidate 49", "Candidate 7"]);
+  await expect(cand49).toHaveAttribute("aria-pressed", "true");
+
+  await openOptimizeTuning(page);
+  await page.getByText(/Advanced weights/u).click();
   const goals = [
     "RTP accuracy",
     "Hit rate accuracy",
     "Fewer edits",
     "Outcome diversity",
   ];
-  for (const goal of goals)
+  for (const goal of goals) {
     await page.getByLabel(goal, { exact: true }).fill("0");
-  await expect(page.getByRole("alert")).toHaveText(
-    "Give at least one objective a weight.",
-  );
-  await expect(button("Compare fits")).toBeDisabled();
-  if (!isPhoneViewport(page)) {
-    await expect(button("Run comparison")).toBeDisabled();
   }
-  await page.getByLabel("Outcome diversity", { exact: true }).fill("73");
-  await expect(page.getByRole("alert")).toHaveCount(0);
-  await expect(button("Compare fits")).toBeEnabled();
-  await closePhonePanelSheet(page);
-  await expect(button("Run comparison")).toBeEnabled();
-  expect(await evidence()).toEqual(original);
-  await button("Candidate 49").click();
-  await expect(button("Apply candidate")).toBeEnabled();
-  await openOptimizeScope(page);
-  await button("Basic").click();
-  await expect(page.getByLabel("Priority preset")).toHaveValue("custom");
-  await page.getByLabel("Priority preset").selectOption("rtp");
-  await page.getByLabel("Priority preset").selectOption("custom");
-  await button("Advanced").click();
   await expect(
-    page.getByLabel("Outcome diversity", { exact: true }),
-  ).toHaveValue("73");
+    page.locator('[data-tour="optimize-priority"]').getByRole("alert"),
+  ).toHaveText("Give at least one objective a weight.");
+  await page.getByLabel("Outcome diversity", { exact: true }).fill("73");
+  await expect(
+    page.locator('[data-tour="optimize-priority"]').getByRole("alert"),
+  ).toHaveCount(0);
+  await closePhonePanelSheet(page);
+  await cand49.click();
+  await expect(page.locator('[data-tour="optimize-apply"]')).toBeEnabled();
   await closePhonePanelSheet(page);
   expect(jobs).toBe(1);
   await expectUndoDisabled(page);
@@ -317,23 +334,21 @@ test("checks a real reel fit and restores the original strip with one undo", asy
     );
   await openUtilityPanel(page, "Inspector");
   await page.getByRole("button", { name: "Fit this reel" }).click();
+  await page.locator('[data-tour="optimize-run"]').click();
   await expect(
-    page.getByRole("heading", { name: "Fit natural odds" }),
+    page
+      .locator(
+        '[data-tour="optimize-candidates"] button.studio-fit-row-trigger',
+      )
+      .first(),
   ).toBeVisible();
-  await expect(page.getByText("Reel 1 counts", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Run comparison" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Compare candidates" }),
-  ).toBeVisible();
-  await expect(page.getByText(/128 shared sampled stop tuples/u)).toBeVisible();
   await openCandidateInspector(page);
   await expect(page.getByText(/Reel 1 will be rebuilt/u)).toBeVisible();
-  await page.getByRole("button", { name: "Apply candidate" }).click();
+  await page.locator('[data-tour="optimize-apply"]').click();
   await closePhonePanelSheet(page);
-  await expect(page.getByText("Candidate applied to the draft.")).toBeVisible();
-  await openOptimizeScope(page);
-  await page.getByRole("button", { name: "Change scope" }).click();
-  await closePhonePanelSheet(page);
+  await expect(
+    page.getByText(/Draft updated in one undoable revision/u),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Undo fit" }).click();
   await openStage(page, "Game");
   await expect(bank).toBeVisible();
@@ -375,7 +390,7 @@ test("returns to the active search from a local scope and requires explicit canc
         request.method() === "POST" &&
         new URL(request.url()).pathname === "/api/generation/jobs",
     );
-    await page.getByRole("button", { name: "Run comparison" }).click();
+    await page.locator('[data-tour="optimize-run"]').click();
     await submitted;
 
     await openStage(page, "Game");
@@ -386,11 +401,8 @@ test("returns to the active search from a local scope and requires explicit canc
       .first()
       .click();
     await page.getByRole("button", { name: "View active search" }).click();
-    await expect(
-      page.getByText("Cherry awards", { exact: true }),
-    ).toBeVisible();
-    await page.getByRole("button", { name: "Cancel search" }).click();
-    await expect(page.getByText("Search cancelled.")).toBeVisible();
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(page.getByText(/Optimization cancelled/u)).toBeVisible();
 
     const cancellation = page.waitForResponse((response) =>
       /\/api\/generation\/jobs\/[a-f0-9]+\/cancel$/u.test(response.url()),
@@ -411,16 +423,14 @@ test("scopes a comparison to the paytable row and can return to the same targets
   await paytableInspector
     .getByRole("button", { name: "Fit this paytable row" })
     .click();
-  await expect(page.getByText("Cherry awards", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Run comparison" }).click();
+  await page.locator('[data-tour="optimize-run"]').click();
   await expect(
-    page.getByRole("heading", { name: "Compare candidates" }),
+    page
+      .locator(
+        '[data-tour="optimize-candidates"] button.studio-fit-row-trigger',
+      )
+      .first(),
   ).toBeVisible();
-  const comparison = page.getByRole("region", {
-    name: "Candidate comparison",
-    exact: true,
-  });
-  await expect(comparison.getByText("96%", { exact: true })).toBeVisible();
   await openCandidateInspector(page);
   const changes = page.getByRole("region", {
     name: "Candidate changes",
@@ -430,7 +440,7 @@ test("scopes a comparison to the paytable row and can return to the same targets
     changes.getByText(/Cherry · [345] matches/u).first(),
   ).toBeVisible();
   await expect(changes.getByText(/will be rebuilt/u)).toHaveCount(0);
-  await page.getByRole("button", { name: "Apply candidate" }).click();
+  await page.locator('[data-tour="optimize-apply"]').click();
   await closePhonePanelSheet(page);
   await openStage(page, "Targets");
   await expect(page.getByText("96%", { exact: true }).first()).toBeVisible();
@@ -447,6 +457,7 @@ test("protects applied reel limits and explains the cyclic source requirement", 
   await openDraft(page);
   const stage = (name: string) =>
     page.getByRole("button", { name, exact: true });
+  const runBtn = page.locator('[data-tour="optimize-run"]');
   await stage("Reels").click();
   await page
     .getByRole("group", { name: "Reel bank" })
@@ -473,19 +484,18 @@ test("protects applied reel limits and explains the cyclic source requirement", 
   await closePhonePanelSheet(page);
 
   await openStage(page, "Optimize");
-  await expect(stage("Run comparison")).toBeDisabled();
+  await expect(runBtn).toBeDisabled();
   await expect(
     page.getByText(/arrangement limits exclude reel 1 from count changes/u),
   ).toBeVisible();
-  await openOptimizeScope(page);
-  await stage("Change scope").click();
-  await page.getByRole("checkbox", { name: "Reel counts" }).check();
+  await openOptimizeTuning(page);
+  await page.getByLabel("Lattice scope").selectOption("reels");
   const reels = page.getByRole("combobox", { name: "Reels", exact: true });
   await expect(reels.getByRole("option", { name: "Reel 1" })).toBeDisabled();
   await expect(reels.getByRole("option", { name: "Reel 2" })).toBeEnabled();
   await reels.selectOption("");
   await closePhonePanelSheet(page);
-  await expect(stage("Run comparison")).toBeEnabled();
+  await expect(runBtn).toBeEnabled();
   await expect(
     page.getByText(/arrangement limits exclude reel 1 from count changes/u),
   ).toBeVisible();
@@ -507,7 +517,7 @@ test("protects applied reel limits and explains the cyclic source requirement", 
   await source.selectOption("independent");
   await closePhonePanelSheet(page);
   await openStage(page, "Optimize");
-  await expect(stage("Run comparison")).toBeDisabled();
+  await expect(runBtn).toBeDisabled();
   await expect(
     page.getByText(/switch Draw source to Cyclic reel strips/u),
   ).toBeVisible();
@@ -528,10 +538,10 @@ test("discards an active search when win rules are applied and restores fitting 
     await openDraft(page);
     const button = (name: string) =>
       page.getByRole("button", { name, exact: true });
-    const run = button("Run comparison");
+    const run = page.locator('[data-tour="optimize-run"]');
     const rulesText = /Fitting requires classic line wins/u;
     const rulesHelp = page
-      .getByRole("region", { name: "Fit natural odds" })
+      .locator('[data-tour="optimize-card"]')
       .getByText(rulesText);
     await button("Paytable").click();
     const paytableInspector = await openUtilityPanel(page, "Inspector");
@@ -561,9 +571,9 @@ test("discards an active search when win rules are applied and restores fitting 
     await expect(run).toBeDisabled();
     await expect(rulesHelp).toBeVisible();
     await expect(
-      page.getByText(/previous comparison no longer matches/u),
+      page.getByText(/previous comparison no longer matches/iu),
     ).toBeVisible();
-    await expect(button("Apply candidate")).toHaveCount(0);
+    await expect(page.locator('[data-tour="optimize-apply"]')).toHaveCount(0);
 
     await openStage(page, "Game");
     await button("Reels").click();

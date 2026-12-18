@@ -207,6 +207,14 @@ test("authors, tests and reopens a Free Spins definition", async ({ page }) => {
   await expect(hash).toHaveText(changed ?? "");
 
   await page.getByRole("button", { name: "Optimize", exact: true }).click();
+  await expect(page.locator('[data-tour="optimize-run"]')).toBeEnabled();
+  if (isPhoneViewport(page)) {
+    await page.locator('[data-tour="optimize-priorities-trigger"]').click();
+  }
+  await page
+    .getByRole("button", { name: "Lattice (BFS)", exact: true })
+    .click();
+  await closePhonePanelSheet(page);
   await expect(
     page.getByText(/Optimization is unavailable with Free Spins/),
   ).toBeVisible();
@@ -264,7 +272,7 @@ test("disabling Free Spins preserves explicitly authored classic Win Rules", asy
   const features = page.getByRole("button", { name: "Features", exact: true });
   const enable = page.getByRole("button", { name: "Enable Free Spins" });
   const disable = page.getByRole("button", { name: "Disable Free Spins" });
-  const fit = page.getByRole("button", { name: "Run comparison" });
+  const fit = page.locator('[data-tour="optimize-run"]');
   const open = (stage: string) =>
     page.getByRole("button", { name: stage, exact: true }).click();
 
@@ -276,6 +284,13 @@ test("disabling Free Spins preserves explicitly authored classic Win Rules", asy
   await disable.click();
   await expect(page.getByLabel("Math hash")).toHaveText(original ?? "");
   await open("Optimize");
+  if (isPhoneViewport(page)) {
+    await page.locator('[data-tour="optimize-priorities-trigger"]').click();
+  }
+  await page
+    .getByRole("button", { name: "Lattice (BFS)", exact: true })
+    .click();
+  await closePhonePanelSheet(page);
   await expect(fit).toBeEnabled();
 
   await open("Game");

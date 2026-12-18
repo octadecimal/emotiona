@@ -465,25 +465,28 @@ test("runs Targets, Optimize, and Generate tours against the live API without le
   );
   await card.getByRole("button", { name: "Continue to Optimize" }).click();
 
-  // 2. Optimize tour (ephemeral lines-optimizer-v1 job)
-  await expect(card).toContainText("Optional parameter fitting");
+  // 2. Optimize tour (ephemeral lines-optimizer-v2 GA + Holdout Verification)
+  await expect(card).toContainText(
+    "Co-evolve parameters with Holdout Verification",
+  );
   await assertNoHorizontalOverflow(page, width);
   await card.getByRole("button", { name: "Next" }).click();
 
-  await expect(card).toContainText("Choose a ranking priority");
+  await expect(card).toContainText("Choose an evolution priority");
   await page
-    .locator('[data-tour="optimize-priority"] select')
-    .selectOption("edits");
+    .locator('[data-tour="optimize-priority"]')
+    .getByRole("button", { name: "Prioritize fewer edits" })
+    .click();
   await expect(card).toContainText("Completed ✓");
   await card.getByRole("button", { name: "Next" }).click();
 
-  await expect(card).toContainText("Run an ephemeral comparison");
+  await expect(card).toContainText("Run an ephemeral evolution");
   const runButton = sandbox.locator('[data-tour="optimize-run"]');
   await expect(runButton).toBeVisible();
   await runButton.click();
 
-  await expect(card).toContainText("Inspect a ranked candidate", {
-    timeout: 45_000,
+  await expect(card).toContainText("Inspect a holdout-verified champion", {
+    timeout: 60_000,
   });
   await sandbox
     .locator('[data-tour="optimize-candidates"] button.studio-fit-row-trigger')
@@ -492,7 +495,7 @@ test("runs Targets, Optimize, and Generate tours against the live API without le
   await expect(card).toContainText("Completed ✓");
   await card.getByRole("button", { name: "Next" }).click();
 
-  await expect(card).toContainText("Apply the candidate to the draft");
+  await expect(card).toContainText("Apply the verified champion");
   const applyButton = page.locator('[data-tour="optimize-apply"]');
   await expect(applyButton).toBeEnabled({ timeout: 15_000 });
   await applyButton.click();
@@ -702,19 +705,22 @@ test("walks the complete Full Tour from Welcome across all 6 stages through the 
   await expect(card).toContainText("Move to Optimize");
   await sandbox.locator('[data-tour="stage-optimize"]').click();
 
-  // Stage 3: Optimize
-  await expect(card).toContainText("Optional parameter fitting");
+  // Stage 3: Optimize (ephemeral Rust GA + Holdout Verification)
+  await expect(card).toContainText(
+    "Co-evolve parameters with Holdout Verification",
+  );
   await card.getByRole("button", { name: "Next" }).click();
-  await expect(card).toContainText("Choose a ranking priority");
+  await expect(card).toContainText("Choose an evolution priority");
   await page
-    .locator('[data-tour="optimize-priority"] select')
-    .selectOption("edits");
+    .locator('[data-tour="optimize-priority"]')
+    .getByRole("button", { name: "Prioritize fewer edits" })
+    .click();
   await expect(card).toContainText("Completed ✓");
   await card.getByRole("button", { name: "Next" }).click();
-  await expect(card).toContainText("Run an ephemeral comparison");
+  await expect(card).toContainText("Run an ephemeral evolution");
   await sandbox.locator('[data-tour="optimize-run"]').click();
-  await expect(card).toContainText("Inspect a ranked candidate", {
-    timeout: 45_000,
+  await expect(card).toContainText("Inspect a holdout-verified champion", {
+    timeout: 60_000,
   });
   await sandbox
     .locator('[data-tour="optimize-candidates"] button.studio-fit-row-trigger')
@@ -722,7 +728,7 @@ test("walks the complete Full Tour from Welcome across all 6 stages through the 
     .click();
   await expect(card).toContainText("Completed ✓");
   await card.getByRole("button", { name: "Next" }).click();
-  await expect(card).toContainText("Apply the candidate to the draft");
+  await expect(card).toContainText("Apply the verified champion");
   const fullApply = page.locator('[data-tour="optimize-apply"]');
   await expect(fullApply).toBeEnabled({ timeout: 15_000 });
   await fullApply.click();

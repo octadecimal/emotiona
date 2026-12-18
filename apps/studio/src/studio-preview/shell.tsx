@@ -25,6 +25,7 @@ import {
   DraftIcon,
   PanelIcon,
   PanelsIcon,
+  PlaytestIcon,
   RedoIcon,
   StageIcon,
   UndoIcon,
@@ -39,6 +40,7 @@ import { panelOrder, panels, stageOrder, stages } from "./registry";
 import type {
   EditorProps,
   Panel,
+  PlaytestLaunchOptions,
   Stage,
   StudioRegistry,
   StudioSource,
@@ -857,6 +859,14 @@ export function StudioShell<Draft>({
   );
   const [phoneSheetOpen, setPhoneSheetOpen] = useState(false);
   const [draftMenuOpen, setDraftMenuOpen] = useState(false);
+  const [playtestState, setPlaytestState] = useState<{
+    readonly open: boolean;
+    readonly launch: PlaytestLaunchOptions | null;
+    readonly returnStage: Stage | undefined;
+  }>({ open: false, launch: null, returnStage: undefined });
+  const playtestOpen = Boolean(registry.playtest && playtestState.open);
+  const playtestReturnScrollRef = useRef<number | null>(null);
+  const wasPlaytestOpenRef = useRef(false);
   const [conflictState, setConflictState] = useState({
     conflict: false,
     message: "",
@@ -934,7 +944,7 @@ export function StudioShell<Draft>({
     });
   }, [draft]);
   const [lastPanel, setLastPanel] = useState<Panel | null>(panel);
-  const sticky = useStickyChrome(visible, stage, phone, {
+  const sticky = useStickyChrome(visible && !playtestOpen, stage, phone, {
     pinToolbar: Boolean(sandbox && tourHost?.pinToolbar),
   });
   useEffect(() => {
@@ -954,11 +964,41 @@ export function StudioShell<Draft>({
       draft.finishEdit();
       setDraftMenuOpen(false);
       setPhoneSheetOpen(false);
+      playtestReturnScrollRef.current = null;
+      setPlaytestState((previous) =>
+        previous.open
+          ? { open: false, launch: null, returnStage: undefined }
+          : previous,
+      );
       if (phone) setPanel(null);
       onStage(next);
     },
     [available, draft, onStage, phone],
   );
+  const openPlaytest = useCallback(
+    (options?: PlaytestLaunchOptions) => {
+      if (!registry.playtest || draft.pending.get()) return;
+      draft.finishEdit();
+      setDraftMenuOpen(false);
+      setPhoneSheetOpen(false);
+      setPlaytestState((previous) => {
+        if (!previous.open) {
+          playtestReturnScrollRef.current = window.scrollY;
+        }
+        return {
+          open: true,
+          launch: options ?? null,
+          returnStage: options?.fromStage ?? stage,
+        };
+      });
+    },
+    [draft, registry.playtest, stage],
+  );
+  const closePlaytest = useCallback(() => {
+    setPlaytestState((previous) =>
+      previous.open ? { ...previous, open: false } : previous,
+    );
+  }, []);
   const openInspector = useCallback(() => {
     if (draft.pending.get()) return;
     setDraftMenuOpen(false);
@@ -994,13 +1034,28 @@ export function StudioShell<Draft>({
     available,
     inspect,
     openStage,
+    ...(registry.playtest ? { openPlaytest } : {}),
   };
 
   useLayoutEffect(() => {
-    if (!visible) return;
+    const wasOpen = wasPlaytestOpenRef.current;
+    wasPlaytestOpenRef.current = playtestOpen;
+    if (playtestOpen && !wasOpen) {
+      if (typeof window.scrollTo === "function") window.scrollTo(0, 0);
+      return;
+    }
+    if (!playtestOpen && wasOpen) {
+      const savedScrollY = playtestReturnScrollRef.current;
+      playtestReturnScrollRef.current = null;
+      if (savedScrollY !== null && typeof window.scrollTo === "function") {
+        window.scrollTo(0, savedScrollY);
+      }
+      return;
+    }
+    if (!visible || playtestOpen) return;
     draft.finishEdit();
     heading.current?.focus();
-  }, [draft, stage, visible]);
+  }, [draft, playtestOpen, stage, visible]);
 
   useLayoutEffect(() => {
     const stageToFocus = pendingStageFocus.current;
@@ -1054,90 +1109,238 @@ export function StudioShell<Draft>({
       : stage
         ? stages[stage]
         : "Editors unavailable";
+  const PlaytestView = registry.playtest;
+  const playtestReturnStage = playtestState.returnStage ?? stage;
+  const playtestReturnLabel = playtestReturnStage
+    ? stages[playtestReturnStage]
+    : "Studio";
 
   return (
     <StageInspectorHostProvider store={inspectorHostStore}>
       <main
         className="studio-preview"
         data-stage={stage ?? undefined}
+        data-workspace={playtestOpen ? "playtest" : undefined}
         inert={phone && (phoneSheetOpen || draftMenuOpen)}
       >
         <div className="studio-preview-chrome-slot" ref={sticky.slot}>
           <div
             className="studio-preview-chrome"
             ref={sticky.chrome}
-            data-condensed={sticky.condensed}
+            data-condensed={playtestOpen ? false : sticky.condensed}
           >
-            <header className="studio-preview-header">
-              <Brand />
-              <span
-                className="studio-preview-game"
-                data-game-name={source.name}
-                aria-hidden="true"
-              />
-              {!phone && (
-                <nav
-                  className="studio-preview-stages"
-                  aria-label="Studio stages"
-                  ref={sticky.nav}
+            {playtestOpen ? (
+              <header className="studio-preview-header studio-playtest-shell-header">
+                <div className="studio-playtest-brand-row">
+                  <Brand />
+                  <span className="studio-playtest-game-tag">
+                    {source.name} · 5×3
+                  </span>
+                </div>
+                {!phone && (
+                  <nav
+                    className="studio-playtest-stage-pills"
+                    aria-label="Studio stages"
+                  >
+                    {stageOrder.map((id) => {
+                      const ready = available.includes(id);
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          className="studio-playtest-stage-pill"
+                          data-stage={id}
+                          disabled={!ready}
+                          onClick={() => openStage(id)}
+                        >
+                          {stages[id]}
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      className="studio-playtest-stage-pill active-playtest"
+                      aria-current="page"
+                      aria-pressed={true}
+                    >
+                      ▶ Playtest
+                    </button>
+                  </nav>
+                )}
+                <button
+                  type="button"
+                  className="studio-playtest-back-btn"
+                  onClick={closePlaytest}
                 >
-                  {stageOrder.map((id) => {
-                    const ready = available.includes(id);
-                    return (
+                  ← Back to {playtestReturnLabel}
+                </button>
+              </header>
+            ) : (
+              <header className="studio-preview-header">
+                <Brand />
+                <span
+                  className="studio-preview-game"
+                  data-game-name={source.name}
+                  aria-hidden="true"
+                />
+                {!phone && (
+                  <nav
+                    className="studio-preview-stages"
+                    aria-label="Studio stages"
+                    ref={sticky.nav}
+                  >
+                    {stageOrder.map((id) => {
+                      const ready = available.includes(id);
+                      return (
+                        <button
+                          key={id}
+                          ref={(element) => {
+                            stageButtons.current[id] = element;
+                          }}
+                          type="button"
+                          data-stage={id}
+                          data-tour={`stage-${id}`}
+                          aria-current={stage === id ? "page" : undefined}
+                          disabled={!ready}
+                          onClick={() => openStage(id)}
+                        >
+                          {stages[id]}
+                          {!ready && <small> Unavailable</small>}
+                        </button>
+                      );
+                    })}
+                  </nav>
+                )}
+                <span className="studio-preview-spacer" aria-hidden="true" />
+                {!phone && (
+                  <div
+                    className="studio-preview-actions studio-preview-ghost studio-preview-draft-group"
+                    role="group"
+                    aria-label="Draft controls"
+                  >
+                    <button
+                      type="button"
+                      className="studio-preview-icon-button"
+                      aria-label="Undo"
+                      data-tooltip="Undo"
+                      data-tour="draft-undo"
+                      disabled={pending || history.position === 0}
+                      onClick={draft.undo}
+                    >
+                      <UndoIcon />
+                    </button>
+                    <button
+                      type="button"
+                      className="studio-preview-icon-button"
+                      aria-label="Redo"
+                      data-tooltip="Redo"
+                      disabled={
+                        pending ||
+                        history.position + 1 === history.labels.length
+                      }
+                      onClick={draft.redo}
+                    >
+                      <RedoIcon />
+                    </button>
+                    {!sandbox && (
+                      <button
+                        ref={draftButtonRef}
+                        type="button"
+                        className="studio-preview-draft-trigger"
+                        aria-label="Draft and save"
+                        data-tooltip="Draft, save & history"
+                        aria-haspopup="dialog"
+                        aria-expanded={draftMenuOpen}
+                        aria-controls="studio-draft-menu"
+                        onClick={() => setDraftMenuOpen((open) => !open)}
+                      >
+                        {(dirty || conflictState.conflict || saved) && (
+                          <span
+                            className={`studio-preview-draft-dot${saved && !dirty && !conflictState.conflict ? " saved" : ""}`}
+                            aria-hidden="true"
+                          />
+                        )}
+                        <span className="studio-preview-draft-label">
+                          Draft
+                        </span>
+                        <ChevronDownIcon className="studio-preview-draft-chevron" />
+                        <DraftIcon className="studio-preview-draft-icon" />
+                        {(dirty || conflictState.conflict) && (
+                          <span
+                            className="studio-preview-icon-dot"
+                            aria-hidden="true"
+                          />
+                        )}
+                      </button>
+                    )}
+                  </div>
+                )}
+                {!phone && (
+                  <div
+                    className="studio-preview-actions studio-preview-ghost studio-preview-panels-group"
+                    role="group"
+                    aria-label="Utility panels"
+                  >
+                    {registeredPanels.map((id) => (
                       <button
                         key={id}
                         ref={(element) => {
-                          stageButtons.current[id] = element;
+                          panelButtons.current[id] = element;
                         }}
                         type="button"
-                        data-stage={id}
-                        data-tour={`stage-${id}`}
-                        aria-current={stage === id ? "page" : undefined}
-                        disabled={!ready}
-                        onClick={() => openStage(id)}
+                        aria-expanded={panel === id}
+                        aria-controls={
+                          panel === id ? "studio-utility-panel" : undefined
+                        }
+                        disabled={pending || !panelAvailable(id)}
+                        onClick={() => {
+                          if (draft.pending.get()) return;
+                          draft.finishEdit();
+                          const next = panel === id ? null : id;
+                          setPanel(next);
+                          if (next) setLastPanel(next);
+                        }}
                       >
-                        {stages[id]}
-                        {!ready && <small> Unavailable</small>}
+                        {panels[id]}
                       </button>
-                    );
-                  })}
-                </nav>
-              )}
-              <span className="studio-preview-spacer" aria-hidden="true" />
-              {!phone && (
-                <div
-                  className="studio-preview-actions studio-preview-ghost studio-preview-draft-group"
-                  role="group"
-                  aria-label="Draft controls"
-                >
-                  <button
-                    type="button"
-                    className="studio-preview-icon-button"
-                    aria-label="Undo"
-                    data-tooltip="Undo"
-                    data-tour="draft-undo"
-                    disabled={pending || history.position === 0}
-                    onClick={draft.undo}
-                  >
-                    <UndoIcon />
-                  </button>
-                  <button
-                    type="button"
-                    className="studio-preview-icon-button"
-                    aria-label="Redo"
-                    data-tooltip="Redo"
-                    disabled={
-                      pending || history.position + 1 === history.labels.length
-                    }
-                    onClick={draft.redo}
-                  >
-                    <RedoIcon />
-                  </button>
-                  {!sandbox && (
+                    ))}
+                  </div>
+                )}
+                {!phone && PlaytestView && (
+                  <div className="studio-preview-actions studio-preview-playtest-group">
+                    <button
+                      type="button"
+                      className="studio-preview-playtest-trigger"
+                      aria-label="Playtest"
+                      aria-pressed={false}
+                      data-tooltip="Open Interactive Playtest"
+                      disabled={pending}
+                      onClick={() => openPlaytest()}
+                    >
+                      <span aria-hidden="true">▶</span>
+                      <span>Playtest</span>
+                    </button>
+                  </div>
+                )}
+                <div className="studio-preview-actions studio-preview-ghost studio-preview-tools">
+                  {phone && PlaytestView && (
+                    <button
+                      type="button"
+                      className="studio-preview-icon-button studio-preview-playtest-phone-trigger"
+                      aria-label="Playtest"
+                      aria-pressed={false}
+                      data-tooltip="Playtest"
+                      disabled={pending}
+                      onClick={() => openPlaytest()}
+                    >
+                      <PlaytestIcon />
+                    </button>
+                  )}
+                  {phone && (
                     <button
                       ref={draftButtonRef}
                       type="button"
-                      className="studio-preview-draft-trigger"
+                      className="studio-preview-icon-button studio-preview-draft-phone-trigger"
                       aria-label="Draft and save"
                       data-tooltip="Draft, save & history"
                       aria-haspopup="dialog"
@@ -1145,15 +1348,7 @@ export function StudioShell<Draft>({
                       aria-controls="studio-draft-menu"
                       onClick={() => setDraftMenuOpen((open) => !open)}
                     >
-                      {(dirty || conflictState.conflict || saved) && (
-                        <span
-                          className={`studio-preview-draft-dot${saved && !dirty && !conflictState.conflict ? " saved" : ""}`}
-                          aria-hidden="true"
-                        />
-                      )}
-                      <span className="studio-preview-draft-label">Draft</span>
-                      <ChevronDownIcon className="studio-preview-draft-chevron" />
-                      <DraftIcon className="studio-preview-draft-icon" />
+                      <DraftIcon />
                       {(dirty || conflictState.conflict) && (
                         <span
                           className="studio-preview-icon-dot"
@@ -1162,107 +1357,57 @@ export function StudioShell<Draft>({
                       )}
                     </button>
                   )}
-                </div>
-              )}
-              {!phone && (
-                <div
-                  className="studio-preview-actions studio-preview-ghost studio-preview-panels-group"
-                  role="group"
-                  aria-label="Utility panels"
-                >
-                  {registeredPanels.map((id) => (
-                    <button
-                      key={id}
-                      ref={(element) => {
-                        panelButtons.current[id] = element;
-                      }}
-                      type="button"
-                      aria-expanded={panel === id}
-                      aria-controls={
-                        panel === id ? "studio-utility-panel" : undefined
-                      }
-                      disabled={pending || !panelAvailable(id)}
-                      onClick={() => {
+                  {phone && registeredPanels.length > 0 && (
+                    <PhonePanelsButton
+                      buttonRef={panelsButtonRef}
+                      registry={registry}
+                      draft={draft}
+                      issuesAvailable={panelAvailable("issues")}
+                      disabled={pending}
+                      open={phoneSheetOpen}
+                      onOpen={() => {
                         if (draft.pending.get()) return;
                         draft.finishEdit();
-                        const next = panel === id ? null : id;
-                        setPanel(next);
-                        if (next) setLastPanel(next);
+                        setDraftMenuOpen(false);
+                        setPanel(null);
+                        setPhoneSheetOpen(true);
                       }}
-                    >
-                      {panels[id]}
-                    </button>
-                  ))}
+                    />
+                  )}
+                  {releaseVersion}
+                  {stage && registry.contextualHelp && (
+                    <WorkflowHelp
+                      stage={stage}
+                      pendingBlocked={!sandbox && pending}
+                    />
+                  )}
+                  {exitButton}
                 </div>
-              )}
-              <div className="studio-preview-actions studio-preview-ghost studio-preview-tools">
-                {phone && (
-                  <button
-                    ref={draftButtonRef}
-                    type="button"
-                    className="studio-preview-icon-button studio-preview-draft-phone-trigger"
-                    aria-label="Draft and save"
-                    data-tooltip="Draft, save & history"
-                    aria-haspopup="dialog"
-                    aria-expanded={draftMenuOpen}
-                    aria-controls="studio-draft-menu"
-                    onClick={() => setDraftMenuOpen((open) => !open)}
-                  >
-                    <DraftIcon />
-                    {(dirty || conflictState.conflict) && (
-                      <span
-                        className="studio-preview-icon-dot"
-                        aria-hidden="true"
-                      />
-                    )}
-                  </button>
-                )}
-                {phone && registeredPanels.length > 0 && (
-                  <PhonePanelsButton
-                    buttonRef={panelsButtonRef}
-                    registry={registry}
-                    draft={draft}
-                    issuesAvailable={panelAvailable("issues")}
-                    disabled={pending}
-                    open={phoneSheetOpen}
-                    onOpen={() => {
-                      if (draft.pending.get()) return;
-                      draft.finishEdit();
-                      setDraftMenuOpen(false);
-                      setPanel(null);
-                      setPhoneSheetOpen(true);
-                    }}
-                  />
-                )}
-                {releaseVersion}
-                {stage && registry.contextualHelp && (
-                  <WorkflowHelp
-                    stage={stage}
-                    pendingBlocked={!sandbox && pending}
-                  />
-                )}
-                {exitButton}
-              </div>
-            </header>
+              </header>
+            )}
           </div>
         </div>
-        <div className="studio-preview-hero">
-          <BannerArt />
-          <div>
-            <p>
-              {source.name}
-              {sandbox && (
-                <span className="studio-tour-sandbox-pill">Tour sandbox</span>
-              )}
-            </p>
-            <h1 ref={heading} tabIndex={-1}>
-              {title}
-            </h1>
-            {registry.contextualHelp && stage !== "generate" && <SelectedRun />}
+        {!playtestOpen && (
+          <div className="studio-preview-hero">
+            <BannerArt />
+            <div>
+              <p>
+                {source.name}
+                {sandbox && (
+                  <span className="studio-tour-sandbox-pill">Tour sandbox</span>
+                )}
+              </p>
+              <h1 ref={heading} tabIndex={-1}>
+                {title}
+              </h1>
+              {registry.contextualHelp &&
+                stage !== "generate" &&
+                stage !== "optimize" && <SelectedRun />}
+            </div>
+            {stage === "game" && <ModeSelector draft={draft} modes={modes} />}
           </div>
-          {stage === "game" && <ModeSelector draft={draft} modes={modes} />}
-        </div>
-        {conflictState.conflict && !draftMenuOpen && (
+        )}
+        {!playtestOpen && conflictState.conflict && !draftMenuOpen && (
           <div className="studio-preview-card studio-preview-notice studio-preview-conflict-notice">
             <p role="alert">
               {conflictState.message ||
@@ -1277,7 +1422,7 @@ export function StudioShell<Draft>({
             </button>
           </div>
         )}
-        {pendingStage && pendingStage !== stage && (
+        {!playtestOpen && pendingStage && pendingStage !== stage && (
           <div className="studio-preview-card studio-preview-notice">
             {available.includes(pendingStage) ? (
               <p role="status">
@@ -1306,28 +1451,30 @@ export function StudioShell<Draft>({
         <div
           className="studio-preview-work"
           data-stage={stage ?? undefined}
-          data-panel-open={!phone && panel !== null}
+          data-workspace={playtestOpen ? "playtest" : undefined}
+          data-panel-open={!playtestOpen && !phone && panel !== null}
           data-inspector-width={
-            !phone && isNarrowInspector ? "narrow" : undefined
+            !playtestOpen && !phone && isNarrowInspector ? "narrow" : undefined
           }
         >
           <div ref={contentRef} className="studio-preview-content">
-            {!stage && (
+            {!playtestOpen && !stage && (
               <p role="status">
                 No preview editor is currently available. This draft is still
                 open in this tab.
               </p>
             )}
-            {/* Keep visited editors' unapplied input through capability rollback. */}
+            {/* Keep visited editors' unapplied input through capability rollback and Playtest round-trips. */}
             {stageOrder.map((id) => {
               const View = registry.editors[id]?.View;
+              const active = !playtestOpen && id === stage;
               return (
                 View &&
                 (id === stage || visited.includes(id)) && (
-                  <Activity key={id} mode={id === stage ? "visible" : "hidden"}>
+                  <Activity key={id} mode={active ? "visible" : "hidden"}>
                     <StageInspectorScopeProvider
                       stageId={id}
-                      active={id === stage}
+                      active={active}
                       openInspector={openInspector}
                       closeInspector={closeInspector}
                     >
@@ -1339,7 +1486,18 @@ export function StudioShell<Draft>({
                 )
               );
             })}
-            {registry.contextualHelp &&
+            {playtestOpen && PlaytestView && (
+              <PlaytestView
+                draft={draft}
+                source={source}
+                returnStage={playtestReturnStage}
+                launchOptions={playtestState.launch}
+                onClose={closePlaytest}
+                openStage={openStage}
+              />
+            )}
+            {!playtestOpen &&
+              registry.contextualHelp &&
               stage === "game" &&
               available.includes("targets") && (
                 <div className="studio-preview-actions studio-preview-next">
@@ -1353,7 +1511,7 @@ export function StudioShell<Draft>({
                 </div>
               )}
           </div>
-          {!phone && panel && (
+          {!playtestOpen && !phone && panel && (
             <aside
               ref={desktopPanelRef}
               id="studio-utility-panel"
@@ -1400,18 +1558,20 @@ export function StudioShell<Draft>({
             </aside>
           )}
         </div>
-        <DraftStatus
-          draft={draft}
-          registry={registry}
-          saved={saved}
-          sandbox={sandbox}
-        />
+        {!playtestOpen && (
+          <DraftStatus
+            draft={draft}
+            registry={registry}
+            saved={saved}
+            sandbox={sandbox}
+          />
+        )}
         {phone && (
           <nav
             ref={sticky.toolbar}
             className="studio-preview-bottom-toolbar"
             aria-label="Studio stages"
-            data-hidden={sticky.toolbarHidden}
+            data-hidden={!playtestOpen && sticky.toolbarHidden}
           >
             {stageOrder.map((id) => {
               const ready = available.includes(id);
@@ -1424,7 +1584,9 @@ export function StudioShell<Draft>({
                   type="button"
                   data-stage={id}
                   data-tour={`stage-${id}`}
-                  aria-current={stage === id ? "page" : undefined}
+                  aria-current={
+                    !playtestOpen && stage === id ? "page" : undefined
+                  }
                   disabled={!ready}
                   onClick={() => openStage(id)}
                 >

@@ -83,8 +83,8 @@ describe("AccountsPage", () => {
     expect(within(bobRow).getByText("Member")).toBeVisible();
     expect(within(bobRow).getByText("Active")).toBeVisible();
     expect(within(bobRow).getByText("Signed in on 2 devices")).toBeVisible();
-    expect(within(rootRow).getByText("No logins recorded")).toBeVisible();
-    const bobLoginsToggle = within(bobRow).getByText("Last 2 logins");
+    expect(within(rootRow).getByText("No sessions recorded")).toBeVisible();
+    const bobLoginsToggle = within(bobRow).getByText("Last 2 sessions");
     expect(bobLoginsToggle).toBeVisible();
     await userEvent.click(bobLoginsToggle);
     expect(within(bobRow).getByText("10.0.0.2")).toBeVisible();

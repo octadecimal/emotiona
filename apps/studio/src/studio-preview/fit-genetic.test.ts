@@ -4,6 +4,7 @@ import { resolveLines } from "../round-contract/resolution";
 import { createStudioDraft } from "./draft";
 import { fitIdentity, resolveGeneticCandidate } from "./fit-candidate";
 import { fitPresets } from "./fit-ranking";
+import { decodeGeneticProgress, decodeGeneticReport } from "./fit-service";
 import { fitSession } from "./fit-session";
 import {
   defaultGeneticScope,
@@ -19,9 +20,11 @@ import { orchardFreeSpins } from "./orchard-free-spins";
 beforeEach(() => vi.stubGlobal("crypto", webcrypto));
 afterEach(() => vi.unstubAllGlobals());
 
-it("keeps Lattice (lines-optimizer-v1) as the default strategy in Slice 2", () => {
+it("defaults Optimize to Genetic (lines-optimizer-v2) in Slice 3 while retaining Lattice (BFS)", () => {
   const draft = createStudioDraft(orchardLines, decodeLinesDraft, "base");
   const fit = fitSession(draft);
+  expect(fit.strategy.get()).toBe("genetic");
+  fit.setStrategy("lattice");
   expect(fit.strategy.get()).toBe("lattice");
 });
 
@@ -425,4 +428,133 @@ it("streams /progress?since=<gen>, retries transient 429/network failures withou
   );
   fit.undo();
   expect(draft.revision.get().value).toBe(original);
+});
+
+it("decodes zero-eligible unclassified baseline metrics and unverified holdout reports cleanly", () => {
+  const original = decodeLinesDraft(orchardFreeSpins);
+  const settings = fitGeneticSettings(
+    original,
+    defaultGeneticScope(original),
+    {
+      ...geneticPresets.quick,
+      generations: 2,
+      populationSize: 4,
+      trainingRounds: 32,
+      holdoutRounds: 256,
+      holdoutTopK: 2,
+    },
+    fitPresets.rtp.weights,
+    Array<number>(32).fill(1),
+  );
+  const baselineHash = "a".repeat(64);
+  const targetHash = "b".repeat(64);
+  const cap = BigInt(settings.cap);
+  const zeroEligible = {
+    rounds: 32,
+    hits: 0,
+    totalUnits: "0",
+    distinctPayouts: 0,
+    eligibleRounds: 0,
+    unclassified: 32,
+  };
+
+  const progress = decodeGeneticProgress(
+    {
+      version: 2,
+      driver: "lines-optimizer-v2",
+      id: "job-unclassified",
+      state: "running",
+      phase: "evolving",
+      snapshotHash: baselineHash,
+      cursor: 1,
+      seedCount: 4,
+      since: 0,
+      method: "sampled",
+      trainingRounds: 32,
+      holdoutRounds: 256,
+      totalGenerations: 2,
+      generationsCompleted: 0,
+      holdoutSteps: 1,
+      populationSize: 4,
+      totalEvaluated: 4,
+      uniqueEvaluated: 4,
+      baselineTrainingMetrics: zeroEligible,
+      rejections: { "incomplete-natural-evidence": 4 },
+      generations: [
+        {
+          generation: 0,
+          bestSnapshotHash: baselineHash,
+          bestLoss: { numerator: "0", denominator: "1" },
+          bestLossPpm: 0,
+          medianLossPpm: 0,
+          p25LossPpm: 0,
+          p75LossPpm: 0,
+          worstLossPpm: 0,
+          bestEdits: {
+            awards: [],
+            counts: [],
+            baseWeights: [],
+            featureWeights: [],
+            stripArrangements: [],
+          },
+          isBreakthrough: false,
+          population: [],
+          rejectedCount: 4,
+          rejections: { "incomplete-natural-evidence": 4 },
+          uniqueEvaluated: 4,
+          totalEvaluated: 4,
+        },
+      ],
+    },
+    { id: "job-unclassified", mathHash: baselineHash, cap },
+  );
+  expect(progress.baselineTrainingMetrics?.distinctPayouts).toBe(0);
+  expect(progress.generations[0]?.bestMetrics).toBeNull();
+
+  const report = decodeGeneticReport(
+    {
+      version: 2,
+      driver: "lines-optimizer-v2",
+      snapshotHash: baselineHash,
+      targetHash,
+      method: "sampled",
+      support: {
+        awards: true,
+        reelCounts: true,
+        baseWeights: false,
+        featureWeights: false,
+        stripArrangement: true,
+      },
+      trainingRounds: 32,
+      holdoutRounds: 256,
+      totalGenerations: 2,
+      generationsCompleted: 2,
+      populationSize: 4,
+      eligibleEdits: 2,
+      priority: fitPresets.rtp.weights,
+      totalEvaluated: 12,
+      uniqueEvaluated: 6,
+      holdoutVerified: false,
+      stopReason: "iteration-limit",
+      baselineMetrics: zeroEligible,
+      baselineTrainingMetrics: zeroEligible,
+      baselineHoldoutMetrics: {
+        rounds: 256,
+        hits: 0,
+        totalUnits: "0",
+        distinctPayouts: 0,
+        eligibleRounds: 0,
+        unclassified: 256,
+      },
+      ranked: [],
+      rejections: { "incomplete-natural-evidence": 13 },
+      generations: [],
+    },
+    { mathHash: baselineHash, targetHash, settings },
+    { cursor: 4, seedCount: 4, failure: null },
+  );
+  expect(report.holdoutVerified).toBe(false);
+  expect(report.ranked).toEqual([]);
+  expect(report.baseline?.rounds).toBe(32);
+  expect(report.baseline?.distinctPayouts).toBe(0);
 });

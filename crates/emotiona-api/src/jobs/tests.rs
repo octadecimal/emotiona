@@ -3406,3 +3406,351 @@ async fn lines_optimizer_v2_enforces_cancellation_fencing_and_digest_integrity()
     .await;
     assert_eq!(status, 404);
 }
+
+#[tokio::test]
+async fn optimizer_v2_extended_real_game_genes_and_policy_run_through_worker_and_progress() {
+    let store = Store::new();
+    let auth = &store.auth;
+    let session = auth.sign_in("a", "test", "127.0.0.1").unwrap();
+    let cookie = format!("__Host-emotiona_session={}", session.token);
+    let checkpoints = std::sync::Arc::new(super::Checkpoints::default());
+    let router =
+        crate::app_with_checkpoints(crate::Config::new(auth.clone()), checkpoints.clone()).unwrap();
+
+    let mut draft: serde_json::Value = serde_json::from_str::<serde_json::Value>(include_str!(
+        "../../../emotiona-contract/tests/fixtures/grid-effects-v7-identity.json"
+    ))
+    .unwrap()["draft"]
+        .clone();
+    draft["gridEffects"]["limit"] = json!(8);
+    draft["winRules"]["rules"][0]["minimum"] = json!(8);
+    draft["winRules"]["rules"][0]["awards"] = json!([{ "count": 8, "amount": "1000000" }]);
+    draft["maximumReturnPolicy"] = json!({"version": 1, "kind": "pool-exclusion"});
+
+    let job_id = id(903);
+    let submission = json!({
+        "version": 1,
+        "driver": "lines-optimizer-v2",
+        "id": job_id,
+        "owner": "a",
+        "ephemeral": true,
+        "draft": draft,
+        "settings": {
+            "config": {
+                "preset": "custom",
+                "generations": 2,
+                "populationSize": 4,
+                "trainingRounds": 32,
+                "holdoutRounds": 256,
+                "holdoutTopK": 2
+            },
+            "sampleSeed": vec![21u8; 32],
+            "cap": "20000000",
+            "targetRtp": "960000",
+            "ruleAwards": [
+                { "ruleId": "a-pay", "count": 8, "min": "500000", "max": "3000000", "increment": "500000" }
+            ],
+            "gridRefillWeights": {
+                "baseline": [["a", 2], ["star", 6]],
+                "bounds": [
+                    { "symbolId": "a", "min": 1, "max": 8 },
+                    { "symbolId": "star", "min": 1, "max": 12 }
+                ]
+            },
+            "gridCollectWeights": [{
+                "actionId": "coin",
+                "baseline": [["3000000", 2], ["5000000", 6]],
+                "bounds": [
+                    { "amount": "3000000", "min": 1, "max": 8 },
+                    { "amount": "5000000", "min": 1, "max": 8 }
+                ]
+            }]
+        }
+    });
+
+    let (status, created) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        "/api/generation/jobs",
+        Some(submission),
+    )
+    .await;
+    assert_eq!(status, 202, "{created}");
+    assert_eq!(created["seedCount"], 4);
+
+    // Run worker ticks to completion across checkpoint boundaries.
+    for _ in 0..4 {
+        worker::tick_with_cache(auth, false, &checkpoints, || true).unwrap();
+    }
+
+    let (status, progress) = api_call(
+        &router,
+        &cookie,
+        "GET",
+        &format!("/api/generation/jobs/{job_id}/progress?since=0"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{progress}");
+    assert_eq!(progress["phase"], "complete");
+    assert_eq!(progress["generations"].as_array().unwrap().len(), 3);
+
+    let (status, result) = api_call(
+        &router,
+        &cookie,
+        "GET",
+        &format!("/api/generation/jobs/{job_id}/result"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{result}");
+    assert_eq!(result["maximumReturnPolicy"]["kind"], "pool-exclusion");
+    assert_eq!(result["support"]["ruleAwards"], true);
+    assert_eq!(result["support"]["gridRefillWeights"], true);
+    assert_eq!(result["support"]["gridCollectWeights"], true);
+    assert_eq!(result["holdoutVerified"], true);
+    assert!(!result["ranked"].as_array().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn optimizer_v2_preserves_pre_slice2_input_bytes_and_rejects_oversized_ephemeral_up_front() {
+    // H1: A frozen InputV2 serialized BEFORE Slice 2 (omitting ruleAwards, ruleAwardTies,
+    // ruleAwardOrder, gridCollectWeights) must still re-serialize identically and advance in evaluate_v2.
+    let draft: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../emotiona-contract/tests/fixtures/orchard-free-spins.json"
+    ))
+    .unwrap();
+    let draft_raw = serde_json::value::to_raw_value(&draft).unwrap();
+    let settings_val = json!({
+        "config": {
+            "preset": "custom",
+            "generations": 2,
+            "populationSize": 4,
+            "trainingRounds": 32,
+            "holdoutRounds": 256,
+            "holdoutTopK": 2
+        },
+        "sampleSeed": vec![5u8; 32],
+        "cap": "10000000",
+        "targetRtp": "960000",
+        "awards": [
+            { "symbolId": "cherry", "count": 3, "min": "500000", "max": "1500000", "increment": "500000" }
+        ]
+    });
+    let settings_raw = serde_json::value::to_raw_value(&settings_val).unwrap();
+    let prepared = super::optimizer::prepare_v2(&draft_raw, &settings_raw, true).unwrap();
+    let prepared_json: serde_json::Value = serde_json::from_slice(&prepared.bytes).unwrap();
+    let settings_obj = prepared_json["settings"].as_object().unwrap();
+    assert!(!settings_obj.contains_key("ruleAwards"));
+    assert!(!settings_obj.contains_key("ruleAwardTies"));
+    assert!(!settings_obj.contains_key("ruleAwardOrder"));
+    assert!(!settings_obj.contains_key("gridCollectWeights"));
+
+    let evaluated = super::optimizer::evaluate_v2(
+        &prepared.bytes,
+        &prepared.snapshot_hash,
+        prepared.seed_count,
+        0,
+        b"[]",
+        0,
+    );
+    assert!(
+        evaluated.is_some(),
+        "pre-Slice-2 InputV2 bytes must evaluate without invalid_checkpoint"
+    );
+
+    // M2: An oversized 64×64 high-dimensional ephemeral submission is rejected up front with
+    // `storage_bytes` instead of running 65 steps and failing on step 66/66.
+    let symbols: Vec<String> = (0..24)
+        .map(|i| format!("sym_{i:02}_padding_name"))
+        .collect();
+    let strip: Vec<String> = symbols.clone();
+    let awards_def: Vec<serde_json::Value> = symbols
+        .iter()
+        .flat_map(|sym| {
+            [3_usize, 4, 5].into_iter().map(move |count| {
+                json!({
+                    "symbolId": sym,
+                    "count": count,
+                    "amount": [format!("{count}")],
+                    "quantize": "exact"
+                })
+            })
+        })
+        .collect();
+    let big_draft = json!({
+        "version": 1,
+        "evaluatorVersion": 1,
+        "streamVersion": 1,
+        "id": "big-storage-check",
+        "modeId": "base",
+        "modes": [{
+            "id": "base",
+            "symbols": symbols,
+            "strips": [strip, strip, strip, strip, strip],
+            "lines": [{"id": "middle", "rows": [1, 1, 1, 1, 1]}],
+            "awards": awards_def
+        }]
+    });
+    let big_award_bounds: Vec<serde_json::Value> = symbols
+        .iter()
+        .flat_map(|sym| {
+            [3_usize, 4, 5].into_iter().map(move |count| {
+                json!({
+                    "symbolId": sym,
+                    "count": count,
+                    "min": "1000000",
+                    "max": "10000000",
+                    "increment": "1000000"
+                })
+            })
+        })
+        .collect();
+    let big_counts: Vec<serde_json::Value> = (0..5)
+        .flat_map(|reel| {
+            symbols.iter().map(move |sym| {
+                json!({
+                    "reel": reel,
+                    "symbolId": sym,
+                    "min": 0,
+                    "max": 4
+                })
+            })
+        })
+        .collect();
+    let big_settings = json!({
+        "config": {
+            "preset": "custom",
+            "generations": 64,
+            "populationSize": 64,
+            "trainingRounds": 32,
+            "holdoutRounds": 256,
+            "holdoutTopK": 16
+        },
+        "sampleSeed": vec![9u8; 32],
+        "cap": "50000000",
+        "targetRtp": "960000",
+        "awards": big_award_bounds,
+        "counts": big_counts
+    });
+    let big_draft_raw = serde_json::value::to_raw_value(&big_draft).unwrap();
+    let big_settings_raw = serde_json::value::to_raw_value(&big_settings).unwrap();
+    let ephemeral_err = super::optimizer::prepare_v2(&big_draft_raw, &big_settings_raw, true);
+    assert!(
+        matches!(ephemeral_err, Err(super::Error::Limit("storage_bytes"))),
+        "expected upfront storage_bytes rejection for oversized 64×64 ephemeral job"
+    );
+    // The same 192-gene 64×64 job fits comfortably inside the 12 MiB durable cap!
+    let durable_ok = super::optimizer::prepare_v2(&big_draft_raw, &big_settings_raw, false);
+    assert!(
+        durable_ok.is_ok(),
+        "expected durable 64×64 192-gene job to fit 12 MiB reservation"
+    );
+
+    // Timeout reservation regression: a 16×16 job with 64-byte symbol IDs and `maxSeconds`
+    // that fills the archive and times out BEFORE holdout (emitting the full archive in
+    // `result`) must stay strictly within its `prepare_v2` reservation.
+    let long_syms: Vec<String> = (0..12)
+        .map(|i| format!("sym_{i:02}_{}", "x".repeat(56)))
+        .collect();
+    assert!(long_syms.iter().all(|s| s.len() == 63));
+    let long_strip: Vec<String> = long_syms.clone();
+    let long_awards_def: Vec<serde_json::Value> = long_syms
+        .iter()
+        .flat_map(|sym| {
+            [3_usize, 4, 5].into_iter().map(move |count| {
+                json!({
+                    "symbolId": sym,
+                    "count": count,
+                    "amount": [format!("{count}")],
+                    "quantize": "exact"
+                })
+            })
+        })
+        .collect();
+    let long_draft = json!({
+        "version": 1,
+        "evaluatorVersion": 1,
+        "streamVersion": 1,
+        "id": "long-id-timeout-check",
+        "modeId": "base",
+        "modes": [{
+            "id": "base",
+            "symbols": long_syms,
+            "strips": [long_strip, long_strip, long_strip, long_strip, long_strip],
+            "lines": [{"id": "middle", "rows": [1, 1, 1, 1, 1]}],
+            "awards": long_awards_def
+        }]
+    });
+    let long_award_bounds: Vec<serde_json::Value> = long_syms
+        .iter()
+        .flat_map(|sym| {
+            [3_usize, 4, 5].into_iter().map(move |count| {
+                json!({
+                    "symbolId": sym,
+                    "count": count,
+                    "min": "1000000",
+                    "max": "10000000",
+                    "increment": "1000000"
+                })
+            })
+        })
+        .collect();
+    let long_settings = json!({
+        "config": {
+            "preset": "custom",
+            "generations": 16,
+            "populationSize": 16,
+            "trainingRounds": 32,
+            "holdoutRounds": 256,
+            "holdoutTopK": 8
+        },
+        "maxSeconds": 120,
+        "sampleSeed": vec![17u8; 32],
+        "cap": "50000000",
+        "targetRtp": "960000",
+        "awards": long_award_bounds
+    });
+    let long_draft_raw = serde_json::value::to_raw_value(&long_draft).unwrap();
+    let long_settings_raw = serde_json::value::to_raw_value(&long_settings).unwrap();
+    let long_prepared = super::optimizer::prepare_v2(&long_draft_raw, &long_settings_raw, true)
+        .expect("16×16 long-ID job fits ephemeral reservation");
+
+    let mut cursor = 0;
+    let mut checkpoint = b"[]".to_vec();
+    // Run up to the last generation before holdout (16 generations = 17 steps; stop at step 16)
+    while cursor < 16 {
+        let (prog, _) = super::optimizer::evaluate_v2(
+            &long_prepared.bytes,
+            &long_prepared.snapshot_hash,
+            long_prepared.seed_count,
+            cursor,
+            &checkpoint,
+            0,
+        )
+        .expect("step evaluates");
+        cursor = prog.cursor;
+        checkpoint = prog.ids;
+    }
+    // Trigger timeout right before holdout (`elapsed_seconds >= maxSeconds = 120`)!
+    let (timed_out_prog, _) = super::optimizer::evaluate_v2(
+        &long_prepared.bytes,
+        &long_prepared.snapshot_hash,
+        long_prepared.seed_count,
+        cursor,
+        &checkpoint,
+        120,
+    )
+    .expect("timeout produces report");
+    assert_eq!(timed_out_prog.failure, Some("time_limit"));
+    let result_bytes = timed_out_prog
+        .result
+        .expect("timeout emits terminal report");
+    let used = long_prepared.bytes.len() + timed_out_prog.ids.len() + result_bytes.len();
+    assert!(
+        used <= long_prepared.reservation,
+        "timed-out report ({used} bytes) exceeded reservation ({} bytes)",
+        long_prepared.reservation
+    );
+}

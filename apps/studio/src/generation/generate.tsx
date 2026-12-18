@@ -712,6 +712,7 @@ function RunConsoleContent({
   showSavedResults,
   refinedId,
   onAnalyze,
+  onPlaytest,
 }: {
   isIdle: boolean;
   activeReport: GenerationReport | null;
@@ -734,6 +735,7 @@ function RunConsoleContent({
   showSavedResults: boolean;
   refinedId?: string | undefined;
   onAnalyze?: (() => void) | undefined;
+  onPlaytest?: (() => void) | undefined;
 }) {
   const totalBuckets = activeReport
     ? activeReport.groups.reduce((sum, group) => sum + group.buckets.length, 0)
@@ -844,6 +846,15 @@ function RunConsoleContent({
           onClick={onAnalyze}
         >
           Analyze selected result<span aria-hidden="true"> →</span>
+        </button>
+      )}
+      {!isIdle && activeReport && onPlaytest && (
+        <button
+          type="button"
+          className="studio-preview-outline studio-preview-full"
+          onClick={onPlaytest}
+        >
+          ▶ Playtest run
         </button>
       )}
     </div>
@@ -973,6 +984,7 @@ function LiveJob({
   isTablet,
   onViewTarget,
   onAnalyze,
+  onPlaytest,
 }: {
   live: LiveGeneration;
   owner: string;
@@ -1003,6 +1015,7 @@ function LiveJob({
   onViewTarget?:
     ((group: GenerationReport["groups"][number]) => void) | undefined;
   onAnalyze?: (() => void) | undefined;
+  onPlaytest?: (() => void) | undefined;
 }) {
   const selection = useGenerationSelection();
   const { active: stageActive, openInspector } = useStageInspector();
@@ -1214,6 +1227,7 @@ function LiveJob({
               showSavedResults={run.ownerVerified}
               refinedId={refinedId}
               onAnalyze={saved && onAnalyze ? onAnalyze : undefined}
+              onPlaytest={saved && onPlaytest ? onPlaytest : undefined}
             />
           ) : canInspectWeights && selection?.current ? (
             isTablet ? (
@@ -1328,12 +1342,14 @@ function GenerateWorkspace({
   owner,
   onViewTarget,
   onAnalyze,
+  onPlaytest,
 }: {
   draft: EditorProps<LinesDraft>["draft"];
   owner: string;
   onViewTarget?:
     ((group: GenerationReport["groups"][number]) => void) | undefined;
   onAnalyze?: (() => void) | undefined;
+  onPlaytest?: (() => void) | undefined;
 }) {
   const selection = useGenerationSelection();
   const tourHost = useTourHost();
@@ -1691,6 +1707,7 @@ function GenerateWorkspace({
               showSavedResults={true}
               refinedId={refinedId}
               onAnalyze={savedReport && onAnalyze ? onAnalyze : undefined}
+              onPlaytest={savedReport && onPlaytest ? onPlaytest : undefined}
             />
           ) : canInspectWeights && selection?.current ? (
             isTablet ? (
@@ -1791,6 +1808,7 @@ function GenerateWorkspace({
           isTablet={isTablet}
           onViewTarget={onViewTarget}
           onAnalyze={onAnalyze}
+          onPlaytest={onPlaytest}
           forget={() => publish(null)}
         />
       ) : (
@@ -1862,6 +1880,7 @@ export function Generate({
   stage,
   available,
   openStage,
+  openPlaytest,
 }: EditorProps<LinesDraft>) {
   const selection = useGenerationSelection();
   const onViewTarget = available.includes("targets")
@@ -1890,6 +1909,11 @@ export function Generate({
         onViewTarget={onViewTarget}
         onAnalyze={
           available.includes("analyze") ? () => openStage("analyze") : undefined
+        }
+        onPlaytest={
+          openPlaytest
+            ? () => openPlaytest({ fromStage: "generate" })
+            : undefined
         }
       />
     </>

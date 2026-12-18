@@ -45,47 +45,31 @@ Builds directly on the support matrix in [studio-genetic-optimization.md](studio
 
 ### Slice 1: `MaximumReturnPolicy` support and unclassified-attempt accounting in `lines-optimizer-v2`
 
-- **Status:** in progress
+- **Status:** merged in #302
 - **Merge:** on green
 - **Depends on:** studio-genetic-optimization/4
 
-Picked for a build by the user on Dec 17, 2026.
+Unblocked all four `MaximumReturnPolicy` modes (`HardStop`, `CappedContinuation`, `NaturalLimit`, `PoolExclusion`) in `lines-optimizer-v2` (`crates/emotiona-contract/src/optimization/` `genome.rs`, `genetic.rs`, `mod.rs`, `variants.rs`, plus `lines.rs`, `maximum_return.rs`, `free_spins.rs`), updated `crates/emotiona-api/OPTIMIZATION.md`, and updated Studio's `fit-service.ts` decoder to accept zero-eligible `distinctPayouts: 0` payloads. Canonical patching unwraps and re-binds `emotiona-maximum-return-math` with byte-identical `math_hash` parity; training and holdout metrics emit additive serde-default policy telemetry (`eligibleRounds`, `clipped`, `overLimit`, `excluded`, `unclassified`, `maxPayout`) plus `maximumReturnPolicy` and `baselineHoldoutMetrics` on `GeneticReport`, score `PoolExclusion` strictly over `eligibleRounds` (rejecting `eligibleRounds == 0`), allow `NaturalLimit` constraints above `cap` with uncapped `u128` totals, reject `StepLimit`/`GridRepeatLimit` `unclassified > 0` attempts as `IncompleteNaturalEvidence` without falling back to unverified training candidates, and omit `holdoutConfidence` below 2 eligible rounds.
 
-Merge condition (user, 2026-12-17): "Slices are approved for merge on green; make sure mockups are followed."
+Rules:
 
-**Outcome** Unblock `CappedContinuation`, `NaturalLimit`, and `PoolExclusion` in `crates/emotiona-contract/src/optimization/` (`genome.rs`, `genetic.rs`, `mod.rs`) and `crates/emotiona-api/OPTIMIZATION.md` so both GA training and `HoldoutEvaluator` unwrap/re-bind `emotiona-maximum-return-math`, compute policy-accurate RTP/hit/variance metrics, and explicitly track `clipped`, `overLimit`, `excluded`, `unclassified`, and `maxPayout`.
-
-**Changes for members** Backend contract capability preparing `lines-optimizer-v2` for all four Maximum Return policies while preserving 100% backward compatibility with Hard Stop v1 and v2 inputs/reports.
-
-The slice covers:
-
-- **Canonical `emotiona-maximum-return-math` patching** in `crates/emotiona-contract/src/optimization/genome.rs`: unwrap outer `MaximumReturnPolicy` before patching inner layers (`lines`, `independent`, `win-rules`, `free-spins`, `topology`, `grid-effects`) and re-bind canonically, verified by `snapshot_for(&genome)` and `math_hash` parity tests.
-- **Policy-aware training & holdout metrics** in `crates/emotiona-contract/src/optimization/genetic.rs` and `mod.rs`: add additive serde-default telemetry fields (`eligibleRounds`, `clipped`, `overLimit`, `excluded`, `unclassified`, `maxPayout`) to candidate/holdout metrics; score `PoolExclusion` over `eligibleRounds` (rejecting `eligibleRounds == 0`), `NaturalLimit` over uncapped `u128` totals, and `CappedContinuation` over credited totals; reject trials with `unclassified > 0` (`StepLimit` / `GridRepeatLimit`) as `IncompleteNaturalEvidence`; keep `lines-optimizer-v1` untouched for legacy compatibility.
-- **API contract docs** in [OPTIMIZATION.md](../../crates/emotiona-api/OPTIMIZATION.md): document policy metrics and unclassified-attempt handling for `lines-optimizer-v2`.
-
-**Verify** Run `cargo test -p emotiona-contract`, `cargo test -p emotiona-api`, and `corepack pnpm check`, including deterministic replay and holdout tests for `CappedContinuation`, `NaturalLimit`, `PoolExclusion` (including all-excluded rejection), and `GridRepeatLimit`/`StepLimit` unclassified rejection.
+- Keep `lines-optimizer-v1` Hard-Stop only and omit additive policy telemetry fields on clean Hard Stop `lines-optimizer-v2` reports for full backward compatibility.
+- Reject any candidate with `unclassified > 0` (`StepLimit` / `GridRepeatLimit`) as `IncompleteNaturalEvidence` in both training and holdout, keep rejected baselines out of `best_metrics` / `best_loss_so_far`, and never fall back to unverified training candidates when holdout verification fails.
+- Score `PoolExclusion` strictly over `eligibleRounds` (rejecting `eligibleRounds == 0`), score `NaturalLimit` over uncapped `u128` totals with constraints allowed above `cap`, and omit `holdoutConfidence` when fewer than 2 eligible rounds exist.
 
 ### Slice 2: Non-line Win Rules (`Ways`/`Clusters`/`Topology`), Grid Effects refill weights, and Free Spins rule genes
 
-- **Status:** in progress
+- **Status:** merged in #303
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build by the user on Dec 17, 2026.
+Extended `lines-optimizer-v2` (`crates/emotiona-contract/src/optimization/` `genome.rs`, `genetic.rs`, `mod.rs`, plus `win_rules.rs`, `win_rules/topology.rs`, `grid_effects.rs`, `free_spins.rs`) and worker storage reservation (`crates/emotiona-api/src/jobs/optimizer.rs`, `OPTIMIZATION.md`) to co-evolve non-line `WinRules` (`Ways`/`Clusters`/`Topology`/`Scatter`/`Count`/`Pattern`) `rule.awards` (`ruleAwards`, `ruleAwardTies`, `ruleAwardOrder`) via a shared bound-propagating `repair_award_ladder`, `GridEffects` `refill` weights and opt-in `Collect` coin weights (`1..=10,000` with GCD normalization), and opt-in `FreeSpins` rule genes (`initialSpins`, `retriggerSpins`, `initialMultiplier`, `multiplierIncrement` with combined overflow repair and `free_spins::Config::validate` / `WinRules::normalize_with_multiplier`). Added additive `GeneSupport` flags, `skip_serializing_if = "Vec::is_empty"` on new `GeneticSettings` lists for byte-identical pre-Slice-2 `InputV2` resume compatibility, dynamic `archive_limit()` scaling (`32..=128`), and upfront `storage_bytes` rejection with timeout (`maxSeconds`) archive-size reservation accounting.
 
-Merge condition (user, 2026-12-17): "Slices are approved for merge on green; make sure mockups are followed."
+Rules:
 
-**Outcome** Extend `lines-optimizer-v2`'s composable `GeneSpace`, `CompactGenome`, mutation/crossover/repair operators, and canonical math patcher to co-evolve non-line Win Rules / Ways / Clusters / Topology `rule.awards`, Grid Effects `refill` (and opt-in `Collect` coin) weights, and opt-in Free Spins rules (`initialSpins`, `retriggerSpins`, `initialMultiplier`, `multiplierIncrement`).
-
-**Changes for members** Every major Studio 1.x mechanic—Ways, Clusters, custom Topology layouts, Scatters, Grid Effects cascades/respins, and Free Spins spin/multiplier rules—becomes first-class optimizable DNA inside `lines-optimizer-v2` with exact constraint preservation and `snapshot_for(&genome)` verification.
-
-The slice covers:
-
-- **Non-line `rule.awards` genes** in `crates/emotiona-contract/src/optimization/genome.rs` and `genetic.rs`: support bounded, increment-aligned, order-preserving mutations on scatter, count, ways, and cluster awards inside `WinRules` (`evaluatorVersion: 4 | 6`), re-normalizing `WinRules` canonically.
-- **Grid Effects & Free Spins rule genes** in `crates/emotiona-contract/src/optimization/genome.rs` and `genetic.rs`: support `GridEffects` `refill` weights (honoring symbol weight locks/bounds and `grid_effects::Config::normalize`), opt-in `Collect` coin weights, and opt-in `FreeSpins` integer bounds (`initialSpins`, `retriggerSpins`, `initialMultiplier`, `multiplierIncrement`, validated through `free_spins::Config::validate` and `WinRules::normalize_with_multiplier`).
-- **Worker & checkpoint compatibility** in `crates/emotiona-api/src/jobs/optimizer.rs`: ensure `prepare`, checkpoint reservation sizing, and `/progress?since=<gen>` handle the expanded `CompactGenome` cleanly within ephemeral and durable byte limits.
-
-**Verify** Run `cargo test -p emotiona-contract`, `cargo test -p emotiona-api`, and `corepack pnpm check`, including Rust-to-Studio `math_hash` parity tests across Ways, Clusters, Scatter Win Rules, Grid Effects cascades/collects, and Free Spins rule mutations combined with all four Maximum Return policies.
+- Preserve byte-identical re-serialization for pre-Slice-2 `InputV2` jobs (`skip_serializing_if = "Vec::is_empty"` on additive `GeneticSettings` Vec fields) so in-flight v2 checkpoints resume cleanly across deploys.
+- Enforce `snapshot_for(&genome)` canonical `math_hash` parity and constraint preservation (bound-propagating award ladders, `grid_effects::Config::normalize`, `free_spins::Config::validate`, and `WinRules::normalize_with_multiplier`) across all new gene families and all four Maximum Return policies.
+- Reject oversized `lines-optimizer-v2` jobs up front with `storage_bytes` and budget `archive_limit + 1` ranked entries whenever `maxSeconds` can emit a full unverified archive on timeout.
 
 ### Slice 3: Studio policy diagnostics, extended gene toggles, and Inspector Fit shortcuts
 

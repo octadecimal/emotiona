@@ -1,6 +1,6 @@
 # Studio Genetic Optimization & Evolution Cockpit
 
-**Status:** active
+**Status:** complete
 
 Proposed and approved on Dec 17, 2026 (revised after adversarial Rust-probe & architecture review) to add a deterministic, holdout-verified Genetic Algorithm (`lines-optimizer-v2`) and a zero-scroll Optimize Evolution Cockpit to Studio 1.x—building on [Studio game optimization](studio-optimize.md) and matching the visual craft and live-demo choreography of [Studio Generation live demo dashboard](generation-demo-dashboard.md).
 
@@ -64,7 +64,7 @@ Composable gene checkboxes only expose layers supported by the active draft; inc
   - `fit-settings.ts`, `fit-service.ts`, `fit-session.ts`, `fit-candidate.ts`, `fit-variants.ts`, `fit-ranking.ts`: Add composable scope builder (exempting active `freeSpins.symbolId` from cross-tier order), v2 decoders, retryable `/progress` polling, full-genome candidate reconstruction & hash verification before Apply, and holdout-aware ranking/re-ranking disclosure.
 - **Zero-Scroll Evolution Cockpit (`apps/studio/src/studio-preview/`):**
   - `evolution-timeline.ts`: Decoupled RAF playback clock, breakthrough diamond calculation, lockstep Swarm / Fitness Ribbon / Champion Genome frame interpolation, and pentatonic chime scheduler.
-  - `fit-view.tsx`, `fit.css`, `shell.tsx`, `shell.css`: Implement the `.studio-preview[data-stage="optimize"]` cockpit matching [3.html](mockups/studio-genetic-optimization/3.html), preserving all existing Optimize states and controls (`Cancel`, `Undo fit`, `Continue to Generate`, Blocked/Stale/Error/Cancelled banners, Protected values, Reel & Required-payout pickers, Advanced priority sliders, Lattice BFS mode, and `tour-v1` anchors).
+  - `fit-view.tsx`, `fit.css`, `shell.tsx`, `shell.css`: Implement the `.studio-preview[data-stage="optimize"]` cockpit matching the approved Slice 3 specification, preserving all existing Optimize states and controls (`Cancel`, `Undo fit`, `Continue to Generate`, Blocked/Stale/Error/Cancelled banners, Protected values, Reel & Required-payout pickers, Advanced priority sliders, Lattice BFS mode, and `tour-v1` anchors).
 
 ## Slices
 
@@ -96,15 +96,11 @@ Rules:
 
 ### Slice 3: Zero-scroll Optimize Evolution Cockpit and choreographed playback
 
-- **Status:** in progress
+- **Status:** merged in #292
 - **Merge:** on green
 - **Depends on:** Slice 2
 
-Picked for a build by the user on Dec 17, 2026.
-
-Approved mockup specification: [3.html](mockups/studio-genetic-optimization/3.html).
-
-Build the zero-scroll `.studio-preview[data-stage="optimize"]` cockpit in `apps/studio/src/studio-preview/` matching [3.html](mockups/studio-genetic-optimization/3.html): switch default strategy to `Genetic (GA)` with clean `Lattice (BFS)` coexistence, single-row Command Strip (`Cancel`, `Undo fit`, `Continue to Generate`, VCR deck, opt-in breakthrough chimes, Holdout verification phase indicator), `evolution-timeline.ts`, keyboard-accessible 2D Population Swarm (`RTP × Hit Rate` + Target crosshair + trails + roving `tabindex`), Generation Fitness Ribbon (`Best / Median / Spread` + 4 KPIs + accessible scrubber with breakthrough diamonds), Live Mutating Champion Genome Strip, Holdout-Verified Top Champions Leaderboard (with nominal 95% intervals), active `<StageInspector>` (`Tuning | Candidate` with composable gene checkboxes, Reel & Required-payout pickers, Protected values, `Quick / Standard / Deep / Custom` presets, real `fit-ranking.ts` presets + Advanced sliders), Blocked/Stale/Error/Cancelled/Best-reachable states, and `<= 640px` phone ergonomics (`>= 44px` touch targets and `PhonePanelsSheet`).
+Built the zero-scroll `.studio-preview[data-stage="optimize"]` Evolution Cockpit in `apps/studio/src/studio-preview/` (`evolution-timeline.ts`, `fit-view.tsx`, `fit.css`, `fit-session.ts`, `shell.tsx`, `shell.css`): switched Optimize default strategy to `Genetic (GA)` while preserving clean `Lattice (BFS)` coexistence; added the single-row Command Strip (single `role="status"`, VCR deck, opt-in `🔔` chimes off by default, `Cancel`, `Undo fit`, `Generate →`, and conditional Blocked/Stale/Error/Cancelled/Applied/Best-in-scope/Priority-diverged sub-rows); added outlier-resistant 2D Population Swarm (`RTP × Hit Rate` with Target crosshair, evolution trails, and roving `tabindex` keyboard navigation), Generation Fitness Ribbon (`Best / Median / Spread`, 4 KPIs, and accessible Lockstep Scrubber with breakthrough diamonds), balanced multi-layer Champion Genome Strip, Holdout-Verified Top Champions Leaderboard (with nominal 95% intervals), and active `<StageInspector>` (`Tuning | Candidate` with composable gene checkboxes, Reel & Required-payout pickers, Protected values, `Quick / Standard / Deep / Custom` presets, priority pills + colored Advanced sliders, and scrollable verified parameter diffs), plus `<= 640px` phone ergonomics (`>= 44px` touch targets, `PhonePanelsSheet`, and hidden idle launch bar while evolving). Verified zero vertical scroll at `1280×800` and `1440×900`, `studio-tour.spec.ts` (11/11), and Vitest fit/cockpit suites (39/39).
 
 Rules:
 
@@ -113,13 +109,11 @@ Rules:
 
 ### Slice 4: Studio Tour GA showcase and browser E2E verification
 
-- **Status:** in progress
+- **Status:** merged in #299
 - **Merge:** on green
 - **Depends on:** Slice 3, studio-tour/4
 
-Picked for a build by the user on Dec 17, 2026.
-
-Update `apps/studio/src/tour-v1/optimize-tour.ts` to showcase the live Rust Genetic Algorithm + Holdout Verification beat on `Orchard Free Spins` (Base Reel Counts + Paytable Awards + Free Spins Weights with pinned deterministic tour seed and ephemeral job cleanup), expose stable `data-tour` hooks for reuse by any future quick tour, and add Playwright E2E coverage across desktop (`1280×800`, `1440×900`) and phone (`320px`) viewports (including Lattice mode, Candidate Apply + Undo, and stage-switch non-regression).
+Updated `apps/studio/src/tour-v1/optimize-tour.ts` (and `stage-tours.test.tsx`) to showcase the live deterministic Rust Genetic Algorithm (`lines-optimizer-v2`, `Quick` preset, `Orchard Free Spins` with Paytable Awards + Base Reel Counts + Free Spins Weights) and Holdout Verification while preserving `ephemeral: true` isolation, `registerTourEphemeralJob` cancellation on tour exit, and automatic canonical draft reset before downstream Generate and Export steps; fixed Joyride's fixed-strategy floating shift boundary in `apps/studio/src/tour-v1/controller.tsx` so tooltips anchored to scrollable side-inspector targets stay clear of the spotlighted control; and added Playwright E2E coverage in `apps/studio/e2e/studio-genetic-optimization.spec.ts` and `apps/studio/e2e/studio-tour.spec.ts` across desktop (`1280×800`, `1440×900`) and phone (`320px`) viewports (zero-scroll verification, stable `data-tour` anchors, live GA + Holdout Verification, roving keyboard Swarm, Lattice BFS coexistence, Apply + Undo, `PhonePanelsSheet`, and stage-switch non-regression).
 
 Rules:
 

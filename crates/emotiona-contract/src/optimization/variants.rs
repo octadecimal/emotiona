@@ -351,12 +351,7 @@ pub(super) fn measure(
         payouts.insert(payout);
     }
     Some((
-        Metrics {
-            rounds: seeds.len() as u32,
-            hits,
-            total_units,
-            distinct_payouts: payouts.len(),
-        },
+        Metrics::basic(seeds.len() as u32, hits, total_units, payouts.len()),
         payouts,
     ))
 }

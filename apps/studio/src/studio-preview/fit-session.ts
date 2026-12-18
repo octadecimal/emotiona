@@ -128,8 +128,8 @@ function errorMessage(error: unknown) {
 }
 
 function createFitSession(draft: Draft) {
-  // Keep Lattice (`lines-optimizer-v1`) as the active UI default until Slice 3 ships.
-  const strategy = signal<FitStrategy>("lattice");
+  // Slice 3 switches default Optimize strategy to Genetic (GA) while retaining Lattice (BFS).
+  const strategy = signal<FitStrategy>("genetic");
   const scope = signal<FitScope>(defaultScope);
   const geneticScope = signal<GeneticScope>(
     defaultGeneticScope(draft.revision.get().value),
@@ -330,6 +330,7 @@ function createFitSession(draft: Draft) {
     },
     setScope(next: FitScope) {
       if (applying.get() || state.get().kind === "running") return;
+      strategy.set("lattice");
       reset("idle");
       scope.set(next);
     },

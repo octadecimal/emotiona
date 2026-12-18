@@ -1,0 +1,353 @@
+import { memo, useMemo } from "react";
+import type { LinesSymbol } from "../studio-preview/lines-draft";
+import { SymbolGlyph } from "../studio-preview/symbol-glyph";
+import type {
+  AmountTone,
+  CabinetGrid,
+  CabinetPayline,
+  OutcomeChip,
+} from "./choreography";
+
+export type PlaytestSpeed = 1 | 2 | 0;
+export type CabinetMode = "base" | "feature" | "cascade";
+
+export interface CabinetFrameState {
+  readonly mode: CabinetMode;
+  readonly grid: CabinetGrid;
+  readonly gridKey: number;
+  readonly winCells: ReadonlySet<string>;
+  readonly winLines: readonly CabinetPayline[];
+  readonly heldCells: ReadonlySet<string>;
+  readonly changedCells: ReadonlySet<string>;
+  readonly nearMissCols: readonly number[];
+  readonly dropping: boolean;
+  readonly isTrigger: boolean;
+  readonly hudBadge: string;
+  readonly hudBadgeTone: "mint" | "feature" | "cascade";
+  readonly hudText: string;
+  readonly hudMetaLabel: string;
+  readonly hudMetaValue: string;
+  readonly showSkipFeature: boolean;
+  readonly amountText: string;
+  readonly amountTone: AmountTone;
+  readonly outcomeSub: string;
+  readonly chips: readonly OutcomeChip[];
+  readonly canInspectLatest: boolean;
+}
+
+export interface AutoSpinStopRules {
+  readonly stopOnFeature: boolean;
+  readonly stopOnBig: boolean;
+  readonly stopOnZero: boolean;
+}
+
+export interface LiveMathCabinetProps {
+  readonly frame: CabinetFrameState;
+  readonly symbols: readonly LinesSymbol[];
+  readonly speed: PlaytestSpeed;
+  readonly spinDisabled: boolean;
+  readonly autoDisabled: boolean;
+  readonly spinning: boolean;
+  readonly autoRemaining: number;
+  readonly stopRules: AutoSpinStopRules;
+  readonly onSpin: () => void;
+  readonly onSkipFeature: () => void;
+  readonly onStartAuto: (count: number) => void;
+  readonly onStopAuto: () => void;
+  readonly onToggleStopRule: (key: keyof AutoSpinStopRules) => void;
+  readonly onInspectLatest?: (() => void) | undefined;
+}
+
+const autoPresets = [10, 25, 50] as const;
+
+function buildPaylinePath(line: CabinetPayline): string {
+  return line.points
+    .map(([col, row], idx) => {
+      const x = 50 + col * 100;
+      const y = 50 + row * 100;
+      return `${idx === 0 ? "M" : "L"}${x} ${y}`;
+    })
+    .join(" ");
+}
+
+const ReelGridStage = memo(function ReelGridStage({
+  grid,
+  gridKey,
+  symbolById,
+  winCells,
+  winLines,
+  heldCells,
+  changedCells,
+  nearMissCols,
+  dropping,
+  isTrigger,
+  speed,
+}: {
+  readonly grid: CabinetGrid;
+  readonly gridKey: number;
+  readonly symbolById: ReadonlyMap<string, LinesSymbol>;
+  readonly winCells: ReadonlySet<string>;
+  readonly winLines: readonly CabinetPayline[];
+  readonly heldCells: ReadonlySet<string>;
+  readonly changedCells: ReadonlySet<string>;
+  readonly nearMissCols: readonly number[];
+  readonly dropping: boolean;
+  readonly isTrigger: boolean;
+  readonly speed: PlaytestSpeed;
+}) {
+  const hasWin = winCells.size > 0;
+  const nearMissSet = useMemo(() => new Set(nearMissCols), [nearMissCols]);
+  const staggerMs = speed === 2 ? 18 : 42;
+
+  return (
+    <div className="pt-reel-stage">
+      <div
+        className="pt-reel-grid"
+        role="img"
+        aria-label="5 by 3 reel grid"
+        data-dropping={dropping ? "true" : "false"}
+      >
+        {[0, 1, 2, 3, 4].map((col) => {
+          const column = grid[col];
+          const isNearMiss = nearMissSet.has(col);
+          return (
+            <div
+              key={col}
+              className={`pt-reel-col${isNearMiss ? " is-near-miss" : ""}`}
+              data-near-miss={isNearMiss ? "true" : undefined}
+            >
+              {[0, 1, 2].map((row) => {
+                const symbolId = column?.[row] ?? null;
+                const symbol =
+                  symbolId !== null ? symbolById.get(symbolId) : undefined;
+                const cellKey = `${col},${row}`;
+                const isWin = winCells.has(cellKey);
+                const isHeld = heldCells.has(cellKey);
+                const isChanged = changedCells.has(cellKey);
+
+                let cls = "pt-cell";
+                if (dropping) cls += " is-dropping";
+                if (isWin) cls += isTrigger ? " is-trigger" : " is-win";
+                else if (isHeld) cls += " is-held";
+                else if (hasWin && !isHeld) cls += " is-dimmed";
+                if (isChanged) cls += " is-changed";
+
+                return (
+                  <div
+                    key={`${gridKey}-${col}-${row}`}
+                    className={cls}
+                    style={
+                      dropping
+                        ? { animationDelay: `${col * staggerMs}ms` }
+                        : undefined
+                    }
+                    data-cell={cellKey}
+                    data-symbol={symbolId ?? ""}
+                    data-held={isHeld ? "true" : undefined}
+                    data-changed={isChanged ? "true" : undefined}
+                  >
+                    {isHeld ? (
+                      <span className="pt-cell-tag held">HELD</span>
+                    ) : isChanged ? (
+                      <span className="pt-cell-tag new">DROP</span>
+                    ) : null}
+                    {symbol ? (
+                      <SymbolGlyph symbol={symbol} />
+                    ) : (
+                      <span className="pt-cell-empty" aria-hidden="true">
+                        ·
+                      </span>
+                    )}
+                    <span className="pt-cell-label">
+                      {symbol?.name ?? symbolId ?? "Empty"}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })}
+      </div>
+      <svg
+        className="pt-payline-svg"
+        viewBox="0 0 500 300"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        {winLines.map((line, index) => (
+          <path
+            key={`${gridKey}-${line.id}-${index}`}
+            d={buildPaylinePath(line)}
+            className="pt-payline-path"
+          />
+        ))}
+      </svg>
+    </div>
+  );
+});
+
+export const LiveMathCabinet = memo(function LiveMathCabinet({
+  frame,
+  symbols,
+  speed,
+  spinDisabled,
+  autoDisabled,
+  spinning,
+  autoRemaining,
+  stopRules,
+  onSpin,
+  onSkipFeature,
+  onStartAuto,
+  onStopAuto,
+  onToggleStopRule,
+  onInspectLatest,
+}: LiveMathCabinetProps) {
+  const symbolById = useMemo(
+    () => new Map(symbols.map((symbol) => [symbol.id, symbol])),
+    [symbols],
+  );
+
+  const cabinetClass =
+    frame.mode === "feature"
+      ? "pt-cabinet mode-feature"
+      : frame.mode === "cascade"
+        ? "pt-cabinet mode-cascade"
+        : "pt-cabinet";
+
+  const amountClass =
+    frame.amountTone === "feature"
+      ? "pt-outcome-amount is-feature"
+      : frame.amountTone === "big"
+        ? "pt-outcome-amount is-big"
+        : frame.amountTone === "hit"
+          ? "pt-outcome-amount is-hit"
+          : "pt-outcome-amount";
+
+  return (
+    <div className={cabinetClass} data-cabinet-mode={frame.mode}>
+      <div className="pt-cabinet-hud">
+        <div className="pt-hud-left">
+          <span className={`pt-hud-badge ${frame.hudBadgeTone}`}>
+            {frame.hudBadge}
+          </span>
+          <span>{frame.hudText}</span>
+        </div>
+        <div className="pt-hud-right">
+          <span>
+            {frame.hudMetaLabel} <strong>{frame.hudMetaValue}</strong>
+          </span>
+          {frame.showSkipFeature && (
+            <button
+              type="button"
+              className="pt-mini-icon-btn"
+              onClick={onSkipFeature}
+            >
+              Skip feature
+            </button>
+          )}
+        </div>
+      </div>
+
+      <ReelGridStage
+        grid={frame.grid}
+        gridKey={frame.gridKey}
+        symbolById={symbolById}
+        winCells={frame.winCells}
+        winLines={frame.winLines}
+        heldCells={frame.heldCells}
+        changedCells={frame.changedCells}
+        nearMissCols={frame.nearMissCols}
+        dropping={frame.dropping}
+        isTrigger={frame.isTrigger}
+        speed={speed}
+      />
+
+      <div className="pt-outcome-strip" aria-live="polite">
+        <div className="pt-outcome-payout">
+          <span className={amountClass}>{frame.amountText}</span>
+          <span className="pt-outcome-sub">{frame.outcomeSub}</span>
+        </div>
+        <div className="pt-outcome-chips">
+          {frame.chips.map((chip, index) => (
+            <span
+              key={`${chip.text}-${index}`}
+              className={`pt-win-chip${chip.tone === "win" ? "" : ` ${chip.tone}`}`}
+            >
+              {chip.text}
+            </span>
+          ))}
+          {frame.canInspectLatest && onInspectLatest && (
+            <button
+              type="button"
+              className="pt-inspect-link"
+              onClick={onInspectLatest}
+            >
+              Inspect events →
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="pt-controls-bar">
+        <button
+          type="button"
+          className="pt-spin-primary"
+          disabled={spinDisabled}
+          onClick={onSpin}
+        >
+          <span>{spinning ? "SNAP · 1×" : "SPIN · 1×"}</span>
+          <span className="pt-kbd">Space</span>
+        </button>
+        <div className="pt-auto-group">
+          {autoRemaining > 0 ? (
+            <button
+              type="button"
+              className="pt-auto-btn is-stop"
+              onClick={onStopAuto}
+            >
+              Stop ({autoRemaining})
+            </button>
+          ) : (
+            autoPresets.map((count) => (
+              <button
+                key={count}
+                type="button"
+                className="pt-auto-btn"
+                disabled={autoDisabled}
+                onClick={() => onStartAuto(count)}
+              >
+                Auto {count}
+              </button>
+            ))
+          )}
+        </div>
+        <div className="pt-stop-rules">
+          <label>
+            <input
+              type="checkbox"
+              checked={stopRules.stopOnFeature}
+              onChange={() => onToggleStopRule("stopOnFeature")}
+            />{" "}
+            Stop on Feature
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              checked={stopRules.stopOnBig}
+              onChange={() => onToggleStopRule("stopOnBig")}
+            />{" "}
+            Stop ≥ 5×
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              checked={stopRules.stopOnZero}
+              onChange={() => onToggleStopRule("stopOnZero")}
+            />{" "}
+            Stop at 0× balance
+          </label>
+        </div>
+      </div>
+    </div>
+  );
+});

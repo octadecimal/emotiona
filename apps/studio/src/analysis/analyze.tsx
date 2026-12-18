@@ -35,11 +35,13 @@ function SelectedAnalysis({
   owner,
   draft,
   empty,
+  onPlaytest,
 }: {
   run: SavedGenerationRun | null;
   owner: string;
   draft: EditorProps<LinesDraft>["draft"];
   empty: ReactNode;
+  onPlaytest?: (() => void) | undefined;
 }) {
   const revision = useStudioValue(draft.revision);
   const [compareState, setCompareState] =
@@ -129,6 +131,7 @@ function SelectedAnalysis({
         compareState={compareState}
         sweepState={sweepState}
         empty={run ? waiting : empty}
+        {...(onPlaytest ? { onPlaytest } : {})}
         experiments={{
           compare: (
             <CompareRuns
@@ -152,6 +155,7 @@ function SelectedAnalysis({
 export function Analyze({
   available,
   openStage,
+  openPlaytest,
   draft,
 }: EditorProps<LinesDraft>) {
   const selection = useGenerationSelection();
@@ -213,6 +217,11 @@ export function Analyze({
         run={run}
         draft={draft}
         empty={empty}
+        onPlaytest={
+          openPlaytest
+            ? () => openPlaytest({ fromStage: "analyze" })
+            : undefined
+        }
       />
       {run && available.includes("export") && (
         <div className="studio-preview-actions studio-preview-next">

@@ -274,6 +274,11 @@ impl<'a> CyclicLines<'a> {
         total.as_amount().ok_or(EnumerationError::AwardOverflow)
     }
 
+    pub(crate) fn raw_total_at(&self, definition: &Definition, stops: [u32; 5]) -> u128 {
+        let grid = cyclic_window(definition, stops).expect("internal stops are in bounds");
+        self.total_on_grid(&grid)
+    }
+
     fn total_on_grid(&self, grid: &Grid<'_>) -> u128 {
         self.lines
             .iter()

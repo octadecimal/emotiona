@@ -17,6 +17,9 @@ pub(crate) const IDLE_SECONDS: i64 = 43_200;
 pub(crate) const ABSOLUTE_SECONDS: i64 = 604_800;
 /// `last_seen_at` is written at most this often.
 const TOUCH_SECONDS: i64 = 60;
+/// Returning to an existing session after at least this much idle time records
+/// a new session event.
+const RESUME_GAP_SECONDS: i64 = 1_800;
 const TOKEN_BYTES: usize = 32;
 const TOKEN_CHARS: usize = 43;
 /// Longest username that is kept as a limiter key. Longer ones share a prefix key.
@@ -168,8 +171,19 @@ impl Auth {
     /// The account behind `token`, or `None` when the token is malformed,
     /// unknown, expired or belongs to a disabled account. Expired and disabled
     /// sessions are deleted. Blocking: call from `spawn_blocking`.
+    #[cfg(test)]
     pub(crate) fn authenticate(&self, token: &str) -> Result<Option<CurrentAccount>, AuthError> {
-        self.authenticate_with_activity(token, true)
+        self.authenticate_with_activity(token, true, None)
+    }
+
+    /// Like `authenticate`, and records a new session entry when `client`
+    /// resumes after an idle gap or from a different IP address.
+    pub(crate) fn authenticate_from(
+        &self,
+        token: &str,
+        client: &str,
+    ) -> Result<Option<CurrentAccount>, AuthError> {
+        self.authenticate_with_activity(token, true, Some(client))
     }
 
     /// Validates a session without counting a background poll as activity.
@@ -177,22 +191,23 @@ impl Auth {
         &self,
         token: &str,
     ) -> Result<Option<CurrentAccount>, AuthError> {
-        self.authenticate_with_activity(token, false)
+        self.authenticate_with_activity(token, false, None)
     }
 
     fn authenticate_with_activity(
         &self,
         token: &str,
         touch: bool,
+        client: Option<&str>,
     ) -> Result<Option<CurrentAccount>, AuthError> {
         let Some(hash) = token_hash(token) else {
             return Ok(None);
         };
         let now = self.clock.now_secs();
-        let db = self.db();
+        let mut db = self.db();
         let row = db
             .query_row(
-                "SELECT s.account_id, s.created_at, s.last_seen_at, a.username, a.role, a.disabled \
+                "SELECT s.account_id, s.created_at, s.last_seen_at, s.client, a.username, a.role, a.disabled \
                  FROM sessions s JOIN accounts a ON a.id = s.account_id \
                  WHERE s.token_hash = ?1",
                 params![&hash[..]],
@@ -203,12 +218,15 @@ impl Auth {
                         row.get::<_, i64>(2)?,
                         row.get::<_, String>(3)?,
                         row.get::<_, String>(4)?,
-                        row.get::<_, i64>(5)?,
+                        row.get::<_, String>(5)?,
+                        row.get::<_, i64>(6)?,
                     ))
                 },
             )
             .optional()?;
-        let Some((account_id, created_at, last_seen_at, username, role, disabled)) = row else {
+        let Some((account_id, created_at, last_seen_at, session_client, username, role, disabled)) =
+            row
+        else {
             return Ok(None);
         };
         let ended = disabled != 0 || session_expired(now, created_at, last_seen_at);
@@ -219,11 +237,37 @@ impl Auth {
             )?;
             return Ok(None);
         }
-        if touch && now.saturating_sub(last_seen_at) >= TOUCH_SECONDS {
-            db.execute(
-                "UPDATE sessions SET last_seen_at = ?1 WHERE token_hash = ?2",
-                params![now, &hash[..]],
-            )?;
+        if touch {
+            let idle_resumed =
+                client.is_some() && now.saturating_sub(last_seen_at) >= RESUME_GAP_SECONDS;
+            let ip_changed = client
+                .is_some_and(|current| !session_client.is_empty() && session_client != current);
+            if let Some(current_client) = client.filter(|_| idle_resumed || ip_changed) {
+                let transaction = Transaction::new(&mut db, TransactionBehavior::Immediate)?;
+                transaction.execute(
+                    "UPDATE sessions SET last_seen_at = ?1, client = ?2 WHERE token_hash = ?3",
+                    params![now, current_client, &hash[..]],
+                )?;
+                record_session_event(&transaction, account_id, now, current_client)?;
+                transaction.commit()?;
+            } else if now.saturating_sub(last_seen_at) >= TOUCH_SECONDS {
+                if let Some(current_client) = client.filter(|_| session_client.is_empty()) {
+                    db.execute(
+                        "UPDATE sessions SET last_seen_at = ?1, client = ?2 WHERE token_hash = ?3",
+                        params![now, current_client, &hash[..]],
+                    )?;
+                } else {
+                    db.execute(
+                        "UPDATE sessions SET last_seen_at = ?1 WHERE token_hash = ?2",
+                        params![now, &hash[..]],
+                    )?;
+                }
+            } else if let Some(current_client) = client.filter(|_| session_client.is_empty()) {
+                db.execute(
+                    "UPDATE sessions SET client = ?1 WHERE token_hash = ?2",
+                    params![current_client, &hash[..]],
+                )?;
+            }
         }
         Ok(Some(CurrentAccount {
             account_id,
@@ -490,30 +534,42 @@ impl Auth {
             ],
         )?;
         let inserted = transaction.execute(
-            "INSERT INTO sessions (token_hash, account_id, created_at, last_seen_at) \
-             SELECT ?1, id, ?3, ?3 FROM accounts \
+            "INSERT INTO sessions (token_hash, account_id, created_at, last_seen_at, client) \
+             SELECT ?1, id, ?3, ?3, ?5 FROM accounts \
              WHERE id = ?2 AND disabled = 0 AND credential_version = ?4",
-            params![&hash[..], account_id, now, credential_version],
+            params![&hash[..], account_id, now, credential_version, client],
         )?;
         if inserted > 0 {
-            transaction.execute(
-                "INSERT INTO account_logins (account_id, logged_in_at, client) \
-                 VALUES (?1, ?2, ?3)",
-                params![account_id, now, client],
-            )?;
-            transaction.execute(
-                "DELETE FROM account_logins \
-                 WHERE account_id = ?1 \
-                   AND id NOT IN ( \
-                     SELECT id FROM account_logins \
-                     WHERE account_id = ?1 \
-                     ORDER BY logged_in_at DESC, id DESC \
-                     LIMIT 10 \
-                   )",
-                params![account_id],
-            )?;
+            record_session_event(&transaction, account_id, now, client)?;
         }
         transaction.commit()?;
         Ok((inserted > 0).then_some(token))
     }
+}
+
+/// Records a session event (login, resumed visit, or IP change) in
+/// `account_logins` and keeps only the last 10 entries per account.
+fn record_session_event(
+    transaction: &Transaction<'_>,
+    account_id: i64,
+    now: i64,
+    client: &str,
+) -> rusqlite::Result<()> {
+    transaction.execute(
+        "INSERT INTO account_logins (account_id, logged_in_at, client) \
+         VALUES (?1, ?2, ?3)",
+        params![account_id, now, client],
+    )?;
+    transaction.execute(
+        "DELETE FROM account_logins \
+         WHERE account_id = ?1 \
+           AND id NOT IN ( \
+             SELECT id FROM account_logins \
+             WHERE account_id = ?1 \
+             ORDER BY logged_in_at DESC, id DESC \
+             LIMIT 10 \
+           )",
+        params![account_id],
+    )?;
+    Ok(())
 }

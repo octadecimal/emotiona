@@ -1,8 +1,8 @@
 # Feature showcase on Welcome and Sign-in
 
-**Status:** active
+**Status:** complete
 
-Proposed and approved on Dec 17, 2026 to extend Emotiona Studio's static Welcome screen `WelcomeReels` hero into a shared, interactive 5-slide Feature Showcase rendered inside the twilight `<Landscape animated />` frame on both the signed-in Welcome screen and the signed-out Sign-in screen, with seamless slide and timer handoff after login. Revised after adversarial review. All 3 slices are approved for build and merge on green with strict adherence to the approved mockups.
+Proposed and approved on Dec 17, 2026 to extend Emotiona Studio's static Welcome screen `WelcomeReels` hero into a shared, interactive 5-slide Feature Showcase rendered inside the twilight `<Landscape animated />` frame on both the signed-in Welcome screen and the signed-out Sign-in screen, with seamless slide and timer handoff after login. Revised after adversarial review. All 3 slices merged (`#288`, `#291`, `#294`).
 
 [Planning index](../plans.md) · [Studio landscape](studio-landscape.md) · [Hosting and deployment](hosting.md) · [Studio 1.x interactive guided tour](studio-tour.md)
 
@@ -132,28 +132,16 @@ Rules:
 
 ### Slice 3: Sign-in Feature Showcase, bundle isolation, and seamless Sign-in to Welcome handoff
 
-- **Status:** proposed
+- **Status:** merged in #294
 - **Merge:** on green
 - **Depends on:** Slice 2
 
-Mockup: [Sign-in Feature Showcase and recovery layout (desktop and phone)](mockups/feature-showcase/3.html)
+Integrated `FeatureShowcaseHero` (`surface="sign-in"`, omitting `Tour this stage →`) with the frosted `.sign-in-panel` inside `.sign-in.sign-in-showcase` in `apps/studio/src/auth/sign-in.tsx` and `apps/studio/src/styles.css` when `!onRecovery` (matching `3.html` across `1440px`, `1280px`, `900px`, `390px`, and `320px` with single-line `"Emotiona Studio"` heading, form-first phone stacking, and unchanged `.name-field` geometry), kept `onRecovery` on the plain centered `.sign-in-card` unchanged, wired `saveShowcaseHandoff` immediately before `window.location.replace(dest)` on explicit Welcome logins only, and added unit and E2E coverage in `sign-in.test.tsx` and `auth.spec.ts` including automated `.vite/manifest.json` `sign-in.html` import-closure verification and end-to-end Sign-in to Welcome handoff checks.
 
-**Outcome** Upgrade the signed-out Sign-in screen into a unified twilight `<Landscape animated />` hero frame pairing the frosted `.sign-in-panel` with `FeatureShowcaseHero` (`surface="sign-in"`, no `Tour this stage →`), keep `onRecovery` on the plain centered recovery card unchanged, wire seamless Sign-in to Welcome `sessionStorage` handoff, enforce `"Hide the code too"` manifest closure in automated tests, and match `3.html` across `1440px`, `1280px`, `900px`, `390px`, and `320px`.
+Rules:
 
-**Changes for members** Visitors arriving at `/sign-in` immediately see Emotiona Studio's five-stage interactive Feature Showcase next to the sign-in form (or directly below the sign-in form on phones so returning members sign in without scrolling). Typing credentials never freezes the showcase. Immediately after signing in, the active slide and progress timer carry straight onto the Welcome screen without resetting or restarting the carousel. Expired-session in-tab recovery (`onRecovery`) remains a clean, distraction-free centered card.
-
-The slice covers:
-
-- **Sign-in hero & recovery branching** in [sign-in.tsx](../../apps/studio/src/auth/sign-in.tsx) and [styles.css](../../apps/studio/src/styles.css):
-  - When `!onRecovery`, render `<main className="sign-in sign-in-showcase">` containing `<FeatureShowcaseHero surface="sign-in" snapshotRef={showcaseSnapshotRef}>` with `.sign-in-panel` in the left slot, preserving `<h1><span className="sign-in-heading-lead">Sign in to</span> <span className="inline-block max-w-full">Emotiona Studio</span></h1>` (single-line `"Emotiona Studio"` at `320px` and `1440px`), lead text `"Emotiona Studio is private. Use the account you were given."`, existing `.name-field` input rules (`16px` font, `min-height: 44px`, native focus ring, `[aria-invalid="true"]` border, no invented placeholders), notice banner (`expired` / `signed-out`), error alerts (`invalid` / `limited` / `failed` / `unreachable` / `cookies`), submitting state (`"Signing in…"`), and focus behavior.
-  - When `onRecovery` is set, keep the existing plain centered `<main className="sign-in"><section className="sign-in-card">...</section></main>` and its existing `styles.css` styling unchanged (no `<Landscape />`, no `FeatureShowcaseHero`).
-  - Immediately before `window.location.replace(dest)` on **explicit login submit** (only when `!onRecovery` and `isWelcomeHandoffDestination(dest)`, skipping the mount-time already-signed-in auto-redirect), call `saveShowcaseHandoff(showcaseSnapshotRef.current?.())`.
-- **Automated bundle-isolation & E2E verification** in [sign-in.test.tsx](../../apps/studio/src/auth/sign-in.test.tsx) and [auth.spec.ts](../../apps/studio/e2e/auth.spec.ts):
-  - Unit tests verifying showcase renders when `!onRecovery`, auto-cycles even while `h1` or `Username` is focused, omits `Tour this stage →`, hides showcase when `onRecovery` is set, and writes `emotiona:showcase:handoff` on explicit Welcome login only (not on deep links or already-signed-in redirects).
-  - Extend `auth.spec.ts` release-server test to walk `.vite/manifest.json`'s `sign-in.html` import closure and assert zero Studio workspace/tour/math/API chunks appear in the public set.
-  - Extend `auth.spec.ts` to verify Sign-in layout at `320px`, `390px`, `1280px`, and `1440px` (single-line `"Emotiona Studio"` heading, form above showcase on phones, `scrollHeight <= clientHeight` on all 5 cards, zero horizontal overflow), deep-link login does not replay a stale handoff on Welcome later, and end-to-end Sign-in -> Welcome handoff (using Playwright clock or inspecting the saved snapshot to assert Welcome opens on the exact saved slide and elapsed progress bar offset with `emotiona:showcase:handoff` already cleared from `sessionStorage`).
-
-**Verify** Run `corepack pnpm check`, `corepack pnpm exec nx run studio:e2e -- auth.spec.ts`, `corepack pnpm exec nx run studio:e2e -- studio-welcome.spec.ts`, `corepack pnpm exec nx run studio:e2e -- studio-tour.spec.ts`, and `cargo test -p emotiona-api site::tests`. Start a local worktree preview exposed over Tailscale and include side-by-side captures comparing live Sign-in against `docs/plans/mockups/feature-showcase/3.html` at `1440px`, `1280px`, `900px`, `390px`, and `320px` (Default, Expired notice, Error alert, Recovery plain card, Paused, and Reduced motion) plus a verified Sign-in -> Welcome handoff walkthrough before requesting owner approval.
+- Keep `onRecovery` rendering the plain centered `.sign-in-card` with no `<Landscape />` or `FeatureShowcaseHero`, and save `emotiona:showcase:handoff` only on explicit login submit when `isWelcomeHandoffDestination(dest)` is true (never on deep links or mount-time redirects).
+- Keep the `.vite/manifest.json` `sign-in.html` import-closure assertion in `apps/studio/e2e/auth.spec.ts` guarding against Studio workspace, tour, math, export, games, or accounts leakage into the public sign-in bundle.
 
 ## Considered and set aside
 

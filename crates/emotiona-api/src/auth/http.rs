@@ -99,7 +99,8 @@ pub(crate) async fn guard(
         {
             // A request with no cookie cannot be signed in, so skip the database.
             if let (_, Some(token)) = cookie_token(request.headers()) {
-                match lookup(auth, token, true).await {
+                let client = client_address(&request);
+                match lookup(auth, token, client, true).await {
                     Ok(Some(current)) => {
                         request.extensions_mut().insert(current);
                     }
@@ -141,8 +142,9 @@ pub(crate) async fn guard(
     }
 
     let (sent, token) = cookie_token(request.headers());
+    let client = client_address(&request);
     let current = match token {
-        Some(token) => match lookup(auth, token, !is_changelog).await {
+        Some(token) => match lookup(auth, token, client, !is_changelog).await {
             Ok(current) => current,
             Err(()) => return rejection(ApiError::internal()),
         },
@@ -172,10 +174,15 @@ fn is_admin_path(path: &str) -> bool {
 
 /// The account behind `token`, off the async runtime. `Err` means the store
 /// failed, which is logged.
-async fn lookup(auth: Auth, token: String, touch: bool) -> Result<Option<CurrentAccount>, ()> {
+async fn lookup(
+    auth: Auth,
+    token: String,
+    client: String,
+    touch: bool,
+) -> Result<Option<CurrentAccount>, ()> {
     match tokio::task::spawn_blocking(move || {
         if touch {
-            auth.authenticate(&token)
+            auth.authenticate_from(&token, &client)
         } else {
             auth.authenticate_passive(&token)
         }

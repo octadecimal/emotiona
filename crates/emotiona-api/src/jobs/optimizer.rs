@@ -227,6 +227,12 @@ pub(super) fn prepare_v2(
     let seed_count = search.total_steps();
     let snapshot_hash = source.math_hash().to_owned();
     let eligible_edits = search.space().eligible_edits();
+    let archive_limit = search.archive_limit();
+    let report_ranked_limit = if search.holdout_steps() > 0 && settings.max_seconds.is_none() {
+        settings.config.holdout_top_k as usize + 1
+    } else {
+        archive_limit + 1
+    };
     let gen_count = (search.total_generations() + 1) as usize;
     let pop = settings.config.population_size as usize;
     let strip_arr_count = settings.strip_arrangements.len();
@@ -241,20 +247,24 @@ pub(super) fn prepare_v2(
     if bytes.len() > MAX_INPUT {
         return Err(Error::Limit("input_bytes"));
     }
-    // Reserve bounded space for input + compact GeneticCheckpoint + terminal GeneticReport,
-    // staying comfortably below the 16 MiB ephemeral storage cap.
-    let edit_budget = 96 * eligible_edits.max(1) + strip_arr_count * 2048;
+    // Bound input + GeneticCheckpoint + terminal GeneticReport within ephemeral (7 MiB)
+    // and durable (12 MiB) reservation limits, rejecting oversized configurations up front.
+    let edit_budget = 112 * eligible_edits.max(1) + strip_arr_count * 2048;
     let gen_bytes = 768 + edit_budget + pop * 280;
     let eval_cache_bytes = gen_count * pop * 220;
-    let archive_bytes = 128 * (1024 + edit_budget);
+    let archive_bytes = archive_limit * (1024 + edit_budget);
+    let report_ranked_bytes = report_ranked_limit * (1024 + edit_budget);
     let checkpoint_est = gen_count * gen_bytes + eval_cache_bytes + archive_bytes + 64 * 1024;
-    let report_est = gen_count * gen_bytes + archive_bytes + 64 * 1024;
+    let report_est = gen_count * gen_bytes + report_ranked_bytes + 64 * 1024;
     let max_reservation = if ephemeral {
         7 * 1024 * 1024
     } else {
         12 * 1024 * 1024
     };
-    let reservation = (bytes.len() + checkpoint_est + report_est).min(max_reservation);
+    let reservation = bytes.len() + checkpoint_est + report_est;
+    if reservation > max_reservation {
+        return Err(Error::Limit("storage_bytes"));
+    }
     Ok(Prepared {
         driver: OPTIMIZER_V2_DRIVER,
         snapshot_hash,

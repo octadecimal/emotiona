@@ -93,11 +93,16 @@ function metrics(value: unknown, rounds: number, cap: bigint) {
   const totalUnits = units(wire.totalUnits);
   if (wire.rounds !== rounds || BigInt(totalUnits) > cap * BigInt(rounds))
     return invalid();
+  const eligibleRounds =
+    wire.eligibleRounds === undefined
+      ? rounds
+      : integer(wire.eligibleRounds, 0, rounds);
+  const minDistinct = eligibleRounds === 0 ? 0 : 1;
   return {
     rounds,
     totalUnits,
-    hits: integer(wire.hits, 0, rounds),
-    distinctPayouts: integer(wire.distinctPayouts, 1, rounds),
+    hits: integer(wire.hits, 0, eligibleRounds),
+    distinctPayouts: integer(wire.distinctPayouts, minDistinct, eligibleRounds),
   };
 }
 

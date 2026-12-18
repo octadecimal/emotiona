@@ -5,12 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolveLines } from "../round-contract/resolution";
 import { createStudioDraft } from "./draft";
 import { fitIdentity } from "./fit-candidate";
+import { fitPresets } from "./fit-ranking";
 import { fitSession } from "./fit-session";
-import { fitSettings } from "./fit-settings";
+import { fitSettings, geneticPresets } from "./fit-settings";
 import { FitView } from "./fit-view";
 import { decodeLinesDraft, linesAuthoringJson } from "./lines-draft";
 import type { LinesDraft } from "./lines-draft";
 import { orchardLines } from "./lines-starter";
+import { orchardFreeSpins } from "./orchard-free-spins";
 import type { StudioRegistry, StudioSource } from "./registry";
 import { StudioShell } from "./shell";
 import { phoneMediaQuery } from "./sticky-chrome";
@@ -42,12 +44,12 @@ function setPhoneViewport(phone: boolean) {
 }
 
 const source: StudioSource = {
-  id: "midnight-valley",
-  label: "Midnight Valley",
-  name: "Midnight Valley",
-  description: "Starter 5x3 lines draft",
+  id: "orchard-free-spins",
+  label: "Orchard Free Spins",
+  name: "Orchard Free Spins",
+  description: "5x3 lines draft with Free Spins",
   kind: "quick",
-  input: () => orchardLines,
+  input: () => orchardFreeSpins,
 };
 
 function makeRegistry(): StudioRegistry<LinesDraft> {
@@ -84,7 +86,7 @@ function renderOptimize(initialDraft: LinesDraft = orchardLines) {
   return { ...result, draft, openStage };
 }
 
-async function seedReport(
+async function seedLatticeReport(
   draft: ReturnType<typeof createStudioDraft<LinesDraft>>,
 ) {
   const original = draft.revision.get().value;
@@ -209,9 +211,263 @@ async function seedReport(
   return { candidateA, candidateB };
 }
 
-describe("FitView (Slice 8 Optimize visual fidelity)", () => {
+async function seedGeneticReport(
+  draft: ReturnType<typeof createStudioDraft<LinesDraft>>,
+) {
+  const original = draft.revision.get().value;
+  const identity = await fitIdentity(original);
+  const expectedNext = decodeLinesDraft({
+    ...original,
+    awards: original.awards.map((award) =>
+      award.symbolId === "cherry" && award.count === 3
+        ? { ...award, multiplier: "0.7" }
+        : award,
+    ),
+    featureWeights: original.featureWeights?.map(([id, w]) =>
+      id === "bell" ? ([id, 34] as const) : ([id, w] as const),
+    ),
+  });
+  const candidateHash = (await resolveLines(linesAuthoringJson(expectedNext)))
+    .mathHash;
+  const editsA = {
+    awards: [{ symbolId: "cherry", count: 3, amount: "700000" }],
+    counts: [],
+    baseWeights: [],
+    featureWeights: [{ symbolId: "bell", weight: 34 }],
+    stripArrangements: [],
+  };
+  const trainBase = {
+    rounds: 256,
+    totalUnits: "235000000",
+    hits: 80,
+    distinctPayouts: 12,
+  };
+  const trainBest = {
+    rounds: 256,
+    totalUnits: "245200000",
+    hits: 89,
+    distinctPayouts: 16,
+  };
+  const holdoutBase = {
+    rounds: 8192,
+    totalUnits: "7520000000",
+    hits: 2556,
+    distinctPayouts: 16,
+  };
+  const holdoutBest = {
+    rounds: 8192,
+    totalUnits: "7848000000",
+    hits: 2850,
+    distinctPayouts: 18,
+  };
+  const holdoutConfidence = {
+    rtpLowPpm: 939_000,
+    rtpHighPpm: 977_000,
+    rtpSePpm: 9_600,
+    hitLowPpm: 341_000,
+    hitHighPpm: 355_000,
+  };
+
+  const gen0 = {
+    generation: 0,
+    bestSnapshotHash: identity.mathHash,
+    bestLoss: { numerator: "4", denominator: "10" },
+    bestLossPpm: 400_000,
+    medianLossPpm: 400_000,
+    p25LossPpm: 400_000,
+    p75LossPpm: 400_000,
+    worstLossPpm: 400_000,
+    bestMetrics: trainBase,
+    bestEdits: {
+      awards: [],
+      counts: [],
+      baseWeights: [],
+      featureWeights: [],
+      stripArrangements: [],
+    },
+    isBreakthrough: false,
+    population: [
+      {
+        snapshotHash: identity.mathHash,
+        rtpPpm: 918_000,
+        hitPpm: 312_000,
+        lossPpm: 400_000,
+        editCount: 0,
+        distinctPayouts: 12,
+        origin: "baseline",
+      },
+    ],
+    rejectedCount: 0,
+    rejections: {},
+    uniqueEvaluated: 1,
+    totalEvaluated: 1,
+  };
+
+  const gen1 = {
+    generation: 1,
+    bestSnapshotHash: candidateHash,
+    bestLoss: { numerator: "41", denominator: "1000" },
+    bestLossPpm: 41_000,
+    medianLossPpm: 160_000,
+    p25LossPpm: 90_000,
+    p75LossPpm: 220_000,
+    worstLossPpm: 310_000,
+    bestMetrics: trainBest,
+    bestEdits: editsA,
+    isBreakthrough: true,
+    population: [
+      {
+        snapshotHash: candidateHash,
+        rtpPpm: 958_000,
+        hitPpm: 348_000,
+        lossPpm: 41_000,
+        editCount: 2,
+        distinctPayouts: 16,
+        origin: "elite",
+        parentRtpPpm: 918_000,
+        parentHitPpm: 312_000,
+      },
+      {
+        snapshotHash: identity.mathHash,
+        rtpPpm: 932_000,
+        hitPpm: 325_000,
+        lossPpm: 185_000,
+        editCount: 1,
+        distinctPayouts: 14,
+        origin: "crossover",
+        parentRtpPpm: 918_000,
+        parentHitPpm: 312_000,
+      },
+      {
+        snapshotHash: identity.mathHash,
+        rtpPpm: 926_000,
+        hitPpm: 319_000,
+        lossPpm: 240_000,
+        editCount: 2,
+        distinctPayouts: 13,
+        origin: "mutation",
+        parentRtpPpm: 918_000,
+        parentHitPpm: 312_000,
+      },
+    ],
+    rejectedCount: 1,
+    rejections: { "award-order": 1 },
+    uniqueEvaluated: 14,
+    totalEvaluated: 17,
+  };
+
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((path: string, init?: RequestInit) => {
+      if (path === "/api/generation/jobs") {
+        const body =
+          typeof init?.body === "string"
+            ? (JSON.parse(init.body) as { id?: string })
+            : {};
+        return Promise.resolve(
+          Response.json({
+            id: body.id ?? "ga-job",
+            snapshotHash: identity.mathHash,
+            seedCount: 3,
+            cursor: 0,
+            state: "queued",
+            failure: null,
+          }),
+        );
+      }
+      if (path.includes("/progress")) {
+        const jobId = path.split("/")[4] ?? "ga-job";
+        return Promise.resolve(
+          Response.json({
+            version: 2,
+            driver: "lines-optimizer-v2",
+            id: jobId,
+            state: "succeeded",
+            failure: null,
+            phase: "complete",
+            snapshotHash: identity.mathHash,
+            targetHash: identity.targetHash,
+            cursor: 3,
+            seedCount: 3,
+            since: 0,
+            method: "sampled",
+            trainingRounds: 256,
+            holdoutRounds: 8192,
+            totalGenerations: 1,
+            generationsCompleted: 1,
+            holdoutSteps: 1,
+            populationSize: 16,
+            totalEvaluated: 17,
+            uniqueEvaluated: 14,
+            evalsPerSecond: 215,
+            baselineTrainingMetrics: trainBase,
+            rejections: { "award-order": 1 },
+            generations: [gen0, gen1],
+          }),
+        );
+      }
+      if (path.endsWith("/result")) {
+        return Promise.resolve(
+          Response.json({
+            version: 2,
+            driver: "lines-optimizer-v2",
+            snapshotHash: identity.mathHash,
+            targetHash: identity.targetHash,
+            method: "sampled",
+            trainingRounds: 256,
+            holdoutRounds: 8192,
+            totalGenerations: 1,
+            generationsCompleted: 1,
+            populationSize: 16,
+            eligibleEdits: 54,
+            priority: fitPresets.rtp.weights,
+            totalEvaluated: 17,
+            uniqueEvaluated: 14,
+            holdoutVerified: true,
+            stopReason: "iteration-limit",
+            baselineMetrics: holdoutBase,
+            baselineTrainingMetrics: trainBase,
+            baselineHoldoutConfidence: holdoutConfidence,
+            ranked: [
+              {
+                snapshotHash: candidateHash,
+                genome: {
+                  awards: [],
+                  reelCounts: [],
+                  baseWeights: [],
+                  featureWeights: [],
+                  stripArrangements: [],
+                },
+                edits: editsA,
+                editCount: 2,
+                firstGeneration: 1,
+                origin: "elite",
+                trainingMetrics: trainBest,
+                holdoutMetrics: holdoutBest,
+                holdoutConfidence,
+                trainingLoss: { numerator: "41", denominator: "1000" },
+                holdoutLoss: { numerator: "41", denominator: "1000" },
+              },
+            ],
+            rejections: { "award-order": 1 },
+            generations: [gen0, gen1],
+          }),
+        );
+      }
+      return Promise.reject(new Error(`Unexpected fetch path: ${path}`));
+    }),
+  );
+
+  const session = fitSession(draft);
+  session.setGeneticConfig(geneticPresets.quick);
+  await session.start("test", { sampleSeed: Array<number>(32).fill(5) });
+  return { expectedNext, candidateHash };
+}
+
+describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
   beforeEach(() => {
     vi.stubGlobal("crypto", webcrypto);
+    window.localStorage.clear();
     setPhoneViewport(false);
   });
 
@@ -222,10 +478,10 @@ describe("FitView (Slice 8 Optimize visual fidelity)", () => {
     }
   });
 
-  it("mounts tuning controls, colored priority sliders, and Protected values in the single right rail", async () => {
+  it("mounts the Genetic Evolution Cockpit by default with single status region, chimes off, mutual-exclusion scope, colored sliders, and Protected values", async () => {
     const user = userEvent.setup();
     const lockedDraft = decodeLinesDraft({
-      ...orchardLines,
+      ...orchardFreeSpins,
       paytable: {
         increment: "0.1",
         rules: [
@@ -234,8 +490,8 @@ describe("FitView (Slice 8 Optimize visual fidelity)", () => {
             symbolId: "diamond",
             count: 4,
             policy: "Bounded",
-            min: "4",
-            max: "8",
+            min: "2",
+            max: "5",
           },
         ],
       },
@@ -244,24 +500,59 @@ describe("FitView (Slice 8 Optimize visual fidelity)", () => {
 
     renderOptimize(lockedDraft);
 
-    const rail = screen.getByRole("complementary", { name: "Search settings" });
-    expect(rail).toBeInTheDocument();
-    expect(screen.getByText("Fallback inspector")).not.toBeVisible();
+    // Exactly one role="status" inside the cockpit
+    const cockpit = document.querySelector('[data-tour="optimize-card"]');
+    expect(cockpit).not.toBeNull();
+    expect(cockpit?.querySelectorAll('[role="status"]').length).toBe(1);
 
-    // Protected values appear in the right rail
-    expect(within(rail).getByText("◆ Protected values")).toBeInTheDocument();
+    // Chime toggle defaults to off (opt-in)
+    const chimeBtn = screen.getByRole("button", { name: "Toggle chimes" });
+    expect(chimeBtn).toHaveAttribute("aria-pressed", "false");
+    await user.click(chimeBtn);
+    expect(chimeBtn).toHaveAttribute("aria-pressed", "true");
+
+    // Right rail mounts Optimize tuning with GA selected by default
+    const rail = screen.getByRole("complementary", { name: "Optimize tuning" });
+    expect(rail).toBeInTheDocument();
     expect(
-      within(rail).getByText("Seven · 5 matches locked at 100×"),
+      within(rail).getByRole("button", { name: "Genetic (GA)" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      within(rail).getByRole("button", { name: "Lattice (BFS)" }),
+    ).toHaveAttribute("aria-pressed", "false");
+
+    // Mutual exclusion: enabling Reel arrangement unchecks Base reel counts
+    const reelCountsBox = within(rail).getByRole("checkbox", {
+      name: /Base reel counts/u,
+    });
+    const arrBox = within(rail).getByRole("checkbox", {
+      name: /Reel arrangement/u,
+    });
+    expect(reelCountsBox).toBeChecked();
+    expect(arrBox).not.toBeChecked();
+    await user.click(arrBox);
+    expect(arrBox).toBeChecked();
+    expect(reelCountsBox).not.toBeChecked();
+
+    // Protected values disclosure contains locked/bounded rules + scatter exemption
+    await user.click(within(rail).getByText(/Protected values/u));
+    expect(
+      within(rail).getByText(
+        /Star \(FS scatter\) exempt from cross-tier order/u,
+      ),
     ).toBeInTheDocument();
     expect(
-      within(rail).getByText("Diamond · 4 matches bounded to 4–8×"),
+      within(rail).getByText(/Seven · 5 matches locked/u),
+    ).toBeInTheDocument();
+    expect(
+      within(rail).getByText(/Diamond · 4 matches bounded to 2–5×/u),
     ).toBeInTheDocument();
     expect(
       within(rail).getByText("Reel 1 · 1 locked stop"),
     ).toBeInTheDocument();
 
-    // Basic | Advanced switch lives in the right rail with per-objective slider colors
-    await user.click(within(rail).getByRole("button", { name: "Advanced" }));
+    // Advanced priority sliders preserve per-objective accent colors
+    await user.click(within(rail).getByText(/Advanced weights/u));
     const expectedColors = [
       ["RTP accuracy", "rgb(104, 229, 202)"],
       ["Hit rate accuracy", "rgb(119, 197, 250)"],
@@ -274,86 +565,128 @@ describe("FitView (Slice 8 Optimize visual fidelity)", () => {
     }
   });
 
-  it("renders multi-candidate aspect-preserving convergence chart, clickable candidate rows, and white-to-teal diffs in the rail", async () => {
+  it("renders Holdout-Verified GA champions, keyboard roving tabindex on Swarm dots, scrubber, Genome Strip, and Apply + Undo", async () => {
+    const user = userEvent.setup();
+    const { draft } = renderOptimize(decodeLinesDraft(orchardFreeSpins));
+    const { expectedNext } = await seedGeneticReport(draft);
+
+    // Jump to end to inspect Gen 1 swarm dots & genome
+    const endBtn = await screen.findByRole("button", { name: "Jump to end" });
+    await user.click(endBtn);
+
+    // Swarm dots use roving tabindex with ArrowRight / End / Home navigation
+    const swarm = screen.getByRole("region", { name: "Population swarm" });
+    const dots = within(swarm).getAllByRole("button");
+    expect(dots.length).toBe(3);
+    expect(dots[0]).toHaveAttribute("tabindex", "0");
+    expect(dots[1]).toHaveAttribute("tabindex", "-1");
+    dots[0]?.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(dots[1]).toHaveAttribute("tabindex", "0");
+    expect(dots[0]).toHaveAttribute("tabindex", "-1");
+    await user.keyboard("{End}");
+    expect(dots[2]).toHaveAttribute("tabindex", "0");
+    await user.keyboard("{Home}");
+    expect(dots[0]).toHaveAttribute("tabindex", "0");
+
+    // Lockstep scrubber exists with accessible label
+    const scrubber = screen.getByRole("slider", { name: "Scrub generation" });
+    expect(scrubber).toBeInTheDocument();
+
+    // Holdout-verified leaderboard row opens Candidate A inspector with verified diffs
+    const leaderboard = screen.getByRole("region", { name: "Top champions" });
+    const champRow = within(leaderboard).getByRole("button", {
+      name: /Champ A/u,
+    });
+    await user.click(champRow);
+
+    const rail = screen.getByRole("complementary", { name: "Candidate A" });
+    expect(
+      within(rail).getByText(/Champion A · Holdout verified/u),
+    ).toBeInTheDocument();
+    expect(within(rail).getByText(/Cherry 3×/u)).toBeInTheDocument();
+    expect(within(rail).getByText(/FS Bell/u)).toBeInTheDocument();
+
+    // Apply Champion A and verify Undo fit reverts cleanly
+    const applyBtn = within(rail).getByRole("button", {
+      name: "Apply Champion A",
+    });
+    expect(applyBtn).not.toBeDisabled();
+    await user.click(applyBtn);
+
+    expect(draft.revision.get().value.awards).toEqual(expectedNext.awards);
+    expect(draft.revision.get().value.featureWeights).toEqual(
+      expectedNext.featureWeights,
+    );
+
+    const undoBtn = await screen.findByRole("button", { name: "Undo fit" });
+    await user.click(undoBtn);
+    expect(draft.revision.get().value.awards).toEqual(orchardFreeSpins.awards);
+  });
+
+  it("preserves clean Lattice (BFS) coexistence with Trial space, Convergence, clickable Candidate rows, and diffs", async () => {
     const user = userEvent.setup();
     const { draft } = renderOptimize();
-    await seedReport(draft);
+    await seedLatticeReport(draft);
 
-    // Convergence chart avoids preserveAspectRatio="none" and draws multiple circular markers
-    const svg = await screen.findByRole("img", {
-      name: "Candidate estimates by search iteration",
-    });
-    expect(svg.getAttribute("preserveAspectRatio")).toBeNull();
-    expect(svg.querySelectorAll("circle").length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText(/Start \d+\.\d+%/u)).toBeInTheDocument();
-    expect(document.querySelector(".studio-fit-meter i")).toBeInTheDocument();
-
-    // Compare candidates puts ranked rows before metric comparison
-    const comparison = screen.getByRole("region", {
-      name: "Candidate comparison",
-    });
-    const ranked = within(comparison).getByRole("region", {
-      name: "Ranked candidates",
-    });
-    const metrics = within(comparison).getByRole("table", {
-      name: "Selected candidate natural odds",
-    });
     expect(
-      ranked.compareDocumentPosition(metrics) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+      await screen.findByRole("region", { name: "Trial space" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("region", { name: "Lattice convergence" }),
+    ).toBeInTheDocument();
 
-    // Right rail switched to Candidate A with white-to-teal diffs
+    const ranked = screen.getByRole("region", { name: "Ranked trials" });
     const rail = screen.getByRole("complementary", { name: "Candidate A" });
     const changes = within(rail).getByRole("region", {
       name: "Candidate changes",
     });
-    const diffItem = within(changes)
-      .getByText(/Reel 1 · Bell/u)
-      .closest("li");
-    expect(diffItem).not.toBeNull();
-    expect(diffItem?.querySelector("strong")).toHaveTextContent("3 stops");
+    expect(within(changes).getByText(/Reel 1 · Bell/u)).toBeInTheDocument();
+    expect(within(changes).getByText("3 stops")).toBeInTheDocument();
 
-    // Clicking the second candidate switches inspector to Candidate B
     const candidate2Btn = within(ranked).getByRole("button", {
-      name: "Candidate 2",
+      name: /Candidate 2/u,
     });
     await user.click(candidate2Btn);
     expect(
       screen.getByRole("complementary", { name: "Candidate B" }),
     ).toBeInTheDocument();
     expect(candidate2Btn).toHaveAttribute("aria-pressed", "true");
-    expect(candidate2Btn.closest('[role="row"]')).toHaveAttribute(
-      "data-selected",
-      "true",
-    );
+    expect(candidate2Btn).toHaveAttribute("data-selected", "true");
 
-    // Edit search scope returns rail to tuning mode
-    await user.click(screen.getByRole("button", { name: "Edit search scope" }));
+    await user.click(
+      screen.getByRole("button", { name: "Edit search tuning" }),
+    );
     expect(
-      screen.getByRole("complementary", { name: "Search settings" }),
+      screen.getByRole("complementary", { name: "Optimize tuning" }),
     ).toBeInTheDocument();
   });
 
-  it("opens the phone modal sheet on explicit candidate tap, never passively on mount", async () => {
+  it("opens the phone modal sheet on explicit tap, never passively, and hides the idle phone launch bar once a report loads", async () => {
     setPhoneViewport(true);
     const user = userEvent.setup();
     const { draft } = renderOptimize();
 
-    // Sheet is closed on mount
+    // Sheet is closed on mount and idle launch bar is marked active
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(
+      document.querySelector(".opt-phone-launch.is-idle"),
+    ).toBeInTheDocument();
 
-    await seedReport(draft);
-    // Sheet stays closed passively when report finishes
+    await seedLatticeReport(draft);
+    // Sheet stays closed passively when report finishes, and idle launch bar hides
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(
+      document.querySelector(".opt-phone-launch.is-idle"),
+    ).not.toBeInTheDocument();
 
     // Tapping a candidate opens the phone modal sheet directly to Candidate A
     await user.click(
-      await screen.findByRole("button", { name: "Candidate 4" }),
+      await screen.findByRole("button", { name: /Candidate 4/u }),
     );
     const dialog = await screen.findByRole("dialog", { name: "Candidate A" });
     expect(
-      within(dialog).getByRole("button", { name: "Apply candidate" }),
+      within(dialog).getByRole("button", { name: "Apply Candidate A" }),
     ).toBeInTheDocument();
   });
 });

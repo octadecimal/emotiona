@@ -1,8 +1,8 @@
 # Hands-on guided tour for 0.x
 
-**Status:** proposed
+**Status:** superseded
 
-Paused by the owner on December 15, 2026. Slice 1 merged. Work on slices 2–5 is paused indefinitely. Their existing build records do not authorize resumption. Superseded for Studio 1.x by [Studio 1.x interactive guided tour](studio-tour.md).
+Slice 1 merged in #154. Slices 2–5 were paused on December 15, 2026 and retired on December 17, 2026 after being superseded for Studio 1.x by [Studio 1.x interactive guided tour](studio-tour.md).
 
 [Planning index](../plans.md) · [Existing guided tour](guided-tour.md) · [Studio navigation](studio-navigation.md)
 
@@ -77,11 +77,10 @@ Rules:
 
 ### Slice 2: Find, replay and swap a rare result
 
-- **Status:** in progress
-- **Merge:** on green
+- **Status:** superseded by [Studio 1.x interactive guided tour](studio-tour.md)
 - **Depends on:** Slice 1
 
-Picked for a build by the user on 2026-12-15.
+Retired on 2026-12-17. Picked on 2026-12-15, paused the same day, and never shipped.
 
 **Outcome** Extend section 3 using the exercise history and run selection introduced in slice 1 (Decisions 1 and 3).
 
@@ -96,11 +95,10 @@ Picked for a build by the user on 2026-12-15.
 
 ### Slice 3: Compare symbol rules and weights
 
-- **Status:** in progress
-- **Merge:** on green
+- **Status:** superseded by [Studio 1.x interactive guided tour](studio-tour.md)
 - **Depends on:** Slice 1
 
-Picked for a build by the user on 2026-12-15.
+Retired on 2026-12-17. Picked on 2026-12-15, paused the same day, and never shipped.
 
 **Outcome** Use slice 1's standalone start and guide controls to run section 4 without a personal game or earlier runs (Decisions 1–3).
 
@@ -115,11 +113,10 @@ Picked for a build by the user on 2026-12-15.
 
 ### Slice 4: Move a reel stop and test the prediction
 
-- **Status:** in progress
-- **Merge:** on green
+- **Status:** superseded by [Studio 1.x interactive guided tour](studio-tour.md)
 - **Depends on:** Slice 1
 
-Picked for a build by the user on 2026-12-15.
+Retired on 2026-12-17. Picked on 2026-12-15, paused the same day, and never shipped.
 
 **Outcome** Use slice 1's standalone start and guide controls to test the recorded section 5 arrangements (Decisions 1–3).
 
@@ -133,11 +130,10 @@ Picked for a build by the user on 2026-12-15.
 
 ### Slice 5: Practise the concepts and verify a finished pool
 
-- **Status:** in progress
-- **Merge:** on green
+- **Status:** superseded by [Studio 1.x interactive guided tour](studio-tour.md)
 - **Depends on:** Slice 1
 
-Picked for a build by the user on 2026-12-15.
+Retired on 2026-12-17. Picked on 2026-12-15, paused the same day, and never shipped.
 
 **Outcome** Use slice 1's concept hosts, independent Checks setup and completion behavior to finish sections 1, 2 and 6 (Decisions 1–3).
 

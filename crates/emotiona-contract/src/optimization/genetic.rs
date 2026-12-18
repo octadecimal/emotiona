@@ -13,8 +13,9 @@ use sha2::{Digest, Sha256};
 use crate::{
     Amount, free_spins, grid_effects, independent,
     lines::{self, CyclicLines, MatchDisposition, cyclic_window, trace_grid},
+    maximum_return::{FastRoundOutcome, MaximumReturnPolicy, PolicyKind, RoundAward},
     resolution::ResolvedSnapshot,
-    round::{Rules, play_resolved_round},
+    round::{RoundError, Rules, play_resolved_round},
     stream::{DrawStream, Seed},
     win_rules,
 };
@@ -23,9 +24,10 @@ use super::{
     AwardBounds, AwardKey, Constraints, CountBounds, CountLock, MAX_EXACT_STOPS, MAX_PATH_CHECKS,
     Method, Metrics, PPM, Rejection, StopLock, StopReason,
     genome::{
-        CompactGenome, GeneSpace, GeneSupport, GeneticEdits, MAX_V2_ARRANGEMENTS,
-        MAX_V2_AWARD_ORDER, MAX_V2_AWARDS, MAX_V2_COUNTS, MAX_V2_TIES, MAX_V2_WEIGHTS,
-        StripArrangementBounds, WeightGeneSpec,
+        CompactGenome, FreeSpinsRuleBounds, GeneSpace, GeneSupport, GeneticEdits,
+        GridCollectWeightsSpec, MAX_V2_ARRANGEMENTS, MAX_V2_AWARD_ORDER, MAX_V2_AWARDS,
+        MAX_V2_COLLECT_ACTIONS, MAX_V2_COUNTS, MAX_V2_RULE_AWARDS, MAX_V2_TIES, MAX_V2_WEIGHTS,
+        RuleAwardBounds, RuleAwardKey, StripArrangementBounds, WeightGeneSpec,
     },
 };
 
@@ -277,7 +279,7 @@ impl ExactLoss {
         target_hit_ppm: Option<u32>,
         weights: PriorityWeights,
     ) -> Self {
-        let rounds = u128::from(metrics.rounds.max(1));
+        let rounds = u128::from(metrics.scored_rounds().max(1));
         let total_weight =
             u128::from(weights.active_total(target_rtp.is_some(), target_hit_ppm.is_some()));
         if total_weight == 0 {
@@ -519,6 +521,18 @@ pub struct GeneticSettings {
     pub feature_weights: Option<WeightGeneSpec>,
     #[serde(default)]
     pub strip_arrangements: Vec<StripArrangementBounds>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rule_awards: Vec<RuleAwardBounds>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rule_award_ties: Vec<Vec<RuleAwardKey>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rule_award_order: Vec<[RuleAwardKey; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grid_refill_weights: Option<WeightGeneSpec>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub grid_collect_weights: Vec<GridCollectWeightsSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub free_spins_rules: Option<FreeSpinsRuleBounds>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mirror_feature_source: Option<bool>,
     #[serde(default)]
@@ -527,7 +541,16 @@ pub struct GeneticSettings {
 
 impl GeneticSettings {
     pub fn valid(&self) -> bool {
+        self.valid_for_policy(None)
+    }
+
+    pub fn valid_for_policy(&self, policy: Option<MaximumReturnPolicy>) -> bool {
         let c = &self.constraints;
+        let max_allowed = if policy.is_some_and(|p| p.kind == PolicyKind::NaturalLimit) {
+            Amount(u64::MAX)
+        } else {
+            self.cap
+        };
         self.config.valid()
             && self
                 .max_seconds
@@ -554,12 +577,27 @@ impl GeneticSettings {
                 .as_ref()
                 .is_none_or(|w| w.bounds.len() <= MAX_V2_WEIGHTS)
             && self.strip_arrangements.len() <= MAX_V2_ARRANGEMENTS
-            && c.min_rtp.unwrap_or(Amount(0)) <= c.max_rtp.unwrap_or(self.cap)
-            && c.max_rtp.is_none_or(|rtp| rtp <= self.cap)
+            && self.rule_awards.len() <= MAX_V2_RULE_AWARDS
+            && self.rule_award_ties.len() <= MAX_V2_TIES
+            && self.rule_award_ties.iter().map(Vec::len).sum::<usize>() <= MAX_V2_RULE_AWARDS * 2
+            && self.rule_award_order.len() <= MAX_V2_AWARD_ORDER
+            && self
+                .grid_refill_weights
+                .as_ref()
+                .is_none_or(|w| w.bounds.len() <= MAX_V2_WEIGHTS)
+            && self.grid_collect_weights.len() <= MAX_V2_COLLECT_ACTIONS
+            && self
+                .grid_collect_weights
+                .iter()
+                .all(|c| c.bounds.len() <= 8 && c.baseline.len() <= 8)
+            && c.min_rtp.unwrap_or(Amount(0)) <= c.max_rtp.unwrap_or(max_allowed)
+            && c.max_rtp.is_none_or(|rtp| rtp <= max_allowed)
             && c.min_hit_ppm.unwrap_or(0) <= c.max_hit_ppm.unwrap_or(PPM)
             && c.max_hit_ppm.is_none_or(|hit| hit <= PPM)
             && c.required_payouts.len() <= 32
-            && c.required_payouts.iter().all(|payout| *payout <= self.cap)
+            && c.required_payouts
+                .iter()
+                .all(|payout| *payout <= max_allowed)
     }
 }
 
@@ -714,6 +752,8 @@ pub struct GeneticReport {
     pub target_hash: Option<String>,
     pub method: Method,
     pub support: GeneSupport,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maximum_return_policy: Option<MaximumReturnPolicy>,
     pub training_rounds: usize,
     pub holdout_rounds: usize,
     pub total_generations: u32,
@@ -731,6 +771,8 @@ pub struct GeneticReport {
     pub baseline_metrics: Option<Metrics>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub baseline_training_metrics: Option<Metrics>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub baseline_holdout_metrics: Option<Metrics>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub baseline_holdout_confidence: Option<HoldoutConfidence>,
     pub ranked: Vec<GeneticCandidate>,
@@ -767,7 +809,7 @@ pub fn derive_seeds(domain: &[u8], sample_seed: Seed, count: u32) -> Vec<Seed> {
 
 impl<'a> GeneticSearch<'a> {
     pub fn new(source: &'a ResolvedSnapshot, settings: &'a GeneticSettings) -> Option<Self> {
-        if source.maximum_return_policy().is_some() || !settings.valid() {
+        if !settings.valid_for_policy(source.maximum_return_policy()) {
             return None;
         }
         let space = GeneSpace::new(source, settings)?;
@@ -840,6 +882,12 @@ impl<'a> GeneticSearch<'a> {
 
     pub fn space(&self) -> &GeneSpace<'a> {
         &self.space
+    }
+
+    /// Maximum archive entries retained in checkpoints (128 for normal genomes,
+    /// scaled down to at least 32 for very high-dimensional genomes to bound storage).
+    pub fn archive_limit(&self) -> usize {
+        (8_192 / self.space.eligible_edits().max(1)).clamp(32, ARCHIVE_LIMIT)
     }
 
     pub fn method(&self) -> Method {
@@ -943,8 +991,10 @@ impl<'a> GeneticSearch<'a> {
         target_hash: Option<String>,
         timed_out: bool,
     ) -> GeneticReport {
-        let holdout_done = !state.holdout_verified.is_empty();
-        let ranked = if holdout_done {
+        let holdout_attempted =
+            self.holdout_steps() > 0 && state.completed_steps >= self.total_steps();
+        let holdout_done = holdout_attempted && !state.holdout_verified.is_empty();
+        let ranked = if holdout_attempted {
             state.holdout_verified.clone()
         } else {
             let mut list: Vec<GeneticCandidate> = state.archive.values().cloned().collect();
@@ -963,6 +1013,16 @@ impl<'a> GeneticSearch<'a> {
         } else {
             state.baseline_training_metrics.clone()
         };
+        let baseline_holdout_metrics = if holdout_attempted && !holdout_done {
+            state.baseline_holdout_metrics.clone()
+        } else {
+            None
+        };
+        let baseline_holdout_confidence = if holdout_done {
+            state.baseline_holdout_confidence
+        } else {
+            None
+        };
         let stop_reason = if timed_out {
             StopReason::TimeLimit
         } else if !self.space.has_adjustable_genes() {
@@ -978,6 +1038,7 @@ impl<'a> GeneticSearch<'a> {
             target_hash,
             method: self.method(),
             support: self.space.support(),
+            maximum_return_policy: self.source.maximum_return_policy(),
             training_rounds: self.training_rounds(),
             holdout_rounds: self.holdout_rounds(),
             total_generations: self.total_generations(),
@@ -992,7 +1053,8 @@ impl<'a> GeneticSearch<'a> {
             stop_reason,
             baseline_metrics,
             baseline_training_metrics: state.baseline_training_metrics.clone(),
-            baseline_holdout_confidence: state.baseline_holdout_confidence,
+            baseline_holdout_metrics,
+            baseline_holdout_confidence,
             ranked,
             rejections: state.total_rejections.clone(),
             generations: state.generations.clone(),
@@ -1134,7 +1196,8 @@ impl<'a> GeneticSearch<'a> {
         }
 
         // Prune archive deterministically while always retaining baseline if present.
-        if state.archive.len() > ARCHIVE_LIMIT {
+        let archive_limit = self.archive_limit();
+        if state.archive.len() > archive_limit {
             let mut entries: Vec<(String, ExactLoss)> = state
                 .archive
                 .iter()
@@ -1143,7 +1206,7 @@ impl<'a> GeneticSearch<'a> {
             entries.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
             let mut keep: BTreeSet<String> = entries
                 .into_iter()
-                .take(ARCHIVE_LIMIT)
+                .take(archive_limit)
                 .map(|(h, _)| h)
                 .collect();
             keep.insert(state.baseline_hash.clone());
@@ -1177,32 +1240,34 @@ impl<'a> GeneticSearch<'a> {
                 .then_with(|| a.snapshot_hash.cmp(&b.snapshot_hash))
         });
 
-        let (best_snapshot_hash, best_loss, best_metrics, best_edits) =
+        let (best_snapshot_hash, best_loss, best_metrics, best_edits, has_valid_best) =
             if let Some(best) = best_entry {
                 (
                     best.snapshot_hash.clone(),
                     best.training_loss,
                     Some(best.training_metrics.clone()),
                     best.edits.clone(),
+                    true,
                 )
             } else {
-                let fallback_loss = state
-                    .baseline_training_metrics
-                    .as_ref()
-                    .map_or_else(ExactLoss::zero, |m| self.loss_for(m, 0));
                 (
                     state.baseline_hash.clone(),
-                    fallback_loss,
-                    state.baseline_training_metrics.clone(),
+                    ExactLoss::zero(),
+                    None,
                     GeneticEdits::default(),
+                    false,
                 )
             };
 
-        let is_breakthrough = match state.best_loss_so_far {
-            None => false,
-            Some(prev) => ExactLoss::is_breakthrough(prev, best_loss),
+        let is_breakthrough = if has_valid_best {
+            match state.best_loss_so_far {
+                None => false,
+                Some(prev) => ExactLoss::is_breakthrough(prev, best_loss),
+            }
+        } else {
+            false
         };
-        if state.best_loss_so_far.is_none_or(|prev| best_loss < prev) {
+        if has_valid_best && state.best_loss_so_far.is_none_or(|prev| best_loss < prev) {
             state.best_loss_so_far = Some(best_loss);
         }
 
@@ -1394,8 +1459,8 @@ impl<'a> GeneticSearch<'a> {
 
         // 1. Always score Baseline on the independent holdout bank.
         if let Some((metrics, confidence, _)) = self.measure_holdout(self.source, &holdout_seeds) {
+            state.baseline_holdout_confidence = confidence;
             state.baseline_holdout_metrics = Some(metrics);
-            state.baseline_holdout_confidence = Some(confidence);
         }
 
         // 2. Select top K unique archive finalists: take top half strictly by training_loss,
@@ -1465,19 +1530,35 @@ impl<'a> GeneticSearch<'a> {
                 continue;
             }
             let (metrics, confidence) = if candidate.snapshot_hash == state.baseline_hash
-                && let (Some(m), Some(c)) = (
-                    state.baseline_holdout_metrics.clone(),
-                    state.baseline_holdout_confidence,
-                ) {
-                (m, c)
+                && let Some(m) = state.baseline_holdout_metrics.clone()
+            {
+                if m.unclassified > 0 || m.scored_rounds() == 0 {
+                    *state
+                        .total_rejections
+                        .entry(Rejection::IncompleteNaturalEvidence)
+                        .or_default() += 1;
+                    continue;
+                }
+                (m, state.baseline_holdout_confidence)
             } else if let Some((m, c, _)) = self.measure_holdout(&snapshot, &holdout_seeds) {
+                if m.unclassified > 0 || m.scored_rounds() == 0 {
+                    *state
+                        .total_rejections
+                        .entry(Rejection::IncompleteNaturalEvidence)
+                        .or_default() += 1;
+                    continue;
+                }
                 (m, c)
             } else {
+                *state
+                    .total_rejections
+                    .entry(Rejection::IncompleteNaturalEvidence)
+                    .or_default() += 1;
                 continue;
             };
             let holdout_loss = self.loss_for(&metrics, candidate.edit_count as usize);
             candidate.holdout_metrics = Some(metrics);
-            candidate.holdout_confidence = Some(confidence);
+            candidate.holdout_confidence = confidence;
             candidate.holdout_loss = Some(holdout_loss);
             verified.push(candidate);
         }
@@ -1501,7 +1582,10 @@ impl<'a> GeneticSearch<'a> {
         )
     }
 
-    fn measure_training(&self, snapshot: &ResolvedSnapshot) -> Option<(Metrics, BTreeSet<Amount>)> {
+    fn measure_training(
+        &self,
+        snapshot: &ResolvedSnapshot,
+    ) -> Option<(Metrics, BTreeSet<RoundAward>)> {
         match &self.eval_plan {
             EvalPlan::ExactClassic { stops } | EvalPlan::SampledClassicFixedStops { stops } => {
                 measure_classic_stops(snapshot, stops, self.settings.cap)
@@ -1516,17 +1600,20 @@ impl<'a> GeneticSearch<'a> {
         &self,
         snapshot: &ResolvedSnapshot,
         seeds: &[Seed],
-    ) -> Option<(Metrics, HoldoutConfidence, BTreeSet<Amount>)> {
+    ) -> Option<(Metrics, Option<HoldoutConfidence>, BTreeSet<RoundAward>)> {
         measure_seeds_fast(snapshot, seeds, self.settings.cap)
     }
 
     fn check_constraints(
         &self,
         metrics: &Metrics,
-        payouts: &BTreeSet<Amount>,
+        payouts: &BTreeSet<RoundAward>,
     ) -> Option<Rejection> {
+        if metrics.unclassified > 0 || metrics.scored_rounds() == 0 {
+            return Some(Rejection::IncompleteNaturalEvidence);
+        }
         let c = &self.settings.constraints;
-        let rounds = u128::from(metrics.rounds);
+        let rounds = u128::from(metrics.scored_rounds());
         let any_bound = c.min_rtp.is_some()
             || c.max_rtp.is_some()
             || c.min_hit_ppm.is_some()
@@ -1551,7 +1638,7 @@ impl<'a> GeneticSearch<'a> {
         }
         if c.required_payouts
             .iter()
-            .any(|payout| !payouts.contains(payout))
+            .any(|payout| !payouts.contains(&RoundAward::from(*payout)))
         {
             return Some(if self.exact {
                 Rejection::RequiredPayoutMissing
@@ -1581,12 +1668,20 @@ fn tournament_select<'a>(
 }
 
 pub fn metrics_rtp_ppm(metrics: &Metrics) -> u64 {
-    let rounds = u128::from(metrics.rounds.max(1));
+    let scored = metrics.scored_rounds();
+    if scored == 0 {
+        return 0;
+    }
+    let rounds = u128::from(scored);
     ((metrics.total_units * 2 + rounds) / (2 * rounds)).min(u128::from(u64::MAX)) as u64
 }
 
 pub fn metrics_hit_ppm(metrics: &Metrics) -> u32 {
-    let rounds = u64::from(metrics.rounds.max(1));
+    let scored = metrics.scored_rounds();
+    if scored == 0 {
+        return 0;
+    }
+    let rounds = u64::from(scored);
     let num = u64::from(metrics.hits) * u64::from(PPM);
     ((num * 2 + rounds) / (2 * rounds)).min(u64::from(PPM)) as u32
 }
@@ -1595,122 +1690,186 @@ fn measure_classic_stops(
     snapshot: &ResolvedSnapshot,
     stops: &[[u32; 5]],
     cap: Amount,
-) -> Option<(Metrics, BTreeSet<Amount>)> {
+) -> Option<(Metrics, BTreeSet<RoundAward>)> {
     let definition = &snapshot.snapshot().definition;
+    let policy = snapshot.maximum_return_policy();
+    let cap_u128 = u128::from(cap.0);
     let evaluator = CyclicLines::new(definition);
     let mut total_units = 0_u128;
     let mut hits = 0_u32;
+    let mut eligible_rounds = 0_u32;
+    let mut clipped = 0_u32;
+    let mut over_limit = 0_u32;
+    let mut excluded = 0_u32;
+    let mut max_payout: Option<RoundAward> = None;
     let mut payouts = BTreeSet::new();
     for &tuple in stops {
-        let payout = evaluator.total_at(definition, tuple, Some(cap)).ok()?;
-        total_units += u128::from(payout.0);
-        hits += u32::from(payout.0 != 0);
-        payouts.insert(payout);
+        let raw = evaluator.raw_total_at(definition, tuple);
+        let outcome = FastRoundOutcome::from_single_spin(raw, cap, policy);
+        if policy.is_some() {
+            over_limit += u32::from(outcome.raw_award.0 > cap_u128);
+            clipped += u32::from(outcome.raw_award.0 > outcome.credited_award.0);
+            excluded += u32::from(!outcome.pool_eligible);
+            max_payout = max_payout.max(Some(outcome.raw_award));
+        }
+        if !outcome.pool_eligible {
+            continue;
+        }
+        eligible_rounds += 1;
+        total_units = total_units.checked_add(outcome.credited_award.0)?;
+        hits += u32::from(outcome.credited_award.0 != 0);
+        payouts.insert(outcome.credited_award);
     }
-    Some((
+    let rounds = stops.len() as u32;
+    let metrics = if policy.is_some() {
         Metrics {
-            rounds: stops.len() as u32,
+            rounds,
             hits,
             total_units,
             distinct_payouts: payouts.len(),
-        },
-        payouts,
-    ))
+            eligible_rounds: Some(eligible_rounds),
+            clipped,
+            over_limit,
+            excluded,
+            unclassified: 0,
+            max_payout,
+        }
+    } else {
+        Metrics::basic(rounds, hits, total_units, payouts.len())
+    };
+    Some((metrics, payouts))
 }
 
-fn fast_round_payout(snapshot: &ResolvedSnapshot, seed: Seed, cap: Amount) -> Option<Amount> {
+fn fast_round_outcome(
+    snapshot: &ResolvedSnapshot,
+    seed: Seed,
+    cap: Amount,
+) -> Result<FastRoundOutcome, RoundError> {
     let version = snapshot.snapshot().evaluator_version;
     let def = &snapshot.snapshot().definition;
+    let policy = snapshot.maximum_return_policy();
+    let stop_at_cap = policy.is_none();
+    let cap_u128 = u128::from(cap.0);
     match version {
         lines::LINES_EVALUATOR_VERSION => {
             let lengths = def
                 .strips
                 .each_ref()
                 .map(|strip| NonZeroU32::new(strip.len() as u32).expect("validated strip lengths"));
-            let mut stream = DrawStream::new(snapshot.stream_version(), seed).ok()?;
+            let mut stream =
+                DrawStream::new(snapshot.stream_version(), seed).map_err(RoundError::Stream)?;
             let mut stops = [0_u32; 5];
             for (stop, length) in stops.iter_mut().zip(lengths) {
-                *stop = stream.draw(length).ok()?.value;
+                *stop = stream.draw(length).map_err(RoundError::Stream)?.value;
             }
-            CyclicLines::new(def).total_at(def, stops, Some(cap)).ok()
+            let raw = CyclicLines::new(def).raw_total_at(def, stops);
+            Ok(FastRoundOutcome::from_single_spin(raw, cap, policy))
         }
         independent::EVALUATOR_VERSION => {
-            let cells = independent::CellDraws::new(def)?;
-            let mut stream = DrawStream::new(snapshot.stream_version(), seed).ok()?;
+            let cells = independent::CellDraws::new(def)
+                .ok_or(RoundError::Evaluation("invalid independent weights"))?;
+            let mut stream =
+                DrawStream::new(snapshot.stream_version(), seed).map_err(RoundError::Stream)?;
             let mut tickets = [0_u32; 15];
             for ticket in &mut tickets {
-                *ticket = stream.draw(cells.bound).ok()?.value;
+                *ticket = stream.draw(cells.bound).map_err(RoundError::Stream)?.value;
             }
-            let grid = cells.grid(tickets)?;
-            let mut total = 0_u128;
-            let cap_u128 = u128::from(cap.0);
+            let grid = cells
+                .grid(tickets)
+                .ok_or(RoundError::Evaluation("invalid independent cell tickets"))?;
+            let mut raw = 0_u128;
             for trace in trace_grid(def, &grid) {
                 for candidate in trace.matches {
                     if candidate.disposition == MatchDisposition::Accepted {
-                        total = (total + u128::from(candidate.amount.0)).min(cap_u128);
-                        if total == cap_u128 {
-                            return Some(cap);
+                        raw += u128::from(candidate.amount.0);
+                        if stop_at_cap && raw >= cap_u128 {
+                            return Ok(FastRoundOutcome::from_single_spin(cap_u128, cap, policy));
                         }
                     }
                 }
             }
-            Some(Amount(total as u64))
+            Ok(FastRoundOutcome::from_single_spin(raw, cap, policy))
         }
         win_rules::EVALUATOR_VERSION | win_rules::TOPOLOGY_EVALUATOR_VERSION => {
-            let rules = snapshot.win_rules()?;
-            let mut stream = DrawStream::new(snapshot.stream_version(), seed).ok()?;
+            let rules = snapshot
+                .win_rules()
+                .ok_or(RoundError::UnsupportedEvaluatorVersion)?;
+            let mut stream =
+                DrawStream::new(snapshot.stream_version(), seed).map_err(RoundError::Stream)?;
             let grid = if let Some(cells) = independent::CellDraws::new(def) {
                 let mut tickets = [0_u32; 15];
                 for ticket in &mut tickets {
-                    *ticket = stream.draw(cells.bound).ok()?.value;
+                    *ticket = stream.draw(cells.bound).map_err(RoundError::Stream)?.value;
                 }
-                cells.grid(tickets)?
+                cells
+                    .grid(tickets)
+                    .ok_or(RoundError::Evaluation("invalid independent cell tickets"))?
             } else {
                 let lengths = def.strips.each_ref().map(|strip| {
                     NonZeroU32::new(strip.len() as u32).expect("validated strip lengths")
                 });
                 let mut stops = [0_u32; 5];
                 for (stop, length) in stops.iter_mut().zip(lengths) {
-                    *stop = stream.draw(length).ok()?.value;
+                    *stop = stream.draw(length).map_err(RoundError::Stream)?.value;
                 }
-                cyclic_window(def, stops).ok()?
+                cyclic_window(def, stops)?
             };
-            let mut total = 0_u128;
-            let cap_u128 = u128::from(cap.0);
+            let mut raw = 0_u128;
             for candidate in rules.evaluate(def, &grid) {
                 if candidate.accepted() {
-                    total = (total + u128::from(candidate.amount.0)).min(cap_u128);
-                    if total == cap_u128 {
-                        return Some(cap);
+                    raw += u128::from(candidate.amount.0);
+                    if stop_at_cap && raw >= cap_u128 {
+                        return Ok(FastRoundOutcome::from_single_spin(cap_u128, cap, policy));
                     }
                 }
             }
-            Some(Amount(total as u64))
+            Ok(FastRoundOutcome::from_single_spin(raw, cap, policy))
         }
-        free_spins::EVALUATOR_VERSION => free_spins::fast_payout(snapshot, seed, cap).ok(),
-        grid_effects::EVALUATOR_VERSION => play_resolved_round(
-            snapshot,
-            seed,
-            Rules {
-                cap: Some(cap),
-                ..Rules::default()
-            },
-        )
-        .ok()?
-        .allocation_payout(),
-        _ => None,
+        free_spins::EVALUATOR_VERSION => free_spins::fast_outcome(snapshot, seed, cap),
+        grid_effects::EVALUATOR_VERSION => {
+            let round = play_resolved_round(
+                snapshot,
+                seed,
+                Rules {
+                    cap: Some(cap),
+                    ..Rules::default()
+                },
+            )?;
+            Ok(match round.maximum_return() {
+                Some(mr) => FastRoundOutcome {
+                    raw_award: mr.raw_award,
+                    credited_award: mr.credited_award,
+                    pool_eligible: mr.pool_eligible,
+                },
+                None => FastRoundOutcome {
+                    raw_award: round.total(),
+                    credited_award: round.total(),
+                    pool_eligible: true,
+                },
+            })
+        }
+        _ => Err(RoundError::UnsupportedEvaluatorVersion),
     }
 }
 
 /// Evaluate `snapshot` across `seeds` and compute both `Metrics` and nominal 95% confidence bounds.
+/// Returns `None` for confidence when fewer than 2 eligible rounds are observed.
 pub fn measure_seeds_fast(
     snapshot: &ResolvedSnapshot,
     seeds: &[Seed],
     cap: Amount,
-) -> Option<(Metrics, HoldoutConfidence, BTreeSet<Amount>)> {
+) -> Option<(Metrics, Option<HoldoutConfidence>, BTreeSet<RoundAward>)> {
+    let policy = snapshot.maximum_return_policy();
+    let cap_u128 = u128::from(cap.0);
     let mut payouts = BTreeSet::new();
     let mut total_units = 0_u128;
     let mut hits = 0_u32;
+    let mut eligible_rounds = 0_u32;
+    let mut clipped = 0_u32;
+    let mut over_limit = 0_u32;
+    let mut excluded = 0_u32;
+    let mut unclassified = 0_u32;
+    let mut max_payout: Option<RoundAward> = None;
     // Welford online variance in wager-units (`payout / 1e6`) for numerical stability.
     let mut mean = 0.0_f64;
     let mut m2 = 0.0_f64;
@@ -1729,23 +1888,48 @@ pub fn measure_seeds_fast(
     });
 
     for &seed in seeds {
-        let payout = if let (Some(eval), Some(lengths)) = (&classic_eval, classic_lengths) {
-            let mut stream = DrawStream::new(snapshot.stream_version(), seed).ok()?;
-            let mut stops = [0_u32; 5];
-            for (stop, length) in stops.iter_mut().zip(lengths) {
-                *stop = stream.draw(length).ok()?.value;
-            }
-            eval.total_at(&snapshot.snapshot().definition, stops, Some(cap))
-                .ok()?
+        let round_result = if let (Some(eval), Some(lengths)) = (&classic_eval, classic_lengths) {
+            DrawStream::new(snapshot.stream_version(), seed)
+                .map_err(RoundError::Stream)
+                .and_then(|mut stream| {
+                    let mut stops = [0_u32; 5];
+                    for (stop, length) in stops.iter_mut().zip(lengths) {
+                        *stop = stream.draw(length).map_err(RoundError::Stream)?.value;
+                    }
+                    let raw = eval.raw_total_at(&snapshot.snapshot().definition, stops);
+                    Ok(FastRoundOutcome::from_single_spin(raw, cap, policy))
+                })
         } else {
-            fast_round_payout(snapshot, seed, cap)?
+            fast_round_outcome(snapshot, seed, cap)
         };
-        total_units += u128::from(payout.0);
-        hits += u32::from(payout.0 != 0);
-        payouts.insert(payout);
+
+        let outcome = match round_result {
+            Ok(outcome) => outcome,
+            Err(err) if err.is_unclassified_attempt(snapshot) => {
+                unclassified += 1;
+                continue;
+            }
+            Err(_) => return None,
+        };
+
+        if policy.is_some() {
+            over_limit += u32::from(outcome.raw_award.0 > cap_u128);
+            clipped += u32::from(outcome.raw_award.0 > outcome.credited_award.0);
+            excluded += u32::from(!outcome.pool_eligible);
+            max_payout = max_payout.max(Some(outcome.raw_award));
+        }
+
+        if !outcome.pool_eligible {
+            continue;
+        }
+
+        eligible_rounds += 1;
+        total_units = total_units.checked_add(outcome.credited_award.0)?;
+        hits += u32::from(outcome.credited_award.0 != 0);
+        payouts.insert(outcome.credited_award);
 
         count += 1;
-        let x = (payout.0 as f64) / (PPM as f64);
+        let x = (outcome.credited_award.0 as f64) / (PPM as f64);
         let delta = x - mean;
         mean += delta / (count as f64);
         let delta2 = x - mean;
@@ -1753,24 +1937,31 @@ pub fn measure_seeds_fast(
     }
 
     let rounds = seeds.len() as u32;
+    let include_policy_fields = policy.is_some() || unclassified > 0;
     let metrics = Metrics {
         rounds,
         hits,
         total_units,
         distinct_payouts: payouts.len(),
+        eligible_rounds: include_policy_fields.then_some(eligible_rounds),
+        clipped,
+        over_limit,
+        excluded,
+        unclassified,
+        max_payout: policy.is_some().then_some(max_payout).flatten(),
     };
     let confidence = compute_holdout_confidence(&metrics, m2);
     Some((metrics, confidence, payouts))
 }
 
-fn compute_holdout_confidence(metrics: &Metrics, m2: f64) -> HoldoutConfidence {
-    let n = f64::from(metrics.rounds.max(1));
+fn compute_holdout_confidence(metrics: &Metrics, m2: f64) -> Option<HoldoutConfidence> {
+    let scored = metrics.scored_rounds();
+    if scored < 2 {
+        return None;
+    }
+    let n = f64::from(scored);
     let rtp_mean = (metrics.total_units as f64) / (n * f64::from(PPM));
-    let variance = if metrics.rounds > 1 {
-        (m2 / (n - 1.0)).max(0.0)
-    } else {
-        0.0
-    };
+    let variance = (m2 / (n - 1.0)).max(0.0);
     let rtp_se = (variance / n).sqrt();
     let rtp_half = Z_95 * rtp_se;
     let rtp_low_ppm = ((rtp_mean - rtp_half).max(0.0) * f64::from(PPM)).round() as u64;
@@ -1786,11 +1977,11 @@ fn compute_holdout_confidence(metrics: &Metrics, m2: f64) -> HoldoutConfidence {
     let hit_low_ppm = ((center - margin).clamp(0.0, 1.0) * f64::from(PPM)).round() as u32;
     let hit_high_ppm = ((center + margin).clamp(0.0, 1.0) * f64::from(PPM)).round() as u32;
 
-    HoldoutConfidence {
+    Some(HoldoutConfidence {
         rtp_low_ppm,
         rtp_high_ppm,
         rtp_se_ppm,
         hit_low_ppm,
         hit_high_ppm,
-    }
+    })
 }
