@@ -153,7 +153,7 @@ function RenameDialog({
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className="dialog-overlay" />
+        <Dialog.Overlay className="dialog-overlay studio-lifecycle-overlay" />
         <Dialog.Content className="dialog-card studio-lifecycle-dialog">
           <Dialog.Title className="dialog-title">Rename game</Dialog.Title>
           <Dialog.Description className="dialog-description">
@@ -225,7 +225,7 @@ function DeleteConfirmDialog({
       }}
     >
       <AlertDialog.Portal>
-        <AlertDialog.Overlay className="dialog-overlay" />
+        <AlertDialog.Overlay className="dialog-overlay studio-lifecycle-overlay" />
         <AlertDialog.Content className="dialog-card studio-lifecycle-dialog">
           <AlertDialog.Title className="dialog-title">
             {target ? `Delete “${target.title}” permanently?` : "Delete game?"}
@@ -290,7 +290,7 @@ function ArchiveConfirmDialog({
       }}
     >
       <AlertDialog.Portal>
-        <AlertDialog.Overlay className="dialog-overlay" />
+        <AlertDialog.Overlay className="dialog-overlay studio-lifecycle-overlay" />
         <AlertDialog.Content className="dialog-card studio-lifecycle-dialog">
           <AlertDialog.Title className="dialog-title">
             {target ? `Archive “${target.title}”?` : "Archive game?"}

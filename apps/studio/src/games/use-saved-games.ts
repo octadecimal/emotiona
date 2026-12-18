@@ -56,6 +56,22 @@ export function linkedGame(pathname: string) {
   return validGameId(id) ? id : null;
 }
 
+export function clearSavedGameStorage(owner: string, gameId: string) {
+  const previewKey = `emotiona:studio-preview:${owner}`;
+  try {
+    localStorage.removeItem(`emotiona:studio:revision:${owner}:${gameId}`);
+    localStorage.removeItem(`${previewKey}:stage:${gameId}`);
+    localStorage.removeItem(`${previewKey}:selection:${gameId}`);
+  } catch {
+    /* Ignore blocked browser storage. */
+  }
+  try {
+    sessionStorage.removeItem(`${previewKey}:stage:${gameId}`);
+  } catch {
+    /* Ignore blocked browser storage. */
+  }
+}
+
 function unavailable(error: unknown) {
   return error instanceof GamesError && error.code === "game_not_found";
 }
@@ -381,16 +397,16 @@ export function useSavedGames(
       owner: current.game.owner,
       visibility: current.game.visibility,
       editable: current.editable,
-      view: initial.selection.view,
-      selectedRunId: initial.selection.selectedRunId,
-      activeModel: initial.selection.activeModel,
-      draft: initial.draft,
+      view: current.selection.view,
+      selectedRunId: current.selection.selectedRunId,
+      activeModel: current.selection.activeModel,
+      draft: current.draft,
       fixedDraftWritable: current.draftStatus === "ready",
-      symbolDraft: initial.symbolDraft,
+      symbolDraft: current.symbolDraft,
       symbolDraftWritable: current.symbolDraftStatus === "ready",
       symbolsSupported: current.symbolsSupported,
       reelsSupported: current.reelsSupported,
-      reelDraft: initial.reelDraft,
+      reelDraft: current.reelDraft,
       reelDraftWritable: current.reelDraftStatus === "ready",
       readRuns: (signal) => controller.readRuns(signal),
       readRun: async (id, signal) => {
@@ -409,12 +425,67 @@ export function useSavedGames(
     };
   }
 
+  const liveEntry: Entry | null =
+    entry?.kind === "owner" &&
+    state.phase === "open" &&
+    state.game.gameId === entry.game.id
+      ? entry.game.name === state.game.title
+        ? entry
+        : { ...entry, game: sessionGame(state.game) }
+      : entry;
+
   const workspace =
-    entry?.kind === "owner"
-      ? createOwnerWorkspace(entry.initial)
+    liveEntry?.kind === "owner"
+      ? createOwnerWorkspace(liveEntry.initial)
       : reader
         ? createReaderWorkspace(reader)
         : undefined;
+
+  function renameCurrent(title: string, operationId?: string) {
+    return controller.rename(title, operationId);
+  }
+
+  async function setCurrentArchived(
+    archived: boolean,
+    options?: { readonly operationId?: string; readonly discard?: boolean },
+  ) {
+    const before = controller.getSnapshot();
+    const receipt = await controller.setArchived(archived, options);
+    const after = controller.getSnapshot();
+    if (
+      receipt &&
+      before.phase === "open" &&
+      after.phase === "open" &&
+      after.epoch !== before.epoch
+    ) {
+      installOwner(false);
+    }
+    return receipt;
+  }
+
+  async function duplicateCurrent(options?: {
+    readonly title?: string;
+    readonly visibility?: Visibility;
+    readonly operationId?: string;
+  }) {
+    const receipt = await controller.duplicate(options);
+    if (!receipt) return null;
+    setCopyRunId(null);
+    await open(receipt.gameId);
+    return receipt;
+  }
+
+  async function deleteCurrent(operationId?: string) {
+    const receipt = await controller.deleteCurrent(operationId);
+    if (!receipt) return null;
+    if (username) clearSavedGameStorage(username, receipt.gameId);
+    opening.current?.abort();
+    readerAbort.current?.abort();
+    setCopyRunId(null);
+    setEntry(null);
+    setFailure(null);
+    return receipt;
+  }
 
   async function copy(mutation: PreparedMutation) {
     const signal = readerAbort.current?.signal;
@@ -437,7 +508,7 @@ export function useSavedGames(
     client,
     controller,
     connect,
-    entry,
+    entry: liveEntry,
     workspace,
     state,
     reader,
@@ -448,6 +519,10 @@ export function useSavedGames(
     retryOpen,
     leave,
     installOwner,
+    renameCurrent,
+    setCurrentArchived,
+    duplicateCurrent,
+    deleteCurrent,
     copyRunId,
     copy,
     closeCopy: () => setCopyRunId(null),

@@ -406,7 +406,12 @@
   overflow-wrap: anywhere;
 }
 
+.dialog-overlay.studio-lifecycle-overlay {
+  z-index: 40;
+}
+
 .studio-lifecycle-dialog {
+  z-index: 41;
   display: grid;
   gap: 12px;
 }

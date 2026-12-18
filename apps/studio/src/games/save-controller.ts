@@ -2,6 +2,8 @@ import { validGameId, decodeSwaps } from "../targets/service";
 import type { RunSpec } from "../targets/service";
 import {
   GamesError,
+  isGameArchivedError,
+  isGameNotFoundError,
   isSessionFailure,
   listRuns,
   REEL_MODEL,
@@ -12,7 +14,10 @@ import type {
   AppendRun,
   Audience,
   Change,
+  DeleteReceipt,
+  DuplicateReceipt,
   GamesClient,
+  LifecycleReceipt,
   Mutation,
   OwnerGame,
   PreparedMutation,
@@ -90,6 +95,7 @@ export type GameSaveSnapshot =
       readonly recoveryPending: boolean;
       readonly pendingCount: number;
       readonly dirty: boolean;
+      readonly hasDraftEdits: boolean;
       readonly saveStatus: SaveStatus;
       readonly issue: SaveIssue | null;
       readonly contentIssue: SaveIssue | null;
@@ -248,12 +254,51 @@ function activeDraftStatus(workspace: Workspace, model: string): DraftStatus {
   }
 }
 
+function decodePersistedDrafts(
+  game: OwnerGame,
+  initialDraft: FixedDraft,
+): Pick<
+  Workspace,
+  | "draft"
+  | "draftStatus"
+  | "symbolDraft"
+  | "symbolDraftStatus"
+  | "reelDraft"
+  | "reelDraftStatus"
+> {
+  const raw = Object.hasOwn(game.working.drafts, FIXED_MODEL)
+    ? game.working.drafts[FIXED_MODEL]
+    : undefined;
+  const decoded =
+    raw === undefined
+      ? { status: "ready" as const, draft: initialDraft }
+      : decodeFixedDraft(raw);
+  const symbols = game.working.drafts[SYMBOL_MODEL];
+  const symbolDraft =
+    symbols === undefined ? null : decodeSavedSymbolDraft(symbols);
+  const reels = game.working.drafts[REEL_MODEL];
+  const reelDraft = reels === undefined ? null : decodeSavedReelDraft(reels);
+  return {
+    draft: decoded.status === "ready" ? freeze(decoded.draft) : null,
+    draftStatus: decoded.status,
+    symbolDraft:
+      symbolDraft?.status === "ready" ? freeze(symbolDraft.draft) : null,
+    symbolDraftStatus: symbolDraft?.status ?? "ready",
+    reelDraft: reelDraft?.status === "ready" ? freeze(reelDraft.draft) : null,
+    reelDraftStatus: reelDraft?.status ?? "ready",
+  };
+}
+
 function dirty(workspace: Workspace): boolean {
   return (
     workspace.pending.length > 0 ||
     workspace.sharing !== null ||
     workspace.recovery !== null
   );
+}
+
+function hasDraftEdits(workspace: Workspace): boolean {
+  return workspace.pending.some((item) => item.change.type === "saveDraft");
 }
 
 const conflict: SaveIssue = {
@@ -316,6 +361,8 @@ export class SaveController {
   private locked = false;
   private sessionOnlyWork = false;
   private hidden = false;
+  private autosavePaused = false;
+  private explicitFlushDepth = 0;
   private signedOut = false;
   private epoch = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -323,7 +370,7 @@ export class SaveController {
     readonly epoch: number;
     readonly result: Promise<void>;
   } | null = null;
-  private sendFlight: Promise<Receipt> | null = null;
+  private sendFlight: Promise<unknown> | null = null;
 
   constructor(
     private readonly client: GamesClient,
@@ -388,6 +435,7 @@ export class SaveController {
         recoveryPending: work.recovery !== null,
         pendingCount: work.pending.length,
         dirty: unsaved,
+        hasDraftEdits: hasDraftEdits(work),
         issue,
         contentIssue: work.contentIssue,
         visibilityIssue: work.visibilityIssue,
@@ -425,32 +473,14 @@ export class SaveController {
   }
 
   private install(session: Session, game: OwnerGame, epoch: number) {
-    const raw = Object.hasOwn(game.working.drafts, FIXED_MODEL)
-      ? game.working.drafts[FIXED_MODEL]
-      : undefined;
-    const decoded =
-      raw === undefined
-        ? { status: "ready" as const, draft: this.options.initialDraft }
-        : decodeFixedDraft(raw);
-    const symbols = game.working.drafts[SYMBOL_MODEL];
-    const symbolDraft =
-      symbols === undefined ? null : decodeSavedSymbolDraft(symbols);
     const reelsSupported = this.client.supportsReels(session.context);
-    const reels = game.working.drafts[REEL_MODEL];
-    const reelDraft = reels === undefined ? null : decodeSavedReelDraft(reels);
     this.workspace = {
       session,
       game: freeze(game),
       epoch,
-      draft: decoded.status === "ready" ? freeze(decoded.draft) : null,
-      draftStatus: decoded.status,
-      symbolDraft:
-        symbolDraft?.status === "ready" ? freeze(symbolDraft.draft) : null,
-      symbolDraftStatus: symbolDraft?.status ?? "ready",
+      ...decodePersistedDrafts(game, this.options.initialDraft),
       symbolsSupported: this.client.supportsSymbols(session.context),
       reelsSupported,
-      reelDraft: reelDraft?.status === "ready" ? freeze(reelDraft.draft) : null,
-      reelDraftStatus: reelDraft?.status ?? "ready",
       pending: [],
       verifiedRuns: new Map(),
       contentIssue: game.archivedAt !== null ? archivedIssue : null,
@@ -498,22 +528,29 @@ export class SaveController {
       : false;
   }
 
-  private async transmit(
-    prepared: PreparedMutation,
+  private async runRequest<T>(
+    request: () => Promise<T>,
     current: () => boolean,
-  ): Promise<Receipt> {
+  ): Promise<T> {
     while (this.sendFlight) {
       await this.sendFlight.catch(() => {});
       if (!current()) throw new OpenSuperseded();
     }
     if (!current()) throw new OpenSuperseded();
-    const flight = this.client.send(prepared);
+    const flight = request();
     this.sendFlight = flight;
     try {
       return await flight;
     } finally {
       if (this.sendFlight === flight) this.sendFlight = null;
     }
+  }
+
+  private transmit(
+    prepared: PreparedMutation,
+    current: () => boolean,
+  ): Promise<Receipt> {
+    return this.runRequest(() => this.client.send(prepared), current);
   }
 
   private async startOpening(
@@ -907,7 +944,7 @@ export class SaveController {
 
   private schedule() {
     this.cancelTimer();
-    if (this.hidden) return;
+    if (this.hidden || this.autosavePaused) return;
     const work = this.workspace;
     if (
       !work ||
@@ -925,6 +962,22 @@ export class SaveController {
     );
   }
 
+  /** Pause background autosave timers while archive or delete confirmations are open. */
+  setAutosavePaused(paused: boolean): void {
+    if (this.autosavePaused === paused) return;
+    this.autosavePaused = paused;
+    if (paused) {
+      this.cancelTimer();
+      return;
+    }
+    const work = this.workspace;
+    if (!work || !this.isCurrent(work.epoch) || !dirty(work)) return;
+    this.schedule();
+    if (!this.hidden && (work.force || work.sharing !== null)) {
+      void this.drain(work.epoch);
+    }
+  }
+
   private canSendContent(work: Workspace) {
     return (
       !work.recovering &&
@@ -940,7 +993,12 @@ export class SaveController {
     if (!this.isCurrent(work.epoch)) return false;
     this.cancelTimer();
     this.update({ force: true });
-    await this.drain(work.epoch);
+    this.explicitFlushDepth += 1;
+    try {
+      await this.drain(work.epoch);
+    } finally {
+      this.explicitFlushDepth -= 1;
+    }
     return (
       this.isCurrent(work.epoch) &&
       this.workspace !== null &&
@@ -1016,9 +1074,14 @@ export class SaveController {
         continue;
       }
       const item = work.pending[0];
+      const draftPaused =
+        this.autosavePaused &&
+        this.explicitFlushDepth === 0 &&
+        item?.change.type === "saveDraft";
       if (
         !item ||
         !this.canSendContent(work) ||
+        draftPaused ||
         (!work.force && this.options.now() < work.draftDueAt)
       )
         return;
@@ -1395,6 +1458,273 @@ export class SaveController {
     }
   }
 
+  async rename(
+    title: string,
+    operationId = this.options.id(),
+  ): Promise<LifecycleReceipt | null> {
+    const work = this.workspace;
+    const trimmed = title.trim();
+    if (
+      !trimmed ||
+      !work ||
+      !this.isCurrent(work.epoch) ||
+      work.recovering ||
+      work.recovery !== null ||
+      isArchived(work)
+    )
+      return null;
+    const { epoch, game, session } = work;
+    try {
+      const receipt = await this.runRequest(
+        () =>
+          this.client.renameGame(session.context, {
+            gameId: game.gameId,
+            title: trimmed,
+            operationId,
+          }),
+        () => this.isCurrent(epoch),
+      );
+      if (!this.isCurrent(epoch) || !this.workspace) return null;
+      const current = this.workspace;
+      const nextAudience = this.applyAudience(current.game, receipt);
+      this.update({
+        game: freeze({
+          ...nextAudience,
+          title: receipt.title,
+          savedAt: Math.max(current.game.savedAt, receipt.savedAt),
+          archivedAt: receipt.archivedAt,
+        }),
+      });
+      this.publish();
+      return receipt;
+    } catch (error) {
+      if (error instanceof OpenSuperseded || !this.isCurrent(epoch))
+        return null;
+      if (isSessionFailure(error)) {
+        this.lock();
+        return null;
+      }
+      if (isGameArchivedError(error) && this.workspace) {
+        this.update({
+          sharing: null,
+          contentIssue: archivedIssue,
+          visibilityIssue:
+            this.workspace.sharing !== null
+              ? archivedIssue
+              : this.workspace.visibilityIssue,
+        });
+        this.publish();
+      }
+      throw error;
+    }
+  }
+
+  async setArchived(
+    archived: boolean,
+    options: { readonly operationId?: string; readonly discard?: boolean } = {},
+  ): Promise<LifecycleReceipt | null> {
+    const work = this.workspace;
+    if (
+      !work ||
+      !this.isCurrent(work.epoch) ||
+      work.recovering ||
+      work.recovery !== null
+    )
+      return null;
+    const { epoch, game, session } = work;
+    if (archived && dirty(work) && !options.discard) {
+      const flushed =
+        work.contentIssue?.kind === "not-saved" ||
+        work.visibilityIssue?.kind === "not-saved"
+          ? await this.retry()
+          : await this.flush();
+      if (!this.isCurrent(epoch) || !this.workspace) return null;
+      if (!flushed || dirty(this.workspace)) {
+        throw new GamesError(
+          "unsaved_changes",
+          "Save or discard pending changes before archiving.",
+          409,
+        );
+      }
+    }
+    if (archived && options.discard) {
+      this.cancelTimer();
+    }
+    const operationId = options.operationId ?? this.options.id();
+    try {
+      const receipt = await this.runRequest(
+        () =>
+          this.client.setArchived(session.context, {
+            gameId: game.gameId,
+            archived,
+            operationId,
+          }),
+        () => this.isCurrent(epoch),
+      );
+      if (!this.isCurrent(epoch) || !this.workspace) return null;
+      const current = this.workspace;
+      const nextAudience = this.applyAudience(current.game, receipt);
+      if (archived) {
+        this.cancelTimer();
+        const discardedPending =
+          Boolean(options.discard) && current.pending.length > 0;
+        const nextGame = freeze({
+          ...nextAudience,
+          title: receipt.title,
+          savedAt: Math.max(current.game.savedAt, receipt.savedAt),
+          archivedAt: receipt.archivedAt,
+        });
+        const nextEpoch = discardedPending ? this.newAttempt() : current.epoch;
+        this.update({
+          epoch: nextEpoch,
+          game: nextGame,
+          ...(discardedPending
+            ? decodePersistedDrafts(nextGame, this.options.initialDraft)
+            : {}),
+          pending: [],
+          sharing: null,
+          firstDraftAt: null,
+          draftDueAt: 0,
+          force: false,
+          contentIssue: archivedIssue,
+          visibilityIssue: null,
+        });
+      } else {
+        const nextGame = freeze({
+          ...nextAudience,
+          title: receipt.title,
+          savedAt: Math.max(current.game.savedAt, receipt.savedAt),
+          archivedAt: null,
+        });
+        this.update({
+          game: nextGame,
+          contentIssue:
+            current.contentIssue?.kind === "archived"
+              ? null
+              : refreshedIssue(current.contentIssue, nextGame),
+          visibilityIssue:
+            current.visibilityIssue?.kind === "archived"
+              ? null
+              : refreshedIssue(current.visibilityIssue, nextGame),
+        });
+      }
+      this.publish();
+      if (!archived && this.workspace && dirty(this.workspace)) {
+        this.schedule();
+        if (!this.autosavePaused && !this.hidden) {
+          void this.drain(this.workspace.epoch);
+        }
+      }
+      return receipt;
+    } catch (error) {
+      if (error instanceof OpenSuperseded || !this.isCurrent(epoch))
+        return null;
+      if (isSessionFailure(error)) {
+        this.lock();
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  async duplicate(
+    options: {
+      readonly title?: string;
+      readonly visibility?: Visibility;
+      readonly operationId?: string;
+      readonly flush?: boolean;
+    } = {},
+  ): Promise<DuplicateReceipt | null> {
+    const work = this.workspace;
+    if (
+      !work ||
+      !this.isCurrent(work.epoch) ||
+      work.recovering ||
+      work.recovery !== null
+    )
+      return null;
+    const { epoch, game, session } = work;
+    if (options.flush !== false && dirty(work) && !isArchived(work)) {
+      const flushed =
+        work.contentIssue?.kind === "not-saved" ||
+        work.visibilityIssue?.kind === "not-saved"
+          ? await this.retry()
+          : await this.flush();
+      if (!this.isCurrent(epoch) || !this.workspace) return null;
+      if (!flushed || dirty(this.workspace)) {
+        throw new GamesError(
+          "unsaved_changes",
+          "Save pending changes before duplicating this game.",
+          409,
+        );
+      }
+    }
+    const operationId = options.operationId ?? this.options.id();
+    try {
+      return await this.runRequest(
+        () =>
+          this.client.duplicateGame(session.context, {
+            gameId: game.gameId,
+            operationId,
+            ...(options.title !== undefined ? { title: options.title } : {}),
+            ...(options.visibility !== undefined
+              ? { visibility: options.visibility }
+              : {}),
+          }),
+        () => this.isCurrent(epoch),
+      );
+    } catch (error) {
+      if (error instanceof OpenSuperseded || !this.isCurrent(epoch))
+        return null;
+      if (isSessionFailure(error)) {
+        this.lock();
+        return null;
+      }
+      throw error;
+    }
+  }
+
+  async deleteCurrent(
+    operationId = this.options.id(),
+  ): Promise<DeleteReceipt | null> {
+    const work = this.workspace;
+    if (!work || !this.isCurrent(work.epoch) || work.recovering) return null;
+    const { epoch, game, session } = work;
+    this.cancelTimer();
+    try {
+      const receipt = await this.runRequest(
+        () =>
+          this.client.deleteGame(session.context, {
+            gameId: game.gameId,
+            operationId,
+          }),
+        () => this.isCurrent(epoch),
+      );
+      if (!this.isCurrent(epoch)) return null;
+      this.clear();
+      return receipt;
+    } catch (error) {
+      if (error instanceof OpenSuperseded || !this.isCurrent(epoch))
+        return null;
+      if (isSessionFailure(error)) {
+        this.lock();
+        return null;
+      }
+      if (isGameNotFoundError(error)) {
+        this.clear();
+        return {
+          gameId: game.gameId,
+          deleted: true,
+          reclaimedJobs: 0,
+          deferredJobs: 0,
+          reclaimedExports: 0,
+          deferredExports: 0,
+        };
+      }
+      throw error;
+    }
+  }
+
   /** True means the caller may finish navigating or sign out. */
   async leave(discard = false): Promise<boolean> {
     const epoch = this.epoch;
@@ -1525,6 +1855,7 @@ export class SaveController {
     this.opening = null;
     this.loadFailure = null;
     this.locked = false;
+    this.autosavePaused = false;
     this.sessionOnlyWork = false;
     this.signedOut = false;
     this.publish();
