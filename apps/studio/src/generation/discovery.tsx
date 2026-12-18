@@ -1787,6 +1787,7 @@ export const Discovery = memo(function Discovery({
   const wasFollowingLiveRef = useRef(false);
   const startedAtRef = useRef<number>(performance.now());
   const autoPlayedRef = useRef<string | null>(null);
+  const pendingReplayRef = useRef(false);
   const streamedMidRunRef = useRef(false);
   const holdUntilRef = useRef(0);
   const [reduced, setReduced] = useState(
@@ -1861,11 +1862,16 @@ export const Discovery = memo(function Discovery({
     timeline,
   ]);
 
-  // Allow the guided tour to start or restart the choreographed discovery replay.
+  // Allow the guided tour to start or restart the choreographed discovery replay,
+  // buffering the request if it arrives before the outcome timeline is ready.
   useEffect(() => {
-    if (!timeline || reduced || timeline.searched <= 0) return;
-    return subscribeTourEvent((event) => {
-      if (event.type !== "generate:replay") return;
+    if (reduced) {
+      pendingReplayRef.current = false;
+      return;
+    }
+    const startReplay = () => {
+      if (!timeline || timeline.searched <= 0) return false;
+      pendingReplayRef.current = false;
       holdUntilRef.current = 0;
       setStreakIds(new Set());
       if (speed.durationMs === 0) {
@@ -1873,6 +1879,16 @@ export const Discovery = memo(function Discovery({
       }
       setTimelineDraw(0);
       setPlaying(true);
+      return true;
+    };
+    if (pendingReplayRef.current) {
+      startReplay();
+    }
+    return subscribeTourEvent((event) => {
+      if (event.type !== "generate:replay") return;
+      if (!startReplay()) {
+        pendingReplayRef.current = true;
+      }
     });
   }, [reduced, speed.durationMs, timeline]);
 
