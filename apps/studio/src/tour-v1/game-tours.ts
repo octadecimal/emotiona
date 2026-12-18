@@ -209,7 +209,7 @@ export const gameReelsSteps: readonly TourStepDef[] = [
     kind: "action",
     target: '[data-tour="reels-bank"]',
     title: "Inspect a stop or reel header",
-    body: "Click any stop or reel header (R1–R5) to inspect strip length, rebuild-from-weights controls, and per-stop lock/swap tools in the Inspector.",
+    body: "Click any stop or reel header (R1–R5) to inspect strip length, rebuild-from-weights controls, per-stop lock/swap tools, and direct Fit this reel or Fit arrangement shortcuts in the Inspector.",
     autoAdvance: false,
     entry: { stage: "game", gameView: "Reels" },
     before: async (ctx, signal) => {
@@ -273,7 +273,7 @@ export const gamePaytableSteps: readonly TourStepDef[] = [
     kind: "action",
     target: '[data-tour="paytable-matrix"]',
     title: "Select an award cell",
-    body: "Click any award cell in the matrix to open its multiplier, optimizer policy, and lock controls in the Inspector.",
+    body: "Click any award cell in the matrix to open its multiplier, optimizer policy, lock controls, and the Fit this paytable row shortcut in the Inspector.",
     entry: { stage: "game", gameView: "Paytable" },
     before: async (ctx, signal) => {
       await ctx.closeSheet?.(signal);
@@ -418,7 +418,7 @@ export const gameWinRulesSteps: readonly TourStepDef[] = [
     kind: "action",
     target: '[data-tour="win-rules-workspace"]',
     title: "Click a rule card or paint a cell",
-    body: "Select a rule card to inspect its direction and minimum match rules in the Inspector, or paint a cell on the Test grid above to recalculate wins.",
+    body: "Select a rule card to inspect its direction, minimum match, and custom Ways, Clusters, or Scatter awards (which can also co-evolve in Optimize), or paint a cell on the Test grid above to recalculate wins.",
     autoAdvance: false,
     entry: { stage: "game", gameView: "Win Rules" },
     before: async (ctx, signal) => {
@@ -467,7 +467,7 @@ export const gameFeaturesSteps: readonly TourStepDef[] = [
     kind: "explain",
     target: '[data-tour="features-flow"]',
     title: "Map the Free Spins flow",
-    body: "This diagram shows how 3+ Star scatters launch Free Spins, step up the win multiplier, and retrigger. Select any node to tune its option pills in the Inspector.",
+    body: "This diagram shows how 3+ Star scatters launch Free Spins, step up the win multiplier, and retrigger. Select any node to tune its option pills in the Inspector, or co-evolve Free Spins rules and Grid Effects weights in Optimize.",
     allowTargetInteraction: true,
     entry: { stage: "game", gameView: "Features" },
     before: async (ctx, signal) => {

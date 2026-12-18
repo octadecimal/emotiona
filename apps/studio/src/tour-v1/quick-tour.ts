@@ -1,10 +1,18 @@
+import type { StudioDraft } from "../studio-preview/draft";
+import { fitSession } from "../studio-preview/fit-session";
+import type { LinesDraft } from "../studio-preview/lines-draft";
 import type { Stage } from "../studio-preview/registry";
+import { ensureGeneticTourConfig, waitForGeneticReport } from "./optimize-tour";
 import {
   emitTourEvent,
   subscribeTourEvent,
   type TourStepContext,
   type TourStepDef,
 } from "./signals";
+
+function asLinesDraft(ctx: TourStepContext): StudioDraft<LinesDraft> {
+  return ctx.draft as unknown as StudioDraft<LinesDraft>;
+}
 
 export interface QuickTourStepEntry {
   readonly stage: Stage;
@@ -160,13 +168,13 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
   {
     stage: "targets",
     stageLabel: "Targets",
-    remainingSeconds: 42,
+    remainingSeconds: 44,
     step: {
       id: "quick-targets",
       kind: "explain",
       target: '[data-tour="targets-mix"]',
       title: "Balance exact payout targets",
-      body: "Set target RTP, hit rate, and payout-bucket shares here. A shared Rust math contract checks feasibility live in exact integer units so downstream runs stay mathematically grounded.",
+      body: "Set target RTP, hit rate, payout-bucket shares, and maximum return policy here. A shared Rust math contract checks feasibility live in exact integer units so downstream runs stay mathematically grounded.",
       allowTargetInteraction: true,
       entry: { stage: "targets" },
       before: async (ctx, signal) => {
@@ -178,16 +186,86 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
   {
     stage: "optimize",
     stageLabel: "Optimize",
-    remainingSeconds: 35,
+    remainingSeconds: 38,
     step: {
-      id: "quick-optimize",
-      kind: "explain",
-      target: '[data-tour="optimize-card"]',
-      title: "Fit parameters automatically",
-      body: "Optimize tests bounded parameter edits against your targets while protecting locked symbols, reel stops, and paytable rules, ranking candidate improvements before you run a full pool search.",
-      allowTargetInteraction: true,
+      id: "quick-optimize-start",
+      kind: "action",
+      target: '[data-tour="optimize-run"]',
+      title: "Start a live genetic evolution",
+      body: "Click Run evolution to run an ephemeral Rust Genetic Algorithm across unlocked paytable awards, reel counts, and Free Spins weights, then verify finalists on fresh holdout rounds.",
       entry: { stage: "optimize" },
       before: async (ctx, signal) => {
+        const linesDraft = asLinesDraft(ctx);
+        const session = fitSession(linesDraft);
+        if (!ctx.isCompleted && session.geneticState.get().kind === "report") {
+          session.setGeneticConfig(session.geneticConfig.get());
+        }
+        ensureGeneticTourConfig(linesDraft);
+        await ctx.closeSheet?.(signal);
+        if (!ctx.isCompleted) {
+          await waitForSelector(
+            ctx,
+            '[data-tour="optimize-run"]',
+            signal,
+            5_000,
+          );
+        }
+      },
+      captureBaseline: (ctx) => {
+        const current = fitSession(asLinesDraft(ctx)).geneticState.get();
+        return current.kind === "report" ? current.comparison : null;
+      },
+      subscribe: (ctx, onChange) =>
+        fitSession(asLinesDraft(ctx)).geneticState.subscribe(onChange),
+      isSatisfied: (ctx, baseline) => {
+        const current = fitSession(asLinesDraft(ctx)).geneticState.get();
+        if (current.kind === "running") return true;
+        if (current.kind === "report" && current.comparison !== baseline) {
+          return true;
+        }
+        return false;
+      },
+      performSkip: (ctx) => {
+        const session = fitSession(asLinesDraft(ctx));
+        const current = session.geneticState.get();
+        if (current.kind === "running" || current.kind === "report") return;
+        const runButton = ctx.resolveTarget('[data-tour="optimize-run"]');
+        if (runButton) {
+          runButton.click();
+        }
+      },
+    },
+  },
+  {
+    stage: "optimize",
+    stageLabel: "Optimize",
+    remainingSeconds: 32,
+    step: {
+      id: "quick-optimize-evolution",
+      kind: "explain",
+      target: '[data-tour="optimize-card"]',
+      title: "Watch populations evolve and verify live",
+      body: "Watch the Population Swarm, Fitness Ribbon, and Champion Genome converge live, with holdout-verified finalists, 95% confidence intervals, and support for real-game rules and all Maximum Return policies. Scrub breakthroughs or replay anytime.",
+      allowTargetInteraction: true,
+      preparingMessage: "Evolving population and verifying holdout finalists…",
+      entry: { stage: "optimize" },
+      before: async (ctx, signal) => {
+        const linesDraft = asLinesDraft(ctx);
+        ensureGeneticTourConfig(linesDraft);
+        const session = fitSession(linesDraft);
+        const kind = session.geneticState.get().kind;
+        if (kind === "idle" || kind === "stale" || kind === "cancelled") {
+          await ctx.closeSheet?.(signal);
+          await waitForSelector(
+            ctx,
+            '[data-tour="optimize-run"]',
+            signal,
+            5_000,
+          );
+          ctx.resolveTarget('[data-tour="optimize-run"]')?.click();
+        }
+        await waitForGeneticReport(linesDraft, signal);
+        if (signal.aborted) return;
         await ctx.closeSheet?.(signal);
         await waitForSelector(
           ctx,
@@ -195,13 +273,19 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
           signal,
           5_000,
         );
+        if (signal.aborted) return;
+        await new Promise<void>((resolve) => {
+          requestAnimationFrame(() => resolve());
+        });
+        if (signal.aborted) return;
+        emitTourEvent({ type: "optimize:replay" });
       },
     },
   },
   {
     stage: "generate",
     stageLabel: "Generate",
-    remainingSeconds: 28,
+    remainingSeconds: 25,
     step: {
       id: "quick-generate-start",
       kind: "action",
@@ -258,7 +342,7 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
   {
     stage: "generate",
     stageLabel: "Generate",
-    remainingSeconds: 20,
+    remainingSeconds: 19,
     step: {
       id: "quick-generate-discovery",
       kind: "explain",
@@ -296,7 +380,7 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
   {
     stage: "analyze",
     stageLabel: "Analyze",
-    remainingSeconds: 14,
+    remainingSeconds: 13,
     step: {
       id: "quick-analyze",
       kind: "action",
@@ -343,7 +427,7 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
   {
     stage: "export",
     stageLabel: "Export",
-    remainingSeconds: 9,
+    remainingSeconds: 8,
     step: {
       id: "quick-export-readiness",
       kind: "explain",

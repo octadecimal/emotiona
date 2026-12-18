@@ -554,7 +554,7 @@ export function compileTour(
         target: "body",
         placement: "center",
         title: "Quick tour complete",
-        body: "You went from 5×3 reel math and exact payout targets to live Rust seed discovery, convergence analytics, and cryptographically verified round replay, all inside an isolated sandbox. Ready to go deeper?",
+        body: "You went from 5×3 reel math and exact payout targets to live genetic evolution, Rust seed discovery, convergence analytics, and cryptographically verified round replay, all inside an isolated sandbox. Ready to go deeper?",
         entry: wrapupEntry,
         before: async (ctx, signal) => {
           await ctx.closeSheet?.(signal);

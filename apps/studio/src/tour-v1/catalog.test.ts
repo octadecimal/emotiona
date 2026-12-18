@@ -181,11 +181,11 @@ describe("tourCatalog & isTourLaunchAvailable", () => {
 describe("compileTour on default Slice 5 catalog", () => {
   it("compiles full tour with welcome intro, all 6 stages, sub-tab & stage bridges, and wrap-up card", () => {
     const compiled = compileTour("full");
-    // 46 (intro + Game + Targets + Optimize + Generate with discovery simulation)
+    // 47 (intro + Game + Targets + Optimize with evolution playback + Generate with discovery simulation)
     // + 1 stage bridge (Analyze) + 5 results + 1 subtab + 3 breakdowns + 1 subtab + 3 experiments
     // + 1 stage bridge (Export) + 2 readiness + 1 subtab + 1 package + 1 subtab + 1 replay
-    // + 1 wrap-up card = 68
-    expect(compiled).toHaveLength(68);
+    // + 1 wrap-up card = 69
+    expect(compiled).toHaveLength(69);
 
     const intro = compiled[0];
     expect(intro?.step.kind).toBe("intro");
@@ -819,18 +819,19 @@ describe("TourController interactive flows", () => {
     }
   });
 
-  it("compiles the 9-step Quick Tour with time-remaining breadcrumbs and wrap-up card", () => {
+  it("compiles the 10-step Quick Tour with time-remaining breadcrumbs and wrap-up card", () => {
     expect(isTourLaunchAvailable("quick")).toBe(true);
 
     const compiled = compileTour("quick");
-    // 9 guided steps + 1 wrap-up modal
-    expect(compiled).toHaveLength(10);
+    // 10 guided steps + 1 wrap-up modal
+    expect(compiled).toHaveLength(11);
 
-    const steps = compiled.slice(0, 9);
+    const steps = compiled.slice(0, 10);
     expect(steps.map((item) => item.step.id)).toEqual([
       "quick-game-overview",
       "quick-targets",
-      "quick-optimize",
+      "quick-optimize-start",
+      "quick-optimize-evolution",
       "quick-generate-start",
       "quick-generate-discovery",
       "quick-analyze",
@@ -839,28 +840,34 @@ describe("TourController interactive flows", () => {
       "quick-generated-stats",
     ]);
 
-    expect(steps[0]?.breadcrumb).toBe("Quick tour · Step 1 of 9 · ~50s left");
-    expect(steps[3]?.breadcrumb).toBe("Quick tour · Step 4 of 9 · ~28s left");
-    expect(steps[7]?.breadcrumb).toBe("Quick tour · Step 8 of 9 · ~4s left");
-    expect(steps[8]?.breadcrumb).toBe("Quick tour · Step 9 of 9 · ~2s left");
+    expect(steps[0]?.breadcrumb).toBe("Quick tour · Step 1 of 10 · ~50s left");
+    expect(steps[2]?.breadcrumb).toBe("Quick tour · Step 3 of 10 · ~38s left");
+    expect(steps[3]?.breadcrumb).toBe("Quick tour · Step 4 of 10 · ~32s left");
+    expect(steps[4]?.breadcrumb).toBe("Quick tour · Step 5 of 10 · ~25s left");
+    expect(steps[8]?.breadcrumb).toBe("Quick tour · Step 9 of 10 · ~4s left");
+    expect(steps[9]?.breadcrumb).toBe("Quick tour · Step 10 of 10 · ~2s left");
 
-    // Generate Start search and Analyze metric switch are the two interactive action steps
+    // Optimize Run evolution, Generate Start search, and Analyze metric switch are the three interactive action steps
     expect(
       steps
         .filter((item) => item.step.kind === "action")
         .map((item) => item.step.id),
-    ).toEqual(["quick-generate-start", "quick-analyze"]);
+    ).toEqual([
+      "quick-optimize-start",
+      "quick-generate-start",
+      "quick-analyze",
+    ]);
     for (const item of steps.filter((entry) => entry.step.kind === "explain")) {
       expect(item.step.allowTargetInteraction).toBe(true);
     }
 
     // Analyze and Export steps require a verified tour run
-    expect(steps[5]?.step.entry?.requiresRun).toBe(true);
     expect(steps[6]?.step.entry?.requiresRun).toBe(true);
     expect(steps[7]?.step.entry?.requiresRun).toBe(true);
     expect(steps[8]?.step.entry?.requiresRun).toBe(true);
+    expect(steps[9]?.step.entry?.requiresRun).toBe(true);
 
-    const wrapup = compiled[9];
+    const wrapup = compiled[10];
     expect(wrapup?.key).toBe("quick:wrapup");
     expect(wrapup?.step.id).toBe("tour-quick-complete-wrapup");
     expect(wrapup?.breadcrumb).toBe("Quick tour · Complete");

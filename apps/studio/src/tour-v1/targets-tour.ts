@@ -210,7 +210,7 @@ export const targetsSteps: readonly TourStepDef[] = [
     kind: "explain",
     target: '[data-tour="targets-features-card"]',
     title: "Feature split, feasibility, and max return",
-    body: "Feature contributions let you pin Free Spins RTP while the base game absorbs changes. Back on Payout mix, Maximum return caps extreme wins and Feasibility checks verify that your game rules can reach every planned target before you optimize or generate.",
+    body: "Feature contributions let you pin Free Spins RTP while the base game absorbs changes. Back on Payout mix, Maximum return policies (Hard stop, Capped continuation, Natural limit, or Pool exclusion) and Feasibility checks work end-to-end across Optimize and Generate.",
     entry: { stage: "targets" },
     before: async (ctx, signal) => {
       targetView(asLinesDraft(ctx)).set("features");

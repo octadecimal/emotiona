@@ -188,7 +188,7 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
     });
     expect(step1).toBeVisible();
     expect(
-      within(step1).getByText("Quick tour · Step 1 of 9 · ~50s left"),
+      within(step1).getByText("Quick tour · Step 1 of 10 · ~50s left"),
     ).toBeVisible();
 
     await user.click(within(step1).getByRole("button", { name: "Next" }));
@@ -198,7 +198,7 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
     });
     expect(step2).toBeVisible();
     expect(
-      within(step2).getByText("Quick tour · Step 2 of 9 · ~42s left"),
+      within(step2).getByText("Quick tour · Step 2 of 10 · ~44s left"),
     ).toBeVisible();
 
     await user.click(within(step2).getByRole("button", { name: "End tour" }));

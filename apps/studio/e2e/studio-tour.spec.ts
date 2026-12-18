@@ -467,7 +467,7 @@ test("runs Targets, Optimize, and Generate tours against the live API without le
 
   // 2. Optimize tour (ephemeral lines-optimizer-v2 GA + Holdout Verification)
   await expect(card).toContainText(
-    "Co-evolve parameters with Holdout Verification",
+    "Co-evolve real-game math with Holdout Verification",
   );
   await assertNoHorizontalOverflow(page, width);
   await card.getByRole("button", { name: "Next" }).click();
@@ -485,9 +485,15 @@ test("runs Targets, Optimize, and Generate tours against the live API without le
   await expect(runButton).toBeVisible();
   await runButton.click();
 
-  await expect(card).toContainText("Inspect a holdout-verified champion", {
+  await expect(card).toContainText("Watch and scrub the evolution playback", {
     timeout: 60_000,
   });
+  await expect(
+    sandbox.locator('[data-tour="optimize-card"] .opt-vcr'),
+  ).toBeVisible();
+  await card.getByRole("button", { name: "Next" }).click();
+
+  await expect(card).toContainText("Inspect a holdout-verified champion");
   await sandbox
     .locator('[data-tour="optimize-candidates"] button.studio-fit-row-trigger')
     .first()
@@ -707,7 +713,7 @@ test("walks the complete Full Tour from Welcome across all 6 stages through the 
 
   // Stage 3: Optimize (ephemeral Rust GA + Holdout Verification)
   await expect(card).toContainText(
-    "Co-evolve parameters with Holdout Verification",
+    "Co-evolve real-game math with Holdout Verification",
   );
   await card.getByRole("button", { name: "Next" }).click();
   await expect(card).toContainText("Choose an evolution priority");
@@ -719,9 +725,11 @@ test("walks the complete Full Tour from Welcome across all 6 stages through the 
   await card.getByRole("button", { name: "Next" }).click();
   await expect(card).toContainText("Run an ephemeral evolution");
   await sandbox.locator('[data-tour="optimize-run"]').click();
-  await expect(card).toContainText("Inspect a holdout-verified champion", {
+  await expect(card).toContainText("Watch and scrub the evolution playback", {
     timeout: 60_000,
   });
+  await card.getByRole("button", { name: "Next" }).click();
+  await expect(card).toContainText("Inspect a holdout-verified champion");
   await sandbox
     .locator('[data-tour="optimize-candidates"] button.studio-fit-row-trigger')
     .first()
@@ -1049,11 +1057,11 @@ test("runs standalone Analyze › Breakdowns and Export › Round replay with ca
   await assertNoHorizontalOverflow(page, width);
 });
 
-test("walks the Guided Quick Tour (~50s) from Welcome through live Generate and Export replay to Full Tour handoff", async ({
+test("walks the Guided Quick Tour (~50s) from Welcome through live Optimize, Generate, and Export replay to Full Tour handoff", async ({
   page,
   isMobile,
 }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
   const width = isMobile ? 320 : 1280;
   await page.setViewportSize({ width, height: isMobile ? 640 : 840 });
   await signInTourMember(page, isMobile);
@@ -1070,37 +1078,49 @@ test("walks the Guided Quick Tour (~50s) from Welcome through live Generate and 
   const card = page.locator('[data-tour-card="active"]');
 
   // Step 1: Game Overview
-  await expect(card).toContainText("Quick tour · Step 1 of 9 · ~50s left");
+  await expect(card).toContainText("Quick tour · Step 1 of 10 · ~50s left");
   await expect(card).toContainText("Author real slot math visually");
   await assertNoHorizontalOverflow(page, width);
   await card.getByRole("button", { name: "Next" }).click();
 
   // Step 2: Targets
-  await expect(card).toContainText("Quick tour · Step 2 of 9 · ~42s left");
+  await expect(card).toContainText("Quick tour · Step 2 of 10 · ~44s left");
   await expect(card).toContainText("Balance exact payout targets");
   await card.getByRole("button", { name: "Next" }).click();
 
-  // Step 3: Optimize
-  await expect(card).toContainText("Quick tour · Step 3 of 9 · ~35s left");
-  await expect(card).toContainText("Fit parameters automatically");
+  // Step 3: Optimize - interactive Run evolution click
+  await expect(card).toContainText("Quick tour · Step 3 of 10 · ~38s left");
+  await expect(card).toContainText("Start a live genetic evolution");
+  await expect(card).toContainText("Your turn");
+  await sandbox.locator('[data-tour="optimize-run"]').click();
+
+  // Step 4: Optimize - live Evolution Cockpit playback
+  await expect(card).toContainText("Quick tour · Step 4 of 10 · ~32s left", {
+    timeout: 60_000,
+  });
+  await expect(card).toContainText("Watch populations evolve and verify live");
+  await expect(
+    sandbox.locator('[data-tour="optimize-card"] .opt-vcr'),
+  ).toBeVisible();
+  await assertNoHorizontalOverflow(page, width);
   await card.getByRole("button", { name: "Next" }).click();
 
-  // Step 4: Generate — interactive Start search click
-  await expect(card).toContainText("Quick tour · Step 4 of 9 · ~28s left");
+  // Step 5: Generate - interactive Start search click
+  await expect(card).toContainText("Quick tour · Step 5 of 10 · ~25s left");
   await expect(card).toContainText("Start a live Rust seed search");
   await expect(card).toContainText("Your turn");
   await page.locator('[data-tour="generate-start"]').click();
 
-  // Step 5: Generate — live vessel simulation
-  await expect(card).toContainText("Quick tour · Step 5 of 9 · ~20s left", {
+  // Step 6: Generate - live vessel simulation
+  await expect(card).toContainText("Quick tour · Step 6 of 10 · ~19s left", {
     timeout: 45_000,
   });
   await expect(card).toContainText("Watch payout vessels saturate live");
   await assertNoHorizontalOverflow(page, width);
   await card.getByRole("button", { name: "Next" }).click();
 
-  // Step 6: Analyze — interactive Distribution metric toggle
-  await expect(card).toContainText("Quick tour · Step 6 of 9 · ~14s left", {
+  // Step 7: Analyze - interactive Distribution metric toggle
+  await expect(card).toContainText("Quick tour · Step 7 of 10 · ~13s left", {
     timeout: 30_000,
   });
   await expect(card).toContainText("Compare Chance, RTP, and Variance");
@@ -1112,23 +1132,23 @@ test("walks the Guided Quick Tour (~50s) from Welcome through live Generate and 
   await expect(card).toContainText("Completed ✓");
   await card.getByRole("button", { name: "Next" }).click();
 
-  // Step 7: Export Readiness
-  await expect(card).toContainText("Quick tour · Step 7 of 9 · ~9s left", {
+  // Step 8: Export Readiness
+  await expect(card).toContainText("Quick tour · Step 8 of 10 · ~8s left", {
     timeout: 30_000,
   });
   await expect(card).toContainText("Verify every math and replay gate");
   await card.getByRole("button", { name: "Next" }).click();
 
-  // Step 8: Export Round Replay
-  await expect(card).toContainText("Quick tour · Step 8 of 9 · ~4s left", {
+  // Step 9: Export Round Replay
+  await expect(card).toContainText("Quick tour · Step 9 of 10 · ~4s left", {
     timeout: 30_000,
   });
   await expect(card).toContainText("Replay any recorded round step-by-step");
   await sandbox.locator('[data-tour="export-replay-next"]').click();
   await card.getByRole("button", { name: "Next" }).click();
 
-  // Step 9: Analyze Generated Run Statistics
-  await expect(card).toContainText("Quick tour · Step 9 of 9 · ~2s left", {
+  // Step 10: Analyze Generated Run Statistics
+  await expect(card).toContainText("Quick tour · Step 10 of 10 · ~2s left", {
     timeout: 30_000,
   });
   await expect(card).toContainText("Review generated run statistics");

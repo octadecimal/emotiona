@@ -3003,9 +3003,9 @@ async fn ephemeral_quotas_are_isolated_from_real_quotas_and_bounded() {
         assert_eq!(status, 200);
     }
 
-    // 2) Fill ephemeral OWNER_ROWS = 8 (we already have 2 cancelled ephemeral rows: 101, 102).
+    // 2) Fill ephemeral OWNER_ROWS = 16 (we already have 2 cancelled ephemeral rows: 101, 102).
     let account = auth.authenticate(&session.token).unwrap().unwrap();
-    for i in 103..=108 {
+    for i in 103..=116 {
         let draft = serde_json::value::to_raw_value(&input(1, "A", 1)["draft"]).unwrap();
         let plan = serde_json::from_value(json!({
             "cap":"5000000",
@@ -3026,13 +3026,13 @@ async fn ephemeral_quotas_are_isolated_from_real_quotas_and_bounded() {
         store::enqueue_run(auth, &account, &id(i), prepared, None).unwrap();
         store::cancel(auth, &account, &id(i), false).unwrap();
     }
-    // 9th ephemeral row is rejected with 429 job_capacity (retained_jobs).
+    // 17th ephemeral row is rejected with 429 job_capacity (retained_jobs).
     let (status, err) = api_call(
         &router,
         &cookie,
         "POST",
         "/api/generation/jobs",
-        Some(generation_submission(&id(109), Some(true))),
+        Some(generation_submission(&id(117), Some(true))),
     )
     .await;
     assert_eq!(status, 429, "{err}");
