@@ -26,11 +26,12 @@ CREATE TABLE workspace_games (
     created_at INTEGER NOT NULL,
     saved_at INTEGER NOT NULL,
     public_revision INTEGER NOT NULL DEFAULT 0 CHECK (public_revision >= 0),
-    public_changed_at INTEGER
+    public_changed_at INTEGER,
+    archived_at INTEGER
 );
 CREATE INDEX workspace_games_owner ON workspace_games(owner_id, created_at DESC, id DESC);
 CREATE INDEX workspace_games_public ON workspace_games(public_changed_at DESC, id DESC)
-    WHERE visibility = 'public' AND public_changed_at IS NOT NULL;
+    WHERE visibility = 'public' AND public_changed_at IS NOT NULL AND archived_at IS NULL;
 CREATE TABLE workspace_runs (
     game_id TEXT NOT NULL REFERENCES workspace_games(id) ON DELETE CASCADE,
     id TEXT NOT NULL,
@@ -251,7 +252,54 @@ pub(crate) fn migrate(connection: &mut Connection) -> Result<(), AuthError> {
         tx.execute_batch(HISTORY)?;
     }
     super::revision_schema::migrate(&tx)?;
+    migrate_lifecycle(&tx)?;
     tx.commit()?;
+    Ok(())
+}
+
+fn migrate_lifecycle(tx: &Transaction<'_>) -> Result<(), AuthError> {
+    let has_archived_at: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM pragma_table_info('workspace_games') WHERE name = 'archived_at')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !has_archived_at {
+        tx.execute_batch("ALTER TABLE workspace_games ADD COLUMN archived_at INTEGER;")?;
+    }
+    let public_index_sql: Option<String> = tx
+        .query_row(
+            "SELECT sql FROM sqlite_schema WHERE type = 'index' AND name = 'workspace_games_public'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if !public_index_sql
+        .as_deref()
+        .is_some_and(|sql| sql.contains("archived_at IS NULL"))
+    {
+        tx.execute_batch(
+            "DROP INDEX IF EXISTS workspace_games_public;
+             CREATE INDEX workspace_games_public ON workspace_games(public_changed_at DESC, id DESC)
+                 WHERE visibility = 'public' AND public_changed_at IS NOT NULL AND archived_at IS NULL;",
+        )?;
+    }
+    tx.execute_batch(
+        "CREATE INDEX IF NOT EXISTS workspace_games_owner_active
+             ON workspace_games(owner_id, saved_at DESC, id DESC) WHERE archived_at IS NULL;
+         CREATE INDEX IF NOT EXISTS workspace_games_owner_archived
+             ON workspace_games(owner_id, archived_at DESC, id DESC) WHERE archived_at IS NOT NULL;
+         CREATE TABLE IF NOT EXISTS workspace_lifecycle_operations (
+             account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+             operation_id TEXT NOT NULL,
+             digest BLOB NOT NULL,
+             game_id TEXT NOT NULL,
+             receipt TEXT NOT NULL,
+             created_at INTEGER NOT NULL,
+             PRIMARY KEY (account_id, operation_id)
+         ) STRICT;
+         CREATE INDEX IF NOT EXISTS workspace_lifecycle_operations_age
+             ON workspace_lifecycle_operations(account_id, created_at DESC, operation_id DESC);",
+    )?;
     Ok(())
 }
 
@@ -371,5 +419,141 @@ mod tests {
         assert!(
             matches!(migrate(&mut db), Err(AuthError::Storage(message)) if message.contains("unsupported workspace history version"))
         );
+    }
+
+    #[test]
+    fn migrates_pre_lifecycle_schema_idempotently() {
+        let mut db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            r#"
+            PRAGMA foreign_keys = ON;
+            CREATE TABLE accounts (id INTEGER PRIMARY KEY);
+            INSERT INTO accounts VALUES (1);
+            CREATE TABLE workspace_schema (
+                singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+                version INTEGER NOT NULL
+            );
+            INSERT INTO workspace_schema VALUES (1, 1);
+            CREATE TABLE workspace_contexts (
+                account_id INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+                context TEXT NOT NULL UNIQUE
+            );
+            CREATE TABLE workspace_games (
+                id TEXT PRIMARY KEY NOT NULL,
+                owner_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                title TEXT NOT NULL,
+                visibility TEXT NOT NULL CHECK (visibility IN ('public', 'private')),
+                content_revision INTEGER NOT NULL DEFAULT 1 CHECK (content_revision > 0),
+                visibility_revision INTEGER NOT NULL DEFAULT 1 CHECK (visibility_revision > 0),
+                created_at INTEGER NOT NULL,
+                saved_at INTEGER NOT NULL,
+                public_revision INTEGER NOT NULL DEFAULT 0 CHECK (public_revision >= 0),
+                public_changed_at INTEGER
+            );
+            CREATE INDEX workspace_games_owner ON workspace_games(owner_id, created_at DESC, id DESC);
+            CREATE INDEX workspace_games_public ON workspace_games(public_changed_at DESC, id DESC)
+                WHERE visibility = 'public' AND public_changed_at IS NOT NULL;
+            CREATE TABLE workspace_runs (
+                game_id TEXT NOT NULL REFERENCES workspace_games(id) ON DELETE CASCADE,
+                id TEXT NOT NULL,
+                ordinal INTEGER NOT NULL CHECK (ordinal > 0),
+                origin TEXT NOT NULL,
+                source_id TEXT,
+                schema_version INTEGER NOT NULL CHECK (schema_version > 0),
+                engine_version INTEGER NOT NULL CHECK (engine_version > 0),
+                kind TEXT NOT NULL,
+                fingerprint TEXT NOT NULL,
+                spec TEXT NOT NULL,
+                swaps TEXT NOT NULL,
+                evidence TEXT NOT NULL,
+                summary TEXT NOT NULL,
+                PRIMARY KEY (game_id, id),
+                UNIQUE (game_id, ordinal),
+                FOREIGN KEY (game_id, source_id) REFERENCES workspace_runs(game_id, id),
+                CHECK (source_id IS NULL OR source_id <> id)
+            );
+            CREATE TABLE workspace_working (
+                game_id TEXT PRIMARY KEY NOT NULL REFERENCES workspace_games(id) ON DELETE CASCADE,
+                active_model TEXT NOT NULL,
+                view TEXT NOT NULL CHECK (view IN ('targets', 'run')),
+                selected_run_id TEXT,
+                FOREIGN KEY (game_id, selected_run_id) REFERENCES workspace_runs(game_id, id),
+                CHECK (view = 'targets' OR selected_run_id IS NOT NULL)
+            );
+            CREATE TABLE workspace_drafts (
+                game_id TEXT NOT NULL REFERENCES workspace_working(game_id) ON DELETE CASCADE,
+                model TEXT NOT NULL,
+                draft TEXT NOT NULL,
+                PRIMARY KEY (game_id, model)
+            );
+            CREATE TABLE workspace_recent (
+                member_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                game_id TEXT NOT NULL REFERENCES workspace_games(id) ON DELETE CASCADE,
+                opened_at INTEGER NOT NULL,
+                opened_order INTEGER NOT NULL,
+                selected_run_id TEXT,
+                PRIMARY KEY (member_id, game_id),
+                FOREIGN KEY (game_id, selected_run_id) REFERENCES workspace_runs(game_id, id)
+            );
+            CREATE TABLE workspace_operations (
+                account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                operation_id TEXT NOT NULL,
+                digest BLOB NOT NULL,
+                game_id TEXT NOT NULL REFERENCES workspace_games(id) ON DELETE CASCADE,
+                content_revision INTEGER NOT NULL,
+                visibility_revision INTEGER NOT NULL,
+                visibility TEXT NOT NULL CHECK (visibility IN ('public', 'private')),
+                PRIMARY KEY (account_id, operation_id)
+            );
+            INSERT INTO workspace_games (id, owner_id, title, visibility, created_at, saved_at)
+                VALUES ('g1', 1, 'Pre-lifecycle', 'public', 10, 10);
+            INSERT INTO workspace_working VALUES ('g1', 'solar-ridge', 'targets', NULL);
+        "#,
+        )
+        .unwrap();
+
+        migrate(&mut db).unwrap();
+        migrate(&mut db).unwrap();
+
+        let archived_at: Option<i64> = db
+            .query_row(
+                "SELECT archived_at FROM workspace_games WHERE id = 'g1'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(archived_at.is_none());
+
+        let public_index: String = db
+            .query_row(
+                "SELECT sql FROM sqlite_schema WHERE type = 'index' AND name = 'workspace_games_public'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(
+            public_index.contains("archived_at IS NULL"),
+            "{public_index}"
+        );
+
+        let index_count: i64 = db
+            .query_row(
+                "SELECT count(*) FROM sqlite_schema WHERE type = 'index' AND name IN (
+                    'workspace_games_owner_active', 'workspace_games_owner_archived'
+                )",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(index_count, 2);
+
+        let has_lifecycle_ops: bool = db
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'workspace_lifecycle_operations')",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(has_lifecycle_ops);
     }
 }

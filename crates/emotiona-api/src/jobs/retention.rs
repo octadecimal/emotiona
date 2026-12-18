@@ -49,6 +49,8 @@ const GENERATION_JOBS_SCHEMA_COLUMNS: &str = "
     driver TEXT,
     ephemeral INTEGER NOT NULL DEFAULT 0 CHECK (ephemeral IN (0, 1)),
     stop_requested INTEGER NOT NULL DEFAULT 0 CHECK (stop_requested IN (0, 1)),
+    game_id TEXT,
+    purged INTEGER NOT NULL DEFAULT 0 CHECK (purged IN (0, 1)),
     PRIMARY KEY (owner, id),
     CHECK (lease_until IS NULL OR state = 'running'),
     CHECK ((expires_at IS NULL) = (state IN ('queued', 'running'))),
@@ -58,7 +60,7 @@ const GENERATION_JOBS_SCHEMA_COLUMNS: &str = "
 
 const GENERATION_JOBS_COLUMNS: &str = "owner, id, state, input_digest, snapshot_hash, seed_count, \
     cursor, retained, checkpoint_digest, reserved_bytes, batches, lease_epoch, lease_until, \
-    created_at, last_claim, expires_at, failure, driver, ephemeral, stop_requested";
+    created_at, last_claim, expires_at, failure, driver, ephemeral, stop_requested, game_id, purged";
 
 fn needs_generation_jobs_rebuild(conn: &Connection) -> rusqlite::Result<bool> {
     let sql: Option<String> = conn
@@ -163,6 +165,24 @@ fn migrate_in_transaction(db: &mut Connection, allow_rebuild: bool) -> rusqlite:
             "ALTER TABLE generation_jobs ADD COLUMN stop_requested INTEGER NOT NULL DEFAULT 0 CHECK (stop_requested IN (0, 1));",
         )?;
     }
+    let has_game_id: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM pragma_table_info('generation_jobs') WHERE name = 'game_id')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !has_game_id {
+        tx.execute_batch("ALTER TABLE generation_jobs ADD COLUMN game_id TEXT;")?;
+    }
+    let has_purged: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM pragma_table_info('generation_jobs') WHERE name = 'purged')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !has_purged {
+        tx.execute_batch(
+            "ALTER TABLE generation_jobs ADD COLUMN purged INTEGER NOT NULL DEFAULT 0 CHECK (purged IN (0, 1));",
+        )?;
+    }
     let rebuilt = allow_rebuild && needs_generation_jobs_rebuild(&tx)?;
     if rebuilt {
         tx.execute_batch(&format!(
@@ -176,7 +196,30 @@ fn migrate_in_transaction(db: &mut Connection, allow_rebuild: bool) -> rusqlite:
              ALTER TABLE generation_jobs_v2 RENAME TO generation_jobs;"
         ))?;
     }
+    tx.execute_batch(
+        "CREATE INDEX IF NOT EXISTS generation_jobs_game
+             ON generation_jobs(owner, game_id) WHERE game_id IS NOT NULL;",
+    )?;
+    let has_expired_history: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'generation_expired_history')",
+        [],
+        |row| row.get(0),
+    )?;
+    if has_expired_history {
+        let has_expired_game_id: bool = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM pragma_table_info('generation_expired_history') WHERE name = 'game_id')",
+            [],
+            |row| row.get(0),
+        )?;
+        if !has_expired_game_id {
+            tx.execute_batch("ALTER TABLE generation_expired_history ADD COLUMN game_id TEXT;")?;
+        }
+    }
     tx.execute_batch(include_str!("history.sql"))?;
+    tx.execute_batch(
+        "CREATE INDEX IF NOT EXISTS generation_expired_history_game
+             ON generation_expired_history(owner, game_id) WHERE game_id IS NOT NULL;",
+    )?;
     if rebuilt {
         let violation: Option<String> = tx
             .query_row("PRAGMA foreign_key_check", [], |row| row.get(0))
@@ -233,6 +276,151 @@ pub(super) fn expire(tx: &Transaction<'_>, now: i64) -> rusqlite::Result<()> {
         [now / 60],
     )?;
     Ok(())
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ReclaimSummary {
+    pub(crate) reclaimed_jobs: u64,
+    pub(crate) deferred_jobs: u64,
+    pub(crate) reclaimed_exports: u64,
+    pub(crate) deferred_exports: u64,
+}
+
+pub(crate) fn reclaim_for_game(
+    tx: &Transaction<'_>,
+    owner: i64,
+    game_id: &str,
+    now: i64,
+) -> rusqlite::Result<ReclaimSummary> {
+    let mut live_stmt = tx.prepare(
+        "SELECT j.id FROM generation_jobs j
+         WHERE j.owner = ?1
+           AND (
+               j.game_id = ?2
+               OR EXISTS (
+                   SELECT 1 FROM generation_artifacts i
+                   WHERE i.owner = j.owner AND i.job_id = j.id AND i.kind = 'input'
+                     AND json_valid(CAST(i.bytes AS TEXT))
+                     AND json_extract(CAST(i.bytes AS TEXT), '$.revision.gameId') = ?2
+               )
+           )",
+    )?;
+    let live_job_ids: Vec<String> = live_stmt
+        .query_map((owner, game_id), |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    drop(live_stmt);
+
+    let mut expired_stmt = tx.prepare(
+        "SELECT id FROM generation_expired_history
+         WHERE owner = ?1
+           AND (
+               game_id = ?2
+               OR (json_valid(provenance) AND json_extract(provenance, '$.revision.gameId') = ?2)
+           )",
+    )?;
+    let expired_job_ids: Vec<String> = expired_stmt
+        .query_map((owner, game_id), |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    drop(expired_stmt);
+
+    let has_exports: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'export_packages')",
+        [],
+        |row| row.get(0),
+    )?;
+    let mut export_keys = Vec::new();
+    if has_exports {
+        let mut export_stmt = tx
+            .prepare("SELECT reservation_key FROM export_packages WHERE owner = ?1 AND run = ?2")?;
+        for run_id in live_job_ids.iter().chain(expired_job_ids.iter()) {
+            let keys = export_stmt
+                .query_map((owner, run_id), |row| row.get::<_, String>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            for key in keys {
+                if !export_keys.contains(&key) {
+                    export_keys.push(key);
+                }
+            }
+        }
+    }
+
+    for job_id in &live_job_ids {
+        tx.execute(
+            "UPDATE generation_jobs SET purged = 1 WHERE owner = ?1 AND id = ?2",
+            (owner, job_id),
+        )?;
+        tx.execute(
+            "DELETE FROM generation_bookmarks WHERE owner = ?1 AND job_id = ?2",
+            (owner, job_id),
+        )?;
+        tx.execute(
+            "UPDATE generation_jobs
+             SET state = 'cancelled', lease_until = NULL, expires_at = ?3
+             WHERE owner = ?1 AND id = ?2 AND state IN ('queued', 'running')",
+            (owner, job_id, now),
+        )?;
+        tx.execute(
+            "UPDATE generation_jobs SET expires_at = ?3 WHERE owner = ?1 AND id = ?2",
+            (owner, job_id, now),
+        )?;
+        tx.execute(
+            "UPDATE generation_artifacts SET expires_at = ?3 WHERE owner = ?1 AND job_id = ?2",
+            (owner, job_id, now),
+        )?;
+    }
+
+    for key in &export_keys {
+        tx.execute(
+            "UPDATE export_packages
+             SET state = 'revoked', bytes = NULL, sha256 = NULL, binding = NULL
+             WHERE owner = ?1 AND reservation_key = ?2",
+            (owner, key),
+        )?;
+        tx.execute(
+            "UPDATE artifact_reservations SET expires_at = ?3 WHERE owner = ?1 AND key = ?2",
+            (owner, key, now),
+        )?;
+    }
+
+    expire(tx, now)?;
+
+    let mut summary = ReclaimSummary::default();
+    for job_id in &live_job_ids {
+        let alive: bool = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM generation_jobs WHERE owner = ?1 AND id = ?2)",
+            (owner, job_id),
+            |row| row.get(0),
+        )?;
+        if alive {
+            summary.deferred_jobs += 1;
+        } else {
+            summary.reclaimed_jobs += 1;
+        }
+    }
+    for key in &export_keys {
+        let alive: bool = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM artifact_reservations WHERE owner = ?1 AND key = ?2)",
+            (owner, key),
+            |row| row.get(0),
+        )?;
+        if alive {
+            summary.deferred_exports += 1;
+        } else {
+            summary.reclaimed_exports += 1;
+        }
+    }
+
+    tx.execute(
+        "DELETE FROM generation_expired_history
+         WHERE owner = ?1
+           AND (
+               game_id = ?2
+               OR (json_valid(provenance) AND json_extract(provenance, '$.revision.gameId') = ?2)
+           )",
+        (owner, game_id),
+    )?;
+
+    Ok(summary)
 }
 
 pub(super) fn reserved(

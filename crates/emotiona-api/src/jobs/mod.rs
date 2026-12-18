@@ -45,6 +45,7 @@ pub(crate) enum Error {
     WrongOwner,
     Missing,
     Conflict,
+    GameArchived,
     Infeasible(Vec<Blocker>),
     SampleUnavailable(&'static str),
     ExportBlocked(String),
@@ -99,6 +100,11 @@ impl IntoResponse for Error {
                 StatusCode::CONFLICT,
                 "job_conflict",
                 "The job cannot be changed by this request.",
+            ),
+            Self::GameArchived => (
+                StatusCode::CONFLICT,
+                "game_archived",
+                "Restore the archived game before starting new jobs.",
             ),
             Self::Infeasible(blockers) => {
                 return (
@@ -308,9 +314,22 @@ async fn enqueue(
                 input.sweep,
             )?;
             prepared.job.ephemeral = input.ephemeral;
-            store::enqueue_run(&state.auth, &account, &input.id, prepared, None)?
+            store::enqueue_run_for_game(
+                &state.auth,
+                &account,
+                &input.id,
+                prepared,
+                None,
+                input.game_id.as_deref(),
+            )?
         } else {
-            let job = store::enqueue(&state.auth, &account, &input.id, input.prepare()?)?;
+            let job = store::enqueue(
+                &state.auth,
+                &account,
+                &input.id,
+                input.prepare()?,
+                input.game_id.as_deref(),
+            )?;
             if job.driver.as_deref() == Some(optimizer::OPTIMIZER_V2_DRIVER) {
                 state
                     .generation_checkpoints

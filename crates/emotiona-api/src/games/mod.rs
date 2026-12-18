@@ -233,6 +233,11 @@ impl From<StoreError> for Failure {
                 "operation_id_reused",
                 "Use a fresh operation ID for a different change.",
             ),
+            StoreError::Archived => Self::api(
+                StatusCode::CONFLICT,
+                "game_archived",
+                "Restore the archived game before making changes.",
+            ),
             StoreError::Limit => Self::api(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "game_storage_limit",

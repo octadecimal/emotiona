@@ -162,10 +162,11 @@ pub(super) struct Envelope<'a> {
     pub(super) operation: &'a RawValue,
 }
 
-#[derive(Clone, Copy, Deserialize, Serialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub(super) enum Scope {
     Owned,
+    Archived,
     Public,
 }
 
@@ -216,6 +217,28 @@ pub(super) enum Operation {
         expected_content_revision: Option<i64>,
         visibility: Visibility,
     },
+    RenameGame {
+        operation_id: String,
+        game_id: String,
+        title: String,
+    },
+    SetArchived {
+        operation_id: String,
+        game_id: String,
+        archived: bool,
+    },
+    DuplicateGame {
+        operation_id: String,
+        game_id: String,
+        #[serde(default)]
+        title: Option<String>,
+        #[serde(default)]
+        visibility: Option<Visibility>,
+    },
+    DeleteGame {
+        operation_id: String,
+        game_id: String,
+    },
     List {
         scope: Scope,
         #[serde(default)]
@@ -255,6 +278,11 @@ pub(super) enum Prepared {
         draft: Option<String>,
         new_id: Option<String>,
     },
+    Lifecycle {
+        operation: Operation,
+        digest: [u8; 32],
+        new_id: Option<String>,
+    },
     Other(Operation),
 }
 
@@ -263,6 +291,18 @@ impl Operation {
         operation.validate()?;
         if operation.write_id().is_none() {
             return Ok(Prepared::Other(operation));
+        }
+        let serialized = serde_json::to_vec(&operation).map_err(|_| Failure::invalid())?;
+        let digest = Sha256::digest(&serialized).into();
+        if operation.is_lifecycle() {
+            let new_id = matches!(operation, Self::DuplicateGame { .. })
+                .then(new_game_id)
+                .transpose()?;
+            return Ok(Prepared::Lifecycle {
+                operation,
+                digest,
+                new_id,
+            });
         }
         let draft = match &operation {
             Self::SaveDraft { model, draft, .. } if !draft.is_null() => {
@@ -277,8 +317,6 @@ impl Operation {
         let new_id = matches!(operation, Self::Create { .. })
             .then(new_game_id)
             .transpose()?;
-        let serialized = serde_json::to_vec(&operation).map_err(|_| Failure::invalid())?;
-        let digest = Sha256::digest(&serialized).into();
         Ok(Prepared::Write {
             operation,
             digest,
@@ -287,12 +325,26 @@ impl Operation {
         })
     }
 
+    pub(super) fn is_lifecycle(&self) -> bool {
+        matches!(
+            self,
+            Self::RenameGame { .. }
+                | Self::SetArchived { .. }
+                | Self::DuplicateGame { .. }
+                | Self::DeleteGame { .. }
+        )
+    }
+
     pub(super) fn write_id(&self) -> Option<&str> {
         match self {
             Self::Create { operation_id, .. }
             | Self::SaveDraft { operation_id, .. }
             | Self::SetSelection { operation_id, .. }
-            | Self::SetVisibility { operation_id, .. } => Some(operation_id),
+            | Self::SetVisibility { operation_id, .. }
+            | Self::RenameGame { operation_id, .. }
+            | Self::SetArchived { operation_id, .. }
+            | Self::DuplicateGame { operation_id, .. }
+            | Self::DeleteGame { operation_id, .. } => Some(operation_id),
             _ => None,
         }
     }
@@ -341,6 +393,13 @@ impl Operation {
                     && *expected_visibility_revision > 0
                     && expected_content_revision.is_none_or(|revision| revision > 0)
                     && (*visibility != Visibility::Public || expected_content_revision.is_some())
+            }
+            Self::RenameGame { game_id, title, .. } => valid_game_id(game_id) && valid_title(title),
+            Self::SetArchived { game_id, .. } | Self::DeleteGame { game_id, .. } => {
+                valid_game_id(game_id)
+            }
+            Self::DuplicateGame { game_id, title, .. } => {
+                valid_game_id(game_id) && title.as_deref().is_none_or(valid_title)
             }
             Self::List {
                 search,
@@ -392,6 +451,26 @@ pub(super) fn valid_title(title: &str) -> bool {
         .is_empty()
         && title.len() <= MAX_TITLE_BYTES
         && !title.chars().any(char::is_control)
+}
+
+pub(super) fn default_duplicate_title(source: &str) -> String {
+    const SUFFIX: &str = " (Copy)";
+    let max_prefix = MAX_TITLE_BYTES - SUFFIX.len();
+    let prefix = if source.len() <= max_prefix {
+        source
+    } else {
+        let mut end = max_prefix;
+        while end > 0 && !source.is_char_boundary(end) {
+            end -= 1;
+        }
+        &source[..end]
+    };
+    let candidate = format!("{prefix}{SUFFIX}");
+    if valid_title(&candidate) {
+        candidate
+    } else {
+        "Copy".to_owned()
+    }
 }
 
 pub(super) fn valid_key(key: &str) -> bool {

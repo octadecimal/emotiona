@@ -7,13 +7,23 @@ use std::{collections::BTreeMap, io};
 pub(super) struct Game {
     pub(super) id: String,
     pub(super) owner_id: i64,
+    pub(super) title: String,
     pub(super) audience: Audience,
     pub(super) content_revision: i64,
+    pub(super) saved_at: i64,
     pub(super) public_revision: i64,
     public_changed_at: Option<i64>,
+    pub(super) archived_at: Option<i64>,
 }
 
 impl Game {
+    pub(super) fn require_active(&self) -> Result<()> {
+        if self.archived_at.is_some() {
+            return Err(StoreError::Archived);
+        }
+        Ok(())
+    }
+
     pub(super) fn check_content(&self, expected: i64) -> Result<()> {
         if self.content_revision != expected {
             return Err(StoreError::Revision);
@@ -32,21 +42,24 @@ impl Game {
 
 pub(super) fn game(tx: &Transaction<'_>, id: &str) -> Result<Game> {
     tx.query_row(
-        "SELECT owner_id, visibility, visibility_revision, content_revision,
-                public_revision, public_changed_at
+        "SELECT owner_id, title, visibility, visibility_revision, content_revision,
+                saved_at, public_revision, public_changed_at, archived_at
          FROM workspace_games WHERE id = ?1",
         [id],
         |row| {
             Ok(Game {
                 id: id.to_owned(),
                 owner_id: row.get(0)?,
+                title: row.get(1)?,
                 audience: Audience {
-                    visibility: visibility(row, 1)?,
-                    visibility_revision: row.get(2)?,
+                    visibility: visibility(row, 2)?,
+                    visibility_revision: row.get(3)?,
                 },
-                content_revision: row.get(3)?,
-                public_revision: row.get(4)?,
-                public_changed_at: row.get(5)?,
+                content_revision: row.get(4)?,
+                saved_at: row.get(5)?,
+                public_revision: row.get(6)?,
+                public_changed_at: row.get(7)?,
+                archived_at: row.get(8)?,
             })
         },
     )
@@ -65,7 +78,9 @@ pub(super) fn owned_game(tx: &Transaction<'_>, member: i64, id: &str) -> Result<
 pub(super) fn accessible_game(tx: &Transaction<'_>, member: i64, id: &str) -> Result<Game> {
     let game = game(tx, id)?;
     if game.owner_id != member
-        && (game.audience.visibility != Visibility::Public || game.public_changed_at.is_none())
+        && (game.archived_at.is_some()
+            || game.audience.visibility != Visibility::Public
+            || game.public_changed_at.is_none())
     {
         return Err(StoreError::Missing);
     }
@@ -103,6 +118,8 @@ pub(in crate::games) struct OwnerGame {
     content_revision: i64,
     visibility: Visibility,
     visibility_revision: i64,
+    archived_at: Option<i64>,
+    has_studio_draft: bool,
 }
 
 impl OwnerGame {
@@ -116,6 +133,8 @@ impl OwnerGame {
             content_revision: row.get(5)?,
             visibility: visibility(row, 6)?,
             visibility_revision: row.get(7)?,
+            archived_at: row.get(8)?,
+            has_studio_draft: row.get(9)?,
         })
     }
 }
@@ -142,12 +161,12 @@ impl PublicGame {
     }
 }
 
-const OWNER_COLUMNS: &str = "g.id, g.title, a.username, g.created_at, g.saved_at, g.content_revision, g.visibility, g.visibility_revision";
+const OWNER_COLUMNS: &str = "g.id, g.title, a.username, g.created_at, g.saved_at, g.content_revision, g.visibility, g.visibility_revision, g.archived_at, EXISTS (SELECT 1 FROM workspace_versioned_drafts d WHERE d.game_id = g.id)";
 const PUBLIC_COLUMNS: &str = "g.id, g.title, a.username, g.public_changed_at, g.public_revision";
 const FROM_GAMES: &str = "FROM workspace_games g JOIN accounts a ON a.id = g.owner_id";
-const PUBLIC_FILTER: &str = "g.visibility = 'public' AND g.public_changed_at IS NOT NULL";
-const PUBLIC_CATALOG: &str =
-    "g.owner_id <> ?1 AND g.visibility = 'public' AND g.public_changed_at IS NOT NULL";
+const PUBLIC_FILTER: &str =
+    "g.visibility = 'public' AND g.public_changed_at IS NOT NULL AND g.archived_at IS NULL";
+const PUBLIC_CATALOG: &str = "g.owner_id <> ?1 AND g.visibility = 'public' AND g.public_changed_at IS NOT NULL AND g.archived_at IS NULL";
 
 #[derive(Serialize)]
 #[serde(tag = "access", rename_all = "lowercase")]
@@ -157,13 +176,17 @@ enum Entry {
 }
 
 impl Entry {
-    fn cursor(&self) -> Cursor {
-        match self {
-            Self::Owner(game) => Cursor {
-                time: game.created_at,
+    fn cursor(&self, scope: Scope) -> Cursor {
+        match (self, scope) {
+            (Self::Owner(game), Scope::Archived) => Cursor {
+                time: game.archived_at.unwrap_or(0),
                 game_id: game.game_id.clone(),
             },
-            Self::Public(game) => Cursor {
+            (Self::Owner(game), _) => Cursor {
+                time: game.saved_at,
+                game_id: game.game_id.clone(),
+            },
+            (Self::Public(game), _) => Cursor {
                 time: game.public_changed_at,
                 game_id: game.game_id.clone(),
             },
@@ -173,9 +196,18 @@ impl Entry {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+pub(in crate::games) struct GameCounts {
+    active: i64,
+    archived: i64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(in crate::games) struct GameList {
     games: Vec<Entry>,
     next: Option<Cursor>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    counts: Option<GameCounts>,
 }
 
 pub(super) fn list(
@@ -187,13 +219,25 @@ pub(super) fn list(
     after: Option<Cursor>,
 ) -> Result<GameList> {
     type Decode = fn(&Row<'_>) -> rusqlite::Result<Entry>;
-    let (columns, filter, order, decode): (_, _, _, Decode) = match scope {
-        Scope::Owned => (OWNER_COLUMNS, "g.owner_id = ?1", "g.created_at", |row| {
-            OwnerGame::row(row).map(Entry::Owner)
-        }),
+    let (columns, filter, search_filter, order, decode): (_, _, _, _, Decode) = match scope {
+        Scope::Owned => (
+            OWNER_COLUMNS,
+            "g.owner_id = ?1 AND g.archived_at IS NULL",
+            "(?2 = '' OR instr(lower(g.title), lower(?2)) > 0)",
+            "g.saved_at",
+            |row| OwnerGame::row(row).map(Entry::Owner),
+        ),
+        Scope::Archived => (
+            OWNER_COLUMNS,
+            "g.owner_id = ?1 AND g.archived_at IS NOT NULL",
+            "(?2 = '' OR instr(lower(g.title), lower(?2)) > 0)",
+            "g.archived_at",
+            |row| OwnerGame::row(row).map(Entry::Owner),
+        ),
         Scope::Public => (
             PUBLIC_COLUMNS,
             PUBLIC_CATALOG,
+            "(?2 = '' OR instr(lower(g.title), lower(?2)) > 0 OR instr(a.username, lower(?2)) > 0)",
             "g.public_changed_at",
             |row| PublicGame::row(row).map(Entry::Public),
         ),
@@ -201,7 +245,7 @@ pub(super) fn list(
     let mut query = tx.prepare(&format!(
         "SELECT {columns} {FROM_GAMES}
          WHERE {filter}
-           AND (?2 = '' OR instr(lower(g.title), lower(?2)) > 0 OR instr(a.username, lower(?2)) > 0)
+           AND {search_filter}
            AND (?3 IS NULL OR ({order}, g.id) < (?3, ?4))
          ORDER BY {order} DESC, g.id DESC LIMIT ?5"
     ))?;
@@ -219,11 +263,30 @@ pub(super) fn list(
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let next = if games.len() > usize::from(limit) {
         games.pop();
-        games.last().map(Entry::cursor)
+        games.last().map(|entry| entry.cursor(scope))
     } else {
         None
     };
-    Ok(GameList { games, next })
+    let counts = match scope {
+        Scope::Owned | Scope::Archived => Some(tx.query_row(
+            "SELECT count(*) FILTER (WHERE archived_at IS NULL),
+                    count(*) FILTER (WHERE archived_at IS NOT NULL)
+             FROM workspace_games WHERE owner_id = ?1",
+            [member],
+            |row| {
+                Ok(GameCounts {
+                    active: row.get(0)?,
+                    archived: row.get(1)?,
+                })
+            },
+        )?),
+        Scope::Public => None,
+    };
+    Ok(GameList {
+        games,
+        next,
+        counts,
+    })
 }
 
 #[derive(Serialize)]
@@ -326,7 +389,7 @@ pub(super) fn recent(tx: &Transaction<'_>, member: i64) -> Result<RecentGames> {
     let mut query = tx.prepare(&format!(
         "SELECT g.id, g.owner_id, r.opened_at, r.selected_run_id
          FROM workspace_recent r JOIN workspace_games g ON g.id = r.game_id
-         WHERE r.member_id = ?1 AND (g.owner_id = ?1 OR ({PUBLIC_FILTER}))
+         WHERE r.member_id = ?1 AND g.archived_at IS NULL AND (g.owner_id = ?1 OR ({PUBLIC_FILTER}))
          ORDER BY r.opened_order DESC LIMIT ?2"
     ))?;
     let opens = query.query_map((member, MAX_RECENT), |row| {

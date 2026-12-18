@@ -3956,3 +3956,745 @@ async fn optimizer_v2_until_target_stop_endpoint_heartbeat_and_safety_cap() {
     assert_eq!(cap_result["stopReason"], "safety-limit");
     assert_eq!(cap_result["holdoutVerified"], true);
 }
+
+#[test]
+fn upgrades_legacy_archive_trigger_and_purged_reclaim_preserves_256_other_expired_summaries() {
+    let store = Store::new();
+    let owner = store.owner("a");
+    let victim_game = "11111111-1111-4111-8111-111111111111";
+    let other_game = "22222222-2222-4222-8222-222222222222";
+
+    // Simulate a pre-migration database:
+    // - generation_jobs without game_id / purged
+    // - generation_expired_history without game_id
+    // - old archive_generation_history trigger without WHEN old.purged = 0
+    {
+        let db = store.auth.db();
+        db.execute_batch("PRAGMA foreign_keys = OFF;").unwrap();
+        db.execute_batch(
+            "BEGIN IMMEDIATE;
+             DROP TRIGGER IF EXISTS archive_generation_history;
+             DROP VIEW IF EXISTS generation_live_history;
+             DROP TABLE IF EXISTS generation_expired_history;
+             DROP TABLE IF EXISTS generation_jobs;
+             CREATE TABLE generation_jobs (
+                 owner INTEGER NOT NULL REFERENCES accounts(id),
+                 id TEXT NOT NULL,
+                 state TEXT NOT NULL CHECK (state IN ('queued', 'running', 'succeeded', 'cancelled', 'failed')),
+                 input_digest TEXT NOT NULL,
+                 snapshot_hash TEXT NOT NULL,
+                 seed_count INTEGER NOT NULL CHECK (seed_count BETWEEN 1 AND 500000),
+                 cursor INTEGER NOT NULL CHECK (cursor BETWEEN 0 AND seed_count),
+                 retained BLOB NOT NULL,
+                 checkpoint_digest TEXT NOT NULL,
+                 reserved_bytes INTEGER NOT NULL CHECK (reserved_bytes > 0),
+                 batches INTEGER NOT NULL DEFAULT 0,
+                 lease_epoch INTEGER NOT NULL DEFAULT 0,
+                 lease_until INTEGER,
+                 created_at INTEGER NOT NULL,
+                 last_claim INTEGER,
+                 expires_at INTEGER,
+                 failure TEXT,
+                 driver TEXT,
+                 ephemeral INTEGER NOT NULL DEFAULT 0 CHECK (ephemeral IN (0, 1)),
+                 stop_requested INTEGER NOT NULL DEFAULT 0 CHECK (stop_requested IN (0, 1)),
+                 PRIMARY KEY (owner, id),
+                 CHECK (lease_until IS NULL OR state = 'running'),
+                 CHECK ((expires_at IS NULL) = (state IN ('queued', 'running'))),
+                 CHECK ((failure IS NOT NULL) = (state = 'failed')),
+                 CHECK (state <> 'succeeded' OR cursor = seed_count OR (driver IN ('lines-generation-v1', 'lines-optimizer-v2') AND cursor > 0))
+             ) STRICT;
+             CREATE TABLE generation_expired_history (
+                 owner INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+                 id TEXT NOT NULL,
+                 created_at INTEGER NOT NULL,
+                 expires_at INTEGER NOT NULL,
+                 state TEXT NOT NULL,
+                 snapshot_hash TEXT NOT NULL,
+                 seed_count INTEGER NOT NULL,
+                 cursor INTEGER NOT NULL,
+                 failure TEXT,
+                 provenance TEXT,
+                 PRIMARY KEY (owner, id)
+             ) STRICT;
+             CREATE VIEW generation_live_history AS
+             SELECT j.owner, j.id, j.created_at, j.expires_at,
+                    CASE WHEN r.paused = 1 AND j.expires_at IS NULL THEN 'paused' ELSE j.state END AS state,
+                    j.snapshot_hash, j.seed_count, j.cursor, j.failure,
+                    NULL AS provenance,
+                    i.digest AS artifact_input_digest, o.digest AS result_digest,
+                    i.size + coalesce(o.size, 0) + length(j.retained) AS bytes,
+                    b.job_id IS NOT NULL AS bookmarked
+             FROM generation_runs r
+             JOIN generation_jobs j ON j.owner = r.owner AND j.id = r.job_id
+             JOIN generation_artifacts i ON i.owner = j.owner AND i.job_id = j.id AND i.kind = 'input'
+             LEFT JOIN generation_artifacts o ON o.owner = j.owner AND o.job_id = j.id AND o.kind = 'result'
+             LEFT JOIN generation_bookmarks b ON b.owner = j.owner AND b.job_id = j.id
+             WHERE j.ephemeral = 0;
+             CREATE TRIGGER archive_generation_history
+             BEFORE DELETE ON generation_jobs
+             BEGIN
+                 INSERT INTO generation_expired_history
+                 SELECT owner, id, created_at, expires_at, state, snapshot_hash, seed_count, cursor, failure, provenance
+                 FROM generation_live_history WHERE owner = old.owner AND id = old.id AND expires_at IS NOT NULL;
+             END;
+             COMMIT;",
+        )
+        .unwrap();
+        db.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
+    }
+
+    // Reopen upgrades the DB and replaces archive_generation_history with WHEN old.purged = 0.
+    let migrated = store.reopen();
+    {
+        let mut db = migrated.db();
+        super::retention::migrate(&mut db).unwrap();
+        let trigger_sql: String = db
+            .query_row(
+                "SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'archive_generation_history'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(
+            trigger_sql.contains("old.purged = 0"),
+            "upgraded trigger must guard on old.purged = 0: {trigger_sql}"
+        );
+    }
+
+    let account = self::account(&migrated);
+    // Insert victim_game and other_game directly into workspace_games.
+    {
+        let db = migrated.db();
+        for (gid, title) in [(victim_game, "Victim"), (other_game, "Other")] {
+            db.execute(
+                "INSERT INTO workspace_games (id, owner_id, title, visibility, created_at, saved_at)
+                 VALUES (?1, ?2, ?3, 'private', ?4, ?4)",
+                (gid, owner, title, START),
+            )
+            .unwrap();
+            db.execute(
+                "INSERT INTO workspace_working (game_id, active_model, view) VALUES (?1, 'solar-ridge', 'targets')",
+                [gid],
+            )
+            .unwrap();
+        }
+        // Fill 256 expired history rows for other_game so any ghost insert would evict one!
+        for idx in 1..=256i64 {
+            db.execute(
+                "INSERT INTO generation_expired_history
+                 (owner, id, created_at, expires_at, state, snapshot_hash, seed_count, cursor, failure, provenance, game_id)
+                 VALUES (?1, ?2, ?3, ?4, 'succeeded', 'snap', 64, 64, NULL, '{}', ?5)",
+                (owner, id(1000 + idx as usize), START + idx, START + idx + 100, other_game),
+            )
+            .unwrap();
+        }
+        // Also insert 2 pre-expired summaries for victim_game: one via game_id, one via legacy $.revision.gameId.
+        db.execute(
+            "INSERT INTO generation_expired_history
+             (owner, id, created_at, expires_at, state, snapshot_hash, seed_count, cursor, failure, provenance, game_id)
+             VALUES (?1, ?2, ?3, ?4, 'succeeded', 'snap', 64, 64, NULL, '{}', ?5)",
+            (owner, id(2001), START + 500, START + 600, victim_game),
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO generation_expired_history
+             (owner, id, created_at, expires_at, state, snapshot_hash, seed_count, cursor, failure, provenance, game_id)
+             VALUES (?1, ?2, ?3, ?4, 'succeeded', 'snap', 64, 64, NULL, ?5, NULL)",
+            (
+                owner,
+                id(2002),
+                START + 501,
+                START + 601,
+                json!({"revision": {"gameId": victim_game, "revisionId": "33333333-3333-4333-8333-333333333333"}}).to_string(),
+            ),
+        )
+        .unwrap();
+        // Keep other_game at 256 by re-checking (trim trigger evicted 2 oldest above, so restore them to test exact 256 preservation).
+        db.execute(
+            "DELETE FROM generation_expired_history WHERE owner = ?1 AND id IN (?2, ?3)",
+            (owner, id(2001), id(2002)),
+        )
+        .unwrap();
+        // Rebuild exact 254 other + 2 victim = 256 rows so nothing is evicted during setup, then add 2 more other after victim deletion check?
+        // Actually: put 254 other_game rows + 2 victim_game rows -> after deleting 2 victim rows and 0 ghosts, all 254 other_game rows stay!
+        // Even better: test with 256 other_game rows separately after verifying the 2 pre-expired victim rows are deleted.
+        db.execute(
+            "DELETE FROM generation_expired_history WHERE owner = ?1",
+            [owner],
+        )
+        .unwrap();
+        for idx in 1..=254i64 {
+            db.execute(
+                "INSERT INTO generation_expired_history
+                 (owner, id, created_at, expires_at, state, snapshot_hash, seed_count, cursor, failure, provenance, game_id)
+                 VALUES (?1, ?2, ?3, ?4, 'succeeded', 'snap', 64, 64, NULL, '{}', ?5)",
+                (owner, id(1000 + idx as usize), START + idx, START + idx + 100, other_game),
+            )
+            .unwrap();
+        }
+        db.execute(
+            "INSERT INTO generation_expired_history
+             (owner, id, created_at, expires_at, state, snapshot_hash, seed_count, cursor, failure, provenance, game_id)
+             VALUES (?1, ?2, ?3, ?4, 'succeeded', 'snap', 64, 64, NULL, '{}', ?5)",
+            (owner, id(2001), START + 500, START + 600, victim_game),
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO generation_expired_history
+             (owner, id, created_at, expires_at, state, snapshot_hash, seed_count, cursor, failure, provenance, game_id)
+             VALUES (?1, ?2, ?3, ?4, 'succeeded', 'snap', 64, 64, NULL, ?5, NULL)",
+            (
+                owner,
+                id(2002),
+                START + 501,
+                START + 601,
+                json!({"revision": {"gameId": victim_game, "revisionId": "33333333-3333-4333-8333-333333333333"}}).to_string(),
+            ),
+        )
+        .unwrap();
+    }
+
+    // Create 4 live jobs for victim_game:
+    // - job 1: succeeded + bookmarked + released export WITHOUT lease
+    // - job 2: succeeded + active generation_read_leases (deferred job) + released export WITH active artifact_reservation_leases (deferred export)
+    // - job 3: running (claimed by worker) -> must be cancelled & worker publish fenced
+    // - job 4: legacy revision job with game_id = NULL and $.revision.gameId in input artifact
+    // And 1 unrelated job 5 for other_game -> must remain completely untouched.
+    let draft = serde_json::value::to_raw_value(&input(1, "A", 1)["draft"]).unwrap();
+    let enqueue_for = |job_num: usize, gid: Option<&str>| {
+        let prepared = prepare_sweep(Some(&draft), None, None).unwrap();
+        store::enqueue_run_for_game(&migrated, &account, &id(job_num), prepared, None, gid).unwrap()
+    };
+
+    enqueue_for(1, Some(victim_game));
+    worker::tick(&migrated, false, || true).unwrap();
+    super::history::bookmark(&migrated, &account, &id(1), true).unwrap();
+
+    enqueue_for(2, Some(victim_game));
+    worker::tick(&migrated, false, || true).unwrap();
+
+    enqueue_for(3, Some(victim_game));
+    let running_lease = worker::claim(&migrated, false, || true).unwrap().unwrap();
+    assert_eq!(running_lease.id, id(3));
+
+    // Job 4: legacy revision job with game_id = NULL, matched only via input artifact $.revision.gameId.
+    enqueue_for(4, None);
+    worker::tick(&migrated, false, || true).unwrap();
+    {
+        let db = migrated.db();
+        let old_input: Vec<u8> = db
+            .query_row(
+                "SELECT bytes FROM generation_artifacts WHERE owner = ?1 AND job_id = ?2 AND kind = 'input'",
+                (owner, id(4)),
+                |row| row.get(0),
+            )
+            .unwrap();
+        let mut parsed: Value = serde_json::from_slice(&old_input).unwrap();
+        parsed["revision"] =
+            json!({"gameId": victim_game, "revisionId": "33333333-3333-4333-8333-333333333333"});
+        db.execute(
+            "UPDATE generation_artifacts SET bytes = ?3 WHERE owner = ?1 AND job_id = ?2 AND kind = 'input'",
+            (owner, id(4), serde_json::to_vec(&parsed).unwrap()),
+        )
+        .unwrap();
+    }
+
+    // Job 5 belongs to other_game.
+    enqueue_for(5, Some(other_game));
+    worker::tick(&migrated, false, || true).unwrap();
+
+    // Attach active read lease to job 2 and create two released export packages (one unleased, one leased).
+    write(&migrated, |tx, now| {
+        super::retention::acquire_run_lease(tx, owner, &id(2), "read-lease-1", now + 600, now)?;
+        super::retention::reserve(tx, owner, "exp-free", 4096, now + 600, now)?;
+        tx.execute(
+            "INSERT INTO export_packages (owner, id, run, reservation_key, kind, input_digest, result_digest, state, bytes, sha256, binding)
+             VALUES (?1, 'pkg-1', ?2, 'exp-free', 'development', 'in', 'out', 'released', X'0102', 'sha', 'bind')",
+            (owner, id(1)),
+        )?;
+        super::retention::reserve(tx, owner, "exp-leased", 8192, now + 600, now)?;
+        tx.execute(
+            "INSERT INTO export_packages (owner, id, run, reservation_key, kind, input_digest, result_digest, state, bytes, sha256, binding)
+             VALUES (?1, 'pkg-2', ?2, 'exp-leased', 'development', 'in', 'out', 'released', X'0304', 'sha', 'bind')",
+            (owner, id(2)),
+        )?;
+        super::retention::acquire_reservation_lease(
+            tx,
+            owner,
+            "exp-leased",
+            "dl-lease-1",
+            now + 600,
+            now,
+        )?;
+        Ok(())
+    })
+    .unwrap();
+
+    let summary = write(&migrated, |tx, now| {
+        Ok(super::retention::reclaim_for_game(
+            tx,
+            owner,
+            victim_game,
+            now,
+        )?)
+    })
+    .unwrap();
+    assert_eq!(
+        summary,
+        super::retention::ReclaimSummary {
+            reclaimed_jobs: 3,    // jobs 1, 3, 4
+            deferred_jobs: 1,     // job 2 (active read lease)
+            reclaimed_exports: 1, // exp-free
+            deferred_exports: 1,  // exp-leased (active reservation lease)
+        }
+    );
+
+    // Worker holding the stale lease on job 3 cannot publish after deletion.
+    let stale_progress = worker::evaluate(&running_lease);
+    assert!(!worker::publish(&migrated, &running_lease, stale_progress).unwrap());
+
+    // Pre-expired rows for victim_game are gone, ZERO ghost rows were inserted, and all 254 other_game summaries remain.
+    {
+        let db = migrated.db();
+        let victim_expired: i64 = db
+            .query_row(
+                "SELECT count(*) FROM generation_expired_history WHERE owner = ?1 AND (game_id = ?2 OR id IN (?3, ?4, ?5, ?6, ?7, ?8))",
+                rusqlite::params![owner, victim_game, id(1), id(2), id(3), id(4), id(2001), id(2002)],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(victim_expired, 0);
+        let other_expired: i64 = db
+            .query_row(
+                "SELECT count(*) FROM generation_expired_history WHERE owner = ?1 AND game_id = ?2",
+                (owner, other_game),
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(other_expired, 254);
+
+        // Top up other_game to exactly 256 expired summaries before releasing deferred leases.
+        for idx in 255..=256i64 {
+            db.execute(
+                "INSERT INTO generation_expired_history
+                 (owner, id, created_at, expires_at, state, snapshot_hash, seed_count, cursor, failure, provenance, game_id)
+                 VALUES (?1, ?2, ?3, ?4, 'succeeded', 'snap', 64, 64, NULL, '{}', ?5)",
+                (owner, id(1000 + idx as usize), START + idx, START + idx + 100, other_game),
+            )
+            .unwrap();
+        }
+        // Deferred export is already revoked with bytes cleared.
+        let (exp_state, exp_bytes): (String, Option<Vec<u8>>) = db
+            .query_row(
+                "SELECT state, bytes FROM export_packages WHERE owner = ?1 AND reservation_key = 'exp-leased'",
+                [owner],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(exp_state, "revoked");
+        assert!(exp_bytes.is_none());
+        // Other game's job 5 is completely intact.
+        let job5_exists: bool = db
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM generation_jobs WHERE owner = ?1 AND id = ?2)",
+                (owner, id(5)),
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(job5_exists);
+    }
+
+    // Release deferred leases and run expire: deferred job & export are now physically removed,
+    // and NONE of the 256 other_game expired summaries are evicted (purged = 1 prevented archiving).
+    write(&migrated, |tx, now| {
+        super::retention::release_run_lease(tx, owner, &id(2), "read-lease-1")?;
+        super::retention::release_reservation_lease(tx, owner, "exp-leased", "dl-lease-1")?;
+        super::retention::expire(tx, now)?;
+        Ok(())
+    })
+    .unwrap();
+    {
+        let db = migrated.db();
+        let remaining_victim: i64 = db
+            .query_row(
+                "SELECT count(*) FROM generation_jobs WHERE owner = ?1 AND id = ?2",
+                (owner, id(2)),
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(remaining_victim, 0);
+        let remaining_export: i64 = db
+            .query_row(
+                "SELECT count(*) FROM artifact_reservations WHERE owner = ?1 AND key = 'exp-leased'",
+                [owner],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(remaining_export, 0);
+        let other_expired: i64 = db
+            .query_row(
+                "SELECT count(*) FROM generation_expired_history WHERE owner = ?1 AND game_id = ?2",
+                (owner, other_game),
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            other_expired, 256,
+            "purged deferred job must not evict other game's 256 summaries"
+        );
+    }
+}
+
+#[tokio::test]
+async fn job_submissions_and_followups_enforce_game_id_ownership_and_archived_guard() {
+    let store = Store::new();
+    let auth = &store.auth;
+    auth.create_member("other", "test").unwrap();
+    let owner_id = store.owner("a");
+    let other_id = store.owner("other");
+    let session = auth.sign_in("a", "test", "127.0.0.1").unwrap();
+    let cookie = format!("__Host-emotiona_session={}", session.token);
+    let checkpoints = std::sync::Arc::new(super::Checkpoints::default());
+    let router =
+        crate::app_with_checkpoints(crate::Config::new(auth.clone()), checkpoints.clone()).unwrap();
+
+    // Create owned game + another member's game + named revision on owned game.
+    let owned_game = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    let foreign_game = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    let unknown_game = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+    let revision_id = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+    let draft_json = input(1, "A", 1)["draft"].clone();
+    let resolved = emotiona_contract::resolution::resolve_lines(&draft_json.to_string()).unwrap();
+    let canonical = std::str::from_utf8(resolved.canonical_math())
+        .unwrap()
+        .to_owned();
+    let math_hash = resolved.math_hash().to_owned();
+    {
+        let db = auth.db();
+        for (gid, uid, title) in [
+            (owned_game, owner_id, "Owned"),
+            (foreign_game, other_id, "Foreign"),
+        ] {
+            db.execute(
+                "INSERT INTO workspace_games (id, owner_id, title, visibility, created_at, saved_at)
+                 VALUES (?1, ?2, ?3, 'private', ?4, ?4)",
+                (gid, uid, title, START),
+            )
+            .unwrap();
+            db.execute(
+                "INSERT INTO workspace_working (game_id, active_model, view) VALUES (?1, 'solar-ridge', 'targets')",
+                [gid],
+            )
+            .unwrap();
+        }
+        db.execute(
+            "INSERT INTO workspace_revision_math (game_id, hash, canonical) VALUES (?1, ?2, ?3)",
+            (owned_game, &math_hash, &canonical),
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO workspace_revision_definitions (game_id, hash, definition) VALUES (?1, 'def', ?2)",
+            (owned_game, draft_json.to_string()),
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO workspace_named_revisions
+             (game_id, id, ordinal, parent_id, name, draft_version, created_at, definition_hash, math_hash, dependencies)
+             VALUES (?1, ?2, 1, NULL, 'Rev 1', 1, ?3, 'def', ?4, '{}')",
+            (owned_game, revision_id, START, &math_hash),
+        )
+        .unwrap();
+    }
+
+    let plan = json!({
+        "cap": "5000000",
+        "exacts": [{"payout": "2000000", "probability": {"numerator": "1", "denominator": "1"}}],
+        "ranges": []
+    });
+    let gen_settings = json!({
+        "seedPrefix": vec![0u8; 24],
+        "seedBudget": 64,
+        "evidenceSeeds": 0,
+        "enumerationLimit": 1,
+        "maxRetained": 64
+    });
+
+    // Missing or foreign gameId returns 404.
+    for bad_game in [unknown_game, foreign_game] {
+        let (status, _) = api_call(
+            &router,
+            &cookie,
+            "POST",
+            "/api/generation/jobs",
+            Some(json!({
+                "version": 1,
+                "driver": "lines-generation-v1",
+                "id": id(701),
+                "owner": "a",
+                "gameId": bad_game,
+                "draft": draft_json,
+                "plan": plan,
+                "settings": gen_settings
+            })),
+        )
+        .await;
+        assert_eq!(status, 404, "bad gameId {bad_game} must return 404");
+    }
+
+    // Active owned game accepts draft generation job, records game_id, and completes.
+    let draft_job = id(702);
+    let (status, _) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        "/api/generation/jobs",
+        Some(json!({
+            "version": 1,
+            "driver": "lines-generation-v1",
+            "id": draft_job,
+            "owner": "a",
+            "gameId": owned_game,
+            "draft": draft_json,
+            "plan": plan,
+            "settings": gen_settings
+        })),
+    )
+    .await;
+    assert_eq!(status, 202);
+    worker::tick_with_cache(auth, false, &checkpoints, || true).unwrap();
+
+    // Active owned game accepts an in-flight job (leave it queued until after archiving).
+    let inflight_job = id(703);
+    let (status, _) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        "/api/generation/jobs",
+        Some(json!({
+            "version": 1,
+            "driver": "lines-generation-v1",
+            "id": inflight_job,
+            "owner": "a",
+            "gameId": owned_game,
+            "draft": draft_json,
+            "plan": plan,
+            "settings": gen_settings
+        })),
+    )
+    .await;
+    assert_eq!(status, 202);
+
+    // Follow-up extend on active owned game inherits game_id.
+    let followup_active = id(704);
+    let (status, _) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        &format!("/api/generation/jobs/{draft_job}/extend"),
+        Some(json!({
+            "owner": "a",
+            "id": followup_active,
+            "seedBudget": 128
+        })),
+    )
+    .await;
+    assert_eq!(status, 202);
+    {
+        let db = auth.db();
+        let inherited: Option<String> = db
+            .query_row(
+                "SELECT game_id FROM generation_jobs WHERE owner = ?1 AND id = ?2",
+                (owner_id, &followup_active),
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(inherited.as_deref(), Some(owned_game));
+    }
+
+    // Named-revision job populates game_id from revision.game_id.
+    let rev_job = id(705);
+    let (status, _) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        "/api/generation/jobs",
+        Some(json!({
+            "version": 1,
+            "driver": "lines-generation-v1",
+            "id": rev_job,
+            "owner": "a",
+            "revision": {
+                "gameId": owned_game,
+                "revisionId": revision_id,
+                "mathHash": math_hash
+            },
+            "plan": plan,
+            "settings": gen_settings
+        })),
+    )
+    .await;
+    assert_eq!(status, 202);
+    {
+        let db = auth.db();
+        let stored_gid: Option<String> = db
+            .query_row(
+                "SELECT game_id FROM generation_jobs WHERE owner = ?1 AND id = ?2",
+                (owner_id, &rev_job),
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(stored_gid.as_deref(), Some(owned_game));
+    }
+    // Tick followup_active and rev_job to completion, leave inflight_job? Wait: tick claims FIFO;
+    // let's archive owned_game now while inflight_job is still queued/in-flight!
+    // First finish rev_job and leave inflight_job queued by ticking just what we need — actually
+    // let's archive right now: all 3 queued jobs (inflight_job, followup_active, rev_job) are in-flight!
+    {
+        let db = auth.db();
+        db.execute(
+            "UPDATE workspace_games SET archived_at = ?2 WHERE id = ?1",
+            (owned_game, START + 10),
+        )
+        .unwrap();
+    }
+
+    // 1. New draft generation targeting archived gameId -> 409 game_archived.
+    let (status, body) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        "/api/generation/jobs",
+        Some(json!({
+            "version": 1,
+            "driver": "lines-generation-v1",
+            "id": id(706),
+            "owner": "a",
+            "gameId": owned_game,
+            "draft": draft_json,
+            "plan": plan,
+            "settings": gen_settings
+        })),
+    )
+    .await;
+    assert_eq!(status, 409, "{body}");
+    assert_eq!(body["error"]["code"], "game_archived");
+
+    // 2. New optimizer job targeting archived gameId -> 409 game_archived.
+    let opt_draft: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../emotiona-contract/tests/fixtures/orchard-free-spins.json"
+    ))
+    .unwrap();
+    let (status, body) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        "/api/generation/jobs",
+        Some(json!({
+            "version": 1,
+            "driver": "lines-optimizer-v2",
+            "id": id(707),
+            "owner": "a",
+            "gameId": owned_game,
+            "draft": opt_draft,
+            "settings": {
+                "config": {
+                    "preset": "custom",
+                    "generations": 2,
+                    "populationSize": 4,
+                    "trainingRounds": 32,
+                    "holdoutRounds": 256,
+                    "holdoutTopK": 2
+                },
+                "sampleSeed": vec![5u8; 32],
+                "cap": "10000000",
+                "targetRtp": "960000",
+                "awards": [
+                    { "symbolId": "cherry", "count": 3, "min": "500000", "max": "1500000", "increment": "500000" }
+                ]
+            }
+        })),
+    )
+    .await;
+    assert_eq!(status, 409, "{body}");
+    assert_eq!(body["error"]["code"], "game_archived");
+
+    // 3. New named-revision job targeting archived game -> 409 game_archived.
+    let (status, body) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        "/api/generation/jobs",
+        Some(json!({
+            "version": 1,
+            "driver": "lines-generation-v1",
+            "id": id(708),
+            "owner": "a",
+            "revision": {
+                "gameId": owned_game,
+                "revisionId": revision_id,
+                "mathHash": math_hash
+            },
+            "plan": plan,
+            "settings": gen_settings
+        })),
+    )
+    .await;
+    assert_eq!(status, 409, "{body}");
+    assert_eq!(body["error"]["code"], "game_archived");
+
+    // 4. Follow-up extend targeting a completed source job belonging to archived game -> 409 game_archived.
+    let (status, body) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        &format!("/api/generation/jobs/{draft_job}/extend"),
+        Some(json!({
+            "owner": "a",
+            "id": id(709),
+            "seedBudget": 128
+        })),
+    )
+    .await;
+    assert_eq!(status, 409, "{body}");
+    assert_eq!(body["error"]["code"], "game_archived");
+
+    // 5. In-flight jobs submitted before archiving continue undisturbed and complete!
+    for _ in 0..8 {
+        worker::tick_with_cache(auth, false, &checkpoints, || true).unwrap();
+    }
+    let (status, done) = api_call(
+        &router,
+        &cookie,
+        "GET",
+        &format!("/api/generation/jobs/{inflight_job}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{done}");
+    assert_eq!(done["state"], "succeeded");
+
+    // 6. Legacy fallback: if rev_job had game_id = NULL, follow-up still resolves $.revision.gameId and blocks with 409 game_archived.
+    {
+        let db = auth.db();
+        db.execute(
+            "UPDATE generation_jobs SET game_id = NULL WHERE owner = ?1 AND id = ?2",
+            (owner_id, &rev_job),
+        )
+        .unwrap();
+    }
+    let (status, body) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        &format!("/api/generation/jobs/{rev_job}/extend"),
+        Some(json!({
+            "owner": "a",
+            "id": id(710),
+            "seedBudget": 128
+        })),
+    )
+    .await;
+    assert_eq!(status, 409, "{body}");
+    assert_eq!(body["error"]["code"], "game_archived");
+}

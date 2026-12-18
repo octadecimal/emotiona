@@ -62,18 +62,18 @@ fn view(row: &Row<'_>) -> rusqlite::Result<Job> {
     })
 }
 
-fn find_with_ephemeral(
+fn find_with_meta(
     tx: &Transaction<'_>,
     owner: i64,
     id: &str,
     now: i64,
-) -> Result<Option<(Job, bool)>> {
+) -> Result<Option<(Job, bool, Option<String>)>> {
     Ok(tx
         .query_row(
             "SELECT j.id, CASE WHEN r.paused = 1 AND j.expires_at IS NULL
                          THEN 'paused' ELSE j.state END,
                     j.input_digest, j.snapshot_hash, j.seed_count, j.cursor, j.expires_at, j.failure,
-                    j.ephemeral, j.driver
+                    j.ephemeral, j.driver, j.game_id
              FROM generation_jobs j LEFT JOIN generation_runs r ON r.owner = j.owner AND r.job_id = j.id
              WHERE j.owner = ?1 AND j.id = ?2 AND (j.expires_at IS NULL OR j.expires_at > ?3
                  OR EXISTS (SELECT 1 FROM generation_bookmarks b WHERE b.owner = ?1 AND b.job_id = ?2))",
@@ -82,14 +82,52 @@ fn find_with_ephemeral(
                 let mut job = view(row)?;
                 let ephemeral: bool = row.get(8)?;
                 job.driver = row.get(9)?;
-                Ok((job, ephemeral))
+                let game_id: Option<String> = row.get(10)?;
+                Ok((job, ephemeral, game_id))
             },
         )
         .optional()?)
 }
 
 fn find(tx: &Transaction<'_>, owner: i64, id: &str, now: i64) -> Result<Option<Job>> {
-    Ok(find_with_ephemeral(tx, owner, id, now)?.map(|(job, _)| job))
+    Ok(find_with_meta(tx, owner, id, now)?.map(|(job, _, _)| job))
+}
+
+fn require_owned_active_game(tx: &Transaction<'_>, owner: i64, game_id: &str) -> Result<()> {
+    let archived_at: Option<i64> = tx
+        .query_row(
+            "SELECT archived_at FROM workspace_games WHERE id = ?1 AND owner_id = ?2",
+            (game_id, owner),
+            |row| row.get(0),
+        )
+        .optional()?
+        .ok_or(Error::Missing)?;
+    if archived_at.is_some() {
+        return Err(Error::GameArchived);
+    }
+    Ok(())
+}
+
+fn source_game_id(
+    tx: &Transaction<'_>,
+    owner: i64,
+    job_id: &str,
+    direct: Option<String>,
+) -> Result<Option<String>> {
+    if direct.is_some() {
+        return Ok(direct);
+    }
+    Ok(tx
+        .query_row(
+            "SELECT CASE WHEN json_valid(CAST(bytes AS TEXT))
+                    THEN json_extract(CAST(bytes AS TEXT), '$.revision.gameId') END
+             FROM generation_artifacts
+             WHERE owner = ?1 AND job_id = ?2 AND kind = 'input'",
+            (owner, job_id),
+            |row| row.get(0),
+        )
+        .optional()?
+        .flatten())
 }
 
 pub(super) fn write<T>(
@@ -205,10 +243,23 @@ pub(super) fn enqueue(
     account: &CurrentAccount,
     id: &str,
     prepared: Prepared,
+    game_id: Option<&str>,
 ) -> Result<Job> {
     write(auth, |tx, now| {
         authorize(tx, account, now)?;
-        insert(tx, account.account_id, id, prepared, now)
+        if let Some(game_id) = game_id {
+            require_owned_active_game(tx, account.account_id, game_id)?;
+        }
+        insert_checkpoint(
+            tx,
+            account.account_id,
+            id,
+            prepared,
+            now,
+            0,
+            INITIAL_IDS,
+            game_id,
+        )
     })
 }
 
@@ -237,6 +288,7 @@ pub(super) fn debit_input(auth: &Auth, account: &CurrentAccount) -> Result<()> {
     })
 }
 
+#[cfg(test)]
 pub(super) fn insert(
     tx: &Transaction<'_>,
     owner: i64,
@@ -244,9 +296,10 @@ pub(super) fn insert(
     prepared: Prepared,
     now: i64,
 ) -> Result<Job> {
-    insert_checkpoint(tx, owner, id, prepared, now, 0, INITIAL_IDS)
+    insert_checkpoint(tx, owner, id, prepared, now, 0, INITIAL_IDS, None)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn insert_checkpoint(
     tx: &Transaction<'_>,
     owner: i64,
@@ -255,6 +308,7 @@ fn insert_checkpoint(
     now: i64,
     cursor: u32,
     checkpoint: &[u8],
+    game_id: Option<&str>,
 ) -> Result<Job> {
     expire(tx, now)?;
     if tx.query_row(
@@ -265,8 +319,12 @@ fn insert_checkpoint(
         return Err(Error::Conflict);
     }
     let input_digest = input_digest(owner, id, &prepared.bytes);
-    if let Some((existing, existing_ephemeral)) = find_with_ephemeral(tx, owner, id, now)? {
-        return if existing.input_digest == input_digest && existing_ephemeral == prepared.ephemeral
+    if let Some((existing, existing_ephemeral, existing_game_id)) =
+        find_with_meta(tx, owner, id, now)?
+    {
+        return if existing.input_digest == input_digest
+            && existing_ephemeral == prepared.ephemeral
+            && existing_game_id.as_deref() == game_id
         {
             Ok(existing)
         } else {
@@ -286,8 +344,8 @@ fn insert_checkpoint(
     tx.execute(
         "INSERT INTO generation_jobs (
             owner, id, state, input_digest, snapshot_hash, seed_count, cursor, retained,
-            checkpoint_digest, reserved_bytes, created_at, driver, ephemeral
-         ) VALUES (?1, ?2, 'queued', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+            checkpoint_digest, reserved_bytes, created_at, driver, ephemeral, game_id
+         ) VALUES (?1, ?2, 'queued', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
         (
             owner,
             id,
@@ -301,6 +359,7 @@ fn insert_checkpoint(
             now,
             prepared.driver,
             prepared.ephemeral,
+            game_id,
         ),
     )?;
     register(
@@ -319,15 +378,26 @@ pub(super) fn enqueue_run(
     auth: &Auth,
     account: &CurrentAccount,
     id: &str,
+    prepared: PreparedRun,
+    source: Option<&Evidence>,
+) -> Result<Job> {
+    enqueue_run_for_game(auth, account, id, prepared, source, None)
+}
+
+pub(super) fn enqueue_run_for_game(
+    auth: &Auth,
+    account: &CurrentAccount,
+    id: &str,
     mut prepared: PreparedRun,
     source: Option<&Evidence>,
+    game_id: Option<&str>,
 ) -> Result<Job> {
     write(auth, |tx, now| {
         authorize(tx, account, now)?;
         let owner = account.account_id;
-        if let Some(source) = source {
-            let (previous, source_ephemeral) =
-                find_with_ephemeral(tx, owner, &source.job.id, now)?.ok_or(Error::Missing)?;
+        let resolved_game_id = if let Some(source) = source {
+            let (previous, source_ephemeral, direct_game_id) =
+                find_with_meta(tx, owner, &source.job.id, now)?.ok_or(Error::Missing)?;
             if previous.expires_at.is_none()
                 || previous.input_digest != source.job.input_digest
                 || previous.expires_at != source.job.expires_at
@@ -336,15 +406,28 @@ pub(super) fn enqueue_run(
                 return Err(Error::Conflict);
             }
             prepared.job.ephemeral = source_ephemeral;
+            let inherited = source_game_id(tx, owner, &source.job.id, direct_game_id)?;
+            if let Some(ref gid) = inherited {
+                require_owned_active_game(tx, owner, gid)?;
+            }
+            inherited
         } else if let Some(revision) = &prepared.revision {
             revision_material(tx, owner, revision)?;
-        }
+            Some(revision.game_id.clone())
+        } else if let Some(game_id) = game_id {
+            require_owned_active_game(tx, owner, game_id)?;
+            Some(game_id.to_owned())
+        } else {
+            None
+        };
         let sweep = prepared
             .sweep
             .as_ref()
             .map(serde_json::to_string)
             .transpose()?;
-        if let Some((existing, existing_ephemeral)) = find_with_ephemeral(tx, owner, id, now)? {
+        if let Some((existing, existing_ephemeral, existing_game_id)) =
+            find_with_meta(tx, owner, id, now)?
+        {
             let previous: Option<String> = tx
                 .query_row(
                     "SELECT details FROM generation_sweep_points WHERE owner = ?1 AND job_id = ?2",
@@ -355,6 +438,7 @@ pub(super) fn enqueue_run(
             return if existing.input_digest == input_digest(owner, id, &prepared.job.bytes)
                 && previous == sweep
                 && existing_ephemeral == prepared.job.ephemeral
+                && existing_game_id == resolved_game_id
             {
                 Ok(existing)
             } else {
@@ -380,6 +464,7 @@ pub(super) fn enqueue_run(
             now,
             prepared.cursor,
             &prepared.checkpoint,
+            resolved_game_id.as_deref(),
         )?;
         tx.execute(
             "INSERT INTO generation_runs(owner, job_id, execution_key) VALUES (?1, ?2, ?3)",
@@ -404,18 +489,21 @@ fn revision_material(
     owner: i64,
     revision: &Revision,
 ) -> Result<(String, Option<String>)> {
-    let (math_hash, canonical, target_hash): (String, String, Option<String>) = tx
+    let (math_hash, canonical, target_hash, archived_at): (String, String, Option<String>, Option<i64>) = tx
         .query_row(
-            "SELECT r.math_hash, m.canonical, json_extract(r.dependencies, '$.targetHash')
+            "SELECT r.math_hash, m.canonical, json_extract(r.dependencies, '$.targetHash'), g.archived_at
          FROM workspace_named_revisions r
          JOIN workspace_games g ON g.id = r.game_id
          JOIN workspace_revision_math m ON m.game_id = r.game_id AND m.hash = r.math_hash
          WHERE g.owner_id = ?1 AND r.game_id = ?2 AND r.id = ?3",
             (owner, &revision.game_id, &revision.revision_id),
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )
         .optional()?
         .ok_or(Error::Missing)?;
+    if archived_at.is_some() {
+        return Err(Error::GameArchived);
+    }
     if revision.math_hash != math_hash {
         return Err(Error::Conflict);
     }
@@ -609,7 +697,7 @@ pub(super) fn compatible(auth: &Auth, account: &CurrentAccount, id: &str) -> Res
     read(auth, |tx, now| {
         authorize(tx, account, now)?;
         let owner = account.account_id;
-        let (_, ephemeral) = find_with_ephemeral(tx, owner, id, now)?.ok_or(Error::Missing)?;
+        let (_, ephemeral, _) = find_with_meta(tx, owner, id, now)?.ok_or(Error::Missing)?;
         let key: String = tx
             .query_row(
                 "SELECT execution_key FROM generation_runs WHERE owner = ?1 AND job_id = ?2",

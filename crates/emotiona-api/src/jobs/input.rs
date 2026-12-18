@@ -27,6 +27,7 @@ pub(super) struct Submission {
     pub(super) plan: Option<PlanInput>,
     pub(super) revision: Option<Revision>,
     pub(super) sweep: Option<Sweep>,
+    pub(super) game_id: Option<String>,
     #[serde(default)]
     pub(super) ephemeral: bool,
 }
@@ -87,9 +88,19 @@ pub(super) struct Prepared {
 
 impl Submission {
     pub(super) fn validate(&self) -> Result<()> {
+        let valid_game_id = self
+            .game_id
+            .as_deref()
+            .is_none_or(crate::request::valid_game_id);
+        let revision_matches = match (&self.game_id, &self.revision) {
+            (Some(game_id), Some(revision)) => game_id == &revision.game_id,
+            _ => true,
+        };
         if self.version == 1
             && valid_id(&self.id)
             && self.settings.get().starts_with('{')
+            && valid_game_id
+            && revision_matches
             && !(self.ephemeral && matches!(self.driver, None | Some(Driver::Stub)))
         {
             Ok(())
