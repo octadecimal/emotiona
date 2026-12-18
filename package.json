@@ -5,7 +5,9 @@
   "packageManager": "pnpm@12.29.0",
   "scripts": {
     "upshot": "npx --yes github:octadecimal/upshot#4ebc93954aeeed7d5aa56ed29c561e26a1e7d3c0",
-    "check": "node scripts/ci/remote-cache-client.mjs run-many --targets=format,lint,typecheck,test,build --parallel=1 --nxBail"
+    "check": "node scripts/ci/remote-cache-client.mjs run-many --targets=format,lint,typecheck,test,build --parallel=1 --nxBail",
+    "check:studio": "node scripts/ci/remote-cache-client.mjs run-many --projects=studio --targets=format,lint,typecheck,test,build --parallel=1 --nxBail",
+    "check:affected": "nx affected --targets=format,lint,typecheck,test,build --parallel=1 --nxBail"
   },
   "devDependencies": {
     "nx": "24.1.1"

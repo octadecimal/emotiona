@@ -14,7 +14,8 @@
       "cargoWorkspace",
       "{projectRoot}/docs/solar-ridge/reference/*.json",
       "{projectRoot}/docs/solar-ridge/service/*.json",
-      "{projectRoot}/docs/symbol-model/v2/*.json"
+      "{projectRoot}/docs/symbol-model/v2/*.json",
+      "{projectRoot}/docs/reel-strips/v3/*.json"
     ]
   },
   "targets": {

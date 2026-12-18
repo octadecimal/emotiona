@@ -46,26 +46,16 @@ Slices 1 and 3 are independent and can start immediately in parallel. Once Slice
 
 ### Slice 1: Fix local Nx caching, fixture inputs, and scoped Studio checks
 
-- **Status:** in progress
+- **Status:** merged in #330
 - **Merge:** on green
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/323 (96b235b8bb2b0eb7da966a3443c38477ac7e6d4e) on Dec 18, 2026.
+Fixed local Cargo Nx fingerprinting across Windows MSVC (`vswhere.exe`) and Windows GNU (`gcc`, `ar`, `ld`) with parameterized exports and TypeScript declarations in `scripts/ci/cargo-cache-input.{mjs,d.ts}`, added `docs/reel-strips/v3/*.json` to `rust-workspace` compile inputs, enabled outputless Nx caching and asymmetric `implicitDependencies` on `studio`, added `check:studio` and `check:affected` scripts, and wired both `cargo-cache.test.mjs` and `studio-cache.test.mjs` into CI `&workspace-steps`.
 
-**Outcome** Local Nx caching works on Windows GNU and MSVC for Rust checks, includes all Rust and Studio fixture inputs, caches deterministic Studio checks cleanly without breaking the outputless remote-cache protocol, runs both local-cache regression suites in CI, and provides fast local Studio and affected check commands alongside full `corepack pnpm check`.
+Rules:
 
-The slice covers:
-
-- Updating `scripts/ci/cargo-cache-input.mjs` to inspect the active `host:` triple from `rustc -vV` on `win32` (Decision 1): use `vswhere.exe` (guarding missing `ProgramFiles(x86)`) only for `-msvc` hosts, probe `gcc --version`, `ar --version`, and `ld --version` for `-gnu` hosts, and fail closed (throw so `fingerprint()` falls back to `randomUUID()`) for unknown `win32` triples or missing tools. Keep the existing `cc`/`ar`/`ld` probe on Linux and macOS.
-- Exporting reusable, parameterized helpers from `scripts/ci/cargo-cache-input.mjs` (guarded with `if (import.meta.main)` so standalone CLI invocation and `remote-cache.test.mjs`'s single-file copy stay unchanged) plus a sibling `scripts/ci/cargo-cache-input.d.ts` declaration file so TypeScript consumers (Slice 2) reuse the exact audited env-override regexes, custom `.cargo/config*` discovery, and Windows GNU/MSVC native-tool probing without drift.
-- Adding `"{projectRoot}/docs/reel-strips/v3/*.json"` to `namedInputs.cargoCompile` in `project.json` so `rust-workspace:lint` and `rust-workspace:typecheck` invalidate when v3 reel-strip fixtures change (Decision 1). Keep `rust-workspace:test` and `rust-workspace:build` uncached (`ci-performance/1`).
-- Extending `scripts/ci/cargo-cache.test.mjs` to verify `docs/reel-strips/v3/*.json` invalidation and add focused unit tests covering Windows `-gnu`, `-msvc`, and unknown-triple fail-closed native-tool resolution.
-- Updating `apps/studio/project.json` to add `implicitDependencies: ["rust-workspace"]` (so `nx affected` preserves the asymmetric dependency graph: Studio changes affect only `studio`, while Rust or fixture changes affect both `rust-workspace` and `studio`), complete `namedInputs` (`studioSources` excluding `dist`, `playwright-report`, `test-results`, `e2e/.auth`; workspace lockfile, `package.json`, `pnpm-workspace.yaml`, `.nvmrc`, and `{ "runtime": "node -v" }`; plus `studioFixtures` covering `crates/emotiona-contract/tests/fixtures/**/*`, `docs/solar-ridge/reference/*.json`, `docs/solar-ridge/service/*.json`, `docs/symbol-model/v2/*.json`, and `docs/reel-strips/v3/*.json`), and `cache: true` with `outputs: []` on `format`, `lint`, `typecheck`, and `test` (keeping `build`, `dev`, and `e2e` as `cache: false` to stay consistent with `ci-performance/1` and `ci-performance/2`'s outputless-only remote cache).
-- Adding `scripts/ci/studio-cache.test.mjs` using a lightweight isolated sandbox workspace (symlinking `node_modules` and `apps/studio/node_modules`, mirroring `cargo-cache.test.mjs`) to verify Studio Nx cache hits, `--skip-nx-cache`, invalidation on Studio source and external fixture edits (`crates/emotiona-contract/tests/fixtures/` and `docs/`), asymmetric `nx show projects --affected` resolution, and uncached `studio:build`.
-- Wiring `node --test scripts/ci/cargo-cache.test.mjs` and `node --test scripts/ci/studio-cache.test.mjs` into `&workspace-steps` in `.github/workflows/ci.yml` so CI executes both cache regression suites on merge (Slice 4 will later gate `cargo-cache.test.mjs` on `rust_changed != 'false'` while keeping `studio-cache.test.mjs` running on every non-docs PR).
-- Adding `check:studio` (`node scripts/ci/remote-cache-client.mjs run-many --projects=studio --targets=format,lint,typecheck,test,build --parallel=1 --nxBail`) and `check:affected` (`nx affected --targets=format,lint,typecheck,test,build --parallel=1 --nxBail` with `defaultBase: "main"` in `nx.json`) to `package.json` while keeping `check` full-workspace by default (Decision 1).
-- Updating `README.md` under `### Workspace checks` to document Windows GNU/MSVC caching, `corepack pnpm check:studio`, and `corepack pnpm check:affected`.
-
-**Verify** Run `node --test scripts/ci/cargo-cache.test.mjs scripts/ci/studio-cache.test.mjs`, verify back-to-back `corepack pnpm exec nx run rust-workspace:format` and `corepack pnpm exec nx run studio:typecheck` hit the local Nx cache, verify `corepack pnpm exec nx show projects --affected --files=apps/studio/src/main.tsx` returns only `studio` while `--files=docs/reel-strips/v3/examples.json` and `--files=crates/emotiona-contract/tests/fixtures/lines-v1.json` return both `rust-workspace` and `studio`, run `corepack pnpm check` and `bash deploy/ci/test-deploy.sh`, and confirm both new cache test steps pass in CI.
+- Keep `scripts/ci/cargo-cache-input.mjs` self-contained in a single file guarded by `if (import.meta.main)` with matching `scripts/ci/cargo-cache-input.d.ts` declarations; import its exported override, custom-config, and Windows GNU/MSVC native-tool helpers rather than duplicating them.
+- Keep `apps/studio/project.json` caching only outputless Studio checks (`format`, `lint`, `typecheck`, `test` with `outputs: []`) and `studio:build`, `studio:dev`, `studio:e2e`, `rust-workspace:test`, and `rust-workspace:build` uncached (`cache: false`).
+- Keep `studioFixtures` in `apps/studio/project.json` and `cargoCompile` in `project.json` updated whenever Studio or Rust reads additional files outside its project root, and keep `corepack pnpm check` full-workspace by default.
 
 ### Slice 2: Add content-addressed local E2E binary cache
 

@@ -151,6 +151,10 @@ jobs:
         run: corepack pnpm install --frozen-lockfile
       - name: Test the remote cache with disposable local endpoints
         run: node --test scripts/ci/remote-cache.test.mjs
+      - name: Test local Nx Cargo cache reuse and invalidation
+        run: node --test scripts/ci/cargo-cache.test.mjs
+      - name: Test local Nx Studio cache reuse and invalidation
+        run: node --test scripts/ci/studio-cache.test.mjs
       - name: Join the tailnet for Nx caching
         id: cache-tailnet
         if: github.job == 'workspace_trusted'
