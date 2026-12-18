@@ -1,6 +1,6 @@
 # Showcase starters for Ways, Clusters, Cascades & Hold & Spin
 
-**Status:** proposed
+**Status:** active
 
 Authorized by the owner on Dec 18, 2026 for best-judgment design (no backwards-compatibility constraints), Gemini 4 Neon reviews (selected after Antigravity's third-party Claude quota limit), and merge on green across the plan and all slices.
 
@@ -31,8 +31,10 @@ The slices form a three-step chain: Slice 1 builds and mathematically proves the
 
 ### Slice 1: Flagship `Evaluator 8` showcase starter fixtures and contract/math verification
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/353 (ddbd81ab15cc52e2422a589b4d62f00811e67e57) on Dec 18, 2026.
 
 **Outcome** Four mathematically tuned, `Evaluator 8`-validated Showcase Starters (`solar-ways`, `cascade-temple`, `prism-clusters`, `vault-hold-spin`) and custom SVG symbol glyphs exist in Studio with Rust ↔ TypeScript canonical `mathHash` parity, verified `NaturalSupport::Seeded` feasibility freezing, verified 512-seed Preview `Generation::scan`/`fit`, and verified `lines-optimizer-v2` TS↔Rust round-trip compatibility.
 
@@ -54,9 +56,11 @@ The slice covers:
 
 ### Slice 2: Welcome starter chooser UI, registry registration, and Feature Showcase refresh
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/353 (ddbd81ab15cc52e2422a589b4d62f00811e67e57) on Dec 18, 2026.
 
 **Outcome** All four Showcase Starters are registered in `studioPreviewRegistry.sources` and launchable in one click from the Welcome screen's compact 4×2 template grid with mechanic pill badges, while preserving desktop zero-scroll (`<= 955px` at `1920×955` for both empty and populated Saved Games), phone usability (`>= 44px` touch targets, zero horizontal overflow), and all five existing starters.
 
@@ -76,9 +80,11 @@ The slice covers:
 
 ### Slice 3: End-to-end full-workflow verification across all four Showcase Starters
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 2
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/353 (ddbd81ab15cc52e2422a589b4d62f00811e67e57) on Dec 18, 2026.
 
 **Outcome** Playwright browser E2E tests prove every Showcase Starter operates smoothly across **Game** (including `ModeSelector` switching and per-mode overrides), **Targets**, **Optimize** (`lines-optimizer-v2`), **Generate** (real 512-seed Preview run), **Playtest** (live spins and mechanic overlays), **Analyze** (run breakdown and replay), and **Export** (Verified archive readiness and verification), on both desktop and phone viewports.
 
