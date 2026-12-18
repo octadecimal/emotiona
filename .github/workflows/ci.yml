@@ -322,7 +322,7 @@ jobs:
           if-no-files-found: ignore
 
   check:
-    needs: [hygiene, deploy_checks, workspace, workspace_trusted, browser_api, browser, release]
+    needs: [hygiene, deploy_checks, workspace, workspace_trusted, browser_api, browser, release, release_studio_preview]
     if: always()
     runs-on: ubuntu-latest
     permissions:
@@ -350,7 +350,8 @@ jobs:
           DEPLOY_CHECKS: ${{ needs.deploy_checks.result }}
           BROWSER_API: ${{ needs.browser_api.result }}
           RELEASE: ${{ needs.release.result }}
-        run: node scripts/ci/check.mjs jobs "$DOCS_ONLY" "$WORKSPACE_PATH" "$HYGIENE" "$WORKSPACE" "$TRUSTED_WORKSPACE" "$BROWSER" "$DEPLOY_CHECKS" "$BROWSER_API" "$RELEASE" "$RUST_CHANGED" "$DEPLOY_CHANGED" "$RELEASE_CHANGED" "$GITHUB_EVENT_NAME"
+          RELEASE_STUDIO_PREVIEW: ${{ needs.release_studio_preview.result }}
+        run: node scripts/ci/check.mjs jobs "$DOCS_ONLY" "$WORKSPACE_PATH" "$HYGIENE" "$WORKSPACE" "$TRUSTED_WORKSPACE" "$BROWSER" "$DEPLOY_CHECKS" "$BROWSER_API" "$RELEASE" "$RELEASE_STUDIO_PREVIEW" "$RUST_CHANGED" "$DEPLOY_CHANGED" "$RELEASE_CHANGED" "$GITHUB_EVENT_NAME"
       - name: Require all individual browser jobs
         if: needs.hygiene.outputs.docs_only == 'false'
         shell: bash
@@ -379,7 +380,7 @@ jobs:
   release:
     name: release
     needs: hygiene
-    if: ${{ !cancelled() && needs.hygiene.result == 'success' && needs.hygiene.outputs.docs_only == 'false' }}
+    if: ${{ !cancelled() && needs.hygiene.result == 'success' && needs.hygiene.outputs.docs_only == 'false' && (github.event_name != 'pull_request' || needs.hygiene.outputs.rust_changed != 'false' || needs.hygiene.outputs.release_changed != 'false') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -456,6 +457,88 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
+
+  # Verifies Studio build reproducibility, Tailwind non-runtime isolation,
+  # packaging, history stamping and smoke.sh on Studio-only pull requests by
+  # reusing the current run's browser_api binary. Never runs on main pushes,
+  # uploads no artifact, and is never consumed by deploy.
+  release_studio_preview:
+    name: release_studio_preview
+    needs: [hygiene, browser_api]
+    if: ${{ !cancelled() && needs.hygiene.result == 'success' && needs.browser_api.result == 'success' && github.event_name == 'pull_request' && needs.hygiene.outputs.docs_only == 'false' && needs.hygiene.outputs.rust_changed == 'false' && needs.hygiene.outputs.release_changed == 'false' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      BUILD_KIND: preview
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - name: Require the hygiene job's history artifact
+        env:
+          HISTORY_ARTIFACT_ID: ${{ needs.hygiene.outputs.history-artifact-id }}
+        run: |
+          if [[ ! "$HISTORY_ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]; then
+            echo "The hygiene job did not provide a history artifact ID." >&2
+            exit 1
+          fi
+      - name: Download generated history
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.hygiene.outputs.history-artifact-id }}
+          path: ${{ runner.temp }}/history
+      - name: Verify history for the checked-out revision
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          node scripts/release/stamp.ts validate "$RUNNER_TEMP/history/history.json" "$GITHUB_SHA" "$BUILD_KIND"
+      - name: Require the browser API artifact ID
+        env:
+          API_ARTIFACT_ID: ${{ needs.browser_api.outputs.artifact-id }}
+        run: |
+          if [[ ! "$API_ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]; then
+            echo "The browser_api job did not provide an artifact ID." >&2
+            exit 1
+          fi
+      - name: Download browser API binary
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.browser_api.outputs.artifact-id }}
+          path: target/release
+      - name: Verify downloaded browser API binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x target/release/emotiona-api
+          if [[ -L target/release/emotiona-api || ! -f target/release/emotiona-api || ! -s target/release/emotiona-api || ! -x target/release/emotiona-api ]]; then
+            echo "Expected non-empty regular executable at target/release/emotiona-api" >&2
+            exit 1
+          fi
+      - name: Install Corepack
+        run: npm install --global corepack@0.35.0
+      - name: Install dependencies
+        run: corepack pnpm install --frozen-lockfile
+      - name: Test the release scripts
+        run: bash scripts/release/test-smoke.sh
+      - name: Build Studio
+        run: bash scripts/release/build.sh --studio-only .
+      - name: Compare an independent Studio build
+        run: bash scripts/release/reproducibility.sh --studio-only .
+      - name: Package the release preview
+        run: |
+          bash scripts/release/package.sh target/release/emotiona-api apps/studio/dist \
+            "$GITHUB_SHA" "$RUNNER_TEMP/emotiona-release.tar.gz" "$RUNNER_TEMP/history/history.json" "$BUILD_KIND"
+      - name: Smoke-test the extracted release preview
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/extracted"
+          tar -xzf "$RUNNER_TEMP/emotiona-release.tar.gz" -C "$RUNNER_TEMP/extracted"
+          node scripts/release/stamp.ts verify "$RUNNER_TEMP/history/history.json" "$GITHUB_SHA" "$BUILD_KIND" "$RUNNER_TEMP/extracted"
+          bash scripts/release/smoke.sh "$RUNNER_TEMP/extracted" "$GITHUB_SHA"
 
   # Activates each green main release on the VPS over the tailnet, through the
   # emotiona-deploy forced command (deploy/vps/README.md). It is skipped until

@@ -2,8 +2,31 @@
 # Audit clean builds in different paths at different revisions.
 set -euo pipefail
 
-cd "${1:?usage: reproducibility.sh <original-checkout>}"
+usage() {
+  echo "usage: reproducibility.sh [--studio-only] <original-checkout>" >&2
+  exit 2
+}
+
+studio_only=false
+if [[ $# -gt 0 && "$1" == "--studio-only" ]]; then
+  studio_only=true
+  shift
+fi
+
+if [[ $# -ne 1 || -z "$1" || "$1" == -* ]]; then
+  usage
+fi
+
+cd "$1"
 original="$(pwd -P)"
+original_bin="$original/target/release/emotiona-api"
+if [[ "$studio_only" == true ]]; then
+  if [[ -L "$original_bin" || ! -f "$original_bin" || ! -x "$original_bin" ]]; then
+    echo "reproducibility.sh: expected an executable regular file at $original_bin" >&2
+    exit 1
+  fi
+fi
+
 here="$original/scripts/release"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -26,13 +49,20 @@ revision="$(git rev-parse HEAD)"
 [[ "$revision" != "$target" ]]
 export GITHUB_SHA="$revision"
 corepack pnpm install --frozen-lockfile
-bash "$here/build.sh" "$source"
+if [[ "$studio_only" == true ]]; then
+  bash "$here/build.sh" --studio-only "$source"
+  source_bin="$original_bin"
+else
+  bash "$here/build.sh" "$source"
+  source_bin="$source/target/release/emotiona-api"
+fi
 
-digest() { node "$here/stamp.ts" digest "$1/target/release/emotiona-api" "$1/apps/studio/dist"; }
-expected="$(digest "$original")"
-actual="$(digest "$source")"
+expected="$(node "$here/stamp.ts" digest "$original_bin" "$original/apps/studio/dist")"
+actual="$(node "$here/stamp.ts" digest "$source_bin" "$source/apps/studio/dist")"
 if [[ "$expected" != "$actual" ]]; then
-  sha256sum "$original/target/release/emotiona-api" "$source/target/release/emotiona-api" >&2
+  if [[ "$studio_only" != true ]]; then
+    sha256sum "$original_bin" "$source_bin" >&2
+  fi
   diff -qr --exclude=.vite "$original/apps/studio/dist" "$source/apps/studio/dist" >&2 || true
   printf 'Runtime digests differ: %s (%s) != %s (%s)\n' "$target" "$expected" "$revision" "$actual" >&2
   exit 1

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { checkBrowser, checkJobs, checkShardJobs, selectWorkspace } from './check.mjs';
 
@@ -27,15 +28,16 @@ test('only configured protected main pushes in Emotiona select the trusted works
 });
 
 test('required check accepts successful code jobs, scoped PR paths, and the docs-only skip path', () => {
-  checkJobs('false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'true', 'true', 'true', 'push');
-  checkJobs('false', 'trusted', 'success', 'skipped', 'success', 'success', 'success', 'success', 'success', 'true', 'true', 'true', 'push');
-  checkJobs('false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'success', 'false', 'false', 'false', 'pull_request');
-  checkJobs('false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'success', 'true', 'false', 'true', 'pull_request');
-  checkJobs('false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'success', 'false', 'false', 'true', 'pull_request');
-  checkJobs('false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'false', 'true', 'false', 'pull_request');
-  checkJobs('false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'true', 'true', 'true', 'pull_request');
-  checkJobs('true', 'none', 'success', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'false', 'false', 'false', 'pull_request');
-  checkJobs('true', 'none', 'success', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'false', 'false', 'false', 'push');
+  checkJobs('false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'skipped', 'true', 'true', 'true', 'push');
+  checkJobs('false', 'trusted', 'success', 'skipped', 'success', 'success', 'success', 'success', 'success', 'skipped', 'true', 'true', 'true', 'push');
+  checkJobs('false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'skipped', 'success', 'false', 'false', 'false', 'pull_request');
+  checkJobs('false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'skipped', 'success', 'false', 'true', 'false', 'pull_request');
+  checkJobs('false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'success', 'skipped', 'true', 'false', 'true', 'pull_request');
+  checkJobs('false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'success', 'skipped', 'true', 'false', 'false', 'pull_request');
+  checkJobs('false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'success', 'skipped', 'false', 'false', 'true', 'pull_request');
+  checkJobs('false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'skipped', 'true', 'true', 'true', 'pull_request');
+  checkJobs('true', 'none', 'success', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'false', 'false', 'false', 'pull_request');
+  checkJobs('true', 'none', 'success', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'false', 'false', 'false', 'push');
 });
 
 test('required check rejects missing or non-successful code jobs and invalid docs-only results', () => {
@@ -59,7 +61,7 @@ test('required check rejects missing or non-successful code jobs and invalid doc
     const expected = args[0] === 'true' ? 'skipped' : 'success';
     const flag = args[0] === 'true' ? 'false' : 'true';
     assert.throws(
-      () => checkJobs(...args, expected, expected, expected, flag, flag, flag, 'push'),
+      () => checkJobs(...args, expected, expected, expected, 'skipped', flag, flag, flag, 'push'),
       /Required CI jobs/,
       args.join(', '),
     );
@@ -68,7 +70,7 @@ test('required check rejects missing or non-successful code jobs and invalid doc
 
 test('required check rejects failures in each parallel prerequisite', () => {
   for (const index of [6, 7, 8]) {
-    const results = ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'true', 'true', 'true', 'push'];
+    const results = ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'skipped', 'true', 'true', 'true', 'push'];
     results[index] = 'failure';
     assert.throws(() => checkJobs(...results), /Required CI jobs/);
   }
@@ -77,28 +79,108 @@ test('required check rejects failures in each parallel prerequisite', () => {
 test('required check enforces explicit change flags, deploy_checks gating, and non-PR defense-in-depth', () => {
   for (const args of [
     // Missing or non-boolean flags
-    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', '', 'true', 'true', 'pull_request'],
-    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'true', undefined, 'true', 'pull_request'],
-    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'true', 'true', 'yes', 'pull_request'],
-    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'true', 'true', 'true', ''],
-    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'true', 'true', 'true', undefined],
+    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'skipped', '', 'true', 'true', 'pull_request'],
+    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'skipped', 'true', undefined, 'true', 'pull_request'],
+    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'skipped', 'true', 'true', 'yes', 'pull_request'],
+    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'skipped', 'true', 'true', 'true', ''],
+    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'skipped', 'true', 'true', 'true', undefined],
     // deploy_checks mismatches deploy_changed
-    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'success', 'false', 'true', 'false', 'pull_request'],
-    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'false', 'false', 'false', 'pull_request'],
-    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'failure', 'success', 'success', 'false', 'false', 'false', 'pull_request'],
+    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'skipped', 'success', 'false', 'true', 'false', 'pull_request'],
+    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'skipped', 'success', 'false', 'false', 'false', 'pull_request'],
+    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'failure', 'success', 'skipped', 'success', 'false', 'false', 'false', 'pull_request'],
     // Non-PR non-docs runs must not have any false change flags
-    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'false', 'true', 'true', 'push'],
-    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'success', 'true', 'false', 'true', 'push'],
-    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'true', 'true', 'false', 'push'],
-    ['false', 'trusted', 'success', 'skipped', 'success', 'success', 'skipped', 'success', 'success', 'false', 'false', 'false', 'push'],
-    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'success', 'false', 'false', 'false', 'workflow_dispatch'],
+    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'skipped', 'false', 'true', 'true', 'push'],
+    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'success', 'skipped', 'true', 'false', 'true', 'push'],
+    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'skipped', 'true', 'true', 'false', 'push'],
+    ['false', 'trusted', 'success', 'skipped', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'false', 'false', 'false', 'push'],
+    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'skipped', 'success', 'false', 'false', 'false', 'workflow_dispatch'],
     // docs_only=true must not have true flags
-    ['true', 'none', 'success', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'true', 'false', 'false', 'pull_request'],
-    ['true', 'none', 'success', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'false', 'true', 'false', 'pull_request'],
-    ['true', 'none', 'success', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'false', 'false', 'true', 'push'],
+    ['true', 'none', 'success', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'true', 'false', 'false', 'pull_request'],
+    ['true', 'none', 'success', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'false', 'true', 'false', 'pull_request'],
+    ['true', 'none', 'success', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'false', 'false', 'true', 'push'],
   ]) {
     assert.throws(() => checkJobs(...args), /Required CI jobs/, args.join(', '));
   }
+});
+
+test('required check enforces release and release_studio_preview mutual exclusivity', () => {
+  for (const args of [
+    // docs_only=true requires both release jobs to be skipped
+    ['true', 'none', 'success', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'success', 'skipped', 'false', 'false', 'false', 'pull_request'],
+    ['true', 'none', 'success', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'success', 'false', 'false', 'false', 'pull_request'],
+    ['true', 'none', 'success', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'failure', 'false', 'false', 'false', 'push'],
+    // Studio-only PR requires release=skipped and release_studio_preview=success
+    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'success', 'skipped', 'false', 'false', 'false', 'pull_request'],
+    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'success', 'success', 'false', 'false', 'false', 'pull_request'],
+    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'skipped', 'skipped', 'false', 'false', 'false', 'pull_request'],
+    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'skipped', 'failure', 'false', 'false', 'false', 'pull_request'],
+    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'skipped', 'cancelled', 'false', 'false', 'false', 'pull_request'],
+    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'skipped', undefined, 'false', 'false', 'false', 'pull_request'],
+    // Deploy-only PR also uses release_studio_preview
+    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'skipped', 'false', 'true', 'false', 'pull_request'],
+    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'skipped', 'skipped', 'false', 'true', 'false', 'pull_request'],
+    // Rust or release-input PRs require release=success and release_studio_preview=skipped
+    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'skipped', 'success', 'true', 'false', 'true', 'pull_request'],
+    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'success', 'success', 'true', 'false', 'true', 'pull_request'],
+    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'skipped', 'success', 'false', 'false', 'true', 'pull_request'],
+    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'success', 'failure', 'false', 'false', 'true', 'pull_request'],
+    // Push to main always requires release=success and release_studio_preview=skipped
+    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'skipped', 'success', 'true', 'true', 'true', 'push'],
+    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'success', 'true', 'true', 'true', 'push'],
+    ['false', 'trusted', 'success', 'skipped', 'success', 'success', 'success', 'success', 'skipped', 'success', 'true', 'true', 'true', 'push'],
+    ['false', 'trusted', 'success', 'skipped', 'success', 'success', 'success', 'success', 'success', 'failure', 'true', 'true', 'true', 'push'],
+  ]) {
+    assert.throws(() => checkJobs(...args), /Required CI jobs/, args.join(', '));
+  }
+});
+
+test('ci.yml workflow contract keeps release clean from source and isolates release_studio_preview to Studio-only PRs', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const jobBlock = (name) => {
+    const match = workflow.match(new RegExp(`^  ${name}:\\n([\\s\\S]*?)(?=^  [A-Za-z0-9_-]+:\\n|(?![\\s\\S]))`, 'm'));
+    assert.ok(match, `expected job ${name} in .github/workflows/ci.yml`);
+    return match[1].replace(/^[ \t]*#.*$/gm, '');
+  };
+
+  const release = jobBlock('release');
+  assert.match(release, /^    needs:\s*hygiene$/m);
+  assert.doesNotMatch(release, /\bbrowser_api\b/);
+  assert.doesNotMatch(release, /--studio-only/);
+  assert.match(
+    release,
+    /if:\s*\$\{\{\s*!cancelled\(\)\s*&&\s*needs\.hygiene\.result == 'success'\s*&&\s*needs\.hygiene\.outputs\.docs_only == 'false'\s*&&\s*\(github\.event_name != 'pull_request'\s*\|\|\s*needs\.hygiene\.outputs\.rust_changed != 'false'\s*\|\|\s*needs\.hygiene\.outputs\.release_changed != 'false'\)\s*\}\}/,
+  );
+  assert.match(release, /uses:\s*actions\/upload-artifact@/);
+
+  const preview = jobBlock('release_studio_preview');
+  assert.match(preview, /^    runs-on:\s*ubuntu-24\.04$/m);
+  assert.match(preview, /^    timeout-minutes:\s*15$/m);
+  assert.match(preview, /^    needs:\s*\[hygiene,\s*browser_api\]$/m);
+  assert.match(preview, /^      BUILD_KIND:\s*preview$/m);
+  assert.match(
+    preview,
+    /if:\s*\$\{\{\s*!cancelled\(\)\s*&&\s*needs\.hygiene\.result == 'success'\s*&&\s*needs\.browser_api\.result == 'success'\s*&&\s*github\.event_name == 'pull_request'\s*&&\s*needs\.hygiene\.outputs\.docs_only == 'false'\s*&&\s*needs\.hygiene\.outputs\.rust_changed == 'false'\s*&&\s*needs\.hygiene\.outputs\.release_changed == 'false'\s*\}\}/,
+  );
+  assert.doesNotMatch(preview, /actions\/upload-artifact/);
+  assert.doesNotMatch(preview, /^    outputs:/m);
+  assert.doesNotMatch(preview, /\brustc\b|\bgcc-13\b/);
+  assert.match(preview, /needs\.hygiene\.outputs\.history-artifact-id/);
+  assert.match(preview, /needs\.browser_api\.outputs\.artifact-id/);
+  assert.match(preview, /bash scripts\/release\/test-smoke\.sh/);
+  assert.match(preview, /bash scripts\/release\/build\.sh --studio-only \./);
+  assert.match(preview, /bash scripts\/release\/reproducibility\.sh --studio-only \./);
+  assert.match(preview, /bash scripts\/release\/package\.sh target\/release\/emotiona-api apps\/studio\/dist/);
+  assert.match(preview, /node scripts\/release\/stamp\.ts verify/);
+  assert.match(preview, /bash scripts\/release\/smoke\.sh/);
+
+  const check = jobBlock('check');
+  assert.match(check, /^    needs:\s*\[[^\]]*\brelease\b[^\]]*\brelease_studio_preview\b[^\]]*\]$/m);
+  assert.match(check, /RELEASE_STUDIO_PREVIEW:\s*\$\{\{\s*needs\.release_studio_preview\.result\s*\}\}/);
+  assert.match(check, /"\$RELEASE"\s+"\$RELEASE_STUDIO_PREVIEW"/);
+
+  const deploy = jobBlock('deploy');
+  assert.match(deploy, /^    needs:\s*\[check,\s*release\]$/m);
+  assert.doesNotMatch(deploy, /\brelease_studio_preview\b/);
 });
 
 test('individual shard jobs must have a successful latest result, including after a partial rerun', () => {

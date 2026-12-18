@@ -12,7 +12,7 @@ work="$(mktemp -d)"
 failures=0
 trap 'rm -rf "$work"' EXIT
 
-for script in package.sh smoke.sh; do
+for script in package.sh smoke.sh build.sh reproducibility.sh; do
   if [[ ! -f "$here/$script" ]]; then
     echo "FAIL: $script does not exist"
     exit 1
@@ -321,6 +321,174 @@ if bash "$here/package.sh" "$pk/missing" "$pk/web" "$sha" "$pk/nobin.tar.gz" "$p
   fail "package.sh rejects a missing binary"
 else
   pass "package.sh rejects a missing binary"
+fi
+
+# --- build.sh and reproducibility.sh ---
+bdir="$work/build-test"
+mkdir -p "$bdir/bin" "$bdir/repo"
+
+cat >"$bdir/bin/cargo" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "${STUB_FORBID_CARGO:-0}" == 1 ]]; then
+  echo "cargo should not be called in --studio-only mode" >&2
+  exit 99
+fi
+printf 'cargo %s\n' "$*" >>"$STUB_BUILD_LOG"
+printf 'env CARGO_INCREMENTAL=%s CC=%s AR=%s SOURCE_DATE_EPOCH=%s TZ=%s LC_ALL=%s\n' \
+  "${CARGO_INCREMENTAL:-}" "${CC:-}" "${AR:-}" "${SOURCE_DATE_EPOCH:-}" "${TZ:-}" "${LC_ALL:-}" >>"$STUB_BUILD_LOG"
+EOF
+chmod 0755 "$bdir/bin/cargo"
+
+cat >"$bdir/bin/corepack" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+printf 'corepack %s\n' "$*" >>"$STUB_BUILD_LOG"
+printf 'env NX_DAEMON=%s SOURCE_DATE_EPOCH=%s TZ=%s LC_ALL=%s\n' \
+  "${NX_DAEMON:-}" "${SOURCE_DATE_EPOCH:-}" "${TZ:-}" "${LC_ALL:-}" >>"$STUB_BUILD_LOG"
+if [[ "$*" == "pnpm nx run studio:build --skip-nx-cache" && -n "${STUB_WRITE_DIST:-}" ]]; then
+  for probe in "docs/plans.md:z-[741]" ".github/workflows/ci.yml:z-[742]" "apps/studio/src/studio.test.tsx:z-[743]" "apps/studio/e2e/studio.spec.ts:z-[744]"; do
+    file="${probe%%:*}"
+    needle="${probe#*:}"
+    if ! grep -qF "$needle" "$file"; then
+      echo "missing probe $needle in $file" >&2
+      exit 1
+    fi
+  done
+  mkdir -p apps/studio/dist
+  if [[ "${STUB_MISMATCH:-0}" == 1 ]]; then
+    printf '<html><body>Changed Studio</body></html>\n' >apps/studio/dist/index.html
+  else
+    printf '<html><body>Studio</body></html>\n' >apps/studio/dist/index.html
+  fi
+  printf '<html><body>Sign in</body></html>\n' >apps/studio/dist/sign-in.html
+fi
+EOF
+chmod 0755 "$bdir/bin/corepack"
+
+expect_bad_args() {
+  local label="$1" script="$2"
+  shift 2
+  local rc=0
+  bash "$here/$script" "$@" >/dev/null 2>&1 || rc=$?
+  if [[ "$rc" -eq 2 ]]; then
+    pass "$label"
+  else
+    fail "$label (expected exit 2, got $rc)"
+  fi
+}
+
+expect_bad_args "build.sh rejects missing args" build.sh
+expect_bad_args "build.sh rejects unknown flag" build.sh --unknown "$bdir/repo"
+expect_bad_args "build.sh rejects --studio-only without dir" build.sh --studio-only
+expect_bad_args "build.sh rejects extra args" build.sh --studio-only "$bdir/repo" extra
+expect_bad_args "build.sh rejects trailing --studio-only" build.sh "$bdir/repo" --studio-only
+expect_bad_args "build.sh rejects duplicate --studio-only" build.sh --studio-only --studio-only "$bdir/repo"
+expect_bad_args "build.sh rejects lone flag" build.sh --bogus
+
+: >"$bdir/studio-only.log"
+if PATH="$bdir/bin:$PATH" STUB_FORBID_CARGO=1 STUB_BUILD_LOG="$bdir/studio-only.log" \
+   bash "$here/build.sh" --studio-only "$bdir/repo" >"$bdir/studio-only.out" 2>&1 &&
+   grep -qxF "corepack pnpm nx run studio:build --skip-nx-cache" "$bdir/studio-only.log" &&
+   grep -qxF "env NX_DAEMON=false SOURCE_DATE_EPOCH=0 TZ=UTC LC_ALL=C" "$bdir/studio-only.log" &&
+   ! grep -q '^cargo ' "$bdir/studio-only.log"; then
+  pass "build.sh --studio-only skips Cargo and preserves reproducible Studio env"
+else
+  fail "build.sh --studio-only skips Cargo and preserves reproducible Studio env"
+  sed 's/^/  | /' "$bdir/studio-only.out"
+fi
+
+: >"$bdir/full.log"
+if PATH="$bdir/bin:$PATH" STUB_FORBID_CARGO=0 STUB_BUILD_LOG="$bdir/full.log" \
+   bash "$here/build.sh" "$bdir/repo" >"$bdir/full.out" 2>&1 &&
+   grep -qxF "cargo build --release --locked -p emotiona-api" "$bdir/full.log" &&
+   grep -qxF "env CARGO_INCREMENTAL=0 CC=gcc-13 AR=gcc-ar-13 SOURCE_DATE_EPOCH=0 TZ=UTC LC_ALL=C" "$bdir/full.log" &&
+   grep -qxF "corepack pnpm nx run studio:build --skip-nx-cache" "$bdir/full.log" &&
+   grep -qxF "env NX_DAEMON=false SOURCE_DATE_EPOCH=0 TZ=UTC LC_ALL=C" "$bdir/full.log"; then
+  pass "build.sh default invocation keeps Cargo and Studio builds unchanged"
+else
+  fail "build.sh default invocation keeps Cargo and Studio builds unchanged"
+  sed 's/^/  | /' "$bdir/full.out"
+fi
+
+expect_bad_args "reproducibility.sh rejects missing args" reproducibility.sh
+expect_bad_args "reproducibility.sh rejects unknown flag" reproducibility.sh --unknown "$bdir/repo"
+expect_bad_args "reproducibility.sh rejects --studio-only without dir" reproducibility.sh --studio-only
+expect_bad_args "reproducibility.sh rejects extra args" reproducibility.sh --studio-only "$bdir/repo" extra
+expect_bad_args "reproducibility.sh rejects trailing --studio-only" reproducibility.sh "$bdir/repo" --studio-only
+expect_bad_args "reproducibility.sh rejects lone flag" reproducibility.sh --bogus
+
+# Missing, non-executable, and symlinked binaries must fail under --studio-only.
+repro_bad="$work/repro-bad"
+mkdir -p "$repro_bad/target/release"
+if bash "$here/reproducibility.sh" --studio-only "$repro_bad" >/dev/null 2>&1; then
+  fail "reproducibility.sh --studio-only rejects missing emotiona-api binary"
+else
+  pass "reproducibility.sh --studio-only rejects missing emotiona-api binary"
+fi
+
+printf '#!/bin/sh\necho hi\n' >"$repro_bad/target/release/emotiona-api"
+chmod 0644 "$repro_bad/target/release/emotiona-api"
+if bash "$here/reproducibility.sh" --studio-only "$repro_bad" >/dev/null 2>&1; then
+  fail "reproducibility.sh --studio-only rejects non-executable emotiona-api binary"
+else
+  pass "reproducibility.sh --studio-only rejects non-executable emotiona-api binary"
+fi
+
+rm -f "$repro_bad/target/release/emotiona-api"
+printf '#!/bin/sh\necho hi\n' >"$repro_bad/real-bin"
+chmod 0755 "$repro_bad/real-bin"
+ln -s "$repro_bad/real-bin" "$repro_bad/target/release/emotiona-api"
+if [[ ! -L "$repro_bad/target/release/emotiona-api" ]] ||
+   bash "$here/reproducibility.sh" --studio-only "$repro_bad" >/dev/null 2>&1; then
+  fail "reproducibility.sh --studio-only rejects symlinked emotiona-api binary"
+else
+  pass "reproducibility.sh --studio-only rejects symlinked emotiona-api binary"
+fi
+
+# End-to-end offline --studio-only reproducibility pass and mismatch checks.
+repro="$work/repro-repo"
+mkdir -p "$repro/docs" "$repro/.github/workflows" "$repro/apps/studio/src" \
+  "$repro/apps/studio/e2e" "$repro/apps/studio/dist" "$repro/scripts/release" \
+  "$repro/target/release"
+printf '# Plans\n' >"$repro/docs/plans.md"
+printf 'name: CI\n' >"$repro/.github/workflows/ci.yml"
+printf '// test\n' >"$repro/apps/studio/src/studio.test.tsx"
+printf '// e2e\n' >"$repro/apps/studio/e2e/studio.spec.ts"
+cp "$here/build.sh" "$here/reproducibility.sh" "$here/stamp.ts" "$here/history-github.ts" "$repro/scripts/release/"
+(
+  cd "$repro" || exit 1
+  git init --quiet
+  git add docs/plans.md .github/workflows/ci.yml apps/studio/src/studio.test.tsx \
+    apps/studio/e2e/studio.spec.ts scripts/release/
+  git -c user.name='Release fixture' -c user.email=release@example.invalid -c commit.gpgSign=false \
+    commit --quiet -m 'chore: initial fixture'
+)
+printf '#!/bin/sh\necho api\n' >"$repro/target/release/emotiona-api"
+chmod 0755 "$repro/target/release/emotiona-api"
+printf '<html><body>Studio</body></html>\n' >"$repro/apps/studio/dist/index.html"
+printf '<html><body>Sign in</body></html>\n' >"$repro/apps/studio/dist/sign-in.html"
+
+: >"$bdir/repro-ok.log"
+if PATH="$bdir/bin:$PATH" STUB_FORBID_CARGO=1 STUB_WRITE_DIST=1 STUB_BUILD_LOG="$bdir/repro-ok.log" \
+   bash "$repro/scripts/release/reproducibility.sh" --studio-only "$repro" >"$bdir/repro-ok.out" 2>&1 &&
+   grep -q "Independent runtimes match:" "$bdir/repro-ok.out" &&
+   ! grep -q '^cargo ' "$bdir/repro-ok.log"; then
+  pass "reproducibility.sh --studio-only verifies matching Studio build without Cargo"
+else
+  fail "reproducibility.sh --studio-only verifies matching Studio build without Cargo"
+  sed 's/^/  | /' "$bdir/repro-ok.out"
+fi
+
+: >"$bdir/repro-diff.log"
+if PATH="$bdir/bin:$PATH" STUB_FORBID_CARGO=1 STUB_WRITE_DIST=1 STUB_MISMATCH=1 STUB_BUILD_LOG="$bdir/repro-diff.log" \
+   bash "$repro/scripts/release/reproducibility.sh" --studio-only "$repro" >"$bdir/repro-diff.out" 2>&1; then
+  fail "reproducibility.sh --studio-only fails when Studio digests differ"
+elif grep -q "Runtime digests differ:" "$bdir/repro-diff.out"; then
+  pass "reproducibility.sh --studio-only fails when Studio digests differ"
+else
+  fail "reproducibility.sh --studio-only fails when Studio digests differ"
+  sed 's/^/  | /' "$bdir/repro-diff.out"
 fi
 
 if ((failures)); then
