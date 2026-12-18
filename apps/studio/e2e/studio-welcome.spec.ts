@@ -33,6 +33,19 @@ test("keeps Welcome actions usable on phones and wide desktops", async ({
   }
   const rows = new Set(boxes.map((box) => box.top));
   expect(rows.size).toBe(isMobile ? 4 : 1);
+  const footer = page.getByRole("contentinfo");
+  await expect(
+    footer.getByRole("link", { name: "Dylan Heyes" }),
+  ).toHaveAttribute("href", "https://www.octadecimal.com");
+  await expect(
+    footer.getByRole("link", { name: "Noncommercial License" }),
+  ).toHaveAttribute(
+    "href",
+    "https://github.com/octadecimal/emotiona/blob/main/LICENSE",
+  );
+  await expect(
+    footer.getByRole("link", { name: /Built with\s*Upshot/u }),
+  ).toHaveAttribute("href", "https://www.upshot-plugin.com");
   await page.getByText("Personal library", { exact: true }).click();
   await expect(page.getByText("Import definition or table")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(

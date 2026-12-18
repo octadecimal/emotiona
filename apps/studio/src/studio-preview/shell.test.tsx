@@ -1761,4 +1761,36 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
       expect(container.querySelector(".generation-workspace")).not.toBeNull();
     }
   });
+
+  it("shows the copyright notice and Built with Upshot badge in the Welcome footer", () => {
+    render(
+      <StudioPreviewHost registry={studioPreviewRegistry} viewer="footer-test">
+        <div>legacy</div>
+      </StudioPreviewHost>,
+    );
+
+    const footer = screen.getByRole("contentinfo");
+    const author = within(footer).getByRole("link", { name: "Dylan Heyes" });
+    expect(author).toHaveAttribute("href", "https://www.octadecimal.com");
+    expect(author).toHaveAttribute("target", "_blank");
+    expect(author).toHaveAttribute("rel", "noopener noreferrer");
+
+    const license = within(footer).getByRole("link", {
+      name: "Noncommercial License",
+    });
+    expect(license).toHaveAttribute(
+      "href",
+      "https://github.com/octadecimal/emotiona/blob/main/LICENSE",
+    );
+    expect(license).toHaveAttribute("target", "_blank");
+    expect(license).toHaveAttribute("rel", "noopener noreferrer");
+
+    const badge = within(footer).getByRole("link", {
+      name: /Built with\s*Upshot\s*upshot-plugin\.com/u,
+    });
+    expect(badge).toHaveAttribute("href", "https://www.upshot-plugin.com");
+    expect(badge).toHaveAttribute("target", "_blank");
+    expect(badge).toHaveAttribute("rel", "noopener noreferrer");
+    expect(footer).toHaveTextContent("© 2026 Dylan Heyes");
+  });
 });
