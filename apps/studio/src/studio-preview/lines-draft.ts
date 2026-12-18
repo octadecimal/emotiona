@@ -2,15 +2,21 @@ import {
   composedEvaluatorVersion,
   defaultDimensions,
   maxFeatureMultiplier,
+  stepOns,
+  triggerTimings,
 } from "../round-contract/composed";
-import type { FeatureConfig } from "../round-contract/composed";
+import type {
+  FeatureConfig,
+  StepOn,
+  TriggerTiming,
+} from "../round-contract/composed";
 import { readFreeSpins } from "../round-contract/free-spins";
 import type { FreeSpinsConfig } from "../round-contract/free-spins";
 import {
-  readGridEffects,
+  gridCascadeLimit,
   readGridEffectsV8,
 } from "../round-contract/grid-effects";
-import type { GridEffectsConfig } from "../round-contract/grid-effects";
+import type { GridEffectsConfigV8 } from "../round-contract/grid-effects";
 import { independentEvaluatorVersion } from "../round-contract/independent";
 import {
   readMaximumReturnPolicy,
@@ -116,6 +122,13 @@ export function activeLines(lines: readonly DraftLine[]) {
   return lines.filter(({ enabled }) => enabled !== false);
 }
 
+export interface DraftFreeSpinsConfig extends FreeSpinsConfig {
+  readonly timing?: TriggerTiming;
+  readonly stepOn?: StepOn;
+  readonly resetPerSpin?: boolean;
+  readonly multiplyCoins?: boolean;
+}
+
 export interface LinesDraft extends TargetDraft {
   readonly maximumReturnPolicy?: MaximumReturnPolicy;
   readonly symbols: readonly LinesSymbol[];
@@ -125,9 +138,9 @@ export interface LinesDraft extends TargetDraft {
   readonly awards: readonly LinesAward[];
   readonly paytable?: PaytableSettings;
   readonly winRules?: WinRules;
-  readonly freeSpins?: FreeSpinsConfig;
+  readonly freeSpins?: DraftFreeSpinsConfig;
   readonly autoFreeSpinsWinRules?: true;
-  readonly gridEffects?: GridEffectsConfig;
+  readonly gridEffects?: GridEffectsConfigV8;
   readonly autoGridEffectsWinRules?: true;
   readonly lockedStops?: readonly ReelStop[];
   readonly source?: ReelSource;
@@ -140,7 +153,13 @@ export function withoutFreeSpins(draft: LinesDraft): LinesDraft {
   const modeId = draft.freeSpins?.modeId ?? "free-spins";
   const cleaned = revertAllSections(draft, modeId);
   const next = { ...cleaned };
-  if (next.autoFreeSpinsWinRules) delete next.winRules;
+  if (next.autoFreeSpinsWinRules) {
+    if (next.gridEffects) {
+      next.autoGridEffectsWinRules = true;
+    } else {
+      delete next.winRules;
+    }
+  }
   delete next.autoFreeSpinsWinRules;
   delete next.freeSpins;
   return next;
@@ -148,7 +167,13 @@ export function withoutFreeSpins(draft: LinesDraft): LinesDraft {
 
 export function withoutGridEffects(draft: LinesDraft): LinesDraft {
   const next = { ...draft };
-  if (next.autoGridEffectsWinRules) delete next.winRules;
+  if (next.autoGridEffectsWinRules) {
+    if (next.freeSpins) {
+      next.autoFreeSpinsWinRules = true;
+    } else {
+      delete next.winRules;
+    }
+  }
   delete next.autoGridEffectsWinRules;
   delete next.gridEffects;
   return next;
@@ -267,7 +292,74 @@ function splitWinRulesLayout(raw: unknown): {
   return { layout: undefined, winRules: raw };
 }
 
-function freeSpinsFeatureConfig(freeSpins: FreeSpinsConfig): FeatureConfig {
+const allowedDraftFreeSpinsKeys = new Set([
+  "modeId",
+  "symbolId",
+  "entryThreshold",
+  "retriggerThreshold",
+  "initialSpins",
+  "retriggerSpins",
+  "initialMultiplier",
+  "multiplierIncrement",
+  "timing",
+  "stepOn",
+  "resetPerSpin",
+  "multiplyCoins",
+]);
+
+function decodeDraftFreeSpins(input: unknown): DraftFreeSpinsConfig {
+  const wire = record(input);
+  for (const key of Object.keys(wire)) {
+    if (!allowedDraftFreeSpinsKeys.has(key)) {
+      throw new Error(`Unsupported Free Spins setting “${key}”.`);
+    }
+  }
+  const base = readFreeSpins({
+    modeId: wire.modeId,
+    symbolId: wire.symbolId,
+    entryThreshold: wire.entryThreshold,
+    retriggerThreshold: wire.retriggerThreshold,
+    initialSpins: wire.initialSpins,
+    retriggerSpins: wire.retriggerSpins,
+    initialMultiplier: wire.initialMultiplier,
+    multiplierIncrement: wire.multiplierIncrement,
+  });
+  const timing =
+    wire.timing === undefined ? undefined : choice(wire.timing, triggerTimings);
+  const stepOn =
+    wire.stepOn === undefined ? undefined : choice(wire.stepOn, stepOns);
+  if (
+    wire.resetPerSpin !== undefined &&
+    typeof wire.resetPerSpin !== "boolean"
+  ) {
+    throw new Error("Invalid Free Spins reset-per-spin flag.");
+  }
+  if (
+    wire.multiplyCoins !== undefined &&
+    typeof wire.multiplyCoins !== "boolean"
+  ) {
+    throw new Error("Invalid Free Spins coin-multiplier flag.");
+  }
+  const effectiveStepOn = stepOn ?? "spin";
+  const resetPerSpin = wire.resetPerSpin === true;
+  if (effectiveStepOn === "spin" && resetPerSpin) {
+    throw new Error("Spin-stepped multipliers cannot reset per spin.");
+  }
+  return {
+    ...base,
+    ...(timing !== undefined && timing !== "initial" && { timing }),
+    ...(stepOn !== undefined && stepOn !== "spin" && { stepOn }),
+    ...(resetPerSpin && { resetPerSpin: true }),
+    ...(wire.multiplyCoins === true && { multiplyCoins: true }),
+  };
+}
+
+function freeSpinsFeatureConfig(
+  freeSpins: DraftFreeSpinsConfig,
+): FeatureConfig {
+  const stepOn = freeSpins.stepOn ?? "spin";
+  const resetPerSpin =
+    stepOn === "cascade" ? Boolean(freeSpins.resetPerSpin) : false;
   return {
     modeId: freeSpins.modeId,
     priority: 0,
@@ -275,7 +367,7 @@ function freeSpinsFeatureConfig(freeSpins: FreeSpinsConfig): FeatureConfig {
       symbolId: freeSpins.symbolId,
       from: [linesMode.id],
       entryThreshold: freeSpins.entryThreshold,
-      timing: "initial",
+      timing: freeSpins.timing ?? "initial",
     },
     behavior: {
       kind: "additive",
@@ -285,9 +377,9 @@ function freeSpinsFeatureConfig(freeSpins: FreeSpinsConfig): FeatureConfig {
       multiplier: {
         initial: freeSpins.initialMultiplier,
         increment: freeSpins.multiplierIncrement,
-        stepOn: "spin",
-        resetPerSpin: false,
-        multiplyCoins: false,
+        stepOn,
+        resetPerSpin,
+        multiplyCoins: Boolean(freeSpins.multiplyCoins),
       },
     },
   };
@@ -550,6 +642,8 @@ function decodeModeOverridesMap(
   input: unknown,
   baseDraft: LinesDraft,
   enabled: ReadonlySet<string>,
+  enabledSymbolIds: readonly string[],
+  layout: Layout | undefined,
 ): Record<string, ModeOverride> {
   if (input === undefined) return {};
   const wire = record(input);
@@ -595,7 +689,14 @@ function decodeModeOverridesMap(
     }
     if (entry.gridEffects !== undefined) {
       decoded.gridEffects = withModeSectionError(modeId, "gridEffects", () =>
-        entry.gridEffects === null ? null : readGridEffects(entry.gridEffects),
+        entry.gridEffects === null
+          ? null
+          : readGridEffectsV8(
+              entry.gridEffects,
+              enabledSymbolIds,
+              defaultDimensions,
+              layout,
+            ),
       );
     }
     if (Object.keys(decoded).length > 0) {
@@ -650,17 +751,14 @@ function validateResolvedChildModes(
 
     if (rawModeWinRules !== undefined) {
       const isFreeSpins = draft.freeSpins?.modeId === modeId;
+      const cascadeLimit = resolved.draft.gridEffects
+        ? gridCascadeLimit(resolved.draft.gridEffects)
+        : 0;
       const maxMult =
         isFreeSpins && draft.freeSpins
           ? maxFeatureMultiplier(
-              {
-                initial: draft.freeSpins.initialMultiplier,
-                increment: draft.freeSpins.multiplierIncrement,
-                stepOn: "spin",
-                resetPerSpin: false,
-                multiplyCoins: false,
-              },
-              0,
+              freeSpinsFeatureConfig(draft.freeSpins).behavior.multiplier,
+              cascadeLimit,
             )
           : 1;
       try {
@@ -754,17 +852,15 @@ export function decodeLinesDraft(input: unknown): LinesDraft {
   )
     throw new Error("Enter at least one positive independent weight.");
   const freeSpins =
-    wire.freeSpins === undefined ? undefined : readFreeSpins(wire.freeSpins);
+    wire.freeSpins === undefined
+      ? undefined
+      : decodeDraftFreeSpins(wire.freeSpins);
   if (freeSpins && freeSpins.modeId !== "free-spins")
     throw new Error("Invalid Free Spins mode ID.");
   if (freeSpins) {
     if (wire.winRules === undefined)
       throw new Error(
         "Free Spins need Win Rules. Enable classic Win Rules or also adopt Paytable and win rules.",
-      );
-    if (usesTopology(wire.winRules))
-      throw new Error(
-        "Free Spins require the classic 5×3 layout. Switch layouts in Win Rules before adding Free Spins.",
       );
     if (!enabled.has(freeSpins.symbolId))
       throw new Error(
@@ -778,10 +874,21 @@ export function decodeLinesDraft(input: unknown): LinesDraft {
       "Grid Effects need Win Rules. Enable Win Rules or also adopt Paytable and win rules.",
     );
 
+  const enabledSymbolIds = symbols
+    .filter(({ enabled }) => enabled)
+    .map(({ id }) => id);
+  const rawLayout = splitWinRulesLayout(wire.winRules).layout;
+  const parsedLayout =
+    rawLayout === undefined
+      ? undefined
+      : readLayout(rawLayout, defaultDimensions);
+
   const decodedOverrides = decodeModeOverridesMap(
     wire.modeOverrides,
     baseDraft,
     enabled,
+    enabledSymbolIds,
+    parsedLayout,
   );
   if (wire.featureWeights !== undefined && freeSpins) {
     if (decodedOverrides[freeSpins.modeId]?.reels !== undefined) {
@@ -815,13 +922,12 @@ export function decodeLinesDraft(input: unknown): LinesDraft {
   const gridEffects =
     wire.gridEffects === undefined
       ? undefined
-      : readGridEffects(wire.gridEffects);
-
-  const rawLayout = splitWinRulesLayout(wire.winRules).layout;
-  const parsedLayout =
-    rawLayout === undefined
-      ? undefined
-      : readLayout(rawLayout, defaultDimensions);
+      : readGridEffectsV8(
+          wire.gridEffects,
+          enabledSymbolIds,
+          defaultDimensions,
+          parsedLayout,
+        );
 
   const validatedOverrides = validateResolvedChildModes(
     {
@@ -894,12 +1000,12 @@ function winRulesReferencesSymbol(
 }
 
 function gridEffectsReferencesSymbol(
-  gridEffects: GridEffectsConfig | null | undefined,
+  gridEffects: GridEffectsConfigV8 | null | undefined,
   id: string,
 ): boolean {
   if (!gridEffects) return false;
   return (
-    gridEffects.refill.some(([symbol]) => symbol === id) ||
+    (gridEffects.refill ?? []).some(([symbol]) => symbol === id) ||
     gridEffects.actions.some(
       ({ select }) => select.kind === "symbol" && select.id === id,
     )

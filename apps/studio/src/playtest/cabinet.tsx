@@ -18,6 +18,7 @@ export interface CabinetFrameState {
   readonly winCells: ReadonlySet<string>;
   readonly winLines: readonly CabinetPayline[];
   readonly heldCells: ReadonlySet<string>;
+  readonly featureHeldCells: ReadonlySet<string>;
   readonly changedCells: ReadonlySet<string>;
   readonly nearMissCols: readonly number[];
   readonly dropping: boolean;
@@ -77,6 +78,7 @@ const ReelGridStage = memo(function ReelGridStage({
   winCells,
   winLines,
   heldCells,
+  featureHeldCells,
   changedCells,
   nearMissCols,
   dropping,
@@ -89,6 +91,7 @@ const ReelGridStage = memo(function ReelGridStage({
   readonly winCells: ReadonlySet<string>;
   readonly winLines: readonly CabinetPayline[];
   readonly heldCells: ReadonlySet<string>;
+  readonly featureHeldCells: ReadonlySet<string>;
   readonly changedCells: ReadonlySet<string>;
   readonly nearMissCols: readonly number[];
   readonly dropping: boolean;
@@ -122,14 +125,17 @@ const ReelGridStage = memo(function ReelGridStage({
                   symbolId !== null ? symbolById.get(symbolId) : undefined;
                 const cellKey = `${col},${row}`;
                 const isWin = winCells.has(cellKey);
-                const isHeld = heldCells.has(cellKey);
+                const isFeatureHeld = featureHeldCells.has(cellKey);
+                const isHeld = heldCells.has(cellKey) || isFeatureHeld;
+                const isSpinHeld = isHeld && !isFeatureHeld;
                 const isChanged = changedCells.has(cellKey);
 
                 let cls = "pt-cell";
                 if (dropping) cls += " is-dropping";
                 if (isWin) cls += isTrigger ? " is-trigger" : " is-win";
-                else if (isHeld) cls += " is-held";
-                else if (hasWin && !isHeld) cls += " is-dimmed";
+                if (isFeatureHeld) cls += " is-feature-held";
+                else if (isSpinHeld && !isWin) cls += " is-held";
+                else if (hasWin && !isWin && !isHeld) cls += " is-dimmed";
                 if (isChanged) cls += " is-changed";
 
                 return (
@@ -144,9 +150,18 @@ const ReelGridStage = memo(function ReelGridStage({
                     data-cell={cellKey}
                     data-symbol={symbolId ?? ""}
                     data-held={isHeld ? "true" : undefined}
+                    data-hold-scope={
+                      isFeatureHeld
+                        ? "feature"
+                        : isSpinHeld
+                          ? "spin"
+                          : undefined
+                    }
                     data-changed={isChanged ? "true" : undefined}
                   >
-                    {isHeld ? (
+                    {isFeatureHeld ? (
+                      <span className="pt-cell-tag feature-held">STICKY</span>
+                    ) : isSpinHeld ? (
                       <span className="pt-cell-tag held">HELD</span>
                     ) : isChanged ? (
                       <span className="pt-cell-tag new">DROP</span>
@@ -261,6 +276,7 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
         winCells={frame.winCells}
         winLines={frame.winLines}
         heldCells={frame.heldCells}
+        featureHeldCells={frame.featureHeldCells}
         changedCells={frame.changedCells}
         nearMissCols={frame.nearMissCols}
         dropping={frame.dropping}

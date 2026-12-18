@@ -1113,4 +1113,435 @@ describe("Live Math Cabinet playback, Auto-Spin, choreography, and reduced motio
       screen.getByRole("img", { name: "5 by 3 reel grid" }),
     ).toHaveAttribute("data-dropping", "false");
   });
+
+  it("plays composed v8 Free Spins + Cascade multiplier + feature-scoped STICKY holds + collapsed Ways, clears sticky holds on feature-exited, and inspects composed events", async () => {
+    mockReducedMotion(false);
+    vi.useFakeTimers();
+
+    const seed = makeSeedBytes(0x90);
+    const seedTag = seed
+      .slice(0, 4)
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+    const events: Record<string, unknown>[] = [];
+    let running = 0n;
+    const push = (
+      modePath: string[],
+      payload: Record<string, unknown>,
+      delta = 0n,
+    ) => {
+      running += delta;
+      events.push({
+        sequence: events.length,
+        modePath,
+        delta: delta.toString(),
+        runningTotal: running.toString(),
+        payload,
+      });
+    };
+
+    const baseCols = [
+      ["star", "lemon", "cherry"],
+      ["cherry", "bell", "lemon"],
+      ["star", "diamond", "cherry"],
+      ["bell", "cherry", "star"],
+      ["lemon", "seven", "cherry"],
+    ];
+    const fsSpin1Cols = [
+      ["cherry", "diamond", "lemon"],
+      ["cherry", "bell", "lemon"],
+      ["cherry", "bell", "seven"],
+      ["lemon", "cherry", "bell"],
+      ["seven", "lemon", "cherry"],
+    ];
+    const fsSpin1CascadeCols = [
+      ["seven", "diamond", "lemon"],
+      ["seven", "bell", "lemon"],
+      ["seven", "bell", "seven"],
+      ["lemon", "cherry", "bell"],
+      ["seven", "lemon", "cherry"],
+    ];
+    const fsSpin2Cols = [
+      ["bell", "diamond", "cherry"],
+      ["lemon", "seven", "cherry"],
+      ["cherry", "lemon", "bell"],
+      ["bell", "cherry", "lemon"],
+      ["lemon", "bell", "seven"],
+    ];
+
+    // v8 self-contained round with dimensions
+    push(["base"], {
+      kind: "round-started",
+      dimensions: { reels: 5, rows: 3 },
+    });
+    push(["base"], { kind: "spin-started" });
+    for (let reel = 0; reel < 5; reel++) {
+      push(["base"], {
+        kind: "drawn",
+        id: `reel-${reel}`,
+        bound: 16,
+        value: 0,
+        rejected: 0,
+      });
+    }
+    push(["base"], {
+      kind: "grid-revealed",
+      stops: [0, 0, 0, 0, 0],
+      columns: baseCols,
+    });
+    push(["base"], { kind: "win-rules-evaluated", candidates: [] });
+
+    // Enter Free Spins (2 spins, cascade multiplier starting at 1x, +1x per cascade)
+    push(["base", "free-spins"], { kind: "feature-entered" });
+    push(["base", "free-spins"], {
+      kind: "variable-set",
+      scope: "feature",
+      id: "spins-remaining",
+      previous: null,
+      value: { type: "counter", value: 2 },
+    });
+    push(["base", "free-spins"], {
+      kind: "variable-set",
+      scope: "feature",
+      id: "counter-mode",
+      previous: null,
+      value: { type: "text", value: "additive" },
+    });
+    push(["base", "free-spins"], {
+      kind: "variable-set",
+      scope: "feature",
+      id: "next-multiplier",
+      previous: null,
+      value: { type: "counter", value: 1 },
+    });
+
+    // Free Spin 1: Sticky Wild hold (scope: "feature") + ways win + cascade escalating multiplier 1x -> 2x + collect
+    push(["base", "free-spins"], {
+      kind: "variable-set",
+      scope: "feature",
+      id: "spins-remaining",
+      previous: { type: "counter", value: 2 },
+      value: { type: "counter", value: 1 },
+    });
+    push(["base", "free-spins"], { kind: "spin-started" });
+    push(["base", "free-spins"], {
+      kind: "variable-set",
+      scope: "feature",
+      id: "current-multiplier",
+      previous: null,
+      value: { type: "counter", value: 1 },
+    });
+    for (let reel = 0; reel < 5; reel++) {
+      push(["base", "free-spins"], {
+        kind: "drawn",
+        id: `reel-${reel}`,
+        bound: 16,
+        value: 0,
+        rejected: 0,
+      });
+    }
+    push(["base", "free-spins"], {
+      kind: "grid-revealed",
+      stops: [0, 0, 0, 0, 0],
+      columns: fsSpin1Cols,
+    });
+    // Feature-scoped sticky hold on [0, 1] (Diamond) + spin-scoped hold on [1, 1]
+    push(["base", "free-spins"], {
+      kind: "grid-transformed",
+      action: "sticky-wild",
+      operation: "hold",
+      before: fsSpin1Cols,
+      after: fsSpin1Cols,
+      positions: [],
+      held: [
+        [0, 1],
+        [1, 1],
+      ],
+      heldCells: [
+        { position: [0, 1], scope: "feature" },
+        { position: [1, 1], scope: "spin" },
+      ],
+      drawSequences: [],
+      collected: "0",
+    });
+    const eval1Seq = events.length;
+    push(["base", "free-spins"], {
+      kind: "win-rules-evaluated",
+      candidates: [
+        {
+          id: `grid-${eval1Seq}.win-0`,
+          ruleId: "ways-main",
+          lineId: null,
+          symbolId: "cherry",
+          positions: [
+            [0, 0],
+            [1, 0],
+            [2, 0],
+          ],
+          ways: 12,
+          base: "1000000",
+          bonuses: [],
+          multiplier: "1",
+          amount: "1000000",
+          disposition: "accepted",
+        },
+      ],
+    });
+    push(
+      ["base", "free-spins"],
+      {
+        kind: "award-applied",
+        id: `grid-${eval1Seq}.win-0`,
+        requested: "1000000",
+      },
+      1_000_000n,
+    );
+    // Cascade step inside Free Spin 1: escalates multiplier 1x -> 2x, preserves sticky hold
+    const drawCascadeSeq = events.length;
+    push(["base", "free-spins"], {
+      kind: "drawn",
+      id: `grid-${drawCascadeSeq}-0-0`,
+      bound: 6,
+      value: 5,
+      rejected: 0,
+    });
+    push(["base", "free-spins"], {
+      kind: "grid-transformed",
+      action: "cascade",
+      operation: "cascade",
+      before: fsSpin1Cols,
+      after: fsSpin1CascadeCols,
+      positions: [
+        [0, 0],
+        [1, 0],
+        [2, 0],
+      ],
+      held: [
+        [0, 1],
+        [1, 1],
+      ],
+      heldCells: [
+        { position: [0, 1], scope: "feature" },
+        { position: [1, 1], scope: "spin" },
+      ],
+      drawSequences: [drawCascadeSeq],
+      collected: "0",
+    });
+    push(["base", "free-spins"], {
+      kind: "variable-set",
+      scope: "feature",
+      id: "current-multiplier",
+      previous: { type: "counter", value: 1 },
+      value: { type: "counter", value: 2 },
+    });
+    push(["base", "free-spins"], {
+      kind: "variable-set",
+      scope: "feature",
+      id: "next-multiplier",
+      previous: { type: "counter", value: 1 },
+      value: { type: "counter", value: 2 },
+    });
+    const eval2Seq = events.length;
+    push(["base", "free-spins"], {
+      kind: "win-rules-evaluated",
+      candidates: [
+        {
+          id: `grid-${eval2Seq}.win-0`,
+          ruleId: "ways-main",
+          lineId: null,
+          symbolId: "seven",
+          positions: [
+            [0, 0],
+            [1, 0],
+            [2, 0],
+          ],
+          ways: 1,
+          base: "2000000",
+          bonuses: [],
+          multiplier: "1",
+          amount: "2000000",
+          disposition: "accepted",
+        },
+      ],
+    });
+    push(
+      ["base", "free-spins"],
+      {
+        kind: "award-applied",
+        id: `grid-${eval2Seq}.win-0`,
+        requested: "4000000",
+      },
+      4_000_000n,
+    );
+
+    // Free Spin 2: carries ONLY the feature-scoped sticky hold [0, 1], spin-scoped hold cleared!
+    push(["base", "free-spins"], {
+      kind: "variable-set",
+      scope: "feature",
+      id: "spins-remaining",
+      previous: { type: "counter", value: 1 },
+      value: { type: "counter", value: 0 },
+    });
+    push(["base", "free-spins"], { kind: "spin-started" });
+    for (let reel = 0; reel < 5; reel++) {
+      push(["base", "free-spins"], {
+        kind: "drawn",
+        id: `reel-${reel}`,
+        bound: 16,
+        value: 0,
+        rejected: 0,
+      });
+    }
+    push(["base", "free-spins"], {
+      kind: "grid-revealed",
+      stops: [0, 0, 0, 0, 0],
+      columns: fsSpin2Cols,
+      heldCells: [{ position: [0, 1], scope: "feature" }],
+    });
+    push(["base", "free-spins"], {
+      kind: "win-rules-evaluated",
+      candidates: [],
+    });
+    push(["base", "free-spins"], { kind: "feature-exited" });
+    push(["base"], { kind: "round-completed", reason: "finished" });
+
+    const playback = readPlayback({
+      kind: "natural",
+      protocol: "seeded-v1",
+      round: {
+        version: 1,
+        streamVersion: 1,
+        evaluatorVersion: 8,
+        snapshotId: MOCK_HASH,
+        seed,
+        wager: "1000000",
+        dimensions: { reels: 5, rows: 3 },
+        rules: { stepLimit: 16_384, cap: "10000000" },
+        total: "5000000",
+        events,
+      },
+    });
+    const composedRound: PlaytestRound = {
+      index: 0,
+      seedTag,
+      payout: 5_000_000n,
+      featureEntries: 1,
+      snapshotId: MOCK_HASH,
+      seed,
+      playback,
+    };
+
+    const draft = createStudioDraft(
+      makeDraft(),
+      decodeLinesDraft,
+      linesMode.id,
+    );
+    vi.spyOn(playtestClient, "fetchNaturalPlaytest").mockResolvedValue({
+      version: 1,
+      source: "natural-draft",
+      snapshotId: MOCK_HASH,
+      sessionSeed: "1".repeat(64),
+      startIndex: 0,
+      rounds: [composedRound],
+    });
+
+    render(
+      <PlaytestView
+        draft={draft}
+        source={orchardSource}
+        returnStage="game"
+        launchOptions={{ fromStage: "game" }}
+        onClose={vi.fn()}
+        openStage={vi.fn()}
+      />,
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /SPIN · 1×/i }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // Base drop -> Free Spins entry banner
+    await act(async () => {
+      vi.advanceTimersByTime(300);
+      await Promise.resolve();
+    });
+    expect(screen.getByText("FREE SPINS!")).toBeInTheDocument();
+
+    // Free Spin 1 reveal
+    await act(async () => {
+      vi.advanceTimersByTime(530);
+      await Promise.resolve();
+    });
+    expect(screen.getByText(/Free Spin 1 of 2 · 1× mult/i)).toBeInTheDocument();
+
+    // Free Spin 1 Sticky Hold transform -> distinct STICKY (feature) and HELD (spin) + 12 ways chip!
+    await act(async () => {
+      vi.advanceTimersByTime(630);
+      await Promise.resolve();
+    });
+    const grid = screen.getByRole("img", { name: "5 by 3 reel grid" });
+    expect(screen.getByText(/★ Free Spins · Sticky Hold/i)).toBeInTheDocument();
+    expect(within(grid).getAllByText("STICKY")).toHaveLength(1);
+    expect(within(grid).getAllByText("HELD")).toHaveLength(1);
+    expect(screen.getByText(/12 ways Cherry/i)).toBeInTheDocument();
+
+    // Free Spin 1 Cascade step -> live cascade multiplier escalated to 2x!
+    await act(async () => {
+      vi.advanceTimersByTime(630);
+      await Promise.resolve();
+    });
+    expect(screen.getByText(/★ Free Spins · Cascade 1/i)).toBeInTheDocument();
+    expect(screen.getByText(/2× mult/i)).toBeInTheDocument();
+    expect(screen.getByText(/Multiplier → 2×/i)).toBeInTheDocument();
+    expect(within(grid).getAllByText("STICKY")).toHaveLength(1);
+
+    // Free Spin 2 reveal -> carries ONLY the feature-scoped STICKY cell, spin HELD is cleared!
+    await act(async () => {
+      vi.advanceTimersByTime(630);
+      await Promise.resolve();
+    });
+    expect(screen.getByText(/Free Spin 2 of 2 · 2× mult/i)).toBeInTheDocument();
+    expect(within(grid).getAllByText("STICKY")).toHaveLength(1);
+    expect(within(grid).queryByText("HELD")).not.toBeInTheDocument();
+
+    // Settle after feature-exited -> STICKY holds are cleared!
+    await act(async () => {
+      vi.advanceTimersByTime(630);
+      await Promise.resolve();
+    });
+    expect(screen.getByText(/Spin #1 settled/i)).toBeInTheDocument();
+    expect(screen.getByText("+5×")).toBeInTheDocument();
+    expect(within(grid).queryByText("STICKY")).not.toBeInTheDocument();
+
+    // Open Spin Inspector and verify composed v8 details (feature vs spin holds, collapsed 12 ways)
+    vi.useRealTimers();
+    fireEvent.click(screen.getByRole("button", { name: "Inspect events →" }));
+    const rail = screen.getByRole("complementary", {
+      name: "Playtest session telemetry",
+    });
+    const eventList = within(rail).getByRole("list", {
+      name: "Seeded round events",
+    });
+    expect(
+      within(eventList).getAllByRole("button", {
+        name: /1 sticky \(feature\) · 1 held \(spin\)/i,
+      }),
+    ).toHaveLength(2);
+    fireEvent.click(
+      within(eventList).getByRole("button", {
+        name: /ways-main \(12 ways cherry\)/i,
+      }),
+    );
+    const detail = within(rail).getByLabelText("Selected event state");
+    expect(within(detail).getByText(/12 ways/i)).toBeInTheDocument();
+    expect(
+      within(detail).getByText(/Sticky \(feature\):/i),
+    ).toBeInTheDocument();
+    expect(within(detail).getByText(/Held \(spin\):/i)).toBeInTheDocument();
+  });
 });

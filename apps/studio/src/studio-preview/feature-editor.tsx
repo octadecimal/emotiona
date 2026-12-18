@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { StepOn, TriggerTiming } from "../round-contract/composed";
 import { freeSpinsFields } from "../round-contract/free-spins";
-import type { FreeSpinsConfig } from "../round-contract/free-spins";
+import { canGridRemoveTriggerSymbol } from "../round-contract/grid-effects";
+import type { GridEffectsConfigV8 } from "../round-contract/grid-effects";
 import { maxCellWeight } from "../round-contract/independent";
 import { resolveLines } from "../round-contract/resolution";
+import { activeCells } from "../round-contract/topology";
 import { classicWinRules } from "../round-contract/win-rules";
 import { useStudioValue } from "./draft";
 import type { StudioDraft } from "./draft";
@@ -14,15 +17,31 @@ import {
   pluralizeSymbol,
 } from "./feature-test";
 import type { SampleFeatureFrame } from "./feature-test";
-import { enableGridEffects, GridEffectsEditor } from "./grid-effects-editor";
+import {
+  defaultFeatureGridEffects,
+  enableGridEffects,
+  GridEffectsConfigForm,
+  GridEffectsEditor,
+} from "./grid-effects-editor";
 import { StageInspector, useStageInspector } from "./inspector-slot";
-import { linesAuthoringJson, withoutFreeSpins } from "./lines-draft";
-import type { LinesDraft, LinesSymbol } from "./lines-draft";
+import {
+  linesAuthoringJson,
+  withoutFreeSpins,
+  withoutGridEffects,
+} from "./lines-draft";
+import type {
+  DraftFreeSpinsConfig,
+  LinesDraft,
+  LinesSymbol,
+} from "./lines-draft";
 import { gameView } from "./lines-game-view";
 import type { GameView } from "./lines-game-view";
 import {
   featureIndependentWeights,
+  linesMode,
+  resolveModeDraft,
   revertSection,
+  setModeGridEffects,
   withFeatureIndependentWeights,
 } from "./mode-overrides";
 import { cellWeightRows } from "./reel-source";
@@ -64,9 +83,47 @@ const ruleSequence: readonly Exclude<FeaturePart, "base">[] = [
   "exit",
 ];
 
+const timingOptions: readonly {
+  readonly value: TriggerTiming;
+  readonly label: string;
+}[] = [
+  { value: "initial", label: "Initial" },
+  { value: "settled", label: "Settled" },
+  { value: "accumulated", label: "Accumulated" },
+];
+
+const stepOnOptions: readonly {
+  readonly value: StepOn;
+  readonly label: string;
+}[] = [
+  { value: "spin", label: "Each spin" },
+  { value: "cascade", label: "Each cascade" },
+];
+
+function summarizeGridEffects(config: GridEffectsConfigV8 | undefined): string {
+  if (!config) return "Off";
+  const repeatText =
+    config.repeat === "cascade"
+      ? `Cascade · up to ${config.limit}`
+      : config.repeat === "respin"
+        ? `Respin · up to ${config.limit}`
+        : "Actions only";
+  const actionCount = config.actions.length;
+  const stickyCount = config.actions.filter(
+    (a) => a.kind === "hold" && a.scope === "feature",
+  ).length;
+  const parts = [repeatText];
+  if (stickyCount > 0) {
+    parts.push("Sticky holds");
+  } else if (actionCount > 0) {
+    parts.push(`${actionCount} ${actionCount === 1 ? "action" : "actions"}`);
+  }
+  return parts.join(" · ");
+}
+
 function ruleDescription(
   part: Exclude<FeaturePart, "base">,
-  config: FreeSpinsConfig,
+  config: DraftFreeSpinsConfig,
   symbolName: string,
   hasFeatureWeights: boolean,
 ): string {
@@ -77,9 +134,18 @@ function ruleDescription(
   );
   const initialSpinWord = config.initialSpins === 1 ? "spin" : "spins";
   const extraSpinWord = config.retriggerSpins === 1 ? "spin" : "spins";
+  const timing = config.timing ?? "initial";
+  const stepOn = config.stepOn ?? "spin";
   switch (part) {
-    case "entry":
-      return `After the paid spin, ${config.entryThreshold} or more ${entryPlural} award ${config.initialSpins} free ${initialSpinWord}.`;
+    case "entry": {
+      const when =
+        timing === "settled"
+          ? "On the settled paid grid"
+          : timing === "accumulated"
+            ? "Accumulated across the paid spin"
+            : "After the paid spin";
+      return `${when}, ${config.entryThreshold} or more ${entryPlural} award ${config.initialSpins} free ${initialSpinWord}.`;
+    }
     case "feature":
       return `Start at ${config.initialMultiplier}×. ${
         hasFeatureWeights
@@ -88,7 +154,9 @@ function ruleDescription(
       } Each free spin uses one remaining spin.`;
     case "credit":
       return config.multiplierIncrement > 0
-        ? `After each free spin, increase the next multiplier by +${config.multiplierIncrement}×.`
+        ? stepOn === "cascade"
+          ? `After each cascade, increase the multiplier by +${config.multiplierIncrement}×${config.resetPerSpin ? " (resets each spin)" : ""}.`
+          : `After each free spin, increase the next multiplier by +${config.multiplierIncrement}×.`
         : `All free spin awards pay at ${config.initialMultiplier}×.`;
     case "retrigger":
       return `On ${config.retriggerThreshold}+ ${retriggerPlural}, add ${config.retriggerSpins} ${extraSpinWord} to the remaining counter.`;
@@ -140,15 +208,17 @@ function CustomValuesDisclosure({
   symbols,
   fields,
   includeSymbol,
+  maxThreshold,
   hasNonPreset,
   onSave,
 }: {
-  config: FreeSpinsConfig;
+  config: DraftFreeSpinsConfig;
   symbols: readonly LinesSymbol[];
   fields: readonly NumericField[];
   includeSymbol?: boolean;
+  maxThreshold?: number;
   hasNonPreset: boolean;
-  onSave: (patch: Partial<FreeSpinsConfig>) => void;
+  onSave: (patch: Partial<DraftFreeSpinsConfig>) => void;
 }) {
   const [open, setOpen] = useState(hasNonPreset);
   const effectiveOpen = open || hasNonPreset;
@@ -170,7 +240,9 @@ function CustomValuesDisclosure({
           event.preventDefault();
           const form = new FormData(event.currentTarget);
           const patch: {
-            -readonly [K in keyof FreeSpinsConfig]?: FreeSpinsConfig[K];
+            -readonly [
+              K in keyof DraftFreeSpinsConfig
+            ]?: DraftFreeSpinsConfig[K];
           } = {};
           if (includeSymbol) {
             const symbol = form.get("symbolId");
@@ -196,6 +268,11 @@ function CustomValuesDisclosure({
         )}
         {fields.map((key) => {
           const { label, min, max } = freeSpinsFields[key];
+          const fieldMax =
+            maxThreshold !== undefined &&
+            (key === "entryThreshold" || key === "retriggerThreshold")
+              ? Math.min(max, maxThreshold)
+              : max;
           return (
             <label key={key}>
               {label}
@@ -205,7 +282,7 @@ function CustomValuesDisclosure({
                 type="number"
                 step={1}
                 min={min}
-                max={max}
+                max={fieldMax}
                 defaultValue={config[key]}
               />
             </label>
@@ -222,7 +299,8 @@ function CustomValuesDisclosure({
   );
 }
 
-function ScopedState({ config }: { config: FreeSpinsConfig }) {
+function ScopedState({ config }: { config: DraftFreeSpinsConfig }) {
+  const stepOn = config.stepOn ?? "spin";
   return (
     <details className="studio-feature-state">
       <summary>Scoped state</summary>
@@ -232,9 +310,18 @@ function ScopedState({ config }: { config: FreeSpinsConfig }) {
         <dt>Feature · spins-remaining (counter)</dt>
         <dd>Starts at {config.initialSpins} on entry.</dd>
         <dt>Feature · next-multiplier (counter)</dt>
-        <dd>Starts at {config.initialMultiplier} on entry.</dd>
-        <dt>Spin · current-multiplier (counter)</dt>
-        <dd>Copies next-multiplier on each free spin.</dd>
+        <dd>
+          Starts at {config.initialMultiplier} on entry
+          {stepOn === "cascade" && config.resetPerSpin
+            ? " and resets to starting multiplier each free spin."
+            : "."}
+        </dd>
+        <dt>Feature · current-multiplier (counter)</dt>
+        <dd>
+          {stepOn === "cascade"
+            ? "Copies next-multiplier at spin start and increments on each cascade repeat."
+            : "Copies next-multiplier on each free spin."}
+        </dd>
       </dl>
     </details>
   );
@@ -249,7 +336,7 @@ function FeatureFlow({
   onSelect,
 }: {
   value: LinesDraft;
-  config: FreeSpinsConfig;
+  config: DraftFreeSpinsConfig;
   baseSymbol: LinesSymbol | undefined;
   triggerSymbol: LinesSymbol | undefined;
   selected: FeaturePart;
@@ -258,14 +345,28 @@ function FeatureFlow({
   const triggerName = triggerSymbol?.name ?? config.symbolId;
   const triggerPlural = pluralizeSymbol(triggerName, config.entryThreshold);
   const initialSpinWord = config.initialSpins === 1 ? "spin" : "spins";
+  const stepOn = config.stepOn ?? "spin";
   const boostLabel =
     config.multiplierIncrement > 0
-      ? config.initialMultiplier > 1
-        ? `${config.initialMultiplier}× · +${config.multiplierIncrement}×/spin`
-        : `Spin \u00a0 +${config.multiplierIncrement}× next spin`
+      ? stepOn === "cascade"
+        ? `${config.initialMultiplier}× · +${config.multiplierIncrement}×/cascade`
+        : config.initialMultiplier > 1
+          ? `${config.initialMultiplier}× · +${config.multiplierIncrement}×/spin`
+          : `Spin \u00a0 +${config.multiplierIncrement}× next spin`
       : config.initialMultiplier > 1
         ? `Fixed ${config.initialMultiplier}×`
         : "Multiplier off";
+  const fsResolved = resolveModeDraft(value, config.modeId);
+  const baseSubtitle = value.gridEffects
+    ? summarizeGridEffects(value.gridEffects)
+    : "One paid spin";
+  const featureSubtitle = fsResolved.draft.gridEffects
+    ? summarizeGridEffects(fsResolved.draft.gridEffects)
+    : featureIndependentWeights(value, config.modeId)
+      ? "Feature cell weights"
+      : value.modeOverrides?.[config.modeId]?.reels
+        ? "Feature reel strips"
+        : "Shared reels & paytable";
 
   return (
     <>
@@ -314,7 +415,7 @@ function FeatureFlow({
           )}
           <span>
             <b>Base game</b>
-            <small>One paid spin</small>
+            <small>{baseSubtitle}</small>
           </span>
         </button>
         <button
@@ -343,13 +444,7 @@ function FeatureFlow({
           )}
           <span>
             <b>Free Spins</b>
-            <small>
-              {featureIndependentWeights(value, config.modeId)
-                ? "Feature cell weights"
-                : value.modeOverrides?.[config.modeId]?.reels
-                  ? "Feature reel strips"
-                  : "Shared reels & paytable"}
-            </small>
+            <small>{featureSubtitle}</small>
           </span>
         </button>
         <button
@@ -399,7 +494,7 @@ function FeatureRulesList({
   onSelect,
 }: {
   value: LinesDraft;
-  config: FreeSpinsConfig;
+  config: DraftFreeSpinsConfig;
   symbolName: string;
   selected: FeaturePart;
   onSelect: (part: FeaturePart) => void;
@@ -453,14 +548,14 @@ function FeaturePartInspector({
   edit,
 }: {
   value: LinesDraft;
-  config: FreeSpinsConfig;
+  config: DraftFreeSpinsConfig;
   symbols: readonly LinesSymbol[];
   triggerSymbol: LinesSymbol | undefined;
   selected: FeaturePart;
   lastNonZeroIncrement: number;
   onSelectPart: (part: FeaturePart) => void;
-  onPatchConfig: (label: string, patch: Partial<FreeSpinsConfig>) => void;
-  onOpenGameView: (next: GameView) => void;
+  onPatchConfig: (label: string, patch: Partial<DraftFreeSpinsConfig>) => void;
+  onOpenGameView: (next: GameView, modeId?: string) => void;
   edit: Edit;
 }) {
   const triggerName = triggerSymbol?.name ?? config.symbolId;
@@ -469,6 +564,42 @@ function FeaturePartInspector({
     triggerName,
     config.retriggerThreshold,
   );
+  const activeCount = value.winRules?.layout
+    ? activeCells(value.winRules.layout).length
+    : 15;
+  const timing: TriggerTiming = config.timing ?? "initial";
+  const stepOn: StepOn = config.stepOn ?? "spin";
+  const fsResolved = resolveModeDraft(value, config.modeId);
+  const fsGridEffects = fsResolved.draft.gridEffects;
+  const baseSettledConflict =
+    value.gridEffects !== undefined &&
+    canGridRemoveTriggerSymbol(
+      value.gridEffects,
+      config.symbolId,
+      value.winRules?.layout,
+    );
+  const featureSettledConflict =
+    fsGridEffects !== undefined &&
+    canGridRemoveTriggerSymbol(
+      fsGridEffects,
+      config.symbolId,
+      value.winRules?.layout,
+    );
+  const settledConflict = baseSettledConflict || featureSettledConflict;
+  const hasFeatureCollect = Boolean(
+    fsGridEffects?.actions.some((action) => action.kind === "collect"),
+  );
+  const overriddenSections = (
+    [
+      ["reels", "Reels"],
+      ["paytable", "Paytable"],
+      ["lines", "Paylines"],
+      ["winRules", "Win Rules"],
+      ["gridEffects", "Grid Effects"],
+    ] as const
+  )
+    .filter(([key]) => fsResolved.overridden[key])
+    .map(([, label]) => label);
 
   return (
     <div className="studio-feature-inspector" data-tour="features-inspector">
@@ -497,11 +628,55 @@ function FeaturePartInspector({
               onPatchConfig("Edit starting spins", { initialSpins })
             }
           />
+          <div className="studio-feature-field">
+            <span className="studio-feature-field-label">Trigger timing</span>
+            <div
+              className="studio-feature-options"
+              role="group"
+              aria-label="Trigger timing presets"
+            >
+              {timingOptions.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  className={
+                    timing === option.value ? "studio-preview-soft" : undefined
+                  }
+                  aria-pressed={timing === option.value}
+                  disabled={
+                    option.value === "settled" &&
+                    settledConflict &&
+                    timing !== "settled"
+                  }
+                  onClick={() =>
+                    onPatchConfig("Edit trigger timing", {
+                      timing: option.value,
+                    })
+                  }
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+            {settledConflict && (
+              <p className="studio-feature-warning" role="status">
+                Settled timing conflicts with a{" "}
+                {baseSettledConflict && featureSettledConflict
+                  ? "Base and Free Spins"
+                  : baseSettledConflict
+                    ? "Base"
+                    : "Free Spins"}{" "}
+                collect or remove action on {triggerName}. Use Initial or
+                Accumulated timing.
+              </p>
+            )}
+          </div>
           <CustomValuesDisclosure
             config={config}
             symbols={symbols}
             fields={["entryThreshold", "initialSpins"]}
             includeSymbol
+            maxThreshold={activeCount}
             hasNonPreset={
               !(entryThresholdPresets as readonly number[]).includes(
                 config.entryThreshold,
@@ -533,20 +708,24 @@ function FeaturePartInspector({
 
       {selected === "feature" && (
         <>
-          <p>Inherits from Base game</p>
+          <p>
+            {overriddenSections.length > 0
+              ? `Overridden: ${overriddenSections.join(", ")}`
+              : "Inherits from Base game"}
+          </p>
           <div className="studio-feature-links">
             {(
               [
-                ["Reels", "Reels"],
-                ["Paytable", "Paytable"],
-                ["Win rules", "Win Rules"],
+                ["Edit Reels", "Reels"],
+                ["Edit Paytable", "Paytable"],
+                ["Edit Win Rules", "Win Rules"],
               ] as const
             ).map(([label, target]) => (
               <button
                 key={target}
                 type="button"
                 className="studio-preview-outline studio-preview-full"
-                onClick={() => onOpenGameView(target)}
+                onClick={() => onOpenGameView(target, config.modeId)}
               >
                 {label} ↗
               </button>
@@ -560,6 +739,10 @@ function FeaturePartInspector({
             <div className="studio-feature-row">
               <span>Multiplier</span>
               <b>{config.initialMultiplier}×</b>
+            </div>
+            <div className="studio-feature-row">
+              <span>Grid Effects</span>
+              <b>{summarizeGridEffects(fsGridEffects)}</b>
             </div>
           </div>
           <div className="studio-preview-line">
@@ -601,6 +784,7 @@ function FeaturePartInspector({
             config={config}
             symbols={symbols}
             fields={["retriggerThreshold", "retriggerSpins"]}
+            maxThreshold={activeCount}
             hasNonPreset={
               !(retriggerThresholdPresets as readonly number[]).includes(
                 config.retriggerThreshold,
@@ -638,6 +822,35 @@ function FeaturePartInspector({
 
       {selected === "credit" && (
         <>
+          <div className="studio-feature-field">
+            <span className="studio-feature-field-label">
+              Step multiplier on
+            </span>
+            <div
+              className="studio-feature-options"
+              role="group"
+              aria-label="Step multiplier on"
+            >
+              {stepOnOptions.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  className={
+                    stepOn === option.value ? "studio-preview-soft" : undefined
+                  }
+                  aria-pressed={stepOn === option.value}
+                  onClick={() =>
+                    onPatchConfig("Edit multiplier trigger", {
+                      stepOn: option.value,
+                      ...(option.value === "spin" && { resetPerSpin: false }),
+                    })
+                  }
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </div>
           <label className="studio-feature-switchline">
             <input
               type="checkbox"
@@ -650,8 +863,41 @@ function FeaturePartInspector({
                 })
               }
             />
-            Increase after each spin
+            {stepOn === "cascade"
+              ? "Increase after each cascade"
+              : "Increase after each spin"}
           </label>
+          {stepOn === "cascade" && (
+            <label className="studio-feature-switchline">
+              <input
+                type="checkbox"
+                checked={Boolean(config.resetPerSpin)}
+                onChange={(event) =>
+                  onPatchConfig("Toggle multiplier reset per spin", {
+                    resetPerSpin: event.currentTarget.checked,
+                  })
+                }
+              />
+              Reset multiplier each free spin
+            </label>
+          )}
+          <label className="studio-feature-switchline">
+            <input
+              type="checkbox"
+              checked={Boolean(config.multiplyCoins)}
+              onChange={(event) =>
+                onPatchConfig("Toggle coin collection multiplier", {
+                  multiplyCoins: event.currentTarget.checked,
+                })
+              }
+            />
+            Multiply collected coins
+          </label>
+          {!hasFeatureCollect && config.multiplyCoins && (
+            <p className="studio-feature-notice">
+              Applies whenever a Collect action credits coins inside Free Spins.
+            </p>
+          )}
           {config.multiplierIncrement > 0 ? (
             <>
               <OptionPills
@@ -679,12 +925,15 @@ function FeaturePartInspector({
               <details open>
                 <summary>Expression</summary>
                 <code>
-                  nextMultiplier = current + {config.multiplierIncrement}
+                  {stepOn === "cascade"
+                    ? `currentMultiplier += ${config.multiplierIncrement} (on cascade)${config.resetPerSpin ? " · resets each spin" : ""}`
+                    : `nextMultiplier = current + ${config.multiplierIncrement}`}
                 </code>
               </details>
               <p>
-                Applied to the next free spin. Starts at{" "}
-                {config.initialMultiplier}× on entry.
+                {stepOn === "cascade"
+                  ? `Starts at ${config.initialMultiplier}×${config.resetPerSpin ? " each free spin" : " on entry"} and escalates on each cascade.`
+                  : `Applied to the next free spin. Starts at ${config.initialMultiplier}× on entry.`}
               </p>
             </>
           ) : (
@@ -750,7 +999,7 @@ function FeaturePartInspector({
           <button
             type="button"
             className="studio-preview-outline studio-preview-full"
-            onClick={() => onOpenGameView("Win Rules")}
+            onClick={() => onOpenGameView("Win Rules", linesMode.id)}
           >
             View Win Rules
           </button>
@@ -778,7 +1027,7 @@ function FeatureTestInspector({
   onEditTrigger,
 }: {
   value: LinesDraft;
-  config: FreeSpinsConfig;
+  config: DraftFreeSpinsConfig;
   triggerSymbol: LinesSymbol | undefined;
   paidTriggers: number;
   frame: SampleFeatureFrame | undefined;
@@ -859,6 +1108,194 @@ function FeatureTestInspector({
   );
 }
 
+function PerModeGridEffectsCard({
+  value,
+  config,
+  symbols,
+  edit,
+}: {
+  value: LinesDraft;
+  config: DraftFreeSpinsConfig;
+  symbols: readonly LinesSymbol[];
+  edit: Edit;
+}) {
+  const [targetMode, setTargetMode] = useState<"base" | "free-spins">("base");
+  const modeId = config.modeId;
+  const fsOverride = value.modeOverrides?.[modeId]?.gridEffects;
+  const fsState: "inherit" | "disabled" | "override" =
+    fsOverride === undefined
+      ? "inherit"
+      : fsOverride === null
+        ? "disabled"
+        : "override";
+
+  return (
+    <section
+      className="studio-preview-card studio-features studio-grid-mode-card"
+      aria-label="Per-mode Grid Effects"
+    >
+      <div className="studio-feature-head">
+        <h3>Grid Effects</h3>
+        <div
+          className="studio-feature-switch"
+          role="group"
+          aria-label="Grid Effects mode"
+        >
+          <button
+            type="button"
+            className={
+              targetMode === "base" ? "studio-preview-soft" : undefined
+            }
+            aria-pressed={targetMode === "base"}
+            onClick={() => setTargetMode("base")}
+          >
+            Base game
+          </button>
+          <button
+            type="button"
+            className={
+              targetMode === "free-spins" ? "studio-preview-soft" : undefined
+            }
+            aria-pressed={targetMode === "free-spins"}
+            onClick={() => setTargetMode("free-spins")}
+          >
+            Free Spins
+          </button>
+        </div>
+      </div>
+
+      {targetMode === "base" ? (
+        value.gridEffects ? (
+          <div className="studio-grid-mode-body">
+            <GridEffectsConfigForm
+              config={value.gridEffects}
+              symbols={symbols}
+              allowFeatureScope={false}
+              onSave={(label, next) =>
+                edit(label, (current) =>
+                  setModeGridEffects(current, linesMode.id, next),
+                )
+              }
+            />
+            <div className="studio-preview-actions studio-preview-line">
+              <button
+                type="button"
+                className="studio-preview-outline"
+                onClick={() =>
+                  edit("Disable Base Grid Effects", withoutGridEffects)
+                }
+              >
+                Disable Base Grid Effects
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="studio-grid-mode-empty">
+            <p className="studio-feature-notice">
+              Off on Base game. Add cascades, respins, mystery reveals, or coin
+              collection alongside Free Spins.
+            </p>
+            <div className="studio-preview-actions">
+              <button
+                type="button"
+                className="studio-preview-soft"
+                disabled={symbols.length === 0}
+                onClick={() =>
+                  edit("Enable Base Grid Effects", enableGridEffects)
+                }
+              >
+                Enable Grid Effects
+              </button>
+            </div>
+          </div>
+        )
+      ) : (
+        <div className="studio-grid-mode-body">
+          <div
+            className="studio-feature-options studio-grid-mode-policy"
+            role="group"
+            aria-label="Free Spins Grid Effects policy"
+          >
+            <button
+              type="button"
+              className={
+                fsState === "inherit" ? "studio-preview-soft" : undefined
+              }
+              aria-pressed={fsState === "inherit"}
+              onClick={() =>
+                edit("Inherit Free Spins Grid Effects", (current) =>
+                  setModeGridEffects(current, modeId, undefined),
+                )
+              }
+            >
+              Inherit from Base
+            </button>
+            <button
+              type="button"
+              className={
+                fsState === "disabled" ? "studio-preview-soft" : undefined
+              }
+              aria-pressed={fsState === "disabled"}
+              onClick={() =>
+                edit("Disable Free Spins Grid Effects", (current) =>
+                  setModeGridEffects(current, modeId, null),
+                )
+              }
+            >
+              Disable in Free Spins
+            </button>
+            <button
+              type="button"
+              className={
+                fsState === "override" ? "studio-preview-soft" : undefined
+              }
+              aria-pressed={fsState === "override"}
+              onClick={() => {
+                if (fsState === "override") return;
+                edit("Override Free Spins Grid Effects", (current) =>
+                  setModeGridEffects(
+                    current,
+                    modeId,
+                    current.gridEffects
+                      ? structuredClone(current.gridEffects)
+                      : defaultFeatureGridEffects(current),
+                  ),
+                );
+              }}
+            >
+              Override in Free Spins
+            </button>
+          </div>
+          {fsState === "inherit" && (
+            <p className="studio-feature-notice">
+              Inherits Base game Grid Effects:{" "}
+              <strong>{summarizeGridEffects(value.gridEffects)}</strong>.
+            </p>
+          )}
+          {fsState === "disabled" && (
+            <p className="studio-feature-notice">
+              Grid Effects are explicitly disabled during Free Spins, even if
+              active in Base game.
+            </p>
+          )}
+          {fsState === "override" && fsOverride && (
+            <GridEffectsConfigForm
+              config={fsOverride}
+              symbols={symbols}
+              allowFeatureScope
+              onSave={(label, next) =>
+                edit(`Free Spins: ${label}`, (current) =>
+                  setModeGridEffects(current, modeId, next),
+                )
+              }
+            />
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
   const { id, value } = useStudioValue(draft.revision);
   const { openInspector } = useStageInspector();
@@ -924,11 +1361,41 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
     }
   }
 
-  function patchConfig(label: string, patch: Partial<FreeSpinsConfig>) {
+  function patchConfig(label: string, patch: Partial<DraftFreeSpinsConfig>) {
     if (!config) return;
     edit(label, (current) => ({
       ...current,
       freeSpins: { ...config, ...patch },
+    }));
+  }
+
+  function enableFreeSpins() {
+    const symbol = symbols.find(({ id }) => id === "star") ?? symbols[0];
+    if (!symbol) return;
+    const maxCells = value.winRules?.layout
+      ? activeCells(value.winRules.layout).length
+      : 15;
+    const threshold = Math.min(3, Math.max(1, maxCells));
+    setView("Flow");
+    setSelected("entry");
+    setPaidTriggers(threshold);
+    setStep(0);
+    edit("Enable Free Spins", (current) => ({
+      ...current,
+      ...(!current.winRules && {
+        winRules: classicWinRules,
+        autoFreeSpinsWinRules: true,
+      }),
+      freeSpins: {
+        modeId: "free-spins",
+        symbolId: symbol.id,
+        entryThreshold: threshold,
+        retriggerThreshold: threshold,
+        initialSpins: 2,
+        retriggerSpins: 3,
+        initialMultiplier: 1,
+        multiplierIncrement: 1,
+      },
     }));
   }
 
@@ -948,12 +1415,15 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
     setView(next);
   }
 
-  function openGameSubView(next: GameView) {
+  function openGameSubView(next: GameView, modeId?: string) {
     setPlaying(false);
+    if (modeId) {
+      draft.setMode(modeId);
+    }
     gameView(draft).set(next);
   }
 
-  if (value.gridEffects) {
+  if (!config && value.gridEffects) {
     return (
       <div className="studio-features-stack">
         <section
@@ -965,6 +1435,7 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
             config={value.gridEffects}
             edit={edit}
             revisionId={id}
+            onEnableFreeSpins={enableFreeSpins}
           />
           {error && <p role="alert">{error}</p>}
         </section>
@@ -977,15 +1448,15 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
 
   if (!config) {
     const symbol = symbols.find(({ id }) => id === "star") ?? symbols[0];
-    const topology = value.winRules?.layout !== undefined;
     return (
       <div className="studio-features-stack">
         <StageInspector title="Inspector">
           <div className="studio-feature-inspector">
             <h2>Features</h2>
             <p>
-              Enable Free Spins or Grid Effects to edit triggers, flow rules,
-              and interactive round replays here.
+              Enable Free Spins, Grid Effects, or both together to compose
+              triggers, cascades, sticky holds, and interactive round replays
+              here.
             </p>
           </div>
         </StageInspector>
@@ -997,39 +1468,15 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
             <h2>Features</h2>
           </div>
           <p className="studio-preview-muted">
-            {topology
-              ? "Free Spins require the classic 5×3 grid. Change the layout in Win Rules first."
-              : "Add Free Spins or Grid Effects to the paid round."}
+            Add Free Spins, Grid Effects, or compose them together with any Win
+            Rules layout.
           </p>
           <div className="studio-preview-actions">
             <button
               type="button"
               className="studio-preview-primary"
-              disabled={!symbol || topology}
-              onClick={() => {
-                if (!symbol) return;
-                setView("Flow");
-                setSelected("entry");
-                setPaidTriggers(3);
-                setStep(0);
-                edit("Enable Free Spins", (current) => ({
-                  ...current,
-                  ...(!current.winRules && {
-                    winRules: classicWinRules,
-                    autoFreeSpinsWinRules: true,
-                  }),
-                  freeSpins: {
-                    modeId: "free-spins",
-                    symbolId: symbol.id,
-                    entryThreshold: 3,
-                    retriggerThreshold: 3,
-                    initialSpins: 2,
-                    retriggerSpins: 3,
-                    initialMultiplier: 1,
-                    multiplierIncrement: 1,
-                  },
-                }));
-              }}
+              disabled={!symbol}
+              onClick={enableFreeSpins}
             >
               Enable Free Spins
             </button>
@@ -1186,6 +1633,15 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
 
         {error && <p role="alert">{error}</p>}
       </section>
+
+      {view !== "Test" && (
+        <PerModeGridEffectsCard
+          value={value}
+          config={config}
+          symbols={symbols}
+          edit={edit}
+        />
+      )}
 
       <div className="studio-feature-meta">
         <div className="studio-feature-meta-row">

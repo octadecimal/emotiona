@@ -1471,7 +1471,7 @@ function EventInspector({
         <table className="analysis-event-grid">
           <caption>Recorded grid</caption>
           <tbody>
-            {[0, 1, 2].map((row) => (
+            {Array.from({ length: grid[0]?.length ?? 3 }, (_, row) => (
               <tr key={row}>
                 {grid.map((column, col) => (
                   <td key={col}>{column[row] ?? "—"}</td>
@@ -1496,8 +1496,28 @@ function EventInspector({
       {payload.kind === "grid-transformed" && (
         <p>
           {payload.action} · {payload.operation}
+          {payload.heldCells &&
+            payload.heldCells.some((c) => c.scope === "feature") &&
+            ` · ${payload.heldCells.filter((c) => c.scope === "feature").length} sticky`}
+          {payload.collected > 0n && ` · +${multiplier(payload.collected)}`}
         </p>
       )}
+      {payload.kind === "win-rules-evaluated" &&
+        payload.candidates.some(
+          (c) =>
+            c.disposition === "accepted" && "ways" in c && c.ways && c.ways > 1,
+        ) && (
+          <p>
+            {payload.candidates
+              .filter((c) => c.disposition === "accepted")
+              .map((c) =>
+                "ways" in c && c.ways && c.ways > 1
+                  ? `${c.symbolId} (${c.ways} ways)`
+                  : c.symbolId,
+              )
+              .join(", ")}
+          </p>
+        )}
       <p>Running total {multiplier(event.runningTotal)}</p>
       <div className="analysis-event-actions">
         <button

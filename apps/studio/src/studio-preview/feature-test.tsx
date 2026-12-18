@@ -3,7 +3,6 @@ import {
   composedEvaluatorVersion,
   maxComposedSteps,
 } from "../round-contract/composed";
-import type { FreeSpinsConfig } from "../round-contract/free-spins";
 import { RoundPlayer } from "../round-player/player";
 import { readFeatureTestPlayback, readPlayback } from "../round-player/source";
 import type { RoundPlayback } from "../round-player/source";
@@ -11,7 +10,12 @@ import { resolveLines } from "../round-contract/resolution";
 import { ensure } from "../round-contract/wire";
 import { sendStudioRequest } from "../service-transport";
 import { activeLines, linesAuthoringJson } from "./lines-draft";
-import type { LinesDraft, LinesSymbol } from "./lines-draft";
+import type {
+  DraftFreeSpinsConfig,
+  LinesDraft,
+  LinesSymbol,
+} from "./lines-draft";
+import { resolveModeDraft } from "./mode-overrides";
 import { emitTourEvent } from "../tour-v1/signals";
 import { SymbolGlyph } from "./symbol-glyph";
 
@@ -156,7 +160,7 @@ function evaluateSampleGrid(
 
 export function buildSampleFeatureFrames(
   value: LinesDraft,
-  config: FreeSpinsConfig,
+  config: DraftFreeSpinsConfig,
   paidTriggerCount: number,
 ): readonly SampleFeatureFrame[] {
   const enabled = value.symbols.filter(({ enabled }) => enabled);
@@ -256,7 +260,7 @@ export function FeatureSampleReplay({
   onStep,
   onTogglePlay,
 }: {
-  config: FreeSpinsConfig;
+  config: DraftFreeSpinsConfig;
   triggerSymbol: LinesSymbol;
   frames: readonly SampleFeatureFrame[];
   step: number;
@@ -358,16 +362,21 @@ export function FeatureTest({ value }: { value: LinesDraft }) {
   const [pending, setPending] = useState(false);
   const [playback, setPlayback] = useState<RoundPlayback>();
   const [error, setError] = useState("");
+  const [enterOnForcedGrid, setEnterOnForcedGrid] = useState(false);
   const request = useRef<AbortController>(null);
   useEffect(() => () => request.current?.abort(), []);
   const config = value.freeSpins;
-  const gridEffects = value.gridEffects;
+  const featureGridEffects = config
+    ? resolveModeDraft(value, config.modeId).draft.gridEffects
+    : undefined;
+  const hasGridEffects = Boolean(value.gridEffects || featureGridEffects);
   const name = value.symbols.find(({ id }) => id === config?.symbolId)?.name;
 
   async function run(
     seedNumber: number,
-    forced: boolean,
+    scenario: "seeded" | "forced-retrigger" | "forced-grid",
     symbol: FormDataEntryValue | null,
+    alsoEnterFeature: boolean,
   ) {
     const controller = new AbortController();
     request.current = controller;
@@ -375,6 +384,7 @@ export function FeatureTest({ value }: { value: LinesDraft }) {
     setError("");
     setPlayback(undefined);
     emitTourEvent({ type: "features:test-step" });
+    const forced = scenario !== "seeded";
     try {
       const bytes = new Uint8Array(32);
       new DataView(bytes.buffer).setUint32(28, seedNumber);
@@ -385,13 +395,22 @@ export function FeatureTest({ value }: { value: LinesDraft }) {
         parsedDraft !== null &&
         "evaluatorVersion" in parsedDraft &&
         parsedDraft.evaluatorVersion === composedEvaluatorVersion;
-      const forcedOptions = !forced
-        ? ""
-        : gridEffects && typeof symbol === "string"
-          ? `,"forcedSymbol":${JSON.stringify(symbol)}`
-          : isV8 && config
-            ? `,"forceEnterFeatures":[${JSON.stringify(config.modeId)}],"forceFinalSpinRetrigger":true`
-            : "";
+      const optionParts: string[] = [];
+      if (scenario === "forced-grid" && typeof symbol === "string") {
+        optionParts.push(`"forcedSymbol":${JSON.stringify(symbol)}`);
+        if (isV8 && config && alsoEnterFeature) {
+          optionParts.push(
+            `"forceEnterFeatures":[${JSON.stringify(config.modeId)}]`,
+          );
+        }
+      } else if (scenario === "forced-retrigger" && isV8 && config) {
+        optionParts.push(
+          `"forceEnterFeatures":[${JSON.stringify(config.modeId)}]`,
+        );
+        optionParts.push(`"forceFinalSpinRetrigger":true`);
+      }
+      const forcedOptions =
+        optionParts.length > 0 ? `,${optionParts.join(",")}` : "";
       const expectedExecution = {
         stepLimit: isV8 ? maxComposedSteps : 4096,
         cap: value.targets.cap,
@@ -425,7 +444,7 @@ export function FeatureTest({ value }: { value: LinesDraft }) {
             expectedExecution,
             isV8
               ? "forced-composed"
-              : gridEffects
+              : scenario === "forced-grid"
                 ? "forced-grid-effects"
                 : "forced-final-spin",
           ),
@@ -478,10 +497,18 @@ export function FeatureTest({ value }: { value: LinesDraft }) {
             event.currentTarget,
             event.nativeEvent.submitter,
           );
+          const rawScenario = fields.get("scenario");
+          const scenario =
+            rawScenario === "forced-grid"
+              ? "forced-grid"
+              : rawScenario === "forced-retrigger"
+                ? "forced-retrigger"
+                : "seeded";
           void run(
             Number(fields.get("seed")),
-            fields.get("scenario") === "forced",
+            scenario,
             fields.get("symbol"),
+            enterOnForcedGrid,
           );
         }}
       >
@@ -498,7 +525,7 @@ export function FeatureTest({ value }: { value: LinesDraft }) {
               required
             />
           </label>
-          {gridEffects && (
+          {hasGridEffects && (
             <label className="studio-feature-seed-input">
               Forced grid symbol
               <select name="symbol">
@@ -513,6 +540,18 @@ export function FeatureTest({ value }: { value: LinesDraft }) {
             </label>
           )}
         </div>
+        {config && hasGridEffects && (
+          <label className="studio-feature-switchline">
+            <input
+              type="checkbox"
+              checked={enterOnForcedGrid}
+              onChange={(event) =>
+                setEnterOnForcedGrid(event.currentTarget.checked)
+              }
+            />
+            Enter Free Spins on forced grid
+          </label>
+        )}
         <div className="studio-preview-actions">
           <button
             type="submit"
@@ -522,21 +561,36 @@ export function FeatureTest({ value }: { value: LinesDraft }) {
           >
             Run seeded round
           </button>
-          <button
-            type="submit"
-            className="studio-preview-soft"
-            name="scenario"
-            value="forced"
-            disabled={pending}
-          >
-            {gridEffects ? "Run forced grid" : "Force final-spin retrigger"}
-          </button>
+          {config && (
+            <button
+              type="submit"
+              className="studio-preview-soft"
+              name="scenario"
+              value="forced-retrigger"
+              disabled={pending}
+            >
+              Force final-spin retrigger
+            </button>
+          )}
+          {hasGridEffects && (
+            <button
+              type="submit"
+              className="studio-preview-soft"
+              name="scenario"
+              value="forced-grid"
+              disabled={pending}
+            >
+              Run forced grid
+            </button>
+          )}
         </div>
       </form>
       <p className="studio-feature-notice">
-        {gridEffects
-          ? "A forced grid fills the starting layout with the chosen symbol. Forced tests stay outside generation and the reusable library."
-          : "Forced tests enter Free Spins and add one retrigger on the last starting spin, with other retriggers suppressed. They cannot be used for generation."}
+        {config && hasGridEffects
+          ? "Forced tests let you verify final-spin retriggers, forced starting grids, and composed cascades + Free Spins. Forced tests stay outside generation and the reusable library."
+          : hasGridEffects
+            ? "A forced grid fills the starting layout with the chosen symbol. Forced tests stay outside generation and the reusable library."
+            : "Forced tests enter Free Spins and add one retrigger on the last starting spin, with other retriggers suppressed. They cannot be used for generation."}
       </p>
       {pending && <p role="status">Running round…</p>}
       {error && <p role="alert">{error}</p>}

@@ -4,10 +4,11 @@ import {
   maxGridActions,
   maxGridRepeats,
   maxGridWeight,
+  repeatsV8,
 } from "../round-contract/grid-effects";
 import type {
-  GridEffectAction,
-  GridEffectsConfig,
+  GridEffectActionV8,
+  GridEffectsConfigV8,
 } from "../round-contract/grid-effects";
 import { classicWinRules } from "../round-contract/win-rules";
 import { activeCells, fullLayout, isActive } from "../round-contract/topology";
@@ -24,10 +25,52 @@ const labels = {
   collect: "Collect weighted coins",
   remove: "Remove symbols",
   refill: "Refill empty cells",
-} satisfies Record<GridEffectAction["kind"], string>;
+} as const satisfies Record<(typeof gridActions)[number], string>;
+
+const repeatLabels: Readonly<Record<(typeof repeatsV8)[number], string>> = {
+  none: "No repeat (actions only)",
+  respin: "Respin unheld cells",
+  cascade: "Remove wins and cascade",
+};
 
 const views = ["Flow", "Rules", "Test"] as const;
 type Edit = (label: string, change: (draft: LinesDraft) => unknown) => void;
+
+function actionLabel(kind: GridEffectActionV8["kind"]): string {
+  if (kind === "lock") return "Lock weighted coins";
+  return labels[kind];
+}
+
+export function gridEffectsNeedsRefill(config: {
+  readonly repeat: GridEffectsConfigV8["repeat"];
+  readonly actions: readonly Pick<GridEffectActionV8, "kind">[];
+}): boolean {
+  return (
+    config.repeat !== "none" ||
+    config.actions.some(
+      (action) => action.kind === "mystery" || action.kind === "refill",
+    )
+  );
+}
+
+export function normalizeGridEffectsForSave(
+  config: GridEffectsConfigV8,
+  symbols: readonly LinesSymbol[],
+): GridEffectsConfigV8 {
+  const needsRefill = gridEffectsNeedsRefill(config);
+  const limit = config.repeat === "none" ? 0 : Math.max(1, config.limit);
+  const refill = needsRefill
+    ? config.refill && config.refill.length > 0
+      ? config.refill
+      : symbols.map(({ id }) => [id, 1] as [string, number])
+    : undefined;
+  return {
+    repeat: config.repeat,
+    limit,
+    ...(refill !== undefined && refill.length > 0 ? { refill } : {}),
+    actions: config.actions,
+  };
+}
 
 export function enableGridEffects(draft: LinesDraft): LinesDraft {
   const layout = draft.winRules?.layout ?? fullLayout;
@@ -57,36 +100,94 @@ export function enableGridEffects(draft: LinesDraft): LinesDraft {
   };
 }
 
+export function defaultFeatureGridEffects(
+  draft: LinesDraft,
+): GridEffectsConfigV8 {
+  const layout = draft.winRules?.layout ?? fullLayout;
+  const wildSymbol = draft.winRules?.wilds[0]?.symbolId;
+  const [column, row] = isActive(layout, [2, 1])
+    ? [2, 1]
+    : (activeCells(layout)[0] ?? [0, 0]);
+  return {
+    repeat: "none",
+    limit: 0,
+    actions: [
+      {
+        id: "sticky-hold",
+        kind: "hold",
+        select: wildSymbol
+          ? { kind: "symbol", id: wildSymbol }
+          : { kind: "position", column, row },
+        scope: "feature",
+      },
+    ],
+  };
+}
+
 function RepeatRules({
   config,
   symbols,
   save,
 }: {
-  config: GridEffectsConfig;
+  config: GridEffectsConfigV8;
   symbols: readonly LinesSymbol[];
-  save: (config: unknown) => void;
+  save: (config: GridEffectsConfigV8) => void;
 }) {
+  const [repeat, setRepeat] = useState<GridEffectsConfigV8["repeat"]>(
+    config.repeat,
+  );
+  const [limit, setLimit] = useState<number>(
+    config.repeat === "none" ? 0 : Math.max(1, config.limit),
+  );
+  const needsRefill = gridEffectsNeedsRefill({
+    repeat,
+    actions: config.actions,
+  });
+
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault();
         const fields = new FormData(event.currentTarget);
+        const nextLimit = repeat === "none" ? 0 : Number(fields.get("limit"));
+        const nextRefill = needsRefill
+          ? symbols
+              .map(
+                ({ id }) =>
+                  [id, Number(fields.get(`weight-${id}`))] as [string, number],
+              )
+              .filter(([, weight]) => weight > 0)
+          : undefined;
         save({
           ...config,
-          repeat: fields.get("repeat"),
-          limit: Number(fields.get("limit")),
-          refill: symbols
-            .map(({ id }) => [id, Number(fields.get(`weight-${id}`))] as const)
-            .filter(([, weight]) => weight > 0),
+          repeat,
+          limit: nextLimit,
+          ...(nextRefill !== undefined ? { refill: nextRefill } : {}),
         });
       }}
     >
       <div className="studio-feature-fields">
         <label>
           Repeat behavior
-          <select name="repeat" defaultValue={config.repeat}>
-            <option value="respin">Respin unheld cells</option>
-            <option value="cascade">Remove wins and cascade</option>
+          <select
+            name="repeat"
+            value={repeat}
+            onChange={(event) => {
+              const next = repeatsV8.find(
+                (item) => item === event.currentTarget.value,
+              );
+              if (!next) return;
+              setRepeat(next);
+              setLimit((current) =>
+                next === "none" ? 0 : Math.max(1, current || 2),
+              );
+            }}
+          >
+            {repeatsV8.map((option) => (
+              <option key={option} value={option}>
+                {repeatLabels[option]}
+              </option>
+            ))}
           </select>
         </label>
         <label>
@@ -94,35 +195,43 @@ function RepeatRules({
           <input
             name="limit"
             type="number"
-            min={1}
-            max={maxGridRepeats}
-            defaultValue={config.limit}
-            required
+            min={repeat === "none" ? 0 : 1}
+            max={repeat === "none" ? 0 : maxGridRepeats}
+            value={repeat === "none" ? 0 : limit}
+            disabled={repeat === "none"}
+            onChange={(event) => setLimit(Number(event.currentTarget.value))}
+            required={repeat !== "none"}
           />
         </label>
       </div>
       <p className="studio-feature-notice">
-        Cascades stop when no unheld winning cells remain or at the repeat
-        limit, settling the spin cleanly.
+        {repeat === "none"
+          ? "Actions run once before Win Rules with no repeat loop."
+          : "Cascades stop when no unheld winning cells remain or at the repeat limit, settling the spin cleanly."}
       </p>
-      <h3>Replacement and refill weights</h3>
-      <div className="studio-feature-weights">
-        {symbols.map(({ id, name }) => (
-          <label key={id}>
-            {name} weight
-            <input
-              name={`weight-${id}`}
-              type="number"
-              min={0}
-              max={maxGridWeight}
-              defaultValue={
-                config.refill.find(([symbol]) => symbol === id)?.[1] ?? 0
-              }
-              required
-            />
-          </label>
-        ))}
-      </div>
+      {needsRefill && (
+        <>
+          <h3>Replacement and refill weights</h3>
+          <div className="studio-feature-weights">
+            {symbols.map(({ id, name }) => (
+              <label key={id}>
+                {name} weight
+                <input
+                  name={`weight-${id}`}
+                  type="number"
+                  min={0}
+                  max={maxGridWeight}
+                  defaultValue={
+                    config.refill?.find(([symbol]) => symbol === id)?.[1] ??
+                    (config.refill ? 0 : 1)
+                  }
+                  required
+                />
+              </label>
+            ))}
+          </div>
+        </>
+      )}
       <div className="studio-preview-actions">
         <button type="submit" className="studio-preview-primary">
           Apply repeat and weights
@@ -135,14 +244,22 @@ function RepeatRules({
 function ActionForm({
   action,
   symbols,
+  allowFeatureScope,
   save,
 }: {
-  action: GridEffectAction;
+  action: GridEffectActionV8;
   symbols: readonly LinesSymbol[];
-  save: (action: GridEffectAction) => void;
+  allowFeatureScope: boolean;
+  save: (action: GridEffectActionV8) => void;
 }) {
-  const [kind, setKind] = useState(action.kind);
+  const editableKind = action.kind === "lock" ? ("hold" as const) : action.kind;
+  const [kind, setKind] = useState<(typeof gridActions)[number]>(editableKind);
   const [select, setSelect] = useState(action.select.kind);
+  const [holdScope, setHoldScope] = useState<"spin" | "feature">(
+    allowFeatureScope && action.kind === "hold" && action.scope === "feature"
+      ? "feature"
+      : "spin",
+  );
   const [coins, setCoins] = useState(
     () =>
       action.values ??
@@ -181,6 +298,9 @@ function ActionForm({
           kind,
           select: selection,
           ...(kind === "collect" && { values: coins }),
+          ...(kind === "hold" &&
+            allowFeatureScope &&
+            holdScope === "feature" && { scope: "feature" as const }),
         });
       }}
     >
@@ -224,6 +344,23 @@ function ActionForm({
             )}
           </select>
         </label>
+        {kind === "hold" && allowFeatureScope && (
+          <label>
+            Hold duration
+            <select
+              name="scope"
+              value={holdScope}
+              onChange={(event) =>
+                setHoldScope(
+                  event.currentTarget.value === "feature" ? "feature" : "spin",
+                )
+              }
+            >
+              <option value="spin">This spin only</option>
+              <option value="feature">Sticky across Free Spins</option>
+            </select>
+          </label>
+        )}
         {select === "symbol" && (
           <label>
             Matching symbol
@@ -268,6 +405,11 @@ function ActionForm({
           </>
         )}
       </div>
+      {kind === "hold" && !allowFeatureScope && (
+        <p className="studio-feature-notice">
+          Base game holds stay fixed across repeats on the current spin.
+        </p>
+      )}
       {kind === "collect" && (
         <>
           <p className="studio-feature-notice">
@@ -339,21 +481,19 @@ function ActionForm({
   );
 }
 
-export function GridEffectsEditor({
-  value,
+export function GridEffectsConfigForm({
   config,
-  edit,
-  revisionId,
+  symbols,
+  allowFeatureScope,
+  onSave,
 }: {
-  value: LinesDraft;
-  config: GridEffectsConfig;
-  edit: Edit;
-  revisionId: number;
+  config: GridEffectsConfigV8;
+  symbols: readonly LinesSymbol[];
+  allowFeatureScope: boolean;
+  onSave: (label: string, next: GridEffectsConfigV8) => void;
 }) {
-  const [view, setView] = useState<(typeof views)[number]>("Flow");
-  const symbols = value.symbols.filter(({ enabled }) => enabled);
-  function change(label: string, next: GridEffectsConfig) {
-    edit(label, (current) => ({ ...current, gridEffects: next }));
+  function commit(label: string, next: GridEffectsConfigV8) {
+    onSave(label, normalizeGridEffectsForSave(next, symbols));
   }
   function move(index: number, offset: number) {
     const actions = config.actions.slice();
@@ -362,8 +502,136 @@ export function GridEffectsEditor({
     if (!previous || !next) return;
     actions[index + offset] = previous;
     actions[index] = next;
-    change("Reorder grid actions", { ...config, actions });
+    commit("Reorder grid actions", { ...config, actions });
   }
+
+  return (
+    <>
+      <RepeatRules
+        key={JSON.stringify([
+          config.repeat,
+          config.limit,
+          config.refill,
+          config.actions.map((a) => a.kind),
+        ])}
+        config={config}
+        symbols={symbols}
+        save={(next) => commit("Edit grid repeat and weights", next)}
+      />
+      <h3>Ordered grid actions</h3>
+      <p className="studio-feature-notice">
+        {allowFeatureScope
+          ? "Actions run in order before Win Rules, including after each refill or respin. Feature-scoped holds persist across Free Spins."
+          : "Actions run in order before Win Rules, including after each refill or respin. Sticky cells stay fixed for this spin."}
+      </p>
+      <ol className="studio-grid-effect-actions">
+        {config.actions.map((action, index) => (
+          <li key={action.id}>
+            <fieldset>
+              <legend>
+                {index + 1}. {actionLabel(action.kind)}
+                {action.kind === "hold" && action.scope === "feature"
+                  ? " (Sticky across Free Spins)"
+                  : ""}
+              </legend>
+              <ActionForm
+                key={JSON.stringify([action, allowFeatureScope])}
+                action={action}
+                symbols={symbols}
+                allowFeatureScope={allowFeatureScope}
+                save={(next) =>
+                  commit("Edit grid action", {
+                    ...config,
+                    actions: config.actions.map((item) =>
+                      item.id === action.id ? next : item,
+                    ),
+                  })
+                }
+              />
+              <div className="studio-preview-actions">
+                <button
+                  type="button"
+                  className="studio-preview-outline"
+                  disabled={index === 0}
+                  aria-label={`Move action ${index + 1} up`}
+                  onClick={() => move(index, -1)}
+                >
+                  Move up
+                </button>
+                <button
+                  type="button"
+                  className="studio-preview-outline"
+                  disabled={index === config.actions.length - 1}
+                  aria-label={`Move action ${index + 1} down`}
+                  onClick={() => move(index, 1)}
+                >
+                  Move down
+                </button>
+                <button
+                  type="button"
+                  className="studio-preview-outline"
+                  aria-label={`Remove action ${index + 1}`}
+                  onClick={() =>
+                    commit("Remove grid action", {
+                      ...config,
+                      actions: config.actions.filter(
+                        (item) => item.id !== action.id,
+                      ),
+                    })
+                  }
+                >
+                  Remove action
+                </button>
+              </div>
+            </fieldset>
+          </li>
+        ))}
+      </ol>
+      <div className="studio-preview-actions">
+        <button
+          type="button"
+          className="studio-preview-soft"
+          disabled={config.actions.length >= maxGridActions}
+          onClick={() =>
+            commit("Add grid action", {
+              ...config,
+              actions: [
+                ...config.actions,
+                {
+                  id: `action-${crypto.randomUUID()}`,
+                  kind: "mystery",
+                  select: { kind: "random" },
+                },
+              ],
+            })
+          }
+        >
+          Add action
+        </button>
+      </div>
+    </>
+  );
+}
+
+export function GridEffectsEditor({
+  value,
+  config,
+  edit,
+  revisionId,
+  onEnableFreeSpins,
+}: {
+  value: LinesDraft;
+  config: GridEffectsConfigV8;
+  edit: Edit;
+  revisionId: number;
+  onEnableFreeSpins?: () => void;
+}) {
+  const [view, setView] = useState<(typeof views)[number]>("Flow");
+  const symbols = value.symbols.filter(({ enabled }) => enabled);
+  function change(label: string, next: GridEffectsConfigV8) {
+    edit(label, (current) => ({ ...current, gridEffects: next }));
+  }
+
   return (
     <>
       <StageInspector title="Inspector">
@@ -376,7 +644,13 @@ export function GridEffectsEditor({
           <div className="studio-preview-line">
             <div className="studio-feature-row">
               <span>Repeat behavior</span>
-              <b>{config.repeat === "cascade" ? "Cascade" : "Respin"}</b>
+              <b>
+                {config.repeat === "cascade"
+                  ? "Cascade"
+                  : config.repeat === "respin"
+                    ? "Respin"
+                    : "None"}
+              </b>
             </div>
             <div className="studio-feature-row">
               <span>Repeat limit</span>
@@ -434,7 +708,10 @@ export function GridEffectsEditor({
             <li>Reveal starting grid</li>
             {config.actions.map((action) => (
               <li key={action.id}>
-                {labels[action.kind]}
+                {actionLabel(action.kind)}
+                {action.kind === "hold" && action.scope === "feature"
+                  ? " (Free Spins)"
+                  : ""}
                 {action.values &&
                   ` (${action.values.map(([amount]) => formatAmount(BigInt(amount))).join(", ")})`}
               </li>
@@ -442,9 +719,10 @@ export function GridEffectsEditor({
             <li>Evaluate and credit Win Rules</li>
             <li>
               {config.repeat === "cascade"
-                ? "Remove accepted wins, drop and refill"
-                : "Respin unheld cells"}{" "}
-              · up to {config.limit}
+                ? `Remove accepted wins, drop and refill · up to ${config.limit}`
+                : config.repeat === "respin"
+                  ? `Respin unheld cells · up to ${config.limit}`
+                  : "No repeat · settle spin"}
             </li>
             <li>Settle round</li>
           </ol>
@@ -460,108 +738,25 @@ export function GridEffectsEditor({
         </>
       )}
       {view === "Rules" && (
-        <>
-          <RepeatRules
-            key={JSON.stringify([config.repeat, config.limit, config.refill])}
-            config={config}
-            symbols={symbols}
-            save={(next) =>
-              edit("Edit grid repeat and weights", (current) => ({
-                ...current,
-                gridEffects: next,
-              }))
-            }
-          />
-          <h3>Ordered grid actions</h3>
-          <p className="studio-feature-notice">
-            Actions run in order before Win Rules, including after each refill
-            or respin. Sticky cells stay fixed for this round.
-          </p>
-          <ol className="studio-grid-effect-actions">
-            {config.actions.map((action, index) => (
-              <li key={action.id}>
-                <fieldset>
-                  <legend>
-                    {index + 1}. {labels[action.kind]}
-                  </legend>
-                  <ActionForm
-                    key={JSON.stringify(action)}
-                    action={action}
-                    symbols={symbols}
-                    save={(next) =>
-                      change("Edit grid action", {
-                        ...config,
-                        actions: config.actions.map((item) =>
-                          item.id === action.id ? next : item,
-                        ),
-                      })
-                    }
-                  />
-                  <div className="studio-preview-actions">
-                    <button
-                      type="button"
-                      className="studio-preview-outline"
-                      disabled={index === 0}
-                      aria-label={`Move action ${index + 1} up`}
-                      onClick={() => move(index, -1)}
-                    >
-                      Move up
-                    </button>
-                    <button
-                      type="button"
-                      className="studio-preview-outline"
-                      disabled={index === config.actions.length - 1}
-                      aria-label={`Move action ${index + 1} down`}
-                      onClick={() => move(index, 1)}
-                    >
-                      Move down
-                    </button>
-                    <button
-                      type="button"
-                      className="studio-preview-outline"
-                      aria-label={`Remove action ${index + 1}`}
-                      onClick={() =>
-                        change("Remove grid action", {
-                          ...config,
-                          actions: config.actions.filter(
-                            (item) => item.id !== action.id,
-                          ),
-                        })
-                      }
-                    >
-                      Remove action
-                    </button>
-                  </div>
-                </fieldset>
-              </li>
-            ))}
-          </ol>
-          <div className="studio-preview-actions">
-            <button
-              type="button"
-              className="studio-preview-soft"
-              disabled={config.actions.length >= maxGridActions}
-              onClick={() =>
-                change("Add grid action", {
-                  ...config,
-                  actions: [
-                    ...config.actions,
-                    {
-                      id: `action-${crypto.randomUUID()}`,
-                      kind: "mystery",
-                      select: { kind: "random" },
-                    },
-                  ],
-                })
-              }
-            >
-              Add action
-            </button>
-          </div>
-        </>
+        <GridEffectsConfigForm
+          config={config}
+          symbols={symbols}
+          allowFeatureScope={false}
+          onSave={change}
+        />
       )}
       {view === "Test" && <FeatureTest key={revisionId} value={value} />}
       <div className="studio-preview-actions studio-preview-line">
+        {onEnableFreeSpins && (
+          <button
+            type="button"
+            className="studio-preview-soft"
+            disabled={symbols.length === 0}
+            onClick={onEnableFreeSpins}
+          >
+            Enable Free Spins
+          </button>
+        )}
         <button
           type="button"
           className="studio-preview-outline"

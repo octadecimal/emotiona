@@ -100,6 +100,7 @@ function makeIdleFrame(
     winCells: new Set(),
     winLines: [],
     heldCells: new Set(),
+    featureHeldCells: new Set(),
     changedCells: new Set(),
     nearMissCols: [],
     dropping: false,
@@ -590,6 +591,7 @@ export function PlaytestView({
         winCells: new Set(),
         winLines: [],
         heldCells: new Set(),
+        featureHeldCells: new Set(),
         changedCells: new Set(),
         nearMissCols: choreography.nearMissCols,
         dropping: true,
@@ -612,53 +614,60 @@ export function PlaytestView({
       !prefersReducedMotion();
 
     if (shouldAnimateSteps) {
-      if (choreography.hasFreeSpins) {
-        if (audioEnabledRef.current) playFeatureEntryChime();
-        setFrame({
-          mode: "feature",
-          grid: choreography.baseGrid,
-          gridKey: gridKeyRef.current,
-          winCells: choreography.baseWinCells,
-          winLines: choreography.baseWinLines,
-          heldCells: new Set(),
-          changedCells: new Set(),
-          nearMissCols: [],
-          dropping: false,
-          isTrigger: choreography.baseIsTrigger,
-          hudBadge: "★ Free Spins",
-          hudBadgeTone: "feature",
-          hudText: choreography.featureEntryTitle,
-          hudMetaLabel: "Running",
-          hudMetaValue: round.payout > 0n ? `+${formatMicrosX(0n)}` : "0×",
-          showSkipFeature: true,
-          amountText: "FREE SPINS!",
-          amountTone: "feature",
-          outcomeSub: choreography.featureEntryTitle,
-          chips: [{ text: choreography.featureEntryChip, tone: "feature" }],
-          canInspectLatest: false,
-        });
-        await waitDelay(520);
-        if (epoch !== sessionEpochRef.current) return;
-      }
+      let featureBannerShown = false;
 
       for (const step of choreography.steps) {
         if (skipRequestedRef.current || epoch !== sessionEpochRef.current) {
           break;
         }
+        if (step.inFeature && !featureBannerShown) {
+          featureBannerShown = true;
+          if (audioEnabledRef.current) playFeatureEntryChime();
+          setFrame({
+            mode: "feature",
+            grid: choreography.baseGrid,
+            gridKey: gridKeyRef.current,
+            winCells: choreography.baseWinCells,
+            winLines: choreography.baseWinLines,
+            heldCells: new Set(),
+            featureHeldCells: new Set(),
+            changedCells: new Set(),
+            nearMissCols: [],
+            dropping: false,
+            isTrigger: choreography.baseIsTrigger,
+            hudBadge: "★ Free Spins",
+            hudBadgeTone: "feature",
+            hudText: choreography.featureEntryTitle,
+            hudMetaLabel: "Running",
+            hudMetaValue: round.payout > 0n ? `+${formatMicrosX(0n)}` : "0×",
+            showSkipFeature: true,
+            amountText: "FREE SPINS!",
+            amountTone: "feature",
+            outcomeSub: choreography.featureEntryTitle,
+            chips: [{ text: choreography.featureEntryChip, tone: "feature" }],
+            canInspectLatest: false,
+          });
+          await waitDelay(520);
+          if (skipRequestedRef.current || epoch !== sessionEpochRef.current) {
+            break;
+          }
+        }
+
         gridKeyRef.current += 1;
         setFrame({
-          mode: step.kind === "free-spin" ? "feature" : "cascade",
+          mode: step.inFeature ? "feature" : "cascade",
           grid: step.grid,
           gridKey: gridKeyRef.current,
           winCells: step.winCells,
           winLines: step.winLines,
           heldCells: step.heldCells,
+          featureHeldCells: step.featureHeldCells,
           changedCells: step.changedCells,
           nearMissCols: [],
-          dropping: step.kind === "free-spin",
+          dropping: step.isReveal,
           isTrigger: false,
           hudBadge: step.hudBadge,
-          hudBadgeTone: step.kind === "free-spin" ? "feature" : "cascade",
+          hudBadgeTone: step.inFeature ? "feature" : "cascade",
           hudText: step.hudText,
           hudMetaLabel: step.hudMetaLabel,
           hudMetaValue: step.hudMetaValue,
@@ -735,6 +744,7 @@ export function PlaytestView({
       winCells: choreography.settledWinCells,
       winLines: choreography.settledWinLines,
       heldCells: choreography.settledHeldCells,
+      featureHeldCells: choreography.settledFeatureHeldCells,
       changedCells: choreography.settledChangedCells,
       nearMissCols: [],
       dropping: false,

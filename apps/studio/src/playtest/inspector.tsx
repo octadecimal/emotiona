@@ -17,22 +17,48 @@ export interface SpinInspectorProps {
 function summarizeEventDetail(event: PlaybackEvent): string {
   const { payload } = event;
   switch (payload.kind) {
-    case "round-started":
-      return "1× wager · seeded-v1 trace";
+    case "round-started": {
+      const dims =
+        "dimensions" in payload && payload.dimensions
+          ? `${payload.dimensions.reels}×${payload.dimensions.rows} · `
+          : "";
+      return `${dims}1× wager · seeded-v1 trace`;
+    }
     case "spin-started":
       return `Mode ${event.modePath.join(" › ")}`;
     case "drawn":
       return `Value ${payload.value} (0–${payload.bound - 1})${payload.rejected > 0 ? ` · ${payload.rejected} rejected` : ""}`;
-    case "grid-revealed":
-      return `5×3 stops [${payload.stops.join(", ")}]`;
-    case "cells-revealed":
-      return "5×3 independent cells revealed";
+    case "grid-revealed": {
+      const dims = `${payload.columns.length}×${payload.columns[0]?.length ?? 3}`;
+      const sticky =
+        "heldCells" in payload && payload.heldCells
+          ? payload.heldCells.filter((c) => c.scope === "feature").length
+          : 0;
+      const holdNote = sticky > 0 ? ` · ${sticky} sticky` : "";
+      return `${dims} stops [${payload.stops.join(", ")}]${holdNote}`;
+    }
+    case "cells-revealed": {
+      const dims = `${payload.columns.length}×${payload.columns[0]?.length ?? 3}`;
+      const sticky =
+        "heldCells" in payload && payload.heldCells
+          ? payload.heldCells.filter((c) => c.scope === "feature").length
+          : 0;
+      const holdNote = sticky > 0 ? ` · ${sticky} sticky` : "";
+      return `${dims} independent cells revealed${holdNote}`;
+    }
     case "grid-transformed": {
       const parts: string[] = [];
       if (payload.positions.length > 0) {
         parts.push(`${payload.positions.length} changed`);
       }
-      if (payload.held.length > 0) {
+      if (payload.heldCells !== undefined) {
+        const featureCount = payload.heldCells.filter(
+          (c) => c.scope === "feature",
+        ).length;
+        const spinCount = payload.heldCells.length - featureCount;
+        if (featureCount > 0) parts.push(`${featureCount} sticky (feature)`);
+        if (spinCount > 0) parts.push(`${spinCount} held (spin)`);
+      } else if (payload.held.length > 0) {
         parts.push(`${payload.held.length} held`);
       }
       if (payload.collected > 0n) {
@@ -56,7 +82,11 @@ function summarizeEventDetail(event: PlaybackEvent): string {
       }
       const preview = accepted
         .slice(0, 2)
-        .map((c) => `${c.lineId ?? c.ruleId} (${c.symbolId})`)
+        .map((c) => {
+          const waysText =
+            "ways" in c && c.ways && c.ways > 1 ? `${c.ways} ways ` : "";
+          return `${c.lineId ?? c.ruleId} (${waysText}${c.symbolId})`;
+        })
         .join(", ");
       return accepted.length > 2
         ? `${preview} +${accepted.length - 2} more`
@@ -69,10 +99,14 @@ function summarizeEventDetail(event: PlaybackEvent): string {
             .map((w) => `${w.lineId} ${formatAmount(w.amount)}`)
             .join(", ");
     case "award-applied": {
+      const isCollection =
+        "id" in payload && payload.id.endsWith(".collection");
       if ("requested" in payload && payload.requested !== event.delta) {
-        return `Requested ${formatAmount(payload.requested)} · clipped to ${formatAmount(event.delta)}`;
+        return `${isCollection ? "Collection · " : ""}Requested ${formatAmount(payload.requested)} · clipped to ${formatAmount(event.delta)}`;
       }
-      return "Credited to round total";
+      return isCollection
+        ? "Immediate coin collection credited"
+        : "Credited to round total";
     }
     case "feature-entered":
       return `Entered ${event.modePath.join(" › ")}`;
@@ -262,6 +296,16 @@ export const SpinInspector = memo(function SpinInspector({
                 Stops: <code>{projected.grid.stops.join(", ")}</code>
               </span>
             )}
+            {projected.featureHeld.size > 0 && (
+              <span>
+                Sticky (feature): <strong>{projected.featureHeld.size}</strong>
+              </span>
+            )}
+            {projected.spinHeld.size > 0 && (
+              <span>
+                Held (spin): <strong>{projected.spinHeld.size}</strong>
+              </span>
+            )}
           </div>
 
           {selectedEvent.payload.kind === "win-rules-evaluated" &&
@@ -269,7 +313,16 @@ export const SpinInspector = memo(function SpinInspector({
               <div className="pt-inspector-candidates">
                 {selectedEvent.payload.candidates.map((candidate) => (
                   <span key={candidate.id} className="pt-inspector-var-chip">
-                    {[candidate.ruleId, candidate.lineId, candidate.symbolId]
+                    {[
+                      candidate.ruleId,
+                      candidate.lineId,
+                      candidate.symbolId,
+                      "ways" in candidate &&
+                      candidate.ways &&
+                      candidate.ways > 1
+                        ? `${candidate.ways} ways`
+                        : null,
+                    ]
                       .filter(Boolean)
                       .join(" · ")}{" "}
                     {formatAmount(candidate.amount)} (
