@@ -11,7 +11,11 @@ import { awardUnits } from "../round-contract/resolution-exact";
 import { maximumReturnLabels } from "../round-contract/maximum-return";
 import { fraction } from "../targets/allocation-fraction";
 import { decimalText, multiplier } from "../targets/live-mix-display";
-import { emitTourEvent, useTourHost } from "../tour-v1/signals";
+import {
+  emitTourEvent,
+  subscribeTourEvent,
+  useTourHost,
+} from "../tour-v1/signals";
 import { useStudioValue } from "./draft";
 import {
   buildEvolutionTimeline,
@@ -2827,6 +2831,21 @@ export function FitView({
       setBlend(1);
     }
   }, [geneticState.kind, maxAvailableGen, playCursor, reducedMotion, speed]);
+
+  // Replay evolution playback from generation 0 when requested by guided tours
+  useEffect(() => {
+    if (isLattice || reducedMotion || maxAvailableGen <= 0) return;
+    return subscribeTourEvent((event) => {
+      if (event.type !== "optimize:replay") return;
+      lastChimingGenRef.current = -1;
+      if (!Number.isFinite(speed)) {
+        setSpeedIndex(1);
+      }
+      setPlayCursor(0);
+      setBlend(0);
+      setPlaying(true);
+    });
+  }, [isLattice, maxAvailableGen, reducedMotion, speed]);
 
   // RAF playback loop advancing through streamed generations smoothly
   useEffect(() => {

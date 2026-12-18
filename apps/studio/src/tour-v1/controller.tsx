@@ -645,6 +645,7 @@ function TourSession<Draft>({
   const setStageRef = useRef(setStage);
   const generationRef = useRef(generationSnapshot);
   const generationSelectionRef = useRef(generationSelection);
+  const completedStepsRef = useRef(completedSteps);
   const abortRef = useRef<AbortController | null>(null);
   const skipInFlightRef = useRef(false);
 
@@ -683,6 +684,10 @@ function TourSession<Draft>({
     setStageRef.current = setStage;
   }, [setStage]);
 
+  useLayoutEffect(() => {
+    completedStepsRef.current = completedSteps;
+  }, [completedSteps]);
+
   const closeSheet = useEffectEvent((signal?: AbortSignal): Promise<void> => {
     const dock = sheetDockRef.current;
     if (!dock || signal?.aborted) return Promise.resolve();
@@ -716,33 +721,38 @@ function TourSession<Draft>({
     });
   });
 
-  const buildStepContext = useEffectEvent((): TourStepContext => {
-    const stageSig = stageSignalRef.current;
-    const genSig = generationSignalRef.current;
-    if (!stageSig || !genSig) {
-      throw new Error("Tour stage signal is not initialized.");
-    }
-    return {
-      draft,
-      stage: () => stageRef.current,
-      stageSignal: stageSig,
-      setStage: (nextStage: Stage) => setStageRef.current(nextStage),
-      inspect: (selected: StudioSelection) => {
-        draft.select(selected);
-      },
-      sandboxRoot: () => sandboxRootRef.current,
-      sheetDock: () => sheetDockRef.current,
-      closeSheet,
-      resolveTarget: (selector: string) =>
-        resolveTourTarget(
-          sandboxRootRef.current,
-          selector,
-          sheetDockRef.current,
-        ),
-      generation: () => generationRef.current,
-      generationSignal: genSig,
-    };
-  });
+  const buildStepContext = useEffectEvent(
+    (stepKey?: string): TourStepContext => {
+      const stageSig = stageSignalRef.current;
+      const genSig = generationSignalRef.current;
+      if (!stageSig || !genSig) {
+        throw new Error("Tour stage signal is not initialized.");
+      }
+      return {
+        draft,
+        stage: () => stageRef.current,
+        stageSignal: stageSig,
+        setStage: (nextStage: Stage) => setStageRef.current(nextStage),
+        inspect: (selected: StudioSelection) => {
+          draft.select(selected);
+        },
+        sandboxRoot: () => sandboxRootRef.current,
+        sheetDock: () => sheetDockRef.current,
+        closeSheet,
+        resolveTarget: (selector: string) =>
+          resolveTourTarget(
+            sandboxRootRef.current,
+            selector,
+            sheetDockRef.current,
+          ),
+        generation: () => generationRef.current,
+        generationSignal: genSig,
+        ...(stepKey !== undefined
+          ? { isCompleted: completedStepsRef.current.has(stepKey) }
+          : {}),
+      };
+    },
+  );
 
   const applyStepEntry = useEffectEvent((compiled: CompiledStep) => {
     const { entry } = compiled.step;
@@ -813,16 +823,18 @@ function TourSession<Draft>({
         }
         applyStepEntry(compiled);
         if (controller.signal.aborted) return;
-        const ctx = buildStepContext();
+        const ctx = buildStepContext(compiled.key);
         await compiled.step.before?.(ctx, controller.signal);
         if (controller.signal.aborted) return;
-        await waitForTourTarget(
-          sandboxRootRef,
-          compiled.step.target,
-          sheetDockRef,
-          controller.signal,
-        );
-        if (controller.signal.aborted) return;
+        if (!completedStepsRef.current.has(compiled.key)) {
+          await waitForTourTarget(
+            sandboxRootRef,
+            compiled.step.target,
+            sheetDockRef,
+            controller.signal,
+          );
+          if (controller.signal.aborted) return;
+        }
         setPrepState({ status: "ready", visitKey: targetVisitKey });
       } catch (error) {
         if (controller.signal.aborted) return;
@@ -890,12 +902,12 @@ function TourSession<Draft>({
         activeExportView !== expectedEntry.exportView));
 
   const markCompleted = useEffectEvent((stepKey: string) => {
-    setCompletedSteps((previous) => {
-      if (previous.has(stepKey)) return previous;
-      const next = new Set(previous);
+    if (!completedStepsRef.current.has(stepKey)) {
+      const next = new Set(completedStepsRef.current);
       next.add(stepKey);
-      return next;
-    });
+      completedStepsRef.current = next;
+      setCompletedSteps(next);
+    }
     setAnnouncement("Step completed.");
   });
 
@@ -1117,11 +1129,10 @@ function TourSession<Draft>({
   function handleTryAgain() {
     if (!current) return;
     discardPendingIfNeeded();
-    setCompletedSteps((previous) => {
-      const next = new Set(previous);
-      next.delete(current.key);
-      return next;
-    });
+    const nextCompleted = new Set(completedStepsRef.current);
+    nextCompleted.delete(current.key);
+    completedStepsRef.current = nextCompleted;
+    setCompletedSteps(nextCompleted);
     setVisit((previous) => ({
       index: previous.index,
       attempt: previous.attempt + 1,

@@ -16,7 +16,7 @@ function asLinesDraft(ctx: TourStepContext): StudioDraft<LinesDraft> {
   return ctx.draft as unknown as StudioDraft<LinesDraft>;
 }
 
-function ensureGeneticTourConfig(draft: StudioDraft<LinesDraft>): void {
+export function ensureGeneticTourConfig(draft: StudioDraft<LinesDraft>): void {
   const session = fitSession(draft);
   const currentState = session.geneticState.get();
   if (currentState.kind === "running" || currentState.kind === "report") return;
@@ -80,7 +80,7 @@ async function waitForSelector(
   });
 }
 
-async function waitForGeneticReport(
+export async function waitForGeneticReport(
   draft: StudioDraft<LinesDraft>,
   signal: AbortSignal,
 ): Promise<void> {
@@ -206,8 +206,9 @@ export const optimizeSteps: readonly TourStepDef[] = [
     id: "optimize-intro",
     kind: "explain",
     target: '[data-tour="optimize-card"]',
-    title: "Co-evolve parameters with Holdout Verification",
-    body: "Optimize runs a deterministic Rust Genetic Algorithm across unlocked paytable awards, base reel counts, and Free Spins weights, then re-scores top finalists on fresh holdout rounds before enabling Apply.",
+    title: "Co-evolve real-game math with Holdout Verification",
+    body: "Optimize runs a deterministic Rust Genetic Algorithm across unlocked paytable awards, reel counts, Free Spins weights and rules, non-line Win Rules, and Grid Effects under any Maximum Return policy, then verifies finalists on fresh holdout rounds before enabling Apply.",
+    allowTargetInteraction: true,
     entry: { stage: "optimize" },
     before: async (ctx, signal) => {
       ensureGeneticTourConfig(asLinesDraft(ctx));
@@ -219,7 +220,7 @@ export const optimizeSteps: readonly TourStepDef[] = [
     kind: "action",
     target: '[data-tour="optimize-priority"]',
     title: "Choose an evolution priority",
-    body: "Pick a priority goal (such as Prioritize hit rate or Prioritize fewer edits) or expand Advanced weights to guide selection and holdout ranking.",
+    body: "Pick a priority goal (such as Prioritize hit rate or Prioritize fewer edits) or expand Advanced weights to guide selection and holdout ranking. In Tuning above, you can also toggle gene layers (including opt-in Free Spins rules) or switch to Lattice (BFS).",
     placement: "left",
     autoAdvance: false,
     entry: { stage: "optimize" },
@@ -257,12 +258,19 @@ export const optimizeSteps: readonly TourStepDef[] = [
     kind: "action",
     target: '[data-tour="optimize-run"]',
     title: "Run an ephemeral evolution",
-    body: "Click Run evolution to stream live generations on the Population Swarm and Fitness Ribbon, then verify finalists on independent holdout rounds. Tour runs are ephemeral and never clutter saved history.",
+    body: "Click Run evolution to stream live generations on the Population Swarm, Fitness Ribbon, and Champion Genome, then verify finalists on independent holdout rounds. Tour runs are ephemeral and never clutter saved history.",
     entry: { stage: "optimize" },
     before: async (ctx, signal) => {
-      ensureGeneticTourConfig(asLinesDraft(ctx));
+      const linesDraft = asLinesDraft(ctx);
+      const session = fitSession(linesDraft);
+      if (!ctx.isCompleted && session.geneticState.get().kind === "report") {
+        session.setGeneticConfig(session.geneticConfig.get());
+      }
+      ensureGeneticTourConfig(linesDraft);
       await ctx.closeSheet?.(signal);
-      await waitForSelector(ctx, '[data-tour="optimize-run"]', signal);
+      if (!ctx.isCompleted) {
+        await waitForSelector(ctx, '[data-tour="optimize-run"]', signal);
+      }
     },
     captureBaseline: (ctx) => {
       const current = fitSession(asLinesDraft(ctx)).geneticState.get();
@@ -289,11 +297,42 @@ export const optimizeSteps: readonly TourStepDef[] = [
     },
   },
   {
+    id: "optimize-simulation",
+    kind: "explain",
+    target: '[data-tour="optimize-card"]',
+    title: "Watch and scrub the evolution playback",
+    body: "Watch the Population Swarm converge on your targets while the Fitness Ribbon marks breakthrough generations and the Champion Genome updates live. Use the playback bar to pause, change speed, toggle chimes, or scrub any breakthrough diamond.",
+    allowTargetInteraction: true,
+    preparingMessage: "Evolving population and verifying holdout finalists…",
+    entry: { stage: "optimize" },
+    before: async (ctx, signal) => {
+      const linesDraft = asLinesDraft(ctx);
+      ensureGeneticTourConfig(linesDraft);
+      const session = fitSession(linesDraft);
+      const kind = session.geneticState.get().kind;
+      if (kind === "idle" || kind === "stale" || kind === "cancelled") {
+        await ctx.closeSheet?.(signal);
+        await waitForSelector(ctx, '[data-tour="optimize-run"]', signal);
+        ctx.resolveTarget('[data-tour="optimize-run"]')?.click();
+      }
+      await waitForGeneticReport(linesDraft, signal);
+      if (signal.aborted) return;
+      await ctx.closeSheet?.(signal);
+      await waitForSelector(ctx, '[data-tour="optimize-card"]', signal);
+      if (signal.aborted) return;
+      await new Promise<void>((resolve) => {
+        requestAnimationFrame(() => resolve());
+      });
+      if (signal.aborted) return;
+      emitTourEvent({ type: "optimize:replay" });
+    },
+  },
+  {
     id: "optimize-select-candidate",
     kind: "action",
     target: '[data-tour="optimize-candidates"]',
     title: "Inspect a holdout-verified champion",
-    body: "Click any holdout-verified champion row to inspect its 95% RTP and Hit intervals, multi-layer diffs across awards, reels, and Free Spins weights, and verified canonical hash in the Inspector.",
+    body: "Click any holdout-verified champion row to inspect its 95% RTP and Hit intervals, policy diagnostics, multi-layer diffs across awards, reels, and Free Spins, and verified canonical hash in the Inspector.",
     autoAdvance: false,
     preparingMessage: "Evolving population and verifying holdout finalists…",
     entry: { stage: "optimize" },
@@ -301,8 +340,10 @@ export const optimizeSteps: readonly TourStepDef[] = [
       const linesDraft = asLinesDraft(ctx);
       ensureGeneticTourConfig(linesDraft);
       const session = fitSession(linesDraft);
-      if (session.geneticState.get().kind === "idle") {
+      const kind = session.geneticState.get().kind;
+      if (kind === "idle" || kind === "stale" || kind === "cancelled") {
         await ctx.closeSheet?.(signal);
+        await waitForSelector(ctx, '[data-tour="optimize-run"]', signal);
         ctx.resolveTarget('[data-tour="optimize-run"]')?.click();
       }
       await waitForGeneticReport(linesDraft, signal);
