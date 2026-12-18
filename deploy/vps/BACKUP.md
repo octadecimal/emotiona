@@ -12,7 +12,7 @@ A restore rebuilds the database on a fresh server, or recovers an earlier state 
 | `litestream.service`     | `/etc/systemd/system/litestream.service`     | Runs `litestream replicate` as `emotiona-backup`.                    |
 | `litestream.path`        | `/etc/systemd/system/litestream.path`        | Starts the service once the database exists.                         |
 | `backup-prepare.sh`      | `/usr/local/lib/emotiona/backup-prepare`     | Gives the database files group read and write before each start.     |
-| `restore-backup.sh`      | `/usr/local/lib/emotiona/restore-backup`     | Restores into a root-only copy, then swaps it in under guard.        |
+| `restore-backup.sh`      | `/usr/local/lib/emotiona/restore-backup`     | Restores into a root-only copy, swaps it in under guard, or drills restores. |
 | `test-install-backup.sh` | not installed                                | Tests the installer with stubs and no network.                       |
 | `test-restore-backup.sh` | not installed                                | Tests the restore script with stubs.                                 |
 
@@ -189,6 +189,28 @@ A healthy log shows `replicating to` once, then `compaction complete` lines afte
    The replaced database stays in `/var/lib/emotiona-restore/<stamp>/replaced` until you delete it.
 
 Delete old directories under `/var/lib/emotiona-restore` when you no longer need them, because they hold password hashes.
+
+## Drill restores without touching live data
+
+Run a non-destructive restore drill as root during a brief maintenance window:
+
+```sh
+sudo /usr/local/lib/emotiona/restore-backup drill
+sudo /usr/local/lib/emotiona/restore-backup drill --flush-seconds 30
+```
+
+**Expected downtime:** `drill` stops `emotiona.service` for the flush wait (default 25 s), Litestream's shutdown sync (up to `TimeoutStopSec=45`), and the R2 download (bounded at 120 s by default). Active requests are drained/interrupted, and any CI deploy that runs while the drill holds `/run/lock/emotiona-activate.lock` exits 75.
+
+`drill` verifies that the latest R2 backup matches the live database row for row without the drill itself modifying any live file (restarting Litestream runs `backup-prepare` as normal):
+
+1. Checks root, `python3`, `/var/lib/emotiona-restore` (0700, root), that the data directory and `accounts.sqlite3` (plus any `-wal`/`-shm`) are not symlinks and are regular files, takes the deploy lock (`/run/lock/emotiona-activate.lock`, exiting 75 if held), requires `litestream.service` to be active, clears any inactive/failed leftover `emotiona-restore-drill.service` unit, and sweeps any stale `drill-*` directories left by a prior `SIGKILL` or power loss.
+2. Stops `emotiona.service` first so writes stop, then waits `--flush-seconds` (default 25 s, covering `monitor-interval` 10 s + `sync-interval` 10 s plus margin) while `litestream.service` is still running so Litestream flushes final WAL frames.
+3. Stops `litestream.path` and `litestream.service` (triggering Litestream's shutdown sync) and verifies no process holds the database, `-wal`, or `-shm` open.
+4. Copies the stopped live database (and `-wal` if present; SQLite rebuilds `-shm` inside the private copy) into `/var/lib/emotiona-restore/drill-<stamp>.<rand>/live/` via `dd iflag=nofollow,nonblock`, checks metadata unchanged and re-checks holders, without opening the live files in SQLite.
+5. Restores the latest backup from R2 via a named, bounded transient unit (`systemd-run --unit=emotiona-restore-drill.service`, root, `UMask=0077`, `EnvironmentFile=/etc/emotiona/litestream.env`, `RuntimeMaxSec=120`) into `.../restored/accounts.sqlite3`, and confirms the transient unit has stopped before cleanup.
+6. Immediately restarts all previously active units in normal start order (`litestream.service`, `litestream.path`, `emotiona.service`), minimizing downtime; any failure, timeout, or signal (`SIGINT`, `SIGTERM`, `SIGHUP`) stops the transient restore unit, restarts the previously active units, and cleans up.
+7. Runs `PRAGMA integrity_check` and compares a canonical SHA-256 of `PRAGMA user_version`, `PRAGMA application_id`, all non-`sqlite_` schema objects, and every row of every non-`sqlite_` table (preserving exact SQLite storage types and raw bytes for `TEXT`, including un-checkpointed WAL rows from the copied live DB). On mismatch, it prints only table names, row counts, and hashes (never row data or password hashes) and exits 1.
+8. Removes its temporary drill directory on exit (after confirming the transient restore unit is stopped), and any leftover `drill-*` directories from a hard crash are swept on the next drill.
 
 ## Rebuild on a fresh server
 

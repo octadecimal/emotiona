@@ -50,12 +50,28 @@ cat >"$TMP/bin/systemctl" <<'STUB'
 verb=$1
 unit=${!#}
 echo "$verb $unit" >>"$STUB_STATE/calls"
+kill_unit_pid() {
+  local pf="$STUB_STATE/unit-pids/$1" pid
+  if [ -f "$pf" ]; then
+    pid=$(cat "$pf")
+    kill -KILL "$pid" 2>/dev/null || true
+    for _ in $(seq 1 50); do
+      kill -0 "$pid" 2>/dev/null || break
+      /usr/bin/sleep 0.05
+    done
+    rm -f "$pf"
+  fi
+}
 case "$verb" in
   is-active)
     # A file in report/ makes the unit print its content (and fail), whatever it is doing.
     if [ -e "$STUB_STATE/report/$unit" ]; then
       cat "$STUB_STATE/report/$unit"
       exit 3
+    fi
+    if [ -f "$STUB_STATE/unit-pids/$unit" ] && kill -0 "$(cat "$STUB_STATE/unit-pids/$unit")" 2>/dev/null; then
+      [ "$2" = --quiet ] || echo active
+      exit 0
     fi
     if [ -e "$STUB_STATE/units/$unit" ]; then
       [ "$2" = --quiet ] || echo active
@@ -64,14 +80,22 @@ case "$verb" in
     [ "$2" = --quiet ] || echo inactive
     exit 3
     ;;
+  reset-failed)
+    rm -f "$STUB_STATE/report/$unit"
+    ;;
   stop)
     if [ "${STUB_FAIL_STOP:-}" = "$unit" ]; then exit 1; fi
     if [ "${STUB_STILL_ACTIVE:-}" = "$unit" ]; then exit 0; fi
     rm -f "$STUB_STATE/units/$unit"
+    kill_unit_pid "$unit"
     # STUB_STOP_REPORT=<unit>=<text>: after stopping, is-active reports <text>.
     if [ "${STUB_STOP_REPORT%%=*}" = "$unit" ]; then echo "${STUB_STOP_REPORT#*=}" >"$STUB_STATE/report/$unit"; fi
     # STUB_STOP_HOOK: a program run with the unit name after each stop.
     if [ -n "${STUB_STOP_HOOK:-}" ]; then "$STUB_STOP_HOOK" "$unit" || true; fi
+    ;;
+  kill)
+    kill_unit_pid "$unit"
+    rm -f "$STUB_STATE/units/$unit"
     ;;
   start)
     if [ "${STUB_FAIL_START:-}" = "$unit" ]; then exit 1; fi
@@ -82,12 +106,19 @@ case "$verb" in
 esac
 STUB
 
-# Runs the trailing command directly; records the -p properties.
+# Runs the trailing command directly (or detached as a simulated transient unit
+# when STUB_DETACH_RESTORE=1); records the -p properties.
 cat >"$TMP/bin/systemd-run" <<'STUB'
 #!/usr/bin/env bash
+unit=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --quiet | --pipe | --wait | --collect) shift ;;
+    --unit=*)
+      unit=${1#--unit=}
+      echo "unit=$unit" >>"$STUB_STATE/systemd-run"
+      shift
+      ;;
     -p)
       echo "$2" >>"$STUB_STATE/systemd-run"
       shift 2
@@ -95,6 +126,16 @@ while [ "$#" -gt 0 ]; do
     *) break ;;
   esac
 done
+if [ -n "${STUB_DETACH_RESTORE:-}" ] && [ -n "$unit" ]; then
+  mkdir -p "$STUB_STATE/unit-pids"
+  setsid "$@" </dev/null &
+  pid=$!
+  echo "$pid" >"$STUB_STATE/unit-pids/$unit"
+  wait "$pid"
+  rc=$?
+  rm -f "$STUB_STATE/unit-pids/$unit"
+  exit "$rc"
+fi
 exec "$@"
 STUB
 
@@ -102,6 +143,43 @@ STUB
 cat >"$TMP/bin/litestream" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$STUB_STATE/litestream"
+if [ -n "${STUB_LITESTREAM_LOG_CALL:-}" ]; then
+  echo "litestream $1" >>"$STUB_STATE/calls"
+fi
+if [ -n "${STUB_LITESTREAM_SIGNAL:-}" ]; then
+  if [ -n "${STUB_DETACH_RESTORE:-}" ]; then
+    for _ in $(seq 1 50); do
+      [ -f "$STUB_STATE/unit-pids/emotiona-restore-drill.service" ] && break
+      /usr/bin/sleep 0.02
+    done
+  fi
+  # Find the restore-backup.sh parent PID if recorded, else PPID.
+  target=${STUB_SIGNAL_TARGET:-$PPID}
+  if [ -f "$STUB_STATE/drill-pid" ]; then target=$(cat "$STUB_STATE/drill-pid"); fi
+  kill "-$STUB_LITESTREAM_SIGNAL" "$target" 2>/dev/null || true
+  if [ -n "${STUB_LITESTREAM_LATE_WRITE:-}" ]; then
+    # Simulates a detached Litestream that keeps running after client dies and
+    # tries to recreate the output directory and write the DB if not stopped.
+    /usr/bin/sleep 0.5
+    out=""
+    prev=""
+    for arg in "$@"; do
+      if [ "$prev" = -o ]; then out=$arg; fi
+      prev=$arg
+    done
+    mkdir -p "$(dirname "$out")"
+    cp "$STUB_FIXTURE" "$out"
+    exit 0
+  fi
+  exec /usr/bin/sleep 30
+fi
+if [ -n "${STUB_LITESTREAM_HANG:-}" ]; then
+  exec /usr/bin/sleep 30
+fi
+if [ -n "${STUB_LITESTREAM_FAIL:-}" ]; then
+  echo "litestream: injected failure" >&2
+  exit 1
+fi
 [ "$1" = restore ] || exit 2
 out=""
 while [ "$#" -gt 0 ]; do
@@ -117,6 +195,22 @@ if [ -e "$out" ]; then
   exit 1
 fi
 cp "$STUB_FIXTURE" "$out"
+STUB
+
+# Stub sleep for drill flush-wait ordering and signal-interruption tests.
+real_sleep=$(command -v sleep)
+cat >"$TMP/bin/sleep" <<STUB
+#!/usr/bin/env bash
+if [ -n "\${STUB_LOG_SLEEP:-}" ]; then
+  echo "sleep \$*" >>"\$STUB_STATE/calls"
+fi
+if [ -n "\${STUB_SLEEP_SIGNAL:-}" ]; then
+  kill "-\$STUB_SLEEP_SIGNAL" "\$PPID"
+fi
+if [ -n "\${STUB_FAST_SLEEP:-}" ]; then
+  exec "$real_sleep" 0.05
+fi
+exec "$real_sleep" "\$@"
 STUB
 
 cat >"$TMP/bin/chown" <<'STUB'
@@ -258,10 +352,14 @@ setup() {
   LITESTREAM_ENV=$CASE/etc/litestream.env
   LITESTREAM_BIN=$TMP/bin/litestream
   EMOTIONA_USER=app-fixture
-  export EMOTIONA_USER STUB_STATE STUB_FIXTURE EMOTIONA_DATA_DIR EMOTIONA_BACKUP_STATE EMOTIONA_RESTORE_ROOT \
+  EMOTIONA_DRILL_FLUSH_SECONDS=0
+  EMOTIONA_DRILL_RESTORE_TIMEOUT=30
+  export EMOTIONA_USER EMOTIONA_DRILL_FLUSH_SECONDS EMOTIONA_DRILL_RESTORE_TIMEOUT STUB_STATE STUB_FIXTURE EMOTIONA_DATA_DIR EMOTIONA_BACKUP_STATE EMOTIONA_RESTORE_ROOT \
     EMOTIONA_LOCK_FILE EMOTIONA_PROC_ROOT LITESTREAM_CONFIG LITESTREAM_ENV LITESTREAM_BIN
   unset STUB_FAIL_STOP STUB_STILL_ACTIVE STUB_FAIL_START STUB_FAIL_MV_T STUB_UID \
-    STUB_STOP_REPORT STUB_STOP_HOOK STUB_FAIL_MV_BACK STUB_SIGNAL_AT STUB_SIGNAL STUB_STAT_FAIL STUB_STAT_VANISH STUB_STAT_DEV STUB_FAIL_SHA
+    STUB_STOP_REPORT STUB_STOP_HOOK STUB_FAIL_MV_BACK STUB_SIGNAL_AT STUB_SIGNAL STUB_STAT_FAIL STUB_STAT_VANISH STUB_STAT_DEV STUB_FAIL_SHA \
+    STUB_LOG_SLEEP STUB_FAST_SLEEP STUB_SLEEP_SIGNAL STUB_LITESTREAM_LOG_CALL STUB_LITESTREAM_FAIL STUB_LITESTREAM_SIGNAL \
+    STUB_DETACH_RESTORE STUB_LITESTREAM_LATE_WRITE STUB_LITESTREAM_HANG
   : >"$STUB_STATE/calls"
   touch "$STUB_STATE/units/litestream.service" "$STUB_STATE/units/litestream.path" \
     "$STUB_STATE/units/emotiona.service"
@@ -1251,6 +1349,503 @@ case_apply_signal_with_closed_pipe() {
   check "installed: journal says it finished" grep -qx finished-after-interruption "$(journal_file)"
 }
 
+# ---- drill cases --------------------------------------------------------------
+
+# make_wal_db <dir> <include_extra_in_snapshot_path>: creates a WAL-mode database
+# with two tables (including NULL, int, float, text, blob) where an extra row is
+# committed ONLY in accounts.sqlite3-wal (not checkpointed into accounts.sqlite3).
+# Writes full snapshot (including WAL row) to $2 and pre-WAL snapshot to $3.
+make_wal_db() {
+  python3 -I - "$1" "$2" "$3" <<'PY'
+import shutil
+import sqlite3
+import sys
+
+data_dir, full_out, stale_out = sys.argv[1:4]
+db_path = data_dir + "/accounts.sqlite3"
+
+con = sqlite3.connect(db_path)
+con.execute("PRAGMA journal_mode=WAL;")
+con.execute("PRAGMA wal_autocheckpoint=0;")
+con.execute("PRAGMA user_version=2;")
+con.execute(
+    "CREATE TABLE accounts (id INTEGER PRIMARY KEY, username TEXT NOT NULL,"
+    " password_hash TEXT NOT NULL, role TEXT NOT NULL, disabled INTEGER NOT NULL,"
+    " created_at TEXT NOT NULL)"
+)
+con.execute(
+    "CREATE TABLE sessions (token_hash BLOB PRIMARY KEY, account_id INTEGER NOT NULL,"
+    " note TEXT, score REAL)"
+)
+con.execute(
+    "INSERT INTO accounts VALUES (1, 'alice', '$argon2id$SECRETHASHWAL1', 'root', 0, '2026-01-01T00:00:00Z')"
+)
+con.execute(
+    "INSERT INTO sessions VALUES (?, 1, NULL, 1.5)",
+    (b"\x00\x01\x02\xff",),
+)
+con.commit()
+con.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+con.close()
+
+# Pre-WAL snapshot (missing the upcoming WAL-only row).
+shutil.copy2(db_path, stale_out)
+
+# Add a second row without checkpointing so it lives only in -wal.
+con = sqlite3.connect(db_path)
+con.execute("PRAGMA wal_autocheckpoint=0;")
+con.execute(
+    "INSERT INTO accounts VALUES (2, 'bob-wal', '$argon2id$SECRETHASHWAL2', 'member', 0, '2026-01-02T00:00:00Z')"
+)
+con.commit()
+
+# Build the full restored snapshot using SQLite backup API (includes WAL rows).
+dst = sqlite3.connect(full_out)
+con.backup(dst)
+dst.close()
+
+# Keep the WAL file on disk by exiting cleanly? Closing the last connection
+# checkpoints WAL automatically, so copy the uncheckpointed db+wal+shm while open!
+shutil.copy2(db_path, data_dir + "/.snap.db")
+shutil.copy2(db_path + "-wal", data_dir + "/.snap.wal")
+shutil.copy2(db_path + "-shm", data_dir + "/.snap.shm")
+con.close()
+
+# Restore the uncheckpointed db + wal + shm into data_dir.
+shutil.move(data_dir + "/.snap.db", db_path)
+shutil.move(data_dir + "/.snap.wal", db_path + "-wal")
+shutil.move(data_dir + "/.snap.shm", db_path + "-shm")
+PY
+}
+
+case_drill_happy_path() {
+  setup drill-ok
+  make_db "$EMOTIONA_DATA_DIR/accounts.sqlite3" new
+  cp -a "$EMOTIONA_DATA_DIR" "$CASE/data-before"
+  local before_stat
+  before_stat=$(stat -c '%i:%s:%Y' "$EMOTIONA_DATA_DIR/accounts.sqlite3")
+
+  export STUB_LOG_SLEEP=1 STUB_FAST_SLEEP=1 STUB_LITESTREAM_LOG_CALL=1
+  run_restore drill --flush-seconds 2
+  unset STUB_LOG_SLEEP STUB_FAST_SLEEP STUB_LITESTREAM_LOG_CALL
+
+  check "exit 0 (got $RC: $ERR)" eq "$RC" 0
+  local live_sha rest_sha
+  live_sha=$(sed -n 's/^live-sha256: //p' <<<"$OUT")
+  rest_sha=$(sed -n 's/^restored-sha256: //p' <<<"$OUT")
+  check "live-sha256 is 64 hex" grep -Eq '^[0-9a-f]{64}$' <<<"$live_sha"
+  check "restored-sha256 matches live-sha256" eq "$rest_sha" "$live_sha"
+  check "tables count printed" grep -qx 'tables: 1' <<<"$OUT"
+  check "rows count printed" grep -qx 'rows: 2' <<<"$OUT"
+  check "ends with drill: ok" eq "$(tail -n1 <<<"$OUT")" "drill: ok"
+  check "no password hashes printed" test -z "$(grep -i 'SECRETHASH\|argon' <<<"$OUT$ERR")"
+  check "exact stop-flush-stop-restore-start order" eq "$(calls)" \
+    "is-active litestream.service;is-active litestream.path;is-active emotiona.service;\
+is-active emotiona-restore-drill.service;reset-failed emotiona-restore-drill.service;\
+stop emotiona.service;is-active emotiona.service;sleep 2;\
+stop litestream.path;stop litestream.service;\
+is-active emotiona.service;is-active litestream.path;is-active litestream.service;\
+litestream restore;is-active emotiona-restore-drill.service;\
+start litestream.service;start litestream.path;start emotiona.service;\
+is-active litestream.service;is-active litestream.path;is-active emotiona.service;"
+  check "systemd-run passed unit, UMask, EnvironmentFile, and RuntimeMaxSec" eq "$(tr '\n' ' ' <"$STUB_STATE/systemd-run")" \
+    "unit=emotiona-restore-drill.service UMask=0077 EnvironmentFile=$LITESTREAM_ENV RuntimeMaxSec=30 "
+  check "all units active after drill" all_units_active
+  check "live data directory completely untouched" diff -r --no-dereference "$CASE/data-before" "$EMOTIONA_DATA_DIR"
+  check "live db inode, size, mtime unchanged" eq "$(stat -c '%i:%s:%Y' "$EMOTIONA_DATA_DIR/accounts.sqlite3")" "$before_stat"
+  check "drill directory cleaned up" test -z "$(ls -A "$EMOTIONA_RESTORE_ROOT")"
+  check "lock released" flock -n "$EMOTIONA_LOCK_FILE" true
+}
+
+case_drill_type_fidelity_and_edge_cases() {
+  setup drill-types
+  # Build a database covering: NULL vs '', int vs real, TEXT vs BLOB, invalid
+  # UTF-8 in TEXT (never leaked in error!), embedded NUL, -0.0 vs 0.0, duplicate
+  # rows, WITHOUT ROWID, quoted table name, and a table named sqliteXt (must NOT
+  # be skipped by the sqlite_ filter).
+  python3 -I - "$EMOTIONA_DATA_DIR/accounts.sqlite3" "$CASE/same.sqlite3" "$CASE/diff-type.sqlite3" "$CASE/diff-sqlitex.sqlite3" <<'PY'
+import sqlite3
+import sys
+
+live_p, same_p, diff_type_p, diff_sx_p = sys.argv[1:5]
+
+
+def populate(path, variant="base"):
+    con = sqlite3.connect(path)
+    con.execute("PRAGMA application_id=12345;")
+    con.execute(
+        "CREATE TABLE accounts (id INTEGER PRIMARY KEY, username TEXT NOT NULL,"
+        " password_hash TEXT NOT NULL, role TEXT NOT NULL, disabled INTEGER NOT NULL,"
+        " created_at TEXT NOT NULL)"
+    )
+    con.execute(
+        "INSERT INTO accounts VALUES (1, 'root', '$argon2id$SECRETHASH', 'root', 0, '2026-01-01T00:00:00Z')"
+    )
+    con.execute('CREATE TABLE "odd""name" (k TEXT, v BLOB, n INTEGER, f REAL)')
+    con.execute('INSERT INTO "odd""name" VALUES (?, ?, ?, ?)', (None, b"", 1, -0.0))
+    con.execute('INSERT INTO "odd""name" VALUES (?, ?, ?, ?)', ("", b"abc\x00def", 1, 0.0))
+    # Duplicate rows in a keyless table.
+    con.execute("CREATE TABLE dupes (x)")
+    con.execute("INSERT INTO dupes VALUES (1)")
+    con.execute("INSERT INTO dupes VALUES (1)")
+    con.execute("INSERT INTO dupes VALUES (1.0)")
+    # WITHOUT ROWID table.
+    con.execute("CREATE TABLE kv (k TEXT PRIMARY KEY, v TEXT) WITHOUT ROWID")
+    con.execute("INSERT INTO kv VALUES ('a', '1')")
+    con.execute("INSERT INTO kv VALUES ('b', '2')")
+    # Table starting with sqliteX (underscore must NOT act as wildcard).
+    con.execute("CREATE TABLE sqliteXt (v TEXT)")
+    con.execute("INSERT INTO sqliteXt VALUES (?)", ("changed" if variant == "sqlitex" else "same",))
+    # Table with invalid UTF-8 stored as TEXT vs BLOB.
+    con.execute("CREATE TABLE raw_text (id INTEGER PRIMARY KEY, v)")
+    if variant == "blob":
+        # Same raw bytes stored as BLOB instead of TEXT: must differ!
+        con.execute("INSERT INTO raw_text VALUES (1, ?)", (b"$arg\xffSECRETHASH_RAW",))
+    else:
+        con.execute("INSERT INTO raw_text VALUES (1, CAST(? AS TEXT))", (b"$arg\xffSECRETHASH_RAW",))
+    con.commit()
+    con.close()
+
+
+populate(live_p, "base")
+populate(same_p, "base")
+populate(diff_type_p, "blob")
+populate(diff_sx_p, "sqlitex")
+PY
+
+  STUB_FIXTURE=$CASE/same.sqlite3
+  run_restore drill
+  check "identical complex DB with invalid UTF-8 TEXT exits 0 (got $RC: $ERR)" eq "$RC" 0
+  check "no secret printed on complex match" test -z "$(grep -i 'SECRETHASH' <<<"$OUT$ERR")"
+
+  STUB_FIXTURE=$CASE/diff-type.sqlite3
+  run_restore drill
+  check "TEXT vs BLOB with identical invalid UTF-8 bytes fails (got $RC: $ERR)" eq "$RC" 1
+  check "TEXT vs BLOB names raw_text table" grep -q "table raw_text:" <<<"$ERR"
+  check "invalid UTF-8 TEXT never leaks secret" test -z "$(grep -i 'SECRETHASH' <<<"$OUT$ERR")"
+
+  STUB_FIXTURE=$CASE/diff-sqlitex.sqlite3
+  run_restore drill
+  check "sqliteXt table difference is caught (got $RC: $ERR)" eq "$RC" 1
+  check "sqliteXt table named in diff" grep -q "table sqliteXt:" <<<"$ERR"
+}
+
+case_drill_wal_uncheckpointed_rows() {
+  setup drill-wal
+  make_wal_db "$EMOTIONA_DATA_DIR" "$CASE/full.sqlite3" "$CASE/stale.sqlite3"
+  cp -a "$EMOTIONA_DATA_DIR" "$CASE/data-before"
+  check "wal file exists and is non-empty" test -s "$EMOTIONA_DATA_DIR/accounts.sqlite3-wal"
+
+  # Restored backup includes the WAL-only row -> drill matches.
+  STUB_FIXTURE=$CASE/full.sqlite3
+  run_restore drill
+  check "wal match exits 0 (got $RC: $ERR)" eq "$RC" 0
+  check "wal match reports 2 tables" grep -qx 'tables: 2' <<<"$OUT"
+  check "wal match reports 3 rows (including WAL row)" grep -qx 'rows: 3' <<<"$OUT"
+  check "wal match ends with drill: ok" eq "$(tail -n1 <<<"$OUT")" "drill: ok"
+  check "wal match leaves live db, -wal and -shm untouched" diff -r --no-dereference "$CASE/data-before" "$EMOTIONA_DATA_DIR"
+  check "wal match cleans up drill dir" test -z "$(ls -A "$EMOTIONA_RESTORE_ROOT")"
+  check "wal match never prints hashes" test -z "$(grep -i 'SECRETHASH\|argon' <<<"$OUT$ERR")"
+
+  # Restored backup misses the WAL-only row -> drill fails with mismatch.
+  STUB_FIXTURE=$CASE/stale.sqlite3
+  run_restore drill
+  check "wal mismatch exits 1 (got $RC: $ERR)" eq "$RC" 1
+  check "wal mismatch reports mismatch" grep -q "drill mismatch" <<<"$ERR"
+  check "wal mismatch names accounts table and row counts" grep -q "table accounts: live=2 rows.*, restored=1 rows" <<<"$ERR"
+  check "wal mismatch never prints hashes" test -z "$(grep -i 'SECRETHASH\|argon' <<<"$OUT$ERR")"
+  check "wal mismatch restarts all units" all_units_active
+  check "wal mismatch leaves live files untouched" diff -r --no-dereference "$CASE/data-before" "$EMOTIONA_DATA_DIR"
+  check "wal mismatch cleans up drill dir" test -z "$(ls -A "$EMOTIONA_RESTORE_ROOT")"
+}
+
+case_drill_mismatch_and_schema_drift() {
+  setup drill-diff
+  make_db "$EMOTIONA_DATA_DIR/accounts.sqlite3" old
+  cp -a "$EMOTIONA_DATA_DIR" "$CASE/data-before"
+  # FIXTURE has tag "new" (same row count 2, different row values & password hashes).
+  run_restore drill
+  check "value mismatch exits 1 (got $RC: $ERR)" eq "$RC" 1
+  check "value mismatch says drill mismatch" grep -q "drill mismatch" <<<"$ERR"
+  check "value mismatch names accounts table" grep -q "table accounts: live=2 rows.*, restored=2 rows" <<<"$ERR"
+  check "value mismatch never prints hashes" test -z "$(grep -i 'SECRETHASH\|argon' <<<"$OUT$ERR")"
+  # shellcheck disable=SC2016
+  check "value mismatch prints no drill: ok" bash -c '! grep -q "^drill: ok$" <<<"$1"' _ "$OUT"
+  check "value mismatch restarts all units" all_units_active
+  check "value mismatch leaves live files untouched" diff -r --no-dereference "$CASE/data-before" "$EMOTIONA_DATA_DIR"
+  check "value mismatch cleans up drill dir" test -z "$(ls -A "$EMOTIONA_RESTORE_ROOT")"
+
+  # Schema / user_version drift is caught even when rows match.
+  cp "$EMOTIONA_DATA_DIR/accounts.sqlite3" "$CASE/ver.sqlite3"
+  python3 -I -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute("PRAGMA user_version=9;"); c.commit(); c.close()' "$CASE/ver.sqlite3"
+  STUB_FIXTURE=$CASE/ver.sqlite3
+  run_restore drill
+  check "user_version drift exits 1 (got $RC: $ERR)" eq "$RC" 1
+  check "user_version drift reports schema differs" grep -q "schema differs" <<<"$ERR"
+
+  # Corrupt restored backup fails cleanly and restarts units.
+  STUB_FIXTURE=$TMP/corrupt.sqlite3
+  run_restore drill
+  check "corrupt restored exits 1 (got $RC: $ERR)" eq "$RC" 1
+  check "corrupt restored mentions integrity" grep -qi "integrity" <<<"$ERR"
+  check "corrupt restored restarts all units" all_units_active
+  check "corrupt restored cleans up drill dir" test -z "$(ls -A "$EMOTIONA_RESTORE_ROOT")"
+
+  # Missing accounts table in restored backup fails cleanly.
+  STUB_FIXTURE=$TMP/noaccounts.sqlite3
+  run_restore drill
+  check "missing accounts table exits 1 (got $RC: $ERR)" eq "$RC" 1
+  check "missing accounts table says so" grep -q "no accounts table" <<<"$ERR"
+  check "missing accounts table restarts all units" all_units_active
+}
+
+case_drill_bad_arguments_and_preflight() {
+  setup drill-args
+  local args
+  local -a bad
+  for args in "--flush-seconds" "--flush-seconds -1" "--flush-seconds 01" "--flush-seconds abc" \
+    "--flush-seconds 10000" "--other" "--flush-seconds 1 --flush-seconds 2" "extra"; do
+    read -r -a bad <<<"$args"
+    run_restore drill "${bad[@]}"
+    check "drill $args exits 64 (got $RC)" eq "$RC" 64
+  done
+  EMOTIONA_DRILL_FLUSH_SECONDS=bad run_restore drill
+  check "bad EMOTIONA_DRILL_FLUSH_SECONDS exits 64 (got $RC)" eq "$RC" 64
+  check "no services touched on bad args" eq "$(calls)" ""
+
+  # Non-root refused.
+  make_db "$EMOTIONA_DATA_DIR/accounts.sqlite3" new
+  STUB_UID=1000 run_restore drill
+  check "non-root drill exits 1 (got $RC)" eq "$RC" 1
+  check "non-root touches no services" eq "$(calls)" ""
+
+  # Missing live database refused before stopping anything.
+  rm -f "$EMOTIONA_DATA_DIR/accounts.sqlite3"
+  run_restore drill
+  check "missing live db exits 1 (got $RC)" eq "$RC" 1
+  check "missing live db says not found" grep -q "live database not found" <<<"$ERR"
+  check "missing live db touches no services" eq "$(calls)" ""
+
+  # Symlinked live db or sidecar refused before stopping anything.
+  ln -s "$FIXTURE" "$EMOTIONA_DATA_DIR/accounts.sqlite3"
+  run_restore drill
+  check "symlink live db exits 1 (got $RC)" eq "$RC" 1
+  check "symlink live db mentions symlink" grep -q "symlink" <<<"$ERR"
+  check "symlink live db touches no services" eq "$(calls)" ""
+  rm -f "$EMOTIONA_DATA_DIR/accounts.sqlite3"
+
+  make_db "$EMOTIONA_DATA_DIR/accounts.sqlite3" new
+  ln -s "$FIXTURE" "$EMOTIONA_DATA_DIR/accounts.sqlite3-wal"
+  run_restore drill
+  check "symlink -wal exits 1 (got $RC)" eq "$RC" 1
+  check "symlink -wal touches no services" eq "$(calls)" ""
+  rm -f "$EMOTIONA_DATA_DIR/accounts.sqlite3-wal"
+
+  # Lock contention exits 75 before stopping anything.
+  flock -o "$EMOTIONA_LOCK_FILE" sleep 30 &
+  echo $! >"$CASE/lock-holder.pid"
+  for _ in $(seq 1 50); do
+    flock -n "$EMOTIONA_LOCK_FILE" true 2>/dev/null || break
+    sleep 0.1
+  done
+  run_restore drill
+  check "lock held exits 75 (got $RC)" eq "$RC" 75
+  check "lock held touches no services" eq "$(calls)" ""
+  stop_holders
+
+  # Fresh setup for remaining preflight checks (no lock-holder residue).
+  setup drill-preflight-more
+  make_db "$EMOTIONA_DATA_DIR/accounts.sqlite3" new
+
+  # Symlinked data directory refused.
+  local real_data=$CASE/real-data
+  mv "$EMOTIONA_DATA_DIR" "$real_data"
+  ln -s "$real_data" "$EMOTIONA_DATA_DIR"
+  run_restore drill
+  check "symlink data dir exits 1 (got $RC)" eq "$RC" 1
+  check "symlink data dir touches no services" eq "$(calls)" ""
+  rm -f "$EMOTIONA_DATA_DIR"
+  mv "$real_data" "$EMOTIONA_DATA_DIR"
+
+  # FIFO in place of live database refused before stopping anything.
+  rm -f "$EMOTIONA_DATA_DIR/accounts.sqlite3"
+  mkfifo "$EMOTIONA_DATA_DIR/accounts.sqlite3"
+  run_restore drill
+  check "fifo live db exits 1 (got $RC)" eq "$RC" 1
+  check "fifo live db touches no services" eq "$(calls)" ""
+  rm -f "$EMOTIONA_DATA_DIR/accounts.sqlite3"
+  make_db "$EMOTIONA_DATA_DIR/accounts.sqlite3" new
+
+  # Inactive litestream.service refused before stopping the app.
+  rm -f "$STUB_STATE/units/litestream.service"
+  run_restore drill
+  check "inactive litestream exits 1 (got $RC: $ERR)" eq "$RC" 1
+  check "inactive litestream explains why" grep -q "litestream.service is not active" <<<"$ERR"
+  check "inactive litestream stops nothing" no_calls_matching '^stop'
+  touch "$STUB_STATE/units/litestream.service"
+
+  # Unknown unit state refused before stopping anything.
+  : >"$STUB_STATE/calls"
+  printf 'activating\n' >"$STUB_STATE/report/litestream.service"
+  run_restore drill
+  check "unknown unit state exits 1 (got $RC)" eq "$RC" 1
+  check "unknown unit state touches no stop" no_calls_matching '^stop'
+  rm -f "$STUB_STATE/report/litestream.service"
+
+  # Stale drill-* directory swept under lock while apply's stamped dir stays intact.
+  mkdir -m 0700 "$EMOTIONA_RESTORE_ROOT" "$EMOTIONA_RESTORE_ROOT/drill-20260101T000000Z.stale1" \
+    "$EMOTIONA_RESTORE_ROOT/20260101T000000Z"
+  printf 'leftover\n' >"$EMOTIONA_RESTORE_ROOT/drill-20260101T000000Z.stale1/accounts.sqlite3"
+  printf 'keep\n' >"$EMOTIONA_RESTORE_ROOT/20260101T000000Z/accounts.sqlite3"
+  run_restore drill
+  check "drill after stale sweep exits 0 (got $RC: $ERR)" eq "$RC" 0
+  check "stale drill dir removed" test ! -e "$EMOTIONA_RESTORE_ROOT/drill-20260101T000000Z.stale1"
+  check "apply stamped dir untouched" test -f "$EMOTIONA_RESTORE_ROOT/20260101T000000Z/accounts.sqlite3"
+}
+
+case_drill_failures_and_inactive_units() {
+  # Stop failure restarts previously stopped units.
+  setup drill-stop-fail
+  make_db "$EMOTIONA_DATA_DIR/accounts.sqlite3" new
+  export STUB_FAIL_STOP=litestream.service
+  run_restore drill
+  unset STUB_FAIL_STOP
+  check "stop fail exits 1 (got $RC: $ERR)" eq "$RC" 1
+  check "stop fail restarts all units" all_units_active
+  check "stop fail cleans up drill dir" test -z "$(ls -A "$EMOTIONA_RESTORE_ROOT")"
+
+  # Unit still active after stop aborts and restarts units.
+  setup drill-still-active
+  make_db "$EMOTIONA_DATA_DIR/accounts.sqlite3" new
+  export STUB_STILL_ACTIVE=emotiona.service
+  run_restore drill
+  unset STUB_STILL_ACTIVE
+  check "still active exits 1 (got $RC: $ERR)" eq "$RC" 1
+  check "still active restarts all units" all_units_active
+  check "still active cleans up drill dir" test -z "$(ls -A "$EMOTIONA_RESTORE_ROOT")"
+
+  # Open file holder aborts drill and restarts all units.
+  setup drill-holder
+  make_db "$EMOTIONA_DATA_DIR/accounts.sqlite3" new
+  mkdir -p "$EMOTIONA_PROC_ROOT/4242/fd"
+  ln -s "$EMOTIONA_DATA_DIR/accounts.sqlite3" "$EMOTIONA_PROC_ROOT/4242/fd/3"
+  run_restore drill
+  check "open holder exits 1 (got $RC: $ERR)" eq "$RC" 1
+  check "open holder names pid" grep -q 4242 <<<"$ERR"
+  check "open holder restarts all units" all_units_active
+  check "open holder cleans up drill dir" test -z "$(ls -A "$EMOTIONA_RESTORE_ROOT")"
+
+  # litestream restore failure still restarts all units.
+  setup drill-restore-fail
+  make_db "$EMOTIONA_DATA_DIR/accounts.sqlite3" new
+  export STUB_LITESTREAM_FAIL=1
+  run_restore drill
+  unset STUB_LITESTREAM_FAIL
+  check "litestream fail exits 1 (got $RC: $ERR)" eq "$RC" 1
+  check "litestream fail restarts all units" all_units_active
+  check "litestream fail cleans up drill dir" test -z "$(ls -A "$EMOTIONA_RESTORE_ROOT")"
+
+  # Hung litestream restore hits timeout, stops transient unit, restarts all units.
+  setup drill-restore-timeout
+  make_db "$EMOTIONA_DATA_DIR/accounts.sqlite3" new
+  export STUB_DETACH_RESTORE=1 STUB_LITESTREAM_HANG=1 EMOTIONA_DRILL_RESTORE_TIMEOUT=1
+  local started=$SECONDS elapsed
+  run_restore drill
+  elapsed=$((SECONDS - started))
+  unset STUB_DETACH_RESTORE STUB_LITESTREAM_HANG
+  check "hung restore exits 1 (got $RC: $ERR)" eq "$RC" 1
+  check "hung restore timed out promptly (${elapsed}s)" test "$elapsed" -lt 6
+  check "hung restore mentions timeout" grep -q "timed out" <<<"$ERR"
+  check "hung restore stopped transient unit" grep -qx "stop emotiona-restore-drill.service" "$STUB_STATE/calls"
+  check "hung restore restarts all units" all_units_active
+  check "hung restore cleans up drill dir" test -z "$(ls -A "$EMOTIONA_RESTORE_ROOT")"
+
+  # Restart failure fails the drill even when hashes match.
+  setup drill-start-fail
+  make_db "$EMOTIONA_DATA_DIR/accounts.sqlite3" new
+  export STUB_FAIL_START=emotiona.service
+  run_restore drill
+  unset STUB_FAIL_START
+  check "start fail exits 1 (got $RC: $ERR)" eq "$RC" 1
+  check "start fail explains restart error" grep -q "failed to restart" <<<"$ERR"
+  check "start fail cleans up drill dir" test -z "$(ls -A "$EMOTIONA_RESTORE_ROOT")"
+
+  # Inactive emotiona.service stays inactive (while litestream.service is active).
+  setup drill-emotiona-inactive
+  make_db "$EMOTIONA_DATA_DIR/accounts.sqlite3" new
+  rm -f "$STUB_STATE/units/emotiona.service"
+  run_restore drill
+  check "inactive emotiona drill exits 0 (got $RC: $ERR)" eq "$RC" 0
+  check "emotiona not started" no_calls_matching "start emotiona.service"
+  check "litestream units restarted" eq "$(starts)" "start litestream.service;start litestream.path;"
+  check "emotiona stays inactive" test ! -e "$STUB_STATE/units/emotiona.service"
+}
+
+case_drill_signal_recovery() {
+  local sig code
+  for sig in TERM INT HUP; do
+    case "$sig" in
+      TERM) code=143 ;;
+      INT) code=130 ;;
+      HUP) code=129 ;;
+    esac
+    setup "drill-sig-sleep-$sig"
+    make_db "$EMOTIONA_DATA_DIR/accounts.sqlite3" new
+    cp -a "$EMOTIONA_DATA_DIR" "$CASE/data-before"
+    export STUB_SLEEP_SIGNAL=$sig
+    local started=$SECONDS elapsed
+    run_restore drill --flush-seconds 30
+    elapsed=$((SECONDS - started))
+    unset STUB_SLEEP_SIGNAL
+    check "$sig during flush exits $code (got $RC: $ERR)" eq "$RC" "$code"
+    check "$sig during flush aborted promptly (${elapsed}s)" test "$elapsed" -lt 5
+    check "$sig during flush restarts all units" all_units_active
+    check "$sig during flush leaves live files untouched" diff -r --no-dereference "$CASE/data-before" "$EMOTIONA_DATA_DIR"
+    check "$sig during flush cleans up drill dir" test -z "$(ls -A "$EMOTIONA_RESTORE_ROOT")"
+  done
+
+  # Detached restore unit interrupted by SIGTERM: aborts promptly, stops the
+  # detached transient unit BEFORE remove_run so it cannot recreate files later!
+  setup drill-sig-restore-detached
+  make_db "$EMOTIONA_DATA_DIR/accounts.sqlite3" new
+  cp -a "$EMOTIONA_DATA_DIR" "$CASE/data-before"
+  export STUB_DETACH_RESTORE=1 STUB_LITESTREAM_SIGNAL=TERM STUB_LITESTREAM_LATE_WRITE=1
+  local started=$SECONDS elapsed
+  # shellcheck disable=SC2016
+  bash -c 'echo $$ >"$STUB_STATE/drill-pid"; exec bash "$1" drill' _ "$RESTORE" >"$CASE/out" 2>"$CASE/stderr"
+  RC=$?
+  elapsed=$((SECONDS - started))
+  ERR=$(cat "$CASE/stderr")
+  unset STUB_DETACH_RESTORE STUB_LITESTREAM_SIGNAL STUB_LITESTREAM_LATE_WRITE
+  # Wait past the detached unit's 0.5s late-write delay to verify it was truly killed.
+  /usr/bin/sleep 0.8
+  check "signal during detached restore exits 143 (got $RC: $ERR)" eq "$RC" 143
+  check "signal during detached restore aborted promptly (${elapsed}s)" test "$elapsed" -lt 5
+  check "detached transient unit was stopped" grep -qx "stop emotiona-restore-drill.service" "$STUB_STATE/calls"
+  check "signal during restore restarts all units in order" eq "$(starts)" "$START_ALL"
+  check "signal during restore leaves all units active" all_units_active
+  check "signal during restore leaves live files untouched" diff -r --no-dereference "$CASE/data-before" "$EMOTIONA_DATA_DIR"
+  check "detached unit did not recreate files under restore root" test -z "$(ls -A "$EMOTIONA_RESTORE_ROOT")"
+
+  # Closed stdout/stderr pipe during interrupted drill still restarts units and cleans up.
+  setup drill-sig-closed-pipe
+  make_db "$EMOTIONA_DATA_DIR/accounts.sqlite3" new
+  cp -a "$EMOTIONA_DATA_DIR" "$CASE/data-before"
+  export STUB_SLEEP_SIGNAL=HUP
+  python3 -I -c '
+import os, subprocess, sys
+r, w = os.pipe()
+os.close(r)
+sys.exit(subprocess.run(sys.argv[1:], stdout=w, stderr=w).returncode)
+' bash "$RESTORE" drill --flush-seconds 30
+  RC=$?
+  unset STUB_SLEEP_SIGNAL
+  check "closed pipe exits 129 (got $RC)" eq "$RC" 129
+  check "closed pipe restarts all units" all_units_active
+  check "closed pipe leaves live files untouched" diff -r --no-dereference "$CASE/data-before" "$EMOTIONA_DATA_DIR"
+  check "closed pipe cleans up drill dir" test -z "$(ls -A "$EMOTIONA_RESTORE_ROOT")"
+}
+
 CASES=(
   case_usage
   case_requires_root
@@ -1282,6 +1877,13 @@ CASES=(
   case_apply_signal_after_install
   case_apply_signal_undo_fails
   case_apply_signal_with_closed_pipe
+  case_drill_happy_path
+  case_drill_type_fidelity_and_edge_cases
+  case_drill_wal_uncheckpointed_rows
+  case_drill_mismatch_and_schema_drift
+  case_drill_bad_arguments_and_preflight
+  case_drill_failures_and_inactive_units
+  case_drill_signal_recovery
 )
 
 for name in "${CASES[@]}"; do
