@@ -1,7 +1,8 @@
 /*
- * Studio Interactive Playtest workspace and Live Math Cabinet.
+ * Studio Interactive Playtest workspace, Live Math Cabinet, Session Feel
+ * telemetry rail, and in-rail seeded-v1 Spin Inspector.
  * Visual tokens, spacing, typography, and breakpoints match
- * docs/plans/mockups/studio-playtest/2.html.
+ * docs/plans/mockups/studio-playtest/3.html.
  */
 
 .studio-playtest {
@@ -766,7 +767,7 @@
   height: 13px;
 }
 
-/* Right Column: Reserved Telemetry & Inspector Rail Slot */
+/* Right Column: Bankroll, Telemetry & Inspector Rail */
 .pt-rail {
   display: flex;
   flex-direction: column;
@@ -835,6 +836,11 @@
   color: var(--pt-muted);
 }
 
+.pt-bankroll-actions strong {
+  color: var(--pt-text);
+  font-weight: 700;
+}
+
 .studio-playtest .pt-bankroll-select {
   min-height: 22px;
   padding: 1px 5px;
@@ -846,26 +852,406 @@
   font-size: 10.5px;
 }
 
-.pt-rail-slot-placeholder {
+.pt-session-panel {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 12px;
+  gap: 8px;
+}
+
+/* Bankroll Curve */
+.pt-chart-box {
+  padding: 8px;
   border-radius: 8px;
   background: #0c121b;
-  border: 1px dashed var(--pt-border);
+  border: 1px solid var(--pt-border-soft);
+}
+
+.pt-chart-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 10.5px;
   color: var(--pt-muted);
-  font-size: 11.5px;
+  margin-bottom: 4px;
 }
 
-.pt-rail-slot-placeholder strong {
+.pt-chart-title b {
   color: var(--pt-secondary);
-  font-size: 12px;
+  font-weight: 650;
 }
 
-.pt-rail-slot-placeholder p {
+.pt-curve-svg {
+  width: 100%;
+  height: 92px;
+  display: block;
+  overflow: visible;
+}
+
+.pt-curve-dot {
+  cursor: pointer;
+}
+
+.pt-curve-dot:focus-visible {
+  outline: 1.5px solid #f1f5fc;
+  outline-offset: 2px;
+}
+
+/* 4-KPI Feel Deck */
+.pt-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.pt-kpi {
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: #0e1520;
+  border: 1px solid var(--pt-border-soft);
+}
+
+.pt-kpi small {
+  display: block;
+  font-size: 10px;
+  color: var(--pt-muted);
+}
+
+.pt-kpi strong {
+  font-size: 13px;
+  font-weight: 750;
+  color: var(--pt-text);
+}
+
+.pt-kpi .pt-kpi-sub {
+  display: block;
+  font-size: 10px;
+  color: var(--pt-dim);
+  margin-top: 1px;
+}
+
+/* Session vs Expected Convergence Bars */
+.pt-conv-box {
+  padding: 8px;
+  border-radius: 8px;
+  background: #0d131d;
+  border: 1px solid var(--pt-border-soft);
+}
+
+.pt-conv-legend {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 10px;
+  color: var(--pt-muted);
+}
+
+.pt-conv-legend i {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  margin-right: 3px;
+  vertical-align: -1px;
+}
+
+.pt-conv-unavail {
+  color: var(--pt-dim);
+}
+
+.pt-conv-bars {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.pt-conv-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.pt-conv-track {
+  width: 100%;
+  height: 44px;
+  border-radius: 4px;
+  background: #131c29;
+  border: 1px solid #1e2a3c;
+  position: relative;
+  overflow: hidden;
+}
+
+.pt-conv-fill {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  bottom: 0;
+  border-radius: 2px 2px 0 0;
+  background: linear-gradient(180deg, #68e5ca 0%, #2d8d86 100%);
+  transition: height 200ms ease;
+}
+
+.pt-conv-expected {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--pt-gold);
+  box-shadow: 0 0 6px rgba(255, 203, 130, 0.85);
+}
+
+.pt-conv-col span {
+  font-size: 9.5px;
+  color: var(--pt-muted);
+}
+
+.pt-conv-col b {
+  font-size: 9.5px;
+  color: var(--pt-secondary);
+  font-weight: 650;
+}
+
+/* Recent Spins Heat Ribbon */
+.pt-ribbon {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  padding-top: 2px;
+}
+
+.pt-ribbon-empty {
+  font-size: 10.5px;
+  color: var(--pt-dim);
+}
+
+.studio-playtest .pt-spin-pill {
+  min-width: 24px;
+  min-height: 0;
+  height: 20px;
+  padding: 0 4px;
+  border-radius: 4px;
+  border: 1px solid #243245;
+  background: #111926;
+  color: var(--pt-dim);
+  font: inherit;
+  font-size: 9.5px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.studio-playtest .pt-spin-pill:hover {
+  border-color: #3d526f;
+  color: var(--pt-text);
+}
+
+.studio-playtest .pt-spin-pill.hit {
+  background: #152b2e;
+  border-color: #2f6c68;
+  color: var(--pt-mint);
+}
+
+.studio-playtest .pt-spin-pill.big {
+  background: var(--pt-gold-soft);
+  border-color: #8c6a34;
+  color: var(--pt-gold);
+}
+
+.studio-playtest .pt-spin-pill.feat {
+  background: var(--pt-lavender-soft);
+  border-color: #6c57b8;
+  color: #dfd4ff;
+}
+
+.studio-playtest .pt-spin-pill[aria-current="true"] {
+  outline: 1.5px solid #f1f5fc;
+  outline-offset: 1px;
+}
+
+/* Spin Event Inspector view */
+.pt-inspector-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.pt-inspector-summary {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.pt-inspector-meta {
+  white-space: normal;
+  line-height: 1.35;
+}
+
+.pt-inspector-policy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 7px;
+  border-radius: 6px;
+  background: #0d141f;
+  border: 1px solid rgba(255, 203, 130, 0.3);
+  font-size: 10.5px;
+  color: var(--pt-secondary);
+}
+
+.pt-inspector-policy strong {
+  color: var(--pt-gold);
+}
+
+.pt-event-list {
+  list-style: none;
   margin: 0;
-  line-height: 1.45;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 250px;
+  overflow: auto;
+}
+
+.pt-event-list li {
+  margin: 0;
+}
+
+.studio-playtest .pt-event-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  min-height: 0;
+  padding: 5px 7px;
+  border-radius: 6px;
+  background: #0d141f;
+  border: 1px solid var(--pt-border-soft);
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  color: var(--pt-text);
+  cursor: pointer;
+}
+
+.studio-playtest .pt-event-item:hover {
+  background: #121c2b;
+  border-color: #354760;
+}
+
+.studio-playtest .pt-event-item.is-credit {
+  border-color: rgba(104, 229, 202, 0.35);
+}
+
+.studio-playtest .pt-event-item.is-feat {
+  border-color: rgba(171, 151, 248, 0.4);
+}
+
+.studio-playtest .pt-event-item[aria-current="step"] {
+  background: #141f30;
+  box-shadow: inset 0 0 0 1px rgba(104, 229, 202, 0.55);
+}
+
+.pt-event-body {
+  min-width: 0;
+}
+
+.pt-event-detail {
+  font-size: 10px;
+  color: var(--pt-muted);
+}
+
+.pt-event-delta {
+  font-weight: 700;
+  color: var(--pt-mint);
+  white-space: nowrap;
+}
+
+.pt-inspector-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: #0b111a;
+  border: 1px solid var(--pt-border-soft);
+  font-size: 10.5px;
+  color: var(--pt-muted);
+}
+
+.pt-inspector-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.pt-inspector-detail-head strong {
+  color: var(--pt-secondary);
+}
+
+.pt-inspector-step-btns {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pt-inspector-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pt-inspector-stats strong,
+.pt-inspector-stats code {
+  color: var(--pt-text);
+  font-family: var(--font-mono, ui-monospace, monospace);
+}
+
+.pt-inspector-vars,
+.pt-inspector-candidates {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pt-inspector-scope {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.pt-inspector-scope-label {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  text-transform: uppercase;
+  color: var(--pt-lavender);
+}
+
+.pt-inspector-var-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.pt-inspector-var-chip {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #131c29;
+  border: 1px solid #243347;
+  font-size: 10px;
+  color: var(--pt-secondary);
+}
+
+.pt-inspector-var-chip strong {
+  color: var(--pt-mint);
+}
+
+.studio-playtest .pt-inspector-back {
+  width: 100%;
+  text-align: center;
+  padding: 5px 8px;
 }
 
 /* Status Footer */
@@ -946,7 +1332,9 @@
 
   .studio-playtest .pt-auto-btn,
   .studio-playtest .pt-seg-btn,
-  .studio-playtest .pt-mini-icon-btn {
+  .studio-playtest .pt-mini-icon-btn,
+  .studio-playtest .pt-inspect-link,
+  .studio-playtest .pt-bankroll-select {
     min-height: 44px;
   }
 }
