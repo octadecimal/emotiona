@@ -200,15 +200,44 @@ jobs:
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
     needs: hygiene
     if: needs.hygiene.outputs.docs_only == 'false'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: Swatinem/rust-cache@23869a5bd66c73db3c0ac40331f3206eb23791dc # v2.9.1
+      - name: Restore compiled browser API binaries
+        id: bin-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            target/release/emotiona-api
+            target/release/examples/inspect
+          key: browser-api-v1-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'crates/**') }}
+      - if: steps.bin-cache.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@23869a5bd66c73db3c0ac40331f3206eb23791dc # v2.9.1
       - name: Build the browser API and package consumer
+        if: steps.bin-cache.outputs.cache-hit != 'true'
         run: cargo build --locked --release -p emotiona-api --bin emotiona-api -p emotiona-export --example inspect
+      - name: Verify compiled browser API binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          chmod +x target/release/emotiona-api target/release/examples/inspect
+          for bin in target/release/emotiona-api target/release/examples/inspect; do
+            if [[ -L "$bin" || ! -f "$bin" || ! -s "$bin" || ! -x "$bin" ]]; then
+              echo "Expected non-empty regular executable at $bin" >&2
+              exit 1
+            fi
+          done
+      - name: Save compiled browser API binaries
+        if: steps.bin-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            target/release/emotiona-api
+            target/release/examples/inspect
+          key: browser-api-v1-ubuntu-24.04-${{ runner.arch }}-${{ hashFiles('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'crates/**') }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: upload
         with:
