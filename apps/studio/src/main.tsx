@@ -1,3 +1,4 @@
+// Temporary probe comment for Slice 4 frontend-only CI verification.
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "@fontsource-variable/inter";
