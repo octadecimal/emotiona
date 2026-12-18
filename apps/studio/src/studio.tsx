@@ -412,6 +412,18 @@ function StudioLayout() {
         controller={saved.controller}
         actionTaken={saved.installOwner}
         sessionOnly={sessionOnlyDirty}
+        onRename={(title, operationId) =>
+          saved.renameCurrent(title, operationId)
+        }
+        onSetArchived={(archived, options) =>
+          saved.setCurrentArchived(archived, options)
+        }
+        onDuplicate={(options) => saved.duplicateCurrent(options)}
+        onDelete={async (operationId) => {
+          const receipt = await saved.deleteCurrent(operationId);
+          if (receipt) returnToWelcome();
+          return receipt;
+        }}
       />
     ) : null;
   const workspaceHeaderActive =
@@ -553,7 +565,14 @@ function StudioLayout() {
           <Workspace
             key={
               owner
-                ? owner.initial.epoch
+                ? `${owner.initial.epoch}:${
+                    ownerState &&
+                    (ownerState.game.archivedAt !== null ||
+                      ownerState.contentIssue?.kind === "archived" ||
+                      ownerState.visibilityIssue?.kind === "archived")
+                      ? "archived"
+                      : "active"
+                  }`
                 : `${saved.entry.game.id}:${reader?.detail.publicRevision}`
             }
             game={saved.entry.game}
@@ -631,6 +650,7 @@ function StudioLayout() {
           onCloseAutoFocus={restoreFocus}
           busy={saved.pending}
           failure={saved.failure}
+          accountUsername={account?.username}
         />
       )}
       {reader && copyRunId && !suspended && (

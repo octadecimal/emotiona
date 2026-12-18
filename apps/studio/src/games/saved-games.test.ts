@@ -1861,4 +1861,272 @@ describe("saved-game lifecycle client and 0.x archived-game guard", () => {
     expect(await h.controller.retry()).toBe(false);
     expect(h.requests.length).toBe(sentBefore);
   });
+
+  it("renames, archives, restores in place, duplicates, and deletes via SaveController", async () => {
+    const h = harness();
+    h.stored = { ...game(), visibility: "public" };
+    let archivedAt: number | null = null;
+    h.use((op) => {
+      if (op.type === "renameGame") {
+        if (archivedAt !== null) return failure("game_archived", 409);
+        h.stored = {
+          ...h.stored,
+          title: String(op.title),
+          savedAt: 100,
+        };
+        return json({
+          gameId: A,
+          title: h.stored.title,
+          visibility: h.stored.visibility,
+          visibilityRevision: h.stored.visibilityRevision,
+          contentRevision: h.stored.contentRevision,
+          savedAt: h.stored.savedAt,
+          archivedAt: null,
+        });
+      }
+      if (op.type === "setArchived") {
+        archivedAt = op.archived ? 200 : null;
+        h.stored = {
+          ...h.stored,
+          archivedAt,
+          visibility: op.archived ? "private" : h.stored.visibility,
+          visibilityRevision: op.archived
+            ? h.stored.visibilityRevision + 1
+            : h.stored.visibilityRevision,
+          savedAt: op.archived ? h.stored.savedAt : 250,
+        };
+        return json({
+          gameId: A,
+          title: h.stored.title,
+          visibility: h.stored.visibility,
+          visibilityRevision: h.stored.visibilityRevision,
+          contentRevision: h.stored.contentRevision,
+          savedAt: h.stored.savedAt,
+          archivedAt,
+        });
+      }
+      if (op.type === "duplicateGame") {
+        return json({
+          gameId: B,
+          title: `${h.stored.title} (Copy)`,
+          visibility: "private",
+          visibilityRevision: 1,
+          contentRevision: 2,
+          savedAt: 300,
+          archivedAt: null,
+          hasStudioDraft: false,
+        });
+      }
+      if (op.type === "deleteGame") {
+        return json({
+          gameId: A,
+          deleted: true,
+          reclaimedJobs: 1,
+          deferredJobs: 0,
+          reclaimedExports: 0,
+          deferredExports: 0,
+        });
+      }
+      return h.server(op);
+    });
+
+    expect(await h.controller.open(OPERATOR, A)).toBe(true);
+
+    // Rename in place
+    const renamed = await h.controller.rename("Solar Updated", "ren-1");
+    expect(renamed?.title).toBe("Solar Updated");
+    expect(h.controller.getSnapshot()).toMatchObject({
+      phase: "open",
+      editable: true,
+      game: { title: "Solar Updated", savedAt: 100 },
+    });
+
+    // Archive switches to read-only private
+    const archived = await h.controller.setArchived(true, {
+      operationId: "arch-1",
+    });
+    expect(archived?.archivedAt).toBe(200);
+    expect(h.controller.getSnapshot()).toMatchObject({
+      phase: "open",
+      editable: false,
+      game: { visibility: "private", archivedAt: 200 },
+      contentIssue: { kind: "archived" },
+    });
+    expect(await h.controller.rename("Blocked", "ren-blocked")).toBeNull();
+
+    // Duplicate works while archived
+    const dup = await h.controller.duplicate({ operationId: "dup-1" });
+    expect(dup).toMatchObject({
+      gameId: B,
+      title: "Solar Updated (Copy)",
+      archivedAt: null,
+    });
+
+    // Restore re-enables editing in place while staying private
+    const restored = await h.controller.setArchived(false, {
+      operationId: "rest-1",
+    });
+    expect(restored?.archivedAt).toBeNull();
+    expect(h.controller.getSnapshot()).toMatchObject({
+      phase: "open",
+      editable: true,
+      game: { visibility: "private", archivedAt: null, savedAt: 250 },
+      contentIssue: null,
+    });
+    expect(h.controller.updateDraft(edit("88"))).toBe(true);
+    expect(await h.controller.flush()).toBe(true);
+
+    // Delete permanently clears workspace to welcome
+    const deleted = await h.controller.deleteCurrent("del-1");
+    expect(deleted).toMatchObject({ gameId: A, deleted: true });
+    expect(h.controller.getSnapshot()).toMatchObject({ phase: "welcome" });
+  });
+
+  it("pauses autosave while dialogs are open and flushes latest draft on Save & archive", async () => {
+    vi.useFakeTimers();
+    try {
+      const h = harness();
+      let archiveCalls = 0;
+      let archived = false;
+      h.use((op) => {
+        if (op.type === "setArchived") {
+          archiveCalls += 1;
+          archived = Boolean(op.archived);
+          return json({
+            gameId: A,
+            title: h.stored.title,
+            visibility: "private",
+            visibilityRevision: h.stored.visibilityRevision,
+            contentRevision: h.stored.contentRevision,
+            savedAt: h.stored.savedAt,
+            archivedAt: archived ? 500 : null,
+          });
+        }
+        return h.server(op);
+      });
+
+      expect(await h.controller.open(OPERATOR, A)).toBe(true);
+      h.controller.setAutosavePaused(true);
+      expect(h.controller.updateDraft(edit("77"))).toBe(true);
+      await vi.advanceTimersByTimeAsync(1_000);
+      // Autosave must not fire while paused
+      expect(h.requests.filter((op) => op.type === "saveDraft")).toHaveLength(
+        0,
+      );
+
+      // Save & archive explicitly flushes the current draft before archiving
+      const receipt = await h.controller.setArchived(true, {
+        operationId: "save-arch-1",
+        discard: false,
+      });
+      expect(receipt?.archivedAt).toBe(500);
+      expect(h.requests.filter((op) => op.type === "saveDraft")).toHaveLength(
+        1,
+      );
+      expect(archiveCalls).toBe(1);
+      expect(h.controller.getSnapshot()).toMatchObject({
+        phase: "open",
+        editable: false,
+        dirty: false,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("refuses Save & archive when flush fails, allows Discard edits & archive, and restores queued edits after 409", async () => {
+    const h = harness();
+    let failDrafts = true;
+    h.use((op) => {
+      if (op.type === "saveDraft" && failDrafts) {
+        return failure("game_revision_conflict", 409);
+      }
+      if (op.type === "setArchived") {
+        return json({
+          gameId: A,
+          title: h.stored.title,
+          visibility: "private",
+          visibilityRevision: h.stored.visibilityRevision,
+          contentRevision: h.stored.contentRevision,
+          savedAt: h.stored.savedAt,
+          archivedAt: op.archived ? 600 : null,
+        });
+      }
+      return h.server(op);
+    });
+
+    expect(await h.controller.open(OPERATOR, A)).toBe(true);
+    expect(h.controller.updateDraft(edit("44"))).toBe(true);
+    await expect(
+      h.controller.setArchived(true, {
+        operationId: "arch-fail",
+        discard: false,
+      }),
+    ).rejects.toThrow("Save or discard pending changes before archiving.");
+    expect(h.requests.filter((op) => op.type === "setArchived")).toHaveLength(
+      0,
+    );
+
+    // Discard edits & archive clears pending edits and archives cleanly
+    const discarded = await h.controller.setArchived(true, {
+      operationId: "arch-discard",
+      discard: true,
+    });
+    expect(discarded?.archivedAt).toBe(600);
+    expect(h.controller.getSnapshot()).toMatchObject({
+      phase: "open",
+      dirty: false,
+      editable: false,
+    });
+
+    // Simulate external 409 game_archived while dirty, then restore -> queued draft flushes
+    failDrafts = false;
+    await h.controller.setArchived(false, { operationId: "rest-clean" });
+    let externalArchived = true;
+    h.use((op) => {
+      if (op.type === "saveDraft" && externalArchived) {
+        return failure("game_archived", 409);
+      }
+      if (op.type === "setArchived") {
+        externalArchived = Boolean(op.archived);
+        return json({
+          gameId: A,
+          title: h.stored.title,
+          visibility: "private",
+          visibilityRevision: h.stored.visibilityRevision,
+          contentRevision: h.stored.contentRevision,
+          savedAt: h.stored.savedAt,
+          archivedAt: externalArchived ? 700 : null,
+        });
+      }
+      return h.server(op);
+    });
+    expect(h.controller.updateDraft(edit("66"))).toBe(true);
+    expect(await h.controller.flush()).toBe(false);
+    expect(h.controller.getSnapshot()).toMatchObject({
+      phase: "open",
+      editable: false,
+      dirty: true,
+      contentIssue: { kind: "archived" },
+    });
+    await h.controller.setArchived(false, { operationId: "rest-flush" });
+    expect(await h.controller.flush()).toBe(true);
+    expect(h.controller.getSnapshot()).toMatchObject({
+      phase: "open",
+      editable: true,
+      dirty: false,
+      contentIssue: null,
+    });
+  });
+
+  it("treats 404 game_not_found on deleteCurrent as a clean deletion", async () => {
+    const h = harness();
+    h.use((op) =>
+      op.type === "deleteGame" ? failure("game_not_found", 404) : h.server(op),
+    );
+    expect(await h.controller.open(OPERATOR, A)).toBe(true);
+    const receipt = await h.controller.deleteCurrent("del-404");
+    expect(receipt).toMatchObject({ gameId: A, deleted: true });
+    expect(h.controller.getSnapshot()).toMatchObject({ phase: "welcome" });
+  });
 });
