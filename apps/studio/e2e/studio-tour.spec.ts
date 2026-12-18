@@ -500,15 +500,15 @@ test("runs Targets, Optimize, and Generate tours against the live API without le
   await expect(card).toContainText("Completed ✓");
   await card.getByRole("button", { name: "Continue to Generate" }).click();
 
-  // 3. Generate tour (canonical reset + ephemeral 512/512 Preview job + live simulation)
-  await expect(card).toContainText("Frozen snapshots and Preview budgets");
+  // 3. Generate tour (canonical reset + ephemeral 10,000-seed Standard job + live simulation)
+  await expect(card).toContainText("Frozen snapshots and Standard budgets");
   await expect(
     page.locator('[data-tour="generate-budget"] button[aria-pressed="true"]'),
-  ).toHaveAccessibleName("Preview");
+  ).toHaveAccessibleName("Standard");
   await assertNoHorizontalOverflow(page, width);
   await card.getByRole("button", { name: "Next" }).click();
 
-  await expect(card).toContainText("Start a deterministic Preview search");
+  await expect(card).toContainText("Start a deterministic Standard search");
   await page.locator('[data-tour="generate-start"]').click();
 
   await expect(card).toContainText(
@@ -734,9 +734,9 @@ test("walks the complete Full Tour from Welcome across all 6 stages through the 
   await sandbox.locator('[data-tour="stage-generate"]').click();
 
   // Stage 4: Generate
-  await expect(card).toContainText("Frozen snapshots and Preview budgets");
+  await expect(card).toContainText("Frozen snapshots and Standard budgets");
   await card.getByRole("button", { name: "Next" }).click();
-  await expect(card).toContainText("Start a deterministic Preview search");
+  await expect(card).toContainText("Start a deterministic Standard search");
   await page.locator('[data-tour="generate-start"]').click();
   await expect(card).toContainText(
     "Watch and replay the discovery simulation",
@@ -1064,29 +1064,29 @@ test("walks the Guided Quick Tour (~50s) from Welcome through live Generate and 
   const card = page.locator('[data-tour-card="active"]');
 
   // Step 1: Game Overview
-  await expect(card).toContainText("Quick tour · Step 1 of 8 · ~50s left");
+  await expect(card).toContainText("Quick tour · Step 1 of 9 · ~50s left");
   await expect(card).toContainText("Author real slot math visually");
   await assertNoHorizontalOverflow(page, width);
   await card.getByRole("button", { name: "Next" }).click();
 
   // Step 2: Targets
-  await expect(card).toContainText("Quick tour · Step 2 of 8 · ~42s left");
+  await expect(card).toContainText("Quick tour · Step 2 of 9 · ~42s left");
   await expect(card).toContainText("Balance exact payout targets");
   await card.getByRole("button", { name: "Next" }).click();
 
   // Step 3: Optimize
-  await expect(card).toContainText("Quick tour · Step 3 of 8 · ~35s left");
+  await expect(card).toContainText("Quick tour · Step 3 of 9 · ~35s left");
   await expect(card).toContainText("Fit parameters automatically");
   await card.getByRole("button", { name: "Next" }).click();
 
   // Step 4: Generate — interactive Start search click
-  await expect(card).toContainText("Quick tour · Step 4 of 8 · ~28s left");
+  await expect(card).toContainText("Quick tour · Step 4 of 9 · ~28s left");
   await expect(card).toContainText("Start a live Rust seed search");
   await expect(card).toContainText("Your turn");
   await page.locator('[data-tour="generate-start"]').click();
 
   // Step 5: Generate — live vessel simulation
-  await expect(card).toContainText("Quick tour · Step 5 of 8 · ~20s left", {
+  await expect(card).toContainText("Quick tour · Step 5 of 9 · ~20s left", {
     timeout: 45_000,
   });
   await expect(card).toContainText("Watch payout vessels saturate live");
@@ -1094,7 +1094,7 @@ test("walks the Guided Quick Tour (~50s) from Welcome through live Generate and 
   await card.getByRole("button", { name: "Next" }).click();
 
   // Step 6: Analyze — interactive Distribution metric toggle
-  await expect(card).toContainText("Quick tour · Step 6 of 8 · ~14s left", {
+  await expect(card).toContainText("Quick tour · Step 6 of 9 · ~14s left", {
     timeout: 30_000,
   });
   await expect(card).toContainText("Compare Chance, RTP, and Variance");
@@ -1107,18 +1107,25 @@ test("walks the Guided Quick Tour (~50s) from Welcome through live Generate and 
   await card.getByRole("button", { name: "Next" }).click();
 
   // Step 7: Export Readiness
-  await expect(card).toContainText("Quick tour · Step 7 of 8 · ~9s left", {
+  await expect(card).toContainText("Quick tour · Step 7 of 9 · ~9s left", {
     timeout: 30_000,
   });
   await expect(card).toContainText("Verify every math and replay gate");
   await card.getByRole("button", { name: "Next" }).click();
 
   // Step 8: Export Round Replay
-  await expect(card).toContainText("Quick tour · Step 8 of 8 · ~4s left", {
+  await expect(card).toContainText("Quick tour · Step 8 of 9 · ~4s left", {
     timeout: 30_000,
   });
   await expect(card).toContainText("Replay any recorded round step-by-step");
   await sandbox.locator('[data-tour="export-replay-next"]').click();
+  await card.getByRole("button", { name: "Next" }).click();
+
+  // Step 9: Analyze Generated Run Statistics
+  await expect(card).toContainText("Quick tour · Step 9 of 9 · ~2s left", {
+    timeout: 30_000,
+  });
+  await expect(card).toContainText("Review generated run statistics");
   await card.getByRole("button", { name: "Next" }).click();
 
   // Wrap-up modal with one-click handoff to Full Tour

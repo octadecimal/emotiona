@@ -161,10 +161,11 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   const active: unknown = await submission.json();
   expect(active).toMatchObject({ id: expect.any(String), state: "queued" });
   expect(active).not.toMatchObject({ id: run.id });
-  await page
-    .getByRole("group", { name: "Inspector views" })
-    .getByRole("button", { name: "Run" })
-    .click();
+  const inspectorViews = page.getByRole("group", { name: "Inspector views" });
+  if (!(await inspectorViews.isVisible().catch(() => false))) {
+    await openUtilityPanel(page, "Inspector");
+  }
+  await inspectorViews.getByRole("button", { name: "Run" }).click();
   await expect(saved).toHaveAttribute("aria-pressed", "true");
   await closePhonePanelSheet(page);
   await openStage(page, "Analyze");
