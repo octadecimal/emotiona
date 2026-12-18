@@ -2,13 +2,21 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, win32 } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import {
+  FINGERPRINTED_ENV,
+  fingerprint,
+  hasCustomCargoConfig,
+  hasEnvOverride,
+  parseRustcHost,
+  probeNativeTools,
+} from "./cargo-cache-input.mjs";
 
 const repo = fileURLToPath(new URL("../../", import.meta.url));
 const nx = fileURLToPath(import.meta.resolve("nx"));
-const systemEnv = /^(?:PATH|PATHEXT|SYSTEMROOT|SYSTEMDRIVE|COMSPEC|WINDIR|PROGRAMFILES(?:\(X86\))?|PROGRAMW6432|PROGRAMDATA|TEMP|TMP|TMPDIR|HOME|USERPROFILE|HOMEDRIVE|HOMEPATH|APPDATA|LOCALAPPDATA|RUSTUP_HOME)$/i;
+const systemEnv = /^(?:PATH|PATHEXT|SYSTEMROOT|SYSTEMDRIVE|COMSPEC|WINDIR|PROGRAMFILES(?:\(X86\))?|PROGRAMW6432|PROGRAMDATA|TEMP|TMP|TMPDIR|HOME|USERPROFILE|HOMEDRIVE|HOMEPATH|APPDATA|LOCALAPPDATA|RUSTUP_HOME|RUSTUP_TOOLCHAIN)$/i;
 
 test("Nx reuses Cargo verdicts and reruns them when their inputs change", (t) => {
   const sandbox = mkdtempSync(join(tmpdir(), "emotiona-cargo-cache-"));
@@ -36,9 +44,16 @@ test("Nx reuses Cargo verdicts and reruns them when their inputs change", (t) =>
   const source = "crates/probe/src/lib.rs";
   write(source, "pub fn ready() -> bool {\n    true\n}\n");
   const integration = "crates/probe/tests/reference.rs";
-  write(integration, 'const REFERENCE: &str = include_str!("../../../docs/solar-ridge/reference/runs.json");\n\n#[test]\nfn has_reference() {\n    assert!(!REFERENCE.is_empty());\n}\n');
+  write(
+    integration,
+    'const REFERENCE: &str = include_str!("../../../docs/solar-ridge/reference/runs.json");\n'
+      + 'const REELS: &str = include_str!("../../../docs/reel-strips/v3/examples.json");\n\n'
+      + "#[test]\nfn has_reference() {\n    assert!(!REFERENCE.is_empty());\n    assert!(!REELS.is_empty());\n}\n",
+  );
   const fixture = "docs/solar-ridge/reference/runs.json";
   write(fixture, "{}\n");
+  const reelFixture = "docs/reel-strips/v3/examples.json";
+  write(reelFixture, "{}\n");
 
   function run(target, expected, { args = [], env = {} } = {}) {
     const result = spawnSync(process.execPath, [
@@ -86,7 +101,7 @@ test("Nx reuses Cargo verdicts and reruns them when their inputs change", (t) =>
   run("typecheck", "hit");
   assert.equal(existsSync(join(workspace, "target")), false);
 
-  for (const path of [source, integration, "Cargo.toml", "crates/probe/Cargo.toml", "Cargo.lock", "rust-toolchain.toml", fixture]) {
+  for (const path of [source, integration, "Cargo.toml", "crates/probe/Cargo.toml", "Cargo.lock", "rust-toolchain.toml", fixture, reelFixture]) {
     write(path, Buffer.concat([readFileSync(join(workspace, path)), Buffer.from("\n")]));
     run("typecheck", "fresh");
     run("typecheck", "hit");
@@ -121,4 +136,203 @@ test("Nx reuses Cargo verdicts and reruns them when their inputs change", (t) =>
     run(target, "fresh");
     run(target, "fresh");
   }
+});
+
+test("parseRustcHost extracts host triples across LF and CRLF output", () => {
+  assert.equal(
+    parseRustcHost("rustc 1.97.1\nbinary: rustc\nhost: x86_64-pc-windows-gnu\nrelease: 1.97.1\n"),
+    "x86_64-pc-windows-gnu",
+  );
+  assert.equal(
+    parseRustcHost("rustc 1.97.1\r\nhost: x86_64-pc-windows-msvc\r\nrelease: 1.97.1\r\n"),
+    "x86_64-pc-windows-msvc",
+  );
+  assert.equal(parseRustcHost("rustc 1.97.1\nrelease: 1.97.1\n"), null);
+});
+
+test("probeNativeTools resolves Windows GNU toolchains without vswhere or ProgramFiles(x86)", () => {
+  const calls = [];
+  const result = probeNativeTools({
+    platform: "win32",
+    host: "x86_64-pc-windows-gnu",
+    env: {},
+    runVersion(program, args) {
+      calls.push([program, args]);
+      return `${program} 14.2.0`;
+    },
+  });
+  assert.deepEqual(calls, [
+    ["gcc", ["--version"]],
+    ["ar", ["--version"]],
+    ["ld", ["--version"]],
+  ]);
+  assert.deepEqual(result, ["gcc 14.2.0", "ar 14.2.0", "ld 14.2.0"]);
+
+  assert.throws(
+    () => probeNativeTools({
+      platform: "win32",
+      host: "x86_64-pc-windows-gnu",
+      env: {},
+      runVersion(program) {
+        if (program === "ld") throw new Error("Could not identify ld");
+        return `${program} 14.2.0`;
+      },
+    }),
+    /Could not identify ld/,
+  );
+});
+
+test("probeNativeTools resolves Windows MSVC via vswhere and fails closed when unavailable", () => {
+  const calls = [];
+  const expectedVswhere = win32.join("C:\\Program Files (x86)", "Microsoft Visual Studio", "Installer", "vswhere.exe");
+  const result = probeNativeTools({
+    platform: "win32",
+    host: "x86_64-pc-windows-msvc",
+    env: { "PROGRAMFILES(X86)": "C:\\Program Files (x86)" },
+    runVersion(program, args) {
+      calls.push([program, args]);
+      return JSON.stringify([
+        { installationPath: "C:\\VS\\2022", installationVersion: "17.12.0" },
+      ]);
+    },
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], expectedVswhere);
+  assert.deepEqual(result, [["C:\\VS\\2022", "17.12.0"]]);
+
+  assert.throws(
+    () => probeNativeTools({
+      platform: "win32",
+      host: "x86_64-pc-windows-msvc",
+      env: {},
+      runVersion() {
+        throw new Error("should not run");
+      },
+    }),
+    /ProgramFiles\(x86\)/,
+  );
+
+  assert.throws(
+    () => probeNativeTools({
+      platform: "win32",
+      host: "x86_64-pc-windows-msvc",
+      env: { "ProgramFiles(x86)": "C:\\Program Files (x86)" },
+      runVersion() {
+        return "[]";
+      },
+    }),
+    /MSVC installation/,
+  );
+});
+
+test("probeNativeTools fails closed on unknown Windows triples and keeps Unix cc/ar/ld probes", () => {
+  let called = false;
+  for (const host of ["x86_64-pc-windows-gnullvm", "x86_64-unknown-none", null]) {
+    assert.throws(
+      () => probeNativeTools({
+        platform: "win32",
+        host,
+        env: { "ProgramFiles(x86)": "C:\\Program Files (x86)" },
+        runVersion() {
+          called = true;
+          return "";
+        },
+      }),
+      /Unsupported Windows rustc host triple|Could not determine the Windows rustc host triple/,
+    );
+  }
+  assert.equal(called, false);
+
+  for (const platform of ["linux", "darwin"]) {
+    const calls = [];
+    const result = probeNativeTools({
+      platform,
+      env: {},
+      runVersion(program, args) {
+        calls.push([program, args]);
+        return `${program} 1.0`;
+      },
+    });
+    assert.deepEqual(calls, [
+      ["cc", ["--version"]],
+      ["ar", ["--version"]],
+      ["ld", ["--version"]],
+    ]);
+    assert.deepEqual(result, ["cc 1.0", "ar 1.0", "ld 1.0"]);
+  }
+});
+
+test("fingerprint is deterministic on Windows GNU and fails closed to random UUIDs on unknown triples or overrides", (t) => {
+  const sandbox = mkdtempSync(join(tmpdir(), "emotiona-cargo-fp-"));
+  t.after(() => rmSync(sandbox, { recursive: true, force: true }));
+  const rootDir = join(sandbox, "workspace");
+  const homeDir = join(sandbox, "home");
+  mkdirSync(rootDir);
+  mkdirSync(homeDir);
+
+  function fakeRunner(host) {
+    return (program, args) => {
+      if (program === "rustc" && args[0] === "-vV") return `rustc 1.97.1\nhost: ${host}\n`;
+      return `${program} ${args.join(" ")}`.trim();
+    };
+  }
+
+  const baseOptions = {
+    rootDir,
+    homeDir,
+    env: { PATH: "C:\\mingw64\\bin", CARGO_HOME: join(sandbox, "cargo-home") },
+    platform: "win32",
+    arch: "x64",
+    machineName: "x86_64",
+    osRelease: "10.0.22631",
+  };
+
+  const gnuA = fingerprint({ ...baseOptions, runVersion: fakeRunner("x86_64-pc-windows-gnu") });
+  const gnuB = fingerprint({ ...baseOptions, runVersion: fakeRunner("x86_64-pc-windows-gnu") });
+  assert.match(gnuA, /^[0-9a-f]{64}$/);
+  assert.equal(gnuA, gnuB);
+
+  const unknownA = fingerprint({ ...baseOptions, runVersion: fakeRunner("x86_64-pc-windows-gnullvm") });
+  const unknownB = fingerprint({ ...baseOptions, runVersion: fakeRunner("x86_64-pc-windows-gnullvm") });
+  assert.notEqual(unknownA, unknownB);
+
+  const overrideA = fingerprint({
+    ...baseOptions,
+    env: { ...baseOptions.env, RUSTFLAGS: "-D warnings" },
+    runVersion: fakeRunner("x86_64-pc-windows-gnu"),
+  });
+  const overrideB = fingerprint({
+    ...baseOptions,
+    env: { ...baseOptions.env, RUSTFLAGS: "-D warnings" },
+    runVersion: fakeRunner("x86_64-pc-windows-gnu"),
+  });
+  assert.notEqual(overrideA, overrideB);
+});
+
+test("exported override and custom Cargo config helpers support parameterized consumers", (t) => {
+  const sandbox = mkdtempSync(join(tmpdir(), "emotiona-cargo-helpers-"));
+  t.after(() => rmSync(sandbox, { recursive: true, force: true }));
+  const rootDir = join(sandbox, "workspace");
+  const homeDir = join(sandbox, "home");
+  const cargoHome = join(sandbox, "cargo-home");
+  mkdirSync(rootDir);
+  mkdirSync(homeDir);
+  mkdirSync(cargoHome);
+
+  assert.equal(hasEnvOverride({ PATH: "/usr/bin", CARGO_TARGET_DIR: "/tmp/t" }, { platform: "linux" }), false);
+  assert.equal(hasEnvOverride({ HOST_CC: "clang" }, { platform: "linux" }), true);
+
+  const strictAllowed = new Set([...FINGERPRINTED_ENV].filter((name) => name !== "CARGO_TARGET_DIR"));
+  assert.equal(
+    hasEnvOverride({ CARGO_TARGET_DIR: "/tmp/t" }, { platform: "linux", allowedEnv: strictAllowed }),
+    true,
+  );
+
+  writeFileSync(join(rootDir, ".env.local"), "FOO=bar\n");
+  writeFileSync(join(rootDir, "rustfmt.toml"), "max_width = 100\n");
+  assert.equal(hasCustomCargoConfig({ rootDir, homeDir, env: { CARGO_HOME: cargoHome } }), false);
+
+  mkdirSync(join(rootDir, ".cargo"));
+  writeFileSync(join(rootDir, ".cargo/config.toml"), "[build]\njobs = 1\n");
+  assert.equal(hasCustomCargoConfig({ rootDir, homeDir, env: { CARGO_HOME: cargoHome } }), true);
 });

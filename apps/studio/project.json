@@ -1,22 +1,74 @@
 {
   "$schema": "../../node_modules/nx/schemas/project-schema.json",
   "name": "studio",
+  "implicitDependencies": ["rust-workspace"],
+  "namedInputs": {
+    "studioWorkspace": [
+      "{workspaceRoot}/package.json",
+      "{workspaceRoot}/pnpm-lock.yaml",
+      "{workspaceRoot}/pnpm-workspace.yaml",
+      "{workspaceRoot}/.nvmrc",
+      { "runtime": "node -v" }
+    ],
+    "studioSources": [
+      "{projectRoot}/**/*",
+      "!{projectRoot}/dist/**/*",
+      "!{projectRoot}/playwright-report/**/*",
+      "!{projectRoot}/test-results/**/*",
+      "!{projectRoot}/e2e/.auth/**/*"
+    ],
+    "studioFixtures": [
+      "{workspaceRoot}/crates/emotiona-contract/tests/fixtures/**/*",
+      "{workspaceRoot}/docs/solar-ridge/reference/*.json",
+      "{workspaceRoot}/docs/solar-ridge/service/*.json",
+      "{workspaceRoot}/docs/symbol-model/v2/*.json",
+      "{workspaceRoot}/docs/reel-strips/v3/*.json"
+    ],
+    "studioCheck": ["studioWorkspace", "studioSources", "studioFixtures"]
+  },
   "targets": {
     "format": {
       "command": "prettier --check .",
+      "cache": true,
+      "inputs": ["studioWorkspace", "studioSources"],
+      "outputs": [],
       "options": { "cwd": "apps/studio" }
     },
-    "lint": { "command": "eslint .", "options": { "cwd": "apps/studio" } },
+    "lint": {
+      "command": "eslint .",
+      "cache": true,
+      "inputs": ["studioCheck"],
+      "outputs": [],
+      "options": { "cwd": "apps/studio" }
+    },
     "typecheck": {
       "command": "tsc --noEmit",
+      "cache": true,
+      "inputs": ["studioCheck"],
+      "outputs": [],
       "options": { "cwd": "apps/studio" }
     },
-    "test": { "command": "vitest run", "options": { "cwd": "apps/studio" } },
-    "build": { "command": "vite build", "options": { "cwd": "apps/studio" } },
+    "test": {
+      "command": "vitest run",
+      "cache": true,
+      "inputs": ["studioCheck"],
+      "outputs": [],
+      "options": { "cwd": "apps/studio" }
+    },
+    "build": {
+      "command": "vite build",
+      "cache": false,
+      "options": { "cwd": "apps/studio" }
+    },
     "dev": {
       "command": "vite --strictPort",
+      "cache": false,
       "options": { "cwd": "apps/studio" }
     },
-    "e2e": { "command": "node e2e/run.ts", "options": { "cwd": "apps/studio" } }
+    "e2e": {
+      "command": "node e2e/run.ts",
+      "cache": false,
+      "options": { "cwd": "apps/studio" }
+    }
   }
 }

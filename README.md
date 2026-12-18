@@ -31,19 +31,31 @@ lockfiles when dependencies change.
 
 ### Workspace checks
 
-Run `corepack pnpm check` for workspace checks. Nx can reuse successful Rust
-format, lint, and typecheck verdicts locally with the standard toolchain and
-native compiler. Lint and typecheck include the integration-test JSON fixtures
-under `docs/` in their inputs. Rust tests run each time because they exercise
-host networking, filesystem permissions, and timing. Builds produce artifacts
-and also run each time.
+Run `corepack pnpm check` for full-workspace checks. For faster local iteration
+when working on frontend or targeted changes:
+
+- `corepack pnpm check:studio` runs only Studio checks (`format`, `lint`,
+  `typecheck`, `test`, `build`).
+- `corepack pnpm check:affected` runs checks for projects affected relative to
+  `main` (`apps/studio/` edits affect only `studio`, while Rust or shared
+  fixture edits affect both `rust-workspace` and `studio`).
+
+Nx reuses successful Rust (`format`, `lint`, `typecheck`) and Studio (`format`,
+`lint`, `typecheck`, `test`) verdicts locally with the standard toolchain and
+native compiler, including both Windows MSVC (`vswhere.exe`) and Windows GNU
+(`gcc`, `ar`, `ld`) toolchains. Lint, typecheck, and Studio tests include the
+shared JSON and text fixtures under `docs/` and
+`crates/emotiona-contract/tests/fixtures/` in their inputs. Rust tests run each
+time because they exercise host networking, filesystem permissions, and timing.
+Builds (`rust-workspace:build` and `studio:build`) produce artifacts and also
+run each time.
 
 Cargo configuration, local dotenv files, and custom Rust or native build
 overrides can reference inputs outside the workspace. The cache gives those
 invocations fresh keys. Use `--skip-nx-cache` when forwarding custom Cargo
 arguments or verifying changes to local tools or dependencies. Run
-`node --test scripts/ci/cargo-cache.test.mjs` to check reuse and invalidation in
-an isolated workspace.
+`node --test scripts/ci/cargo-cache.test.mjs scripts/ci/studio-cache.test.mjs`
+to check reuse and invalidation in isolated workspaces.
 
 ### Run Studio
 
