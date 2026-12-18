@@ -39,3 +39,72 @@ test("keeps Welcome actions usable on phones and wide desktops", async ({
     width,
   );
 });
+
+test("renders all 5 Feature Showcase slides without clipping and supports auto-cycle + Pause", async ({
+  page,
+  isMobile,
+}) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const sizes = isMobile
+    ? [
+        { width: 320, height: 640 },
+        { width: 390, height: 844 },
+      ]
+    : [
+        { width: 1280, height: 800 },
+        { width: 1920, height: 1080 },
+      ];
+
+  for (const size of sizes) {
+    await page.setViewportSize(size);
+    await page.goto("/");
+
+    const deck = page.locator(".showcase-deck-column");
+    await expect(deck).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(size.width);
+
+    const tabs = page.locator(".showcase-stage-tab");
+    await expect(tabs).toHaveCount(5);
+
+    for (let i = 0; i < 5; i += 1) {
+      await tabs.nth(i).click();
+      await expect(tabs.nth(i)).toHaveAttribute("aria-selected", "true");
+      const activeCard = page.locator(`.showcase-card[data-index="${i}"]`);
+      await expect(activeCard).toHaveAttribute("data-pos", "0");
+      const metrics = await activeCard.evaluate((el) => ({
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight,
+      }));
+      expect(metrics.scrollHeight).toBeLessThanOrEqual(metrics.clientHeight);
+    }
+  }
+
+  // Verify auto-cycling works on Welcome even while choiceHeading (<h1>) is focused.
+  await page.setViewportSize(
+    isMobile ? { width: 320, height: 640 } : { width: 1280, height: 800 },
+  );
+  await page.goto("/");
+  await page.mouse.move(0, 0);
+
+  const heading = page.getByRole("heading", {
+    name: "Emotiona Studio",
+    level: 1,
+  });
+  await expect(heading).toBeFocused();
+  const deck = page.locator(".showcase-deck-column");
+  await expect(deck).toHaveAttribute("data-paused", "false");
+
+  const panel = page.getByRole("tabpanel");
+  await expect(panel).toContainText("Author strips, paylines & features");
+  await expect(panel).toContainText("Shape your payout curve live", {
+    timeout: 9000,
+  });
+
+  // Pause stops auto-cycling and sets aria-pressed="true".
+  const pauseBtn = page.getByRole("button", { name: "Pause feature showcase" });
+  await pauseBtn.click();
+  await expect(pauseBtn).toHaveAttribute("aria-pressed", "true");
+  await expect(deck).toHaveAttribute("data-paused", "true");
+});

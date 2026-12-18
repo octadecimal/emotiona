@@ -890,7 +890,7 @@
   margin-top: 1px;
 }
 
-.showcase-cap-tour {
+.showcase-frame .showcase-cap-tour {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -909,7 +909,7 @@
     transform 120ms ease;
 }
 
-.showcase-cap-tour:hover {
+.showcase-frame .showcase-cap-tour:hover {
   opacity: 1;
   transform: translateX(1px);
 }
@@ -921,9 +921,11 @@
   flex: none;
 }
 
-.showcase-cap-btn {
+.showcase-frame .showcase-cap-btn {
   width: 24px;
   height: 24px;
+  min-height: 0;
+  padding: 0;
   border-radius: 6px;
   border: 1px solid #3a4f63;
   background: #132030;
@@ -938,13 +940,13 @@
     border-color 120ms ease;
 }
 
-.showcase-cap-btn:hover {
+.showcase-frame .showcase-cap-btn:hover {
   background: #1c3145;
   color: var(--showcase-text);
   border-color: var(--showcase-accent);
 }
 
-.showcase-cap-btn[aria-pressed="true"] {
+.showcase-frame .showcase-cap-btn[aria-pressed="true"] {
   background: #18363c;
   color: var(--showcase-accent);
   border-color: #68e5ca88;
@@ -964,9 +966,10 @@
   -webkit-backdrop-filter: blur(8px);
 }
 
-.showcase-stage-tab {
+.showcase-frame .showcase-stage-tab {
   flex: 1 1 0;
   min-width: 0;
+  min-height: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -974,6 +977,7 @@
   height: 28px;
   padding: 0 6px;
   border: 0;
+  border-radius: 0;
   border-right: 1px solid #4d6b7d22;
   background: transparent;
   color: #98aac0;
@@ -988,21 +992,21 @@
   white-space: nowrap;
 }
 
-.showcase-stage-tab:last-child {
+.showcase-frame .showcase-stage-tab:last-child {
   border-right: 0;
 }
 
-.showcase-stage-tab:hover {
+.showcase-frame .showcase-stage-tab:hover {
   color: var(--showcase-text);
   background: #18273855;
 }
 
-.showcase-stage-tab:focus-visible {
+.showcase-frame .showcase-stage-tab:focus-visible {
   outline: 2px solid var(--showcase-accent);
   outline-offset: -2px;
 }
 
-.showcase-stage-tab[aria-selected="true"] {
+.showcase-frame .showcase-stage-tab[aria-selected="true"] {
   color: var(--showcase-text);
   background: #152b3575;
 }
@@ -1235,19 +1239,19 @@
     max-width: 100%;
   }
 
-  .showcase-cap-btn {
+  .showcase-frame .showcase-cap-btn {
     width: 32px;
     height: 32px;
     font-size: 12.5px;
   }
 
-  .showcase-cap-tour {
+  .showcase-frame .showcase-cap-tour {
     min-height: 32px;
     padding: 5px 2px;
     font-size: 11.5px;
   }
 
-  .showcase-stage-tab {
+  .showcase-frame .showcase-stage-tab {
     font-size: 9.25px;
     padding: 0 3px;
     gap: 2px;
@@ -1401,7 +1405,7 @@
     min-height: 30px;
   }
 
-  .showcase-stage-tab {
+  .showcase-frame .showcase-stage-tab {
     font-size: 9px;
     padding: 0 2px;
   }
