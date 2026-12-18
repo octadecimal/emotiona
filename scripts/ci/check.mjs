@@ -11,19 +11,47 @@ export function selectWorkspace(docsOnly, env = process.env) {
     ? 'trusted' : 'regular';
 }
 
-export function checkJobs(docsOnly, path, hygiene, workspace, trustedWorkspace, browser, deployChecks, browserApi, release) {
+export function checkJobs(
+  docsOnly,
+  path,
+  hygiene,
+  workspace,
+  trustedWorkspace,
+  browser,
+  deployChecks,
+  browserApi,
+  release,
+  rustChanged,
+  deployChanged,
+  releaseChanged,
+  eventName,
+) {
+  const isBoolean = (value) => value === 'true' || value === 'false';
+  const validFlags =
+    isBoolean(docsOnly) &&
+    isBoolean(rustChanged) &&
+    isBoolean(deployChanged) &&
+    isBoolean(releaseChanged) &&
+    typeof eventName === 'string' &&
+    eventName.length > 0 &&
+    (docsOnly === 'true'
+      ? rustChanged === 'false' && deployChanged === 'false' && releaseChanged === 'false'
+      : eventName === 'pull_request' || (rustChanged === 'true' && deployChanged === 'true' && releaseChanged === 'true'));
   const validPath = docsOnly === 'true' && path === 'none'
     || docsOnly === 'false' && ['regular', 'trusted'].includes(path);
+  const expectedDeployChecks = docsOnly === 'false' && deployChanged === 'true' ? 'success' : 'skipped';
   if (
+    !validFlags ||
     !validPath ||
     hygiene !== 'success' ||
     workspace !== (path === 'regular' ? 'success' : 'skipped') ||
     trustedWorkspace !== (path === 'trusted' ? 'success' : 'skipped') ||
     browser !== (docsOnly === 'false' ? 'success' : 'skipped') ||
-    [deployChecks, browserApi, release].some((result) => result !== (docsOnly === 'false' ? 'success' : 'skipped'))
+    deployChecks !== expectedDeployChecks ||
+    [browserApi, release].some((result) => result !== (docsOnly === 'false' ? 'success' : 'skipped'))
   ) {
     throw new Error(
-      `Required CI jobs did not complete as expected (docs_only=${docsOnly}, path=${path}, hygiene=${hygiene}, workspace=${workspace}, workspace_trusted=${trustedWorkspace}, browser=${browser}, deploy_checks=${deployChecks}, browser_api=${browserApi}, release=${release}).`,
+      `Required CI jobs did not complete as expected (event_name=${eventName}, docs_only=${docsOnly}, rust_changed=${rustChanged}, deploy_changed=${deployChanged}, release_changed=${releaseChanged}, path=${path}, hygiene=${hygiene}, workspace=${workspace}, workspace_trusted=${trustedWorkspace}, browser=${browser}, deploy_checks=${deployChecks}, browser_api=${browserApi}, release=${release}).`,
     );
   }
 }
@@ -124,7 +152,7 @@ if (import.meta.main) {
   const [command, ...args] = process.argv.slice(2);
   if (command === 'workspace') {
     console.log(`path=${selectWorkspace(args[0])}`);
-  } else if (command === 'jobs') {
+  } else if (command === 'jobs' && args.length === 13) {
     checkJobs(...args);
   } else if (command === 'shard-jobs') {
     checkShardJobs(JSON.parse(readFileSync(0, 'utf8')).flatMap((page) => page.jobs));
@@ -135,6 +163,6 @@ if (import.meta.main) {
     }
     console.log('Desktop and narrow-phone test IDs match the unsharded inventory.');
   } else {
-    throw new Error('Use check.mjs workspace DOCS_ONLY, jobs DOCS_ONLY PATH HYGIENE WORKSPACE TRUSTED_WORKSPACE BROWSER DEPLOY_CHECKS BROWSER_API RELEASE, shard-jobs, or browser INVENTORY SHARD_1 SHARD_2 SHARD_3 SHARD_4');
+    throw new Error('Use check.mjs workspace DOCS_ONLY, jobs DOCS_ONLY PATH HYGIENE WORKSPACE TRUSTED_WORKSPACE BROWSER DEPLOY_CHECKS BROWSER_API RELEASE RUST_CHANGED DEPLOY_CHANGED RELEASE_CHANGED EVENT_NAME, shard-jobs, or browser INVENTORY SHARD_1 SHARD_2 SHARD_3 SHARD_4');
   }
 }

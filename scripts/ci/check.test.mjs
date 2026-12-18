@@ -26,10 +26,16 @@ test('only configured protected main pushes in Emotiona select the trusted works
   assert.throws(() => selectWorkspace('', trusted), /docs_only/);
 });
 
-test('required check accepts successful code jobs and the docs-only skip path', () => {
-  checkJobs('false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success');
-  checkJobs('false', 'trusted', 'success', 'skipped', 'success', 'success', 'success', 'success', 'success');
-  checkJobs('true', 'none', 'success', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped');
+test('required check accepts successful code jobs, scoped PR paths, and the docs-only skip path', () => {
+  checkJobs('false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'true', 'true', 'true', 'push');
+  checkJobs('false', 'trusted', 'success', 'skipped', 'success', 'success', 'success', 'success', 'success', 'true', 'true', 'true', 'push');
+  checkJobs('false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'success', 'false', 'false', 'false', 'pull_request');
+  checkJobs('false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'success', 'true', 'false', 'true', 'pull_request');
+  checkJobs('false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'success', 'false', 'false', 'true', 'pull_request');
+  checkJobs('false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'false', 'true', 'false', 'pull_request');
+  checkJobs('false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'true', 'true', 'true', 'pull_request');
+  checkJobs('true', 'none', 'success', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'false', 'false', 'false', 'pull_request');
+  checkJobs('true', 'none', 'success', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'false', 'false', 'false', 'push');
 });
 
 test('required check rejects missing or non-successful code jobs and invalid docs-only results', () => {
@@ -51,15 +57,47 @@ test('required check rejects missing or non-successful code jobs and invalid doc
     ['', 'regular', 'success', 'success', 'skipped', 'success'],
   ]) {
     const expected = args[0] === 'true' ? 'skipped' : 'success';
-    assert.throws(() => checkJobs(...args, expected, expected, expected), /Required CI jobs/, args.join(', '));
+    const flag = args[0] === 'true' ? 'false' : 'true';
+    assert.throws(
+      () => checkJobs(...args, expected, expected, expected, flag, flag, flag, 'push'),
+      /Required CI jobs/,
+      args.join(', '),
+    );
   }
 });
 
 test('required check rejects failures in each parallel prerequisite', () => {
   for (const index of [6, 7, 8]) {
-    const results = ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success'];
+    const results = ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'true', 'true', 'true', 'push'];
     results[index] = 'failure';
     assert.throws(() => checkJobs(...results), /Required CI jobs/);
+  }
+});
+
+test('required check enforces explicit change flags, deploy_checks gating, and non-PR defense-in-depth', () => {
+  for (const args of [
+    // Missing or non-boolean flags
+    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', '', 'true', 'true', 'pull_request'],
+    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'true', undefined, 'true', 'pull_request'],
+    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'true', 'true', 'yes', 'pull_request'],
+    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'true', 'true', 'true', ''],
+    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'true', 'true', 'true', undefined],
+    // deploy_checks mismatches deploy_changed
+    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'success', 'false', 'true', 'false', 'pull_request'],
+    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'false', 'false', 'false', 'pull_request'],
+    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'failure', 'success', 'success', 'false', 'false', 'false', 'pull_request'],
+    // Non-PR non-docs runs must not have any false change flags
+    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'false', 'true', 'true', 'push'],
+    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'success', 'true', 'false', 'true', 'push'],
+    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'success', 'success', 'success', 'true', 'true', 'false', 'push'],
+    ['false', 'trusted', 'success', 'skipped', 'success', 'success', 'skipped', 'success', 'success', 'false', 'false', 'false', 'push'],
+    ['false', 'regular', 'success', 'success', 'skipped', 'success', 'skipped', 'success', 'success', 'false', 'false', 'false', 'workflow_dispatch'],
+    // docs_only=true must not have true flags
+    ['true', 'none', 'success', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'true', 'false', 'false', 'pull_request'],
+    ['true', 'none', 'success', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'false', 'true', 'false', 'pull_request'],
+    ['true', 'none', 'success', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'skipped', 'false', 'false', 'true', 'push'],
+  ]) {
+    assert.throws(() => checkJobs(...args), /Required CI jobs/, args.join(', '));
   }
 });
 
