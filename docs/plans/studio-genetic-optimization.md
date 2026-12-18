@@ -1,6 +1,6 @@
 # Studio Genetic Optimization & Evolution Cockpit
 
-**Status:** active
+**Status:** complete
 
 Proposed and approved on Dec 17, 2026 (revised after adversarial Rust-probe & architecture review) to add a deterministic, holdout-verified Genetic Algorithm (`lines-optimizer-v2`) and a zero-scroll Optimize Evolution Cockpit to Studio 1.x—building on [Studio game optimization](studio-optimize.md) and matching the visual craft and live-demo choreography of [Studio Generation live demo dashboard](generation-demo-dashboard.md).
 
@@ -109,13 +109,11 @@ Rules:
 
 ### Slice 4: Studio Tour GA showcase and browser E2E verification
 
-- **Status:** in progress
+- **Status:** merged in #299
 - **Merge:** on green
 - **Depends on:** Slice 3, studio-tour/4
 
-Picked for a build by the user on Dec 17, 2026.
-
-Update `apps/studio/src/tour-v1/optimize-tour.ts` to showcase the live Rust Genetic Algorithm + Holdout Verification beat on `Orchard Free Spins` (Base Reel Counts + Paytable Awards + Free Spins Weights with pinned deterministic tour seed and ephemeral job cleanup), expose stable `data-tour` hooks for reuse by any future quick tour, and add Playwright E2E coverage across desktop (`1280×800`, `1440×900`) and phone (`320px`) viewports (including Lattice mode, Candidate Apply + Undo, and stage-switch non-regression).
+Updated `apps/studio/src/tour-v1/optimize-tour.ts` (and `stage-tours.test.tsx`) to showcase the live deterministic Rust Genetic Algorithm (`lines-optimizer-v2`, `Quick` preset, `Orchard Free Spins` with Paytable Awards + Base Reel Counts + Free Spins Weights) and Holdout Verification while preserving `ephemeral: true` isolation, `registerTourEphemeralJob` cancellation on tour exit, and automatic canonical draft reset before downstream Generate and Export steps; fixed Joyride's fixed-strategy floating shift boundary in `apps/studio/src/tour-v1/controller.tsx` so tooltips anchored to scrollable side-inspector targets stay clear of the spotlighted control; and added Playwright E2E coverage in `apps/studio/e2e/studio-genetic-optimization.spec.ts` and `apps/studio/e2e/studio-tour.spec.ts` across desktop (`1280×800`, `1440×900`) and phone (`320px`) viewports (zero-scroll verification, stable `data-tour` anchors, live GA + Holdout Verification, roving keyboard Swarm, Lattice BFS coexistence, Apply + Undo, `PhonePanelsSheet`, and stage-switch non-regression).
 
 Rules:
 
