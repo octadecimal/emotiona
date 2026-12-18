@@ -36,9 +36,8 @@ export const SHOWCASE_SLIDES: readonly ShowcaseSlideSpec[] = [
     railLabel: "Reels",
     cardTag: "01 · Reels",
     cardPill: "3× Diamond · 10×",
-    title: "Author strips, paylines & features",
-    description:
-      "Build cyclic reels, paytables, and Free Spins backed by real game rules.",
+    title: "Reels, paylines & features",
+    description: "Build cyclic strips, paytables, and Free Spins rules.",
     tourId: "game",
   },
   {
@@ -47,9 +46,8 @@ export const SHOWCASE_SLIDES: readonly ShowcaseSlideSpec[] = [
     railLabel: "Targets",
     cardTag: "02 · Targets",
     cardPill: "96.00% RTP",
-    title: "Shape your payout curve live",
-    description:
-      "Set RTP, hit rate, and volatility tiers with automatic sibling balancing.",
+    title: "Live payout targets",
+    description: "Tune RTP, hit rate, and tiers with auto-balancing.",
     tourId: "targets",
   },
   {
@@ -58,9 +56,8 @@ export const SHOWCASE_SLIDES: readonly ShowcaseSlideSpec[] = [
     railLabel: "Genetic",
     cardTag: "03 · Genetic Optimize",
     cardPill: "Gen 32 · Δ 0.04%",
-    title: "Evolve math with genetic search",
-    description:
-      "Mutate and combine unlocked parameters across generations while locks hold.",
+    title: "Genetic math search",
+    description: "Evolve unlocked parameters while locks stay fixed.",
     tourId: "optimize",
   },
   {
@@ -69,9 +66,8 @@ export const SHOWCASE_SLIDES: readonly ShowcaseSlideSpec[] = [
     railLabel: "Generate",
     cardTag: "04 · Generate",
     cardPill: "18.4k seeds/s",
-    title: "Discover replayable seed pools",
-    description:
-      "Rust search fills every quota vessel with real, diverse seeds.",
+    title: "Rust seed pool search",
+    description: "Fill every payout vessel with real, diverse seeds.",
     tourId: "generate",
   },
   {
@@ -80,9 +76,8 @@ export const SHOWCASE_SLIDES: readonly ShowcaseSlideSpec[] = [
     railLabel: "Export",
     cardTag: "05 · Verify & Export",
     cardPill: "Verified",
-    title: "Ship verified, replayable packages",
-    description:
-      "Re-verify serialized archives before download for exact client replay.",
+    title: "Byte-verified export",
+    description: "Re-verify every archive for exact client replay.",
     tourId: "export",
   },
 ] as const;
@@ -397,7 +392,7 @@ const SlideVisuals = memo(function SlideVisuals({
           ))}
         </div>
         <div className="showcase-ga-foot">
-          <span>Pop 36 · Crossover + Locks</span>
+          <span>Pop 36 · Locks held</span>
           <svg className="showcase-ga-spark" viewBox="0 0 82 18">
             <path
               d="M2 15 C18 14, 24 9, 38 7 S62 4, 80 2"
@@ -461,21 +456,21 @@ const SlideVisuals = memo(function SlideVisuals({
         <div className="showcase-chk">
           <span className="showcase-chk-l">
             <span className="showcase-chk-badge">✓</span>
-            Exact probability mass
+            Probability mass
           </span>
           <span className="showcase-chk-val">1.0000</span>
         </div>
         <div className="showcase-chk">
           <span className="showcase-chk-l">
             <span className="showcase-chk-badge">✓</span>
-            Pool RTP within tolerance
+            Pool RTP match
           </span>
           <span className="showcase-chk-val">96.00%</span>
         </div>
         <div className="showcase-chk">
           <span className="showcase-chk-l">
             <span className="showcase-chk-badge">✓</span>
-            Deterministic byte replay
+            Byte-exact replay
           </span>
           <span className="showcase-chk-val">10,000 / 10k</span>
         </div>
@@ -757,89 +752,96 @@ function FeatureShowcaseDeck({
         onFocusCapture={handleFocusCapture}
         onBlurCapture={handleBlurCapture}
       >
-        <div className="showcase-deck-stage" aria-hidden="true">
-          {SHOWCASE_SLIDES.map((slide) => (
-            <div
-              key={slide.index}
-              className="showcase-card"
-              data-index={slide.index}
-              data-pos={cardPosition(
-                slide.index,
-                slideState.active,
-                slideState.prev,
-              )}
-              onClick={() =>
-                goToSlide(
-                  slide.index === slideState.active
-                    ? slideState.active + 1
-                    : slide.index,
-                  true,
-                )
-              }
-            >
-              <div className="showcase-card-head">
-                <span className="showcase-card-tag">
-                  <span className="dot" />
-                  {slide.cardTag}
-                </span>
-                <span className="showcase-card-pill">{slide.cardPill}</span>
+        <div className="showcase-deck-shell">
+          <div className="showcase-deck-stage" aria-hidden="true">
+            {SHOWCASE_SLIDES.map((slide) => (
+              <div
+                key={slide.index}
+                className="showcase-card"
+                data-index={slide.index}
+                data-pos={cardPosition(
+                  slide.index,
+                  slideState.active,
+                  slideState.prev,
+                )}
+                onClick={() =>
+                  goToSlide(
+                    slide.index === slideState.active
+                      ? slideState.active + 1
+                      : slide.index,
+                    true,
+                  )
+                }
+              >
+                <div className="showcase-card-body">
+                  <div className="showcase-card-head">
+                    <span className="showcase-card-tag">
+                      <span className="dot" />
+                      {slide.cardTag}
+                    </span>
+                    <span className="showcase-card-pill">{slide.cardPill}</span>
+                  </div>
+                  <SlideVisuals
+                    slideIndex={slide.index}
+                    helixIdPrefix={baseId}
+                  />
+                </div>
               </div>
-              <SlideVisuals slideIndex={slide.index} helixIdPrefix={baseId} />
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
 
-        <div
-          id={panelId}
-          className="showcase-caption"
-          role="tabpanel"
-          aria-labelledby={tabId(slideState.active)}
-          aria-live={livePolite ? "polite" : "off"}
-        >
-          <div className="showcase-cap-top">
-            <span className="showcase-cap-title">{currentSlide.title}</span>
-            <div className="showcase-cap-nav">
-              <button
-                type="button"
-                className="showcase-cap-btn"
-                aria-label="Pause feature showcase"
-                aria-pressed={userPaused}
-                title={userPaused ? "Resume" : "Pause"}
-                onClick={() => setUserPaused((current) => !current)}
-              >
-                {userPaused ? "▶" : "⏸"}
-              </button>
-              <button
-                type="button"
-                className="showcase-cap-btn"
-                aria-label="Previous feature"
-                onClick={() => goToSlide(slideState.active - 1, true)}
-              >
-                ‹
-              </button>
-              <button
-                type="button"
-                className="showcase-cap-btn"
-                aria-label="Next feature"
-                onClick={() => goToSlide(slideState.active + 1, true)}
-              >
-                ›
-              </button>
+          <div
+            id={panelId}
+            className="showcase-caption"
+            role="tabpanel"
+            aria-labelledby={tabId(slideState.active)}
+            aria-live={livePolite ? "polite" : "off"}
+          >
+            <div className="showcase-cap-top">
+              <span className="showcase-cap-title">{currentSlide.title}</span>
+              <div className="showcase-cap-nav">
+                <button
+                  type="button"
+                  className="showcase-cap-btn"
+                  aria-label="Pause feature showcase"
+                  aria-pressed={userPaused}
+                  title={userPaused ? "Resume" : "Pause"}
+                  onClick={() => setUserPaused((current) => !current)}
+                >
+                  {userPaused ? "▶" : "⏸"}
+                </button>
+                <button
+                  type="button"
+                  className="showcase-cap-btn"
+                  aria-label="Previous feature"
+                  onClick={() => goToSlide(slideState.active - 1, true)}
+                >
+                  ‹
+                </button>
+                <button
+                  type="button"
+                  className="showcase-cap-btn"
+                  aria-label="Next feature"
+                  onClick={() => goToSlide(slideState.active + 1, true)}
+                >
+                  ›
+                </button>
+              </div>
+            </div>
+            <div className="showcase-cap-desc-row">
+              <p className="showcase-cap-desc">{currentSlide.description}</p>
+              {onTourStage && (
+                <button
+                  type="button"
+                  className="showcase-cap-tour"
+                  data-tour-stage={currentSlide.tourId}
+                  onClick={() => onTourStage(currentSlide.tourId)}
+                >
+                  Tour this stage →
+                </button>
+              )}
             </div>
           </div>
-          <p className="showcase-cap-desc">{currentSlide.description}</p>
-          {onTourStage && (
-            <div className="showcase-cap-foot">
-              <button
-                type="button"
-                className="showcase-cap-tour"
-                data-tour-stage={currentSlide.tourId}
-                onClick={() => onTourStage(currentSlide.tourId)}
-              >
-                Tour this stage →
-              </button>
-            </div>
-          )}
         </div>
       </div>
 

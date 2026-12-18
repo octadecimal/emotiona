@@ -97,8 +97,8 @@ test("renders all 5 Feature Showcase slides without clipping and supports auto-c
   await expect(deck).toHaveAttribute("data-paused", "false");
 
   const panel = page.getByRole("tabpanel");
-  await expect(panel).toContainText("Author strips, paylines & features");
-  await expect(panel).toContainText("Shape your payout curve live", {
+  await expect(panel).toContainText("Reels, paylines & features");
+  await expect(panel).toContainText("Live payout targets", {
     timeout: 9000,
   });
 
