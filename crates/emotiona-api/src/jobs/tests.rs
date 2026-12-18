@@ -5031,7 +5031,8 @@ async fn lines_optimizer_v2_runs_v8_composed_job_and_rejects_stale_v1_checkpoint
     assert_eq!(result["support"]["freeSpinsRules"], true);
     assert!(!result["ranked"].as_array().unwrap().is_empty());
 
-    // Downgrading the persisted checkpoint version to stale v1 must be cleanly rejected.
+    // Downgrading the persisted checkpoint version to stale v1 or v2 must fail cleanly with
+    // HTTP 409 (`incompatible_checkpoint`) rather than HTTP 500.
     let (input_digest, cursor, raw_checkpoint): (String, u32, Vec<u8>) = auth
         .db()
         .query_row(
@@ -5045,22 +5046,263 @@ async fn lines_optimizer_v2_runs_v8_composed_job_and_rejects_stale_v1_checkpoint
         stale["version"],
         json!(emotiona_contract::optimization::CHECKPOINT_VERSION)
     );
-    stale["version"] = json!(1);
-    let stale_bytes = serde_json::to_vec(&stale).unwrap();
-    let stale_digest = super::input::checkpoint_digest(&input_digest, cursor, &stale_bytes);
-    auth.db()
-        .execute(
-            "UPDATE generation_jobs SET retained = ?2, checkpoint_digest = ?3 WHERE id = ?1",
-            (&job_id, &stale_bytes, &stale_digest),
+    for legacy_version in [1u8, 2u8] {
+        stale["version"] = json!(legacy_version);
+        let stale_bytes = serde_json::to_vec(&stale).unwrap();
+        let stale_digest = super::input::checkpoint_digest(&input_digest, cursor, &stale_bytes);
+        auth.db()
+            .execute(
+                "UPDATE generation_jobs SET retained = ?2, checkpoint_digest = ?3 WHERE id = ?1",
+                (&job_id, &stale_bytes, &stale_digest),
+            )
+            .unwrap();
+        let (stale_status, stale_body) = api_call(
+            &router,
+            &cookie,
+            "GET",
+            &format!("/api/generation/jobs/{job_id}/progress?since=0"),
+            None,
         )
-        .unwrap();
-    let (stale_status, _) = api_call(
+        .await;
+        assert_eq!(stale_status, 409, "v{legacy_version}: {stale_body}");
+        assert_eq!(
+            stale_body["error"]["code"], "incompatible_checkpoint",
+            "v{legacy_version}: {stale_body}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn lines_optimizer_v2_evolves_v8_per_mode_hold_spin_and_overridden_free_spins() {
+    let store = Store::new();
+    let auth = &store.auth;
+    let session = auth.sign_in("a", "test", "127.0.0.1").unwrap();
+    let cookie = format!("__Host-emotiona_session={}", session.token);
+
+    let checkpoints = std::sync::Arc::new(super::Checkpoints::default());
+    let router =
+        crate::app_with_checkpoints(crate::Config::new(auth.clone()), checkpoints.clone()).unwrap();
+
+    let v8_draft = json!({
+        "version": 1,
+        "evaluatorVersion": 8,
+        "streamVersion": 1,
+        "id": "api-v8-per-mode-hs-fs",
+        "modeId": "base",
+        "dimensions": { "reels": 5, "rows": 3 },
+        "winRules": {
+            "between": "sum",
+            "stack": "highest",
+            "rules": [{
+                "id": "lines",
+                "kind": "line",
+                "direction": "left-to-right",
+                "minimum": 3,
+                "priority": 10,
+                "exclusive": false,
+                "overlap": true,
+                "within": "highest-per-path",
+                "symbols": [],
+                "awards": []
+            }],
+            "wilds": [],
+            "multipliers": []
+        },
+        "modes": [
+            {
+                "id": "base",
+                "symbols": ["A", "B", "S", "C"],
+                "independentWeights": [["A", 2], ["B", 4], ["S", 2], ["C", 2]],
+                "lines": [{ "id": "middle", "rows": [1, 1, 1, 1, 1] }],
+                "awards": [
+                    { "symbolId": "A", "count": 3, "amount": ["2"], "quantize": "exact" },
+                    { "symbolId": "B", "count": 3, "amount": ["1"], "quantize": "exact" }
+                ]
+            },
+            {
+                "id": "free-spins",
+                "parent": "base",
+                "awards": [
+                    { "symbolId": "A", "count": 3, "amount": ["4"], "quantize": "exact" },
+                    { "symbolId": "B", "count": 3, "amount": ["2"], "quantize": "exact" }
+                ]
+            },
+            {
+                "id": "hold-spin",
+                "parent": "base",
+                "independentWeights": [["A", 2], ["B", 6], ["S", 1], ["C", 2]],
+                "awards": [],
+                "gridEffects": {
+                    "repeat": "none",
+                    "limit": 0,
+                    "actions": [{
+                        "id": "lock-coins",
+                        "kind": "lock",
+                        "select": { "kind": "symbol", "id": "C" },
+                        "values": [["1000000", 6], ["3000000", 3], ["8000000", 1]],
+                        "scope": "feature"
+                    }]
+                }
+            }
+        ],
+        "features": [
+            {
+                "modeId": "free-spins",
+                "priority": 10,
+                "trigger": {
+                    "symbolId": "S",
+                    "from": ["base"],
+                    "entryThreshold": 3,
+                    "timing": "initial"
+                },
+                "behavior": {
+                    "kind": "additive",
+                    "initialSpins": 5,
+                    "retriggerThreshold": 4,
+                    "retriggerSpins": 3,
+                    "multiplier": {
+                        "initial": 1,
+                        "increment": 0,
+                        "stepOn": "spin",
+                        "resetPerSpin": false,
+                        "multiplyCoins": false
+                    }
+                }
+            },
+            {
+                "modeId": "hold-spin",
+                "priority": 20,
+                "trigger": {
+                    "symbolId": "C",
+                    "from": ["base"],
+                    "entryThreshold": 3,
+                    "timing": "initial"
+                },
+                "behavior": {
+                    "kind": "reset",
+                    "initialSpins": 3,
+                    "fullGridBonus": "10000000",
+                    "carryTriggerHolds": true,
+                    "multiplier": {
+                        "initial": 1,
+                        "increment": 0,
+                        "stepOn": "spin",
+                        "resetPerSpin": false,
+                        "multiplyCoins": false
+                    }
+                }
+            }
+        ]
+    });
+
+    let job_id = id(989);
+    let submission = json!({
+        "version": 1,
+        "driver": "lines-optimizer-v2",
+        "id": job_id,
+        "owner": "a",
+        "ephemeral": true,
+        "draft": v8_draft,
+        "settings": {
+            "config": {
+                "preset": "custom",
+                "generations": 2,
+                "populationSize": 4,
+                "trainingRounds": 32,
+                "holdoutRounds": 256,
+                "holdoutTopK": 2
+            },
+            "maxSeconds": 60,
+            "sampleSeed": vec![11u8; 32],
+            "cap": "50000000",
+            "targetRtp": "960000",
+            "targetHitPpm": 300000,
+            "priority": { "rtp": 85, "hit": 25, "edits": 10, "diversity": 10 },
+            "modeGenes": {
+                "free-spins": {
+                    "awards": [
+                        { "symbolId": "A", "count": 3, "min": "2000000", "max": "8000000", "increment": "500000" }
+                    ],
+                    "freeSpinsRules": {
+                        "initialSpins": { "min": 3, "max": 8 }
+                    }
+                },
+                "hold-spin": {
+                    "gridCoinWeights": [{
+                        "actionId": "lock-coins",
+                        "baseline": [["1000000", 6], ["3000000", 3], ["8000000", 1]],
+                        "bounds": [
+                            { "amount": "1000000", "min": 2, "max": 10 },
+                            { "amount": "3000000", "min": 1, "max": 6 },
+                            { "amount": "8000000", "min": 1, "max": 4 }
+                        ]
+                    }],
+                    "holdSpinRules": {
+                        "initialSpins": { "min": 2, "max": 5 },
+                        "fullGridBonus": { "min": "5000000", "max": "25000000", "increment": "5000000" }
+                    }
+                }
+            },
+            "inheritedFromBase": {
+                "free-spins": {
+                    "source": true,
+                    "awards": false,
+                    "lines": true,
+                    "winRules": true,
+                    "gridEffects": true
+                },
+                "hold-spin": {
+                    "source": false,
+                    "awards": false,
+                    "lines": true,
+                    "winRules": true,
+                    "gridEffects": false
+                }
+            }
+        }
+    });
+
+    let (status, created) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        "/api/generation/jobs",
+        Some(submission),
+    )
+    .await;
+    assert_eq!(status, 202, "{created}");
+
+    worker::tick_with_cache(auth, false, &checkpoints, || true).unwrap();
+    worker::tick_with_cache(auth, false, &checkpoints, || true).unwrap();
+
+    let (status, result) = api_call(
         &router,
         &cookie,
         "GET",
-        &format!("/api/generation/jobs/{job_id}/progress?since=0"),
+        &format!("/api/generation/jobs/{job_id}/result"),
         None,
     )
     .await;
-    assert_eq!(stale_status, 500);
+    assert_eq!(status, 200, "{result}");
+    assert_eq!(result["holdoutVerified"], true);
+    assert_eq!(result["support"]["modes"]["free-spins"]["awards"], true);
+    assert_eq!(
+        result["support"]["modes"]["free-spins"]["freeSpinsRules"],
+        true
+    );
+    assert_eq!(
+        result["support"]["modes"]["hold-spin"]["gridCoinWeights"],
+        true
+    );
+    assert_eq!(
+        result["support"]["modes"]["hold-spin"]["holdSpinRules"],
+        true
+    );
+    let ranked = result["ranked"].as_array().unwrap();
+    assert!(!ranked.is_empty());
+    assert!(
+        ranked[0]["snapshotHash"]
+            .as_str()
+            .is_some_and(|h| !h.is_empty())
+    );
 }

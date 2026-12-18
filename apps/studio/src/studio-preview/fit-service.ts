@@ -8,6 +8,9 @@ import type {
   CompactGenome,
   FreeSpinsRuleEdit,
   GeneticCandidateEdits,
+  HoldSpinRuleEdit,
+  ModeCompactGenome,
+  ModeGeneticEdits,
 } from "./fit-candidate";
 import type { FitSettings, GeneticFitSettings } from "./fit-settings";
 
@@ -550,7 +553,162 @@ function decodeGeneticEdits(value: unknown): GeneticCandidateEdits {
       wire.freeSpinsRules !== null && {
         freeSpinsRules: decodeFreeSpinsRules(wire.freeSpinsRules),
       }),
+    ...(wire.modes !== undefined &&
+      wire.modes !== null && {
+        modes: decodeModeGeneticEditsMap(wire.modes),
+      }),
   };
+}
+
+function decodeHoldSpinRules(value: unknown): HoldSpinRuleEdit {
+  const wire = record(value);
+  return {
+    ...(wire.initialSpins !== undefined && {
+      initialSpins: integer(wire.initialSpins, 1, 16_384),
+    }),
+    ...(wire.fullGridBonus !== undefined && {
+      fullGridBonus: units(wire.fullGridBonus),
+    }),
+    ...(wire.initialMultiplier !== undefined && {
+      initialMultiplier: integer(wire.initialMultiplier, 1, 0xffff_ffff),
+    }),
+    ...(wire.multiplierIncrement !== undefined && {
+      multiplierIncrement: integer(wire.multiplierIncrement, 0, 0xffff_ffff),
+    }),
+  };
+}
+
+function decodeModeGeneticEditsMap(
+  value: unknown,
+): Readonly<Record<string, ModeGeneticEdits>> {
+  const wire = record(value);
+  const entries = Object.entries(wire);
+  if (entries.length > 8) return invalid();
+  const out: Record<string, ModeGeneticEdits> = {};
+  for (const [modeId, raw] of entries) {
+    const id = symbolId(modeId);
+    const modeWire = record(raw);
+    out[id] = {
+      ...(modeWire.awards !== undefined && {
+        awards: list(modeWire.awards, 256, (item) => {
+          const row = record(item);
+          return {
+            symbolId: symbolId(row.symbolId),
+            count: integer(row.count, 1, 8),
+            amount: units(row.amount),
+          };
+        }),
+      }),
+      ...(modeWire.counts !== undefined && {
+        counts: list(modeWire.counts, 512, (item) => {
+          const row = record(item);
+          return {
+            reel: integer(row.reel, 0, 7),
+            symbolId: symbolId(row.symbolId),
+            count: integer(row.count, 0, 4096),
+          };
+        }),
+      }),
+      ...(modeWire.weights !== undefined && {
+        weights: list(modeWire.weights, 128, (item) => {
+          const row = record(item);
+          return {
+            symbolId: symbolId(row.symbolId),
+            weight: integer(row.weight, 0, 60),
+          };
+        }),
+      }),
+      ...(modeWire.stripArrangements !== undefined && {
+        stripArrangements: list(modeWire.stripArrangements, 8, (item) => {
+          const row = record(item);
+          return {
+            reel: integer(row.reel, 0, 7),
+            patch: decodeStripPatch(row.patch),
+          };
+        }),
+      }),
+      ...(modeWire.gridRefillWeights !== undefined && {
+        gridRefillWeights: list(modeWire.gridRefillWeights, 128, (item) => {
+          const row = record(item);
+          return {
+            symbolId: symbolId(row.symbolId),
+            weight: integer(row.weight, 1, 10_000),
+          };
+        }),
+      }),
+      ...(modeWire.gridCoinWeights !== undefined && {
+        gridCoinWeights: list(modeWire.gridCoinWeights, 64, (item) => {
+          const row = record(item);
+          return {
+            actionId: symbolId(row.actionId),
+            amount: units(row.amount),
+            weight: integer(row.weight, 1, 10_000),
+          };
+        }),
+      }),
+      ...(modeWire.freeSpinsRules !== undefined &&
+        modeWire.freeSpinsRules !== null && {
+          freeSpinsRules: decodeFreeSpinsRules(modeWire.freeSpinsRules),
+        }),
+      ...(modeWire.holdSpinRules !== undefined &&
+        modeWire.holdSpinRules !== null && {
+          holdSpinRules: decodeHoldSpinRules(modeWire.holdSpinRules),
+        }),
+    };
+  }
+  return out;
+}
+
+function decodeModeCompactGenomeMap(
+  value: unknown,
+): Readonly<Record<string, ModeCompactGenome>> {
+  const wire = record(value);
+  const entries = Object.entries(wire);
+  if (entries.length > 8) return invalid();
+  const out: Record<string, ModeCompactGenome> = {};
+  for (const [modeId, raw] of entries) {
+    const id = symbolId(modeId);
+    const modeWire = record(raw);
+    out[id] = {
+      ...(modeWire.awards !== undefined && {
+        awards: list(modeWire.awards, 256, (v) => units(v)),
+      }),
+      ...(modeWire.reelCounts !== undefined && {
+        reelCounts: list(modeWire.reelCounts, 8, (reel) =>
+          list(reel, 128, (c) => integer(c, 0, 4096)),
+        ),
+      }),
+      ...(modeWire.weights !== undefined && {
+        weights: list(modeWire.weights, 128, (w) => integer(w, 0, 60)),
+      }),
+      ...(modeWire.stripArrangements !== undefined && {
+        stripArrangements: list(
+          modeWire.stripArrangements,
+          8,
+          decodeStripPatch,
+        ),
+      }),
+      ...(modeWire.gridRefillWeights !== undefined && {
+        gridRefillWeights: list(modeWire.gridRefillWeights, 128, (w) =>
+          integer(w, 1, 10_000),
+        ),
+      }),
+      ...(modeWire.gridCoinWeights !== undefined && {
+        gridCoinWeights: list(modeWire.gridCoinWeights, 8, (group) =>
+          list(group, 8, (w) => integer(w, 1, 10_000)),
+        ),
+      }),
+      ...(modeWire.freeSpinsRules !== undefined &&
+        modeWire.freeSpinsRules !== null && {
+          freeSpinsRules: decodeFreeSpinsRules(modeWire.freeSpinsRules),
+        }),
+      ...(modeWire.holdSpinRules !== undefined &&
+        modeWire.holdSpinRules !== null && {
+          holdSpinRules: decodeHoldSpinRules(modeWire.holdSpinRules),
+        }),
+    };
+  }
+  return out;
 }
 
 function decodeFreeSpinsRules(value: unknown): FreeSpinsRuleEdit {
@@ -611,6 +769,10 @@ function decodeCompactGenome(value: unknown): CompactGenome {
       wire.freeSpinsRules !== null && {
         freeSpinsRules: decodeFreeSpinsRules(wire.freeSpinsRules),
       }),
+    ...(wire.modes !== undefined &&
+      wire.modes !== null && {
+        modes: decodeModeCompactGenomeMap(wire.modes),
+      }),
   };
 }
 
@@ -664,7 +826,7 @@ function decodePopulationPoint(value: unknown, allowUncapped = false) {
     rtpPpm: nonNegativeTelemetry(wire.rtpPpm, allowUncapped),
     hitPpm: integer(wire.hitPpm, 0, 1_000_000),
     lossPpm: nonNegativeTelemetry(wire.lossPpm, allowUncapped),
-    editCount: integer(wire.editCount, 0, 1024),
+    editCount: integer(wire.editCount, 0, 4096),
     distinctPayouts: integer(wire.distinctPayouts, 1, 100_000),
     origin: choice(wire.origin, geneticOrigins),
     ...(wire.parentRtpPpm !== undefined && {
@@ -908,7 +1070,7 @@ export function decodeGeneticReport(
       snapshotHash: hash(row.snapshotHash),
       genome: decodeCompactGenome(row.genome),
       edits: decodeGeneticEdits(row.edits),
-      editCount: integer(row.editCount, 0, 1024),
+      editCount: integer(row.editCount, 0, 4096),
       firstGeneration: integer(row.firstGeneration, 0, 25_000),
       origin: choice(row.origin, geneticOrigins),
       trainingMetrics: metrics(
@@ -956,7 +1118,7 @@ export function decodeGeneticReport(
     totalGenerations: integer(wire.totalGenerations, 0, 25_000),
     generationsCompleted: integer(wire.generationsCompleted, 0, 25_000),
     populationSize: integer(wire.populationSize, 4, 64),
-    eligibleEdits: integer(wire.eligibleEdits, 0, 1024),
+    eligibleEdits: integer(wire.eligibleEdits, 0, 4096),
     priority,
     totalEvaluated: integer(wire.totalEvaluated, 0, 10_000_000),
     uniqueEvaluated: integer(wire.uniqueEvaluated, 0, 10_000_000),
@@ -1056,6 +1218,22 @@ async function pollJson(path: string) {
     throw new Error(
       "The fitting service is unavailable. Try again when generation jobs are available.",
     );
+  if (response.status === 409) {
+    const data: unknown = await response.json().catch(() => null);
+    if (
+      data &&
+      typeof data === "object" &&
+      "error" in data &&
+      data.error &&
+      typeof data.error === "object" &&
+      "code" in data.error &&
+      data.error.code === "incompatible_checkpoint" &&
+      "message" in data.error &&
+      typeof data.error.message === "string"
+    ) {
+      throw new Error(data.error.message);
+    }
+  }
   if (!response.ok)
     throw new Error("The fitting service could not complete this request.");
   const value: unknown = await response.json();

@@ -176,6 +176,9 @@ function createFitSession(draft: Draft) {
         ...(current.freeSpinsRules !== undefined && {
           freeSpinsRules: current.freeSpinsRules,
         }),
+        ...(current.modeScopes !== undefined && {
+          modeScopes: current.modeScopes,
+        }),
         ...(current.reel !== undefined && { reel: current.reel }),
         ...(current.requiredPayout !== undefined && {
           requiredPayout: current.requiredPayout,

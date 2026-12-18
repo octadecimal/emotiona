@@ -168,6 +168,65 @@ function editSignatureMap(edits: GeneticCandidateEdits): Map<string, string> {
     if (fs.multiplierIncrement !== undefined)
       map.set("fs:multiplierIncrement", String(fs.multiplierIncrement));
   }
+  if (edits.modes) {
+    for (const [modeId, me] of Object.entries(edits.modes)) {
+      for (const a of me.awards ?? []) {
+        map.set(`m:${modeId}:aw:${a.symbolId}:${a.count}`, a.amount);
+      }
+      for (const c of me.counts ?? []) {
+        map.set(`m:${modeId}:rl:${c.reel}:${c.symbolId}`, String(c.count));
+      }
+      for (const w of me.weights ?? []) {
+        map.set(`m:${modeId}:wt:${w.symbolId}`, String(w.weight));
+      }
+      for (const s of me.stripArrangements ?? []) {
+        map.set(
+          `m:${modeId}:ar:${s.reel}`,
+          `${s.patch.length}:${s.patch.stops.map(([i, id]) => `${i}=${id}`).join(",")}`,
+        );
+      }
+      for (const w of me.gridRefillWeights ?? []) {
+        map.set(`m:${modeId}:gr:${w.symbolId}`, String(w.weight));
+      }
+      for (const c of me.gridCoinWeights ?? []) {
+        map.set(`m:${modeId}:gc:${c.actionId}:${c.amount}`, String(c.weight));
+      }
+      if (me.freeSpinsRules) {
+        const fs = me.freeSpinsRules;
+        if (fs.initialSpins !== undefined)
+          map.set(`m:${modeId}:fs:initialSpins`, String(fs.initialSpins));
+        if (fs.retriggerSpins !== undefined)
+          map.set(`m:${modeId}:fs:retriggerSpins`, String(fs.retriggerSpins));
+        if (fs.initialMultiplier !== undefined)
+          map.set(
+            `m:${modeId}:fs:initialMultiplier`,
+            String(fs.initialMultiplier),
+          );
+        if (fs.multiplierIncrement !== undefined)
+          map.set(
+            `m:${modeId}:fs:multiplierIncrement`,
+            String(fs.multiplierIncrement),
+          );
+      }
+      if (me.holdSpinRules) {
+        const hs = me.holdSpinRules;
+        if (hs.initialSpins !== undefined)
+          map.set(`m:${modeId}:hs:initialSpins`, String(hs.initialSpins));
+        if (hs.fullGridBonus !== undefined)
+          map.set(`m:${modeId}:hs:fullGridBonus`, hs.fullGridBonus);
+        if (hs.initialMultiplier !== undefined)
+          map.set(
+            `m:${modeId}:hs:initialMultiplier`,
+            String(hs.initialMultiplier),
+          );
+        if (hs.multiplierIncrement !== undefined)
+          map.set(
+            `m:${modeId}:hs:multiplierIncrement`,
+            String(hs.multiplierIncrement),
+          );
+      }
+    }
+  }
   return map;
 }
 

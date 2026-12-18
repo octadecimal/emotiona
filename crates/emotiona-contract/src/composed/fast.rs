@@ -777,6 +777,430 @@ pub fn fast_outcome_with_draws(
     ))
 }
 
+/// Result of a single base spin for training-only conditional-expectation estimation.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct FastBaseSpin {
+    pub raw_award: u128,
+    pub credited_award: u128,
+    pub hit_hard_cap: bool,
+    pub steps: u32,
+    pub trigger_mask: u8,
+    pub initial_grid: [u16; MAX_CELLS],
+    pub settled_grid: [u16; MAX_CELLS],
+}
+
+/// Evaluate ONLY the base spin of a `v8` composed snapshot under its real trigger timing
+/// (`Initial` / `Settled` / `Accumulated`), returning the base payout, trigger combination mask,
+/// and frozen base grids for real-state forced feature entry.
+pub(crate) fn fast_base_spin(
+    snapshot: &ResolvedSnapshot,
+    seed: Seed,
+    cap: Amount,
+) -> Result<FastBaseSpin, RoundError> {
+    if cap.0 == 0 {
+        return Err(RoundError::InvalidRules);
+    }
+    let resolved = snapshot
+        .composed()
+        .ok_or(RoundError::UnsupportedEvaluatorVersion)?;
+    let fast = resolved.fast();
+    let policy = snapshot.maximum_return_policy();
+    let stop_at_cap = policy.is_none();
+    let apply_cap = matches!(
+        policy.map(|p| p.kind),
+        None | Some(PolicyKind::CappedContinuation)
+    );
+    let cap_u128 = u128::from(cap.0);
+
+    let mut stream =
+        DrawStream::new(snapshot.stream_version(), seed).map_err(RoundError::Stream)?;
+    let mut draws = 0_u64;
+    let mut steps = 0_u32;
+    let mut raw = 0_u128;
+    let mut credited = 0_u128;
+
+    let mut grid = [EMPTY_SYM; MAX_CELLS];
+    let mut scratch_wins: Vec<FastWin> = Vec::new();
+    let mut base_initial_counts = [0_usize; MAX_FEATURES];
+    let mut base_accumulated_counts = [0_usize; MAX_FEATURES];
+    let mut base_initial_grid = [EMPTY_SYM; MAX_CELLS];
+    let mut feature_held = 0_u64;
+    let mut locked_mask = 0_u64;
+    let mut locked_amounts = [0_u64; MAX_CELLS];
+    let mut locked_this_spin = false;
+
+    let hit_cap = run_spin(
+        fast,
+        resolved,
+        &fast.base,
+        &resolved.base,
+        None,
+        &mut grid,
+        if fast.has_carry_reset {
+            Some(&mut base_initial_grid)
+        } else {
+            None
+        },
+        &mut feature_held,
+        &mut locked_mask,
+        &mut locked_amounts,
+        &mut locked_this_spin,
+        &mut stream,
+        &mut draws,
+        &mut steps,
+        &mut raw,
+        &mut credited,
+        cap_u128,
+        stop_at_cap,
+        apply_cap,
+        &mut base_initial_counts,
+        &mut base_accumulated_counts,
+        &mut 0,
+        &mut 0,
+        &mut 1,
+        &mut 1,
+        &mut scratch_wins,
+    )?;
+
+    if steps >= MAX_STEPS_V8 - FALLBACK_STEP_MARGIN {
+        return Err(RoundError::StepLimit);
+    }
+
+    if hit_cap {
+        return Ok(FastBaseSpin {
+            raw_award: credited,
+            credited_award: credited,
+            hit_hard_cap: true,
+            steps,
+            trigger_mask: 0,
+            initial_grid: base_initial_grid,
+            settled_grid: grid,
+        });
+    }
+
+    let mut trigger_mask = 0_u8;
+    for (idx, feat) in fast.features.iter().enumerate() {
+        let count = match feat.timing {
+            TriggerTiming::Initial => base_initial_counts[idx],
+            TriggerTiming::Settled => count_sym_fast(&grid, fast.active_mask, feat.trigger_sym),
+            TriggerTiming::Accumulated => base_accumulated_counts[idx],
+        };
+        if count >= feat.entry_threshold {
+            trigger_mask |= 1_u8 << idx;
+        }
+    }
+
+    Ok(FastBaseSpin {
+        raw_award: if stop_at_cap { credited } else { raw },
+        credited_award: credited,
+        hit_hard_cap: false,
+        steps,
+        trigger_mask,
+        initial_grid: base_initial_grid,
+        settled_grid: grid,
+    })
+}
+
+/// Evaluate forced-entry feature execution starting from a real captured `FastBaseSpin` trigger
+/// state for all features enabled in `trigger_mask` (in canonical `(Reverse(priority), modeId)`
+/// order). Used strictly for training-only conditional-expectation ranking.
+pub(crate) fn fast_forced_features(
+    snapshot: &ResolvedSnapshot,
+    seed: Seed,
+    cap: Amount,
+    trigger_mask: u8,
+    base_state: &FastBaseSpin,
+) -> Result<FastRoundOutcome, RoundError> {
+    if cap.0 == 0 {
+        return Err(RoundError::InvalidRules);
+    }
+    let resolved = snapshot
+        .composed()
+        .ok_or(RoundError::UnsupportedEvaluatorVersion)?;
+    let fast = resolved.fast();
+    let policy = snapshot.maximum_return_policy();
+    let stop_at_cap = policy.is_none();
+    let apply_cap = matches!(
+        policy.map(|p| p.kind),
+        None | Some(PolicyKind::CappedContinuation)
+    );
+    let cap_u128 = u128::from(cap.0);
+
+    let mut stream =
+        DrawStream::new(snapshot.stream_version(), seed).map_err(RoundError::Stream)?;
+    let mut draws = 0_u64;
+    let mut steps = base_state.steps;
+    let mut raw = base_state.raw_award;
+    let mut credited = base_state.credited_award;
+
+    let mut scratch_wins: Vec<FastWin> = Vec::new();
+    let mut base_initial_counts = [0_usize; MAX_FEATURES];
+    let mut base_accumulated_counts = [0_usize; MAX_FEATURES];
+    let mut locked_amounts = [0_u64; MAX_CELLS];
+
+    for feat_idx in 0..fast.features.len() {
+        if (trigger_mask & (1_u8 << feat_idx)) == 0 {
+            continue;
+        }
+        if steps >= MAX_STEPS_V8 - FALLBACK_STEP_MARGIN {
+            return Err(RoundError::StepLimit);
+        }
+        let feat = fast.features[feat_idx];
+        let feat_mode = &fast.feature_modes[feat_idx];
+        let feat_def = &resolved.feature_modes[fast.feature_mode_indices[feat_idx]];
+        let mult_cfg = feat.multiplier;
+
+        let mut remaining = feat.initial_spins;
+        let mut current_mult = mult_cfg.initial;
+        let mut next_mult = mult_cfg.initial;
+        let mut feature_held = 0_u64;
+        let mut locked_mask = 0_u64;
+        let mut grid = [EMPTY_SYM; MAX_CELLS];
+
+        steps += 5;
+
+        if let FastFeatureBehavior::Reset {
+            carry_trigger_holds: true,
+            lock_action_index,
+            ..
+        } = feat.behavior
+        {
+            let frozen = match feat.timing {
+                TriggerTiming::Initial => &base_state.initial_grid,
+                TriggerTiming::Settled => &base_state.settled_grid,
+                TriggerTiming::Accumulated => {
+                    return Err(RoundError::Evaluation(
+                        "carryTriggerHolds cannot use accumulated trigger timing",
+                    ));
+                }
+            };
+            let lock_values = feat_mode
+                .grid_effects
+                .as_ref()
+                .and_then(|cfg| cfg.actions[lock_action_index].values.as_ref())
+                .expect("validated lock coin values");
+            let bound = lock_values.bound();
+            let mut carried_count = 0_u32;
+            let mut active = fast.active_mask;
+            while active != 0 {
+                let cell = active.trailing_zeros() as usize;
+                active &= active - 1;
+                if frozen[cell] == feat.trigger_sym {
+                    let ticket = stream.draw(bound).map_err(RoundError::Stream)?.value;
+                    draws += 1;
+                    carried_count += 1;
+                    let bit = 1_u64 << cell;
+                    grid[cell] = feat.trigger_sym;
+                    feature_held |= bit;
+                    locked_mask |= bit;
+                    locked_amounts[cell] = lock_values.pick(ticket);
+                }
+            }
+            if carried_count > 0 {
+                steps += carried_count + 1;
+            }
+            if fast.active_mask & !feature_held == 0 {
+                remaining = 0;
+                steps += 1;
+            }
+            if steps >= MAX_STEPS_V8 - FALLBACK_STEP_MARGIN {
+                return Err(RoundError::StepLimit);
+            }
+        }
+
+        while remaining > 0 {
+            if steps >= MAX_STEPS_V8 - FALLBACK_STEP_MARGIN {
+                return Err(RoundError::StepLimit);
+            }
+            remaining -= 1;
+            steps += 1;
+
+            if mult_cfg.step_on == StepOn::Cascade && mult_cfg.reset_per_spin {
+                if next_mult != mult_cfg.initial {
+                    next_mult = mult_cfg.initial;
+                    steps += 1;
+                }
+                if current_mult != mult_cfg.initial {
+                    current_mult = mult_cfg.initial;
+                    steps += 1;
+                }
+            } else if current_mult != next_mult {
+                current_mult = next_mult;
+                steps += 1;
+            }
+
+            let spin_start_feature_held = feature_held;
+            let mut feat_initial_count = 0_usize;
+            let mut feat_accumulated_count = 0_usize;
+            let mut locked_this_spin = false;
+
+            let hit_cap = run_spin(
+                fast,
+                resolved,
+                feat_mode,
+                feat_def,
+                Some(feat_idx),
+                &mut grid,
+                None,
+                &mut feature_held,
+                &mut locked_mask,
+                &mut locked_amounts,
+                &mut locked_this_spin,
+                &mut stream,
+                &mut draws,
+                &mut steps,
+                &mut raw,
+                &mut credited,
+                cap_u128,
+                stop_at_cap,
+                apply_cap,
+                &mut base_initial_counts,
+                &mut base_accumulated_counts,
+                &mut feat_initial_count,
+                &mut feat_accumulated_count,
+                &mut current_mult,
+                &mut next_mult,
+                &mut scratch_wins,
+            )?;
+
+            if hit_cap {
+                if steps > MAX_STEPS_V8 - FALLBACK_STEP_MARGIN {
+                    return Err(RoundError::StepLimit);
+                }
+                return Ok(FastRoundOutcome {
+                    raw_award: RoundAward(credited),
+                    credited_award: RoundAward(credited),
+                    pool_eligible: true,
+                });
+            }
+            if steps >= MAX_STEPS_V8 - FALLBACK_STEP_MARGIN {
+                return Err(RoundError::StepLimit);
+            }
+
+            if mult_cfg.step_on == StepOn::Spin && mult_cfg.increment > 0 {
+                next_mult = next_mult
+                    .checked_add(mult_cfg.increment)
+                    .ok_or(RoundError::Evaluation("composed multiplier overflow"))?;
+                steps += 1;
+            }
+
+            match feat.behavior {
+                FastFeatureBehavior::Additive {
+                    retrigger_threshold,
+                    retrigger_spins,
+                } => {
+                    let count = match feat.timing {
+                        TriggerTiming::Initial => feat_initial_count,
+                        TriggerTiming::Settled => count_sym_fast(
+                            &grid,
+                            fast.active_mask & !spin_start_feature_held,
+                            feat.trigger_sym,
+                        ),
+                        TriggerTiming::Accumulated => feat_accumulated_count,
+                    };
+                    if count >= retrigger_threshold {
+                        remaining = remaining
+                            .checked_add(retrigger_spins)
+                            .ok_or(RoundError::Evaluation("composed feature spins overflow"))?;
+                        steps += 1;
+                    }
+                }
+                FastFeatureBehavior::Reset { .. } => {
+                    if fast.active_mask & !feature_held == 0 {
+                        if remaining != 0 {
+                            steps += 1;
+                        }
+                        break;
+                    } else if locked_this_spin {
+                        remaining = feat.initial_spins;
+                        steps += 1;
+                    }
+                }
+            }
+        }
+
+        if let FastFeatureBehavior::Reset {
+            full_grid_bonus, ..
+        } = feat.behavior
+        {
+            let coin_mult = if mult_cfg.multiply_coins {
+                current_mult
+            } else {
+                1
+            };
+            if fast.active_mask & !feature_held == 0
+                && let Some(bonus) = full_grid_bonus
+            {
+                let amount = bonus
+                    .checked_mul(u64::from(coin_mult))
+                    .ok_or(RoundError::Evaluation("composed full-grid bonus overflow"))?;
+                steps += 1;
+                if apply_credit(
+                    amount,
+                    &mut raw,
+                    &mut credited,
+                    cap_u128,
+                    stop_at_cap,
+                    apply_cap,
+                ) {
+                    if steps > MAX_STEPS_V8 - FALLBACK_STEP_MARGIN {
+                        return Err(RoundError::StepLimit);
+                    }
+                    return Ok(FastRoundOutcome {
+                        raw_award: RoundAward(credited),
+                        credited_award: RoundAward(credited),
+                        pool_eligible: true,
+                    });
+                }
+            }
+            let mut settle_mask = locked_mask;
+            while settle_mask != 0 {
+                let cell = settle_mask.trailing_zeros() as usize;
+                settle_mask &= settle_mask - 1;
+                let amount = locked_amounts[cell]
+                    .checked_mul(u64::from(coin_mult))
+                    .ok_or(RoundError::Evaluation("composed coin settlement overflow"))?;
+                steps += 1;
+                if apply_credit(
+                    amount,
+                    &mut raw,
+                    &mut credited,
+                    cap_u128,
+                    stop_at_cap,
+                    apply_cap,
+                ) {
+                    if steps > MAX_STEPS_V8 - FALLBACK_STEP_MARGIN {
+                        return Err(RoundError::StepLimit);
+                    }
+                    return Ok(FastRoundOutcome {
+                        raw_award: RoundAward(credited),
+                        credited_award: RoundAward(credited),
+                        pool_eligible: true,
+                    });
+                }
+            }
+            if steps >= MAX_STEPS_V8 - FALLBACK_STEP_MARGIN {
+                return Err(RoundError::StepLimit);
+            }
+        }
+
+        steps += 1;
+    }
+
+    steps += 1;
+    if steps >= MAX_STEPS_V8 - FALLBACK_STEP_MARGIN {
+        return Err(RoundError::StepLimit);
+    }
+
+    let pool_eligible =
+        policy.map(|p| p.kind) != Some(PolicyKind::PoolExclusion) || credited <= cap_u128;
+    Ok(FastRoundOutcome {
+        raw_award: RoundAward(if stop_at_cap { credited } else { raw }),
+        credited_award: RoundAward(credited),
+        pool_eligible,
+    })
+}
+
 #[inline]
 fn apply_credit(
     amount: u64,

@@ -230,3 +230,112 @@ test("preserves zero-scroll desktop height budgets and 44px phone touch targets 
     }
   }
 });
+
+test("co-evolves Hold & Spin and overridden Free Spins per-mode genes, shows per-mode diffs, and keeps viewport budgets", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
+
+  // Enable Hold & Spin alongside Free Spins, and override Free Spins Paytable (leaving FS Reels inherited).
+  await page.getByRole("button", { name: "Features", exact: true }).click();
+  await page.getByRole("button", { name: "Enable Hold & Spin" }).click();
+  await page.getByRole("button", { name: "Enable Free Spins" }).click();
+  await page.getByRole("button", { name: "Paytable", exact: true }).click();
+  await page
+    .getByRole("combobox", { name: "Game mode" })
+    .selectOption("free-spins");
+  await page
+    .getByRole("region", { name: "Free Spins inheritance" })
+    .getByRole("button", { name: "Override", exact: true })
+    .click();
+
+  await openStage(page, "Optimize");
+  await expect(page.locator('[data-tour="optimize-card"]')).toBeVisible();
+  await openOptimizeTuning(page);
+
+  // Conditional per-mode toggles appear for overridden FS Paytable + Hold & Spin coins/rules,
+  // while inherited FS Reel counts remain hidden.
+  const fsPayBox = page.getByRole("checkbox", { name: /FS paytable awards/u });
+  await expect(fsPayBox).toBeVisible();
+  await expect(fsPayBox).toBeChecked();
+  await expect(
+    page.getByRole("checkbox", { name: /FS reel counts/u }),
+  ).toHaveCount(0);
+
+  const hsCoinBox = page.getByRole("checkbox", {
+    name: /Hold & Spin coin weights/u,
+  });
+  await expect(hsCoinBox).toBeVisible();
+  await expect(hsCoinBox).toBeChecked();
+
+  const hsRulesBox = page.getByRole("checkbox", {
+    name: /Hold & Spin rules/u,
+  });
+  await expect(hsRulesBox).toBeVisible();
+  await expect(hsRulesBox).not.toBeChecked();
+  await hsRulesBox.check();
+
+  // Verify responsive invariants with per-mode gene groups active.
+  if (isPhoneViewport(page)) {
+    const labelHeights = await page.evaluate(() =>
+      Array.from(
+        document.querySelectorAll<HTMLElement>(
+          ".opt-mode-gene-group .opt-check-item label",
+        ),
+      ).map((el) => el.getBoundingClientRect().height),
+    );
+    expect(labelHeights.length).toBeGreaterThanOrEqual(3);
+    for (const h of labelHeights) {
+      expect(h).toBeGreaterThanOrEqual(44);
+    }
+  } else {
+    for (const [width, height] of [
+      [1280, 800],
+      [1440, 900],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(100);
+      const layout = await page.evaluate(() => ({
+        scrollHeight: document.documentElement.scrollHeight,
+        innerHeight: window.innerHeight,
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth,
+      }));
+      expect(layout.scrollWidth).toBeLessThanOrEqual(layout.innerWidth);
+      expect(layout.scrollHeight).toBeLessThanOrEqual(layout.innerHeight);
+    }
+  }
+
+  // Run live Quick GA job optimizing base + per-mode genes, verify Holdout Champion A, inspect & apply.
+  await page.getByRole("button", { name: /Quick/u }).click();
+  await closePhonePanelSheet(page);
+  await page.locator('[data-tour="optimize-run"]').click();
+
+  const champA = page
+    .locator('[data-tour="optimize-candidates"] button.studio-fit-row-trigger')
+    .first();
+  await expect(champA).toBeVisible({ timeout: 60_000 });
+  await expect(
+    page.locator('[data-tour="optimize-card"]').getByText(/Holdout verified/u),
+  ).toBeVisible({ timeout: 60_000 });
+
+  await champA.click();
+  const changes = page.getByRole("region", {
+    name: "Candidate changes",
+    exact: true,
+  });
+  await expect(changes).toBeVisible();
+  await expect(page.locator('[data-tour="optimize-apply"]')).toBeEnabled({
+    timeout: 20_000,
+  });
+  await page.locator('[data-tour="optimize-apply"]').click();
+  await closePhonePanelSheet(page);
+  await expect(
+    page.getByText(/Draft updated in one undoable revision/u),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Undo fit", exact: true }).click();
+  await expect(
+    page.getByText(/Draft updated in one undoable revision/u),
+  ).toHaveCount(0);
+});

@@ -24,13 +24,16 @@ pub use genetic::{
     GeneticSearch, GeneticSettings, HoldoutConfidence, IndividualOrigin, MAX_CONFIRM_ROUNDS,
     MAX_TOLERANCE_PPM, MAX_UNTIL_TARGET_GENERATIONS, MAX_UNTIL_TARGET_SECONDS, MIN_CONFIRM_ROUNDS,
     MIN_HIT_TOLERANCE_PPM, MIN_RTP_TOLERANCE_PPM, PopulationPoint, PriorityWeights,
-    TargetStopConfig, derive_seeds, measure_seeds_fast, metrics_hit_ppm, metrics_rtp_ppm,
+    TargetStopConfig, derive_seeds, measure_composed_training_cv, measure_seeds_fast,
+    metrics_hit_ppm, metrics_rtp_ppm,
 };
 pub use genome::{
-    CompactGenome, FreeSpinsRuleBounds, FreeSpinsRuleGenome, GeneSpace, GeneSupport, GeneticEdits,
-    GridCoinWeightBounds, GridCoinWeightEdit, GridCollectWeightsSpec, ModeInheritanceFlags,
-    RuleAwardBounds, RuleAwardEdit, RuleAwardKey, StripArrangementBounds, StripArrangementEdit,
-    SupportBlockReason, U32Bounds, WeightBounds, WeightEdit, WeightGeneSpec,
+    AmountBounds, CompactGenome, FreeSpinsRuleBounds, FreeSpinsRuleGenome, GeneSpace, GeneSupport,
+    GeneticEdits, GridCoinWeightBounds, GridCoinWeightEdit, GridCollectWeightsSpec,
+    HoldSpinRuleBounds, HoldSpinRuleGenome, ModeCompactGenome, ModeGeneSettings, ModeGeneSupport,
+    ModeGeneticEdits, ModeInheritanceFlags, RuleAwardBounds, RuleAwardEdit, RuleAwardKey,
+    StripArrangementBounds, StripArrangementEdit, SupportBlockReason, U32Bounds, WeightBounds,
+    WeightEdit, WeightGeneSpec,
 };
 pub use parameters::{
     AwardBounds, AwardEdit, AwardKey, CountBounds, CountEdit, CountLock, Edits, StopLock,

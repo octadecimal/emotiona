@@ -27,13 +27,13 @@ use super::{
         CompactGenome, FreeSpinsRuleBounds, GeneSpace, GeneSupport, GeneticEdits,
         GridCollectWeightsSpec, MAX_V2_ARRANGEMENTS, MAX_V2_AWARD_ORDER, MAX_V2_AWARDS,
         MAX_V2_COLLECT_ACTIONS, MAX_V2_COUNTS, MAX_V2_RULE_AWARDS, MAX_V2_TIES, MAX_V2_WEIGHTS,
-        ModeInheritanceFlags, RuleAwardBounds, RuleAwardKey, StripArrangementBounds,
-        WeightGeneSpec,
+        ModeGeneSettings, ModeInheritanceFlags, RuleAwardBounds, RuleAwardKey,
+        StripArrangementBounds, WeightGeneSpec,
     },
 };
 
 pub const DRIVER_V2: &str = "lines-optimizer-v2";
-pub const CHECKPOINT_VERSION: u8 = 2;
+pub const CHECKPOINT_VERSION: u8 = 3;
 pub const MAX_GENERATIONS: u32 = 64;
 pub const MAX_UNTIL_TARGET_GENERATIONS: u32 = 25_000;
 pub const DEFAULT_UNTIL_TARGET_GENERATIONS: u32 = 5_000;
@@ -624,6 +624,8 @@ pub struct GeneticSettings {
     pub mirror_feature_source: Option<bool>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub inherited_from_base: BTreeMap<String, ModeInheritanceFlags>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub mode_genes: BTreeMap<String, ModeGeneSettings>,
     #[serde(default)]
     pub constraints: Constraints,
 }
@@ -665,6 +667,11 @@ impl GeneticSettings {
             && self.count_locks.len() <= composed::MAX_REELS * 128
             && self.inherited_from_base.len() <= composed::MAX_FEATURES
             && self.inherited_from_base.keys().all(|k| valid_id(k))
+            && self.mode_genes.len() <= composed::MAX_FEATURES
+            && self
+                .mode_genes
+                .iter()
+                .all(|(k, v)| valid_id(k) && v.valid_limits())
             && self
                 .base_weights
                 .as_ref()
@@ -2276,6 +2283,14 @@ impl<'a> GeneticSearch<'a> {
                 measure_classic_stops(snapshot, stops, self.settings.cap)
             }
             EvalPlan::SampledSeeds { seeds } => {
+                // Training-only variance-reduced conditional-expectation estimator for
+                // v8 composed feature games (never used for holdout, screening, or confirmation).
+                if self.settings.constraints.required_payouts.is_empty()
+                    && let Some(est) =
+                        measure_composed_training_cv(snapshot, seeds, self.settings.cap)
+                {
+                    return Some(est);
+                }
                 measure_seeds_fast(snapshot, seeds, self.settings.cap).map(|(m, _, p)| (m, p))
             }
         }
@@ -2718,6 +2733,179 @@ impl SeedAccumulator {
         let confidence = compute_holdout_confidence(&metrics, self.m2);
         (metrics, confidence, self.payouts.clone())
     }
+}
+
+/// Training-only variance-reduced conditional-expectation estimator for `v8` composed games
+/// with one or more features.
+///
+/// Decomposes total round expectation by the Law of Total Expectation:
+/// 1. Runs a base-spin micro-batch under the real trigger timing (`initial` / `settled` /
+///    `accumulated`) to estimate empirical trigger probabilities `P(combo)` (including
+///    simultaneous sibling triggers) and capture real base trigger states (base payout +
+///    frozen trigger grids for `carryTriggerHolds`).
+/// 2. Runs forced-entry feature micro-batches starting from those captured real base trigger
+///    states to estimate `E[round_payout | combo]` and `P(hit | combo)` with far lower variance
+///    than raw natural rounds on rare features.
+/// 3. Falls back cleanly (`None`) to unbiased natural training whenever `StepLimit` occurs or
+///    when base+feature cap coupling applies under `HardStop`, `CappedContinuation`, or
+///    `PoolExclusion`.
+///
+/// **Honesty invariant:** MUST ONLY be used for GA training fitness ranking. All `16k`
+/// screening, holdout, and `256k` deep confirmation evaluations MUST run strictly on unbiased
+/// natural rounds (`measure_seeds_fast` / `SeedAccumulator::ingest`).
+pub fn measure_composed_training_cv(
+    snapshot: &ResolvedSnapshot,
+    seeds: &[Seed],
+    cap: Amount,
+) -> Option<(Metrics, BTreeSet<RoundAward>)> {
+    let comp = snapshot.composed()?;
+    if comp.features.is_empty() || seeds.is_empty() || cap.0 == 0 {
+        return None;
+    }
+    let policy = snapshot.maximum_return_policy();
+    let is_natural_limit = policy.is_some_and(|p| p.kind == PolicyKind::NaturalLimit);
+    let cap_u128 = u128::from(cap.0);
+    let target_rounds = seeds.len() as u32;
+
+    // 1. Base-spin micro-batch: 8x training rounds (bounded to 1,024..=4,096) for sharper P(trigger)
+    //    and E[base] estimates while remaining fast (base spins execute no feature loops).
+    let n_base = target_rounds.saturating_mul(8).clamp(1_024, 4_096);
+    let base_seeds = derive_seeds(b"emotiona-ga-ce-base-v3", seeds[0], n_base);
+
+    const MAX_STATES_PER_COMBO: usize = 64;
+    struct ComboBucket {
+        count: u64,
+        states: Vec<composed::FastBaseSpin>,
+    }
+
+    let mut non_trig_units = 0_u128;
+    let mut non_trig_hits = 0_u64;
+    let mut non_trig_over_limit = 0_u64;
+    let mut combos: BTreeMap<u8, ComboBucket> = BTreeMap::new();
+    let mut payouts: BTreeSet<RoundAward> = BTreeSet::new();
+    let mut max_payout: Option<RoundAward> = None;
+
+    for &seed in &base_seeds {
+        let spin = composed::fast_base_spin(snapshot, seed, cap).ok()?;
+        if !is_natural_limit && (spin.hit_hard_cap || spin.raw_award >= cap_u128) {
+            // Base spin collided with cap under HardStop / CappedContinuation / PoolExclusion:
+            // fall back cleanly to unbiased natural training.
+            return None;
+        }
+        if spin.trigger_mask == 0 {
+            non_trig_units = non_trig_units.checked_add(spin.credited_award)?;
+            non_trig_hits += u64::from(spin.credited_award > 0);
+            if is_natural_limit && spin.raw_award > cap_u128 {
+                non_trig_over_limit += 1;
+            }
+            let award = RoundAward(spin.credited_award);
+            payouts.insert(award);
+            max_payout = max_payout.max(Some(RoundAward(spin.raw_award)));
+        } else {
+            let bucket = combos
+                .entry(spin.trigger_mask)
+                .or_insert_with(|| ComboBucket {
+                    count: 0,
+                    states: Vec::new(),
+                });
+            bucket.count += 1;
+            if bucket.states.len() < MAX_STATES_PER_COMBO {
+                bucket.states.push(spin);
+            }
+        }
+    }
+
+    // 2. Forced-entry feature micro-batches starting strictly from real captured base trigger states.
+    let mut total_units_ratio = Ratio::new(BigUint::from(non_trig_units), BigUint::from(n_base));
+    let mut hit_ratio = Ratio::new(BigUint::from(non_trig_hits), BigUint::from(n_base));
+    let mut over_limit_ratio =
+        Ratio::new(BigUint::from(non_trig_over_limit), BigUint::from(n_base));
+
+    if !combos.is_empty() {
+        let per_combo = (96 / combos.len()).clamp(16, 64);
+        for (&combo, bucket) in &combos {
+            let state_count = bucket.states.len();
+            let reps_per_state = per_combo.div_ceil(state_count).max(1);
+            let total_evals = (state_count * reps_per_state) as u32;
+            let mut domain = Vec::with_capacity(24);
+            domain.extend_from_slice(b"emotiona-ga-ce-feat-v3");
+            domain.push(combo);
+            let feat_seeds = derive_seeds(&domain, seeds[0], total_evals);
+            let mut combo_units = 0_u128;
+            let mut combo_hits = 0_u64;
+            let mut combo_over_limit = 0_u64;
+            for (j, &fseed) in feat_seeds.iter().enumerate() {
+                let state = &bucket.states[j % state_count];
+                let outcome =
+                    composed::fast_forced_features(snapshot, fseed, cap, combo, state).ok()?;
+                if !is_natural_limit
+                    && (!outcome.pool_eligible
+                        || outcome.raw_award.0 >= cap_u128
+                        || outcome.raw_award.0 > outcome.credited_award.0)
+                {
+                    // Base+feature cap coupling detected under HardStop / CappedContinuation /
+                    // PoolExclusion: fall back cleanly to unbiased natural training.
+                    return None;
+                }
+                combo_units = combo_units.checked_add(outcome.credited_award.0)?;
+                combo_hits += u64::from(outcome.credited_award.0 > 0);
+                if is_natural_limit && outcome.raw_award.0 > cap_u128 {
+                    combo_over_limit += 1;
+                }
+                payouts.insert(outcome.credited_award);
+                max_payout = max_payout.max(Some(outcome.raw_award));
+            }
+            let denom = BigUint::from(n_base) * BigUint::from(total_evals);
+            let weight = BigUint::from(bucket.count);
+            total_units_ratio += Ratio::new(&weight * BigUint::from(combo_units), denom.clone());
+            hit_ratio += Ratio::new(&weight * BigUint::from(combo_hits), denom.clone());
+            if is_natural_limit && combo_over_limit > 0 {
+                over_limit_ratio += Ratio::new(&weight * BigUint::from(combo_over_limit), denom);
+            }
+        }
+    }
+
+    // 3. Scale exact rational conditional expectation to `target_rounds` for GA training metrics.
+    let rounds_big = BigUint::from(target_rounds);
+    let total_units = (total_units_ratio * &rounds_big)
+        .round()
+        .to_integer()
+        .to_u128()?;
+    let mut hits = (hit_ratio * &rounds_big)
+        .round()
+        .to_integer()
+        .to_u32()
+        .unwrap_or(target_rounds)
+        .min(target_rounds);
+    if total_units == 0 {
+        hits = 0;
+    } else if hits == 0 {
+        hits = 1;
+    }
+    let over_limit = if is_natural_limit {
+        (over_limit_ratio * &rounds_big)
+            .round()
+            .to_integer()
+            .to_u32()
+            .unwrap_or(target_rounds)
+            .min(target_rounds)
+    } else {
+        0
+    };
+    let distinct_payouts = payouts.len().clamp(1, target_rounds as usize);
+    let metrics = Metrics {
+        rounds: target_rounds,
+        hits,
+        total_units,
+        distinct_payouts,
+        eligible_rounds: policy.is_some().then_some(target_rounds),
+        clipped: 0,
+        over_limit,
+        excluded: 0,
+        unclassified: 0,
+        max_payout: policy.is_some().then_some(max_payout).flatten(),
+    };
+    Some((metrics, payouts))
 }
 
 /// Evaluate `snapshot` across `seeds` and compute both `Metrics` and nominal 95% confidence bounds.
