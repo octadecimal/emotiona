@@ -1200,6 +1200,7 @@ export function AnalysisReport({
   compareState,
   sweepState,
   empty,
+  onPlaytest,
 }: {
   analysis?: Analysis;
   runId?: string;
@@ -1210,6 +1211,7 @@ export function AnalysisReport({
   compareState?: CompareRunsInspectorState | null;
   sweepState?: ParameterSweepInspectorState | null;
   empty?: ReactNode;
+  onPlaytest?: (() => void) | undefined;
 }) {
   const { openInspector } = useStageInspector();
   const [fallbackViewSignal] = useState(() => signal<View>("Overview"));
@@ -1384,6 +1386,7 @@ export function AnalysisReport({
           ? {
               sessionState,
               onSessionStateChange: setSessionState,
+              ...(onPlaytest ? { onPlaytest } : {}),
             }
           : {
               convergenceState,
