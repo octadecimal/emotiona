@@ -1,4 +1,6 @@
 //! Deterministic, bounded Lines fitting over an immutable resolved snapshot.
+pub mod genetic;
+pub mod genome;
 mod parameters;
 mod variants;
 
@@ -13,9 +15,21 @@ use crate::{
     stream::{DrawStream, Seed},
 };
 
-pub use parameters::{AwardBounds, AwardKey, CountBounds, CountLock, Edits, StopLock};
+pub use genetic::{
+    DRIVER_V2, DeterministicRng, ExactLoss, GenerationSnapshot, GeneticCandidate,
+    GeneticCheckpoint, GeneticConfig, GeneticPreset, GeneticReport, GeneticSearch, GeneticSettings,
+    HoldoutConfidence, IndividualOrigin, PopulationPoint, PriorityWeights, derive_seeds,
+    measure_seeds_fast, metrics_hit_ppm, metrics_rtp_ppm,
+};
+pub use genome::{
+    CompactGenome, GeneSpace, GeneSupport, GeneticEdits, StripArrangementBounds,
+    StripArrangementEdit, SupportBlockReason, WeightBounds, WeightEdit, WeightGeneSpec,
+};
+pub use parameters::{
+    AwardBounds, AwardEdit, AwardKey, CountBounds, CountEdit, CountLock, Edits, StopLock,
+};
 use parameters::{CyclicMath, Parameters};
-pub use variants::Variants;
+pub use variants::{ArrangementLimit, StripPatch, Variants};
 
 const MAX_ITERATIONS: u32 = 128;
 const MAX_PARAMETERS: usize = 32;
@@ -52,15 +66,15 @@ pub struct Settings {
     pub variants: Option<Variants>,
 }
 
-#[derive(Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Constraints {
-    min_rtp: Option<Amount>,
-    max_rtp: Option<Amount>,
-    min_hit_ppm: Option<u32>,
-    max_hit_ppm: Option<u32>,
+    pub min_rtp: Option<Amount>,
+    pub max_rtp: Option<Amount>,
+    pub min_hit_ppm: Option<u32>,
+    pub max_hit_ppm: Option<u32>,
     #[serde(default)]
-    required_payouts: Vec<Amount>,
+    pub required_payouts: Vec<Amount>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
@@ -76,14 +90,14 @@ pub enum Rejection {
     RequiredPayoutUnobserved,
 }
 
-#[derive(Clone, Copy, Debug, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Method {
     Exact,
     Sampled,
 }
 
-#[derive(Clone, Copy, Debug, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum StopReason {
     NoAdjustableParameters,
@@ -92,7 +106,7 @@ pub enum StopReason {
     TimeLimit,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Metrics {
     pub rounds: u32,

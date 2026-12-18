@@ -70,12 +70,10 @@ Composable gene checkboxes only expose layers supported by the active draft; inc
 
 ### Slice 1: Deterministic Rust GA core, composable multi-gene genome, and holdout verification
 
-- **Status:** in progress
+- **Status:** merged in #287
 - **Merge:** on green
 
-Picked for a build by the user on Dec 17, 2026.
-
-Implement `GeneSpace`, `CompactGenome`, unified canonical math patching (with inherited base-to-Free-Spins mirroring and explicit Gene × Evaluator support enforcement), exact rational fitness matching `fit-ranking.ts`, `snapshot_hash` deduplication, `snapshot_for(&genome)` reconstruction, deterministic seeded `GeneticSearch`, and independent holdout verification (`8,192–16,384` fresh rounds) in `crates/emotiona-contract/src/optimization/`.
+Added `GeneSpace`, `CompactGenome`, `GeneSupport` matrix enforcement, unified canonical math patching with inherited base-to-Free-Spins award and source mirroring, exact rational `ExactLoss` matching `fit-ranking.ts`, `snapshot_hash` deduplication keeping fewest edits, order-independent `snapshot_for(&genome)` reconstruction, counter-based deterministic `GeneticSearch`, `free_spins::fast_payout`, and independent holdout verification (`8,192–16,384` fresh rounds with nominal 95% RTP & Wilson hit intervals) in `crates/emotiona-contract/src/optimization/` (`genome.rs`, `genetic.rs`, `mod.rs`), preserving `lines-optimizer-v1` backward compatibility and verified by `crates/emotiona-contract/tests/genetic_optimization.rs`.
 
 Rules:
 
