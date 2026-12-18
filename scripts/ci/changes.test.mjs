@@ -1,10 +1,23 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+
+function parseOutputs(text) {
+  return Object.fromEntries(
+    text
+      .trim()
+      .split(/\r?\n/)
+      .filter(Boolean)
+      .map((line) => {
+        const index = line.indexOf('=');
+        return [line.slice(0, index), line.slice(index + 1)];
+      }),
+  );
+}
 
 const scriptPath = resolve('scripts/ci/changes.sh').replaceAll('\\', '/');
 const script = process.platform === 'win32' ? `/${scriptPath[0].toLowerCase()}${scriptPath.slice(2)}` : scriptPath;
@@ -155,6 +168,14 @@ test('main docs-only pushes check live release for undeployed runtime changes', 
     });
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.output, /docs_only=false/);
+    assert.deepEqual(
+      {
+        rust_changed: parseOutputs(result.output).rust_changed,
+        deploy_changed: parseOutputs(result.output).deploy_changed,
+        release_changed: parseOutputs(result.output).release_changed,
+      },
+      { rust_changed: 'true', deploy_changed: 'true', release_changed: 'true' },
+    );
     assert.equal(healthRequests, 1);
 
     // Live release is already at the latest code commit -> docs-only push stays fast.
@@ -169,6 +190,14 @@ test('main docs-only pushes check live release for undeployed runtime changes', 
     });
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.output, /docs_only=true/);
+    assert.deepEqual(
+      {
+        rust_changed: parseOutputs(result.output).rust_changed,
+        deploy_changed: parseOutputs(result.output).deploy_changed,
+        release_changed: parseOutputs(result.output).release_changed,
+      },
+      { rust_changed: 'false', deploy_changed: 'false', release_changed: 'false' },
+    );
 
     // Live release is ahead of HEAD (e.g. rerun of older docs-only commit) -> stays docs-only.
     git('checkout', '-q', docs1);
@@ -230,6 +259,229 @@ test('main docs-only pushes check live release for undeployed runtime changes', 
     assert.equal(healthRequests, requestsBefore);
   } finally {
     await new Promise((done) => server.close(done));
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('PR path classification scopes rust_changed, deploy_changed, and release_changed and fails closed on non-PR events', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ci-changes-scope-'));
+  const repoDir = join(dir, 'repo');
+  mkdirSync(repoDir, { recursive: true });
+  const git = (...args) => execFileSync('git', args, { cwd: repoDir, encoding: 'utf8' }).trim();
+  const writeRepoFile = (relPath, content) => {
+    const full = join(repoDir, relPath);
+    mkdirSync(dirname(full), { recursive: true });
+    writeFileSync(full, content);
+  };
+  const commitFiles = (files, subject) => {
+    for (const [relPath, content] of Object.entries(files)) {
+      writeRepoFile(relPath, content);
+    }
+    git('add', '-A');
+    git('commit', '-qm', subject);
+    return git('rev-parse', 'HEAD');
+  };
+  const run = (event, base, head) => {
+    const output = join(dir, 'output');
+    writeFileSync(output, '');
+    const result = spawnSync(bash, [script], {
+      cwd: repoDir,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        GITHUB_EVENT_NAME: event,
+        BASE_SHA: base,
+        PR_HEAD_SHA: head,
+        GITHUB_SHA: git('rev-parse', 'HEAD'),
+        GITHUB_OUTPUT: output.replaceAll('\\', '/'),
+      },
+    });
+    return { ...result, outputs: parseOutputs(readFileSync(output, 'utf8')) };
+  };
+
+  try {
+    git('init', '-q', '-b', 'main');
+    git('config', 'user.email', 'test@example.com');
+    git('config', 'user.name', 'Test');
+    git('config', 'core.autocrlf', 'false');
+
+    const base = commitFiles(
+      {
+        'README.md': 'initial\n',
+        'apps/studio/src/main.tsx': 'export const app = 1;\n',
+        'apps/studio/src/a.ts': 'export const a = 1;\n',
+        'crates/emotiona-api/src/lib.rs': 'pub fn api() {}\n',
+        'deploy/ci/helper.sh': 'echo deploy\n',
+        'scripts/release/helper.sh': 'echo release\n',
+        'scripts/ci/helper.sh': 'echo ci\n',
+      },
+      'chore: initial',
+    );
+
+    const runPrCase = (name, mutate) => {
+      git('checkout', '-q', 'main');
+      git('checkout', '-qB', 'pr', 'main');
+      mutate();
+      git('add', '-A');
+      git('commit', '-qm', `test: ${name}`);
+      const head = git('rev-parse', 'HEAD');
+      git('checkout', '-qB', 'merge-test', 'main');
+      git('merge', '--no-ff', '-qm', `merge ${name}`, 'pr');
+      const result = run('pull_request', base, head);
+      assert.equal(result.status, 0, `${name}: ${result.stderr}`);
+      assert.equal(result.outputs.base_sha, base, name);
+      return {
+        docs_only: result.outputs.docs_only,
+        rust_changed: result.outputs.rust_changed,
+        deploy_changed: result.outputs.deploy_changed,
+        release_changed: result.outputs.release_changed,
+      };
+    };
+
+    // Docs-only PR
+    assert.deepEqual(
+      runPrCase('docs only', () => {
+        writeRepoFile('README.md', 'updated\n');
+        writeRepoFile('docs/plans/mockups/plan-a/1.html', '<html></html>\n');
+        writeRepoFile('docs/img/diagram.svg', '<svg></svg>\n');
+      }),
+      { docs_only: 'true', rust_changed: 'false', deploy_changed: 'false', release_changed: 'false' },
+    );
+
+    // Frontend-only PR (with docs, mockup, and studio assets)
+    assert.deepEqual(
+      runPrCase('frontend only', () => {
+        writeRepoFile('apps/studio/src/main.tsx', 'export const app = 2;\n');
+        writeRepoFile('apps/studio/public/icon.png', 'png\n');
+        writeRepoFile('docs/plans/frontend-rust-isolation.md', '# plan\n');
+        writeRepoFile('docs/plans/mockups/plan-a/1.html', '<html></html>\n');
+        writeRepoFile('docs/diagrams/flow.png', 'png\n');
+      }),
+      { docs_only: 'false', rust_changed: 'false', deploy_changed: 'false', release_changed: 'false' },
+    );
+
+    // Deploy-only PR
+    assert.deepEqual(
+      runPrCase('deploy only', () => {
+        writeRepoFile('deploy/vps/install.sh', 'echo install\n');
+      }),
+      { docs_only: 'false', rust_changed: 'false', deploy_changed: 'true', release_changed: 'false' },
+    );
+
+    // Release-script-only PR
+    assert.deepEqual(
+      runPrCase('release script only', () => {
+        writeRepoFile('scripts/release/build.sh', 'echo build\n');
+      }),
+      { docs_only: 'false', rust_changed: 'false', deploy_changed: 'false', release_changed: 'true' },
+    );
+
+    // Rust PR
+    assert.deepEqual(
+      runPrCase('rust crate', () => {
+        writeRepoFile('crates/emotiona-api/src/lib.rs', 'pub fn api() -> u32 { 1 }\n');
+      }),
+      { docs_only: 'false', rust_changed: 'true', deploy_changed: 'false', release_changed: 'true' },
+    );
+
+    // Shared fixture PR under docs/
+    assert.deepEqual(
+      runPrCase('shared fixture', () => {
+        writeRepoFile('docs/reel-strips/v3/base.json', '{}\n');
+      }),
+      { docs_only: 'false', rust_changed: 'true', deploy_changed: 'false', release_changed: 'true' },
+    );
+
+    // Nested mockup HTML deeper than one segment fails closed as non-docs
+    assert.deepEqual(
+      runPrCase('nested mockup html', () => {
+        writeRepoFile('docs/plans/mockups/plan-a/sub/nested.html', '<html></html>\n');
+      }),
+      { docs_only: 'false', rust_changed: 'true', deploy_changed: 'false', release_changed: 'true' },
+    );
+
+    // Root/config/new top-level files fail closed to rust + release
+    for (const relPath of ['Cargo.toml', 'package.json', 'project.json', 'nx.json', 'LICENSE', 'new-area/file.txt']) {
+      assert.deepEqual(
+        runPrCase(`root or unknown path ${relPath}`, () => {
+          writeRepoFile(relPath, 'changed\n');
+        }),
+        { docs_only: 'false', rust_changed: 'true', deploy_changed: 'false', release_changed: 'true' },
+        relPath,
+      );
+    }
+
+    // CI workflow and scripts/ci PRs fail closed to all three flags
+    for (const relPath of ['.github/workflows/ci.yml', 'scripts/ci/changes.sh']) {
+      assert.deepEqual(
+        runPrCase(`ci path ${relPath}`, () => {
+          writeRepoFile(relPath, 'changed\n');
+        }),
+        { docs_only: 'false', rust_changed: 'true', deploy_changed: 'true', release_changed: 'true' },
+        relPath,
+      );
+    }
+
+    // Cross-boundary git mv renames must trigger the removed path's flags via --no-renames
+    assert.deepEqual(
+      runPrCase('git mv rust to studio', () => {
+        git('mv', 'crates/emotiona-api/src/lib.rs', 'apps/studio/src/moved.rs');
+      }),
+      { docs_only: 'false', rust_changed: 'true', deploy_changed: 'false', release_changed: 'true' },
+    );
+    assert.deepEqual(
+      runPrCase('git mv deploy to studio', () => {
+        git('mv', 'deploy/ci/helper.sh', 'apps/studio/src/moved-deploy.sh');
+      }),
+      { docs_only: 'false', rust_changed: 'false', deploy_changed: 'true', release_changed: 'false' },
+    );
+    assert.deepEqual(
+      runPrCase('git mv release script to studio', () => {
+        git('mv', 'scripts/release/helper.sh', 'apps/studio/src/moved-release.sh');
+      }),
+      { docs_only: 'false', rust_changed: 'false', deploy_changed: 'false', release_changed: 'true' },
+    );
+    assert.deepEqual(
+      runPrCase('git mv ci script to studio', () => {
+        git('mv', 'scripts/ci/helper.sh', 'apps/studio/src/moved-ci.sh');
+      }),
+      { docs_only: 'false', rust_changed: 'true', deploy_changed: 'true', release_changed: 'true' },
+    );
+    assert.deepEqual(
+      runPrCase('git mv within studio', () => {
+        git('mv', 'apps/studio/src/a.ts', 'apps/studio/src/b.ts');
+      }),
+      { docs_only: 'false', rust_changed: 'false', deploy_changed: 'false', release_changed: 'false' },
+    );
+
+    // Push to main touching only apps/studio/ still forces all flags true (defense-in-depth)
+    git('checkout', '-q', 'main');
+    commitFiles({ 'apps/studio/src/main.tsx': 'export const app = 3;\n' }, 'feat: studio on main');
+    let result = run('push', base, '');
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(
+      {
+        docs_only: result.outputs.docs_only,
+        rust_changed: result.outputs.rust_changed,
+        deploy_changed: result.outputs.deploy_changed,
+        release_changed: result.outputs.release_changed,
+      },
+      { docs_only: 'false', rust_changed: 'true', deploy_changed: 'true', release_changed: 'true' },
+    );
+
+    // Non-PR, non-push events fail closed to full checks
+    result = run('workflow_dispatch', base, '');
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(
+      {
+        docs_only: result.outputs.docs_only,
+        rust_changed: result.outputs.rust_changed,
+        deploy_changed: result.outputs.deploy_changed,
+        release_changed: result.outputs.release_changed,
+      },
+      { docs_only: 'false', rust_changed: 'true', deploy_changed: 'true', release_changed: 'true' },
+    );
+  } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });

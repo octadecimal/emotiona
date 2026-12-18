@@ -85,36 +85,18 @@ Rules:
 
 ### Slice 4: Scope PR workspace and deploy checks by changed paths
 
-- **Status:** in progress
+- **Status:** merged in #335
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/323 (96b235b8bb2b0eb7da966a3443c38477ac7e6d4e) on Dec 18, 2026.
+Extended `scripts/ci/changes.sh` to emit fail-closed `rust_changed`, `deploy_changed`, and `release_changed` outputs alongside `base_sha` and `docs_only`, gated Rust setup/cache/test steps, `corepack pnpm check:studio`, and `deploy_checks` in `.github/workflows/ci.yml`, and updated `scripts/ci/check.mjs` plus `changes.test.mjs` and `check.test.mjs` to enforce explicit flags and non-PR defense-in-depth.
 
-**Outcome** Frontend-only pull requests skip Rust toolchain setup, Cargo tests/checks in `workspace`, and `deploy_checks` when deploy/workflow/CI inputs are untouched, saving ~5.5–8.5 runner-minutes per PR, while Rust/fixture/CI PRs and all non-docs `push` to `main` runs continue executing the full workspace and deploy suites.
+Rules:
 
-The slice covers:
-
-- Extending `scripts/ci/changes.sh` to emit fail-closed `rust_changed`, `deploy_changed`, and `release_changed` outputs alongside `base_sha` and `docs_only` from the verified `$base_sha..HEAD` diff (Decision 2):
-  - Preserve `is_docs_only_diff` and its `(exclude,glob)` lines verbatim so `deploy/ci/test-deploy.sh`'s glob-parity check remains intact, and keep the live-release `/api/health` guard on `push` to `main` unchanged.
-  - On `docs_only=true` (after the live-release check), emit `rust_changed=false`, `deploy_changed=false`, `release_changed=false`.
-  - On any non-`pull_request` event (including `push` to `main`) with `docs_only=false`, emit `rust_changed=true`, `deploy_changed=true`, `release_changed=true` (defense-in-depth on `main`).
-  - On `pull_request` with `docs_only=false`, inspect every changed path via `git diff --name-only --no-renames -z "$base_sha" HEAD --` (exiting non-zero on `git diff` error and failing closed to all-`true` if empty):
-    - Docs-only paths (using the exact same `*.md`, single-segment `docs/plans/mockups/*/*.html`, and `docs/` image rules as `is_docs_only_diff`) and `apps/studio/**` set no flags.
-    - `deploy/**` sets `deploy_changed=true`.
-    - `scripts/release/**` sets `release_changed=true`.
-    - `.github/workflows/**` and `scripts/ci/**` set `rust_changed=true`, `deploy_changed=true`, and `release_changed=true` (ensuring `deploy/ci/test-deploy.sh` validates workflow and `changes.sh` contracts whenever they change).
-    - Every other path (including `crates/**`, `Cargo.toml`, `Cargo.lock`, `rust-toolchain*`, `docs/**/*.json`, `LICENSE`, `package.json`, `pnpm-lock.yaml`, `project.json`, `nx.json`, `.nvmrc`, or any new top-level file) sets `rust_changed=true` and `release_changed=true`.
-- Updating `scripts/ci/check.mjs` (`checkJobs`) to require explicit `'true'`/`'false'` values for `rust_changed`, `deploy_changed`, and `release_changed` plus `event_name`, enforcing `deploy_checks == 'success'` when `docs_only == 'false' && deploy_changed == 'true'`, `deploy_checks == 'skipped'` when `docs_only == 'true' || deploy_changed == 'false'`, and failing if any non-`pull_request` run with `docs_only == 'false'` has a `'false'` flag.
-- Updating `.github/workflows/ci.yml`:
-  - Export `rust_changed`, `deploy_changed`, and `release_changed` in `hygiene.outputs`.
-  - Gate `deploy_checks` on `needs.hygiene.outputs.docs_only == 'false' && needs.hygiene.outputs.deploy_changed != 'false'` (fail closed on missing output).
-  - In `&workspace-steps` (shared by `workspace` and `workspace_trusted`), gate `Select the Rust toolchain`, `Swatinem/rust-cache`, `Test the remote cache with disposable local endpoints` (`remote-cache.test.mjs`, which invokes `rust-workspace:format` and would otherwise trigger a rustup download inside `cargo-cache-input.mjs`'s 5s probe timeout), and `Test local Nx Cargo cache reuse and invalidation` (`cargo-cache.test.mjs`) on `needs.hygiene.outputs.rust_changed != 'false'`. Keep `Test local Nx Studio cache reuse and invalidation` (`studio-cache.test.mjs`) ungated so Studio cache inputs are verified on every non-docs PR.
-  - In `Run workspace checks`, run `corepack pnpm check:studio` only when `GITHUB_EVENT_NAME == 'pull_request'` and `RUST_CHANGED == 'false'`, otherwise running full `corepack pnpm check`.
-  - Pass `RUST_CHANGED`, `DEPLOY_CHANGED`, `RELEASE_CHANGED`, and `GITHUB_EVENT_NAME` to `scripts/ci/check.mjs jobs` in `check`.
-- Expanding `scripts/ci/changes.test.mjs` and `scripts/ci/check.test.mjs` to cover frontend-only PRs, Rust PRs, shared fixture PRs, deploy-only PRs, release-script PRs, CI workflow/script PRs, cross-boundary `git mv` renames, `docs_only` runs, and `push` to `main` defense-in-depth (including live-release flip to `docs_only=false`).
-
-**Verify** Run `node --test scripts/ci/changes.test.mjs scripts/ci/check.test.mjs`, `bash deploy/ci/test-deploy.sh`, and `corepack pnpm check`. Confirm in the slice PR's CI run that editing `.github/workflows/ci.yml` and `scripts/ci/` fails closed to running full Rust workspace checks, `remote-cache.test.mjs`, `cargo-cache.test.mjs`, `studio-cache.test.mjs`, and `deploy_checks`. Before marking the slice PR ready to merge, run a temporary draft probe PR targeting the slice branch whose diff touches only a file under `apps/studio/`, confirm its CI run skips Rust toolchain/cache/`remote-cache.test.mjs`/`cargo-cache.test.mjs`/`deploy_checks`, runs `studio-cache.test.mjs` and `check:studio`, and passes `check`; record the passing probe run URL in the slice PR description and close/delete the probe PR and branch before merge.
+- Keep `is_docs_only_diff` and its `(exclude,glob)` lines in `scripts/ci/changes.sh` verbatim (with no extra `(exclude,glob)` strings) so `deploy/ci/test-deploy.sh`'s glob-parity check stays exact, and keep PR path classification allowlist-based (`apps/studio/**`, `deploy/**`, `scripts/release/**`, and docs-only paths) so any unrecognized path fails closed to `rust_changed=true` and `release_changed=true` (and `.github/workflows/**` or `scripts/ci/**` sets all three flags `true`).
+- Require explicit `'true'`/`'false'` values for `rust_changed`, `deploy_changed`, and `release_changed` plus `event_name` in `scripts/ci/check.mjs` (`checkJobs`), failing any non-`pull_request` run with `docs_only == 'false'` that carries a `'false'` flag and enforcing `deploy_checks` against `deploy_changed`.
+- Keep `studio-cache.test.mjs` ungated in `&workspace-steps`, run `corepack pnpm check:studio` only when `GITHUB_EVENT_NAME == 'pull_request'` and `RUST_CHANGED == 'false'`, and run full checks on all non-docs `push` to `main` runs.
+- Live frontend-only draft probe PR verification for CI path-scoping slices (Slices 4 and 5) runs post-merge targeting `main` rather than pre-merge targeting an unmerged slice branch, keeping `scripts/release/history.ts` base-branch PR reconciliation strict (user, Dec 18, 2026).
 
 ### Slice 5: Reuse `browser_api` binary for Studio-only PR release verification
 

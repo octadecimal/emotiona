@@ -42,6 +42,61 @@ is_docs_only_diff() {
   esac
 }
 
+is_docs_only_path() {
+  local path=$1
+  case "$path" in
+    *.md | docs/*.png | docs/*.jpg | docs/*.jpeg | docs/*.gif | docs/*.webp | docs/*.avif | docs/*.svg)
+      return 0
+      ;;
+  esac
+  [[ "$path" =~ ^docs/plans/mockups/[^/]+/[^/]*\.html$ ]]
+}
+
+classify_pr_changes() {
+  local base=$1
+  local diff_file path seen_any=false
+  rust_changed=false
+  deploy_changed=false
+  release_changed=false
+  diff_file=$(mktemp)
+  if ! git diff --name-only --no-renames -z "$base" HEAD -- > "$diff_file"; then
+    rm -f "$diff_file"
+    echo 'Unable to list changed paths for pull request check scoping.' >&2
+    exit 1
+  fi
+  while IFS= read -r -d '' path; do
+    seen_any=true
+    if is_docs_only_path "$path"; then
+      continue
+    fi
+    case "$path" in
+      apps/studio/*)
+        ;;
+      deploy/*)
+        deploy_changed=true
+        ;;
+      scripts/release/*)
+        release_changed=true
+        ;;
+      .github/workflows/* | scripts/ci/*)
+        rust_changed=true
+        deploy_changed=true
+        release_changed=true
+        ;;
+      *)
+        rust_changed=true
+        release_changed=true
+        ;;
+    esac
+  done < "$diff_file"
+  rm -f "$diff_file"
+  if [[ "$seen_any" != true ]]; then
+    rust_changed=true
+    deploy_changed=true
+    release_changed=true
+  fi
+}
+
 git diff --check "$base_sha" HEAD --
 docs_only=false
 if [[ "$GITHUB_EVENT_NAME" == pull_request || "$GITHUB_EVENT_NAME" == push ]]; then
@@ -80,4 +135,15 @@ if [[ "$docs_only" == true && "$GITHUB_EVENT_NAME" == push && "${GITHUB_REF:-}" 
     docs_only=false
   fi
 fi
-printf 'base_sha=%s\ndocs_only=%s\n' "$base_sha" "$docs_only" >> "$GITHUB_OUTPUT"
+rust_changed=true
+deploy_changed=true
+release_changed=true
+if [[ "$docs_only" == true ]]; then
+  rust_changed=false
+  deploy_changed=false
+  release_changed=false
+elif [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+  classify_pr_changes "$base_sha"
+fi
+printf 'base_sha=%s\ndocs_only=%s\nrust_changed=%s\ndeploy_changed=%s\nrelease_changed=%s\n' \
+  "$base_sha" "$docs_only" "$rust_changed" "$deploy_changed" "$release_changed" >> "$GITHUB_OUTPUT"

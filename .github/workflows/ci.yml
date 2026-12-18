@@ -21,6 +21,9 @@ jobs:
       pull-requests: read
     outputs:
       docs_only: ${{ steps.changes.outputs.docs_only }}
+      rust_changed: ${{ steps.changes.outputs.rust_changed }}
+      deploy_changed: ${{ steps.changes.outputs.deploy_changed }}
+      release_changed: ${{ steps.changes.outputs.release_changed }}
       workspace-path: ${{ steps.workspace.outputs.path }}
       history-artifact-id: ${{ steps.history.outputs.artifact-id }}
     steps:
@@ -112,7 +115,7 @@ jobs:
 
   deploy_checks:
     needs: hygiene
-    if: needs.hygiene.outputs.docs_only == 'false'
+    if: needs.hygiene.outputs.docs_only == 'false' && needs.hygiene.outputs.deploy_changed != 'false'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -145,13 +148,17 @@ jobs:
       - name: Install Corepack
         run: npm install --global corepack@0.35.0
       - name: Select the Rust toolchain
+        if: needs.hygiene.outputs.rust_changed != 'false'
         run: rustc --version
-      - uses: Swatinem/rust-cache@23869a5bd66c73db3c0ac40331f3206eb23791dc # v2.9.1
+      - if: needs.hygiene.outputs.rust_changed != 'false'
+        uses: Swatinem/rust-cache@23869a5bd66c73db3c0ac40331f3206eb23791dc # v2.9.1
       - name: Install dependencies
         run: corepack pnpm install --frozen-lockfile
       - name: Test the remote cache with disposable local endpoints
+        if: needs.hygiene.outputs.rust_changed != 'false'
         run: node --test scripts/ci/remote-cache.test.mjs
       - name: Test local Nx Cargo cache reuse and invalidation
+        if: needs.hygiene.outputs.rust_changed != 'false'
         run: node --test scripts/ci/cargo-cache.test.mjs
       - name: Test local Nx Studio cache reuse and invalidation
         run: node --test scripts/ci/studio-cache.test.mjs
@@ -169,10 +176,17 @@ jobs:
           timeout: 20s
           retry: '1'
       - name: Run workspace checks
+        shell: bash
         env:
           # outcome reflects the actual join result even after continue-on-error.
           EMOTIONA_CACHE_URL: ${{ steps.cache-tailnet.outcome == 'success' && vars.EMOTIONA_CACHE_URL || '' }}
-        run: corepack pnpm check
+          RUST_CHANGED: ${{ needs.hygiene.outputs.rust_changed }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request && "$RUST_CHANGED" == false ]]; then
+            corepack pnpm check:studio
+          else
+            corepack pnpm check
+          fi
       - name: List unsharded Studio browser test IDs
         working-directory: apps/studio
         env:
@@ -325,6 +339,9 @@ jobs:
       - name: Require successful jobs for the selected path
         env:
           DOCS_ONLY: ${{ needs.hygiene.outputs.docs_only }}
+          RUST_CHANGED: ${{ needs.hygiene.outputs.rust_changed }}
+          DEPLOY_CHANGED: ${{ needs.hygiene.outputs.deploy_changed }}
+          RELEASE_CHANGED: ${{ needs.hygiene.outputs.release_changed }}
           WORKSPACE_PATH: ${{ needs.hygiene.outputs.workspace-path }}
           HYGIENE: ${{ needs.hygiene.result }}
           WORKSPACE: ${{ needs.workspace.result }}
@@ -333,7 +350,7 @@ jobs:
           DEPLOY_CHECKS: ${{ needs.deploy_checks.result }}
           BROWSER_API: ${{ needs.browser_api.result }}
           RELEASE: ${{ needs.release.result }}
-        run: node scripts/ci/check.mjs jobs "$DOCS_ONLY" "$WORKSPACE_PATH" "$HYGIENE" "$WORKSPACE" "$TRUSTED_WORKSPACE" "$BROWSER" "$DEPLOY_CHECKS" "$BROWSER_API" "$RELEASE"
+        run: node scripts/ci/check.mjs jobs "$DOCS_ONLY" "$WORKSPACE_PATH" "$HYGIENE" "$WORKSPACE" "$TRUSTED_WORKSPACE" "$BROWSER" "$DEPLOY_CHECKS" "$BROWSER_API" "$RELEASE" "$RUST_CHANGED" "$DEPLOY_CHANGED" "$RELEASE_CHANGED" "$GITHUB_EVENT_NAME"
       - name: Require all individual browser jobs
         if: needs.hygiene.outputs.docs_only == 'false'
         shell: bash
