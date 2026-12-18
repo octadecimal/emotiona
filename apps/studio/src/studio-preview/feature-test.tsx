@@ -362,21 +362,42 @@ export function FeatureTest({ value }: { value: LinesDraft }) {
   const [pending, setPending] = useState(false);
   const [playback, setPlayback] = useState<RoundPlayback>();
   const [error, setError] = useState("");
-  const [enterOnForcedGrid, setEnterOnForcedGrid] = useState(false);
+  const [enterFsOnForcedGrid, setEnterFsOnForcedGrid] = useState(false);
+  const [enterHsOnForcedGrid, setEnterHsOnForcedGrid] = useState(false);
   const request = useRef<AbortController>(null);
   useEffect(() => () => request.current?.abort(), []);
   const config = value.freeSpins;
+  const holdSpin = value.holdSpin;
   const featureGridEffects = config
     ? resolveModeDraft(value, config.modeId).draft.gridEffects
     : undefined;
-  const hasGridEffects = Boolean(value.gridEffects || featureGridEffects);
-  const name = value.symbols.find(({ id }) => id === config?.symbolId)?.name;
+  const holdSpinGridEffects = holdSpin
+    ? resolveModeDraft(value, holdSpin.modeId).draft.gridEffects
+    : undefined;
+  const hasGridEffects = Boolean(
+    value.gridEffects || featureGridEffects || holdSpinGridEffects,
+  );
+  const fsSymbolName = value.symbols.find(
+    ({ id }) => id === config?.symbolId,
+  )?.name;
+  const hsSymbolName = value.symbols.find(
+    ({ id }) => id === holdSpin?.symbolId,
+  )?.name;
+
+  type TestScenario =
+    | "seeded"
+    | "forced-retrigger"
+    | "forced-hold-spin"
+    | "forced-hold-spin-full"
+    | "forced-both"
+    | "forced-grid";
 
   async function run(
     seedNumber: number,
-    scenario: "seeded" | "forced-retrigger" | "forced-grid",
+    scenario: TestScenario,
     symbol: FormDataEntryValue | null,
-    alsoEnterFeature: boolean,
+    alsoEnterFs: boolean,
+    alsoEnterHs: boolean,
   ) {
     const controller = new AbortController();
     request.current = controller;
@@ -398,16 +419,35 @@ export function FeatureTest({ value }: { value: LinesDraft }) {
       const optionParts: string[] = [];
       if (scenario === "forced-grid" && typeof symbol === "string") {
         optionParts.push(`"forcedSymbol":${JSON.stringify(symbol)}`);
-        if (isV8 && config && alsoEnterFeature) {
-          optionParts.push(
-            `"forceEnterFeatures":[${JSON.stringify(config.modeId)}]`,
-          );
+        if (isV8) {
+          const enterModes: string[] = [];
+          if (config && alsoEnterFs) enterModes.push(config.modeId);
+          if (holdSpin && alsoEnterHs) enterModes.push(holdSpin.modeId);
+          if (enterModes.length > 0) {
+            optionParts.push(
+              `"forceEnterFeatures":${JSON.stringify(enterModes)}`,
+            );
+          }
         }
       } else if (scenario === "forced-retrigger" && isV8 && config) {
         optionParts.push(
           `"forceEnterFeatures":[${JSON.stringify(config.modeId)}]`,
         );
         optionParts.push(`"forceFinalSpinRetrigger":true`);
+      } else if (scenario === "forced-hold-spin" && isV8 && holdSpin) {
+        optionParts.push(
+          `"forceEnterFeatures":[${JSON.stringify(holdSpin.modeId)}]`,
+        );
+        optionParts.push(`"forceFinalSpinReset":true`);
+      } else if (scenario === "forced-hold-spin-full" && isV8 && holdSpin) {
+        optionParts.push(
+          `"forceEnterFeatures":[${JSON.stringify(holdSpin.modeId)}]`,
+        );
+        optionParts.push(`"forceHoldSpinFullGrid":true`);
+      } else if (scenario === "forced-both" && isV8 && config && holdSpin) {
+        optionParts.push(
+          `"forceEnterFeatures":${JSON.stringify([config.modeId, holdSpin.modeId])}`,
+        );
       }
       const forcedOptions =
         optionParts.length > 0 ? `,${optionParts.join(",")}` : "";
@@ -485,8 +525,16 @@ export function FeatureTest({ value }: { value: LinesDraft }) {
     >
       {config && (
         <p className="studio-feature-notice">
-          Entry needs {config.entryThreshold} {name} symbols and a retrigger
-          needs {config.retriggerThreshold}.
+          Entry needs {config.entryThreshold} {fsSymbolName} symbols and a
+          retrigger needs {config.retriggerThreshold}.
+        </p>
+      )}
+      {holdSpin && (
+        <p className="studio-feature-notice">
+          Hold &amp; Spin enters on {holdSpin.entryThreshold} {hsSymbolName}{" "}
+          symbols with {holdSpin.initialSpins} resetting{" "}
+          {holdSpin.initialSpins === 1 ? "respin" : "respins"}
+          {holdSpin.carryTriggerHolds ? " and carried trigger coins" : ""}.
         </p>
       )}
       <form
@@ -498,17 +546,20 @@ export function FeatureTest({ value }: { value: LinesDraft }) {
             event.nativeEvent.submitter,
           );
           const rawScenario = fields.get("scenario");
-          const scenario =
-            rawScenario === "forced-grid"
-              ? "forced-grid"
-              : rawScenario === "forced-retrigger"
-                ? "forced-retrigger"
-                : "seeded";
+          const scenario: TestScenario =
+            rawScenario === "forced-grid" ||
+            rawScenario === "forced-retrigger" ||
+            rawScenario === "forced-hold-spin" ||
+            rawScenario === "forced-hold-spin-full" ||
+            rawScenario === "forced-both"
+              ? rawScenario
+              : "seeded";
           void run(
             Number(fields.get("seed")),
             scenario,
             fields.get("symbol"),
-            enterOnForcedGrid,
+            enterFsOnForcedGrid,
+            enterHsOnForcedGrid,
           );
         }}
       >
@@ -544,12 +595,24 @@ export function FeatureTest({ value }: { value: LinesDraft }) {
           <label className="studio-feature-switchline">
             <input
               type="checkbox"
-              checked={enterOnForcedGrid}
+              checked={enterFsOnForcedGrid}
               onChange={(event) =>
-                setEnterOnForcedGrid(event.currentTarget.checked)
+                setEnterFsOnForcedGrid(event.currentTarget.checked)
               }
             />
             Enter Free Spins on forced grid
+          </label>
+        )}
+        {holdSpin && hasGridEffects && (
+          <label className="studio-feature-switchline">
+            <input
+              type="checkbox"
+              checked={enterHsOnForcedGrid}
+              onChange={(event) =>
+                setEnterHsOnForcedGrid(event.currentTarget.checked)
+              }
+            />
+            Enter Hold &amp; Spin on forced grid
           </label>
         )}
         <div className="studio-preview-actions">
@@ -572,6 +635,39 @@ export function FeatureTest({ value }: { value: LinesDraft }) {
               Force final-spin retrigger
             </button>
           )}
+          {holdSpin && (
+            <>
+              <button
+                type="submit"
+                className="studio-preview-soft"
+                name="scenario"
+                value="forced-hold-spin"
+                disabled={pending}
+              >
+                Force Hold &amp; Spin reset
+              </button>
+              <button
+                type="submit"
+                className="studio-preview-soft"
+                name="scenario"
+                value="forced-hold-spin-full"
+                disabled={pending}
+              >
+                Force Hold &amp; Spin full grid
+              </button>
+            </>
+          )}
+          {config && holdSpin && (
+            <button
+              type="submit"
+              className="studio-preview-soft"
+              name="scenario"
+              value="forced-both"
+              disabled={pending}
+            >
+              Force both features
+            </button>
+          )}
           {hasGridEffects && (
             <button
               type="submit"
@@ -586,11 +682,13 @@ export function FeatureTest({ value }: { value: LinesDraft }) {
         </div>
       </form>
       <p className="studio-feature-notice">
-        {config && hasGridEffects
-          ? "Forced tests let you verify final-spin retriggers, forced starting grids, and composed cascades + Free Spins. Forced tests stay outside generation and the reusable library."
-          : hasGridEffects
-            ? "A forced grid fills the starting layout with the chosen symbol. Forced tests stay outside generation and the reusable library."
-            : "Forced tests enter Free Spins and add one retrigger on the last starting spin, with other retriggers suppressed. They cannot be used for generation."}
+        {holdSpin
+          ? "Forced tests verify Hold & Spin carry-lock, respin counter resets, full-grid bonuses, and sibling feature execution order. Forced tests stay outside generation and the reusable library."
+          : config && hasGridEffects
+            ? "Forced tests let you verify final-spin retriggers, forced starting grids, and composed cascades + Free Spins. Forced tests stay outside generation and the reusable library."
+            : hasGridEffects
+              ? "A forced grid fills the starting layout with the chosen symbol. Forced tests stay outside generation and the reusable library."
+              : "Forced tests enter Free Spins and add one retrigger on the last starting spin, with other retriggers suppressed. They cannot be used for generation."}
       </p>
       {pending && <p role="status">Running round…</p>}
       {error && <p role="alert">{error}</p>}

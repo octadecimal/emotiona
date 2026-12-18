@@ -9,6 +9,7 @@ import {
   useStageInspectorHost,
 } from "../studio-preview/inspector-slot";
 import { readBreakdown } from "./breakdown";
+import { BreakdownView } from "./breakdown-view";
 import { decodeAnalysis } from "./evidence";
 import { CheckpointLinePlot } from "./sampling-view";
 import { AnalysisReport } from "./view";
@@ -794,5 +795,149 @@ describe("analysis evidence", () => {
     );
     expect(activeDot?.getAttribute("r")).toBe("6");
     expect(activeDot?.getAttribute("fill")).toBe("#ffca81");
+  });
+
+  it("renders Hold & Spin attribution (counter resets distinct from retriggers, deferred locked coins, and full-grid bonus) in Analyze Features view", async () => {
+    const hsDigest = "a".repeat(64);
+    const hsRunId = "f".repeat(32);
+    const hsTwo = claim(2n, 1n);
+    const hsEvent = { ordinal: 2, sequence: 8 };
+    const hsAnalysis = decodeAnalysis(identity, input, result, natural);
+    const hsSelection = {
+      owner: "test",
+      run: { id: hsRunId, ...identity },
+    };
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation((inputUrl) => {
+        const url =
+          typeof inputUrl === "string"
+            ? inputUrl
+            : inputUrl instanceof URL
+              ? inputUrl.href
+              : inputUrl.url;
+        if (url.includes("/api/auth/me")) {
+          return Promise.resolve(
+            new Response(JSON.stringify({ username: "test", role: "member" }), {
+              status: 200,
+              headers: { "content-type": "application/json" },
+            }),
+          );
+        }
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              version: 1,
+              inputDigest: hsDigest,
+              resultDigest: "b".repeat(64),
+              payout: null,
+              breakdown: {
+                coverage: one,
+                missing: zero,
+                unexamined: zero,
+                unexaminedRtp: zero,
+                creditedRtp: four,
+                seeds: 1,
+                grids: 1,
+                patterns: 1,
+                awards: [
+                  [
+                    {
+                      mode: ["base", "hold-spin"],
+                      rule: "full-grid-bonus",
+                      line: null,
+                      symbol: null,
+                    },
+                    { rtp: hsTwo, events: [hsEvent] },
+                  ],
+                  [
+                    {
+                      mode: ["base", "hold-spin"],
+                      rule: "lock-coins",
+                      line: null,
+                      symbol: "bell",
+                    },
+                    { rtp: hsTwo, events: [hsEvent] },
+                  ],
+                ],
+                tags: [],
+                features: [
+                  [
+                    ["base", "hold-spin"],
+                    {
+                      entryProbability: one,
+                      visitsPerRound: one,
+                      retriggersPerRound: zero,
+                      resetsPerRound: hsTwo,
+                      rtp: four,
+                      entries: [hsEvent],
+                      retriggers: [],
+                      resets: [hsEvent],
+                    },
+                  ],
+                ],
+                experiences: [
+                  {
+                    fingerprint: "f".repeat(64),
+                    chance: one,
+                    events: [hsEvent],
+                  },
+                ],
+              },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+      });
+
+    try {
+      const openInspector = vi.fn();
+      function Host() {
+        const { store } = useStageInspectorHost(openInspector);
+        return (
+          <StageInspectorHostProvider store={store}>
+            <StageInspectorScopeProvider
+              stageId="analyze"
+              active
+              openInspector={openInspector}
+            >
+              <BreakdownView
+                view="Features"
+                analysis={hsAnalysis}
+                selection={hsSelection}
+                draft={undefined}
+                payout=""
+                selectPayout={vi.fn()}
+                breakdownSelection={{
+                  dimension: "symbols",
+                  selectedSymbol: null,
+                  selectedLine: null,
+                  selectedFeature: 1,
+                  selectedPoolRange: 0,
+                  reference: undefined,
+                }}
+                onBreakdownSelectionChange={vi.fn()}
+                onInspectorStateChange={vi.fn()}
+              />
+            </StageInspectorScopeProvider>
+          </StageInspectorHostProvider>
+        );
+      }
+
+      render(<Host />);
+      expect(
+        await screen.findByText("Counter resets per paid round"),
+      ).toBeInTheDocument();
+      expect(screen.getByText("Deferred locked coins RTP")).toBeInTheDocument();
+      expect(screen.getByText("Full-grid bonus RTP")).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: /Inspect respin reset event/i }),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByText("Retriggers per paid round"),
+      ).not.toBeInTheDocument();
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

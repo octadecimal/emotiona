@@ -1,15 +1,16 @@
 import { memo, useMemo } from "react";
 import type { LinesSymbol } from "../studio-preview/lines-draft";
 import { SymbolGlyph } from "../studio-preview/symbol-glyph";
-import type {
-  AmountTone,
-  CabinetGrid,
-  CabinetPayline,
-  OutcomeChip,
+import {
+  formatMicrosX,
+  type AmountTone,
+  type CabinetGrid,
+  type CabinetPayline,
+  type OutcomeChip,
 } from "./choreography";
 
 export type PlaytestSpeed = 1 | 2 | 0;
-export type CabinetMode = "base" | "feature" | "cascade";
+export type CabinetMode = "base" | "feature" | "cascade" | "hold-spin";
 
 export interface CabinetFrameState {
   readonly mode: CabinetMode;
@@ -19,12 +20,13 @@ export interface CabinetFrameState {
   readonly winLines: readonly CabinetPayline[];
   readonly heldCells: ReadonlySet<string>;
   readonly featureHeldCells: ReadonlySet<string>;
+  readonly lockedValues: ReadonlyMap<string, bigint>;
   readonly changedCells: ReadonlySet<string>;
   readonly nearMissCols: readonly number[];
   readonly dropping: boolean;
   readonly isTrigger: boolean;
   readonly hudBadge: string;
-  readonly hudBadgeTone: "mint" | "feature" | "cascade";
+  readonly hudBadgeTone: "mint" | "feature" | "cascade" | "hold-spin";
   readonly hudText: string;
   readonly hudMetaLabel: string;
   readonly hudMetaValue: string;
@@ -79,6 +81,7 @@ const ReelGridStage = memo(function ReelGridStage({
   winLines,
   heldCells,
   featureHeldCells,
+  lockedValues,
   changedCells,
   nearMissCols,
   dropping,
@@ -92,6 +95,7 @@ const ReelGridStage = memo(function ReelGridStage({
   readonly winLines: readonly CabinetPayline[];
   readonly heldCells: ReadonlySet<string>;
   readonly featureHeldCells: ReadonlySet<string>;
+  readonly lockedValues: ReadonlyMap<string, bigint>;
   readonly changedCells: ReadonlySet<string>;
   readonly nearMissCols: readonly number[];
   readonly dropping: boolean;
@@ -125,15 +129,22 @@ const ReelGridStage = memo(function ReelGridStage({
                   symbolId !== null ? symbolById.get(symbolId) : undefined;
                 const cellKey = `${col},${row}`;
                 const isWin = winCells.has(cellKey);
-                const isFeatureHeld = featureHeldCells.has(cellKey);
+                const lockedCoin = lockedValues.get(cellKey);
+                const isFeatureHeld =
+                  featureHeldCells.has(cellKey) || lockedCoin !== undefined;
                 const isHeld = heldCells.has(cellKey) || isFeatureHeld;
                 const isSpinHeld = isHeld && !isFeatureHeld;
                 const isChanged = changedCells.has(cellKey);
+                const lockedCoinText =
+                  lockedCoin !== undefined
+                    ? formatMicrosX(lockedCoin)
+                    : undefined;
 
                 let cls = "pt-cell";
                 if (dropping) cls += " is-dropping";
                 if (isWin) cls += isTrigger ? " is-trigger" : " is-win";
-                if (isFeatureHeld) cls += " is-feature-held";
+                if (lockedCoin !== undefined) cls += " is-locked-coin";
+                else if (isFeatureHeld) cls += " is-feature-held";
                 else if (isSpinHeld && !isWin) cls += " is-held";
                 else if (hasWin && !isWin && !isHeld) cls += " is-dimmed";
                 if (isChanged) cls += " is-changed";
@@ -157,9 +168,14 @@ const ReelGridStage = memo(function ReelGridStage({
                           ? "spin"
                           : undefined
                     }
+                    data-locked-value={lockedCoinText}
                     data-changed={isChanged ? "true" : undefined}
                   >
-                    {isFeatureHeld ? (
+                    {lockedCoinText !== undefined ? (
+                      <span className="pt-cell-tag locked-coin">
+                        {lockedCoinText}
+                      </span>
+                    ) : isFeatureHeld ? (
                       <span className="pt-cell-tag feature-held">STICKY</span>
                     ) : isSpinHeld ? (
                       <span className="pt-cell-tag held">HELD</span>
@@ -223,11 +239,13 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
   );
 
   const cabinetClass =
-    frame.mode === "feature"
-      ? "pt-cabinet mode-feature"
-      : frame.mode === "cascade"
-        ? "pt-cabinet mode-cascade"
-        : "pt-cabinet";
+    frame.mode === "hold-spin"
+      ? "pt-cabinet mode-hold-spin"
+      : frame.mode === "feature"
+        ? "pt-cabinet mode-feature"
+        : frame.mode === "cascade"
+          ? "pt-cabinet mode-cascade"
+          : "pt-cabinet";
 
   const amountClass =
     frame.amountTone === "feature"
@@ -277,6 +295,7 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
         winLines={frame.winLines}
         heldCells={frame.heldCells}
         featureHeldCells={frame.featureHeldCells}
+        lockedValues={frame.lockedValues}
         changedCells={frame.changedCells}
         nearMissCols={frame.nearMissCols}
         dropping={frame.dropping}

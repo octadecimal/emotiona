@@ -23,6 +23,7 @@ import {
   decodeLinesDraft,
   withoutFreeSpins,
   withoutGridEffects,
+  withoutHoldSpin,
 } from "./lines-draft";
 import type { LinesDraft } from "./lines-draft";
 import {
@@ -1196,10 +1197,12 @@ function parts(draft: LinesDraft) {
       paytable: draft.paytable,
       winRules: draft.winRules,
       autoFreeSpinsWinRules: draft.autoFreeSpinsWinRules,
+      autoHoldSpinWinRules: draft.autoHoldSpinWinRules,
       autoGridEffectsWinRules: draft.autoGridEffectsWinRules,
     },
     features: {
       freeSpins: draft.freeSpins,
+      holdSpin: draft.holdSpin,
       gridEffects: draft.gridEffects,
       modeOverrides: draft.modeOverrides,
     },
@@ -1237,6 +1240,10 @@ function adopt(
     throw new Error(
       "This revision has no Win Rules. Also adopt Free Spins to remove the feature, or keep the current Paytable and win rules.",
     );
+  if (adoptPayouts && !adoptFeatures && current.holdSpin && !source.winRules)
+    throw new Error(
+      "This revision has no Win Rules. Also adopt Features to remove Hold & Spin, or keep the current Paytable and win rules.",
+    );
   if (adoptPayouts && !adoptFeatures && current.gridEffects && !source.winRules)
     throw new Error(
       "This revision has no Win Rules. Also adopt Grid Effects to remove the feature, or keep the current Paytable and win rules.",
@@ -1255,16 +1262,23 @@ function adopt(
     );
   const freeSpinsBase =
     adoptFeatures && !source.freeSpins ? withoutFreeSpins(current) : current;
+  const holdSpinBase =
+    adoptFeatures && !source.holdSpin
+      ? withoutHoldSpin(freeSpinsBase)
+      : freeSpinsBase;
   const base =
     adoptFeatures && !source.gridEffects
-      ? withoutGridEffects(freeSpinsBase)
-      : freeSpinsBase;
+      ? withoutGridEffects(holdSpinBase)
+      : holdSpinBase;
   return decodeLinesDraft({
     ...base,
     ...(adoptPayouts && {
       ...adopted.payouts,
       autoFreeSpinsWinRules: adoptFeatures
         ? source.autoFreeSpinsWinRules
+        : undefined,
+      autoHoldSpinWinRules: adoptFeatures
+        ? source.autoHoldSpinWinRules
         : undefined,
       autoGridEffectsWinRules: adoptFeatures
         ? source.autoGridEffectsWinRules
@@ -2104,14 +2118,20 @@ function SavedHistory({
                   (key === "features" &&
                     (currentParts.payouts.autoFreeSpinsWinRules !==
                       compared.payouts.autoFreeSpinsWinRules ||
+                      currentParts.payouts.autoHoldSpinWinRules !==
+                        compared.payouts.autoHoldSpinWinRules ||
                       currentParts.payouts.autoGridEffectsWinRules !==
                         compared.payouts.autoGridEffectsWinRules));
                 const name =
                   key === "features" &&
-                  (currentParts.features.gridEffects ||
+                  (currentParts.features.holdSpin ||
+                    compared.features.holdSpin ||
+                    currentParts.features.gridEffects ||
                     compared.features.gridEffects)
                     ? currentParts.features.freeSpins ||
-                      compared.features.freeSpins
+                      compared.features.freeSpins ||
+                      currentParts.features.holdSpin ||
+                      compared.features.holdSpin
                       ? "Features"
                       : "Grid Effects"
                     : label;

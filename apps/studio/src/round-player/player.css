@@ -200,3 +200,17 @@
 .round-player-grid td[data-held="true"] {
   border-style: dashed;
 }
+
+.round-player-grid td[data-locked-value] {
+  border-color: #f2be6b;
+  background: #332613;
+}
+
+.round-player-coin {
+  display: block;
+  margin-top: 0.15rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #ffd58c;
+  font-variant-numeric: tabular-nums;
+}

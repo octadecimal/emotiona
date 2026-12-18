@@ -13,6 +13,8 @@ import { readPlayback } from "../round-player/source";
 import { createStudioDraft } from "../studio-preview/draft";
 import {
   decodeLinesDraft,
+  defaultHoldSpinGridEffects,
+  holdSpinModeId,
   linesMode,
   type LinesDraft,
 } from "../studio-preview/lines-draft";
@@ -1543,5 +1545,424 @@ describe("Live Math Cabinet playback, Auto-Spin, choreography, and reduced motio
       within(detail).getByText(/Sticky \(feature\):/i),
     ).toBeInTheDocument();
     expect(within(detail).getByText(/Held \(spin\):/i)).toBeInTheDocument();
+  });
+
+  function makeHoldSpinDraft(): LinesDraft {
+    const base = makeDraft();
+    return decodeLinesDraft({
+      ...base,
+      holdSpin: {
+        modeId: holdSpinModeId,
+        priority: 50,
+        symbolId: "bell",
+        entryThreshold: 3,
+        initialSpins: 3,
+        carryTriggerHolds: true,
+        fullGridBonus: "50000000",
+        initialMultiplier: 1,
+        multiplierIncrement: 0,
+      },
+      modeOverrides: {
+        ...base.modeOverrides,
+        [holdSpinModeId]: {
+          gridEffects: defaultHoldSpinGridEffects("bell"),
+        },
+      },
+    });
+  }
+
+  function makeHoldSpinRound(index: number): PlaytestRound {
+    const seed = makeSeedBytes(0x9a + index);
+    const seedTag = seed
+      .slice(0, 4)
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+    const events: Record<string, unknown>[] = [];
+    let running = 0n;
+    const push = (
+      modePath: string[],
+      payload: Record<string, unknown>,
+      delta = 0n,
+    ) => {
+      running += delta;
+      events.push({
+        sequence: events.length,
+        modePath,
+        delta: delta.toString(),
+        runningTotal: running.toString(),
+        payload,
+      });
+    };
+
+    const baseCols = [
+      ["bell", "cherry", "lemon"],
+      ["lemon", "bell", "cherry"],
+      ["cherry", "lemon", "bell"],
+      ["diamond", "cherry", "lemon"],
+      ["seven", "lemon", "cherry"],
+    ];
+    push(["base"], {
+      kind: "round-started",
+      dimensions: { reels: 5, rows: 3 },
+    });
+    push(["base"], { kind: "spin-started" });
+    push(["base"], {
+      kind: "grid-revealed",
+      stops: [0, 0, 0, 0, 0],
+      columns: baseCols,
+    });
+    push(["base"], { kind: "win-rules-evaluated", candidates: [] });
+
+    // Enter Hold & Spin (counter-mode: "reset")
+    const entrySeq = events.length;
+    push(["base", "hold-spin"], { kind: "feature-entered" });
+    push(["base", "hold-spin"], {
+      kind: "variable-set",
+      scope: "feature",
+      id: "spins-remaining",
+      previous: null,
+      value: { type: "counter", value: 3 },
+    });
+    push(["base", "hold-spin"], {
+      kind: "variable-set",
+      scope: "feature",
+      id: "counter-mode",
+      previous: null,
+      value: { type: "text", value: "reset" },
+    });
+    push(["base", "hold-spin"], {
+      kind: "variable-set",
+      scope: "feature",
+      id: "next-multiplier",
+      previous: null,
+      value: { type: "counter", value: 1 },
+    });
+    push(["base", "hold-spin"], {
+      kind: "variable-set",
+      scope: "feature",
+      id: "current-multiplier",
+      previous: null,
+      value: { type: "counter", value: 1 },
+    });
+
+    // carry-lock carries 3 bells with coin values 2x, 1x, 5x
+    const emptyCols = Array.from({ length: 5 }, () => [null, null, null]);
+    const carryAfter = [
+      ["bell", null, null],
+      [null, "bell", null],
+      [null, null, "bell"],
+      [null, null, null],
+      [null, null, null],
+    ];
+    const carryHeld = [
+      [0, 0],
+      [1, 1],
+      [2, 2],
+    ];
+    const carryHeldCells = carryHeld.map((position) => ({
+      position,
+      scope: "feature",
+    }));
+    const carryLocked: [[number, number], string][] = [
+      [[0, 0], "2000000"],
+      [[1, 1], "1000000"],
+      [[2, 2], "5000000"],
+    ];
+    push(["base", "hold-spin"], {
+      kind: "grid-transformed",
+      action: "carry-lock",
+      operation: "carry-lock",
+      before: emptyCols,
+      after: carryAfter,
+      positions: carryHeld,
+      held: carryHeld,
+      heldCells: carryHeldCells,
+      lockedValues: carryLocked,
+      drawSequences: [],
+      collected: "0",
+    });
+
+    // Respin 1: consume 3 -> 2, new bell lands at (3,0) and locks 3x -> counter resets 2 -> 3!
+    push(["base", "hold-spin"], {
+      kind: "variable-set",
+      scope: "feature",
+      id: "spins-remaining",
+      previous: { type: "counter", value: 3 },
+      value: { type: "counter", value: 2 },
+    });
+    push(["base", "hold-spin"], { kind: "spin-started" });
+    const respin1Cols = [
+      ["bell", "cherry", "lemon"],
+      ["lemon", "bell", "cherry"],
+      ["cherry", "lemon", "bell"],
+      ["bell", "cherry", "lemon"],
+      ["seven", "lemon", "cherry"],
+    ];
+    push(["base", "hold-spin"], {
+      kind: "grid-revealed",
+      stops: [1, 1, 1, 1, 1],
+      columns: respin1Cols,
+      heldCells: carryHeldCells,
+      lockedValues: carryLocked,
+    });
+    const afterLockHeld = [...carryHeld, [3, 0]];
+    const afterLockHeldCells = afterLockHeld.map((position) => ({
+      position,
+      scope: "feature",
+    }));
+    const afterLockValues: [[number, number], string][] = [
+      ...carryLocked,
+      [[3, 0], "3000000"],
+    ];
+    push(["base", "hold-spin"], {
+      kind: "grid-transformed",
+      action: "lock-coins",
+      operation: "lock",
+      before: respin1Cols,
+      after: respin1Cols,
+      positions: [],
+      held: afterLockHeld,
+      heldCells: afterLockHeldCells,
+      lockedValues: afterLockValues,
+      drawSequences: [],
+      collected: "0",
+    });
+    push(["base", "hold-spin"], {
+      kind: "win-rules-evaluated",
+      candidates: [],
+    });
+    push(["base", "hold-spin"], {
+      kind: "variable-set",
+      scope: "feature",
+      id: "spins-remaining",
+      previous: { type: "counter", value: 2 },
+      value: { type: "counter", value: 3 },
+    });
+
+    // Settlement: fullGridBonus (+50x) + 4 deferred locked coins (+2x, +1x, +5x, +3x = +11x) -> total 61x
+    push(
+      ["base", "hold-spin"],
+      {
+        kind: "award-applied",
+        id: `feat-${entrySeq}-full-grid`,
+        requested: "50000000",
+      },
+      50_000_000n,
+    );
+    for (const [[col, row], amt] of afterLockValues) {
+      push(
+        ["base", "hold-spin"],
+        {
+          kind: "award-applied",
+          id: `feat-${entrySeq}-lock-${col}-${row}`,
+          requested: amt,
+        },
+        BigInt(amt),
+      );
+    }
+    push(["base", "hold-spin"], { kind: "feature-exited" });
+    push(["base"], { kind: "round-completed", reason: "finished" });
+
+    const playback = readPlayback({
+      kind: "natural",
+      protocol: "seeded-v1",
+      round: {
+        version: 1,
+        streamVersion: 1,
+        evaluatorVersion: 8,
+        snapshotId: MOCK_HASH,
+        seed,
+        wager: "1000000",
+        dimensions: { reels: 5, rows: 3 },
+        rules: { stepLimit: 16_384, cap: "100000000" },
+        total: "61000000",
+        events,
+      },
+    });
+    return {
+      index,
+      seedTag,
+      payout: 61_000_000n,
+      featureEntries: 1,
+      snapshotId: MOCK_HASH,
+      seed,
+      playback,
+    };
+  }
+
+  it("renders Hold & Spin carry-lock coin badges, resetting respin counters, full-grid bonus callout, and deferred lock settlement strictly from v8 events", async () => {
+    vi.useFakeTimers();
+    mockReducedMotion(false);
+    const hsRound = makeHoldSpinRound(0);
+    const draft = createStudioDraft(
+      makeHoldSpinDraft(),
+      decodeLinesDraft,
+      linesMode.id,
+    );
+    vi.spyOn(playtestClient, "fetchNaturalPlaytest").mockResolvedValue({
+      version: 1,
+      source: "natural-draft",
+      snapshotId: MOCK_HASH,
+      sessionSeed: "2".repeat(64),
+      startIndex: 0,
+      rounds: [hsRound],
+    });
+
+    render(
+      <PlaytestView
+        draft={draft}
+        source={orchardSource}
+        returnStage="game"
+        launchOptions={{ fromStage: "game" }}
+        onClose={vi.fn()}
+        openStage={vi.fn()}
+      />,
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /SPIN · 1×/i }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    // Base drop -> Hold & Spin entry banner
+    await act(async () => {
+      vi.advanceTimersByTime(300);
+      await Promise.resolve();
+    });
+    expect(screen.getByText("HOLD & SPIN!")).toBeInTheDocument();
+
+    // Carry-lock step -> 3 carried coin badges (2x, 1x, 5x)
+    await act(async () => {
+      vi.advanceTimersByTime(530);
+      await Promise.resolve();
+    });
+    const grid = screen.getByRole("img", { name: "5 by 3 reel grid" });
+    expect(screen.getByText(/🔒 Hold & Spin · Carry/i)).toBeInTheDocument();
+    expect(grid.querySelector('[data-cell="0,0"]')).toHaveAttribute(
+      "data-locked-value",
+      "2×",
+    );
+    expect(grid.querySelector('[data-cell="1,1"]')).toHaveAttribute(
+      "data-locked-value",
+      "1×",
+    );
+    expect(grid.querySelector('[data-cell="2,2"]')).toHaveAttribute(
+      "data-locked-value",
+      "5×",
+    );
+
+    // Respin 1 reveal -> 2 respins left, carried coins persist
+    await act(async () => {
+      vi.advanceTimersByTime(630);
+      await Promise.resolve();
+    });
+    expect(screen.getByText(/Respin #1 · 2 respins left/i)).toBeInTheDocument();
+    expect(grid.querySelector('[data-cell="0,0"]')).toHaveAttribute(
+      "data-locked-value",
+      "2×",
+    );
+
+    // Respin 1 Lock Coins -> new 3x coin at (3,0), counter resets to 3!
+    await act(async () => {
+      vi.advanceTimersByTime(630);
+      await Promise.resolve();
+    });
+    expect(
+      screen.getByText(/🔒 Hold & Spin · Lock Coins/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Reset → 3 respins left/i)).toBeInTheDocument();
+    expect(grid.querySelector('[data-cell="3,0"]')).toHaveAttribute(
+      "data-locked-value",
+      "3×",
+    );
+
+    // Settlement step -> Full-grid bonus callout (+50x) and 4 deferred coins (+11x)
+    await act(async () => {
+      vi.advanceTimersByTime(630);
+      await Promise.resolve();
+    });
+    expect(
+      screen.getByText(/🏆 Hold & Spin · Full Grid!/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Full-grid bonus · \+50×/i)).toBeInTheDocument();
+    expect(screen.getByText(/4 locked coins · \+11×/i)).toBeInTheDocument();
+
+    // Settled after feature-exited -> locked badges cleared, summary chips shown
+    await act(async () => {
+      vi.advanceTimersByTime(630);
+      await Promise.resolve();
+    });
+    expect(screen.getByText(/Spin #1 settled/i)).toBeInTheDocument();
+    expect(screen.getByText("+61×")).toBeInTheDocument();
+    expect(grid.querySelector("[data-locked-value]")).toBeNull();
+
+    // Inspect events -> verify carry-lock, lock, full-grid bonus, and deferred coin credits
+    vi.useRealTimers();
+    fireEvent.click(screen.getByRole("button", { name: "Inspect events →" }));
+    const rail = screen.getByRole("complementary", {
+      name: "Playtest session telemetry",
+    });
+    const eventList = within(rail).getByRole("list", {
+      name: "Seeded round events",
+    });
+    expect(
+      within(eventList).getByRole("button", {
+        name: /3 trigger coins carried \(8×\)/i,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(eventList).getByRole("button", {
+        name: /Full-grid bonus credited/i,
+      }),
+    ).toBeInTheDocument();
+    expect(
+      within(eventList).getByRole("button", {
+        name: /Deferred locked coin \(4,1\) credited/i,
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it("settles Hold & Spin rounds instantly under prefers-reduced-motion with summary chips", async () => {
+    mockReducedMotion(true);
+    const hsRound = makeHoldSpinRound(0);
+    const draft = createStudioDraft(
+      makeHoldSpinDraft(),
+      decodeLinesDraft,
+      linesMode.id,
+    );
+    vi.spyOn(playtestClient, "fetchNaturalPlaytest").mockResolvedValue({
+      version: 1,
+      source: "natural-draft",
+      snapshotId: MOCK_HASH,
+      sessionSeed: "3".repeat(64),
+      startIndex: 0,
+      rounds: [hsRound],
+    });
+
+    render(
+      <PlaytestView
+        draft={draft}
+        source={orchardSource}
+        returnStage="game"
+        launchOptions={{ fromStage: "game" }}
+        onClose={vi.fn()}
+        openStage={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /SPIN · 1×/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText("+61×")).toBeInTheDocument();
+    });
+    expect(
+      screen.getByText(/Hold & Spin \(1 respin · 1 reset\)/i),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Full-grid bonus · \+50×/i)).toBeInTheDocument();
+    expect(screen.getByText(/4 locked coins · \+11×/i)).toBeInTheDocument();
   });
 });

@@ -127,6 +127,7 @@ export function commitWinRules(
         const next = { ...modeDraft, winRules };
         if (modeId === linesMode.id) {
           delete next.autoFreeSpinsWinRules;
+          delete next.autoHoldSpinWinRules;
           delete next.autoGridEffectsWinRules;
         }
         return next;
@@ -716,20 +717,24 @@ export function WinRulesEditor({
               Discard rule edits
             </button>
           )}
-          {!isChild && committed && !value.freeSpins && !value.gridEffects && (
-            <button
-              type="button"
-              onClick={() => {
-                draft.edit("Restore classic line wins", (current) => ({
-                  ...current,
-                  winRules: undefined,
-                }));
-                reset();
-              }}
-            >
-              Restore classic line wins
-            </button>
-          )}
+          {!isChild &&
+            committed &&
+            !value.freeSpins &&
+            !value.holdSpin &&
+            !value.gridEffects && (
+              <button
+                type="button"
+                onClick={() => {
+                  draft.edit("Restore classic line wins", (current) => ({
+                    ...current,
+                    winRules: undefined,
+                  }));
+                  reset();
+                }}
+              >
+                Restore classic line wins
+              </button>
+            )}
         </div>
         {error && (
           <p role="alert" className="studio-path-warning">

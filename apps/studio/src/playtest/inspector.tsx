@@ -34,7 +34,16 @@ function summarizeEventDetail(event: PlaybackEvent): string {
         "heldCells" in payload && payload.heldCells
           ? payload.heldCells.filter((c) => c.scope === "feature").length
           : 0;
-      const holdNote = sticky > 0 ? ` · ${sticky} sticky` : "";
+      const lockedCount =
+        "lockedValues" in payload && payload.lockedValues
+          ? payload.lockedValues.length
+          : 0;
+      const holdNote =
+        lockedCount > 0
+          ? ` · ${lockedCount} locked ${lockedCount === 1 ? "coin" : "coins"}`
+          : sticky > 0
+            ? ` · ${sticky} sticky`
+            : "";
       return `${dims} stops [${payload.stops.join(", ")}]${holdNote}`;
     }
     case "cells-revealed": {
@@ -43,23 +52,48 @@ function summarizeEventDetail(event: PlaybackEvent): string {
         "heldCells" in payload && payload.heldCells
           ? payload.heldCells.filter((c) => c.scope === "feature").length
           : 0;
-      const holdNote = sticky > 0 ? ` · ${sticky} sticky` : "";
+      const lockedCount =
+        "lockedValues" in payload && payload.lockedValues
+          ? payload.lockedValues.length
+          : 0;
+      const holdNote =
+        lockedCount > 0
+          ? ` · ${lockedCount} locked ${lockedCount === 1 ? "coin" : "coins"}`
+          : sticky > 0
+            ? ` · ${sticky} sticky`
+            : "";
       return `${dims} independent cells revealed${holdNote}`;
     }
     case "grid-transformed": {
       const parts: string[] = [];
-      if (payload.positions.length > 0) {
-        parts.push(`${payload.positions.length} changed`);
-      }
-      if (payload.heldCells !== undefined) {
-        const featureCount = payload.heldCells.filter(
-          (c) => c.scope === "feature",
-        ).length;
-        const spinCount = payload.heldCells.length - featureCount;
-        if (featureCount > 0) parts.push(`${featureCount} sticky (feature)`);
-        if (spinCount > 0) parts.push(`${spinCount} held (spin)`);
-      } else if (payload.held.length > 0) {
-        parts.push(`${payload.held.length} held`);
+      if (
+        (payload.operation === "carry-lock" || payload.operation === "lock") &&
+        payload.lockedValues &&
+        payload.lockedValues.length > 0
+      ) {
+        const sum = payload.lockedValues.reduce(
+          (acc, [, amt]) => acc + amt,
+          0n,
+        );
+        parts.push(
+          payload.operation === "carry-lock"
+            ? `${payload.lockedValues.length} trigger ${payload.lockedValues.length === 1 ? "coin" : "coins"} carried (${formatAmount(sum)})`
+            : `${payload.lockedValues.length} locked ${payload.lockedValues.length === 1 ? "coin" : "coins"} (${formatAmount(sum)})`,
+        );
+      } else {
+        if (payload.positions.length > 0) {
+          parts.push(`${payload.positions.length} changed`);
+        }
+        if (payload.heldCells !== undefined) {
+          const featureCount = payload.heldCells.filter(
+            (c) => c.scope === "feature",
+          ).length;
+          const spinCount = payload.heldCells.length - featureCount;
+          if (featureCount > 0) parts.push(`${featureCount} sticky (feature)`);
+          if (spinCount > 0) parts.push(`${spinCount} held (spin)`);
+        } else if (payload.held.length > 0) {
+          parts.push(`${payload.held.length} held`);
+        }
       }
       if (payload.collected > 0n) {
         parts.push(`+${formatAmount(payload.collected)} collected`);
@@ -99,13 +133,22 @@ function summarizeEventDetail(event: PlaybackEvent): string {
             .map((w) => `${w.lineId} ${formatAmount(w.amount)}`)
             .join(", ");
     case "award-applied": {
-      const isCollection =
-        "id" in payload && payload.id.endsWith(".collection");
+      const awardId = "id" in payload ? payload.id : payload.lineId;
+      const isCollection = awardId.endsWith(".collection");
+      const isFullGrid = /^feat-\d+-full-grid$/u.test(awardId);
+      const lockMatch = /^feat-\d+-lock-(\d+)-(\d+)$/u.exec(awardId);
+      const sourcePrefix = isFullGrid
+        ? "Full-grid bonus"
+        : lockMatch
+          ? `Deferred locked coin (${Number(lockMatch[1]) + 1},${Number(lockMatch[2]) + 1})`
+          : isCollection
+            ? "Collection"
+            : null;
       if ("requested" in payload && payload.requested !== event.delta) {
-        return `${isCollection ? "Collection · " : ""}Requested ${formatAmount(payload.requested)} · clipped to ${formatAmount(event.delta)}`;
+        return `${sourcePrefix ? `${sourcePrefix} · ` : ""}Requested ${formatAmount(payload.requested)} · clipped to ${formatAmount(event.delta)}`;
       }
-      return isCollection
-        ? "Immediate coin collection credited"
+      return sourcePrefix
+        ? `${sourcePrefix} credited`
         : "Credited to round total";
     }
     case "feature-entered":
@@ -296,11 +339,25 @@ export const SpinInspector = memo(function SpinInspector({
                 Stops: <code>{projected.grid.stops.join(", ")}</code>
               </span>
             )}
-            {projected.featureHeld.size > 0 && (
+            {projected.lockedValues.size > 0 && (
               <span>
-                Sticky (feature): <strong>{projected.featureHeld.size}</strong>
+                Locked coins: <strong>{projected.lockedValues.size}</strong> (
+                {formatAmount(
+                  [...projected.lockedValues.values()].reduce(
+                    (sum, amt) => sum + amt,
+                    0n,
+                  ),
+                )}
+                )
               </span>
             )}
+            {projected.featureHeld.size > 0 &&
+              projected.lockedValues.size === 0 && (
+                <span>
+                  Sticky (feature):{" "}
+                  <strong>{projected.featureHeld.size}</strong>
+                </span>
+              )}
             {projected.spinHeld.size > 0 && (
               <span>
                 Held (spin): <strong>{projected.spinHeld.size}</strong>

@@ -98,9 +98,11 @@ describe("analysis breakdown for Evaluator 8", () => {
               entryProbability: { numerator: "1", denominator: "1" },
               visitsPerRound: { numerator: "1", denominator: "1" },
               retriggersPerRound: { numerator: "0", denominator: "1" },
+              resetsPerRound: { numerator: "2", denominator: "1" },
               rtp: { numerator: "12", denominator: "1" },
               entries: [{ ordinal: 0, sequence: 5000 }],
               retriggers: [],
+              resets: [{ ordinal: 0, sequence: 8500 }],
             },
           ],
         ],
@@ -113,6 +115,13 @@ describe("analysis breakdown for Evaluator 8", () => {
       numerator: 0n,
       denominator: 1n,
     });
+    expect(decoded.features[0]?.resetsPerRound).toEqual({
+      numerator: 2n,
+      denominator: 1n,
+    });
+    expect(decoded.features[0]?.resets).toEqual([
+      { ordinal: 0, sequence: 8500 },
+    ]);
     expect(decoded.experiences[0]?.events[0]?.sequence).toBe(16_385);
 
     // Sequence beyond maxComposedSteps + 1 is rejected

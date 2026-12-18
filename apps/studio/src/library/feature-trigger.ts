@@ -35,23 +35,38 @@ function maximumTriggerCount(
 }
 
 export function preserveFeatureTrigger(before: LinesDraft, after: LinesDraft) {
-  if (!before.freeSpins) return after;
-  const { modeId, symbolId, entryThreshold, retriggerThreshold } =
-    before.freeSpins;
-
-  const breaksTrigger = (targetModeId: string, threshold: number) => {
+  const breaksTrigger = (
+    symbolId: string,
+    targetModeId: string,
+    threshold: number,
+  ) => {
     const from = maximumTriggerCount(before, symbolId, targetModeId);
     const to = maximumTriggerCount(after, symbolId, targetModeId);
     return (from >= threshold && to < threshold) || (from > 0 && to === 0);
   };
 
-  if (breaksTrigger(linesMode.id, entryThreshold))
-    throw new Error(
-      `This reel change would make the Free Spins entry trigger “${symbolId}” unreachable.`,
-    );
-  if (breaksTrigger(modeId, retriggerThreshold))
-    throw new Error(
-      `This reel change would make the Free Spins retrigger “${symbolId}” unreachable.`,
-    );
+  if (before.freeSpins) {
+    const { modeId, symbolId, entryThreshold, retriggerThreshold } =
+      before.freeSpins;
+    if (breaksTrigger(symbolId, linesMode.id, entryThreshold))
+      throw new Error(
+        `This reel change would make the Free Spins entry trigger “${symbolId}” unreachable.`,
+      );
+    if (breaksTrigger(symbolId, modeId, retriggerThreshold))
+      throw new Error(
+        `This reel change would make the Free Spins retrigger “${symbolId}” unreachable.`,
+      );
+  }
+  if (before.holdSpin) {
+    const { modeId, symbolId, entryThreshold } = before.holdSpin;
+    if (breaksTrigger(symbolId, linesMode.id, entryThreshold))
+      throw new Error(
+        `This reel change would make the Hold & Spin entry trigger “${symbolId}” unreachable.`,
+      );
+    if (breaksTrigger(symbolId, modeId, 1))
+      throw new Error(
+        `This reel change would make the Hold & Spin lock symbol “${symbolId}” unreachable.`,
+      );
+  }
   return after;
 }

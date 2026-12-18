@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   gridActions,
+  gridActionsV8,
   maxGridActions,
   maxGridRepeats,
   maxGridWeight,
@@ -245,15 +246,23 @@ function ActionForm({
   action,
   symbols,
   allowFeatureScope,
+  allowLock = false,
+  defaultLockSymbolId,
   save,
 }: {
   action: GridEffectActionV8;
   symbols: readonly LinesSymbol[];
   allowFeatureScope: boolean;
+  allowLock?: boolean;
+  defaultLockSymbolId?: string;
   save: (action: GridEffectActionV8) => void;
 }) {
-  const editableKind = action.kind === "lock" ? ("hold" as const) : action.kind;
-  const [kind, setKind] = useState<(typeof gridActions)[number]>(editableKind);
+  const availableKinds: readonly GridEffectActionV8["kind"][] = allowLock
+    ? gridActionsV8
+    : gridActions;
+  const editableKind: GridEffectActionV8["kind"] =
+    action.kind === "lock" && !allowLock ? "hold" : action.kind;
+  const [kind, setKind] = useState<GridEffectActionV8["kind"]>(editableKind);
   const [select, setSelect] = useState(action.select.kind);
   const [holdScope, setHoldScope] = useState<"spin" | "feature">(
     allowFeatureScope && action.kind === "hold" && action.scope === "feature"
@@ -265,7 +274,8 @@ function ActionForm({
       action.values ??
       ([
         ["1000000", 3],
-        ["3000000", 1],
+        ["2000000", 2],
+        ["5000000", 1],
       ] as [string, number][]),
   );
   const initial = action.select;
@@ -285,7 +295,13 @@ function ActionForm({
         const symbol = fields.get("symbol");
         const selection =
           select === "symbol"
-            ? { kind: select, id: typeof symbol === "string" ? symbol : "" }
+            ? {
+                kind: select,
+                id:
+                  typeof symbol === "string"
+                    ? symbol
+                    : (defaultLockSymbolId ?? symbols[0]?.id ?? ""),
+              }
             : select === "position"
               ? {
                   kind: select,
@@ -297,7 +313,8 @@ function ActionForm({
           id: action.id,
           kind,
           select: selection,
-          ...(kind === "collect" && { values: coins }),
+          ...((kind === "collect" || kind === "lock") && { values: coins }),
+          ...(kind === "lock" && { scope: "feature" as const }),
           ...(kind === "hold" &&
             allowFeatureScope &&
             holdScope === "feature" && { scope: "feature" as const }),
@@ -310,17 +327,18 @@ function ActionForm({
           <select
             value={kind}
             onChange={(event) => {
-              const next = gridActions.find(
+              const next = availableKinds.find(
                 (item) => item === event.target.value,
               );
               if (!next) return;
               setKind(next);
               if (next === "refill" && select === "symbol") setSelect("all");
+              if (next === "lock") setSelect("symbol");
             }}
           >
-            {gridActions.map((item) => (
+            {availableKinds.map((item) => (
               <option key={item} value={item}>
-                {labels[item]}
+                {actionLabel(item)}
               </option>
             ))}
           </select>
@@ -357,7 +375,11 @@ function ActionForm({
               }
             >
               <option value="spin">This spin only</option>
-              <option value="feature">Sticky across Free Spins</option>
+              <option value="feature">
+                {allowLock
+                  ? "Sticky across Hold & Spin"
+                  : "Sticky across Free Spins"}
+              </option>
             </select>
           </label>
         )}
@@ -366,7 +388,11 @@ function ActionForm({
             Matching symbol
             <select
               name="symbol"
-              defaultValue={initial.kind === "symbol" ? initial.id : undefined}
+              defaultValue={
+                initial.kind === "symbol"
+                  ? initial.id
+                  : (defaultLockSymbolId ?? symbols[0]?.id)
+              }
             >
               {symbols.map(({ id, name }) => (
                 <option key={id} value={id}>
@@ -410,11 +436,12 @@ function ActionForm({
           Base game holds stay fixed across repeats on the current spin.
         </p>
       )}
-      {kind === "collect" && (
+      {(kind === "collect" || kind === "lock") && (
         <>
           <p className="studio-feature-notice">
-            Each selected coin is removed and credits one weighted value. Enter
-            values in millionths of the paid wager (1,000,000 = 1×).
+            {kind === "lock"
+              ? "Each matching unheld coin locks for the duration of Hold & Spin, resets the respin counter, and settles on exit. Enter values in millionths of the paid wager (1,000,000 = 1×)."
+              : "Each selected coin is removed and credits one weighted value. Enter values in millionths of the paid wager (1,000,000 = 1×)."}
           </p>
           {coins.map(([value, weight], index) => (
             <div className="studio-feature-fields" key={index}>
@@ -485,11 +512,17 @@ export function GridEffectsConfigForm({
   config,
   symbols,
   allowFeatureScope,
+  allowLock = false,
+  requiredLockSymbolId,
+  onRestoreDefaultLock,
   onSave,
 }: {
   config: GridEffectsConfigV8;
   symbols: readonly LinesSymbol[];
   allowFeatureScope: boolean;
+  allowLock?: boolean;
+  requiredLockSymbolId?: string;
+  onRestoreDefaultLock?: () => void;
   onSave: (label: string, next: GridEffectsConfigV8) => void;
 }) {
   function commit(label: string, next: GridEffectsConfigV8) {
@@ -505,8 +538,44 @@ export function GridEffectsConfigForm({
     commit("Reorder grid actions", { ...config, actions });
   }
 
+  const totalLocks = config.actions.filter(
+    (action) => action.kind === "lock",
+  ).length;
+  const triggerLocks = requiredLockSymbolId
+    ? config.actions.filter(
+        (action) =>
+          action.kind === "lock" &&
+          action.select.kind === "symbol" &&
+          action.select.id === requiredLockSymbolId,
+      ).length
+    : 0;
+  const lockConstraintViolated =
+    requiredLockSymbolId !== undefined &&
+    (totalLocks !== 1 || triggerLocks !== 1);
+  const requiredSymbolName = requiredLockSymbolId
+    ? (symbols.find(({ id }) => id === requiredLockSymbolId)?.name ??
+      requiredLockSymbolId)
+    : "";
+
   return (
     <>
+      {lockConstraintViolated && (
+        <div className="studio-feature-warning" role="alert">
+          Hold &amp; Spin requires exactly one Lock weighted coins action
+          targeting {requiredSymbolName}.
+          {onRestoreDefaultLock && (
+            <div className="studio-preview-actions">
+              <button
+                type="button"
+                className="studio-preview-soft"
+                onClick={onRestoreDefaultLock}
+              >
+                Restore default Lock action
+              </button>
+            </div>
+          )}
+        </div>
+      )}
       <RepeatRules
         key={JSON.stringify([
           config.repeat,
@@ -520,9 +589,11 @@ export function GridEffectsConfigForm({
       />
       <h3>Ordered grid actions</h3>
       <p className="studio-feature-notice">
-        {allowFeatureScope
-          ? "Actions run in order before Win Rules, including after each refill or respin. Feature-scoped holds persist across Free Spins."
-          : "Actions run in order before Win Rules, including after each refill or respin. Sticky cells stay fixed for this spin."}
+        {allowLock
+          ? `Actions run in order before Win Rules. Keep exactly one Lock weighted coins action targeting ${requiredSymbolName || "the Hold & Spin trigger symbol"}.`
+          : allowFeatureScope
+            ? "Actions run in order before Win Rules, including after each refill or respin. Feature-scoped holds persist across Free Spins."
+            : "Actions run in order before Win Rules, including after each refill or respin. Sticky cells stay fixed for this spin."}
       </p>
       <ol className="studio-grid-effect-actions">
         {config.actions.map((action, index) => (
@@ -530,15 +601,23 @@ export function GridEffectsConfigForm({
             <fieldset>
               <legend>
                 {index + 1}. {actionLabel(action.kind)}
-                {action.kind === "hold" && action.scope === "feature"
-                  ? " (Sticky across Free Spins)"
-                  : ""}
+                {action.kind === "lock"
+                  ? " (Hold & Spin)"
+                  : action.kind === "hold" && action.scope === "feature"
+                    ? allowLock
+                      ? " (Sticky across Hold & Spin)"
+                      : " (Sticky across Free Spins)"
+                    : ""}
               </legend>
               <ActionForm
-                key={JSON.stringify([action, allowFeatureScope])}
+                key={JSON.stringify([action, allowFeatureScope, allowLock])}
                 action={action}
                 symbols={symbols}
                 allowFeatureScope={allowFeatureScope}
+                allowLock={allowLock}
+                {...(requiredLockSymbolId !== undefined && {
+                  defaultLockSymbolId: requiredLockSymbolId,
+                })}
                 save={(next) =>
                   commit("Edit grid action", {
                     ...config,
@@ -619,12 +698,14 @@ export function GridEffectsEditor({
   edit,
   revisionId,
   onEnableFreeSpins,
+  onEnableHoldSpin,
 }: {
   value: LinesDraft;
   config: GridEffectsConfigV8;
   edit: Edit;
   revisionId: number;
   onEnableFreeSpins?: () => void;
+  onEnableHoldSpin?: () => void;
 }) {
   const [view, setView] = useState<(typeof views)[number]>("Flow");
   const symbols = value.symbols.filter(({ enabled }) => enabled);
@@ -755,6 +836,16 @@ export function GridEffectsEditor({
             onClick={onEnableFreeSpins}
           >
             Enable Free Spins
+          </button>
+        )}
+        {onEnableHoldSpin && (
+          <button
+            type="button"
+            className="studio-preview-soft"
+            disabled={symbols.length === 0}
+            onClick={onEnableHoldSpin}
+          >
+            Enable Hold &amp; Spin
           </button>
         )}
         <button

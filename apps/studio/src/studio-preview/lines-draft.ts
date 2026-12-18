@@ -1,7 +1,9 @@
 import {
   composedEvaluatorVersion,
   defaultDimensions,
+  maxComposedSteps,
   maxFeatureMultiplier,
+  sortFeatures,
   stepOns,
   triggerTimings,
 } from "../round-contract/composed";
@@ -122,11 +124,52 @@ export function activeLines(lines: readonly DraftLine[]) {
   return lines.filter(({ enabled }) => enabled !== false);
 }
 
+export const holdSpinModeId = "hold-spin";
+
 export interface DraftFreeSpinsConfig extends FreeSpinsConfig {
+  readonly priority?: number;
   readonly timing?: TriggerTiming;
   readonly stepOn?: StepOn;
   readonly resetPerSpin?: boolean;
   readonly multiplyCoins?: boolean;
+}
+
+export interface DraftHoldSpinConfig {
+  readonly modeId: string;
+  readonly priority: number;
+  readonly symbolId: string;
+  readonly entryThreshold: number;
+  readonly timing?: TriggerTiming;
+  readonly initialSpins: number;
+  readonly carryTriggerHolds: boolean;
+  readonly fullGridBonus?: string;
+  readonly initialMultiplier: number;
+  readonly multiplierIncrement: number;
+  readonly stepOn?: StepOn;
+  readonly resetPerSpin?: boolean;
+  readonly multiplyCoins?: boolean;
+}
+
+export function defaultHoldSpinGridEffects(
+  triggerSymbolId: string,
+): GridEffectsConfigV8 {
+  return {
+    repeat: "none",
+    limit: 0,
+    actions: [
+      {
+        id: "lock-coins",
+        kind: "lock",
+        select: { kind: "symbol", id: triggerSymbolId },
+        values: [
+          ["1000000", 3],
+          ["2000000", 2],
+          ["5000000", 1],
+        ],
+        scope: "feature",
+      },
+    ],
+  };
 }
 
 export interface LinesDraft extends TargetDraft {
@@ -140,6 +183,8 @@ export interface LinesDraft extends TargetDraft {
   readonly winRules?: WinRules;
   readonly freeSpins?: DraftFreeSpinsConfig;
   readonly autoFreeSpinsWinRules?: true;
+  readonly holdSpin?: DraftHoldSpinConfig;
+  readonly autoHoldSpinWinRules?: true;
   readonly gridEffects?: GridEffectsConfigV8;
   readonly autoGridEffectsWinRules?: true;
   readonly lockedStops?: readonly ReelStop[];
@@ -154,7 +199,9 @@ export function withoutFreeSpins(draft: LinesDraft): LinesDraft {
   const cleaned = revertAllSections(draft, modeId);
   const next = { ...cleaned };
   if (next.autoFreeSpinsWinRules) {
-    if (next.gridEffects) {
+    if (next.holdSpin) {
+      next.autoHoldSpinWinRules = true;
+    } else if (next.gridEffects) {
       next.autoGridEffectsWinRules = true;
     } else {
       delete next.winRules;
@@ -165,11 +212,31 @@ export function withoutFreeSpins(draft: LinesDraft): LinesDraft {
   return next;
 }
 
+export function withoutHoldSpin(draft: LinesDraft): LinesDraft {
+  const modeId = draft.holdSpin?.modeId ?? holdSpinModeId;
+  const cleaned = revertAllSections(draft, modeId);
+  const next = { ...cleaned };
+  if (next.autoHoldSpinWinRules) {
+    if (next.freeSpins) {
+      next.autoFreeSpinsWinRules = true;
+    } else if (next.gridEffects) {
+      next.autoGridEffectsWinRules = true;
+    } else {
+      delete next.winRules;
+    }
+  }
+  delete next.autoHoldSpinWinRules;
+  delete next.holdSpin;
+  return next;
+}
+
 export function withoutGridEffects(draft: LinesDraft): LinesDraft {
   const next = { ...draft };
   if (next.autoGridEffectsWinRules) {
     if (next.freeSpins) {
       next.autoFreeSpinsWinRules = true;
+    } else if (next.holdSpin) {
+      next.autoHoldSpinWinRules = true;
     } else {
       delete next.winRules;
     }
@@ -294,6 +361,7 @@ function splitWinRulesLayout(raw: unknown): {
 
 const allowedDraftFreeSpinsKeys = new Set([
   "modeId",
+  "priority",
   "symbolId",
   "entryThreshold",
   "retriggerThreshold",
@@ -306,6 +374,25 @@ const allowedDraftFreeSpinsKeys = new Set([
   "resetPerSpin",
   "multiplyCoins",
 ]);
+
+const allowedDraftHoldSpinKeys = new Set([
+  "modeId",
+  "priority",
+  "symbolId",
+  "entryThreshold",
+  "timing",
+  "initialSpins",
+  "carryTriggerHolds",
+  "fullGridBonus",
+  "initialMultiplier",
+  "multiplierIncrement",
+  "stepOn",
+  "resetPerSpin",
+  "multiplyCoins",
+]);
+
+const maxU32 = 0xffff_ffff;
+const maxU64 = (1n << 64n) - 1n;
 
 function decodeDraftFreeSpins(input: unknown): DraftFreeSpinsConfig {
   const wire = record(input);
@@ -324,6 +411,8 @@ function decodeDraftFreeSpins(input: unknown): DraftFreeSpinsConfig {
     initialMultiplier: wire.initialMultiplier,
     multiplierIncrement: wire.multiplierIncrement,
   });
+  const priority =
+    wire.priority === undefined ? undefined : integer(wire.priority, 0, 65_535);
   const timing =
     wire.timing === undefined ? undefined : choice(wire.timing, triggerTimings);
   const stepOn =
@@ -347,7 +436,90 @@ function decodeDraftFreeSpins(input: unknown): DraftFreeSpinsConfig {
   }
   return {
     ...base,
+    ...(priority !== undefined && { priority }),
     ...(timing !== undefined && timing !== "initial" && { timing }),
+    ...(stepOn !== undefined && stepOn !== "spin" && { stepOn }),
+    ...(resetPerSpin && { resetPerSpin: true }),
+    ...(wire.multiplyCoins === true && { multiplyCoins: true }),
+  };
+}
+
+function decodeDraftHoldSpin(input: unknown): DraftHoldSpinConfig {
+  const wire = record(input);
+  for (const key of Object.keys(wire)) {
+    if (!allowedDraftHoldSpinKeys.has(key)) {
+      throw new Error(`Unsupported Hold & Spin setting “${key}”.`);
+    }
+  }
+  const modeId = text(wire.modeId, 64);
+  if (modeId !== holdSpinModeId) {
+    throw new Error("Invalid Hold & Spin mode ID.");
+  }
+  const priority =
+    wire.priority === undefined ? 50 : integer(wire.priority, 0, 65_535);
+  const symbolId = text(wire.symbolId, 64);
+  if (!/^[A-Za-z0-9_.-]+$/u.test(symbolId)) {
+    throw new Error("Invalid Hold & Spin trigger symbol ID.");
+  }
+  const entryThreshold = integer(wire.entryThreshold, 1, 15);
+  const timing =
+    wire.timing === undefined ? undefined : choice(wire.timing, triggerTimings);
+  const initialSpins = integer(wire.initialSpins, 1, maxComposedSteps);
+  if (typeof wire.carryTriggerHolds !== "boolean") {
+    throw new Error("Invalid Hold & Spin carry-trigger-holds flag.");
+  }
+  const carryTriggerHolds = wire.carryTriggerHolds;
+  if (carryTriggerHolds && timing === "accumulated") {
+    throw new Error(
+      "Hold & Spin cannot carry trigger holds under accumulated trigger timing.",
+    );
+  }
+  let fullGridBonus: string | undefined;
+  if (wire.fullGridBonus !== undefined) {
+    if (
+      typeof wire.fullGridBonus !== "string" ||
+      !/^[1-9][0-9]*$/u.test(wire.fullGridBonus)
+    ) {
+      throw new Error("Full-grid bonus must be a positive payout amount.");
+    }
+    const parsed = BigInt(wire.fullGridBonus);
+    if (parsed <= 0n || parsed > maxU64) {
+      throw new Error("Full-grid bonus exceeds exact payout limit.");
+    }
+    fullGridBonus = parsed.toString();
+  }
+  const initialMultiplier = integer(wire.initialMultiplier, 1, maxU32);
+  const multiplierIncrement = integer(wire.multiplierIncrement, 0, maxU32);
+  const stepOn =
+    wire.stepOn === undefined ? undefined : choice(wire.stepOn, stepOns);
+  if (
+    wire.resetPerSpin !== undefined &&
+    typeof wire.resetPerSpin !== "boolean"
+  ) {
+    throw new Error("Invalid Hold & Spin reset-per-spin flag.");
+  }
+  if (
+    wire.multiplyCoins !== undefined &&
+    typeof wire.multiplyCoins !== "boolean"
+  ) {
+    throw new Error("Invalid Hold & Spin coin-multiplier flag.");
+  }
+  const effectiveStepOn = stepOn ?? "spin";
+  const resetPerSpin = wire.resetPerSpin === true;
+  if (effectiveStepOn === "spin" && resetPerSpin) {
+    throw new Error("Spin-stepped multipliers cannot reset per spin.");
+  }
+  return {
+    modeId,
+    priority,
+    symbolId,
+    entryThreshold,
+    ...(timing !== undefined && timing !== "initial" && { timing }),
+    initialSpins,
+    carryTriggerHolds,
+    ...(fullGridBonus !== undefined && { fullGridBonus }),
+    initialMultiplier,
+    multiplierIncrement,
     ...(stepOn !== undefined && stepOn !== "spin" && { stepOn }),
     ...(resetPerSpin && { resetPerSpin: true }),
     ...(wire.multiplyCoins === true && { multiplyCoins: true }),
@@ -362,7 +534,7 @@ function freeSpinsFeatureConfig(
     stepOn === "cascade" ? Boolean(freeSpins.resetPerSpin) : false;
   return {
     modeId: freeSpins.modeId,
-    priority: 0,
+    priority: freeSpins.priority ?? 0,
     trigger: {
       symbolId: freeSpins.symbolId,
       from: [linesMode.id],
@@ -380,6 +552,37 @@ function freeSpinsFeatureConfig(
         stepOn,
         resetPerSpin,
         multiplyCoins: Boolean(freeSpins.multiplyCoins),
+      },
+    },
+  };
+}
+
+function holdSpinFeatureConfig(holdSpin: DraftHoldSpinConfig): FeatureConfig {
+  const stepOn = holdSpin.stepOn ?? "spin";
+  const resetPerSpin =
+    stepOn === "cascade" ? Boolean(holdSpin.resetPerSpin) : false;
+  return {
+    modeId: holdSpin.modeId,
+    priority: holdSpin.priority,
+    trigger: {
+      symbolId: holdSpin.symbolId,
+      from: [linesMode.id],
+      entryThreshold: holdSpin.entryThreshold,
+      timing: holdSpin.timing ?? "initial",
+    },
+    behavior: {
+      kind: "reset",
+      initialSpins: holdSpin.initialSpins,
+      carryTriggerHolds: holdSpin.carryTriggerHolds,
+      ...(holdSpin.fullGridBonus !== undefined && {
+        fullGridBonus: holdSpin.fullGridBonus,
+      }),
+      multiplier: {
+        initial: holdSpin.initialMultiplier,
+        increment: holdSpin.multiplierIncrement,
+        stepOn,
+        resetPerSpin,
+        multiplyCoins: Boolean(holdSpin.multiplyCoins),
       },
     },
   };
@@ -433,7 +636,7 @@ export function linesAuthoringJson({
   winRules,
   ...draft
 }: Omit<LinesDraft, "winRules"> & { readonly winRules?: unknown }) {
-  const { freeSpins, gridEffects, modeOverrides } = draft;
+  const { freeSpins, holdSpin, gridEffects, modeOverrides } = draft;
   const independent = draft.source === "independent";
   const enabledSymbolIds = draft.symbols
     .filter(({ enabled }) => enabled)
@@ -460,12 +663,16 @@ export function linesAuthoringJson({
   // Feature drafts cut over to Evaluator 8. Base-only games (with no active
   // features or gridEffects) stay on fast single-spin evaluators (1, 3, 4, 6),
   // and overrides belonging to disabled feature modes never enter canonical math.
-  const useComposed = freeSpins !== undefined || gridEffects !== undefined;
+  const useComposed =
+    freeSpins !== undefined ||
+    holdSpin !== undefined ||
+    gridEffects !== undefined;
   if (useComposed) {
     const split = splitWinRulesLayout(winRules);
-    const features: FeatureConfig[] = freeSpins
-      ? [freeSpinsFeatureConfig(freeSpins)]
-      : [];
+    const rawFeatures: FeatureConfig[] = [];
+    if (freeSpins) rawFeatures.push(freeSpinsFeatureConfig(freeSpins));
+    if (holdSpin) rawFeatures.push(holdSpinFeatureConfig(holdSpin));
+    const features = sortFeatures(rawFeatures);
     const modes: Record<string, unknown>[] = [baseMode];
     if (freeSpins) {
       modes.push(
@@ -473,6 +680,15 @@ export function linesAuthoringJson({
           freeSpins.modeId,
           draft.symbols,
           modeOverrides?.[freeSpins.modeId],
+        ),
+      );
+    }
+    if (holdSpin) {
+      modes.push(
+        serializeFeatureMode(
+          holdSpin.modeId,
+          draft.symbols,
+          modeOverrides?.[holdSpin.modeId],
         ),
       );
     }
@@ -714,6 +930,7 @@ function validateResolvedChildModes(
 ): Record<string, ModeOverride> {
   const modeIds = new Set<string>(Object.keys(modeOverrides));
   if (draft.freeSpins) modeIds.add(draft.freeSpins.modeId);
+  if (draft.holdSpin) modeIds.add(draft.holdSpin.modeId);
   if (modeIds.size === 0) return modeOverrides;
 
   const enabledSymbolIds = draft.symbols
@@ -751,6 +968,7 @@ function validateResolvedChildModes(
 
     if (rawModeWinRules !== undefined) {
       const isFreeSpins = draft.freeSpins?.modeId === modeId;
+      const isHoldSpin = draft.holdSpin?.modeId === modeId;
       const cascadeLimit = resolved.draft.gridEffects
         ? gridCascadeLimit(resolved.draft.gridEffects)
         : 0;
@@ -760,7 +978,12 @@ function validateResolvedChildModes(
               freeSpinsFeatureConfig(draft.freeSpins).behavior.multiplier,
               cascadeLimit,
             )
-          : 1;
+          : isHoldSpin && draft.holdSpin
+            ? maxFeatureMultiplier(
+                holdSpinFeatureConfig(draft.holdSpin).behavior.multiplier,
+                cascadeLimit,
+              )
+            : 1;
       try {
         const validatedRules = readWinRulesV8(
           rawModeWinRules,
@@ -810,6 +1033,31 @@ function validateResolvedChildModes(
           defaultDimensions,
           layout,
         );
+      });
+    }
+    if (draft.holdSpin?.modeId === modeId) {
+      const triggerId = draft.holdSpin.symbolId;
+      withModeSectionError(modeId, "gridEffects", () => {
+        const ge = resolved.draft.gridEffects;
+        if (!ge) {
+          throw new Error(
+            "Hold & Spin requires Grid Effects with one lock action targeting its trigger symbol.",
+          );
+        }
+        const totalLocks = ge.actions.filter(
+          (action) => action.kind === "lock",
+        ).length;
+        const triggerLocks = ge.actions.filter(
+          (action) =>
+            action.kind === "lock" &&
+            action.select.kind === "symbol" &&
+            action.select.id === triggerId,
+        ).length;
+        if (totalLocks !== 1 || triggerLocks !== 1) {
+          throw new Error(
+            `Hold & Spin requires exactly one Lock action targeting its trigger symbol “${triggerId}”.`,
+          );
+        }
       });
     }
   }
@@ -865,6 +1113,20 @@ export function decodeLinesDraft(input: unknown): LinesDraft {
     if (!enabled.has(freeSpins.symbolId))
       throw new Error(
         "Enable the Free Spins trigger symbol in Symbols, or choose an enabled trigger in the source revision.",
+      );
+  }
+  const holdSpin =
+    wire.holdSpin === undefined
+      ? undefined
+      : decodeDraftHoldSpin(wire.holdSpin);
+  if (holdSpin) {
+    if (wire.winRules === undefined)
+      throw new Error(
+        "Hold & Spin needs Win Rules. Enable classic Win Rules or also adopt Paytable and win rules.",
+      );
+    if (!enabled.has(holdSpin.symbolId))
+      throw new Error(
+        "Enable the Hold & Spin trigger symbol in Symbols, or choose an enabled trigger in the source revision.",
       );
   }
   if (wire.featureWeights !== undefined && !freeSpins)
@@ -933,6 +1195,7 @@ export function decodeLinesDraft(input: unknown): LinesDraft {
     {
       ...baseDraft,
       ...(freeSpins && { freeSpins }),
+      ...(holdSpin && { holdSpin }),
       ...(gridEffects !== undefined && { gridEffects }),
       ...(Object.keys(decodedOverrides).length > 0 && {
         modeOverrides: decodedOverrides,
@@ -948,6 +1211,7 @@ export function decodeLinesDraft(input: unknown): LinesDraft {
     linesAuthoringJson({
       ...baseDraft,
       ...(freeSpins && { freeSpins }),
+      ...(holdSpin && { holdSpin }),
       ...(gridEffects !== undefined && { gridEffects }),
       ...(hasOverrides && { modeOverrides: validatedOverrides }),
       winRules: wire.winRules,
@@ -965,6 +1229,7 @@ export function decodeLinesDraft(input: unknown): LinesDraft {
   return {
     ...baseDraft,
     ...(freeSpins && { freeSpins }),
+    ...(holdSpin && { holdSpin }),
     ...(gridEffects !== undefined && { gridEffects }),
     ...(hasOverrides && { modeOverrides: validatedOverrides }),
     ...(resolvedWinRules !== undefined && { winRules: resolvedWinRules }),
@@ -972,6 +1237,11 @@ export function decodeLinesDraft(input: unknown): LinesDraft {
       freeSpins &&
       JSON.stringify(resolvedWinRules) === JSON.stringify(classicWinRules) && {
         autoFreeSpinsWinRules: true,
+      }),
+    ...(wire.autoHoldSpinWinRules === true &&
+      holdSpin &&
+      JSON.stringify(resolvedWinRules) === JSON.stringify(classicWinRules) && {
+        autoHoldSpinWinRules: true,
       }),
     ...(wire.autoGridEffectsWinRules === true &&
       gridEffects &&
@@ -1052,6 +1322,10 @@ export function changeSymbolParticipation(
   if (draft.freeSpins?.symbolId === id)
     throw new Error(
       "Choose another Free Spins trigger symbol before removing this one.",
+    );
+  if (draft.holdSpin?.symbolId === id)
+    throw new Error(
+      "Choose another Hold & Spin trigger symbol before removing this one.",
     );
   if (gridEffectsReferencesSymbol(draft.gridEffects, id))
     throw new Error(

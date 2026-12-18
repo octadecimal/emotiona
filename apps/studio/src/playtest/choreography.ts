@@ -18,20 +18,31 @@ export interface CabinetPayline {
 
 export interface OutcomeChip {
   readonly text: string;
-  readonly tone: "win" | "feature" | "nearmiss" | "muted";
+  readonly tone: "win" | "feature" | "hold-spin" | "nearmiss" | "muted";
 }
 
 export type AmountTone = "none" | "hit" | "big" | "feature";
 
+export interface FeatureEntryBanner {
+  readonly badge: string;
+  readonly tone: "feature" | "hold-spin";
+  readonly title: string;
+  readonly amountText: string;
+  readonly chip: string;
+}
+
 export interface ChoreographyStep {
-  readonly kind: "free-spin" | "grid-effect";
+  readonly kind: "free-spin" | "hold-spin" | "grid-effect";
   readonly inFeature: boolean;
+  readonly featureKind?: "additive" | "reset";
+  readonly featureEntryBanner?: FeatureEntryBanner;
   readonly isReveal: boolean;
   readonly grid: CabinetGrid;
   readonly winCells: ReadonlySet<string>;
   readonly winLines: readonly CabinetPayline[];
   readonly heldCells: ReadonlySet<string>;
   readonly featureHeldCells: ReadonlySet<string>;
+  readonly lockedValues: ReadonlyMap<string, bigint>;
   readonly changedCells: ReadonlySet<string>;
   readonly hudBadge: string;
   readonly hudText: string;
@@ -42,6 +53,8 @@ export interface ChoreographyStep {
   readonly outcomeSub: string;
   readonly chips: readonly OutcomeChip[];
   readonly isRetrigger?: boolean;
+  readonly isReset?: boolean;
+  readonly isFullGridBonus?: boolean;
   readonly isHardCap?: boolean;
   readonly isWin: boolean;
 }
@@ -55,8 +68,15 @@ export interface PlaytestChoreography {
   readonly nearMissCols: readonly number[];
   readonly nearMissCount: number;
   readonly hasFreeSpins: boolean;
+  readonly hasHoldSpin: boolean;
+  readonly hasAnyFeature: boolean;
   readonly hasGridEffects: boolean;
   readonly freeSpinCount: number;
+  readonly holdSpinCount: number;
+  readonly holdSpinResetCount: number;
+  readonly fullGridBonusAmount: bigint;
+  readonly deferredCoinsCount: number;
+  readonly deferredCoinsTotal: bigint;
   readonly gridEffectStepCount: number;
   readonly featureEntryTitle: string;
   readonly featureEntryChip: string;
@@ -66,6 +86,7 @@ export interface PlaytestChoreography {
   readonly settledWinLines: readonly CabinetPayline[];
   readonly settledHeldCells: ReadonlySet<string>;
   readonly settledFeatureHeldCells: ReadonlySet<string>;
+  readonly settledLockedValues: ReadonlyMap<string, bigint>;
   readonly settledChangedCells: ReadonlySet<string>;
   readonly settledIsTrigger: boolean;
   readonly hardCapReached: boolean;
@@ -150,6 +171,34 @@ function countTriggerPositions(
     }
   }
   return { positions, cols };
+}
+
+function extractLockedValues(
+  payload: Extract<
+    PlaybackEvent["payload"],
+    { kind: "grid-revealed" | "cells-revealed" | "grid-transformed" }
+  >,
+): Map<string, bigint> {
+  const locked = new Map<string, bigint>();
+  if ("lockedValues" in payload && payload.lockedValues !== undefined) {
+    for (const [[col, row], amount] of payload.lockedValues) {
+      locked.set(`${col},${row}`, amount);
+    }
+  }
+  return locked;
+}
+
+function sumLockedValues(locked: ReadonlyMap<string, bigint>): bigint {
+  let total = 0n;
+  for (const amount of locked.values()) total += amount;
+  return total;
+}
+
+function isFeatureSettlementAwardId(id: string, entrySeq: number): boolean {
+  return (
+    id === `feat-${entrySeq}-full-grid` ||
+    id.startsWith(`feat-${entrySeq}-lock-`)
+  );
 }
 
 function splitHeldFromReveal(
@@ -351,6 +400,10 @@ function featureOperationShort(
       return "Expand";
     case "hold":
       return "Sticky Hold";
+    case "lock":
+      return "Lock Coins";
+    case "carry-lock":
+      return "Carry Coins";
     case "collect":
       return "Collect";
     case "remove":
@@ -372,6 +425,8 @@ function buildGridTransformStep(options: {
   readonly draft: LinesDraft;
   readonly symbols: ReadonlyMap<string, LinesSymbol>;
   readonly inFeature: boolean;
+  readonly featureKind?: "additive" | "reset";
+  readonly previousLockedValues?: ReadonlyMap<string, bigint>;
   readonly stepIndex: number;
   readonly totalBaseSteps?: number;
   readonly subSpinNumber?: number;
@@ -381,6 +436,7 @@ function buildGridTransformStep(options: {
   readonly activeMultiplier: number;
   readonly multiplierBeforeStep: number;
   readonly retriggeredSpins?: number;
+  readonly resetToSpins?: number;
 }): ChoreographyStep {
   const {
     transformEvent,
@@ -389,6 +445,8 @@ function buildGridTransformStep(options: {
     draft,
     symbols,
     inFeature,
+    featureKind = "additive",
+    previousLockedValues = new Map<string, bigint>(),
     stepIndex,
     totalBaseSteps,
     subSpinNumber = 0,
@@ -398,13 +456,29 @@ function buildGridTransformStep(options: {
     activeMultiplier,
     multiplierBeforeStep,
     retriggeredSpins = 0,
+    resetToSpins = 0,
   } = options;
 
+  const isResetFeature = inFeature && featureKind === "reset";
   const stepGrid = transform.after;
   const { heldCells: heldSet, featureHeldCells: featureHeldSet } =
     splitHeldFromTransform(transform);
+  const lockedMap = extractLockedValues(transform);
+  // On atomic `lock`, `before === after` leaves `positions` empty; detect newly locked cells via lockedValues diff.
+  const newlyLockedKeys: string[] = [];
+  let newlyLockedSum = 0n;
+  if (transform.operation === "lock" || transform.operation === "carry-lock") {
+    for (const [key, amount] of lockedMap) {
+      if (!previousLockedValues.has(key)) {
+        newlyLockedKeys.push(key);
+        newlyLockedSum += amount;
+      }
+    }
+  }
   const changedSet = new Set(
-    transform.positions.map(([col, row]) => `${col},${row}`),
+    newlyLockedKeys.length > 0
+      ? newlyLockedKeys
+      : transform.positions.map(([col, row]) => `${col},${row}`),
   );
   const stepWins = extractWinsFromEvents(
     stepEvents,
@@ -437,10 +511,22 @@ function buildGridTransformStep(options: {
       tone: "win",
     });
   }
+  if (transform.operation === "lock" && newlyLockedKeys.length > 0) {
+    stepChips.push({
+      text: `+${newlyLockedKeys.length} locked ${newlyLockedKeys.length === 1 ? "coin" : "coins"} (+${formatMicrosX(newlyLockedSum)})`,
+      tone: "hold-spin",
+    });
+  }
+  if (isResetFeature && resetToSpins > 0) {
+    stepChips.push({
+      text: `Reset → ${resetToSpins} ${resetToSpins === 1 ? "respin" : "respins"}`,
+      tone: "hold-spin",
+    });
+  }
   if (inFeature && activeMultiplier > multiplierBeforeStep) {
     stepChips.push({
       text: `Multiplier → ${activeMultiplier}×`,
-      tone: "feature",
+      tone: isResetFeature ? "hold-spin" : "feature",
     });
   }
   if (retriggeredSpins > 0) {
@@ -449,10 +535,17 @@ function buildGridTransformStep(options: {
       tone: "feature",
     });
   }
-  if (featureHeldSet.size > 0 || heldSet.size > 0 || changedSet.size > 0) {
+  if (
+    transform.operation !== "lock" &&
+    (featureHeldSet.size > 0 || heldSet.size > 0 || changedSet.size > 0)
+  ) {
     const counts: string[] = [];
     if (featureHeldSet.size > 0) {
-      counts.push(`${featureHeldSet.size} sticky`);
+      counts.push(
+        lockedMap.size > 0
+          ? `${lockedMap.size} locked`
+          : `${featureHeldSet.size} sticky`,
+      );
     }
     const spinOnlyHeld = heldSet.size - featureHeldSet.size;
     if (spinOnlyHeld > 0) {
@@ -463,7 +556,12 @@ function buildGridTransformStep(options: {
     }
     stepChips.push({
       text: counts.join(" · "),
-      tone: featureHeldSet.size > 0 && inFeature ? "feature" : "muted",
+      tone:
+        featureHeldSet.size > 0 && inFeature
+          ? isResetFeature
+            ? "hold-spin"
+            : "feature"
+          : "muted",
     });
   }
   if (stepHardCap) {
@@ -480,14 +578,21 @@ function buildGridTransformStep(options: {
       spinCascadeIndex,
     );
     const notes: string[] = [];
-    if (stepWins.totalAward > 0n) {
+    if (transform.operation === "lock" && newlyLockedKeys.length > 0) {
+      notes.push(
+        `Locked ${newlyLockedKeys.length} ${newlyLockedKeys.length === 1 ? "coin" : "coins"} (+${formatMicrosX(newlyLockedSum)})`,
+      );
+    } else if (stepWins.totalAward > 0n) {
       notes.push(`${opShort} +${formatMicrosX(stepWins.totalAward)}`);
     } else if (featureHeldSet.size > 0 && transform.operation === "hold") {
       notes.push(
-        `${featureHeldSet.size} sticky ${featureHeldSet.size === 1 ? "cell locked" : "cells locked"} for Free Spins`,
+        `${featureHeldSet.size} sticky ${featureHeldSet.size === 1 ? "cell locked" : "cells locked"} for ${isResetFeature ? "Hold & Spin" : "Free Spins"}`,
       );
     } else {
       notes.push(opShort);
+    }
+    if (isResetFeature && resetToSpins > 0) {
+      notes.push(`Counter reset to ${resetToSpins}`);
     }
     if (activeMultiplier > multiplierBeforeStep) {
       notes.push(`Multiplier escalated to ${activeMultiplier}×`);
@@ -501,20 +606,32 @@ function buildGridTransformStep(options: {
       notes.push(`Hard cap reached at ${formatMicrosX(stepRunningTotal)}`);
     }
 
+    const displayRemaining =
+      isResetFeature && resetToSpins > 0 ? resetToSpins : remainingAfterConsume;
+    const lockedSum = sumLockedValues(lockedMap);
+
     return {
-      kind: "grid-effect",
+      kind: isResetFeature ? "hold-spin" : "grid-effect",
       inFeature: true,
+      featureKind,
       isReveal: false,
       grid: stepGrid,
       winCells: stepWins.winCells,
       winLines: stepWins.winLines,
       heldCells: heldSet,
       featureHeldCells: featureHeldSet,
+      lockedValues: lockedMap,
       changedCells: changedSet,
-      hudBadge: `★ Free Spins · ${opShort}`,
-      hudText: `Free Spin ${subSpinNumber} of ${totalKnown} · ${activeMultiplier}× mult · ${remainingAfterConsume} left`,
-      hudMetaLabel: "Running",
-      hudMetaValue: `+${formatMicrosX(stepRunningTotal)}`,
+      hudBadge: isResetFeature
+        ? `🔒 Hold & Spin · ${opShort}`
+        : `★ Free Spins · ${opShort}`,
+      hudText: isResetFeature
+        ? `Respin #${subSpinNumber} · ${resetToSpins > 0 ? `Reset → ${displayRemaining}` : displayRemaining} ${displayRemaining === 1 ? "respin" : "respins"} left · ${lockedMap.size} locked${activeMultiplier > 1 ? ` · ${activeMultiplier}×` : ""}`
+        : `Free Spin ${subSpinNumber} of ${totalKnown} · ${activeMultiplier}× mult · ${remainingAfterConsume} left`,
+      hudMetaLabel: isResetFeature ? "Locked" : "Running",
+      hudMetaValue: isResetFeature
+        ? `${formatMicrosX(lockedSum)}`
+        : `+${formatMicrosX(stepRunningTotal)}`,
       amountText:
         stepRunningTotal > 0n ? `+${formatMicrosX(stepRunningTotal)}` : "0×",
       amountTone: "feature",
@@ -524,11 +641,13 @@ function buildGridTransformStep(options: {
           ? stepChips
           : [{ text: "No accepted wins", tone: "muted" }],
       ...(retriggeredSpins > 0 ? { isRetrigger: true } : {}),
+      ...(resetToSpins > 0 ? { isReset: true } : {}),
       ...(stepHardCap ? { isHardCap: true } : {}),
       isWin:
         stepWins.totalAward > 0n ||
         collectedDisplay > 0n ||
-        retriggeredSpins > 0,
+        retriggeredSpins > 0 ||
+        newlyLockedKeys.length > 0,
     };
   }
 
@@ -566,6 +685,7 @@ function buildGridTransformStep(options: {
     winLines: stepWins.winLines,
     heldCells: heldSet,
     featureHeldCells: featureHeldSet,
+    lockedValues: lockedMap,
     changedCells: changedSet,
     hudBadge: operationLabel(transform.operation, stepIndex),
     hudText,
@@ -617,13 +737,13 @@ export function buildPlaytestChoreography(
   const featureEnteredIndex = events.findIndex(
     (event) => event.payload.kind === "feature-entered",
   );
-  const hasFreeSpins = featureEnteredIndex >= 0;
+  const hasAnyFeature = featureEnteredIndex >= 0;
   const hasGridEffects = events.some(
     (event) => event.payload.kind === "grid-transformed",
   );
 
   // 1. Base reveal events (before first grid-transformed or feature-entered)
-  const baseLimitIndex = hasFreeSpins ? featureEnteredIndex : events.length;
+  const baseLimitIndex = hasAnyFeature ? featureEnteredIndex : events.length;
   const baseTransformIndices: number[] = [];
   for (let i = Math.max(0, firstRevealIndex + 1); i < baseLimitIndex; i++) {
     if (events[i]?.payload.kind === "grid-transformed") {
@@ -650,13 +770,20 @@ export function buildPlaytestChoreography(
     draft.freeSpins?.timing === "settled"
       ? lastBaseTransformEvent.payload.after
       : baseGrid;
+  const holdSpinTriggerGrid =
+    lastBaseTransformEvent?.payload.kind === "grid-transformed" &&
+    draft.holdSpin?.timing === "settled"
+      ? lastBaseTransformEvent.payload.after
+      : baseGrid;
 
   const baseWinCells = new Set<string>(baseWins.winCells);
   let baseIsTrigger = false;
   let nearMiss = false;
   let nearMissCols: number[] = [];
   let nearMissCount = 0;
-  let featureEntryTitle = "Free Spins triggered";
+  let nearMissFeatureName = "Free Spins";
+  let nearMissSymbolId = draft.freeSpins?.symbolId ?? "";
+  let featureEntryTitle = "Feature triggered";
   let featureEntryChip = "Entering bonus · Playing sub-spins…";
 
   if (draft.freeSpins) {
@@ -666,7 +793,14 @@ export function buildPlaytestChoreography(
       baseTriggerGrid,
       triggerId,
     );
-    if (hasFreeSpins) {
+    if (
+      hasAnyFeature &&
+      events.some(
+        (e) =>
+          e.payload.kind === "feature-entered" &&
+          e.modePath.at(-1) === draft.freeSpins?.modeId,
+      )
+    ) {
       baseIsTrigger = true;
       for (const [col, row] of positions) {
         baseWinCells.add(`${col},${row}`);
@@ -675,11 +809,55 @@ export function buildPlaytestChoreography(
       featureEntryTitle = `${triggerCount} ${pluralizeSymbol(triggerName, triggerCount)} · Entering bonus`;
       featureEntryChip = `${triggerCount}× ${triggerName} trigger · Playing sub-spins…`;
     } else if (
+      !hasAnyFeature &&
       draft.freeSpins.entryThreshold >= 3 &&
       positions.length === draft.freeSpins.entryThreshold - 1
     ) {
       nearMiss = true;
       nearMissCount = positions.length;
+      nearMissFeatureName = "Free Spins";
+      nearMissSymbolId = triggerId;
+      const secondCol = cols[1] ?? cols[0] ?? 1;
+      nearMissCols = [];
+      for (let c = secondCol + 1; c < 5; c++) {
+        nearMissCols.push(c);
+      }
+    }
+  }
+  if (draft.holdSpin) {
+    const triggerId = draft.holdSpin.symbolId;
+    const triggerName = displaySymbolName(triggerId, symbols);
+    const { positions, cols } = countTriggerPositions(
+      holdSpinTriggerGrid,
+      triggerId,
+    );
+    if (
+      hasAnyFeature &&
+      events.some(
+        (e) =>
+          e.payload.kind === "feature-entered" &&
+          e.modePath.at(-1) === draft.holdSpin?.modeId,
+      )
+    ) {
+      baseIsTrigger = true;
+      for (const [col, row] of positions) {
+        baseWinCells.add(`${col},${row}`);
+      }
+      if (!draft.freeSpins) {
+        const triggerCount = positions.length || draft.holdSpin.entryThreshold;
+        featureEntryTitle = `${triggerCount} ${pluralizeSymbol(triggerName, triggerCount)} · Entering Hold & Spin`;
+        featureEntryChip = `${triggerCount}× ${triggerName} trigger · Locking coins…`;
+      }
+    } else if (
+      !hasAnyFeature &&
+      !nearMiss &&
+      draft.holdSpin.entryThreshold >= 3 &&
+      positions.length === draft.holdSpin.entryThreshold - 1
+    ) {
+      nearMiss = true;
+      nearMissCount = positions.length;
+      nearMissFeatureName = "Hold & Spin";
+      nearMissSymbolId = triggerId;
       const secondCol = cols[1] ?? cols[0] ?? 1;
       nearMissCols = [];
       for (let c = secondCol + 1; c < 5; c++) {
@@ -688,19 +866,27 @@ export function buildPlaytestChoreography(
     }
   }
 
-  // 2. Build unified Base Grid Effects + Free Spins (+ inner Grid Effects) choreography
+  // 2. Build unified Base Grid Effects + all Feature blocks (Free Spins and/or Hold & Spin)
   const steps: ChoreographyStep[] = [];
   let settledGrid: CabinetGrid = baseGrid;
   let settledWinCells: ReadonlySet<string> = baseWinCells;
   let settledWinLines: readonly CabinetPayline[] = baseWins.winLines;
   let settledHeldCells: ReadonlySet<string> = new Set();
   let settledFeatureHeldCells: ReadonlySet<string> = new Set();
+  let settledLockedValues: ReadonlyMap<string, bigint> = new Map();
   let settledChangedCells: ReadonlySet<string> = new Set();
   let settledIsTrigger = baseIsTrigger;
+  let hasFreeSpins = false;
+  let hasHoldSpin = false;
   let freeSpinCount = 0;
+  let holdSpinCount = 0;
+  let holdSpinResetCount = 0;
+  let fullGridBonusAmount = 0n;
+  let deferredCoinsCount = 0;
+  let deferredCoinsTotal = 0n;
   let gridEffectStepCount = 0;
 
-  // 2a. Base Grid Effects steps (before Free Spins entry or standalone)
+  // 2a. Base Grid Effects steps (before first feature entry or standalone)
   const totalBaseTransforms = baseTransformIndices.length;
   for (let idx = 0; idx < baseTransformIndices.length; idx++) {
     const eventIndex = baseTransformIndices[idx];
@@ -730,305 +916,601 @@ export function buildPlaytestChoreography(
     settledWinLines = step.winLines;
     settledHeldCells = step.heldCells;
     settledFeatureHeldCells = step.featureHeldCells;
+    settledLockedValues = step.lockedValues;
     settledChangedCells = step.changedCells;
     settledIsTrigger = false;
   }
 
-  // 2b. Free Spins sub-spins (including inner cascades, respins, sticky holds, and cascade multipliers)
-  if (hasFreeSpins) {
-    let initialSpins = 0;
-    let totalAwardedSpins = 0;
-    let remainingAfterConsume = 0;
-    let nextMultiplier = 1;
-    let subSpinNumber = 0;
-    let featureExited = false;
-
-    let cursor = featureEnteredIndex + 1;
+  // 2b. Process every feature block sequentially (handles Free Spins, Hold & Spin, and simultaneous siblings)
+  if (hasAnyFeature) {
+    let cursor = featureEnteredIndex;
     while (cursor < events.length) {
-      const event = events[cursor];
-      if (!event) break;
-      const { payload } = event;
-      if (payload.kind === "feature-exited") {
-        featureExited = true;
-        break;
-      }
-      if (payload.kind === "round-completed") {
-        break;
-      }
-      if (payload.kind === "variable-set" && payload.scope === "feature") {
-        if (
-          payload.id === "spins-remaining" &&
-          payload.value.type === "counter"
-        ) {
-          if (initialSpins === 0) {
-            initialSpins = payload.value.value;
-            totalAwardedSpins = payload.value.value;
-          }
-          remainingAfterConsume = payload.value.value;
-        } else if (
-          payload.id === "next-multiplier" &&
-          payload.value.type === "counter"
-        ) {
-          nextMultiplier = payload.value.value;
-        }
+      const entryEvent = events[cursor];
+      if (!entryEvent) break;
+      if (entryEvent.payload.kind !== "feature-entered") {
         cursor++;
         continue;
       }
-      if (payload.kind === "spin-started") {
-        subSpinNumber += 1;
-        freeSpinCount += 1;
-        let activeMultiplier = nextMultiplier;
-        const spinEvents: PlaybackEvent[] = [];
-        let subGrid: CabinetGrid = settledGrid;
-        let revealHeld: Set<string> = new Set();
-        let revealFeatureHeld: Set<string> = new Set();
-        let spinRunningTotal = event.runningTotal;
-        let retriggeredSpins = 0;
-        let updatedNextMult = activeMultiplier;
-        let subHardCap = false;
 
-        cursor++;
-        while (cursor < events.length) {
-          const inner = events[cursor];
-          if (!inner) break;
-          const innerPayload = inner.payload;
-          if (
-            innerPayload.kind === "spin-started" ||
-            innerPayload.kind === "feature-exited"
-          ) {
-            break;
-          }
-          if (innerPayload.kind === "round-completed") {
-            subHardCap =
-              "reason" in innerPayload && innerPayload.reason === "hard-cap";
-            spinRunningTotal = inner.runningTotal;
-            spinEvents.push(inner);
-            break;
-          }
-          if (
-            innerPayload.kind === "variable-set" &&
-            innerPayload.scope === "feature" &&
-            innerPayload.id === "spins-remaining" &&
-            innerPayload.value.type === "counter"
-          ) {
-            if (innerPayload.value.value > remainingAfterConsume) {
-              retriggeredSpins =
-                innerPayload.value.value - remainingAfterConsume;
-              totalAwardedSpins += retriggeredSpins;
-              remainingAfterConsume = innerPayload.value.value;
-              cursor++;
-              continue;
-            }
-            // Decreasing spins-remaining belongs to the NEXT sub-spin consumption.
-            break;
-          }
-          if (
-            innerPayload.kind === "variable-set" &&
-            (innerPayload.scope === "spin" ||
-              innerPayload.scope === "feature") &&
-            innerPayload.id === "current-multiplier" &&
-            innerPayload.value.type === "counter"
-          ) {
-            // Capture spin-start current-multiplier (before any transform).
-            if (
-              !spinEvents.some((e) => e.payload.kind === "grid-transformed")
-            ) {
-              activeMultiplier = innerPayload.value.value;
-            }
-          } else if (
-            innerPayload.kind === "variable-set" &&
-            innerPayload.scope === "feature" &&
-            innerPayload.id === "next-multiplier" &&
-            innerPayload.value.type === "counter"
-          ) {
-            updatedNextMult = innerPayload.value.value;
-            nextMultiplier = updatedNextMult;
-          } else if (
-            innerPayload.kind === "grid-revealed" ||
-            innerPayload.kind === "cells-revealed"
-          ) {
-            subGrid = innerPayload.columns;
-            const split = splitHeldFromReveal(innerPayload);
-            revealHeld = split.heldCells;
-            revealFeatureHeld = split.featureHeldCells;
-          }
-          spinEvents.push(inner);
-          spinRunningTotal = inner.runningTotal;
-          cursor++;
-        }
+      const entrySeq = entryEvent.sequence;
+      const enteredModeId = entryEvent.modePath.at(-1) ?? "";
+      let counterMode: "additive" | "reset" =
+        enteredModeId === draft.holdSpin?.modeId ? "reset" : "additive";
+      let initialSpins = 0;
+      let totalAwardedSpins = 0;
+      let remainingAfterConsume = 0;
+      let nextMultiplier = 1;
+      let subSpinNumber = 0;
+      let featureExited = false;
+      let currentLocked = new Map<string, bigint>();
+      let featureBannerPending = true;
 
-        // Partition spinEvents into initial reveal segment + zero or more inner grid-transformed steps.
-        const innerTransformIndices: number[] = [];
-        for (let i = 0; i < spinEvents.length; i++) {
-          if (spinEvents[i]?.payload.kind === "grid-transformed") {
-            innerTransformIndices.push(i);
-          }
-        }
-        const firstInnerTransform = innerTransformIndices[0];
-        const revealSlice =
-          firstInnerTransform !== undefined
-            ? spinEvents.slice(0, firstInnerTransform)
-            : spinEvents;
-        const revealEndEvent = revealSlice.at(-1) ?? event;
-        const revealRunningTotal = revealEndEvent.runningTotal;
-        const hasInnerTransforms = innerTransformIndices.length > 0;
-        const revealWins = extractWinsFromEvents(
-          revealSlice,
-          subGrid,
-          draft,
-          symbols,
-          activeMultiplier,
-        );
-        const totalKnown = Math.max(totalAwardedSpins, subSpinNumber);
-        const notes: string[] = [];
-        if (revealWins.totalAward > 0n) {
-          notes.push(`Spin win +${formatMicrosX(revealWins.totalAward)}`);
-        } else if (revealFeatureHeld.size > 0) {
-          notes.push(
-            `${revealFeatureHeld.size} sticky ${revealFeatureHeld.size === 1 ? "cell" : "cells"} carried`,
-          );
-        } else {
-          notes.push("No win on this free spin");
-        }
-        if (!hasInnerTransforms && retriggeredSpins > 0) {
-          notes.push(
-            `Retrigger +${retriggeredSpins} ${retriggeredSpins === 1 ? "spin" : "spins"}!`,
-          );
-        }
-        if (!hasInnerTransforms && subHardCap) {
-          notes.push(`Hard cap reached at ${formatMicrosX(spinRunningTotal)}`);
-        } else if (
-          !hasInnerTransforms &&
-          updatedNextMult > activeMultiplier &&
-          remainingAfterConsume > 0
+      // Peek ahead for counter-mode before emitting steps in this feature block.
+      for (let peek = cursor + 1; peek < events.length; peek++) {
+        const pe = events[peek];
+        if (!pe) break;
+        if (
+          pe.payload.kind === "spin-started" ||
+          pe.payload.kind === "feature-exited" ||
+          pe.payload.kind === "round-completed"
         ) {
-          notes.push(`Next mult ${updatedNextMult}×`);
+          break;
         }
+        if (
+          pe.payload.kind === "variable-set" &&
+          pe.payload.scope === "feature" &&
+          pe.payload.id === "counter-mode" &&
+          pe.payload.value.type === "text"
+        ) {
+          counterMode =
+            pe.payload.value.value === "reset" ? "reset" : "additive";
+          break;
+        }
+      }
 
-        const revealChips: OutcomeChip[] = [...revealWins.chips];
-        if (revealFeatureHeld.size > 0) {
-          revealChips.push({
-            text: `${revealFeatureHeld.size} sticky`,
+      const isResetFeature = counterMode === "reset";
+      if (isResetFeature) hasHoldSpin = true;
+      else hasFreeSpins = true;
+
+      const blockBanner: FeatureEntryBanner = isResetFeature
+        ? {
+            badge: "🔒 Hold & Spin",
+            tone: "hold-spin",
+            title: draft.holdSpin
+              ? `${countTriggerPositions(holdSpinTriggerGrid, draft.holdSpin.symbolId).positions.length || draft.holdSpin.entryThreshold} ${pluralizeSymbol(displaySymbolName(draft.holdSpin.symbolId, symbols), draft.holdSpin.entryThreshold)} · Entering Hold & Spin`
+              : "Hold & Spin triggered",
+            amountText: "HOLD & SPIN!",
+            chip: draft.holdSpin
+              ? `Resetting ${draft.holdSpin.initialSpins}-respin bonus · Locking coins…`
+              : "Resetting respin bonus · Locking coins…",
+          }
+        : {
+            badge: "★ Free Spins",
             tone: "feature",
-          });
-        }
-        if (!hasInnerTransforms && retriggeredSpins > 0) {
-          revealChips.push({
-            text: `Retrigger · +${retriggeredSpins} ${retriggeredSpins === 1 ? "spin" : "spins"}`,
-            tone: "feature",
-          });
-        }
-        if (!hasInnerTransforms && subHardCap) {
-          revealChips.push({
-            text: `Hard cap · ${formatMicrosX(spinRunningTotal)}`,
-            tone: "win",
-          });
-        }
-        if (revealChips.length === 0) {
-          revealChips.push({ text: "No accepted wins", tone: "muted" });
-        }
+            title: featureEntryTitle,
+            amountText: "FREE SPINS!",
+            chip: featureEntryChip,
+          };
 
-        const revealStep: ChoreographyStep = {
-          kind: "free-spin",
-          inFeature: true,
-          isReveal: true,
-          grid: subGrid,
-          winCells: revealWins.winCells,
-          winLines: revealWins.winLines,
-          heldCells: revealHeld,
-          featureHeldCells: revealFeatureHeld,
-          changedCells: new Set(),
-          hudBadge: "★ Free Spins",
-          hudText: `Free Spin ${subSpinNumber} of ${totalKnown} · ${activeMultiplier}× mult`,
-          hudMetaLabel: "Running",
-          hudMetaValue: `+${formatMicrosX(revealRunningTotal)}`,
-          amountText:
-            revealRunningTotal > 0n
-              ? `+${formatMicrosX(revealRunningTotal)}`
-              : "0×",
-          amountTone: "feature",
-          outcomeSub: notes.join(" · "),
-          chips: revealChips,
-          ...(!hasInnerTransforms && retriggeredSpins > 0
-            ? { isRetrigger: true }
-            : {}),
-          ...(!hasInnerTransforms && subHardCap ? { isHardCap: true } : {}),
-          isWin:
-            revealWins.totalAward > 0n ||
-            (!hasInnerTransforms && retriggeredSpins > 0),
-        };
-        steps.push(revealStep);
-        settledGrid = revealStep.grid;
-        settledWinCells = revealStep.winCells;
-        settledWinLines = revealStep.winLines;
-        settledHeldCells = revealStep.heldCells;
-        settledFeatureHeldCells = revealStep.featureHeldCells;
-        settledChangedCells = revealStep.changedCells;
-        settledIsTrigger = false;
+      const attachBanner = (step: ChoreographyStep): ChoreographyStep => {
+        if (!featureBannerPending) return step;
+        featureBannerPending = false;
+        return { ...step, featureEntryBanner: blockBanner };
+      };
 
-        // Emit inner Grid Effects steps inside this Free Spin (cascades, sticky holds, collects, etc.)
-        let stepMult = activeMultiplier;
-        let cascadeCounter = 0;
-        for (let t = 0; t < innerTransformIndices.length; t++) {
-          const tIdx = innerTransformIndices[t];
-          if (tIdx === undefined) continue;
-          const tEvent = spinEvents[tIdx];
-          if (!tEvent || tEvent.payload.kind !== "grid-transformed") continue;
-          const nextIdx = innerTransformIndices[t + 1] ?? spinEvents.length;
-          const tStepEvents = spinEvents.slice(tIdx + 1, nextIdx);
-          const multBefore = stepMult;
-          for (const se of tStepEvents) {
+      // Settlement accumulators for this feature block
+      let blockFullGridBonus = 0n;
+      let blockDeferredCoinsCount = 0;
+      let blockDeferredCoinsTotal = 0n;
+      const blockSettledCoinCells = new Set<string>();
+      let blockSettlementRunningTotal = entryEvent.runningTotal;
+      let blockSettlementHardCap = false;
+
+      cursor++;
+      while (cursor < events.length) {
+        const event = events[cursor];
+        if (!event) break;
+        const { payload } = event;
+        if (payload.kind === "feature-exited") {
+          featureExited = true;
+          cursor++;
+          break;
+        }
+        if (payload.kind === "round-completed") {
+          if ("reason" in payload && payload.reason === "hard-cap") {
+            blockSettlementHardCap = true;
+            blockSettlementRunningTotal = event.runningTotal;
+          }
+          cursor++;
+          break;
+        }
+        if (payload.kind === "variable-set" && payload.scope === "feature") {
+          if (
+            payload.id === "spins-remaining" &&
+            payload.value.type === "counter"
+          ) {
+            if (initialSpins === 0) {
+              initialSpins = payload.value.value;
+              totalAwardedSpins = payload.value.value;
+            }
+            remainingAfterConsume = payload.value.value;
+          } else if (
+            payload.id === "next-multiplier" &&
+            payload.value.type === "counter"
+          ) {
+            nextMultiplier = payload.value.value;
+          }
+          cursor++;
+          continue;
+        }
+        // Entry carry-lock transform (Hold & Spin carryTriggerHolds: true)
+        if (
+          payload.kind === "grid-transformed" &&
+          payload.operation === "carry-lock"
+        ) {
+          const { heldCells: carryHeld, featureHeldCells: carryFeatureHeld } =
+            splitHeldFromTransform(payload);
+          const carryLocked = extractLockedValues(payload);
+          currentLocked = carryLocked;
+          const carrySum = sumLockedValues(carryLocked);
+          const carryKeys = new Set(carryLocked.keys());
+          const carryStep = attachBanner({
+            kind: "hold-spin",
+            inFeature: true,
+            featureKind: "reset",
+            isReveal: false,
+            grid: payload.after,
+            winCells: new Set(),
+            winLines: [],
+            heldCells: carryHeld,
+            featureHeldCells: carryFeatureHeld,
+            lockedValues: carryLocked,
+            changedCells: carryKeys,
+            hudBadge: "🔒 Hold & Spin · Carry",
+            hudText: `${carryLocked.size} trigger ${carryLocked.size === 1 ? "coin" : "coins"} carried · ${remainingAfterConsume} ${remainingAfterConsume === 1 ? "respin" : "respins"} left`,
+            hudMetaLabel: "Locked",
+            hudMetaValue: formatMicrosX(carrySum),
+            amountText:
+              event.runningTotal > 0n
+                ? `+${formatMicrosX(event.runningTotal)}`
+                : "0×",
+            amountTone: "feature",
+            outcomeSub: `Carried ${carryLocked.size} locked ${carryLocked.size === 1 ? "coin" : "coins"} (${formatMicrosX(carrySum)})`,
+            chips: [
+              {
+                text: `Carry-lock · ${carryLocked.size} ${carryLocked.size === 1 ? "coin" : "coins"} (${formatMicrosX(carrySum)})`,
+                tone: "hold-spin",
+              },
+            ],
+            isWin: true,
+          });
+          steps.push(carryStep);
+          settledGrid = carryStep.grid;
+          settledWinCells = carryStep.winCells;
+          settledWinLines = carryStep.winLines;
+          settledHeldCells = carryStep.heldCells;
+          settledFeatureHeldCells = carryStep.featureHeldCells;
+          settledLockedValues = carryStep.lockedValues;
+          settledChangedCells = carryStep.changedCells;
+          settledIsTrigger = false;
+          cursor++;
+          continue;
+        }
+        // Deferred Hold & Spin settlement credits (full-grid bonus and locked coins)
+        if (
+          payload.kind === "award-applied" &&
+          "id" in payload &&
+          isFeatureSettlementAwardId(payload.id, entrySeq)
+        ) {
+          blockSettlementRunningTotal = event.runningTotal;
+          if (payload.id === `feat-${entrySeq}-full-grid`) {
+            blockFullGridBonus += event.delta;
+            fullGridBonusAmount += event.delta;
+          } else {
+            const prefix = `feat-${entrySeq}-lock-`;
+            const coords = payload.id.slice(prefix.length).split("-");
+            if (coords.length === 2) {
+              blockSettledCoinCells.add(`${coords[0]},${coords[1]}`);
+            }
+            blockDeferredCoinsCount += 1;
+            blockDeferredCoinsTotal += event.delta;
+            deferredCoinsCount += 1;
+            deferredCoinsTotal += event.delta;
+          }
+          cursor++;
+          continue;
+        }
+        if (payload.kind === "spin-started") {
+          subSpinNumber += 1;
+          if (isResetFeature) holdSpinCount += 1;
+          else freeSpinCount += 1;
+          let activeMultiplier = nextMultiplier;
+          const remainingAtSpinStart = remainingAfterConsume;
+          const spinEvents: PlaybackEvent[] = [];
+          let subGrid: CabinetGrid = settledGrid;
+          let revealHeld: Set<string> = new Set();
+          let revealFeatureHeld: Set<string> = new Set();
+          let revealLocked: Map<string, bigint> = new Map(currentLocked);
+          let spinRunningTotal = event.runningTotal;
+          let retriggeredSpins = 0;
+          let resetToSpins = 0;
+          let updatedNextMult = activeMultiplier;
+          let subHardCap = false;
+
+          cursor++;
+          while (cursor < events.length) {
+            const inner = events[cursor];
+            if (!inner) break;
+            const innerPayload = inner.payload;
             if (
-              se.payload.kind === "variable-set" &&
-              (se.payload.scope === "feature" || se.payload.scope === "spin") &&
-              se.payload.id === "current-multiplier" &&
-              se.payload.value.type === "counter"
+              innerPayload.kind === "spin-started" ||
+              innerPayload.kind === "feature-exited"
             ) {
-              stepMult = se.payload.value.value;
+              break;
+            }
+            // Stop before deferred Hold & Spin settlement credits so they get their own settlement step.
+            if (
+              innerPayload.kind === "award-applied" &&
+              "id" in innerPayload &&
+              isFeatureSettlementAwardId(innerPayload.id, entrySeq)
+            ) {
+              break;
+            }
+            if (innerPayload.kind === "round-completed") {
+              subHardCap =
+                "reason" in innerPayload && innerPayload.reason === "hard-cap";
+              spinRunningTotal = inner.runningTotal;
+              spinEvents.push(inner);
+              break;
+            }
+            if (
+              innerPayload.kind === "variable-set" &&
+              innerPayload.scope === "feature" &&
+              innerPayload.id === "spins-remaining" &&
+              innerPayload.value.type === "counter"
+            ) {
+              if (innerPayload.value.value > remainingAfterConsume) {
+                if (isResetFeature) {
+                  resetToSpins = innerPayload.value.value;
+                  holdSpinResetCount += 1;
+                } else {
+                  retriggeredSpins =
+                    innerPayload.value.value - remainingAfterConsume;
+                  totalAwardedSpins += retriggeredSpins;
+                }
+                remainingAfterConsume = innerPayload.value.value;
+                cursor++;
+                continue;
+              }
+              // Decreasing spins-remaining belongs to the NEXT sub-spin consumption or full-grid early zeroing.
+              break;
+            }
+            if (
+              innerPayload.kind === "variable-set" &&
+              (innerPayload.scope === "spin" ||
+                innerPayload.scope === "feature") &&
+              innerPayload.id === "current-multiplier" &&
+              innerPayload.value.type === "counter"
+            ) {
+              if (
+                !spinEvents.some((e) => e.payload.kind === "grid-transformed")
+              ) {
+                activeMultiplier = innerPayload.value.value;
+              }
+            } else if (
+              innerPayload.kind === "variable-set" &&
+              innerPayload.scope === "feature" &&
+              innerPayload.id === "next-multiplier" &&
+              innerPayload.value.type === "counter"
+            ) {
+              updatedNextMult = innerPayload.value.value;
+              nextMultiplier = updatedNextMult;
+            } else if (
+              innerPayload.kind === "grid-revealed" ||
+              innerPayload.kind === "cells-revealed"
+            ) {
+              subGrid = innerPayload.columns;
+              const split = splitHeldFromReveal(innerPayload);
+              revealHeld = split.heldCells;
+              revealFeatureHeld = split.featureHeldCells;
+              revealLocked = extractLockedValues(innerPayload);
+              currentLocked = new Map(revealLocked);
+            }
+            spinEvents.push(inner);
+            spinRunningTotal = inner.runningTotal;
+            cursor++;
+          }
+
+          // Partition spinEvents into initial reveal segment + zero or more inner grid-transformed steps.
+          const innerTransformIndices: number[] = [];
+          for (let i = 0; i < spinEvents.length; i++) {
+            if (spinEvents[i]?.payload.kind === "grid-transformed") {
+              innerTransformIndices.push(i);
             }
           }
-          if (
-            tEvent.payload.operation === "cascade" ||
-            tEvent.payload.operation === "respin"
-          ) {
-            cascadeCounter += 1;
-          }
-          const isLastInner = t === innerTransformIndices.length - 1;
-          const innerStep = buildGridTransformStep({
-            transformEvent: tEvent,
-            transform: tEvent.payload,
-            stepEvents: tStepEvents,
+          const firstInnerTransform = innerTransformIndices[0];
+          const revealSlice =
+            firstInnerTransform !== undefined
+              ? spinEvents.slice(0, firstInnerTransform)
+              : spinEvents;
+          const revealEndEvent = revealSlice.at(-1) ?? event;
+          const revealRunningTotal = revealEndEvent.runningTotal;
+          const hasInnerTransforms = innerTransformIndices.length > 0;
+          const revealWins = extractWinsFromEvents(
+            revealSlice,
+            subGrid,
             draft,
             symbols,
-            inFeature: true,
-            stepIndex: t + 1,
-            subSpinNumber,
-            totalAwardedSpins: totalKnown,
-            remainingAfterConsume,
-            spinCascadeIndex: Math.max(1, cascadeCounter),
-            activeMultiplier: stepMult,
-            multiplierBeforeStep: multBefore,
-            retriggeredSpins: isLastInner ? retriggeredSpins : 0,
-          });
-          steps.push(innerStep);
-          gridEffectStepCount += 1;
-          settledGrid = innerStep.grid;
-          settledWinCells = innerStep.winCells;
-          settledWinLines = innerStep.winLines;
-          settledHeldCells = innerStep.heldCells;
-          settledFeatureHeldCells = innerStep.featureHeldCells;
-          settledChangedCells = innerStep.changedCells;
-        }
-        continue;
-      }
-      cursor++;
-    }
+            activeMultiplier,
+          );
+          const totalKnown = Math.max(totalAwardedSpins, subSpinNumber);
+          const notes: string[] = [];
+          if (revealWins.totalAward > 0n) {
+            notes.push(`Spin win +${formatMicrosX(revealWins.totalAward)}`);
+          } else if (isResetFeature) {
+            notes.push(
+              `${revealLocked.size} locked ${revealLocked.size === 1 ? "coin" : "coins"} (${formatMicrosX(sumLockedValues(revealLocked))})`,
+            );
+          } else if (revealFeatureHeld.size > 0) {
+            notes.push(
+              `${revealFeatureHeld.size} sticky ${revealFeatureHeld.size === 1 ? "cell" : "cells"} carried`,
+            );
+          } else {
+            notes.push("No win on this free spin");
+          }
+          if (!hasInnerTransforms && retriggeredSpins > 0) {
+            notes.push(
+              `Retrigger +${retriggeredSpins} ${retriggeredSpins === 1 ? "spin" : "spins"}!`,
+            );
+          }
+          if (!hasInnerTransforms && resetToSpins > 0) {
+            notes.push(`Counter reset to ${resetToSpins}`);
+          }
+          if (!hasInnerTransforms && subHardCap) {
+            notes.push(
+              `Hard cap reached at ${formatMicrosX(spinRunningTotal)}`,
+            );
+          } else if (
+            !hasInnerTransforms &&
+            updatedNextMult > activeMultiplier &&
+            remainingAfterConsume > 0
+          ) {
+            notes.push(`Next mult ${updatedNextMult}×`);
+          }
 
-    // Feature-scoped sticky holds clear on feature-exited.
-    if (featureExited) {
-      settledHeldCells = new Set();
-      settledFeatureHeldCells = new Set();
-      settledChangedCells = new Set();
+          const revealChips: OutcomeChip[] = [...revealWins.chips];
+          if (isResetFeature && revealLocked.size > 0) {
+            revealChips.push({
+              text: `${revealLocked.size} locked · ${formatMicrosX(sumLockedValues(revealLocked))}`,
+              tone: "hold-spin",
+            });
+          } else if (revealFeatureHeld.size > 0) {
+            revealChips.push({
+              text: `${revealFeatureHeld.size} sticky`,
+              tone: "feature",
+            });
+          }
+          if (!hasInnerTransforms && retriggeredSpins > 0) {
+            revealChips.push({
+              text: `Retrigger · +${retriggeredSpins} ${retriggeredSpins === 1 ? "spin" : "spins"}`,
+              tone: "feature",
+            });
+          }
+          if (!hasInnerTransforms && resetToSpins > 0) {
+            revealChips.push({
+              text: `Reset → ${resetToSpins} ${resetToSpins === 1 ? "respin" : "respins"}`,
+              tone: "hold-spin",
+            });
+          }
+          if (!hasInnerTransforms && subHardCap) {
+            revealChips.push({
+              text: `Hard cap · ${formatMicrosX(spinRunningTotal)}`,
+              tone: "win",
+            });
+          }
+          if (revealChips.length === 0) {
+            revealChips.push({ text: "No accepted wins", tone: "muted" });
+          }
+
+          const revealRemaining =
+            isResetFeature && !hasInnerTransforms && resetToSpins > 0
+              ? resetToSpins
+              : remainingAtSpinStart;
+
+          const revealStep = attachBanner({
+            kind: isResetFeature ? "hold-spin" : "free-spin",
+            inFeature: true,
+            featureKind: counterMode,
+            isReveal: true,
+            grid: subGrid,
+            winCells: revealWins.winCells,
+            winLines: revealWins.winLines,
+            heldCells: revealHeld,
+            featureHeldCells: revealFeatureHeld,
+            lockedValues: revealLocked,
+            changedCells: new Set(),
+            hudBadge: isResetFeature ? "🔒 Hold & Spin" : "★ Free Spins",
+            hudText: isResetFeature
+              ? `Respin #${subSpinNumber} · ${revealRemaining} ${revealRemaining === 1 ? "respin" : "respins"} left · ${revealLocked.size} locked${activeMultiplier > 1 ? ` · ${activeMultiplier}×` : ""}`
+              : `Free Spin ${subSpinNumber} of ${totalKnown} · ${activeMultiplier}× mult`,
+            hudMetaLabel: isResetFeature ? "Locked" : "Running",
+            hudMetaValue: isResetFeature
+              ? formatMicrosX(sumLockedValues(revealLocked))
+              : `+${formatMicrosX(revealRunningTotal)}`,
+            amountText:
+              revealRunningTotal > 0n
+                ? `+${formatMicrosX(revealRunningTotal)}`
+                : "0×",
+            amountTone: "feature",
+            outcomeSub: notes.join(" · "),
+            chips: revealChips,
+            ...(!hasInnerTransforms && retriggeredSpins > 0
+              ? { isRetrigger: true }
+              : {}),
+            ...(!hasInnerTransforms && resetToSpins > 0
+              ? { isReset: true }
+              : {}),
+            ...(!hasInnerTransforms && subHardCap ? { isHardCap: true } : {}),
+            isWin:
+              revealWins.totalAward > 0n ||
+              (!hasInnerTransforms && retriggeredSpins > 0) ||
+              (!hasInnerTransforms && resetToSpins > 0),
+          });
+          steps.push(revealStep);
+          settledGrid = revealStep.grid;
+          settledWinCells = revealStep.winCells;
+          settledWinLines = revealStep.winLines;
+          settledHeldCells = revealStep.heldCells;
+          settledFeatureHeldCells = revealStep.featureHeldCells;
+          settledLockedValues = revealStep.lockedValues;
+          settledChangedCells = revealStep.changedCells;
+          settledIsTrigger = false;
+
+          // Emit inner Grid Effects steps inside this feature spin (lock, cascades, sticky holds, collects, etc.)
+          let stepMult = activeMultiplier;
+          let cascadeCounter = 0;
+          let prevLocked = new Map(revealLocked);
+          for (let t = 0; t < innerTransformIndices.length; t++) {
+            const tIdx = innerTransformIndices[t];
+            if (tIdx === undefined) continue;
+            const tEvent = spinEvents[tIdx];
+            if (!tEvent || tEvent.payload.kind !== "grid-transformed") continue;
+            const nextIdx = innerTransformIndices[t + 1] ?? spinEvents.length;
+            const tStepEvents = spinEvents.slice(tIdx + 1, nextIdx);
+            const multBefore = stepMult;
+            for (const se of tStepEvents) {
+              if (
+                se.payload.kind === "variable-set" &&
+                (se.payload.scope === "feature" ||
+                  se.payload.scope === "spin") &&
+                se.payload.id === "current-multiplier" &&
+                se.payload.value.type === "counter"
+              ) {
+                stepMult = se.payload.value.value;
+              }
+            }
+            if (
+              tEvent.payload.operation === "cascade" ||
+              tEvent.payload.operation === "respin"
+            ) {
+              cascadeCounter += 1;
+            }
+            const isLastInner = t === innerTransformIndices.length - 1;
+            const innerStep = buildGridTransformStep({
+              transformEvent: tEvent,
+              transform: tEvent.payload,
+              stepEvents: tStepEvents,
+              draft,
+              symbols,
+              inFeature: true,
+              featureKind: counterMode,
+              previousLockedValues: prevLocked,
+              stepIndex: t + 1,
+              subSpinNumber,
+              totalAwardedSpins: totalKnown,
+              remainingAfterConsume,
+              spinCascadeIndex: Math.max(1, cascadeCounter),
+              activeMultiplier: stepMult,
+              multiplierBeforeStep: multBefore,
+              retriggeredSpins: isLastInner ? retriggeredSpins : 0,
+              resetToSpins: isLastInner ? resetToSpins : 0,
+            });
+            steps.push(innerStep);
+            if (!isResetFeature || tEvent.payload.operation !== "lock") {
+              gridEffectStepCount += 1;
+            }
+            prevLocked = new Map(innerStep.lockedValues);
+            currentLocked = new Map(innerStep.lockedValues);
+            settledGrid = innerStep.grid;
+            settledWinCells = innerStep.winCells;
+            settledWinLines = innerStep.winLines;
+            settledHeldCells = innerStep.heldCells;
+            settledFeatureHeldCells = innerStep.featureHeldCells;
+            settledLockedValues = innerStep.lockedValues;
+            settledChangedCells = innerStep.changedCells;
+          }
+          continue;
+        }
+        cursor++;
+      }
+
+      // Emit Hold & Spin Settlement step (fullGridBonus + deferred locked coin credits)
+      if (
+        isResetFeature &&
+        (blockFullGridBonus > 0n || blockDeferredCoinsCount > 0)
+      ) {
+        const settleChips: OutcomeChip[] = [];
+        const settleParts: string[] = [];
+        if (blockFullGridBonus > 0n) {
+          settleChips.push({
+            text: `Full-grid bonus · +${formatMicrosX(blockFullGridBonus)}`,
+            tone: "win",
+          });
+          settleParts.push(
+            `Full-grid bonus +${formatMicrosX(blockFullGridBonus)}`,
+          );
+        }
+        if (blockDeferredCoinsCount > 0) {
+          settleChips.push({
+            text: `${blockDeferredCoinsCount} locked ${blockDeferredCoinsCount === 1 ? "coin" : "coins"} · +${formatMicrosX(blockDeferredCoinsTotal)}`,
+            tone: "hold-spin",
+          });
+          settleParts.push(
+            `${blockDeferredCoinsCount} coins settled (+${formatMicrosX(blockDeferredCoinsTotal)})`,
+          );
+        }
+        if (blockSettlementHardCap) {
+          settleChips.push({
+            text: `Hard cap · ${formatMicrosX(blockSettlementRunningTotal)}`,
+            tone: "win",
+          });
+          settleParts.push("Hard cap reached");
+        }
+        const settleWinCells = new Set<string>([
+          ...blockSettledCoinCells,
+          ...currentLocked.keys(),
+        ]);
+        const settleStep = attachBanner({
+          kind: "hold-spin",
+          inFeature: true,
+          featureKind: "reset",
+          isReveal: false,
+          grid: settledGrid,
+          winCells: settleWinCells,
+          winLines: [],
+          heldCells: settledHeldCells,
+          featureHeldCells: settledFeatureHeldCells,
+          lockedValues: new Map(currentLocked),
+          changedCells: new Set(),
+          hudBadge:
+            blockFullGridBonus > 0n
+              ? "🏆 Hold & Spin · Full Grid!"
+              : "🔒 Hold & Spin · Settle",
+          hudText: settleParts.join(" · "),
+          hudMetaLabel: "Running",
+          hudMetaValue: `+${formatMicrosX(blockSettlementRunningTotal)}`,
+          amountText:
+            blockSettlementRunningTotal > 0n
+              ? `+${formatMicrosX(blockSettlementRunningTotal)}`
+              : "0×",
+          amountTone: blockFullGridBonus > 0n ? "big" : "feature",
+          outcomeSub: settleParts.join(" · "),
+          chips: settleChips,
+          ...(blockFullGridBonus > 0n ? { isFullGridBonus: true } : {}),
+          ...(blockSettlementHardCap ? { isHardCap: true } : {}),
+          isWin: true,
+        });
+        steps.push(settleStep);
+        settledWinCells = settleWinCells;
+      }
+
+      // Feature-scoped sticky holds and locked coin values clear on feature-exited.
+      if (featureExited) {
+        settledHeldCells = new Set();
+        settledFeatureHeldCells = new Set();
+        settledLockedValues = new Map();
+        settledChangedCells = new Set();
+      }
     }
   }
 
@@ -1046,12 +1528,6 @@ export function buildPlaytestChoreography(
       text: `Scatter · ${triggerCount}× ${triggerName} · Free Spins (${freeSpinCount} ${freeSpinCount === 1 ? "spin" : "spins"})`,
       tone: "feature",
     });
-    if (gridEffectStepCount > 0) {
-      settledChips.push({
-        text: `${gridEffectStepCount} grid ${gridEffectStepCount === 1 ? "effect" : "effects"}`,
-        tone: "feature",
-      });
-    }
     const retriggerSteps = steps.filter((s) => s.isRetrigger).length;
     if (retriggerSteps > 0) {
       settledChips.push({
@@ -1059,12 +1535,36 @@ export function buildPlaytestChoreography(
         tone: "feature",
       });
     }
-  } else if (hasGridEffects) {
+  }
+  if (hasHoldSpin) {
+    settledChips.push({
+      text: `Hold & Spin (${holdSpinCount} ${holdSpinCount === 1 ? "respin" : "respins"}${holdSpinResetCount > 0 ? ` · ${holdSpinResetCount} ${holdSpinResetCount === 1 ? "reset" : "resets"}` : ""})`,
+      tone: "hold-spin",
+    });
+    if (fullGridBonusAmount > 0n) {
+      settledChips.push({
+        text: `Full-grid bonus · +${formatMicrosX(fullGridBonusAmount)}`,
+        tone: "win",
+      });
+    }
+    if (deferredCoinsCount > 0) {
+      settledChips.push({
+        text: `${deferredCoinsCount} locked ${deferredCoinsCount === 1 ? "coin" : "coins"} · +${formatMicrosX(deferredCoinsTotal)}`,
+        tone: "hold-spin",
+      });
+    }
+  }
+  if (hasAnyFeature && gridEffectStepCount > 0) {
+    settledChips.push({
+      text: `${gridEffectStepCount} grid ${gridEffectStepCount === 1 ? "effect" : "effects"}`,
+      tone: "feature",
+    });
+  } else if (!hasAnyFeature && hasGridEffects) {
     const lastStep = steps.at(-1);
     if (lastStep) {
       settledChips.push(...lastStep.chips.slice(0, 3));
     }
-  } else {
+  } else if (!hasAnyFeature) {
     settledChips.push(...baseWins.chips.slice(0, 3));
   }
 
@@ -1084,10 +1584,10 @@ export function buildPlaytestChoreography(
   }
 
   if (settledChips.length === 0) {
-    if (nearMiss && draft.freeSpins) {
-      const triggerName = displaySymbolName(draft.freeSpins.symbolId, symbols);
+    if (nearMiss && nearMissSymbolId) {
+      const triggerName = displaySymbolName(nearMissSymbolId, symbols);
       settledChips.push({
-        text: `${nearMissCount} ${pluralizeSymbol(triggerName, nearMissCount)} · 1 short of Free Spins`,
+        text: `${nearMissCount} ${pluralizeSymbol(triggerName, nearMissCount)} · 1 short of ${nearMissFeatureName}`,
         tone: "nearmiss",
       });
     } else {
@@ -1095,23 +1595,34 @@ export function buildPlaytestChoreography(
     }
   }
 
-  const settledSub = hasFreeSpins
-    ? hardCapReached
-      ? "Free Spins complete · Hard cap"
-      : gridEffectStepCount > 0
-        ? "Free Spins + Grid Effects complete"
-        : "Free Spins complete"
-    : hasGridEffects
+  const settledSub =
+    hasFreeSpins && hasHoldSpin
       ? hardCapReached
-        ? "Grid Effects complete · Hard cap"
-        : `Grid Effects complete (${steps.length} ${steps.length === 1 ? "step" : "steps"})`
-      : round.payout > wagerMicros
-        ? "Profitable round"
-        : round.payout === wagerMicros
-          ? "Break-even"
-          : round.payout > 0n
-            ? "Partial return"
-            : "No win";
+        ? "Free Spins + Hold & Spin complete · Hard cap"
+        : "Free Spins + Hold & Spin complete"
+      : hasHoldSpin
+        ? hardCapReached
+          ? "Hold & Spin complete · Hard cap"
+          : fullGridBonusAmount > 0n
+            ? "Hold & Spin · Full-grid bonus!"
+            : "Hold & Spin complete"
+        : hasFreeSpins
+          ? hardCapReached
+            ? "Free Spins complete · Hard cap"
+            : gridEffectStepCount > 0
+              ? "Free Spins + Grid Effects complete"
+              : "Free Spins complete"
+          : hasGridEffects
+            ? hardCapReached
+              ? "Grid Effects complete · Hard cap"
+              : `Grid Effects complete (${steps.length} ${steps.length === 1 ? "step" : "steps"})`
+            : round.payout > wagerMicros
+              ? "Profitable round"
+              : round.payout === wagerMicros
+                ? "Break-even"
+                : round.payout > 0n
+                  ? "Partial return"
+                  : "No win";
 
   return {
     baseGrid,
@@ -1122,8 +1633,15 @@ export function buildPlaytestChoreography(
     nearMissCols,
     nearMissCount,
     hasFreeSpins,
+    hasHoldSpin,
+    hasAnyFeature,
     hasGridEffects,
     freeSpinCount,
+    holdSpinCount,
+    holdSpinResetCount,
+    fullGridBonusAmount,
+    deferredCoinsCount,
+    deferredCoinsTotal,
     gridEffectStepCount,
     featureEntryTitle,
     featureEntryChip,
@@ -1133,6 +1651,7 @@ export function buildPlaytestChoreography(
     settledWinLines,
     settledHeldCells,
     settledFeatureHeldCells,
+    settledLockedValues,
     settledChangedCells,
     settledIsTrigger,
     hardCapReached,

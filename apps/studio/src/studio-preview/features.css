@@ -155,6 +155,12 @@
   background: linear-gradient(120deg, #292944, #1e2438);
 }
 
+.studio-preview .studio-feature-flow .studio-feature-node.is-hold-spin {
+  top: 157px;
+  border-color: #8f6b32;
+  background: linear-gradient(120deg, #352716, #211d1a);
+}
+
 .studio-preview .studio-feature-flow .studio-feature-node.is-end {
   top: 332px;
   width: auto;
@@ -233,6 +239,158 @@
   border-color: #b4f7ea;
   background: linear-gradient(120deg, #292944, #1e2438);
   color: #fff;
+}
+
+.studio-preview
+  .studio-feature-flow
+  .studio-feature-node.is-hold-spin:hover:not(
+    :disabled,
+    [aria-pressed="true"]
+  ) {
+  border-color: #ffcf87;
+  background: linear-gradient(120deg, #3c2c18, #27211c);
+  color: #fff;
+}
+
+/* Simultaneous Sibling Flow Graph (Base -> Free Spins + Hold & Spin) */
+
+.studio-sibling-flow {
+  display: grid;
+  gap: 10px;
+  padding: 14px 12px;
+  border: 1px solid #29364a;
+  border-radius: 10px;
+  background:
+    radial-gradient(#243448 1px, transparent 1.2px) 0 0 / 15px 15px,
+    #0c131e;
+}
+
+.studio-sibling-anchor {
+  display: flex;
+  justify-content: center;
+}
+
+.studio-preview .studio-sibling-flow .studio-feature-node {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  width: min(100%, 240px);
+  min-height: 54px;
+  padding: 8px 12px;
+  border: 1px solid #405367;
+  border-radius: 10px;
+  background: #192536;
+  color: var(--preview-text);
+  text-align: left;
+}
+
+.studio-preview .studio-sibling-flow .studio-feature-node.is-free {
+  width: 100%;
+  border-color: #64578e;
+  background: linear-gradient(120deg, #292944, #1e2438);
+}
+
+.studio-preview .studio-sibling-flow .studio-feature-node.is-hold-spin {
+  width: 100%;
+  border-color: #8f6b32;
+  background: linear-gradient(120deg, #352716, #211d1a);
+}
+
+.studio-preview .studio-sibling-flow .studio-feature-node.is-end {
+  width: auto;
+  min-height: 32px;
+  padding: 4px 14px;
+  border-radius: 18px;
+  color: #c0cfe0;
+  font-size: 12px;
+}
+
+.studio-sibling-branches {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.studio-sibling-branch {
+  display: grid;
+  gap: 7px;
+  padding: 10px;
+  border: 1px solid #2a3a50;
+  border-radius: 10px;
+  background: rgba(16, 25, 38, 0.88);
+}
+
+.studio-sibling-branch.is-free {
+  border-color: rgba(139, 122, 206, 0.45);
+}
+
+.studio-sibling-branch.is-hold-spin {
+  border-color: rgba(214, 159, 77, 0.45);
+}
+
+.studio-sibling-branch-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--preview-muted);
+}
+
+.studio-sibling-rank {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: #1c3138;
+  color: var(--preview-accent);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.studio-sibling-tokens {
+  display: grid;
+  gap: 6px;
+}
+
+.studio-preview .studio-sibling-flow .studio-feature-token {
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 8px;
+  border: 1px solid #3c4e66;
+  border-radius: 7px;
+  background: #121f2e;
+  color: var(--preview-text);
+  font-size: 11px;
+  font-weight: 550;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.studio-preview .studio-sibling-flow .studio-feature-token.is-boost {
+  color: #ffca81;
+}
+
+.studio-preview .studio-sibling-flow .studio-feature-token.is-repeat {
+  color: #cab4ff;
+}
+
+.studio-preview .studio-sibling-flow button[aria-pressed="true"] {
+  border-color: #68e5ca;
+  background: #153633;
+  color: #87f5df;
+  box-shadow:
+    0 0 0 2px #68e5ca18,
+    0 0 20px #68e5ca0e;
+}
+
+.studio-feature-rules-group + .studio-feature-rules-group {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--preview-border);
 }
 
 .studio-preview
@@ -829,6 +987,12 @@
     flex-wrap: wrap;
   }
 
+  .studio-sibling-branches {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .studio-preview .studio-sibling-flow .studio-feature-token,
+  .studio-preview .studio-sibling-flow .studio-feature-node.is-end,
   .studio-preview .studio-grid-mode-policy button,
   .studio-preview .studio-feature-switch button {
     min-height: 44px;

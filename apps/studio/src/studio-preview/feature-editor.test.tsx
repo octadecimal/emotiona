@@ -6,11 +6,17 @@ import { fullLayout } from "../round-contract/topology";
 import { classicWinRules } from "../round-contract/win-rules";
 import { StudioPreviewEntry, StudioPreviewHost } from "./host";
 import {
+  changeSymbolParticipation,
   decodeLinesDraft,
+  defaultHoldSpinGridEffects,
+  holdSpinModeId,
   linesAuthoringJson,
   withoutFreeSpins,
   withoutGridEffects,
+  withoutHoldSpin,
 } from "./lines-draft";
+import { enabledModes } from "./mode-overrides";
+import { preserveFeatureTrigger } from "../library/feature-trigger";
 import { orchardLines } from "./lines-starter";
 import { studioPreviewRegistry } from "./production";
 import { phoneMediaQuery } from "./sticky-chrome";
@@ -494,4 +500,246 @@ it("composes Grid Effects with Free Spins in UI, exposes v8 timing/multiplier co
   );
   await user.click(inspector.getByRole("button", { name: "Edit Win Rules ↗" }));
   expect(modeSelect).toHaveValue("free-spins");
+});
+
+it("validates Hold & Spin draft rules, lock invariants, carryTriggerHolds+accumulated guard, simultaneous sibling priority ordering, and cross-mode safety", async () => {
+  // 1. Hold & Spin + Free Spins simultaneous sibling features with explicit priorities
+  const composed = decodeLinesDraft({
+    ...orchardLines,
+    winRules: classicWinRules,
+    autoHoldSpinWinRules: true,
+    freeSpins: {
+      modeId: "free-spins",
+      priority: 100,
+      symbolId: "star",
+      entryThreshold: 3,
+      retriggerThreshold: 3,
+      initialSpins: 5,
+      retriggerSpins: 3,
+      initialMultiplier: 1,
+      multiplierIncrement: 1,
+    },
+    holdSpin: {
+      modeId: holdSpinModeId,
+      priority: 50,
+      symbolId: "bell",
+      entryThreshold: 3,
+      timing: "initial",
+      initialSpins: 3,
+      carryTriggerHolds: true,
+      fullGridBonus: "100000000",
+      initialMultiplier: 1,
+      multiplierIncrement: 1,
+      stepOn: "spin",
+      resetPerSpin: false,
+      multiplyCoins: true,
+    },
+    modeOverrides: {
+      [holdSpinModeId]: {
+        gridEffects: defaultHoldSpinGridEffects("bell"),
+      },
+    },
+  });
+
+  // Mode selector registers Base, Free Spins, and Hold & Spin
+  expect(enabledModes(composed).map((m) => m.id)).toEqual([
+    "base",
+    "free-spins",
+    "hold-spin",
+  ]);
+
+  // Emitted Evaluator 8 JSON orders features by priority (100 before 50) and resolves cleanly
+  const json = linesAuthoringJson(composed);
+  const parsed = JSON.parse(json) as {
+    evaluatorVersion: number;
+    features: {
+      modeId: string;
+      priority: number;
+      behavior: {
+        kind: string;
+        carryTriggerHolds?: boolean;
+        fullGridBonus?: string;
+        multiplier: { multiplyCoins: boolean };
+      };
+    }[];
+  };
+  expect(parsed.evaluatorVersion).toBe(8);
+  expect(parsed.features.map((f) => [f.modeId, f.priority])).toEqual([
+    ["free-spins", 100],
+    ["hold-spin", 50],
+  ]);
+  expect(parsed.features[1]?.behavior).toMatchObject({
+    kind: "reset",
+    carryTriggerHolds: true,
+    fullGridBonus: "100000000",
+    multiplier: { multiplyCoins: true },
+  });
+  const resolved = await resolveLines(json);
+  expect(resolved.snapshot.evaluatorVersion).toBe(8);
+  expect(resolved.composed?.features).toHaveLength(2);
+
+  // Reversing priority puts Hold & Spin first
+  const hsFirst = decodeLinesDraft({
+    ...composed,
+    holdSpin: { ...composed.holdSpin!, priority: 200 },
+  });
+  const hsFirstParsed = JSON.parse(linesAuthoringJson(hsFirst)) as {
+    features: { modeId: string; priority: number }[];
+  };
+  expect(hsFirstParsed.features.map((f) => f.modeId)).toEqual([
+    "hold-spin",
+    "free-spins",
+  ]);
+
+  // 2. Rejects carryTriggerHolds: true under accumulated trigger timing
+  expect(() =>
+    decodeLinesDraft({
+      ...composed,
+      holdSpin: {
+        ...composed.holdSpin!,
+        timing: "accumulated",
+        carryTriggerHolds: true,
+      },
+    }),
+  ).toThrow(/carry trigger holds.*accumulated/iu);
+
+  // 3. Rejects missing lock action or mismatched lock symbol on Hold & Spin
+  expect(() =>
+    decodeLinesDraft({
+      ...composed,
+      modeOverrides: {
+        [holdSpinModeId]: {
+          gridEffects: { repeat: "none", limit: 0, actions: [] },
+        },
+      },
+    }),
+  ).toThrow(/\[hold-spin · gridEffects\]/u);
+  expect(() =>
+    decodeLinesDraft({
+      ...composed,
+      modeOverrides: {
+        [holdSpinModeId]: {
+          gridEffects: defaultHoldSpinGridEffects("cherry"),
+        },
+      },
+    }),
+  ).toThrow(/\[hold-spin · gridEffects\]/u);
+
+  // 4. Cross-mode safety: removing Hold & Spin trigger symbol or making it unreachable fails clearly
+  expect(() =>
+    changeSymbolParticipation(composed, "bell", "disable", "cherry"),
+  ).toThrow(/Hold & Spin trigger symbol/iu);
+  expect(() =>
+    preserveFeatureTrigger(composed, {
+      ...composed,
+      strips: composed.strips.map((strip) =>
+        strip.map((sym) => (sym === "bell" ? "cherry" : sym)),
+      ),
+    }),
+  ).toThrow(/Hold & Spin entry trigger/iu);
+
+  // 5. Ownership transfer when disabling Hold & Spin and Free Spins
+  const withoutHs = decodeLinesDraft(withoutHoldSpin(composed));
+  expect(withoutHs.holdSpin).toBeUndefined();
+  expect(withoutHs.freeSpins).toBeDefined();
+  expect(withoutHs.autoFreeSpinsWinRules).toBe(true);
+  expect(enabledModes(withoutHs).map((m) => m.id)).toEqual([
+    "base",
+    "free-spins",
+  ]);
+  const baseOnly = decodeLinesDraft(withoutFreeSpins(withoutHs));
+  expect(baseOnly.winRules).toBeUndefined();
+});
+
+it("authors Hold & Spin alongside Free Spins in UI with sibling priority ordering, Lock editor, and hold-spin deep links", async () => {
+  const user = userEvent.setup();
+  render(
+    <StudioPreviewHost
+      registry={studioPreviewRegistry}
+      viewer="features-hold-spin-ui"
+    >
+      <StudioPreviewEntry />
+    </StudioPreviewHost>,
+  );
+
+  await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
+  await user.click(screen.getByRole("button", { name: "Features" }));
+  await user.click(screen.getByRole("button", { name: "Enable Hold & Spin" }));
+
+  // Single Hold & Spin flow renders with default Lock action and Hold & Spin in Mode Selector
+  const modeSelect = screen.getByRole("combobox", { name: "Game mode" });
+  expect(modeSelect).toHaveValue("base");
+  expect(
+    within(modeSelect).getByRole("option", { name: "Hold & Spin" }),
+  ).toBeInTheDocument();
+  const flow = screen.getByRole("group", { name: "Feature flow" });
+  expect(flow).toHaveTextContent("Hold & Spin");
+  expect(flow).toHaveTextContent("Lock resets to 3");
+
+  // Per-mode Grid Effects shows Hold & Spin Lock weighted coins action
+  const gridCard = screen.getByRole("region", {
+    name: "Per-mode Grid Effects",
+  });
+  expect(gridCard).toHaveTextContent("Lock weighted coins (Hold & Spin)");
+
+  // Removing the only Lock action is rejected cleanly with inline alert while keeping draft valid
+  await user.click(
+    within(gridCard).getByRole("button", { name: "Remove action 1" }),
+  );
+  expect(screen.getByRole("alert")).toHaveTextContent(/Lock action/i);
+  expect(gridCard).toHaveTextContent("Lock weighted coins (Hold & Spin)");
+
+  // Enable Free Spins alongside Hold & Spin -> simultaneous sibling flow graph!
+  await user.click(screen.getByRole("button", { name: "Enable Free Spins" }));
+  const siblingFlow = screen.getByRole("group", { name: "Feature flow" });
+  const fsBranch = siblingFlow.querySelector('[data-sibling="free-spins"]');
+  const hsBranch = siblingFlow.querySelector('[data-sibling="hold-spin"]');
+  expect(fsBranch).toHaveAttribute("data-rank", "1");
+  expect(hsBranch).toHaveAttribute("data-rank", "2");
+
+  // Raise Hold & Spin priority above Free Spins -> ranks swap live!
+  await user.click(
+    within(siblingFlow).getByRole("button", { name: /3\+ Bells/i }),
+  );
+  const inspector = within(
+    screen.getByRole("complementary", { name: "Inspector" }),
+  );
+  const priorityInput = inspector.getByLabelText(
+    "Trigger priority (higher runs first)",
+  );
+  await user.clear(priorityInput);
+  await user.type(priorityInput, "150");
+  expect(
+    siblingFlow.querySelector('[data-sibling="hold-spin"]'),
+  ).toHaveAttribute("data-rank", "1");
+  expect(
+    siblingFlow.querySelector('[data-sibling="free-spins"]'),
+  ).toHaveAttribute("data-rank", "2");
+
+  // Accumulated timing is disabled while Carry trigger coins is enabled
+  const hsTiming = inspector.getByRole("group", {
+    name: "Hold & Spin trigger timing presets",
+  });
+  expect(
+    within(hsTiming).getByRole("button", { name: "Accumulated" }),
+  ).toBeDisabled();
+
+  // Set Full-grid bonus and verify deep link straight into Hold & Spin Paytable mode
+  await user.click(
+    within(siblingFlow).getByRole("button", { name: /Bonus & mult/i }),
+  );
+  const bonusGroup = inspector.getByRole("group", {
+    name: "Full-grid bonus presets",
+  });
+  await user.click(within(bonusGroup).getByRole("button", { name: "100×" }));
+  expect(siblingFlow).toHaveTextContent("Full grid +100×");
+
+  await user.click(
+    within(siblingFlow).getByRole("button", { name: /^Hold & Spin/ }),
+  );
+  await user.click(inspector.getByRole("button", { name: "Edit Paytable ↗" }));
+  expect(modeSelect).toHaveValue("hold-spin");
+  expect(
+    screen.getByRole("region", { name: "Hold & Spin inheritance" }),
+  ).toBeVisible();
 });

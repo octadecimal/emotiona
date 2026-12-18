@@ -18,9 +18,19 @@ function Stat({ label, value }: { label: string; value: string }) {
 function EventDetails({ event }: { event: PlaybackEvent }) {
   const { payload } = event;
   switch (payload.kind) {
-    case "award-applied":
+    case "award-applied": {
+      const awardId = "id" in payload ? payload.id : payload.lineId;
+      const isFullGrid = /^feat-\d+-full-grid$/u.test(awardId);
+      const lockMatch = /^feat-\d+-lock-(\d+)-(\d+)$/u.exec(awardId);
       return (
         <>
+          {isFullGrid && <Stat label="Award source" value="Full-grid bonus" />}
+          {lockMatch && (
+            <Stat
+              label="Award source"
+              value={`Deferred locked coin (${Number(lockMatch[1]) + 1},${Number(lockMatch[2]) + 1})`}
+            />
+          )}
           {"requested" in payload && payload.requested !== event.delta && (
             <Stat
               label="Award requested"
@@ -30,6 +40,7 @@ function EventDetails({ event }: { event: PlaybackEvent }) {
           <Stat label="Award credited" value={formatAmount(event.delta)} />
         </>
       );
+    }
     case "drawn":
       return (
         <>
@@ -66,6 +77,14 @@ function EventDetails({ event }: { event: PlaybackEvent }) {
               value={payload.drawSequences
                 .map((sequence) => sequence + 1)
                 .join(", ")}
+            />
+          )}
+          {payload.lockedValues && payload.lockedValues.length > 0 && (
+            <Stat
+              label="Locked coins"
+              value={`${payload.lockedValues.length} (${formatAmount(
+                payload.lockedValues.reduce((sum, [, amt]) => sum + amt, 0n),
+              )})`}
             />
           )}
           {payload.collected > 0n && (
@@ -118,6 +137,7 @@ function Grid({
   changed,
   held,
   featureHeld,
+  lockedValues,
 }: {
   columns: (string | null)[][];
   label: string;
@@ -125,6 +145,7 @@ function Grid({
   changed?: ReadonlySet<string>;
   held?: ReadonlySet<string>;
   featureHeld?: ReadonlySet<string>;
+  lockedValues?: ReadonlyMap<string, bigint>;
 }) {
   const rowCount = columns[0]?.length ?? 3;
   return (
@@ -137,7 +158,11 @@ function Grid({
               const position = `${reel},${row}`;
               const win = accepted?.has(position);
               const edited = changed?.has(position);
-              const isFeatureSticky = featureHeld?.has(position);
+              const coinAmount = lockedValues?.get(position);
+              const coinLabel =
+                coinAmount !== undefined ? formatAmount(coinAmount) : undefined;
+              const isFeatureSticky =
+                featureHeld?.has(position) || coinAmount !== undefined;
               const sticky = held?.has(position) || isFeatureSticky;
               return (
                 <td
@@ -148,20 +173,26 @@ function Grid({
                   data-hold-scope={
                     isFeatureSticky ? "feature" : sticky ? "spin" : undefined
                   }
+                  data-locked-value={coinLabel}
                   aria-label={
-                    win
-                      ? `${symbol}, accepted position`
-                      : edited
-                        ? `${symbol}, changed cell`
-                        : isFeatureSticky
-                          ? `${symbol}, feature sticky held cell`
-                          : sticky
-                            ? `${symbol}, held cell`
-                            : undefined
+                    coinLabel
+                      ? `${symbol}, locked coin ${coinLabel}`
+                      : win
+                        ? `${symbol}, accepted position`
+                        : edited
+                          ? `${symbol}, changed cell`
+                          : isFeatureSticky
+                            ? `${symbol}, feature sticky held cell`
+                            : sticky
+                              ? `${symbol}, held cell`
+                              : undefined
                   }
                 >
                   {win && <span aria-hidden="true">✓ </span>}
                   {symbol}
+                  {coinLabel && (
+                    <span className="round-player-coin">{coinLabel}</span>
+                  )}
                 </td>
               );
             })}
@@ -232,8 +263,16 @@ function PlaybackSession({ playback }: { playback: RoundPlayback }) {
   }
 
   if (!current || !frame) return null;
-  const { grid, reveal, forced, positions, variables, held, featureHeld } =
-    frame;
+  const {
+    grid,
+    reveal,
+    forced,
+    positions,
+    variables,
+    held,
+    featureHeld,
+    lockedValues,
+  } = frame;
   const change =
     current.payload.kind === "grid-transformed" ? current.payload : undefined;
   const changed = new Set(change?.positions.map(String));
@@ -272,6 +311,7 @@ function PlaybackSession({ playback }: { playback: RoundPlayback }) {
                 changed={changed}
                 held={held}
                 featureHeld={featureHeld}
+                lockedValues={lockedValues}
               />
               <dl className="round-player-stats">
                 {"stops" in grid && (

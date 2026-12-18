@@ -269,7 +269,7 @@ export function fitBlockReason(draft: LinesDraft, scope?: FitScope) {
       return !draft.freeSpins || !featureIndependentWeights(draft)
         ? "Enable Free Spins and override its source with cell weights in Features to fit a feature distribution."
         : undefined;
-    if (draft.freeSpins || draft.winRules)
+    if (draft.freeSpins || draft.holdSpin || draft.winRules)
       return "Base cell weights can be fitted with classic line wins. Use the separate Free Spins override to fit a feature distribution.";
     return draft.source !== "independent"
       ? "Choose Independent cell weights in Reels to fit the base distribution."
@@ -277,6 +277,8 @@ export function fitBlockReason(draft: LinesDraft, scope?: FitScope) {
   }
   if (draft.freeSpins)
     return "Optimization is unavailable with Free Spins. Use generation to evaluate settled rounds.";
+  if (draft.holdSpin)
+    return "Optimization is unavailable with Hold & Spin. Use Genetic optimization or generation to evaluate settled rounds.";
   if (draft.winRules !== undefined)
     return draft.source === "independent"
       ? `${fitWinRulesHelp} ${fitSourceHelp}`

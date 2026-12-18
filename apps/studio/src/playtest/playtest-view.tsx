@@ -43,7 +43,7 @@ import {
   fetchJobPlaytest,
   fetchNaturalPlaytest,
   freshPlaytestSeed,
-  maxPlaytestSteps,
+  maxPlaytestStepsForDraft,
   type PlaytestRound,
   type PlaytestSource,
 } from "./client";
@@ -101,6 +101,7 @@ function makeIdleFrame(
     winLines: [],
     heldCells: new Set(),
     featureHeldCells: new Set(),
+    lockedValues: new Map(),
     changedCells: new Set(),
     nearMissCols: [],
     dropping: false,
@@ -460,6 +461,9 @@ export function PlaytestView({
           draftMathHashRef.current = mathHash;
           setDraftMathHash(mathHash);
         }
+        const parsedDraftObj = JSON.parse(authoringJsonRef.current) as Readonly<
+          Record<string, unknown>
+        >;
         const batch = await fetchNaturalPlaytest(
           {
             draft: authoringJsonRef.current,
@@ -468,7 +472,7 @@ export function PlaytestView({
             startIndex,
             count: desiredCount,
             rules: {
-              stepLimit: maxPlaytestSteps,
+              stepLimit: maxPlaytestStepsForDraft(parsedDraftObj),
               cap: draftValueRef.current.targets.cap,
             },
             ...(draftValueRef.current.maximumReturnPolicy !== undefined
@@ -614,37 +618,36 @@ export function PlaytestView({
       !prefersReducedMotion();
 
     if (shouldAnimateSteps) {
-      let featureBannerShown = false;
-
       for (const step of choreography.steps) {
         if (skipRequestedRef.current || epoch !== sessionEpochRef.current) {
           break;
         }
-        if (step.inFeature && !featureBannerShown) {
-          featureBannerShown = true;
+        if (step.featureEntryBanner) {
+          const banner = step.featureEntryBanner;
           if (audioEnabledRef.current) playFeatureEntryChime();
           setFrame({
-            mode: "feature",
+            mode: banner.tone,
             grid: choreography.baseGrid,
             gridKey: gridKeyRef.current,
             winCells: choreography.baseWinCells,
             winLines: choreography.baseWinLines,
             heldCells: new Set(),
             featureHeldCells: new Set(),
+            lockedValues: new Map(),
             changedCells: new Set(),
             nearMissCols: [],
             dropping: false,
             isTrigger: choreography.baseIsTrigger,
-            hudBadge: "★ Free Spins",
-            hudBadgeTone: "feature",
-            hudText: choreography.featureEntryTitle,
+            hudBadge: banner.badge,
+            hudBadgeTone: banner.tone,
+            hudText: banner.title,
             hudMetaLabel: "Running",
             hudMetaValue: round.payout > 0n ? `+${formatMicrosX(0n)}` : "0×",
             showSkipFeature: true,
-            amountText: "FREE SPINS!",
+            amountText: banner.amountText,
             amountTone: "feature",
-            outcomeSub: choreography.featureEntryTitle,
-            chips: [{ text: choreography.featureEntryChip, tone: "feature" }],
+            outcomeSub: banner.title,
+            chips: [{ text: banner.chip, tone: banner.tone }],
             canInspectLatest: false,
           });
           await waitDelay(520);
@@ -653,21 +656,27 @@ export function PlaytestView({
           }
         }
 
+        const stepMode = step.inFeature
+          ? step.featureKind === "reset"
+            ? "hold-spin"
+            : "feature"
+          : "cascade";
         gridKeyRef.current += 1;
         setFrame({
-          mode: step.inFeature ? "feature" : "cascade",
+          mode: stepMode,
           grid: step.grid,
           gridKey: gridKeyRef.current,
           winCells: step.winCells,
           winLines: step.winLines,
           heldCells: step.heldCells,
           featureHeldCells: step.featureHeldCells,
+          lockedValues: step.lockedValues,
           changedCells: step.changedCells,
           nearMissCols: [],
           dropping: step.isReveal,
           isTrigger: false,
           hudBadge: step.hudBadge,
-          hudBadgeTone: step.inFeature ? "feature" : "cascade",
+          hudBadgeTone: stepMode,
           hudText: step.hudText,
           hudMetaLabel: step.hudMetaLabel,
           hudMetaValue: step.hudMetaValue,
@@ -685,7 +694,7 @@ export function PlaytestView({
         if (epoch !== sessionEpochRef.current) return;
       }
     } else if (audioEnabledRef.current && round.payout > 0n) {
-      if (choreography.hasFreeSpins) {
+      if (choreography.hasAnyFeature) {
         playFeatureEntryChime();
       } else {
         playWinChime(round.payout >= bigWinMicros);
@@ -701,7 +710,7 @@ export function PlaytestView({
     setBalanceMicros(nextBalance);
     setHistory((previous) => [...previous, round]);
 
-    const settledAmountTone = choreography.hasFreeSpins
+    const settledAmountTone = choreography.hasAnyFeature
       ? "feature"
       : round.payout >= bigWinMicros
         ? "big"
@@ -745,6 +754,7 @@ export function PlaytestView({
       winLines: choreography.settledWinLines,
       heldCells: choreography.settledHeldCells,
       featureHeldCells: choreography.settledFeatureHeldCells,
+      lockedValues: choreography.settledLockedValues,
       changedCells: choreography.settledChangedCells,
       nearMissCols: [],
       dropping: false,
@@ -886,7 +896,7 @@ export function PlaytestView({
   const beaconClass =
     frame.mode === "feature"
       ? "pt-beacon is-feature"
-      : frame.mode === "cascade"
+      : frame.mode === "cascade" || frame.mode === "hold-spin"
         ? "pt-beacon is-cascade"
         : sourceResolution.finalIncomplete && activeSource === "natural-draft"
           ? "pt-beacon is-warn"
