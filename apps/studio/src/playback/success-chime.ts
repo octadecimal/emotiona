@@ -30,9 +30,20 @@ export function playSuccessChime() {
   if (audio?.state === "running") playTone(audio);
 }
 
-export function playBucketChime(frequency: number, offsetSeconds = 0) {
+export interface BucketChimeOptions {
+  readonly gain?: number | undefined;
+  readonly duration?: number | undefined;
+}
+
+export function playBucketChime(
+  frequency: number,
+  offsetSeconds = 0,
+  options?: BucketChimeOptions,
+) {
   const audio = audioContext();
   if (!audio) return;
+  const peakGain = options?.gain ?? 0.085;
+  const duration = options?.duration ?? 0.55;
   const play = () => {
     if (audio.state !== "running") return;
     try {
@@ -42,12 +53,12 @@ export function playBucketChime(frequency: number, offsetSeconds = 0) {
       oscillator.type = "sine";
       oscillator.frequency.setValueAtTime(frequency, start);
       gain.gain.setValueAtTime(0.0001, start);
-      gain.gain.exponentialRampToValueAtTime(0.085, start + 0.012);
-      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.55);
+      gain.gain.exponentialRampToValueAtTime(peakGain, start + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
       oscillator.connect(gain);
       gain.connect(audio.destination);
       oscillator.start(start);
-      oscillator.stop(start + 0.56);
+      oscillator.stop(start + duration + 0.01);
     } catch {
       // Audio is optional; ignore unavailable or interrupted output devices.
     }

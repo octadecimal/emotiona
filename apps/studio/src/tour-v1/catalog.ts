@@ -25,6 +25,7 @@ import {
 } from "./game-tours";
 import { generateSteps } from "./generate-tour";
 import { optimizeSteps } from "./optimize-tour";
+import { quickTourEntries } from "./quick-tour";
 import { targetsSteps } from "./targets-tour";
 import type {
   TourLaunchId,
@@ -487,6 +488,9 @@ export function isTourLaunchAvailable(
 ): boolean {
   const catalog = catalogOverride ?? tourCatalog;
   const available = listAvailableLeaves(catalog);
+  if (launchId === "quick") {
+    return quickTourEntries.length > 0 && available.length > 0;
+  }
   if (launchId === "full") {
     return available.length > 0;
   }
@@ -504,6 +508,78 @@ export function compileTour(
   if (allAvailable.length === 0) return [];
 
   const stageCount = catalog.length;
+
+  if (launchId === "quick") {
+    const total = quickTourEntries.length;
+    const quickCompiled: CompiledStep[] = quickTourEntries.map((item, idx) => {
+      const stageIdx = catalog.findIndex((node) => node.id === item.stage);
+      const stepNumber = idx + 1;
+      const isLast = stepNumber === total;
+      return {
+        key: `quick:${item.step.id}`,
+        step: item.step,
+        launchId,
+        stage: item.stage,
+        stageLabel: item.stageLabel,
+        stageIndex: stageIdx >= 0 ? stageIdx + 1 : stepNumber,
+        stageCount,
+        leafId: null,
+        leafLabel: item.stageLabel,
+        stepIndexInLeaf: stepNumber,
+        leafStepCount: total,
+        breadcrumb: `Quick tour · Step ${stepNumber} of ${total} · ~${item.remainingSeconds}s left`,
+        isBridge: false,
+        isLeafEnd: isLast,
+        isFinalLeaf: isLast,
+        nextLaunchId: null,
+        nextLabel: null,
+      };
+    });
+
+    const finalEntry = quickTourEntries[total - 1]?.step.entry;
+    const wrapupEntry: TourStepEntry = {
+      stage: finalEntry?.stage ?? "export",
+      ...(finalEntry?.gameView ? { gameView: finalEntry.gameView } : {}),
+      ...(finalEntry?.analyzeView
+        ? { analyzeView: finalEntry.analyzeView }
+        : {}),
+      ...(finalEntry?.exportView ? { exportView: finalEntry.exportView } : {}),
+    };
+
+    quickCompiled.push({
+      key: "quick:wrapup",
+      step: {
+        id: "tour-quick-complete-wrapup",
+        kind: "intro",
+        target: "body",
+        placement: "center",
+        title: "Quick tour complete",
+        body: "You went from 5×3 reel math and exact payout targets to live Rust seed discovery, convergence analytics, and cryptographically verified round replay—all inside an isolated sandbox. Ready to go deeper?",
+        entry: wrapupEntry,
+        before: async (ctx, signal) => {
+          await ctx.closeSheet?.(signal);
+        },
+      },
+      launchId,
+      stage: null,
+      stageLabel: null,
+      stageIndex: stageCount,
+      stageCount,
+      leafId: null,
+      leafLabel: null,
+      stepIndexInLeaf: 0,
+      leafStepCount: 0,
+      breadcrumb: "Quick tour · Complete",
+      isBridge: false,
+      isLeafEnd: false,
+      isFinalLeaf: true,
+      nextLaunchId: null,
+      nextLabel: null,
+    });
+
+    return quickCompiled;
+  }
+
   const selected =
     launchId === "full"
       ? allAvailable

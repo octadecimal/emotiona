@@ -818,4 +818,49 @@ describe("TourController interactive flows", () => {
       sandbox.remove();
     }
   });
+
+  it("compiles the 8-step Quick Tour with time-remaining breadcrumbs and wrap-up card", () => {
+    expect(isTourLaunchAvailable("quick")).toBe(true);
+
+    const compiled = compileTour("quick");
+    // 8 guided steps + 1 wrap-up modal
+    expect(compiled).toHaveLength(9);
+
+    const steps = compiled.slice(0, 8);
+    expect(steps.map((item) => item.step.id)).toEqual([
+      "quick-game-overview",
+      "quick-targets",
+      "quick-optimize",
+      "quick-generate-start",
+      "quick-generate-discovery",
+      "quick-analyze",
+      "quick-export-readiness",
+      "quick-export-replay",
+    ]);
+
+    expect(steps[0]?.breadcrumb).toBe("Quick tour · Step 1 of 8 · ~50s left");
+    expect(steps[3]?.breadcrumb).toBe("Quick tour · Step 4 of 8 · ~28s left");
+    expect(steps[7]?.breadcrumb).toBe("Quick tour · Step 8 of 8 · ~4s left");
+
+    // Generate Start search and Analyze metric switch are the two interactive action steps
+    expect(
+      steps
+        .filter((item) => item.step.kind === "action")
+        .map((item) => item.step.id),
+    ).toEqual(["quick-generate-start", "quick-analyze"]);
+    for (const item of steps.filter((entry) => entry.step.kind === "explain")) {
+      expect(item.step.allowTargetInteraction).toBe(true);
+    }
+
+    // Analyze and Export steps require a verified tour run
+    expect(steps[5]?.step.entry?.requiresRun).toBe(true);
+    expect(steps[6]?.step.entry?.requiresRun).toBe(true);
+    expect(steps[7]?.step.entry?.requiresRun).toBe(true);
+
+    const wrapup = compiled[8];
+    expect(wrapup?.key).toBe("quick:wrapup");
+    expect(wrapup?.step.id).toBe("tour-quick-complete-wrapup");
+    expect(wrapup?.breadcrumb).toBe("Quick tour · Complete");
+    expect(wrapup?.isFinalLeaf).toBe(true);
+  });
 });

@@ -39,9 +39,13 @@ describe("WorkflowHelp tour popover", () => {
     const popover = screen.getByRole("dialog", { name: "Guided tours" });
     expect(popover).toBeVisible();
 
-    const runFull = within(popover).getByRole("button", {
-      name: "Run full tour",
+    const quickTour = within(popover).getByRole("button", {
+      name: /^Quick tour\s+Guided · ~50s$/u,
     });
+    const runFull = within(popover).getByRole("button", {
+      name: /^Run full tour\s+Interactive · ~10m$/u,
+    });
+    expect(quickTour).toBeVisible();
     const gameStage = within(popover).getByRole("button", {
       name: /^Game\s+Current$/u,
     });
@@ -66,7 +70,9 @@ describe("WorkflowHelp tour popover", () => {
     ).toBeVisible();
 
     // Arrow key navigation across enabled buttons
-    runFull.focus();
+    quickTour.focus();
+    await user.keyboard("{ArrowDown}");
+    expect(runFull).toHaveFocus();
     await user.keyboard("{ArrowDown}");
     expect(gameStage).toHaveFocus();
     await user.keyboard("{ArrowUp}");
@@ -90,6 +96,12 @@ describe("WorkflowHelp tour popover", () => {
     );
 
     await user.click(screen.getByRole("button", { name: "Help" }));
+    await user.click(
+      screen.getByRole("button", { name: /^Quick tour\s+Guided · ~50s$/u }),
+    );
+    expect(startTour).toHaveBeenCalledWith("quick");
+
+    await user.click(screen.getByRole("button", { name: "Help" }));
     await user.click(screen.getByRole("button", { name: "Overview" }));
     expect(startTour).toHaveBeenCalledWith("game:overview");
 
@@ -101,7 +113,12 @@ describe("WorkflowHelp tour popover", () => {
 
     await user.click(screen.getByRole("button", { name: "Help" }));
     expect(
-      screen.getByRole("button", { name: "Run full tour" }),
+      screen.getByRole("button", { name: /^Quick tour\s+Guided · ~50s$/u }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("button", {
+        name: /^Run full tour\s+Interactive · ~10m$/u,
+      }),
     ).toBeDisabled();
     expect(
       screen.getByText(/Apply or discard your pending inspector edit/u),
@@ -128,6 +145,9 @@ describe("WorkflowHelp tour popover", () => {
     await user.click(screen.getByRole("button", { name: "Help" }));
     const popover = screen.getByRole("dialog", { name: "Guided tours" });
     expect(within(popover).getByText("Tour active")).toBeVisible();
+    expect(
+      within(popover).getByRole("button", { name: /^Quick tour\s+~50s$/u }),
+    ).toBeVisible();
     await user.click(within(popover).getByRole("button", { name: "End tour" }));
     expect(endTour).toHaveBeenCalledTimes(1);
   });

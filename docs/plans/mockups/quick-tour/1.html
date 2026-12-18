@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Quick Tour — Approved Option A Welcome & Help Mockup</title>
+    <style>
+      :root {
+        --preview-bg: #0b0f16;
+        --preview-raised: #111620;
+        --preview-surface: #131923;
+        --preview-border: #2a3545;
+        --preview-text: #f1f5fc;
+        --preview-secondary: #bcc7d8;
+        --preview-muted: #98a6bc;
+        --preview-accent: #68e5ca;
+        --preview-ink: #07221e;
+        --font-sans: "Inter Variable", Inter, system-ui, -apple-system, sans-serif;
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        padding: 24px;
+        background: #070b11;
+        color: var(--preview-text);
+        font: 14px/1.45 var(--font-sans);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .study {
+        max-width: 1280px;
+        margin: 0 auto;
+        display: grid;
+        gap: 28px;
+      }
+
+      .study-label {
+        margin: 0 0 8px;
+        font-size: 12px;
+        font-weight: 650;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--preview-muted);
+      }
+
+      .frame-desktop {
+        background: var(--preview-bg);
+        border: 1px solid var(--preview-border);
+        border-radius: 14px;
+        padding: 20px 28px 28px;
+      }
+
+      .welcome-frame {
+        position: relative;
+        display: flex;
+        align-items: center;
+        min-height: clamp(360px, 32vw, 480px);
+        border: 1px solid #253345;
+        border-radius: 14px;
+        background: #101926;
+        overflow: hidden;
+      }
+
+      .welcome-copy {
+        position: relative;
+        z-index: 2;
+        width: 58%;
+        padding: clamp(28px, 4.5vw, 68px);
+        padding-right: 0;
+      }
+
+      .studio-welcome-lead {
+        margin: 0 0 6px;
+        color: var(--preview-secondary);
+        font-size: clamp(24px, 3vw, 44px);
+        font-weight: 580;
+        letter-spacing: -0.045em;
+        line-height: 1.1;
+      }
+
+      .welcome-copy h1 {
+        margin: 0 0 16px;
+        font-size: clamp(34px, 5.2vw, 76px);
+        font-weight: 690;
+        letter-spacing: -0.065em;
+        line-height: 1;
+      }
+
+      .welcome-purpose {
+        margin: 0 0 22px;
+        max-width: 34ch;
+        color: var(--preview-secondary);
+        font-size: clamp(15px, 1.4vw, 18px);
+        line-height: 1.55;
+      }
+
+      /* Approved Option A Tour CTA row */
+      .studio-welcome-tours {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-bottom: 16px;
+      }
+
+      @keyframes studio-quick-tour-sheen {
+        0%,
+        58% {
+          transform: translateX(-140%) skewX(-22deg);
+        }
+        88%,
+        100% {
+          transform: translateX(260%) skewX(-22deg);
+        }
+      }
+
+      @keyframes studio-quick-tour-glow {
+        0%,
+        100% {
+          box-shadow:
+            0 0 0 1px rgba(104, 229, 202, 0.35),
+            0 8px 24px -6px rgba(104, 229, 202, 0.42),
+            inset 0 1px 0 rgba(255, 255, 255, 0.42);
+        }
+        50% {
+          box-shadow:
+            0 0 0 1px rgba(144, 242, 220, 0.65),
+            0 10px 30px -4px rgba(104, 229, 202, 0.62),
+            inset 0 1px 0 rgba(255, 255, 255, 0.52);
+        }
+      }
+
+      .studio-welcome-tour-quick {
+        position: relative;
+        overflow: hidden;
+        isolation: isolate;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        min-height: 46px;
+        padding: 8px 14px 8px 18px;
+        border: 0;
+        border-radius: 10px;
+        background: linear-gradient(135deg, #7ef0d6 0%, #5fdcc0 52%, #48c9ae 100%);
+        color: var(--preview-ink);
+        font: inherit;
+        font-size: 15px;
+        font-weight: 660;
+        letter-spacing: -0.015em;
+        white-space: nowrap;
+        cursor: pointer;
+        box-shadow:
+          0 0 0 1px rgba(104, 229, 202, 0.35),
+          0 8px 24px -6px rgba(104, 229, 202, 0.45),
+          inset 0 1px 0 rgba(255, 255, 255, 0.45);
+      }
+
+      .studio-welcome-tour-quick::after {
+        content: "";
+        position: absolute;
+        inset: -20% auto -20% 0;
+        width: 46%;
+        background: linear-gradient(
+          90deg,
+          transparent 0%,
+          rgba(255, 255, 255, 0.14) 30%,
+          rgba(255, 255, 255, 0.56) 52%,
+          rgba(255, 255, 255, 0.14) 72%,
+          transparent 100%
+        );
+        transform: translateX(-140%) skewX(-22deg);
+        pointer-events: none;
+      }
+
+      @media (prefers-reduced-motion: no-preference) {
+        .studio-welcome-tour-quick {
+          animation: studio-quick-tour-glow 4.8s ease-in-out infinite;
+        }
+        .studio-welcome-tour-quick::after {
+          animation: studio-quick-tour-sheen 4.8s cubic-bezier(0.25, 0.1, 0.25, 1) infinite;
+        }
+      }
+
+      .studio-welcome-tour-full {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        min-height: 46px;
+        padding: 8px 14px 8px 16px;
+        border: 1px solid #3c5268;
+        border-radius: 10px;
+        background: linear-gradient(180deg, rgba(28, 43, 58, 0.92), rgba(18, 29, 41, 0.94));
+        color: var(--preview-text);
+        font: inherit;
+        font-size: 15px;
+        font-weight: 620;
+        letter-spacing: -0.015em;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+
+      .studio-tour-pill {
+        display: inline-flex;
+        align-items: center;
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 650;
+        letter-spacing: 0.01em;
+      }
+
+      .studio-tour-pill-on-accent {
+        background: rgba(7, 34, 30, 0.16);
+        border: 1px solid rgba(7, 34, 30, 0.18);
+        color: var(--preview-ink);
+      }
+
+      .studio-tour-pill-muted {
+        background: rgba(104, 229, 202, 0.09);
+        border: 1px solid rgba(104, 229, 202, 0.22);
+        color: #a8c4d6;
+      }
+
+      /* Tier 2 workspace actions */
+      .studio-welcome-builder {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        padding-top: 12px;
+        border-top: 1px solid rgba(148, 179, 206, 0.14);
+      }
+
+      .studio-welcome-builder-label {
+        color: #7d92ab;
+        font-size: 12px;
+        margin-right: 2px;
+      }
+
+      .studio-welcome-builder-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        min-height: 36px;
+        padding: 6px 12px;
+        border: 1px solid #263547;
+        border-radius: 8px;
+        background: rgba(15, 24, 36, 0.72);
+        color: var(--preview-secondary);
+        font: inherit;
+        font-size: 13px;
+        font-weight: 560;
+        cursor: pointer;
+      }
+
+      /* Phone frames */
+      .phone-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 24px;
+        align-items: start;
+      }
+
+      .phone-375 {
+        width: 375px;
+        background: var(--preview-bg);
+        border: 1px solid var(--preview-border);
+        border-radius: 20px;
+        padding: 14px;
+      }
+
+      .phone-320 {
+        width: 320px;
+        background: var(--preview-bg);
+        border: 1px solid var(--preview-border);
+        border-radius: 20px;
+        padding: 10px;
+      }
+
+      .phone-hero {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        border: 1px solid #253345;
+        border-radius: 12px;
+        background: #101926;
+        padding: 18px 14px 16px;
+      }
+
+      .phone-hero .welcome-copy {
+        width: 100%;
+        padding: 14px 0 0;
+      }
+
+      .phone-hero .studio-welcome-lead {
+        font-size: 18px;
+      }
+
+      .phone-hero h1 {
+        font-size: 32px;
+        margin-bottom: 8px;
+      }
+
+      .phone-hero .welcome-purpose {
+        font-size: 13px;
+        margin-bottom: 14px;
+      }
+
+      .phone-hero .studio-welcome-tours {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 8px;
+        margin-bottom: 10px;
+      }
+
+      .phone-hero .studio-welcome-tour-quick,
+      .phone-hero .studio-welcome-tour-full {
+        width: 100%;
+        justify-content: space-between;
+        min-height: 44px;
+        padding: 8px 12px;
+        font-size: 14px;
+      }
+
+      .phone-hero .studio-welcome-builder {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+        gap: 8px;
+        padding-top: 10px;
+      }
+
+      .phone-hero .studio-welcome-builder-label {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="study">
+      <section>
+        <p class="study-label">Desktop · 1280px — Option A Approved Specification</p>
+        <div class="frame-desktop">
+          <div class="welcome-frame">
+            <div class="welcome-copy">
+              <p class="studio-welcome-lead">Welcome to</p>
+              <h1>Emotiona Studio</h1>
+              <p class="welcome-purpose">
+                Design a reel game, balance its payouts, and verify every round.
+              </p>
+              <div class="studio-welcome-tours">
+                <button type="button" class="studio-welcome-tour-quick">
+                  <span>✦ Quick Tour</span>
+                  <span class="studio-tour-pill studio-tour-pill-on-accent">Guided · ~50s</span>
+                </button>
+                <button type="button" class="studio-welcome-tour-full">
+                  <span>Full Tour</span>
+                  <span class="studio-tour-pill studio-tour-pill-muted">Interactive · ~10m</span>
+                </button>
+              </div>
+              <div class="studio-welcome-builder">
+                <span class="studio-welcome-builder-label">Or jump in:</span>
+                <button type="button" class="studio-welcome-builder-btn">▶ Quick start</button>
+                <button type="button" class="studio-welcome-builder-btn">↺ Reopen draft</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="phone-row">
+        <div>
+          <p class="study-label">Phone · 375px</p>
+          <div class="phone-375">
+            <div class="phone-hero">
+              <div class="welcome-copy">
+                <p class="studio-welcome-lead">Welcome to</p>
+                <h1>Emotiona Studio</h1>
+                <p class="welcome-purpose">
+                  Design a reel game, balance its payouts, and verify every round.
+                </p>
+                <div class="studio-welcome-tours">
+                  <button type="button" class="studio-welcome-tour-quick">
+                    <span>✦ Quick Tour</span>
+                    <span class="studio-tour-pill studio-tour-pill-on-accent">Guided · ~50s</span>
+                  </button>
+                  <button type="button" class="studio-welcome-tour-full">
+                    <span>Full Tour</span>
+                    <span class="studio-tour-pill studio-tour-pill-muted">Interactive · ~10m</span>
+                  </button>
+                </div>
+                <div class="studio-welcome-builder">
+                  <button type="button" class="studio-welcome-builder-btn">▶ Quick start</button>
+                  <button type="button" class="studio-welcome-builder-btn">↺ Reopen draft</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <p class="study-label">Narrow Phone · 320px</p>
+          <div class="phone-320">
+            <div class="phone-hero">
+              <div class="welcome-copy">
+                <p class="studio-welcome-lead">Welcome to</p>
+                <h1>Emotiona Studio</h1>
+                <p class="welcome-purpose">
+                  Design a reel game, balance its payouts, and verify every round.
+                </p>
+                <div class="studio-welcome-tours">
+                  <button type="button" class="studio-welcome-tour-quick">
+                    <span>✦ Quick Tour</span>
+                    <span class="studio-tour-pill studio-tour-pill-on-accent">Guided · ~50s</span>
+                  </button>
+                  <button type="button" class="studio-welcome-tour-full">
+                    <span>Full Tour</span>
+                    <span class="studio-tour-pill studio-tour-pill-muted">Interactive · ~10m</span>
+                  </button>
+                </div>
+                <div class="studio-welcome-builder">
+                  <button type="button" class="studio-welcome-builder-btn">▶ Quick start</button>
+                  <button type="button" class="studio-welcome-builder-btn">↺ Reopen draft</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

@@ -32,6 +32,7 @@ export interface TourSandboxGenerationSelection {
   readonly owner: string;
   readonly current: SavedGenerationRun | null;
   readonly report: GenerationReport | null;
+  readonly saved?: readonly SavedGenerationRun[] | undefined;
   readonly select: (
     run: SavedGenerationRun | null,
     report?: GenerationReport,
@@ -159,7 +160,20 @@ export async function ensureTourSandboxRun(
     }
   }
 
-  // 2. Otherwise reuse the in-memory cached ephemeral tour run if still live.
+  // 2. Reuse a saved run already generated in this tour session if still live.
+  const latestSaved = generationSelection.saved?.[0];
+  if (latestSaved && latestSaved.id !== activeRun?.id) {
+    const verified = await tryVerifyLive(latestSaved, owner, signal);
+    if (signal.aborted) throw abortError();
+    if (verified) {
+      cachedRun = { owner, run: latestSaved, report: verified };
+      verifiedActiveRun = { owner, runId: latestSaved.id };
+      generationSelection.select(latestSaved, verified);
+      return { run: latestSaved, report: verified };
+    }
+  }
+
+  // 3. Otherwise reuse the in-memory cached ephemeral tour run if still live.
   if (cachedRun && cachedRun.owner === owner) {
     const candidate = cachedRun.run;
     const verified = await tryVerifyLive(candidate, owner, signal);

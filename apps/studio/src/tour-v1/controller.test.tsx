@@ -46,7 +46,9 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
       </StudioPreviewHost>,
     );
 
-    await user.click(screen.getByRole("button", { name: "Take the tour" }));
+    await user.click(
+      screen.getByRole("button", { name: /Full Tour\s+Interactive · ~10m/u }),
+    );
 
     // Welcome intro card inside sandbox
     const introCard = await screen.findByRole("dialog", {
@@ -152,10 +154,60 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
     });
 
     // Welcome screen restored and storage + URL are byte-identical
-    expect(screen.getByRole("button", { name: "Take the tour" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: /Quick Tour\s+Guided · ~50s/u }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: /Full Tour\s+Interactive · ~10m/u }),
+    ).toBeVisible();
     expect(snapshotStorage(localStorage)).toEqual(beforeLocal);
     expect(snapshotStorage(sessionStorage)).toEqual(beforeSession);
     expect(window.location.href).toBe(beforeHref);
+  });
+
+  it("launches the Guided Quick Tour from Welcome with step count and time remaining and exits cleanly", async () => {
+    const user = userEvent.setup();
+    render(
+      <StudioPreviewHost
+        registry={studioPreviewRegistry}
+        viewer="quick-tour-welcome"
+      >
+        <StudioPreviewEntry />
+      </StudioPreviewHost>,
+    );
+
+    const beforeLocal = snapshotStorage(localStorage);
+    const beforeSession = snapshotStorage(sessionStorage);
+
+    await user.click(
+      screen.getByRole("button", { name: /Quick Tour\s+Guided · ~50s/u }),
+    );
+
+    const step1 = await screen.findByRole("dialog", {
+      name: /Author real slot math visually/u,
+    });
+    expect(step1).toBeVisible();
+    expect(
+      within(step1).getByText("Quick tour · Step 1 of 8 · ~50s left"),
+    ).toBeVisible();
+
+    await user.click(within(step1).getByRole("button", { name: "Next" }));
+
+    const step2 = await screen.findByRole("dialog", {
+      name: /Balance exact payout targets/u,
+    });
+    expect(step2).toBeVisible();
+    expect(
+      within(step2).getByText("Quick tour · Step 2 of 8 · ~42s left"),
+    ).toBeVisible();
+
+    await user.click(within(step2).getByRole("button", { name: "End tour" }));
+
+    await waitFor(() => {
+      expect(document.querySelector('[data-tour-sandbox="true"]')).toBeNull();
+    });
+    expect(snapshotStorage(localStorage)).toEqual(beforeLocal);
+    expect(snapshotStorage(sessionStorage)).toEqual(beforeSession);
   });
 
   it("keeps an edited personal draft untouched while touring and exits cleanly on browser popstate", async () => {

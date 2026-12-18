@@ -26,7 +26,7 @@ export type TourLeafId =
   | "export:package"
   | "export:replay";
 
-export type TourLaunchId = "full" | Stage | TourLeafId;
+export type TourLaunchId = "quick" | "full" | Stage | TourLeafId;
 
 export type TourEvent =
   | { readonly type: "overview:shuffle" }

@@ -13,7 +13,10 @@ async function signInTourMember(page: Page, isMobile: boolean) {
   await page.getByLabel("Password").fill("test");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(
-    page.getByRole("button", { name: "Take the tour", exact: true }),
+    page.getByRole("button", { name: /Quick Tour\s+Guided · ~50s/u }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /Full Tour\s+Interactive · ~10m/u }),
   ).toBeVisible();
 }
 
@@ -97,7 +100,7 @@ test("walks the full Game tour across every sub-tab and runs standalone Paytable
     await assertNoHorizontalOverflow(page, 320);
 
     await page
-      .getByRole("button", { name: "Take the tour", exact: true })
+      .getByRole("button", { name: /Full Tour\s+Interactive · ~10m/u })
       .click();
     const sandbox = page.locator('[data-tour-sandbox="true"]');
     const card = page.locator('[data-tour-card="active"]');
@@ -137,7 +140,7 @@ test("walks the full Game tour across every sub-tab and runs standalone Paytable
     await card.getByRole("button", { name: "End tour" }).click();
     await expect(sandbox).toHaveCount(0);
     await expect(
-      page.getByRole("button", { name: "Take the tour", exact: true }),
+      page.getByRole("button", { name: /Full Tour\s+Interactive · ~10m/u }),
     ).toBeVisible();
     await assertNoHorizontalOverflow(page, 320);
 
@@ -198,8 +201,7 @@ test("walks the full Game tour across every sub-tab and runs standalone Paytable
   await signInTourMember(page, isMobile);
 
   const takeTour = page.getByRole("button", {
-    name: "Take the tour",
-    exact: true,
+    name: /Full Tour\s+Interactive · ~10m/u,
   });
   await expect(takeTour).toBeVisible();
   await assertNoHorizontalOverflow(page, 1280);
@@ -562,8 +564,7 @@ test("walks the complete Full Tour from Welcome across all 6 stages through the 
   const beforeHistory = await readGenerationHistoryIds(page);
 
   const takeTour = page.getByRole("button", {
-    name: "Take the tour",
-    exact: true,
+    name: /Full Tour\s+Interactive · ~10m/u,
   });
   await takeTour.click();
 
@@ -1038,6 +1039,104 @@ test("runs standalone Analyze › Breakdowns and Export › Round replay with ca
     page.getByRole("heading", { name: "Targets", level: 1 }),
   ).toBeVisible();
   expect(await readStorageEntries(page)).toEqual(beforeDraft);
+  expect(await readGenerationHistoryIds(page)).toEqual(beforeHistory);
+  await assertNoHorizontalOverflow(page, width);
+});
+
+test("walks the Guided Quick Tour (~50s) from Welcome through live Generate and Export replay to Full Tour handoff", async ({
+  page,
+  isMobile,
+}) => {
+  test.setTimeout(90_000);
+  const width = isMobile ? 320 : 1280;
+  await page.setViewportSize({ width, height: isMobile ? 640 : 840 });
+  await signInTourMember(page, isMobile);
+  await assertNoHorizontalOverflow(page, width);
+
+  const beforeWelcome = await readStorageEntries(page);
+  const beforeHistory = await readGenerationHistoryIds(page);
+
+  await page
+    .getByRole("button", { name: /Quick Tour\s+Guided · ~50s/u })
+    .click();
+
+  const sandbox = page.locator('[data-tour-sandbox="true"]');
+  const card = page.locator('[data-tour-card="active"]');
+
+  // Step 1: Game Overview
+  await expect(card).toContainText("Quick tour · Step 1 of 8 · ~50s left");
+  await expect(card).toContainText("Author real slot math visually");
+  await assertNoHorizontalOverflow(page, width);
+  await card.getByRole("button", { name: "Next" }).click();
+
+  // Step 2: Targets
+  await expect(card).toContainText("Quick tour · Step 2 of 8 · ~42s left");
+  await expect(card).toContainText("Balance exact payout targets");
+  await card.getByRole("button", { name: "Next" }).click();
+
+  // Step 3: Optimize
+  await expect(card).toContainText("Quick tour · Step 3 of 8 · ~35s left");
+  await expect(card).toContainText("Fit parameters automatically");
+  await card.getByRole("button", { name: "Next" }).click();
+
+  // Step 4: Generate — interactive Start search click
+  await expect(card).toContainText("Quick tour · Step 4 of 8 · ~28s left");
+  await expect(card).toContainText("Start a live Rust seed search");
+  await expect(card).toContainText("Your turn");
+  await page.locator('[data-tour="generate-start"]').click();
+
+  // Step 5: Generate — live vessel simulation
+  await expect(card).toContainText("Quick tour · Step 5 of 8 · ~20s left", {
+    timeout: 45_000,
+  });
+  await expect(card).toContainText("Watch payout vessels saturate live");
+  await assertNoHorizontalOverflow(page, width);
+  await card.getByRole("button", { name: "Next" }).click();
+
+  // Step 6: Analyze — interactive Distribution metric toggle
+  await expect(card).toContainText("Quick tour · Step 6 of 8 · ~14s left", {
+    timeout: 30_000,
+  });
+  await expect(card).toContainText("Compare Chance, RTP, and Variance");
+  await expect(card).toContainText("Your turn");
+  await sandbox
+    .locator('[data-tour="analyze-metric-switch"]')
+    .getByRole("button", { name: "Variance" })
+    .click();
+  await expect(card).toContainText("Completed ✓");
+  await card.getByRole("button", { name: "Next" }).click();
+
+  // Step 7: Export Readiness
+  await expect(card).toContainText("Quick tour · Step 7 of 8 · ~9s left", {
+    timeout: 30_000,
+  });
+  await expect(card).toContainText("Verify every math and replay gate");
+  await card.getByRole("button", { name: "Next" }).click();
+
+  // Step 8: Export Round Replay
+  await expect(card).toContainText("Quick tour · Step 8 of 8 · ~4s left", {
+    timeout: 30_000,
+  });
+  await expect(card).toContainText("Replay any recorded round step-by-step");
+  await sandbox.locator('[data-tour="export-replay-next"]').click();
+  await card.getByRole("button", { name: "Next" }).click();
+
+  // Wrap-up modal with one-click handoff to Full Tour
+  await expect(card).toContainText("Quick tour · Complete");
+  await expect(card).toContainText("Quick tour complete");
+  await expect(
+    card.getByRole("button", { name: "Take Full Interactive Tour (~10m)" }),
+  ).toBeVisible();
+  await card
+    .getByRole("button", { name: "Take Full Interactive Tour (~10m)" })
+    .click();
+
+  // Switches cleanly into the Full Tour welcome intro
+  await expect(card).toContainText("Welcome to the Studio guided tour");
+  await card.getByRole("button", { name: "End tour" }).click();
+
+  await expect(sandbox).toHaveCount(0);
+  expect(await readStorageEntries(page)).toEqual(beforeWelcome);
   expect(await readGenerationHistoryIds(page)).toEqual(beforeHistory);
   await assertNoHorizontalOverflow(page, width);
 });
