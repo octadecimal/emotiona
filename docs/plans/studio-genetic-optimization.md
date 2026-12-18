@@ -70,8 +70,10 @@ Composable gene checkboxes only expose layers supported by the active draft; inc
 
 ### Slice 1: Deterministic Rust GA core, composable multi-gene genome, and holdout verification
 
-- **Status:** authorized on Dec 17, 2026
+- **Status:** in progress
 - **Merge:** on green
+
+Picked for a build by the user on Dec 17, 2026.
 
 Implement `GeneSpace`, `CompactGenome`, unified canonical math patching (with inherited base-to-Free-Spins mirroring and explicit Gene × Evaluator support enforcement), exact rational fitness matching `fit-ranking.ts`, `snapshot_hash` deduplication, `snapshot_for(&genome)` reconstruction, deterministic seeded `GeneticSearch`, and independent holdout verification (`8,192–16,384` fresh rounds) in `crates/emotiona-contract/src/optimization/`.
 
@@ -83,9 +85,11 @@ Rules:
 
 ### Slice 2: `lines-optimizer-v2` worker, permit-free `/progress?since=<gen>`, and Studio client contract
 
-- **Status:** authorized on Dec 17, 2026
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build by the user on Dec 17, 2026.
 
 Add the `"lines-optimizer-v2"` driver in `crates/emotiona-api/src/jobs/` (`optimizer.rs`, `worker.rs`, `store.rs`, `mod.rs`) with `OPTIMIZER_V2_BATCH` claim accounting, compact checkpoint sizing under ephemeral caps, `evalsPerSecond`, and a permit-free owner-checked `/progress?since=<gen>` read path. Update `crates/emotiona-api/OPTIMIZATION.md` and Studio's `fit-settings.ts` (exempting active `freeSpins.symbolId` from cross-tier order), `fit-service.ts`, `fit-session.ts`, `fit-candidate.ts`, `fit-variants.ts`, and `fit-ranking.ts` while keeping Lattice (`lines-optimizer-v1`) as the active UI default until Slice 3 ships.
 
@@ -96,9 +100,11 @@ Rules:
 
 ### Slice 3: Zero-scroll Optimize Evolution Cockpit and choreographed playback
 
-- **Status:** authorized on Dec 17, 2026
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 2
+
+Picked for a build by the user on Dec 17, 2026.
 
 Approved mockup specification: [3.html](mockups/studio-genetic-optimization/3.html).
 
@@ -111,9 +117,11 @@ Rules:
 
 ### Slice 4: Studio Tour GA showcase and browser E2E verification
 
-- **Status:** authorized on Dec 17, 2026
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 3, studio-tour/4
+
+Picked for a build by the user on Dec 17, 2026.
 
 Update `apps/studio/src/tour-v1/optimize-tour.ts` to showcase the live Rust Genetic Algorithm + Holdout Verification beat on `Orchard Free Spins` (Base Reel Counts + Paytable Awards + Free Spins Weights with pinned deterministic tour seed and ephemeral job cleanup), expose stable `data-tour` hooks for reuse by any future quick tour, and add Playwright E2E coverage across desktop (`1280×800`, `1440×900`) and phone (`320px`) viewports (including Lattice mode, Candidate Apply + Undo, and stage-switch non-regression).
 
