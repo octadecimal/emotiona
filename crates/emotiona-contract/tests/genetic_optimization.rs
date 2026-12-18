@@ -4,11 +4,12 @@ use emotiona_contract::{
     Amount,
     maximum_return::{PolicyKind, RoundAward},
     optimization::{
-        ArrangementLimit, AwardBounds, AwardKey, Constraints, CountBounds, ExactLoss, GeneSpace,
-        GeneSupport, GeneticConfig, GeneticPreset, GeneticSearch, GeneticSettings, Method, Metrics,
-        PriorityWeights, Rejection, Search as V1Search, Settings as V1Settings, StopLock,
-        StripArrangementBounds, WeightBounds, WeightGeneSpec, derive_seeds, measure_seeds_fast,
-        metrics_hit_ppm, metrics_rtp_ppm,
+        ArrangementLimit, AwardBounds, AwardKey, Constraints, CountBounds, ExactLoss,
+        FreeSpinsRuleBounds, GeneSpace, GeneSupport, GeneticConfig, GeneticPreset, GeneticSearch,
+        GeneticSettings, GridCoinWeightBounds, GridCollectWeightsSpec, Method, Metrics,
+        PriorityWeights, Rejection, RuleAwardBounds, RuleAwardKey, Search as V1Search,
+        Settings as V1Settings, StopLock, StripArrangementBounds, U32Bounds, WeightBounds,
+        WeightGeneSpec, derive_seeds, measure_seeds_fast, metrics_hit_ppm, metrics_rtp_ppm,
     },
     resolution::{ResolvedSnapshot, resolve_lines},
     round::{RoundError, Rules, play_resolved_round},
@@ -129,6 +130,12 @@ fn orchard_settings(seed_byte: u8, config: GeneticConfig) -> GeneticSettings {
             bounds: fs_bounds,
         }),
         strip_arrangements: Vec::new(),
+        rule_awards: Vec::new(),
+        rule_award_ties: Vec::new(),
+        rule_award_order: Vec::new(),
+        grid_refill_weights: None,
+        grid_collect_weights: Vec::new(),
+        free_spins_rules: None,
         mirror_feature_source: None,
         constraints: Default::default(),
     }
@@ -187,6 +194,10 @@ fn gene_support_matrix_enforced_across_all_evaluators() {
             base_weights: false,
             feature_weights: false,
             strip_arrangement: true,
+            rule_awards: false,
+            grid_refill_weights: false,
+            grid_collect_weights: false,
+            free_spins_rules: false,
             blocked_reason: None,
         }
     );
@@ -215,6 +226,12 @@ fn gene_support_matrix_enforced_across_all_evaluators() {
         }),
         feature_weights: None,
         strip_arrangements: Vec::new(),
+        rule_awards: Vec::new(),
+        rule_award_ties: Vec::new(),
+        rule_award_order: Vec::new(),
+        grid_refill_weights: None,
+        grid_collect_weights: Vec::new(),
+        free_spins_rules: None,
         mirror_feature_source: None,
         constraints: Default::default(),
     };
@@ -258,6 +275,10 @@ fn gene_support_matrix_enforced_across_all_evaluators() {
             base_weights: true,
             feature_weights: false,
             strip_arrangement: false,
+            rule_awards: false,
+            grid_refill_weights: false,
+            grid_collect_weights: false,
+            free_spins_rules: false,
             blocked_reason: None,
         }
     );
@@ -273,6 +294,10 @@ fn gene_support_matrix_enforced_across_all_evaluators() {
             base_weights: false,
             feature_weights: true,
             strip_arrangement: true,
+            rule_awards: false,
+            grid_refill_weights: false,
+            grid_collect_weights: false,
+            free_spins_rules: true,
             blocked_reason: None,
         }
     );
@@ -292,6 +317,10 @@ fn gene_support_matrix_enforced_across_all_evaluators() {
             base_weights: false,
             feature_weights: false,
             strip_arrangement: true,
+            rule_awards: false,
+            grid_refill_weights: false,
+            grid_collect_weights: false,
+            free_spins_rules: true,
             blocked_reason: None,
         }
     );
@@ -327,6 +356,10 @@ fn gene_support_matrix_enforced_across_all_evaluators() {
             base_weights: false,
             feature_weights: false,
             strip_arrangement: true,
+            rule_awards: false,
+            grid_refill_weights: false,
+            grid_collect_weights: false,
+            free_spins_rules: false,
             blocked_reason: None,
         }
     );
@@ -367,6 +400,10 @@ fn gene_support_matrix_enforced_across_all_evaluators() {
             base_weights: false,
             feature_weights: false,
             strip_arrangement: true,
+            rule_awards: false,
+            grid_refill_weights: true,
+            grid_collect_weights: false,
+            free_spins_rules: false,
             blocked_reason: None,
         }
     );
@@ -390,6 +427,10 @@ fn gene_support_matrix_enforced_across_all_evaluators() {
                 base_weights: false,
                 feature_weights: true,
                 strip_arrangement: true,
+                rule_awards: false,
+                grid_refill_weights: false,
+                grid_collect_weights: false,
+                free_spins_rules: true,
                 blocked_reason: None,
             }
         );
@@ -633,6 +674,12 @@ fn snapshot_hash_deduplication_keeps_fewest_edits_for_gcd_equivalent_weights() {
         }),
         feature_weights: None,
         strip_arrangements: Vec::new(),
+        rule_awards: Vec::new(),
+        rule_award_ties: Vec::new(),
+        rule_award_order: Vec::new(),
+        grid_refill_weights: None,
+        grid_collect_weights: Vec::new(),
+        free_spins_rules: None,
         mirror_feature_source: None,
         constraints: Default::default(),
     };
@@ -806,6 +853,12 @@ fn exact_enumeration_and_strip_arrangement_work_cleanly() {
         base_weights: None,
         feature_weights: None,
         strip_arrangements: Vec::new(),
+        rule_awards: Vec::new(),
+        rule_award_ties: Vec::new(),
+        rule_award_order: Vec::new(),
+        grid_refill_weights: None,
+        grid_collect_weights: Vec::new(),
+        free_spins_rules: None,
         mirror_feature_source: None,
         constraints: Default::default(),
     };
@@ -1035,6 +1088,12 @@ fn maximum_return_policy_canonical_patching_matches_studio_math_hash() {
             base_weights: None,
             feature_weights: None,
             strip_arrangements: Vec::new(),
+            rule_awards: Vec::new(),
+            rule_award_ties: Vec::new(),
+            rule_award_order: Vec::new(),
+            grid_refill_weights: None,
+            grid_collect_weights: Vec::new(),
+            free_spins_rules: None,
             mirror_feature_source: None,
             constraints: Default::default(),
         };
@@ -1087,6 +1146,12 @@ fn maximum_return_policy_canonical_patching_matches_studio_math_hash() {
             base_weights: None,
             feature_weights: None,
             strip_arrangements: Vec::new(),
+            rule_awards: Vec::new(),
+            rule_award_ties: Vec::new(),
+            rule_award_order: Vec::new(),
+            grid_refill_weights: None,
+            grid_collect_weights: Vec::new(),
+            free_spins_rules: None,
             mirror_feature_source: None,
             constraints: Default::default(),
         };
@@ -1308,6 +1373,12 @@ fn maximum_return_policy_training_holdout_and_all_excluded_rejection() {
         base_weights: None,
         feature_weights: None,
         strip_arrangements: Vec::new(),
+        rule_awards: Vec::new(),
+        rule_award_ties: Vec::new(),
+        rule_award_order: Vec::new(),
+        grid_refill_weights: None,
+        grid_collect_weights: Vec::new(),
+        free_spins_rules: None,
         mirror_feature_source: None,
         constraints: Default::default(),
     };
@@ -1468,6 +1539,12 @@ fn unclassified_step_limit_and_grid_repeat_limit_rejected_as_incomplete_natural_
         base_weights: None,
         feature_weights: None,
         strip_arrangements: Vec::new(),
+        rule_awards: Vec::new(),
+        rule_award_ties: Vec::new(),
+        rule_award_order: Vec::new(),
+        grid_refill_weights: None,
+        grid_collect_weights: Vec::new(),
+        free_spins_rules: None,
         mirror_feature_source: None,
         constraints: Default::default(),
     };
@@ -1688,6 +1765,12 @@ fn holdout_rejections_preserve_report_invariants_and_never_promote_unverified_ca
         base_weights: None,
         feature_weights: None,
         strip_arrangements: Vec::new(),
+        rule_awards: Vec::new(),
+        rule_award_ties: Vec::new(),
+        rule_award_order: Vec::new(),
+        grid_refill_weights: None,
+        grid_collect_weights: Vec::new(),
+        free_spins_rules: None,
         mirror_feature_source: None,
         constraints: Default::default(),
     };
@@ -1770,6 +1853,12 @@ fn holdout_rejections_preserve_report_invariants_and_never_promote_unverified_ca
         base_weights: None,
         feature_weights: None,
         strip_arrangements: Vec::new(),
+        rule_awards: Vec::new(),
+        rule_award_ties: Vec::new(),
+        rule_award_order: Vec::new(),
+        grid_refill_weights: None,
+        grid_collect_weights: Vec::new(),
+        free_spins_rules: None,
         mirror_feature_source: None,
         constraints: Default::default(),
     };
@@ -1869,6 +1958,12 @@ fn holdout_rejections_preserve_report_invariants_and_never_promote_unverified_ca
         base_weights: None,
         feature_weights: None,
         strip_arrangements: Vec::new(),
+        rule_awards: Vec::new(),
+        rule_award_ties: Vec::new(),
+        rule_award_order: Vec::new(),
+        grid_refill_weights: None,
+        grid_collect_weights: Vec::new(),
+        free_spins_rules: None,
         mirror_feature_source: None,
         constraints: Default::default(),
     };
@@ -1937,6 +2032,12 @@ fn natural_limit_allows_constraints_above_cap_and_single_eligible_round_omits_co
         base_weights: None,
         feature_weights: None,
         strip_arrangements: Vec::new(),
+        rule_awards: Vec::new(),
+        rule_award_ties: Vec::new(),
+        rule_award_order: Vec::new(),
+        grid_refill_weights: None,
+        grid_collect_weights: Vec::new(),
+        free_spins_rules: None,
         mirror_feature_source: None,
         constraints: Constraints {
             min_rtp: Some(Amount(2_100_000)),
@@ -1991,4 +2092,755 @@ fn natural_limit_allows_constraints_above_cap_and_single_eligible_round_omits_co
     let (m2, conf2, _) = measure_seeds_fast(&pe, &triple, Amount(2_000_000)).unwrap();
     assert_eq!(m2.eligible_rounds, Some(2));
     assert!(conf2.is_some());
+}
+
+#[test]
+fn non_line_win_rules_ways_and_clusters_evolve_with_exact_math_hash_parity() {
+    for policy in [
+        None,
+        Some("capped-continuation"),
+        Some("natural-limit"),
+        Some("pool-exclusion"),
+    ] {
+        // 1. Ways + Scatter Win Rules (v6 Topology) with ties & cross-rule ordering
+        let mut ways_draft = json!({
+            "version": 1,
+            "evaluatorVersion": 6,
+            "streamVersion": 1,
+            "id": "ways-scatter-v6",
+            "modeId": "base",
+            "winRules": {
+                "between": "sum",
+                "stack": "highest",
+                "wilds": [],
+                "multipliers": [],
+                "layout": {
+                    "heights": [3, 3, 3, 3, 3],
+                    "inactive": []
+                },
+                "rules": [
+                    {
+                        "id": "ways-a",
+                        "kind": "ways",
+                        "direction": "left-to-right",
+                        "minimum": 3,
+                        "priority": 1,
+                        "exclusive": false,
+                        "overlap": true,
+                        "within": "sum",
+                        "symbols": ["A"],
+                        "awards": [
+                            {"count": 3, "amount": "500000"},
+                            {"count": 4, "amount": "1500000"},
+                            {"count": 5, "amount": "3000000"}
+                        ]
+                    },
+                    {
+                        "id": "scatter-star",
+                        "kind": "scatter",
+                        "direction": "left-to-right",
+                        "minimum": 3,
+                        "priority": 0,
+                        "exclusive": false,
+                        "overlap": true,
+                        "within": "highest",
+                        "symbols": ["S"],
+                        "awards": [
+                            {"count": 3, "amount": "1500000"},
+                            {"count": 4, "amount": "4000000"}
+                        ]
+                    }
+                ]
+            },
+            "modes": [{
+                "id": "base",
+                "symbols": ["A", "B", "S"],
+                "strips": [
+                    ["A", "B", "S", "B", "A", "B"],
+                    ["A", "B", "S", "B", "A", "B"],
+                    ["A", "B", "S", "B", "A", "B"],
+                    ["A", "B", "S", "B", "A", "B"],
+                    ["A", "B", "S", "B", "A", "B"]
+                ],
+                "lines": [],
+                "awards": []
+            }]
+        });
+        if let Some(kind) = policy {
+            ways_draft["maximumReturnPolicy"] = json!({"version": 1, "kind": kind});
+        }
+        let ways_source = resolve_lines(&ways_draft.to_string()).unwrap();
+        let support = GeneSupport::for_snapshot(&ways_source);
+        assert!(support.rule_awards);
+        assert!(!support.grid_refill_weights);
+        assert!(!support.free_spins_rules);
+
+        let settings = GeneticSettings {
+            config: GeneticConfig {
+                preset: GeneticPreset::Custom,
+                generations: 3,
+                population_size: 8,
+                training_rounds: 64,
+                holdout_rounds: 256,
+                holdout_top_k: 4,
+                elitism_count: None,
+                tournament_size: None,
+                crossover_rate_ppm: None,
+                mutation_rate_ppm: None,
+            },
+            max_seconds: None,
+            sample_seed: [13; 32],
+            cap: Amount(20_000_000),
+            target_rtp: Some(Amount(960_000)),
+            target_hit_ppm: Some(300_000),
+            priority: PriorityWeights::prioritize_rtp(),
+            awards: Vec::new(),
+            counts: Vec::new(),
+            ties: Vec::new(),
+            award_order: Vec::new(),
+            stop_locks: Vec::new(),
+            count_locks: Vec::new(),
+            base_weights: None,
+            feature_weights: None,
+            strip_arrangements: Vec::new(),
+            rule_awards: vec![
+                RuleAwardBounds {
+                    rule_id: "ways-a".into(),
+                    count: 3,
+                    min: Amount(250_000),
+                    max: Amount(2_000_000),
+                    increment: Amount(250_000),
+                },
+                RuleAwardBounds {
+                    rule_id: "ways-a".into(),
+                    count: 4,
+                    min: Amount(500_000),
+                    max: Amount(4_000_000),
+                    increment: Amount(250_000),
+                },
+                RuleAwardBounds {
+                    rule_id: "ways-a".into(),
+                    count: 5,
+                    min: Amount(1_000_000),
+                    max: Amount(6_000_000),
+                    increment: Amount(500_000),
+                },
+                RuleAwardBounds {
+                    rule_id: "scatter-star".into(),
+                    count: 3,
+                    min: Amount(500_000),
+                    max: Amount(4_000_000),
+                    increment: Amount(250_000),
+                },
+                RuleAwardBounds {
+                    rule_id: "scatter-star".into(),
+                    count: 4,
+                    min: Amount(1_000_000),
+                    max: Amount(8_000_000),
+                    increment: Amount(500_000),
+                },
+            ],
+            // Tie ways-a count 4 with scatter-star count 3 (both start at 1_500_000)
+            rule_award_ties: vec![vec![
+                RuleAwardKey {
+                    rule_id: "ways-a".into(),
+                    count: 4,
+                },
+                RuleAwardKey {
+                    rule_id: "scatter-star".into(),
+                    count: 3,
+                },
+            ]],
+            rule_award_order: vec![[
+                RuleAwardKey {
+                    rule_id: "ways-a".into(),
+                    count: 3,
+                },
+                RuleAwardKey {
+                    rule_id: "scatter-star".into(),
+                    count: 3,
+                },
+            ]],
+            grid_refill_weights: None,
+            grid_collect_weights: Vec::new(),
+            free_spins_rules: None,
+            mirror_feature_source: None,
+            constraints: Default::default(),
+        };
+
+        let search = GeneticSearch::new(&ways_source, &settings).unwrap();
+        let state = search.run_all();
+        let report = search.report(&state, None, false);
+        assert!(report.holdout_verified);
+        assert!(!report.ranked.is_empty());
+
+        // Verify byte-for-byte math_hash parity against Studio authoring JSON for every edited candidate.
+        let mut saw_rule_award_edit = false;
+        for candidate in &report.ranked {
+            let (rebuilt, edits) = search.snapshot_for(&candidate.genome).unwrap();
+            assert_eq!(rebuilt.math_hash(), candidate.snapshot_hash);
+            if !edits.rule_awards.is_empty() {
+                saw_rule_award_edit = true;
+                let mut authoring = ways_draft.clone();
+                for edit in &edits.rule_awards {
+                    for rule in authoring["winRules"]["rules"].as_array_mut().unwrap() {
+                        if rule["id"] == edit.rule_id {
+                            for award in rule["awards"].as_array_mut().unwrap() {
+                                if award["count"] == edit.count {
+                                    award["amount"] = json!(edit.amount.0.to_string());
+                                }
+                            }
+                        }
+                    }
+                }
+                let studio = resolve_lines(&authoring.to_string()).unwrap();
+                assert_eq!(rebuilt.math_hash(), studio.math_hash());
+                assert_eq!(rebuilt.canonical_math(), studio.canonical_math());
+            }
+        }
+        assert!(saw_rule_award_edit);
+    }
+
+    // 2. Topology + Clusters (v6) with irregular heights & inactive cell
+    let mut cluster_draft = json!({
+        "version": 1,
+        "evaluatorVersion": 6,
+        "streamVersion": 1,
+        "id": "clusters-v6",
+        "modeId": "base",
+        "winRules": {
+            "between": "sum",
+            "stack": "highest",
+            "wilds": [],
+            "multipliers": [],
+            "layout": {
+                "heights": [3, 2, 3, 2, 3],
+                "inactive": [[2, 1]]
+            },
+            "rules": [{
+                "id": "cluster-a",
+                "kind": "cluster",
+                "direction": "left-to-right",
+                "minimum": 4,
+                "priority": 0,
+                "exclusive": false,
+                "overlap": true,
+                "within": "sum",
+                "symbols": ["A"],
+                "adjacency": "orthogonal",
+                "awards": [
+                    {"count": 4, "amount": "1000000"},
+                    {"count": 5, "amount": "2500000"}
+                ]
+            }]
+        },
+        "modes": [{
+            "id": "base",
+            "symbols": ["A", "B"],
+            "strips": [
+                ["A", "B", "A", "B"],
+                ["A", "B", "A", "B"],
+                ["A", "B", "A", "B"],
+                ["A", "B", "A", "B"],
+                ["A", "B", "A", "B"]
+            ],
+            "lines": [],
+            "awards": []
+        }]
+    });
+    let cluster_source = resolve_lines(&cluster_draft.to_string()).unwrap();
+    assert!(GeneSupport::for_snapshot(&cluster_source).rule_awards);
+    let cluster_settings = GeneticSettings {
+        config: GeneticConfig::quick(),
+        max_seconds: None,
+        sample_seed: [19; 32],
+        cap: Amount(20_000_000),
+        target_rtp: Some(Amount(960_000)),
+        target_hit_ppm: None,
+        priority: PriorityWeights::prioritize_rtp(),
+        awards: Vec::new(),
+        counts: Vec::new(),
+        ties: Vec::new(),
+        award_order: Vec::new(),
+        stop_locks: Vec::new(),
+        count_locks: Vec::new(),
+        base_weights: None,
+        feature_weights: None,
+        strip_arrangements: Vec::new(),
+        rule_awards: vec![
+            RuleAwardBounds {
+                rule_id: "cluster-a".into(),
+                count: 4,
+                min: Amount(500_000),
+                max: Amount(3_000_000),
+                increment: Amount(500_000),
+            },
+            RuleAwardBounds {
+                rule_id: "cluster-a".into(),
+                count: 5,
+                min: Amount(1_000_000),
+                max: Amount(6_000_000),
+                increment: Amount(500_000),
+            },
+        ],
+        rule_award_ties: Vec::new(),
+        rule_award_order: Vec::new(),
+        grid_refill_weights: None,
+        grid_collect_weights: Vec::new(),
+        free_spins_rules: None,
+        mirror_feature_source: None,
+        constraints: Default::default(),
+    };
+    let cluster_space = GeneSpace::new(&cluster_source, &cluster_settings).unwrap();
+    let mut genome = cluster_space.baseline_genome();
+    genome.rule_awards = vec![Amount(1_500_000), Amount(4_000_000)];
+    let (patched, edits) = cluster_space.snapshot_for(&genome).unwrap();
+    assert_eq!(edits.rule_awards.len(), 2);
+    cluster_draft["winRules"]["rules"][0]["awards"][0]["amount"] = json!("1500000");
+    cluster_draft["winRules"]["rules"][0]["awards"][1]["amount"] = json!("4000000");
+    let studio = resolve_lines(&cluster_draft.to_string()).unwrap();
+    assert_eq!(patched.math_hash(), studio.math_hash());
+    assert_eq!(patched.canonical_math(), studio.canonical_math());
+}
+
+#[test]
+fn grid_effects_refill_and_collect_weights_evolve_with_gcd_parity_across_policies() {
+    for policy in [
+        None,
+        Some("capped-continuation"),
+        Some("natural-limit"),
+        Some("pool-exclusion"),
+    ] {
+        let mut draft: Value =
+            serde_json::from_str::<Value>(include_str!("fixtures/grid-effects-v7-identity.json"))
+                .unwrap()["draft"]
+                .clone();
+        // Keep cascades safe (refill favors "star", limit = 4) while exercising refill + Collect + scatter rule awards!
+        draft["gridEffects"]["limit"] = json!(4);
+        if let Some(kind) = policy {
+            draft["maximumReturnPolicy"] = json!({"version": 1, "kind": kind});
+        }
+        let source = resolve_lines(&draft.to_string()).unwrap();
+        let support = GeneSupport::for_snapshot(&source);
+        assert!(support.rule_awards);
+        assert!(support.grid_refill_weights);
+        assert!(support.grid_collect_weights);
+        assert!(!support.free_spins_rules);
+
+        // Baseline refill in fixture: [["star", 6], ["a", 2]] -> sorted raw: [("a", 2), ("star", 6)]
+        // Baseline coin action "coin" values: [["3000000", 2], ["5000000", 6]]
+        let settings = GeneticSettings {
+            config: GeneticConfig {
+                preset: GeneticPreset::Custom,
+                generations: 2,
+                population_size: 6,
+                training_rounds: 32,
+                holdout_rounds: 256,
+                holdout_top_k: 3,
+                elitism_count: None,
+                tournament_size: None,
+                crossover_rate_ppm: None,
+                mutation_rate_ppm: None,
+            },
+            max_seconds: None,
+            sample_seed: [29; 32],
+            cap: Amount(20_000_000),
+            target_rtp: Some(Amount(960_000)),
+            target_hit_ppm: None,
+            priority: PriorityWeights::prioritize_rtp(),
+            awards: Vec::new(),
+            counts: Vec::new(),
+            ties: Vec::new(),
+            award_order: Vec::new(),
+            stop_locks: Vec::new(),
+            count_locks: Vec::new(),
+            base_weights: None,
+            feature_weights: None,
+            strip_arrangements: Vec::new(),
+            rule_awards: vec![RuleAwardBounds {
+                rule_id: "a-pay".into(),
+                count: 3,
+                min: Amount(500_000),
+                max: Amount(3_000_000),
+                increment: Amount(500_000),
+            }],
+            rule_award_ties: Vec::new(),
+            rule_award_order: Vec::new(),
+            grid_refill_weights: Some(WeightGeneSpec {
+                baseline: vec![("a".into(), 2), ("star".into(), 6)],
+                bounds: vec![
+                    WeightBounds {
+                        symbol_id: "a".into(),
+                        min: 1,
+                        max: 10,
+                    },
+                    WeightBounds {
+                        symbol_id: "star".into(),
+                        min: 1,
+                        max: 20,
+                    },
+                ],
+            }),
+            grid_collect_weights: vec![GridCollectWeightsSpec {
+                action_id: "coin".into(),
+                baseline: vec![(Amount(3_000_000), 2), (Amount(5_000_000), 6)],
+                bounds: vec![
+                    GridCoinWeightBounds {
+                        amount: Amount(3_000_000),
+                        min: 1,
+                        max: 10,
+                    },
+                    GridCoinWeightBounds {
+                        amount: Amount(5_000_000),
+                        min: 1,
+                        max: 10,
+                    },
+                ],
+            }],
+            free_spins_rules: None,
+            mirror_feature_source: None,
+            constraints: Default::default(),
+        };
+
+        // Reject zero min weight on GridEffects refill (grid_effects requires >= 1).
+        let mut zero_min = settings.clone();
+        zero_min.grid_refill_weights.as_mut().unwrap().bounds[0].min = 0;
+        assert!(GeneSpace::new(&source, &zero_min).is_none());
+
+        let space = GeneSpace::new(&source, &settings).unwrap();
+        // Verify GCD-equivalent refill weights produce identical math_hash to baseline.
+        let g_base = space.baseline_genome();
+        let mut g_scaled = g_base.clone();
+        g_scaled.grid_refill_weights = vec![4, 12]; // same 1:3 ratio as [2, 6]
+        let (s_base, e_base) = space.snapshot_for(&g_base).unwrap();
+        let (s_scaled, e_scaled) = space.snapshot_for(&g_scaled).unwrap();
+        assert_eq!(s_base.math_hash(), s_scaled.math_hash());
+        assert_eq!(e_base.len(), 0);
+        assert_eq!(e_scaled.grid_refill_weights.len(), 2);
+
+        // Mutate rule award + refill weights + Collect coin weights simultaneously and verify math_hash parity!
+        let mut g_mut = g_base.clone();
+        g_mut.rule_awards = vec![Amount(2_500_000)];
+        g_mut.grid_refill_weights = vec![3, 7];
+        g_mut.grid_collect_weights = vec![vec![5, 3]];
+        let (patched, edits) = space.snapshot_for(&g_mut).unwrap();
+        assert_eq!(edits.rule_awards.len(), 1);
+        assert_eq!(edits.grid_refill_weights.len(), 2);
+        assert_eq!(edits.grid_collect_weights.len(), 2);
+
+        let mut studio_draft = draft.clone();
+        studio_draft["winRules"]["rules"][0]["awards"][0]["amount"] = json!("2500000");
+        studio_draft["gridEffects"]["refill"] = json!([["a", 3], ["star", 7]]);
+        studio_draft["gridEffects"]["actions"][1]["values"] =
+            json!([["3000000", 5], ["5000000", 3]]);
+        let studio = resolve_lines(&studio_draft.to_string()).unwrap();
+        assert_eq!(patched.math_hash(), studio.math_hash());
+        assert_eq!(patched.canonical_math(), studio.canonical_math());
+
+        // Checkpoint round-trip determinism across step boundaries.
+        let search = GeneticSearch::new(&source, &settings).unwrap();
+        let state_a = search.run_all();
+        let mut state_b = search.initial_checkpoint();
+        while search.step(&mut state_b) {
+            let bytes = serde_json::to_vec(&state_b).unwrap();
+            state_b = serde_json::from_slice(&bytes).unwrap();
+        }
+        assert_eq!(
+            serde_json::to_vec(&state_a).unwrap(),
+            serde_json::to_vec(&state_b).unwrap()
+        );
+    }
+}
+
+#[test]
+fn free_spins_rule_genes_evolve_with_math_hash_parity_and_overflow_rejection() {
+    for policy in [
+        None,
+        Some("capped-continuation"),
+        Some("natural-limit"),
+        Some("pool-exclusion"),
+    ] {
+        let mut authoring: Value = serde_json::from_str(ORCHARD_FREE_SPINS_JSON).unwrap();
+        if let Some(kind) = policy {
+            authoring["maximumReturnPolicy"] = json!({"version": 1, "kind": kind});
+        }
+        let source = resolve_lines(&authoring.to_string()).unwrap();
+        assert!(GeneSupport::for_snapshot(&source).free_spins_rules);
+
+        let mut settings = orchard_settings(
+            31,
+            GeneticConfig {
+                preset: GeneticPreset::Custom,
+                generations: 2,
+                population_size: 6,
+                training_rounds: 64,
+                holdout_rounds: 256,
+                holdout_top_k: 3,
+                elitism_count: None,
+                tournament_size: None,
+                crossover_rate_ppm: None,
+                mutation_rate_ppm: None,
+            },
+        );
+        settings.free_spins_rules = Some(FreeSpinsRuleBounds {
+            initial_spins: Some(U32Bounds { min: 4, max: 14 }),
+            retrigger_spins: Some(U32Bounds { min: 2, max: 10 }),
+            initial_multiplier: Some(U32Bounds { min: 1, max: 5 }),
+            multiplier_increment: Some(U32Bounds { min: 0, max: 3 }),
+        });
+
+        let space = GeneSpace::new(&source, &settings).unwrap();
+        let mut genome = space.baseline_genome();
+        let fs = genome.free_spins_rules.as_mut().unwrap();
+        fs.initial_spins = Some(10);
+        fs.retrigger_spins = Some(6);
+        fs.initial_multiplier = Some(4);
+        fs.multiplier_increment = Some(2);
+        let (patched, edits) = space.snapshot_for(&genome).unwrap();
+        let fs_edits = edits.free_spins_rules.expect("free spins rule edits");
+        assert_eq!(fs_edits.initial_spins, Some(10));
+        assert_eq!(fs_edits.retrigger_spins, Some(6));
+        assert_eq!(fs_edits.initial_multiplier, Some(4));
+        assert_eq!(fs_edits.multiplier_increment, Some(2));
+
+        let mut studio_draft = authoring.clone();
+        studio_draft["freeSpins"]["initialSpins"] = json!(10);
+        studio_draft["freeSpins"]["retriggerSpins"] = json!(6);
+        studio_draft["freeSpins"]["initialMultiplier"] = json!(4);
+        studio_draft["freeSpins"]["multiplierIncrement"] = json!(2);
+        let studio = resolve_lines(&studio_draft.to_string()).unwrap();
+        assert_eq!(patched.math_hash(), studio.math_hash());
+        assert_eq!(patched.canonical_math(), studio.canonical_math());
+
+        // Full GA + holdout run + checkpoint determinism.
+        let search = GeneticSearch::new(&source, &settings).unwrap();
+        let state_a = search.run_all();
+        let mut state_b = search.initial_checkpoint();
+        while search.step(&mut state_b) {
+            let bytes = serde_json::to_vec(&state_b).unwrap();
+            state_b = serde_json::from_slice(&bytes).unwrap();
+        }
+        assert_eq!(
+            serde_json::to_vec(&state_a).unwrap(),
+            serde_json::to_vec(&state_b).unwrap()
+        );
+        let report = search.report(&state_a, None, false);
+        assert!(report.holdout_verified);
+        assert!(!report.ranked.is_empty());
+        for candidate in &report.ranked {
+            let (rebuilt, _) = search.snapshot_for(&candidate.genome).unwrap();
+            assert_eq!(rebuilt.math_hash(), candidate.snapshot_hash);
+        }
+    }
+
+    // Overflow validation: huge rule award × huge initialMultiplier exceeds WinRules::normalize_with_multiplier
+    // and is safely rejected by snapshot_for(&genome) as Rejection::InvalidSnapshot.
+    let mut big_fs: Value =
+        serde_json::from_str(include_str!("fixtures/free-spins-v5.json")).unwrap();
+    big_fs["winRules"]["rules"][0]["awards"][0]["amount"] = json!("1000000000000000"); // 10^15 units
+    let big_source = resolve_lines(&big_fs.to_string()).unwrap();
+    let big_settings = GeneticSettings {
+        config: GeneticConfig::quick(),
+        max_seconds: None,
+        sample_seed: [7; 32],
+        cap: Amount(u64::MAX),
+        target_rtp: Some(Amount(960_000)),
+        target_hit_ppm: None,
+        priority: PriorityWeights::prioritize_rtp(),
+        awards: Vec::new(),
+        counts: Vec::new(),
+        ties: Vec::new(),
+        award_order: Vec::new(),
+        stop_locks: Vec::new(),
+        count_locks: Vec::new(),
+        base_weights: None,
+        feature_weights: None,
+        strip_arrangements: Vec::new(),
+        rule_awards: Vec::new(),
+        rule_award_ties: Vec::new(),
+        rule_award_order: Vec::new(),
+        grid_refill_weights: None,
+        grid_collect_weights: Vec::new(),
+        free_spins_rules: Some(FreeSpinsRuleBounds {
+            initial_spins: None,
+            retrigger_spins: None,
+            initial_multiplier: Some(U32Bounds {
+                min: 1,
+                max: 1_000_000,
+            }),
+            multiplier_increment: None,
+        }),
+        mirror_feature_source: None,
+        constraints: Default::default(),
+    };
+    let big_space = GeneSpace::new(&big_source, &big_settings).unwrap();
+    let mut overflow_genome = big_space.baseline_genome();
+    overflow_genome
+        .free_spins_rules
+        .as_mut()
+        .unwrap()
+        .initial_multiplier = Some(1_000_000);
+    assert_eq!(
+        big_space.snapshot_for(&overflow_genome).unwrap_err(),
+        Rejection::InvalidSnapshot
+    );
+}
+
+#[test]
+fn locked_top_award_repair_non_ascending_line_baseline_and_malformed_counts_safety() {
+    // M1: 8-award scatter ladder with locked top award (count 10 locked at 4.0x) and tie
+    // on counts 5 & 6 -> repaired random/crossover/mutated genomes have 0 AwardOrder rejections.
+    let ladder_draft = json!({
+        "version": 1,
+        "evaluatorVersion": 4,
+        "streamVersion": 1,
+        "id": "locked-top-ladder",
+        "modeId": "base",
+        "winRules": {
+            "between": "sum",
+            "stack": "highest",
+            "wilds": [],
+            "multipliers": [],
+            "rules": [{
+                "id": "scatter-ladder",
+                "kind": "scatter",
+                "direction": "left-to-right",
+                "minimum": 3,
+                "priority": 0,
+                "exclusive": false,
+                "overlap": true,
+                "within": "highest",
+                "symbols": ["A"],
+                "awards": [
+                    {"count": 3, "amount": "500000"},
+                    {"count": 4, "amount": "1000000"},
+                    {"count": 5, "amount": "1500000"},
+                    {"count": 6, "amount": "1500000"},
+                    {"count": 7, "amount": "2000000"},
+                    {"count": 8, "amount": "2500000"},
+                    {"count": 9, "amount": "3000000"},
+                    {"count": 10, "amount": "4000000"}
+                ]
+            }]
+        },
+        "modes": [{
+            "id": "base",
+            "symbols": ["A", "B"],
+            "strips": [["A", "B"], ["A", "B"], ["A", "B"], ["A", "B"], ["A", "B"]],
+            "lines": [{"id": "middle", "rows": [1, 1, 1, 1, 1]}],
+            // M3: deliberately non-ascending line paytable baseline (5x then 2x)
+            "awards": [
+                {"symbolId": "A", "count": 3, "amount": ["5"], "quantize": "exact"},
+                {"symbolId": "A", "count": 4, "amount": ["2"], "quantize": "exact"}
+            ]
+        }]
+    });
+    let ladder_source = resolve_lines(&ladder_draft.to_string()).unwrap();
+
+    // Adjustable counts 3..=9 with upper bound 20x (way above locked count 10 = 4.0x!)
+    let rule_awards: Vec<RuleAwardBounds> = (3..=9)
+        .map(|count| RuleAwardBounds {
+            rule_id: "scatter-ladder".into(),
+            count,
+            min: Amount(100_000),
+            max: Amount(20_000_000),
+            increment: Amount(100_000),
+        })
+        .collect();
+    let settings = GeneticSettings {
+        config: GeneticConfig::quick(),
+        max_seconds: None,
+        sample_seed: [41; 32],
+        cap: Amount(50_000_000),
+        target_rtp: Some(Amount(960_000)),
+        target_hit_ppm: None,
+        priority: PriorityWeights::prioritize_rtp(),
+        awards: Vec::new(),
+        counts: vec![
+            CountBounds {
+                reel: 0,
+                symbol_id: "A".into(),
+                min: 0,
+                max: 2,
+            },
+            CountBounds {
+                reel: 0,
+                symbol_id: "B".into(),
+                min: 0,
+                max: 2,
+            },
+        ],
+        ties: Vec::new(),
+        award_order: Vec::new(),
+        stop_locks: Vec::new(),
+        count_locks: Vec::new(),
+        base_weights: None,
+        feature_weights: None,
+        strip_arrangements: Vec::new(),
+        rule_awards,
+        rule_award_ties: vec![vec![
+            RuleAwardKey {
+                rule_id: "scatter-ladder".into(),
+                count: 5,
+            },
+            RuleAwardKey {
+                rule_id: "scatter-ladder".into(),
+                count: 6,
+            },
+        ]],
+        rule_award_order: Vec::new(),
+        grid_refill_weights: None,
+        grid_collect_weights: Vec::new(),
+        free_spins_rules: None,
+        mirror_feature_source: None,
+        constraints: Default::default(),
+    };
+
+    // L1: Explicit rule_award_order violated by baseline is rejected in GeneSpace::new.
+    let mut bad_order = settings.clone();
+    bad_order.rule_award_order = vec![[
+        RuleAwardKey {
+            rule_id: "scatter-ladder".into(),
+            count: 7,
+        },
+        RuleAwardKey {
+            rule_id: "scatter-ladder".into(),
+            count: 3,
+        },
+    ]];
+    assert!(GeneSpace::new(&ladder_source, &bad_order).is_none());
+
+    let space = GeneSpace::new(&ladder_source, &settings).unwrap();
+    // M3: Baseline succeeds despite non-ascending line paytable.
+    assert!(space.snapshot_for(&space.baseline_genome()).is_ok());
+
+    // M1: 200 random + 200 crossover + 200 mutated genomes must ALL pass snapshot_for!
+    let mut rng = emotiona_contract::optimization::DeterministicRng::new([77; 32]);
+    let mut prev = space.baseline_genome();
+    for _ in 0..200 {
+        let r = space.random_genome(&mut rng);
+        assert!(
+            space.snapshot_for(&r).is_ok(),
+            "random genome failed repair"
+        );
+        let c = space.crossover(&prev, &r, &mut rng);
+        assert!(
+            space.snapshot_for(&c).is_ok(),
+            "crossover genome failed repair"
+        );
+        let m = space.mutate(&c, &mut rng, 1.0, 500_000, true);
+        assert!(
+            space.snapshot_for(&m).is_ok(),
+            "mutated genome failed repair"
+        );
+        prev = r;
+    }
+
+    // L2: Malformed reel_counts summing past u32::MAX rejects cleanly without debug panic.
+    let mut overflow_counts = space.baseline_genome();
+    overflow_counts.reel_counts[0] = vec![u32::MAX, 2];
+    assert_eq!(
+        space.snapshot_for(&overflow_counts).unwrap_err(),
+        Rejection::ReelCountBounds
+    );
 }

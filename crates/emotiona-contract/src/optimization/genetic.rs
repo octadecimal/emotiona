@@ -24,9 +24,10 @@ use super::{
     AwardBounds, AwardKey, Constraints, CountBounds, CountLock, MAX_EXACT_STOPS, MAX_PATH_CHECKS,
     Method, Metrics, PPM, Rejection, StopLock, StopReason,
     genome::{
-        CompactGenome, GeneSpace, GeneSupport, GeneticEdits, MAX_V2_ARRANGEMENTS,
-        MAX_V2_AWARD_ORDER, MAX_V2_AWARDS, MAX_V2_COUNTS, MAX_V2_TIES, MAX_V2_WEIGHTS,
-        StripArrangementBounds, WeightGeneSpec,
+        CompactGenome, FreeSpinsRuleBounds, GeneSpace, GeneSupport, GeneticEdits,
+        GridCollectWeightsSpec, MAX_V2_ARRANGEMENTS, MAX_V2_AWARD_ORDER, MAX_V2_AWARDS,
+        MAX_V2_COLLECT_ACTIONS, MAX_V2_COUNTS, MAX_V2_RULE_AWARDS, MAX_V2_TIES, MAX_V2_WEIGHTS,
+        RuleAwardBounds, RuleAwardKey, StripArrangementBounds, WeightGeneSpec,
     },
 };
 
@@ -520,6 +521,18 @@ pub struct GeneticSettings {
     pub feature_weights: Option<WeightGeneSpec>,
     #[serde(default)]
     pub strip_arrangements: Vec<StripArrangementBounds>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rule_awards: Vec<RuleAwardBounds>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rule_award_ties: Vec<Vec<RuleAwardKey>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rule_award_order: Vec<[RuleAwardKey; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grid_refill_weights: Option<WeightGeneSpec>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub grid_collect_weights: Vec<GridCollectWeightsSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub free_spins_rules: Option<FreeSpinsRuleBounds>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mirror_feature_source: Option<bool>,
     #[serde(default)]
@@ -564,6 +577,19 @@ impl GeneticSettings {
                 .as_ref()
                 .is_none_or(|w| w.bounds.len() <= MAX_V2_WEIGHTS)
             && self.strip_arrangements.len() <= MAX_V2_ARRANGEMENTS
+            && self.rule_awards.len() <= MAX_V2_RULE_AWARDS
+            && self.rule_award_ties.len() <= MAX_V2_TIES
+            && self.rule_award_ties.iter().map(Vec::len).sum::<usize>() <= MAX_V2_RULE_AWARDS * 2
+            && self.rule_award_order.len() <= MAX_V2_AWARD_ORDER
+            && self
+                .grid_refill_weights
+                .as_ref()
+                .is_none_or(|w| w.bounds.len() <= MAX_V2_WEIGHTS)
+            && self.grid_collect_weights.len() <= MAX_V2_COLLECT_ACTIONS
+            && self
+                .grid_collect_weights
+                .iter()
+                .all(|c| c.bounds.len() <= 8 && c.baseline.len() <= 8)
             && c.min_rtp.unwrap_or(Amount(0)) <= c.max_rtp.unwrap_or(max_allowed)
             && c.max_rtp.is_none_or(|rtp| rtp <= max_allowed)
             && c.min_hit_ppm.unwrap_or(0) <= c.max_hit_ppm.unwrap_or(PPM)
@@ -856,6 +882,12 @@ impl<'a> GeneticSearch<'a> {
 
     pub fn space(&self) -> &GeneSpace<'a> {
         &self.space
+    }
+
+    /// Maximum archive entries retained in checkpoints (128 for normal genomes,
+    /// scaled down to at least 32 for very high-dimensional genomes to bound storage).
+    pub fn archive_limit(&self) -> usize {
+        (8_192 / self.space.eligible_edits().max(1)).clamp(32, ARCHIVE_LIMIT)
     }
 
     pub fn method(&self) -> Method {
@@ -1164,7 +1196,8 @@ impl<'a> GeneticSearch<'a> {
         }
 
         // Prune archive deterministically while always retaining baseline if present.
-        if state.archive.len() > ARCHIVE_LIMIT {
+        let archive_limit = self.archive_limit();
+        if state.archive.len() > archive_limit {
             let mut entries: Vec<(String, ExactLoss)> = state
                 .archive
                 .iter()
@@ -1173,7 +1206,7 @@ impl<'a> GeneticSearch<'a> {
             entries.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
             let mut keep: BTreeSet<String> = entries
                 .into_iter()
-                .take(ARCHIVE_LIMIT)
+                .take(archive_limit)
                 .map(|(h, _)| h)
                 .collect();
             keep.insert(state.baseline_hash.clone());

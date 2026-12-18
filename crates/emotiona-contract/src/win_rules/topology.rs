@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 pub const EVALUATOR_VERSION: u32 = 6;
 const MAX_PATTERNS: usize = 32;
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Layout {
     heights: [usize; 5],

@@ -68,7 +68,7 @@ fn objects<'de, D: Deserializer<'de>, T: Deserialize<'de>>(input: D) -> Result<V
         .map(|items| items.into_iter().map(|Object(item)| item).collect())
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WinRules {
     between: Between,
@@ -87,7 +87,7 @@ pub struct WinRules {
     layout: Option<Layout>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Wild {
     symbol_id: String,
@@ -95,7 +95,7 @@ struct Wild {
     own_pay: bool,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Multiplier {
     symbol_id: String,
@@ -103,7 +103,7 @@ struct Multiplier {
     scope: Scope,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Rule {
     id: String,
@@ -131,7 +131,7 @@ struct Rule {
     patterns: Option<Vec<Vec<Position>>>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct GridAward {
     count: usize,
@@ -141,6 +141,46 @@ struct GridAward {
 impl WinRules {
     pub fn layout(&self) -> Option<&Layout> {
         self.layout.as_ref()
+    }
+
+    pub(crate) fn has_non_line_awards(&self) -> bool {
+        self.rules
+            .iter()
+            .any(|rule| rule.kind != Kind::Line && !rule.awards.is_empty())
+    }
+
+    /// Returns all non-line rule awards sorted by `(rule_id, count)`.
+    pub(crate) fn non_line_awards(&self) -> Vec<(String, usize, Amount)> {
+        let mut out = Vec::new();
+        for rule in &self.rules {
+            if rule.kind != Kind::Line {
+                for award in &rule.awards {
+                    out.push((rule.id.clone(), award.count, award.amount));
+                }
+            }
+        }
+        out.sort_unstable_by(|a, b| (a.0.as_str(), a.1).cmp(&(b.0.as_str(), b.1)));
+        out
+    }
+
+    /// Clones these rules, updates matching non-line `rule.awards`, and re-normalizes.
+    pub(crate) fn with_patched_awards(
+        &self,
+        definition: &Definition,
+        updates: &BTreeMap<(String, usize), Amount>,
+    ) -> Result<Self, &'static str> {
+        let mut next = self.clone();
+        for rule in &mut next.rules {
+            if rule.kind != Kind::Line {
+                for award in &mut rule.awards {
+                    if let Some(&amount) = updates.get(&(rule.id.clone(), award.count)) {
+                        award.amount = amount;
+                    }
+                }
+            }
+        }
+        next.normalize(definition)?;
+        Ok(next)
     }
 
     pub(crate) fn version(&self) -> u32 {

@@ -98,9 +98,24 @@ deterministic multi-gene Genetic Algorithm with independent holdout verification
 
 - **Composable gene layers:** Supports `awards` (line paytable), `counts`
   (cyclic base reel counts), `baseWeights` (independent base cell weights),
-  `featureWeights` (Free Spins independent cell weights), and `stripArrangements`
+  `featureWeights` (Free Spins independent cell weights), `stripArrangements`
   (cyclic strip arrangement/length mutations, mutually exclusive with `counts` on
-  the same reel). The Gene × Evaluator support matrix is enforced deterministically.
+  the same reel), `ruleAwards` (non-line Win Rules / Ways / Clusters / Topology
+  `rule.awards`, with optional `ruleAwardTies` and `ruleAwardOrder`),
+  `gridRefillWeights` (Grid Effects `refill` weights in `1..=10,000`),
+  `gridCollectWeights` (opt-in Grid Effects `Collect` coin weights in
+  `1..=10,000`), and `freeSpinsRules` (opt-in integer bounds for `initialSpins`
+  `1..=4,096`, `retriggerSpins` `1..=4,096`, `initialMultiplier` `>= 1`, and
+  `multiplierIncrement` `>= 0`, validated against `free_spins::Config::validate`
+  and `WinRules::normalize_with_multiplier`). `report.support` reports active
+  availability flags including `ruleAwards`, `gridRefillWeights`,
+  `gridCollectWeights`, and `freeSpinsRules` (omitted when false).
+- **Storage limits & reservation:** `prepare_v2` bounds the combined input,
+  checkpoint, and terminal report reservation to `7 MiB` (ephemeral) or `12 MiB`
+  (durable), rejecting oversized job submissions up front with `storage_bytes`
+  (and scaling archive capacity down from `128` to a minimum of `32` for very
+  high-dimensional genomes). Any runtime checkpoint/result exceeding the
+  reservation fails with `storage_limit`.
 - **Maximum Return policies and unclassified attempts:** `lines-optimizer-v2`
   supports all four `MaximumReturnPolicy` modes while preserving full backward
   compatibility for `lines-optimizer-v1` (which remains Hard-Stop only):
