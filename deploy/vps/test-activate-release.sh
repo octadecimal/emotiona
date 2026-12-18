@@ -1974,13 +1974,29 @@ case_ordering_guard_refuses_older_and_preserves_on_failure() {
   check "active-order unchanged after refusal" eq "$(active_order_file)" "20 $(sha_for 2)"
   check_untouched "$(sha_for 2)"
 
-  # Different commit at the same order is also refused with exit 66.
+  # Different commit at the same order is refused with exit 67.
   capture_state
   run_activate "$(id_for 3)" "$CASE/r3.tgz" order=20
-  check "different commit at same order exits 66 (got $RC: $ERR)" eq "$RC" 66
+  check "different commit at same order exits 67 (got $RC: $ERR)" eq "$RC" 67
   check "same-order conflict explains why" grep -q "conflicts with active release $(sha_for 2) at the same order (20)" <<<"$ERR"
   check "active-order unchanged after conflict" eq "$(active_order_file)" "20 $(sha_for 2)"
   check_untouched "$(sha_for 2)"
+
+  # Rechecking the current release initializes active-order when missing, and
+  # fails cleanly (clearing readiness) if publishing active-order fails.
+  rm -f "$EMOTIONA_ROOT/active-order"
+  run_activate "$(id_for 2)" "$CASE/r2.tgz" order=20
+  check "recheck initializes missing active-order (got $RC: $ERR)" eq "$RC" 0
+  check "active-order written by recheck" eq "$(active_order_file)" "20 $(sha_for 2)"
+
+  export STUB_FAIL_ORDER_PUBLISH=true
+  run_activate "$(id_for 2)" "$CASE/r2.tgz" order=20
+  unset STUB_FAIL_ORDER_PUBLISH
+  check "recheck active-order publish failure exits 1 (got $RC: $ERR)" eq "$RC" 1
+  check "recheck active-order publish failure clears readiness" test ! -e "$EMOTIONA_ROOT/ready-release"
+  run_activate "$(id_for 2)" "$CASE/r2.tgz" order=20
+  check "subsequent recheck restores readiness (got $RC: $ERR)" eq "$RC" 0
+  check "readiness restored" eq "$(ready_marker)" "$(id_for 2)"
 
   # Failed pre-flight never advances active-order.
   capture_state
@@ -2009,6 +2025,33 @@ case_ordering_guard_refuses_older_and_preserves_on_failure() {
   check "no temp active-order files left" test -z "$(find "$EMOTIONA_ROOT" -maxdepth 1 -name '.active-order.*' -print)"
 }
 
+# The core failure mode behind Slice 10: SSH drops (closed stdout / SIGHUP)
+# during a good activation before CI reads the result line. The server still
+# finishes activating and records active-order, so an older queued run is
+# refused with exit 66.
+case_ordering_guard_after_closed_output_on_good_activation() {
+  setup orderdrop
+  build_release "$CASE/r1.tgz" 1 ok
+  build_release "$CASE/r2.tgz" 2 ok
+
+  run_activate "$(id_for 1)" "$CASE/r1.tgz" order=10
+  check "release 1 activates (got $RC: $ERR)" eq "$RC" 0
+
+  # Stdout and stderr go to a pipe whose reader exits immediately (simulating SSH drop).
+  bash "$ACTIVATE" "$(id_for 2)" order=20 <"$CASE/r2.tgz" 2>&1 | true
+  RC=${PIPESTATUS[0]}
+  check "good activation succeeds despite closed output (got $RC)" eq "$RC" 0
+  check "current switched to release 2" eq "$(current_target)" "releases/$(id_for 2)"
+  check "active-order recorded release 2" eq "$(active_order_file)" "20 $(sha_for 2)"
+  check "readiness recorded release 2" eq "$(ready_marker)" "$(id_for 2)"
+
+  # An older queued run now connects and is refused with exit 66.
+  capture_state
+  run_activate "$(id_for 1)" "$CASE/r1.tgz" order=10
+  check "older queued run refused with 66 after dropped activation (got $RC: $ERR)" eq "$RC" 66
+  check_untouched "$(sha_for 2)"
+}
+
 case_ordering_guard_force_override() {
   setup orderforce
   build_release "$CASE/r1.tgz" 1 ok
@@ -2016,6 +2059,11 @@ case_ordering_guard_force_override() {
   build_release "$CASE/r3.tgz" 3 ok
   build_release "$CASE/r4.tgz" 4 ok
   build_release "$CASE/r5.tgz" 5 ok
+
+  # Plain force works even with no active-order file yet (leaves it absent).
+  run_activate "$(id_for 1)" "$CASE/r1.tgz" force
+  check "plain force on fresh server exits 0 (got $RC: $ERR)" eq "$RC" 0
+  check "plain force on fresh server creates no active-order" test ! -e "$EMOTIONA_ROOT/active-order"
 
   run_activate "$(id_for 2)" "$CASE/r2.tgz" order=20
   check "release 2 activates at order 20 (got $RC: $ERR)" eq "$RC" 0
@@ -2032,6 +2080,14 @@ case_ordering_guard_force_override() {
   capture_state
   run_activate "$(id_for 3)" "$CASE/r3.tgz" order=15
   check "stale run after plain force still exits 66 (got $RC: $ERR)" eq "$RC" 66
+  check_untouched "$(sha_for 1)"
+
+  # A retry of the rolled-back bad commit (order 20, same SHA as floor, but
+  # current is release 1) is ALSO refused with exit 66.
+  capture_state
+  run_activate "$(id_for 2)" "$CASE/r2.tgz" order=20
+  check "retry of manually rolled-back commit exits 66 (got $RC: $ERR)" eq "$RC" 66
+  check "message mentions current release mismatch" grep -q "matches recorded floor $(sha_for 2), but current release is $(sha_for 1)" <<<"$ERR"
   check_untouched "$(sha_for 1)"
 
   # A newer forward commit (order 21) deploys past the floor.
@@ -2074,13 +2130,19 @@ case_ordering_guard_corrupt_state_fails_closed() {
     check_untouched "$(sha_for 1)"
   done
 
-  # order=<n> force repairs a corrupt active-order file.
+  # Plain force succeeds on a corrupt active-order with a warning, leaving it corrupt until order=<n> force.
   printf 'garbage\n' >"$EMOTIONA_ROOT/active-order"
+  run_activate "$(id_for 2)" "$CASE/r2.tgz" force
+  check "plain force on corrupt active-order exits 0 (got $RC: $ERR)" eq "$RC" 0
+  check "plain force warns about repair" grep -q "pass order=<n> force to repair it" <<<"$ERR"
+  check "corrupt file still present after plain force" eq "$(active_order_file)" "garbage"
+
+  # order=<n> force repairs a corrupt active-order file.
   run_activate "$(id_for 2)" "$CASE/r2.tgz" order=20 force
   check "order+force repairs corrupt active-order (got $RC: $ERR)" eq "$RC" 0
   check "repaired active-order holds 20" eq "$(active_order_file)" "20 $(sha_for 2)"
 
-  # Symlink or directory at active-order is always refused, even with force.
+  # Symlink at active-order is always refused, even with force.
   printf 'victim\n' >"$CASE/victim"
   rm -f "$EMOTIONA_ROOT/active-order"
   ln -s "$CASE/victim" "$EMOTIONA_ROOT/active-order"
@@ -2088,6 +2150,15 @@ case_ordering_guard_corrupt_state_fails_closed() {
   run_activate "$(id_for 1)" "$CASE/r1.tgz" order=30 force
   check "symlink active-order refused even with force (got $RC: $ERR)" eq "$RC" 1
   check "symlink target untouched" eq "$(cat "$CASE/victim")" "victim"
+  check_untouched "$(sha_for 2)"
+
+  # Directory at active-order is always refused, even with force.
+  rm -f "$EMOTIONA_ROOT/active-order"
+  mkdir "$EMOTIONA_ROOT/active-order"
+  capture_state
+  run_activate "$(id_for 1)" "$CASE/r1.tgz" order=30 force
+  check "directory active-order refused even with force (got $RC: $ERR)" eq "$RC" 1
+  check "directory still exists" test -d "$EMOTIONA_ROOT/active-order"
   check_untouched "$(sha_for 2)"
 }
 
@@ -2140,6 +2211,7 @@ CASES=(
   case_preflight_side_port_check_fails_closed
   case_preflight_journal_is_per_run
   case_ordering_guard_refuses_older_and_preserves_on_failure
+  case_ordering_guard_after_closed_output_on_good_activation
   case_ordering_guard_force_override
   case_ordering_guard_corrupt_state_fails_closed
 )

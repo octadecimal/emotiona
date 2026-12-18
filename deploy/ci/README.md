@@ -139,17 +139,19 @@ cancelling each other. [`deploy.sh`](deploy.sh) does the work. The steps are:
 3. **Activate the release** (`deploy.sh activate`) checks that the archive's
    `release.txt` is the commit, hashes the archive's `web/sign-in.html`, and
    computes the monotonic ordering key from the full Git checkout
-   (`git rev-list --count --first-parent "$GITHUB_SHA"`, refusing shallow clones).
+   (`git rev-list --count "$GITHUB_SHA"`, refusing shallow clones).
    It writes the key to a private temporary directory that is deleted on exit,
    applies the ordering rules again, and streams the archive to
    `activate <sha>-<artifact id> order=<n>` with strict host key checking and a
    300-second limit.
-4. If the server refuses the release as older than the active one (exit 66),
-   `deploy.sh` skips cleanly with exit 0 and writes no `activated=true`, without
-   failing on a setup-manifest difference. It fails on any other non-zero
-   activation status, naming it: 1 failed its pre-flight check, or failed and
-   rolled back, or had no previous release, 2 rollback failed, 64 usage, 65
-   archive rejected, 75 lock held, 126 refused, 255 SSH failure. On 0 it requires
+4. If the server refuses the release as older than the active one (or as a retry
+   of a manually rolled-back commit, exit 66), `deploy.sh` emits a `::warning::`
+   and skips cleanly with exit 0 and no `activated=true`, without failing on a
+   setup-manifest difference. It fails on any other non-zero activation status,
+   naming it: 1 failed its pre-flight check, had a corrupt/invalid
+   `active-order`, or failed and rolled back, or had no previous release, 2
+   rollback failed, 64 usage, 65 archive rejected, 67 same-order commit
+   conflict, 75 lock held, 126 refused, 255 SSH failure. On 0 it requires
    the last line to be
    `activated <sha>-<artifact id> release=<sha> index-sha256=<hex>`, with the
    hash of the archive's `web/sign-in.html`. It writes `activated=true` to the
@@ -258,11 +260,13 @@ mismatch. A compare failure here is an API failure.
 activated a release but before the result line arrives (so no GitHub marker is
 written) and `$PUBLIC_URL/api/health` is also unreadable, the server records
 `<order> <sha>` in `/opt/emotiona/active-order` after verification and refuses
-older releases (or a different commit at the same order) with exit 66. `deploy.sh`
-treats exit 66 as a clean skip (exit 0, no `activated=true`), so an older queued
-run cannot replace a newer live release and `rerun-main.yml` does not retry it.
-Operators keep an explicit `force` override on the forced command for manual
-rollbacks (see `deploy/vps/README.md`, "Rolling back by hand").
+older releases (or retries of a manually rolled-back commit) with exit 66 and
+different commits at the same order with exit 67. `deploy.sh` emits a
+`::warning::` and treats exit 66 as a clean skip (exit 0, no `activated=true`),
+so an older queued run cannot replace a newer live release and `rerun-main.yml`
+does not retry it; exit 67 fails the job loudly. Operators keep an explicit
+`force` override on the forced command for manual rollbacks (see
+`deploy/vps/README.md`, "Rolling back by hand").
 
 **Unexpected values.** Run, job and step values are checked against allowlists,
 and the whole value must match one entry (`queued in_progress` is rejected).
@@ -306,7 +310,11 @@ match exactly, and no further line may start with `helper `. The comparison
 happens after activation: a mismatch fails the job with exit 3 and the new
 release stays active. The fix is to re-run `deploy/vps/install.sh` from the PR
 head just before merging a PR that changes `deploy/vps/`, then re-run the
-deploy job. If activation also failed, the setup error is printed as an extra
+deploy job. If a change alters the forced-command protocol (such as requiring
+`order=<n>`), let the deploy queue drain, install from the PR head, and merge
+straight away; a protocol mismatch fails before activation with exit 126 rather
+than exit 3, so the release does not activate until the server setup is updated
+and the deploy job is re-run. If activation also failed, the setup error is printed as an extra
 line and the job exits with the activation status.
 
 ### When the public check fails
@@ -369,15 +377,15 @@ artifact and activation id, which the server accepts as "already current".
 bash deploy/ci/test-deploy.sh
 ```
 
-The tests run `deploy.sh` against stub `gh`, `ssh` and `curl` programs and need
-only bash, coreutils, gzip and GNU tar. There is no `jq`: the `gh` stub prints
+The tests run `deploy.sh` against stub `gh`, `ssh`, `curl`, and `git` programs (plus a real temporary Git repository for the reachable commit count and shallow-clone check) and need
+only bash, coreutils, gzip, git and GNU tar. There is no `jq`: the `gh` stub prints
 what each `--jq` filter would print, so the filters themselves are not run by
 the tests. They cover rule A (a stream of merges that all deploy, pending deploy
 jobs of each status, newer, older and diverged runs, documentation-only
 commits and the fail-closed cases, and that the pattern list matches `ci.yml`), rule B (newer, older, equal,
 diverged, unknown and absent markers, skipped marker steps, a rerun that wins by
 time, the early stop by `updated_at`, markers on job page 11, an incomplete run
-history, job and step state combinations), the health cross-check, every GitHub API
+history, job and step state combinations), the health cross-check, server-side ordering guard handling (reachable commit count, shallow-clone rejection, exit 66 warning-skip without setup exit 3, exit 67 same-order conflict failure, and `fetch-depth: 0` in `ci.yml`), every GitHub API
 failure and malformed value (exit 5, never a skip), `activated=true` whenever the verified result line was printed, whatever the ssh status, and never without it, the setup check (missing, wrong, malformed, repeated and
 conflicting helper lines), the `public` subcommand (late propagation, mismatches,
 failing requests, the deadline in milliseconds), input validation including

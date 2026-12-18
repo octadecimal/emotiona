@@ -32,7 +32,7 @@ The pipeline adapts Folkstead's `production` and `deploy` jobs. Folkstead builds
 4. Once CI passes on `main`, a merge deploys automatically, as in Folkstead. Confirmed 2026-12-14.
 5. Clients of the v1 API treat `503 service_busy` as retryable and resend after `Retry-After`. This also binds the Emotiona Studio plan's live client. From slice 1 (#25).
 6. The release archive layout and the `release` job's outputs are a contract. The archive is `emotiona-release.tar.gz` with `bin/emotiona-api`, `web/` and `release.txt`, entries owned 0:0 with modes 0750 and 0640 and no links, and the job outputs `artifact-name` and `artifact-id`. From slice 2 (#31).
-7. The deploy forced command is CI's only way onto the server. It accepts only `activate <40 lowercase hex>-<digits>`, and checks after a deploy read its result line, `activated <id> release=<sha> index-sha256=<hex>`, instead of adding SSH commands. New service variables go in the env file that `deploy/vps/install.sh` writes. From slice 3 (#36).
+7. The deploy forced command is CI's only way onto the server. It accepts only `activate <40 lowercase hex>-<digits>` with a monotonic `order=<n>` key or an explicit `force` override (updated from bare `activate <id>` in slice 10, #316), and checks after a deploy read its result line, `activated <id> release=<sha> index-sha256=<hex>`, instead of adding SSH commands. New service variables go in the env file that `deploy/vps/install.sh` writes. From slice 3 (#36) and slice 10 (#316).
 8. Production deploy credentials live only in the GitHub `production` environment, which accepts `main` alone, and pull request jobs never reference them. From slice 4 (#41).
 9. Signed-out visitors get only the sign-in page and its own files ("Hide the code too", the owner's decision of 2026-12-14). Every `/api` path except health and login needs a session, and a proxy in front of the service must forward the original `Host`. From slice 5 (#38).
 10. Re-run `deploy/vps/install.sh` from the pull request head just before merging any pull request that changes `deploy/vps/`. Until the server's manifest matches, deploys fail with exit 3. From slice 8 (#70).
@@ -194,13 +194,20 @@ Rules:
 
 ### Slice 10: Guard release ordering on the server
 
-- **Status:** in progress
+- **Status:** merged in #316
 - **Depends on:** Slice 8
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-18.
+`deploy-command` and `activate-release` enforce monotonic release ordering on the VPS using `/opt/emotiona/active-order` (`<order> <sha>`), closing #70's SSH-drop gap when no GitHub marker is written and health is unreadable. `deploy.sh` computes the reachable commit count (`git rev-list --count "$GITHUB_SHA"`) from a full checkout (`fetch-depth: 0` in `.github/workflows/ci.yml`), passes `order=<n>`, and treats server refusal of older or rolled-back releases as a clean skip with a warning. Operators keep explicit `force` and `order=<n> force` overrides for manual rollbacks and floor repairs. The [deploy README](../../deploy/vps/README.md#activation) and [CI deploy README](../../deploy/ci/README.md#ordering-rules) document the protocol and exit codes.
 
-The deploy job orders releases from GitHub's record of `Record the activation` steps, with the live health check as a cross-check. If the SSH connection drops after the server activates a release but before CI reads the result line, no marker is written. An older queued run could then replace that newer release when health is also unreadable. #70's review left this as a known limit, with "server-side ordering guard" as the follow-up. This slice has the forced command refuse to activate a release older than the active one, using an ordering key carried in the activation request. Operators keep an explicit override.
+Rules:
+
+- The forced command accepts only `activate <sha>-<artifact id> order=<n>`, `activate <sha>-<artifact id> force`, or `activate <sha>-<artifact id> order=<n> force` (`<n>` is a 1–18 digit positive integer without leading zeros). Anything else exits 126.
+- `activate-release` checks `/opt/emotiona/active-order` under the lock before reading stdin or running pre-flight. Without `force`, it exits 66 when `order < active_order` or when `order == active_order` for the recorded SHA while `current` points to a different commit (blocking stale retries after a manual rollback), and exits 67 when `order == active_order` for a different commit SHA.
+- `/opt/emotiona/active-order` is written, fsynced, and renamed atomically only after post-switch verification and readiness succeed, so pre-flight failures and rollbacks never advance it. A corrupt file fails closed with exit 1 until repaired with `order=<n> force`; a symlink or non-regular path is refused even with `force`.
+- Plain `force` preserves the existing `active-order` floor (blocking stale queued CI runs and retries of a rolled-back commit while letting the next `main` merge deploy past it). Use `order=<n> force` to explicitly set, advance, or repair the floor.
+- `deploy.sh` refuses shallow checkouts (`fetch-depth: 0` is required in the `deploy` job), emits a `::warning::` and skips with exit 0 (no `activated=true`, no helper exit 3) on server exit 66, and fails on exit 67.
+- Protocol changes to the forced command require draining the deploy queue, running `deploy/vps/install.sh` from the PR head, and merging immediately.
 
 ### Slice 11: Drill restores without touching live data
 

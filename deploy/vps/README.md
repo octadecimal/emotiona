@@ -55,9 +55,12 @@ It is printed before the arguments are checked and before the lock, so CI can te
 
 1. It takes a lock, so only one activation runs at a time.
    It checks the server-side ordering guard in `/opt/emotiona/active-order` (`<order> <sha>`).
-   Unless `force` was passed, it refuses with exit 66 when `order` is less than the recorded active order, or equals it for a different commit SHA, leaving the running service, `current`, `ready-release`, and `active-order` untouched.
-   Same commit at the same order is allowed (for CI deploy reruns).
-   A corrupt `active-order` file fails closed with exit 1 unless `force` is passed; a symlink or non-regular file there is always refused.
+   Unless `force` was passed, it refuses with exit 66 when `order` is less than the recorded active order, or when `order` equals the recorded active order for the same commit but `current` no longer points to that commit (for example after a manual rollback).
+   It refuses with exit 67 when `order` equals the recorded active order for a different commit SHA.
+   In both cases the running service, `current`, `ready-release`, and `active-order` stay untouched.
+   Same commit at the same order while `current` is still on that commit is allowed (for CI deploy reruns).
+   A corrupt `active-order` file fails closed with exit 1 unless `force` is passed; pass `order=<n> force` to repair it (plain `force` bypasses the check for that run without rewriting the file).
+   A symlink or non-regular file at `active-order` is always refused with exit 1, even with `force`.
    After the archive is read it ignores SIGHUP and SIGPIPE, and once the swap is about to happen it ignores SIGINT and SIGTERM too.
    A dropped SSH connection or a cancelled job therefore cannot leave an unverified release current.
 2. It rejects archives over 256 MiB, then validates and extracts them with one Python `tarfile` parser.
@@ -99,9 +102,9 @@ It is printed before the arguments are checked and before the lock, so CI can te
 6. It restarts the service and waits up to 30 seconds in total for `/api/health` to report the new SHA.
    Then it requires a signed-out `/` to match the release's `web/sign-in.html` byte for byte.
    The archive must therefore contain `web/sign-in.html` as well as `web/index.html`.
-7. While still holding the lock, it atomically publishes `/opt/emotiona/ready-release` with the verified `<sha>-<artifact id>` and a newline, and then atomically updates `/opt/emotiona/active-order` with `<order> <sha>` when `order=<n>` was supplied.
+7. While still holding the lock, it atomically publishes `/opt/emotiona/ready-release` with the verified `<sha>-<artifact id>` and a newline, and then atomically writes, fsyncs, and renames `/opt/emotiona/active-order` with `<order> <sha>` when `order=<n>` was supplied.
    The service group can read `ready-release` outside the web tree.
-   When `force` is used without `order=`, the existing `active-order` floor is preserved so stale queued CI runs cannot overwrite a manual rollback; `order=<n> force` explicitly sets the floor to `<n>`.
+   When `force` is used without `order=`, the existing `active-order` floor is preserved so stale queued CI runs (including retries of a rolled-back commit) cannot overwrite a manual rollback; `order=<n> force` explicitly sets or repairs the floor to `<n>` (use it when moving forward manually or repairing a corrupt file).
 8. On failure, including a failure to publish `ready-release` or `active-order`, it clears `ready-release`, points `current` back at the previous release, restarts, and checks that release before restoring its readiness.
    `active-order` stays unchanged on any pre-flight failure or rollback.
    With no previous release it stops the service and removes `current`.
@@ -126,11 +129,12 @@ An older archive can still pass the health and page checks. Without the private 
 | Exit code | Meaning                                                                                                                                             |
 | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0         | Activated, or the current release re-checked fine.                                                                                                  |
-| 1         | Failed pre-flight (`current`, `ready-release`, and the live service unchanged), or failed after the switch and rolled back, or no previous release. |
+| 1         | Failed pre-flight or corrupt/invalid `active-order` (`current`, `ready-release`, `active-order`, and the live service unchanged), or failed after the switch and rolled back, or no previous release. |
 | 2         | Activation failed and the rollback failed too.                                                                                                      |
 | 64        | Bad usage or argument.                                                                                                                              |
 | 65        | Archive rejected; nothing changed.                                                                                                                  |
-| 66        | Refused by the server-side ordering guard (release older than active, or different commit at the same order); nothing changed.                      |
+| 66        | Refused by the server-side ordering guard (release older than active, or retry of a manually rolled-back commit); nothing changed.                  |
+| 67        | Refused by the server-side ordering guard (different commit SHA at the same order); nothing changed.                                                |
 | 75        | Another activation holds the lock.                                                                                                                  |
 | 126       | Forced command refused the SSH command.                                                                                                             |
 
@@ -186,7 +190,8 @@ Do not edit the manifest by hand; run `install.sh` again instead.
 The comparison happens after activation.
 A mismatch, or a missing manifest, fails the job with exit 3, but the new release stays active: the helper still activates and verifies on its own, so the release is either live and healthy or rolled back.
 To fix it, re-run `install.sh` from the PR head, then re-run the failed deploy job.
-Installing a newer setup early is safe: the helper's first line is backward compatible, because an older `deploy.sh` reads only the last line.
+For changes that keep the forced-command syntax compatible, installing a newer setup early is safe: the helper's first line is backward compatible because an older `deploy.sh` reads only the last line.
+When a change alters the forced-command protocol (such as requiring `order=<n>`), let the `emotiona-production` deploy queue drain first, run `install.sh` from the PR head, and merge the PR straight away: older commits' `deploy.sh` cannot talk to the new forced command (exit 126), and the new `deploy.sh` cannot talk to the old forced command (exit 126, so the release does not activate until `install.sh` is updated and the deploy job is re-run).
 
 ### Install again
 
@@ -224,8 +229,8 @@ ssh -i ~/.ssh/emotiona_deploy_ed25519 -o IdentitiesOnly=yes emotiona-deploy@<ser
   "activate <previous commit sha>-<artifact id> force" < "$dir/emotiona-release.tar.gz"
 ```
 
-Using plain `force` preserves `/opt/emotiona/active-order` at the higher floor so stale queued CI runs still cannot overwrite the rollback, while the next merge or revert on `main` has a higher first-parent commit count and deploys forward past it.
-Pass `order=<n> force` if you explicitly need to lower or repair `/opt/emotiona/active-order`.
+Using plain `force` preserves `/opt/emotiona/active-order` at the higher floor so stale queued CI runs (including automatic retries of the rolled-back bad commit) cannot overwrite the rollback, while the next merge or revert on `main` has a higher reachable commit count and deploys forward past it.
+Pass `order=<n> force` when moving forward manually, or when you explicitly need to lower or repair `/opt/emotiona/active-order`.
 
 The artifact id is the number of the previous run's artifact (`gh api repos/<owner>/<repo>/actions/runs/<run id>/artifacts`).
 The helper runs the same checks as in CI and keeps the current release as its fallback.

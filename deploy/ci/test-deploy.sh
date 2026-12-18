@@ -242,9 +242,9 @@ case "\$*" in
     [ "\${STUB_GIT_FAIL:-0}" = 1 ] && exit 1
     printf '%s\n' "\${STUB_GIT_SHALLOW:-false}"
     ;;
-  "rev-list --count --first-parent "*)
+  "rev-list --count "*)
     [ "\${STUB_GIT_COUNT_FAIL:-0}" = 1 ] && exit 1
-    printf '%s\n' "\${STUB_GIT_ORDER:-100}"
+    printf '%s\n' "\${STUB_GIT_ORDER-100}"
     ;;
   *)
     echo "stub git: unexpected arguments: \$*" >&2
@@ -419,15 +419,16 @@ run_deploy() {
 
 
 declare -A MEANING=(
-  [1]="Activation failed; the release failed its pre-flight check and never took traffic, or the server rolled back to the previous release (or had none to return to). See the server log above."
+  [1]="Activation failed; the release failed its pre-flight check and never took traffic, active-order was corrupt or invalid, or the server rolled back to the previous release (or had none to return to). See the server log above."
   [2]="rollback failed"
   [64]="usage"
   [65]="rejected"
+  [67]="same order"
   [75]="lock"
   [126]="refused"
   [255]="SSH connection"
 )
-for status in 1 2 64 65 75 126 255; do
+for status in 1 2 64 65 67 75 126 255; do
   start_case "activate: remote status $status"
   fresh_tmpdir
   run_deploy TMPDIR="$TD" STUB_SSH_STATUS="$status" -- activate "$ARCHIVE"
@@ -442,7 +443,7 @@ start_case "activate: status 1 with no previous release"
 run_deploy STUB_SSH_STATUS=1 STUB_SSH_STDERR="no previous release; service stopped" -- activate "$ARCHIVE"
 expect_status 1
 expect_out "no previous release; service stopped"
-expect_out "::error::Activation failed; the release failed its pre-flight check and never took traffic, or the server rolled back to the previous release (or had none to return to). See the server log above."
+expect_out "::error::Activation failed; the release failed its pre-flight check and never took traffic, active-order was corrupt or invalid, or the server rolled back to the previous release (or had none to return to). See the server log above."
 expect "no standalone rollback claim" bash -c '! grep -qF "rolled back to the previous release." "$1"' _ "$OUT"
 
 start_case "activate: ssh times out"
@@ -675,7 +676,7 @@ expect "no stale-helper claim" bash -c '! grep -q "activation helper" "$1"' _ "$
 
 # ---- server-side ordering guard -----------------------------------------------
 
-start_case "order: server refuses older release (exit 66) skips cleanly"
+start_case "order: server refuses older release (exit 66) skips cleanly with warning"
 fresh_tmpdir
 run_deploy TMPDIR="$TD" STUB_SSH_STATUS=66 STUB_SSH_STDOUT="" \
   STUB_SSH_STDERR="refused: release $SHA-$ARTIFACT (order 100) is older than active release $NEW1 (order 105)" \
@@ -684,20 +685,25 @@ expect_status 0
 expect_tmpdir_empty
 expect_not_activated
 expect_key_gone
-expect_out "Skipping $SHA: the server refused the release because a newer release is already active (order 100)."
+expect_out "::warning::Skipping $SHA: the server ordering guard refused order 100"
+expect_out "Skipping $SHA: the server ordering guard refused order 100."
 expect "no error annotation" bash -c '! grep -q "::error::" "$1"' _ "$OUT"
 
 start_case "order: exit 66 with older helper hash does not fail with exit 3"
 run_deploy STUB_SSH_STATUS=66 STUB_SSH_STDOUT="" STUB_HELPER_LINE="$WRONG_HELPER_LINE" -- activate "$ARCHIVE"
 expect_status 0
 expect_not_activated
-expect_out "Skipping $SHA: the server refused the release"
+expect_out "Skipping $SHA: the server ordering guard refused order 100."
 expect "no helper error on skip" bash -c '! grep -q "::error::" "$1"' _ "$OUT"
 
-start_case "order: exit 66 never writes activated=true even if stdout has a result line"
+start_case "order: exit 66 and 67 never write activated=true even if stdout has a result line"
 run_deploy STUB_SSH_STATUS=66 STUB_SSH_STDOUT="$GOOD_LINE" -- activate "$ARCHIVE"
 expect_status 0
 expect_not_activated
+run_deploy STUB_SSH_STATUS=67 STUB_SSH_STDOUT="$GOOD_LINE" -- activate "$ARCHIVE"
+expect_status 67
+expect_not_activated
+expect_out "::error::"
 
 start_case "order: shallow git clone is refused before ssh"
 run_deploy STUB_GIT_SHALLOW=true -- activate "$ARCHIVE"
@@ -705,7 +711,6 @@ expect_nonzero
 expect_out "fetch-depth: 0"
 expect_no_ssh
 
-start_case "order: git failure or bad order value is refused before ssh"
 for bad_git in "STUB_GIT_FAIL=1" "STUB_GIT_COUNT_FAIL=1" "STUB_GIT_ORDER=0" "STUB_GIT_ORDER=012" "STUB_GIT_ORDER=abc" "STUB_GIT_ORDER="; do
   start_case "order: invalid git state ($bad_git)"
   run_deploy "$bad_git" -- activate "$ARCHIVE"
@@ -713,7 +718,7 @@ for bad_git in "STUB_GIT_FAIL=1" "STUB_GIT_COUNT_FAIL=1" "STUB_GIT_ORDER=0" "STU
   expect_no_ssh
 done
 
-start_case "order: real git first-parent count and shallow rejection"
+start_case "order: real git reachable commit count is strictly monotonic across merges"
 real_repo=$TMP/real-repo
 mkdir -p "$real_repo"
 (
@@ -739,7 +744,7 @@ run_deploy STUB_GIT_REAL=1 GITHUB_SHA="$real_sha" \
   -- activate "$TMP/real.tar.gz"
 cd "$orig_dir" || exit 1
 expect_status 0
-expect "real git first-parent count is 4 (not 6)" log_has "activate $real_sha-$ARTIFACT order=4"
+expect "real git reachable commit count is 6" log_has "activate $real_sha-$ARTIFACT order=6"
 
 start_case "order: real shallow git clone is rejected"
 shallow_repo=$TMP/shallow-repo

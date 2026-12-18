@@ -8,8 +8,9 @@
 #
 # Before it touches the running service, the new release must pass the server
 # ordering guard and start. The ordering guard compares the monotonic order key
-# against $ROOT/active-order and refuses older releases (or a different commit
-# at the same order) with exit 66 unless "force" is passed. A pre-flight then
+# against $ROOT/active-order and refuses older releases (or a retry of a
+# manually rolled-back release) with exit 66, and refuses a different commit at
+# the same order with exit 67, unless "force" is passed. A pre-flight then
 # runs its binary as a transient systemd unit on a side port bound to 127.0.0.1,
 # with the sandboxing of emotiona.service and the same environment, and requires
 # /api/health and the signed-out / to be right, all within one deadline. The unit
@@ -18,10 +19,12 @@
 # and the running service stay as they were. Only then does it swap current,
 # restart the service, verify, and roll back on failure.
 #
-# Exit codes: 0 activated, 1 the release failed its pre-flight (nothing changed)
-# or activation failed and was rolled back (or there was nothing to roll back
-# to), 2 rollback failed too, 64 bad usage, 65 archive rejected, 66 older release
-# refused by ordering guard, 75 another activation holds the lock.
+# Exit codes: 0 activated, 1 the release failed its pre-flight or had a corrupt
+# or invalid active-order path (nothing changed), or activation failed and was
+# rolled back (or there was nothing to roll back to), 2 rollback failed too, 64
+# bad usage, 65 archive rejected, 66 older or rolled-back release refused by
+# ordering guard, 67 different commit at the same order refused by ordering
+# guard, 75 another activation holds the lock.
 #
 # The EMOTIONA_* variables below exist only for the test harness. In production
 # sudo resets the environment, so the defaults always apply.
@@ -108,8 +111,16 @@ CURRENT=$ROOT/current
 READY=$ROOT/ready-release
 ACTIVE_ORDER=$ROOT/active-order
 
+cur_target=$(readlink "$CURRENT" 2>/dev/null || true)
+cur_sha=""
+if [[ $cur_target =~ ^releases/([0-9a-f]{40})-[0-9]{1,20}$ ]]; then
+  cur_sha=${BASH_REMATCH[1]}
+fi
+
 # Server-side ordering guard: refuse to replace a newer active release with an
-# older one (or a different commit at the same order) unless force was passed.
+# older one (exit 66), refuse a retry of a commit that was manually rolled back
+# (exit 66), and refuse a different commit at the same order (exit 67), unless
+# force was passed.
 active_order=""
 active_sha=""
 if [ -L "$ACTIVE_ORDER" ] || { [ -e "$ACTIVE_ORDER" ] && [ ! -f "$ACTIVE_ORDER" ]; }; then
@@ -124,7 +135,7 @@ if [ -f "$ACTIVE_ORDER" ]; then
     active_order=${BASH_REMATCH[1]}
     active_sha=${BASH_REMATCH[2]}
   elif [ "$force" = true ]; then
-    log "warning: ignoring corrupt active-order file $ACTIVE_ORDER because force was set"
+    log "warning: ignoring corrupt active-order file $ACTIVE_ORDER because force was set (pass order=<n> force to repair it)"
   else
     log "active-order file $ACTIVE_ORDER is corrupt; refusing activation without force"
     exit 1
@@ -136,9 +147,15 @@ if [ "$force" = false ] && [ -n "$active_order" ]; then
     log "refused: release $id (order $req_order) is older than active release $active_sha (order $active_order)"
     exit 66
   fi
-  if ((req_order == active_order)) && [ "$sha" != "$active_sha" ]; then
-    log "refused: release $id (order $req_order) conflicts with active release $active_sha at the same order ($active_order)"
-    exit 66
+  if ((req_order == active_order)); then
+    if [ "$sha" != "$active_sha" ]; then
+      log "refused: release $id (order $req_order) conflicts with active release $active_sha at the same order ($active_order)"
+      exit 67
+    fi
+    if [ "$cur_sha" != "$active_sha" ]; then
+      log "refused: release $id (order $req_order) matches recorded floor $active_sha, but current release is ${cur_sha:-none}"
+      exit 66
+    fi
   fi
 fi
 
@@ -496,6 +513,12 @@ publish_active_order() {
   if ORDER_TMP=$(mktemp "$ROOT/.active-order.XXXXXX") &&
     printf '%s %s\n' "$order_val" "$verified_sha" >"$ORDER_TMP" &&
     chmod 0644 "$ORDER_TMP" &&
+    python3 -I -c 'import os, sys
+fd = os.open(sys.argv[1], os.O_RDONLY)
+try:
+    os.fsync(fd)
+finally:
+    os.close(fd)' "$ORDER_TMP" &&
     mv -T "$ORDER_TMP" "$ACTIVE_ORDER"; then
     ORDER_TMP=""
     return 0
@@ -521,8 +544,6 @@ swap_current() {
 report_success() {
   printf 'activated %s release=%s index-sha256=%s\n' "$id" "$sha" "$INDEX_SHA" || true
 }
-
-cur_target=$(readlink "$CURRENT" 2>/dev/null || true)
 
 # Re-activating the running release only re-checks it.
 if [ "$cur_target" = "releases/$id" ] && [ -d "$RELEASES/$id" ]; then
