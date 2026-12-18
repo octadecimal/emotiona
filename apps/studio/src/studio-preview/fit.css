@@ -855,6 +855,8 @@
   gap: 4px;
   flex: 1;
   align-content: start;
+  max-height: 176px;
+  overflow-y: auto;
 }
 
 .opt-champ-hdr,

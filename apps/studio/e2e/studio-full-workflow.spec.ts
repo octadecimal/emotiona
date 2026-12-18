@@ -187,26 +187,34 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
 
   await button(page, "Open Optimize").click();
   if (isPhoneViewport(page)) {
-    await button(page, "Priorities").click();
+    await page.locator('[data-tour="optimize-priorities-trigger"]').click();
   }
-  await page.getByLabel("Search scope").selectOption("feature");
-  await page.getByLabel("Symbol weight").selectOption("cherry");
+  await button(page, "Lattice (BFS)").click();
+  await page.getByLabel("Lattice scope").selectOption("feature-distribution");
+  await page.getByLabel("Distribution symbol").selectOption("cherry");
   await closePhonePanelSheet(page);
-  await button(page, "Run comparison").click();
+  await page.locator('[data-tour="optimize-run"]').click();
   await expect(
-    page.getByRole("heading", { name: "Compare candidates" }),
+    page
+      .locator(
+        '[data-tour="optimize-candidates"] button.studio-fit-row-trigger',
+      )
+      .first(),
   ).toBeVisible();
   if (isPhoneViewport(page)) {
-    await page.getByRole("button", { name: /^Panels(?:,|$)/u }).click();
     await page
-      .getByRole("dialog", { name: "Panels" })
-      .getByRole("button", { name: /^Inspector(?:\s|$)/u })
+      .locator(
+        '[data-tour="optimize-candidates"] button.studio-fit-row-trigger',
+      )
+      .first()
       .click();
   }
   await expect(page.getByText("Cherry · Free Spins cell weight")).toBeVisible();
-  await button(page, "Apply candidate").click();
+  await page.locator('[data-tour="optimize-apply"]').click();
   await closePhonePanelSheet(page);
-  await expect(page.getByText("Candidate applied to the draft.")).toBeVisible();
+  await expect(
+    page.getByText(/Draft updated in one undoable revision/u),
+  ).toBeVisible();
   await button(page, "Undo fit").click();
   await expect(
     page.getByText("All changes saved", { exact: true }),

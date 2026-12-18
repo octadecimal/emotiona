@@ -1999,7 +1999,7 @@ function CandidateDiffList({
         key: `lw:${latticeVariants.symbolId}`,
         kind: "wt",
         kindLabel: latticeVariants.feature ? "FS Wt" : "Base Wt",
-        label: `${symbolName(original, latticeVariants.symbolId)} weight`,
+        label: `${symbolName(original, latticeVariants.symbolId)} · ${latticeVariants.feature ? "Free Spins" : "Base game"} cell weight`,
         before: `${before ?? "—"}`,
         after: `${after ?? "—"}`,
       });
@@ -2127,6 +2127,15 @@ function LatticeScopeControls({
           : "base-distribution"
         : scope.kind;
 
+  const excludedAllReels = useMemo(
+    () =>
+      new Set(
+        fitCountScope(draft, { kind: "all", awards: false, reels: true })
+          .excluded,
+      ),
+    [draft],
+  );
+
   const handleModeChange = (next: string) => {
     if (next === "all") onScope({ kind: "all", awards: true, reels: true });
     else if (next === "awards")
@@ -2135,19 +2144,23 @@ function LatticeScopeControls({
       onScope({ kind: "all", awards: false, reels: true });
     else if (next === "paytable" && symbolOptions[0])
       onScope({ kind: "paytable", symbolId: symbolOptions[0].id });
-    else if (next === "reel") onScope({ kind: "reel", reel: 0 });
-    else if (next === "arrangement") onScope({ kind: "arrangement", reel: 0 });
-    else if (next === "base-distribution" && baseSymbols[0])
+    else if (next === "reel") {
+      const firstEligible =
+        draft.strips.findIndex((_, idx) => !excludedAllReels.has(idx)) ?? 0;
+      onScope({ kind: "reel", reel: Math.max(0, firstEligible) });
+    } else if (next === "arrangement")
+      onScope({ kind: "arrangement", reel: 0 });
+    else if (next === "base-distribution")
       onScope({
         kind: "distribution",
         feature: false,
-        symbolId: baseSymbols[0].id,
+        symbolId: baseSymbols[0]?.id ?? "",
       });
-    else if (next === "feature-distribution" && featureSymbols[0])
+    else if (next === "feature-distribution")
       onScope({
         kind: "distribution",
         feature: true,
-        symbolId: featureSymbols[0].id,
+        symbolId: featureSymbols[0]?.id ?? "",
       });
   };
 
@@ -2167,16 +2180,45 @@ function LatticeScopeControls({
           <option value="paytable">One paytable row</option>
           <option value="reel">One reel’s counts</option>
           <option value="arrangement">One reel’s arrangement</option>
-          {draft.source === "independent" && (
-            <option value="base-distribution">Base cell weights</option>
-          )}
-          {draft.freeSpins && draft.featureWeights && (
-            <option value="feature-distribution">
-              Free Spins cell weights
-            </option>
-          )}
+          <option value="base-distribution">Base cell weights</option>
+          <option value="feature-distribution">Free Spins cell weights</option>
         </select>
       </label>
+
+      {scope.kind === "all" && scope.reels && (
+        <label className="opt-mini-field">
+          <span>Reels</span>
+          <select
+            aria-label="Reels"
+            disabled={disabled}
+            value={scope.reel === undefined ? "" : String(scope.reel)}
+            onChange={(event) => {
+              const raw = event.currentTarget.value;
+              onScope(
+                raw === ""
+                  ? { kind: "all", awards: scope.awards, reels: true }
+                  : {
+                      kind: "all",
+                      awards: scope.awards,
+                      reels: true,
+                      reel: Number(raw),
+                    },
+              );
+            }}
+          >
+            <option value="">All eligible</option>
+            {draft.strips.map((_, idx) => (
+              <option
+                key={idx}
+                value={String(idx)}
+                disabled={excludedAllReels.has(idx)}
+              >
+                Reel {idx + 1}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
 
       {scope.kind === "paytable" && (
         <label className="opt-mini-field">
@@ -2213,7 +2255,11 @@ function LatticeScopeControls({
             }
           >
             {draft.strips.map((_, idx) => (
-              <option key={idx} value={idx}>
+              <option
+                key={idx}
+                value={idx}
+                disabled={scope.kind === "reel" && excludedAllReels.has(idx)}
+              >
                 Reel {idx + 1}
               </option>
             ))}
@@ -2514,6 +2560,25 @@ export function FitView({
       : undefined
     : undefined;
 
+  const latticeCountScope = useMemo(
+    () => fitCountScope(currentDraft, scope),
+    [currentDraft, scope],
+  );
+  const latticeMayFitAwards =
+    scope.kind === "paytable" || (scope.kind === "all" && scope.awards);
+  const latticeExcludedBlocked =
+    isLattice &&
+    !latticeMayFitAwards &&
+    (scope.kind === "all" || scope.kind === "reel") &&
+    latticeCountScope.included.length === 0 &&
+    latticeCountScope.excluded.length > 0;
+  const latticeExcludedNote =
+    isLattice && latticeCountScope.excluded.length > 0
+      ? `Applied arrangement limits exclude ${
+          latticeCountScope.excluded.length === 1 ? "reel" : "reels"
+        } ${latticeCountScope.excluded.map((r) => r + 1).join(", ")} from count changes. ${fitArrangementHelp}`
+      : undefined;
+
   const activeBlockReason = isLattice
     ? fitBlockReason(currentDraft, scope)
     : geneticBlockReason(currentDraft, geneticScope);
@@ -2525,7 +2590,8 @@ export function FitView({
     !applying &&
     !pending &&
     weightTotal > 0 &&
-    !activeBlockReason;
+    !activeBlockReason &&
+    !latticeExcludedBlocked;
 
   const isVerifiedGenetic = Boolean(
     activeGeneticReport?.comparison.report.holdoutVerified,
@@ -2896,14 +2962,22 @@ export function FitView({
     if (activeError) {
       return { kind: "err" as const, text: activeError };
     }
+    if (activeBlockReason) {
+      return {
+        kind: "warn" as const,
+        text: isStale
+          ? `${activeBlockReason} Previous comparison no longer matches the live draft.`
+          : activeBlockReason,
+      };
+    }
     if (isStale) {
       return {
         kind: "err" as const,
-        text: "Draft changed since this search started. Previous champions are locked from Apply until re-run on the live draft.",
+        text: "Draft changed since this search started. Previous comparison no longer matches the live draft.",
       };
     }
-    if (activeBlockReason) {
-      return { kind: "warn" as const, text: activeBlockReason };
+    if (latticeExcludedNote) {
+      return { kind: "warn" as const, text: latticeExcludedNote };
     }
     if (isApplied) {
       return {
@@ -2942,6 +3016,7 @@ export function FitView({
     isApplied,
     isCancelled,
     isStale,
+    latticeExcludedNote,
     reachableCeilingHitPct,
     reachableGap,
     startRun,
@@ -3360,7 +3435,7 @@ export function FitView({
 
             {/* Ranked rows */}
             {isLattice
-              ? activeReport?.ranking.slice(0, 4).map((row, idx) => {
+              ? activeReport?.ranking.map((row, idx) => {
                   const code = rankCode(idx);
                   const color =
                     rankBadgeColors[idx % rankBadgeColors.length] ?? "#68e5ca";
@@ -3426,7 +3501,7 @@ export function FitView({
                     </button>
                   );
                 })
-              : activeGeneticReport?.ranking.slice(0, 4).map((row, idx) => {
+              : activeGeneticReport?.ranking.map((row, idx) => {
                   const code = rankCode(idx);
                   const color =
                     rankBadgeColors[idx % rankBadgeColors.length] ?? "#68e5ca";
@@ -4130,6 +4205,13 @@ export function FitView({
                       ))}
                     </div>
                   </details>
+                  {weightTotal === 0 && (
+                    <p role="alert" className="opt-disclosure-note">
+                      {targets.rtp !== null
+                        ? "Give at least one objective a weight."
+                        : "Give at least one available objective a weight."}
+                    </p>
+                  )}
                 </div>
               </fieldset>
 
@@ -4372,6 +4454,9 @@ function LatticeCandidateInspector({
     reportState.comparison.scoring.usesVariants,
   );
 
+  const requiredPayout =
+    reportState.comparison.settings.constraints?.requiredPayouts[0];
+
   return (
     <>
       <div className="opt-cand-hero">
@@ -4387,6 +4472,12 @@ function LatticeCandidateInspector({
           {reportState.comparison.report.rounds} shared rounds ·{" "}
           {reportState.comparison.report.method}
         </small>
+        {requiredPayout !== undefined && (
+          <small className="opt-gold">
+            Required payout · {multiplier(BigInt(requiredPayout))} must appear
+            in the sample.
+          </small>
+        )}
         <div className="opt-cand-stats">
           <div className="opt-cand-stat">
             <span>Natural RTP</span>
