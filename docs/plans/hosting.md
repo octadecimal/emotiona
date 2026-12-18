@@ -194,15 +194,21 @@ Rules:
 
 ### Slice 10: Guard release ordering on the server
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 8
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-18.
 
 The deploy job orders releases from GitHub's record of `Record the activation` steps, with the live health check as a cross-check. If the SSH connection drops after the server activates a release but before CI reads the result line, no marker is written. An older queued run could then replace that newer release when health is also unreadable. #70's review left this as a known limit, with "server-side ordering guard" as the follow-up. This slice has the forced command refuse to activate a release older than the active one, using an ordering key carried in the activation request. Operators keep an explicit override.
 
 ### Slice 11: Drill restores without touching live data
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 7
+- **Merge:** on green
+
+Picked for a build by the user on 2026-12-18.
 
 `restore-backup apply` is built for real restores, which usually go to an earlier point, so it can't serve as a routine drill. #68 skipped a production drill for that reason: apply stops services in an order unsuited to a drill, has no final flush, and installs an earlier preview rather than comparing a fresh restore with the stopped live database. This slice adds `restore-backup drill`. It stops the app, lets Litestream flush, stops Litestream, restores the latest copy into the root-only restore directory, and compares its full-row hash with the stopped live database. It then restarts both services and leaves the live files untouched. A mismatch fails the drill.
 
