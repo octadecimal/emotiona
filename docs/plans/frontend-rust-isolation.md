@@ -59,31 +59,17 @@ Rules:
 
 ### Slice 2: Add content-addressed local E2E binary cache
 
-- **Status:** in progress
+- **Status:** merged in #334
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/323 (96b235b8bb2b0eb7da966a3443c38477ac7e6d4e) on Dec 18, 2026.
+Added `apps/studio/e2e/bin-cache.ts` (typed against `scripts/ci/cargo-cache-input.d.ts` via `apps/studio/e2e/cargo-cache-input.d.ts`) and wired it into `apps/studio/e2e/run.ts` so local `studio:e2e` runs reuse content-addressed `emotiona-api` and `inspect` release binaries across worktrees while failing closed on env overrides, target-dir vars, custom `.cargo/config*`, symlinks, mid-build source edits, and contended worktree locks. Added `scripts/ci/cargo-cache-input.{mjs,d.ts}` to `studioFixtures` in `apps/studio/project.json`, guarded `window.scrollTo` in `apps/studio/src/test-setup.ts` for Node-environment Vitest tests, added unit tests in `apps/studio/src/e2e-bin-cache.test.ts`, and documented the cache and opt-outs in `README.md`.
 
-**Outcome** Local `studio:e2e` runs across worktrees automatically reuse content-addressed `emotiona-api` and `examples/inspect` release binaries whenever Rust inputs and toolchain match, avoiding ~2-minute cold builds and multi-gigabyte per-worktree `target/` directories while remaining fail-closed against env overrides, custom target dirs, mid-build edits, and concurrent races.
+Rules:
 
-The slice covers:
-
-- Adding `apps/studio/e2e/bin-cache.ts` (Decision 1) that imports the audited env-override, custom-`.cargo/config*`, and Windows GNU/MSVC native-tool helpers exported by `scripts/ci/cargo-cache-input.mjs` (via `scripts/ci/cargo-cache-input.d.ts`) rather than maintaining a second override list:
-  - Computes a deterministic SHA-256 key from sorted POSIX relative paths and contents of `Cargo.toml`, `Cargo.lock`, `rust-toolchain*`, and all files under `crates/` (bypassing the cache if any symlink is encountered), combined with the shared toolchain/host/native-tool fingerprint.
-  - Fails closed (bypasses the binary cache) whenever any build-affecting env override matches the shared `cargo-cache-input.mjs` override set, whenever `CARGO_TARGET_DIR`, `CARGO_BUILD_TARGET_DIR`, or `CARGO_BUILD_BUILD_DIR` is set (preventing relative-path mismatches or cross-worktree shared-target races), or whenever custom `.cargo/config*` files exist.
-- Storing cached entries under `EMOTIONA_E2E_BIN_CACHE_DIR` or the OS user cache directory (`%LOCALAPPDATA%/emotiona/e2e-bin-cache` on Windows, `~/Library/Caches/emotiona/e2e-bin-cache` on macOS, `$XDG_CACHE_HOME` or `~/.cache/emotiona/e2e-bin-cache` on Linux) in `<root>/<key>/` containing `emotiona-api(.exe)`, `inspect(.exe)`, and `meta.json` (key, binary SHA-256 digests, and timestamp).
-- Verifying regular-file status and binary SHA-256 digests against `meta.json` before reusing a cache hit (touching `meta.json` mtime for LRU tracking), and pointing `EMOTIONA_E2E_API_BIN` and `EMOTIONA_E2E_PACKAGE_CONSUMER` directly at the cached entry so fresh worktrees do not need to create `target/`.
-- Protecting cache publication against mid-build source mutations and concurrent builds:
-  - On a cache miss, acquire a lightweight per-worktree lockfile in `<repoRoot>/target/.emotiona-e2e-build.lock` (if contended, run without publishing) and run `cargo build --locked --release --message-format=json-render-diagnostics -p emotiona-api --bin emotiona-api -p emotiona-export --example inspect`, extracting the exact executable paths for `emotiona-api` and `inspect` from Cargo's compiler-artifact JSON messages.
-  - Recompute the content key after `cargo build` finishes and before staging; if the key changed during the build (e.g., Rust sources were edited mid-compile), log a warning and skip publishing while still running E2E with the built binaries.
-  - Stage binaries and `meta.json` into a unique sibling `.tmp-<key>-<pid>-<random>` directory and atomically `rename` into `<root>/<key>`, safely handling concurrent worktree races (`EEXIST`/`ENOTEMPTY`/`EPERM`/`EACCES` on Windows) and pruning entries beyond the 5 most recently used (plus stale `.tmp-*` dirs older than 1 hour) while ignoring Windows file-lock errors (`EBUSY`/`EPERM`). Any cache I/O or integrity error logs a warning and falls back to the local Cargo build rather than failing E2E.
-- Integrating `bin-cache.ts` into `apps/studio/e2e/run.ts`: keep `EMOTIONA_E2E_PREBUILT_API=true` (used by CI) completely unchanged; allow local opt-out via `EMOTIONA_E2E_BIN_CACHE=false` or `--no-bin-cache` (stripped from args forwarded to Playwright); resolve any relative `CARGO_TARGET_DIR` against `repoRoot` (matching Cargo's cwd) on non-cached builds.
-- Updating `apps/studio/project.json` to include `{workspaceRoot}/scripts/ci/cargo-cache-input.mjs` and `{workspaceRoot}/scripts/ci/cargo-cache-input.d.ts` in `studioFixtures` so Studio lint, typecheck, and test caches invalidate if the shared helper changes.
-- Adding Vitest Node-environment tests in `apps/studio/src/e2e-bin-cache.test.ts` (following `apps/studio/src/e2e-flaky.test.ts` so Playwright's `testDir: "./e2e"` does not discover unit tests) covering key stability, invalidation on Cargo/crate/toolchain changes, fail-closed bypass on shared env overrides (including `HOST_`/`TARGET_` compiler vars, `CARGO_TARGET_DIR`, `CARGO_BUILD_TARGET_DIR`, `CARGO_BUILD_BUILD_DIR`, custom `.cargo/config.toml`, and symlinks), mid-build key-change skip-publish, Cargo JSON artifact-path extraction, corrupt-entry rebuild, concurrent publish collision, LRU pruning, and `--no-bin-cache` stripping.
-- Adding a short note in `README.md` documenting automatic local E2E binary reuse, `EMOTIONA_E2E_BIN_CACHE_DIR`, and `EMOTIONA_E2E_BIN_CACHE=false` / `--no-bin-cache`.
-
-**Verify** Run `corepack pnpm exec nx run studio:test` (confirming `src/e2e-bin-cache.test.ts` passes), run `node --test scripts/ci/studio-cache.test.mjs`, run `corepack pnpm exec nx run studio:e2e -- auth.spec.ts` twice (first populating a temporary `EMOTIONA_E2E_BIN_CACHE_DIR` and second hitting the cache without compiling Cargo), verify `--no-bin-cache` forces a local Cargo build, and run `corepack pnpm check`.
+- Keep `apps/studio/e2e/bin-cache.ts` importing override, custom-Cargo-config, and Windows GNU/MSVC native-tool helpers from `scripts/ci/cargo-cache-input.mjs` (never duplicate override lists), and keep `scripts/ci/cargo-cache-input.{mjs,d.ts}` listed in `apps/studio/project.json` `studioFixtures`.
+- Keep `EMOTIONA_E2E_PREBUILT_API=true` (used by CI) unchanged and bypass the local binary cache whenever `EMOTIONA_E2E_BIN_CACHE=false`, `--no-bin-cache`, any build-affecting env override, `CARGO_TARGET_DIR`/`CARGO_BUILD_TARGET_DIR`/`CARGO_BUILD_BUILD_DIR`, custom `.cargo/config*`, or a symlink in Rust inputs is present.
+- Keep local E2E cache verification, staging, atomic rename, and LRU pruning non-fatal on I/O or Windows file-lock errors, falling back to a local Cargo build rather than failing E2E.
 
 ### Slice 3: Cache compiled `browser_api` binaries in CI
 
