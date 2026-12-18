@@ -11,6 +11,7 @@ import {
   StageInspectorScopeProvider,
   useStageInspectorHost,
 } from "../studio-preview/inspector-slot";
+import { emitTourEvent } from "../tour-v1/signals";
 import { Discovery } from "./discovery";
 import type { Frame } from "./live-run";
 import type { GenerationReport } from "./report";
@@ -846,5 +847,90 @@ describe("Discovery", () => {
       rafSpy.mockRestore();
       cafSpy.mockRestore();
     }
+  });
+
+  it("buffers generate:replay emitted before the outcome timeline arrives and replays from draw 0", () => {
+    const progressReport = makeReport({
+      retained: 3,
+      minimum: 2,
+      retentionPolicy: "per-bucket",
+      retentionCap: 6,
+      saturated: false,
+    });
+    const outcomes = Array.from({ length: 6 }, (_, i) => ({
+      ordinal: (i + 1) * 10,
+      seedTag: `seed-${i + 1}`,
+    }));
+    const finalReport: GenerationReport = {
+      ...makeReport({
+        retained: 6,
+        minimum: 2,
+        retentionPolicy: "per-bucket",
+        retentionCap: 6,
+        saturated: true,
+      }),
+      searched: 100,
+      retained: 6,
+      maxRetained: 6,
+      groups: [
+        {
+          ...makeReport({
+            retained: 6,
+            minimum: 2,
+            retentionPolicy: "per-bucket",
+            retentionCap: 6,
+            saturated: true,
+          }).groups[0]!,
+          retainedOutcomes: outcomes,
+          buckets: [
+            {
+              payout: 5n,
+              probability: 0.25,
+              retentionCap: 6,
+              saturated: true,
+              outcomes,
+              diversity: {
+                distinctSeeds: 6,
+                grids: 6,
+                patterns: 1,
+                experiences: 6,
+              },
+            },
+          ],
+        },
+      ],
+    };
+
+    const { rerender } = render(
+      <InspectorHarness openInspector={vi.fn()}>
+        <Discovery
+          frames={[{ time: 0, segment: 0, report: progressReport }]}
+          liveRunning={true}
+        />
+      </InspectorHarness>,
+    );
+
+    // Emit tour replay while Discovery only has a progress frame (no timeline yet).
+    act(() => {
+      emitTourEvent({ type: "generate:replay" });
+    });
+
+    // Once the final result frame arrives with retainedOutcomes, replay starts from draw 0.
+    rerender(
+      <InspectorHarness openInspector={vi.fn()}>
+        <Discovery
+          frames={[
+            { time: 0, segment: 0, report: progressReport },
+            { time: 2000, segment: 0, report: finalReport },
+          ]}
+          liveRunning={false}
+        />
+      </InspectorHarness>,
+    );
+
+    const bucket = within(screen.getByLabelText("Payout buckets")).getByRole(
+      "button",
+    );
+    expect(within(bucket).getByText("0%")).toBeInTheDocument();
   });
 });

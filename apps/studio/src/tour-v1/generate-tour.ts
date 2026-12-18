@@ -265,7 +265,17 @@ export const generateSteps: readonly TourStepDef[] = [
       await waitForSelector(ctx, '[data-tour="generate-discovery"]', signal);
       if (signal.aborted) return;
       await new Promise<void>((resolve) => {
-        requestAnimationFrame(() => resolve());
+        const frame = requestAnimationFrame(() => {
+          window.setTimeout(resolve, 0);
+        });
+        signal.addEventListener(
+          "abort",
+          () => {
+            cancelAnimationFrame(frame);
+            resolve();
+          },
+          { once: true },
+        );
       });
       if (signal.aborted) return;
       emitTourEvent({ type: "generate:replay" });
