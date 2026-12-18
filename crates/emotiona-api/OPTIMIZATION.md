@@ -111,9 +111,25 @@ deterministic multi-gene Genetic Algorithm with independent holdout verification
   `multiplierIncrement` `>= 0`, validated against `free_spins::Config::validate` /
   `composed::normalize_features` and `WinRules::normalize_with_multiplier` /
   `normalize_for_v8`). `report.support` reports active availability flags
-  including `ruleAwards`, `gridRefillWeights`, `gridCollectWeights`, and
-  `freeSpinsRules` (omitted when false).
-- **Evaluator 8 (`emotiona-composed-math`) parity & explicit inheritance:**
+  including `ruleAwards`, `gridRefillWeights`, `gridCollectWeights`,
+  `freeSpinsRules`, and per-mode `modes[modeId]` flags (`awards`, `reelCounts`,
+  `weights`, `stripArrangement`, `gridRefillWeights`, `gridCoinWeights`,
+  `freeSpinsRules`, `holdSpinRules`; omitted when false or empty).
+- **Per-mode `Evaluator 8` feature genes (`modeGenes`):** On `Evaluator 8`
+  (`emotiona-composed-math`) snapshots, settings accept an optional `modeGenes`
+  map keyed by feature `modeId` (`awards` with `ties`/`awardOrder`, cyclic
+  `counts` with `stopLocks`/`countLocks`, cyclic `stripArrangements`,
+  independent `weights`, `gridRefillWeights` omitted when unused,
+  `gridCoinWeights` covering both `Collect` and Hold & Spin `Lock` coin value
+  weights, `freeSpinsRules`, and `holdSpinRules` covering `initialSpins`,
+  `fullGridBonus`, `initialMultiplier`, and `multiplierIncrement` bounded within
+  checked static overflow limits). Per-mode section genes require the section to
+  be overridden (`inheritedFromBase[modeId].<section> == false`), so base
+  mutations propagate only to inherited sections and never clobber explicit
+  overrides, while canonical re-encoding elides any evolved override that
+  matches base. Candidate genomes and edits persist per-mode changes under
+  `genome.modes[modeId]` and `edits.modes[modeId]`.
+- **Evaluator 8 (`emotiona-composed-math`) parity, training-only variance reduction & explicit inheritance:**
   `lines-optimizer-v2` evaluates `v8` snapshots through the zero-allocation
   `composed::fast_outcome` fast path (`MAX_STEPS_V8 = 16,384`) across all four
   `MaximumReturnPolicy` modes and `#308`'s `until-target` 3-stage confirmation
@@ -121,12 +137,26 @@ deterministic multi-gene Genetic Algorithm with independent holdout verification
   `incomplete-natural-evidence`), re-encoding candidate snapshots through the
   strict elide-when-equal-to-base canonicalizer so Rust `snapshot_for(&genome)`
   and Studio `resolveLinesMath` produce byte-identical `mathHash` values.
+  During **GA training fitness ranking only**, `v8` composed feature games without
+  `requiredPayouts` use a variance-reduced conditional-expectation estimator
+  that runs a base-spin micro-batch under the real trigger timing (`initial` /
+  `settled` / `accumulated`) to observe empirical trigger probabilities and real
+  base trigger states (including carried coin grids and simultaneous sibling
+  triggers), evaluates forced-entry feature micro-batches from those real states,
+  and falls back cleanly to unbiased natural rounds whenever `StepLimit` or
+  low-cap base+feature cap coupling applies under `HardStop`,
+  `CappedContinuation`, or `PoolExclusion`. All `16k` screening, holdout, and
+  `256k` deep confirmation evaluations run strictly on unbiased natural rounds
+  (`composed::fast_outcome`) so reported holdout RTP, hit rate, and 95%
+  confidence intervals remain 100% mathematically honest.
   Settings accept an optional `inheritedFromBase` map keyed by `modeId` with
   per-section flags (`source`, `awards`, `lines`, `winRules`, `gridEffects`) so
   base mutations propagate only to inherited feature sections and never clobber
   explicit overrides (even if an override starts equal to base); omitted flags
   fall back once to the initial snapshot's sparse canonical override presence.
-  Checkpoints use `CHECKPOINT_VERSION = 2`; stale checkpoints are rejected.
+  Checkpoints use `CHECKPOINT_VERSION = 3`; incompatible older checkpoints fail
+  cleanly in the worker (`invalid_checkpoint`) and return HTTP `409`
+  `incompatible_checkpoint` on `/progress` rather than HTTP `500`.
 - **Storage limits & reservation:** `prepare_v2` bounds the combined input,
   checkpoint, and terminal report reservation to `7 MiB` (ephemeral) or `12 MiB`
   (durable), rejecting oversized job submissions up front with `storage_bytes`

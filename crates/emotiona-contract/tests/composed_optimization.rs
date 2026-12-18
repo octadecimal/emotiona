@@ -4,12 +4,13 @@ use emotiona_contract::{
     Amount,
     composed::{self, MAX_STEPS_V8},
     optimization::{
-        ArrangementLimit, AwardBounds, AwardKey, CHECKPOINT_VERSION, Constraints, CountBounds,
-        FreeSpinsRuleBounds, GeneSpace, GeneSupport, GeneticCheckpoint, GeneticConfig,
+        AmountBounds, ArrangementLimit, AwardBounds, AwardKey, CHECKPOINT_VERSION, Constraints,
+        CountBounds, FreeSpinsRuleBounds, GeneSpace, GeneSupport, GeneticCheckpoint, GeneticConfig,
         GeneticPreset, GeneticSearch, GeneticSettings, GridCoinWeightBounds,
-        GridCollectWeightsSpec, ModeInheritanceFlags, PriorityWeights, Rejection, RuleAwardBounds,
-        StopReason, StripArrangementBounds, TargetStopConfig, U32Bounds, WeightBounds,
-        WeightGeneSpec, derive_seeds, measure_seeds_fast,
+        GridCollectWeightsSpec, HoldSpinRuleBounds, ModeGeneSettings, ModeGeneSupport,
+        ModeInheritanceFlags, PriorityWeights, Rejection, RuleAwardBounds, StopReason,
+        StripArrangementBounds, TargetStopConfig, U32Bounds, WeightBounds, WeightGeneSpec,
+        derive_seeds, measure_composed_training_cv, measure_seeds_fast, metrics_rtp_ppm,
     },
     resolution::{read_canonical_lines, resolve_lines},
     round::{RoundError, play_resolved_round},
@@ -490,6 +491,7 @@ fn empty_settings(seed_byte: u8, config: GeneticConfig) -> GeneticSettings {
         free_spins_rules: None,
         mirror_feature_source: None,
         inherited_from_base: BTreeMap::new(),
+        mode_genes: BTreeMap::new(),
         constraints: Constraints::default(),
     }
 }
@@ -510,6 +512,19 @@ fn v8_gene_support_matrix_and_repeat_none_omits_refill() {
             grid_refill_weights: false,
             grid_collect_weights: false,
             free_spins_rules: true,
+            modes: BTreeMap::from([(
+                "free-spins".into(),
+                ModeGeneSupport {
+                    awards: true,
+                    reel_counts: false,
+                    weights: true,
+                    strip_arrangement: false,
+                    grid_refill_weights: false,
+                    grid_coin_weights: false,
+                    free_spins_rules: true,
+                    hold_spin_rules: false,
+                },
+            )]),
             blocked_reason: None,
         }
     );
@@ -528,6 +543,19 @@ fn v8_gene_support_matrix_and_repeat_none_omits_refill() {
             grid_refill_weights: false,
             grid_collect_weights: false,
             free_spins_rules: true,
+            modes: BTreeMap::from([(
+                "free-spins".into(),
+                ModeGeneSupport {
+                    awards: true,
+                    reel_counts: false,
+                    weights: true,
+                    strip_arrangement: false,
+                    grid_refill_weights: false,
+                    grid_coin_weights: false,
+                    free_spins_rules: true,
+                    hold_spin_rules: false,
+                },
+            )]),
             blocked_reason: None,
         }
     );
@@ -547,6 +575,7 @@ fn v8_gene_support_matrix_and_repeat_none_omits_refill() {
             grid_refill_weights: true,
             grid_collect_weights: true,
             free_spins_rules: false,
+            modes: BTreeMap::new(),
             blocked_reason: None,
         }
     );
@@ -590,6 +619,7 @@ fn v8_gene_support_matrix_and_repeat_none_omits_refill() {
             grid_refill_weights: false,
             grid_collect_weights: false,
             free_spins_rules: false,
+            modes: BTreeMap::new(),
             blocked_reason: None,
         }
     );
@@ -608,6 +638,19 @@ fn v8_gene_support_matrix_and_repeat_none_omits_refill() {
             grid_refill_weights: false,
             grid_collect_weights: false,
             free_spins_rules: false,
+            modes: BTreeMap::from([(
+                "hold-spin".into(),
+                ModeGeneSupport {
+                    awards: true,
+                    reel_counts: false,
+                    weights: true,
+                    strip_arrangement: false,
+                    grid_refill_weights: false,
+                    grid_coin_weights: true,
+                    free_spins_rules: false,
+                    hold_spin_rules: true,
+                },
+            )]),
             blocked_reason: None,
         }
     );
@@ -1432,10 +1475,1026 @@ fn v8_award_order_and_stale_checkpoint_compatibility_checks() {
     ]];
     let search = GeneticSearch::new(&source, &settings).unwrap();
     let mut state = search.initial_checkpoint();
+    assert_eq!(state.version, 3);
     assert!(state.is_compatible(0, source.math_hash()));
-    state.version = 1;
-    assert!(
-        !state.is_compatible(0, source.math_hash()),
-        "stale v1 checkpoints must be rejected under CHECKPOINT_VERSION = 2"
+    for stale_version in [1_u8, 2_u8] {
+        state.version = stale_version;
+        assert!(
+            !state.is_compatible(0, source.math_hash()),
+            "stale v{stale_version} checkpoints must be rejected under CHECKPOINT_VERSION = 3"
+        );
+    }
+}
+
+#[test]
+fn v8_per_mode_feature_genes_co_evolve_and_enforce_inheritance() {
+    // Dual-feature v8 draft:
+    // - `free-spins` overrides cyclic strips, paytable awards, and cascading gridEffects (+ collect).
+    // - `hold-spin` overrides independent weights and Reset lock coin gridEffects + fullGridBonus.
+    let doc = json!({
+        "version": 1,
+        "evaluatorVersion": 8,
+        "streamVersion": 1,
+        "id": "dual-feature-per-mode-v8",
+        "modeId": "base",
+        "dimensions": { "reels": 5, "rows": 3 },
+        "winRules": classic_line_win_rules(),
+        "modes": [
+            {
+                "id": "base",
+                "symbols": ["A", "B", "C", "S"],
+                "strips": [
+                    ["A", "B", "S", "C", "A", "B"],
+                    ["B", "A", "S", "C", "B", "A"],
+                    ["A", "S", "B", "C", "A", "B"],
+                    ["B", "A", "C", "S", "A", "B"],
+                    ["A", "B", "C", "S", "B", "A"]
+                ],
+                "lines": [{ "id": "middle", "rows": [1, 1, 1, 1, 1] }],
+                "awards": [
+                    { "symbolId": "A", "count": 3, "amount": ["2"], "quantize": "exact" },
+                    { "symbolId": "B", "count": 3, "amount": ["1"], "quantize": "exact" }
+                ]
+            },
+            {
+                "id": "free-spins",
+                "parent": "base",
+                "strips": [
+                    ["A", "A", "B", "S", "C", "A"],
+                    ["A", "B", "A", "S", "C", "B"],
+                    ["A", "S", "A", "B", "C", "A"],
+                    ["B", "A", "A", "S", "C", "B"],
+                    ["A", "B", "A", "S", "C", "A"]
+                ],
+                "awards": [
+                    { "symbolId": "A", "count": 3, "amount": ["3"], "quantize": "exact" },
+                    { "symbolId": "B", "count": 3, "amount": ["1.5"], "quantize": "exact" }
+                ],
+                "gridEffects": {
+                    "repeat": "cascade",
+                    "limit": 2,
+                    "refill": [["A", 4], ["B", 4], ["C", 2], ["S", 1]],
+                    "actions": [{
+                        "id": "fs-coin",
+                        "kind": "collect",
+                        "select": { "kind": "symbol", "id": "C" },
+                        "values": [["1000000", 3], ["4000000", 1]]
+                    }]
+                }
+            },
+            {
+                "id": "hold-spin",
+                "parent": "base",
+                "independentWeights": [["A", 4], ["B", 4], ["C", 2], ["S", 1]],
+                "gridEffects": {
+                    "repeat": "none",
+                    "limit": 0,
+                    "actions": [{
+                        "id": "lock-coins",
+                        "kind": "lock",
+                        "select": { "kind": "symbol", "id": "C" },
+                        "values": [["1000000", 4], ["5000000", 1]],
+                        "scope": "feature"
+                    }]
+                }
+            }
+        ],
+        "features": [
+            {
+                "modeId": "free-spins",
+                "priority": 100,
+                "trigger": {
+                    "symbolId": "S",
+                    "from": ["base"],
+                    "entryThreshold": 3,
+                    "timing": "initial"
+                },
+                "behavior": {
+                    "kind": "additive",
+                    "initialSpins": 4,
+                    "retriggerThreshold": 4,
+                    "retriggerSpins": 2,
+                    "multiplier": {
+                        "initial": 1,
+                        "increment": 1,
+                        "stepOn": "cascade",
+                        "resetPerSpin": true,
+                        "multiplyCoins": false
+                    }
+                }
+            },
+            {
+                "modeId": "hold-spin",
+                "priority": 50,
+                "trigger": {
+                    "symbolId": "C",
+                    "from": ["base"],
+                    "entryThreshold": 3,
+                    "timing": "initial"
+                },
+                "behavior": {
+                    "kind": "reset",
+                    "initialSpins": 3,
+                    "carryTriggerHolds": true,
+                    "fullGridBonus": "20000000",
+                    "multiplier": {
+                        "initial": 1,
+                        "increment": 1,
+                        "stepOn": "spin",
+                        "resetPerSpin": false,
+                        "multiplyCoins": false
+                    }
+                }
+            }
+        ]
+    });
+
+    let source = resolve_lines(&doc.to_string()).unwrap();
+    let support = GeneSupport::for_snapshot(&source);
+    let fs_sup = support.modes.get("free-spins").unwrap();
+    assert!(fs_sup.awards && fs_sup.reel_counts && fs_sup.strip_arrangement);
+    assert!(fs_sup.grid_refill_weights && fs_sup.grid_coin_weights && fs_sup.free_spins_rules);
+    assert!(!fs_sup.weights && !fs_sup.hold_spin_rules);
+
+    let hs_sup = support.modes.get("hold-spin").unwrap();
+    assert!(hs_sup.weights && hs_sup.grid_coin_weights && hs_sup.hold_spin_rules);
+    assert!(!hs_sup.grid_refill_weights && !hs_sup.reel_counts && !hs_sup.free_spins_rules);
+
+    let mut settings = empty_settings(81, small_ga_config());
+    settings.inherited_from_base.insert(
+        "free-spins".into(),
+        ModeInheritanceFlags {
+            source: Some(false),
+            awards: Some(false),
+            lines: Some(true),
+            win_rules: Some(true),
+            grid_effects: Some(false),
+        },
     );
+    settings.inherited_from_base.insert(
+        "hold-spin".into(),
+        ModeInheritanceFlags {
+            source: Some(false),
+            awards: Some(true),
+            lines: Some(true),
+            win_rules: Some(true),
+            grid_effects: Some(false),
+        },
+    );
+    settings.awards = vec![AwardBounds {
+        symbol_id: "A".into(),
+        count: 3,
+        min: Amount(1_000_000),
+        max: Amount(4_000_000),
+        increment: Amount(500_000),
+    }];
+    settings.mode_genes.insert(
+        "free-spins".into(),
+        ModeGeneSettings {
+            awards: vec![AwardBounds {
+                symbol_id: "A".into(),
+                count: 3,
+                min: Amount(2_000_000),
+                max: Amount(6_000_000),
+                increment: Amount(500_000),
+            }],
+            counts: vec![
+                CountBounds {
+                    reel: 0,
+                    symbol_id: "A".into(),
+                    min: 1,
+                    max: 4,
+                },
+                CountBounds {
+                    reel: 0,
+                    symbol_id: "B".into(),
+                    min: 1,
+                    max: 4,
+                },
+            ],
+            strip_arrangements: vec![StripArrangementBounds {
+                reel: 1,
+                min_length: 5,
+                max_length: 7,
+                limits: vec![],
+                fill_symbols: vec!["A".into(), "B".into()],
+            }],
+            grid_refill_weights: Some(WeightGeneSpec {
+                baseline: vec![
+                    ("A".into(), 4),
+                    ("B".into(), 4),
+                    ("C".into(), 2),
+                    ("S".into(), 1),
+                ],
+                bounds: vec![WeightBounds {
+                    symbol_id: "A".into(),
+                    min: 1,
+                    max: 10,
+                }],
+            }),
+            grid_coin_weights: vec![GridCollectWeightsSpec {
+                action_id: "fs-coin".into(),
+                baseline: vec![(Amount(1_000_000), 3), (Amount(4_000_000), 1)],
+                bounds: vec![GridCoinWeightBounds {
+                    amount: Amount(4_000_000),
+                    min: 1,
+                    max: 6,
+                }],
+            }],
+            free_spins_rules: Some(FreeSpinsRuleBounds {
+                initial_spins: Some(U32Bounds { min: 2, max: 7 }),
+                retrigger_spins: None,
+                initial_multiplier: Some(U32Bounds { min: 1, max: 3 }),
+                multiplier_increment: Some(U32Bounds { min: 0, max: 2 }),
+            }),
+            ..ModeGeneSettings::default()
+        },
+    );
+    settings.mode_genes.insert(
+        "hold-spin".into(),
+        ModeGeneSettings {
+            weights: Some(WeightGeneSpec {
+                baseline: vec![
+                    ("A".into(), 4),
+                    ("B".into(), 4),
+                    ("C".into(), 2),
+                    ("S".into(), 1),
+                ],
+                bounds: vec![WeightBounds {
+                    symbol_id: "C".into(),
+                    min: 1,
+                    max: 6,
+                }],
+            }),
+            grid_coin_weights: vec![GridCollectWeightsSpec {
+                action_id: "lock-coins".into(),
+                baseline: vec![(Amount(1_000_000), 4), (Amount(5_000_000), 1)],
+                bounds: vec![GridCoinWeightBounds {
+                    amount: Amount(5_000_000),
+                    min: 1,
+                    max: 6,
+                }],
+            }],
+            hold_spin_rules: Some(HoldSpinRuleBounds {
+                initial_spins: Some(U32Bounds { min: 2, max: 5 }),
+                full_grid_bonus: Some(AmountBounds {
+                    min: Amount(10_000_000),
+                    max: Amount(40_000_000),
+                    increment: Amount(5_000_000),
+                }),
+                initial_multiplier: Some(U32Bounds { min: 1, max: 3 }),
+                multiplier_increment: Some(U32Bounds { min: 0, max: 2 }),
+            }),
+            ..ModeGeneSettings::default()
+        },
+    );
+
+    // Rejects per-mode awards on an inherited section (`hold-spin` inherits awards).
+    let mut bad_inherited = settings.clone();
+    bad_inherited
+        .mode_genes
+        .get_mut("hold-spin")
+        .unwrap()
+        .awards = vec![AwardBounds {
+        symbol_id: "A".into(),
+        count: 3,
+        min: Amount(1_000_000),
+        max: Amount(4_000_000),
+        increment: Amount(500_000),
+    }];
+    assert!(
+        GeneSpace::new(&source, &bad_inherited).is_none(),
+        "per-mode awards on an inherited section must be rejected"
+    );
+
+    // Rejects duplicate free_spins_rules specification across top-level and mode_genes.
+    let mut bad_dup_fs = settings.clone();
+    bad_dup_fs.free_spins_rules = Some(FreeSpinsRuleBounds {
+        initial_spins: Some(U32Bounds { min: 2, max: 7 }),
+        ..FreeSpinsRuleBounds::default()
+    });
+    assert!(
+        GeneSpace::new(&source, &bad_dup_fs).is_none(),
+        "duplicate top-level and per-mode free_spins_rules must be rejected"
+    );
+
+    let search = GeneticSearch::new(&source, &settings).expect("valid dual-feature per-mode GA");
+    let state = search.run_all();
+    let report = search.report(&state, None, false);
+    assert!(report.holdout_verified);
+    assert!(!report.ranked.is_empty());
+
+    // Every ranked candidate must reconstruct byte-identically and match full play_resolved_round.
+    for cand in &report.ranked {
+        let (rebuilt, _) = search.snapshot_for(&cand.genome).unwrap();
+        assert_eq!(rebuilt.math_hash(), cand.snapshot_hash);
+        let reopened = read_canonical_lines(rebuilt.canonical_math()).unwrap();
+        assert_eq!(reopened.math_hash(), cand.snapshot_hash);
+        // Verify base award mutation propagated to inherited `hold-spin` awards,
+        // without clobbering overridden `free-spins` awards.
+        let comp = rebuilt.composed().unwrap();
+        assert_eq!(comp.mode("hold-spin").unwrap().awards, comp.base.awards);
+    }
+
+    // Verify canonical elision when evolved `free-spins` awards match base awards:
+    let mut elide_genome = search.space().baseline_genome();
+    elide_genome.awards[0] = Amount(3_000_000);
+    // Base A=3 -> 3x, B=3 -> 1x; set free-spins A=3 -> 3x (still differs on B=3: 1.5x).
+    // Now also test explicit exact elision on hold-spin lock + rules mutation:
+    let hs_mut = elide_genome.modes.get_mut("hold-spin").unwrap();
+    hs_mut.hold_spin_rules = Some(emotiona_contract::optimization::HoldSpinRuleGenome {
+        initial_spins: Some(4),
+        full_grid_bonus: Some(Amount(30_000_000)),
+        initial_multiplier: Some(2),
+        multiplier_increment: Some(1),
+    });
+    hs_mut.grid_coin_weights[0] = vec![3];
+    let (hs_rebuilt, hs_edits) = search.snapshot_for(&elide_genome).unwrap();
+    let hs_mode_edits = hs_edits.modes.get("hold-spin").unwrap();
+    assert_eq!(hs_mode_edits.grid_coin_weights.len(), 1);
+    assert_eq!(
+        hs_mode_edits.hold_spin_rules.unwrap().full_grid_bonus,
+        Some(Amount(30_000_000))
+    );
+    let mut expected_doc = doc.clone();
+    expected_doc["modes"][0]["awards"][0]["amount"] = json!(["3"]);
+    expected_doc["modes"][2]["gridEffects"]["actions"][0]["values"] =
+        json!([["1000000", 4], ["5000000", 3]]);
+    expected_doc["features"][1]["behavior"]["initialSpins"] = json!(4);
+    expected_doc["features"][1]["behavior"]["fullGridBonus"] = json!("30000000");
+    expected_doc["features"][1]["behavior"]["multiplier"]["initial"] = json!(2);
+    let expected = resolve_lines(&expected_doc.to_string()).unwrap();
+    assert_eq!(hs_rebuilt.canonical_math(), expected.canonical_math());
+    assert_eq!(hs_rebuilt.math_hash(), expected.math_hash());
+}
+
+#[test]
+fn v8_non_line_awards_support_and_conflicting_source_inheritance_flags() {
+    // Slice 5 #3a: Ways-only v8 game with stray classic awards reports awards == false (aligned with Studio hasLineRule).
+    let mut ways_doc = topology_v8_json(None);
+    ways_doc["modes"][0]["awards"] =
+        json!([{ "symbolId": "A", "count": 3, "amount": ["2"], "quantize": "exact" }]);
+    let ways = resolve_lines(&ways_doc.to_string()).unwrap();
+    let sup = GeneSupport::for_snapshot(&ways);
+    assert!(
+        !sup.awards,
+        "non-line v8 games must report awards: false matching Studio hasLineRule"
+    );
+    let mut bad_awards = empty_settings(82, small_ga_config());
+    bad_awards.awards = vec![AwardBounds {
+        symbol_id: "A".into(),
+        count: 3,
+        min: Amount(1_000_000),
+        max: Amount(4_000_000),
+        increment: Amount(500_000),
+    }];
+    assert!(GeneSpace::new(&ways, &bad_awards).is_none());
+
+    // Slice 5 #3b: Conflicting inheritedFromBase.source vs mirrorFeatureSource rejected consistently on v8 & v5.
+    let pocket_v8 = resolve_lines(&pocket_v8_json(true, None).to_string()).unwrap();
+    let mut conflict_v8 = empty_settings(83, small_ga_config());
+    conflict_v8.awards = vec![AwardBounds {
+        symbol_id: "A".into(),
+        count: 3,
+        min: Amount(1_000_000),
+        max: Amount(4_000_000),
+        increment: Amount(500_000),
+    }];
+    conflict_v8.mirror_feature_source = Some(false);
+    conflict_v8.inherited_from_base.insert(
+        "free-spins".into(),
+        ModeInheritanceFlags {
+            source: Some(true),
+            awards: Some(true),
+            lines: Some(true),
+            win_rules: Some(true),
+            grid_effects: Some(true),
+        },
+    );
+    assert!(
+        GeneSpace::new(&pocket_v8, &conflict_v8).is_none(),
+        "v8 must reject conflicting inheritedFromBase.source=true vs mirrorFeatureSource=false"
+    );
+
+    let pocket_v5 = resolve_lines(
+        &json!({
+            "version": 1,
+            "evaluatorVersion": 5,
+            "streamVersion": 1,
+            "id": "pocket-v5",
+            "modeId": "base",
+            "winRules": classic_line_win_rules(),
+            "freeSpins": {
+                "modeId": "free-spins",
+                "symbolId": "S",
+                "entryThreshold": 4,
+                "initialSpins": 5,
+                "retriggerThreshold": 5,
+                "retriggerSpins": 3,
+                "initialMultiplier": 2,
+                "multiplierIncrement": 0
+            },
+            "modes": [
+                {
+                    "id": "base",
+                    "symbols": ["A", "B", "S"],
+                    "independentWeights": [["A", 2], ["B", 4], ["S", 2]],
+                    "lines": [{ "id": "middle", "rows": [1, 1, 1, 1, 1] }],
+                    "awards": [
+                        { "symbolId": "A", "count": 3, "amount": ["2"], "quantize": "exact" },
+                        { "symbolId": "A", "count": 4, "amount": ["4"], "quantize": "exact" },
+                        { "symbolId": "A", "count": 5, "amount": ["8"], "quantize": "exact" },
+                        { "symbolId": "B", "count": 3, "amount": ["1"], "quantize": "exact" },
+                        { "symbolId": "B", "count": 5, "amount": ["3"], "quantize": "exact" }
+                    ]
+                },
+                {
+                    "id": "free-spins",
+                    "parent": "base",
+                    "independentWeights": [["A", 2], ["B", 4], ["S", 2]]
+                }
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    assert!(
+        GeneSpace::new(&pocket_v5, &conflict_v8).is_none(),
+        "v5 must reject conflicting inheritedFromBase.source=true vs mirrorFeatureSource=false"
+    );
+}
+
+#[test]
+fn v5_vs_v8_optimizer_equivalence_on_pocket_and_orchard() {
+    // Slice 5 #1: Run identical Pocket Free Spins settings & seeds on v5 vs v8.
+    let v5_doc = json!({
+        "version": 1,
+        "evaluatorVersion": 5,
+        "streamVersion": 1,
+        "id": "pocket-v5-eq",
+        "modeId": "base",
+        "winRules": classic_line_win_rules(),
+        "freeSpins": {
+            "modeId": "free-spins",
+            "symbolId": "S",
+            "entryThreshold": 4,
+            "initialSpins": 5,
+            "retriggerThreshold": 5,
+            "retriggerSpins": 3,
+            "initialMultiplier": 2,
+            "multiplierIncrement": 0
+        },
+        "modes": [
+            {
+                "id": "base",
+                "symbols": ["A", "B", "S"],
+                "independentWeights": [["A", 2], ["B", 4], ["S", 2]],
+                "lines": [{ "id": "middle", "rows": [1, 1, 1, 1, 1] }],
+                "awards": [
+                    { "symbolId": "A", "count": 3, "amount": ["2"], "quantize": "exact" },
+                    { "symbolId": "A", "count": 4, "amount": ["4"], "quantize": "exact" },
+                    { "symbolId": "A", "count": 5, "amount": ["8"], "quantize": "exact" },
+                    { "symbolId": "B", "count": 3, "amount": ["1"], "quantize": "exact" },
+                    { "symbolId": "B", "count": 5, "amount": ["3"], "quantize": "exact" }
+                ]
+            },
+            {
+                "id": "free-spins",
+                "parent": "base",
+                "independentWeights": [["A", 4], ["B", 2], ["S", 2]]
+            }
+        ]
+    });
+    let snap_v5 = resolve_lines(&v5_doc.to_string()).unwrap();
+    let snap_v8 = resolve_lines(&pocket_v8_json(false, None).to_string()).unwrap();
+
+    // Identical natural holdout distribution on identical seeds!
+    let check_seeds = derive_seeds(b"v5-v8-eq-check", [77; 32], 2_000);
+    let (m_v5, _, _) = measure_seeds_fast(&snap_v5, &check_seeds, Amount(50_000_000)).unwrap();
+    let (m_v8, _, _) = measure_seeds_fast(&snap_v8, &check_seeds, Amount(50_000_000)).unwrap();
+    assert_eq!(
+        m_v5.total_units, m_v8.total_units,
+        "v5 and v8 Pocket Free Spins must yield identical natural totals on full 5x3 grid"
+    );
+    assert_eq!(m_v5.hits, m_v8.hits);
+
+    let cfg = GeneticConfig {
+        preset: GeneticPreset::Custom,
+        generations: 3,
+        population_size: 8,
+        training_rounds: 64,
+        holdout_rounds: 512,
+        holdout_top_k: 4,
+        elitism_count: None,
+        tournament_size: None,
+        crossover_rate_ppm: None,
+        mutation_rate_ppm: None,
+        target_stop: None,
+    };
+    let mut settings = empty_settings(84, cfg);
+    settings.awards = vec![
+        AwardBounds {
+            symbol_id: "A".into(),
+            count: 3,
+            min: Amount(1_000_000),
+            max: Amount(5_000_000),
+            increment: Amount(500_000),
+        },
+        AwardBounds {
+            symbol_id: "B".into(),
+            count: 3,
+            min: Amount(500_000),
+            max: Amount(3_000_000),
+            increment: Amount(500_000),
+        },
+    ];
+    settings.feature_weights = Some(WeightGeneSpec {
+        baseline: vec![("A".into(), 4), ("B".into(), 2), ("S".into(), 2)],
+        bounds: vec![WeightBounds {
+            symbol_id: "A".into(),
+            min: 1,
+            max: 10,
+        }],
+    });
+
+    let search_v5 = GeneticSearch::new(&snap_v5, &settings).unwrap();
+    let search_v8 = GeneticSearch::new(&snap_v8, &settings).unwrap();
+    let rep_v5 = search_v5.report(&search_v5.run_all(), None, false);
+    let rep_v8 = search_v8.report(&search_v8.run_all(), None, false);
+    assert!(rep_v5.holdout_verified && rep_v8.holdout_verified);
+    assert!(!rep_v5.ranked.is_empty() && !rep_v8.ranked.is_empty());
+
+    // Baseline holdout metrics must match identically between v5 and v8.
+    assert_eq!(rep_v5.baseline_metrics, rep_v8.baseline_metrics);
+
+    // Ranked champions must reconstruct cleanly and achieve comparable holdout loss
+    // improving over the shared baseline.
+    let (champ_v5, _) = search_v5.snapshot_for(&rep_v5.ranked[0].genome).unwrap();
+    let (champ_v8, _) = search_v8.snapshot_for(&rep_v8.ranked[0].genome).unwrap();
+    assert_eq!(champ_v5.math_hash(), rep_v5.ranked[0].snapshot_hash);
+    assert_eq!(champ_v8.math_hash(), rep_v8.ranked[0].snapshot_hash);
+    let baseline_m = rep_v5.baseline_metrics.as_ref().unwrap();
+    let base_loss = emotiona_contract::optimization::ExactLoss::compute(
+        baseline_m,
+        0,
+        rep_v5.eligible_edits,
+        settings.target_rtp,
+        settings.target_hit_ppm,
+        settings.priority,
+    )
+    .to_ppm();
+    let loss_v5 = rep_v5.ranked[0].effective_loss().to_ppm();
+    let loss_v8 = rep_v8.ranked[0].effective_loss().to_ppm();
+    assert!(
+        loss_v5 <= base_loss && loss_v8 <= base_loss,
+        "both v5 ({loss_v5}) and v8 ({loss_v8}) must improve on baseline ({base_loss})"
+    );
+    assert!(
+        loss_v5.abs_diff(loss_v8) <= (base_loss / 4).max(1_000_000),
+        "v5 ({loss_v5}) and v8 ({loss_v8}) ranked holdout fits must stay comparable (baseline {base_loss})"
+    );
+}
+
+#[test]
+fn v8_conditional_expectation_estimator_tracks_natural_reduces_variance_and_falls_back_on_tight_cap()
+ {
+    // Rare-feature Hold & Spin + Free Spins game (~0.75% trigger rate with rich feature payout).
+    // P(S >= 4 out of 15 with p_S = 1/16) = sum_{k=4..15} C(15,k)(1/16)^k(15/16)^(15-k) ~= 1.35%.
+    let rare_doc = json!({
+        "version": 1,
+        "evaluatorVersion": 8,
+        "streamVersion": 1,
+        "id": "rare-feature-cv-v8",
+        "modeId": "base",
+        "dimensions": { "reels": 5, "rows": 3 },
+        "winRules": classic_line_win_rules(),
+        "modes": [
+            {
+                "id": "base",
+                "symbols": ["A", "B", "S"],
+                "independentWeights": [["A", 5], ["B", 10], ["S", 1]],
+                "lines": [{ "id": "middle", "rows": [1, 1, 1, 1, 1] }],
+                "awards": [
+                    { "symbolId": "A", "count": 3, "amount": ["2"], "quantize": "exact" },
+                    { "symbolId": "A", "count": 4, "amount": ["5"], "quantize": "exact" },
+                    { "symbolId": "A", "count": 5, "amount": ["12"], "quantize": "exact" },
+                    { "symbolId": "B", "count": 3, "amount": ["0.5"], "quantize": "exact" }
+                ]
+            },
+            {
+                "id": "hold-spin",
+                "parent": "base",
+                "independentWeights": [["A", 6], ["B", 8], ["S", 2]],
+                "gridEffects": {
+                    "repeat": "none",
+                    "limit": 0,
+                    "actions": [{
+                        "id": "lock-coins",
+                        "kind": "lock",
+                        "select": { "kind": "symbol", "id": "S" },
+                        "values": [["2000000", 3], ["10000000", 1]],
+                        "scope": "feature"
+                    }]
+                }
+            }
+        ],
+        "features": [{
+            "modeId": "hold-spin",
+            "priority": 10,
+            "trigger": {
+                "symbolId": "S",
+                "from": ["base"],
+                "entryThreshold": 4,
+                "timing": "initial"
+            },
+            "behavior": {
+                "kind": "reset",
+                "initialSpins": 3,
+                "carryTriggerHolds": true,
+                "fullGridBonus": "25000000",
+                "multiplier": {
+                    "initial": 1,
+                    "increment": 0,
+                    "stepOn": "spin",
+                    "resetPerSpin": false,
+                    "multiplyCoins": false
+                }
+            }
+        }]
+    });
+    let snap = resolve_lines(&rare_doc.to_string()).unwrap();
+    let high_cap = Amount(500_000_000);
+
+    // Ground truth on 120,000 unbiased natural rounds (SE ~1.4pp on this rare-feature game).
+    let truth_seeds = derive_seeds(b"rare-truth", [99; 32], 120_000);
+    let (truth_metrics, _, _) = measure_seeds_fast(&snap, &truth_seeds, high_cap).unwrap();
+    let truth_rtp = metrics_rtp_ppm(&truth_metrics) as f64;
+
+    // Compare 48 independent training batches of 256 rounds: natural vs conditional-expectation.
+    let mut nat_rtps = Vec::with_capacity(48);
+    let mut cv_rtps = Vec::with_capacity(48);
+    for batch in 0_u8..48 {
+        let batch_seeds = derive_seeds(b"rare-batch", [batch + 1; 32], 256);
+        let (nat_m, _, _) = measure_seeds_fast(&snap, &batch_seeds, high_cap).unwrap();
+        let (cv_m, _) = measure_composed_training_cv(&snap, &batch_seeds, high_cap)
+            .expect("high-cap rare feature must use conditional-expectation estimator");
+        nat_rtps.push(metrics_rtp_ppm(&nat_m) as f64);
+        cv_rtps.push(metrics_rtp_ppm(&cv_m) as f64);
+    }
+    let mean = |xs: &[f64]| xs.iter().sum::<f64>() / xs.len() as f64;
+    let var = |xs: &[f64]| {
+        let m = mean(xs);
+        xs.iter().map(|x| (x - m).powi(2)).sum::<f64>() / (xs.len() as f64 - 1.0)
+    };
+    let cv_mean = mean(&cv_rtps);
+    let nat_var = var(&nat_rtps);
+    let cv_var = var(&cv_rtps);
+
+    // (a) Unbiasedness: mean of CV estimates closely tracks 120k natural truth (within 5pp).
+    assert!(
+        (cv_mean - truth_rtp).abs() < 50_000.0,
+        "CV mean ({cv_mean:.0} ppm) drifted from natural truth ({truth_rtp:.0} ppm)"
+    );
+    // (b) Variance reduction: CV variance is strictly lower than raw natural training variance.
+    assert!(
+        cv_var < nat_var * 0.75,
+        "expected measurable variance reduction: cv_var={cv_var:.0}, nat_var={nat_var:.0}"
+    );
+
+    // (c) Tight-cap fallback under HardStop AND CappedContinuation:
+    let tight_cap = Amount(4_000_000);
+    let tight_seeds = derive_seeds(b"tight-cap", [5; 32], 256);
+    assert!(
+        measure_composed_training_cv(&snap, &tight_seeds, tight_cap).is_none(),
+        "tight-cap HardStop must fall back to unbiased natural training"
+    );
+    let mut capped_doc = rare_doc.clone();
+    capped_doc["maximumReturnPolicy"] = json!({ "version": 1, "kind": "capped-continuation" });
+    let snap_capped = resolve_lines(&capped_doc.to_string()).unwrap();
+    assert!(
+        measure_composed_training_cv(&snap_capped, &tight_seeds, tight_cap).is_none(),
+        "tight-cap CappedContinuation must fall back to unbiased natural training"
+    );
+
+    // (d) Critical honesty invariant: holdout verification in GeneticSearch MUST match
+    //     unbiased natural `measure_seeds_fast` bit-for-bit (never CV!).
+    let mut settings = empty_settings(88, small_ga_config());
+    settings.cap = high_cap;
+    settings.awards = vec![AwardBounds {
+        symbol_id: "A".into(),
+        count: 3,
+        min: Amount(1_000_000),
+        max: Amount(4_000_000),
+        increment: Amount(500_000),
+    }];
+    let search = GeneticSearch::new(&snap, &settings).unwrap();
+    let report = search.report(&search.run_all(), None, false);
+    assert!(report.holdout_verified);
+    assert!(!report.ranked.is_empty());
+    let holdout_seeds = derive_seeds(
+        b"emotiona-ga-holdout-v2",
+        settings.sample_seed,
+        settings.config.holdout_rounds,
+    );
+    for cand in &report.ranked {
+        let (rebuilt, _) = search.snapshot_for(&cand.genome).unwrap();
+        let (natural_holdout, natural_conf, _) =
+            measure_seeds_fast(&rebuilt, &holdout_seeds, settings.cap).unwrap();
+        assert_eq!(
+            cand.holdout_metrics.as_ref(),
+            Some(&natural_holdout),
+            "holdout metrics MUST come strictly from unbiased natural rounds"
+        );
+        assert_eq!(cand.holdout_confidence, natural_conf);
+    }
+
+    // (e) Pre-holdout baseline_training_metrics also uses unbiased natural rounds.
+    let mut gen0 = search.initial_checkpoint();
+    assert!(search.step(&mut gen0));
+    let train_seeds = derive_seeds(
+        b"emotiona-ga-train-v2",
+        settings.sample_seed,
+        settings.config.training_rounds,
+    );
+    let (natural_baseline_train, _, _) =
+        measure_seeds_fast(&snap, &train_seeds, settings.cap).unwrap();
+    assert_eq!(
+        gen0.baseline_training_metrics.as_ref(),
+        Some(&natural_baseline_train),
+        "pre-holdout baseline_training_metrics must come from unbiased natural rounds"
+    );
+}
+
+#[test]
+fn v8_conditional_expectation_scales_with_training_rounds_and_beats_natural_on_common_features() {
+    // Common feature (~23% trigger rate: P(S >= 3 of 15, p = 2/18) ~= 0.228) at 4,096 training rounds:
+    // verifies that (1) estimator variance <= natural variance even on common features,
+    // and (2) bumping training_rounds (512 -> 4,096) measurably cuts estimator variance
+    // so adaptive fine-tuning genuinely sharpens selection.
+    let common_doc = json!({
+        "version": 1,
+        "evaluatorVersion": 8,
+        "streamVersion": 1,
+        "id": "common-feature-cv-v8",
+        "modeId": "base",
+        "dimensions": { "reels": 5, "rows": 3 },
+        "winRules": classic_line_win_rules(),
+        "modes": [
+            {
+                "id": "base",
+                "symbols": ["A", "B", "S"],
+                "independentWeights": [["A", 8], ["B", 8], ["S", 2]],
+                "lines": [
+                    { "id": "top", "rows": [0, 0, 0, 0, 0] },
+                    { "id": "mid", "rows": [1, 1, 1, 1, 1] },
+                    { "id": "bot", "rows": [2, 2, 2, 2, 2] }
+                ],
+                "awards": [
+                    { "symbolId": "A", "count": 3, "amount": ["1"], "quantize": "exact" },
+                    { "symbolId": "B", "count": 3, "amount": ["0.5"], "quantize": "exact" }
+                ]
+            },
+            {
+                "id": "hold-spin",
+                "parent": "base",
+                "independentWeights": [["A", 7], ["B", 7], ["S", 2]],
+                "gridEffects": {
+                    "repeat": "none",
+                    "limit": 0,
+                    "actions": [{
+                        "id": "lock-coins",
+                        "kind": "lock",
+                        "select": { "kind": "symbol", "id": "S" },
+                        "values": [["2000000", 3], ["12000000", 1]],
+                        "scope": "feature"
+                    }]
+                }
+            }
+        ],
+        "features": [{
+            "modeId": "hold-spin",
+            "priority": 10,
+            "trigger": {
+                "symbolId": "S",
+                "from": ["base"],
+                "entryThreshold": 3,
+                "timing": "initial"
+            },
+            "behavior": {
+                "kind": "reset",
+                "initialSpins": 3,
+                "carryTriggerHolds": true,
+                "fullGridBonus": "25000000",
+                "multiplier": {
+                    "initial": 1,
+                    "increment": 0,
+                    "stepOn": "spin",
+                    "resetPerSpin": false,
+                    "multiplyCoins": false
+                }
+            }
+        }]
+    });
+    let snap = resolve_lines(&common_doc.to_string()).unwrap();
+    let cap = Amount(1_000_000_000);
+
+    let mut nat_4096 = Vec::with_capacity(16);
+    let mut cv_512 = Vec::with_capacity(16);
+    let mut cv_4096 = Vec::with_capacity(16);
+    for batch in 0_u8..16 {
+        let seeds_512 = derive_seeds(b"common-512", [batch + 20; 32], 512);
+        let seeds_4096 = derive_seeds(b"common-4096", [batch + 50; 32], 4_096);
+        let (nat_m, _, _) = measure_seeds_fast(&snap, &seeds_4096, cap).unwrap();
+        let (cv_small, _) = measure_composed_training_cv(&snap, &seeds_512, cap)
+            .expect("common feature at 512 rounds should use CV");
+        let (cv_large, _) = measure_composed_training_cv(&snap, &seeds_4096, cap)
+            .expect("common feature at 4096 rounds should use CV");
+        nat_4096.push(metrics_rtp_ppm(&nat_m) as f64);
+        cv_512.push(metrics_rtp_ppm(&cv_small) as f64);
+        cv_4096.push(metrics_rtp_ppm(&cv_large) as f64);
+    }
+    let mean = |xs: &[f64]| xs.iter().sum::<f64>() / xs.len() as f64;
+    let var = |xs: &[f64]| {
+        let m = mean(xs);
+        xs.iter().map(|x| (x - m).powi(2)).sum::<f64>() / (xs.len() as f64 - 1.0)
+    };
+    let nat_var = var(&nat_4096);
+    let small_var = var(&cv_512);
+    let large_var = var(&cv_4096);
+
+    assert!(
+        large_var <= nat_var,
+        "at 4096 rounds on a common feature, CV variance ({large_var:.0}) must not exceed natural variance ({nat_var:.0})"
+    );
+    assert!(
+        large_var < small_var * 0.5,
+        "bumping training_rounds 512 -> 4096 must sharply cut CV variance: small={small_var:.0}, large={large_var:.0}"
+    );
+}
+
+#[test]
+fn v8_cv_search_preserves_studio_wire_invariants_under_pool_exclusion_and_capped_continuation() {
+    // Baseline starts safely below cap (enabling CV on Gen 0), while award bounds allow
+    // evolved candidates to exceed cap and trigger PoolExclusion / CappedContinuation /
+    // NaturalLimit accounting under `reject_cap_or_common = false` with small `training_rounds = 32`.
+    let make_doc = |policy_kind: &str| {
+        json!({
+            "version": 1,
+            "evaluatorVersion": 8,
+            "streamVersion": 1,
+            "id": format!("cv-wire-invariants-{policy_kind}"),
+            "modeId": "base",
+            "dimensions": { "reels": 5, "rows": 3 },
+            "maximumReturnPolicy": { "version": 1, "kind": policy_kind },
+            "winRules": classic_line_win_rules(),
+            "modes": [
+                {
+                    "id": "base",
+                    "symbols": ["A", "B", "S"],
+                    "independentWeights": [["A", 5], ["B", 5], ["S", 2]],
+                    "lines": [
+                        { "id": "top", "rows": [0, 0, 0, 0, 0] },
+                        { "id": "mid", "rows": [1, 1, 1, 1, 1] },
+                        { "id": "bot", "rows": [2, 2, 2, 2, 2] }
+                    ],
+                    "awards": [
+                        { "symbolId": "A", "count": 3, "amount": ["1"], "quantize": "exact" },
+                        { "symbolId": "B", "count": 3, "amount": ["0.5"], "quantize": "exact" }
+                    ]
+                },
+                {
+                    "id": "hold-spin",
+                    "parent": "base",
+                    "independentWeights": [["A", 8], ["B", 8], ["S", 1]],
+                    "gridEffects": {
+                        "repeat": "none",
+                        "limit": 0,
+                        "actions": [{
+                            "id": "lock-coins",
+                            "kind": "lock",
+                            "select": { "kind": "symbol", "id": "S" },
+                            "values": [["1000000", 3], ["2000000", 1]],
+                            "scope": "feature"
+                        }]
+                    }
+                }
+            ],
+            "features": [{
+                "modeId": "hold-spin",
+                "priority": 10,
+                "trigger": {
+                    "symbolId": "S",
+                    "from": ["base"],
+                    "entryThreshold": 4,
+                    "timing": "initial"
+                },
+                "behavior": {
+                    "kind": "reset",
+                    "initialSpins": 2,
+                    "carryTriggerHolds": true,
+                    "fullGridBonus": "5000000",
+                    "multiplier": {
+                        "initial": 1,
+                        "increment": 0,
+                        "stepOn": "spin",
+                        "resetPerSpin": false,
+                        "multiplyCoins": false
+                    }
+                }
+            }]
+        })
+    };
+
+    for policy_kind in ["pool-exclusion", "capped-continuation", "natural-limit"] {
+        let snap = resolve_lines(&make_doc(policy_kind).to_string()).unwrap();
+        let cap = Amount(40_000_000);
+        let mut cfg = small_ga_config();
+        cfg.training_rounds = 32;
+        cfg.generations = 3;
+        cfg.population_size = 10;
+        let mut settings = empty_settings(77, cfg);
+        settings.cap = cap;
+        // Baseline stays strictly below 40x cap (enabling CV on Gen 0), while award + multiplier
+        // bounds allow evolved candidates to exceed cap and trigger policy accounting.
+        settings.awards = vec![AwardBounds {
+            symbol_id: "A".into(),
+            count: 3,
+            min: Amount(1_000_000),
+            max: Amount(40_000_000),
+            increment: Amount(1_000_000),
+        }];
+        let mut mode_genes = BTreeMap::new();
+        mode_genes.insert(
+            "hold-spin".to_owned(),
+            ModeGeneSettings {
+                hold_spin_rules: Some(HoldSpinRuleBounds {
+                    initial_spins: Some(U32Bounds { min: 2, max: 5 }),
+                    full_grid_bonus: None,
+                    initial_multiplier: Some(U32Bounds { min: 1, max: 12 }),
+                    multiplier_increment: Some(U32Bounds { min: 0, max: 4 }),
+                }),
+                ..ModeGeneSettings::default()
+            },
+        );
+        settings.mode_genes = mode_genes;
+
+        let search = GeneticSearch::new(&snap, &settings).unwrap();
+        let checkpoint = search.run_all();
+        assert!(
+            checkpoint.is_training_cv_enabled(),
+            "{policy_kind}: baseline must stay below cap so CV estimator is enabled for the search"
+        );
+        let report = search.report(&checkpoint, None, false);
+        assert!(
+            !report.ranked.is_empty(),
+            "{policy_kind}: expected ranked candidates"
+        );
+        let allow_uncapped = policy_kind == "natural-limit";
+        for cand in &report.ranked {
+            for m in [&cand.training_metrics]
+                .into_iter()
+                .chain(cand.holdout_metrics.iter())
+            {
+                let eligible = m.eligible_rounds.unwrap_or(m.rounds);
+                assert!(
+                    eligible + m.excluded + m.unclassified <= m.rounds,
+                    "{policy_kind}: eligible+excluded+unclassified exceeded rounds"
+                );
+                assert!(
+                    m.hits <= eligible,
+                    "{policy_kind}: hits ({}) > eligible ({eligible})",
+                    m.hits
+                );
+                if eligible == 0 {
+                    assert_eq!(
+                        m.total_units, 0,
+                        "{policy_kind}: zero eligible must have 0 units"
+                    );
+                    assert_eq!(m.hits, 0, "{policy_kind}: zero eligible must have 0 hits");
+                    assert_eq!(
+                        m.distinct_payouts, 0,
+                        "{policy_kind}: zero eligible must have 0 distinct_payouts"
+                    );
+                } else {
+                    assert!(
+                        m.distinct_payouts >= 1 && m.distinct_payouts <= eligible as usize,
+                        "{policy_kind}: distinct_payouts ({}) must be in 1..={eligible}",
+                        m.distinct_payouts
+                    );
+                }
+                if !allow_uncapped {
+                    assert!(
+                        m.total_units <= u128::from(cap.0) * u128::from(eligible),
+                        "{policy_kind}: total_units ({}) exceeded cap * eligible",
+                        m.total_units
+                    );
+                }
+                if policy_kind == "pool-exclusion" {
+                    assert_eq!(m.over_limit, m.excluded);
+                } else if policy_kind == "capped-continuation" {
+                    assert_eq!(m.over_limit, m.clipped);
+                }
+            }
+        }
+    }
 }

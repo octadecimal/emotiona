@@ -743,3 +743,52 @@ it("authors Hold & Spin alongside Free Spins in UI with sibling priority orderin
     screen.getByRole("region", { name: "Hold & Spin inheritance" }),
   ).toBeVisible();
 });
+
+it("restores the exact Free Spins-only mathHash after enabling and disabling Hold & Spin", async () => {
+  const base = decodeLinesDraft(orchardLines);
+  const fsOnly = decodeLinesDraft({
+    ...base,
+    winRules: { ...classicWinRules, layout: fullLayout },
+    autoFreeSpinsWinRules: true,
+    freeSpins: {
+      modeId: "free-spins",
+      symbolId: "star",
+      entryThreshold: 3,
+      initialSpins: 5,
+      retriggerThreshold: 3,
+      retriggerSpins: 3,
+      initialMultiplier: 2,
+      multiplierIncrement: 1,
+    },
+  });
+  const beforeHash = (await resolveLines(linesAuthoringJson(fsOnly))).mathHash;
+
+  // Simulate enableHoldSpin adding priority: 100 to freeSpins alongside holdSpin + modeOverrides.
+  const withHs = decodeLinesDraft({
+    ...fsOnly,
+    freeSpins: { ...fsOnly.freeSpins!, priority: 100 },
+    holdSpin: {
+      modeId: holdSpinModeId,
+      priority: 50,
+      symbolId: "bell",
+      entryThreshold: 3,
+      initialSpins: 3,
+      carryTriggerHolds: true,
+      initialMultiplier: 1,
+      multiplierIncrement: 0,
+    },
+    modeOverrides: {
+      [holdSpinModeId]: {
+        gridEffects: defaultHoldSpinGridEffects("bell"),
+      },
+    },
+  });
+  const withHsHash = (await resolveLines(linesAuthoringJson(withHs))).mathHash;
+  expect(withHsHash).not.toBe(beforeHash);
+
+  const restored = decodeLinesDraft(withoutHoldSpin(withHs));
+  expect(restored.holdSpin).toBeUndefined();
+  expect(restored.freeSpins?.priority).toBeUndefined();
+  const afterHash = (await resolveLines(linesAuthoringJson(restored))).mathHash;
+  expect(afterHash).toBe(beforeHash);
+});

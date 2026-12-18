@@ -4,6 +4,7 @@ mod fast;
 
 pub(crate) use engine::play;
 pub use engine::{ForcedComposedOptions, forced_composed_round};
+pub(crate) use fast::{FastBaseSpin, fast_base_spin, fast_forced_features};
 pub use fast::{fast_outcome, fast_outcome_with_draws};
 
 use crate::{

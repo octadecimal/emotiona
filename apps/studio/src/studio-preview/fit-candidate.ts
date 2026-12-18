@@ -4,8 +4,10 @@ import { decodeLinesDraft, linesAuthoringJson } from "./lines-draft";
 import type { LinesDraft } from "./lines-draft";
 import {
   featureIndependentWeights,
+  resolveModeDraft,
   withFeatureIndependentWeights,
 } from "./mode-overrides";
+import type { ModeOverride } from "./mode-overrides";
 import { multiplier, payKey } from "./paytable-model";
 import { assertReelConstraints, countStops } from "./reel-constraints";
 import { cellWeightRows } from "./reel-source";
@@ -48,6 +50,43 @@ export interface FreeSpinsRuleEdit {
   readonly multiplierIncrement?: number;
 }
 
+export interface HoldSpinRuleEdit {
+  readonly initialSpins?: number;
+  readonly fullGridBonus?: string;
+  readonly initialMultiplier?: number;
+  readonly multiplierIncrement?: number;
+}
+
+export interface ModeGeneticEdits {
+  readonly awards?: readonly {
+    readonly symbolId: string;
+    readonly count: number;
+    readonly amount: string;
+  }[];
+  readonly counts?: readonly {
+    readonly reel: number;
+    readonly symbolId: string;
+    readonly count: number;
+  }[];
+  readonly weights?: readonly WeightEdit[];
+  readonly stripArrangements?: readonly StripArrangementEdit[];
+  readonly gridRefillWeights?: readonly WeightEdit[];
+  readonly gridCoinWeights?: readonly GridCoinWeightEdit[];
+  readonly freeSpinsRules?: FreeSpinsRuleEdit;
+  readonly holdSpinRules?: HoldSpinRuleEdit;
+}
+
+export interface ModeCompactGenome {
+  readonly awards?: readonly string[];
+  readonly reelCounts?: readonly (readonly number[])[];
+  readonly weights?: readonly number[];
+  readonly stripArrangements?: readonly StripPatch[];
+  readonly gridRefillWeights?: readonly number[];
+  readonly gridCoinWeights?: readonly (readonly number[])[];
+  readonly freeSpinsRules?: FreeSpinsRuleEdit;
+  readonly holdSpinRules?: HoldSpinRuleEdit;
+}
+
 export interface GeneticCandidateEdits {
   readonly awards: readonly {
     readonly symbolId: string;
@@ -66,6 +105,7 @@ export interface GeneticCandidateEdits {
   readonly gridRefillWeights?: readonly WeightEdit[];
   readonly gridCollectWeights?: readonly GridCoinWeightEdit[];
   readonly freeSpinsRules?: FreeSpinsRuleEdit;
+  readonly modes?: Readonly<Record<string, ModeGeneticEdits>>;
 }
 
 export interface CompactGenome {
@@ -78,6 +118,7 @@ export interface CompactGenome {
   readonly gridRefillWeights?: readonly number[];
   readonly gridCollectWeights?: readonly (readonly number[])[];
   readonly freeSpinsRules?: FreeSpinsRuleEdit;
+  readonly modes?: Readonly<Record<string, ModeCompactGenome>>;
 }
 
 export async function fitIdentity(draft: LinesDraft) {
@@ -525,6 +566,397 @@ export async function resolveGeneticCandidate(
       ...(multiplierIncrement !== undefined && { multiplierIncrement }),
     };
     nextDraft = { ...nextDraft, freeSpins: nextFs };
+  }
+
+  // 7. Per-mode feature edits keyed by modeId
+  if (edits.modes) {
+    for (const [modeId, modeEdits] of Object.entries(edits.modes)) {
+      const modeAwards = modeEdits.awards ?? [];
+      const modeCounts = modeEdits.counts ?? [];
+      const modeWeights = modeEdits.weights ?? [];
+      const modeArrangements = modeEdits.stripArrangements ?? [];
+      const modeRefill = modeEdits.gridRefillWeights ?? [];
+      const modeCoins = modeEdits.gridCoinWeights ?? [];
+      const modeFsRules = modeEdits.freeSpinsRules;
+      const modeHsRules = modeEdits.holdSpinRules;
+      if (
+        modeAwards.length === 0 &&
+        modeCounts.length === 0 &&
+        modeWeights.length === 0 &&
+        modeArrangements.length === 0 &&
+        modeRefill.length === 0 &&
+        modeCoins.length === 0 &&
+        !modeFsRules &&
+        !modeHsRules
+      ) {
+        continue;
+      }
+
+      const modeSpec = settings.modeGenes?.[modeId];
+      if (!modeSpec) {
+        throw new Error("The candidate changes a protected feature mode.");
+      }
+
+      let nextOverride: ModeOverride | undefined =
+        nextDraft.modeOverrides?.[modeId];
+      let overrideDirty = false;
+
+      // 7a. Overridden mode paytable awards
+      if (modeAwards.length > 0) {
+        if (!nextOverride?.paytable || !modeSpec.awards?.length) {
+          throw new Error("The candidate changes a protected mode award.");
+        }
+        const updates = new Map<string, string>();
+        for (const edit of modeAwards) {
+          const key = payKey(edit);
+          const bound = modeSpec.awards.find((entry) => payKey(entry) === key);
+          const amount = BigInt(edit.amount);
+          if (
+            !bound ||
+            amount < BigInt(bound.min) ||
+            amount > BigInt(bound.max) ||
+            amount % BigInt(bound.increment) !== 0n ||
+            updates.has(key)
+          ) {
+            throw new Error("The candidate changes a protected mode award.");
+          }
+          updates.set(key, multiplier(amount));
+        }
+        const updatedAwards = nextOverride.paytable.awards.map((award) => {
+          const nextAmt = updates.get(payKey(award));
+          return nextAmt === undefined
+            ? award
+            : { ...award, multiplier: nextAmt };
+        });
+        const modeAmounts = new Map(
+          updatedAwards.map((award) => [
+            payKey(award),
+            BigInt(awardUnits([award.multiplier], "exact")),
+          ]),
+        );
+        for (const group of modeSpec.ties ?? []) {
+          if (
+            new Set(group.map((key) => modeAmounts.get(payKey(key)))).size !== 1
+          ) {
+            throw new Error(
+              "The candidate changes a protected mode award tie.",
+            );
+          }
+        }
+        for (const [low, high] of modeSpec.awardOrder ?? []) {
+          if (
+            (modeAmounts.get(payKey(low)) ?? 0n) >
+            (modeAmounts.get(payKey(high)) ?? 0n)
+          ) {
+            throw new Error("The candidate changes protected mode tier order.");
+          }
+        }
+        nextOverride = {
+          ...nextOverride,
+          paytable: {
+            ...nextOverride.paytable,
+            awards: updatedAwards,
+          },
+        };
+        overrideDirty = true;
+      }
+
+      // 7b. Overridden mode cyclic strips (reel counts + strip arrangements)
+      if (modeCounts.length > 0 || modeArrangements.length > 0) {
+        if (!nextOverride?.reels || nextOverride.reels.source !== "cyclic") {
+          throw new Error("The candidate changes a protected mode reel strip.");
+        }
+        let modeView = resolveModeDraft(nextDraft, modeId).draft;
+        if (modeCounts.length > 0) {
+          modeView = {
+            ...modeView,
+            strips: rebuildStrips(modeView, modeCounts, {
+              counts: [...(modeSpec.counts ?? [])],
+              stopLocks: [...(modeSpec.stopLocks ?? [])],
+            }),
+          };
+        }
+        for (const arr of modeArrangements) {
+          const spec = modeSpec.stripArrangements?.find(
+            (entry) => entry.reel === arr.reel,
+          );
+          if (
+            !spec ||
+            arr.patch.length < spec.minLength ||
+            arr.patch.length > spec.maxLength
+          ) {
+            throw new Error(
+              "The candidate changes a protected mode reel arrangement.",
+            );
+          }
+          modeView = applyStripPatch(modeView, arr.reel, arr.patch);
+        }
+        if (modeArrangements.length > 0) {
+          decodeReelWeights(modeView.reelWeights, modeView);
+          assertReelConstraints(modeView);
+        }
+        nextOverride = {
+          ...nextOverride,
+          reels: {
+            ...nextOverride.reels,
+            strips: modeView.strips,
+          },
+        };
+        overrideDirty = true;
+      }
+
+      // 7c. Overridden mode independent cell weights
+      if (modeWeights.length > 0) {
+        if (
+          !nextOverride?.reels ||
+          nextOverride.reels.source !== "independent"
+        ) {
+          throw new Error(
+            "The candidate changes a protected mode weight distribution.",
+          );
+        }
+        const modeView = resolveModeDraft(nextDraft, modeId).draft;
+        const nextModeWeights = applyWeightEdits(
+          nextOverride.reels.cellWeights ?? cellWeightRows(modeView),
+          modeWeights,
+          modeSpec.weights,
+        );
+        if (nextModeWeights) {
+          nextOverride = {
+            ...nextOverride,
+            reels: {
+              ...nextOverride.reels,
+              cellWeights: nextModeWeights,
+            },
+          };
+          overrideDirty = true;
+        }
+      }
+
+      // 7d. Overridden mode Grid Effects refill & Collect/Lock coin weights
+      if (modeRefill.length > 0 || modeCoins.length > 0) {
+        const modeGe = nextOverride?.gridEffects;
+        if (!modeGe) {
+          throw new Error(
+            "The candidate changes protected mode Grid Effects weights.",
+          );
+        }
+        let nextRefill = modeGe.refill;
+        if (modeRefill.length > 0) {
+          const spec = modeSpec.gridRefillWeights;
+          if (!spec) {
+            throw new Error(
+              "The candidate changes protected mode refill weights.",
+            );
+          }
+          const updates = new Map<string, number>();
+          for (const edit of modeRefill) {
+            const bound = spec.bounds.find(
+              (entry) => entry.symbolId === edit.symbolId,
+            );
+            if (
+              !bound ||
+              !Number.isInteger(edit.weight) ||
+              edit.weight < bound.min ||
+              edit.weight > bound.max ||
+              updates.has(edit.symbolId)
+            ) {
+              throw new Error(
+                "The candidate changes a protected mode refill weight.",
+              );
+            }
+            updates.set(edit.symbolId, edit.weight);
+          }
+          nextRefill = spec.baseline.map(
+            ([id, weight]) =>
+              [id, updates.get(id) ?? weight] as [string, number],
+          );
+        }
+        let nextActions = modeGe.actions;
+        if (modeCoins.length > 0) {
+          const specs = modeSpec.gridCoinWeights ?? [];
+          const byAction = new Map<string, Map<string, number>>();
+          for (const edit of modeCoins) {
+            const spec = specs.find(
+              (entry) => entry.actionId === edit.actionId,
+            );
+            const bound = spec?.bounds.find(
+              (entry) => entry.amount === edit.amount,
+            );
+            let actionMap = byAction.get(edit.actionId);
+            if (!actionMap) {
+              actionMap = new Map();
+              byAction.set(edit.actionId, actionMap);
+            }
+            if (
+              !bound ||
+              !Number.isInteger(edit.weight) ||
+              edit.weight < bound.min ||
+              edit.weight > bound.max ||
+              actionMap.has(edit.amount)
+            ) {
+              throw new Error(
+                "The candidate changes a protected mode coin weight.",
+              );
+            }
+            actionMap.set(edit.amount, edit.weight);
+          }
+          nextActions = modeGe.actions.map((action) => {
+            const updates = byAction.get(action.id);
+            const spec = specs.find((entry) => entry.actionId === action.id);
+            if (
+              !updates ||
+              !spec ||
+              (action.kind !== "collect" && action.kind !== "lock")
+            ) {
+              return action;
+            }
+            return {
+              ...action,
+              values: spec.baseline.map(
+                ([amount, weight]) =>
+                  [amount, updates.get(amount) ?? weight] as [string, number],
+              ),
+            };
+          });
+        }
+        nextOverride = {
+          ...nextOverride,
+          gridEffects: {
+            ...modeGe,
+            ...(nextRefill !== undefined && { refill: nextRefill }),
+            actions: nextActions,
+          },
+        };
+        overrideDirty = true;
+      }
+
+      if (overrideDirty && nextOverride) {
+        nextDraft = {
+          ...nextDraft,
+          modeOverrides: {
+            ...(nextDraft.modeOverrides ?? {}),
+            [modeId]: nextOverride,
+          },
+        };
+      }
+
+      // 7e. Per-mode Free Spins rules
+      if (modeFsRules) {
+        const fs = nextDraft.freeSpins;
+        const bounds = modeSpec.freeSpinsRules;
+        if (!fs || fs.modeId !== modeId || !bounds) {
+          throw new Error("The candidate changes protected Free Spins rules.");
+        }
+        const check = (
+          val: number | undefined,
+          bound: { readonly min: number; readonly max: number } | undefined,
+        ) => {
+          if (val === undefined) return undefined;
+          if (
+            !bound ||
+            !Number.isInteger(val) ||
+            val < bound.min ||
+            val > bound.max
+          ) {
+            throw new Error(
+              "The candidate changes a protected Free Spins rule.",
+            );
+          }
+          return val;
+        };
+        const initialSpins = check(
+          modeFsRules.initialSpins,
+          bounds.initialSpins,
+        );
+        const retriggerSpins = check(
+          modeFsRules.retriggerSpins,
+          bounds.retriggerSpins,
+        );
+        const initialMultiplier = check(
+          modeFsRules.initialMultiplier,
+          bounds.initialMultiplier,
+        );
+        const multiplierIncrement = check(
+          modeFsRules.multiplierIncrement,
+          bounds.multiplierIncrement,
+        );
+        nextDraft = {
+          ...nextDraft,
+          freeSpins: {
+            ...fs,
+            ...(initialSpins !== undefined && { initialSpins }),
+            ...(retriggerSpins !== undefined && { retriggerSpins }),
+            ...(initialMultiplier !== undefined && { initialMultiplier }),
+            ...(multiplierIncrement !== undefined && { multiplierIncrement }),
+          },
+        };
+      }
+
+      // 7f. Per-mode Hold & Spin rules
+      if (modeHsRules) {
+        const hs = nextDraft.holdSpin;
+        const bounds = modeSpec.holdSpinRules;
+        if (!hs || hs.modeId !== modeId || !bounds) {
+          throw new Error("The candidate changes protected Hold & Spin rules.");
+        }
+        const checkInt = (
+          val: number | undefined,
+          bound: { readonly min: number; readonly max: number } | undefined,
+        ) => {
+          if (val === undefined) return undefined;
+          if (
+            !bound ||
+            !Number.isInteger(val) ||
+            val < bound.min ||
+            val > bound.max
+          ) {
+            throw new Error(
+              "The candidate changes a protected Hold & Spin rule.",
+            );
+          }
+          return val;
+        };
+        const initialSpins = checkInt(
+          modeHsRules.initialSpins,
+          bounds.initialSpins,
+        );
+        const initialMultiplier = checkInt(
+          modeHsRules.initialMultiplier,
+          bounds.initialMultiplier,
+        );
+        const multiplierIncrement = checkInt(
+          modeHsRules.multiplierIncrement,
+          bounds.multiplierIncrement,
+        );
+        let fullGridBonus: string | undefined;
+        if (modeHsRules.fullGridBonus !== undefined) {
+          const bound = bounds.fullGridBonus;
+          const amount = BigInt(modeHsRules.fullGridBonus);
+          if (
+            !bound ||
+            amount < BigInt(bound.min) ||
+            amount > BigInt(bound.max) ||
+            amount % BigInt(bound.increment) !== 0n
+          ) {
+            throw new Error(
+              "The candidate changes a protected Hold & Spin full-grid bonus.",
+            );
+          }
+          fullGridBonus = amount.toString();
+        }
+        nextDraft = {
+          ...nextDraft,
+          holdSpin: {
+            ...hs,
+            ...(initialSpins !== undefined && { initialSpins }),
+            ...(fullGridBonus !== undefined && { fullGridBonus }),
+            ...(initialMultiplier !== undefined && { initialMultiplier }),
+            ...(multiplierIncrement !== undefined && { multiplierIncrement }),
+          },
+        };
+      }
+    }
   }
 
   const serializeAuthoring = options?.authoringJson ?? linesAuthoringJson;

@@ -380,11 +380,6 @@ pub fn fast_outcome_with_draws(
     let mut stream =
         DrawStream::new(snapshot.stream_version(), seed).map_err(RoundError::Stream)?;
     let mut draws = 0_u64;
-    let mut steps = 0_u32;
-    let mut raw = 0_u128;
-    let mut credited = 0_u128;
-
-    let mut grid = [EMPTY_SYM; MAX_CELLS];
     let mut scratch_wins: Vec<FastWin> = Vec::new();
 
     let fallback = || -> Result<(FastRoundOutcome, u64), RoundError> {
@@ -417,11 +412,91 @@ pub fn fast_outcome_with_draws(
         Ok((outcome, draw_count))
     };
 
-    // Base spin
+    let base_state = match run_base_spin_fast(
+        fast,
+        resolved,
+        cap_u128,
+        stop_at_cap,
+        apply_cap,
+        &mut stream,
+        &mut draws,
+        &mut scratch_wins,
+    )? {
+        FastBaseRun::Complete(state) => state,
+        FastBaseRun::StepMarginFallback => return fallback(),
+    };
+
+    if base_state.hit_hard_cap {
+        return Ok((
+            FastRoundOutcome {
+                raw_award: RoundAward(base_state.credited_award),
+                credited_award: RoundAward(base_state.credited_award),
+                pool_eligible: true,
+            },
+            draws,
+        ));
+    }
+
+    match run_triggered_features_fast(
+        fast,
+        resolved,
+        policy,
+        cap_u128,
+        stop_at_cap,
+        apply_cap,
+        base_state.trigger_mask,
+        &base_state,
+        &mut stream,
+        &mut draws,
+        &mut scratch_wins,
+    )? {
+        FastFeatureRun::Complete(outcome) => Ok((outcome, draws)),
+        FastFeatureRun::StepMarginFallback => fallback(),
+    }
+}
+
+/// Result of a single base spin for training-only conditional-expectation estimation.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct FastBaseSpin {
+    pub raw_award: u128,
+    pub credited_award: u128,
+    pub hit_hard_cap: bool,
+    pub steps: u32,
+    pub trigger_mask: u8,
+    pub initial_grid: [u16; MAX_CELLS],
+    pub settled_grid: [u16; MAX_CELLS],
+}
+
+#[allow(clippy::large_enum_variant)]
+enum FastBaseRun {
+    Complete(FastBaseSpin),
+    StepMarginFallback,
+}
+
+enum FastFeatureRun {
+    Complete(FastRoundOutcome),
+    StepMarginFallback,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_base_spin_fast(
+    fast: &FastComposed,
+    resolved: &Resolved,
+    cap_u128: u128,
+    stop_at_cap: bool,
+    apply_cap: bool,
+    stream: &mut DrawStream,
+    draws: &mut u64,
+    scratch_wins: &mut Vec<FastWin>,
+) -> Result<FastBaseRun, RoundError> {
+    let mut steps = 0_u32;
+    let mut raw = 0_u128;
+    let mut credited = 0_u128;
+
+    let mut grid = [EMPTY_SYM; MAX_CELLS];
     let mut base_initial_counts = [0_usize; MAX_FEATURES];
     let mut base_accumulated_counts = [0_usize; MAX_FEATURES];
     let mut base_initial_grid = [EMPTY_SYM; MAX_CELLS];
-    let mut base_settled_grid = [EMPTY_SYM; MAX_CELLS];
     let mut feature_held = 0_u64;
     let mut locked_mask = 0_u64;
     let mut locked_amounts = [0_u64; MAX_CELLS];
@@ -443,8 +518,8 @@ pub fn fast_outcome_with_draws(
         &mut locked_mask,
         &mut locked_amounts,
         &mut locked_this_spin,
-        &mut stream,
-        &mut draws,
+        stream,
+        draws,
         &mut steps,
         &mut raw,
         &mut credited,
@@ -457,33 +532,28 @@ pub fn fast_outcome_with_draws(
         &mut 0,
         &mut 1,
         &mut 1,
-        &mut scratch_wins,
+        scratch_wins,
     )?;
 
     if hit_cap {
         if steps > MAX_STEPS_V8 - FALLBACK_STEP_MARGIN {
-            return fallback();
+            return Ok(FastBaseRun::StepMarginFallback);
         }
-        return Ok((
-            FastRoundOutcome {
-                raw_award: RoundAward(credited),
-                credited_award: RoundAward(credited),
-                pool_eligible: true,
-            },
-            draws,
-        ));
+        return Ok(FastBaseRun::Complete(FastBaseSpin {
+            raw_award: credited,
+            credited_award: credited,
+            hit_hard_cap: true,
+            steps,
+            trigger_mask: 0,
+            initial_grid: base_initial_grid,
+            settled_grid: grid,
+        }));
     }
     if steps >= MAX_STEPS_V8 - FALLBACK_STEP_MARGIN {
-        return fallback();
+        return Ok(FastBaseRun::StepMarginFallback);
     }
 
-    if fast.has_carry_reset {
-        base_settled_grid = grid;
-    }
-
-    // Evaluate all base triggers in canonical order before entering any feature.
-    let mut pending = [0_usize; MAX_FEATURES];
-    let mut pending_len = 0_usize;
+    let mut trigger_mask = 0_u8;
     for (idx, feat) in fast.features.iter().enumerate() {
         let count = match feat.timing {
             TriggerTiming::Initial => base_initial_counts[idx],
@@ -491,14 +561,52 @@ pub fn fast_outcome_with_draws(
             TriggerTiming::Accumulated => base_accumulated_counts[idx],
         };
         if count >= feat.entry_threshold {
-            pending[pending_len] = idx;
-            pending_len += 1;
+            trigger_mask |= 1_u8 << idx;
         }
     }
 
-    for &feat_idx in &pending[..pending_len] {
+    Ok(FastBaseRun::Complete(FastBaseSpin {
+        raw_award: if stop_at_cap { credited } else { raw },
+        credited_award: credited,
+        hit_hard_cap: false,
+        steps,
+        trigger_mask,
+        initial_grid: base_initial_grid,
+        settled_grid: grid,
+    }))
+}
+
+/// Shared fast feature execution loop used by BOTH natural `fast_outcome_with_draws` and
+/// training-only `fast_forced_features` so conditional-expectation rollouts can never drift
+/// from natural feature execution.
+#[allow(clippy::too_many_arguments)]
+fn run_triggered_features_fast(
+    fast: &FastComposed,
+    resolved: &Resolved,
+    policy: Option<crate::maximum_return::MaximumReturnPolicy>,
+    cap_u128: u128,
+    stop_at_cap: bool,
+    apply_cap: bool,
+    trigger_mask: u8,
+    base_state: &FastBaseSpin,
+    stream: &mut DrawStream,
+    draws: &mut u64,
+    scratch_wins: &mut Vec<FastWin>,
+) -> Result<FastFeatureRun, RoundError> {
+    let mut steps = base_state.steps;
+    let mut raw = base_state.raw_award;
+    let mut credited = base_state.credited_award;
+
+    let mut base_initial_counts = [0_usize; MAX_FEATURES];
+    let mut base_accumulated_counts = [0_usize; MAX_FEATURES];
+    let mut locked_amounts = [0_u64; MAX_CELLS];
+
+    for feat_idx in 0..fast.features.len() {
+        if (trigger_mask & (1_u8 << feat_idx)) == 0 {
+            continue;
+        }
         if steps >= MAX_STEPS_V8 - FALLBACK_STEP_MARGIN {
-            return fallback();
+            return Ok(FastFeatureRun::StepMarginFallback);
         }
         let feat = fast.features[feat_idx];
         let feat_mode = &fast.feature_modes[feat_idx];
@@ -508,9 +616,9 @@ pub fn fast_outcome_with_draws(
         let mut remaining = feat.initial_spins;
         let mut current_mult = mult_cfg.initial;
         let mut next_mult = mult_cfg.initial;
-        feature_held = 0;
-        locked_mask = 0;
-        grid = [EMPTY_SYM; MAX_CELLS];
+        let mut feature_held = 0_u64;
+        let mut locked_mask = 0_u64;
+        let mut grid = [EMPTY_SYM; MAX_CELLS];
 
         // EnterFeature + 4 FeatureInit SetVariable effects.
         steps += 5;
@@ -522,8 +630,8 @@ pub fn fast_outcome_with_draws(
         } = feat.behavior
         {
             let frozen = match feat.timing {
-                TriggerTiming::Initial => &base_initial_grid,
-                TriggerTiming::Settled => &base_settled_grid,
+                TriggerTiming::Initial => &base_state.initial_grid,
+                TriggerTiming::Settled => &base_state.settled_grid,
                 TriggerTiming::Accumulated => {
                     return Err(RoundError::Evaluation(
                         "carryTriggerHolds cannot use accumulated trigger timing",
@@ -543,7 +651,7 @@ pub fn fast_outcome_with_draws(
                 active &= active - 1;
                 if frozen[cell] == feat.trigger_sym {
                     let ticket = stream.draw(bound).map_err(RoundError::Stream)?.value;
-                    draws += 1;
+                    *draws += 1;
                     carried_count += 1;
                     let bit = 1_u64 << cell;
                     grid[cell] = feat.trigger_sym;
@@ -562,13 +670,13 @@ pub fn fast_outcome_with_draws(
                 steps += 1;
             }
             if steps >= MAX_STEPS_V8 - FALLBACK_STEP_MARGIN {
-                return fallback();
+                return Ok(FastFeatureRun::StepMarginFallback);
             }
         }
 
         while remaining > 0 {
             if steps >= MAX_STEPS_V8 - FALLBACK_STEP_MARGIN {
-                return fallback();
+                return Ok(FastFeatureRun::StepMarginFallback);
             }
             remaining -= 1;
             // FeatureConsume SetVariable (spins-remaining)
@@ -592,7 +700,7 @@ pub fn fast_outcome_with_draws(
             let spin_start_feature_held = feature_held;
             let mut feat_initial_count = 0_usize;
             let mut feat_accumulated_count = 0_usize;
-            locked_this_spin = false;
+            let mut locked_this_spin = false;
 
             let hit_cap = run_spin(
                 fast,
@@ -606,8 +714,8 @@ pub fn fast_outcome_with_draws(
                 &mut locked_mask,
                 &mut locked_amounts,
                 &mut locked_this_spin,
-                &mut stream,
-                &mut draws,
+                stream,
+                draws,
                 &mut steps,
                 &mut raw,
                 &mut credited,
@@ -620,24 +728,21 @@ pub fn fast_outcome_with_draws(
                 &mut feat_accumulated_count,
                 &mut current_mult,
                 &mut next_mult,
-                &mut scratch_wins,
+                scratch_wins,
             )?;
 
             if hit_cap {
                 if steps > MAX_STEPS_V8 - FALLBACK_STEP_MARGIN {
-                    return fallback();
+                    return Ok(FastFeatureRun::StepMarginFallback);
                 }
-                return Ok((
-                    FastRoundOutcome {
-                        raw_award: RoundAward(credited),
-                        credited_award: RoundAward(credited),
-                        pool_eligible: true,
-                    },
-                    draws,
-                ));
+                return Ok(FastFeatureRun::Complete(FastRoundOutcome {
+                    raw_award: RoundAward(credited),
+                    credited_award: RoundAward(credited),
+                    pool_eligible: true,
+                }));
             }
             if steps >= MAX_STEPS_V8 - FALLBACK_STEP_MARGIN {
-                return fallback();
+                return Ok(FastFeatureRun::StepMarginFallback);
             }
 
             // End of feature spin: stepOn: "spin" updates next_multiplier before retrigger/exit.
@@ -709,16 +814,13 @@ pub fn fast_outcome_with_draws(
                     apply_cap,
                 ) {
                     if steps > MAX_STEPS_V8 - FALLBACK_STEP_MARGIN {
-                        return fallback();
+                        return Ok(FastFeatureRun::StepMarginFallback);
                     }
-                    return Ok((
-                        FastRoundOutcome {
-                            raw_award: RoundAward(credited),
-                            credited_award: RoundAward(credited),
-                            pool_eligible: true,
-                        },
-                        draws,
-                    ));
+                    return Ok(FastFeatureRun::Complete(FastRoundOutcome {
+                        raw_award: RoundAward(credited),
+                        credited_award: RoundAward(credited),
+                        pool_eligible: true,
+                    }));
                 }
             }
             let mut settle_mask = locked_mask;
@@ -738,20 +840,17 @@ pub fn fast_outcome_with_draws(
                     apply_cap,
                 ) {
                     if steps > MAX_STEPS_V8 - FALLBACK_STEP_MARGIN {
-                        return fallback();
+                        return Ok(FastFeatureRun::StepMarginFallback);
                     }
-                    return Ok((
-                        FastRoundOutcome {
-                            raw_award: RoundAward(credited),
-                            credited_award: RoundAward(credited),
-                            pool_eligible: true,
-                        },
-                        draws,
-                    ));
+                    return Ok(FastFeatureRun::Complete(FastRoundOutcome {
+                        raw_award: RoundAward(credited),
+                        credited_award: RoundAward(credited),
+                        pool_eligible: true,
+                    }));
                 }
             }
             if steps >= MAX_STEPS_V8 - FALLBACK_STEP_MARGIN {
-                return fallback();
+                return Ok(FastFeatureRun::StepMarginFallback);
             }
         }
 
@@ -762,19 +861,105 @@ pub fn fast_outcome_with_draws(
     // Finish
     steps += 1;
     if steps >= MAX_STEPS_V8 - FALLBACK_STEP_MARGIN {
-        return fallback();
+        return Ok(FastFeatureRun::StepMarginFallback);
     }
 
     let pool_eligible =
         policy.map(|p| p.kind) != Some(PolicyKind::PoolExclusion) || credited <= cap_u128;
-    Ok((
-        FastRoundOutcome {
-            raw_award: RoundAward(if stop_at_cap { credited } else { raw }),
-            credited_award: RoundAward(credited),
-            pool_eligible,
-        },
-        draws,
-    ))
+    Ok(FastFeatureRun::Complete(FastRoundOutcome {
+        raw_award: RoundAward(if stop_at_cap { credited } else { raw }),
+        credited_award: RoundAward(credited),
+        pool_eligible,
+    }))
+}
+
+/// Evaluate ONLY the base spin of a `v8` composed snapshot under its real trigger timing
+/// (`Initial` / `Settled` / `Accumulated`), returning the base payout, trigger combination mask,
+/// and frozen base grids for real-state forced feature entry.
+pub(crate) fn fast_base_spin(
+    snapshot: &ResolvedSnapshot,
+    seed: Seed,
+    cap: Amount,
+) -> Result<FastBaseSpin, RoundError> {
+    if cap.0 == 0 {
+        return Err(RoundError::InvalidRules);
+    }
+    let resolved = snapshot
+        .composed()
+        .ok_or(RoundError::UnsupportedEvaluatorVersion)?;
+    let fast = resolved.fast();
+    let policy = snapshot.maximum_return_policy();
+    let stop_at_cap = policy.is_none();
+    let apply_cap = matches!(
+        policy.map(|p| p.kind),
+        None | Some(PolicyKind::CappedContinuation)
+    );
+    let cap_u128 = u128::from(cap.0);
+
+    let mut stream =
+        DrawStream::new(snapshot.stream_version(), seed).map_err(RoundError::Stream)?;
+    let mut draws = 0_u64;
+    let mut scratch_wins: Vec<FastWin> = Vec::new();
+    match run_base_spin_fast(
+        fast,
+        resolved,
+        cap_u128,
+        stop_at_cap,
+        apply_cap,
+        &mut stream,
+        &mut draws,
+        &mut scratch_wins,
+    )? {
+        FastBaseRun::Complete(state) => Ok(state),
+        FastBaseRun::StepMarginFallback => Err(RoundError::StepLimit),
+    }
+}
+
+/// Evaluate forced-entry feature execution starting from a real captured `FastBaseSpin` trigger
+/// state for all features enabled in `trigger_mask` (in canonical `(Reverse(priority), modeId)`
+/// order). Used strictly for training-only conditional-expectation ranking.
+pub(crate) fn fast_forced_features(
+    snapshot: &ResolvedSnapshot,
+    seed: Seed,
+    cap: Amount,
+    trigger_mask: u8,
+    base_state: &FastBaseSpin,
+) -> Result<FastRoundOutcome, RoundError> {
+    if cap.0 == 0 {
+        return Err(RoundError::InvalidRules);
+    }
+    let resolved = snapshot
+        .composed()
+        .ok_or(RoundError::UnsupportedEvaluatorVersion)?;
+    let fast = resolved.fast();
+    let policy = snapshot.maximum_return_policy();
+    let stop_at_cap = policy.is_none();
+    let apply_cap = matches!(
+        policy.map(|p| p.kind),
+        None | Some(PolicyKind::CappedContinuation)
+    );
+    let cap_u128 = u128::from(cap.0);
+
+    let mut stream =
+        DrawStream::new(snapshot.stream_version(), seed).map_err(RoundError::Stream)?;
+    let mut draws = 0_u64;
+    let mut scratch_wins: Vec<FastWin> = Vec::new();
+    match run_triggered_features_fast(
+        fast,
+        resolved,
+        policy,
+        cap_u128,
+        stop_at_cap,
+        apply_cap,
+        trigger_mask,
+        base_state,
+        &mut stream,
+        &mut draws,
+        &mut scratch_wins,
+    )? {
+        FastFeatureRun::Complete(outcome) => Ok(outcome),
+        FastFeatureRun::StepMarginFallback => Err(RoundError::StepLimit),
+    }
 }
 
 #[inline]
@@ -1228,5 +1413,262 @@ fn add_accumulated_sym(
                 base_accumulated_counts[idx] += 1;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use serde_json::json;
+
+    use super::*;
+    use crate::{optimization::genetic::derive_seeds, resolution::resolve_lines};
+
+    fn assert_forced_matches_natural_conditional_mean(doc: serde_json::Value, label: &str) {
+        let snap = resolve_lines(&doc.to_string()).expect("valid composed doc");
+        let cap = Amount(1_000_000_000);
+        let seeds = derive_seeds(b"fast-forced-cond-mean", [7; 32], 4_000);
+
+        let mut nat_by_combo: BTreeMap<u8, (u128, u64)> = BTreeMap::new();
+        let mut forced_by_combo: BTreeMap<u8, (u128, u64)> = BTreeMap::new();
+
+        for (i, &seed) in seeds.iter().enumerate() {
+            let base = fast_base_spin(&snap, seed, cap).expect("base spin ok");
+            let (nat, _) = fast_outcome_with_draws(&snap, seed, cap).expect("natural outcome ok");
+            if base.trigger_mask == 0 {
+                assert_eq!(
+                    nat.credited_award.0, base.credited_award,
+                    "{label}: non-triggering seed must match base credited award exactly"
+                );
+                continue;
+            }
+            let nat_entry = nat_by_combo.entry(base.trigger_mask).or_insert((0, 0));
+            nat_entry.0 += nat.credited_award.0;
+            nat_entry.1 += 1;
+
+            let mut seed_key = [0_u8; 32];
+            seed_key[0] = (i & 0xff) as u8;
+            seed_key[1] = ((i >> 8) & 0xff) as u8;
+            seed_key[2] = base.trigger_mask;
+            seed_key[3] = 42;
+            let fseeds = derive_seeds(b"fast-forced-cond-reps", seed_key, 4);
+            let forced_entry = forced_by_combo.entry(base.trigger_mask).or_insert((0, 0));
+            for fseed in fseeds {
+                let outcome = fast_forced_features(&snap, fseed, cap, base.trigger_mask, &base)
+                    .expect("forced feature ok");
+                forced_entry.0 += outcome.credited_award.0;
+                forced_entry.1 += 1;
+            }
+        }
+
+        assert!(
+            !nat_by_combo.is_empty(),
+            "{label}: expected at least one triggered combination"
+        );
+        for (combo, (nat_sum, nat_n)) in nat_by_combo {
+            if nat_n < 30 {
+                continue;
+            }
+            let (forced_sum, forced_n) = forced_by_combo[&combo];
+            let nat_mean = nat_sum as f64 / nat_n as f64;
+            let forced_mean = forced_sum as f64 / forced_n as f64;
+            let rel_err = (forced_mean - nat_mean).abs() / nat_mean.max(1_000_000.0);
+            assert!(
+                rel_err < 0.15,
+                "{label} combo {combo:#b} (n={nat_n}): forced mean {forced_mean:.0} drifted from natural conditional mean {nat_mean:.0} (rel_err={rel_err:.3})"
+            );
+        }
+    }
+
+    #[test]
+    fn forced_features_match_natural_conditional_mean_across_timings_and_siblings() {
+        let lines = json!([
+            { "id": "top", "rows": [0, 0, 0, 0, 0] },
+            { "id": "mid", "rows": [1, 1, 1, 1, 1] },
+            { "id": "bot", "rows": [2, 2, 2, 2, 2] }
+        ]);
+        let classic_win_rules = json!({
+            "between": "sum",
+            "stack": "highest",
+            "rules": [{
+                "id": "lines",
+                "kind": "line",
+                "direction": "left-to-right",
+                "minimum": 3,
+                "priority": 10,
+                "exclusive": false,
+                "overlap": true,
+                "within": "highest-per-path",
+                "symbols": [],
+                "awards": []
+            }],
+            "wilds": [],
+            "multipliers": []
+        });
+        let make_cascading_fs = |timing: &str| {
+            json!({
+                "version": 1,
+                "evaluatorVersion": 8,
+                "streamVersion": 1,
+                "id": format!("cascading-fs-{timing}"),
+                "modeId": "base",
+                "dimensions": { "reels": 5, "rows": 3 },
+                "winRules": classic_win_rules,
+                "modes": [
+                    {
+                        "id": "base",
+                        "symbols": ["A", "B", "S"],
+                        "independentWeights": [["A", 5], ["B", 5], ["S", 3]],
+                        "lines": lines,
+                        "awards": [
+                            { "symbolId": "A", "count": 3, "amount": ["1"], "quantize": "exact" },
+                            { "symbolId": "B", "count": 3, "amount": ["0.5"], "quantize": "exact" }
+                        ],
+                        "gridEffects": {
+                            "repeat": "cascade",
+                            "limit": 4,
+                            "refill": [["A", 4], ["B", 4], ["S", 4]],
+                            "actions": []
+                        }
+                    },
+                    {
+                        "id": "free-spins",
+                        "parent": "base",
+                        "awards": [
+                            { "symbolId": "A", "count": 3, "amount": ["2"], "quantize": "exact" },
+                            { "symbolId": "B", "count": 3, "amount": ["1"], "quantize": "exact" }
+                        ]
+                    }
+                ],
+                "features": [{
+                    "modeId": "free-spins",
+                    "priority": 100,
+                    "trigger": {
+                        "symbolId": "S",
+                        "from": ["base"],
+                        "entryThreshold": 4,
+                        "timing": timing
+                    },
+                    "behavior": {
+                        "kind": "additive",
+                        "initialSpins": 4,
+                        "retriggerThreshold": 7,
+                        "retriggerSpins": 2,
+                        "multiplier": {
+                            "initial": 1,
+                            "increment": 1,
+                            "stepOn": "cascade",
+                            "resetPerSpin": true,
+                            "multiplyCoins": false
+                        }
+                    }
+                }]
+            })
+        };
+
+        assert_forced_matches_natural_conditional_mean(
+            make_cascading_fs("settled"),
+            "cascading-fs-settled",
+        );
+        assert_forced_matches_natural_conditional_mean(
+            make_cascading_fs("accumulated"),
+            "cascading-fs-accumulated",
+        );
+
+        let siblings = json!({
+            "version": 1,
+            "evaluatorVersion": 8,
+            "streamVersion": 1,
+            "id": "simultaneous-fs-hold-spin",
+            "modeId": "base",
+            "dimensions": { "reels": 5, "rows": 3 },
+            "winRules": classic_win_rules,
+            "modes": [
+                {
+                    "id": "base",
+                    "symbols": ["A", "B", "F", "C"],
+                    "independentWeights": [["A", 4], ["B", 4], ["F", 3], ["C", 3]],
+                    "lines": lines,
+                    "awards": [
+                        { "symbolId": "A", "count": 3, "amount": ["1"], "quantize": "exact" },
+                        { "symbolId": "B", "count": 3, "amount": ["0.5"], "quantize": "exact" }
+                    ]
+                },
+                {
+                    "id": "free-spins",
+                    "parent": "base",
+                    "awards": [
+                        { "symbolId": "A", "count": 3, "amount": ["3"], "quantize": "exact" },
+                        { "symbolId": "B", "count": 3, "amount": ["1"], "quantize": "exact" }
+                    ]
+                },
+                {
+                    "id": "hold-spin",
+                    "parent": "base",
+                    "independentWeights": [["A", 5], ["B", 5], ["F", 1], ["C", 3]],
+                    "gridEffects": {
+                        "repeat": "none",
+                        "limit": 0,
+                        "actions": [{
+                            "id": "lock-coins",
+                            "kind": "lock",
+                            "select": { "kind": "symbol", "id": "C" },
+                            "values": [["1000000", 2], ["5000000", 1]],
+                            "scope": "feature"
+                        }]
+                    }
+                }
+            ],
+            "features": [
+                {
+                    "modeId": "free-spins",
+                    "priority": 100,
+                    "trigger": {
+                        "symbolId": "F",
+                        "from": ["base"],
+                        "entryThreshold": 3,
+                        "timing": "initial"
+                    },
+                    "behavior": {
+                        "kind": "additive",
+                        "initialSpins": 3,
+                        "retriggerThreshold": 4,
+                        "retriggerSpins": 2,
+                        "multiplier": {
+                            "initial": 2,
+                            "increment": 0,
+                            "stepOn": "spin",
+                            "resetPerSpin": false,
+                            "multiplyCoins": false
+                        }
+                    }
+                },
+                {
+                    "modeId": "hold-spin",
+                    "priority": 50,
+                    "trigger": {
+                        "symbolId": "C",
+                        "from": ["base"],
+                        "entryThreshold": 3,
+                        "timing": "initial"
+                    },
+                    "behavior": {
+                        "kind": "reset",
+                        "initialSpins": 3,
+                        "carryTriggerHolds": true,
+                        "fullGridBonus": "20000000",
+                        "multiplier": {
+                            "initial": 1,
+                            "increment": 0,
+                            "stepOn": "spin",
+                            "resetPerSpin": false,
+                            "multiplyCoins": false
+                        }
+                    }
+                }
+            ]
+        });
+        assert_forced_matches_natural_conditional_mean(siblings, "simultaneous-fs-plus-hold-spin");
     }
 }

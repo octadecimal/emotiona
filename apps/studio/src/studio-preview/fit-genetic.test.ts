@@ -1,6 +1,8 @@
 import { webcrypto } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { resolveLines, resolveLinesMath } from "../round-contract/resolution";
+import { fullLayout } from "../round-contract/topology";
+import { classicWinRules } from "../round-contract/win-rules";
 import { createStudioDraft } from "./draft";
 import { fitIdentity, resolveGeneticCandidate } from "./fit-candidate";
 import { fitPresets } from "./fit-ranking";
@@ -20,9 +22,15 @@ import {
 } from "./fit-settings";
 import { fitHit, fitRtp } from "./fit-ranking";
 import { metricsToHitPct, metricsToRtpPct } from "./evolution-timeline";
-import { decodeLinesDraft, linesAuthoringJson } from "./lines-draft";
+import {
+  decodeLinesDraft,
+  defaultHoldSpinGridEffects,
+  holdSpinModeId,
+  linesAuthoringJson,
+} from "./lines-draft";
 import {
   featureIndependentWeights,
+  overrideSection,
   withFeatureIndependentWeights,
 } from "./mode-overrides";
 import { orchardLines } from "./lines-starter";
@@ -1827,4 +1835,352 @@ it("recognizes v8 gene support, omits gridRefillWeights when repeat is none with
   expect(resolvedEvolvedV8.mathHash).toBe(
     "7142734bba3799eb73ecd842661b6640f0148f05eee64872ace3610d8fe811ca",
   );
+});
+
+it("emits modeId-keyed per-mode genes, applies Hold & Spin and overridden Free Spins candidates with exact mathHash parity, and updates Hold & Spin copy", async () => {
+  const base = decodeLinesDraft(orchardLines);
+  const withBoth = decodeLinesDraft({
+    ...base,
+    winRules: { ...classicWinRules, layout: fullLayout },
+    autoFreeSpinsWinRules: true,
+    freeSpins: {
+      modeId: "free-spins",
+      priority: 100,
+      symbolId: "star",
+      entryThreshold: 3,
+      initialSpins: 5,
+      retriggerThreshold: 3,
+      retriggerSpins: 3,
+      initialMultiplier: 2,
+      multiplierIncrement: 1,
+    },
+    holdSpin: {
+      modeId: holdSpinModeId,
+      priority: 50,
+      symbolId: "bell",
+      entryThreshold: 3,
+      initialSpins: 3,
+      carryTriggerHolds: true,
+      fullGridBonus: "20000000",
+      initialMultiplier: 1,
+      multiplierIncrement: 0,
+    },
+    modeOverrides: {
+      [holdSpinModeId]: {
+        gridEffects: defaultHoldSpinGridEffects("bell"),
+      },
+    },
+  });
+
+  // Override Free Spins paytable ONLY (reels remain inherited from base!)
+  const draft = decodeLinesDraft(
+    overrideSection(withBoth, "free-spins", "paytable"),
+  );
+
+  // Slice 8 #1: updated copy mentions Genetic optimization & Hold & Spin (not only Free Spins override).
+  const distBlock = fitBlockReason(draft, {
+    kind: "distribution",
+    feature: false,
+    symbolId: "cherry",
+  });
+  expect(distBlock).toMatch(/Genetic optimization/i);
+  expect(distBlock).toMatch(/Hold & Spin/i);
+
+  // Per-mode gene support exposes ONLY overridden sections + feature-specific rules.
+  const support = geneticGeneSupport(draft);
+  expect(support.modes["free-spins"]).toEqual({
+    awards: true,
+    reelCounts: false,
+    weights: false,
+    stripArrangement: false,
+    gridRefillWeights: false,
+    gridCoinWeights: false,
+    freeSpinsRules: true,
+    holdSpinRules: false,
+  });
+  expect(support.modes[holdSpinModeId]).toEqual({
+    awards: false,
+    reelCounts: false,
+    weights: false,
+    stripArrangement: false,
+    gridRefillWeights: false,
+    gridCoinWeights: true,
+    freeSpinsRules: false,
+    holdSpinRules: true,
+  });
+
+  // Resolved support mirrors Rust GeneSupport::for_snapshot (including modes map).
+  const resolvedSupport = geneticGeneSupportForResolved(
+    resolveLinesMath(linesAuthoringJson(draft)),
+  );
+  expect(resolvedSupport.modes["free-spins"]?.freeSpinsRules).toBe(true);
+  expect(resolvedSupport.modes[holdSpinModeId]).toMatchObject({
+    gridCoinWeights: true,
+    holdSpinRules: true,
+  });
+
+  // Enable Hold & Spin rules alongside default per-mode genes (FS awards + Hold & Spin lock coin weights).
+  const baseDefault = defaultGeneticScope(draft);
+  const scope = {
+    ...baseDefault,
+    modeScopes: {
+      ...baseDefault.modeScopes,
+      [holdSpinModeId]: {
+        ...baseDefault.modeScopes?.[holdSpinModeId],
+        holdSpinRules: true,
+      },
+    },
+  };
+  expect(scopeCanChangeHitRate(draft, scope)).toBe(true);
+  expect(geneticBlockReason(draft, scope)).toBeUndefined();
+
+  const settings = fitGeneticSettings(
+    draft,
+    scope,
+    geneticPresets.quick,
+    fitPresets.rtp.weights,
+    Array<number>(32).fill(9),
+  );
+  expect(settings.modeGenes?.["free-spins"]?.awards?.length).toBeGreaterThan(0);
+  expect(settings.modeGenes?.["free-spins"]?.counts).toBeUndefined();
+  expect(settings.modeGenes?.["free-spins"]?.gridRefillWeights).toBeUndefined();
+  expect(
+    settings.modeGenes?.[holdSpinModeId]?.gridCoinWeights?.[0]?.actionId,
+  ).toBe("lock-coins");
+  expect(
+    settings.modeGenes?.[holdSpinModeId]?.holdSpinRules?.initialSpins,
+  ).toEqual({ min: 2, max: 6 });
+  expect(
+    settings.modeGenes?.[holdSpinModeId]?.holdSpinRules?.fullGridBonus,
+  ).toBeDefined();
+
+  // Build expected candidate draft with per-mode edits (overridden FS award + Hold & Spin lock coin weight + Hold & Spin rules)
+  const fsAwards = settings.modeGenes!["free-spins"]!.awards!;
+  const fsAwardSpec = fsAwards[fsAwards.length - 1]!;
+  const fsNextAmount = fsAwardSpec.max;
+  const hsCoinSpec = settings.modeGenes![holdSpinModeId]!.gridCoinWeights![0]!;
+  const hsBonusSpec =
+    settings.modeGenes![holdSpinModeId]!.holdSpinRules!.fullGridBonus!;
+
+  const expectedDraft = decodeLinesDraft({
+    ...draft,
+    holdSpin: {
+      ...draft.holdSpin!,
+      initialSpins: 4,
+      fullGridBonus: hsBonusSpec.min,
+    },
+    modeOverrides: {
+      ...draft.modeOverrides,
+      "free-spins": {
+        ...draft.modeOverrides!["free-spins"],
+        paytable: {
+          ...draft.modeOverrides!["free-spins"]!.paytable!,
+          awards: draft.modeOverrides!["free-spins"]!.paytable!.awards.map(
+            (award) =>
+              award.symbolId === fsAwardSpec.symbolId &&
+              award.count === fsAwardSpec.count
+                ? {
+                    ...award,
+                    multiplier: (
+                      Number(BigInt(fsNextAmount)) / 1_000_000
+                    ).toString(),
+                  }
+                : award,
+          ),
+        },
+      },
+      [holdSpinModeId]: {
+        ...draft.modeOverrides![holdSpinModeId],
+        gridEffects: {
+          ...draft.modeOverrides![holdSpinModeId]!.gridEffects!,
+          actions: draft.modeOverrides![
+            holdSpinModeId
+          ]!.gridEffects!.actions.map((action) =>
+            action.id === hsCoinSpec.actionId && action.kind === "lock"
+              ? {
+                  ...action,
+                  values: hsCoinSpec.baseline.map(([amt, w]) =>
+                    amt === hsCoinSpec.bounds[0]!.amount
+                      ? ([amt, hsCoinSpec.bounds[0]!.max] as [string, number])
+                      : ([amt, w] as [string, number]),
+                  ),
+                }
+              : action,
+          ),
+        },
+      },
+    },
+  });
+  const expectedHash = (await resolveLines(linesAuthoringJson(expectedDraft)))
+    .mathHash;
+
+  const applied = await resolveGeneticCandidate(
+    draft,
+    {
+      snapshotHash: expectedHash,
+      edits: {
+        awards: [],
+        counts: [],
+        baseWeights: [],
+        featureWeights: [],
+        stripArrangements: [],
+        modes: {
+          "free-spins": {
+            awards: [
+              {
+                symbolId: fsAwardSpec.symbolId,
+                count: fsAwardSpec.count,
+                amount: fsNextAmount,
+              },
+            ],
+          },
+          [holdSpinModeId]: {
+            gridCoinWeights: [
+              {
+                actionId: hsCoinSpec.actionId,
+                amount: hsCoinSpec.bounds[0]!.amount,
+                weight: hsCoinSpec.bounds[0]!.max,
+              },
+            ],
+            holdSpinRules: {
+              initialSpins: 4,
+              fullGridBonus: hsBonusSpec.min,
+            },
+          },
+        },
+      },
+    },
+    settings,
+  );
+  expect(applied.holdSpin?.initialSpins).toBe(4);
+  expect(applied.holdSpin?.fullGridBonus).toBe(hsBonusSpec.min);
+  expect((await resolveLines(linesAuthoringJson(applied))).mathHash).toBe(
+    expectedHash,
+  );
+
+  // Decode wire report containing per-mode edits.modes and genome.modes cleanly.
+  const identity = await fitIdentity(draft);
+  const decoded = decodeGeneticReport(
+    {
+      version: 2,
+      driver: "lines-optimizer-v2",
+      snapshotHash: identity.mathHash,
+      targetHash: identity.targetHash,
+      method: "sampled",
+      support: {
+        awards: true,
+        reelCounts: true,
+        baseWeights: false,
+        featureWeights: false,
+        stripArrangement: true,
+        freeSpinsRules: true,
+        modes: {
+          "free-spins": { awards: true, freeSpinsRules: true },
+          [holdSpinModeId]: { gridCoinWeights: true, holdSpinRules: true },
+        },
+      },
+      trainingRounds: 256,
+      holdoutRounds: 8_192,
+      totalGenerations: 16,
+      generationsCompleted: 16,
+      populationSize: 16,
+      eligibleEdits: 32,
+      priority: fitPresets.rtp.weights,
+      totalEvaluated: 256,
+      uniqueEvaluated: 200,
+      holdoutVerified: true,
+      stopReason: "iteration-limit",
+      baselineMetrics: {
+        rounds: 8_192,
+        hits: 2_500,
+        totalUnits: String(8_192 * 940_000),
+        distinctPayouts: 12,
+      },
+      ranked: [
+        {
+          snapshotHash: expectedHash,
+          genome: {
+            awards: [],
+            reelCounts: [],
+            baseWeights: [],
+            featureWeights: [],
+            stripArrangements: [],
+            modes: {
+              "free-spins": { awards: [fsNextAmount] },
+              [holdSpinModeId]: {
+                gridCoinWeights: [[hsCoinSpec.bounds[0]!.max, 2, 1]],
+                holdSpinRules: {
+                  initialSpins: 4,
+                  fullGridBonus: hsBonusSpec.min,
+                },
+              },
+            },
+          },
+          edits: {
+            awards: [],
+            counts: [],
+            baseWeights: [],
+            featureWeights: [],
+            stripArrangements: [],
+            modes: {
+              "free-spins": {
+                awards: [
+                  {
+                    symbolId: fsAwardSpec.symbolId,
+                    count: fsAwardSpec.count,
+                    amount: fsNextAmount,
+                  },
+                ],
+              },
+              [holdSpinModeId]: {
+                gridCoinWeights: [
+                  {
+                    actionId: hsCoinSpec.actionId,
+                    amount: hsCoinSpec.bounds[0]!.amount,
+                    weight: hsCoinSpec.bounds[0]!.max,
+                  },
+                ],
+                holdSpinRules: {
+                  initialSpins: 4,
+                  fullGridBonus: hsBonusSpec.min,
+                },
+              },
+            },
+          },
+          editCount: 4,
+          firstGeneration: 2,
+          origin: "mutation",
+          trainingMetrics: {
+            rounds: 256,
+            hits: 80,
+            totalUnits: String(256 * 960_000),
+            distinctPayouts: 12,
+          },
+          holdoutMetrics: {
+            rounds: 8_192,
+            hits: 2_560,
+            totalUnits: String(8_192 * 960_000),
+            distinctPayouts: 14,
+          },
+          trainingLoss: { numerator: "1", denominator: "100" },
+          holdoutLoss: { numerator: "1", denominator: "100" },
+        },
+      ],
+      rejections: {},
+      generations: [],
+    },
+    {
+      mathHash: identity.mathHash,
+      targetHash: identity.targetHash,
+      settings,
+    },
+    { cursor: 17, seedCount: 17, failure: null },
+  );
+  expect(
+    decoded.ranked[0]?.edits.modes?.[holdSpinModeId]?.holdSpinRules
+      ?.initialSpins,
+  ).toBe(4);
+  expect(
+    decoded.ranked[0]?.genome.modes?.[holdSpinModeId]?.gridCoinWeights,
+  ).toEqual([[hsCoinSpec.bounds[0]!.max, 2, 1]]);
 });

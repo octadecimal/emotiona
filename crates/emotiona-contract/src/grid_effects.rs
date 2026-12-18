@@ -116,10 +116,26 @@ impl Config {
             .any(|action| action.kind == ActionKind::Collect && action.values.is_some())
     }
 
+    pub(crate) fn has_coin_actions(&self) -> bool {
+        self.actions.iter().any(|action| {
+            matches!(action.kind, ActionKind::Collect | ActionKind::Lock) && action.values.is_some()
+        })
+    }
+
     pub(crate) fn collect_values(&self, action_id: &str) -> Option<&[(Amount, u32)]> {
         self.actions
             .iter()
             .find(|action| action.kind == ActionKind::Collect && action.id == action_id)
+            .and_then(|action| action.values.as_deref())
+    }
+
+    pub(crate) fn coin_values(&self, action_id: &str) -> Option<&[(Amount, u32)]> {
+        self.actions
+            .iter()
+            .find(|action| {
+                matches!(action.kind, ActionKind::Collect | ActionKind::Lock)
+                    && action.id == action_id
+            })
             .and_then(|action| action.values.as_deref())
     }
 
@@ -152,18 +168,21 @@ impl Config {
         dimensions: GridDimensions,
         layout: Option<&Layout>,
         refill: Option<Vec<(String, u32)>>,
-        collect: &[(String, Vec<(Amount, u32)>)],
+        coin_updates: &[(String, Vec<(Amount, u32)>)],
     ) -> Result<Self, &'static str> {
         let mut next = self.clone();
         if let Some(refill) = refill {
             next.refill = refill;
         }
-        for (action_id, values) in collect {
+        for (action_id, values) in coin_updates {
             let action = next
                 .actions
                 .iter_mut()
-                .find(|action| action.kind == ActionKind::Collect && action.id == *action_id)
-                .ok_or("unknown grid collect action")?;
+                .find(|action| {
+                    matches!(action.kind, ActionKind::Collect | ActionKind::Lock)
+                        && action.id == *action_id
+                })
+                .ok_or("unknown grid coin action")?;
             action.values = Some(values.clone());
         }
         next.normalize_for_v8(symbols, dimensions, layout)?;

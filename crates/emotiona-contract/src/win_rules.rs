@@ -155,6 +155,10 @@ impl WinRules {
         self.rules.iter().any(Rule::is_topology)
     }
 
+    pub(crate) fn has_line_rule(&self) -> bool {
+        self.rules.iter().any(|rule| rule.kind == Kind::Line)
+    }
+
     pub(crate) fn has_non_line_awards(&self) -> bool {
         self.rules
             .iter()

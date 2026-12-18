@@ -37,7 +37,11 @@ import type {
   EvolutionTimeline,
 } from "./evolution-timeline";
 import type { GeneticCandidateEdits } from "./fit-candidate";
-import { featureIndependentWeights } from "./mode-overrides";
+import {
+  featureIndependentWeights,
+  modeLabel,
+  resolveModeDraft,
+} from "./mode-overrides";
 import {
   fitEditCount,
   fitGoals,
@@ -81,6 +85,7 @@ import type {
   FitSettings,
   GeneticConfigInput,
   GeneticScope,
+  ModeGeneticScope,
 } from "./fit-settings";
 import { distributionSymbols } from "./fit-variants";
 import { useStudioPreviewViewer, useStudioSavedGameId } from "./host";
@@ -219,6 +224,30 @@ function countGeneticEdits(edits: GeneticCandidateEdits): number {
       Number(fs.initialMultiplier !== undefined) +
       Number(fs.multiplierIncrement !== undefined)
     : 0;
+  let modeCount = 0;
+  for (const me of Object.values(edits.modes ?? {})) {
+    const mfs = me.freeSpinsRules;
+    const mhs = me.holdSpinRules;
+    modeCount +=
+      (me.awards?.length ?? 0) +
+      (me.counts?.length ?? 0) +
+      (me.weights?.length ?? 0) +
+      (me.stripArrangements?.length ?? 0) +
+      (me.gridRefillWeights?.length ?? 0) +
+      (me.gridCoinWeights?.length ?? 0) +
+      (mfs
+        ? Number(mfs.initialSpins !== undefined) +
+          Number(mfs.retriggerSpins !== undefined) +
+          Number(mfs.initialMultiplier !== undefined) +
+          Number(mfs.multiplierIncrement !== undefined)
+        : 0) +
+      (mhs
+        ? Number(mhs.initialSpins !== undefined) +
+          Number(mhs.fullGridBonus !== undefined) +
+          Number(mhs.initialMultiplier !== undefined) +
+          Number(mhs.multiplierIncrement !== undefined)
+        : 0);
+  }
   return (
     edits.awards.length +
     edits.counts.length +
@@ -228,7 +257,8 @@ function countGeneticEdits(edits: GeneticCandidateEdits): number {
     (edits.ruleAwards?.length ?? 0) +
     (edits.gridRefillWeights?.length ?? 0) +
     (edits.gridCollectWeights?.length ?? 0) +
-    fsCount
+    fsCount +
+    modeCount
   );
 }
 
@@ -757,6 +787,327 @@ function buildGenomeTiles(
     }
   }
 
+  // 4. Per-mode feature genes keyed by modeId
+  const topFsModeId = draft.freeSpins?.modeId;
+  for (const [modeId, modeSupport] of Object.entries(support.modes)) {
+    const modeScope = scope.modeScopes?.[modeId];
+    if (!modeScope) continue;
+    const modeDraft = resolveModeDraft(draft, modeId).draft;
+    const modeEdits = edits.modes?.[modeId];
+    const tag =
+      modeId === "free-spins"
+        ? "FS"
+        : modeId === "hold-spin"
+          ? "H&S"
+          : modeLabel(draft, modeId);
+    const isTopFs = topFsModeId === modeId;
+
+    if (modeScope.awards && modeSupport.awards) {
+      const mAwardMap = new Map<string, number>();
+      for (const a of modeEdits?.awards ?? []) {
+        mAwardMap.set(
+          `${a.symbolId}:${a.count}`,
+          Number(BigInt(a.amount)) / 1_000_000,
+        );
+      }
+      for (const award of modeDraft.awards) {
+        const { rule, increment, policy } = readPayCell(modeDraft, {
+          symbolId: award.symbolId,
+          count: award.count,
+        });
+        if (policy === "Locked") continue;
+        const baseVal =
+          Number(BigInt(awardUnits([award.multiplier], "exact"))) / 1_000_000;
+        const step =
+          Number(BigInt(awardUnits([increment], "exact"))) / 1_000_000;
+        const minVal = rule?.min
+          ? Number(BigInt(awardUnits([rule.min], "exact"))) / 1_000_000
+          : Math.max(step, baseVal * 0.4);
+        const maxVal = rule?.max
+          ? Number(BigInt(awardUnits([rule.max], "exact"))) / 1_000_000
+          : Math.max(baseVal * 1.8, baseVal + step * 10);
+        const currentVal =
+          mAwardMap.get(`${award.symbolId}:${award.count}`) ?? baseVal;
+        const flashKey = `m:${modeId}:aw:${award.symbolId}:${award.count}`;
+        awardTiles.push({
+          key: flashKey,
+          kind: "aw",
+          kindLabel: `${tag} Aw`,
+          name: `${tag} ${symbolName(draft, award.symbolId)} ${award.count}×`,
+          baseVal,
+          currentVal,
+          minVal,
+          maxVal: Math.max(maxVal, currentVal, baseVal + 0.1),
+          unit: "×",
+          changed: Math.abs(currentVal - baseVal) > 1e-6,
+          flash: flashedGenes?.get(flashKey),
+        });
+      }
+    }
+
+    if (
+      modeScope.reelCounts &&
+      modeSupport.reelCounts &&
+      !modeScope.stripArrangement
+    ) {
+      const mCountMap = new Map<string, number>();
+      for (const c of modeEdits?.counts ?? []) {
+        mCountMap.set(`${c.reel}:${c.symbolId}`, c.count);
+      }
+      const { included } = fitCountScope(modeDraft, {
+        kind: "all",
+        awards: false,
+        reels: true,
+      });
+      for (const reel of included) {
+        const strip = modeDraft.strips[reel] ?? [];
+        const fixedCounts = reelConstraints(modeDraft, reel).counts;
+        const locks = (modeDraft.lockedStops ?? []).filter(
+          (l) => l.reel === reel,
+        );
+        for (const sym of modeDraft.symbols) {
+          if (
+            !sym.enabled ||
+            sym.weight.policy === "Locked" ||
+            fixedCounts.some((f) => f.symbolId === sym.id)
+          )
+            continue;
+          const baseVal = countStops(strip, sym.id);
+          const currentVal = mCountMap.get(`${reel}:${sym.id}`) ?? baseVal;
+          const minVal = locks.filter((l) => strip[l.stop] === sym.id).length;
+          const maxVal = Math.max(baseVal + 4, currentVal, strip.length);
+          const flashKey = `m:${modeId}:rl:${reel}:${sym.id}`;
+          reelTiles.push({
+            key: flashKey,
+            kind: "rl",
+            kindLabel: `${tag} Rl`,
+            name: `${tag} R${reel + 1} ${sym.name}`,
+            baseVal,
+            currentVal,
+            minVal,
+            maxVal,
+            unit: "st",
+            changed: currentVal !== baseVal,
+            flash: flashedGenes?.get(flashKey),
+          });
+        }
+      }
+    } else if (modeScope.stripArrangement && modeSupport.stripArrangement) {
+      for (const [reel, strip] of modeDraft.strips.entries()) {
+        const baseLen = strip.length;
+        const patch = modeEdits?.stripArrangements?.find(
+          (entry) => entry.reel === reel,
+        )?.patch;
+        const flashKey = `m:${modeId}:ar:${reel}`;
+        reelTiles.push({
+          key: flashKey,
+          kind: "rl",
+          kindLabel: `${tag} St`,
+          name: `${tag} R${reel + 1} strip`,
+          baseVal: baseLen,
+          currentVal: patch?.length ?? baseLen,
+          minVal: Math.max(1, baseLen - 4),
+          maxVal: baseLen + 4,
+          unit: "st",
+          changed:
+            (patch?.stops.length ?? 0) > 0 ||
+            (patch !== undefined && patch.length !== baseLen),
+          flash: flashedGenes?.get(flashKey),
+        });
+      }
+    }
+
+    if (
+      modeScope.weights &&
+      modeSupport.weights &&
+      !(isTopFs && useFeatureWeights)
+    ) {
+      const mWeightMap = new Map<string, number>();
+      for (const w of modeEdits?.weights ?? []) {
+        mWeightMap.set(w.symbolId, w.weight);
+      }
+      for (const [id, baseVal] of cellWeightRows(modeDraft) ?? []) {
+        const sym = modeDraft.symbols.find((s) => s.id === id);
+        if (!sym?.enabled || sym.weight.policy === "Locked") continue;
+        const currentVal = mWeightMap.get(id) ?? baseVal;
+        const minVal =
+          sym.weight.policy === "Bounded" ? (sym.weight.min ?? 1) : 1;
+        const maxVal =
+          sym.weight.policy === "Bounded"
+            ? (sym.weight.max ?? 60)
+            : Math.max(60, baseVal, currentVal);
+        const flashKey = `m:${modeId}:wt:${id}`;
+        weightTiles.push({
+          key: flashKey,
+          kind: "wt",
+          kindLabel: `${tag} Wt`,
+          name: `${tag} ${sym.name}`,
+          baseVal,
+          currentVal,
+          minVal,
+          maxVal,
+          unit: "w",
+          changed: currentVal !== baseVal,
+          flash: flashedGenes?.get(flashKey),
+        });
+      }
+    }
+
+    if (modeScope.gridRefillWeights && modeSupport.gridRefillWeights) {
+      const mRefillMap = new Map<string, number>();
+      for (const w of modeEdits?.gridRefillWeights ?? []) {
+        mRefillMap.set(w.symbolId, w.weight);
+      }
+      for (const [id, baseVal] of modeDraft.gridEffects?.refill ?? []) {
+        const sym = modeDraft.symbols.find((s) => s.id === id);
+        if (sym?.weight.policy === "Locked") continue;
+        const currentVal = mRefillMap.get(id) ?? baseVal;
+        const flashKey = `m:${modeId}:gr:${id}`;
+        weightTiles.push({
+          key: flashKey,
+          kind: "wt",
+          kindLabel: `${tag} Ref`,
+          name: `${tag} Refill ${sym?.name ?? id}`,
+          baseVal,
+          currentVal,
+          minVal: 1,
+          maxVal: Math.max(60, baseVal * 3, currentVal),
+          unit: "w",
+          changed: currentVal !== baseVal,
+          flash: flashedGenes?.get(flashKey),
+        });
+      }
+    }
+
+    if (modeScope.gridCoinWeights && modeSupport.gridCoinWeights) {
+      const mCoinMap = new Map<string, number>();
+      for (const w of modeEdits?.gridCoinWeights ?? []) {
+        mCoinMap.set(`${w.actionId}:${w.amount}`, w.weight);
+      }
+      for (const action of modeDraft.gridEffects?.actions ?? []) {
+        if (
+          (action.kind !== "collect" && action.kind !== "lock") ||
+          !action.values
+        )
+          continue;
+        for (const [amount, baseVal] of action.values) {
+          const currentVal = mCoinMap.get(`${action.id}:${amount}`) ?? baseVal;
+          const flashKey = `m:${modeId}:gc:${action.id}:${amount}`;
+          weightTiles.push({
+            key: flashKey,
+            kind: "wt",
+            kindLabel: `${tag} Coin`,
+            name: `${tag} ${multiplier(BigInt(amount))}`,
+            baseVal,
+            currentVal,
+            minVal: 1,
+            maxVal: Math.max(20, baseVal * 3, currentVal),
+            unit: "w",
+            changed: currentVal !== baseVal,
+            flash: flashedGenes?.get(flashKey),
+          });
+        }
+      }
+    }
+
+    if (
+      modeScope.holdSpinRules &&
+      modeSupport.holdSpinRules &&
+      draft.holdSpin &&
+      draft.holdSpin.modeId === modeId
+    ) {
+      const hs = draft.holdSpin;
+      const hsEdits = modeEdits?.holdSpinRules;
+      const hsFields: {
+        key: string;
+        name: string;
+        baseVal: number;
+        currentVal: number;
+        minVal: number;
+        maxVal: number;
+        unit: "sp" | "×";
+      }[] = [
+        {
+          key: `m:${modeId}:hs:initialSpins`,
+          name: "H&S spins",
+          baseVal: hs.initialSpins,
+          currentVal: hsEdits?.initialSpins ?? hs.initialSpins,
+          minVal: Math.max(1, hs.initialSpins - 1),
+          maxVal: Math.max(hs.initialSpins, Math.min(16, hs.initialSpins + 3)),
+          unit: "sp",
+        },
+      ];
+      if (hs.fullGridBonus !== undefined) {
+        const baseBonus = Number(BigInt(hs.fullGridBonus)) / 1_000_000;
+        const curBonus =
+          hsEdits?.fullGridBonus !== undefined
+            ? Number(BigInt(hsEdits.fullGridBonus)) / 1_000_000
+            : baseBonus;
+        hsFields.push({
+          key: `m:${modeId}:hs:fullGridBonus`,
+          name: "Full-grid bonus",
+          baseVal: baseBonus,
+          currentVal: curBonus,
+          minVal: Math.max(1, baseBonus * 0.25),
+          maxVal: Math.max(baseBonus * 4, curBonus),
+          unit: "×",
+        });
+      }
+      const multiplierMatters =
+        hs.multiplyCoins === true ||
+        hs.initialMultiplier > 1 ||
+        hs.multiplierIncrement > 0 ||
+        modeDraft.awards.length > 0;
+      if (multiplierMatters) {
+        hsFields.push({
+          key: `m:${modeId}:hs:initialMultiplier`,
+          name: "H&S start mult",
+          baseVal: hs.initialMultiplier,
+          currentVal: hsEdits?.initialMultiplier ?? hs.initialMultiplier,
+          minVal: 1,
+          maxVal: Math.max(
+            hs.initialMultiplier,
+            Math.min(
+              16,
+              Math.max(hs.initialMultiplier + 3, hs.initialMultiplier * 2),
+            ),
+          ),
+          unit: "×",
+        });
+        hsFields.push({
+          key: `m:${modeId}:hs:multiplierIncrement`,
+          name: "H&S mult step",
+          baseVal: hs.multiplierIncrement,
+          currentVal: hsEdits?.multiplierIncrement ?? hs.multiplierIncrement,
+          minVal: 0,
+          maxVal: Math.max(
+            hs.multiplierIncrement,
+            Math.min(
+              8,
+              Math.max(hs.multiplierIncrement + 2, hs.multiplierIncrement * 2),
+            ),
+          ),
+          unit: "×",
+        });
+      }
+      for (const f of hsFields) {
+        weightTiles.push({
+          key: f.key,
+          kind: "wt",
+          kindLabel: "H&S Rule",
+          name: f.name,
+          baseVal: f.baseVal,
+          currentVal: f.currentVal,
+          minVal: f.minVal,
+          maxVal: Math.max(f.maxVal, f.currentVal),
+          unit: f.unit,
+          changed: Math.abs(f.currentVal - f.baseVal) > 1e-6,
+          flash: flashedGenes?.get(f.key),
+        });
+      }
+    }
+  }
+
   const allTiles = [...awardTiles, ...reelTiles, ...weightTiles];
   const totalUnlocked = allTiles.length;
   const totalEvolved = countGeneticEdits(edits);
@@ -834,6 +1185,28 @@ function scopeSummaryLabel(draft: LinesDraft, scope: GeneticScope) {
   if (scope.gridCollectWeights && support.gridCollectWeights)
     parts.push("Coin Wt");
   if (scope.freeSpinsRules && support.freeSpinsRules) parts.push("FS Rules");
+  const topFsModeId = draft.freeSpins?.modeId;
+  for (const [modeId, ms] of Object.entries(support.modes)) {
+    const sc = scope.modeScopes?.[modeId];
+    if (!sc) continue;
+    const tag =
+      modeId === "free-spins"
+        ? "FS"
+        : modeId === "hold-spin"
+          ? "H&S"
+          : modeLabel(draft, modeId);
+    const isTopFs = topFsModeId === modeId;
+    if (sc.awards && ms.awards) parts.push(`${tag} Awards`);
+    if (sc.reelCounts && ms.reelCounts && !sc.stripArrangement)
+      parts.push(`${tag} Reels`);
+    if (sc.stripArrangement && ms.stripArrangement) parts.push(`${tag} Strips`);
+    if (sc.weights && ms.weights && !(isTopFs && scope.featureWeights))
+      parts.push(`${tag} Wt`);
+    if (sc.gridRefillWeights && ms.gridRefillWeights)
+      parts.push(`${tag} Refill`);
+    if (sc.gridCoinWeights && ms.gridCoinWeights) parts.push(`${tag} Coins`);
+    if (sc.holdSpinRules && ms.holdSpinRules) parts.push("H&S Rules");
+  }
   return parts.length > 0 ? parts.join(" + ") : "No genes selected";
 }
 
@@ -2397,6 +2770,196 @@ function CandidateDiffList({
         });
       }
     }
+    if (geneticEdits.modes) {
+      for (const [modeId, me] of Object.entries(geneticEdits.modes)) {
+        const modeDraft = resolveModeDraft(original, modeId).draft;
+        const labelPrefix =
+          modeId === "free-spins"
+            ? "FS"
+            : modeId === "hold-spin"
+              ? "H&S"
+              : modeLabel(original, modeId);
+        for (const a of me.awards ?? []) {
+          const before =
+            modeDraft.awards.find(
+              (entry) =>
+                entry.symbolId === a.symbolId && entry.count === a.count,
+            )?.multiplier ?? "—";
+          rows.push({
+            key: `m:${modeId}:aw:${a.symbolId}:${a.count}`,
+            kind: "aw",
+            kindLabel: `${labelPrefix} Award`,
+            label: `${symbolName(original, a.symbolId)} ${a.count}×`,
+            before: `${before}×`,
+            after: `${multiplier(BigInt(a.amount))}`,
+          });
+        }
+        for (const c of me.counts ?? []) {
+          rows.push({
+            key: `m:${modeId}:rl:${c.reel}:${c.symbolId}`,
+            kind: "rl",
+            kindLabel: `${labelPrefix} Reel`,
+            label: `R${c.reel + 1} ${symbolName(original, c.symbolId)}`,
+            before: `${countStops(modeDraft.strips[c.reel] ?? [], c.symbolId)} stops`,
+            after: `${c.count} stops`,
+          });
+        }
+        for (const w of me.weights ?? []) {
+          const before = cellWeightRows(modeDraft)?.find(
+            ([id]) => id === w.symbolId,
+          )?.[1];
+          rows.push({
+            key: `m:${modeId}:wt:${w.symbolId}`,
+            kind: "wt",
+            kindLabel: `${labelPrefix} Wt`,
+            label: `${symbolName(original, w.symbolId)}`,
+            before: `${before ?? "—"}`,
+            after: `${w.weight}`,
+          });
+        }
+        for (const s of me.stripArrangements ?? []) {
+          const oldLen = modeDraft.strips[s.reel]?.length ?? 0;
+          rows.push({
+            key: `m:${modeId}:ar:${s.reel}`,
+            kind: "rl",
+            kindLabel: `${labelPrefix} Strip`,
+            label: `R${s.reel + 1} strip`,
+            before: `${oldLen}st`,
+            after: `${s.patch.length}st (${s.patch.stops.length} Δ)`,
+          });
+        }
+        for (const w of me.gridRefillWeights ?? []) {
+          const before = modeDraft.gridEffects?.refill?.find(
+            ([id]) => id === w.symbolId,
+          )?.[1];
+          rows.push({
+            key: `m:${modeId}:gr:${w.symbolId}`,
+            kind: "wt",
+            kindLabel: `${labelPrefix} Refill`,
+            label: `${symbolName(original, w.symbolId)}`,
+            before: `${before ?? "—"}`,
+            after: `${w.weight}`,
+          });
+        }
+        for (const w of me.gridCoinWeights ?? []) {
+          const action = modeDraft.gridEffects?.actions.find(
+            (entry) =>
+              entry.id === w.actionId &&
+              (entry.kind === "collect" || entry.kind === "lock"),
+          );
+          const before =
+            action && (action.kind === "collect" || action.kind === "lock")
+              ? action.values?.find(([amt]) => amt === w.amount)?.[1]
+              : undefined;
+          rows.push({
+            key: `m:${modeId}:gc:${w.actionId}:${w.amount}`,
+            kind: "wt",
+            kindLabel: `${labelPrefix} Coin`,
+            label: `${w.actionId} · ${multiplier(BigInt(w.amount))}`,
+            before: `${before ?? "—"}`,
+            after: `${w.weight}`,
+          });
+        }
+        if (
+          me.freeSpinsRules &&
+          original.freeSpins &&
+          original.freeSpins.modeId === modeId
+        ) {
+          const fs = original.freeSpins;
+          const mfs = me.freeSpinsRules;
+          if (mfs.initialSpins !== undefined) {
+            rows.push({
+              key: `m:${modeId}:fs:initialSpins`,
+              kind: "wt",
+              kindLabel: "FS Rule",
+              label: "Initial spins",
+              before: `${fs.initialSpins}`,
+              after: `${mfs.initialSpins}`,
+            });
+          }
+          if (mfs.retriggerSpins !== undefined) {
+            rows.push({
+              key: `m:${modeId}:fs:retriggerSpins`,
+              kind: "wt",
+              kindLabel: "FS Rule",
+              label: "Retrigger spins",
+              before: `${fs.retriggerSpins}`,
+              after: `${mfs.retriggerSpins}`,
+            });
+          }
+          if (mfs.initialMultiplier !== undefined) {
+            rows.push({
+              key: `m:${modeId}:fs:initialMultiplier`,
+              kind: "wt",
+              kindLabel: "FS Rule",
+              label: "Start multiplier",
+              before: `${fs.initialMultiplier}×`,
+              after: `${mfs.initialMultiplier}×`,
+            });
+          }
+          if (mfs.multiplierIncrement !== undefined) {
+            rows.push({
+              key: `m:${modeId}:fs:multiplierIncrement`,
+              kind: "wt",
+              kindLabel: "FS Rule",
+              label: "Multiplier step",
+              before: `+${fs.multiplierIncrement}×`,
+              after: `+${mfs.multiplierIncrement}×`,
+            });
+          }
+        }
+        if (
+          me.holdSpinRules &&
+          original.holdSpin &&
+          original.holdSpin.modeId === modeId
+        ) {
+          const hs = original.holdSpin;
+          const mhs = me.holdSpinRules;
+          if (mhs.initialSpins !== undefined) {
+            rows.push({
+              key: `m:${modeId}:hs:initialSpins`,
+              kind: "wt",
+              kindLabel: "H&S Rule",
+              label: "Respin count",
+              before: `${hs.initialSpins}`,
+              after: `${mhs.initialSpins}`,
+            });
+          }
+          if (mhs.fullGridBonus !== undefined) {
+            rows.push({
+              key: `m:${modeId}:hs:fullGridBonus`,
+              kind: "wt",
+              kindLabel: "H&S Rule",
+              label: "Full-grid bonus",
+              before: hs.fullGridBonus
+                ? multiplier(BigInt(hs.fullGridBonus))
+                : "—",
+              after: multiplier(BigInt(mhs.fullGridBonus)),
+            });
+          }
+          if (mhs.initialMultiplier !== undefined) {
+            rows.push({
+              key: `m:${modeId}:hs:initialMultiplier`,
+              kind: "wt",
+              kindLabel: "H&S Rule",
+              label: "Start multiplier",
+              before: `${hs.initialMultiplier}×`,
+              after: `${mhs.initialMultiplier}×`,
+            });
+          }
+          if (mhs.multiplierIncrement !== undefined) {
+            rows.push({
+              key: `m:${modeId}:hs:multiplierIncrement`,
+              kind: "wt",
+              kindLabel: "H&S Rule",
+              label: "Multiplier step",
+              before: `+${hs.multiplierIncrement}×`,
+              after: `+${mhs.multiplierIncrement}×`,
+            });
+          }
+        }
+      }
+    }
   } else if (latticeCandidate) {
     if (latticeVariants?.kind === "weights" && preview) {
       const before = latticeVariants.weights.find(
@@ -2490,6 +3053,43 @@ function CandidateDiffList({
               </ul>
             </details>
           );
+        })}
+      {preview?.modeOverrides &&
+        Object.entries(preview.modeOverrides).flatMap(([modeId, ov]) => {
+          const nextStrips = ov.reels?.strips;
+          if (!nextStrips || ov.reels?.source !== "cyclic") return [];
+          const oldStrips = resolveModeDraft(original, modeId).draft.strips;
+          const label = modeLabel(original, modeId);
+          return nextStrips.map((strip, reel) => {
+            const old = oldStrips[reel] ?? [];
+            const changed = Array.from(
+              { length: Math.max(old.length, strip.length) },
+              (_, stop) => ({ stop, before: old[stop], symbol: strip[stop] }),
+            ).filter(({ before, symbol }) => before !== symbol);
+            if (changed.length === 0) return null;
+            return (
+              <details
+                key={`mode:${modeId}:${reel}`}
+                className="opt-strip-details"
+              >
+                <summary>
+                  {label} · Reel {reel + 1} will be rebuilt · {changed.length}{" "}
+                  {changed.length === 1 ? "stop" : "stops"} changed
+                  {old.length !== strip.length &&
+                    ` · ${old.length} → ${strip.length} stops`}
+                </summary>
+                <ul>
+                  {changed.map(({ stop, before, symbol }) => (
+                    <li key={stop}>
+                      Stop {stop + 1} ·{" "}
+                      {before ? symbolName(original, before) : "Empty"} →{" "}
+                      {symbol ? symbolName(original, symbol) : "Removed"}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            );
+          });
         })}
     </>
   );
@@ -3016,6 +3616,22 @@ export function FitView({
     (scope.kind === "all" || scope.kind === "reel") &&
     latticeCountScope.included.length === 0 &&
     latticeCountScope.excluded.length > 0;
+  const geneticModeGenesEnabled = Object.entries(support.modes).some(
+    ([modeId, modeSupport]) => {
+      const ms = geneticScope.modeScopes?.[modeId];
+      if (!ms) return false;
+      return (
+        (Boolean(ms.awards) && modeSupport.awards) ||
+        (Boolean(ms.reelCounts) && modeSupport.reelCounts) ||
+        (Boolean(ms.weights) && modeSupport.weights) ||
+        (Boolean(ms.stripArrangement) && modeSupport.stripArrangement) ||
+        (Boolean(ms.gridRefillWeights) && modeSupport.gridRefillWeights) ||
+        (Boolean(ms.gridCoinWeights) && modeSupport.gridCoinWeights) ||
+        (Boolean(ms.freeSpinsRules) && modeSupport.freeSpinsRules) ||
+        (Boolean(ms.holdSpinRules) && modeSupport.holdSpinRules)
+      );
+    },
+  );
   const geneticOtherGenesEnabled =
     (geneticScope.awards && support.awards) ||
     (geneticScope.baseWeights && support.baseWeights) ||
@@ -3024,7 +3640,8 @@ export function FitView({
     (Boolean(geneticScope.ruleAwards) && support.ruleAwards) ||
     (Boolean(geneticScope.gridRefillWeights) && support.gridRefillWeights) ||
     (Boolean(geneticScope.gridCollectWeights) && support.gridCollectWeights) ||
-    (Boolean(geneticScope.freeSpinsRules) && support.freeSpinsRules);
+    (Boolean(geneticScope.freeSpinsRules) && support.freeSpinsRules) ||
+    geneticModeGenesEnabled;
   const geneticExcludedBlocked =
     !isLattice &&
     geneticScope.reelCounts &&
@@ -3417,6 +4034,27 @@ export function FitView({
       ...(field === "stripArrangement" && checked ? { reelCounts: false } : {}),
     };
     actions.setGeneticScope(next);
+  };
+
+  const handleModeGeneToggle = (
+    modeId: string,
+    field: keyof ModeGeneticScope,
+    checked: boolean,
+  ) => {
+    const existingMode = geneticScope.modeScopes?.[modeId] ?? {};
+    const nextMode: ModeGeneticScope = {
+      ...existingMode,
+      [field]: checked,
+      ...(field === "reelCounts" && checked ? { stripArrangement: false } : {}),
+      ...(field === "stripArrangement" && checked ? { reelCounts: false } : {}),
+    };
+    actions.setGeneticScope({
+      ...geneticScope,
+      modeScopes: {
+        ...(geneticScope.modeScopes ?? {}),
+        [modeId]: nextMode,
+      },
+    });
   };
 
   const handlePresetPick = (key: keyof typeof geneticPresets) => {
@@ -4483,6 +5121,9 @@ export function FitView({
                                     undefined && {
                                     freeSpinsRules: geneticScope.freeSpinsRules,
                                   }),
+                                  ...(geneticScope.modeScopes !== undefined && {
+                                    modeScopes: geneticScope.modeScopes,
+                                  }),
                                   ...(geneticScope.reel !== undefined && {
                                     reel: geneticScope.reel,
                                   }),
@@ -4686,6 +5327,202 @@ export function FitView({
                       )}
                     </div>
 
+                    {Object.entries(support.modes).map(([modeId, ms]) => {
+                      const isTopLevelFs =
+                        currentDraft.freeSpins?.modeId === modeId;
+                      const showAwards = ms.awards;
+                      const showReelCounts = ms.reelCounts;
+                      const showStripArrangement = ms.stripArrangement;
+                      const showWeights = ms.weights && !isTopLevelFs;
+                      const showRefill = ms.gridRefillWeights;
+                      const showCoins = ms.gridCoinWeights;
+                      const showHsRules = ms.holdSpinRules;
+                      const hasAny =
+                        showAwards ||
+                        showReelCounts ||
+                        showStripArrangement ||
+                        showWeights ||
+                        showRefill ||
+                        showCoins ||
+                        showHsRules;
+                      if (!hasAny) return null;
+                      const label = modeLabel(currentDraft, modeId);
+                      const shortTag =
+                        modeId === "free-spins"
+                          ? "FS"
+                          : modeId === "hold-spin"
+                            ? "Hold & Spin"
+                            : label;
+                      const sc = geneticScope.modeScopes?.[modeId];
+                      const hasOverrideSection =
+                        showAwards ||
+                        showReelCounts ||
+                        showWeights ||
+                        showRefill ||
+                        showCoins;
+                      return (
+                        <div
+                          key={modeId}
+                          className="opt-mode-gene-group"
+                          data-mode-genes={modeId}
+                        >
+                          <div className="opt-mode-gene-head">
+                            <span>{label}</span>
+                            <small>
+                              {hasOverrideSection ? "override" : "feature"}
+                            </small>
+                          </div>
+                          <div className="opt-check-list">
+                            {showAwards && (
+                              <div className="opt-check-item">
+                                <label>
+                                  <input
+                                    type="checkbox"
+                                    checked={Boolean(sc?.awards)}
+                                    disabled={activeRunning || applying}
+                                    onChange={(e) =>
+                                      handleModeGeneToggle(
+                                        modeId,
+                                        "awards",
+                                        e.currentTarget.checked,
+                                      )
+                                    }
+                                  />
+                                  {shortTag} paytable awards
+                                </label>
+                                <small>override</small>
+                              </div>
+                            )}
+                            {showReelCounts && (
+                              <div className="opt-check-item">
+                                <label>
+                                  <input
+                                    type="checkbox"
+                                    checked={
+                                      Boolean(sc?.reelCounts) &&
+                                      !sc?.stripArrangement
+                                    }
+                                    disabled={activeRunning || applying}
+                                    onChange={(e) =>
+                                      handleModeGeneToggle(
+                                        modeId,
+                                        "reelCounts",
+                                        e.currentTarget.checked,
+                                      )
+                                    }
+                                  />
+                                  {shortTag} reel counts
+                                </label>
+                                <small>cyclic</small>
+                              </div>
+                            )}
+                            {showStripArrangement && (
+                              <div className="opt-check-item">
+                                <label>
+                                  <input
+                                    type="checkbox"
+                                    checked={Boolean(sc?.stripArrangement)}
+                                    disabled={activeRunning || applying}
+                                    onChange={(e) =>
+                                      handleModeGeneToggle(
+                                        modeId,
+                                        "stripArrangement",
+                                        e.currentTarget.checked,
+                                      )
+                                    }
+                                  />
+                                  {shortTag} strip arrangement
+                                </label>
+                                <small>excl. w/ counts</small>
+                              </div>
+                            )}
+                            {showWeights && (
+                              <div className="opt-check-item">
+                                <label>
+                                  <input
+                                    type="checkbox"
+                                    checked={Boolean(sc?.weights)}
+                                    disabled={activeRunning || applying}
+                                    onChange={(e) =>
+                                      handleModeGeneToggle(
+                                        modeId,
+                                        "weights",
+                                        e.currentTarget.checked,
+                                      )
+                                    }
+                                  />
+                                  {shortTag} cell weights
+                                </label>
+                                <small>independent</small>
+                              </div>
+                            )}
+                            {showRefill && (
+                              <div className="opt-check-item">
+                                <label>
+                                  <input
+                                    type="checkbox"
+                                    checked={Boolean(sc?.gridRefillWeights)}
+                                    disabled={activeRunning || applying}
+                                    onChange={(e) =>
+                                      handleModeGeneToggle(
+                                        modeId,
+                                        "gridRefillWeights",
+                                        e.currentTarget.checked,
+                                      )
+                                    }
+                                  />
+                                  {shortTag} refill weights
+                                </label>
+                                <small>override</small>
+                              </div>
+                            )}
+                            {showCoins && (
+                              <div className="opt-check-item">
+                                <label>
+                                  <input
+                                    type="checkbox"
+                                    checked={Boolean(sc?.gridCoinWeights)}
+                                    disabled={activeRunning || applying}
+                                    onChange={(e) =>
+                                      handleModeGeneToggle(
+                                        modeId,
+                                        "gridCoinWeights",
+                                        e.currentTarget.checked,
+                                      )
+                                    }
+                                  />
+                                  {shortTag} coin weights
+                                </label>
+                                <small>
+                                  {showHsRules ? "lock coins" : "coins"}
+                                </small>
+                              </div>
+                            )}
+                            {showHsRules && (
+                              <div className="opt-check-item">
+                                <label>
+                                  <input
+                                    type="checkbox"
+                                    checked={Boolean(sc?.holdSpinRules)}
+                                    disabled={activeRunning || applying}
+                                    onChange={(e) =>
+                                      handleModeGeneToggle(
+                                        modeId,
+                                        "holdSpinRules",
+                                        e.currentTarget.checked,
+                                      )
+                                    }
+                                  />
+                                  Hold & Spin rules
+                                </label>
+                                <small>opt-in</small>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+
                     <div className="opt-inline-select-row">
                       {support.reelCounts &&
                         (() => {
@@ -4738,6 +5575,10 @@ export function FitView({
                                       undefined && {
                                       freeSpinsRules:
                                         geneticScope.freeSpinsRules,
+                                    }),
+                                    ...(geneticScope.modeScopes !==
+                                      undefined && {
+                                      modeScopes: geneticScope.modeScopes,
                                     }),
                                     ...(geneticScope.paytableSymbolId !==
                                       undefined && {
@@ -4803,6 +5644,9 @@ export function FitView({
                               }),
                               ...(geneticScope.freeSpinsRules !== undefined && {
                                 freeSpinsRules: geneticScope.freeSpinsRules,
+                              }),
+                              ...(geneticScope.modeScopes !== undefined && {
+                                modeScopes: geneticScope.modeScopes,
                               }),
                               ...(geneticScope.reel !== undefined && {
                                 reel: geneticScope.reel,

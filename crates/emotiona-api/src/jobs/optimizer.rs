@@ -5,9 +5,9 @@ use std::{
 
 use emotiona_contract::{
     optimization::{
-        Attempt, Candidate, ConfirmationStatus, DRIVER_V2, GenerationSnapshot, GeneticCheckpoint,
-        GeneticSearch, GeneticSettings, Method, Metrics, Rejection, Search, Settings, StopReason,
-        TargetStopConfig,
+        Attempt, CHECKPOINT_VERSION, Candidate, ConfirmationStatus, DRIVER_V2, GenerationSnapshot,
+        GeneticCheckpoint, GeneticSearch, GeneticSettings, Method, Metrics, Rejection, Search,
+        Settings, StopReason, TargetStopConfig,
     },
     resolution::{read_canonical_lines, resolve_lines},
 };
@@ -244,7 +244,12 @@ pub(super) fn prepare_v2(
         (search.total_generations() + 1) as usize
     };
     let pop = settings.config.population_size as usize;
-    let strip_arr_count = settings.strip_arrangements.len();
+    let strip_arr_count = settings.strip_arrangements.len()
+        + settings
+            .mode_genes
+            .values()
+            .map(|m| m.strip_arrangements.len())
+            .sum::<usize>();
     let input = InputV2 {
         driver: OPTIMIZER_V2_DRIVER.into(),
         snapshot_hash: snapshot_hash.clone(),
@@ -485,6 +490,11 @@ struct ProgressV2<'a> {
     generations: Vec<&'a GenerationSnapshot>,
 }
 
+#[derive(Deserialize)]
+struct CheckpointVersionHeader {
+    version: Option<u8>,
+}
+
 pub(super) fn progress_v2(
     snapshot: &OptimizerV2Snapshot,
     since: Option<u32>,
@@ -503,8 +513,17 @@ pub(super) fn progress_v2(
     let state: GeneticCheckpoint = if snapshot.job.cursor == 0 && snapshot.checkpoint == b"[]" {
         search.initial_checkpoint()
     } else {
+        if let Ok(header) = serde_json::from_slice::<CheckpointVersionHeader>(&snapshot.checkpoint)
+            && let Some(version) = header.version
+            && version != CHECKPOINT_VERSION
+        {
+            return Err(Error::IncompatibleCheckpoint);
+        }
         let parsed: GeneticCheckpoint =
             serde_json::from_slice(&snapshot.checkpoint).map_err(|_| Error::Corrupt)?;
+        if parsed.version != CHECKPOINT_VERSION {
+            return Err(Error::IncompatibleCheckpoint);
+        }
         if !parsed.is_compatible(snapshot.job.cursor, &snapshot.job.snapshot_hash) {
             return Err(Error::Corrupt);
         }

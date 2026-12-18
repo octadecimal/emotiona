@@ -6,8 +6,10 @@ import { mixHitRate } from "../targets/live-mix";
 import { activeLines, tiers } from "./lines-draft";
 import type { LinesDraft } from "./lines-draft";
 import {
+  enabledFeatureModeIds,
   featureIndependentWeights,
   inheritedFromBaseForDraft,
+  resolveModeDraft,
 } from "./mode-overrides";
 import {
   fitVariants,
@@ -270,7 +272,7 @@ export function fitBlockReason(draft: LinesDraft, scope?: FitScope) {
         ? "Enable Free Spins and override its source with cell weights in Features to fit a feature distribution."
         : undefined;
     if (draft.freeSpins || draft.holdSpin || draft.winRules)
-      return "Base cell weights can be fitted with classic line wins. Use the separate Free Spins override to fit a feature distribution.";
+      return "Lattice distribution fitting requires classic line wins without features. Use Genetic optimization to tune Base, Free Spins, or Hold & Spin weights.";
     return draft.source !== "independent"
       ? "Choose Independent cell weights in Reels to fit the base distribution."
       : undefined;
@@ -365,13 +367,28 @@ export function scopeCanChangeHitRate(
   scope: GeneticScope,
 ): boolean {
   const support = geneticGeneSupport(draft);
+  const modeChangesHit = Object.entries(support.modes).some(
+    ([modeId, modeSupport]) => {
+      const ms = scope.modeScopes?.[modeId];
+      if (!ms) return false;
+      return (
+        (Boolean(ms.reelCounts) && modeSupport.reelCounts) ||
+        (Boolean(ms.weights) && modeSupport.weights) ||
+        (Boolean(ms.stripArrangement) && modeSupport.stripArrangement) ||
+        (Boolean(ms.gridRefillWeights) && modeSupport.gridRefillWeights) ||
+        (Boolean(ms.freeSpinsRules) && modeSupport.freeSpinsRules) ||
+        (Boolean(ms.holdSpinRules) && modeSupport.holdSpinRules)
+      );
+    },
+  );
   return (
     (scope.reelCounts && support.reelCounts) ||
     (scope.baseWeights && support.baseWeights) ||
     (scope.featureWeights && support.featureWeights) ||
     (scope.stripArrangement && support.stripArrangement) ||
     (Boolean(scope.gridRefillWeights) && support.gridRefillWeights) ||
-    (Boolean(scope.freeSpinsRules) && support.freeSpinsRules)
+    (Boolean(scope.freeSpinsRules) && support.freeSpinsRules) ||
+    modeChangesHit
   );
 }
 
@@ -433,6 +450,38 @@ export function gridEffectsUsesRefill(
   );
 }
 
+export function gridEffectsHasCoinActions(
+  gridEffects:
+    | {
+        readonly actions: readonly {
+          readonly kind: string;
+          readonly values?: readonly (readonly [string, number])[];
+        }[];
+      }
+    | undefined
+    | null,
+  kinds: readonly ("collect" | "lock")[] = ["collect", "lock"],
+): boolean {
+  if (!gridEffects) return false;
+  return gridEffects.actions.some(
+    (action) =>
+      (kinds as readonly string[]).includes(action.kind) &&
+      action.values !== undefined &&
+      action.values.length > 0,
+  );
+}
+
+export interface ModeGeneSupport {
+  readonly awards: boolean;
+  readonly reelCounts: boolean;
+  readonly weights: boolean;
+  readonly stripArrangement: boolean;
+  readonly gridRefillWeights: boolean;
+  readonly gridCoinWeights: boolean;
+  readonly freeSpinsRules: boolean;
+  readonly holdSpinRules: boolean;
+}
+
 export interface GeneticGeneSupport {
   readonly awards: boolean;
   readonly reelCounts: boolean;
@@ -443,6 +492,7 @@ export interface GeneticGeneSupport {
   readonly gridRefillWeights: boolean;
   readonly gridCollectWeights: boolean;
   readonly freeSpinsRules: boolean;
+  readonly modes: Readonly<Record<string, ModeGeneSupport>>;
   readonly blockedReason?: string;
   readonly winRulesNonLineDisclosure: boolean;
   readonly gridEffectsDisclosure: boolean;
@@ -462,14 +512,35 @@ export function geneticGeneSupport(draft: LinesDraft): GeneticGeneSupport {
     ),
   );
   const hasGridRefill = gridEffectsUsesRefill(draft.gridEffects);
-  const hasGridCollect = Boolean(
-    draft.gridEffects?.actions.some(
-      (action) =>
-        action.kind === "collect" &&
-        action.values !== undefined &&
-        action.values.length > 0,
-    ),
-  );
+  const hasGridCollect = gridEffectsHasCoinActions(draft.gridEffects, [
+    "collect",
+  ]);
+  const modes: Record<string, ModeGeneSupport> = {};
+  for (const modeId of enabledFeatureModeIds(draft)) {
+    const resolved = resolveModeDraft(draft, modeId);
+    const modeDraft = resolved.draft;
+    const modeIndependent = modeDraft.source === "independent";
+    const modeHasLineRule =
+      modeDraft.winRules === undefined ||
+      modeDraft.winRules.rules.some((rule) => rule.kind === "line");
+    modes[modeId] = {
+      awards:
+        resolved.overridden.paytable &&
+        modeDraft.awards.length > 0 &&
+        modeHasLineRule,
+      reelCounts: resolved.overridden.reels && !modeIndependent,
+      weights: resolved.overridden.reels && modeIndependent,
+      stripArrangement: resolved.overridden.reels && !modeIndependent,
+      gridRefillWeights:
+        resolved.overridden.gridEffects &&
+        gridEffectsUsesRefill(modeDraft.gridEffects),
+      gridCoinWeights:
+        resolved.overridden.gridEffects &&
+        gridEffectsHasCoinActions(modeDraft.gridEffects, ["collect", "lock"]),
+      freeSpinsRules: draft.freeSpins?.modeId === modeId,
+      holdSpinRules: draft.holdSpin?.modeId === modeId,
+    };
+  }
   return {
     awards: draft.awards.length > 0 && hasLineRule,
     reelCounts: !isIndependent,
@@ -480,6 +551,7 @@ export function geneticGeneSupport(draft: LinesDraft): GeneticGeneSupport {
     gridRefillWeights: hasGridRefill,
     gridCollectWeights: hasGridCollect,
     freeSpinsRules: draft.freeSpins !== undefined,
+    modes,
     winRulesNonLineDisclosure: false,
     gridEffectsDisclosure: false,
   };
@@ -529,14 +601,31 @@ export function geneticGeneSupportForResolved(
       (rule) => rule.kind !== "line" && rule.awards.length > 0,
     );
     const hasGridRefill = gridEffectsUsesRefill(base.gridEffects);
-    const hasGridCollect = Boolean(
-      base.gridEffects?.actions.some(
-        (action) =>
-          action.kind === "collect" &&
-          action.values !== undefined &&
-          action.values.length > 0,
-      ),
-    );
+    const hasGridCollect = gridEffectsHasCoinActions(base.gridEffects, [
+      "collect",
+    ]);
+    const modes: Record<string, ModeGeneSupport> = {};
+    for (const feat of features) {
+      const mode = featureModes.find((entry) => entry.modeId === feat.modeId);
+      if (!mode) continue;
+      const modeIndependent = mode.independentWeights !== undefined;
+      const modeHasLineRule = mode.winRules.rules.some(
+        (rule) => rule.kind === "line",
+      );
+      modes[feat.modeId] = {
+        awards: mode.awards.length > 0 && modeHasLineRule,
+        reelCounts: !modeIndependent,
+        weights: modeIndependent,
+        stripArrangement: !modeIndependent,
+        gridRefillWeights: gridEffectsUsesRefill(mode.gridEffects),
+        gridCoinWeights: gridEffectsHasCoinActions(mode.gridEffects, [
+          "collect",
+          "lock",
+        ]),
+        freeSpinsRules: feat.behavior.kind === "additive",
+        holdSpinRules: feat.behavior.kind === "reset",
+      };
+    }
     return {
       awards: base.awards.length > 0 && hasLineRule,
       reelCounts: !isIndependent,
@@ -547,6 +636,7 @@ export function geneticGeneSupportForResolved(
       gridRefillWeights: hasGridRefill,
       gridCollectWeights: hasGridCollect,
       freeSpinsRules: firstAdditive !== undefined,
+      modes,
       winRulesNonLineDisclosure: false,
       gridEffectsDisclosure: false,
     };
@@ -561,14 +651,9 @@ export function geneticGeneSupportForResolved(
     ),
   );
   const hasGridRefill = gridEffectsUsesRefill(resolved.gridEffects);
-  const hasGridCollect = Boolean(
-    resolved.gridEffects?.actions.some(
-      (action) =>
-        action.kind === "collect" &&
-        action.values !== undefined &&
-        action.values.length > 0,
-    ),
-  );
+  const hasGridCollect = gridEffectsHasCoinActions(resolved.gridEffects, [
+    "collect",
+  ]);
   return {
     awards: resolved.definition.awards.length > 0 && hasLineRule,
     reelCounts: !isIndependent,
@@ -581,9 +666,21 @@ export function geneticGeneSupportForResolved(
     gridRefillWeights: hasGridRefill,
     gridCollectWeights: hasGridCollect,
     freeSpinsRules: resolved.freeSpins !== undefined,
+    modes: {},
     winRulesNonLineDisclosure: false,
     gridEffectsDisclosure: false,
   };
+}
+
+export interface ModeGeneticScope {
+  readonly awards?: boolean;
+  readonly reelCounts?: boolean;
+  readonly weights?: boolean;
+  readonly stripArrangement?: boolean;
+  readonly gridRefillWeights?: boolean;
+  readonly gridCoinWeights?: boolean;
+  readonly freeSpinsRules?: boolean;
+  readonly holdSpinRules?: boolean;
 }
 
 export interface GeneticScope {
@@ -596,6 +693,7 @@ export interface GeneticScope {
   readonly gridRefillWeights?: boolean;
   readonly gridCollectWeights?: boolean;
   readonly freeSpinsRules?: boolean;
+  readonly modeScopes?: Readonly<Record<string, ModeGeneticScope>>;
   readonly reel?: number;
   readonly paytableSymbolId?: string;
   readonly requiredPayout?: string;
@@ -603,6 +701,25 @@ export interface GeneticScope {
 
 export function defaultGeneticScope(draft: LinesDraft): GeneticScope {
   const support = geneticGeneSupport(draft);
+  const fsModeId = draft.freeSpins?.modeId;
+  const modeScopes: Record<string, ModeGeneticScope> = {};
+  for (const [modeId, ms] of Object.entries(support.modes)) {
+    const isTopLevelFs = fsModeId === modeId;
+    const entry: ModeGeneticScope = {
+      ...(ms.awards && { awards: true }),
+      ...(ms.reelCounts && { reelCounts: true }),
+      ...(ms.weights && !isTopLevelFs && { weights: true }),
+      ...(ms.stripArrangement && { stripArrangement: false }),
+      ...(ms.gridRefillWeights && { gridRefillWeights: true }),
+      ...(ms.gridCoinWeights && {
+        gridCoinWeights: ms.holdSpinRules,
+      }),
+      ...(ms.holdSpinRules && { holdSpinRules: false }),
+    };
+    if (Object.keys(entry).length > 0) {
+      modeScopes[modeId] = entry;
+    }
+  }
   return {
     awards: support.awards,
     reelCounts: support.reelCounts,
@@ -613,6 +730,7 @@ export function defaultGeneticScope(draft: LinesDraft): GeneticScope {
     gridRefillWeights: support.gridRefillWeights,
     gridCollectWeights: false,
     freeSpinsRules: false,
+    ...(Object.keys(modeScopes).length > 0 && { modeScopes }),
   };
 }
 
@@ -628,6 +746,22 @@ export function geneticBlockReason(
     support.awards &&
     (!scope.paytableSymbolId ||
       draft.awards.some((a) => a.symbolId === scope.paytableSymbolId));
+  const anyModeEnabled = Object.entries(support.modes).some(
+    ([modeId, modeSupport]) => {
+      const ms = scope.modeScopes?.[modeId];
+      if (!ms) return false;
+      return (
+        (Boolean(ms.awards) && modeSupport.awards) ||
+        (Boolean(ms.reelCounts) && modeSupport.reelCounts) ||
+        (Boolean(ms.weights) && modeSupport.weights) ||
+        (Boolean(ms.stripArrangement) && modeSupport.stripArrangement) ||
+        (Boolean(ms.gridRefillWeights) && modeSupport.gridRefillWeights) ||
+        (Boolean(ms.gridCoinWeights) && modeSupport.gridCoinWeights) ||
+        (Boolean(ms.freeSpinsRules) && modeSupport.freeSpinsRules) ||
+        (Boolean(ms.holdSpinRules) && modeSupport.holdSpinRules)
+      );
+    },
+  );
   const anyEnabled =
     awardsEnabled ||
     (scope.reelCounts && support.reelCounts) ||
@@ -637,7 +771,8 @@ export function geneticBlockReason(
     (Boolean(scope.ruleAwards) && support.ruleAwards) ||
     (Boolean(scope.gridRefillWeights) && support.gridRefillWeights) ||
     (Boolean(scope.gridCollectWeights) && support.gridCollectWeights) ||
-    (Boolean(scope.freeSpinsRules) && support.freeSpinsRules);
+    (Boolean(scope.freeSpinsRules) && support.freeSpinsRules) ||
+    anyModeEnabled;
   if (!anyEnabled) {
     return "Select at least one supported parameter group to optimize.";
   }
@@ -728,7 +863,10 @@ function buildGridRefillWeightsSpec(draft: LinesDraft) {
   return { baseline, bounds };
 }
 
-function buildGridCollectWeightsSpecs(draft: LinesDraft) {
+function buildGridCoinWeightsSpecs(
+  draft: LinesDraft,
+  kinds: readonly ("collect" | "lock")[] = ["collect"],
+) {
   const actions = draft.gridEffects?.actions ?? [];
   const specs: {
     actionId: string;
@@ -736,7 +874,11 @@ function buildGridCollectWeightsSpecs(draft: LinesDraft) {
     bounds: readonly { amount: string; min: number; max: number }[];
   }[] = [];
   for (const action of actions) {
-    if (action.kind !== "collect" || !action.values?.length) continue;
+    if (
+      !(kinds as readonly string[]).includes(action.kind) ||
+      !action.values?.length
+    )
+      continue;
     const baseline = [...action.values]
       .sort(([a], [b]) => {
         const ba = BigInt(a);
@@ -809,21 +951,149 @@ function buildFreeSpinsRuleBounds(draft: LinesDraft) {
   };
 }
 
-const geneticMaxSeconds = 120;
+export interface HoldSpinRuleBounds {
+  readonly initialSpins?: { readonly min: number; readonly max: number };
+  readonly fullGridBonus?: {
+    readonly min: string;
+    readonly max: string;
+    readonly increment: string;
+  };
+  readonly initialMultiplier?: { readonly min: number; readonly max: number };
+  readonly multiplierIncrement?: { readonly min: number; readonly max: number };
+}
 
-export function fitGeneticSettings(
+export interface ModeGeneSettings {
+  readonly awards?: readonly {
+    readonly symbolId: string;
+    readonly count: number;
+    readonly min: string;
+    readonly max: string;
+    readonly increment: string;
+  }[];
+  readonly ties?: readonly (readonly AwardKey[])[];
+  readonly awardOrder?: readonly (readonly [AwardKey, AwardKey])[];
+  readonly counts?: readonly {
+    readonly reel: number;
+    readonly symbolId: string;
+    readonly min: number;
+    readonly max: number;
+  }[];
+  readonly stopLocks?: readonly {
+    readonly reel: number;
+    readonly stop: number;
+  }[];
+  readonly countLocks?: readonly {
+    readonly reel: number;
+    readonly symbolId: string;
+    readonly count: number;
+  }[];
+  readonly stripArrangements?: readonly ReturnType<
+    typeof stripArrangementSpec
+  >[];
+  readonly weights?: NonNullable<ReturnType<typeof weightGeneSpec>>;
+  readonly gridRefillWeights?: NonNullable<
+    ReturnType<typeof buildGridRefillWeightsSpec>
+  >;
+  readonly gridCoinWeights?: ReturnType<typeof buildGridCoinWeightsSpecs>;
+  readonly freeSpinsRules?: NonNullable<
+    ReturnType<typeof buildFreeSpinsRuleBounds>
+  >;
+  readonly holdSpinRules?: HoldSpinRuleBounds;
+}
+
+function buildHoldSpinRuleBounds(
   draft: LinesDraft,
-  scope: GeneticScope,
-  config: GeneticConfigInput,
-  priority: FitWeights,
-  sampleSeed: number[],
-  options?: {
-    readonly inheritedFromBase?: Readonly<Record<string, ModeInheritanceFlags>>;
-  },
+  modeDraft: LinesDraft,
+  cap: bigint,
+): HoldSpinRuleBounds | undefined {
+  const hs = draft.holdSpin;
+  if (!hs) return undefined;
+  const allowUncapped = draft.maximumReturnPolicy?.kind === "natural-limit";
+  const initialSpins = {
+    min: Math.max(1, Math.min(hs.initialSpins, hs.initialSpins - 1)),
+    max: Math.max(hs.initialSpins, Math.min(16, hs.initialSpins + 3)),
+  };
+
+  let fullGridBonus: HoldSpinRuleBounds["fullGridBonus"];
+  if (hs.fullGridBonus !== undefined) {
+    const current = BigInt(hs.fullGridBonus);
+    if (current > 0n) {
+      let inc = current % 1_000_000n === 0n ? 1_000_000n : 0n;
+      if (inc === 0n) {
+        const g = gcdBigInt(current, 100_000n);
+        inc = g > 0n ? g : current;
+      }
+      const rawMin = current / 4n;
+      const flooredMin = rawMin - (rawMin % inc);
+      const minBound = flooredMin >= inc ? flooredMin : inc;
+      const clampedMin = minBound <= current ? minBound : current;
+      const safeBonusMax = maxUnits / 4096n;
+      const rawMax = current * 4n;
+      const ceiledMax = min(
+        safeBonusMax,
+        rawMax % inc === 0n ? rawMax : rawMax + (inc - (rawMax % inc)),
+      );
+      const upperCap = min(
+        safeBonusMax,
+        allowUncapped ? max(ceiledMax, cap) : cap,
+      );
+      const flooredCap = upperCap - (upperCap % inc);
+      const maxCandidate = ceiledMax <= flooredCap ? ceiledMax : flooredCap;
+      const maxBound = maxCandidate >= current ? maxCandidate : current;
+      if (maxBound > clampedMin) {
+        fullGridBonus = {
+          min: clampedMin.toString(),
+          max: maxBound.toString(),
+          increment: inc.toString(),
+        };
+      }
+    }
+  }
+
+  const multiplierMatters =
+    hs.multiplyCoins === true ||
+    hs.initialMultiplier > 1 ||
+    hs.multiplierIncrement > 0 ||
+    modeDraft.awards.length > 0;
+  const initialMultiplier = multiplierMatters
+    ? {
+        min: 1,
+        max: Math.max(
+          hs.initialMultiplier,
+          Math.min(
+            16,
+            Math.max(hs.initialMultiplier + 3, hs.initialMultiplier * 2),
+          ),
+        ),
+      }
+    : undefined;
+  const multiplierIncrement = multiplierMatters
+    ? {
+        min: 0,
+        max: Math.max(
+          hs.multiplierIncrement,
+          Math.min(
+            8,
+            Math.max(hs.multiplierIncrement + 2, hs.multiplierIncrement * 2),
+          ),
+        ),
+      }
+    : undefined;
+
+  return {
+    initialSpins,
+    ...(fullGridBonus !== undefined && { fullGridBonus }),
+    ...(initialMultiplier !== undefined && { initialMultiplier }),
+    ...(multiplierIncrement !== undefined && { multiplierIncrement }),
+  };
+}
+
+function buildCyclicStripControls(
+  draft: LinesDraft,
+  enableCounts: boolean,
+  enableArrangement: boolean,
+  singleReel?: number,
 ) {
-  const support = geneticGeneSupport(draft);
-  if (support.blockedReason) throw new Error(support.blockedReason);
-  const target = fitTargets(draft);
   const stopLocks =
     draft.source === "independent" ? [] : [...(draft.lockedStops ?? [])];
   const countLocks =
@@ -833,53 +1103,36 @@ export function fitGeneticSettings(
           counts.map((lock) => ({ reel, ...lock })),
         );
 
-  const requiredPayout = scope.requiredPayout;
-  if (requiredPayout && !plannedExactPayouts(draft).includes(requiredPayout))
-    throw new Error("Choose an exact payout from the current planned mix.");
-  const requiredPayouts = requiredPayout ? [requiredPayout] : [];
-
-  // 1. Awards
-  const awardScope: FitScope =
-    scope.awards && support.awards
-      ? scope.paytableSymbolId
-        ? { kind: "paytable", symbolId: scope.paytableSymbolId }
-        : { kind: "all", awards: true, reels: false }
-      : { kind: "all", awards: false, reels: false };
-  const pay = awardSettings(draft, awardScope);
-
-  // 2. Strip arrangements (mutually exclusive with reelCounts on the same reel)
-  const stripArrangements =
-    scope.stripArrangement && support.stripArrangement
-      ? (scope.reel !== undefined ? [scope.reel] : [0, 1, 2, 3, 4]).map(
-          (reel) => {
-            for (const { id, enabled, weight } of draft.symbols) {
-              if (
-                enabled &&
-                weight.policy === "Locked" &&
-                !countLocks.some(
-                  (lock) => lock.reel === reel && lock.symbolId === id,
-                )
-              ) {
-                countLocks.push({
-                  reel,
-                  symbolId: id,
-                  count: countStops(draft.strips[reel] ?? [], id),
-                });
-              }
-            }
-            return stripArrangementSpec(draft, reel);
-          },
-        )
-      : [];
+  const stripArrangements = enableArrangement
+    ? (singleReel !== undefined
+        ? [singleReel]
+        : draft.strips.map((_, idx) => idx)
+      ).map((reel) => {
+        for (const { id, enabled, weight } of draft.symbols) {
+          if (
+            enabled &&
+            weight.policy === "Locked" &&
+            !countLocks.some(
+              (lock) => lock.reel === reel && lock.symbolId === id,
+            )
+          ) {
+            countLocks.push({
+              reel,
+              symbolId: id,
+              count: countStops(draft.strips[reel] ?? [], id),
+            });
+          }
+        }
+        return stripArrangementSpec(draft, reel);
+      })
+    : [];
   const arrangedReels = new Set(stripArrangements.map((entry) => entry.reel));
 
-  // 3. Base cyclic reel counts (excluding reels with arrangement limits or StripArrangement)
-  const countScope: FitScope =
-    scope.reelCounts && support.reelCounts
-      ? scope.reel !== undefined
-        ? { kind: "reel", reel: scope.reel }
-        : { kind: "all", awards: false, reels: true }
-      : { kind: "all", awards: false, reels: false };
+  const countScope: FitScope = enableCounts
+    ? singleReel !== undefined
+      ? { kind: "reel", reel: singleReel }
+      : { kind: "all", awards: false, reels: true }
+    : { kind: "all", awards: false, reels: false };
   const { included, excluded } = fitCountScope(draft, countScope);
   const counts = draft.strips.flatMap((strip, reel) => {
     if (!included.includes(reel) || arrangedReels.has(reel)) return [];
@@ -907,6 +1160,48 @@ export function fitGeneticSettings(
     });
   });
 
+  return { stopLocks, countLocks, stripArrangements, counts, excluded };
+}
+
+const geneticMaxSeconds = 120;
+
+export function fitGeneticSettings(
+  draft: LinesDraft,
+  scope: GeneticScope,
+  config: GeneticConfigInput,
+  priority: FitWeights,
+  sampleSeed: number[],
+  options?: {
+    readonly inheritedFromBase?: Readonly<Record<string, ModeInheritanceFlags>>;
+  },
+) {
+  const support = geneticGeneSupport(draft);
+  if (support.blockedReason) throw new Error(support.blockedReason);
+  const target = fitTargets(draft);
+
+  const requiredPayout = scope.requiredPayout;
+  if (requiredPayout && !plannedExactPayouts(draft).includes(requiredPayout))
+    throw new Error("Choose an exact payout from the current planned mix.");
+  const requiredPayouts = requiredPayout ? [requiredPayout] : [];
+
+  // 1. Awards
+  const awardScope: FitScope =
+    scope.awards && support.awards
+      ? scope.paytableSymbolId
+        ? { kind: "paytable", symbolId: scope.paytableSymbolId }
+        : { kind: "all", awards: true, reels: false }
+      : { kind: "all", awards: false, reels: false };
+  const pay = awardSettings(draft, awardScope);
+
+  // 2 & 3. Base cyclic strip arrangements and reel counts (mutually exclusive per reel)
+  const { stopLocks, countLocks, stripArrangements, counts, excluded } =
+    buildCyclicStripControls(
+      draft,
+      scope.reelCounts && support.reelCounts,
+      scope.stripArrangement && support.stripArrangement,
+      scope.reel,
+    );
+
   // 4. Base independent weights & Free Spins feature weights
   const baseWeights =
     scope.baseWeights && support.baseWeights
@@ -928,12 +1223,104 @@ export function fitGeneticSettings(
       : undefined;
   const gridCollectWeights =
     scope.gridCollectWeights && support.gridCollectWeights
-      ? buildGridCollectWeightsSpecs(draft)
+      ? buildGridCoinWeightsSpecs(draft, ["collect"])
       : [];
   const freeSpinsRules =
     scope.freeSpinsRules && support.freeSpinsRules
       ? buildFreeSpinsRuleBounds(draft)
       : undefined;
+
+  // 6. Per-mode feature genes keyed by modeId (for overridden sections & Hold & Spin rules)
+  const modeGenes: Record<string, ModeGeneSettings> = {};
+  let modeAdjustableTotal = 0;
+  const fsModeId = draft.freeSpins?.modeId;
+  for (const modeId of Object.keys(support.modes).sort()) {
+    const modeSupport = support.modes[modeId];
+    const modeScope = scope.modeScopes?.[modeId];
+    if (!modeSupport || !modeScope) continue;
+    const resolved = resolveModeDraft(draft, modeId);
+    const modeDraft = resolved.draft;
+    const isTopLevelFs = fsModeId === modeId;
+
+    const modePay =
+      modeScope.awards && modeSupport.awards
+        ? awardSettings(modeDraft, { kind: "all", awards: true, reels: false })
+        : { awards: [], ties: [], awardOrder: [] };
+    const modeCyclic = buildCyclicStripControls(
+      modeDraft,
+      Boolean(modeScope.reelCounts) &&
+        modeSupport.reelCounts &&
+        !modeScope.stripArrangement,
+      Boolean(modeScope.stripArrangement) && modeSupport.stripArrangement,
+    );
+    const modeWeights =
+      modeScope.weights &&
+      modeSupport.weights &&
+      !(isTopLevelFs && featureWeights !== undefined)
+        ? weightGeneSpec(modeDraft, false)
+        : undefined;
+    const modeRefill =
+      modeScope.gridRefillWeights && modeSupport.gridRefillWeights
+        ? buildGridRefillWeightsSpec(modeDraft)
+        : undefined;
+    const modeCoins =
+      modeScope.gridCoinWeights && modeSupport.gridCoinWeights
+        ? buildGridCoinWeightsSpecs(modeDraft, ["collect", "lock"])
+        : [];
+    // Per-mode `freeSpinsRules` supports secondary Free Spins modes when present;
+    // the primary Free Spins mode uses top-level `freeSpinsRules` to avoid conflicts.
+    const modeFsRules =
+      modeScope.freeSpinsRules &&
+      modeSupport.freeSpinsRules &&
+      !(isTopLevelFs && freeSpinsRules !== undefined)
+        ? buildFreeSpinsRuleBounds(draft)
+        : undefined;
+    const modeHsRules =
+      modeScope.holdSpinRules && modeSupport.holdSpinRules
+        ? buildHoldSpinRuleBounds(draft, modeDraft, target.cap)
+        : undefined;
+
+    const hsFieldCount = modeHsRules
+      ? Number(modeHsRules.initialSpins !== undefined) +
+        Number(modeHsRules.fullGridBonus !== undefined) +
+        Number(modeHsRules.initialMultiplier !== undefined) +
+        Number(modeHsRules.multiplierIncrement !== undefined)
+      : 0;
+    const countForMode =
+      modePay.awards.length +
+      modeCyclic.counts.length +
+      modeCyclic.stripArrangements.length +
+      (modeWeights?.bounds.length ?? 0) +
+      (modeRefill?.bounds.length ?? 0) +
+      modeCoins.reduce((sum, spec) => sum + spec.bounds.length, 0) +
+      (modeFsRules ? 4 : 0) +
+      hsFieldCount;
+    if (countForMode === 0) continue;
+
+    modeAdjustableTotal += countForMode;
+    modeGenes[modeId] = {
+      ...(modePay.awards.length > 0 && { awards: modePay.awards }),
+      ...(modePay.ties.length > 0 && { ties: modePay.ties }),
+      ...(modePay.awardOrder.length > 0 && { awardOrder: modePay.awardOrder }),
+      ...(modeCyclic.counts.length > 0 && { counts: modeCyclic.counts }),
+      ...((modeCyclic.counts.length > 0 ||
+        modeCyclic.stripArrangements.length > 0) &&
+        modeCyclic.stopLocks.length > 0 && { stopLocks: modeCyclic.stopLocks }),
+      ...((modeCyclic.counts.length > 0 ||
+        modeCyclic.stripArrangements.length > 0) &&
+        modeCyclic.countLocks.length > 0 && {
+          countLocks: modeCyclic.countLocks,
+        }),
+      ...(modeCyclic.stripArrangements.length > 0 && {
+        stripArrangements: modeCyclic.stripArrangements,
+      }),
+      ...(modeWeights && { weights: modeWeights }),
+      ...(modeRefill && { gridRefillWeights: modeRefill }),
+      ...(modeCoins.length > 0 && { gridCoinWeights: modeCoins }),
+      ...(modeFsRules && { freeSpinsRules: modeFsRules }),
+      ...(modeHsRules && { holdSpinRules: modeHsRules }),
+    };
+  }
 
   const adjustableTotal =
     pay.awards.length +
@@ -944,7 +1331,8 @@ export function fitGeneticSettings(
     ruleAwards.length +
     (gridRefillWeights?.bounds.length ?? 0) +
     gridCollectWeights.reduce((sum, spec) => sum + spec.bounds.length, 0) +
-    (freeSpinsRules ? 4 : 0);
+    (freeSpinsRules ? 4 : 0) +
+    modeAdjustableTotal;
 
   if (adjustableTotal === 0) {
     throw new Error(
@@ -1033,6 +1421,7 @@ export function fitGeneticSettings(
     ...(gridRefillWeights && { gridRefillWeights }),
     ...(gridCollectWeights.length > 0 && { gridCollectWeights }),
     ...(freeSpinsRules && { freeSpinsRules }),
+    ...(Object.keys(modeGenes).length > 0 && { modeGenes }),
     ...(draft.freeSpins && {
       mirrorFeatureSource:
         draft.modeOverrides?.[draft.freeSpins.modeId]?.reels === undefined,

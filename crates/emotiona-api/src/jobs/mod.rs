@@ -51,6 +51,7 @@ pub(crate) enum Error {
     ExportBlocked(String),
     ExportSize,
     Limit(&'static str),
+    IncompatibleCheckpoint,
     Corrupt,
     ResponseTooLarge,
     Storage(String),
@@ -157,6 +158,11 @@ impl IntoResponse for Error {
                 )
                 .into_response();
             }
+            Self::IncompatibleCheckpoint => (
+                StatusCode::CONFLICT,
+                "incompatible_checkpoint",
+                "This optimizer checkpoint uses an older format and cannot be resumed. Start a new optimization run.",
+            ),
             Self::Corrupt => return ApiError::internal().into_response(),
             Self::ResponseTooLarge => return crate::round_response_too_large().into_response(),
             Self::Storage(error) => {

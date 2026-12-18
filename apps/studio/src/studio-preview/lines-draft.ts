@@ -227,6 +227,11 @@ export function withoutHoldSpin(draft: LinesDraft): LinesDraft {
   }
   delete next.autoHoldSpinWinRules;
   delete next.holdSpin;
+  if (next.freeSpins?.priority !== undefined) {
+    const nextFreeSpins = { ...next.freeSpins };
+    delete nextFreeSpins.priority;
+    next.freeSpins = nextFreeSpins;
+  }
   return next;
 }
 
