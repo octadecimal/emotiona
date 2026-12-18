@@ -1,15 +1,51 @@
 import { reportUnauthenticated } from "../auth/client";
-import type { CandidateEdits } from "./fit-candidate";
-import type { FitSettings } from "./fit-settings";
+import type {
+  CandidateEdits,
+  CompactGenome,
+  GeneticCandidateEdits,
+} from "./fit-candidate";
+import type { FitSettings, GeneticFitSettings } from "./fit-settings";
 
 const endpoint = "/api/generation/jobs";
 const driver = "lines-optimizer-v1";
+const geneticDriver = "lines-optimizer-v2";
 const reasons = [
   "no-adjustable-parameters",
   "space-exhausted",
   "iteration-limit",
   "time-limit",
 ] as const;
+const rejectionReasons = [
+  "award-order",
+  "reel-count-bounds",
+  "invalid-snapshot",
+  "rtp-bounds",
+  "hit-bounds",
+  "incomplete-natural-evidence",
+  "required-payout-missing",
+  "required-payout-unobserved",
+] as const;
+const geneticPhases = [
+  "queued",
+  "evolving",
+  "holdout",
+  "complete",
+  "time-limit",
+  "failed",
+  "cancelled",
+] as const;
+const geneticOrigins = [
+  "baseline",
+  "seeded",
+  "elite",
+  "crossover",
+  "mutation",
+  "immigrant",
+] as const;
+
+export type GeneticPhase = (typeof geneticPhases)[number];
+export type GeneticOrigin = (typeof geneticOrigins)[number];
+export type RejectionReason = (typeof rejectionReasons)[number];
 
 function invalid(): never {
   throw new Error("The fitting service returned invalid evidence.");
@@ -290,6 +326,502 @@ export async function runFit(
     await new Promise((resolve) => setTimeout(resolve, 300));
     if (!active()) break;
     status = readStatus(await json(`/${id}`), request);
+  }
+  return { kind: "cancelled" } as const;
+}
+
+function symbolId(value: unknown) {
+  return string(value, /^[A-Za-z0-9_.-]{1,64}$/u);
+}
+
+function nonNegativeInt(value: unknown, max: number) {
+  return integer(value, 0, max);
+}
+
+function decodeExactLoss(value: unknown) {
+  const wire = record(value);
+  return {
+    numerator: units(wire.numerator),
+    denominator: string(wire.denominator, /^[1-9]\d{0,38}$/u),
+  };
+}
+
+function decodeHoldoutConfidence(value: unknown) {
+  const wire = record(value);
+  return {
+    rtpLowPpm: nonNegativeInt(wire.rtpLowPpm, Number.MAX_SAFE_INTEGER),
+    rtpHighPpm: nonNegativeInt(wire.rtpHighPpm, Number.MAX_SAFE_INTEGER),
+    rtpSePpm: nonNegativeInt(wire.rtpSePpm, Number.MAX_SAFE_INTEGER),
+    hitLowPpm: integer(wire.hitLowPpm, 0, 1_000_000),
+    hitHighPpm: integer(wire.hitHighPpm, 0, 1_000_000),
+  };
+}
+
+export type GeneticHoldoutConfidence = ReturnType<
+  typeof decodeHoldoutConfidence
+>;
+
+function decodeStripPatch(value: unknown) {
+  const wire = record(value);
+  return {
+    length: integer(wire.length, 1, 4096),
+    stops: list(wire.stops, 4096, (item): readonly [number, string] => {
+      if (!Array.isArray(item) || item.length !== 2) return invalid();
+      return [integer(item[0], 0, 4095), symbolId(item[1])];
+    }),
+  };
+}
+
+function decodeGeneticEdits(value: unknown): GeneticCandidateEdits {
+  const wire = record(value);
+  return {
+    awards:
+      wire.awards === undefined
+        ? []
+        : list(wire.awards, 256, (item) => {
+            const row = record(item);
+            return {
+              symbolId: symbolId(row.symbolId),
+              count: integer(row.count, 1, 5),
+              amount: units(row.amount),
+            };
+          }),
+    counts:
+      wire.counts === undefined
+        ? []
+        : list(wire.counts, 320, (item) => {
+            const row = record(item);
+            return {
+              reel: integer(row.reel, 0, 4),
+              symbolId: symbolId(row.symbolId),
+              count: integer(row.count, 0, 4096),
+            };
+          }),
+    baseWeights:
+      wire.baseWeights === undefined
+        ? []
+        : list(wire.baseWeights, 128, (item) => {
+            const row = record(item);
+            return {
+              symbolId: symbolId(row.symbolId),
+              weight: integer(row.weight, 0, 60),
+            };
+          }),
+    featureWeights:
+      wire.featureWeights === undefined
+        ? []
+        : list(wire.featureWeights, 128, (item) => {
+            const row = record(item);
+            return {
+              symbolId: symbolId(row.symbolId),
+              weight: integer(row.weight, 0, 60),
+            };
+          }),
+    stripArrangements:
+      wire.stripArrangements === undefined
+        ? []
+        : list(wire.stripArrangements, 5, (item) => {
+            const row = record(item);
+            return {
+              reel: integer(row.reel, 0, 4),
+              patch: decodeStripPatch(row.patch),
+            };
+          }),
+  };
+}
+
+function decodeCompactGenome(value: unknown): CompactGenome {
+  const wire = record(value);
+  return {
+    awards:
+      wire.awards === undefined ? [] : list(wire.awards, 256, (v) => units(v)),
+    reelCounts:
+      wire.reelCounts === undefined
+        ? []
+        : list(wire.reelCounts, 5, (reel) =>
+            list(reel, 128, (c) => integer(c, 0, 4096)),
+          ),
+    baseWeights:
+      wire.baseWeights === undefined
+        ? []
+        : list(wire.baseWeights, 128, (w) => integer(w, 0, 60)),
+    featureWeights:
+      wire.featureWeights === undefined
+        ? []
+        : list(wire.featureWeights, 128, (w) => integer(w, 0, 60)),
+    stripArrangements:
+      wire.stripArrangements === undefined
+        ? []
+        : list(wire.stripArrangements, 5, decodeStripPatch),
+  };
+}
+
+function decodeRejectionsMap(value: unknown) {
+  const entries = Object.entries(record(value));
+  return entries.map(([reason, count]) => ({
+    reason: choice(reason, rejectionReasons),
+    count: integer(count, 1, 100_000),
+  }));
+}
+
+function decodePopulationPoint(value: unknown) {
+  const wire = record(value);
+  return {
+    snapshotHash: hash(wire.snapshotHash),
+    rtpPpm: nonNegativeInt(wire.rtpPpm, Number.MAX_SAFE_INTEGER),
+    hitPpm: integer(wire.hitPpm, 0, 1_000_000),
+    lossPpm: nonNegativeInt(wire.lossPpm, Number.MAX_SAFE_INTEGER),
+    editCount: integer(wire.editCount, 0, 1024),
+    distinctPayouts: integer(wire.distinctPayouts, 1, 100_000),
+    origin: choice(wire.origin, geneticOrigins),
+    ...(wire.parentRtpPpm !== undefined && {
+      parentRtpPpm: nonNegativeInt(wire.parentRtpPpm, Number.MAX_SAFE_INTEGER),
+    }),
+    ...(wire.parentHitPpm !== undefined && {
+      parentHitPpm: integer(wire.parentHitPpm, 0, 1_000_000),
+    }),
+  };
+}
+
+export type GeneticPopulationPoint = ReturnType<typeof decodePopulationPoint>;
+
+function decodeGenerationSnapshot(
+  value: unknown,
+  trainingRounds: number,
+  cap: bigint,
+) {
+  const wire = record(value);
+  return {
+    generation: integer(wire.generation, 0, 64),
+    bestSnapshotHash: hash(wire.bestSnapshotHash),
+    bestLoss: decodeExactLoss(wire.bestLoss),
+    bestLossPpm: nonNegativeInt(wire.bestLossPpm, Number.MAX_SAFE_INTEGER),
+    medianLossPpm: nonNegativeInt(wire.medianLossPpm, Number.MAX_SAFE_INTEGER),
+    p25LossPpm: nonNegativeInt(wire.p25LossPpm, Number.MAX_SAFE_INTEGER),
+    p75LossPpm: nonNegativeInt(wire.p75LossPpm, Number.MAX_SAFE_INTEGER),
+    worstLossPpm: nonNegativeInt(wire.worstLossPpm, Number.MAX_SAFE_INTEGER),
+    bestMetrics:
+      wire.bestMetrics === undefined || wire.bestMetrics === null
+        ? null
+        : metrics(wire.bestMetrics, trainingRounds, cap),
+    bestEdits: decodeGeneticEdits(wire.bestEdits),
+    isBreakthrough:
+      typeof wire.isBreakthrough === "boolean"
+        ? wire.isBreakthrough
+        : invalid(),
+    population: list(wire.population, 64, decodePopulationPoint),
+    rejectedCount: integer(wire.rejectedCount, 0, 64),
+    rejections: decodeRejectionsMap(wire.rejections),
+    uniqueEvaluated: integer(wire.uniqueEvaluated, 0, 100_000),
+    totalEvaluated: integer(wire.totalEvaluated, 0, 100_000),
+  };
+}
+
+export type GeneticGenerationSnapshot = ReturnType<
+  typeof decodeGenerationSnapshot
+>;
+
+export function decodeGeneticProgress(
+  input: unknown,
+  expected: { id: string; mathHash: string; cap: bigint },
+) {
+  const wire = record(input);
+  if (
+    wire.version !== 2 ||
+    wire.driver !== geneticDriver ||
+    wire.id !== expected.id ||
+    wire.snapshotHash !== expected.mathHash
+  )
+    return invalid();
+  const seedCount = integer(wire.seedCount, 1, 66);
+  const cursor = integer(wire.cursor, 0, seedCount);
+  const trainingRounds = integer(wire.trainingRounds, 1, 4_096);
+  const holdoutRounds = integer(wire.holdoutRounds, 0, 32_768);
+  return {
+    id: expected.id,
+    state: choice(wire.state, [
+      "queued",
+      "running",
+      "succeeded",
+      "failed",
+      "cancelled",
+    ]),
+    failure:
+      wire.failure === undefined || wire.failure === null
+        ? null
+        : typeof wire.failure === "string"
+          ? wire.failure
+          : invalid(),
+    phase: choice(wire.phase, geneticPhases),
+    cursor,
+    seedCount,
+    since: integer(wire.since, 0, 65),
+    method: choice(wire.method, ["sampled", "exact"]),
+    trainingRounds,
+    holdoutRounds,
+    totalGenerations: integer(wire.totalGenerations, 0, 64),
+    generationsCompleted: integer(wire.generationsCompleted, 0, 64),
+    holdoutSteps: integer(wire.holdoutSteps, 0, 1),
+    populationSize: integer(wire.populationSize, 4, 64),
+    totalEvaluated: integer(wire.totalEvaluated, 0, 100_000),
+    uniqueEvaluated: integer(wire.uniqueEvaluated, 0, 100_000),
+    ...(wire.evalsPerSecond !== undefined && {
+      evalsPerSecond: integer(wire.evalsPerSecond, 1, Number.MAX_SAFE_INTEGER),
+    }),
+    baselineTrainingMetrics:
+      wire.baselineTrainingMetrics === undefined ||
+      wire.baselineTrainingMetrics === null
+        ? null
+        : metrics(wire.baselineTrainingMetrics, trainingRounds, expected.cap),
+    rejections: decodeRejectionsMap(wire.rejections),
+    generations: list(wire.generations, 65, (entry) =>
+      decodeGenerationSnapshot(entry, trainingRounds, expected.cap),
+    ),
+  };
+}
+
+export type GeneticProgress = ReturnType<typeof decodeGeneticProgress>;
+
+export function decodeGeneticReport(
+  input: unknown,
+  expected: {
+    mathHash: string;
+    targetHash: string;
+    settings: GeneticFitSettings;
+  },
+  status: { cursor: number; seedCount: number; failure: unknown },
+) {
+  const { settings } = expected;
+  const wire = record(input);
+  const stopReason = choice(wire.stopReason, reasons);
+  if (
+    wire.version !== 2 ||
+    wire.driver !== geneticDriver ||
+    wire.snapshotHash !== expected.mathHash ||
+    wire.targetHash !== expected.targetHash ||
+    (stopReason === "time-limit") !== (status.failure === "time_limit")
+  )
+    return invalid();
+
+  const method = choice(wire.method, ["sampled", "exact"]);
+  const trainingRounds = integer(wire.trainingRounds, 1, 4_096);
+  const holdoutRounds = integer(wire.holdoutRounds, 0, 32_768);
+  const holdoutVerified =
+    typeof wire.holdoutVerified === "boolean"
+      ? wire.holdoutVerified
+      : invalid();
+  const cap = BigInt(settings.cap);
+  const priorityWire = record(wire.priority);
+  const priority = {
+    rtp: integer(priorityWire.rtp, 0, 100),
+    hit: integer(priorityWire.hit, 0, 100),
+    edits: integer(priorityWire.edits, 0, 100),
+    diversity: integer(priorityWire.diversity, 0, 100),
+  };
+
+  const ranked = list(wire.ranked, 129, (item) => {
+    const row = record(item);
+    const hasHoldout =
+      row.holdoutMetrics !== undefined && row.holdoutMetrics !== null;
+    if (holdoutVerified && !hasHoldout) return invalid();
+    return {
+      snapshotHash: hash(row.snapshotHash),
+      genome: decodeCompactGenome(row.genome),
+      edits: decodeGeneticEdits(row.edits),
+      editCount: integer(row.editCount, 0, 1024),
+      firstGeneration: integer(row.firstGeneration, 0, 64),
+      origin: choice(row.origin, geneticOrigins),
+      trainingMetrics: metrics(row.trainingMetrics, trainingRounds, cap),
+      holdoutMetrics: hasHoldout
+        ? metrics(row.holdoutMetrics, holdoutRounds, cap)
+        : null,
+      holdoutConfidence:
+        row.holdoutConfidence === undefined || row.holdoutConfidence === null
+          ? null
+          : decodeHoldoutConfidence(row.holdoutConfidence),
+      trainingLoss: decodeExactLoss(row.trainingLoss),
+      holdoutLoss:
+        row.holdoutLoss === undefined || row.holdoutLoss === null
+          ? null
+          : decodeExactLoss(row.holdoutLoss),
+    };
+  });
+
+  const baselineRounds = holdoutVerified ? holdoutRounds : trainingRounds;
+  return {
+    method,
+    trainingRounds,
+    holdoutRounds,
+    totalGenerations: integer(wire.totalGenerations, 0, 64),
+    generationsCompleted: integer(wire.generationsCompleted, 0, 64),
+    populationSize: integer(wire.populationSize, 4, 64),
+    eligibleEdits: integer(wire.eligibleEdits, 0, 1024),
+    priority,
+    totalEvaluated: integer(wire.totalEvaluated, 0, 100_000),
+    uniqueEvaluated: integer(wire.uniqueEvaluated, 0, 100_000),
+    holdoutVerified,
+    stopReason,
+    baseline:
+      wire.baselineMetrics === undefined || wire.baselineMetrics === null
+        ? null
+        : metrics(wire.baselineMetrics, baselineRounds, cap),
+    baselineTraining:
+      wire.baselineTrainingMetrics === undefined ||
+      wire.baselineTrainingMetrics === null
+        ? null
+        : metrics(wire.baselineTrainingMetrics, trainingRounds, cap),
+    baselineHoldoutConfidence:
+      wire.baselineHoldoutConfidence === undefined ||
+      wire.baselineHoldoutConfidence === null
+        ? null
+        : decodeHoldoutConfidence(wire.baselineHoldoutConfidence),
+    ranked,
+    rejections: decodeRejectionsMap(wire.rejections),
+    generations: list(wire.generations, 65, (entry) =>
+      decodeGenerationSnapshot(entry, trainingRounds, cap),
+    ),
+  };
+}
+
+export type GeneticReport = ReturnType<typeof decodeGeneticReport>;
+export type GeneticCandidate = GeneticReport["ranked"][number];
+
+interface GeneticRequest {
+  readonly id: string;
+  readonly owner: string;
+  readonly authoring: string;
+  readonly mathHash: string;
+  readonly targetHash: string;
+  readonly settings: GeneticFitSettings;
+  readonly ephemeral?: boolean;
+}
+
+class RetryablePollError extends Error {}
+
+async function pollJson(path: string) {
+  let response: Response;
+  try {
+    response = await fetch(endpoint + path, {
+      signal: AbortSignal.timeout(8_000),
+    });
+  } catch (error) {
+    if (
+      error instanceof TypeError ||
+      (error instanceof DOMException && error.name === "TimeoutError")
+    ) {
+      throw new RetryablePollError("Transient network or timeout error.", {
+        cause: error,
+      });
+    }
+    throw error;
+  }
+  if (response.status === 401) reportUnauthenticated();
+  if (
+    response.status === 429 ||
+    response.status === 502 ||
+    response.status === 503 ||
+    response.status === 504
+  ) {
+    throw new RetryablePollError(`Transient HTTP ${response.status}`);
+  }
+  if (response.status === 404 || response.status === 405)
+    throw new Error(
+      "The fitting service is unavailable. Try again when generation jobs are available.",
+    );
+  if (!response.ok)
+    throw new Error("The fitting service could not complete this request.");
+  const value: unknown = await response.json();
+  return value;
+}
+
+export async function runGeneticFit(
+  request: GeneticRequest,
+  active: () => boolean,
+  onProgress: (progress: GeneticProgress) => void,
+) {
+  const { id, owner, authoring, settings, ephemeral } = request;
+  const ephemeralField = ephemeral === true ? `,"ephemeral":true` : "";
+  const body = `{"version":1,"driver":"${geneticDriver}","id":${JSON.stringify(id)},"owner":${JSON.stringify(owner)}${ephemeralField},"settings":${JSON.stringify(settings)},"draft":${authoring}}`;
+  const deadline = Date.now() + (settings.maxSeconds + 45) * 1_000;
+  const cap = BigInt(settings.cap);
+
+  // Initial enqueue uses the standard non-retryable POST path.
+  const initialRaw = record(await json("", body));
+  if (initialRaw.id !== id || initialRaw.snapshotHash !== request.mathHash)
+    return invalid();
+  let nextGen = 0;
+  let backoffMs = 250;
+
+  while (active()) {
+    try {
+      const progress = decodeGeneticProgress(
+        await pollJson(`/${id}/progress?since=${nextGen}`),
+        { id, mathHash: request.mathHash, cap },
+      );
+      backoffMs = 250;
+      const lastGen = progress.generations[progress.generations.length - 1];
+      if (lastGen) {
+        nextGen = Math.max(nextGen, lastGen.generation + 1);
+      }
+      onProgress(progress);
+
+      if (progress.state === "cancelled") {
+        return { kind: "cancelled" } as const;
+      }
+      if (
+        progress.state === "succeeded" ||
+        (progress.state === "failed" && progress.failure === "time_limit")
+      ) {
+        // Fetch terminal report with retryable backoff on transient 429/network errors.
+        while (active()) {
+          try {
+            const report = decodeGeneticReport(
+              await pollJson(`/${id}/result`),
+              request,
+              {
+                cursor: progress.cursor,
+                seedCount: progress.seedCount,
+                failure: progress.failure,
+              },
+            );
+            return { kind: "report", report } as const;
+          } catch (error) {
+            if (!(error instanceof RetryablePollError)) throw error;
+            if (Date.now() >= deadline)
+              throw new Error(
+                "The fitting service stopped reporting progress. Run a new comparison to retry.",
+                { cause: error },
+              );
+            await new Promise((resolve) => setTimeout(resolve, backoffMs));
+            backoffMs = Math.min(3_000, backoffMs * 2);
+          }
+        }
+        return { kind: "cancelled" } as const;
+      }
+      if (progress.state === "failed") {
+        throw new Error(
+          "The fitting job failed. Run a new comparison to retry.",
+        );
+      }
+    } catch (error) {
+      if (!(error instanceof RetryablePollError)) throw error;
+      if (Date.now() >= deadline) {
+        throw new Error(
+          "The fitting service stopped reporting progress. Run a new comparison to retry.",
+          { cause: error },
+        );
+      }
+      await new Promise((resolve) => setTimeout(resolve, backoffMs));
+      backoffMs = Math.min(3_000, backoffMs * 2);
+      continue;
+    }
+
+    if (Date.now() >= deadline) {
+      throw new Error(
+        "The fitting service stopped reporting progress. Run a new comparison to retry.",
+      );
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
   }
   return { kind: "cancelled" } as const;
 }

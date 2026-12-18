@@ -3,13 +3,50 @@ import { resolveLines } from "../round-contract/resolution";
 import { decodeLinesDraft, linesAuthoringJson } from "./lines-draft";
 import type { LinesDraft } from "./lines-draft";
 import { multiplier, payKey } from "./paytable-model";
-import { countStops } from "./reel-constraints";
-import type { FitSettings } from "./fit-settings";
-import { variantDraft } from "./fit-variants";
+import { assertReelConstraints, countStops } from "./reel-constraints";
+import { cellWeightRows } from "./reel-source";
+import { decodeReelWeights } from "./reel-weighting";
+import type { FitSettings, GeneticFitSettings } from "./fit-settings";
+import { applyStripPatch, variantDraft } from "./fit-variants";
+import type { StripPatch } from "./fit-variants";
 
 export interface CandidateEdits {
   awards: readonly { symbolId: string; count: number; amount: string }[];
   counts: readonly { reel: number; symbolId: string; count: number }[];
+}
+
+export interface WeightEdit {
+  readonly symbolId: string;
+  readonly weight: number;
+}
+
+export interface StripArrangementEdit {
+  readonly reel: number;
+  readonly patch: StripPatch;
+}
+
+export interface GeneticCandidateEdits {
+  readonly awards: readonly {
+    readonly symbolId: string;
+    readonly count: number;
+    readonly amount: string;
+  }[];
+  readonly counts: readonly {
+    readonly reel: number;
+    readonly symbolId: string;
+    readonly count: number;
+  }[];
+  readonly baseWeights: readonly WeightEdit[];
+  readonly featureWeights: readonly WeightEdit[];
+  readonly stripArrangements: readonly StripArrangementEdit[];
+}
+
+export interface CompactGenome {
+  readonly awards: readonly string[];
+  readonly reelCounts: readonly (readonly number[])[];
+  readonly baseWeights: readonly number[];
+  readonly featureWeights: readonly number[];
+  readonly stripArrangements: readonly StripPatch[];
 }
 
 export async function fitIdentity(draft: LinesDraft) {
@@ -41,7 +78,7 @@ export async function fitIdentity(draft: LinesDraft) {
 function rebuildStrips(
   draft: LinesDraft,
   edits: CandidateEdits["counts"],
-  settings: FitSettings,
+  settings: Pick<FitSettings, "counts" | "stopLocks">,
 ) {
   return draft.strips.map((original, reel) => {
     const changes = edits.filter((edit) => edit.reel === reel);
@@ -152,4 +189,137 @@ export async function resolveFitCandidate(
   if ((await resolveLines(linesAuthoringJson(next))).mathHash !== snapshotHash)
     throw new Error("The proposed snapshot could not be verified.");
   return next;
+}
+
+function applyWeightEdits(
+  original: readonly (readonly [string, number])[] | undefined,
+  edits: readonly WeightEdit[],
+  spec:
+    | {
+        readonly baseline: readonly (readonly [string, number])[];
+        readonly bounds: readonly {
+          readonly symbolId: string;
+          readonly min: number;
+          readonly max: number;
+        }[];
+      }
+    | undefined,
+) {
+  if (!edits.length) return original;
+  if (!original || !spec)
+    throw new Error("The candidate changes a protected weight distribution.");
+  const updates = new Map<string, number>();
+  for (const edit of edits) {
+    const bound = spec.bounds.find((entry) => entry.symbolId === edit.symbolId);
+    if (
+      !bound ||
+      !Number.isInteger(edit.weight) ||
+      edit.weight < bound.min ||
+      edit.weight > bound.max ||
+      updates.has(edit.symbolId)
+    )
+      throw new Error("The candidate changes a protected cell weight.");
+    updates.set(edit.symbolId, edit.weight);
+  }
+  const next = original.map(
+    ([id, value]) => [id, updates.get(id) ?? value] as const,
+  );
+  if (!next.some(([, value]) => value > 0))
+    throw new Error("The candidate zeroes every symbol weight.");
+  return next;
+}
+
+export async function resolveGeneticCandidate(
+  draft: LinesDraft,
+  candidate: {
+    readonly snapshotHash: string;
+    readonly edits: GeneticCandidateEdits;
+  },
+  settings: GeneticFitSettings,
+): Promise<LinesDraft> {
+  const { edits, snapshotHash } = candidate;
+
+  // 1. Awards
+  const awardUpdates = new Map<string, string>();
+  for (const edit of edits.awards) {
+    const key = payKey(edit);
+    const bound = settings.awards.find((entry) => payKey(entry) === key);
+    const amount = BigInt(edit.amount);
+    if (
+      !bound ||
+      amount < BigInt(bound.min) ||
+      amount > BigInt(bound.max) ||
+      amount % BigInt(bound.increment) !== 0n ||
+      awardUpdates.has(key)
+    )
+      throw new Error("The candidate changes a protected award.");
+    awardUpdates.set(key, multiplier(amount));
+  }
+  const awards = draft.awards.map((award) => {
+    const next = awardUpdates.get(payKey(award));
+    return next === undefined ? award : { ...award, multiplier: next };
+  });
+  const amounts = new Map(
+    awards.map((award) => [
+      payKey(award),
+      BigInt(awardUnits([award.multiplier], "exact")),
+    ]),
+  );
+  for (const group of settings.ties) {
+    if (new Set(group.map((key) => amounts.get(payKey(key)))).size !== 1)
+      throw new Error("The candidate changes a protected award tie.");
+  }
+  for (const [low, high] of settings.awardOrder) {
+    if ((amounts.get(payKey(low)) ?? 0n) > (amounts.get(payKey(high)) ?? 0n))
+      throw new Error("The candidate changes protected tier order.");
+  }
+
+  // 2. Strips (reel counts + strip arrangements)
+  let nextDraft: LinesDraft = {
+    ...draft,
+    awards,
+    strips: rebuildStrips(draft, edits.counts, settings),
+  };
+  for (const arr of edits.stripArrangements) {
+    const spec = settings.stripArrangements.find(
+      (entry) => entry.reel === arr.reel,
+    );
+    if (
+      !spec ||
+      arr.patch.length < spec.minLength ||
+      arr.patch.length > spec.maxLength
+    )
+      throw new Error("The candidate changes a protected reel arrangement.");
+    nextDraft = applyStripPatch(nextDraft, arr.reel, arr.patch);
+  }
+  if (edits.stripArrangements.length > 0) {
+    decodeReelWeights(nextDraft.reelWeights, nextDraft);
+    assertReelConstraints(nextDraft);
+  }
+
+  // 3. Base & Feature independent weights
+  const nextBaseWeights = applyWeightEdits(
+    cellWeightRows(nextDraft),
+    edits.baseWeights,
+    settings.baseWeights,
+  );
+  if (edits.baseWeights.length > 0 && nextBaseWeights) {
+    nextDraft = { ...nextDraft, cellWeights: nextBaseWeights };
+  }
+  const nextFeatureWeights = applyWeightEdits(
+    nextDraft.featureWeights,
+    edits.featureWeights,
+    settings.featureWeights,
+  );
+  if (edits.featureWeights.length > 0 && nextFeatureWeights) {
+    nextDraft = { ...nextDraft, featureWeights: nextFeatureWeights };
+  }
+
+  decodeLinesDraft(nextDraft);
+  if (
+    (await resolveLines(linesAuthoringJson(nextDraft))).mathHash !==
+    snapshotHash
+  )
+    throw new Error("The proposed snapshot could not be verified.");
+  return nextDraft;
 }

@@ -6,7 +6,13 @@ import {
   sum,
 } from "../targets/allocation-fraction";
 import type { AllocationFraction } from "../targets/allocation-fraction";
-import type { FitCandidate, FitMetrics, FitReport } from "./fit-service";
+import type {
+  FitCandidate,
+  FitMetrics,
+  FitReport,
+  GeneticCandidate,
+  GeneticReport,
+} from "./fit-service";
 import { fitTargets } from "./fit-settings";
 import type { FitSettings } from "./fit-settings";
 import type { LinesDraft } from "./lines-draft";
@@ -182,4 +188,69 @@ export function priorityLossBar(
     percent: shareTotal > 0 ? (share / shareTotal) * totalPercent : 0,
   }));
   return { totalPercent, segments };
+}
+
+export function geneticScoring(draft: LinesDraft, report: GeneticReport) {
+  const { rtp, hit } = fitTargets(draft);
+  return {
+    rtp,
+    hit,
+    oddsGapScale: fraction(5n, 100n),
+    eligibleEdits: Math.max(1, report.eligibleEdits),
+    usesVariants: false,
+    diversityGoal: 16,
+  };
+}
+
+export function geneticCandidateMetrics(
+  candidate: GeneticCandidate,
+): FitMetrics {
+  return candidate.holdoutMetrics ?? candidate.trainingMetrics;
+}
+
+export function geneticEvidence(
+  report: GeneticReport,
+  sourceHash: string,
+  scoring: FitScoring,
+) {
+  const seen = new Set([sourceHash]);
+  return report.ranked.flatMap((candidate) => {
+    if (seen.has(candidate.snapshotHash)) return [];
+    seen.add(candidate.snapshotHash);
+    const metrics = geneticCandidateMetrics(candidate);
+    return [
+      {
+        candidate,
+        losses: fitLosses(metrics, candidate.editCount, scoring),
+      },
+    ];
+  });
+}
+
+export function rankGeneticFits(
+  evidence: ReturnType<typeof geneticEvidence>,
+  weights: FitWeights,
+) {
+  return evidence
+    .flatMap((entry) => {
+      const loss = weightedFitLoss(entry.losses, weights);
+      return loss === null ? [] : [{ ...entry, loss }];
+    })
+    .sort((a, b) => {
+      if (lessThan(a.loss, b.loss)) return -1;
+      if (lessThan(b.loss, a.loss)) return 1;
+      return a.candidate.snapshotHash.localeCompare(b.candidate.snapshotHash);
+    });
+}
+
+export function priorityDivergedFromEvolution(
+  activeWeights: FitWeights,
+  evolvedWeights: FitWeights,
+) {
+  return (
+    activeWeights.rtp !== evolvedWeights.rtp ||
+    activeWeights.hit !== evolvedWeights.hit ||
+    activeWeights.edits !== evolvedWeights.edits ||
+    activeWeights.diversity !== evolvedWeights.diversity
+  );
 }

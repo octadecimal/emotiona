@@ -214,7 +214,7 @@ pub fn try_app(config: Config) -> io::Result<Router> {
     app_with_checkpoints(config, Arc::default())
 }
 
-fn app_with_checkpoints(
+pub(crate) fn app_with_checkpoints(
     config: Config,
     generation_checkpoints: Arc<jobs::Checkpoints>,
 ) -> io::Result<Router> {
