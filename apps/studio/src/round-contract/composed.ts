@@ -407,6 +407,9 @@ export function validateComposedFeatures(
         mode.gridEffects !== null,
         "Reset feature requires Grid Effects with a lock action",
       );
+      const totalLocks = mode.gridEffects.actions.filter(
+        (action) => action.kind === "lock",
+      ).length;
       const triggerLocks = mode.gridEffects.actions.filter(
         (action) =>
           action.kind === "lock" &&
@@ -414,8 +417,8 @@ export function validateComposedFeatures(
           action.select.id === feature.trigger.symbolId,
       ).length;
       ensure(
-        triggerLocks === 1,
-        "Reset feature requires exactly one symbol-selected lock action on its trigger symbol",
+        totalLocks === 1 && triggerLocks === 1,
+        "Reset feature requires exactly one lock action targeting its trigger symbol",
       );
     }
 

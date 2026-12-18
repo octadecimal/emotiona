@@ -133,6 +133,10 @@ pub struct FeatureTrigger {
     pub timing: TriggerTiming,
 }
 
+fn present_amount<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<Amount>, D::Error> {
+    Amount::deserialize(input).map(Some)
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(
     tag = "kind",
@@ -150,7 +154,11 @@ pub enum FeatureBehavior {
     Reset {
         initial_spins: u32,
         carry_trigger_holds: bool,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(
+            default,
+            deserialize_with = "present_amount",
+            skip_serializing_if = "Option::is_none"
+        )]
         full_grid_bonus: Option<Amount>,
         multiplier: MultiplierConfig,
     },
@@ -399,6 +407,10 @@ pub(crate) fn normalize_features(
                     .grid_effects
                     .as_ref()
                     .ok_or("Reset feature requires Grid Effects with a lock action")?;
+                let total_locks = grid
+                    .actions_iter()
+                    .filter(|action| action.kind == ActionKind::Lock)
+                    .count();
                 let trigger_locks = grid
                     .actions_iter()
                     .filter(|action| {
@@ -410,8 +422,8 @@ pub(crate) fn normalize_features(
                     })
                     .count();
                 require(
-                    trigger_locks == 1,
-                    "Reset feature requires exactly one symbol-selected lock action on its trigger symbol",
+                    total_locks == 1 && trigger_locks == 1,
+                    "Reset feature requires exactly one lock action targeting its trigger symbol",
                 )?;
             }
         }

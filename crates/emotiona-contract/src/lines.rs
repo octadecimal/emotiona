@@ -84,6 +84,9 @@ pub fn evaluate_scenario<'a>(
     snapshot: &'a ResolvedSnapshot,
     columns: Grid<'_>,
 ) -> Result<Scenario<'a>, &'static str> {
+    if snapshot.composed().is_some() {
+        return Err("Evaluator 8 scenarios are not yet supported.");
+    }
     let definition = &snapshot.snapshot().definition;
     if columns
         .iter()
@@ -147,6 +150,7 @@ pub enum EnumerationError {
     CombinationLimit { combinations: u64, limit: u64 },
     AwardOverflow,
     MultiSpin,
+    UnsupportedEvaluator,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -192,6 +196,9 @@ pub fn enumerate_round_awards(
 ) -> Result<RoundAwardDistribution, EnumerationError> {
     if cap == Some(Amount(0)) {
         return Err(EnumerationError::InvalidCap);
+    }
+    if snapshot.composed().is_some() {
+        return Err(EnumerationError::UnsupportedEvaluator);
     }
     if snapshot.is_multi_spin() {
         return Err(EnumerationError::MultiSpin);

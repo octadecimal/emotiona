@@ -112,10 +112,16 @@ struct Draft {
     free_spins: Option<Object<free_spins::Config>>,
     #[serde(default, deserialize_with = "present_object")]
     grid_effects: Option<Object<grid_effects::Config>>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "present_features")]
     features: Option<Bounded<Object<FeatureConfig>, MAX_FEATURES>>,
     #[serde(default, deserialize_with = "present_object")]
     maximum_return_policy: Option<Object<MaximumReturnPolicy>>,
+}
+
+fn present_features<'de, D: Deserializer<'de>>(
+    input: D,
+) -> Result<Option<Bounded<Object<FeatureConfig>, MAX_FEATURES>>, D::Error> {
+    Bounded::deserialize(input).map(Some)
 }
 
 fn present_object<'de, D: Deserializer<'de>, T: Deserialize<'de>>(

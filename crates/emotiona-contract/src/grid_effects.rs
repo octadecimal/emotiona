@@ -55,8 +55,18 @@ pub(crate) struct Action {
         skip_serializing_if = "Option::is_none"
     )]
     pub(crate) values: Option<Vec<(Amount, u32)>>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "present_scope",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub(crate) scope: Option<HoldScope>,
+}
+
+fn present_scope<'de, D: serde::Deserializer<'de>>(
+    input: D,
+) -> Result<Option<HoldScope>, D::Error> {
+    HoldScope::deserialize(input).map(Some)
 }
 
 fn coin_values<'de, D: serde::Deserializer<'de>>(
@@ -310,13 +320,25 @@ impl Config {
                     && ids.insert(action.id.as_str()),
                 "invalid or duplicate grid action ID",
             )?;
-            if action.kind != ActionKind::Hold {
-                require(
-                    action.scope.is_none(),
-                    "hold scope is allowed only on hold actions",
-                )?;
-            } else if action.scope == Some(HoldScope::Spin) {
-                action.scope = None;
+            match action.kind {
+                ActionKind::Hold => {
+                    if action.scope == Some(HoldScope::Spin) {
+                        action.scope = None;
+                    }
+                }
+                ActionKind::Lock => {
+                    require(
+                        action.scope != Some(HoldScope::Spin),
+                        "lock actions require feature scope",
+                    )?;
+                    action.scope = Some(HoldScope::Feature);
+                }
+                _ => {
+                    require(
+                        action.scope.is_none(),
+                        "hold scope is allowed only on hold or lock actions",
+                    )?;
+                }
             }
             match &action.select {
                 Selection::Symbol { id } => require(

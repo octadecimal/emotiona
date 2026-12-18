@@ -22,6 +22,12 @@ const MAX_CANDIDATES: usize = 4_000;
 type Grid<'a> = [[&'a str; 3]; 5];
 type Position = [usize; 2];
 
+#[derive(Clone, Copy)]
+struct LineRef<'a> {
+    id: &'a str,
+    rows: &'a [usize],
+}
+
 macro_rules! choices {
     ($name:ident { $($variant:ident),+ $(,)? }) => {
         #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -417,7 +423,7 @@ impl WinRules {
             rule.normalize_topology(layout, dimensions, v8)?;
         }
         require(
-            self.work_for(lines, awards, dimensions, layout, v8) <= MAX_CANDIDATES,
+            self.work_for(lines.len(), awards, dimensions, layout, v8) <= MAX_CANDIDATES,
             "Win Rules exceed the 4000 candidate limit",
         )?;
         let factor = |grid: bool| {
@@ -499,16 +505,8 @@ impl WinRules {
     }
 
     pub(crate) fn work(&self, definition: &Definition) -> usize {
-        let lines: Vec<ComposedLine> = definition
-            .lines
-            .iter()
-            .map(|line| ComposedLine {
-                id: line.id.clone(),
-                rows: line.rows.to_vec(),
-            })
-            .collect();
         self.work_for(
-            &lines,
+            definition.lines.len(),
             &definition.awards,
             DEFAULT_DIMENSIONS,
             self.layout(),
@@ -518,7 +516,7 @@ impl WinRules {
 
     fn work_for(
         &self,
-        lines: &[ComposedLine],
+        line_count: usize,
         awards: &[Award],
         dimensions: GridDimensions,
         layout: Option<&Layout>,
@@ -530,7 +528,7 @@ impl WinRules {
                 if rule.kind == Kind::Line {
                     self.amounts_for(rule, awards)
                         .count()
-                        .saturating_mul(lines.len())
+                        .saturating_mul(line_count)
                         .saturating_mul(if rule.direction == Direction::Both {
                             2
                         } else {
@@ -550,7 +548,7 @@ impl WinRules {
     #[allow(clippy::too_many_arguments)]
     fn candidates_for<'a>(
         &'a self,
-        lines: &'a [ComposedLine],
+        lines: &[LineRef<'_>],
         awards: &'a [Award],
         dimensions: GridDimensions,
         layout: Option<&'a Layout>,
@@ -572,8 +570,8 @@ impl WinRules {
         }
         let mut candidates = Vec::new();
         if rule.kind == Kind::Line {
-            let mut sorted_lines: Vec<_> = lines.iter().collect();
-            sorted_lines.sort_unstable_by_key(|line| &line.id);
+            let mut sorted_lines: Vec<LineRef<'_>> = lines.to_vec();
+            sorted_lines.sort_unstable_by_key(|line| line.id);
             for line in sorted_lines {
                 for direction in [Direction::LeftToRight, Direction::RightToLeft] {
                     if rule.direction != Direction::Both && rule.direction != direction {
@@ -605,7 +603,7 @@ impl WinRules {
                                 layout,
                                 rule,
                                 grid,
-                                Some(&line.id),
+                                Some(line.id),
                                 symbol,
                                 positions,
                                 award.amount,
@@ -766,16 +764,14 @@ impl WinRules {
         symbol: &str,
         max_grid_factor: u64,
     ) -> Vec<Position> {
-        // Order columns by ascending reel index so Stack::Highest picks the
-        // lexicographically first sorted `positions` vector in both L->R and R->L directions.
-        let mut ordered_cols: Vec<&Vec<Position>> = active_cols.iter().collect();
-        ordered_cols.sort_unstable_by_key(|col| col[0][0]);
+        // Keep active_cols in traversal order (L->R or R->L) so tie-breaks pick the
+        // lexicographically first positions vector in the exact same order as v6.
         let factor = |[reel, row]: Position| -> u64 {
             let actual = grid[reel][row].expect("matched cell is Some");
             self.cell_match_factor(actual, symbol)
         };
         match self.stack {
-            Stack::Product | Stack::AdditiveBonus => ordered_cols
+            Stack::Product | Stack::AdditiveBonus => active_cols
                 .iter()
                 .map(|col| {
                     let mut best_pos = col[0];
@@ -791,18 +787,18 @@ impl WinRules {
                 })
                 .collect(),
             Stack::Highest => {
-                let reel_max: Vec<u64> = ordered_cols
+                let reel_max: Vec<u64> = active_cols
                     .iter()
                     .map(|col| col.iter().map(|&p| factor(p)).max().unwrap_or(1))
                     .collect();
                 let global_max = reel_max.iter().copied().fold(max_grid_factor, u64::max);
-                let mut suffix_max = vec![0_u64; ordered_cols.len()];
-                for i in (0..ordered_cols.len().saturating_sub(1)).rev() {
+                let mut suffix_max = vec![0_u64; active_cols.len()];
+                for i in (0..active_cols.len().saturating_sub(1)).rev() {
                     suffix_max[i] = suffix_max[i + 1].max(reel_max[i + 1]);
                 }
                 let mut achieved = max_grid_factor >= global_max;
-                let mut chosen = Vec::with_capacity(ordered_cols.len());
-                for (i, col) in ordered_cols.iter().enumerate() {
+                let mut chosen = Vec::with_capacity(active_cols.len());
+                for (i, col) in active_cols.iter().enumerate() {
                     let pick = if achieved || suffix_max[i] >= global_max {
                         col[0]
                     } else {
@@ -1062,7 +1058,7 @@ impl WinRules {
         layout: Option<&Layout>,
         rule: &Rule,
         grid: &[Vec<Option<&str>>],
-        line: Option<&String>,
+        line: Option<&str>,
         symbol: &str,
         positions: Vec<Position>,
         base: Amount,
@@ -1105,7 +1101,7 @@ impl WinRules {
         Candidate {
             id: String::new(),
             rule_id: rule.id.clone(),
-            line_id: line.cloned(),
+            line_id: line.map(str::to_owned),
             symbol_id: symbol.to_owned(),
             positions,
             base,
@@ -1118,12 +1114,12 @@ impl WinRules {
     }
 
     pub fn evaluate(&self, definition: &Definition, grid: &Grid<'_>) -> Vec<Candidate> {
-        let lines: Vec<ComposedLine> = definition
+        let lines: Vec<LineRef<'_>> = definition
             .lines
             .iter()
-            .map(|line| ComposedLine {
-                id: line.id.clone(),
-                rows: line.rows.to_vec(),
+            .map(|line| LineRef {
+                id: line.id.as_str(),
+                rows: &line.rows,
             })
             .collect();
         let dyn_grid: Vec<Vec<Option<&str>>> = grid
@@ -1152,12 +1148,19 @@ impl WinRules {
         layout: Option<&Layout>,
         grid: &[Vec<Option<&str>>],
     ) -> Vec<Candidate> {
-        self.evaluate_inner(lines, awards, dimensions, layout, grid, true)
+        let line_refs: Vec<LineRef<'_>> = lines
+            .iter()
+            .map(|line| LineRef {
+                id: line.id.as_str(),
+                rows: &line.rows,
+            })
+            .collect();
+        self.evaluate_inner(&line_refs, awards, dimensions, layout, grid, true)
     }
 
     fn evaluate_inner(
         &self,
-        lines: &[ComposedLine],
+        lines: &[LineRef<'_>],
         awards: &[Award],
         dimensions: GridDimensions,
         layout: Option<&Layout>,

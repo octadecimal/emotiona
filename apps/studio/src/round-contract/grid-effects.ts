@@ -210,11 +210,15 @@ function readActionV8(
   const kind = choice(input.kind, gridActionsV8);
   const hasScope = "scope" in input && input.scope !== undefined;
   const allowed =
-    kind === "collect" || kind === "lock"
+    kind === "collect"
       ? "id kind select values"
-      : kind === "hold" && hasScope
-        ? "id kind select scope"
-        : "id kind select";
+      : kind === "lock"
+        ? hasScope
+          ? "id kind select values scope"
+          : "id kind select values"
+        : kind === "hold" && hasScope
+          ? "id kind select scope"
+          : "id kind select";
   const wire = object(input, allowed);
   const actionId = id(wire.id);
   const select = selection(wire.select, dimensions);
@@ -238,9 +242,19 @@ function readActionV8(
       "Grid action position is inactive.",
     );
   }
-  const rawScope =
-    kind === "hold" && hasScope ? choice(wire.scope, holdScopes) : undefined;
-  const scope = rawScope === "feature" ? "feature" : undefined;
+  let scope: "feature" | undefined;
+  if (kind === "hold") {
+    const rawScope = hasScope ? choice(wire.scope, holdScopes) : undefined;
+    scope = rawScope === "feature" ? "feature" : undefined;
+  } else if (kind === "lock") {
+    if (hasScope) {
+      ensure(
+        choice(wire.scope, holdScopes) === "feature",
+        "lock actions require feature scope",
+      );
+    }
+    scope = "feature";
+  }
   return {
     id: actionId,
     kind,

@@ -1,8 +1,10 @@
 use emotiona_contract::{
+    Amount,
     composed::{
         COMPOSED_MATH_TAG, EVALUATOR_VERSION as COMPOSED_VERSION, GridDimensions, MAX_STEPS_V8,
     },
-    lines::enumerate_round_awards,
+    feasibility::{SupportError, inspect_support},
+    lines::{EnumerationError, enumerate_round_awards, evaluate_scenario},
     resolution::{read_canonical_lines, resolve_lines},
     win_rules::{Candidate, total},
 };
@@ -493,7 +495,7 @@ fn v8_validation_rejects_invalid_dimensions_rules_and_features() {
     });
     assert!(resolve_lines(&d.to_string()).is_err());
 
-    // 6. Reset feature with 0 trigger locks, 2 trigger locks, or non-symbol lock rejected.
+    // 6. Reset feature with 0 locks, 2 trigger locks, extra lock on another symbol, or non-symbol lock rejected.
     let mut d = base_draft.clone();
     d["modes"][2]["gridEffects"] = Value::Null;
     assert!(resolve_lines(&d.to_string()).is_err());
@@ -507,8 +509,42 @@ fn v8_validation_rejects_invalid_dimensions_rules_and_features() {
 
     let mut d = base_draft.clone();
     d["modes"][2]["gridEffects"]["actions"] = json!([
+        { "id": "l1", "kind": "lock", "select": { "kind": "symbol", "id": "coin" }, "values": [["1000000", 1]] },
+        { "id": "l2", "kind": "lock", "select": { "kind": "symbol", "id": "a" }, "values": [["2000000", 1]] }
+    ]);
+    assert!(resolve_lines(&d.to_string()).is_err());
+
+    let mut d = base_draft.clone();
+    d["modes"][2]["gridEffects"]["actions"] = json!([
         { "id": "l1", "kind": "lock", "select": { "kind": "all" }, "values": [["1000000", 1]] }
     ]);
+    assert!(resolve_lines(&d.to_string()).is_err());
+
+    // 6b. Lock accepts explicit scope: "feature" (same canonical hash) and rejects scope: "spin".
+    let mut d = base_draft.clone();
+    d["modes"][2]["gridEffects"]["actions"][0]["scope"] = json!("feature");
+    let resolved_explicit_lock =
+        resolve_lines(&d.to_string()).expect("lock scope: feature accepted");
+    assert_eq!(
+        resolved_explicit_lock.math_hash(),
+        resolve_lines(&base_draft.to_string()).unwrap().math_hash()
+    );
+
+    let mut d = base_draft.clone();
+    d["modes"][2]["gridEffects"]["actions"][0]["scope"] = json!("spin");
+    assert!(resolve_lines(&d.to_string()).is_err());
+
+    // 6c. Null rejected for features, fullGridBonus, and action scope (matching TypeScript).
+    let mut d = base_draft.clone();
+    d["features"] = Value::Null;
+    assert!(resolve_lines(&d.to_string()).is_err());
+
+    let mut d = base_draft.clone();
+    d["features"][1]["behavior"]["fullGridBonus"] = Value::Null;
+    assert!(resolve_lines(&d.to_string()).is_err());
+
+    let mut d = base_draft.clone();
+    d["modes"][0]["gridEffects"]["actions"][0]["scope"] = Value::Null;
     assert!(resolve_lines(&d.to_string()).is_err());
 
     // 7. carryTriggerHolds + accumulated rejected.
@@ -562,7 +598,8 @@ fn v8_validation_rejects_invalid_dimensions_rules_and_features() {
         json!([{ "symbolId": "w", "factor": 16, "scope": "grid" }]);
     assert!(resolve_lines(&d6.to_string()).is_err());
 
-    // 13. Base-only v8 (no features, no gridEffects) has is_multi_spin() == false.
+    // 13. Base-only v8 (no features, no gridEffects) has is_multi_spin() == false, and is
+    // rejected cleanly by enumerate_round_awards, natural_support, and evaluate_scenario.
     let base_only = json!({
         "version": 1,
         "evaluatorVersion": COMPOSED_VERSION,
@@ -580,6 +617,17 @@ fn v8_validation_rejects_invalid_dimensions_rules_and_features() {
     });
     let r_base = resolve_lines(&base_only.to_string()).unwrap();
     assert!(!r_base.is_multi_spin());
+    assert_eq!(
+        enumerate_round_awards(&r_base, None, 1_000_000).err(),
+        Some(EnumerationError::UnsupportedEvaluator)
+    );
+    assert_eq!(
+        inspect_support(&r_base, Amount(10_000_000), 1_000_000, &[], 0).err(),
+        Some(SupportError::Enumeration(
+            EnumerationError::UnsupportedEvaluator
+        ))
+    );
+    assert!(evaluate_scenario(&r_base, [["a"; 3]; 5]).is_err());
 }
 
 #[test]
@@ -743,6 +791,44 @@ fn v8_exact_ways_parity_matches_v6_across_all_edge_cases() {
         assert_eq!(total(&v6), 5_000_000);
         assert_eq!(total(&v8), 5_000_000);
         let expected_cells: BTreeSet<[usize; 2]> = [[0, 0], [1, 0], [2, 0]].into_iter().collect();
+        assert_eq!(accepted_cells(&v6), expected_cells);
+        assert_eq!(accepted_cells(&v8), expected_cells);
+    }
+
+    // Fixture 3c: Right-to-left `within: highest` + `stack: highest` tie-break keeps traversal
+    // order (matching v6's `[4,0],[3,0],[2,1]`, NOT ascending-reel `[2,0],[3,2],[4,0]`).
+    {
+        let wr = json!({
+            "between": "sum",
+            "stack": "highest",
+            "wilds": [{ "symbolId": "w", "excludes": [], "ownPay": false }],
+            "multipliers": [{ "symbolId": "w", "factor": 2, "scope": "match" }],
+            "rules": [{
+                "id": "ways",
+                "kind": "ways",
+                "direction": "right-to-left",
+                "minimum": 3,
+                "priority": 10,
+                "exclusive": false,
+                "overlap": true,
+                "within": "highest",
+                "symbols": ["a"],
+                "awards": [{ "count": 3, "amount": "1000000" }]
+            }]
+        });
+        // Reel 4: [a, x, x], Reel 3: [a, x, w], Reel 2: [a, w, x].
+        // R->L traversal picks [4,0], then [3,0] (since reel 2 still has 2x at [2,1]), then [2,1].
+        let grid = [
+            ["x", "x", "x"],
+            ["x", "x", "x"],
+            ["a", "w", "x"],
+            ["a", "x", "w"],
+            ["a", "x", "x"],
+        ];
+        let (v6, v8) = evaluate_v6_vs_v8(wr, &["a", "w", "x"], vec![], vec![], &grid);
+        assert_eq!(total(&v6), 2_000_000);
+        assert_eq!(total(&v8), 2_000_000);
+        let expected_cells: BTreeSet<[usize; 2]> = [[2, 1], [3, 0], [4, 0]].into_iter().collect();
         assert_eq!(accepted_cells(&v6), expected_cells);
         assert_eq!(accepted_cells(&v8), expected_cells);
     }
@@ -1011,7 +1097,7 @@ fn v8_pins_shared_rust_ts_parity_vectors() {
     let r6 = resolve_lines(&composed_6x4_ways_draft().to_string()).unwrap();
     assert_eq!(
         r5.math_hash(),
-        "b400a4cff1e0ac8d2f9082c0450e3eabd34a3803563e9a2beb332308beed1fd9"
+        "deff994b9ea37041ce88420b449ec6b6bf7d30636205cb76f8e240bf502df7fe"
     );
     assert_eq!(
         r6.math_hash(),

@@ -283,8 +283,20 @@ it("matches Rust canonical bytes and mathHash for 5x3 and 6x4 v8 drafts", async 
   const r5 = await resolveLines(JSON.stringify(composed5x3Draft()));
   expect(r5.snapshot.evaluatorVersion).toBe(composedEvaluatorVersion);
   expect(r5.mathHash).toBe(
-    "b400a4cff1e0ac8d2f9082c0450e3eabd34a3803563e9a2beb332308beed1fd9",
+    "deff994b9ea37041ce88420b449ec6b6bf7d30636205cb76f8e240bf502df7fe",
   );
+
+  // Explicit scope: "feature" on lock produces the exact same canonical mathHash.
+  const withExplicitLockScope = composed5x3Draft();
+  (
+    withExplicitLockScope.modes[2]?.gridEffects?.actions[0] as {
+      scope?: string;
+    }
+  ).scope = "feature";
+  const r5ExplicitLock = await resolveLines(
+    JSON.stringify(withExplicitLockScope),
+  );
+  expect(r5ExplicitLock.mathHash).toBe(r5.mathHash);
 
   // Omitting spin scope on hold produces the exact same canonical mathHash.
   const withoutSpinScope = composed5x3Draft();
@@ -328,6 +340,26 @@ it("enforces v8 validation rules and 1 MiB vs 256 KiB byte limits", async () => 
   spinReset.features[0]!.behavior.multiplier.resetPerSpin = true;
   await expect(resolveLines(JSON.stringify(spinReset))).rejects.toThrow(
     "Spin-stepped multipliers cannot reset per spin",
+  );
+
+  const lockSpinScope = composed5x3Draft();
+  (
+    lockSpinScope.modes[2]!.gridEffects!.actions[0] as { scope?: string }
+  ).scope = "spin";
+  await expect(resolveLines(JSON.stringify(lockSpinScope))).rejects.toThrow(
+    "lock actions require feature scope",
+  );
+
+  const extraLock = composed5x3Draft();
+  extraLock.modes[2]!.gridEffects!.actions.push({
+    id: "extra-lock",
+    kind: "lock",
+    select: { kind: "symbol", id: "a" },
+    values: [["1000000", 1]],
+    scope: "feature",
+  });
+  await expect(resolveLines(JSON.stringify(extraLock))).rejects.toThrow(
+    "exactly one lock action",
   );
 
   const overflow6x4 = composed6x4WaysDraft();
