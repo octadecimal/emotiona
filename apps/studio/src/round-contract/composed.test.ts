@@ -573,3 +573,139 @@ it("validates self-contained v8 6x4 seeded rounds with carry-lock, heldCells, lo
   };
   expect(() => readSeededRound(mismatchedDims)).toThrow("dimensions");
 });
+
+it("validates v8 feature variable-set text counter-mode and scoped spin/feature holds", () => {
+  const grid = Array.from({ length: 5 }, () => ["a", "w", null]);
+  const round = {
+    version: 1,
+    streamVersion: 1,
+    evaluatorVersion: composedEvaluatorVersion,
+    dimensions: { reels: 5, rows: 3 },
+    snapshotId: "b".repeat(64),
+    seed: Array.from({ length: 32 }, (_, i) => i),
+    wager: "1000000",
+    rules: { stepLimit: maxComposedSteps, cap: "10000000" },
+    total: "2000000",
+    events: [
+      {
+        sequence: 0,
+        modePath: ["base"],
+        delta: "0",
+        runningTotal: "0",
+        payload: { kind: "round-started", dimensions: { reels: 5, rows: 3 } },
+      },
+      {
+        sequence: 1,
+        modePath: ["base", "free-spins"],
+        delta: "0",
+        runningTotal: "0",
+        payload: { kind: "feature-entered" },
+      },
+      {
+        sequence: 2,
+        modePath: ["base", "free-spins"],
+        delta: "0",
+        runningTotal: "0",
+        payload: {
+          kind: "variable-set",
+          scope: "feature",
+          id: "spins-remaining",
+          previous: null,
+          value: { type: "counter", value: 1 },
+        },
+      },
+      {
+        sequence: 3,
+        modePath: ["base", "free-spins"],
+        delta: "0",
+        runningTotal: "0",
+        payload: {
+          kind: "variable-set",
+          scope: "feature",
+          id: "counter-mode",
+          previous: null,
+          value: { type: "text", value: "additive" },
+        },
+      },
+      {
+        sequence: 4,
+        modePath: ["base", "free-spins"],
+        delta: "0",
+        runningTotal: "0",
+        payload: {
+          kind: "variable-set",
+          scope: "feature",
+          id: "next-multiplier",
+          previous: null,
+          value: { type: "counter", value: 2 },
+        },
+      },
+      {
+        sequence: 5,
+        modePath: ["base", "free-spins"],
+        delta: "0",
+        runningTotal: "0",
+        payload: {
+          kind: "variable-set",
+          scope: "feature",
+          id: "current-multiplier",
+          previous: null,
+          value: { type: "counter", value: 2 },
+        },
+      },
+      {
+        sequence: 6,
+        modePath: ["base", "free-spins"],
+        delta: "0",
+        runningTotal: "0",
+        payload: { kind: "spin-started" },
+      },
+      {
+        sequence: 7,
+        modePath: ["base", "free-spins"],
+        delta: "0",
+        runningTotal: "0",
+        payload: {
+          kind: "cells-revealed",
+          columns: grid,
+          heldCells: [{ position: [1, 1], scope: "feature" }],
+        },
+      },
+      {
+        sequence: 8,
+        modePath: ["base", "free-spins"],
+        delta: "2000000",
+        runningTotal: "2000000",
+        payload: {
+          kind: "award-applied",
+          id: "grid-7.win-0",
+          requested: "2000000",
+        },
+      },
+      {
+        sequence: 9,
+        modePath: ["base", "free-spins"],
+        delta: "0",
+        runningTotal: "2000000",
+        payload: { kind: "feature-exited" },
+      },
+      {
+        sequence: 10,
+        modePath: ["base"],
+        delta: "0",
+        runningTotal: "2000000",
+        payload: { kind: "round-completed", reason: "finished" },
+      },
+    ],
+  };
+
+  const parsed = readSeededRound(round);
+  expect(parsed.dimensions).toEqual({ reels: 5, rows: 3 });
+  expect(parsed.events[3]?.payload).toEqual({
+    kind: "variable-set",
+    scope: "feature",
+    id: "counter-mode",
+    previous: null,
+    value: { type: "text", value: "additive" },
+  });
+});
