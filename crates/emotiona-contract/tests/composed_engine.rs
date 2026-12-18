@@ -1213,6 +1213,7 @@ fn forced_composed_helpers_reset_rejection_and_multi_spin_support() {
             forced_base_symbol: None,
             force_enter_features: vec!["fs".into()],
             force_final_spin_retrigger: true,
+            ..Default::default()
         },
     )
     .unwrap();
@@ -1264,12 +1265,12 @@ fn forced_composed_helpers_reset_rejection_and_multi_spin_support() {
     assert_eq!(evidence.identity().rules().step_limit, MAX_STEPS_V8);
     assert_eq!(evidence.replayed(Amount(0)), 2);
 
-    // Reset feature execution is cleanly rejected in Slice 2 (wire resolution still passes).
+    // Reset feature executes end-to-end (matching fast_outcome bit-for-bit).
     let reset_draft = json!({
         "version": 1,
         "evaluatorVersion": COMPOSED_VERSION,
         "streamVersion": 1,
-        "id": "reset-unsupported-in-slice-2",
+        "id": "reset-supported-in-slice-3",
         "modeId": "base",
         "dimensions": { "reels": 5, "rows": 3 },
         "modes": [
@@ -1316,18 +1317,14 @@ fn forced_composed_helpers_reset_rejection_and_multi_spin_support() {
         }]
     });
     let reset_snap = resolve_lines(&reset_draft.to_string()).unwrap();
-    assert!(matches!(
-        play_resolved_round(
-            &reset_snap,
-            seed_from_u64(0),
-            reset_snap.default_rules(None)
-        ),
-        Err(RoundError::Evaluation(_))
-    ));
-    assert!(matches!(
-        fast_outcome(&reset_snap, seed_from_u64(0), Amount(10_000_000)),
-        Err(RoundError::Evaluation(_))
-    ));
+    let reset_round = play_resolved_round(
+        &reset_snap,
+        seed_from_u64(0),
+        reset_snap.default_rules(None),
+    )
+    .unwrap();
+    assert_eq!(reset_round.total().0, 1_000_000);
+    assert_fast_matches_play(&reset_snap, seed_from_u64(0), Amount(10_000_000));
 }
 
 /// Fixture 7: `Expand` under `accumulated` timing counts only newly transformed cells (no double-count),
