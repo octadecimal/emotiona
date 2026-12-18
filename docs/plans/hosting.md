@@ -1,8 +1,8 @@
 # Hosting and deployment
 
-**Status:** active
+**Status:** complete
 
-This plan was proposed on 2026-12-14, after the Emotiona VPS and its Cloudflare Tunnel were provisioned. Slices 1–8 merged by 2026-12-15: emotiona.app serves the signed-in Studio, green `main` releases deploy by themselves, and the accounts database is backed up to R2. Slices 9–11 are follow-ups from that build and still need a build selection.
+This plan was proposed on 2026-12-14, after the Emotiona VPS and its Cloudflare Tunnel were provisioned. All 11 slices have merged: emotiona.app serves the signed-in Studio, green `main` releases pre-flight and deploy automatically with server-side monotonic ordering, and the accounts database is continuously backed up to R2 with non-destructive restore drills.
 
 [Planning index](../plans.md) · [Emotiona Studio](solar-ridge.md)
 
