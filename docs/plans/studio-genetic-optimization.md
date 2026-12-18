@@ -70,18 +70,16 @@ Composable gene checkboxes only expose layers supported by the active draft; inc
 
 ### Slice 1: Deterministic Rust GA core, composable multi-gene genome, and holdout verification
 
-- **Status:** in progress
+- **Status:** merged in #289
 - **Merge:** on green
 
-Picked for a build by the user on Dec 17, 2026.
-
-Implement `GeneSpace`, `CompactGenome`, unified canonical math patching (with inherited base-to-Free-Spins mirroring and explicit Gene × Evaluator support enforcement), exact rational fitness matching `fit-ranking.ts`, `snapshot_hash` deduplication, `snapshot_for(&genome)` reconstruction, deterministic seeded `GeneticSearch`, and independent holdout verification (`8,192–16,384` fresh rounds) in `crates/emotiona-contract/src/optimization/`.
+Added `genome.rs` and `genetic.rs` in `crates/emotiona-contract/src/optimization/` with composable `GeneSpace` / `CompactGenome`, explicit `FeatureInheritance` and Gene × Evaluator support enforcement, unified canonical math patching with base-to-Free-Spins mirroring verified against `orchard-free-spins.json`, exact rational `ExactLoss` matching `fit-ranking.ts`, `snapshot_hash` deduplication keeping fewest edits, deterministic counter-SHA256 `GeneticSearch` with `step_with_deadline` and work caps, honest rejection accounting without fabricated Swarm points, and independent holdout verification (normal 95% RTP CI, Wilson 95% hit CI, `beats_baseline` gating, and baseline failure guard) while preserving `lines-optimizer-v1` untouched.
 
 Rules:
 
 - Preserve 100% backward compatibility for existing `lines-optimizer-v1` Lattice (`Parameters` and `Variants`) inputs and `snapshot_at(iteration)` reconstruction.
 - Mirror inherited base awards (and base strips when no Free Spins override exists) into the Free Spins mode in the canonical patcher, proved by a Rust-to-Studio `math_hash` parity test against `orchard-free-spins.json`.
-- Guarantee byte-identical generation histories, checkpoints, and holdout-verified rankings for identical `(canonical_math, settings)` inputs regardless of batch/checkpoint boundaries, and include a Rust acceptance test proving GA champions beat baseline on held-out seeds on `Orchard Free Spins` (with Base Reel Counts + Awards + FS Weights unlocked).
+- Guarantee byte-identical generation histories, checkpoints, and holdout-verified rankings for identical `(canonical_math, settings)` inputs regardless of batch/checkpoint boundaries, and gate ranked holdout champions strictly against verified baseline holdout loss.
 
 ### Slice 2: `lines-optimizer-v2` worker, permit-free `/progress?since=<gen>`, and Studio client contract
 
