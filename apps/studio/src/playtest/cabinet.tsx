@@ -224,7 +224,11 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
           : "pt-outcome-amount";
 
   return (
-    <div className={cabinetClass} data-cabinet-mode={frame.mode}>
+    <div
+      className={cabinetClass}
+      data-cabinet-mode={frame.mode}
+      data-tour="playtest-cabinet"
+    >
       <div className="pt-cabinet-hud">
         <div className="pt-hud-left">
           <span className={`pt-hud-badge ${frame.hudBadgeTone}`}>
@@ -292,6 +296,7 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
         <button
           type="button"
           className="pt-spin-primary"
+          data-tour="playtest-spin"
           disabled={spinDisabled}
           onClick={onSpin}
         >
@@ -313,6 +318,7 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
                 key={count}
                 type="button"
                 className="pt-auto-btn"
+                data-tour={`playtest-auto-${count}`}
                 disabled={autoDisabled}
                 onClick={() => onStartAuto(count)}
               >

@@ -1438,15 +1438,20 @@ export function AnalysisReport({
             {view === "Overview" ? (
               <>
                 <OverviewKpis final={analysis.final} />
-                <PayoutRangesChart
-                  sources={sources}
-                  final={analysis.final}
-                  metric={metric}
-                  setMetric={setMetric}
-                  selected={selected}
-                  chooseRange={chooseRange}
-                />
-                <NaturalToFinalCard sources={sources} />
+                <div
+                  className="analysis-overview-panels"
+                  data-tour="analyze-overview-panels"
+                >
+                  <PayoutRangesChart
+                    sources={sources}
+                    final={analysis.final}
+                    metric={metric}
+                    setMetric={setMetric}
+                    selected={selected}
+                    chooseRange={chooseRange}
+                  />
+                  <NaturalToFinalCard sources={sources} />
+                </div>
                 <RoundStatisticsDetails analysis={analysis} sources={sources} />
               </>
             ) : (

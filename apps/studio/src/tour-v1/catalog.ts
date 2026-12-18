@@ -553,8 +553,8 @@ export function compileTour(
         kind: "intro",
         target: "body",
         placement: "center",
-        title: "Quick tour complete",
-        body: "You went from 5×3 reel math and exact payout targets to live genetic evolution, Rust seed discovery, convergence analytics, and cryptographically verified round replay, all inside an isolated sandbox. Ready to go deeper?",
+        title: "Thanks for watching!",
+        body: "You just toured the full Emotiona workflow from 5×3 reel math and exact payout targets to live Rust optimization, analytics, and your own playable pool. Keep spinning right here or head back to Welcome whenever you're ready.",
         entry: wrapupEntry,
         before: async (ctx, signal) => {
           await ctx.closeSheet?.(signal);

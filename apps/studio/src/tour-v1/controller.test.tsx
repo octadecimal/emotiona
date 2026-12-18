@@ -165,7 +165,7 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
     expect(window.location.href).toBe(beforeHref);
   });
 
-  it("launches the Guided Quick Tour from Welcome with step count and time remaining and exits cleanly", async () => {
+  it("launches the Guided Quick Tour from Welcome with autoplay controls, step count, and exits cleanly", async () => {
     const user = userEvent.setup();
     render(
       <StudioPreviewHost
@@ -184,21 +184,31 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
     );
 
     const step1 = await screen.findByRole("dialog", {
-      name: /Author real slot math visually/u,
+      name: /Live 5×3 slot preview/u,
     });
     expect(step1).toBeVisible();
     expect(
-      within(step1).getByText("Quick tour · Step 1 of 10 · ~50s left"),
+      within(step1).getByText("Quick tour · Step 1 of 28 · ~180s left"),
     ).toBeVisible();
+
+    // Pause / Play toggle pauses autoplay cleanly
+    const pauseButton = within(step1).getByRole("button", {
+      name: "Pause tour autoplay",
+    });
+    expect(pauseButton).toHaveAttribute("aria-pressed", "true");
+    await user.click(pauseButton);
+    expect(
+      within(step1).getByRole("button", { name: "Resume tour autoplay" }),
+    ).toHaveAttribute("aria-pressed", "false");
 
     await user.click(within(step1).getByRole("button", { name: "Next" }));
 
     const step2 = await screen.findByRole("dialog", {
-      name: /Balance exact payout targets/u,
+      name: /Symbol weights & live mix/u,
     });
     expect(step2).toBeVisible();
     expect(
-      within(step2).getByText("Quick tour · Step 2 of 10 · ~44s left"),
+      within(step2).getByText("Quick tour · Step 2 of 28 · ~175s left"),
     ).toBeVisible();
 
     await user.click(within(step2).getByRole("button", { name: "End tour" }));
@@ -258,5 +268,53 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
     expect(snapshotStorage(localStorage)).toEqual(beforeLocal);
     expect(snapshotStorage(sessionStorage)).toEqual(beforeSession);
     expect(window.location.href).toBe(beforeHref);
+  });
+
+  it("auto-advances Quick Tour Game cards automatically and pauses when clicking Back", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({
+      advanceTimers: (ms) => vi.advanceTimersByTime(ms),
+    });
+
+    try {
+      render(
+        <StudioPreviewHost
+          registry={studioPreviewRegistry}
+          viewer="quick-tour-autoplay"
+        >
+          <StudioPreviewEntry />
+        </StudioPreviewHost>,
+      );
+
+      await user.click(
+        screen.getByRole("button", { name: /Quick Tour\s+Guided · ~50s/u }),
+      );
+
+      const step1 = await screen.findByRole("dialog", {
+        name: /Live 5×3 slot preview/u,
+      });
+      expect(step1).toBeVisible();
+
+      // Let autoplay dwell timer + virtual-mouse shuffle sequence finish automatically
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(8500);
+      });
+
+      const step2 = await screen.findByRole("dialog", {
+        name: /Symbol weights & live mix/u,
+      });
+      expect(step2).toBeVisible();
+
+      // Clicking Back pauses autoplay so the user stays on Step 1
+      await user.click(within(step2).getByRole("button", { name: "Back" }));
+      const backStep1 = await screen.findByRole("dialog", {
+        name: /Live 5×3 slot preview/u,
+      });
+      expect(
+        within(backStep1).getByRole("button", { name: "Resume tour autoplay" }),
+      ).toHaveAttribute("aria-pressed", "false");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

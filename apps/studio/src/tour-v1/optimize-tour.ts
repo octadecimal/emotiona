@@ -127,7 +127,7 @@ export async function waitForGeneticReport(
   });
 }
 
-async function waitForGeneticCandidatePreview(
+export async function waitForGeneticCandidatePreview(
   draft: StudioDraft<LinesDraft>,
   signal: AbortSignal,
 ): Promise<void> {

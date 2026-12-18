@@ -406,6 +406,7 @@ function FeatureRulesList({
             <button
               type="button"
               className="studio-feature-rulecard"
+              data-rule={part}
               aria-pressed={selected === part}
               onClick={() => onSelect(part)}
             >
@@ -462,7 +463,7 @@ function FeaturePartInspector({
   );
 
   return (
-    <div className="studio-feature-inspector">
+    <div className="studio-feature-inspector" data-tour="features-inspector">
       <h2>{partLabels[selected]}</h2>
       {selected === "entry" && (
         <>
@@ -796,7 +797,7 @@ function FeatureTestInspector({
   }, [config.entryThreshold]);
 
   return (
-    <div className="studio-feature-inspector">
+    <div className="studio-feature-inspector" data-tour="features-inspector">
       <h2>Test scenario</h2>
       <OptionPills
         label={`${triggerPlural} on paid spin`}
@@ -947,7 +948,10 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
   if (value.gridEffects) {
     return (
       <div className="studio-features-stack">
-        <section className="studio-preview-card studio-features">
+        <section
+          className="studio-preview-card studio-features"
+          data-tour="features-workspace"
+        >
           <GridEffectsEditor
             value={value}
             config={value.gridEffects}
@@ -977,7 +981,10 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
             </p>
           </div>
         </StageInspector>
-        <section className="studio-preview-card studio-features">
+        <section
+          className="studio-preview-card studio-features"
+          data-tour="features-workspace"
+        >
           <div className="studio-feature-head">
             <h2>Features</h2>
           </div>
@@ -1079,7 +1086,10 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
         )}
       </StageInspector>
 
-      <section className="studio-preview-card studio-features">
+      <section
+        className="studio-preview-card studio-features"
+        data-tour="features-workspace"
+      >
         <div className="studio-feature-head">
           <h2>Free Spins</h2>
           <div
@@ -1094,9 +1104,11 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
                 data-tour={
                   name === "Flow"
                     ? "features-flow-tab"
-                    : name === "Test"
-                      ? "features-test-tab"
-                      : undefined
+                    : name === "Rules"
+                      ? "features-rules-tab"
+                      : name === "Test"
+                        ? "features-test-tab"
+                        : undefined
                 }
                 className={view === name ? "studio-preview-soft" : undefined}
                 aria-pressed={view === name}

@@ -251,7 +251,7 @@ function PayFields({
   }
 
   return (
-    <div className="studio-pay-inspector" data-tour="paytable-inspector">
+    <div className="studio-pay-inspector">
       <div className="studio-pay-key">
         <SymbolGlyph symbol={symbol} />
         <div>
@@ -355,6 +355,7 @@ function PayFields({
                   }
                 }}
                 className="studio-pay-multiplier"
+                data-tour="paytable-amount-input"
                 name="amount"
                 inputMode="decimal"
                 defaultValue={
@@ -405,6 +406,7 @@ function PayFields({
               {policy !== "Locked" ? (
                 <button
                   type="button"
+                  data-tour="paytable-enter-exact"
                   className={`${policy === "Auto" ? "studio-preview-primary" : "studio-preview-outline"} studio-preview-full`}
                   onClick={() => {
                     focusAmountOnMount.current = true;
@@ -454,6 +456,7 @@ function PayFields({
             <div className="studio-pay-actions">
               <button
                 type="submit"
+                data-tour="paytable-apply"
                 className="studio-preview-primary studio-preview-full"
                 disabled={Boolean(boundsError)}
               >
@@ -551,18 +554,20 @@ export function PaytableStageInspector({
   const { id, value } = useStudioValue(draft.revision);
   const restoreFocus = useRef(false);
   return symbol ? (
-    <PayFields
-      key={`${id}:${symbol.id}:${count}`}
-      draft={draft}
-      openStage={openStage}
-      available={available}
-      revisionId={id}
-      value={value}
-      symbol={symbol}
-      count={count}
-      restoreFocus={restoreFocus}
-      showFooter
-    />
+    <div data-tour="paytable-inspector">
+      <PayFields
+        key={`${id}:${symbol.id}:${count}`}
+        draft={draft}
+        openStage={openStage}
+        available={available}
+        revisionId={id}
+        value={value}
+        symbol={symbol}
+        count={count}
+        restoreFocus={restoreFocus}
+        showFooter
+      />
+    </div>
   ) : (
     <p>Select an enabled symbol’s award to inspect it.</p>
   );
@@ -584,16 +589,18 @@ export function PaytableInspector({
     (item) => item.id === symbolId && item.enabled,
   );
   return symbol ? (
-    <PayFields
-      key={`${id}:${symbolId}:${count}`}
-      draft={draft}
-      revisionId={id}
-      value={value}
-      symbol={symbol}
-      count={count}
-      restoreFocus={restoreFocus}
-      showFooter={false}
-    />
+    <div data-tour="paytable-inspector">
+      <PayFields
+        key={`${id}:${symbolId}:${count}`}
+        draft={draft}
+        revisionId={id}
+        value={value}
+        symbol={symbol}
+        count={count}
+        restoreFocus={restoreFocus}
+        showFooter={false}
+      />
+    </div>
   ) : (
     <p>Select an enabled symbol’s award to inspect it.</p>
   );

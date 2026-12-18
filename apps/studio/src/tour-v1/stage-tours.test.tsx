@@ -21,7 +21,6 @@ import { optimizeSteps } from "./optimize-tour";
 import { quickTourEntries } from "./quick-tour";
 import {
   emitTourEvent,
-  subscribeTourEvent,
   type TourGenerationSnapshot,
   type TourStepContext,
 } from "./signals";
@@ -176,73 +175,35 @@ describe("Optimize stage tour steps", () => {
     unsubscribe?.();
   });
 
-  it("configures interactive Optimize steps in Quick Tour and emits optimize:replay when report is ready", async () => {
+  it("configures hands-free Optimize steps in Quick Tour with a detuned baseline and quick genetic preset", async () => {
     const draft = createOrchardDraft();
     const { ctx } = createStepContext(draft, "optimize");
     const session = fitSession(draft);
 
-    const quickStart = quickTourEntries.find(
-      (entry) => entry.step.id === "quick-optimize-start",
+    const quickEvolve = quickTourEntries.find(
+      (entry) => entry.step.id === "quick-optimize-evolve",
     )?.step;
-    const quickEvolution = quickTourEntries.find(
-      (entry) => entry.step.id === "quick-optimize-evolution",
+    const quickChampions = quickTourEntries.find(
+      (entry) => entry.step.id === "quick-optimize-champions",
     )?.step;
-    expect(quickStart?.kind).toBe("action");
-    expect(quickEvolution?.kind).toBe("explain");
-    expect(quickEvolution?.allowTargetInteraction).toBe(true);
+    const quickApply = quickTourEntries.find(
+      (entry) => entry.step.id === "quick-optimize-apply",
+    )?.step;
+    expect(quickEvolve?.kind).toBe("explain");
+    expect(quickEvolve?.allowTargetInteraction).toBe(true);
+    expect(quickChampions?.kind).toBe("explain");
+    expect(quickApply?.kind).toBe("explain");
 
-    const runButton = document.createElement("button");
-    runButton.setAttribute("data-tour", "optimize-run");
     const cardEl = document.createElement("div");
     cardEl.setAttribute("data-tour", "optimize-card");
-    document.body.append(runButton, cardEl);
+    document.body.append(cardEl);
 
     try {
-      await quickStart?.before?.(ctx, new AbortController().signal);
+      await quickEvolve?.before?.(ctx, new AbortController().signal);
       expect(session.strategy.get()).toBe("genetic");
       expect(session.geneticConfig.get().preset).toBe("quick");
-
-      const baseline = quickStart?.captureBaseline?.(ctx);
-      expect(quickStart?.isSatisfied?.(ctx, baseline, null)).toBe(false);
-
-      // Satisfies when genetic state enters running
-      session.geneticState.set({
-        kind: "running",
-        cursor: 0,
-        phase: "evolving",
-        totalGenerations: 16,
-        generationsCompleted: 0,
-        trainingRounds: 256,
-        holdoutRounds: 8192,
-        totalEvaluated: 0,
-        uniqueEvaluated: 0,
-        baselineTraining: null,
-        rejections: [],
-        generations: [],
-      });
-      expect(quickStart?.isSatisfied?.(ctx, baseline, null)).toBe(true);
-
-      // Emits optimize:replay once report is ready
-      session.geneticState.set({
-        kind: "report",
-        comparison: {} as never,
-        ranking: [],
-        priorityDiverged: false,
-      });
-      const events: string[] = [];
-      const unsub = subscribeTourEvent((event) => events.push(event.type));
-      await quickEvolution?.before?.(ctx, new AbortController().signal);
-      unsub();
-      expect(events).toContain("optimize:replay");
-
-      // Re-entering quick-optimize-start with isCompleted=false resets report back to idle for Try again
-      await quickStart?.before?.(
-        { ...ctx, isCompleted: false },
-        new AbortController().signal,
-      );
-      expect(session.geneticState.get().kind).toBe("idle");
+      expect(draft.revision.get().value.freeSpins?.initialMultiplier).toBe(1);
     } finally {
-      runButton.remove();
       cardEl.remove();
     }
   });

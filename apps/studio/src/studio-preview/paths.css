@@ -62,8 +62,31 @@
 
 .studio-path-award-summary {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 6px;
+}
+
+.studio-path-spinner {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+  border: 2px solid rgba(104, 229, 202, 0.24);
+  border-top-color: var(--preview-accent, #68e5ca);
+  border-radius: 999px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+.studio-path-spinner.is-active {
+  opacity: 1;
+  animation: studio-path-spin 650ms linear infinite;
+}
+
+@keyframes studio-path-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .studio-path-big-win {
@@ -72,6 +95,11 @@
   font-weight: 700;
   letter-spacing: -0.5px;
   font-variant-numeric: tabular-nums;
+  transition: opacity 120ms ease;
+}
+
+.studio-path-big-win[data-evaluating="true"] {
+  opacity: 0.65;
 }
 
 .studio-path-segment {

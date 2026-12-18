@@ -468,6 +468,7 @@ function Symbols({
             </button>
             <button
               type="button"
+              data-tour="analyze-breakdown-paylines-tab"
               aria-pressed={selection.dimension === "paylines"}
               onClick={() => onDimensionChange("paylines")}
             >
