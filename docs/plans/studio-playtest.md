@@ -79,33 +79,17 @@ Rules:
 
 ### Slice 3: Virtual bankroll, Session Feel telemetry, live mix convergence, Spin Inspector, and phone E2E
 
-- **Status:** in progress
+- **Status:** merged in #301
 - **Merge:** on green
 - **Depends on:** Slice 2
 
-Picked for a build by the user on Dec 17, 2026.
+Added exact `bigint` micro-unit bankroll/drawdown/streak telemetry (`apps/studio/src/playtest/session.ts`), the Session Feel right rail (`telemetry.tsx`) with clickable Cumulative Net SVG trajectory, 4-KPI Feel Deck, 5-band Observed-vs-Expected convergence bars, and Recent Spins heat ribbon, and the in-rail `seeded-v1` Spin Event Inspector (`inspector.tsx`) reusing `RoundPlayer` projection semantics. Verified with Vitest unit/component tests (`session.test.ts`, `telemetry.test.tsx`), Playwright E2E coverage across desktop and narrow-phone (`apps/studio/e2e/studio-playtest.spec.ts`), full `corepack pnpm check`, and desktop (`1280×800`, zero-scroll), compact (`728px`), and phone (`390px`, `>= 44px` touch targets, `46px` Spin button) mockup parity checks.
 
-Mockup: [mockups/studio-playtest/3.html](mockups/studio-playtest/3.html)
+Rules:
 
-**Outcome** The Playtest right rail delivers live virtual bankroll tracking, clickable Cumulative Net trajectory, Feel & Cadence KPIs, Observed-vs-Expected payout mix convergence bars, Recent Spins heat ribbon, and an in-rail `seeded-v1` Spin Event Inspector, completing exact visual parity with the approved mockup across desktop (`<= 800px` zero-scroll at `1280×800`) and phone (`390px`) viewports.
-
-**Changes for members** Interactive Playtest now tracks your `1×`-unit virtual bankroll, live net curve, dry spells, bonus cadence, and live Observed-vs-Expected payout mix convergence as you spin, and lets you click any past spin dot or pill to step through its full deterministic `seeded-v1` event trace.
-
-The slice covers:
-
-- Implement the Session Feel & Spin Inspector rail matching [mockups/studio-playtest/3.html](mockups/studio-playtest/3.html) (Decision 4), keeping both views inside one rail switcher (`Session | Inspect Spin`).
-- **Virtual Bankroll (`1×` wager units):** Configurable starting bankroll (`50×`, `100×`, `250×`, `500×`), live Balance, Net return, Paid spins, Max drawdown (exact `bigint` micro-unit math—no floating-point drift), `Reset` action, and continuous net tracking by default (respecting the `Stop at 0× balance` checkbox).
-- **Live Cumulative Net SVG Trajectory:** Animated curve with `0×` dashed reference line, positive/negative area tint, peak-drawdown tracking, and clickable lavender (Feature) / gold (big-win) markers that jump straight to `Inspect Spin` for that round.
-- **Feel & Cadence KPI Deck:** Realized RTP (with Expected Final or Natural reference), unambiguous `Hit (>0×) · Profit (>1×)`, `Dry spell (<1×)` (current + max + best profit run), and `Bonus cadence` (entries + `1 in N` rate + best round).
-- **Observed vs. Expected Mix Convergence Bars:** 5 compact range columns matching the active game's payout bands with mint observed fill racing toward gold Expected markers (switching between Final Pool expected probabilities and Natural enumerated/estimated markers when available, or clearly labeling unavailable Natural markers without inventing estimates).
-- **Recent Spins Heat Ribbon & `seeded-v1` Spin Inspector:** Last 24 color-coded spin pills (`0`, hit, big win, `★` feature) plus full event-by-event trace inspection reusing [RoundPlayer](../../apps/studio/src/round-player/player.tsx) semantics (seed tag, source/pool bucket provenance, event deltas, variable scopes, and maximum-return policy) without leaving Playtest.
-- **Desktop zero-scroll & phone ergonomics:** Verify `<= 800px` desktop height at `1280×800`, `>= 44px` touch targets and full-width `46px` Spin button at `390px` phone width, and capture full side-by-side implementation vs. [mockups/studio-playtest/3.html](mockups/studio-playtest/3.html) pairs in the PR.
-
-**Verify**
-
-- Unit tests (`apps/studio/src/playtest/session.test.ts`) verifying exact `bigint` bankroll/net/drawdown arithmetic, unambiguous Hit (`>0×`) / Profit (`>1×`) / Break-even (`=1×`) / Partial (`0–1×`) / Dry (`<1×`) classification, session reset isolation across source/draft changes, and convergence bucket counts.
-- End-to-end Playwright spec (`apps/studio/e2e/studio-playtest.spec.ts`) covering: launching Playtest from `Game` (Natural live draft) and from `Analyze` after a completed run (Final Pool), running manual Spin + Auto-Spin with Stop-on-Feature on Orchard Free Spins, verifying Observed-vs-Expected bars and bankroll updates, clicking a spin pill to inspect its `seeded-v1` trace, verifying incomplete-pool Final disablement, and checking `390px` phone layout + `prefers-reduced-motion`.
-- `corepack pnpm check` and `corepack pnpm exec nx run studio:e2e -- studio-playtest.spec.ts` pass.
+- Compute all Playtest bankroll, net return, peak-to-trough max drawdown, and cumulative curve arithmetic in exact `bigint` micro-units (`1_000_000n = 1×`) inside `apps/studio/src/playtest/session.ts`, classifying rounds unambiguously as Hit (`>0×`), Profit (`>1×`), Break-even (`=1×`), Partial (`0–1×`), and Dry (`<1×`) while allowing continuous negative net tracking unless `Stop at 0× balance` is checked.
+- Drive Observed-vs-Expected convergence bands from the active game's target payout ranges (collapsed to at most 5 contiguous bands covering `[0n, ∞)`) and show gold Expected markers only from verified Final Pool `GenerationReport` weights or enumerated `/api/generation/jobs/{id}/analysis` Natural evidence—never fabricate Natural expected estimates when unavailable.
+- Keep Session Feel and Spin Inspector inside the single right-rail switcher (`Session | Inspect Spin`) bounded to zero outer scroll at `1280×800`, projecting selected `seeded-v1` event frames, variable scopes, pool bucket provenance, and maximum-return policy through `apps/studio/src/round-player/frame.ts`.
 
 ## Risks
 
