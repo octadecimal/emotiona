@@ -1,8 +1,8 @@
 # Emotiona Studio visual configuration
 
-**Status:** active
+**Status:** complete
 
-Slices 1–4 have merged. The standalone design and paytable editor in slice 5 remains proposed.
+Slices 1–4 merged in #37, #42, #52, and #76. Slice 5 was retired on December 17, 2026 after executable symbol and paytable authoring shipped in [Symbol-driven generation](symbol-model.md) and [Studio game configuration](studio-game.md).
 
 [Planning index](../plans.md) · [Studio plan](solar-ridge.md) · [Visual guide](../solar-ridge/style-guide.md) · [Service contract](../solar-ridge/service/README.md)
 
@@ -82,9 +82,10 @@ Rules:
 
 ### Slice 5: Author a standalone symbol design and paytable
 
-- **Status:** proposed
+- **Status:** superseded by [Symbol-driven generation](symbol-model.md) and [Studio game configuration](studio-game.md)
 - **Depends on:** Slice 3
-- **Gates:** Confirm whether an unlinked symbol and paytable artifact has a standalone review or sharing use. Approve that use and the artifact's lifecycle before starting.
+
+Retired on 2026-12-17 during the plan audit: executable symbol and paytable authoring shipped in [symbol-model.md](symbol-model.md) and [studio-game.md](studio-game.md), removing any need for an unlinked v1 paytable sketch.
 
 **Outcome** If a standalone artifact is selected, add the symbols-first workspace for reviewing a game's symbol names, artwork and match awards. Reuse the editor entry point from Slice 3. Track the artifact separately from the executable payout draft so it can be reviewed or discarded independently.
 

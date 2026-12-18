@@ -1,10 +1,10 @@
 # Studio landscape
 
-**Status:** active
+**Status:** complete
 
 [Planning index](../plans.md)
 
-The skyline and its Studio integration have merged. The profiling study in slice 3 remains proposed.
+The skyline and its Studio integration merged in #88 and #101. The optional profiling study in slice 3 was retired on December 17, 2026.
 
 **Goal** Give Studio a quiet visual connection to slot games. At normal size the header reads as a muted blue skyline. A closer look reveals tiny slot symbols where the lines dissolve.
 
@@ -47,8 +47,10 @@ Rules:
 
 ### Slice 3: Profile the C2 skyline during run changes
 
-- **Status:** proposed
+- **Status:** not kept
 - **Depends on:** Slice 2
+
+Retired on 2026-12-17 during the plan audit: no slowdown was confirmed, and [Feature showcase on Welcome and Sign-in](feature-showcase.md) already isolates `<Landscape />` from carousel state.
 
 **Outcome** Determine whether the 174 symbols in the [C2 artwork](https://github.com/octadecimal/emotiona/pull/88) affect responsiveness in the integrated Studio. No slowdown has been confirmed. Keep the static SVG as the default while measuring.
 
