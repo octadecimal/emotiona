@@ -97,9 +97,11 @@ The slice covers:
 
 ### Slice 3: Burn down repeat CI browser flakes and sharpen flake reporting
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 2, saved-game-lifecycle/2, and frontend-rust-isolation/2
+
+Picked for a build by the user on Dec 18, 2026.
 
 **Outcome** The observed repeat Playwright failures in `studio-live-generation.spec.ts` and `studio-full-workflow.spec.ts` (plus any additional repeat flakes surfaced by auditing recent CI runs) are root-caused and fixed cleanly—in application source or E2E spec as the evidence dictates—and CI logs emit a concise single-line flaky-retry warning alongside the step summary table.
 
