@@ -97,32 +97,17 @@ All slices stay strictly inside `crates/emotiona-api/src/games/`, `crates/emotio
 
 ### Slice 1: Backend schema, lifecycle operations, and lease-safe quota reclamation
 
-- **Status:** in progress
+- **Status:** merged in #320
 - **Merge:** on green
 
-Picked for a build by the user on Dec 18, 2026.
+Added idempotent SQLite migrations for `workspace_games.archived_at`, scope-matched partial indexes, `workspace_lifecycle_operations`, and `generation_jobs`/`generation_expired_history` game ownership and purge tracking. Implemented `Scope::Archived`, title-only owned/archived search, account-wide `counts`, `archivedAt`/`hasStudioDraft` on `OwnerGame`, `renameGame`, `setArchived`, `duplicateGame`, `deleteGame`, job `gameId` linkage/inheritance, and lease-safe `reclaim_for_game` quota reclamation with `409 game_archived` enforcement.
 
-**Outcome** `/api/games` supports listing active vs. archived owned games with title-only search, scope-matched keyset cursors, and account-wide counts; renaming; archiving/restoring (revoking public/shared-revision access and blocking mutating writes and new/follow-up jobs with `409 game_archived`); duplicating into an independent active game with consistent 0.x history floor; and permanently deleting with FK-safe cascading and lease-safe reclamation of `generation_jobs` and `export_packages`.
+Rules:
 
-**Changes for members** None directly in the UI yet; server endpoints enforce archived-game isolation, record `game_id` on job submissions, and expose `archivedAt`, `hasStudioDraft`, and `counts` on owned game responses.
-
-The slice covers:
-
-- `crates/emotiona-api/src/games/schema.rs`: idempotent migrations adding `workspace_games.archived_at`, active/archived owner indexes, updated `workspace_games_public` index excluding archived rows, and `workspace_lifecycle_operations`.
-- `crates/emotiona-api/src/games/protocol.rs`, `mod.rs`, `store/mod.rs`, `store/read.rs`, `store/revisions.rs`:
-  - `Scope::Archived`, account-wide `counts: { active, archived }` on owned/archived `list`, `archivedAt` and `hasStudioDraft` on `OwnerGame`, scope-matched `Entry::cursor()` (`saved_at` for `owned`, `archived_at` for `archived`, `public_changed_at` for `public`), and title-only search on `owned`/`archived`.
-  - `renameGame`, `setArchived`, `duplicateGame`, and `deleteGame` with ownership checks (`404 game_not_found`), `workspace_lifecycle_operations` idempotency + cross-table `operation_id_reused` checks, `409 game_archived` (`StoreError::Archived`) guards per the archived-game operation matrix, `saved_at` updates on `saveVersionedDraft` and `nameRevision`, and `update_content` + `snapshots::initial_copy_revision` when `duplicateGame` copies legacy 0.x drafts.
-- `crates/emotiona-api/src/jobs/` (`mod.rs`, `input.rs`, `retention.rs`, `history.sql`, `store.rs`):
-  - Add `generation_jobs.game_id`, `generation_jobs.purged`, and `generation_expired_history.game_id`; drop and recreate `archive_generation_history` with `DROP TRIGGER IF EXISTS archive_generation_history` and `WHEN old.purged = 0` (persisting `game_id`); accept optional `gameId` on job submissions (and inherit it on `source` follow-up runs); and add `Error::GameArchived` → `409 game_archived` for submissions/follow-ups targeting an archived game.
-  - Implement `reclaim_for_game(tx, owner, game_id, now)` setting `purged = 1`, deleting bookmarks, cancelling queued/running jobs safely against `worker.rs` lease checks, expiring jobs/artifacts, revoking matched `export_packages` and expiring their `artifact_reservations`, running `retention::expire`, deleting matching `generation_expired_history` rows (by `game_id` or `$.revision.gameId`), and returning `{ reclaimed_jobs, deferred_jobs, reclaimed_exports, deferred_exports }`.
-- Clean implementation without legacy compatibility shims (Decision 2).
-
-**Verify** `cargo test -p emotiona-api` covering:
-- Non-owner `404` on `renameGame`, `setArchived`, `duplicateGame`, `deleteGame`, and archived game/revision reads.
-- Title-only search on `owned`/`archived` (searching the owner's own username returns only title matches), account-wide `counts` stability under search, and multi-page cursor pagination after re-saving the oldest game.
-- Archiving a public game with shared revisions flips visibility to `private`, bumps `visibility_revision`, revokes shared links, rejects mutating writes + new/follow-up jobs with `409 game_archived` while allowing owner reads, forks (`duplicateGame`, `copyRun`, `copyRevision`, `copyConflict`, `copyLegacyDraft`, `saveStudioRevisionTemplate`), restore, and delete; in-flight jobs at archive time continue undisturbed.
-- `duplicateGame` copies Studio 1.x draft+editor and 0.x drafts into a fresh active game, enforces `MAX_GAMES`, and supports `copyConflict` from the duplicated 0.x base revision without dropping copied drafts.
-- `deleteGame` succeeds with `view = 'run'` + chained `workspace_runs.source_id` + `workspace_recent.selected_run_id` + chained `workspace_named_revisions.parent_id`; returns byte-identical receipts on `operationId` retry and `409 operation_id_reused` on mismatched digest; immediately reclaims draft, sweep, optimizer, and revision `generation_jobs` and revokes/reclaims released `export_packages` quota; deletes pre-expired draft and revision `generation_expired_history` rows; upgrades an existing pre-migration database's `archive_generation_history` trigger so `purged = 1` deletes never write ghost rows or evict another game's 256 expired summaries; defers only jobs with active `generation_read_leases` or exports with active `artifact_reservation_leases`; and leaves independent copies and `workspace_studio_templates` intact.
+- Idempotent job retries (`enqueue`, `enqueue_run_for_game`, and `revision`) check for an existing matching job before enforcing the archived-game guard, and allow pre-migration revision/follow-up rows with `generation_jobs.game_id IS NULL` to match on retry.
+- Archiving deletes non-owner `workspace_recent` rows while keeping the owner's row, and `recent()` filters `g.archived_at IS NULL` so archived games are hidden from both non-owner and owner recent lists and reappear for the owner upon restore.
+- All lifecycle writes store receipts in `workspace_lifecycle_operations` (pruned to 256 per account) and cross-check `operationId` against `workspace_operations` to prevent cross-table reuse.
+- Deleting a game marks matched `generation_jobs` with `purged = 1` before calling `retention::expire` so neither immediate deletion nor post-lease cleanup inserts ghost rows into `generation_expired_history`.
 
 ### Slice 2: Typed client, job game-ID wiring, Studio 1.x lifecycle UI, and 0.x archived-game guard
 

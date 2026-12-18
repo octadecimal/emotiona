@@ -4697,4 +4697,169 @@ async fn job_submissions_and_followups_enforce_game_id_ownership_and_archived_gu
     .await;
     assert_eq!(status, 409, "{body}");
     assert_eq!(body["error"]["code"], "game_archived");
+
+    // 7. Idempotent retries after archiving: re-POSTing jobs accepted before archiving returns 202.
+    let (status, retried_draft) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        "/api/generation/jobs",
+        Some(json!({
+            "version": 1,
+            "driver": "lines-generation-v1",
+            "id": draft_job,
+            "owner": "a",
+            "gameId": owned_game,
+            "draft": draft_json,
+            "plan": plan,
+            "settings": gen_settings
+        })),
+    )
+    .await;
+    assert_eq!(status, 202, "{retried_draft}");
+    assert_eq!(retried_draft["id"], draft_job);
+
+    let (status, retried_followup) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        &format!("/api/generation/jobs/{draft_job}/extend"),
+        Some(json!({
+            "owner": "a",
+            "id": followup_active,
+            "seedBudget": 128
+        })),
+    )
+    .await;
+    assert_eq!(status, 202, "{retried_followup}");
+    assert_eq!(retried_followup["id"], followup_active);
+
+    // Pre-migration follow-up and revision rows (game_id = NULL) also match idempotently on retry.
+    {
+        let db = auth.db();
+        db.execute(
+            "UPDATE generation_jobs SET game_id = NULL WHERE owner = ?1 AND id = ?2",
+            (owner_id, &followup_active),
+        )
+        .unwrap();
+    }
+    let (status, pre_mig_followup) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        &format!("/api/generation/jobs/{draft_job}/extend"),
+        Some(json!({
+            "owner": "a",
+            "id": followup_active,
+            "seedBudget": 128
+        })),
+    )
+    .await;
+    assert_eq!(status, 202, "{pre_mig_followup}");
+    assert_eq!(pre_mig_followup["id"], followup_active);
+
+    let (status, pre_mig_rev) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        "/api/generation/jobs",
+        Some(json!({
+            "version": 1,
+            "driver": "lines-generation-v1",
+            "id": rev_job,
+            "owner": "a",
+            "revision": {
+                "gameId": owned_game,
+                "revisionId": revision_id,
+                "mathHash": math_hash
+            },
+            "plan": plan,
+            "settings": gen_settings
+        })),
+    )
+    .await;
+    assert_eq!(status, 202, "{pre_mig_rev}");
+    assert_eq!(pre_mig_rev["id"], rev_job);
+
+    // Explicit draft gameId mismatch on an existing job (including pre-migration NULL) still returns 409 job_conflict.
+    let (status, mismatch_body) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        "/api/generation/jobs",
+        Some(json!({
+            "version": 1,
+            "driver": "lines-generation-v1",
+            "id": draft_job,
+            "owner": "a",
+            "draft": draft_json,
+            "plan": plan,
+            "settings": gen_settings
+        })),
+    )
+    .await;
+    assert_eq!(status, 409, "{mismatch_body}");
+    assert_eq!(mismatch_body["error"]["code"], "job_conflict");
+
+    // Optimizer job accepted before archiving also returns 202 on idempotent retry after archiving.
+    {
+        let db = auth.db();
+        db.execute(
+            "UPDATE workspace_games SET archived_at = NULL WHERE id = ?1",
+            [owned_game],
+        )
+        .unwrap();
+    }
+    let opt_job = id(711);
+    let opt_req = json!({
+        "version": 1,
+        "driver": "lines-optimizer-v2",
+        "id": opt_job,
+        "owner": "a",
+        "gameId": owned_game,
+        "draft": opt_draft,
+        "settings": {
+            "config": {
+                "preset": "custom",
+                "generations": 2,
+                "populationSize": 4,
+                "trainingRounds": 32,
+                "holdoutRounds": 256,
+                "holdoutTopK": 2
+            },
+            "sampleSeed": vec![5u8; 32],
+            "cap": "10000000",
+            "targetRtp": "960000",
+            "awards": [
+                { "symbolId": "cherry", "count": 3, "min": "500000", "max": "1500000", "increment": "500000" }
+            ]
+        }
+    });
+    let (status, _) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        "/api/generation/jobs",
+        Some(opt_req.clone()),
+    )
+    .await;
+    assert_eq!(status, 202);
+    {
+        let db = auth.db();
+        db.execute(
+            "UPDATE workspace_games SET archived_at = ?2 WHERE id = ?1",
+            (owned_game, START + 20),
+        )
+        .unwrap();
+    }
+    let (status, retried_opt) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        "/api/generation/jobs",
+        Some(opt_req),
+    )
+    .await;
+    assert_eq!(status, 202, "{retried_opt}");
+    assert_eq!(retried_opt["id"], opt_job);
 }

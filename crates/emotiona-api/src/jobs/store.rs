@@ -247,9 +247,6 @@ pub(super) fn enqueue(
 ) -> Result<Job> {
     write(auth, |tx, now| {
         authorize(tx, account, now)?;
-        if let Some(game_id) = game_id {
-            require_owned_active_game(tx, account.account_id, game_id)?;
-        }
         insert_checkpoint(
             tx,
             account.account_id,
@@ -331,6 +328,9 @@ fn insert_checkpoint(
             Err(Error::Conflict)
         };
     }
+    if let Some(game_id) = game_id {
+        require_owned_active_game(tx, owner, game_id)?;
+    }
     let reservation =
         i64::try_from(prepared.reservation).map_err(|_| Error::Limit("storage_bytes"))?;
     capacity(
@@ -395,7 +395,7 @@ pub(super) fn enqueue_run_for_game(
     write(auth, |tx, now| {
         authorize(tx, account, now)?;
         let owner = account.account_id;
-        let resolved_game_id = if let Some(source) = source {
+        let (resolved_game_id, source_or_revision) = if let Some(source) = source {
             let (previous, source_ephemeral, direct_game_id) =
                 find_with_meta(tx, owner, &source.job.id, now)?.ok_or(Error::Missing)?;
             if previous.expires_at.is_none()
@@ -407,18 +407,12 @@ pub(super) fn enqueue_run_for_game(
             }
             prepared.job.ephemeral = source_ephemeral;
             let inherited = source_game_id(tx, owner, &source.job.id, direct_game_id)?;
-            if let Some(ref gid) = inherited {
-                require_owned_active_game(tx, owner, gid)?;
-            }
-            inherited
+            (inherited, true)
         } else if let Some(revision) = &prepared.revision {
             revision_material(tx, owner, revision)?;
-            Some(revision.game_id.clone())
-        } else if let Some(game_id) = game_id {
-            require_owned_active_game(tx, owner, game_id)?;
-            Some(game_id.to_owned())
+            (Some(revision.game_id.clone()), true)
         } else {
-            None
+            (game_id.map(str::to_owned), false)
         };
         let sweep = prepared
             .sweep
@@ -435,15 +429,24 @@ pub(super) fn enqueue_run_for_game(
                     |row| row.get(0),
                 )
                 .optional()?;
+            let game_matches = existing_game_id == resolved_game_id
+                || (existing_game_id.is_none()
+                    && source_or_revision
+                    && resolved_game_id.is_some()
+                    && (source.is_some()
+                        || source_game_id(tx, owner, id, None)? == resolved_game_id));
             return if existing.input_digest == input_digest(owner, id, &prepared.job.bytes)
                 && previous == sweep
                 && existing_ephemeral == prepared.job.ephemeral
-                && existing_game_id == resolved_game_id
+                && game_matches
             {
                 Ok(existing)
             } else {
                 Err(Error::Conflict)
             };
+        }
+        if let Some(ref gid) = resolved_game_id {
+            require_owned_active_game(tx, owner, gid)?;
         }
         let used = prepared.job.bytes.len()
             + prepared.checkpoint.len()
@@ -488,7 +491,7 @@ fn revision_material(
     tx: &Transaction<'_>,
     owner: i64,
     revision: &Revision,
-) -> Result<(String, Option<String>)> {
+) -> Result<(String, Option<String>, bool)> {
     let (math_hash, canonical, target_hash, archived_at): (String, String, Option<String>, Option<i64>) = tx
         .query_row(
             "SELECT r.math_hash, m.canonical, json_extract(r.dependencies, '$.targetHash'), g.archived_at
@@ -501,23 +504,24 @@ fn revision_material(
         )
         .optional()?
         .ok_or(Error::Missing)?;
-    if archived_at.is_some() {
-        return Err(Error::GameArchived);
-    }
     if revision.math_hash != math_hash {
         return Err(Error::Conflict);
     }
-    Ok((canonical, target_hash))
+    Ok((canonical, target_hash, archived_at.is_some()))
 }
 
 pub(super) fn revision(
     auth: &Auth,
     account: &CurrentAccount,
+    job_id: &str,
     revision: Revision,
 ) -> Result<(Revision, String, Option<String>)> {
     read(auth, |tx, now| {
         authorize(tx, account, now)?;
-        let (math, target) = revision_material(tx, account.account_id, &revision)?;
+        let (math, target, archived) = revision_material(tx, account.account_id, &revision)?;
+        if archived && find_with_meta(tx, account.account_id, job_id, now)?.is_none() {
+            return Err(Error::GameArchived);
+        }
         Ok((revision, math, target))
     })
 }

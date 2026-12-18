@@ -303,7 +303,7 @@ async fn enqueue(
                     {
                         return Err(Error::Invalid);
                     }
-                    store::revision(&state.auth, &account, revision)
+                    store::revision(&state.auth, &account, &input.id, revision)
                 })
                 .transpose()?;
             let mut prepared = generation::prepare(

@@ -3055,7 +3055,17 @@ async fn archiving_revokes_public_and_shared_access_and_enforces_operation_matri
         )
         .await;
 
-    // Non-owner opens the public game (creating a workspace_recent row) and reads the shared revision.
+    // Owner and non-owner open the public game (creating workspace_recent rows) and reader reads the shared revision.
+    owner
+        .ok(&router, json!({"type": "open", "gameId": game}))
+        .await;
+    assert_eq!(
+        owner.ok(&router, json!({"type": "recent"})).await["games"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
     reader
         .ok(&router, json!({"type": "open", "gameId": game}))
         .await;
@@ -3095,11 +3105,17 @@ async fn archiving_revokes_public_and_shared_access_and_enforces_operation_matri
         .await;
     assert_eq!(archived_again, archived);
 
-    // Public list, non-owner recent, and non-owner game/revision reads/copies are all revoked.
+    // Public list, owner recent, non-owner recent, and non-owner game/revision reads/copies are hidden/revoked.
     assert!(
         reader
             .ok(&router, json!({"type": "list", "scope": "public"}))
             .await["games"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        owner.ok(&router, json!({"type": "recent"})).await["games"]
             .as_array()
             .unwrap()
             .is_empty()
@@ -3272,6 +3288,17 @@ async fn archiving_revokes_public_and_shared_access_and_enforces_operation_matri
     assert_eq!(restored["visibility"], "private");
     assert_eq!(restored["visibilityRevision"], 2);
     assert_eq!(restored["savedAt"], START + 55);
+
+    // Restoring brings the game back to the owner's recent list while non-owners stay removed.
+    let owner_recent = owner.ok(&router, json!({"type": "recent"})).await;
+    assert_eq!(owner_recent["games"].as_array().unwrap().len(), 1);
+    assert_eq!(owner_recent["games"][0]["gameId"], game);
+    assert!(
+        reader.ok(&router, json!({"type": "recent"})).await["games"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
 
     let renamed = owner
         .ok(
