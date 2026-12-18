@@ -43,17 +43,9 @@ pub struct GeneSupport {
 
 impl GeneSupport {
     /// Enforce the Gene × Evaluator support matrix deterministically.
+    /// All four Maximum Return policies (`HardStop`, `CappedContinuation`,
+    /// `NaturalLimit`, and `PoolExclusion`) are supported in `lines-optimizer-v2`.
     pub fn for_snapshot(source: &ResolvedSnapshot) -> Self {
-        if source.maximum_return_policy().is_some() {
-            return Self {
-                awards: false,
-                reel_counts: false,
-                base_weights: false,
-                feature_weights: false,
-                strip_arrangement: false,
-                blocked_reason: Some(SupportBlockReason::MaximumReturnPolicy),
-            };
-        }
         let version = source.snapshot().evaluator_version;
         let supported_evaluator = matches!(
             version,
@@ -273,7 +265,12 @@ impl<'a> LinesMathParts<'a> {
     }
 }
 
-enum CanonicalPatcher<'a> {
+struct CanonicalPatcher<'a> {
+    maximum_return: Option<(&'a RawValue, &'a RawValue)>,
+    inner: InnerPatcher<'a>,
+}
+
+enum InnerPatcher<'a> {
     Classic(LinesMathParts<'a>),
     WinRules {
         tag: &'a RawValue,
@@ -311,6 +308,60 @@ impl<'a> CanonicalPatcher<'a> {
         mirror_feature_source: Option<bool>,
     ) -> Option<Self> {
         let bytes = source.canonical_math();
+        let (maximum_return, inner_bytes) =
+            if bytes.starts_with(br#"["emotiona-maximum-return-math","#) {
+                let [mr_tag, inner_raw, policy_raw]: [&RawValue; 3] =
+                    serde_json::from_slice(bytes).ok()?;
+                (Some((mr_tag, policy_raw)), inner_raw.get().as_bytes())
+            } else {
+                (None, bytes)
+            };
+        let inner = InnerPatcher::parse(
+            source,
+            inner_bytes,
+            has_feature_weight_gene,
+            mirror_feature_source,
+        )?;
+        Some(Self {
+            maximum_return,
+            inner,
+        })
+    }
+
+    fn materialize(
+        &self,
+        source: &ResolvedSnapshot,
+        base_strips: Option<&[Vec<String>; 5]>,
+        base_weights: Option<&[(String, u32)]>,
+        feature_weights: Option<&[(String, u32)]>,
+        awards: Option<&[Amount]>,
+    ) -> Result<ResolvedSnapshot, Rejection> {
+        let inner_bytes = self.inner.materialize_bytes(
+            source,
+            base_strips,
+            base_weights,
+            feature_weights,
+            awards,
+        )?;
+        let bytes = if let Some((mr_tag, policy_raw)) = self.maximum_return {
+            let inner_raw = serde_json::from_slice::<&RawValue>(&inner_bytes)
+                .map_err(|_| Rejection::InvalidSnapshot)?;
+            serde_json::to_vec(&(mr_tag, inner_raw, policy_raw))
+                .map_err(|_| Rejection::InvalidSnapshot)?
+        } else {
+            inner_bytes
+        };
+        read_canonical_lines(&bytes).map_err(|_| Rejection::InvalidSnapshot)
+    }
+}
+
+impl<'a> InnerPatcher<'a> {
+    fn parse(
+        source: &'a ResolvedSnapshot,
+        bytes: &'a [u8],
+        has_feature_weight_gene: bool,
+        mirror_feature_source: Option<bool>,
+    ) -> Option<Self> {
         if bytes.starts_with(br#"["emotiona-maximum-return-math","#) {
             return None;
         }
@@ -377,14 +428,14 @@ impl<'a> CanonicalPatcher<'a> {
         Some(Self::Classic(LinesMathParts::parse(bytes)?))
     }
 
-    fn materialize(
+    fn materialize_bytes(
         &self,
         source: &ResolvedSnapshot,
         base_strips: Option<&[Vec<String>; 5]>,
         base_weights: Option<&[(String, u32)]>,
         feature_weights: Option<&[(String, u32)]>,
         awards: Option<&[Amount]>,
-    ) -> Result<ResolvedSnapshot, Rejection> {
+    ) -> Result<Vec<u8>, Rejection> {
         let base_def = &source.snapshot().definition;
         let award_tuples: Option<Vec<(&str, usize, Amount)>> = awards.map(|values| {
             base_def
@@ -395,10 +446,10 @@ impl<'a> CanonicalPatcher<'a> {
                 .collect()
         });
         let award_slice = award_tuples.as_deref();
-        let bytes = match self {
+        match self {
             Self::Classic(parts) => {
                 let raw = parts.serialize_raw(base_strips, base_weights, award_slice)?;
-                raw.get().as_bytes().to_vec()
+                Ok(raw.get().as_bytes().to_vec())
             }
             Self::WinRules {
                 tag,
@@ -408,7 +459,7 @@ impl<'a> CanonicalPatcher<'a> {
             } => {
                 let inner = base.serialize_raw(base_strips, base_weights, award_slice)?;
                 serde_json::to_vec(&(tag, version, inner, rules))
-                    .map_err(|_| Rejection::InvalidSnapshot)?
+                    .map_err(|_| Rejection::InvalidSnapshot)
             }
             Self::FreeSpins {
                 tag,
@@ -436,7 +487,7 @@ impl<'a> CanonicalPatcher<'a> {
                 let feat_awards = if *mirror_awards { award_slice } else { None };
                 let feature_raw = feature.serialize_raw(feat_strips, feat_weights, feat_awards)?;
                 serde_json::to_vec(&(tag, version, base_wrapped, feature_raw, config))
-                    .map_err(|_| Rejection::InvalidSnapshot)?
+                    .map_err(|_| Rejection::InvalidSnapshot)
             }
             Self::GridEffects {
                 tag,
@@ -452,10 +503,9 @@ impl<'a> CanonicalPatcher<'a> {
                     serde_json::value::to_raw_value(&(base_tag, base_version, inner_base, rules))
                         .map_err(|_| Rejection::InvalidSnapshot)?;
                 serde_json::to_vec(&(tag, version, base_wrapped, config))
-                    .map_err(|_| Rejection::InvalidSnapshot)?
+                    .map_err(|_| Rejection::InvalidSnapshot)
             }
-        };
-        read_canonical_lines(&bytes).map_err(|_| Rejection::InvalidSnapshot)
+        }
     }
 }
 
