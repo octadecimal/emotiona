@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import {
   GenerationEvidenceError,
   readGenerationInput,
+  reclassifyGenerationJob,
   submitGeneration,
 } from "./client";
 
@@ -83,4 +84,50 @@ it("serializes ephemeral only when true on generation job submissions", async ()
   expect(bodies[0]).not.toHaveProperty("ephemeral");
   expect(bodies[1]).not.toHaveProperty("ephemeral");
   expect(bodies[2]?.ephemeral).toBe(true);
+});
+
+it("posts reclassify requests to the job reclassify endpoint", async () => {
+  const sourceId = "a".repeat(32);
+  const nextId = "b".repeat(32);
+  const hash = "c".repeat(64);
+  const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+    new Response(
+      JSON.stringify({
+        id: nextId,
+        state: "queued",
+        cursor: 0,
+        seedCount: 10_000,
+        inputDigest: hash,
+        snapshotHash: hash,
+        expiresAt: null,
+        failure: null,
+      }),
+      { status: 202 },
+    ),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+
+  const job = await reclassifyGenerationJob(
+    sourceId,
+    {
+      owner: "owner-1",
+      id: nextId,
+      mathHash: hash,
+      plan: { cap: "5000000000" },
+    },
+    new AbortController().signal,
+  );
+
+  expect(job.id).toBe(nextId);
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  const firstCall = fetchMock.mock.calls[0];
+  expect(firstCall?.[0]).toBe(`/api/generation/jobs/${sourceId}/reclassify`);
+  const body = firstCall?.[1]?.body;
+  if (typeof body !== "string") throw new Error("Missing body");
+  expect(JSON.parse(body)).toEqual({
+    owner: "owner-1",
+    id: nextId,
+    mathHash: hash,
+    plan: { cap: "5000000000" },
+  });
 });

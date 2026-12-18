@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { resolveLines } from "../round-contract/resolution";
 import { activateSuccessChime } from "../playback/success-chime";
 import { useStudioSelector } from "../studio-preview/draft";
 import {
@@ -12,6 +13,7 @@ import { orchardFreeSpinsTourSeedPrefix } from "../studio-preview/orchard-free-s
 import type { EditorProps } from "../studio-preview/registry";
 import { feasibilityPlan } from "../targets/feasibility-client";
 import { buildAllocationLedger } from "../targets/lines-allocation";
+import type { LinesAllocationInput } from "../targets/lines-allocation";
 import { multiplier, targetSelection } from "../targets/live-mix-display";
 import {
   registerTourEphemeralJob,
@@ -30,14 +32,11 @@ import {
   missingGeneration,
   newGenerationId,
   readGenerationJob,
+  reclassifyGenerationJob,
   requireGenerationOwner,
   submitGeneration,
 } from "./client";
-import type {
-  GenerationJob,
-  GenerationSettings,
-  RetentionPolicy,
-} from "./client";
+import type { GenerationJob, GenerationSettings } from "./client";
 import {
   BucketInspectorContent,
   buildPlaceholderGroups,
@@ -48,7 +47,11 @@ import {
   shortfallCount,
   vesselShade,
 } from "./discovery";
-import type { CommandStripProps, DiscoveryInspectorContext } from "./discovery";
+import type {
+  CommandRecoveryAction,
+  CommandStripProps,
+  DiscoveryInspectorContext,
+} from "./discovery";
 import { isWorking, useLiveGeneration } from "./live-run";
 import {
   readLiveGeneration,
@@ -56,6 +59,18 @@ import {
   writeLiveGeneration,
 } from "./live-state";
 import type { LiveGeneration } from "./live-state";
+import {
+  canExtendSource,
+  defaultExtensionBudget,
+  describeGenerationFailure,
+  dropMissingPayoutsAndRebalance,
+  firstMissingTargetGroup,
+  inferredReportFailure,
+  legacyMaxRetainedSeeds,
+  lowerMinimaToFoundCounts,
+  quickExtendPlan,
+} from "./recovery";
+import type { BudgetLimits, ExtensionSource } from "./recovery";
 import { payoutRange } from "./report";
 import type { GenerationReport } from "./report";
 import { useGenerationSelection, verifyGenerationSelection } from "./selection";
@@ -66,8 +81,6 @@ import type {
   WeightInspectorTarget,
 } from "./weight-inspector";
 import "./generation.css";
-
-const legacyMaxRetainedSeeds = 2048;
 
 const presets = {
   Preview: {
@@ -97,12 +110,26 @@ const presets = {
 } as const;
 
 type PresetName = keyof typeof presets;
-type Budget = { seedBudget: number; maxRetained: number; seconds: number };
+type Budget = BudgetLimits;
 type Preset = PresetName | "Custom";
 type RailMode = "bucket" | "run" | "weights";
-type Extension = Pick<GenerationJob, "id" | "seedCount" | "failure"> & {
-  maxRetained: number;
-  retentionPolicy: RetentionPolicy;
+type Extension = ExtensionSource;
+
+type RunRecoveryActions = {
+  readonly busy: boolean;
+  readonly quickExtend?:
+    { readonly label: string; readonly onClick: () => void } | undefined;
+  readonly lowerMinima?:
+    | { readonly adjustedCount: number; readonly onClick: () => void }
+    | undefined;
+  readonly dropMissing?:
+    | {
+        readonly payouts: readonly bigint[];
+        readonly adjustedMinimaCount: number;
+        readonly onApply: () => void;
+      }
+    | undefined;
+  readonly onEditMissing?: (() => void) | undefined;
 };
 
 const presetOrder: readonly PresetName[] = [
@@ -210,12 +237,190 @@ function RailSegmentedSwitcher({
   );
 }
 
+function formatPayoutList(payouts: readonly bigint[]): string {
+  const head = payouts.slice(0, 4).map((payout) => multiplier(payout));
+  return payouts.length > 4
+    ? `${head.join(", ")} +${payouts.length - 4} more`
+    : head.join(", ");
+}
+
+function buildRecoveryModel({
+  source,
+  report,
+  targets,
+  canEditDraft,
+  retainedFloor,
+  busy,
+  payoutOnly,
+  onQuickExtend,
+  onOpenExtension,
+  onReclassify,
+  onOpenDropConfirm,
+  onViewTarget,
+}: {
+  source: Extension | null;
+  report: GenerationReport | null;
+  targets: LinesDraft["targets"] | undefined;
+  canEditDraft: boolean;
+  retainedFloor: number;
+  busy: boolean;
+  payoutOnly: boolean;
+  onQuickExtend: (source: Extension, budget: Budget) => void;
+  onOpenExtension: () => void;
+  onReclassify: (
+    sourceId: string,
+    report: GenerationReport,
+    nextTargets: LinesAllocationInput,
+    editLabel: string,
+  ) => void;
+  onOpenDropConfirm: () => void;
+  onViewTarget?:
+    ((group: GenerationReport["groups"][number]) => void) | undefined;
+}): {
+  railRecovery: RunRecoveryActions | undefined;
+  commandActions: readonly CommandRecoveryAction[] | undefined;
+} {
+  if (!source || !report) {
+    return { railRecovery: undefined, commandActions: undefined };
+  }
+
+  const quickPlan = quickExtendPlan(
+    source,
+    retainedFloor,
+    presets.Standard.seconds,
+  );
+  const quickExtend = quickPlan
+    ? {
+        label: quickPlan.label,
+        onClick: () => {
+          if (payoutOnly) {
+            onOpenExtension();
+            return;
+          }
+          activateSuccessChime();
+          onQuickExtend(source, quickPlan.budget);
+        },
+      }
+    : undefined;
+
+  const lowerPlan =
+    canEditDraft &&
+    targets &&
+    !payoutOnly &&
+    report.missingKeys === 0 &&
+    report.shortfalls.length > 0
+      ? lowerMinimaToFoundCounts(targets, report)
+      : null;
+  const lowerMinima = lowerPlan
+    ? {
+        adjustedCount: lowerPlan.adjustedCount,
+        onClick: () => {
+          activateSuccessChime();
+          onReclassify(
+            source.id,
+            report,
+            lowerPlan.targets,
+            "Match diversity minima to found pool",
+          );
+        },
+      }
+    : undefined;
+
+  const dropPlan =
+    canEditDraft && targets && !payoutOnly && report.missingKeys > 0
+      ? dropMissingPayoutsAndRebalance(targets, report)
+      : null;
+  const dropMissing = dropPlan
+    ? {
+        payouts: dropPlan.droppedPayouts,
+        adjustedMinimaCount: dropPlan.adjustedMinimaCount,
+        onApply: () => {
+          activateSuccessChime();
+          onReclassify(
+            source.id,
+            report,
+            dropPlan.targets,
+            "Drop unfound payouts to match pool",
+          );
+        },
+      }
+    : undefined;
+
+  const missingGroup =
+    report.missingKeys > 0 ? firstMissingTargetGroup(report) : undefined;
+  const onEditMissing =
+    missingGroup && onViewTarget ? () => onViewTarget(missingGroup) : undefined;
+
+  const hasRailAction = Boolean(
+    quickExtend || lowerMinima || dropMissing || onEditMissing,
+  );
+  const railRecovery: RunRecoveryActions | undefined = hasRailAction
+    ? {
+        busy,
+        quickExtend,
+        lowerMinima,
+        dropMissing,
+        onEditMissing,
+      }
+    : undefined;
+
+  const commandActions: CommandRecoveryAction[] = [];
+  if (quickExtend) {
+    commandActions.push({
+      label: quickExtend.label,
+      tone: "soft",
+      disabled: busy,
+      onClick: quickExtend.onClick,
+    });
+  }
+  const secondaryTone: "soft" | "outline" = quickExtend ? "outline" : "soft";
+  if (lowerMinima) {
+    commandActions.push({
+      label: "Match minima",
+      tone: secondaryTone,
+      title:
+        "Lower unmet diversity minima to found counts and reclassify without changing probabilities or RTP",
+      disabled: busy,
+      onClick: lowerMinima.onClick,
+    });
+  } else if (dropMissing) {
+    commandActions.push({
+      label:
+        dropMissing.payouts.length === 1
+          ? `Drop ${multiplier(dropMissing.payouts[0]!)}…`
+          : `Drop ${dropMissing.payouts.length} unfound…`,
+      tone: secondaryTone,
+      title: "Review unfound payouts to zero out and rebalance to 96% RTP",
+      disabled: busy,
+      onClick: onOpenDropConfirm,
+    });
+  } else if (onEditMissing) {
+    commandActions.push({
+      label: "Edit in Targets",
+      tone: secondaryTone,
+      disabled: busy,
+      onClick: onEditMissing,
+    });
+  }
+
+  return {
+    railRecovery,
+    commandActions: commandActions.length > 0 ? commandActions : undefined,
+  };
+}
+
 function RunShortfallBreakdown({
   report,
   failureMessage,
+  recovery,
+  confirmDropOpen = false,
+  onConfirmDropChange,
 }: {
   report: GenerationReport;
   failureMessage?: string | null | undefined;
+  recovery?: RunRecoveryActions | undefined;
+  confirmDropOpen?: boolean | undefined;
+  onConfirmDropChange?: ((open: boolean) => void) | undefined;
 }) {
   const missingPayouts = report.groups.flatMap((group) =>
     group.buckets
@@ -229,6 +434,11 @@ function RunShortfallBreakdown({
   ) {
     return null;
   }
+  const dropMissing = recovery?.dropMissing;
+  const showConfirm = Boolean(confirmDropOpen && dropMissing);
+  const escapeTone = recovery?.quickExtend
+    ? "studio-preview-outline"
+    : "studio-preview-soft";
   return (
     <div
       className="generation-rail-gap"
@@ -283,6 +493,93 @@ function RunShortfallBreakdown({
         {failureMessage ??
           "Raise seed budget from checkpoint to finish rare bucket diversity."}
       </small>
+      {recovery && (
+        <div className="generation-rail-recovery">
+          {showConfirm && dropMissing ? (
+            <div
+              className="generation-rail-confirm"
+              role="region"
+              aria-label="Confirm target update"
+            >
+              <p className="generation-rail-confirm-title">
+                Zero out {formatPayoutList(dropMissing.payouts)} and reclassify?
+              </p>
+              <p className="generation-rail-confirm-copy">
+                Flexible bands rebalance to keep 96% RTP and 35% hits
+                {dropMissing.adjustedMinimaCount > 0
+                  ? `, and ${dropMissing.adjustedMinimaCount} remaining diversity ${dropMissing.adjustedMinimaCount === 1 ? "minimum matches" : "minima match"} found counts`
+                  : ""}
+                . Undoable in draft history.
+              </p>
+              <div className="generation-rail-recovery-actions">
+                <button
+                  type="button"
+                  className="studio-preview-soft"
+                  disabled={recovery.busy}
+                  onClick={() => {
+                    onConfirmDropChange?.(false);
+                    dropMissing.onApply();
+                  }}
+                >
+                  Apply &amp; reclassify
+                </button>
+                <button
+                  type="button"
+                  className="studio-preview-outline"
+                  disabled={recovery.busy}
+                  onClick={() => onConfirmDropChange?.(false)}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="generation-rail-recovery-actions">
+              {recovery.quickExtend && (
+                <button
+                  type="button"
+                  className="studio-preview-soft"
+                  disabled={recovery.busy}
+                  onClick={recovery.quickExtend.onClick}
+                >
+                  {recovery.quickExtend.label}
+                </button>
+              )}
+              {recovery.lowerMinima && (
+                <button
+                  type="button"
+                  className={escapeTone}
+                  title="Lower unmet diversity minima to found counts and reclassify without changing probabilities or RTP"
+                  disabled={recovery.busy}
+                  onClick={recovery.lowerMinima.onClick}
+                >
+                  Match minima &amp; reclassify
+                </button>
+              )}
+              {dropMissing && (
+                <button
+                  type="button"
+                  className={escapeTone}
+                  disabled={recovery.busy}
+                  onClick={() => onConfirmDropChange?.(true)}
+                >
+                  Drop unfound payouts
+                </button>
+              )}
+              {recovery.onEditMissing && (
+                <button
+                  type="button"
+                  className="studio-preview-outline"
+                  disabled={recovery.busy}
+                  onClick={recovery.onEditMissing}
+                >
+                  Edit in Targets
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -356,38 +653,7 @@ function RailBudgetForm({
         seconds: p.seconds,
       };
     }
-    if (source.retentionPolicy === "global-limit") {
-      return {
-        seedBudget: Math.min(legacyMaxSeedBudget, source.seedCount * 2),
-        maxRetained: Math.min(legacyMaxRetainedSeeds, source.maxRetained * 2),
-        seconds: presets.Standard.seconds,
-      };
-    }
-    if (source.failure === "retained_outcomes") {
-      const nextRetained = Math.min(
-        maxRetainedSeeds,
-        Math.max(source.maxRetained + 1, source.maxRetained * 2),
-      );
-      const nextBudget = Math.min(
-        maxSeedBudget,
-        Math.max(source.seedCount, nextRetained),
-      );
-      return {
-        seedBudget: nextBudget,
-        maxRetained: Math.min(nextRetained, nextBudget),
-        seconds: presets.Standard.seconds,
-      };
-    }
-    const nextBudget = Math.min(maxSeedBudget, source.seedCount * 2);
-    const nextRetained =
-      nextBudget > source.seedCount
-        ? source.maxRetained
-        : Math.min(maxRetainedSeeds, source.maxRetained * 2);
-    return {
-      seedBudget: nextBudget,
-      maxRetained: Math.min(nextRetained, nextBudget),
-      seconds: presets.Standard.seconds,
-    };
+    return defaultExtensionBudget(source, presets.Standard.seconds);
   });
   const custom =
     !source && budgetDraft ? budgetDraft.customBudget : localCustom;
@@ -699,6 +965,9 @@ function RunConsoleContent({
   activeReport,
   hasGap,
   failureMessage,
+  recovery,
+  confirmDropOpen,
+  onConfirmDropChange,
   extensionSource,
   onCloseExtension,
   busy,
@@ -718,6 +987,9 @@ function RunConsoleContent({
   activeReport: GenerationReport | null;
   hasGap: boolean;
   failureMessage?: string | null | undefined;
+  recovery?: RunRecoveryActions | undefined;
+  confirmDropOpen?: boolean | undefined;
+  onConfirmDropChange?: ((open: boolean) => void) | undefined;
   extensionSource?: Extension | undefined;
   onCloseExtension?: (() => void) | undefined;
   busy: boolean;
@@ -756,6 +1028,9 @@ function RunConsoleContent({
         <RunShortfallBreakdown
           report={activeReport}
           failureMessage={failureMessage}
+          recovery={recovery}
+          confirmDropOpen={confirmDropOpen}
+          onConfirmDropChange={onConfirmDropChange}
         />
       )}
 
@@ -929,16 +1204,6 @@ const stateLabels: Record<GenerationJob["state"], string> = {
   failed: "Budget reached",
   succeeded: "Search complete",
 };
-const failures: Record<string, string> = {
-  seed_budget: "Seed limit reached before the pool was complete.",
-  retained_outcomes:
-    "All positive payout buckets reached their retention caps before diversity minima were met. Extend the budget with a higher retained seed limit.",
-  retention_limit: "Retained seed limit reached.",
-  work_limit: "Worker attempt limit reached.",
-  storage_limit: "Reserved checkpoint storage exhausted.",
-  replay_failed: "The worker could not replay an outcome.",
-  invalid_checkpoint: "The worker could not verify the checkpoint.",
-};
 
 function summarizeStatus(report: GenerationReport, job?: GenerationJob | null) {
   const hasGap =
@@ -970,6 +1235,9 @@ function LiveJob({
   forget,
   start,
   extend,
+  reclassify,
+  targets,
+  canEditDraft,
   busy,
   roundTargetsRevision,
   retainedFloor,
@@ -1000,6 +1268,14 @@ function LiveJob({
     budget: Budget,
     approvedRevision?: number,
   ) => void;
+  reclassify: (
+    sourceId: string,
+    report: GenerationReport,
+    nextTargets: LinesAllocationInput,
+    editLabel: string,
+  ) => void;
+  targets: LinesDraft["targets"] | undefined;
+  canEditDraft: boolean;
   busy: boolean;
   roundTargetsRevision?: number | undefined;
   retainedFloor: number;
@@ -1025,6 +1301,7 @@ function LiveJob({
     emitTourEvent({ type: "generate:completed", runId: ref.id });
   });
   const [extension, setExtension] = useState(false);
+  const [confirmDrop, setConfirmDrop] = useState(false);
   const { job, frames, saved } = run;
   const last = frames.at(-1);
   const before = frames.at(-2);
@@ -1053,25 +1330,21 @@ function LiveJob({
     run.connection === "wrong-owner" ||
     run.connection === "stopped" ||
     run.connection === "unavailable";
-  const isLegacy = last?.report.retentionPolicy === "global-limit";
-  const canExtend =
-    terminal &&
-    last &&
-    (isLegacy
-      ? job.seedCount < legacyMaxSeedBudget ||
-        last.report.maxRetained < legacyMaxRetainedSeeds
-      : job.failure === "retained_outcomes"
-        ? last.report.maxRetained < maxRetainedSeeds
-        : job.seedCount < maxSeedBudget ||
-          last.report.maxRetained < maxRetainedSeeds);
-  const failureMessage =
-    job?.failure === "retained_outcomes" &&
-    last &&
-    last.report.maxRetained >= maxRetainedSeeds
-      ? "All positive payout buckets reached their retention caps at the maximum retained seed limit before diversity minima were met."
-      : job?.failure
-        ? (failures[job.failure] ?? "The worker stopped before completion.")
-        : null;
+  const liveSource: Extension | null =
+    terminal && job && last
+      ? {
+          id: job.id,
+          seedCount: job.seedCount,
+          maxRetained: last.report.maxRetained,
+          failure: job.failure,
+          retentionPolicy: last.report.retentionPolicy,
+        }
+      : null;
+  const canExtend = Boolean(liveSource && canExtendSource(liveSource));
+  const failureMessage = describeGenerationFailure(
+    job?.failure,
+    last?.report ?? null,
+  );
   const hasDiscovery = run.ownerVerified && frames.length > 0;
   const activeReport =
     (run.ownerVerified ? last?.report : undefined) ?? selection?.report ?? null;
@@ -1122,6 +1395,31 @@ function LiveJob({
     [onSelectRailMode, openInspector],
   );
 
+  const openDropConfirm = useCallback(() => {
+    setConfirmDrop(true);
+    onSelectRailMode("run");
+    openInspector();
+  }, [onSelectRailMode, openInspector]);
+
+  const recovery = buildRecoveryModel({
+    source:
+      run.ownerVerified && !working && statusInfo.hasGap ? liveSource : null,
+    report:
+      run.ownerVerified && !working && statusInfo.hasGap
+        ? (last?.report ?? null)
+        : null,
+    targets,
+    canEditDraft,
+    retainedFloor,
+    busy: busy || run.busy,
+    payoutOnly: roundTargetsRevision !== undefined,
+    onQuickExtend: (source, budget) => extend(source, budget),
+    onOpenExtension: () => openRunRail(true),
+    onReclassify: reclassify,
+    onOpenDropConfirm: openDropConfirm,
+    onViewTarget,
+  });
+
   const commandBar: Omit<CommandStripProps, "vcr" | "progressPct"> = {
     statusText,
     beaconState,
@@ -1156,6 +1454,8 @@ function LiveJob({
         : undefined,
     onOpenBudget: terminal ? () => openRunRail(false) : undefined,
     failureMessage: job && run.ownerVerified ? failureMessage : undefined,
+    recoveryActions:
+      job && run.ownerVerified ? recovery.commandActions : undefined,
     issue: run.issue || undefined,
     canReconnect,
     onReconnect: canReconnect ? run.reconnect : undefined,
@@ -1167,15 +1467,7 @@ function LiveJob({
     job && job.seedCount > 0 ? (job.cursor / job.seedCount) * 100 : 0;
 
   const extensionSource: Extension | undefined =
-    canExtend && extension && job && last
-      ? {
-          id: job.id,
-          seedCount: job.seedCount,
-          maxRetained: last.report.maxRetained,
-          failure: job.failure,
-          retentionPolicy: last.report.retentionPolicy,
-        }
-      : undefined;
+    canExtend && extension && liveSource ? liveSource : undefined;
 
   const railTitle =
     railMode === "bucket"
@@ -1212,6 +1504,9 @@ function LiveJob({
               activeReport={activeReport}
               hasGap={statusInfo.hasGap}
               failureMessage={failureMessage}
+              recovery={recovery.railRecovery}
+              confirmDropOpen={confirmDrop}
+              onConfirmDropChange={setConfirmDrop}
               extensionSource={extensionSource}
               onCloseExtension={
                 extensionSource ? () => setExtension(false) : undefined
@@ -1411,6 +1706,9 @@ function GenerateWorkspace({
   const autoOpenedIdleRef = useRef(false);
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState("");
+  const [savedExtension, setSavedExtension] = useState(false);
+  const [savedConfirmDrop, setSavedConfirmDrop] = useState(false);
+  const canEditDraft = typeof draft.edit === "function";
   const action = useRef<AbortController | null>(null);
   useEffect(
     () => () => {
@@ -1476,6 +1774,7 @@ function GenerateWorkspace({
     id: string,
     budget: Budget,
     send: (signal: AbortSignal) => Promise<GenerationJob>,
+    onAdmitted?: () => void,
   ) {
     if (action.current) return;
     const request = new AbortController();
@@ -1503,6 +1802,7 @@ function GenerateWorkspace({
         }
       }
       if (signal.aborted) return;
+      onAdmitted?.();
       const next = {
         id,
         seconds: budget.seconds,
@@ -1511,6 +1811,8 @@ function GenerateWorkspace({
       if (storage === "memory") renewGenerationDeadline(owner, next, "memory");
       else renewGenerationDeadline(owner, next);
       setLaunchedJobId(id);
+      setSavedExtension(false);
+      setSavedConfirmDrop(false);
       setRailMode("bucket");
       publish(next);
       if (isPhone) {
@@ -1605,16 +1907,103 @@ function GenerateWorkspace({
     );
   }
 
+  function reclassify(
+    sourceId: string,
+    report: GenerationReport,
+    nextTargets: LinesAllocationInput,
+    editLabel: string,
+    approvedRevision?: number,
+  ) {
+    if (!canSearch(approvedRevision)) return;
+    const current = draft.revision.get().value;
+    const id = newGenerationId();
+    const plan = feasibilityPlan(buildAllocationLedger(nextTargets));
+    const budget: Budget = {
+      seedBudget: report.seedBudget,
+      maxRetained: report.maxRetained,
+      seconds: presets.Standard.seconds,
+    };
+    void enqueue(
+      id,
+      budget,
+      async (signal) => {
+        const { mathHash } = await resolveLines(linesAuthoringJson(current));
+        if (signal.aborted) {
+          throw new DOMException("Aborted", "AbortError");
+        }
+        if (mathHash !== report.snapshotHash) {
+          throw new GenerationEvidenceError(
+            "Game rules changed since this search. Start a new search to apply updated targets.",
+          );
+        }
+        return reclassifyGenerationJob(
+          sourceId,
+          { owner, id, mathHash: report.snapshotHash, plan },
+          signal,
+        );
+      },
+      () => {
+        if (typeof draft.edit === "function") {
+          draft.edit(editLabel, (value) => ({
+            ...value,
+            targets: nextTargets,
+          }));
+        }
+      },
+    );
+  }
+
   const openRunRail = useCallback(() => {
     setRailMode("run");
     openInspector();
   }, [openInspector]);
 
   const savedReport = selection?.report ?? null;
+  const savedRunId = selection?.current?.id ?? null;
+  useEffect(() => {
+    setSavedExtension(false);
+    setSavedConfirmDrop(false);
+  }, [savedRunId]);
   const canInspectWeights = Boolean(selection?.current && savedReport);
   const savedStatus = savedReport
     ? summarizeStatus(savedReport)
     : { hasGap: false, label: "Ready" };
+  const savedFailure = savedReport ? inferredReportFailure(savedReport) : null;
+  const savedFailureMessage = describeGenerationFailure(
+    savedFailure,
+    savedReport,
+  );
+  const savedSource: Extension | null =
+    savedReport && savedStatus.hasGap && selection?.current
+      ? {
+          id: selection.current.id,
+          seedCount: savedReport.seedBudget,
+          maxRetained: savedReport.maxRetained,
+          failure: savedFailure,
+          retentionPolicy: savedReport.retentionPolicy,
+        }
+      : null;
+  const canExtendSaved = Boolean(savedSource && canExtendSource(savedSource));
+  const savedRecovery = buildRecoveryModel({
+    source: savedSource,
+    report: savedStatus.hasGap ? savedReport : null,
+    targets,
+    canEditDraft,
+    retainedFloor,
+    busy,
+    payoutOnly: roundTargetsRevision !== undefined,
+    onQuickExtend: (source, budget) => extend(source, budget),
+    onOpenExtension: () => {
+      setSavedExtension(true);
+      openRunRail();
+    },
+    onReclassify: reclassify,
+    onOpenDropConfirm: () => {
+      setSavedConfirmDrop(true);
+      openRunRail();
+    },
+    onViewTarget,
+  });
   const savedFrames = useMemo(
     () => (savedReport ? [{ time: 0, segment: 0, report: savedReport }] : []),
     [savedReport],
@@ -1645,6 +2034,17 @@ function GenerateWorkspace({
     warnProgress: Boolean(savedReport && savedStatus.hasGap),
     shortfallBadge: savedGapCount > 0 ? savedGapCount : undefined,
     onReviewShortfall: savedGapCount > 0 ? openRunRail : undefined,
+    onExtendBudget:
+      canExtendSaved && !savedExtension
+        ? () => {
+            setSavedExtension(true);
+            openRunRail();
+          }
+        : undefined,
+    failureMessage: savedStatus.hasGap ? savedFailureMessage : undefined,
+    recoveryActions: savedStatus.hasGap
+      ? savedRecovery.commandActions
+      : undefined,
     onStartDefault:
       !savedReport && roundTargetsRevision === undefined
         ? () =>
@@ -1696,6 +2096,20 @@ function GenerateWorkspace({
               isIdle={!savedReport}
               activeReport={savedReport}
               hasGap={savedStatus.hasGap}
+              failureMessage={
+                savedStatus.hasGap ? savedFailureMessage : undefined
+              }
+              recovery={savedRecovery.railRecovery}
+              confirmDropOpen={savedConfirmDrop}
+              onConfirmDropChange={setSavedConfirmDrop}
+              extensionSource={
+                canExtendSaved && savedExtension && savedSource
+                  ? savedSource
+                  : undefined
+              }
+              onCloseExtension={
+                savedExtension ? () => setSavedExtension(false) : undefined
+              }
               busy={busy}
               selectedPreset={selectedPreset}
               onSelectPreset={setSelectedPreset}
@@ -1794,6 +2208,9 @@ function GenerateWorkspace({
           budgetDraft={budgetDraft}
           start={start}
           extend={extend}
+          reclassify={reclassify}
+          targets={targets}
+          canEditDraft={canEditDraft}
           busy={busy}
           roundTargetsRevision={roundTargetsRevision}
           retainedFloor={retainedFloor}

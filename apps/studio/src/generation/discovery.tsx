@@ -251,6 +251,14 @@ export type CommandBarVcr = {
   onToggleChimes: () => void;
 };
 
+export type CommandRecoveryAction = {
+  readonly label: string;
+  readonly tone?: "soft" | "outline" | undefined;
+  readonly title?: string | undefined;
+  readonly disabled?: boolean | undefined;
+  readonly onClick: () => void;
+};
+
 export type CommandStripProps = {
   statusText: string;
   beaconState: "idle" | "live" | "warn" | "done";
@@ -273,6 +281,7 @@ export type CommandStripProps = {
   onAnalyze?: (() => void) | undefined;
   onOpenBudget?: (() => void) | undefined;
   failureMessage?: string | null | undefined;
+  recoveryActions?: readonly CommandRecoveryAction[] | undefined;
   issue?: string | undefined;
   canReconnect?: boolean | undefined;
   onReconnect?: (() => void) | undefined;
@@ -302,13 +311,19 @@ export function CommandStrip({
   onAnalyze,
   onOpenBudget,
   failureMessage,
+  recoveryActions,
   issue,
   canReconnect = false,
   onReconnect,
   canForget = false,
   onForget,
 }: CommandStripProps) {
-  const hasSubRow = Boolean(failureMessage || issue || canReconnect);
+  const hasSubRow = Boolean(
+    failureMessage ||
+    issue ||
+    canReconnect ||
+    (recoveryActions && recoveryActions.length > 0),
+  );
   const clampedPct = Math.max(0, Math.min(100, progressPct));
   const beaconClass =
     beaconState === "idle"
@@ -509,10 +524,32 @@ export function CommandStrip({
 
       {hasSubRow && (
         <div className="generation-cmd-sub">
-          {failureMessage && (
-            <p className="generation-cmd-note">{failureMessage}</p>
+          <div className="generation-cmd-sub-copy">
+            {failureMessage && (
+              <p className="generation-cmd-note">{failureMessage}</p>
+            )}
+            {issue && <p role="alert">{issue}</p>}
+          </div>
+          {!canReconnect && recoveryActions && recoveryActions.length > 0 && (
+            <div className="generation-cmd-recovery">
+              {recoveryActions.map((action) => (
+                <button
+                  key={action.label}
+                  type="button"
+                  className={
+                    action.tone === "outline"
+                      ? "studio-preview-outline"
+                      : "studio-preview-soft"
+                  }
+                  title={action.title}
+                  disabled={action.disabled}
+                  onClick={action.onClick}
+                >
+                  {action.label}
+                </button>
+              ))}
+            </div>
           )}
-          {issue && <p role="alert">{issue}</p>}
           {canReconnect && (
             <div className="studio-preview-actions generation-actions">
               {onReconnect && (
