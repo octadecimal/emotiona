@@ -81,7 +81,6 @@ interface OpenDraft<Draft> {
   id: string;
   source: StudioSource;
   draft: StudioDraft<Draft>;
-  modes: ReturnType<StudioRegistry<Draft>["modes"]>;
   requested: Stage;
   saved?: SavedDraft<Draft>;
 }
@@ -143,7 +142,6 @@ function openDraft<Draft>(
     id: crypto.randomUUID(),
     source,
     draft: createStudioDraft(initial, registry.decode, modes[0]?.id ?? ""),
-    modes,
     requested,
   };
 }
@@ -762,7 +760,6 @@ export function StudioPreviewHost<Draft>({
                   draft={opened.draft}
                   registry={registry}
                   source={opened.source}
-                  modes={opened.modes}
                   stage={stage}
                   visible={showDraft}
                   onStage={(requested) => {
@@ -890,7 +887,6 @@ export function StudioPreviewHost<Draft>({
                 draft={activeTour.opened.draft}
                 registry={registry}
                 source={activeTour.opened.source}
-                modes={activeTour.opened.modes}
                 stage={tourStage}
                 visible
                 onStage={(requested) => {

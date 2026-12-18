@@ -7,10 +7,11 @@ import { mixHitRate } from "../targets/live-mix";
 import { percent } from "../targets/live-mix-display";
 import { LiveMix } from "../targets/live-mix-view";
 import { FitView } from "./fit-view";
-import { decodeLinesDraft, linesMode } from "./lines-draft";
+import { decodeLinesDraft } from "./lines-draft";
 import type { LinesDraft } from "./lines-draft";
 import { LinesInspector } from "./lines-inspector";
 import { orchardLines, orchardQuick } from "./lines-starter";
+import { enabledModes } from "./mode-overrides";
 import { orchardFreeSpins } from "./orchard-free-spins";
 import { pocketFreeSpins, pocketLines } from "./pocket-lines";
 import type { StudioEditor, StudioRegistry } from "./registry";
@@ -56,7 +57,7 @@ export const studioPreviewRegistry: StudioRegistry<LinesDraft> = {
     ...exportEditor.requires,
   ]),
   decode: decodeLinesDraft,
-  modes: () => [linesMode],
+  modes: enabledModes,
   contextualHelp: true,
   tourSource: {
     id: "tour-orchard-free-spins",

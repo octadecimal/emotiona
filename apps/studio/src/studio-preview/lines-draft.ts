@@ -1,26 +1,54 @@
-import { decodePaytable, remapPayRules } from "./paytable-model";
-import type { PaytableSettings } from "./paytable-model";
-import { freeSpinsVersion, readFreeSpins } from "../round-contract/free-spins";
+import {
+  composedEvaluatorVersion,
+  defaultDimensions,
+  maxFeatureMultiplier,
+} from "../round-contract/composed";
+import type { FeatureConfig } from "../round-contract/composed";
+import { readFreeSpins } from "../round-contract/free-spins";
 import type { FreeSpinsConfig } from "../round-contract/free-spins";
 import {
-  gridEffectsVersion,
   readGridEffects,
+  readGridEffectsV8,
 } from "../round-contract/grid-effects";
 import type { GridEffectsConfig } from "../round-contract/grid-effects";
-import { classicWinRules, winRulesVersion } from "../round-contract/win-rules";
-import {
-  topologyEvaluatorVersion,
-  usesTopology,
-} from "../round-contract/topology";
-import type { WinRules } from "../round-contract/win-rules";
-import { resolveLinesMath } from "../round-contract/resolution";
 import { independentEvaluatorVersion } from "../round-contract/independent";
 import {
   readMaximumReturnPolicy,
   type MaximumReturnPolicy,
 } from "../round-contract/maximum-return";
+import { resolveLinesMath } from "../round-contract/resolution";
+import { awardUnits } from "../round-contract/resolution-exact";
+import {
+  isActive,
+  readLayout,
+  topologyEvaluatorVersion,
+  usesTopology,
+} from "../round-contract/topology";
+import type { Layout } from "../round-contract/topology";
+import {
+  classicWinRules,
+  readWinRulesV8,
+  winRulesVersion,
+} from "../round-contract/win-rules";
+import type { WinRules } from "../round-contract/win-rules";
 import { decodeMix } from "../targets/live-mix-draft";
 import type { TargetDraft } from "../targets/live-mix-display";
+import {
+  cellWeightRowsForSymbols,
+  linesMode,
+  modeOverrideSections,
+  resolveModeDraft,
+  revertAllSections,
+} from "./mode-overrides";
+import type {
+  ModeOverride,
+  ModeOverrideSection,
+  ModePaytableOverride,
+  ModeReelsOverride,
+  ModeWinRules,
+} from "./mode-overrides";
+import { decodePaytable, remapPayRules } from "./paytable-model";
+import type { PaytableSettings } from "./paytable-model";
 import {
   assertSymbolRemapCounts,
   decodeReelConstraints,
@@ -34,6 +62,15 @@ import {
 import type { CellWeights, ReelSource } from "./reel-source";
 import { decodeReelWeights } from "./reel-weighting";
 import type { ReelWeighting } from "./reel-weighting";
+
+export { linesMode } from "./mode-overrides";
+export type {
+  ModeOverride,
+  ModeOverrideSection,
+  ModePaytableOverride,
+  ModeReelsOverride,
+  ModeWinRules,
+} from "./mode-overrides";
 
 export const tiers = ["Low", "Medium", "High", "Premium"] as const;
 export const fitPolicies = ["Auto", "Locked", "Bounded", "Preferred"] as const;
@@ -60,7 +97,7 @@ export interface LinesSymbol {
   readonly clustering: SymbolSetting;
 }
 
-interface LinesAward {
+export interface LinesAward {
   readonly symbolId: string;
   readonly count: number;
   readonly multiplier: string;
@@ -89,7 +126,6 @@ export interface LinesDraft extends TargetDraft {
   readonly paytable?: PaytableSettings;
   readonly winRules?: WinRules;
   readonly freeSpins?: FreeSpinsConfig;
-  readonly featureWeights?: CellWeights;
   readonly autoFreeSpinsWinRules?: true;
   readonly gridEffects?: GridEffectsConfig;
   readonly autoGridEffectsWinRules?: true;
@@ -97,14 +133,16 @@ export interface LinesDraft extends TargetDraft {
   readonly source?: ReelSource;
   readonly cellWeights?: CellWeights;
   readonly reelWeights?: readonly ReelWeighting[];
+  readonly modeOverrides?: Readonly<Record<string, ModeOverride>>;
 }
 
 export function withoutFreeSpins(draft: LinesDraft): LinesDraft {
-  const next = { ...draft };
+  const modeId = draft.freeSpins?.modeId ?? "free-spins";
+  const cleaned = revertAllSections(draft, modeId);
+  const next = { ...cleaned };
   if (next.autoFreeSpinsWinRules) delete next.winRules;
   delete next.autoFreeSpinsWinRules;
   delete next.freeSpins;
-  delete next.featureWeights;
   return next;
 }
 
@@ -121,7 +159,6 @@ export interface ReelStop {
   readonly stop: number;
 }
 
-export const linesMode = { id: "base", label: "Base game" };
 export const weightRange = { min: 1, max: 60 };
 export const clusteringRange = { min: 0, max: 100 };
 
@@ -160,6 +197,24 @@ function choice<T extends string>(input: unknown, options: readonly T[]): T {
   return match;
 }
 
+function withModeSectionError<T>(
+  modeId: string,
+  section: ModeOverrideSection,
+  fn: () => T,
+): T {
+  try {
+    return fn();
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Invalid mode override.";
+    const prefix = `[${modeId} · ${section}] `;
+    throw new Error(
+      message.startsWith(prefix) ? message : `${prefix}${message}`,
+      { cause: error },
+    );
+  }
+}
+
 function symbolSetting(
   input: unknown,
   range: typeof weightRange,
@@ -195,97 +250,179 @@ export function decodeSymbol(input: unknown): LinesSymbol {
   };
 }
 
+function splitWinRulesLayout(raw: unknown): {
+  readonly layout: unknown;
+  readonly winRules: unknown;
+} {
+  if (
+    typeof raw === "object" &&
+    raw !== null &&
+    !Array.isArray(raw) &&
+    "layout" in raw &&
+    raw.layout !== undefined
+  ) {
+    const { layout, ...rest } = raw as Record<string, unknown>;
+    return { layout, winRules: rest };
+  }
+  return { layout: undefined, winRules: raw };
+}
+
+function freeSpinsFeatureConfig(freeSpins: FreeSpinsConfig): FeatureConfig {
+  return {
+    modeId: freeSpins.modeId,
+    priority: 0,
+    trigger: {
+      symbolId: freeSpins.symbolId,
+      from: [linesMode.id],
+      entryThreshold: freeSpins.entryThreshold,
+      timing: "initial",
+    },
+    behavior: {
+      kind: "additive",
+      initialSpins: freeSpins.initialSpins,
+      retriggerThreshold: freeSpins.retriggerThreshold,
+      retriggerSpins: freeSpins.retriggerSpins,
+      multiplier: {
+        initial: freeSpins.initialMultiplier,
+        increment: freeSpins.multiplierIncrement,
+        stepOn: "spin",
+        resetPerSpin: false,
+        multiplyCoins: false,
+      },
+    },
+  };
+}
+
+function serializeFeatureMode(
+  modeId: string,
+  symbols: readonly LinesSymbol[],
+  override: ModeOverride | undefined,
+) {
+  const mode: Record<string, unknown> = {
+    id: modeId,
+    parent: linesMode.id,
+  };
+  if (override?.reels) {
+    if (override.reels.source === "independent") {
+      mode.independentWeights = cellWeightRowsForSymbols(
+        symbols,
+        override.reels.cellWeights,
+      ).filter(([, weight]) => weight > 0);
+    } else {
+      mode.strips = override.reels.strips;
+    }
+  }
+  if (override?.lines !== undefined) {
+    mode.lines = activeLines(override.lines).map(({ id, rows }) => ({
+      id,
+      rows,
+    }));
+  }
+  if (override?.paytable !== undefined) {
+    mode.awards = override.paytable.awards.map(
+      ({ symbolId, count, multiplier }) => ({
+        symbolId,
+        count,
+        amount: [multiplier],
+        quantize: "exact",
+      }),
+    );
+  }
+  if (override?.winRules !== undefined) {
+    mode.winRules = override.winRules;
+  }
+  if (override?.gridEffects !== undefined) {
+    mode.gridEffects = override.gridEffects;
+  }
+  return mode;
+}
+
 export function linesAuthoringJson({
   winRules,
   ...draft
 }: Omit<LinesDraft, "winRules"> & { readonly winRules?: unknown }) {
-  const { freeSpins, featureWeights, gridEffects } = draft;
+  const { freeSpins, gridEffects, modeOverrides } = draft;
   const independent = draft.source === "independent";
+  const enabledSymbolIds = draft.symbols
+    .filter(({ enabled }) => enabled)
+    .map(({ id }) => id);
+  const baseMode = {
+    id: linesMode.id,
+    symbols: enabledSymbolIds,
+    ...(independent
+      ? {
+          independentWeights: cellWeightRows(draft).filter(
+            ([, weight]) => weight > 0,
+          ),
+        }
+      : { strips: draft.strips }),
+    lines: activeLines(draft.lines).map(({ id, rows }) => ({ id, rows })),
+    awards: draft.awards.map(({ symbolId, count, multiplier }) => ({
+      symbolId,
+      count,
+      amount: [multiplier],
+      quantize: "exact",
+    })),
+  };
+
+  // Feature drafts cut over to Evaluator 8. Base-only games (with no active
+  // features or gridEffects) stay on fast single-spin evaluators (1, 3, 4, 6),
+  // and overrides belonging to disabled feature modes never enter canonical math.
+  const useComposed = freeSpins !== undefined || gridEffects !== undefined;
+  if (useComposed) {
+    const split = splitWinRulesLayout(winRules);
+    const features: FeatureConfig[] = freeSpins
+      ? [freeSpinsFeatureConfig(freeSpins)]
+      : [];
+    const modes: Record<string, unknown>[] = [baseMode];
+    if (freeSpins) {
+      modes.push(
+        serializeFeatureMode(
+          freeSpins.modeId,
+          draft.symbols,
+          modeOverrides?.[freeSpins.modeId],
+        ),
+      );
+    }
+    return JSON.stringify({
+      version: 1,
+      evaluatorVersion: composedEvaluatorVersion,
+      streamVersion: 1,
+      id: "orchard-lines",
+      modeId: linesMode.id,
+      dimensions: defaultDimensions,
+      ...(split.layout !== undefined && { layout: split.layout }),
+      winRules: split.winRules,
+      ...(gridEffects !== undefined && { gridEffects }),
+      features,
+      ...(draft.maximumReturnPolicy !== undefined && {
+        maximumReturnPolicy: draft.maximumReturnPolicy,
+      }),
+      modes,
+    });
+  }
+
   const sourceVersion = independent ? independentEvaluatorVersion : 1;
   return JSON.stringify({
     version: 1,
-    evaluatorVersion: gridEffects
-      ? gridEffectsVersion
-      : freeSpins
-        ? freeSpinsVersion
-        : winRules === undefined
-          ? sourceVersion
-          : usesTopology(winRules)
-            ? topologyEvaluatorVersion
-            : winRulesVersion,
+    evaluatorVersion:
+      winRules === undefined
+        ? sourceVersion
+        : usesTopology(winRules)
+          ? topologyEvaluatorVersion
+          : winRulesVersion,
     winRules,
-    freeSpins,
-    gridEffects,
     maximumReturnPolicy: draft.maximumReturnPolicy,
     streamVersion: 1,
     id: "orchard-lines",
     modeId: linesMode.id,
-    modes: [
-      {
-        id: linesMode.id,
-        symbols: draft.symbols
-          .filter(({ enabled }) => enabled)
-          .map(({ id }) => id),
-        ...(independent
-          ? {
-              independentWeights: cellWeightRows(draft).filter(
-                ([, weight]) => weight > 0,
-              ),
-            }
-          : { strips: draft.strips }),
-        lines: activeLines(draft.lines).map(({ id, rows }) => ({ id, rows })),
-        awards: draft.awards.map(({ symbolId, count, multiplier }) => ({
-          symbolId,
-          count,
-          amount: [multiplier],
-          quantize: "exact",
-        })),
-      },
-      ...(freeSpins
-        ? [
-            {
-              id: freeSpins.modeId,
-              parent: linesMode.id,
-              ...(featureWeights && {
-                independentWeights: featureWeights.filter(
-                  ([, weight]) => weight > 0,
-                ),
-              }),
-            },
-          ]
-        : []),
-    ],
+    modes: [baseMode],
   });
 }
 
-function decodeLockedStops(input: unknown, strips: LinesDraft["strips"]) {
-  if (input === undefined) return [];
-  const locks = list(input, 5 * 4096, (input) => {
-    const position = record(input);
-    const reel = integer(position.reel, 0, strips.length - 1);
-    const stop = integer(position.stop, 0, (strips[reel]?.length ?? 0) - 1);
-    return { reel, stop };
-  });
-  if (
-    new Set(locks.map(({ reel, stop }) => `${reel}:${stop}`)).size !==
-    locks.length
-  )
-    throw new Error("Locked reel positions must be unique.");
-  return locks;
-}
-
-export function decodeLinesDraft(input: unknown): LinesDraft {
-  const wire = record(input);
-  const maximumReturnPolicy = readMaximumReturnPolicy(wire.maximumReturnPolicy);
-  const symbols = list(wire.symbols, 128, decodeSymbol);
-  if (new Set(symbols.map(({ id }) => id)).size !== symbols.length)
-    throw new Error("Symbol IDs must be unique.");
-  const strips = list(wire.strips, 5, (strip) =>
+function decodeStrips(input: unknown, enabled: ReadonlySet<string>) {
+  const strips = list(input, 5, (strip) =>
     list(strip, 4096, (id) => text(id, 64)),
-  );
-  // Validate the stored strips even while another source supplies the odds.
-  const enabled = new Set(
-    symbols.filter((symbol) => symbol.enabled).map(({ id }) => id),
   );
   if (
     strips.length !== 5 ||
@@ -294,8 +431,12 @@ export function decodeLinesDraft(input: unknown): LinesDraft {
     )
   )
     throw new Error("invalid strip");
-  const lines = list(wire.lines, maxDraftLines, (input) => {
-    const line = record(input);
+  return strips;
+}
+
+function decodeLinesList(input: unknown): DraftLine[] {
+  const lines = list(input, maxDraftLines, (entry) => {
+    const line = record(entry);
     const id = text(line.id, 64);
     const rows = list(line.rows, 5, (row) => integer(row, 0, 2));
     if (!/^[A-Za-z0-9_.-]+$/u.test(id) || rows.length !== 5)
@@ -313,19 +454,289 @@ export function decodeLinesDraft(input: unknown): LinesDraft {
   const active = activeLines(lines);
   if (new Set(active.map(({ rows }) => rows.join(""))).size !== active.length)
     throw new Error("This path already matches an enabled line.");
-  const awards = list(wire.awards, 640, (input) => {
-    const award = record(input);
+  return lines;
+}
+
+function decodeAwardsList(input: unknown): LinesAward[] {
+  return list(input, 640, (entry) => {
+    const award = record(entry);
     return {
       symbolId: text(award.symbolId, 64),
       count: integer(award.count, 1, 5),
       multiplier: text(award.multiplier, 64),
     };
   });
+}
+
+function decodeLockedStops(input: unknown, strips: LinesDraft["strips"]) {
+  if (input === undefined) return [];
+  const locks = list(input, 5 * 4096, (entry) => {
+    const position = record(entry);
+    const reel = integer(position.reel, 0, strips.length - 1);
+    const stop = integer(position.stop, 0, (strips[reel]?.length ?? 0) - 1);
+    return { reel, stop };
+  });
+  if (
+    new Set(locks.map(({ reel, stop }) => `${reel}:${stop}`)).size !==
+    locks.length
+  )
+    throw new Error("Locked reel positions must be unique.");
+  return locks;
+}
+
+const allowedReelsOverrideKeys = new Set([
+  "source",
+  "strips",
+  "cellWeights",
+  "reelWeights",
+  "lockedStops",
+  "reelConstraints",
+]);
+const allowedPaytableOverrideKeys = new Set(["awards", "paytable"]);
+const allowedOverrideSectionKeys = new Set<string>(modeOverrideSections);
+
+function decodeModeReelsOverride(
+  input: unknown,
+  symbols: readonly LinesSymbol[],
+  enabled: ReadonlySet<string>,
+): ModeReelsOverride {
+  const wire = record(input);
+  for (const key of Object.keys(wire)) {
+    if (!allowedReelsOverrideKeys.has(key))
+      throw new Error(`Unsupported reels override setting “${key}”.`);
+  }
+  const source = decodeReelSource(wire.source);
+  const strips = decodeStrips(wire.strips, enabled);
+  const cellWeights = decodeCellWeights(wire.cellWeights, { symbols });
+  const reelWeights = decodeReelWeights(wire.reelWeights, { symbols, strips });
   const reelConstraints = decodeReelConstraints(wire.reelConstraints, {
     symbols,
     strips,
   });
-  const draft = {
+  const lockedStops = decodeLockedStops(wire.lockedStops, strips);
+  if (source === "independent" && !cellWeights.some(([, weight]) => weight > 0))
+    throw new Error("Enter at least one positive independent weight.");
+  return {
+    source,
+    strips,
+    cellWeights,
+    reelWeights,
+    lockedStops,
+    reelConstraints,
+  };
+}
+
+function decodeModePaytableOverride(
+  input: unknown,
+  baseDraft: LinesDraft,
+): ModePaytableOverride {
+  const wire = record(input);
+  for (const key of Object.keys(wire)) {
+    if (!allowedPaytableOverrideKeys.has(key))
+      throw new Error(`Unsupported paytable override setting “${key}”.`);
+  }
+  const awards = decodeAwardsList(wire.awards);
+  const paytable =
+    wire.paytable === undefined
+      ? undefined
+      : decodePaytable(wire.paytable, { ...baseDraft, awards });
+  return {
+    awards,
+    ...(paytable !== undefined && { paytable }),
+  };
+}
+
+function decodeModeOverridesMap(
+  input: unknown,
+  baseDraft: LinesDraft,
+  enabled: ReadonlySet<string>,
+): Record<string, ModeOverride> {
+  if (input === undefined) return {};
+  const wire = record(input);
+  const keys = Object.keys(wire);
+  if (keys.length > 8) throw new Error("Too many mode overrides.");
+  const result: Record<string, ModeOverride> = {};
+  for (const modeId of keys) {
+    if (!/^[A-Za-z0-9_.-]{1,64}$/u.test(modeId) || modeId === linesMode.id)
+      throw new Error(`Invalid override mode ID “${modeId}”.`);
+    const entry = record(wire[modeId]);
+    for (const key of Object.keys(entry)) {
+      if (!allowedOverrideSectionKeys.has(key))
+        throw new Error(
+          `[${modeId}] Unsupported mode override section “${key}”.`,
+        );
+    }
+    const decoded: { -readonly [K in keyof ModeOverride]?: ModeOverride[K] } =
+      {};
+    if (entry.reels !== undefined) {
+      decoded.reels = withModeSectionError(modeId, "reels", () =>
+        decodeModeReelsOverride(entry.reels, baseDraft.symbols, enabled),
+      );
+    }
+    if (entry.paytable !== undefined) {
+      decoded.paytable = withModeSectionError(modeId, "paytable", () =>
+        decodeModePaytableOverride(entry.paytable, baseDraft),
+      );
+    }
+    if (entry.lines !== undefined) {
+      decoded.lines = withModeSectionError(modeId, "lines", () =>
+        decodeLinesList(entry.lines),
+      );
+    }
+    if (entry.winRules !== undefined) {
+      withModeSectionError(modeId, "winRules", () => {
+        const raw = record(entry.winRules);
+        if ("layout" in raw && raw.layout !== undefined)
+          throw new Error(
+            "Layout is game-wide and cannot be overridden per mode.",
+          );
+        decoded.winRules = raw as unknown as ModeWinRules;
+      });
+    }
+    if (entry.gridEffects !== undefined) {
+      decoded.gridEffects = withModeSectionError(modeId, "gridEffects", () =>
+        entry.gridEffects === null ? null : readGridEffects(entry.gridEffects),
+      );
+    }
+    if (Object.keys(decoded).length > 0) {
+      result[modeId] = decoded;
+    }
+  }
+  return result;
+}
+
+function validateResolvedChildModes(
+  draft: LinesDraft,
+  modeOverrides: Record<string, ModeOverride>,
+  layout: Layout | undefined,
+  baseWinRulesRaw: unknown,
+): Record<string, ModeOverride> {
+  const modeIds = new Set<string>(Object.keys(modeOverrides));
+  if (draft.freeSpins) modeIds.add(draft.freeSpins.modeId);
+  if (modeIds.size === 0) return modeOverrides;
+
+  const enabledSymbolIds = draft.symbols
+    .filter(({ enabled }) => enabled)
+    .map(({ id }) => id);
+  const normalized: Record<string, ModeOverride> = { ...modeOverrides };
+
+  for (const modeId of modeIds) {
+    const resolved = resolveModeDraft(draft, modeId);
+    const ov = normalized[modeId];
+
+    // Validate resolved awards (positive exact amounts, unique keys, enabled symbols).
+    const resolvedAwards = withModeSectionError(modeId, "paytable", () => {
+      const seen = new Set<string>();
+      return resolved.draft.awards.map(({ symbolId, count, multiplier }) => {
+        const key = `${symbolId}:${count}`;
+        if (seen.has(key)) throw new Error("Duplicate paytable award.");
+        seen.add(key);
+        if (!enabledSymbolIds.includes(symbolId))
+          throw new Error("Remove references to disabled symbols in Paytable.");
+        const amount = awardUnits([multiplier], "exact");
+        if (BigInt(amount) <= 0n) throw new Error("Enter a positive award.");
+        return { symbolId, count, amount };
+      });
+    });
+
+    const resolvedLines = activeLines(resolved.draft.lines).map(
+      ({ id, rows }) => ({ id, rows }),
+    );
+
+    const rawModeWinRules =
+      ov?.winRules !== undefined
+        ? ov.winRules
+        : splitWinRulesLayout(baseWinRulesRaw).winRules;
+
+    if (rawModeWinRules !== undefined) {
+      const isFreeSpins = draft.freeSpins?.modeId === modeId;
+      const maxMult =
+        isFreeSpins && draft.freeSpins
+          ? maxFeatureMultiplier(
+              {
+                initial: draft.freeSpins.initialMultiplier,
+                increment: draft.freeSpins.multiplierIncrement,
+                stepOn: "spin",
+                resetPerSpin: false,
+                multiplyCoins: false,
+              },
+              0,
+            )
+          : 1;
+      try {
+        const validatedRules = readWinRulesV8(
+          rawModeWinRules,
+          {
+            symbols: enabledSymbolIds,
+            lines: resolvedLines,
+            awards: resolvedAwards,
+          },
+          defaultDimensions,
+          layout,
+          maxMult,
+        );
+        if (ov?.winRules !== undefined) {
+          normalized[modeId] = { ...ov, winRules: validatedRules };
+        }
+      } catch (error) {
+        const msg =
+          error instanceof Error ? error.message : "Invalid Win Rules.";
+        let section: ModeOverrideSection = "winRules";
+        if (resolved.overridden.lines && /payline|active cell/iu.test(msg)) {
+          section = "lines";
+        } else if (
+          resolved.overridden.paytable &&
+          /payout limit|award/iu.test(msg)
+        ) {
+          section = "paytable";
+        }
+        throw new Error(`[${modeId} · ${section}] ${msg}`, { cause: error });
+      }
+    } else if (layout && resolved.overridden.lines) {
+      withModeSectionError(modeId, "lines", () => {
+        if (
+          !resolvedLines.every(({ rows }) =>
+            rows.every((row, reel) => isActive(layout, [reel, row])),
+          )
+        ) {
+          throw new Error("Enabled paylines must use active cells.");
+        }
+      });
+    }
+
+    if (resolved.draft.gridEffects !== undefined) {
+      withModeSectionError(modeId, "gridEffects", () => {
+        readGridEffectsV8(
+          resolved.draft.gridEffects,
+          enabledSymbolIds,
+          defaultDimensions,
+          layout,
+        );
+      });
+    }
+  }
+
+  return normalized;
+}
+
+export function decodeLinesDraft(input: unknown): LinesDraft {
+  const wire = record(input);
+  const maximumReturnPolicy = readMaximumReturnPolicy(wire.maximumReturnPolicy);
+  const symbols = list(wire.symbols, 128, decodeSymbol);
+  if (new Set(symbols.map(({ id }) => id)).size !== symbols.length)
+    throw new Error("Symbol IDs must be unique.");
+  const enabled = new Set(
+    symbols.filter((symbol) => symbol.enabled).map(({ id }) => id),
+  );
+  // Validate the stored strips even while another source supplies the odds.
+  const strips = decodeStrips(wire.strips, enabled);
+  const lines = decodeLinesList(wire.lines);
+  const awards = decodeAwardsList(wire.awards);
+  const reelConstraints = decodeReelConstraints(wire.reelConstraints, {
+    symbols,
+    strips,
+  });
+  const baseDraft: LinesDraft = {
     symbols,
     strips,
     lines,
@@ -338,8 +749,8 @@ export function decodeLinesDraft(input: unknown): LinesDraft {
     ...(maximumReturnPolicy && { maximumReturnPolicy }),
   };
   if (
-    draft.source === "independent" &&
-    !cellWeightRows(draft).some(([, weight]) => weight > 0)
+    baseDraft.source === "independent" &&
+    !cellWeightRows(baseDraft).some(([, weight]) => weight > 0)
   )
     throw new Error("Enter at least one positive independent weight.");
   const freeSpins =
@@ -362,54 +773,167 @@ export function decodeLinesDraft(input: unknown): LinesDraft {
   }
   if (wire.featureWeights !== undefined && !freeSpins)
     throw new Error("Enable Free Spins before overriding its distribution.");
-  const featureWeights =
-    wire.featureWeights === undefined
-      ? undefined
-      : decodeCellWeights(wire.featureWeights, { symbols });
   if (wire.gridEffects !== undefined && wire.winRules === undefined)
     throw new Error(
       "Grid Effects need Win Rules. Enable Win Rules or also adopt Paytable and win rules.",
     );
-  const features = {
-    ...(freeSpins && { freeSpins }),
-    ...(featureWeights && { featureWeights }),
-    ...(wire.gridEffects !== undefined && {
-      gridEffects: readGridEffects(wire.gridEffects),
-    }),
-  };
-  const { winRules } = resolveLinesMath(
-    linesAuthoringJson({ ...draft, ...features, winRules: wire.winRules }),
+
+  const decodedOverrides = decodeModeOverridesMap(
+    wire.modeOverrides,
+    baseDraft,
+    enabled,
   );
+  if (wire.featureWeights !== undefined && freeSpins) {
+    if (decodedOverrides[freeSpins.modeId]?.reels !== undefined) {
+      throw new Error(
+        `[${freeSpins.modeId} · reels] Cannot specify both legacy featureWeights and modeOverrides reels.`,
+      );
+    }
+    const featureWeights = withModeSectionError(
+      freeSpins.modeId,
+      "reels",
+      () => {
+        const decoded = decodeCellWeights(wire.featureWeights, { symbols });
+        if (!decoded.some(([, weight]) => weight > 0))
+          throw new Error("Enter at least one positive independent weight.");
+        return decoded;
+      },
+    );
+    decodedOverrides[freeSpins.modeId] = {
+      ...decodedOverrides[freeSpins.modeId],
+      reels: {
+        source: "independent",
+        strips,
+        cellWeights: featureWeights,
+        reelWeights: [],
+        lockedStops: [],
+        reelConstraints: [],
+      },
+    };
+  }
+
+  const gridEffects =
+    wire.gridEffects === undefined
+      ? undefined
+      : readGridEffects(wire.gridEffects);
+
+  const rawLayout = splitWinRulesLayout(wire.winRules).layout;
+  const parsedLayout =
+    rawLayout === undefined
+      ? undefined
+      : readLayout(rawLayout, defaultDimensions);
+
+  const validatedOverrides = validateResolvedChildModes(
+    {
+      ...baseDraft,
+      ...(freeSpins && { freeSpins }),
+      ...(gridEffects !== undefined && { gridEffects }),
+      ...(Object.keys(decodedOverrides).length > 0 && {
+        modeOverrides: decodedOverrides,
+      }),
+    },
+    decodedOverrides,
+    parsedLayout,
+    wire.winRules,
+  );
+
+  const hasOverrides = Object.keys(validatedOverrides).length > 0;
+  const resolvedMath = resolveLinesMath(
+    linesAuthoringJson({
+      ...baseDraft,
+      ...(freeSpins && { freeSpins }),
+      ...(gridEffects !== undefined && { gridEffects }),
+      ...(hasOverrides && { modeOverrides: validatedOverrides }),
+      winRules: wire.winRules,
+    }),
+  );
+  const resolvedWinRules: WinRules | undefined = resolvedMath.composed
+    ? {
+        ...resolvedMath.composed.base.winRules,
+        ...(resolvedMath.composed.layout !== undefined && {
+          layout: resolvedMath.composed.layout,
+        }),
+      }
+    : resolvedMath.winRules;
+
   return {
-    ...draft,
-    ...features,
-    ...(winRules !== undefined && { winRules }),
+    ...baseDraft,
+    ...(freeSpins && { freeSpins }),
+    ...(gridEffects !== undefined && { gridEffects }),
+    ...(hasOverrides && { modeOverrides: validatedOverrides }),
+    ...(resolvedWinRules !== undefined && { winRules: resolvedWinRules }),
     ...(wire.autoFreeSpinsWinRules === true &&
       freeSpins &&
-      JSON.stringify(winRules) === JSON.stringify(classicWinRules) && {
+      JSON.stringify(resolvedWinRules) === JSON.stringify(classicWinRules) && {
         autoFreeSpinsWinRules: true,
       }),
     ...(wire.autoGridEffectsWinRules === true &&
-      features.gridEffects &&
-      JSON.stringify(winRules) === JSON.stringify(classicWinRules) && {
+      gridEffects &&
+      JSON.stringify(resolvedWinRules) === JSON.stringify(classicWinRules) && {
         autoGridEffectsWinRules: true,
       }),
     lockedStops: decodeLockedStops(wire.lockedStops, strips),
     ...(wire.paytable !== undefined && {
-      paytable: decodePaytable(wire.paytable, draft),
+      paytable: decodePaytable(wire.paytable, baseDraft),
     }),
   };
+}
+
+function winRulesReferencesSymbol(
+  winRules: WinRules | ModeWinRules | undefined,
+  id: string,
+): boolean {
+  if (!winRules) return false;
+  return (
+    winRules.wilds.some(
+      (wild) => wild.symbolId === id || wild.excludes.includes(id),
+    ) ||
+    winRules.multipliers.some((multiplier) => multiplier.symbolId === id) ||
+    winRules.rules.some((rule) => rule.symbols.includes(id))
+  );
+}
+
+function gridEffectsReferencesSymbol(
+  gridEffects: GridEffectsConfig | null | undefined,
+  id: string,
+): boolean {
+  if (!gridEffects) return false;
+  return (
+    gridEffects.refill.some(([symbol]) => symbol === id) ||
+    gridEffects.actions.some(
+      ({ select }) => select.kind === "symbol" && select.id === id,
+    )
+  );
 }
 
 export function symbolReferences(draft: LinesDraft, id: string) {
   const stops = draft.strips.map((strip) =>
     strip.flatMap((symbolId, index) => (symbolId === id ? [index + 1] : [])),
   );
-  const awards = draft.awards.filter(({ symbolId }) => symbolId === id);
+  let stopCount = stops.reduce((sum, reel) => sum + reel.length, 0);
+  const awards: LinesAward[] = draft.awards.filter(
+    ({ symbolId }) => symbolId === id,
+  );
+  if (draft.modeOverrides) {
+    for (const override of Object.values(draft.modeOverrides)) {
+      if (override.reels) {
+        for (const strip of override.reels.strips) {
+          for (const symbolId of strip) {
+            if (symbolId === id) stopCount += 1;
+          }
+        }
+      }
+      if (override.paytable) {
+        for (const award of override.paytable.awards) {
+          if (award.symbolId === id) awards.push(award);
+        }
+      }
+    }
+  }
   return {
     stops,
     awards,
-    stopCount: stops.reduce((sum, reel) => sum + reel.length, 0),
+    stopCount,
   };
 }
 
@@ -423,15 +947,50 @@ export function changeSymbolParticipation(
     throw new Error(
       "Choose another Free Spins trigger symbol before removing this one.",
     );
-  if (
-    draft.gridEffects?.refill.some(([symbol]) => symbol === id) ||
-    draft.gridEffects?.actions.some(
-      ({ select }) => select.kind === "symbol" && select.id === id,
-    )
-  )
+  if (gridEffectsReferencesSymbol(draft.gridEffects, id))
     throw new Error(
       "Remove this symbol from Grid Effects before disabling or deleting it.",
     );
+  if (winRulesReferencesSymbol(draft.winRules, id))
+    throw new Error(
+      "Remove references to disabled symbols in Win Rules first.",
+    );
+  if (draft.modeOverrides) {
+    for (const [modeId, override] of Object.entries(draft.modeOverrides)) {
+      if (gridEffectsReferencesSymbol(override.gridEffects, id))
+        throw new Error(
+          `[${modeId} · gridEffects] Remove this symbol from Grid Effects before disabling or deleting it.`,
+        );
+      if (winRulesReferencesSymbol(override.winRules, id))
+        throw new Error(
+          `[${modeId} · winRules] Remove references to disabled symbols in Win Rules first.`,
+        );
+      if (
+        override.reels?.lockedStops?.some(
+          ({ reel, stop }) => override.reels?.strips[reel]?.[stop] === id,
+        )
+      )
+        throw new Error(
+          `[${modeId} · reels] Unlock this symbol's reel stops before removing it.`,
+        );
+      if (override.reels) {
+        withModeSectionError(modeId, "reels", () =>
+          assertSymbolRemapCounts(
+            {
+              symbols: draft.symbols,
+              strips: override.reels!.strips,
+              ...(override.reels!.reelConstraints !== undefined && {
+                reelConstraints: override.reels!.reelConstraints,
+              }),
+            },
+            id,
+            replacement,
+          ),
+        );
+      }
+    }
+  }
+
   const { stopCount, awards } = symbolReferences(draft, id);
   if (
     draft.lockedStops?.some(
@@ -440,16 +999,20 @@ export function changeSymbolParticipation(
   )
     throw new Error("Unlock this symbol's reel stops before removing it.");
   assertSymbolRemapCounts(draft, id, replacement);
+
+  const hasReplacement =
+    replacement !== id &&
+    draft.symbols.some((item) => item.id === replacement && item.enabled);
+  if ((stopCount > 0 || awards.length > 0) && !hasReplacement)
+    throw new Error(
+      "Choose an enabled replacement for the reel stops and awards.",
+    );
+
   const symbols = draft.symbols.flatMap((item) => {
     if (item.id !== id) return [item];
     return action === "disable" ? [{ ...item, enabled: false }] : [];
   });
   const sources = {
-    ...(draft.featureWeights && {
-      featureWeights: draft.featureWeights.filter(
-        ([symbolId]) => symbolId !== id,
-      ),
-    }),
     cellWeights:
       draft.cellWeights?.filter(([symbolId]) => symbolId !== id) ?? [],
     reelWeights:
@@ -458,36 +1021,84 @@ export function changeSymbolParticipation(
         rows: rows.filter(({ symbolId }) => symbolId !== id),
       })) ?? [],
   };
-  if (!stopCount && !awards.length)
+
+  function remapAwardsAndPaytable(
+    modeAwards: readonly LinesAward[],
+    modePaytable: PaytableSettings | undefined,
+  ) {
+    const modeHits = modeAwards.filter(({ symbolId }) => symbolId === id);
+    if (modeHits.length === 0) {
+      return {
+        awards: modeAwards,
+        ...(modePaytable !== undefined && {
+          paytable: remapPayRules(
+            modePaytable,
+            id,
+            replacement,
+            new Set(),
+            action,
+          ),
+        }),
+      };
+    }
+    const occupied = new Set(
+      modeAwards
+        .filter(({ symbolId }) => symbolId === replacement)
+        .map(({ count }) => count),
+    );
+    const moved = new Set(
+      modeHits
+        .filter(({ count }) => !occupied.has(count))
+        .map(({ count }) => count),
+    );
     return {
-      ...draft,
-      ...sources,
-      symbols,
-      ...(draft.paytable && {
-        paytable: remapPayRules(
-          draft.paytable,
-          id,
-          replacement,
-          new Set(),
-          action,
-        ),
+      awards: modeAwards.flatMap((award) => {
+        if (award.symbolId !== id) return [award];
+        return occupied.has(award.count)
+          ? []
+          : [{ ...award, symbolId: replacement }];
+      }),
+      ...(modePaytable !== undefined && {
+        paytable: remapPayRules(modePaytable, id, replacement, moved, action),
       }),
     };
-  if (
-    replacement === id ||
-    !draft.symbols.some((item) => item.id === replacement && item.enabled)
-  )
-    throw new Error(
-      "Choose an enabled replacement for the reel stops and awards.",
-    );
-  const occupied = new Set(
-    symbolReferences(draft, replacement).awards.map(({ count }) => count),
-  );
-  const moved = new Set(
-    awards
-      .filter(({ count }) => !occupied.has(count))
-      .map(({ count }) => count),
-  );
+  }
+
+  let nextOverrides: Record<string, ModeOverride> | undefined;
+  if (draft.modeOverrides) {
+    nextOverrides = {};
+    for (const [modeId, override] of Object.entries(draft.modeOverrides)) {
+      const updatedOverride: {
+        -readonly [K in keyof ModeOverride]?: ModeOverride[K];
+      } = { ...override };
+      if (override.reels) {
+        updatedOverride.reels = {
+          ...override.reels,
+          strips: override.reels.strips.map((strip) =>
+            strip.map((value) => (value === id ? replacement : value)),
+          ),
+          cellWeights:
+            override.reels.cellWeights?.filter(
+              ([symbolId]) => symbolId !== id,
+            ) ?? [],
+          reelWeights:
+            override.reels.reelWeights?.map(({ reel, rows }) => ({
+              reel,
+              rows: rows.filter(({ symbolId }) => symbolId !== id),
+            })) ?? [],
+        };
+      }
+      if (override.paytable) {
+        updatedOverride.paytable = remapAwardsAndPaytable(
+          override.paytable.awards,
+          override.paytable.paytable,
+        );
+      }
+      nextOverrides[modeId] = updatedOverride;
+    }
+  }
+
+  const basePay = remapAwardsAndPaytable(draft.awards, draft.paytable);
   return {
     ...draft,
     ...sources,
@@ -495,15 +1106,9 @@ export function changeSymbolParticipation(
     strips: draft.strips.map((strip) =>
       strip.map((value) => (value === id ? replacement : value)),
     ),
-    awards: draft.awards.flatMap((award) => {
-      if (award.symbolId !== id) return [award];
-      return occupied.has(award.count)
-        ? []
-        : [{ ...award, symbolId: replacement }];
-    }),
-    ...(draft.paytable && {
-      paytable: remapPayRules(draft.paytable, id, replacement, moved, action),
-    }),
+    awards: basePay.awards,
+    ...(basePay.paytable !== undefined && { paytable: basePay.paytable }),
+    ...(nextOverrides !== undefined && { modeOverrides: nextOverrides }),
   };
 }
 

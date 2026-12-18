@@ -11,6 +11,10 @@ import { fitSettings, geneticPresets } from "./fit-settings";
 import { FitView } from "./fit-view";
 import { decodeLinesDraft, linesAuthoringJson } from "./lines-draft";
 import type { LinesDraft } from "./lines-draft";
+import {
+  featureIndependentWeights,
+  withFeatureIndependentWeights,
+} from "./mode-overrides";
 import { orchardLines } from "./lines-starter";
 import { orchardFreeSpins } from "./orchard-free-spins";
 import type { StudioRegistry, StudioSource } from "./registry";
@@ -217,17 +221,21 @@ async function seedGeneticReport(
 ) {
   const original = draft.revision.get().value;
   const identity = await fitIdentity(original);
-  const expectedNext = decodeLinesDraft({
-    ...original,
-    awards: original.awards.map((award) =>
-      award.symbolId === "cherry" && award.count === 3
-        ? { ...award, multiplier: "0.7" }
-        : award,
+  const expectedNext = decodeLinesDraft(
+    withFeatureIndependentWeights(
+      {
+        ...original,
+        awards: original.awards.map((award) =>
+          award.symbolId === "cherry" && award.count === 3
+            ? { ...award, multiplier: "0.7" }
+            : award,
+        ),
+      },
+      featureIndependentWeights(original)?.map(([id, w]) =>
+        id === "bell" ? ([id, 34] as const) : ([id, w] as const),
+      ),
     ),
-    featureWeights: original.featureWeights?.map(([id, w]) =>
-      id === "bell" ? ([id, 34] as const) : ([id, w] as const),
-    ),
-  });
+  );
   const candidateHash = (await resolveLines(linesAuthoringJson(expectedNext)))
     .mathHash;
   const editsA = {
@@ -616,8 +624,8 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
     await user.click(applyBtn);
 
     expect(draft.revision.get().value.awards).toEqual(expectedNext.awards);
-    expect(draft.revision.get().value.featureWeights).toEqual(
-      expectedNext.featureWeights,
+    expect(featureIndependentWeights(draft.revision.get().value)).toEqual(
+      featureIndependentWeights(expectedNext),
     );
 
     const undoBtn = await screen.findByRole("button", { name: "Undo fit" });

@@ -2633,10 +2633,10 @@ fn free_spins_rule_genes_evolve_with_math_hash_parity_and_overflow_rejection() {
         assert_eq!(fs_edits.multiplier_increment, Some(2));
 
         let mut studio_draft = authoring.clone();
-        studio_draft["freeSpins"]["initialSpins"] = json!(10);
-        studio_draft["freeSpins"]["retriggerSpins"] = json!(6);
-        studio_draft["freeSpins"]["initialMultiplier"] = json!(4);
-        studio_draft["freeSpins"]["multiplierIncrement"] = json!(2);
+        studio_draft["features"][0]["behavior"]["initialSpins"] = json!(10);
+        studio_draft["features"][0]["behavior"]["retriggerSpins"] = json!(6);
+        studio_draft["features"][0]["behavior"]["multiplier"]["initial"] = json!(4);
+        studio_draft["features"][0]["behavior"]["multiplier"]["increment"] = json!(2);
         let studio = resolve_lines(&studio_draft.to_string()).unwrap();
         assert_eq!(patched.math_hash(), studio.math_hash());
         assert_eq!(patched.canonical_math(), studio.canonical_math());

@@ -16,6 +16,8 @@ import { formatAmount } from "../round-player/frame";
 import { signal, useStudioValue } from "./draft";
 import type { StudioDraft } from "./draft";
 import type { LinesDraft, LinesSymbol } from "./lines-draft";
+import { editModeSection, linesMode, modeEditLabel } from "./mode-overrides";
+import type { ResolvedModeDraft } from "./mode-overrides";
 import {
   activeCells,
   adjacencies,
@@ -106,6 +108,7 @@ export function commitWinRules(
   draft: StudioDraft<LinesDraft>,
   label: string,
   settings: WinRules,
+  modeId: string = linesMode.id,
 ) {
   const winRules = {
     ...settings,
@@ -117,12 +120,18 @@ export function commitWinRules(
       })),
     })),
   };
-  draft.edit(label, (current) => {
-    const next = { ...current, winRules };
-    delete next.autoFreeSpinsWinRules;
-    delete next.autoGridEffectsWinRules;
-    return next;
-  });
+  draft.edit(
+    modeEditLabel(draft.revision.get().value, modeId, label),
+    (current) =>
+      editModeSection(current, modeId, "winRules", (modeDraft) => {
+        const next = { ...modeDraft, winRules };
+        if (modeId === linesMode.id) {
+          delete next.autoFreeSpinsWinRules;
+          delete next.autoGridEffectsWinRules;
+        }
+        return next;
+      }),
+  );
 }
 
 function Mode<const T extends string>({
@@ -543,18 +552,24 @@ function SymbolEffects({
 export function WinRulesEditor({
   draft,
   value,
+  resolved,
 }: {
   draft: StudioDraft<LinesDraft>;
   value: LinesDraft;
+  resolved?: ResolvedModeDraft;
 }) {
+  const modeId = resolved?.modeId ?? linesMode.id;
+  const isChild = resolved?.isChild ?? false;
+  const readOnly = isChild && Boolean(resolved?.inherited.winRules);
   const buffer = winRulesBuffer(draft);
   const pending = useStudioValue(buffer);
   const committed = value.winRules;
-  const settings = editableWinRules(committed, pending);
+  const settings = editableWinRules(committed, readOnly ? undefined : pending);
   const [error, setError] = useState("");
   const symbols = value.symbols.filter(({ enabled }) => enabled);
 
   function change(next: WinRules) {
+    if (readOnly) return;
     buffer.set(next);
     draft.setPending(true, "game", () => buffer.set(undefined));
     setError("");
@@ -567,8 +582,9 @@ export function WinRulesEditor({
   }
 
   function apply() {
+    if (readOnly) return;
     try {
-      commitWinRules(draft, "Apply win rules", settings);
+      commitWinRules(draft, "Apply win rules", settings, modeId);
       reset();
     } catch (error) {
       setError(
@@ -580,143 +596,153 @@ export function WinRulesEditor({
   return (
     <details className="studio-win-editor">
       <summary>Configure win rules</summary>
-      {settings.layout ? (
-        <>
-          <LayoutFields
-            layout={settings.layout}
-            change={(layout) => change({ ...settings, layout })}
-          />
+      <fieldset disabled={readOnly} className="studio-win-fieldset">
+        {isChild ? (
+          <p className="studio-symbol-note">
+            {readOnly
+              ? `Inherited from Base game. Override ${resolved?.modeLabel ?? modeId} win rules to edit.`
+              : "Grid layout is shared across all modes. Switch to Base game to edit the layout."}
+          </p>
+        ) : settings.layout ? (
+          <>
+            <LayoutFields
+              layout={settings.layout}
+              change={(layout) => change({ ...settings, layout })}
+            />
+            <button
+              type="button"
+              disabled={settings.rules.some(({ kind }) =>
+                topologyKinds.some((topology) => topology === kind),
+              )}
+              onClick={() => {
+                const classic = { ...settings };
+                delete classic.layout;
+                change(classic);
+              }}
+            >
+              Use classic 5×3 layout
+            </button>
+            <CandidateBudget value={value} settings={settings} />
+          </>
+        ) : (
           <button
             type="button"
-            disabled={settings.rules.some(({ kind }) =>
-              topologyKinds.some((topology) => topology === kind),
-            )}
-            onClick={() => {
-              const classic = { ...settings };
-              delete classic.layout;
-              change(classic);
-            }}
+            disabled={value.freeSpins !== undefined}
+            onClick={() => change({ ...settings, layout: fullLayout })}
           >
-            Use classic 5×3 layout
-          </button>
-          <CandidateBudget value={value} settings={settings} />
-        </>
-      ) : (
-        <button
-          type="button"
-          disabled={value.freeSpins !== undefined}
-          onClick={() => change({ ...settings, layout: fullLayout })}
-        >
-          Enable custom layout
-        </button>
-      )}
-      {value.freeSpins && (
-        <p>Free Spins use structured Win Rules with the classic 5×3 layout.</p>
-      )}
-      <div className="studio-win-fields">
-        <Mode
-          label="Between rules"
-          options={betweenModes}
-          value={settings.between}
-          change={(between) => change({ ...settings, between })}
-        />
-        <Mode
-          label="Stack multipliers"
-          options={stackingModes}
-          value={settings.stack}
-          change={(stack) => change({ ...settings, stack })}
-        />
-      </div>
-      <SymbolEffects symbols={symbols} settings={settings} change={change} />
-      {settings.rules.map((rule) => (
-        <details key={rule.id} className="studio-win-rule">
-          <summary>
-            {rule.id} · {labels[rule.kind]}
-          </summary>
-          <RuleFields
-            rule={rule}
-            symbols={symbols}
-            layout={settings.layout}
-            change={(patch) =>
-              change({
-                ...settings,
-                rules: settings.rules.map((entry) =>
-                  entry.id === rule.id
-                    ? typeof patch === "function"
-                      ? patch(entry)
-                      : { ...entry, ...patch }
-                    : entry,
-                ),
-              })
-            }
-          />
-          <button
-            type="button"
-            disabled={settings.rules.length <= 1}
-            onClick={() =>
-              change({
-                ...settings,
-                rules: settings.rules.filter(({ id }) => id !== rule.id),
-              })
-            }
-          >
-            Remove rule
-          </button>
-        </details>
-      ))}
-      <div className="studio-preview-actions">
-        <button
-          type="button"
-          disabled={settings.rules.length >= 8}
-          onClick={() => {
-            const id = Array.from(
-              { length: 8 },
-              (_, index) => "rule-" + (index + 1),
-            ).find((id) => !settings.rules.some((rule) => rule.id === id));
-            if (id)
-              change({
-                ...settings,
-                rules: [
-                  ...settings.rules,
-                  newRule(id, "scatter", symbols[0]?.id),
-                ],
-              });
-          }}
-        >
-          Add rule
-        </button>
-        <button
-          type="button"
-          disabled={!pending && committed !== undefined}
-          onClick={apply}
-        >
-          Apply win rules
-        </button>
-        {pending && (
-          <button type="button" onClick={reset}>
-            Discard rule edits
+            Enable custom layout
           </button>
         )}
-        {committed && !value.freeSpins && !value.gridEffects && (
+        {!isChild && value.freeSpins && (
+          <p>
+            Free Spins use structured Win Rules with the classic 5×3 layout.
+          </p>
+        )}
+        <div className="studio-win-fields">
+          <Mode
+            label="Between rules"
+            options={betweenModes}
+            value={settings.between}
+            change={(between) => change({ ...settings, between })}
+          />
+          <Mode
+            label="Stack multipliers"
+            options={stackingModes}
+            value={settings.stack}
+            change={(stack) => change({ ...settings, stack })}
+          />
+        </div>
+        <SymbolEffects symbols={symbols} settings={settings} change={change} />
+        {settings.rules.map((rule) => (
+          <details key={rule.id} className="studio-win-rule">
+            <summary>
+              {rule.id} · {labels[rule.kind]}
+            </summary>
+            <RuleFields
+              rule={rule}
+              symbols={symbols}
+              layout={settings.layout}
+              change={(patch) =>
+                change({
+                  ...settings,
+                  rules: settings.rules.map((entry) =>
+                    entry.id === rule.id
+                      ? typeof patch === "function"
+                        ? patch(entry)
+                        : { ...entry, ...patch }
+                      : entry,
+                  ),
+                })
+              }
+            />
+            <button
+              type="button"
+              disabled={settings.rules.length <= 1}
+              onClick={() =>
+                change({
+                  ...settings,
+                  rules: settings.rules.filter(({ id }) => id !== rule.id),
+                })
+              }
+            >
+              Remove rule
+            </button>
+          </details>
+        ))}
+        <div className="studio-preview-actions">
           <button
             type="button"
+            disabled={settings.rules.length >= 8}
             onClick={() => {
-              draft.edit("Restore classic line wins", (current) => ({
-                ...current,
-                winRules: undefined,
-              }));
-              reset();
+              const id = Array.from(
+                { length: 8 },
+                (_, index) => "rule-" + (index + 1),
+              ).find((id) => !settings.rules.some((rule) => rule.id === id));
+              if (id)
+                change({
+                  ...settings,
+                  rules: [
+                    ...settings.rules,
+                    newRule(id, "scatter", symbols[0]?.id),
+                  ],
+                });
             }}
           >
-            Restore classic line wins
+            Add rule
           </button>
+          <button
+            type="button"
+            disabled={!pending && committed !== undefined}
+            onClick={apply}
+          >
+            Apply win rules
+          </button>
+          {pending && (
+            <button type="button" onClick={reset}>
+              Discard rule edits
+            </button>
+          )}
+          {!isChild && committed && !value.freeSpins && !value.gridEffects && (
+            <button
+              type="button"
+              onClick={() => {
+                draft.edit("Restore classic line wins", (current) => ({
+                  ...current,
+                  winRules: undefined,
+                }));
+                reset();
+              }}
+            >
+              Restore classic line wins
+            </button>
+          )}
+        </div>
+        {error && (
+          <p role="alert" className="studio-path-warning">
+            {error}
+          </p>
         )}
-      </div>
-      {error && (
-        <p role="alert" className="studio-path-warning">
-          {error}
-        </p>
-      )}
+      </fieldset>
     </details>
   );
 }

@@ -102,8 +102,8 @@ function RepeatRules({
         </label>
       </div>
       <p className="studio-feature-notice">
-        Cascades stop when no unheld winning cells remain. A cascade that still
-        needs a refill at the limit stays unclassified.
+        Cascades stop when no unheld winning cells remain or at the repeat
+        limit, settling the spin cleanly.
       </p>
       <h3>Replacement and refill weights</h3>
       <div className="studio-feature-weights">

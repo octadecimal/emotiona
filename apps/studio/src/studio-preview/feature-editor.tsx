@@ -20,6 +20,11 @@ import { linesAuthoringJson, withoutFreeSpins } from "./lines-draft";
 import type { LinesDraft, LinesSymbol } from "./lines-draft";
 import { gameView } from "./lines-game-view";
 import type { GameView } from "./lines-game-view";
+import {
+  featureIndependentWeights,
+  revertSection,
+  withFeatureIndependentWeights,
+} from "./mode-overrides";
 import { cellWeightRows } from "./reel-source";
 import { emitTourEvent } from "../tour-v1/signals";
 import { SymbolGlyph } from "./symbol-glyph";
@@ -339,9 +344,11 @@ function FeatureFlow({
           <span>
             <b>Free Spins</b>
             <small>
-              {value.featureWeights
+              {featureIndependentWeights(value, config.modeId)
                 ? "Feature cell weights"
-                : "Shared reels & paytable"}
+                : value.modeOverrides?.[config.modeId]?.reels
+                  ? "Feature reel strips"
+                  : "Shared reels & paytable"}
             </small>
           </span>
         </button>
@@ -420,7 +427,8 @@ function FeatureRulesList({
                     part,
                     config,
                     symbolName,
-                    value.featureWeights !== undefined,
+                    featureIndependentWeights(value, config.modeId) !==
+                      undefined,
                   )}
                 </small>
               </span>
@@ -1226,17 +1234,24 @@ function FeatureDistribution({
   value: LinesDraft;
   edit: (label: string, change: (current: LinesDraft) => unknown) => void;
 }) {
-  const weights = value.featureWeights;
-  const weighted = weights !== undefined || value.source === "independent";
+  const modeId = value.freeSpins?.modeId ?? "free-spins";
+  const reelsOverride = value.modeOverrides?.[modeId]?.reels;
+  const weights = featureIndependentWeights(value, modeId);
+  const weighted =
+    weights !== undefined ||
+    (reelsOverride === undefined && value.source === "independent");
   const rows = weights ?? cellWeightRows(value);
+  const strips = reelsOverride?.strips ?? value.strips;
   return (
     <div className="studio-feature-distribution">
       <p>
         {weights
           ? "Feature override · Independent cell weights"
-          : weighted
-            ? "Inherited · Independent cell weights"
-            : "Inherited · Cyclic reel strips"}
+          : reelsOverride
+            ? "Feature override · Cyclic reel strips"
+            : weighted
+              ? "Inherited · Independent cell weights"
+              : "Inherited · Cyclic reel strips"}
       </p>
       {weighted ? (
         <form
@@ -1245,10 +1260,13 @@ function FeatureDistribution({
           onSubmit={(event) => {
             event.preventDefault();
             const form = new FormData(event.currentTarget);
-            edit("Edit Free Spins weights", (current) => ({
-              ...current,
-              featureWeights: rows.map(([id]) => [id, Number(form.get(id))]),
-            }));
+            edit("Edit Free Spins weights", (current) =>
+              withFeatureIndependentWeights(
+                current,
+                rows.map(([id]) => [id, Number(form.get(id))] as const),
+                modeId,
+              ),
+            );
           }}
         >
           <div className="studio-feature-weights">
@@ -1278,20 +1296,16 @@ function FeatureDistribution({
           )}
         </form>
       ) : (
-        <p>
-          Stops per reel {value.strips.map((strip) => strip.length).join(" · ")}
-        </p>
+        <p>Stops per reel {strips.map((strip) => strip.length).join(" · ")}</p>
       )}
-      {weights ? (
+      {reelsOverride ? (
         <button
           type="button"
           className="studio-preview-outline studio-preview-full"
           onClick={() =>
-            edit("Restore Free Spins inheritance", (current) => {
-              const next = { ...current };
-              delete next.featureWeights;
-              return next;
-            })
+            edit("Restore Free Spins inheritance", (current) =>
+              revertSection(current, modeId, "reels"),
+            )
           }
         >
           Restore inheritance
@@ -1301,10 +1315,13 @@ function FeatureDistribution({
           type="button"
           className="studio-preview-outline studio-preview-full"
           onClick={() =>
-            edit("Override Free Spins source", (current) => ({
-              ...current,
-              featureWeights: cellWeightRows(current),
-            }))
+            edit("Override Free Spins source", (current) =>
+              withFeatureIndependentWeights(
+                current,
+                cellWeightRows(current),
+                modeId,
+              ),
+            )
           }
         >
           Override with cell weights

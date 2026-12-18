@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { retainedOutcomesFloor } from "../generation/generate";
 import { buildAllocationLedger } from "../targets/lines-allocation";
 import { decodeLinesDraft, linesAuthoringJson } from "./lines-draft";
+import { featureIndependentWeights } from "./mode-overrides";
 import {
   orchardFreeSpins,
   orchardFreeSpinsTourSeedPrefix,
@@ -26,7 +27,9 @@ describe("orchardFreeSpins fixture", () => {
   it("round-trips through decodeLinesDraft and fits the 512/512 Preview floor", () => {
     const decoded = decodeLinesDraft(structuredClone(orchardFreeSpins));
     expect(decoded.freeSpins).toEqual(orchardFreeSpins.freeSpins);
-    expect(decoded.featureWeights).toEqual(orchardFreeSpins.featureWeights);
+    expect(featureIndependentWeights(decoded)).toEqual(
+      featureIndependentWeights(orchardFreeSpins),
+    );
 
     const ledger = buildAllocationLedger(orchardFreeSpins.targets);
     expect(ledger.unresolved.numerator).toBe(0n);

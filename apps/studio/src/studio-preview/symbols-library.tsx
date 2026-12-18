@@ -11,6 +11,8 @@ import { Paylines } from "./paylines";
 import { FeatureEditor } from "./feature-editor";
 import { LinesScenario } from "./lines-scenario";
 import { activeLines } from "./lines-draft";
+import { ModeInheritanceBar } from "./mode-inheritance-bar";
+import { effectiveModeId, resolveModeDraft } from "./mode-overrides";
 import type { EditorProps } from "./registry";
 import { emitTourEvent } from "../tour-v1/signals";
 import { SymbolGlyph } from "./symbol-glyph";
@@ -165,21 +167,31 @@ function GameOverview({
   openPlaytest,
 }: Pick<EditorProps<LinesDraft>, "draft" | "inspect" | "openPlaytest">) {
   const draftValue = useStudioSelector(draft.revision, ({ value }) => value);
+  const storedMode = useStudioValue(draft.mode);
+  const resolved = resolveModeDraft(
+    draftValue,
+    effectiveModeId(draftValue, storedMode),
+  );
   const centers = useStudioValue(reelViewing(draft).centers);
   const selection = useStudioValue(draft.selection);
   const pending = useStudioValue(draft.pending);
   const [shuffleSeed, setShuffleSeed] = useState(0);
   const selectedSymbolId =
     selection?.kind === "symbol" ? selection.id : undefined;
-  const rows = overviewGridSymbols(draftValue, centers, shuffleSeed);
-  const lineCount = activeLines(draftValue.lines).length;
+  const rows = overviewGridSymbols(resolved.draft, centers, shuffleSeed);
+  const lineCount = activeLines(resolved.draft.lines).length;
 
   return (
     <div className="studio-preview-card" data-tour="overview-card">
+      <ModeInheritanceBar
+        draft={draft}
+        resolved={resolved}
+        section="overview"
+      />
       <div className="studio-symbol-section-title">
         <h2>Game overview</h2>
         <small>
-          {draftValue.strips.length} × 3 · {lineCount}{" "}
+          {resolved.draft.strips.length} × 3 · {lineCount}{" "}
           {lineCount === 1 ? "line" : "lines"}
         </small>
       </div>
@@ -245,10 +257,13 @@ function GameOverview({
 
 export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
   const { draft, inspect } = props;
-  const { symbols, awards, strips, lines, source } = useStudioSelector(
-    draft.revision,
-    ({ value }) => value,
+  const draftValue = useStudioSelector(draft.revision, ({ value }) => value);
+  const storedMode = useStudioValue(draft.mode);
+  const resolved = resolveModeDraft(
+    draftValue,
+    effectiveModeId(draftValue, storedMode),
   );
+  const { symbols, awards, strips, lines, source } = resolved.draft;
   const viewing = gameView(draft);
   const view = useStudioValue(viewing);
   const pending = useStudioValue(draft.pending);
@@ -263,9 +278,13 @@ export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
     if (view === next || draft.pending.get()) return;
     const selection = draft.selection.get();
     const { value } = draft.revision.get();
-    const position = selectedStop(value, selection);
+    const active = resolveModeDraft(
+      value,
+      effectiveModeId(value, draft.mode.get()),
+    ).draft;
+    const position = selectedStop(active, selection);
     const symbolId = position
-      ? value.strips[position.reel]?.[position.stop]
+      ? active.strips[position.reel]?.[position.stop]
       : selection?.kind === "symbol"
         ? selection.id
         : paySelection(selection)?.symbolId;
@@ -382,12 +401,16 @@ export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
           <p className="studio-symbol-note">
             Weights set relative frequency. Clustering changes the order of
             stops.
+            {resolved.isChild
+              ? " Symbols are shared across all game modes."
+              : ""}
           </p>
         </div>
       )}
       <p className="studio-symbol-note">
         5×3 {source === "independent" ? "independent" : "cyclic"} Lines ·{" "}
         {strips.length} reels · {activeLines(lines).length} enabled paylines
+        {resolved.isChild ? ` · ${resolved.modeLabel}` : ""}
       </p>
     </div>
   );
@@ -395,19 +418,25 @@ export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
 
 export function LinesPreview({ draft, inspect }: EditorProps<LinesDraft>) {
   const { value } = useStudioValue(draft.revision);
+  const storedMode = useStudioValue(draft.mode);
+  const resolved = resolveModeDraft(value, effectiveModeId(value, storedMode));
+  const active = resolved.draft;
   const centers = useStudioValue(reelViewing(draft).centers);
-  if (value.source === "independent") {
-    const weights = cellWeightRows(value);
+  if (active.source === "independent") {
+    const weights = cellWeightRows(active);
     const total = weights.reduce((sum, [, weight]) => sum + weight, 0);
     return (
       <>
-        <p className="studio-symbol-note">Natural odds per independent cell</p>
+        <p className="studio-symbol-note">
+          Natural odds per independent cell
+          {resolved.isChild ? ` · ${resolved.modeLabel}` : ""}
+        </p>
         <ul>
           {weights
             .filter(([, weight]) => weight > 0)
             .map(([id, weight]) => (
               <li key={id}>
-                {value.symbols.find((symbol) => symbol.id === id)?.name} ·{" "}
+                {active.symbols.find((symbol) => symbol.id === id)?.name} ·{" "}
                 {((100 * weight) / total).toFixed(2)}%
               </li>
             ))}
@@ -417,13 +446,16 @@ export function LinesPreview({ draft, inspect }: EditorProps<LinesDraft>) {
   }
   return (
     <>
-      <p className="studio-symbol-note">Visible stops on each cyclic reel.</p>
+      <p className="studio-symbol-note">
+        Visible stops on each cyclic reel
+        {resolved.isChild ? ` · ${resolved.modeLabel}` : ""}.
+      </p>
       <div className="studio-symbol-window">
         {[0, 1, 2].flatMap((row) =>
-          value.strips.map((reel, column) => {
+          active.strips.map((reel, column) => {
             const id =
               reel[wrap((centers[column] ?? 1) + row - 1, reel.length)];
-            const symbol = value.symbols.find((item) => item.id === id);
+            const symbol = active.symbols.find((item) => item.id === id);
             if (!symbol) return null;
             return (
               <button

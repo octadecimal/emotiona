@@ -8,6 +8,13 @@ import { cellWeightRows, decodeReelSource } from "./reel-source";
 import type { ReelSource } from "./reel-source";
 import { reelViewing, selectedStop, stopSelection, wrap } from "./reel-viewing";
 import type { LinesDraft, ReelStop } from "./lines-draft";
+import { ModeInheritanceBar } from "./mode-inheritance-bar";
+import {
+  editModeSection,
+  effectiveModeId,
+  modeEditLabel,
+  resolveModeDraft,
+} from "./mode-overrides";
 import type { EditorProps } from "./registry";
 import { emitTourEvent } from "../tour-v1/signals";
 import { SymbolGlyph } from "./symbol-glyph";
@@ -20,6 +27,10 @@ const dragStep = 24;
 export function ReelsEditor(props: EditorProps<LinesDraft>) {
   const { draft, inspect } = props;
   const { value, id } = useStudioValue(draft.revision);
+  const storedMode = useStudioValue(draft.mode);
+  const resolved = resolveModeDraft(value, effectiveModeId(value, storedMode));
+  const active = resolved.draft;
+  const readOnly = resolved.isChild && resolved.inherited.reels;
   const selection = useStudioValue(draft.selection);
   const pending = useStudioValue(draft.pending);
   const view = reelViewing(draft);
@@ -27,7 +38,7 @@ export function ReelsEditor(props: EditorProps<LinesDraft>) {
   const linked = useStudioValue(view.linked);
   const centers = useStudioValue(view.centers);
   const armedTool = useStudioValue(view.tool);
-  const tool = armedTool?.revision === id ? armedTool : null;
+  const tool = !readOnly && armedTool?.revision === id ? armedTool : null;
   const [problem, setProblem] = useState<{
     tool: typeof tool;
     message: string;
@@ -35,35 +46,42 @@ export function ReelsEditor(props: EditorProps<LinesDraft>) {
   const drag = useRef<{ pointer: number; y: number; steps: number } | null>(
     null,
   );
-  const lengths = value.strips.map((strip) => strip.length);
+  const lengths = active.strips.map((strip) => strip.length);
   const length = lengths[reel] ?? 1;
   const center = wrap(centers[reel] ?? 1, length);
-  const symbols = new Map(value.symbols.map((symbol) => [symbol.id, symbol]));
-  const locked = new Set(value.lockedStops?.map(stopId));
+  const symbols = new Map(active.symbols.map((symbol) => [symbol.id, symbol]));
+  const locked = new Set(active.lockedStops?.map(stopId));
   const selected = selection?.kind === "reel-stop" ? selection.id : undefined;
-  const position = selectedStop(value, selection);
+  const position = selectedStop(active, selection);
   const matchingSymbol = position
-    ? value.strips[position.reel]?.[position.stop]
+    ? active.strips[position.reel]?.[position.stop]
     : selection?.kind === "symbol"
       ? selection.id
       : undefined;
-  const source: ReelSource = value.source ?? "cyclic";
-  const [sourceSetupRevision, setSourceSetupRevision] = useState<number>();
-  const settingUpIndependent = sourceSetupRevision === id;
+  const source: ReelSource = active.source ?? "cyclic";
+  const [sourceSetupRevision, setSourceSetupRevision] = useState<string>();
+  const sourceSetupKey = `${resolved.modeId}:${id}`;
+  const settingUpIndependent =
+    !readOnly && sourceSetupRevision === sourceSetupKey;
 
   function changeSource(rawSource: string) {
+    if (readOnly) return;
     const nextSource = decodeReelSource(rawSource);
     if (
       nextSource === "independent" &&
-      !cellWeightRows(value).some(([, weight]) => weight > 0)
+      !cellWeightRows(active).some(([, weight]) => weight > 0)
     ) {
-      setSourceSetupRevision(id);
+      setSourceSetupRevision(sourceSetupKey);
       return;
     }
-    draft.edit("Change draw source", (current) => ({
-      ...current,
-      source: nextSource,
-    }));
+    draft.edit(
+      modeEditLabel(value, resolved.modeId, "Change draw source"),
+      (current) =>
+        editModeSection(current, resolved.modeId, "reels", (modeDraft) => ({
+          ...modeDraft,
+          source: nextSource,
+        })),
+    );
     if (
       nextSource === "independent" &&
       draft.selection.get()?.kind === "reel-stop"
@@ -93,8 +111,12 @@ export function ReelsEditor(props: EditorProps<LinesDraft>) {
           move: "Move reel stop",
           copy: "Copy reel stop",
         };
-        draft.edit(labels[tool.action], (current) =>
-          editStops(current, tool.action, tool.from, stopPosition),
+        draft.edit(
+          modeEditLabel(value, resolved.modeId, labels[tool.action]),
+          (current) =>
+            editModeSection(current, resolved.modeId, "reels", (modeDraft) =>
+              editStops(modeDraft, tool.action, tool.from, stopPosition),
+            ),
         );
         view.tool.set(null);
       } catch (error) {
@@ -114,6 +136,7 @@ export function ReelsEditor(props: EditorProps<LinesDraft>) {
       <StageInspector title="Inspector">
         <ReelsStageInspector
           {...props}
+          resolved={resolved}
           reel={reel}
           position={position}
           settingUpIndependent={settingUpIndependent}
@@ -125,12 +148,23 @@ export function ReelsEditor(props: EditorProps<LinesDraft>) {
         aria-label="Reels"
         data-tour="reels-workspace"
       >
+        <ModeInheritanceBar
+          draft={draft}
+          resolved={resolved}
+          section="reels"
+          onTransition={() => {
+            setSourceSetupRevision(undefined);
+            view.tool.set(null);
+          }}
+        />
         {settingUpIndependent && (
           <div className="studio-reel-lengths">
             <ReelFrequencyControls
-              key={id}
+              key={`${resolved.modeId}:${id}`}
               draft={draft}
-              value={value}
+              value={active}
+              modeId={resolved.modeId}
+              readOnly={readOnly}
               pending={pending}
               reel={reel}
               onCloseSourceSetup={() => setSourceSetupRevision(undefined)}
@@ -140,9 +174,11 @@ export function ReelsEditor(props: EditorProps<LinesDraft>) {
         {source === "independent" ? (
           <div className="studio-reel-lengths">
             <ReelFrequencyControls
-              key={id}
+              key={`${resolved.modeId}:${id}`}
               draft={draft}
-              value={value}
+              value={active}
+              modeId={resolved.modeId}
+              readOnly={readOnly}
               pending={pending}
               reel={reel}
             />
@@ -181,7 +217,7 @@ export function ReelsEditor(props: EditorProps<LinesDraft>) {
               aria-label="Reel bank"
               data-tour="reels-bank"
             >
-              {value.strips.map((strip, column) => (
+              {active.strips.map((strip, column) => (
                 <div className="studio-reel-column" key={column}>
                   <button
                     type="button"

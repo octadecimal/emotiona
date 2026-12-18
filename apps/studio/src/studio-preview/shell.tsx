@@ -16,7 +16,7 @@ import type { CSSProperties, ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Brand } from "../brand";
 import { useGenerationSelection } from "../generation/selection";
-import { useStudioValue } from "./draft";
+import { useStudioSelector, useStudioValue } from "./draft";
 import type { StudioDraft, StudioSelection } from "./draft";
 import {
   BackIcon,
@@ -465,19 +465,36 @@ function SelectedRun() {
 
 function ModeSelector<Draft>({
   draft,
-  modes,
+  registry,
+  fallbackModes,
 }: {
   draft: StudioDraft<Draft>;
-  modes: readonly { id: string; label: string }[];
+  registry: StudioRegistry<Draft>;
+  fallbackModes?: readonly { id: string; label: string }[];
 }) {
-  const mode = useStudioValue(draft.mode);
+  const draftValue = useStudioSelector(draft.revision, ({ value }) => value);
+  const liveModes = useMemo(
+    () => registry.modes(draftValue),
+    [registry, draftValue],
+  );
+  const modes = liveModes.length > 0 ? liveModes : (fallbackModes ?? []);
+  const storedMode = useStudioValue(draft.mode);
+  const pending = useStudioValue(draft.pending);
   if (modes.length === 0) return null;
+  const effectiveMode = modes.some(({ id }) => id === storedMode)
+    ? storedMode
+    : (modes[0]?.id ?? storedMode);
   return (
     <label className="studio-preview-mode">
       <span className="studio-preview-sr-only">Game mode</span>
       <select
-        value={mode}
-        onChange={(event) => draft.setMode(event.currentTarget.value)}
+        value={effectiveMode}
+        disabled={pending || modes.length <= 1}
+        onChange={(event) => {
+          if (draft.pending.get()) return;
+          draft.finishEdit();
+          draft.setMode(event.currentTarget.value);
+        }}
       >
         {modes.map(({ id, label }) => (
           <option key={id} value={id}>
@@ -828,7 +845,7 @@ export function StudioShell<Draft>({
   draft: StudioDraft<Draft>;
   registry: StudioRegistry<Draft>;
   source: StudioSource;
-  modes: readonly { id: string; label: string }[];
+  modes?: readonly { id: string; label: string }[];
   stage: Stage | undefined;
   visible: boolean;
   onStage: (stage: Stage) => void;
@@ -1405,7 +1422,13 @@ export function StudioShell<Draft>({
                 stage !== "generate" &&
                 stage !== "optimize" && <SelectedRun />}
             </div>
-            {stage === "game" && <ModeSelector draft={draft} modes={modes} />}
+            {stage === "game" && (
+              <ModeSelector
+                draft={draft}
+                registry={registry}
+                {...(modes !== undefined && { fallbackModes: modes })}
+              />
+            )}
           </div>
         )}
         {!playtestOpen && conflictState.conflict && !draftMenuOpen && (

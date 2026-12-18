@@ -56,7 +56,7 @@ test("edits, undoes, and reopens the member's maximum return policy", async ({
   const response = await replay;
   expect(response.status()).toBe(200);
   expect(await response.json()).toMatchObject({
-    evaluatorVersion: 5,
+    evaluatorVersion: 8,
     snapshotId: expectedId,
     maximumReturn: { policy: { version: 1, kind: "pool-exclusion" } },
   });

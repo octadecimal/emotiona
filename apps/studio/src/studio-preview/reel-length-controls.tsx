@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import type { StudioDraft } from "./draft";
 import type { LinesDraft } from "./lines-draft";
+import { editModeSection, linesMode, modeEditLabel } from "./mode-overrides";
 import {
   maxReelLength,
   reelConstraints,
@@ -12,6 +13,8 @@ import {
 interface Props {
   draft: StudioDraft<LinesDraft>;
   value: LinesDraft;
+  modeId?: string;
+  readOnly?: boolean;
   reel: number;
   pending: boolean;
   revision: number;
@@ -20,6 +23,8 @@ interface Props {
 export function ReelLengthControls({
   draft,
   value,
+  modeId = linesMode.id,
+  readOnly = false,
   reel,
   pending,
   revision,
@@ -43,8 +48,10 @@ export function ReelLengthControls({
         </select>
       </label>
       <ReelForm
-        key={`length:${revision}:${all ? "all" : reel}`}
+        key={`length:${modeId}:${revision}:${all ? "all" : reel}`}
         draft={draft}
+        modeId={modeId}
+        readOnly={readOnly}
         pending={pending}
         label={all ? "Resize reel bank" : `Resize reel ${reel + 1}`}
         submit="Apply lengths"
@@ -94,8 +101,10 @@ export function ReelLengthControls({
         </p>
       </ReelForm>
       <ReelForm
-        key={`bounds:${revision}:${reel}`}
+        key={`bounds:${modeId}:${revision}:${reel}`}
         draft={draft}
+        modeId={modeId}
+        readOnly={readOnly}
         pending={pending}
         label={`Reel ${reel + 1} length constraints`}
         submit="Apply constraints"
@@ -151,6 +160,8 @@ export function ReelLengthControls({
 
 function ReelForm({
   draft,
+  modeId,
+  readOnly,
   pending,
   label,
   submit,
@@ -158,6 +169,8 @@ function ReelForm({
   children,
 }: {
   draft: StudioDraft<LinesDraft>;
+  modeId: string;
+  readOnly: boolean;
   pending: boolean;
   label: string;
   submit: string;
@@ -168,10 +181,16 @@ function ReelForm({
 
   function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (draft.pending.get()) return;
+    if (readOnly || draft.pending.get()) return;
     const fields = new FormData(event.currentTarget);
     try {
-      draft.edit(label, (current) => change(current, fields));
+      draft.edit(
+        modeEditLabel(draft.revision.get().value, modeId, label),
+        (current) =>
+          editModeSection(current, modeId, "reels", (modeDraft) =>
+            change(modeDraft, fields),
+          ),
+      );
       setProblem("");
     } catch (error) {
       if (!(error instanceof Error)) throw error;
@@ -181,7 +200,7 @@ function ReelForm({
 
   return (
     <form onSubmit={apply}>
-      <fieldset disabled={pending}>
+      <fieldset disabled={readOnly || pending}>
         <legend>{label}</legend>
         {children}
         <button
