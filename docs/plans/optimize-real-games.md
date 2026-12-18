@@ -1,6 +1,6 @@
 # Real-game optimization extensions
 
-**Status:** active
+**Status:** complete
 
 Extends [Studio Genetic Optimization & Evolution Cockpit](studio-genetic-optimization.md) (`lines-optimizer-v2`) to close the remaining real-game restrictions left blocked or untouched after `studio-genetic-optimization/4`: non-Hard-Stop `MaximumReturnPolicy` modes (`CappedContinuation`, `NaturalLimit`, `PoolExclusion`), non-line Win Rules & Ways/Clusters/Topology (`rule.awards`), Grid Effects refill/coin weights, Free Spins rule parameters, and contextual Paytable/Reels inspector Fit shortcuts. Approved by the owner on 2026-12-17 for sequential build and merge on green while preserving the approved Evolution Cockpit visual specification (`docs/plans/mockups/studio-genetic-optimization/3.html`).
 
@@ -73,22 +73,14 @@ Rules:
 
 ### Slice 3: Studio policy diagnostics, extended gene toggles, and Inspector Fit shortcuts
 
-- **Status:** in progress
+- **Status:** merged in #305
 - **Merge:** on green
 - **Depends on:** Slice 2
 
-Picked for a build by the user on Dec 17, 2026.
+Unblocked all four `MaximumReturnPolicy` modes (`HardStop`, `CappedContinuation`, `NaturalLimit`, `PoolExclusion`) in Studio's `lines-optimizer-v2` client (`fit-settings.ts`, `fit-candidate.ts`, `fit-service.ts`, `fit-session.ts`, `fit-ranking.ts`, `evolution-timeline.ts`, `optimize-tour.ts`) while keeping `fitBlockReason` (Lattice v1) Hard-Stop only. Added composable scope construction, strict policy/metrics decoding (`u128` bounds, policy-kind verification, zero-eligible checks, `NaturalLimit` uncapped totals and extreme-ppm telemetry), `eligibleRounds`-scoped `PoolExclusion` RTP/hit/CI scoring, and full canonical `mathHash` verification for `ruleAwards`, `gridRefillWeights`, opt-in `gridCollectWeights`, and opt-in `freeSpinsRules`. Extended the Evolution Cockpit (`fit-view.tsx`, `fit.css`) with conditional gene checkboxes, active `paytableSymbolId` filter indicator and clear action, disabled excluded reels, active Maximum Return policy pills, nonzero `Clipped`/`Excluded`/`Over limit`/`Unclassified` diagnostics, and before → after diffs while preserving zero desktop scroll (`<= 800px` at `1280×800`, `<= 900px` at `1440×900`) and `>= 44px` phone touch targets matching `3.html`. Enabled `"Fit this paytable row"`, `"Fit this reel"`, and `"Fit arrangement"` in `paytable-inspector.tsx` and `reel-inspector.tsx` across all supported real-game drafts, verified by unit tests and `apps/studio/e2e/studio-optimize-real-games.spec.ts`.
 
-Merge condition (user, 2026-12-17): "Slices are approved for merge on green; make sure mockups are followed."
+Rules:
 
-**Outcome** Wire the new `MaximumReturnPolicy` support and extended gene families into Studio's Optimize client and Evolution Cockpit—preserving `studio-genetic-optimization`'s approved zero-scroll layout (`docs/plans/mockups/studio-genetic-optimization/3.html`)—and unblock contextual Paytable and Reels inspector Fit buttons for all real-game drafts.
-
-**Changes for members** Designers can optimize any Studio 1.x game (regardless of Maximum Return policy, Ways/Clusters/Topology, Grid Effects, or Free Spins) directly from Optimize or from Paytable/Reels inspector shortcuts, toggle `Win rule awards`, `Grid refill weights`, and `Free Spins rules` in `Tuning`, inspect exact diffs and `Clipped` / `Excluded` / `Unclassified` diagnostics in `Candidate`, and apply verified results in one undoable revision.
-
-The slice covers:
-
-- **Unblocked Studio client & verification** in [fit-settings.ts](../../apps/studio/src/studio-preview/fit-settings.ts), [fit-candidate.ts](../../apps/studio/src/studio-preview/fit-candidate.ts), [fit-service.ts](../../apps/studio/src/studio-preview/fit-service.ts), and [fit-session.ts](../../apps/studio/src/studio-preview/fit-session.ts): remove the `maximumReturnPolicy` block in `fitBlockReason` for `lines-optimizer-v2`; build and validate `ruleAwards`, `gridRefillWeights`, and `freeSpinsRules` gene scopes; decode additive policy telemetry (`eligibleRounds`, `clipped`, `overLimit`, `excluded`, `unclassified`, `maxPayout`); and reconstruct + verify candidate `mathHash` before enabling Apply.
-- **Additive Evolution Cockpit UI** in [fit-view.tsx](../../apps/studio/src/studio-preview/fit-view.tsx) and [fit.css](../../apps/studio/src/studio-preview/fit.css): expose conditional gene checkboxes (`Win rule awards`, `Grid refill weights`, `Free Spins rules`) inside the existing `Tuning` rail when the draft supports them; display the active Maximum Return policy badge and nonzero `Clipped` / `Excluded` / `Unclassified` counts in `Candidate` and Holdout readouts; display before → after diffs for non-line awards, refill weights, and Free Spins rules; preserve zero desktop vertical scroll (`<= 800px` at `1280×800`, `<= 900px` at `1440×900`) and `>= 44px` phone touch targets matching `docs/plans/mockups/studio-genetic-optimization/3.html`.
-- **Contextual Inspector shortcuts** in [paytable-inspector.tsx](../../apps/studio/src/studio-preview/paytable-inspector.tsx) and [reel-inspector.tsx](../../apps/studio/src/studio-preview/reel-inspector.tsx): enable `"Fit this paytable row"`, `"Fit this reel"`, and `"Fit arrangement"` for all supported real-game drafts, pre-selecting the matching composable scope when opening Optimize.
-
-**Verify** Run `corepack pnpm check`, unit tests in `fit-session.test.ts`, `fit-view.test.tsx`, `paytable.test.tsx`, and `reels.test.tsx`, and Playwright E2E checks across `PoolExclusion`, Ways/Clusters, Grid Effects, Free Spins rules, inspector shortcuts, and zero-scroll desktop (`1280×800`, `1440×900`) + `390px` phone regressions against the approved Evolution Cockpit mockup.
+- Preserve zero desktop vertical scroll (`<= 800px` at `1280×800`, `<= 900px` at `1440×900`), `>= 44px` phone touch targets (including gene checkbox labels), and exact `3.html` spacing on Hard Stop drafts while rendering non-Hard-Stop policy badges and extended gene toggles strictly conditionally.
+- Verify `expectedPolicyKind`, `u128` bounds, zero-eligible invariants, `eligibleRounds + excluded + unclassified <= rounds`, and intra-rule award order before enabling Apply, and score `PoolExclusion` RTP/hit/CI strictly over `eligibleRounds`.
+- Keep line `awards` enabled only when a draft has a line rule, preserve Free Spins rule baselines above default upper caps (`16` / `8`), and clear or surface `paytableSymbolId` filters explicitly when opened from contextual inspector shortcuts.
