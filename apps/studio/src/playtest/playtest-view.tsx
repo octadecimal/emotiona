@@ -189,7 +189,7 @@ export function PlaytestView({
     freshPlaytestSeed(),
   );
   const [speed, setSpeed] = useState<PlaytestSpeed>(1);
-  const [audioEnabled, setAudioEnabled] = useState(false);
+  const [audioEnabled, setAudioEnabled] = useState(true);
   const [startBankrollMicros, setStartBankrollMicros] =
     useState<bigint>(100_000_000n);
   const [balanceMicros, setBalanceMicros] = useState<bigint>(100_000_000n);
@@ -523,6 +523,10 @@ export function PlaytestView({
     const source = activeSourceRef.current;
     if (source === "final" && !sourceResolution.finalAvailable) return;
 
+    if (audioEnabledRef.current) {
+      unlockPlaytestAudio();
+    }
+
     if (spinningRef.current) {
       skipRequestedRef.current = true;
       clearTimers();
@@ -818,6 +822,9 @@ export function PlaytestView({
       ) {
         return;
       }
+      if (audioEnabledRef.current) {
+        unlockPlaytestAudio();
+      }
       autoRemainingRef.current = count;
       setAutoRemaining(count);
       if (!spinningRef.current) {
@@ -841,8 +848,6 @@ export function PlaytestView({
       const next = !previous;
       if (next) {
         playAudioEnabledChime();
-      } else {
-        unlockPlaytestAudio();
       }
       return next;
     });
@@ -1017,9 +1022,9 @@ export function PlaytestView({
           </div>
           <button
             type="button"
-            className="pt-mini-icon-btn"
+            className="pt-mini-icon-btn pt-audio-btn"
             aria-pressed={audioEnabled}
-            title="Toggle subtle chimes (off by default)"
+            title="Toggle subtle chimes (on by default)"
             onClick={handleToggleAudio}
           >
             {audioEnabled ? "🔔 On" : "🔔 Off"}
