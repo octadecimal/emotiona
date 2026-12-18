@@ -1447,44 +1447,12 @@ mod tests {
             nat_entry.0 += nat.credited_award.0;
             nat_entry.1 += 1;
 
-            let fseeds = derive_seeds(
-                b"fast-forced-cond-reps",
-                [
-                    (i & 0xff) as u8,
-                    ((i >> 8) & 0xff) as u8,
-                    base.trigger_mask,
-                    42,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                ],
-                4,
-            );
+            let mut seed_key = [0_u8; 32];
+            seed_key[0] = (i & 0xff) as u8;
+            seed_key[1] = ((i >> 8) & 0xff) as u8;
+            seed_key[2] = base.trigger_mask;
+            seed_key[3] = 42;
+            let fseeds = derive_seeds(b"fast-forced-cond-reps", seed_key, 4);
             let forced_entry = forced_by_combo.entry(base.trigger_mask).or_insert((0, 0));
             for fseed in fseeds {
                 let outcome = fast_forced_features(&snap, fseed, cap, base.trigger_mask, &base)

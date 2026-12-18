@@ -1419,6 +1419,7 @@ impl<'a> GeneticSearch<'a> {
 
         // Decide once per search (on Gen 0 baseline) whether conditional-expectation
         // training is active so every candidate in the search is ranked with the same estimator.
+        // Reuse the Gen 0 baseline probe result directly in `eval_cache` when enabled.
         let use_cv = match state.training_cv_enabled {
             Some(flag) => flag,
             None => {
@@ -1430,8 +1431,22 @@ impl<'a> GeneticSearch<'a> {
                                 .composed()
                                 .is_some_and(|c| !c.features.is_empty()) =>
                     {
-                        measure_composed_training_cv(self.source, seeds, self.settings.cap)
-                            .is_some()
+                        if let Some((metrics, payouts)) =
+                            measure_composed_training_cv(self.source, seeds, self.settings.cap)
+                        {
+                            let rejection = self.check_constraints(&metrics, &payouts);
+                            state.eval_cache.insert(
+                                self.source.math_hash().to_owned(),
+                                CachedEval {
+                                    metrics: Some(metrics),
+                                    rejection,
+                                },
+                            );
+                            state.unique_evaluated += 1;
+                            true
+                        } else {
+                            false
+                        }
                     }
                     _ => false,
                 };
@@ -2846,7 +2861,7 @@ fn measure_composed_training_cv_inner(
     let n_base = target_rounds.saturating_mul(4).clamp(1_024, 16_384);
     let base_seeds = derive_seeds(b"emotiona-ga-ce-base-v3", seeds[0], n_base);
 
-    const MAX_STATES_PER_COMBO: usize = 256;
+    const MAX_STATES_PER_COMBO: usize = 2_048;
     struct ComboBucket {
         count: u64,
         states: Vec<composed::FastBaseSpin>,
@@ -2928,14 +2943,15 @@ fn measure_composed_training_cv_inner(
                 // unbiased natural training is faster and already low-variance.
                 return None;
             }
-            // Ensure forced evaluations m >= 2 * E[natural triggers] so the feature variance
-            // term P^2*sigma^2/m is strictly <= 0.5 * P*sigma^2/n even for common features.
+            // Ensure BOTH stored trigger states S and forced evaluations m are >= 2 * E[natural triggers]
+            // across 0..1,024 expected triggers so both between-state (P^2*sigma_b^2/S) and
+            // within-state (P^2*sigma_w^2/m) terms stay <= 0.5x natural variance.
             let target_evals = base_per_combo
                 .max(expected_natural.saturating_mul(2))
-                .min(2_048);
-            let state_count = bucket.states.len();
-            let reps_per_state = target_evals.div_ceil(state_count).max(1);
-            let total_evals = (state_count * reps_per_state) as u32;
+                .min(MAX_STATES_PER_COMBO);
+            let used_states = bucket.states.len().min(target_evals.max(1));
+            let reps_per_state = target_evals.div_ceil(used_states).max(1);
+            let total_evals = (used_states * reps_per_state) as u32;
             let mut domain = Vec::with_capacity(24);
             domain.extend_from_slice(b"emotiona-ga-ce-feat-v3");
             domain.push(combo);
@@ -2946,7 +2962,7 @@ fn measure_composed_training_cv_inner(
             let mut combo_over_limit = 0_u64;
             let mut combo_excluded = 0_u64;
             for (j, &fseed) in feat_seeds.iter().enumerate() {
-                let state = &bucket.states[j % state_count];
+                let state = &bucket.states[j % used_states];
                 let outcome =
                     composed::fast_forced_features(snapshot, fseed, cap, combo, state).ok()?;
                 if reject_cap_or_common
@@ -3004,22 +3020,31 @@ fn measure_composed_training_cv_inner(
         0
     };
     let scored_rounds = target_rounds.saturating_sub(excluded);
-    let total_units = (total_units_ratio * &rounds_big)
-        .round()
-        .to_integer()
-        .to_u128()?;
-    let mut hits = (hit_ratio * &rounds_big)
-        .round()
-        .to_integer()
-        .to_u32()
-        .unwrap_or(scored_rounds)
-        .min(scored_rounds);
+    let mut total_units = if scored_rounds == 0 {
+        0
+    } else {
+        (total_units_ratio * &rounds_big)
+            .round()
+            .to_integer()
+            .to_u128()?
+    };
+    if !is_natural_limit {
+        total_units = total_units.min(cap_u128.saturating_mul(u128::from(scored_rounds)));
+    }
+    let mut hits = if scored_rounds == 0 || total_units == 0 {
+        0
+    } else {
+        (hit_ratio * &rounds_big)
+            .round()
+            .to_integer()
+            .to_u32()
+            .unwrap_or(scored_rounds)
+            .clamp(1, scored_rounds)
+    };
     if total_units == 0 {
         hits = 0;
-    } else if hits == 0 && scored_rounds > 0 {
-        hits = 1;
     }
-    let clipped = if is_capped_continuation {
+    let clipped = if is_capped_continuation && scored_rounds > 0 {
         (clipped_ratio * &rounds_big)
             .round()
             .to_integer()
@@ -3030,16 +3055,28 @@ fn measure_composed_training_cv_inner(
         0
     };
     let over_limit = if is_natural_limit {
-        (over_limit_ratio * &rounds_big)
-            .round()
-            .to_integer()
-            .to_u32()
-            .unwrap_or(scored_rounds)
-            .min(scored_rounds)
+        if scored_rounds == 0 {
+            0
+        } else {
+            (over_limit_ratio * &rounds_big)
+                .round()
+                .to_integer()
+                .to_u32()
+                .unwrap_or(scored_rounds)
+                .min(scored_rounds)
+        }
+    } else if is_capped_continuation {
+        clipped
+    } else if is_pool_exclusion {
+        excluded
     } else {
         0
     };
-    let distinct_payouts = payouts.len().clamp(1, target_rounds as usize);
+    let distinct_payouts = if scored_rounds == 0 {
+        0
+    } else {
+        payouts.len().clamp(1, scored_rounds as usize)
+    };
     let metrics = Metrics {
         rounds: target_rounds,
         hits,

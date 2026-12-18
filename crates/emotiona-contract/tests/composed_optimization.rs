@@ -2227,7 +2227,7 @@ fn v8_conditional_expectation_estimator_tracks_natural_reduces_variance_and_fall
 
 #[test]
 fn v8_conditional_expectation_scales_with_training_rounds_and_beats_natural_on_common_features() {
-    // Common feature (~1/10 trigger rate) at 4,096 training rounds:
+    // Common feature (~23% trigger rate: P(S >= 3 of 15, p = 2/18) ~= 0.228) at 4,096 training rounds:
     // verifies that (1) estimator variance <= natural variance even on common features,
     // and (2) bumping training_rounds (512 -> 4,096) measurably cuts estimator variance
     // so adaptive fine-tuning genuinely sharpens selection.
@@ -2330,4 +2330,167 @@ fn v8_conditional_expectation_scales_with_training_rounds_and_beats_natural_on_c
         large_var < small_var * 0.5,
         "bumping training_rounds 512 -> 4096 must sharply cut CV variance: small={small_var:.0}, large={large_var:.0}"
     );
+}
+
+#[test]
+fn v8_cv_search_preserves_studio_wire_invariants_under_pool_exclusion_and_capped_continuation() {
+    // Baseline starts safely below cap (enabling CV on Gen 0), while award bounds allow
+    // evolved candidates to exceed cap and trigger PoolExclusion / CappedContinuation /
+    // NaturalLimit accounting under `reject_cap_or_common = false` with small `training_rounds = 32`.
+    let make_doc = |policy_kind: &str| {
+        json!({
+            "version": 1,
+            "evaluatorVersion": 8,
+            "streamVersion": 1,
+            "id": format!("cv-wire-invariants-{policy_kind}"),
+            "modeId": "base",
+            "dimensions": { "reels": 5, "rows": 3 },
+            "maximumReturnPolicy": { "version": 1, "kind": policy_kind },
+            "winRules": classic_line_win_rules(),
+            "modes": [
+                {
+                    "id": "base",
+                    "symbols": ["A", "B", "S"],
+                    "independentWeights": [["A", 5], ["B", 5], ["S", 2]],
+                    "lines": [
+                        { "id": "top", "rows": [0, 0, 0, 0, 0] },
+                        { "id": "mid", "rows": [1, 1, 1, 1, 1] },
+                        { "id": "bot", "rows": [2, 2, 2, 2, 2] }
+                    ],
+                    "awards": [
+                        { "symbolId": "A", "count": 3, "amount": ["1"], "quantize": "exact" },
+                        { "symbolId": "B", "count": 3, "amount": ["0.5"], "quantize": "exact" }
+                    ]
+                },
+                {
+                    "id": "hold-spin",
+                    "parent": "base",
+                    "independentWeights": [["A", 6], ["B", 6], ["S", 2]],
+                    "gridEffects": {
+                        "repeat": "none",
+                        "limit": 0,
+                        "actions": [{
+                            "id": "lock-coins",
+                            "kind": "lock",
+                            "select": { "kind": "symbol", "id": "S" },
+                            "values": [["1000000", 3], ["2000000", 1]],
+                            "scope": "feature"
+                        }]
+                    }
+                }
+            ],
+            "features": [{
+                "modeId": "hold-spin",
+                "priority": 10,
+                "trigger": {
+                    "symbolId": "S",
+                    "from": ["base"],
+                    "entryThreshold": 4,
+                    "timing": "initial"
+                },
+                "behavior": {
+                    "kind": "reset",
+                    "initialSpins": 2,
+                    "carryTriggerHolds": true,
+                    "fullGridBonus": "10000000",
+                    "multiplier": {
+                        "initial": 1,
+                        "increment": 0,
+                        "stepOn": "spin",
+                        "resetPerSpin": false,
+                        "multiplyCoins": false
+                    }
+                }
+            }]
+        })
+    };
+
+    for policy_kind in ["pool-exclusion", "capped-continuation", "natural-limit"] {
+        let snap = resolve_lines(&make_doc(policy_kind).to_string()).unwrap();
+        let cap = Amount(15_000_000);
+        let mut cfg = small_ga_config();
+        cfg.training_rounds = 32;
+        cfg.generations = 3;
+        cfg.population_size = 10;
+        let mut settings = empty_settings(77, cfg);
+        settings.cap = cap;
+        // Allow evolving A 3x up to 16x (for natural-limit) or 15x (capped policies),
+        // plus high coin multipliers so evolved candidates collide with cap / exclusion.
+        settings.awards = vec![AwardBounds {
+            symbol_id: "A".into(),
+            count: 3,
+            min: Amount(1_000_000),
+            max: Amount(15_000_000),
+            increment: Amount(1_000_000),
+        }];
+        let mut mode_genes = BTreeMap::new();
+        mode_genes.insert(
+            "hold-spin".to_owned(),
+            ModeGeneSettings {
+                hold_spin_rules: Some(HoldSpinRuleBounds {
+                    initial_spins: Some(U32Bounds { min: 2, max: 5 }),
+                    full_grid_bonus: None,
+                    initial_multiplier: Some(U32Bounds { min: 1, max: 12 }),
+                    multiplier_increment: Some(U32Bounds { min: 0, max: 4 }),
+                }),
+                ..ModeGeneSettings::default()
+            },
+        );
+        settings.mode_genes = mode_genes;
+
+        let search = GeneticSearch::new(&snap, &settings).unwrap();
+        let checkpoint = search.run_all();
+        let report = search.report(&checkpoint, None, false);
+        assert!(
+            !report.ranked.is_empty(),
+            "{policy_kind}: expected ranked candidates"
+        );
+        let allow_uncapped = policy_kind == "natural-limit";
+        for cand in &report.ranked {
+            for m in [&cand.training_metrics]
+                .into_iter()
+                .chain(cand.holdout_metrics.iter())
+            {
+                let eligible = m.eligible_rounds.unwrap_or(m.rounds);
+                assert!(
+                    eligible + m.excluded + m.unclassified <= m.rounds,
+                    "{policy_kind}: eligible+excluded+unclassified exceeded rounds"
+                );
+                assert!(
+                    m.hits <= eligible,
+                    "{policy_kind}: hits ({}) > eligible ({eligible})",
+                    m.hits
+                );
+                if eligible == 0 {
+                    assert_eq!(
+                        m.total_units, 0,
+                        "{policy_kind}: zero eligible must have 0 units"
+                    );
+                    assert_eq!(m.hits, 0, "{policy_kind}: zero eligible must have 0 hits");
+                    assert_eq!(
+                        m.distinct_payouts, 0,
+                        "{policy_kind}: zero eligible must have 0 distinct_payouts"
+                    );
+                } else {
+                    assert!(
+                        m.distinct_payouts >= 1 && m.distinct_payouts <= eligible as usize,
+                        "{policy_kind}: distinct_payouts ({}) must be in 1..={eligible}",
+                        m.distinct_payouts
+                    );
+                }
+                if !allow_uncapped {
+                    assert!(
+                        m.total_units <= u128::from(cap.0) * u128::from(eligible),
+                        "{policy_kind}: total_units ({}) exceeded cap * eligible",
+                        m.total_units
+                    );
+                }
+                if policy_kind == "pool-exclusion" {
+                    assert_eq!(m.over_limit, m.excluded);
+                } else if policy_kind == "capped-continuation" {
+                    assert_eq!(m.over_limit, m.clipped);
+                }
+            }
+        }
+    }
 }

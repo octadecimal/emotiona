@@ -340,9 +340,12 @@ test("co-evolves Hold & Spin and overridden Free Spins per-mode genes, shows per
   });
   await expect(changes).toBeVisible();
   await expect(
-    changes.getByText(/Free Spins|Hold & Spin|H&S|FS/u).first(),
+    changes
+      .locator(".opt-diff-row")
+      .filter({ hasText: /Free Spins|Hold & Spin|H&S|FS/u })
+      .filter({ hasText: /→/u })
+      .first(),
   ).toBeVisible();
-  await expect(changes.getByText(/→/u).first()).toBeVisible();
   await expect(page.locator('[data-tour="optimize-apply"]')).toBeEnabled({
     timeout: 20_000,
   });
