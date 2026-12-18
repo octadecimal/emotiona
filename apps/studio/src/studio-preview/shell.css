@@ -1505,6 +1505,11 @@
   flex-direction: column;
 }
 
+.studio-preview[data-workspace="playtest"] .studio-preview-chrome-slot {
+  position: static;
+  height: auto !important;
+}
+
 .studio-preview[data-workspace="playtest"] .studio-preview-chrome {
   background: #0e141e;
 }
@@ -1621,6 +1626,7 @@
   display: flex;
   flex-direction: column;
   flex: 1 1 auto;
+  gap: 0;
   min-width: 0;
 }
 

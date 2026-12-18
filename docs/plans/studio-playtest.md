@@ -65,31 +65,17 @@ Rules:
 
 ### Slice 2: Playtest workspace shell, Live Math Cabinet, and feature choreography
 
-- **Status:** in progress
+- **Status:** merged in #296
 - **Merge:** on green
 - **Depends on:** Slice 1, generation-demo-dashboard/4
 
-Picked for a build by the user on Dec 17, 2026.
+Added the header-level Interactive Playtest workspace (`StudioShell` `▶ Playtest` trigger and `openPlaytest` shortcuts from `Game`, `Generate`, `Analyze → Sessions`, and `Export`) with `<Activity mode="hidden">` stage preservation, context-smart `Natural | Final Pool` (+ conditional `Frozen Run · Natural`) source switching with coverage and divergence guardrails, and the illuminated 5×3 Live Math Cabinet with deterministic `seeded-v1` Free Spins/Grid Effects choreography, Auto-Spin lookahead batching, stop conditions, opt-in Web Audio chimes, and reduced-motion settlement. Verified with Vitest unit tests (`cabinet.test.tsx`, `shell.test.tsx`), Playwright Studio flow specs (`studio-shell.spec.ts`), and desktop (`1280×800`, zero-scroll), compact (`728px`), and phone (`390px`, `>= 44px` touch targets) mockup parity checks.
 
-Mockup: [mockups/studio-playtest/2.html](mockups/studio-playtest/2.html)
+Rules:
 
-**Outcome** Designers can open **Interactive Playtest** from the Studio header bar or contextual stage shortcuts (`Game`, `Generate`, `Analyze → Sessions`, `Export`), switch cleanly between `Natural` and `Final Pool` (plus `Frozen Run · Natural` when a draft diverges), and interactively spin or auto-spin an illuminated 5×3 reel cabinet with full Free Spins and Grid Effects choreography.
-
-**Changes for members** A new **Playtest** action in the Studio header (and shortcuts in `Game`, `Generate`, `Analyze → Sessions`, and `Export`) opens an interactive spin cabinet where you can test your game's Natural rules or complete Final Pool with manual Spin, Auto-Spin, Free Spins/Grid Effects playback, speed controls, and opt-in chimes.
-
-The slice covers:
-
-- Implement Decisions 1, 2, 3, and 4's shell, command strip, and cabinet surfaces matching [mockups/studio-playtest/2.html](mockups/studio-playtest/2.html) (copying its CSS layout, spacing, tokens, typography, and interaction states at desktop `1280×800`, `728px`, and `390px` phone widths).
-- Extend [StudioShell](../../apps/studio/src/studio-preview/shell.tsx) and [registry.ts](../../apps/studio/src/studio-preview/registry.ts) with the header `▶ Playtest` trigger (preserving the 6-stage nav and 6-tab phone bottom toolbar) and `openPlaytest(options)` in `EditorProps`, mounting Playtest alongside hidden `<Activity>` stages so returning via `← Back to <Stage>` preserves editor state.
-- Build the Playtest Command Strip (live status beacon, context-smart `Natural | Final Pool` switch + conditional `Frozen Run · Natural` pill when `mathHash` diverges, run chip, deterministic session seed chip + `New seed`, `1× / 2× / Turbo` speed pills, opt-in Web Audio chime toggle off by default, and divergence/incomplete-pool notice banners with `Generate` shortcut).
-- Build the Live Math Cabinet (`apps/studio/src/playtest/cabinet.tsx`): 5×3 illuminated reel grid using [SymbolGlyph](../../apps/studio/src/studio-preview/symbol-glyph.tsx), staggered column drop settle, animated glowing SVG payline overlays, 2-scatter near-miss anticipation halo, automatic **Free Spins** (sub-spin counter, multiplier badge, retrigger callout, hard-cap notice) and **Grid Effects** (mystery, cascade, respin, `HELD` / `DROP` badges) choreography with **Skip feature**, Outcome & Rule Breakdown chips, primary **Spin · 1×** (Spacebar; click mid-spin snaps to settled frame), and **Auto-Spin** (`10 / 25 / 50`, `Stop`, lookahead batching with `AbortController`, and stop conditions for Feature entry, big-win threshold, and 0× balance).
-- Respect `prefers-reduced-motion: reduce` (instant settle, no drop/pulse/trace animations) and reserve the right-rail slot cleanly for Slice 3's telemetry/inspector deck.
-- Capture side-by-side implementation vs. [mockups/studio-playtest/2.html](mockups/studio-playtest/2.html) screenshots at desktop (`1280×800`) and phone (`390px`) widths in the PR description (explicitly noting the right-rail telemetry placeholder until Slice 3 lands).
-
-**Verify**
-
-- Component & hook tests (`apps/studio/src/playtest/cabinet.test.tsx`, `shell.test.tsx`) covering stage-preserved round-trip, default source selection by launch stage, divergence third-pill appearance, incomplete-pool Final disablement, Auto-Spin stop-on-feature & abort on source/seed change, Free Spins & Grid Effects step playback, and reduced-motion immediate settlement.
-- `corepack pnpm check` and targeted Playwright Studio flow checks pass.
+- Scope Playtest shell compaction and chrome overrides via `data-workspace="playtest"` (never `:has(...)`) and keep visited stages mounted inside `<Activity mode="hidden">` so returning via `← Back to <Stage>` preserves editor state and scroll position while preserving the 6-stage desktop nav and 6-tab phone bottom toolbar.
+- Enforce context-smart source defaults (`Natural` from `Game`/`Targets`/`Optimize`, `Final Pool` from `Generate`/`Analyze`/`Export` only when `missingKeys === 0 && missingProbability === 0`), show `Frozen Run · Natural` only when live draft `mathHash` diverges from the selected run, never renormalize provisional pools, and reset session state with `AbortController` cancellation on any source, run, draft math, or seed change.
+- Drive all cabinet frames, paylines, near-miss halos, Free Spins sub-spins, and Grid Effects transformations strictly from deterministic `seeded-v1` events returned by `apps/studio/src/playtest/client.ts`, keeping Auto-Spin batched to `<= 10` spins per request and exposing `PlaytestSessionSnapshot` + `renderRightRail` from `PlaytestView` for Slice 3's telemetry and Spin Inspector rail.
 
 ### Slice 3: Virtual bankroll, Session Feel telemetry, live mix convergence, Spin Inspector, and phone E2E
 

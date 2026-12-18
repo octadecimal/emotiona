@@ -942,8 +942,9 @@ export function PlaytestView({
   );
 
   return (
-    <section
+    <div
       className="studio-playtest"
+      role="region"
       aria-label="Emotiona Studio Interactive Playtest"
     >
       <div
@@ -1116,6 +1117,6 @@ export function PlaytestView({
           weights
         </span>
       </footer>
-    </section>
+    </div>
   );
 }
