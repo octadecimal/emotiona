@@ -897,6 +897,10 @@ pub struct GeneticCheckpoint {
 }
 
 impl GeneticCheckpoint {
+    pub fn is_training_cv_enabled(&self) -> bool {
+        self.training_cv_enabled == Some(true)
+    }
+
     pub fn is_compatible(&self, cursor: u32, baseline_hash: &str) -> bool {
         self.version == CHECKPOINT_VERSION
             && self.completed_steps == cursor
@@ -3136,4 +3140,269 @@ fn compute_holdout_confidence(metrics: &Metrics, m2: f64) -> Option<HoldoutConfi
         hit_low_ppm,
         hit_high_ppm,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::resolution::resolve_lines;
+
+    fn assert_studio_wire_invariants(m: &Metrics, cap: Amount, policy_kind: &str) {
+        let allow_uncapped = policy_kind == "natural-limit";
+        let eligible = m.eligible_rounds.unwrap_or(m.rounds);
+        assert!(
+            eligible + m.excluded + m.unclassified <= m.rounds,
+            "{policy_kind}: eligible ({eligible}) + excluded ({}) + unclassified ({}) > rounds ({})",
+            m.excluded,
+            m.unclassified,
+            m.rounds
+        );
+        assert!(
+            m.hits <= eligible,
+            "{policy_kind}: hits ({}) > eligible ({eligible})",
+            m.hits
+        );
+        if eligible == 0 {
+            assert_eq!(
+                m.total_units, 0,
+                "{policy_kind}: zero eligible must have 0 units"
+            );
+            assert_eq!(m.hits, 0, "{policy_kind}: zero eligible must have 0 hits");
+            assert_eq!(
+                m.distinct_payouts, 0,
+                "{policy_kind}: zero eligible must have 0 distinct_payouts"
+            );
+        } else {
+            assert!(
+                m.distinct_payouts >= 1 && m.distinct_payouts <= eligible as usize,
+                "{policy_kind}: distinct_payouts ({}) must be in 1..={eligible}",
+                m.distinct_payouts
+            );
+        }
+        if !allow_uncapped {
+            assert!(
+                m.total_units <= u128::from(cap.0) * u128::from(eligible),
+                "{policy_kind}: total_units ({}) exceeded cap * eligible",
+                m.total_units
+            );
+        }
+        if policy_kind == "pool-exclusion" {
+            assert_eq!(m.over_limit, m.excluded);
+        } else if policy_kind == "capped-continuation" {
+            assert_eq!(m.over_limit, m.clipped);
+        }
+    }
+
+    #[test]
+    fn cv_relaxed_path_enforces_studio_wire_invariants_on_clipped_excluded_and_zero_eligible() {
+        let classic_win_rules = json!({
+            "between": "sum",
+            "stack": "highest",
+            "rules": [{
+                "id": "lines",
+                "kind": "line",
+                "direction": "left-to-right",
+                "minimum": 3,
+                "priority": 10,
+                "exclusive": false,
+                "overlap": true,
+                "within": "highest-per-path",
+                "symbols": [],
+                "awards": []
+            }],
+            "wilds": [],
+            "multipliers": []
+        });
+        let make_doc = |policy_kind: &str, a3: &str, coin_hi: &str| {
+            json!({
+                "version": 1,
+                "evaluatorVersion": 8,
+                "streamVersion": 1,
+                "id": format!("cv-relaxed-unit-{policy_kind}"),
+                "modeId": "base",
+                "dimensions": { "reels": 5, "rows": 3 },
+                "maximumReturnPolicy": { "version": 1, "kind": policy_kind },
+                "winRules": classic_win_rules,
+                "modes": [
+                    {
+                        "id": "base",
+                        "symbols": ["A", "B", "S"],
+                        "independentWeights": [["A", 6], ["B", 4], ["S", 2]],
+                        "lines": [
+                            { "id": "top", "rows": [0, 0, 0, 0, 0] },
+                            { "id": "mid", "rows": [1, 1, 1, 1, 1] },
+                            { "id": "bot", "rows": [2, 2, 2, 2, 2] }
+                        ],
+                        "awards": [
+                            { "symbolId": "A", "count": 3, "amount": [a3], "quantize": "exact" },
+                            { "symbolId": "A", "count": 4, "amount": ["8"], "quantize": "exact" },
+                            { "symbolId": "A", "count": 5, "amount": ["12"], "quantize": "exact" },
+                            { "symbolId": "B", "count": 3, "amount": ["1"], "quantize": "exact" }
+                        ]
+                    },
+                    {
+                        "id": "hold-spin",
+                        "parent": "base",
+                        "independentWeights": [["A", 5], ["B", 5], ["S", 3]],
+                        "gridEffects": {
+                            "repeat": "none",
+                            "limit": 0,
+                            "actions": [{
+                                "id": "lock-coins",
+                                "kind": "lock",
+                                "select": { "kind": "symbol", "id": "S" },
+                                "values": [
+                                    ["1000000", 2],
+                                    ["1250000", 2],
+                                    ["1750000", 2],
+                                    ["2500000", 2],
+                                    [coin_hi, 2]
+                                ],
+                                "scope": "feature"
+                            }]
+                        }
+                    }
+                ],
+                "features": [{
+                    "modeId": "hold-spin",
+                    "priority": 10,
+                    "trigger": {
+                        "symbolId": "S",
+                        "from": ["base"],
+                        "entryThreshold": 3,
+                        "timing": "initial"
+                    },
+                    "behavior": {
+                        "kind": "reset",
+                        "initialSpins": 3,
+                        "carryTriggerHolds": true,
+                        "fullGridBonus": "25000000",
+                        "multiplier": {
+                            "initial": 1,
+                            "increment": 0,
+                            "stepOn": "spin",
+                            "resetPerSpin": false,
+                            "multiplyCoins": false
+                        }
+                    }
+                }]
+            })
+        };
+
+        let seeds_pe = derive_seeds(b"cv-relaxed-unit-pe", [33; 32], 12);
+        let seeds = derive_seeds(b"cv-relaxed-unit", [33; 32], 32);
+
+        // 1. Pool exclusion with partial exclusion AND more raw distinct payouts than scored_rounds
+        //    (specifically exercising the distinct_payouts <= eligible_rounds clamp).
+        let pe_snap =
+            resolve_lines(&make_doc("pool-exclusion", "3", "4000000").to_string()).unwrap();
+        let pe_cap = Amount(5_000_000);
+        let (pe_m, pe_payouts) =
+            measure_composed_training_cv_inner(&pe_snap, &seeds_pe, pe_cap, false).unwrap();
+        assert!(
+            pe_m.excluded > 0,
+            "must exercise excluded > 0 under pool-exclusion"
+        );
+        assert!(
+            pe_m.eligible_rounds.unwrap_or(0) > 0,
+            "expected partial exclusion with positive eligible_rounds"
+        );
+        assert!(
+            pe_payouts.len() > pe_m.eligible_rounds.unwrap() as usize,
+            "raw payouts ({}) must exceed eligible_rounds ({}) so the distinct_payouts clamp is provably exercised",
+            pe_payouts.len(),
+            pe_m.eligible_rounds.unwrap()
+        );
+        assert_studio_wire_invariants(&pe_m, pe_cap, "pool-exclusion");
+
+        // 2. Pool exclusion with extreme cap where EVERY non-zero payout exceeds cap and
+        //    even 0-payout rounds can be overwhelmed: verify scored_rounds == 0 forces
+        //    total_units == 0, hits == 0, distinct_payouts == 0.
+        let pe_zero_doc = json!({
+            "version": 1,
+            "evaluatorVersion": 8,
+            "streamVersion": 1,
+            "id": "cv-relaxed-pe-zero",
+            "modeId": "base",
+            "dimensions": { "reels": 5, "rows": 3 },
+            "maximumReturnPolicy": { "version": 1, "kind": "pool-exclusion" },
+            "winRules": classic_win_rules,
+            "modes": [
+                {
+                    "id": "base",
+                    "symbols": ["A", "S"],
+                    "independentWeights": [["A", 10], ["S", 1]],
+                    "lines": [
+                        { "id": "top", "rows": [0, 0, 0, 0, 0] },
+                        { "id": "mid", "rows": [1, 1, 1, 1, 1] },
+                        { "id": "bot", "rows": [2, 2, 2, 2, 2] }
+                    ],
+                    "awards": [
+                        { "symbolId": "A", "count": 3, "amount": ["5"], "quantize": "exact" }
+                    ]
+                },
+                {
+                    "id": "free-spins",
+                    "parent": "base"
+                }
+            ],
+            "features": [{
+                "modeId": "free-spins",
+                "priority": 10,
+                "trigger": {
+                    "symbolId": "S",
+                    "from": ["base"],
+                    "entryThreshold": 3,
+                    "timing": "initial"
+                },
+                "behavior": {
+                    "kind": "additive",
+                    "initialSpins": 2,
+                    "retriggerThreshold": 5,
+                    "retriggerSpins": 1,
+                    "multiplier": {
+                        "initial": 1,
+                        "increment": 0,
+                        "stepOn": "spin",
+                        "resetPerSpin": false,
+                        "multiplyCoins": false
+                    }
+                }
+            }]
+        });
+        let pe_zero_snap = resolve_lines(&pe_zero_doc.to_string()).unwrap();
+        let tiny_cap = Amount(1_000_000);
+        let (pe_zero_m, _) =
+            measure_composed_training_cv_inner(&pe_zero_snap, &seeds, tiny_cap, false).unwrap();
+        assert_eq!(
+            pe_zero_m.eligible_rounds,
+            Some(0),
+            "must exercise scored_rounds == 0 under pool-exclusion"
+        );
+        assert_studio_wire_invariants(&pe_zero_m, tiny_cap, "pool-exclusion");
+
+        // 3. Capped continuation with clipped > 0.
+        let cc_snap =
+            resolve_lines(&make_doc("capped-continuation", "3", "4000000").to_string()).unwrap();
+        let (cc_m, _) =
+            measure_composed_training_cv_inner(&cc_snap, &seeds, pe_cap, false).unwrap();
+        assert!(
+            cc_m.clipped > 0,
+            "must exercise clipped > 0 under capped-continuation"
+        );
+        assert_studio_wire_invariants(&cc_m, pe_cap, "capped-continuation");
+
+        // 4. Natural limit with over_limit > 0.
+        let nl_snap =
+            resolve_lines(&make_doc("natural-limit", "3", "4000000").to_string()).unwrap();
+        let (nl_m, _) =
+            measure_composed_training_cv_inner(&nl_snap, &seeds, pe_cap, false).unwrap();
+        assert!(
+            nl_m.over_limit > 0,
+            "must exercise over_limit > 0 under natural-limit"
+        );
+        assert_studio_wire_invariants(&nl_m, pe_cap, "natural-limit");
+    }
 }

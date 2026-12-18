@@ -2365,7 +2365,7 @@ fn v8_cv_search_preserves_studio_wire_invariants_under_pool_exclusion_and_capped
                 {
                     "id": "hold-spin",
                     "parent": "base",
-                    "independentWeights": [["A", 6], ["B", 6], ["S", 2]],
+                    "independentWeights": [["A", 8], ["B", 8], ["S", 1]],
                     "gridEffects": {
                         "repeat": "none",
                         "limit": 0,
@@ -2392,7 +2392,7 @@ fn v8_cv_search_preserves_studio_wire_invariants_under_pool_exclusion_and_capped
                     "kind": "reset",
                     "initialSpins": 2,
                     "carryTriggerHolds": true,
-                    "fullGridBonus": "10000000",
+                    "fullGridBonus": "5000000",
                     "multiplier": {
                         "initial": 1,
                         "increment": 0,
@@ -2407,20 +2407,20 @@ fn v8_cv_search_preserves_studio_wire_invariants_under_pool_exclusion_and_capped
 
     for policy_kind in ["pool-exclusion", "capped-continuation", "natural-limit"] {
         let snap = resolve_lines(&make_doc(policy_kind).to_string()).unwrap();
-        let cap = Amount(15_000_000);
+        let cap = Amount(40_000_000);
         let mut cfg = small_ga_config();
         cfg.training_rounds = 32;
         cfg.generations = 3;
         cfg.population_size = 10;
         let mut settings = empty_settings(77, cfg);
         settings.cap = cap;
-        // Allow evolving A 3x up to 16x (for natural-limit) or 15x (capped policies),
-        // plus high coin multipliers so evolved candidates collide with cap / exclusion.
+        // Baseline stays strictly below 40x cap (enabling CV on Gen 0), while award + multiplier
+        // bounds allow evolved candidates to exceed cap and trigger policy accounting.
         settings.awards = vec![AwardBounds {
             symbol_id: "A".into(),
             count: 3,
             min: Amount(1_000_000),
-            max: Amount(15_000_000),
+            max: Amount(40_000_000),
             increment: Amount(1_000_000),
         }];
         let mut mode_genes = BTreeMap::new();
@@ -2440,6 +2440,10 @@ fn v8_cv_search_preserves_studio_wire_invariants_under_pool_exclusion_and_capped
 
         let search = GeneticSearch::new(&snap, &settings).unwrap();
         let checkpoint = search.run_all();
+        assert!(
+            checkpoint.is_training_cv_enabled(),
+            "{policy_kind}: baseline must stay below cap so CV estimator is enabled for the search"
+        );
         let report = search.report(&checkpoint, None, false);
         assert!(
             !report.ranked.is_empty(),
