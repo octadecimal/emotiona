@@ -230,7 +230,29 @@ cat >"$STUB_BIN/sort" <<EOF2
 [ "\${STUB_SORT_FAIL:-0}" = 1 ] && exit 1
 exec "$real_sort" "\$@"
 EOF2
-chmod +x "$STUB_BIN/sort"
+real_git=$(command -v git)
+cat >"$STUB_BIN/git" <<EOF2
+#!/usr/bin/env bash
+if [ "\${STUB_GIT_REAL:-0}" = 1 ]; then
+  exec "$real_git" "\$@"
+fi
+echo "git" "\$@" >>"\$STUB_LOG/git-calls"
+case "\$*" in
+  "rev-parse --is-shallow-repository")
+    [ "\${STUB_GIT_FAIL:-0}" = 1 ] && exit 1
+    printf '%s\n' "\${STUB_GIT_SHALLOW:-false}"
+    ;;
+  "rev-list --count --first-parent "*)
+    [ "\${STUB_GIT_COUNT_FAIL:-0}" = 1 ] && exit 1
+    printf '%s\n' "\${STUB_GIT_ORDER:-100}"
+    ;;
+  *)
+    echo "stub git: unexpected arguments: \$*" >&2
+    exit 2
+    ;;
+esac
+EOF2
+chmod +x "$STUB_BIN/sort" "$STUB_BIN/git"
 chmod +x "$STUB_BIN/gh" "$STUB_BIN/ssh" "$STUB_BIN/curl"
 
 
@@ -557,7 +579,7 @@ expect_status 0
 expect_tmpdir_empty
 expect_out "Activated $SHA (artifact $ARTIFACT, index-sha256 $SIGNIN_HASH)."
 expect "ssh target" log_has "emotiona-deploy@$HOST"
-expect "ssh command" log_has "activate $SHA-$ARTIFACT"
+expect "ssh command" log_has "activate $SHA-$ARTIFACT order=100"
 expect "strict host keys" log_has "StrictHostKeyChecking=yes"
 expect "batch mode" log_has "BatchMode=yes"
 expect "identities only" log_has "IdentitiesOnly=yes"
@@ -650,6 +672,86 @@ run_deploy STUB_HELPER_LINE= STUB_SSH_STATUS=255 STUB_SSH_STDOUT="" -- activate 
 expect_status 255
 expect_not_activated
 expect "no stale-helper claim" bash -c '! grep -q "activation helper" "$1"' _ "$OUT"
+
+# ---- server-side ordering guard -----------------------------------------------
+
+start_case "order: server refuses older release (exit 66) skips cleanly"
+fresh_tmpdir
+run_deploy TMPDIR="$TD" STUB_SSH_STATUS=66 STUB_SSH_STDOUT="" \
+  STUB_SSH_STDERR="refused: release $SHA-$ARTIFACT (order 100) is older than active release $NEW1 (order 105)" \
+  -- activate "$ARCHIVE"
+expect_status 0
+expect_tmpdir_empty
+expect_not_activated
+expect_key_gone
+expect_out "Skipping $SHA: the server refused the release because a newer release is already active (order 100)."
+expect "no error annotation" bash -c '! grep -q "::error::" "$1"' _ "$OUT"
+
+start_case "order: exit 66 with older helper hash does not fail with exit 3"
+run_deploy STUB_SSH_STATUS=66 STUB_SSH_STDOUT="" STUB_HELPER_LINE="$WRONG_HELPER_LINE" -- activate "$ARCHIVE"
+expect_status 0
+expect_not_activated
+expect_out "Skipping $SHA: the server refused the release"
+expect "no helper error on skip" bash -c '! grep -q "::error::" "$1"' _ "$OUT"
+
+start_case "order: exit 66 never writes activated=true even if stdout has a result line"
+run_deploy STUB_SSH_STATUS=66 STUB_SSH_STDOUT="$GOOD_LINE" -- activate "$ARCHIVE"
+expect_status 0
+expect_not_activated
+
+start_case "order: shallow git clone is refused before ssh"
+run_deploy STUB_GIT_SHALLOW=true -- activate "$ARCHIVE"
+expect_nonzero
+expect_out "fetch-depth: 0"
+expect_no_ssh
+
+start_case "order: git failure or bad order value is refused before ssh"
+for bad_git in "STUB_GIT_FAIL=1" "STUB_GIT_COUNT_FAIL=1" "STUB_GIT_ORDER=0" "STUB_GIT_ORDER=012" "STUB_GIT_ORDER=abc" "STUB_GIT_ORDER="; do
+  start_case "order: invalid git state ($bad_git)"
+  run_deploy "$bad_git" -- activate "$ARCHIVE"
+  expect_nonzero
+  expect_no_ssh
+done
+
+start_case "order: real git first-parent count and shallow rejection"
+real_repo=$TMP/real-repo
+mkdir -p "$real_repo"
+(
+  cd "$real_repo" || exit 1
+  git init -q -b main
+  git config user.name test
+  git config user.email test@example.com
+  printf '1\n' >f && git add f && git commit -q -m "c1"
+  printf '2\n' >f && git commit -q -am "c2"
+  git checkout -q -b side
+  printf 's1\n' >s && git add s && git commit -q -m "s1"
+  printf 's2\n' >s && git commit -q -am "s2"
+  git checkout -q main
+  printf '3\n' >f && git commit -q -am "c3"
+  git merge -q --no-ff side -m "merge side"
+)
+real_sha=$(git -C "$real_repo" rev-parse HEAD)
+make_archive "$TMP/real.tar.gz" "$real_sha\n"
+orig_dir=$PWD
+cd "$real_repo" || exit 1
+run_deploy STUB_GIT_REAL=1 GITHUB_SHA="$real_sha" \
+  STUB_SSH_STDOUT="$(result_line "$real_sha-$ARTIFACT" "$real_sha" "$SIGNIN_HASH")" \
+  -- activate "$TMP/real.tar.gz"
+cd "$orig_dir" || exit 1
+expect_status 0
+expect "real git first-parent count is 4 (not 6)" log_has "activate $real_sha-$ARTIFACT order=4"
+
+start_case "order: real shallow git clone is rejected"
+shallow_repo=$TMP/shallow-repo
+git clone -q --depth=1 "file://$real_repo" "$shallow_repo"
+cd "$shallow_repo" || exit 1
+run_deploy STUB_GIT_REAL=1 GITHUB_SHA="$real_sha" \
+  STUB_SSH_STDOUT="$(result_line "$real_sha-$ARTIFACT" "$real_sha" "$SIGNIN_HASH")" \
+  -- activate "$TMP/real.tar.gz"
+cd "$orig_dir" || exit 1
+expect_nonzero
+expect_out "fetch-depth: 0"
+expect_no_ssh
 
 # ---- rule A: a newer pending deploy -------------------------------------------
 
@@ -1452,6 +1554,16 @@ expect "the marker runs even after a failed step, unless cancelled" \
 start_case "workflow: Check emotiona.app comes after the marker with the same condition"
 expect "next step is the public check" test "$(step_at $((activate_line + 2)) | cut -d'|' -f1)" = "Check emotiona.app"
 expect "same condition" test "$(step_at $((activate_line + 2)) | cut -d'|' -f3)" = "$want_if"
+
+start_case "workflow: deploy checkout fetches full history for release order"
+deploy_checkout=$(tr -d '\r' <"$HERE/../../.github/workflows/ci.yml" | awk '
+  /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { injob = ($1 == "deploy:"); next }
+  !injob { next }
+  /^      - uses: actions\/checkout@/ { incheckout = 1; next }
+  incheckout && /^      - / { exit }
+  incheckout { print }
+')
+expect "deploy checkout sets fetch-depth: 0" bash -c 'grep -Eq "^[[:space:]]+fetch-depth:[[:space:]]*0[[:space:]]*$" <<<"$1"' _ "$deploy_checkout"
 
 # ---- the re-run workflow contract --------------------------------------------------------------
 

@@ -4,21 +4,24 @@
 # Installed as /usr/local/lib/emotiona/activate-release and run as root through
 # sudo by the deploy forced command.
 #
-# Usage: activate-release <sha>-<artifact id>   (gzip tar archive on stdin)
+# Usage: activate-release <sha>-<artifact id> (order=<n> [force] | force)   (gzip tar archive on stdin)
 #
-# Before it touches the running service, the new release must start. A pre-flight
+# Before it touches the running service, the new release must pass the server
+# ordering guard and start. The ordering guard compares the monotonic order key
+# against $ROOT/active-order and refuses older releases (or a different commit
+# at the same order) with exit 66 unless "force" is passed. A pre-flight then
 # runs its binary as a transient systemd unit on a side port bound to 127.0.0.1,
 # with the sandboxing of emotiona.service and the same environment, and requires
 # /api/health and the signed-out / to be right, all within one deadline. The unit
 # is always stopped, and the stop confirmed, before the switch. A release that
-# fails the pre-flight never takes traffic: current, ready-release and the running
-# service stay as they were. Only then does it swap current, restart the service,
-# verify, and roll back on failure.
+# fails the pre-flight never takes traffic: current, ready-release, active-order
+# and the running service stay as they were. Only then does it swap current,
+# restart the service, verify, and roll back on failure.
 #
 # Exit codes: 0 activated, 1 the release failed its pre-flight (nothing changed)
 # or activation failed and was rolled back (or there was nothing to roll back
-# to), 2 rollback failed too, 64 bad usage, 65 archive rejected, 75 another
-# activation holds the lock.
+# to), 2 rollback failed too, 64 bad usage, 65 archive rejected, 66 older release
+# refused by ordering guard, 75 another activation holds the lock.
 #
 # The EMOTIONA_* variables below exist only for the test harness. In production
 # sudo resets the environment, so the defaults always apply.
@@ -46,6 +49,8 @@ MAX_ARCHIVE_BYTES=${EMOTIONA_MAX_ARCHIVE_BYTES:-268435456}
 MANIFEST=${EMOTIONA_MANIFEST:-/usr/local/lib/emotiona/installed.sha256}
 
 ID_RE='^[0-9a-f]{40}-[0-9]{1,20}$'
+ORDER_ARG_RE='^order=([1-9][0-9]{0,17})$'
+ACTIVE_ORDER_LINE_RE='^([1-9][0-9]{0,17}) ([0-9a-f]{40})$'
 
 # Output may go to a dropped SSH connection; a failed write must never abort the run.
 log() { printf '%s\n' "$*" >&2 || true; }
@@ -62,12 +67,32 @@ fi
 (trap '' PIPE; printf 'helper deploy-vps sha256=%s\n' "$manifest_sha") || true
 
 usage() {
-  log "usage: activate-release <sha>-<artifact id>  (gzip tar archive on stdin)"
+  log "usage: activate-release <sha>-<artifact id> (order=<n> [force] | force)  (gzip tar archive on stdin)"
   exit 64
 }
 
-[ "$#" -eq 1 ] || usage
-id=$1
+req_order=""
+force=false
+if [ "$#" -eq 2 ]; then
+  id=$1
+  if [[ $2 =~ $ORDER_ARG_RE ]]; then
+    req_order=${BASH_REMATCH[1]}
+  elif [ "$2" = force ]; then
+    force=true
+  else
+    usage
+  fi
+elif [ "$#" -eq 3 ]; then
+  id=$1
+  if [[ $2 =~ $ORDER_ARG_RE ]] && [ "$3" = force ]; then
+    req_order=${BASH_REMATCH[1]}
+    force=true
+  else
+    usage
+  fi
+else
+  usage
+fi
 [[ $id =~ $ID_RE ]] || usage
 sha=${id%%-*}
 
@@ -81,11 +106,48 @@ fi
 RELEASES=$ROOT/releases
 CURRENT=$ROOT/current
 READY=$ROOT/ready-release
+ACTIVE_ORDER=$ROOT/active-order
+
+# Server-side ordering guard: refuse to replace a newer active release with an
+# older one (or a different commit at the same order) unless force was passed.
+active_order=""
+active_sha=""
+if [ -L "$ACTIVE_ORDER" ] || { [ -e "$ACTIVE_ORDER" ] && [ ! -f "$ACTIVE_ORDER" ]; }; then
+  log "active-order path $ACTIVE_ORDER is not a regular file; refusing activation"
+  exit 1
+fi
+if [ -f "$ACTIVE_ORDER" ]; then
+  order_lines=()
+  if mapfile -t order_lines <"$ACTIVE_ORDER" &&
+    [ "${#order_lines[@]}" -eq 1 ] &&
+    [[ ${order_lines[0]} =~ $ACTIVE_ORDER_LINE_RE ]]; then
+    active_order=${BASH_REMATCH[1]}
+    active_sha=${BASH_REMATCH[2]}
+  elif [ "$force" = true ]; then
+    log "warning: ignoring corrupt active-order file $ACTIVE_ORDER because force was set"
+  else
+    log "active-order file $ACTIVE_ORDER is corrupt; refusing activation without force"
+    exit 1
+  fi
+fi
+
+if [ "$force" = false ] && [ -n "$active_order" ]; then
+  if ((req_order < active_order)); then
+    log "refused: release $id (order $req_order) is older than active release $active_sha (order $active_order)"
+    exit 66
+  fi
+  if ((req_order == active_order)) && [ "$sha" != "$active_sha" ]; then
+    log "refused: release $id (order $req_order) conflicts with active release $active_sha at the same order ($active_order)"
+    exit 66
+  fi
+fi
+
 mkdir -p "$RELEASES"
 
 WORK=""
 STAGING=""
 READY_TMP=""
+ORDER_TMP=""
 
 # ---- pre-flight helpers: the side unit and its bounded shutdown -----------------
 
@@ -163,6 +225,7 @@ cleanup() {
   if [ -n "$STAGING" ]; then rm -rf "$STAGING"; fi
   if [ -n "$WORK" ]; then rm -rf "$WORK"; fi
   if [ -n "$READY_TMP" ]; then rm -f "$READY_TMP"; fi
+  if [ -n "$ORDER_TMP" ]; then rm -f "$ORDER_TMP"; fi
   exit "$rc"
 }
 trap cleanup EXIT
@@ -424,6 +487,24 @@ publish_readiness() {
   return 1
 }
 
+# Publish the monotonic ordering floor atomically after verification succeeds.
+# When force is used without order=, keep the existing floor intact so stale
+# queued CI runs cannot overwrite a manual rollback.
+publish_active_order() {
+  local order_val=$1 verified_sha=$2
+  if [ -z "$order_val" ]; then return 0; fi
+  if ORDER_TMP=$(mktemp "$ROOT/.active-order.XXXXXX") &&
+    printf '%s %s\n' "$order_val" "$verified_sha" >"$ORDER_TMP" &&
+    chmod 0644 "$ORDER_TMP" &&
+    mv -T "$ORDER_TMP" "$ACTIVE_ORDER"; then
+    ORDER_TMP=""
+    return 0
+  fi
+  if [ -n "$ORDER_TMP" ] && rm -f "$ORDER_TMP"; then ORDER_TMP=""; fi
+  REASON="could not publish the active order for $verified_sha"
+  return 1
+}
+
 verify_and_publish() {
   local verified_id=$1
   verify "$BASE_URL" "${verified_id%%-*}" "$RELEASES/$verified_id" "$HEALTH_TIMEOUT" &&
@@ -448,10 +529,11 @@ if [ "$cur_target" = "releases/$id" ] && [ -d "$RELEASES/$id" ]; then
   log "release $id is already current; checking it without a restart"
   rm -rf "$STAGING"
   STAGING=""
-  if invalidate_readiness && verify_and_publish "$id"; then
+  if invalidate_readiness && verify_and_publish "$id" && publish_active_order "$req_order" "$sha"; then
     report_success
     exit 0
   fi
+  rm -f "$READY" || true
   log "activation of $id failed: $REASON"
   exit 1
 fi
@@ -645,6 +727,7 @@ touch "$RELEASES/$id"
 
 fail_activation() {
   local reason=$1
+  rm -f "$READY" || true
   if [ -z "$prev_id" ]; then
     rm -f "$CURRENT"
     "$SYSTEMCTL" stop "$SERVICE" 9>&- || true
@@ -672,7 +755,7 @@ fail_activation() {
 if ! restart_service; then
   fail_activation "systemctl restart $SERVICE failed"
 fi
-if ! verify_and_publish "$id"; then
+if ! verify_and_publish "$id" || ! publish_active_order "$req_order" "$sha"; then
   fail_activation "$REASON"
 fi
 

@@ -137,16 +137,20 @@ cancelling each other. [`deploy.sh`](deploy.sh) does the work. The steps are:
    deploy. It runs before the job downloads the release or joins the tailnet.
 2. **Download the release** and **Join the tailnet**.
 3. **Activate the release** (`deploy.sh activate`) checks that the archive's
-   `release.txt` is the commit and hashes the archive's `web/sign-in.html`. It
-   writes the key to a private temporary directory that is deleted on exit,
+   `release.txt` is the commit, hashes the archive's `web/sign-in.html`, and
+   computes the monotonic ordering key from the full Git checkout
+   (`git rev-list --count --first-parent "$GITHUB_SHA"`, refusing shallow clones).
+   It writes the key to a private temporary directory that is deleted on exit,
    applies the ordering rules again, and streams the archive to
-   `activate <sha>-<artifact id>` with strict host key checking and a 300-second
-   limit.
-4. It fails on any non-zero activation status, naming it: 1 failed its
-   pre-flight check, or failed and rolled back, or had no previous release,
-   2 rollback failed, 64 usage, 65 archive
-   rejected, 75 lock held, 126 refused, 255 SSH failure. On 0 it requires the
-   last line to be
+   `activate <sha>-<artifact id> order=<n>` with strict host key checking and a
+   300-second limit.
+4. If the server refuses the release as older than the active one (exit 66),
+   `deploy.sh` skips cleanly with exit 0 and writes no `activated=true`, without
+   failing on a setup-manifest difference. It fails on any other non-zero
+   activation status, naming it: 1 failed its pre-flight check, or failed and
+   rolled back, or had no previous release, 2 rollback failed, 64 usage, 65
+   archive rejected, 75 lock held, 126 refused, 255 SSH failure. On 0 it requires
+   the last line to be
    `activated <sha>-<artifact id> release=<sha> index-sha256=<hex>`, with the
    hash of the archive's `web/sign-in.html`. It writes `activated=true` to the
    step outputs as soon as the last non-blank stdout line is that result line for
@@ -250,12 +254,15 @@ skips with the same message. If it cannot be read the job only warns and goes by
 GitHub. If it disagrees with the recorded activation the job warns about the
 mismatch. A compare failure here is an API failure.
 
-**Known limit: an ssh drop before the result line.** The marker needs the result
-line. If the SSH connection drops after the server activated but before the
-result line arrives (for example exit 255 with no result line), the release is
-live but no marker is written. A drop after the result line is fine: the marker
-is written whatever the ssh status. The health cross-check then still sees the live
-commit when it is ahead of ours. A server-side ordering guard is a follow-up.
+**Server-side ordering guard.** Even if the SSH connection drops after the server
+activated a release but before the result line arrives (so no GitHub marker is
+written) and `$PUBLIC_URL/api/health` is also unreadable, the server records
+`<order> <sha>` in `/opt/emotiona/active-order` after verification and refuses
+older releases (or a different commit at the same order) with exit 66. `deploy.sh`
+treats exit 66 as a clean skip (exit 0, no `activated=true`), so an older queued
+run cannot replace a newer live release and `rerun-main.yml` does not retry it.
+Operators keep an explicit `force` override on the forced command for manual
+rollbacks (see `deploy/vps/README.md`, "Rolling back by hand").
 
 **Unexpected values.** Run, job and step values are checked against allowlists,
 and the whole value must match one entry (`queued in_progress` is rejected).
