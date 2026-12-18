@@ -204,13 +204,19 @@ The deploy job orders releases from GitHub's record of `Record the activation` s
 
 ### Slice 11: Drill restores without touching live data
 
-- **Status:** in progress
+- **Status:** merged in #319
 - **Depends on:** Slice 7
 - **Merge:** on green
 
-Picked for a build by the user on 2026-12-18.
+`restore-backup drill` performs a non-destructive restore verification against the live database. Under `/run/lock/emotiona-activate.lock`, it requires `litestream.service` to be active, stops `emotiona.service`, waits for Litestream to flush (default 25 s, configurable with `--flush-seconds`), stops `litestream.path` and `litestream.service`, checks open holders, copies the stopped live database and `-wal` into a root-only drill directory without opening live files in SQLite, restores the latest R2 backup through a named, bounded transient unit (`emotiona-restore-drill.service`, default 120 s timeout), immediately restarts all previously active units, and compares integrity plus a canonical schema and full-row SHA-256. The [backup runbook](../../deploy/vps/BACKUP.md#drill-restores-without-touching-live-data) documents the steps and expected downtime.
 
-`restore-backup apply` is built for real restores, which usually go to an earlier point, so it can't serve as a routine drill. #68 skipped a production drill for that reason: apply stops services in an order unsuited to a drill, has no final flush, and installs an earlier preview rather than comparing a fresh restore with the stopped live database. This slice adds `restore-backup drill`. It stops the app, lets Litestream flush, stops Litestream, restores the latest copy into the root-only restore directory, and compares its full-row hash with the stopped live database. It then restarts both services and leaves the live files untouched. A mismatch fails the drill.
+Rules:
+
+- `restore-backup drill` holds `/run/lock/emotiona-activate.lock` (exit 75 if held), requires root, `python3`, an active `litestream.service`, and regular non-symlink paths for the data directory, `accounts.sqlite3`, `-wal`, and `-shm`. It sweeps stale `drill-*` directories under the lock without touching `apply`'s stamped directories.
+- The drill itself never opens or modifies live files in `/var/lib/emotiona/data`. It copies `accounts.sqlite3` and `-wal` with `dd iflag=nofollow,nonblock` into `/var/lib/emotiona-restore/drill-<stamp>.<rand>/live/`, verifies file metadata stayed unchanged and re-checks holders, and runs WAL replay and hashing only on that root-only copy.
+- `litestream restore` runs in the named transient unit `emotiona-restore-drill.service` with `UMask=0077`, `EnvironmentFile=/etc/emotiona/litestream.env`, and `RuntimeMaxSec` (default 120 s). On completion, timeout, error, or signal (`SIGINT`, `SIGTERM`, `SIGHUP`), `drill` stops and confirms that unit is inactive/failed before removing its drill directory, and restarts every previously active unit in start order.
+- Canonical comparison checks `PRAGMA integrity_check`, the `accounts` table, `PRAGMA user_version`, `PRAGMA application_id`, all non-`sqlite_` schema objects, and all rows of every non-`sqlite_` table using raw-byte `TEXT` handling (so `TEXT` stays distinct from `BLOB` and invalid UTF-8 never leaks row contents in exceptions). Mismatches fail with exit 1 and report only table names, row counts, and hashes.
+- Re-run `deploy/vps/install-backup.sh` on the VPS to install updates to `restore-backup.sh`; `install.sh`'s deploy manifest does not cover backup scripts.
 
 ## Considered and set aside
 

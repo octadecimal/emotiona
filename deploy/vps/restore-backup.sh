@@ -23,14 +23,17 @@
 #       into <run dir>/replaced and renames the previewed file into place (no
 #       copy), then starts the units again.
 #   restore-backup drill [--flush-seconds <seconds>]
-#       Non-destructive restore drill. Holds the deploy lock, stops
-#       emotiona.service, waits for Litestream to flush (default 25 s), stops
-#       litestream.path and litestream.service, verifies no open holders, copies
-#       the stopped live database (+ -wal/-shm) into a root-only drill dir
-#       without touching live files, restores the latest backup into that drill
-#       dir, restarts the previously active units, and compares integrity and
-#       canonical schema + full-row SHA-256 between live and restored copies.
-#       Removes the drill dir on exit and fails on any mismatch or restart error.
+#       Non-destructive restore drill. Holds the deploy lock, requires
+#       litestream.service to be active, stops emotiona.service, waits for
+#       Litestream to flush (default 25 s), stops litestream.path and
+#       litestream.service, verifies no open holders, copies the stopped live
+#       database (+ -wal) into a root-only drill dir without touching live
+#       files, restores the latest backup via a bounded transient systemd unit
+#       (default 120 s timeout) into that drill dir, stops/confirms the
+#       transient unit, restarts the previously active units, and compares
+#       integrity and canonical schema + full-row SHA-256 between live and
+#       restored copies. Sweeps stale drill-* dirs under lock, removes its own
+#       drill dir on exit, and fails on any mismatch or restart error.
 #
 # Stop order: emotiona.service, litestream.path, litestream.service. The app
 # stops writing first, then Litestream's shutdown sync flushes the final writes.
@@ -68,6 +71,8 @@ CREDENTIALS=${LITESTREAM_ENV:-/etc/emotiona/litestream.env}
 LITESTREAM=${LITESTREAM_BIN:-/usr/local/bin/litestream}
 APP_USER=${EMOTIONA_USER:-emotiona}
 DRILL_FLUSH_SECONDS=${EMOTIONA_DRILL_FLUSH_SECONDS:-25}
+DRILL_RESTORE_TIMEOUT=${EMOTIONA_DRILL_RESTORE_TIMEOUT:-120}
+DRILL_RESTORE_UNIT=${EMOTIONA_DRILL_RESTORE_UNIT:-emotiona-restore-drill.service}
 
 DB=$DATA/accounts.sqlite3
 META=$STATE/accounts.sqlite3-litestream # apply moves it aside
@@ -79,6 +84,7 @@ TXID_RE='^[0-9a-f]{16}$'
 STAMP_RE='^[0-9]{8}T[0-9]{6}Z$'
 SHA_RE='^[0-9a-f]{64}$'
 FLUSH_SECONDS_RE='^(0|[1-9][0-9]{0,3})$'
+RESTORE_TIMEOUT_RE='^[1-9][0-9]{0,3}$'
 
 log() { printf '%s\n' "$*" >&2 || true; }
 die() {
@@ -624,18 +630,48 @@ apply() {
 
 DRILL_CRITICAL=0
 DRILL_SLEEP_PID=""
+DRILL_RESTORE_PID=""
+DRILL_RESTORE_STARTED=0
 
+# drill_stop_restore_unit: stops the drill's transient restore unit (escalating
+# to SIGKILL if needed) and confirms it is inactive/failed so Litestream cannot
+# recreate files under $RUN after remove_run.
+drill_stop_restore_unit() {
+  if [ "$DRILL_RESTORE_STARTED" != 1 ]; then return 0; fi
+  if [ -n "$DRILL_RESTORE_PID" ]; then
+    kill "$DRILL_RESTORE_PID" 2>/dev/null || true
+    wait "$DRILL_RESTORE_PID" 2>/dev/null || true
+    DRILL_RESTORE_PID=""
+  fi
+  local state
+  state=$(unit_state "$DRILL_RESTORE_UNIT")
+  if [ "$state" != inactive ] && [ "$state" != failed ]; then
+    sctl stop "$DRILL_RESTORE_UNIT" 2>/dev/null || true
+    state=$(unit_state "$DRILL_RESTORE_UNIT")
+  fi
+  if [ "$state" != inactive ] && [ "$state" != failed ]; then
+    sctl kill --signal=SIGKILL "$DRILL_RESTORE_UNIT" 2>/dev/null || true
+    sctl stop "$DRILL_RESTORE_UNIT" 2>/dev/null || true
+    state=$(unit_state "$DRILL_RESTORE_UNIT")
+  fi
+  DRILL_RESTORE_STARTED=0
+  if [ "$state" != inactive ] && [ "$state" != failed ]; then
+    log "restore-backup: $DRILL_RESTORE_UNIT is still ${state:-unknown} after stop"
+    return 1
+  fi
+  return 0
+}
+
+# Unconditionally start every unit that was active before the drill (systemd
+# start is a no-op if already active, and avoids racing a queued stop).
 drill_restart_previous() {
-  local unit state failed=0
+  local unit failed=0
   for unit in "${UNITS[@]}"; do
     if [ "${WAS_ACTIVE[$unit]:-0}" = 1 ]; then
-      state=$(unit_state "$unit")
-      if [ "$state" != active ]; then
-        sctl start "$unit" || {
-          log "restore-backup: could not start $unit"
-          failed=1
-        }
-      fi
+      sctl start "$unit" || {
+        log "restore-backup: could not start $unit"
+        failed=1
+      }
     fi
   done
   for unit in "${UNITS[@]}"; do
@@ -661,6 +697,7 @@ drill_abort() {
     wait "$DRILL_SLEEP_PID" 2>/dev/null || true
     DRILL_SLEEP_PID=""
   fi
+  drill_stop_restore_unit || true
   log "restore-backup: $reason; live files were not modified"
   drill_restart_previous || log "restore-backup: some units did not start; check systemctl status"
   remove_run
@@ -685,6 +722,20 @@ drill_enter_critical() {
   trap drill_on_exit EXIT
 }
 
+# sweep_stale_drills: remove any leftover drill-* directories from an earlier
+# SIGKILL or power loss, once the deploy lock is held and $RESTORE_ROOT is
+# verified root-only 0700. Never touches apply's stamped directories.
+sweep_stale_drills() {
+  local d
+  shopt -s nullglob
+  for d in "$RESTORE_ROOT"/drill-*; do
+    if [ ! -L "$d" ] && [ -d "$d" ] && [ -O "$d" ]; then
+      rm -rf -- "$d" || log "restore-backup: could not remove stale drill dir $d"
+    fi
+  done
+  shopt -u nullglob
+}
+
 # copy_live_file <src> <dst>: copies a regular file from $DATA into the root-only
 # drill dir without following symlinks or blocking on a FIFO, and never modifies $src.
 copy_live_file() {
@@ -697,9 +748,9 @@ copy_live_file() {
     log "restore-backup: $src is not a regular file"
     return 1
   fi
-  before=$(stat -c '%F|%d:%i' -- "$src") || return 1
-  dd if="$src" of="$dst" iflag=nofollow,nonblock bs=65536 status=none || return 1
-  after=$(stat -c '%F|%d:%i' -- "$src") || return 1
+  before=$(stat -c '%F|%d:%i|%s|%Y|%Z' -- "$src") || return 1
+  dd if="$src" of="$dst" iflag=nofollow,nonblock bs=65536 status=none 9>&- || return 1
+  after=$(stat -c '%F|%d:%i|%s|%Y|%Z' -- "$src") || return 1
   if [ "$after" != "$before" ]; then
     log "restore-backup: $src changed while being copied"
     return 1
@@ -708,6 +759,8 @@ copy_live_file() {
 
 # compare_dbs <live copy> <restored copy>: verifies integrity and the accounts
 # table on both copies and compares their canonical schema + full-row SHA-256.
+# Uses a raw-bytes text_factory so invalid UTF-8 in TEXT cannot leak row values
+# in Python exception messages and stays distinct from BLOB.
 # Prints live-sha256, restored-sha256, tables, rows on stdout; logs only table
 # names, row counts, and hashes on mismatch (never row contents or password hashes).
 compare_dbs() {
@@ -719,6 +772,13 @@ import sqlite3
 import sys
 
 
+class RawText:
+    __slots__ = ("data",)
+
+    def __init__(self, data):
+        self.data = bytes(data)
+
+
 def encode_value(value):
     if value is None:
         return ["N"]
@@ -726,8 +786,10 @@ def encode_value(value):
         return ["I", value]
     if isinstance(value, float):
         return ["F", value.hex()]
+    if isinstance(value, RawText):
+        return ["T", base64.b64encode(value.data).decode("ascii")]
     if isinstance(value, str):
-        return ["S", value]
+        return ["T", base64.b64encode(value.encode("utf-8")).decode("ascii")]
     if isinstance(value, (bytes, bytearray, memoryview)):
         return ["B", base64.b64encode(bytes(value)).decode("ascii")]
     raise TypeError("unsupported sqlite value type: %s" % type(value).__name__)
@@ -737,14 +799,26 @@ def quote_ident(name):
     return '"' + name.replace('"', '""') + '"'
 
 
+def decode_meta(value):
+    if isinstance(value, RawText):
+        return value.data.decode("utf-8", errors="surrogateescape")
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="surrogateescape")
+    return value
+
+
 def digest_db(path, label):
     try:
         con = sqlite3.connect(path)
     except sqlite3.Error as exc:
-        print(f"restore-backup: could not open {label} database: {exc}", file=sys.stderr)
+        print(f"restore-backup: {label} database failed integrity check: {type(exc).__name__}", file=sys.stderr)
         sys.exit(1)
     try:
-        integrity = con.execute("PRAGMA integrity_check;").fetchall()
+        try:
+            integrity = con.execute("PRAGMA integrity_check;").fetchall()
+        except sqlite3.Error as exc:
+            print(f"restore-backup: {label} database failed integrity check: {exc}", file=sys.stderr)
+            sys.exit(1)
         if integrity != [("ok",)]:
             detail = "; ".join(str(r[0]) for r in integrity)
             print(f"restore-backup: {label} database failed integrity check: {detail}", file=sys.stderr)
@@ -758,15 +832,16 @@ def digest_db(path, label):
             sys.exit(1)
 
         user_version = con.execute("PRAGMA user_version;").fetchone()[0]
+        app_id = con.execute("PRAGMA application_id;").fetchone()[0]
         schema_rows = con.execute(
             "SELECT type, name, tbl_name, sql FROM sqlite_master "
-            "WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name;"
+            "WHERE substr(name, 1, 7) != 'sqlite_' ORDER BY type, name;"
         ).fetchall()
         schema_hasher = hashlib.sha256()
-        schema_hasher.update(f"user_version={user_version}\n".encode("ascii"))
+        schema_hasher.update(f"user_version={user_version}\napplication_id={app_id}\n".encode("ascii"))
         for row in schema_rows:
             schema_hasher.update(
-                json.dumps(list(row), separators=(",", ":"), ensure_ascii=True).encode("ascii")
+                json.dumps([decode_meta(v) for v in row], separators=(",", ":"), ensure_ascii=True).encode("ascii")
             )
             schema_hasher.update(b"\n")
         schema_sha = schema_hasher.hexdigest()
@@ -775,7 +850,7 @@ def digest_db(path, label):
             row[0]
             for row in con.execute(
                 "SELECT name FROM sqlite_master "
-                "WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name;"
+                "WHERE type = 'table' AND substr(name, 1, 7) != 'sqlite_' ORDER BY name;"
             ).fetchall()
         ]
 
@@ -784,6 +859,10 @@ def digest_db(path, label):
         overall.update(schema_sha.encode("ascii"))
         overall.update(b"\n")
 
+        # Keep raw bytes for TEXT columns during row reads so invalid UTF-8 never
+        # raises a decoding error containing row values and stays distinct from BLOB.
+        con.text_factory = RawText
+
         tables = {}
         total_rows = 0
         for tbl in table_names:
@@ -791,7 +870,11 @@ def digest_db(path, label):
             cols = con.execute(f"PRAGMA table_info({qname});").fetchall()
             t_hasher = hashlib.sha256()
             t_hasher.update(
-                json.dumps([list(c) for c in cols], separators=(",", ":"), ensure_ascii=True).encode("ascii")
+                json.dumps(
+                    [[encode_value(v) for v in c] for c in cols],
+                    separators=(",", ":"),
+                    ensure_ascii=True,
+                ).encode("ascii")
             )
             t_hasher.update(b"\n")
 
@@ -825,7 +908,8 @@ def digest_db(path, label):
             "total_rows": total_rows,
         }
     except sqlite3.Error as exc:
-        print(f"restore-backup: sqlite error reading {label} database: {exc}", file=sys.stderr)
+        # Never print str(exc) here: SQLite/Python errors on row reads can contain column data.
+        print(f"restore-backup: sqlite error reading {label} database ({type(exc).__name__})", file=sys.stderr)
         sys.exit(1)
     finally:
         con.close()
@@ -873,10 +957,14 @@ drill() {
     esac
   done
   [[ $flush_seconds =~ $FLUSH_SECONDS_RE ]] || usage
+  [[ $DRILL_RESTORE_TIMEOUT =~ $RESTORE_TIMEOUT_RE ]] || usage
 
   require_root
+  command -v python3 >/dev/null 2>&1 || die "python3 is required for drill"
   prepare_restore_root
 
+  if [ -L "$DATA" ]; then die "$DATA is a symlink; refusing to drill"; fi
+  [ -d "$DATA" ] || die "data directory not found: $DATA"
   if [ -L "$DB" ]; then die "$DB is a symlink; refusing to drill"; fi
   [ -f "$DB" ] || die "live database not found: $DB"
   local side
@@ -901,6 +989,23 @@ drill() {
     esac
   done
 
+  if [ "${WAS_ACTIVE[litestream.service]}" != 1 ]; then
+    die "litestream.service is not active; refusing to run a backup drill while backups are stopped"
+  fi
+
+  state=$(unit_state "$DRILL_RESTORE_UNIT")
+  case "$state" in
+    inactive | failed)
+      sctl reset-failed "$DRILL_RESTORE_UNIT" 2>/dev/null || true
+      ;;
+    *)
+      die "$DRILL_RESTORE_UNIT is ${state:-in an unknown state}; refusing to start another restore"
+      ;;
+  esac
+
+  # Sweep leftover drill-* directories from any prior SIGKILL or power loss.
+  sweep_stale_drills
+
   RUN=$(mktemp -d "$RESTORE_ROOT/drill-$(stamp).XXXXXX") || die "could not create drill run directory"
   trap remove_run EXIT
   chmod 0700 -- "$RUN" || die "could not restrict $RUN"
@@ -909,8 +1014,9 @@ drill() {
   local live_copy=$RUN/live/accounts.sqlite3
   local restored_copy=$RUN/restored/accounts.sqlite3
 
-  # Critical section: any error or signal restarts previously active units and
-  # deletes the drill dir without ever touching live files.
+  # Critical section: any error or signal stops the transient restore unit,
+  # restarts previously active units, and deletes the drill dir without ever
+  # touching live files.
   drill_enter_critical
 
   sctl stop emotiona.service || drill_abort 1 "could not stop emotiona.service"
@@ -920,16 +1026,12 @@ drill() {
     *) drill_abort 1 "emotiona.service is ${state:-in an unknown state} after stop" ;;
   esac
 
-  if [ "${WAS_ACTIVE[litestream.service]}" = 1 ]; then
-    if [ "$flush_seconds" -gt 0 ]; then
-      log "restore-backup: waiting ${flush_seconds}s for Litestream to flush"
-      sleep "$flush_seconds" 9>&- &
-      DRILL_SLEEP_PID=$!
-      wait "$DRILL_SLEEP_PID" || true
-      DRILL_SLEEP_PID=""
-    fi
-  else
-    log "restore-backup: litestream.service was not active; skipping flush wait"
+  if [ "$flush_seconds" -gt 0 ]; then
+    log "restore-backup: waiting ${flush_seconds}s for Litestream to flush"
+    sleep "$flush_seconds" 9>&- &
+    DRILL_SLEEP_PID=$!
+    wait "$DRILL_SLEEP_PID" || true
+    DRILL_SLEEP_PID=""
   fi
 
   for unit in litestream.path litestream.service; do
@@ -947,19 +1049,37 @@ drill() {
   if [ -n "$HOLD_PROBLEM" ]; then drill_abort 1 "cannot tell whether the database is open ($HOLD_PROBLEM)"; fi
   if [ -n "$HOLDERS" ]; then drill_abort 1 "the database is still open by PID(s):$HOLDERS"; fi
 
+  # Copy the database and any -wal (SQLite rebuilds -shm inside $RUN/live).
   copy_live_file "$DB" "$live_copy" || drill_abort 1 "could not copy live database for comparison"
-  for side in accounts.sqlite3-wal accounts.sqlite3-shm; do
-    if [ -e "$DATA/$side" ] || [ -L "$DATA/$side" ]; then
-      copy_live_file "$DATA/$side" "$RUN/live/$side" || drill_abort 1 "could not copy $DATA/$side for comparison"
-    fi
-  done
+  if [ -e "$DB-wal" ] || [ -L "$DB-wal" ]; then
+    copy_live_file "$DB-wal" "$RUN/live/accounts.sqlite3-wal" || drill_abort 1 "could not copy $DB-wal for comparison"
+  fi
+  scan_holders
+  if [ -n "$HOLD_PROBLEM" ]; then drill_abort 1 "cannot tell whether the database was opened during copy ($HOLD_PROBLEM)"; fi
+  if [ -n "$HOLDERS" ]; then drill_abort 1 "the database was opened during copy by PID(s):$HOLDERS"; fi
 
   # Restore the latest backup while services remain stopped so new writes cannot
-  # race ahead of the copied live snapshot. Close lock fd 9 on the child.
-  local restore_ok=1
-  if ! systemd-run --quiet --pipe --wait --collect \
+  # race ahead of the copied live snapshot. Run in a named, bounded transient
+  # unit and wait in the foreground so signals interrupt promptly and the unit
+  # can always be stopped before cleanup.
+  local restore_ok=1 restore_rc=0
+  DRILL_RESTORE_STARTED=1
+  timeout "$DRILL_RESTORE_TIMEOUT" systemd-run --unit="$DRILL_RESTORE_UNIT" \
+    --quiet --pipe --wait --collect \
     -p UMask=0077 -p "EnvironmentFile=$CREDENTIALS" \
-    "$LITESTREAM" restore -config "$CONFIG" -o "$restored_copy" "$DB" 9>&-; then
+    -p "RuntimeMaxSec=$DRILL_RESTORE_TIMEOUT" \
+    "$LITESTREAM" restore -config "$CONFIG" -o "$restored_copy" "$DB" 9>&- &
+  DRILL_RESTORE_PID=$!
+  wait "$DRILL_RESTORE_PID" || restore_rc=$?
+  DRILL_RESTORE_PID=""
+
+  if ! drill_stop_restore_unit; then
+    log "restore-backup: could not confirm $DRILL_RESTORE_UNIT stopped"
+    restore_ok=0
+  elif [ "$restore_rc" -eq 124 ] || [ "$restore_rc" -eq 137 ]; then
+    log "restore-backup: litestream restore timed out after ${DRILL_RESTORE_TIMEOUT}s"
+    restore_ok=0
+  elif [ "$restore_rc" -ne 0 ]; then
     log "restore-backup: litestream restore failed"
     restore_ok=0
   elif [ ! -f "$restored_copy" ] || [ -L "$restored_copy" ]; then
