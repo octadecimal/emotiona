@@ -17,11 +17,84 @@ async function openOrchardOptimize(page: Page) {
   await expect(page.locator('[data-tour="optimize-card"]')).toBeVisible();
 }
 
-test("delivers zero-scroll desktop Evolution Cockpit (1280×800 & 1440×900), live GA + Holdout Verification, roving keyboard Swarm, Apply + Undo, and stage-switch non-regression", async ({
+test("verifies Evolution Cockpit live GA + Holdout Verification, Apply + Undo, and viewport ergonomics", async ({
   page,
   isMobile,
 }) => {
-  test.skip(isMobile, "Desktop zero-scroll cockpit verification");
+  if (isMobile) {
+    await openOrchardOptimize(page);
+
+    // Idle phone launch bar visible with zero horizontal overflow
+    await expect(page.locator(".opt-phone-launch.is-idle")).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(320);
+
+    // Sheet stays closed passively on mount; opens on explicit Tuning tap
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.locator('[data-tour="optimize-priorities-trigger"]').click();
+    const sheet = page.getByRole("dialog", { name: "Optimize tuning" });
+    await expect(sheet).toBeVisible();
+    await sheet.getByRole("button", { name: /Quick/i }).click();
+    await closePhonePanelSheet(page);
+
+    // Run GA evolution and verify idle launch bar hides while active/reported
+    await page.locator('[data-tour="optimize-run"]').click();
+    await expect(page.locator(".opt-phone-launch.is-idle")).toHaveCount(0);
+
+    await expect(page.locator(".opt-cmd-phase")).toHaveText(
+      /Verified|Best in scope/u,
+      { timeout: 60_000 },
+    );
+    await expect(page.locator(".opt-phone-launch.is-idle")).toHaveCount(0);
+
+    // Every visible interactive control inside the cockpit meets >= 44px touch target height
+    const phoneAudit = await page.evaluate(() => {
+      const controls = Array.from(
+        document.querySelectorAll(".studio-fit button, .opt-scrubber input"),
+      ).filter((el) => {
+        const rect = el.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0;
+      });
+      const under44 = controls
+        .map((el) => ({
+          label: (
+            el.textContent?.trim() ||
+            el.getAttribute("aria-label") ||
+            el.tagName
+          ).slice(0, 32),
+          height: Math.round(el.getBoundingClientRect().height),
+        }))
+        .filter((item) => item.height < 44);
+      return {
+        scrollW: document.documentElement.scrollWidth,
+        under44,
+      };
+    });
+    expect(phoneAudit.scrollW).toBeLessThanOrEqual(320);
+    expect(phoneAudit.under44).toEqual([]);
+
+    // Tapping Champion A opens PhonePanelsSheet directly to Candidate A, Apply + Undo works
+    await page
+      .locator(
+        '[data-tour="optimize-candidates"] button.studio-fit-row-trigger',
+      )
+      .first()
+      .click();
+    const candSheet = page.getByRole("dialog", { name: "Candidate A" });
+    await expect(candSheet).toBeVisible();
+    await expect(
+      candSheet.locator('[data-tour="optimize-apply"]'),
+    ).toBeEnabled();
+    await candSheet.locator('[data-tour="optimize-apply"]').click();
+    await closePhonePanelSheet(page);
+    await expect(
+      page.getByText(/Draft updated in one undoable revision/u),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Undo fit", exact: true }).click();
+    await expectUndoDisabled(page);
+    return;
+  }
 
   await page.setViewportSize({ width: 1280, height: 800 });
   await openOrchardOptimize(page);
@@ -215,79 +288,4 @@ test("supports clean Lattice (BFS) mode coexistence alongside Genetic (GA)", asy
   await expect(
     page.getByRole("region", { name: "Population swarm" }),
   ).toBeVisible();
-});
-
-test("enforces 320px phone ergonomics (>= 44px touch targets, PhonePanelsSheet, hidden idle launch bar while active)", async ({
-  page,
-  isMobile,
-}) => {
-  test.skip(!isMobile, "Narrow phone ergonomics verification");
-
-  await openOrchardOptimize(page);
-
-  // Idle phone launch bar visible with zero horizontal overflow
-  await expect(page.locator(".opt-phone-launch.is-idle")).toBeVisible();
-  expect(
-    await page.evaluate(() => document.documentElement.scrollWidth),
-  ).toBeLessThanOrEqual(320);
-
-  // Sheet stays closed passively on mount; opens on explicit Tuning tap
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  await page.locator('[data-tour="optimize-priorities-trigger"]').click();
-  const sheet = page.getByRole("dialog", { name: "Optimize tuning" });
-  await expect(sheet).toBeVisible();
-  await sheet.getByRole("button", { name: /Quick/i }).click();
-  await closePhonePanelSheet(page);
-
-  // Run GA evolution and verify idle launch bar hides while active/reported
-  await page.locator('[data-tour="optimize-run"]').click();
-  await expect(page.locator(".opt-phone-launch.is-idle")).toHaveCount(0);
-
-  await expect(page.locator(".opt-cmd-phase")).toHaveText(
-    /Verified|Best in scope/u,
-    { timeout: 60_000 },
-  );
-  await expect(page.locator(".opt-phone-launch.is-idle")).toHaveCount(0);
-
-  // Every visible interactive control inside the cockpit meets >= 44px touch target height
-  const phoneAudit = await page.evaluate(() => {
-    const controls = Array.from(
-      document.querySelectorAll(".studio-fit button, .opt-scrubber input"),
-    ).filter((el) => {
-      const rect = el.getBoundingClientRect();
-      return rect.width > 0 && rect.height > 0;
-    });
-    const under44 = controls
-      .map((el) => ({
-        label: (
-          el.textContent?.trim() ||
-          el.getAttribute("aria-label") ||
-          el.tagName
-        ).slice(0, 32),
-        height: Math.round(el.getBoundingClientRect().height),
-      }))
-      .filter((item) => item.height < 44);
-    return {
-      scrollW: document.documentElement.scrollWidth,
-      under44,
-    };
-  });
-  expect(phoneAudit.scrollW).toBeLessThanOrEqual(320);
-  expect(phoneAudit.under44).toEqual([]);
-
-  // Tapping Champion A opens PhonePanelsSheet directly to Candidate A, Apply + Undo works
-  await page
-    .locator('[data-tour="optimize-candidates"] button.studio-fit-row-trigger')
-    .first()
-    .click();
-  const candSheet = page.getByRole("dialog", { name: "Candidate A" });
-  await expect(candSheet).toBeVisible();
-  await expect(candSheet.locator('[data-tour="optimize-apply"]')).toBeEnabled();
-  await candSheet.locator('[data-tour="optimize-apply"]').click();
-  await closePhonePanelSheet(page);
-  await expect(
-    page.getByText(/Draft updated in one undoable revision/u),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Undo fit", exact: true }).click();
-  await expectUndoDisabled(page);
 });
