@@ -45,9 +45,11 @@ Builds directly on the support matrix in [studio-genetic-optimization.md](studio
 
 ### Slice 1: `MaximumReturnPolicy` support and unclassified-attempt accounting in `lines-optimizer-v2`
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** studio-genetic-optimization/4
+
+Picked for a build by the user on Dec 17, 2026.
 
 Merge condition (user, 2026-12-17): "Slices are approved for merge on green; make sure mockups are followed."
 
@@ -65,9 +67,11 @@ The slice covers:
 
 ### Slice 2: Non-line Win Rules (`Ways`/`Clusters`/`Topology`), Grid Effects refill weights, and Free Spins rule genes
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build by the user on Dec 17, 2026.
 
 Merge condition (user, 2026-12-17): "Slices are approved for merge on green; make sure mockups are followed."
 
@@ -85,9 +89,11 @@ The slice covers:
 
 ### Slice 3: Studio policy diagnostics, extended gene toggles, and Inspector Fit shortcuts
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 2
+
+Picked for a build by the user on Dec 17, 2026.
 
 Merge condition (user, 2026-12-17): "Slices are approved for merge on green; make sure mockups are followed."
 
