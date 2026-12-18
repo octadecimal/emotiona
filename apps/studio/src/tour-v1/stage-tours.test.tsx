@@ -125,18 +125,22 @@ describe("Targets stage tour steps", () => {
 });
 
 describe("Optimize stage tour steps", () => {
-  it("selects a valid Free Spins cell-weights scope on Orchard Free Spins and verifies priority preset skip", async () => {
+  it("configures multi-layer Genetic (Quick) scope on Orchard Free Spins and verifies priority preset skip", async () => {
     const draft = createOrchardDraft();
     const { ctx } = createStepContext(draft, "optimize");
     const session = fitSession(draft);
 
     const introStep = optimizeSteps[0]!;
     await introStep.before?.(ctx, new AbortController().signal);
-    expect(session.scope.get()).toEqual({
-      kind: "distribution",
-      feature: true,
-      symbolId: "bell",
+    expect(session.strategy.get()).toBe("genetic");
+    expect(session.geneticScope.get()).toEqual({
+      awards: true,
+      reelCounts: true,
+      baseWeights: false,
+      featureWeights: true,
+      stripArrangement: false,
     });
+    expect(session.geneticConfig.get().preset).toBe("quick");
 
     const priorityStep = optimizeSteps[1]!;
     const baseline = priorityStep.captureBaseline?.(ctx);
