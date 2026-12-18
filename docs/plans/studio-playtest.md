@@ -51,9 +51,11 @@ All three slices form a clean serial chain (Slice 1 backend contracts → Slice 
 
 ### Slice 1: Deterministic Playtest backend endpoints and Studio contracts
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** studio-analysis/2, studio-features/4
+
+Picked for a build by the user on Dec 17, 2026.
 
 **Outcome** Rust HTTP endpoints and typed TypeScript decoders serve deterministic, digest-verified `seeded-v1` playtest rounds (single or batched up to 25 spins) from live drafts, frozen run snapshots, and complete weighted Final Pools without touching generation evidence or pool weights.
 
@@ -72,9 +74,11 @@ The slice covers:
 
 ### Slice 2: Playtest workspace shell, Live Math Cabinet, and feature choreography
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 1, generation-demo-dashboard/4
+
+Picked for a build by the user on Dec 17, 2026.
 
 Mockup: [mockups/studio-playtest/2.html](mockups/studio-playtest/2.html)
 
@@ -98,9 +102,11 @@ The slice covers:
 
 ### Slice 3: Virtual bankroll, Session Feel telemetry, live mix convergence, Spin Inspector, and phone E2E
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 2
+
+Picked for a build by the user on Dec 17, 2026.
 
 Mockup: [mockups/studio-playtest/3.html](mockups/studio-playtest/3.html)
 
