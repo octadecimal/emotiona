@@ -1,6 +1,6 @@
 # Flexible grid dimensions UI
 
-**Status:** active
+**Status:** complete
 
 Authorized by the owner on Dec 18, 2026 for best-judgment design (no backwards-compatibility constraints), Claude Opus (`claude-opus-5-5` via `antigravity`, `thought_level: "high"`) reviews when quota is available with fresh-context Gemini 4 Neon (`gemini-4-neon`) fallback if Antigravity Claude quota is exhausted, and merge on green across the plan and all slices.
 
@@ -50,6 +50,9 @@ Authorized by the owner on Dec 18, 2026 for best-judgment design (no backwards-c
 10. **Thread game-wide `layout` alongside grid column matrices:** Pass game-wide `layout` (`draft.winRules?.layout`) into Playtest (`LiveMathCabinet`), `RoundPlayback` (`RoundPlayer`), and Analyze (`EventInspector` / `PaylineHeatmap`) so inactive layout slots (`!isActive(layout, [reel, row])`) stay visually and semantically distinct from active empty/removed cells (`null`) (promoted from #380).
 11. **Drive variable-grid Studio views with CSS custom properties, dense mode, and dynamic SVG `viewBox`:** Size multi-column Studio grids (`FeatureSampleReplay`, `LiveMathCabinet`, `PaylineHeatmap`, `RoundPlayer`, `EventInspector`) via CSS custom properties (`--grid-reels`/`--grid-rows` or `--pt-reels`/`--pt-rows`), `data-dense="true"` when `reels >= 6 || rows >= 5`, and dynamic SVG `viewBox="0 0 ${reels * 100} ${rows * 100}"` without fixed clipping heights (promoted from #380).
 12. **Scope Playtest shell header grid metadata via a primitive selector child:** Read Playtest shell header grid metadata via a scoped `useStudioSelector` child returning a primitive string in `apps/studio/src/studio-preview/shell.tsx` to avoid re-rendering `StudioShell` on unrelated draft edits and keep `production.ts` and `registry.ts` untouched (promoted from #380).
+13. **Fail closed when forwarding live draft `layout` into retained-run Playtest and Analyze views:** Only forward `draft.winRules?.layout` into `<LiveMathCabinet>` when `activeSource === "natural-draft"` or `draftMathHash` positively matches `runReport.snapshotHash` for the current `authoringJson`, and into Analyze `EventInspector` only when `useMatchingDraftLayout` confirms `resolveLines(linesAuthoringJson(draft)).mathHash === analysis.mathHash`, omitting `layout` whenever diverged, pending, stale, or rejected (promoted from #396 and #399).
+14. **Guard inactive-slot rendering on cell state and full grid bounds:** In Playtest `ReelGridStage` (`apps/studio/src/playtest/cabinet.tsx`) and Analyze `EventInspector` (`apps/studio/src/analysis/breakdown-view.tsx`), read recorded cell symbols, win highlights, locked coins/values, and hold/change states before evaluating inactivity, and only mark a slot `is-inactive` when the cell is empty/unmarked and the layout matches both reel count and row bounds (`layout.heights.length === reels && layout.heights.every((height) => height >= 1 && height <= rows)`) (promoted from #396 and #399).
+15. **Load matching drafts in Playwright E2E specs asserting Analyze `EventInspector` layout masking:** When an E2E test pre-generates a backend run and asserts `EventInspector` inactive-slot masking, open the exact draft whose `mathHash` matches `analysis.mathHash` (for example via `/api/games` and `/?studio-preview=game&studio-draft=<gameId>`) (promoted from #399).
 
 ## Slices
 
