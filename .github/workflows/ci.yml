@@ -124,6 +124,8 @@ jobs:
           persist-credentials: false
       - name: Lint deploy scripts
         run: shellcheck deploy/vps/*.sh deploy/ci/*.sh
+      - name: Test tunnel ingress
+        run: bash deploy/vps/test-cloudflared.sh
       - name: Test VPS release activation
         run: bash deploy/vps/test-activate-release.sh
       - name: Test the backup installer
