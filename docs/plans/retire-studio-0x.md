@@ -288,25 +288,17 @@ Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/p
 
 ### Slice 9: Split Generate
 
-- **Status:** in progress
+- **Status:** merged in #497
 - **Merge:** on green
 - **Depends on:** Slice 3
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/462 (79026bef6a8b33891b5a1b1c0cb46e0efed22862) on Dec 19, 2026.
+`generation/generate.tsx` went from 2,406 lines to 841, holding `retainedOutcomesFloor`, `GenerateWorkspace` and `Generate`. The presets, recovery model, rail forms, run console and `LiveJob` moved unchanged into `generation/generate/`.
 
-**Outcome** `generation/generate.tsx` goes from 2,406 lines to about 800, holding `GenerateWorkspace` and `Generate`.
+Rules:
 
-| File in `generation/generate/` | Responsibility | Lines |
-| --- | --- | --- |
-| `presets.tsx` | Presets, viewport hooks and the rail switcher | 180 |
-| `recovery-model.tsx` | Recovery model and shortfall breakdown | 350 |
-| `rail.tsx` | Budget form and saved results | 390 |
-| `run-console.tsx` | Console content and phone launch strip | 250 |
-| `live-job.tsx` | `LiveJob` | 470 |
-
-`LiveJob` keeps its polling effects and key. Live run state stays in `generation/live-run.ts` and `runs/live-state.ts`.
-
-**Verify** The shared extraction checks, `corepack pnpm check`, and `corepack pnpm exec nx run studio:e2e -- studio-live-generation.spec.ts studio-generation-service.spec.ts studio-full-workflow.spec.ts`. Profile typing a budget and a job progress poll.
+- `generation/generate.tsx` is the entry and keeps the `Generate` and `retainedOutcomesFloor` exports. Only it imports from `generation/generate/`, and those files never import it.
+- `GenerateWorkspace` owns the preset, budget draft and rail mode, and passes them down as props.
+- Live run state stays in `generation/live-run.ts` and `runs/live-state.ts`.
 
 ### Slice 10: Split the Analyze breakdowns
 
