@@ -31,28 +31,16 @@ The slices form a three-step chain: Slice 1 builds and mathematically proves the
 
 ### Slice 1: Flagship `Evaluator 8` showcase starter fixtures and contract/math verification
 
-- **Status:** in progress
+- **Status:** merged in #367
 - **Merge:** on green
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/353 (ddbd81ab15cc52e2422a589b4d62f00811e67e57) on Dec 18, 2026.
+Added the four mathematically tuned `Evaluator 8` (`emotiona-composed-math`) Showcase Starters (`solarWays`, `cascadeTemple`, `prismClusters`, `vaultHoldSpin`) under `apps/studio/src/studio-preview/starters/` (re-exported via `apps/studio/src/studio-preview/showcase-starters.ts`) alongside 22 bespoke 48×48 SVG symbol vectors in `apps/studio/src/showcase/symbol-vectors.tsx` and golden authoring, full `fitGeneticSettings` optimizer wire, and deterministic mutated champion fixtures under `crates/emotiona-contract/tests/fixtures/`. Verified Rust ↔ TypeScript canonical `mathHash` parity (both baseline and mutated optimizer champions), `composed::fast_outcome_with_draws` vs. `play_resolved_round` bit-for-bit equality, balanced natural RTP/hit-rate calibration, `NaturalSupport::Seeded` feasibility freezing and 10/10 512-seed Preview pool completion across all four starters, signature-mechanic firing in natural rounds, and full `lines-optimizer-v2` (`GeneticSearch`) wire round-trip compatibility in `crates/emotiona-contract/tests/showcase_starters.rs` and `apps/studio/src/studio-preview/showcase-starters.test.ts`.
 
-**Outcome** Four mathematically tuned, `Evaluator 8`-validated Showcase Starters (`solar-ways`, `cascade-temple`, `prism-clusters`, `vault-hold-spin`) and custom SVG symbol glyphs exist in Studio with Rust ↔ TypeScript canonical `mathHash` parity, verified `NaturalSupport::Seeded` feasibility freezing, verified 512-seed Preview `Generation::scan`/`fit`, and verified `lines-optimizer-v2` TS↔Rust round-trip compatibility.
+Rules:
 
-The slice covers:
-
-- Add bespoke starter definitions under `apps/studio/src/studio-preview/starters/` (exported via `apps/studio/src/studio-preview/showcase-starters.ts`) for `solarWays`, `cascadeTemple`, `prismClusters`, and `vaultHoldSpin` satisfying Decision 1:
-  - Every starter uses crisp themed symbols, explicit exact target plans (`remainder: 0`), exact `96.00%` planned RTP (`24/25`), zero unresolved target probability, `retainedOutcomesFloor <= 512`, and calibrated natural hit/feature rates so every positive and zero target bucket fills reliably within a `512`-seed Preview generation run.
-  - Every starter passes `decodeLinesDraft` round-trip, emits `Evaluator 8` (`emotiona-composed-math`) via `linesAuthoringJson` / `resolveLinesMath`, exposes expected modes in `enabledModes` / `resolveModeDraft`, and produces valid `geneticGeneSupport` and `fitGeneticSettings` payloads for `lines-optimizer-v2`.
-- Add matching custom SVG vectors in `apps/studio/src/showcase/symbol-vectors.tsx` for any newly introduced starter symbol icons (preserving all six existing Orchard vectors untouched and never adding `"🦊"`, which `symbol-glyph.test.tsx` asserts as the missing-vector fallback) so Game, Reels, Paytable, Playtest, and RoundPlayer render crisp vector artwork.
-- Add golden authoring JSON fixtures under `crates/emotiona-contract/tests/fixtures/` (`solar-ways.json`, `cascade-temple.json`, `prism-clusters.json`, `vault-hold-spin.json`) and a dedicated Rust integration test `crates/emotiona-contract/tests/showcase_starters.rs` asserting:
-  - `resolve_lines` + `read_canonical_lines` succeed and match TypeScript canonical `mathHash` parity.
-  - `composed::fast_outcome_with_draws` matches `play_resolved_round` bit-for-bit across deterministic seeds on all four starters.
-  - Full `feasibility::inspect_support` → `feasibility::assess` → `Generation::new` → `scan(0..512)` → `fit()` passes end-to-end on all four starters under the `512`-seed Preview budget, triggering every starter's signature mechanic (Ways wild multiplier + sticky-wild Free Spins, accumulated Cascade Free Spins with escalating multiplier, orthogonal Clusters + Mystery + Collect + Refill + Cascades, and Hold & Spin carry-lock + reset + locked-coin settlement).
-  - `lines-optimizer-v2` (`GeneticSearch`) deserializes and runs cleanly against the exact `fitGeneticSettings` wire shape (including `inheritedFromBase`, `ruleAwards`, `gridRefillWeights`, `gridCollectWeights`, `freeSpinsRules`, and `modeGenes` / `holdSpinRules`), producing valid mutated candidates whose canonical `mathHash` matches TypeScript.
-- Add TypeScript Vitest coverage in `apps/studio/src/studio-preview/showcase-starters.test.ts` validating golden fixture parity, `decodeLinesDraft`, `resolveLinesMath`, exact 96% RTP targets (`remainder: 0`), `retainedOutcomesFloor <= 512`, `enabledModes`, and `fitGeneticSettings`.
-- Keep changes strictly outside `crates/emotiona-export/` and `apps/studio/src/export/` (Decision 3).
-
-**Verify** `cargo test -p emotiona-contract --test showcase_starters`, `corepack pnpm exec nx run studio:test -- showcase-starters`, and `corepack pnpm check` pass.
+- Keep all four showcase starters on exact targets (`remainder: 0`), exact `96.00%` planned RTP (`24/25`), `35.00%` planned hit rate, and `retainedOutcomesFloor <= 512`, keeping golden JSON fixtures and pinned Rust ↔ TypeScript `mathHash` constants synchronized whenever starter math changes.
+- Preserve all six existing Orchard symbol vectors in `apps/studio/src/showcase/symbol-vectors.tsx` untouched and never add `"🦊"` (tested as the missing-vector fallback in `symbol-glyph.test.tsx`).
+- Keep `vault-hold-spin` base symbols on `policy: "Auto"` with `blank` count-locked to `0` across all five base reels, zero base line awards on `coin`/`blank`, `paytable: { awards: [] }` in `modeOverrides["hold-spin"]`, explicit `[symbolId, 0]` entries for base-only symbols in Hold & Spin independent weights, and omitted `refill` on `repeat: "none"` Grid Effects.
 
 ### Slice 2: Welcome starter chooser UI, registry registration, and Feature Showcase refresh
 

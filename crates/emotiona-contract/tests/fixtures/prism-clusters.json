@@ -1,0 +1,484 @@
+{
+  "version": 1,
+  "evaluatorVersion": 8,
+  "streamVersion": 1,
+  "id": "orchard-lines",
+  "modeId": "base",
+  "dimensions": {
+    "reels": 5,
+    "rows": 3
+  },
+  "winRules": {
+    "between": "sum",
+    "stack": "highest",
+    "wilds": [],
+    "multipliers": [],
+    "rules": [
+      {
+        "id": "cluster-prism",
+        "kind": "cluster",
+        "direction": "left-to-right",
+        "minimum": 4,
+        "priority": 30,
+        "exclusive": false,
+        "overlap": true,
+        "within": "sum",
+        "symbols": [
+          "prism"
+        ],
+        "awards": [
+          {
+            "count": 4,
+            "amount": "2000000"
+          },
+          {
+            "count": 5,
+            "amount": "4000000"
+          },
+          {
+            "count": 6,
+            "amount": "6500000"
+          },
+          {
+            "count": 7,
+            "amount": "8000000"
+          },
+          {
+            "count": 8,
+            "amount": "10000000"
+          },
+          {
+            "count": 9,
+            "amount": "12000000"
+          },
+          {
+            "count": 10,
+            "amount": "14000000"
+          },
+          {
+            "count": 11,
+            "amount": "16000000"
+          },
+          {
+            "count": 12,
+            "amount": "18000000"
+          },
+          {
+            "count": 13,
+            "amount": "20000000"
+          },
+          {
+            "count": 14,
+            "amount": "22500000"
+          },
+          {
+            "count": 15,
+            "amount": "25000000"
+          }
+        ],
+        "adjacency": "orthogonal"
+      },
+      {
+        "id": "cluster-sapphire",
+        "kind": "cluster",
+        "direction": "left-to-right",
+        "minimum": 4,
+        "priority": 20,
+        "exclusive": false,
+        "overlap": true,
+        "within": "sum",
+        "symbols": [
+          "sapphire"
+        ],
+        "awards": [
+          {
+            "count": 4,
+            "amount": "1500000"
+          },
+          {
+            "count": 5,
+            "amount": "3000000"
+          },
+          {
+            "count": 6,
+            "amount": "5500000"
+          },
+          {
+            "count": 7,
+            "amount": "7000000"
+          },
+          {
+            "count": 8,
+            "amount": "8500000"
+          },
+          {
+            "count": 9,
+            "amount": "10000000"
+          },
+          {
+            "count": 10,
+            "amount": "12000000"
+          },
+          {
+            "count": 11,
+            "amount": "14000000"
+          },
+          {
+            "count": 12,
+            "amount": "16000000"
+          },
+          {
+            "count": 13,
+            "amount": "18000000"
+          },
+          {
+            "count": 14,
+            "amount": "20000000"
+          },
+          {
+            "count": 15,
+            "amount": "22000000"
+          }
+        ],
+        "adjacency": "orthogonal"
+      },
+      {
+        "id": "cluster-emerald",
+        "kind": "cluster",
+        "direction": "left-to-right",
+        "minimum": 4,
+        "priority": 10,
+        "exclusive": false,
+        "overlap": true,
+        "within": "sum",
+        "symbols": [
+          "emerald"
+        ],
+        "awards": [
+          {
+            "count": 4,
+            "amount": "1000000"
+          },
+          {
+            "count": 5,
+            "amount": "2000000"
+          },
+          {
+            "count": 6,
+            "amount": "4500000"
+          },
+          {
+            "count": 7,
+            "amount": "6000000"
+          },
+          {
+            "count": 8,
+            "amount": "7500000"
+          },
+          {
+            "count": 9,
+            "amount": "9000000"
+          },
+          {
+            "count": 10,
+            "amount": "10500000"
+          },
+          {
+            "count": 11,
+            "amount": "12000000"
+          },
+          {
+            "count": 12,
+            "amount": "13500000"
+          },
+          {
+            "count": 13,
+            "amount": "15000000"
+          },
+          {
+            "count": 14,
+            "amount": "16500000"
+          },
+          {
+            "count": 15,
+            "amount": "18000000"
+          }
+        ],
+        "adjacency": "orthogonal"
+      },
+      {
+        "id": "cluster-ruby",
+        "kind": "cluster",
+        "direction": "left-to-right",
+        "minimum": 4,
+        "priority": 0,
+        "exclusive": false,
+        "overlap": true,
+        "within": "sum",
+        "symbols": [
+          "ruby"
+        ],
+        "awards": [
+          {
+            "count": 4,
+            "amount": "500000"
+          },
+          {
+            "count": 5,
+            "amount": "1000000"
+          },
+          {
+            "count": 6,
+            "amount": "3000000"
+          },
+          {
+            "count": 7,
+            "amount": "4500000"
+          },
+          {
+            "count": 8,
+            "amount": "6000000"
+          },
+          {
+            "count": 9,
+            "amount": "7500000"
+          },
+          {
+            "count": 10,
+            "amount": "9000000"
+          },
+          {
+            "count": 11,
+            "amount": "10500000"
+          },
+          {
+            "count": 12,
+            "amount": "12000000"
+          },
+          {
+            "count": 13,
+            "amount": "13500000"
+          },
+          {
+            "count": 14,
+            "amount": "15000000"
+          },
+          {
+            "count": 15,
+            "amount": "16500000"
+          }
+        ],
+        "adjacency": "orthogonal"
+      }
+    ]
+  },
+  "gridEffects": {
+    "repeat": "cascade",
+    "limit": 3,
+    "refill": [
+      [
+        "emerald",
+        4
+      ],
+      [
+        "prism",
+        3
+      ],
+      [
+        "ruby",
+        5
+      ],
+      [
+        "sapphire",
+        3
+      ]
+    ],
+    "actions": [
+      {
+        "id": "mystery-prism",
+        "kind": "mystery",
+        "select": {
+          "kind": "symbol",
+          "id": "mystery"
+        }
+      },
+      {
+        "id": "collect-coins",
+        "kind": "collect",
+        "select": {
+          "kind": "symbol",
+          "id": "coin"
+        },
+        "values": [
+          [
+            "500000",
+            5
+          ],
+          [
+            "1000000",
+            3
+          ],
+          [
+            "2000000",
+            2
+          ]
+        ]
+      },
+      {
+        "id": "refill-cells",
+        "kind": "refill",
+        "select": {
+          "kind": "all"
+        }
+      }
+    ]
+  },
+  "features": [],
+  "modes": [
+    {
+      "id": "base",
+      "symbols": [
+        "ruby",
+        "emerald",
+        "sapphire",
+        "prism",
+        "coin",
+        "mystery"
+      ],
+      "strips": [
+        [
+          "ruby",
+          "ruby",
+          "emerald",
+          "sapphire",
+          "prism",
+          "ruby",
+          "sapphire",
+          "emerald",
+          "ruby",
+          "mystery",
+          "prism",
+          "sapphire",
+          "sapphire",
+          "ruby",
+          "emerald",
+          "prism",
+          "ruby",
+          "emerald",
+          "sapphire",
+          "prism",
+          "ruby",
+          "emerald",
+          "sapphire",
+          "prism"
+        ],
+        [
+          "emerald",
+          "sapphire",
+          "ruby",
+          "ruby",
+          "emerald",
+          "prism",
+          "ruby",
+          "sapphire",
+          "emerald",
+          "ruby",
+          "sapphire",
+          "prism",
+          "prism",
+          "emerald",
+          "sapphire",
+          "ruby",
+          "emerald",
+          "sapphire",
+          "prism",
+          "ruby",
+          "emerald",
+          "sapphire",
+          "ruby",
+          "emerald"
+        ],
+        [
+          "sapphire",
+          "ruby",
+          "emerald",
+          "emerald",
+          "prism",
+          "coin",
+          "ruby",
+          "sapphire",
+          "emerald",
+          "ruby",
+          "prism",
+          "emerald",
+          "mystery",
+          "ruby",
+          "emerald",
+          "sapphire",
+          "sapphire",
+          "prism",
+          "ruby",
+          "emerald",
+          "sapphire",
+          "ruby",
+          "prism",
+          "emerald"
+        ],
+        [
+          "prism",
+          "ruby",
+          "sapphire",
+          "emerald",
+          "ruby",
+          "ruby",
+          "emerald",
+          "prism",
+          "sapphire",
+          "emerald",
+          "ruby",
+          "sapphire",
+          "prism",
+          "prism",
+          "sapphire",
+          "ruby",
+          "emerald",
+          "sapphire",
+          "ruby",
+          "emerald",
+          "prism",
+          "ruby",
+          "sapphire",
+          "emerald"
+        ],
+        [
+          "ruby",
+          "sapphire",
+          "emerald",
+          "emerald",
+          "ruby",
+          "prism",
+          "sapphire",
+          "emerald",
+          "ruby",
+          "sapphire",
+          "mystery",
+          "sapphire",
+          "sapphire",
+          "emerald",
+          "ruby",
+          "prism",
+          "emerald",
+          "sapphire",
+          "ruby",
+          "prism",
+          "emerald",
+          "ruby",
+          "sapphire",
+          "emerald"
+        ]
+      ],
+      "lines": [],
+      "awards": []
+    }
+  ]
+}

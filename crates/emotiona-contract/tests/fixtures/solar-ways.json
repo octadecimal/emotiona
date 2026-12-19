@@ -1,0 +1,444 @@
+{
+  "version": 1,
+  "evaluatorVersion": 8,
+  "streamVersion": 1,
+  "id": "orchard-lines",
+  "modeId": "base",
+  "dimensions": {
+    "reels": 5,
+    "rows": 3
+  },
+  "winRules": {
+    "between": "sum",
+    "stack": "highest",
+    "wilds": [
+      {
+        "symbolId": "sun",
+        "excludes": [
+          "eclipse"
+        ],
+        "ownPay": false
+      }
+    ],
+    "multipliers": [
+      {
+        "symbolId": "sun",
+        "factor": 2,
+        "scope": "substitution"
+      }
+    ],
+    "rules": [
+      {
+        "id": "ways-high",
+        "kind": "ways",
+        "direction": "left-to-right",
+        "minimum": 3,
+        "priority": 20,
+        "exclusive": false,
+        "overlap": true,
+        "within": "sum",
+        "symbols": [
+          "crown"
+        ],
+        "awards": [
+          {
+            "count": 3,
+            "amount": "500000"
+          },
+          {
+            "count": 4,
+            "amount": "1000000"
+          },
+          {
+            "count": 5,
+            "amount": "2000000"
+          }
+        ]
+      },
+      {
+        "id": "ways-mid",
+        "kind": "ways",
+        "direction": "left-to-right",
+        "minimum": 3,
+        "priority": 10,
+        "exclusive": false,
+        "overlap": true,
+        "within": "sum",
+        "symbols": [
+          "aura",
+          "comet"
+        ],
+        "awards": [
+          {
+            "count": 3,
+            "amount": "250000"
+          },
+          {
+            "count": 4,
+            "amount": "500000"
+          },
+          {
+            "count": 5,
+            "amount": "1000000"
+          }
+        ]
+      },
+      {
+        "id": "ways-low",
+        "kind": "ways",
+        "direction": "left-to-right",
+        "minimum": 3,
+        "priority": 0,
+        "exclusive": false,
+        "overlap": true,
+        "within": "sum",
+        "symbols": [
+          "ember",
+          "moon",
+          "nova"
+        ],
+        "awards": [
+          {
+            "count": 3,
+            "amount": "125000"
+          },
+          {
+            "count": 4,
+            "amount": "250000"
+          },
+          {
+            "count": 5,
+            "amount": "500000"
+          }
+        ]
+      }
+    ]
+  },
+  "features": [
+    {
+      "modeId": "free-spins",
+      "priority": 0,
+      "trigger": {
+        "symbolId": "eclipse",
+        "from": [
+          "base"
+        ],
+        "entryThreshold": 3,
+        "timing": "initial"
+      },
+      "behavior": {
+        "kind": "additive",
+        "initialSpins": 5,
+        "retriggerThreshold": 3,
+        "retriggerSpins": 2,
+        "multiplier": {
+          "initial": 1,
+          "increment": 0,
+          "stepOn": "spin",
+          "resetPerSpin": false,
+          "multiplyCoins": false
+        }
+      }
+    }
+  ],
+  "modes": [
+    {
+      "id": "base",
+      "symbols": [
+        "ember",
+        "moon",
+        "nova",
+        "comet",
+        "aura",
+        "crown",
+        "eclipse",
+        "sun"
+      ],
+      "strips": [
+        [
+          "ember",
+          "ember",
+          "comet",
+          "moon",
+          "moon",
+          "aura",
+          "nova",
+          "nova",
+          "crown",
+          "eclipse",
+          "comet",
+          "comet",
+          "ember",
+          "ember",
+          "aura",
+          "aura",
+          "moon",
+          "moon",
+          "crown",
+          "crown",
+          "nova",
+          "nova",
+          "eclipse",
+          "comet"
+        ],
+        [
+          "moon",
+          "moon",
+          "aura",
+          "nova",
+          "nova",
+          "crown",
+          "ember",
+          "ember",
+          "sun",
+          "comet",
+          "comet",
+          "eclipse",
+          "moon",
+          "moon",
+          "crown",
+          "crown",
+          "nova",
+          "nova",
+          "aura",
+          "aura",
+          "ember",
+          "ember",
+          "comet",
+          "aura"
+        ],
+        [
+          "nova",
+          "nova",
+          "crown",
+          "ember",
+          "ember",
+          "comet",
+          "moon",
+          "moon",
+          "eclipse",
+          "aura",
+          "aura",
+          "sun",
+          "nova",
+          "nova",
+          "comet",
+          "comet",
+          "ember",
+          "ember",
+          "crown",
+          "crown",
+          "moon",
+          "moon",
+          "eclipse",
+          "aura"
+        ],
+        [
+          "comet",
+          "ember",
+          "aura",
+          "moon",
+          "crown",
+          "nova",
+          "ember",
+          "comet",
+          "sun",
+          "moon",
+          "aura",
+          "eclipse",
+          "nova",
+          "crown",
+          "ember",
+          "comet",
+          "moon",
+          "aura",
+          "nova",
+          "crown",
+          "ember",
+          "moon",
+          "comet",
+          "nova"
+        ],
+        [
+          "aura",
+          "moon",
+          "crown",
+          "nova",
+          "comet",
+          "ember",
+          "eclipse",
+          "aura",
+          "moon",
+          "crown",
+          "nova",
+          "comet",
+          "ember",
+          "aura",
+          "moon",
+          "crown",
+          "nova",
+          "comet",
+          "ember",
+          "eclipse",
+          "aura",
+          "moon",
+          "nova",
+          "ember"
+        ]
+      ],
+      "lines": [],
+      "awards": []
+    },
+    {
+      "id": "free-spins",
+      "parent": "base",
+      "strips": [
+        [
+          "crown",
+          "aura",
+          "comet",
+          "nova",
+          "ember",
+          "moon",
+          "crown",
+          "aura",
+          "comet",
+          "nova",
+          "ember",
+          "eclipse",
+          "crown",
+          "aura",
+          "comet",
+          "moon",
+          "nova",
+          "ember",
+          "crown",
+          "aura",
+          "comet",
+          "moon",
+          "nova",
+          "ember"
+        ],
+        [
+          "sun",
+          "crown",
+          "aura",
+          "comet",
+          "nova",
+          "ember",
+          "moon",
+          "crown",
+          "aura",
+          "comet",
+          "nova",
+          "eclipse",
+          "sun",
+          "crown",
+          "aura",
+          "comet",
+          "ember",
+          "moon",
+          "crown",
+          "aura",
+          "comet",
+          "nova",
+          "ember",
+          "moon"
+        ],
+        [
+          "crown",
+          "aura",
+          "sun",
+          "comet",
+          "nova",
+          "ember",
+          "moon",
+          "crown",
+          "aura",
+          "comet",
+          "eclipse",
+          "nova",
+          "ember",
+          "crown",
+          "sun",
+          "aura",
+          "comet",
+          "moon",
+          "nova",
+          "ember",
+          "crown",
+          "aura",
+          "comet",
+          "moon"
+        ],
+        [
+          "aura",
+          "crown",
+          "comet",
+          "sun",
+          "nova",
+          "ember",
+          "moon",
+          "crown",
+          "aura",
+          "comet",
+          "nova",
+          "ember",
+          "eclipse",
+          "crown",
+          "aura",
+          "sun",
+          "comet",
+          "moon",
+          "nova",
+          "ember",
+          "crown",
+          "aura",
+          "comet",
+          "moon"
+        ],
+        [
+          "crown",
+          "aura",
+          "comet",
+          "nova",
+          "ember",
+          "moon",
+          "crown",
+          "aura",
+          "comet",
+          "nova",
+          "eclipse",
+          "ember",
+          "moon",
+          "crown",
+          "aura",
+          "comet",
+          "nova",
+          "ember",
+          "moon",
+          "crown",
+          "aura",
+          "comet",
+          "nova",
+          "ember"
+        ]
+      ],
+      "gridEffects": {
+        "repeat": "none",
+        "limit": 0,
+        "actions": [
+          {
+            "id": "sticky-sun",
+            "kind": "hold",
+            "select": {
+              "kind": "symbol",
+              "id": "sun"
+            },
+            "scope": "feature"
+          }
+        ]
+      }
+    }
+  ]
+}

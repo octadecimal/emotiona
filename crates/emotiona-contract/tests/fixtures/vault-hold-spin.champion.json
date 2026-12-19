@@ -1,0 +1,44 @@
+{
+  "edits": {
+    "awards": [
+      {
+        "amount": "1100000",
+        "count": 4,
+        "symbolId": "key"
+      }
+    ],
+    "counts": [
+      {
+        "count": 0,
+        "reel": 0,
+        "symbolId": "diamond"
+      },
+      {
+        "count": 4,
+        "reel": 0,
+        "symbolId": "shield"
+      },
+      {
+        "count": 2,
+        "reel": 1,
+        "symbolId": "shield"
+      },
+      {
+        "count": 4,
+        "reel": 1,
+        "symbolId": "vault"
+      }
+    ],
+    "modes": {
+      "hold-spin": {
+        "weights": [
+          {
+            "symbolId": "shield",
+            "weight": 5
+          }
+        ]
+      }
+    }
+  },
+  "snapshotHash": "1b27bfcda13062a4519d8053a4a0bcf8678a7150624bb44ed76b452d7f297aa7"
+}

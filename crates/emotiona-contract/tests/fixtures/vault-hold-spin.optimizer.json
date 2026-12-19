@@ -1,0 +1,792 @@
+{
+  "config": {
+    "preset": "quick",
+    "generations": 2,
+    "populationSize": 6,
+    "trainingRounds": 32,
+    "holdoutRounds": 256,
+    "holdoutTopK": 3
+  },
+  "maxSeconds": 120,
+  "sampleSeed": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    31,
+    32
+  ],
+  "cap": "10000000",
+  "targetRtp": "960000",
+  "targetHitPpm": 350000,
+  "priority": {
+    "rtp": 10,
+    "hit": 5,
+    "edits": 1,
+    "diversity": 2
+  },
+  "awards": [
+    {
+      "symbolId": "key",
+      "count": 3,
+      "min": "100000",
+      "max": "10000000",
+      "increment": "100000"
+    },
+    {
+      "symbolId": "key",
+      "count": 4,
+      "min": "100000",
+      "max": "10000000",
+      "increment": "100000"
+    },
+    {
+      "symbolId": "key",
+      "count": 5,
+      "min": "100000",
+      "max": "10000000",
+      "increment": "100000"
+    },
+    {
+      "symbolId": "shield",
+      "count": 3,
+      "min": "100000",
+      "max": "10000000",
+      "increment": "100000"
+    },
+    {
+      "symbolId": "shield",
+      "count": 4,
+      "min": "100000",
+      "max": "10000000",
+      "increment": "100000"
+    },
+    {
+      "symbolId": "shield",
+      "count": 5,
+      "min": "100000",
+      "max": "10000000",
+      "increment": "100000"
+    },
+    {
+      "symbolId": "vault",
+      "count": 3,
+      "min": "100000",
+      "max": "10000000",
+      "increment": "100000"
+    },
+    {
+      "symbolId": "vault",
+      "count": 4,
+      "min": "100000",
+      "max": "10000000",
+      "increment": "100000"
+    },
+    {
+      "symbolId": "vault",
+      "count": 5,
+      "min": "100000",
+      "max": "10000000",
+      "increment": "100000"
+    },
+    {
+      "symbolId": "diamond",
+      "count": 3,
+      "min": "100000",
+      "max": "10000000",
+      "increment": "100000"
+    },
+    {
+      "symbolId": "diamond",
+      "count": 4,
+      "min": "100000",
+      "max": "10000000",
+      "increment": "100000"
+    },
+    {
+      "symbolId": "diamond",
+      "count": 5,
+      "min": "100000",
+      "max": "10000000",
+      "increment": "100000"
+    },
+    {
+      "symbolId": "crown",
+      "count": 3,
+      "min": "100000",
+      "max": "10000000",
+      "increment": "100000"
+    },
+    {
+      "symbolId": "crown",
+      "count": 4,
+      "min": "100000",
+      "max": "10000000",
+      "increment": "100000"
+    },
+    {
+      "symbolId": "crown",
+      "count": 5,
+      "min": "100000",
+      "max": "10000000",
+      "increment": "100000"
+    }
+  ],
+  "ties": [
+    [
+      {
+        "symbolId": "crown",
+        "count": 3
+      },
+      {
+        "symbolId": "diamond",
+        "count": 3
+      },
+      {
+        "symbolId": "vault",
+        "count": 3
+      }
+    ]
+  ],
+  "awardOrder": [
+    [
+      {
+        "symbolId": "key",
+        "count": 3
+      },
+      {
+        "symbolId": "vault",
+        "count": 3
+      }
+    ],
+    [
+      {
+        "symbolId": "key",
+        "count": 3
+      },
+      {
+        "symbolId": "diamond",
+        "count": 3
+      }
+    ],
+    [
+      {
+        "symbolId": "key",
+        "count": 3
+      },
+      {
+        "symbolId": "crown",
+        "count": 3
+      }
+    ],
+    [
+      {
+        "symbolId": "key",
+        "count": 4
+      },
+      {
+        "symbolId": "vault",
+        "count": 4
+      }
+    ],
+    [
+      {
+        "symbolId": "key",
+        "count": 4
+      },
+      {
+        "symbolId": "diamond",
+        "count": 4
+      }
+    ],
+    [
+      {
+        "symbolId": "key",
+        "count": 4
+      },
+      {
+        "symbolId": "crown",
+        "count": 4
+      }
+    ],
+    [
+      {
+        "symbolId": "key",
+        "count": 5
+      },
+      {
+        "symbolId": "vault",
+        "count": 5
+      }
+    ],
+    [
+      {
+        "symbolId": "key",
+        "count": 5
+      },
+      {
+        "symbolId": "diamond",
+        "count": 5
+      }
+    ],
+    [
+      {
+        "symbolId": "key",
+        "count": 5
+      },
+      {
+        "symbolId": "crown",
+        "count": 5
+      }
+    ],
+    [
+      {
+        "symbolId": "shield",
+        "count": 3
+      },
+      {
+        "symbolId": "vault",
+        "count": 3
+      }
+    ],
+    [
+      {
+        "symbolId": "shield",
+        "count": 3
+      },
+      {
+        "symbolId": "diamond",
+        "count": 3
+      }
+    ],
+    [
+      {
+        "symbolId": "shield",
+        "count": 3
+      },
+      {
+        "symbolId": "crown",
+        "count": 3
+      }
+    ],
+    [
+      {
+        "symbolId": "shield",
+        "count": 4
+      },
+      {
+        "symbolId": "vault",
+        "count": 4
+      }
+    ],
+    [
+      {
+        "symbolId": "shield",
+        "count": 4
+      },
+      {
+        "symbolId": "diamond",
+        "count": 4
+      }
+    ],
+    [
+      {
+        "symbolId": "shield",
+        "count": 4
+      },
+      {
+        "symbolId": "crown",
+        "count": 4
+      }
+    ],
+    [
+      {
+        "symbolId": "shield",
+        "count": 5
+      },
+      {
+        "symbolId": "vault",
+        "count": 5
+      }
+    ],
+    [
+      {
+        "symbolId": "shield",
+        "count": 5
+      },
+      {
+        "symbolId": "diamond",
+        "count": 5
+      }
+    ],
+    [
+      {
+        "symbolId": "shield",
+        "count": 5
+      },
+      {
+        "symbolId": "crown",
+        "count": 5
+      }
+    ],
+    [
+      {
+        "symbolId": "vault",
+        "count": 3
+      },
+      {
+        "symbolId": "diamond",
+        "count": 3
+      }
+    ],
+    [
+      {
+        "symbolId": "vault",
+        "count": 3
+      },
+      {
+        "symbolId": "crown",
+        "count": 3
+      }
+    ],
+    [
+      {
+        "symbolId": "vault",
+        "count": 4
+      },
+      {
+        "symbolId": "diamond",
+        "count": 4
+      }
+    ],
+    [
+      {
+        "symbolId": "vault",
+        "count": 4
+      },
+      {
+        "symbolId": "crown",
+        "count": 4
+      }
+    ],
+    [
+      {
+        "symbolId": "vault",
+        "count": 5
+      },
+      {
+        "symbolId": "diamond",
+        "count": 5
+      }
+    ],
+    [
+      {
+        "symbolId": "vault",
+        "count": 5
+      },
+      {
+        "symbolId": "crown",
+        "count": 5
+      }
+    ],
+    [
+      {
+        "symbolId": "diamond",
+        "count": 3
+      },
+      {
+        "symbolId": "crown",
+        "count": 3
+      }
+    ],
+    [
+      {
+        "symbolId": "diamond",
+        "count": 4
+      },
+      {
+        "symbolId": "crown",
+        "count": 4
+      }
+    ],
+    [
+      {
+        "symbolId": "diamond",
+        "count": 5
+      },
+      {
+        "symbolId": "crown",
+        "count": 5
+      }
+    ]
+  ],
+  "counts": [
+    {
+      "reel": 0,
+      "symbolId": "key",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 0,
+      "symbolId": "shield",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 0,
+      "symbolId": "vault",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 0,
+      "symbolId": "diamond",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 0,
+      "symbolId": "crown",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 0,
+      "symbolId": "coin",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 1,
+      "symbolId": "key",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 1,
+      "symbolId": "shield",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 1,
+      "symbolId": "vault",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 1,
+      "symbolId": "diamond",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 1,
+      "symbolId": "crown",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 1,
+      "symbolId": "coin",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 2,
+      "symbolId": "key",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 2,
+      "symbolId": "shield",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 2,
+      "symbolId": "vault",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 2,
+      "symbolId": "diamond",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 2,
+      "symbolId": "crown",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 2,
+      "symbolId": "coin",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 3,
+      "symbolId": "key",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 3,
+      "symbolId": "shield",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 3,
+      "symbolId": "vault",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 3,
+      "symbolId": "diamond",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 3,
+      "symbolId": "crown",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 3,
+      "symbolId": "coin",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 4,
+      "symbolId": "key",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 4,
+      "symbolId": "shield",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 4,
+      "symbolId": "vault",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 4,
+      "symbolId": "diamond",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 4,
+      "symbolId": "crown",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 4,
+      "symbolId": "coin",
+      "min": 0,
+      "max": 12
+    }
+  ],
+  "stopLocks": [],
+  "countLocks": [
+    {
+      "reel": 0,
+      "symbolId": "blank",
+      "count": 0
+    },
+    {
+      "reel": 1,
+      "symbolId": "blank",
+      "count": 0
+    },
+    {
+      "reel": 2,
+      "symbolId": "blank",
+      "count": 0
+    },
+    {
+      "reel": 3,
+      "symbolId": "blank",
+      "count": 0
+    },
+    {
+      "reel": 4,
+      "symbolId": "blank",
+      "count": 0
+    }
+  ],
+  "stripArrangements": [],
+  "modeGenes": {
+    "hold-spin": {
+      "weights": {
+        "baseline": [
+          [
+            "blank",
+            44
+          ],
+          [
+            "coin",
+            6
+          ],
+          [
+            "crown",
+            0
+          ],
+          [
+            "diamond",
+            0
+          ],
+          [
+            "key",
+            0
+          ],
+          [
+            "shield",
+            0
+          ],
+          [
+            "vault",
+            0
+          ]
+        ],
+        "bounds": [
+          {
+            "symbolId": "blank",
+            "min": 0,
+            "max": 60
+          },
+          {
+            "symbolId": "coin",
+            "min": 0,
+            "max": 60
+          },
+          {
+            "symbolId": "crown",
+            "min": 0,
+            "max": 60
+          },
+          {
+            "symbolId": "diamond",
+            "min": 0,
+            "max": 60
+          },
+          {
+            "symbolId": "key",
+            "min": 0,
+            "max": 60
+          },
+          {
+            "symbolId": "shield",
+            "min": 0,
+            "max": 60
+          },
+          {
+            "symbolId": "vault",
+            "min": 0,
+            "max": 60
+          }
+        ]
+      },
+      "gridCoinWeights": [
+        {
+          "actionId": "lock-coins",
+          "baseline": [
+            [
+              "1000000",
+              5
+            ],
+            [
+              "2000000",
+              3
+            ],
+            [
+              "5000000",
+              1
+            ]
+          ],
+          "bounds": [
+            {
+              "amount": "1000000",
+              "min": 1,
+              "max": 20
+            },
+            {
+              "amount": "2000000",
+              "min": 1,
+              "max": 20
+            },
+            {
+              "amount": "5000000",
+              "min": 1,
+              "max": 20
+            }
+          ]
+        }
+      ],
+      "holdSpinRules": {
+        "initialSpins": {
+          "min": 2,
+          "max": 6
+        },
+        "fullGridBonus": {
+          "min": "2000000",
+          "max": "10000000",
+          "increment": "1000000"
+        }
+      }
+    }
+  },
+  "inheritedFromBase": {
+    "hold-spin": {
+      "source": false,
+      "awards": false,
+      "lines": true,
+      "winRules": true,
+      "gridEffects": false
+    }
+  },
+  "constraints": {
+    "requiredPayouts": []
+  }
+}

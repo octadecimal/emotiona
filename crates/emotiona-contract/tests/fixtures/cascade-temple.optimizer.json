@@ -1,0 +1,1404 @@
+{
+  "config": {
+    "preset": "quick",
+    "generations": 2,
+    "populationSize": 6,
+    "trainingRounds": 32,
+    "holdoutRounds": 256,
+    "holdoutTopK": 3
+  },
+  "maxSeconds": 120,
+  "sampleSeed": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    31,
+    32
+  ],
+  "cap": "10000000",
+  "targetRtp": "960000",
+  "targetHitPpm": 350000,
+  "priority": {
+    "rtp": 10,
+    "hit": 5,
+    "edits": 1,
+    "diversity": 2
+  },
+  "awards": [
+    {
+      "symbolId": "leaf",
+      "count": 3,
+      "min": "100000",
+      "max": "10000000",
+      "increment": "100000"
+    },
+    {
+      "symbolId": "leaf",
+      "count": 4,
+      "min": "100000",
+      "max": "10000000",
+      "increment": "100000"
+    },
+    {
+      "symbolId": "leaf",
+      "count": 5,
+      "min": "100000",
+      "max": "10000000",
+      "increment": "100000"
+    },
+    {
+      "symbolId": "scroll",
+      "count": 3,
+      "min": "100000",
+      "max": "10000000",
+      "increment": "100000"
+    },
+    {
+      "symbolId": "scroll",
+      "count": 4,
+      "min": "100000",
+      "max": "10000000",
+      "increment": "100000"
+    },
+    {
+      "symbolId": "scroll",
+      "count": 5,
+      "min": "100000",
+      "max": "10000000",
+      "increment": "100000"
+    },
+    {
+      "symbolId": "chalice",
+      "count": 3,
+      "min": "100000",
+      "max": "10000000",
+      "increment": "100000"
+    },
+    {
+      "symbolId": "chalice",
+      "count": 4,
+      "min": "100000",
+      "max": "10000000",
+      "increment": "100000"
+    },
+    {
+      "symbolId": "chalice",
+      "count": 5,
+      "min": "100000",
+      "max": "10000000",
+      "increment": "100000"
+    },
+    {
+      "symbolId": "trident",
+      "count": 3,
+      "min": "100000",
+      "max": "10000000",
+      "increment": "100000"
+    },
+    {
+      "symbolId": "trident",
+      "count": 4,
+      "min": "100000",
+      "max": "10000000",
+      "increment": "100000"
+    },
+    {
+      "symbolId": "trident",
+      "count": 5,
+      "min": "100000",
+      "max": "10000000",
+      "increment": "100000"
+    },
+    {
+      "symbolId": "orb",
+      "count": 3,
+      "min": "100000",
+      "max": "10000000",
+      "increment": "100000"
+    },
+    {
+      "symbolId": "orb",
+      "count": 4,
+      "min": "100000",
+      "max": "10000000",
+      "increment": "100000"
+    },
+    {
+      "symbolId": "orb",
+      "count": 5,
+      "min": "100000",
+      "max": "10000000",
+      "increment": "100000"
+    },
+    {
+      "symbolId": "idol",
+      "count": 3,
+      "min": "100000",
+      "max": "10000000",
+      "increment": "100000"
+    },
+    {
+      "symbolId": "idol",
+      "count": 4,
+      "min": "100000",
+      "max": "10000000",
+      "increment": "100000"
+    },
+    {
+      "symbolId": "idol",
+      "count": 5,
+      "min": "100000",
+      "max": "10000000",
+      "increment": "100000"
+    }
+  ],
+  "ties": [
+    [
+      {
+        "symbolId": "orb",
+        "count": 3
+      },
+      {
+        "symbolId": "scroll",
+        "count": 3
+      }
+    ],
+    [
+      {
+        "symbolId": "orb",
+        "count": 4
+      },
+      {
+        "symbolId": "scroll",
+        "count": 4
+      }
+    ],
+    [
+      {
+        "symbolId": "orb",
+        "count": 5
+      },
+      {
+        "symbolId": "scroll",
+        "count": 5
+      }
+    ],
+    [
+      {
+        "symbolId": "idol",
+        "count": 3
+      },
+      {
+        "symbolId": "trident",
+        "count": 3
+      },
+      {
+        "symbolId": "chalice",
+        "count": 3
+      }
+    ]
+  ],
+  "awardOrder": [
+    [
+      {
+        "symbolId": "leaf",
+        "count": 3
+      },
+      {
+        "symbolId": "chalice",
+        "count": 3
+      }
+    ],
+    [
+      {
+        "symbolId": "leaf",
+        "count": 3
+      },
+      {
+        "symbolId": "trident",
+        "count": 3
+      }
+    ],
+    [
+      {
+        "symbolId": "leaf",
+        "count": 3
+      },
+      {
+        "symbolId": "idol",
+        "count": 3
+      }
+    ],
+    [
+      {
+        "symbolId": "leaf",
+        "count": 4
+      },
+      {
+        "symbolId": "chalice",
+        "count": 4
+      }
+    ],
+    [
+      {
+        "symbolId": "leaf",
+        "count": 4
+      },
+      {
+        "symbolId": "trident",
+        "count": 4
+      }
+    ],
+    [
+      {
+        "symbolId": "leaf",
+        "count": 4
+      },
+      {
+        "symbolId": "idol",
+        "count": 4
+      }
+    ],
+    [
+      {
+        "symbolId": "leaf",
+        "count": 5
+      },
+      {
+        "symbolId": "chalice",
+        "count": 5
+      }
+    ],
+    [
+      {
+        "symbolId": "leaf",
+        "count": 5
+      },
+      {
+        "symbolId": "trident",
+        "count": 5
+      }
+    ],
+    [
+      {
+        "symbolId": "leaf",
+        "count": 5
+      },
+      {
+        "symbolId": "idol",
+        "count": 5
+      }
+    ],
+    [
+      {
+        "symbolId": "scroll",
+        "count": 3
+      },
+      {
+        "symbolId": "chalice",
+        "count": 3
+      }
+    ],
+    [
+      {
+        "symbolId": "scroll",
+        "count": 3
+      },
+      {
+        "symbolId": "trident",
+        "count": 3
+      }
+    ],
+    [
+      {
+        "symbolId": "scroll",
+        "count": 3
+      },
+      {
+        "symbolId": "idol",
+        "count": 3
+      }
+    ],
+    [
+      {
+        "symbolId": "scroll",
+        "count": 4
+      },
+      {
+        "symbolId": "chalice",
+        "count": 4
+      }
+    ],
+    [
+      {
+        "symbolId": "scroll",
+        "count": 4
+      },
+      {
+        "symbolId": "trident",
+        "count": 4
+      }
+    ],
+    [
+      {
+        "symbolId": "scroll",
+        "count": 4
+      },
+      {
+        "symbolId": "idol",
+        "count": 4
+      }
+    ],
+    [
+      {
+        "symbolId": "scroll",
+        "count": 5
+      },
+      {
+        "symbolId": "chalice",
+        "count": 5
+      }
+    ],
+    [
+      {
+        "symbolId": "scroll",
+        "count": 5
+      },
+      {
+        "symbolId": "trident",
+        "count": 5
+      }
+    ],
+    [
+      {
+        "symbolId": "scroll",
+        "count": 5
+      },
+      {
+        "symbolId": "idol",
+        "count": 5
+      }
+    ],
+    [
+      {
+        "symbolId": "chalice",
+        "count": 3
+      },
+      {
+        "symbolId": "trident",
+        "count": 3
+      }
+    ],
+    [
+      {
+        "symbolId": "chalice",
+        "count": 3
+      },
+      {
+        "symbolId": "idol",
+        "count": 3
+      }
+    ],
+    [
+      {
+        "symbolId": "chalice",
+        "count": 4
+      },
+      {
+        "symbolId": "trident",
+        "count": 4
+      }
+    ],
+    [
+      {
+        "symbolId": "chalice",
+        "count": 4
+      },
+      {
+        "symbolId": "idol",
+        "count": 4
+      }
+    ],
+    [
+      {
+        "symbolId": "chalice",
+        "count": 5
+      },
+      {
+        "symbolId": "trident",
+        "count": 5
+      }
+    ],
+    [
+      {
+        "symbolId": "chalice",
+        "count": 5
+      },
+      {
+        "symbolId": "idol",
+        "count": 5
+      }
+    ],
+    [
+      {
+        "symbolId": "trident",
+        "count": 3
+      },
+      {
+        "symbolId": "idol",
+        "count": 3
+      }
+    ],
+    [
+      {
+        "symbolId": "trident",
+        "count": 4
+      },
+      {
+        "symbolId": "idol",
+        "count": 4
+      }
+    ],
+    [
+      {
+        "symbolId": "trident",
+        "count": 5
+      },
+      {
+        "symbolId": "idol",
+        "count": 5
+      }
+    ]
+  ],
+  "counts": [
+    {
+      "reel": 0,
+      "symbolId": "leaf",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 0,
+      "symbolId": "scroll",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 0,
+      "symbolId": "chalice",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 0,
+      "symbolId": "trident",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 0,
+      "symbolId": "orb",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 0,
+      "symbolId": "idol",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 1,
+      "symbolId": "leaf",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 1,
+      "symbolId": "scroll",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 1,
+      "symbolId": "chalice",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 1,
+      "symbolId": "trident",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 1,
+      "symbolId": "orb",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 1,
+      "symbolId": "idol",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 2,
+      "symbolId": "leaf",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 2,
+      "symbolId": "scroll",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 2,
+      "symbolId": "chalice",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 2,
+      "symbolId": "trident",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 2,
+      "symbolId": "orb",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 2,
+      "symbolId": "idol",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 3,
+      "symbolId": "leaf",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 3,
+      "symbolId": "scroll",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 3,
+      "symbolId": "chalice",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 3,
+      "symbolId": "trident",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 3,
+      "symbolId": "orb",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 3,
+      "symbolId": "idol",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 4,
+      "symbolId": "leaf",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 4,
+      "symbolId": "scroll",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 4,
+      "symbolId": "chalice",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 4,
+      "symbolId": "trident",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 4,
+      "symbolId": "orb",
+      "min": 0,
+      "max": 12
+    },
+    {
+      "reel": 4,
+      "symbolId": "idol",
+      "min": 0,
+      "max": 12
+    }
+  ],
+  "stopLocks": [],
+  "countLocks": [],
+  "stripArrangements": [],
+  "gridRefillWeights": {
+    "baseline": [
+      [
+        "chalice",
+        4
+      ],
+      [
+        "idol",
+        2
+      ],
+      [
+        "leaf",
+        6
+      ],
+      [
+        "orb",
+        2
+      ],
+      [
+        "scroll",
+        5
+      ],
+      [
+        "trident",
+        3
+      ]
+    ],
+    "bounds": [
+      {
+        "symbolId": "chalice",
+        "min": 1,
+        "max": 60
+      },
+      {
+        "symbolId": "idol",
+        "min": 1,
+        "max": 60
+      },
+      {
+        "symbolId": "leaf",
+        "min": 1,
+        "max": 60
+      },
+      {
+        "symbolId": "orb",
+        "min": 1,
+        "max": 60
+      },
+      {
+        "symbolId": "scroll",
+        "min": 1,
+        "max": 60
+      },
+      {
+        "symbolId": "trident",
+        "min": 1,
+        "max": 60
+      }
+    ]
+  },
+  "freeSpinsRules": {
+    "initialSpins": {
+      "min": 2,
+      "max": 11
+    },
+    "retriggerSpins": {
+      "min": 1,
+      "max": 6
+    },
+    "initialMultiplier": {
+      "min": 1,
+      "max": 4
+    },
+    "multiplierIncrement": {
+      "min": 0,
+      "max": 3
+    }
+  },
+  "modeGenes": {
+    "free-spins": {
+      "awards": [
+        {
+          "symbolId": "leaf",
+          "count": 3,
+          "min": "100000",
+          "max": "10000000",
+          "increment": "100000"
+        },
+        {
+          "symbolId": "leaf",
+          "count": 4,
+          "min": "100000",
+          "max": "10000000",
+          "increment": "100000"
+        },
+        {
+          "symbolId": "leaf",
+          "count": 5,
+          "min": "100000",
+          "max": "10000000",
+          "increment": "100000"
+        },
+        {
+          "symbolId": "scroll",
+          "count": 3,
+          "min": "100000",
+          "max": "10000000",
+          "increment": "100000"
+        },
+        {
+          "symbolId": "scroll",
+          "count": 4,
+          "min": "100000",
+          "max": "10000000",
+          "increment": "100000"
+        },
+        {
+          "symbolId": "scroll",
+          "count": 5,
+          "min": "100000",
+          "max": "10000000",
+          "increment": "100000"
+        },
+        {
+          "symbolId": "chalice",
+          "count": 3,
+          "min": "100000",
+          "max": "10000000",
+          "increment": "100000"
+        },
+        {
+          "symbolId": "chalice",
+          "count": 4,
+          "min": "100000",
+          "max": "10000000",
+          "increment": "100000"
+        },
+        {
+          "symbolId": "chalice",
+          "count": 5,
+          "min": "100000",
+          "max": "10000000",
+          "increment": "100000"
+        },
+        {
+          "symbolId": "trident",
+          "count": 3,
+          "min": "100000",
+          "max": "10000000",
+          "increment": "100000"
+        },
+        {
+          "symbolId": "trident",
+          "count": 4,
+          "min": "100000",
+          "max": "10000000",
+          "increment": "100000"
+        },
+        {
+          "symbolId": "trident",
+          "count": 5,
+          "min": "100000",
+          "max": "10000000",
+          "increment": "100000"
+        },
+        {
+          "symbolId": "orb",
+          "count": 3,
+          "min": "100000",
+          "max": "10000000",
+          "increment": "100000"
+        },
+        {
+          "symbolId": "orb",
+          "count": 4,
+          "min": "100000",
+          "max": "10000000",
+          "increment": "100000"
+        },
+        {
+          "symbolId": "orb",
+          "count": 5,
+          "min": "100000",
+          "max": "10000000",
+          "increment": "100000"
+        },
+        {
+          "symbolId": "idol",
+          "count": 3,
+          "min": "100000",
+          "max": "10000000",
+          "increment": "100000"
+        },
+        {
+          "symbolId": "idol",
+          "count": 4,
+          "min": "100000",
+          "max": "10000000",
+          "increment": "100000"
+        },
+        {
+          "symbolId": "idol",
+          "count": 5,
+          "min": "100000",
+          "max": "10000000",
+          "increment": "100000"
+        }
+      ],
+      "ties": [
+        [
+          {
+            "symbolId": "scroll",
+            "count": 3
+          },
+          {
+            "symbolId": "leaf",
+            "count": 3
+          }
+        ],
+        [
+          {
+            "symbolId": "scroll",
+            "count": 4
+          },
+          {
+            "symbolId": "leaf",
+            "count": 4
+          }
+        ],
+        [
+          {
+            "symbolId": "orb",
+            "count": 3
+          },
+          {
+            "symbolId": "chalice",
+            "count": 3
+          }
+        ],
+        [
+          {
+            "symbolId": "orb",
+            "count": 5
+          },
+          {
+            "symbolId": "chalice",
+            "count": 5
+          }
+        ]
+      ],
+      "awardOrder": [
+        [
+          {
+            "symbolId": "leaf",
+            "count": 3
+          },
+          {
+            "symbolId": "chalice",
+            "count": 3
+          }
+        ],
+        [
+          {
+            "symbolId": "leaf",
+            "count": 3
+          },
+          {
+            "symbolId": "trident",
+            "count": 3
+          }
+        ],
+        [
+          {
+            "symbolId": "leaf",
+            "count": 3
+          },
+          {
+            "symbolId": "idol",
+            "count": 3
+          }
+        ],
+        [
+          {
+            "symbolId": "leaf",
+            "count": 4
+          },
+          {
+            "symbolId": "chalice",
+            "count": 4
+          }
+        ],
+        [
+          {
+            "symbolId": "leaf",
+            "count": 4
+          },
+          {
+            "symbolId": "trident",
+            "count": 4
+          }
+        ],
+        [
+          {
+            "symbolId": "leaf",
+            "count": 4
+          },
+          {
+            "symbolId": "idol",
+            "count": 4
+          }
+        ],
+        [
+          {
+            "symbolId": "leaf",
+            "count": 5
+          },
+          {
+            "symbolId": "chalice",
+            "count": 5
+          }
+        ],
+        [
+          {
+            "symbolId": "leaf",
+            "count": 5
+          },
+          {
+            "symbolId": "trident",
+            "count": 5
+          }
+        ],
+        [
+          {
+            "symbolId": "leaf",
+            "count": 5
+          },
+          {
+            "symbolId": "idol",
+            "count": 5
+          }
+        ],
+        [
+          {
+            "symbolId": "scroll",
+            "count": 3
+          },
+          {
+            "symbolId": "chalice",
+            "count": 3
+          }
+        ],
+        [
+          {
+            "symbolId": "scroll",
+            "count": 3
+          },
+          {
+            "symbolId": "trident",
+            "count": 3
+          }
+        ],
+        [
+          {
+            "symbolId": "scroll",
+            "count": 3
+          },
+          {
+            "symbolId": "idol",
+            "count": 3
+          }
+        ],
+        [
+          {
+            "symbolId": "scroll",
+            "count": 4
+          },
+          {
+            "symbolId": "chalice",
+            "count": 4
+          }
+        ],
+        [
+          {
+            "symbolId": "scroll",
+            "count": 4
+          },
+          {
+            "symbolId": "trident",
+            "count": 4
+          }
+        ],
+        [
+          {
+            "symbolId": "scroll",
+            "count": 4
+          },
+          {
+            "symbolId": "idol",
+            "count": 4
+          }
+        ],
+        [
+          {
+            "symbolId": "scroll",
+            "count": 5
+          },
+          {
+            "symbolId": "chalice",
+            "count": 5
+          }
+        ],
+        [
+          {
+            "symbolId": "scroll",
+            "count": 5
+          },
+          {
+            "symbolId": "trident",
+            "count": 5
+          }
+        ],
+        [
+          {
+            "symbolId": "scroll",
+            "count": 5
+          },
+          {
+            "symbolId": "idol",
+            "count": 5
+          }
+        ],
+        [
+          {
+            "symbolId": "chalice",
+            "count": 3
+          },
+          {
+            "symbolId": "trident",
+            "count": 3
+          }
+        ],
+        [
+          {
+            "symbolId": "chalice",
+            "count": 3
+          },
+          {
+            "symbolId": "idol",
+            "count": 3
+          }
+        ],
+        [
+          {
+            "symbolId": "chalice",
+            "count": 4
+          },
+          {
+            "symbolId": "trident",
+            "count": 4
+          }
+        ],
+        [
+          {
+            "symbolId": "chalice",
+            "count": 4
+          },
+          {
+            "symbolId": "idol",
+            "count": 4
+          }
+        ],
+        [
+          {
+            "symbolId": "chalice",
+            "count": 5
+          },
+          {
+            "symbolId": "trident",
+            "count": 5
+          }
+        ],
+        [
+          {
+            "symbolId": "chalice",
+            "count": 5
+          },
+          {
+            "symbolId": "idol",
+            "count": 5
+          }
+        ],
+        [
+          {
+            "symbolId": "trident",
+            "count": 3
+          },
+          {
+            "symbolId": "idol",
+            "count": 3
+          }
+        ],
+        [
+          {
+            "symbolId": "trident",
+            "count": 4
+          },
+          {
+            "symbolId": "idol",
+            "count": 4
+          }
+        ],
+        [
+          {
+            "symbolId": "trident",
+            "count": 5
+          },
+          {
+            "symbolId": "idol",
+            "count": 5
+          }
+        ]
+      ],
+      "counts": [
+        {
+          "reel": 0,
+          "symbolId": "leaf",
+          "min": 0,
+          "max": 12
+        },
+        {
+          "reel": 0,
+          "symbolId": "scroll",
+          "min": 0,
+          "max": 12
+        },
+        {
+          "reel": 0,
+          "symbolId": "chalice",
+          "min": 0,
+          "max": 12
+        },
+        {
+          "reel": 0,
+          "symbolId": "trident",
+          "min": 0,
+          "max": 12
+        },
+        {
+          "reel": 0,
+          "symbolId": "orb",
+          "min": 0,
+          "max": 12
+        },
+        {
+          "reel": 0,
+          "symbolId": "idol",
+          "min": 0,
+          "max": 12
+        },
+        {
+          "reel": 1,
+          "symbolId": "leaf",
+          "min": 0,
+          "max": 12
+        },
+        {
+          "reel": 1,
+          "symbolId": "scroll",
+          "min": 0,
+          "max": 12
+        },
+        {
+          "reel": 1,
+          "symbolId": "chalice",
+          "min": 0,
+          "max": 12
+        },
+        {
+          "reel": 1,
+          "symbolId": "trident",
+          "min": 0,
+          "max": 12
+        },
+        {
+          "reel": 1,
+          "symbolId": "orb",
+          "min": 0,
+          "max": 12
+        },
+        {
+          "reel": 1,
+          "symbolId": "idol",
+          "min": 0,
+          "max": 12
+        },
+        {
+          "reel": 2,
+          "symbolId": "leaf",
+          "min": 0,
+          "max": 12
+        },
+        {
+          "reel": 2,
+          "symbolId": "scroll",
+          "min": 0,
+          "max": 12
+        },
+        {
+          "reel": 2,
+          "symbolId": "chalice",
+          "min": 0,
+          "max": 12
+        },
+        {
+          "reel": 2,
+          "symbolId": "trident",
+          "min": 0,
+          "max": 12
+        },
+        {
+          "reel": 2,
+          "symbolId": "orb",
+          "min": 0,
+          "max": 12
+        },
+        {
+          "reel": 2,
+          "symbolId": "idol",
+          "min": 0,
+          "max": 12
+        },
+        {
+          "reel": 3,
+          "symbolId": "leaf",
+          "min": 0,
+          "max": 12
+        },
+        {
+          "reel": 3,
+          "symbolId": "scroll",
+          "min": 0,
+          "max": 12
+        },
+        {
+          "reel": 3,
+          "symbolId": "chalice",
+          "min": 0,
+          "max": 12
+        },
+        {
+          "reel": 3,
+          "symbolId": "trident",
+          "min": 0,
+          "max": 12
+        },
+        {
+          "reel": 3,
+          "symbolId": "orb",
+          "min": 0,
+          "max": 12
+        },
+        {
+          "reel": 3,
+          "symbolId": "idol",
+          "min": 0,
+          "max": 12
+        },
+        {
+          "reel": 4,
+          "symbolId": "leaf",
+          "min": 0,
+          "max": 12
+        },
+        {
+          "reel": 4,
+          "symbolId": "scroll",
+          "min": 0,
+          "max": 12
+        },
+        {
+          "reel": 4,
+          "symbolId": "chalice",
+          "min": 0,
+          "max": 12
+        },
+        {
+          "reel": 4,
+          "symbolId": "trident",
+          "min": 0,
+          "max": 12
+        },
+        {
+          "reel": 4,
+          "symbolId": "orb",
+          "min": 0,
+          "max": 12
+        },
+        {
+          "reel": 4,
+          "symbolId": "idol",
+          "min": 0,
+          "max": 12
+        }
+      ]
+    }
+  },
+  "mirrorFeatureSource": false,
+  "inheritedFromBase": {
+    "free-spins": {
+      "source": false,
+      "awards": false,
+      "lines": true,
+      "winRules": true,
+      "gridEffects": true
+    }
+  },
+  "constraints": {
+    "requiredPayouts": []
+  }
+}

@@ -1,0 +1,661 @@
+{
+  "config": {
+    "preset": "quick",
+    "generations": 2,
+    "populationSize": 6,
+    "trainingRounds": 32,
+    "holdoutRounds": 256,
+    "holdoutTopK": 3
+  },
+  "maxSeconds": 120,
+  "sampleSeed": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    31,
+    32
+  ],
+  "cap": "8000000",
+  "targetRtp": "960000",
+  "targetHitPpm": 350000,
+  "priority": {
+    "rtp": 10,
+    "hit": 5,
+    "edits": 1,
+    "diversity": 2
+  },
+  "awards": [],
+  "ties": [],
+  "awardOrder": [],
+  "counts": [
+    {
+      "reel": 0,
+      "symbolId": "ruby",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 0,
+      "symbolId": "emerald",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 0,
+      "symbolId": "sapphire",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 0,
+      "symbolId": "prism",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 0,
+      "symbolId": "coin",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 0,
+      "symbolId": "mystery",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 1,
+      "symbolId": "ruby",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 1,
+      "symbolId": "emerald",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 1,
+      "symbolId": "sapphire",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 1,
+      "symbolId": "prism",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 1,
+      "symbolId": "coin",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 1,
+      "symbolId": "mystery",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 2,
+      "symbolId": "ruby",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 2,
+      "symbolId": "emerald",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 2,
+      "symbolId": "sapphire",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 2,
+      "symbolId": "prism",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 2,
+      "symbolId": "coin",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 2,
+      "symbolId": "mystery",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 3,
+      "symbolId": "ruby",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 3,
+      "symbolId": "emerald",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 3,
+      "symbolId": "sapphire",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 3,
+      "symbolId": "prism",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 3,
+      "symbolId": "coin",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 3,
+      "symbolId": "mystery",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 4,
+      "symbolId": "ruby",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 4,
+      "symbolId": "emerald",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 4,
+      "symbolId": "sapphire",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 4,
+      "symbolId": "prism",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 4,
+      "symbolId": "coin",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 4,
+      "symbolId": "mystery",
+      "min": 0,
+      "max": 24
+    }
+  ],
+  "stopLocks": [],
+  "countLocks": [],
+  "stripArrangements": [],
+  "ruleAwards": [
+    {
+      "ruleId": "cluster-prism",
+      "count": 4,
+      "min": "500000",
+      "max": "8000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-prism",
+      "count": 5,
+      "min": "1000000",
+      "max": "8000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-prism",
+      "count": 6,
+      "min": "1600000",
+      "max": "8000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-prism",
+      "count": 7,
+      "min": "2000000",
+      "max": "8000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-prism",
+      "count": 8,
+      "min": "2500000",
+      "max": "10000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-prism",
+      "count": 9,
+      "min": "3000000",
+      "max": "12000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-prism",
+      "count": 10,
+      "min": "3500000",
+      "max": "14000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-prism",
+      "count": 11,
+      "min": "4000000",
+      "max": "16000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-prism",
+      "count": 12,
+      "min": "4500000",
+      "max": "18000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-prism",
+      "count": 13,
+      "min": "5000000",
+      "max": "20000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-prism",
+      "count": 14,
+      "min": "5600000",
+      "max": "22500000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-prism",
+      "count": 15,
+      "min": "6200000",
+      "max": "25000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-sapphire",
+      "count": 4,
+      "min": "300000",
+      "max": "6000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-sapphire",
+      "count": 5,
+      "min": "700000",
+      "max": "8000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-sapphire",
+      "count": 6,
+      "min": "1300000",
+      "max": "8000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-sapphire",
+      "count": 7,
+      "min": "1700000",
+      "max": "8000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-sapphire",
+      "count": 8,
+      "min": "2100000",
+      "max": "8500000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-sapphire",
+      "count": 9,
+      "min": "2500000",
+      "max": "10000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-sapphire",
+      "count": 10,
+      "min": "3000000",
+      "max": "12000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-sapphire",
+      "count": 11,
+      "min": "3500000",
+      "max": "14000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-sapphire",
+      "count": 12,
+      "min": "4000000",
+      "max": "16000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-sapphire",
+      "count": 13,
+      "min": "4500000",
+      "max": "18000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-sapphire",
+      "count": 14,
+      "min": "5000000",
+      "max": "20000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-sapphire",
+      "count": 15,
+      "min": "5500000",
+      "max": "22000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-emerald",
+      "count": 4,
+      "min": "200000",
+      "max": "4000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-emerald",
+      "count": 5,
+      "min": "500000",
+      "max": "8000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-emerald",
+      "count": 6,
+      "min": "1100000",
+      "max": "8000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-emerald",
+      "count": 7,
+      "min": "1500000",
+      "max": "8000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-emerald",
+      "count": 8,
+      "min": "1800000",
+      "max": "8000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-emerald",
+      "count": 9,
+      "min": "2200000",
+      "max": "9000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-emerald",
+      "count": 10,
+      "min": "2600000",
+      "max": "10500000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-emerald",
+      "count": 11,
+      "min": "3000000",
+      "max": "12000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-emerald",
+      "count": 12,
+      "min": "3300000",
+      "max": "13500000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-emerald",
+      "count": 13,
+      "min": "3700000",
+      "max": "15000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-emerald",
+      "count": 14,
+      "min": "4100000",
+      "max": "16500000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-emerald",
+      "count": 15,
+      "min": "4500000",
+      "max": "18000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-ruby",
+      "count": 4,
+      "min": "100000",
+      "max": "2000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-ruby",
+      "count": 5,
+      "min": "200000",
+      "max": "4000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-ruby",
+      "count": 6,
+      "min": "700000",
+      "max": "8000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-ruby",
+      "count": 7,
+      "min": "1100000",
+      "max": "8000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-ruby",
+      "count": 8,
+      "min": "1500000",
+      "max": "8000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-ruby",
+      "count": 9,
+      "min": "1800000",
+      "max": "8000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-ruby",
+      "count": 10,
+      "min": "2200000",
+      "max": "9000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-ruby",
+      "count": 11,
+      "min": "2600000",
+      "max": "10500000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-ruby",
+      "count": 12,
+      "min": "3000000",
+      "max": "12000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-ruby",
+      "count": 13,
+      "min": "3300000",
+      "max": "13500000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-ruby",
+      "count": 14,
+      "min": "3700000",
+      "max": "15000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "cluster-ruby",
+      "count": 15,
+      "min": "4100000",
+      "max": "16500000",
+      "increment": "100000"
+    }
+  ],
+  "gridRefillWeights": {
+    "baseline": [
+      [
+        "emerald",
+        4
+      ],
+      [
+        "prism",
+        3
+      ],
+      [
+        "ruby",
+        5
+      ],
+      [
+        "sapphire",
+        3
+      ]
+    ],
+    "bounds": [
+      {
+        "symbolId": "emerald",
+        "min": 1,
+        "max": 60
+      },
+      {
+        "symbolId": "prism",
+        "min": 1,
+        "max": 60
+      },
+      {
+        "symbolId": "ruby",
+        "min": 1,
+        "max": 60
+      },
+      {
+        "symbolId": "sapphire",
+        "min": 1,
+        "max": 60
+      }
+    ]
+  },
+  "gridCollectWeights": [
+    {
+      "actionId": "collect-coins",
+      "baseline": [
+        [
+          "500000",
+          5
+        ],
+        [
+          "1000000",
+          3
+        ],
+        [
+          "2000000",
+          2
+        ]
+      ],
+      "bounds": [
+        {
+          "amount": "500000",
+          "min": 1,
+          "max": 20
+        },
+        {
+          "amount": "1000000",
+          "min": 1,
+          "max": 20
+        },
+        {
+          "amount": "2000000",
+          "min": 1,
+          "max": 20
+        }
+      ]
+    }
+  ],
+  "constraints": {
+    "requiredPayouts": []
+  }
+}
