@@ -1,6 +1,6 @@
 # `@emotiona/consumer`
 
-Zero-runtime-dependency TypeScript/JavaScript SDK for verifying, sampling, and replaying Emotiona `.tar` consumer export archives (`v1` illustrative and `v2`–`v8` seeded, feature, and composed per-bucket packages) completely offline in browsers, Node.js, Deno, Bun, and WebGL JS bridges.
+Zero-runtime-dependency TypeScript/JavaScript SDK for verifying, sampling, and replaying Emotiona `.tar` consumer export archives (`v1` illustrative and `v2`–`v9` seeded, feature, composed per-bucket, and visual-kit packages) completely offline in browsers, Node.js, Deno, Bun, and WebGL JS bridges.
 
 - **Zero runtime dependencies (`dependencies: {}`)**: pure synchronous FIPS 180-4 SHA-256, strict POSIX USTAR framing, canonical UTF-8 JSON/NDJSON validation, exact `BigInt` rational `Share` math, unbiased weighted sampling, and headless round playback.
 - **No async Web Crypto or Node-only imports**: runs identically in insecure HTTP LAN origins, strict CSP sandboxes, workers, and server runtimes.
@@ -163,6 +163,46 @@ controller.play();
 
 For PixiJS or Phaser scenes, replace `renderFrameToCanvas` with sprite texture updates from `state.frame.grid`, highlight glow filters from `state.frame.winningCellKeys`, coin badges from `state.frame.lockedValues`, and reel/cell transition animations from `state.frame.transformation`. You can also pass a custom `scheduler` (`{ setTimeout, clearTimeout }`) for deterministic unit tests or game-loop-driven timers.
 
+## Visual Kit (`v9`): themes and symbol artwork
+
+A `v9` archive adds `visual-kit.json` and its artwork in `assets/<sha256>.<png|webp|svg>`. A kit works with every kind of game, including alternate wagers, and never changes the math identity.
+
+`verifyArchive` checks the canonical manifest, that its symbol IDs exist in some mode of the game, that the manifest and the archive list the same assets, and that each asset matches its digest, MIME type, and dimensions. PNG and WebP images must be static and have no trailing bytes. SVG must be in Emotiona's canonical sanitized form, without scripts, event handlers, styles, or external references.
+
+The verified kit is `archive.visualKit`, which is `undefined` for earlier versions. `report.checks["visual-kit"]` holds its result. A kit failure reports `error.stage` as `"supplements"`.
+
+Render artwork only through `<img src>`. Never insert SVG bytes into the page as markup, and never put artwork in an `<object>`, `<embed>`, or `<iframe>`.
+
+```ts
+import {
+  createVisualKitObjectUrls,
+  themeKitCssVars,
+  type VerifiedVisualKit,
+} from "@emotiona/consumer";
+
+function mountKit(root: HTMLElement, visualKit: VerifiedVisualKit) {
+  const { manifest } = visualKit;
+  for (const [name, value] of Object.entries(
+    themeKitCssVars(manifest.themeKit),
+  )) {
+    root.style.setProperty(name, value); // for example --tk-cell-bg
+  }
+
+  const { urls, revoke } = createVisualKitObjectUrls(visualKit);
+  for (const { name, artwork } of manifest.symbols) {
+    if (artwork === undefined) continue; // Draw the symbol's icon or name instead.
+    const img = document.createElement("img");
+    img.src = urls.get(artwork.assetId)!;
+    img.alt = name;
+    img.style.objectFit = artwork.fit ?? manifest.themeKit.defaultArtworkFit;
+    root.append(img);
+  }
+  return revoke; // Call this when the kit leaves the page.
+}
+```
+
+`createVisualKitObjectUrls` needs `img-src blob:` in a Content Security Policy. Without object URLs, for example in server-rendered HTML, use `assetToDataUri(asset)` with an asset from `visualKit.assets` and allow `img-src data:`.
+
 ## Offline verification boundary
 
 Every `verifyArchive` result includes `report.offlineBoundary` describing the exact cryptographic boundary:
@@ -174,6 +214,7 @@ Every `verifyArchive` result includes `report.offlineBoundary` describing the ex
   4. All cryptographic SHA-256 identities (`mathHash`, `planHash`, `runHash`, `distributionHash`) and `checkpointSha256`.
   5. Exact `BigInt` rational distribution math (`totalMass = 1/1`), hit rate, RTP, conditional weights, and seed shortfall rules.
   6. Byte-exact `math-report.json` and `replay-evidence.json` supplement verification.
-  7. Complete round event ledger invariants, running totals, capability bindings, and settlement consistency.
+  7. Visual Kit manifest, symbol and asset references, content-addressed digests, and PNG, WebP, and canonical SVG artwork.
+  8. Complete round event ledger invariants, running totals, capability bindings, and settlement consistency.
 - **Rust release gate only (`crates/emotiona-export::read_run_package`):**
   - Deterministic producer RNG seed-to-event re-execution against the Rust evaluators remains the Rust release gate's responsibility.
