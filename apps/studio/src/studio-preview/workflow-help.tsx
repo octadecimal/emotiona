@@ -125,7 +125,7 @@ export function WorkflowHelp({
                     </span>
                   </span>{" "}
                   <span className="studio-help-duration-pill studio-help-duration-pill-accent">
-                    Hands-free · ~3m
+                    Hands-free · ~2m
                   </span>
                 </button>
               </div>
@@ -199,7 +199,7 @@ export function WorkflowHelp({
                     <span>Start live tour</span>
                   </span>{" "}
                   <span className="studio-help-duration-pill studio-help-duration-pill-accent">
-                    Hands-free · ~3m
+                    Hands-free · ~2m
                   </span>
                 </button>
                 <p className="studio-help-subnote">

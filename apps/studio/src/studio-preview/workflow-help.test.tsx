@@ -40,7 +40,7 @@ describe("WorkflowHelp tour popover", () => {
     expect(popover).toBeVisible();
 
     const liveTour = within(popover).getByRole("button", {
-      name: /^Start live tour\s+Hands-free · ~3m$/u,
+      name: /^Start live tour\s+Hands-free · ~2m$/u,
     });
     expect(liveTour).toBeVisible();
     const gameStage = within(popover).getByRole("button", {
@@ -93,7 +93,7 @@ describe("WorkflowHelp tour popover", () => {
     await user.click(screen.getByRole("button", { name: "Help" }));
     await user.click(
       screen.getByRole("button", {
-        name: /^Start live tour\s+Hands-free · ~3m$/u,
+        name: /^Start live tour\s+Hands-free · ~2m$/u,
       }),
     );
     expect(startTour).toHaveBeenCalledWith("quick");
@@ -111,7 +111,7 @@ describe("WorkflowHelp tour popover", () => {
     await user.click(screen.getByRole("button", { name: "Help" }));
     expect(
       screen.getByRole("button", {
-        name: /^Start live tour\s+Hands-free · ~3m$/u,
+        name: /^Start live tour\s+Hands-free · ~2m$/u,
       }),
     ).toBeDisabled();
     expect(
@@ -141,7 +141,7 @@ describe("WorkflowHelp tour popover", () => {
     expect(within(popover).getByText("Tour active")).toBeVisible();
     expect(
       within(popover).getByRole("button", {
-        name: /^Start live tour\s+Hands-free · ~3m$/u,
+        name: /^Start live tour\s+Hands-free · ~2m$/u,
       }),
     ).toBeVisible();
     await user.click(within(popover).getByRole("button", { name: "End tour" }));
@@ -166,7 +166,7 @@ describe("WorkflowHelp tour popover", () => {
     await user.click(screen.getByRole("button", { name: "Help" }));
     const popover = screen.getByRole("dialog", { name: "Live tour" });
     const restartBtn = within(popover).getByRole("button", {
-      name: /^Restart live tour\s+Hands-free · ~3m$/u,
+      name: /^Restart live tour\s+Hands-free · ~2m$/u,
     });
     expect(restartBtn).toBeVisible();
     await user.click(restartBtn);

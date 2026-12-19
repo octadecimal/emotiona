@@ -831,7 +831,8 @@ export function SamplingView({
         setError(issue instanceof Error ? issue.message : "Sampling failed.");
     } finally {
       request.current = null;
-      if (!controller.signal.aborted) setPending(false);
+      // Hiding Analyze cancels the request but keeps this state, so clear it too.
+      setPending(false);
     }
   }
 

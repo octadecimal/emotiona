@@ -34,6 +34,7 @@ import {
   ensureTourSandboxRun,
   type TourSandboxGenerationSelection,
 } from "./sandbox-run";
+import { quickTourEntries } from "./quick-tour";
 import { emitTourEvent, type TourStepContext } from "./signals";
 
 function createOrchardDraft() {
@@ -226,6 +227,136 @@ describe("ensureTourSandboxRun bootstrap, caching, 404 expiry fallback, and abor
     expect(activeTourEphemeralJobCount()).toBe(0);
   });
 
+  describe("handoff from the cold-open run to a newer Generate run", () => {
+    const coldId = "66666666666666666666666666666666";
+    const generatedRun: generationSelection.SavedGenerationRun = {
+      id: "77777777777777777777777777777777",
+      inputDigest: "7".repeat(64),
+      resultDigest: "8".repeat(64),
+    };
+    const generatedReport = {
+      ...fakeReport,
+      searched: 10_000,
+    };
+
+    function createSelection() {
+      const state: {
+        current: generationSelection.SavedGenerationRun | null;
+        report: GenerationReport | null;
+        saved: readonly generationSelection.SavedGenerationRun[];
+      } = { current: null, report: null, saved: [] };
+      const sel: TourSandboxGenerationSelection = {
+        owner: "test",
+        get current() {
+          return state.current;
+        },
+        get report() {
+          return state.report;
+        },
+        get saved() {
+          return state.saved;
+        },
+        select: (run, report) => {
+          state.current = run;
+          state.report = report ?? null;
+          if (run) {
+            state.saved = [
+              run,
+              ...state.saved.filter(({ id }) => id !== run.id),
+            ];
+          }
+        },
+      };
+      return {
+        sel,
+        remember: (run: generationSelection.SavedGenerationRun) => {
+          state.saved = [run, ...state.saved];
+        },
+      };
+    }
+
+    function mockGeneration(expired: ReadonlySet<string>) {
+      vi.spyOn(generationClient, "newGenerationId").mockReturnValue(coldId);
+      const submitSpy = vi
+        .spyOn(generationClient, "submitGeneration")
+        .mockResolvedValue(makeJob(coldId, "succeeded", 1_900_000_000));
+      vi.spyOn(generationClient, "readGenerationInput").mockResolvedValue({
+        data: {},
+        digest: "a".repeat(64),
+      });
+      vi.spyOn(generationClient, "readGenerationResult").mockResolvedValue({
+        data: {},
+        digest: "b".repeat(64),
+      });
+      vi.spyOn(
+        generationSelection,
+        "verifyGenerationSelection",
+      ).mockImplementation((run) =>
+        expired.has(run.id)
+          ? Promise.reject(
+              new generationClient.GenerationRequestError(404, "Expired."),
+            )
+          : Promise.resolve(
+              run.id === generatedRun.id ? generatedReport : fakeReport,
+            ),
+      );
+      return submitSpy;
+    }
+
+    it("promotes the newer saved run over the run it selected itself", async () => {
+      const submitSpy = mockGeneration(new Set());
+      const { sel, remember } = createSelection();
+      const { signal: live } = new AbortController();
+
+      const cold = await ensureTourSandboxRun("test", sel, live);
+      expect(cold.run.id).toBe(coldId);
+
+      remember(generatedRun);
+      const promoted = await ensureTourSandboxRun("test", sel, live);
+      expect(promoted.run).toEqual(generatedRun);
+      expect(promoted.report.searched).toBe(10_000);
+      expect(sel.current).toEqual(generatedRun);
+
+      // Later steps keep the promoted run without another search.
+      const again = await ensureTourSandboxRun("test", sel, live);
+      expect(again.run).toEqual(generatedRun);
+      expect(submitSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it("falls back to the live cold-open run when the newer saved run expired", async () => {
+      const submitSpy = mockGeneration(new Set([generatedRun.id]));
+      const { sel, remember } = createSelection();
+      const { signal: live } = new AbortController();
+
+      await ensureTourSandboxRun("test", sel, live);
+      remember(generatedRun);
+      const kept = await ensureTourSandboxRun("test", sel, live);
+      expect(kept.run.id).toBe(coldId);
+      expect(sel.current?.id).toBe(coldId);
+      expect(submitSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps a run the visitor selected even when a newer one is saved", async () => {
+      mockGeneration(new Set());
+      const { sel, remember } = createSelection();
+      const picked: generationSelection.SavedGenerationRun = {
+        id: "99999999999999999999999999999999",
+        inputDigest: "9".repeat(64),
+        resultDigest: "9".repeat(64),
+      };
+      sel.select(picked, fakeReport);
+      remember(generatedRun);
+
+      const kept = await ensureTourSandboxRun(
+        "test",
+        sel,
+        new AbortController().signal,
+      );
+      expect(kept.run).toEqual(picked);
+      expect(sel.current).toEqual(picked);
+    });
+  });
+
   it("cancels an in-flight ephemeral job and cleans up the registry when aborted", async () => {
     const jobId = "44444444444444444444444444444444";
     vi.spyOn(generationClient, "newGenerationId").mockReturnValue(jobId);
@@ -352,6 +483,62 @@ describe("Analyze nested leaf tours (entry, predicates, performSkip)", () => {
     expect(analyzeView(draft).get()).toBe("Parameter Sweep");
     expect(sweepNav.isSatisfied?.(ctx, sweepBaseline, null)).toBe(true);
   });
+});
+
+describe("Live Tour sample steps", () => {
+  it.each([
+    [
+      "quick-analyze-sessions",
+      "analyze-sessions-run",
+      "analyze-sessions-controls",
+    ],
+    [
+      "quick-analyze-convergence",
+      "analyze-convergence-run",
+      "analyze-convergence",
+    ],
+  ])(
+    "%s runs its sample again when the first request was cancelled",
+    async (id, runTarget, resultTarget) => {
+      const step = quickTourEntries.find((entry) => entry.step.id === id)?.step;
+      const { button, root } = (() => {
+        const root = document.createElement("div");
+        const button = document.createElement("button");
+        button.dataset.tour = runTarget;
+        root.append(button);
+        document.body.append(root);
+        return { button, root };
+      })();
+      let runs = 0;
+      button.addEventListener("click", () => {
+        runs += 1;
+        button.disabled = true;
+        const attempt = runs;
+        setTimeout(() => {
+          button.disabled = false;
+          if (attempt === 1) return;
+          const result = document.createElement("div");
+          result.dataset.tour = resultTarget;
+          root.append(result);
+        }, 30);
+      });
+      try {
+        const ctx = createStepContext(createOrchardDraft(), "analyze");
+        await step?.before?.(ctx, new AbortController().signal);
+        expect(runs).toBe(2);
+        expect(ctx.resolveTarget(`[data-tour="${resultTarget}"]`)).not.toBe(
+          null,
+        );
+
+        // Coming Back to a finished sample keeps it.
+        await step?.before?.(ctx, new AbortController().signal);
+        expect(runs).toBe(2);
+      } finally {
+        root.remove();
+      }
+    },
+    4_000,
+  );
 });
 
 describe("Export nested leaf tours (entry, predicates, performSkip)", () => {

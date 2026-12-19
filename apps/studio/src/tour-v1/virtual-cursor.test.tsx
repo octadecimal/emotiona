@@ -29,6 +29,40 @@ function createTestContext(root: HTMLElement): TourStepContext {
 }
 
 describe("runDemoChoreography", () => {
+  it("skips a click whose guard is false without moving the cursor", async () => {
+    const root = document.createElement("div");
+    const button = document.createElement("button");
+    button.setAttribute("data-tour", "guarded");
+    const onClick = vi.fn();
+    button.addEventListener("click", onClick);
+    root.append(button);
+    document.body.append(root);
+    const update = vi.fn();
+    try {
+      await runDemoChoreography(
+        [
+          {
+            type: "click",
+            selector: '[data-tour="guarded"]',
+            when: () => false,
+          },
+        ],
+        createTestContext(root),
+        {
+          getState: () => INITIAL_VIRTUAL_CURSOR,
+          update,
+          runSynthetic: (fn) => fn(),
+          reduceMotion: true,
+        },
+        new AbortController().signal,
+      );
+      expect(onClick).not.toHaveBeenCalled();
+      expect(update).not.toHaveBeenCalled();
+    } finally {
+      root.remove();
+    }
+  });
+
   it("runs click, click-sequence, and slider drag actions with synthetic guard and cursor updates", async () => {
     const root = document.createElement("div");
     const button = document.createElement("button");

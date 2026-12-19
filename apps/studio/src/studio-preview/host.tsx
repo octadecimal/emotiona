@@ -27,6 +27,7 @@ import { LiveTourIcon, ReturnIcon, StrokeIcon } from "./icons";
 import { availableStages, landingStage, readStage } from "./registry";
 import type { Stage, StudioRegistry, StudioSource } from "./registry";
 import { StudioShell } from "./shell";
+import type { StudioShellHandle } from "./shell";
 
 const routeKey = "studio-preview";
 const historyKey = "emotionaStudioPreviewDraft";
@@ -273,6 +274,7 @@ export function StudioPreviewHost<Draft>({
   const [stickyHeight, setStickyHeight] = useState(0);
   const [pinToolbar, setPinToolbar] = useState(false);
   const sandboxRootRef = useRef<HTMLDivElement>(null);
+  const tourShellRef = useRef<StudioShellHandle>(null);
   const pendingRestoreRef = useRef<{
     readonly scrollY: number;
     readonly focus: HTMLElement | null;
@@ -527,11 +529,20 @@ export function StudioPreviewHost<Draft>({
         );
         return;
       }
+      // The live tour opens on Export, where its first step shows Playtest.
+      const requested = landingStage(
+        available,
+        tourSource.kind,
+        launchId === "quick" ? "export" : "game",
+      );
+      if (!requested) return;
       if (surface === "tour" && activeTour) {
-        if (launchId === "full") {
+        if (launchId === "full" || launchId === "quick") {
           void cancelAllTourEphemeralJobs();
           clearMemoryGenerationState(viewer);
-          const fresh = openDraft(registry, tourSource, "game");
+          setSheetDock(null);
+          setPinToolbar(false);
+          const fresh = openDraft(registry, tourSource, requested);
           setActiveTour({
             ...activeTour,
             id: crypto.randomUUID(),
@@ -543,8 +554,6 @@ export function StudioPreviewHost<Draft>({
         setActiveTour({ ...activeTour, launchId });
         return;
       }
-      const requested = landingStage(available, tourSource.kind, "game");
-      if (!requested) return;
       try {
         clearMemoryGenerationState(viewer);
         const sandboxDraft = openDraft(registry, tourSource, requested);
@@ -882,6 +891,7 @@ export function StudioPreviewHost<Draft>({
             <PreviewViewer.Provider value={viewer}>
               <StudioShell
                 key={activeTour.id}
+                ref={tourShellRef}
                 sandbox
                 available={available}
                 draft={activeTour.opened.draft}
@@ -948,6 +958,17 @@ export function StudioPreviewHost<Draft>({
                   hasPersonalGame={
                     activeTour.priorSurface === "draft" && opened !== null
                   }
+                  openPlaytest={(options) =>
+                    tourShellRef.current?.openPlaytest(options)
+                  }
+                  onPlaytestSandbox={() => {
+                    keepTourSandbox();
+                    // The last steps edit the draft, so ask for the verified pool.
+                    tourShellRef.current?.openPlaytest({
+                      fromStage: tourStage ?? "game",
+                      source: "final",
+                    });
+                  }}
                   onKeepSandbox={keepTourSandbox}
                   onReturnToWelcome={returnToWelcomeFromTour}
                 />
@@ -1008,7 +1029,7 @@ export function StudioPreviewHost<Draft>({
                           Hands-free Tour
                         </span>
                         <span className="studio-welcome-tour-meta">
-                          Live in Studio · ~3m
+                          Live in Studio · ~2m
                         </span>
                       </div>
                       <p className="studio-welcome-tour-desc">
@@ -1019,7 +1040,7 @@ export function StudioPreviewHost<Draft>({
                         className="studio-welcome-tour-stages"
                         aria-hidden="true"
                       >
-                        <span>Game</span>
+                        <span>Playtest</span>
                         <span className="sep">›</span>
                         <span>Targets</span>
                         <span className="sep">›</span>
@@ -1030,6 +1051,8 @@ export function StudioPreviewHost<Draft>({
                         <span>Analyze</span>
                         <span className="sep">›</span>
                         <span>Export</span>
+                        <span className="sep">›</span>
+                        <span>Game</span>
                       </div>
                       <button
                         type="button"

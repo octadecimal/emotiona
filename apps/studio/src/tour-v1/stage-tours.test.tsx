@@ -29,6 +29,7 @@ import {
   type TourStepContext,
 } from "./signals";
 import { targetsSteps } from "./targets-tour";
+import { runDemoChoreography, INITIAL_VIRTUAL_CURSOR } from "./virtual-cursor";
 
 function createOrchardDraft() {
   return createStudioDraft(
@@ -332,6 +333,136 @@ describe("Generate stage tour steps and canonical reset", () => {
     expect(
       weightsStep.isSatisfied?.(ctx, null, { type: "generate:weights" }),
     ).toBe(true);
+  });
+});
+
+describe("Quick Tour 10,000-seed search handoff", () => {
+  const coldOpenRun = {
+    id: "c".repeat(32),
+    inputDigest: "0".repeat(64),
+    resultDigest: "1".repeat(64),
+  };
+  const standardRun = { ...coldOpenRun, id: "d".repeat(32) };
+
+  function quickStep(id: string) {
+    const step = quickTourEntries.find((entry) => entry.step.id === id)?.step;
+    if (!step) throw new Error(`Missing quick tour step ${id}`);
+    return step;
+  }
+
+  function snapshot(
+    saved: TourGenerationSnapshot["saved"],
+  ): TourGenerationSnapshot {
+    return { owner: "test", current: coldOpenRun, report: null, saved };
+  }
+
+  /** Mounts the Generate controls and counts searches, each starting `job-N`. */
+  function mountGenerate() {
+    const draft = createOrchardDraft();
+    const { ctx, setGeneration } = createStepContext(
+      draft,
+      "generate",
+      snapshot([coldOpenRun]),
+    );
+    const root = document.createElement("div");
+    root.innerHTML = `
+      <button data-tour="generate-start">Start search</button>
+      <div data-tour="generate-discovery"></div>
+      <div data-tour="generate-vessels"></div>`;
+    document.body.append(root);
+    let searches = 0;
+    root.querySelector("button")?.addEventListener("click", () => {
+      searches += 1;
+      emitTourEvent({ type: "generate:started", jobId: `job-${searches}` });
+    });
+    return {
+      searches: () => searches,
+      enter: (id: string) =>
+        Promise.resolve(
+          quickStep(id).before?.(ctx, new AbortController().signal),
+        ),
+      play: (id: string) =>
+        runDemoChoreography(
+          quickStep(id).demoActions ?? [],
+          ctx,
+          {
+            getState: () => INITIAL_VIRTUAL_CURSOR,
+            update: () => undefined,
+            runSynthetic: (fn) => fn(),
+            reduceMotion: true,
+          },
+          new AbortController().signal,
+        ),
+      finishSearch: () => {
+        setGeneration(snapshot([standardRun, coldOpenRun]));
+        emitTourEvent({ type: "generate:completed", runId: standardRun.id });
+      },
+      unmount: () => root.remove(),
+    };
+  }
+
+  it("ignores the saved cold-open run and relaunches on Retry after a failed search", async () => {
+    const tour = mountGenerate();
+    try {
+      await tour.enter("quick-generate-start");
+      const failing = tour.enter("quick-generate-discovery");
+      const rejected = expect(failing).rejects.toThrow(/Retry/u);
+      await vi.waitFor(() => expect(tour.searches()).toBe(1));
+      // Another job's failure does not end the wait for this one.
+      emitTourEvent({ type: "generate:failed", jobId: "someone-else" });
+      emitTourEvent({ type: "generate:failed", jobId: "job-1" });
+      await rejected;
+
+      const retried = tour.enter("quick-generate-discovery");
+      await vi.waitFor(() => expect(tour.searches()).toBe(2));
+      tour.finishSearch();
+      await retried;
+
+      await tour.enter("quick-generate-vessels");
+      expect(tour.searches()).toBe(2);
+    } finally {
+      tour.unmount();
+    }
+  });
+
+  it("never submits a second search when Step 7 is revisited while one runs or after it completed", async () => {
+    const tour = mountGenerate();
+    try {
+      await tour.enter("quick-generate-start");
+      await tour.play("quick-generate-start");
+      expect(tour.searches()).toBe(1);
+
+      // Back to Step 7 and Next again with the search still running.
+      await tour.enter("quick-generate-start");
+      await tour.play("quick-generate-start");
+      const discovery = tour.enter("quick-generate-discovery");
+      await Promise.resolve();
+      expect(tour.searches()).toBe(1);
+      tour.finishSearch();
+      await discovery;
+
+      // Back to Step 7 and Next again with the search completed.
+      await tour.enter("quick-generate-start");
+      await tour.play("quick-generate-start");
+      await tour.enter("quick-generate-discovery");
+      await tour.enter("quick-generate-vessels");
+      expect(tour.searches()).toBe(1);
+    } finally {
+      tour.unmount();
+    }
+  });
+
+  it("reports at once when no search can be started", async () => {
+    const tour = mountGenerate();
+    try {
+      await tour.enter("quick-generate-start");
+      document.querySelector('[data-tour="generate-start"]')?.remove();
+      await expect(tour.enter("quick-generate-discovery")).rejects.toThrow(
+        /Retry/u,
+      );
+    } finally {
+      tour.unmount();
+    }
   });
 });
 

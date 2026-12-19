@@ -108,37 +108,20 @@ Step 1 (`quick-export-playtest`) literal copy:
 
 ### Slice 1: Playtest-first ~2m Live Tour, run handoff, wrap-up CTAs, and Welcome/Help alignment
 
-- **Status:** in progress
+- **Status:** merged in #377
 - **Merge:** on green
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/370 (67ef996f1bfe742ce3b9464c4fc938aa474fb651) on Dec 18, 2026.
+The hands-free Live Tour (`launchId: "quick"`) opens on a live Final Pool Playtest, then walks `Targets`, `Optimize`, `Generate`, `Analyze`, `Export`, and five `Game` highlights in 21 steps (`~2m`). Its wrap-up offers `Playtest this pool` and `Explore sandbox`. The Welcome card and `?` Help say `~2m`, and Welcome shows the new stage trail. Standalone tours and `"full"` are unchanged.
 
-**Outcome** Studio 1.x's hands-free Live Tour (`launchId: "quick"`) opens directly on live `Export · Playtest`, walks `Targets -> Optimize -> Generate -> Analyze -> Export -> Game` in 21 steps (`~2m`), hands off seamlessly from the cold-open 512-seed run to the 10,000-seed Standard run, offers both `Playtest this pool` and `Explore sandbox` on wrap-up, and shows accurate `~2m` labels and stage trail on Welcome and `?` Help.
+Rules:
 
-**Changes for members** Clicking **Start live tour** on Welcome or in the `?` Help menu now opens straight into a live spinning Playtest cabinet (`~2m`, 21 steps instead of `~3m`, 28 steps), walks through payout targets, Rust genetic optimization, 10,000-seed generation, visual-first analytics, export verification, and five compact `Game` authoring highlights, and ends with one-click buttons to jump back into Playtest or keep exploring the sandbox.
-
-The slice covers:
-
-- Updating `StudioShell` (`apps/studio/src/studio-preview/shell.tsx`) to track `openedForStage` in `playtestState` so Playtest stays open across same-batch `setStage("export") + openPlaytest({ fromStage: "export", source: "final" })` commits and closes automatically whenever `stage !== openedForStage`, adding `data-tour="stage-${id}"` to desktop Playtest stage pills, and exposing an imperative `openPlaytest` handle for the tour sandbox (Decision 1, Decision 2).
-- Updating `StudioPreviewHost` (`apps/studio/src/studio-preview/host.tsx`) to land `"quick"` on `"export"`, reset cleanly on `"quick"` restart, wire `openPlaytest` into `TourController` (`onPlaytestSandbox`) so wrap-up `Playtest this pool` launches `source: "final"` against the 10,000-seed run, and update the Welcome tour card `.studio-welcome-tour-meta` (`Live in Studio · ~2m`) and desktop `.studio-welcome-tour-stages` trail (`Playtest › Targets › Optimize › Generate › Analyze › Export › Game`) while keeping `.studio-welcome-tour-desc` and `320x640` / `1920x955` fit intact (Decision 1, Decision 2).
-- Updating `WorkflowHelp` (`apps/studio/src/studio-preview/workflow-help.tsx`) duration pills to `Hands-free · ~2m` while preserving `.studio-help-subnote` verbatim (Decision 2).
-- Adding `generate:failed` to `TourEvent` (`signals.ts`) and emitting it from `generate.tsx` on submission error or terminal failure/cancellation without a saved result, and updating `sandbox-run.ts` to track `autoSelectedRunId` so `ensureTourSandboxRun` promotes a newer `Generate`-remembered 10,000-seed run ahead of the cold-open 512-seed run while preserving cache reuse and 404 expiry fallback (Decision 1).
-- Adding `fallbackOnRunError` to `TourStepEntry` (`signals.ts`) and handling it in `controller.tsx` so a cold-open `ensureTourSandboxRun` failure at Step 1 degrades gracefully to Natural Draft Playtest (plus a `Skip to Targets` error-card fallback at index 0) instead of stranding the visitor (Decision 1).
-- Resequencing `quick-tour.ts` to the 21-step (`123.5s` / `~2m`) Playtest-first flow with idempotent per-draft `preGenerateIds` + `inFlightJobId` tracking, `14_500ms` Step 8 dwell matching `discovery.tsx` 1x replay, visual-first `Analyze` order (`Sessions`, `Distribution`, `Breakdowns`, `Overview`, `Convergence`), preserved `Optimize` detuned baseline / `quick` genetic preset invariants, and five trimmed `Game` highlight beats, leaving `tourCatalog` and `"full"` untouched (Decision 1, Decision 2).
-- Updating Quick Tour wrap-up literal copy and buttons in `catalog.ts` and `controller.tsx` to provide `Playtest this pool`, `Explore sandbox`, conditional `Return to my game`, and `Back to welcome` with zero em dashes (Decision 2).
-- Updating unit and E2E tests:
-  - `apps/studio/src/tour-v1/catalog.test.ts` (22 compiled entries, resequenced 21 step IDs, `~124s` to `~5s` breadcrumbs, `requiresRun` on Step 1 and Analyze/Export steps, `fallbackOnRunError` only on Step 1, zero em dashes).
-  - `apps/studio/src/tour-v1/analyze-export-tours.test.tsx` (proving `ensureTourSandboxRun` promotes a newer `saved[0]` 10,000-seed run over an auto-selected cold-open run while keeping cache reuse and 404 fallback green).
-  - `apps/studio/src/tour-v1/stage-tours.test.tsx` (proving failed/cancelled Generate job followed by `Retry` relaunches and succeeds, and proving `Back -> Step 7 -> Next` for both completed and in-flight jobs never submits a duplicate 10,000-seed search).
-  - `apps/studio/src/tour-v1/controller.test.tsx` (mock `ensureTourSandboxRun` and Playtest spin fetch for jsdom `"quick"` tests; verify Step 1 Playtest cold open, same-batch `Back` from `Targets` to Step 1 keeping Playtest open, advancing `Playtest -> Targets` closing Playtest, degraded Natural Draft fallback when `ensureTourSandboxRun` rejects at Step 1, and wrap-up `Playtest this pool` / `Explore sandbox` callbacks).
-  - `apps/studio/src/studio-preview/workflow-help.test.tsx` (`Hands-free · ~2m` assertions).
-  - `apps/studio/e2e/studio-tour.spec.ts` (full 21-step Live Tour walk on desktop `1280x840` and phone `320x640`, verifying Step 1 Playtest cold open, transition to `Targets` under both `reducedMotion: "reduce"` manual `Next` and desktop `no-preference` autoplay, 10,000-seed `Generate` completion and promotion into `Analyze`/`Export`, trimmed `Game` highlights, wrap-up `Playtest this pool` launching Final Pool Playtest, and zero storage/history leaks) plus `apps/studio/e2e/studio-welcome.spec.ts` verification.
-
-**Verify**
-- `corepack pnpm check` passes (format, lint, typecheck, Vitest unit/component tests, production build).
-- `corepack pnpm exec nx run studio:e2e -- apps/studio/e2e/studio-tour.spec.ts` passes on both desktop (`1280x840`) and phone (`320x640`).
-- `corepack pnpm exec nx run studio:e2e -- apps/studio/e2e/studio-welcome.spec.ts` passes on desktop (`1920x955`, `1280x800`) and phone (`320x640`, `390x844`).
-- Manual live Studio preview walkthrough with `prefers-reduced-motion: no-preference` (desktop and `320px` mobile via Tailscale preview) confirms Step 1 Playtest spins smoothly and exits cleanly into `Targets`, Step 8 (`14.5s`) finishes vessel saturation before Step 9 clicks vessels, `Analyze` and `Export` inspect the 10,000-seed run, the 5 `Game` highlights finish in `~2m`, and wrap-up `Playtest this pool` opens Final Pool Playtest.
+- Playtest belongs to the stage it was opened for (`openedForStage` in `shell.tsx`) and closes whenever the stage changes, so tour steps never close it themselves. Below 860px the stage pills are hidden and this is the only exit.
+- `ensureTourSandboxRun` moves from a run it selected itself to a newer saved run, but never replaces a run the visitor picked. `Analyze`, `Export`, and the wrap-up Playtest therefore read the 10,000-seed run.
+- The tour submits at most one 10,000-seed search per draft. `Back` and `Next` reuse a finished or in-flight search, and only a search that reported `generate:failed` may be submitted again by `Retry`. Every state that reports a failure must also offer `Budget & new search`, because `Retry` needs it to reopen the Run console when the Inspector is closed.
+- Only Step 1 sets `fallbackOnRunError`: if its run cannot be prepared, Playtest opens on the Natural Draft. `Analyze` and `Export` steps still require a verified run.
+- Step 8's `autoPlayMs` matches the 1x discovery replay in `discovery.tsx`, and Step 9 waits before its first click because milestone pauses let the replay end about 1s later. Change them together.
+- A step that runs an `Analyze` sample clicks `Run` again when the first request was cancelled (`showSample`), because `Analyze` cancels requests whenever its effects restart.
+- `remainingSeconds` on each quick step is the rounded sum of `autoPlayMs` from that step to the end. Every step's choreography must fit inside its own dwell.
 
 ## Considered and set aside
 

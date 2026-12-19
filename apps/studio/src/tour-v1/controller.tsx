@@ -30,7 +30,7 @@ import {
 import type { LinesDraft } from "../studio-preview/lines-draft";
 import { gameView } from "../studio-preview/lines-game-view";
 import { orchardFreeSpins } from "../studio-preview/orchard-free-spins";
-import type { Stage } from "../studio-preview/registry";
+import type { PlaytestLaunchOptions, Stage } from "../studio-preview/registry";
 import { compileTour, type CompiledStep } from "./catalog";
 import { ensureTourSandboxRun } from "./sandbox-run";
 import type {
@@ -61,6 +61,9 @@ export interface TourControllerProps<Draft> {
   readonly onLaunchChange: (nextLaunchId: TourLaunchId) => void;
   readonly onEnd: () => void;
   readonly hasPersonalGame?: boolean | undefined;
+  readonly openPlaytest?:
+    ((options?: PlaytestLaunchOptions) => void) | undefined;
+  readonly onPlaytestSandbox?: (() => void) | undefined;
   readonly onKeepSandbox?: (() => void) | undefined;
   readonly onReturnToWelcome?: (() => void) | undefined;
 }
@@ -228,6 +231,7 @@ interface TourCardContextValue {
   readonly onEnd: () => void;
   readonly hasPersonalGame: boolean;
   readonly onSwitchToFull?: (() => void) | undefined;
+  readonly onPlaytestSandbox?: (() => void) | undefined;
   readonly onKeepSandbox?: (() => void) | undefined;
   readonly onReturnToWelcome?: (() => void) | undefined;
 }
@@ -343,6 +347,7 @@ function TourCard({
   onEnd,
   hasPersonalGame,
   onSwitchToFull,
+  onPlaytestSandbox,
   onKeepSandbox,
   onReturnToWelcome,
 }: TourCardProps) {
@@ -355,7 +360,9 @@ function TourCard({
   const isQuickWrapup = step.id === "tour-quick-complete-wrapup";
   const isWrapup =
     (step.id === "tour-complete-wrapup" || isQuickWrapup) &&
-    Boolean(onKeepSandbox || onReturnToWelcome || onSwitchToFull);
+    Boolean(
+      onPlaytestSandbox || onKeepSandbox || onReturnToWelcome || onSwitchToFull,
+    );
   const showContinue =
     isAtEnd &&
     compiled.isLeafEnd &&
@@ -464,13 +471,22 @@ function TourCard({
               Take Full Interactive Tour (~10m)
             </button>
           )}
-          {onKeepSandbox && (
+          {isQuickWrapup && onPlaytestSandbox && (
             <button
               type="button"
               className="tour-v1-btn tour-v1-btn-primary tour-v1-wrapup-btn"
+              onClick={onPlaytestSandbox}
+            >
+              Playtest this pool
+            </button>
+          )}
+          {onKeepSandbox && (
+            <button
+              type="button"
+              className={`tour-v1-btn ${isQuickWrapup ? "tour-v1-btn-secondary" : "tour-v1-btn-primary"} tour-v1-wrapup-btn`}
               onClick={onKeepSandbox}
             >
-              {isQuickWrapup ? "Continue playing" : "Explore demo sandbox"}
+              {isQuickWrapup ? "Explore sandbox" : "Explore demo sandbox"}
             </button>
           )}
           {hasPersonalGame && (
@@ -601,6 +617,7 @@ interface TourStatusCardProps {
   readonly canGoBack: boolean;
   readonly docked: boolean;
   readonly onRetry?: (() => void) | undefined;
+  readonly onSkipToTargets?: (() => void) | undefined;
   readonly onBack?: (() => void) | undefined;
   readonly onEnd: () => void;
 }
@@ -611,6 +628,7 @@ function TourStatusCard({
   canGoBack,
   docked,
   onRetry,
+  onSkipToTargets,
   onBack,
   onEnd,
 }: TourStatusCardProps) {
@@ -673,6 +691,15 @@ function TourStatusCard({
               Back
             </button>
           )}
+          {status === "error" && onSkipToTargets && (
+            <button
+              type="button"
+              className="tour-v1-btn tour-v1-btn-secondary"
+              onClick={onSkipToTargets}
+            >
+              Skip to Targets
+            </button>
+          )}
           {status === "error" && onRetry && (
             <button
               type="button"
@@ -723,6 +750,8 @@ function TourSession<Draft>({
   onLaunchChange,
   onEnd,
   hasPersonalGame = false,
+  openPlaytest,
+  onPlaytestSandbox,
   onKeepSandbox,
   onReturnToWelcome,
 }: TourControllerProps<Draft>) {
@@ -883,6 +912,7 @@ function TourSession<Draft>({
             selector,
             sheetDockRef.current,
           ),
+        openPlaytest,
         generation: () => generationRef.current,
         generationSignal: genSig,
         ...(stepKey !== undefined
@@ -945,11 +975,18 @@ function TourSession<Draft>({
             visitKey: targetVisitKey,
             message: "Preparing verified tour run…",
           });
-          await ensureTourSandboxRun(
-            selection.owner,
-            selection,
-            controller.signal,
-          );
+          try {
+            await ensureTourSandboxRun(
+              selection.owner,
+              selection,
+              controller.signal,
+            );
+          } catch (error) {
+            const canContinue =
+              compiled.step.entry.fallbackOnRunError &&
+              !(error instanceof DOMException && error.name === "AbortError");
+            if (!canContinue) throw error;
+          }
           if (controller.signal.aborted) return;
           if (compiled.step.preparingMessage) {
             setPrepState({
@@ -1558,6 +1595,14 @@ function TourSession<Draft>({
             onLaunchChange("full");
           }
         : undefined,
+    onPlaytestSandbox: onPlaytestSandbox
+      ? () => {
+          abortRef.current?.abort();
+          discardPendingIfNeeded();
+          setPinToolbar(false);
+          onPlaytestSandbox();
+        }
+      : undefined,
     onKeepSandbox: onKeepSandbox
       ? () => {
           abortRef.current?.abort();
@@ -1614,6 +1659,11 @@ function TourSession<Draft>({
         canGoBack={visit.index > 0}
         docked={sheetDock !== null}
         onRetry={handleRetry}
+        onSkipToTargets={
+          launchId === "quick" && visit.index === 0 && !isAtEnd
+            ? handleNext
+            : undefined
+        }
         onBack={handleBack}
         onEnd={handleEnd}
       />

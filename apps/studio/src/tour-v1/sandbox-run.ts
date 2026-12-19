@@ -58,9 +58,20 @@ let verifiedActiveRun: {
   readonly runId: string;
 } | null = null;
 
+/** The run `ensureTourSandboxRun` selected itself, so a newer one may replace it. */
+let autoSelectedRunId: string | null = null;
+const bootstrapRunIds = new Set<string>();
+
 export function clearTourSandboxRunCache(): void {
   cachedRun = null;
   verifiedActiveRun = null;
+  autoSelectedRunId = null;
+  bootstrapRunIds.clear();
+}
+
+/** Whether the tour created this small run itself, outside the Generate stage. */
+export function isTourBootstrapRun(id: string): boolean {
+  return bootstrapRunIds.has(id);
 }
 
 function isExpiredOrStaleRunError(error: unknown): boolean {
@@ -138,8 +149,37 @@ export async function ensureTourSandboxRun(
 ): Promise<TourSandboxRun> {
   if (signal.aborted) throw abortError();
 
-  // 1. Reuse the currently active generation selection if it is still live.
+  const selectRun = (
+    run: SavedGenerationRun,
+    report: GenerationReport,
+  ): TourSandboxRun => {
+    cachedRun = { owner, run, report };
+    verifiedActiveRun = { owner, runId: run.id };
+    autoSelectedRunId = run.id;
+    generationSelection.select(run, report);
+    return { run, report };
+  };
+
   const activeRun = generationSelection.current;
+  const latestSaved = generationSelection.saved?.[0];
+
+  const reuseLatestSaved = async (): Promise<TourSandboxRun | null> => {
+    if (!latestSaved || latestSaved.id === activeRun?.id) return null;
+    const verified = await tryVerifyLive(latestSaved, owner, signal);
+    if (signal.aborted) throw abortError();
+    return verified ? selectRun(latestSaved, verified) : null;
+  };
+
+  // 1. Prefer a newer saved run, such as a finished Generate search, unless the
+  // visitor picked the active run.
+  const visitorPicked =
+    activeRun !== null && activeRun.id !== autoSelectedRunId;
+  if (!visitorPicked) {
+    const reused = await reuseLatestSaved();
+    if (reused) return reused;
+  }
+
+  // 2. Reuse the currently active generation selection if it is still live.
   if (activeRun && generationSelection.report) {
     if (
       verifiedActiveRun?.owner === owner &&
@@ -160,34 +200,22 @@ export async function ensureTourSandboxRun(
     }
   }
 
-  // 2. Reuse a saved run already generated in this tour session if still live.
-  const latestSaved = generationSelection.saved?.[0];
-  if (latestSaved && latestSaved.id !== activeRun?.id) {
-    const verified = await tryVerifyLive(latestSaved, owner, signal);
-    if (signal.aborted) throw abortError();
-    if (verified) {
-      cachedRun = { owner, run: latestSaved, report: verified };
-      verifiedActiveRun = { owner, runId: latestSaved.id };
-      generationSelection.select(latestSaved, verified);
-      return { run: latestSaved, report: verified };
-    }
+  // 3. The visitor's own pick expired, so reuse the latest saved run if still live.
+  if (visitorPicked) {
+    const reused = await reuseLatestSaved();
+    if (reused) return reused;
   }
 
-  // 3. Otherwise reuse the in-memory cached ephemeral tour run if still live.
+  // 4. Otherwise reuse the in-memory cached ephemeral tour run if still live.
   if (cachedRun && cachedRun.owner === owner) {
     const candidate = cachedRun.run;
     const verified = await tryVerifyLive(candidate, owner, signal);
     if (signal.aborted) throw abortError();
-    if (verified) {
-      cachedRun = { owner, run: candidate, report: verified };
-      verifiedActiveRun = { owner, runId: candidate.id };
-      generationSelection.select(candidate, verified);
-      return { run: candidate, report: verified };
-    }
+    if (verified) return selectRun(candidate, verified);
     cachedRun = null;
   }
 
-  // 3. Submit a fresh deterministic 512/512 Preview ephemeral run on canonical Orchard Free Spins.
+  // 5. Submit a fresh deterministic 512/512 Preview ephemeral run on canonical Orchard Free Spins.
   cachedRun = null;
   const id = newGenerationId();
   const authoring: unknown = JSON.parse(linesAuthoringJson(orchardFreeSpins));
@@ -262,10 +290,8 @@ export async function ensureTourSandboxRun(
 
     unregister();
     unregisterTourEphemeralJob(id);
-    cachedRun = { owner, run, report };
-    verifiedActiveRun = { owner, runId: run.id };
-    generationSelection.select(run, report);
-    return { run, report };
+    bootstrapRunIds.add(run.id);
+    return selectRun(run, report);
   } catch (error) {
     unregister();
     unregisterTourEphemeralJob(id);
