@@ -48,24 +48,18 @@ Rules:
 
 ### Slice 2: Deterministic Markdown, CSV, and print-ready HTML renderers + CLI inspection
 
-- **Status:** in progress
+- **Status:** merged in #373
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/354 (febdd2ab66a17d2879f2df60ab4cdcc1ba6dc34f) on Dec 18, 2026.
+Added streaming `io::Write` renderers (`write_markdown`/`render_markdown`, `write_csv`/`render_csv`, `write_html`/`render_html`) in `emotiona_export::par_sheet` covering every `ParSheet` section with strict Markdown/HTML escaping, zero-script `<meta>` CSP and print-ready CSS (`@page`, `@media print`, `tabular-nums`), RFC-4180 CSV formula neutralization, and `--par-sheet [markdown|csv|html|json]` CLI inspection on `examples/inspect.rs`.
 
-**Outcome** `emotiona-export` renders any `ParSheet` into deterministic GFM Markdown, RFC-4180 CSV, and zero-script print-ready HTML via bounded writers, and `examples/inspect.rs` emits PAR sheets directly from verified `.tar` archives.
+Rules:
 
-**Changes for members** Running `cargo run -p emotiona-export --example inspect -- --run <archive.tar> --par-sheet [markdown|csv|html|json]` prints a complete verified PAR sheet from an exported archive.
-
-The slice covers:
-
-- Implement `render_markdown` (`crates/emotiona-export/src/par_sheet/markdown.rs`): clean GFM with aligned tables, safe escaping of pipes/newlines/control characters in untrusted text fields, `"—"` for absent `Option` metrics (`VI`, `1 in N`, `avg win per entry`, omitted `Cap`), Natural vs. Planned vs. Final Pool comparison, Tail Odds, Payout Bands, Mode/Feature/Symbol RTP breakdown, Verification status, per-mode configuration tables with inheritance callouts, and optional Exact Payout Ledger and Full Ordered Reel Strips appendices.
-- Implement `render_csv` (`crates/emotiona-export/src/par_sheet/csv.rs`): RFC-4180 multi-section workbook (`\r\n`, strict quoting) covering metadata, distribution summaries, tail odds, payout bands, breakdown, verification, payout ledger, and per-mode tables; treat all free-text and identifier cells (titles, labels, tags, symbol/mode/rule/line/action IDs — `valid_id` permits leading `-`) as text cells subject to spreadsheet formula neutralization, prefixing `'` whenever the first character or first non-space character is `=`, `+`, `-`, `@`, `\t`, `\r`, or `\n` while leaving numeric cells uncorrupted.
-- Implement `render_html` (`crates/emotiona-export/src/par_sheet/html.rs`): self-contained HTML5 document with zero `<script>` tags, strict HTML escaping (`&`, `<`, `>`, `"`, `'`), `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'none'; base-uri 'none'; form-action 'none'">` in `<head>` (omitting `frame-ancestors` in `<meta>` per spec), editorial light-paper stylesheet, `@page` geometry, `@media print` pagination (`thead { display: table-header-group; }`, `break-inside: avoid`), `font-variant-numeric: tabular-nums`, running identity header/footer (`mathHash`, `runHash`, scope badge), and crisp screen and Print-to-PDF layout.
-- Support streaming into an `io::Write` sink across all three renderers (enabling incremental size-capped rendering in Slice 3) and extend `crates/emotiona-export/examples/inspect.rs` with `--par-sheet [markdown|csv|html|json]` on `--run <archive.tar>`, keeping existing CLI flags intact.
-
-**Verify** Unit and golden tests covering byte-for-byte determinism across repeated renders, HTML XSS payload escaping and `<meta>` CSP presence, CSV formula-injection neutralization (identifiers with leading `-`, leading whitespace/newlines + formula chars, and signed numeric cells), Markdown table/control escaping, cross-evaluator golden renders (`v1`, `v6`, `v8`), and CLI `--par-sheet` smoke tests across all four formats.
+- Stream Markdown, CSV, and HTML HTTP responses in Slice 3 directly through `emotiona_export::par_sheet::{write_markdown, write_csv, write_html}` into a bounded `io::Write` cap rather than buffering unbounded strings first.
+- Keep HTML documents strictly zero-script with the embedded `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'none'; base-uri 'none'; form-action 'none'">` (omitting `frame-ancestors` in `<meta>` while Slice 3 adds `frame-ancestors 'self'` in the HTTP CSP header).
+- Preserve typed text-cell formula neutralization in CSV (prefixing `'` on leading or whitespace-prefixed `=`, `+`, `-`, `@`, `\t`, `\r`, `\n`, or control characters while leaving signed numeric cells uncorrupted) and `"—"` for absent `Option` metrics in Markdown and HTML.
+- Keep `examples/inspect.rs` backwards-compatible with `<v1.tar> [round-id]` and `--run <tar> [ordinal]`; `--par-sheet` defaults to Markdown and `ParSheetOptions::default()`.
 
 ### Slice 3: Authenticated Run and Draft PAR sheet HTTP API endpoints
 
