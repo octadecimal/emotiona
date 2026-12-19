@@ -1350,3 +1350,299 @@ fn degenerate_zero_variance_zero_mean_and_high_bit_ratios() {
         }
     );
 }
+
+#[test]
+fn negative_skewness_hand_calculated_exact() {
+    // {0x: 1/4, 4x: 3/4}:
+    //   E[X] = 3
+    //   Var(X) = (1/4)*(9) + (3/4)*(1) = 3
+    //   SD = sqrt(3)
+    //   Third central moment = (1/4)*(-27) + (3/4)*(1) = -6
+    //   Skewness = -6 / 3^(3/2) = -2 / sqrt(3)
+    let summary = summarize_distribution(
+        &[
+            WeightedOutcome {
+                payout: 0,
+                probability: share(1, 4),
+            },
+            WeightedOutcome {
+                payout: 4 * WAGER,
+                probability: share(3, 4),
+            },
+        ],
+        Some(Amount((4 * WAGER) as u64)),
+        true,
+    );
+    assert_eq!(summary.rtp, share(3, 1));
+    assert_eq!(summary.variance, Some(share(3, 1)));
+    approx_eq(summary.standard_deviation.unwrap(), 3.0_f64.sqrt(), 1e-12);
+    approx_eq(
+        summary.volatility_index.unwrap(),
+        1.96 * 3.0_f64.sqrt(),
+        1e-12,
+    );
+    approx_eq(summary.skewness.unwrap(), -2.0 / 3.0_f64.sqrt(), 1e-12);
+}
+
+#[test]
+fn v4_win_rules_and_v7_grid_effects_extraction() {
+    // v4 Win Rules with Wild, Multiplier, Line + Scatter rules
+    let v4_draft = json!({
+        "version": 1,
+        "evaluatorVersion": 4,
+        "streamVersion": 1,
+        "id": "v4-rules",
+        "modeId": "base",
+        "modes": [{
+            "id": "base",
+            "symbols": ["A", "S", "W"],
+            "strips": [["A", "W"], ["A"], ["A"], ["S"], ["S"]],
+            "lines": [{ "id": "mid", "rows": [1, 1, 1, 1, 1] }],
+            "awards": [{ "symbolId": "A", "count": 3, "amount": ["1.0"], "quantize": "exact" }]
+        }],
+        "winRules": {
+            "between": "sum",
+            "stack": "highest",
+            "wilds": [{ "symbolId": "W", "excludes": ["S"], "ownPay": false }],
+            "multipliers": [{ "symbolId": "W", "factor": 3, "scope": "substitution" }],
+            "rules": [
+                {
+                    "id": "lines",
+                    "kind": "line",
+                    "direction": "left-to-right",
+                    "minimum": 3,
+                    "priority": 20,
+                    "exclusive": false,
+                    "overlap": true,
+                    "within": "highest-per-path",
+                    "symbols": [],
+                    "awards": []
+                },
+                {
+                    "id": "scatter",
+                    "kind": "scatter",
+                    "direction": "left-to-right",
+                    "minimum": 3,
+                    "priority": 10,
+                    "exclusive": false,
+                    "overlap": true,
+                    "within": "highest",
+                    "symbols": ["S"],
+                    "awards": [{ "count": 3, "amount": "2000000" }]
+                }
+            ]
+        }
+    });
+    let v4_snapshot = resolve_lines(&v4_draft.to_string()).unwrap();
+    let v4_sheet =
+        ParSheet::from_snapshot(&v4_snapshot, None, None, 100, ParSheetOptions::default()).unwrap();
+    assert_eq!(v4_sheet.metadata.evaluator_version, 4);
+    assert!(v4_sheet.metadata.layout.is_none());
+    let wr = v4_sheet.modes[0].win_rules.as_ref().unwrap();
+    assert_eq!(wr.rules.len(), 2);
+    assert_eq!(wr.rules[0].kind, RuleKind::Line);
+    assert_eq!(wr.rules[1].kind, RuleKind::Scatter);
+    // Stop 0: [A,A,A,S,S] -> line 1x + scatter(6 S's on reels 3-4) 2x = 3x
+    // Stop 1: [W,A,A,S,S] -> line 1x*3 = 3x + scatter 2x = 5x
+    // Natural RTP = (3 + 5) / 2 = 4x
+    if let NaturalDistribution::Enumerated {
+        combinations,
+        summary,
+        ..
+    } = &v4_sheet.natural
+    {
+        assert_eq!(combinations, "2");
+        assert_eq!(summary.rtp, share(4, 1));
+    } else {
+        panic!("expected enumerated v4 natural distribution");
+    }
+
+    // v7 Grid Effects with Cascade, Refill weights, and Collect coin value EV
+    let v7_draft = json!({
+        "version": 1,
+        "evaluatorVersion": 7,
+        "streamVersion": 1,
+        "id": "v7-grid",
+        "modeId": "base",
+        "modes": [{
+            "id": "base",
+            "symbols": ["A", "C"],
+            "strips": [["A", "C"], ["A"], ["A"], ["A"], ["A"]],
+            "lines": [{ "id": "mid", "rows": [1, 1, 1, 1, 1] }],
+            "awards": [{ "symbolId": "A", "count": 3, "amount": ["1.0"], "quantize": "exact" }]
+        }],
+        "winRules": {
+            "between": "sum",
+            "stack": "highest",
+            "wilds": [],
+            "multipliers": [],
+            "rules": [{
+                "id": "lines",
+                "kind": "line",
+                "direction": "left-to-right",
+                "minimum": 3,
+                "priority": 10,
+                "exclusive": false,
+                "overlap": true,
+                "within": "highest-per-path",
+                "symbols": [],
+                "awards": []
+            }]
+        },
+        "gridEffects": {
+            "repeat": "cascade",
+            "limit": 3,
+            "refill": [["A", 3], ["C", 1]],
+            "actions": [{
+                "id": "collect-c",
+                "kind": "collect",
+                "select": { "kind": "symbol", "id": "C" },
+                "values": [["1000000", 1], ["3000000", 3]]
+            }]
+        }
+    });
+    let v7_snapshot = resolve_lines(&v7_draft.to_string()).unwrap();
+    let v7_sheet =
+        ParSheet::from_snapshot(&v7_snapshot, None, None, 100, ParSheetOptions::default()).unwrap();
+    assert_eq!(v7_sheet.metadata.evaluator_version, 7);
+    assert_eq!(
+        v7_sheet.natural,
+        NaturalDistribution::MultiSpin {
+            evaluator_version: 7
+        }
+    );
+    let ge = v7_sheet.modes[0].grid_effects.as_ref().unwrap();
+    assert_eq!(ge.repeat, Repeat::Cascade);
+    assert_eq!(ge.limit, 3);
+    assert_eq!(ge.refill_total_weight, 4);
+    assert_eq!(ge.refill[0].probability, share(3, 4));
+    assert_eq!(ge.refill[1].probability, share(1, 4));
+    // Coin EV = (1*1 + 3*3) / 4 = 10/4 = 5/2 = 2.5x
+    assert_eq!(
+        ge.actions[0].coin_values.as_ref().unwrap().expected_value,
+        share(5, 2)
+    );
+}
+
+#[test]
+fn stale_identity_and_mandatory_outcome_diversity_block_verification() {
+    let draft_b = json!({
+        "version": 1,
+        "evaluatorVersion": 1,
+        "streamVersion": 1,
+        "id": "game-b",
+        "modeId": "base",
+        "modes": [{
+            "id": "base",
+            "symbols": ["A", "B"],
+            "strips": [["A", "B"], ["A"], ["A"], ["A"], ["A"]],
+            "lines": [{ "id": "mid", "rows": [1, 1, 1, 1, 1] }],
+            "awards": [{ "symbolId": "B", "count": 1, "amount": ["3.0"], "quantize": "exact" }]
+        }]
+    });
+    let snap_b = resolve_lines(&draft_b.to_string()).unwrap();
+
+    // Require 2 distinct grids on 2x payout (game has 2 winning stops) and scan only 1 winning stop.
+    let draft_two = json!({
+        "version": 1,
+        "evaluatorVersion": 1,
+        "streamVersion": 1,
+        "id": "game-two",
+        "modeId": "base",
+        "modes": [{
+            "id": "base",
+            "symbols": ["A", "B", "C"],
+            "strips": [["A", "B"], ["A", "C"], ["A"], ["A"], ["A"]],
+            "lines": [{ "id": "mid", "rows": [1, 1, 1, 1, 1] }],
+            "awards": [{ "symbolId": "B", "count": 1, "amount": ["2.0"], "quantize": "exact" }]
+        }]
+    });
+    let snap_two = resolve_lines(&draft_two.to_string()).unwrap();
+    let settings = Settings {
+        seed_prefix: [0; 24],
+        seed_budget: 16,
+        evidence_seeds: 0,
+        enumeration_limit: 10,
+        max_retained: 16,
+        retention_policy: RetentionPolicy::GlobalLimit,
+    };
+    let plan = PlanInput {
+        cap: Amount(2_000_000),
+        hit_rate: None,
+        rtp: None,
+        exacts: vec![
+            ExactTarget {
+                payout: Amount(0),
+                probability: share(1, 2),
+                minima: DiversityMinima::default(),
+            },
+            ExactTarget {
+                payout: Amount(2_000_000),
+                probability: share(1, 2),
+                minima: DiversityMinima {
+                    distinct_seeds: 1,
+                    grids: 2,
+                    patterns: 0,
+                    experiences: 0,
+                },
+            },
+        ],
+        ranges: vec![],
+    };
+    let run = Generation::prepare(&snap_two, &plan, settings).unwrap();
+    // Find one 0x seed and one 2x seed so pool is 100% covered by mass, but 2x has only 1 grid (< required 2)!
+    let mut all = run.start();
+    run.scan(&mut all, 0..16).unwrap();
+    let seed_zero = all
+        .outcomes()
+        .find(|o| o.payout == Amount(0))
+        .unwrap()
+        .ordinal;
+    let seed_two = all
+        .outcomes()
+        .find(|o| o.payout == Amount(2_000_000))
+        .unwrap()
+        .ordinal;
+    let mut partial_grids = run.start();
+    run.scan(&mut partial_grids, seed_zero..seed_zero + 1)
+        .unwrap();
+    run.scan(&mut partial_grids, seed_two..seed_two + 1)
+        .unwrap();
+
+    // 1. StaleIdentity check when mismatched snapshot is passed
+    assert!(matches!(
+        ParSheet::from_run(
+            &snap_b,
+            &run,
+            &partial_grids,
+            None,
+            None,
+            ParSheetOptions::default()
+        ),
+        Err(ParSheetError::StaleIdentity)
+    ));
+
+    // 2. Mandatory grid diversity shortfall -> Blocked (even though missing_probability == 0)
+    let sheet = ParSheet::from_run(
+        &snap_two,
+        &run,
+        &partial_grids,
+        None,
+        None,
+        ParSheetOptions::default(),
+    )
+    .unwrap();
+    let ver = sheet.verification.as_ref().unwrap();
+    assert_eq!(ver.missing_probability, share(0, 1));
+    assert_eq!(ver.eligibility, VerificationEligibility::Blocked);
+    assert!(!ver.blocking_reasons.is_empty());
+    // Because pool mass IS complete (coverage == 1), final_pool still computes exact VI!
+    assert!(
+        sheet
+            .final_pool
+            .as_ref()
+            .unwrap()
+            .volatility_index
+            .is_some()
+    );
+}
