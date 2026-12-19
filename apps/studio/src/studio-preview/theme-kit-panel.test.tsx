@@ -330,6 +330,99 @@ describe("ThemeKitInspector", () => {
     );
   });
 
+  it("reloads storage after a delete while the draft has unsaved edits", async () => {
+    const user = userEvent.setup();
+    let assets = [item(A, false), item(B, true)];
+    fetchMock.mockImplementation((_url, init) => {
+      if (init?.method === "DELETE") {
+        assets = [item(B, true)];
+        return Promise.resolve(Response.json({ deleted: true }));
+      }
+      return Promise.resolve(list(assets));
+    });
+    const { draft } = open({ gameId: GAME });
+    await screen.findByText("2 / 32 assets · 0.25 / 4 MiB");
+    await user.click(button("Neon Arcade"));
+    expect(draft.dirty.get()).toBe(true);
+
+    await user.click(button(/^Delete unused asset/u));
+    expect(
+      await screen.findByText("1 / 32 assets · 0.13 / 4 MiB"),
+    ).toBeVisible();
+    expect(screen.getByText("No unused artwork.")).toBeVisible();
+    expect(draft.dirty.get()).toBe(true);
+  });
+
+  it("refreshes storage on request while the draft has unsaved edits", async () => {
+    const user = userEvent.setup();
+    let assets = [item(A, false)];
+    fetchMock.mockImplementation((_url, init) =>
+      Promise.resolve(
+        init?.method === "DELETE"
+          ? Response.json(
+              {
+                error: { code: "asset_in_use", message: "In use.", path: null },
+              },
+              { status: 409 },
+            )
+          : list(assets),
+      ),
+    );
+    const { draft } = open({ gameId: GAME });
+    await screen.findByText("1 / 32 assets · 0.13 / 4 MiB");
+    await user.click(button("Neon Arcade"));
+    await user.click(button(/^Delete unused asset/u));
+    await screen.findByRole("alert");
+
+    assets = [item(A, true), item(B, false), item(C, true)];
+    await user.click(button("Refresh artwork storage"));
+    expect(
+      await screen.findByText("3 / 32 assets · 0.38 / 4 MiB"),
+    ).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(button(/^Delete unused asset PNG 32 × 32, bbbbbbbb/u)).toBeVisible();
+    expect(draft.dirty.get()).toBe(true);
+  });
+
+  it("finishes a reload when an edit lands during it, and reloads after a save", async () => {
+    const user = userEvent.setup();
+    const lists = () =>
+      fetchMock.mock.calls.filter(([, init]) => init?.method !== "DELETE");
+    let respond: ((response: Response) => void) | undefined;
+    let reloading = false;
+    fetchMock.mockImplementation((_url, init) => {
+      if (init?.method === "DELETE") {
+        reloading = true;
+        return Promise.resolve(Response.json({ deleted: true }));
+      }
+      if (!reloading) return Promise.resolve(list([item(A, false)]));
+      reloading = false;
+      return new Promise((resolve, reject) => {
+        respond = resolve;
+        init?.signal?.addEventListener("abort", () =>
+          reject(new DOMException("Aborted", "AbortError")),
+        );
+      });
+    });
+    const { draft } = open({ gameId: GAME });
+    await user.click(
+      await screen.findByRole("button", { name: /^Delete unused asset/u }),
+    );
+    await waitFor(() => expect(respond).toBeDefined());
+    await user.click(button("Neon Arcade"));
+    const beforeSave = lists().length;
+    act(() => respond?.(list([])));
+    expect(await screen.findByText("0 / 32 assets · 0 / 4 MiB")).toBeVisible();
+
+    await user.click(button("Crimson Royal"));
+    expect(lists()).toHaveLength(beforeSave);
+    act(() => draft.markSaved(draft.revision.get().value));
+    expect(
+      await screen.findByText("1 / 32 assets · 0.13 / 4 MiB"),
+    ).toBeVisible();
+    expect(lists()).toHaveLength(beforeSave + 1);
+  });
+
   it("explains a delete that the server refuses", async () => {
     const user = userEvent.setup();
     const message =

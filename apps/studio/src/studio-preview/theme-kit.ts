@@ -234,10 +234,12 @@ export function assetDimension(input: unknown): number {
   return input;
 }
 
+const hexColor = /^#[0-9a-f]{6}$/u;
+
 /** Lowercase `#rrggbb`, or undefined when the text is not a full hex color. */
 export function normalizeHexColor(input: string): string | undefined {
   const color = input.trim().toLowerCase();
-  return /^#[0-9a-f]{6}$/u.test(color) ? color : undefined;
+  return hexColor.test(color) ? color : undefined;
 }
 
 export function decodeSymbolArtwork(input: unknown): SymbolArtworkRef {
@@ -268,7 +270,7 @@ export function decodeThemeKit(input: unknown): VisualThemeKit {
   const colors = record(wire.palette, "theme palette", paletteKeys);
   function color(key: (typeof paletteKeys)[number]) {
     const value = colors[key];
-    if (typeof value !== "string" || !/^#[0-9a-f]{6}$/u.test(value))
+    if (typeof value !== "string" || !hexColor.test(value))
       throw new Error(`Invalid theme palette color “${key}”.`);
     return value;
   }
@@ -299,22 +301,29 @@ export function decodeThemeKit(input: unknown): VisualThemeKit {
 
 /**
  * Custom properties for one themed container. An unset kit returns no
- * properties, so unthemed games keep their stylesheet defaults.
+ * properties, so unthemed games keep their stylesheet defaults. Only hex colors
+ * reach the stylesheet, even from a kit that was never decoded: any other value
+ * falls back to its Studio Slate color.
  */
 export function themeKitCssVars(
   themeKit: VisualThemeKit | undefined,
 ): CSSProperties {
   if (!themeKit) return {};
-  const { palette } = themeKit;
+  const color = (key: keyof ThemePalette) => {
+    const value = themeKit.palette[key];
+    return hexColor.test(value)
+      ? value
+      : themePresets["studio-slate"].palette[key];
+  };
   return {
-    "--tk-cabinet-bg": palette.cabinetBg,
-    "--tk-cabinet-border": palette.cabinetBorder,
-    "--tk-reel-bg": palette.reelBg,
-    "--tk-cell-bg": palette.cellBg,
-    "--tk-cell-border": palette.cellBorder,
-    "--tk-accent": palette.accentColor,
-    "--tk-win-glow": palette.winGlowColor,
-    "--tk-feature-accent": palette.featureAccentColor,
+    "--tk-cabinet-bg": color("cabinetBg"),
+    "--tk-cabinet-border": color("cabinetBorder"),
+    "--tk-reel-bg": color("reelBg"),
+    "--tk-cell-bg": color("cellBg"),
+    "--tk-cell-border": color("cellBorder"),
+    "--tk-accent": color("accentColor"),
+    "--tk-win-glow": color("winGlowColor"),
+    "--tk-feature-accent": color("featureAccentColor"),
   } as CSSProperties;
 }
 

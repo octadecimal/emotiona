@@ -39,19 +39,22 @@ function AssetStorage({ draft, gameId }: { draft: Draft; gameId: string }) {
   const [request, setRequest] = useState(0);
   const [deleting, setDeleting] = useState("");
   const [error, setError] = useState("");
-  const loaded = stored !== undefined;
   const referenced = extractDraftAssetIds(value);
 
   // Use is judged against the saved draft, so reload once each save lands.
-  const settled = !dirty || !loaded;
+  // Unsaved edits never hold back or cancel a reload.
+  const [wasDirty, setWasDirty] = useState(dirty);
+  if (dirty !== wasDirty) {
+    setWasDirty(dirty);
+    if (!dirty) setRequest((current) => current + 1);
+  }
   useEffect(() => {
-    if (!settled) return;
     const abort = new AbortController();
     listGameAssets(gameId, abort.signal).then(setStored, (cause: unknown) => {
       if (!abort.signal.aborted) setError(errorMessage(cause));
     });
     return () => abort.abort();
-  }, [gameId, settled, request]);
+  }, [gameId, request]);
 
   async function remove(asset: StoredGameAsset) {
     setDeleting(asset.assetId);

@@ -110,6 +110,27 @@ it("scopes eight CSS variables and returns none without a theme kit", () => {
   });
 });
 
+it.each([
+  "url(https://example.com/track.png)",
+  "#123456;background:url(https://example.com)",
+  "#123456\n",
+  "#FF0000",
+  "#fff",
+  "red",
+  "",
+])("never emits the undecoded palette value %j as CSS", (value) => {
+  const gold = themePresets["obsidian-gold"];
+  const vars = themeKitCssVars({
+    ...gold,
+    palette: { ...gold.palette, cabinetBg: value, winGlowColor: value },
+  });
+  expect(vars).toEqual({
+    ...themeKitCssVars(gold),
+    "--tk-cabinet-bg": themePresets["studio-slate"].palette.cabinetBg,
+    "--tk-win-glow": themePresets["studio-slate"].palette.winGlowColor,
+  });
+});
+
 describe("draft artwork and theme", () => {
   it("omits unset fields and survives an editor round trip", () => {
     const plain = decodeLinesDraft(orchardLines);
