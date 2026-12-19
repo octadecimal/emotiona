@@ -15,7 +15,9 @@ export interface JsonObject {
 }
 export type JsonArray = readonly JsonValue[];
 
-const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
+// `ignoreBOM` keeps a leading byte order mark in the text, so it fails the
+// canonical checks as it does in Rust instead of being dropped silently.
+const utf8Decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const utf8Encoder = new TextEncoder();
 
 export class CanonicalJsonError extends Error {
@@ -439,7 +441,7 @@ export function parseCanonicalJsonObject(bytes: Uint8Array): JsonObject {
 }
 
 /**
- * Decode a compact UTF-8 JSON array + `\n` (used for v2–v8 `definition.json`),
+ * Decode a compact UTF-8 JSON array + `\n` (used for v2–v9 `definition.json`),
  * preserving Rust struct-field key order (NOT sorting keys alphabetically), while
  * still enforcing strict UTF-8, single trailing `\n`, zero whitespace outside strings,
  * no duplicate keys, canonical string escapes, and u32-only bare numbers.

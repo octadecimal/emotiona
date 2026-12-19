@@ -843,6 +843,17 @@ const SPECS: &[GoldenSpec] = &[
         expected_capabilities: &[EventCapability::AlternateWager],
         build: build_v8_alternate_wager,
     },
+    GoldenSpec {
+        filename: V9_FIXTURE,
+        expected_version: VISUAL_KIT_VERSION,
+        expected_capabilities: &[
+            EventCapability::FeatureTransitions,
+            EventCapability::ScopedVariables,
+            EventCapability::GridTransformations,
+            EventCapability::LockedCoins,
+        ],
+        build: build_v9_visual_kit,
+    },
 ];
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -1395,41 +1406,15 @@ fn build_v9_visual_kit() -> Vec<u8> {
     build_composed_per_bucket(&draft, "sdk-v9-visual-kit", 2, Some(&v9_visual_kit()))
 }
 
-/// The fixture stays out of `parity-manifest.json` until `@emotiona/consumer`
-/// reads version 9, because its parity test opens every listed archive.
+/// `sdk_golden_fixtures_stay_valid_and_compact` covers drift, version and math parity.
 #[test]
-fn v9_visual_kit_fixture_stays_valid_and_rejects_tampering() {
-    let generated = build_v9_visual_kit();
-    assert!(
-        generated.len() < MAX_FIXTURE_BYTES,
-        "{V9_FIXTURE} is {} bytes",
-        generated.len()
-    );
-    let path = fixtures_dir().join(V9_FIXTURE);
-    if std::env::var_os("UPDATE_SDK_GOLDEN_FIXTURES").is_some() {
-        fs::write(&path, &generated).unwrap();
-    }
-    let committed = fs::read(&path).unwrap_or_else(|err| {
-        panic!("missing {V9_FIXTURE}: {err} (run with UPDATE_SDK_GOLDEN_FIXTURES=1)")
-    });
-    assert_eq!(committed, generated, "{V9_FIXTURE} drifted from generator");
+fn v9_visual_kit_fixture_restores_the_kit_and_rejects_tampering() {
+    let committed = fs::read(fixtures_dir().join(V9_FIXTURE)).unwrap();
 
     let package = read_run_package(committed.as_slice(), None).unwrap();
     let selected = package.pool[0].ordinal;
     let replay = read_run_package(committed.as_slice(), Some(selected)).unwrap();
     assert!(replay.round.is_some());
-    assert_eq!(package.version, VISUAL_KIT_VERSION);
-    assert_eq!(package.kind, Kind::Verified);
-    assert_eq!(package.total_mass, share(1, 1));
-    assert_eq!(
-        package.required_event_capabilities,
-        [
-            EventCapability::FeatureTransitions,
-            EventCapability::ScopedVariables,
-            EventCapability::GridTransformations,
-            EventCapability::LockedCoins,
-        ]
-    );
     assert_eq!(package.visual_kit, Some(v9_visual_kit()));
     let parts = unpack_tar(&committed);
     let paths: Vec<&str> = parts.iter().map(|(path, _)| path.as_str()).collect();

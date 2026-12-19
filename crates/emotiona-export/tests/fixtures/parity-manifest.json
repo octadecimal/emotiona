@@ -267,6 +267,34 @@
       "requiredEventCapabilities": [
         "alternate-wager"
       ]
+    },
+    {
+      "id": "run-v9-visual-kit",
+      "path": "crates/emotiona-export/tests/fixtures/run-v9-visual-kit.tar",
+      "version": 9,
+      "kind": "verified",
+      "mathHash": "9c3932cb1496510f95d336f8525c686f7e6563ed237d31c41f055b481ba0d2b8",
+      "planHash": "31b8dc019f07007b8f27d04c7bb665daca72a05b8d57603cab5f31a83c01e5e8",
+      "runHash": "901e79927e21beb5fc4af0831e88b051edb314e51ac0135792131fde6d8a3ec3",
+      "distributionHash": null,
+      "checkpointSha256": "f11fba2805cad044a620564e153d50e0f8bee2c3497438a77d91120366fcb382",
+      "wager": "1000000",
+      "hitRate": {
+        "numerator": "1",
+        "denominator": "2"
+      },
+      "rtp": {
+        "numerator": "1",
+        "denominator": "2"
+      },
+      "roundCount": 2,
+      "eventCount": 27,
+      "requiredEventCapabilities": [
+        "feature-transitions",
+        "scoped-variables",
+        "grid-transformations",
+        "locked-coins"
+      ]
     }
   ]
 }

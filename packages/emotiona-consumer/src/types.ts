@@ -1,5 +1,6 @@
 import type { JsonObject } from "./canonical-json.js";
 import type { Share } from "./rational.js";
+import type { VerifiedVisualKit } from "./visual-kit.js";
 
 export type ArchiveKind = "v1-illustrative" | "run-package";
 export type RunPackageKind = "verified" | "development";
@@ -176,6 +177,7 @@ export interface RunOdds {
 export interface RunSupplements {
   readonly mathReport: boolean;
   readonly replayEvidence: boolean;
+  readonly visualKit: boolean;
 }
 
 export interface RunPoolRound {
@@ -200,6 +202,7 @@ export interface ParsedMathSummary {
   readonly isComposed: boolean;
   readonly baseModeId: string;
   readonly modeIds: readonly string[];
+  /** Union of the symbols in every mode, sorted by UTF-8 bytes. */
   readonly symbols: readonly string[];
   readonly dimensions: GridDimensions;
   readonly layout: GridLayout | undefined;
@@ -300,6 +303,8 @@ export interface VerifiedRunArchive {
   readonly pool: readonly RunPoolRound[];
   readonly rounds: readonly JsonObject[];
   readonly files: readonly ArchiveFileEntry[];
+  /** Verified theme, symbol presentation, and artwork. Present only in `v9`. */
+  readonly visualKit?: VerifiedVisualKit;
 }
 
 export type VerifiedArchive = VerifiedV1Archive | VerifiedRunArchive;
@@ -328,6 +333,12 @@ export interface VerificationChecks {
   readonly distributionMath: VerificationStageResult;
   readonly supplements: VerificationStageResult;
   readonly eventLedger: VerificationStageResult;
+  /**
+   * Visual Kit result, present only when verification reached the kit of a `v9`
+   * archive. The kit is part of the `supplements` stage, so a kit failure also
+   * fails `supplements` and reports that stage in `VerificationError`.
+   */
+  readonly "visual-kit"?: VerificationStageResult;
 }
 
 export interface OfflineVerificationBoundary {
@@ -368,6 +379,7 @@ export const OFFLINE_BOUNDARY: OfflineVerificationBoundary = Object.freeze({
     "All cryptographic SHA-256 identities (mathHash, planHash, runHash, distributionHash) and checkpointSha256",
     "Exact BigInt rational distribution sums (totalMass = 1/1), hit rate, RTP, conditional weights, and seed shortfall rules",
     "Byte-exact math-report.json and replay-evidence.json supplement verification",
+    "Visual Kit manifest, symbol and asset references, content-addressed digests, and PNG, WebP, and canonical SVG artwork",
     "Complete round event ledger invariants, running totals, capability bindings, and settlement consistency",
   ]),
   rustReleaseGateOnly:

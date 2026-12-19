@@ -1,9 +1,13 @@
 /**
  * Unified synchronous offline verifier for Emotiona `.tar` consumer archives
- * (`v1` illustrative and `v2`–`v8` verified/development run packages).
+ * (`v1` illustrative and `v2`–`v9` verified/development run packages).
  */
 
 import { parseCanonicalJsonObject, type JsonObject } from "./canonical-json.js";
+import {
+  CORE_ARCHIVE_VERSION,
+  VISUAL_KIT_ARCHIVE_VERSION,
+} from "./identities.js";
 import {
   OFFLINE_BOUNDARY,
   type ArchiveKind,
@@ -126,8 +130,8 @@ export function verifyArchive(
     archiveVersion === 1
       ? "v1-illustrative"
       : archiveVersion !== undefined &&
-          archiveVersion >= 2 &&
-          archiveVersion <= 8
+          archiveVersion >= CORE_ARCHIVE_VERSION &&
+          archiveVersion <= VISUAL_KIT_ARCHIVE_VERSION
         ? "run-package"
         : undefined;
 
@@ -173,8 +177,8 @@ export function verifyArchive(
 
   if (
     archiveVersion !== undefined &&
-    archiveVersion >= 2 &&
-    archiveVersion <= 8
+    archiveVersion >= CORE_ARCHIVE_VERSION &&
+    archiveVersion <= VISUAL_KIT_ARCHIVE_VERSION
   ) {
     try {
       const { archive, checks } = verifyRunArchive(

@@ -8,10 +8,12 @@ import {
   computeDistributionHash,
   computePlanHash,
   computeRunHash,
+  decodeUtf8Strict,
   encodeCanonicalJsonLine,
   encodeUtf8,
   makeShare,
   parseCanonicalJsonObject,
+  parseCanonicalRunMath,
   sha256Hex,
   shareEquals,
   verifyArchive,
@@ -1524,5 +1526,386 @@ describe("Adversarial review-finding regression tests", () => {
         /mandatory outcome diversity shortfall/,
       );
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// v9 visual-kit archives
+// ---------------------------------------------------------------------------
+
+interface DraftAsset {
+  readonly mimeType: "image/png" | "image/webp" | "image/svg+xml";
+  readonly body: Uint8Array;
+}
+
+const KIT_FILE_RE = /^(?:visual-kit\.json|assets\/.*)$/;
+
+function assetPath({ mimeType, body }: DraftAsset): string {
+  const extension = { "image/png": "png", "image/webp": "webp" };
+  const suffix = mimeType === "image/svg+xml" ? "svg" : extension[mimeType];
+  return `assets/${sha256Hex(body)}.${suffix}`;
+}
+
+function assetReference(
+  asset: DraftAsset,
+  width: number,
+  height: number,
+): JsonObject {
+  return {
+    assetId: sha256Hex(asset.body),
+    path: assetPath(asset),
+    mimeType: asset.mimeType,
+    width,
+    height,
+  };
+}
+
+/** Repack `parts` as an archive whose manifest lists exactly those files. */
+function packListed(parts: readonly TarPart[], version: number): Uint8Array {
+  const manifest = {
+    ...parseCanonicalJsonObject(parts[0]!.body),
+    version,
+    files: parts.slice(1).map(({ path, body }) => ({
+      path,
+      bytes: String(body.length),
+      sha256: sha256Hex(body),
+    })),
+  };
+  return packTar([
+    { path: "manifest.json", body: encodeCanonicalJsonLine(manifest) },
+    ...parts.slice(1),
+  ]);
+}
+
+/** Replace any kit in `archive` with a self-consistent one. */
+function withKit(
+  archive: Uint8Array,
+  kit: JsonObject,
+  assets: readonly DraftAsset[],
+): Uint8Array {
+  const assetParts = assets
+    .map((asset) => ({ path: assetPath(asset), body: asset.body }))
+    .sort((a, b) => (a.path < b.path ? -1 : 1));
+  return packListed(
+    [
+      ...unpackTar(archive).filter(({ path }) => !KIT_FILE_RE.test(path)),
+      { path: "visual-kit.json", body: encodeCanonicalJsonLine(kit) },
+      ...assetParts,
+    ],
+    9,
+  );
+}
+
+function verifyFailure(archive: Uint8Array) {
+  const result = verifyArchive(archive);
+  if (result.ok) {
+    throw new Error("expected the archive to be rejected");
+  }
+  return result;
+}
+
+describe("v9 visual-kit archives", () => {
+  const v9 = loadRunFixture("run-v9-visual-kit.tar");
+  const parts = unpackTar(v9);
+  const kit = parseCanonicalJsonObject(
+    parts.find(({ path }) => path === "visual-kit.json")!.body,
+  );
+  const themeOnly: JsonObject = {
+    version: 1,
+    themeKit: kit["themeKit"]!,
+    symbols: [],
+  };
+  const svgAsset = (text: string): DraftAsset => ({
+    mimeType: "image/svg+xml",
+    body: encodeUtf8(text),
+  });
+  const canonicalSvg = (body: string) =>
+    `<svg height="8" viewBox="0 0 8 8" width="8" xmlns="http://www.w3.org/2000/svg">${body}</svg>`;
+  const fixtureAsset = (
+    extension: string,
+    mimeType: DraftAsset["mimeType"],
+  ): DraftAsset => ({
+    mimeType,
+    body: parts.find(({ path }) => path.endsWith(extension))!.body,
+  });
+  const gem = svgAsset(canonicalSvg('<rect height="8" width="8"/>'));
+
+  it("restores the kit, its artwork, and a feature-only symbol", () => {
+    const result = verifyArchive(v9);
+    if (!result.ok || result.archive.kind !== "run-package") {
+      throw new Error("expected a verified run package");
+    }
+    const { archive, report } = result;
+    expect(archive.version).toBe(9);
+    expect(archive.supplements).toEqual({
+      mathReport: true,
+      replayEvidence: true,
+      visualKit: true,
+    });
+    expect(report.checks.supplements.status).toBe("pass");
+    expect(report.checks["visual-kit"]?.status).toBe("pass");
+    expect(archive.math.symbols).toContain("_GEM.1");
+
+    const { manifest, assets } = archive.visualKit!;
+    expect(manifest.themeKit.presetId).toBe("emerald-velvet");
+    expect(manifest.symbols.map(({ id, name }) => [id, name])).toEqual([
+      ["A", "Ace"],
+      ["COIN", "Coin"],
+      ["_GEM.1", "Gem"],
+    ]);
+    const [ace, coin, gemSymbol] = manifest.symbols.map(({ artwork }) =>
+      assets.get(artwork!.assetId)!,
+    );
+    expect(ace).toMatchObject({ mimeType: "image/webp", width: 16 });
+    expect(coin).toMatchObject({ mimeType: "image/png", height: 16 });
+    expect(gemSymbol).toMatchObject({ mimeType: "image/svg+xml", width: 24 });
+    expect(assets.get(manifest.logo!.assetId)).toMatchObject({
+      width: 96,
+      height: 32,
+    });
+    expect(assets.size).toBe(4);
+    for (const [assetId, asset] of assets) {
+      expect(sha256Hex(asset.bytes)).toBe(assetId);
+    }
+  });
+
+  it("omits the kit and its check from earlier versions", () => {
+    const result = verifyArchive(
+      loadRunFixture("run-v8-composed-per-bucket.tar"),
+    );
+    expect(result.ok).toBe(true);
+    expect(result.report.checks).not.toHaveProperty("visual-kit");
+    expect(result.ok && result.archive).not.toHaveProperty("visualKit");
+  });
+
+  // A kit moves any game to version 9 without touching its math identity.
+  it.each([
+    "run-v2-core",
+    "run-v3-supplemented",
+    "run-v6-fitted",
+    "run-v7-free-spins",
+    "run-v8-composed-per-bucket",
+    "run-v8-alternate-wager",
+  ])("verifies a kit on %s", (name) => {
+    const original = loadRunFixture(`${name}.tar`);
+    const before = verifyArchive(original);
+    if (!before.ok || before.archive.kind !== "run-package") {
+      throw new Error("expected a verified run package");
+    }
+    const symbol = {
+      id: before.archive.math.symbols[0]!,
+      name: "First",
+      artwork: assetReference(gem, 8, 8),
+    };
+    const after = verifyArchive(
+      withKit(
+        original,
+        {
+          ...themeOnly,
+          symbols: [symbol],
+          // Two references may share one asset.
+          logo: assetReference(gem, 8, 8),
+        },
+        [gem],
+      ),
+    );
+    if (!after.ok || after.archive.kind !== "run-package") {
+      throw new Error(after.ok ? "wrong archive kind" : after.error.message);
+    }
+    expect(after.archive.version).toBe(9);
+    expect(after.archive.visualKit?.assets.size).toBe(1);
+    for (const field of [
+      "mathHash",
+      "planHash",
+      "runHash",
+      "distributionHash",
+      "checkpointSha256",
+      "wager",
+      "wagerMode",
+      "requiredEventCapabilities",
+      "odds",
+    ] as const) {
+      expect(after.archive[field]).toEqual(before.archive[field]);
+    }
+    if (name === "run-v8-alternate-wager") {
+      expect(after.archive.wagerMode).toBeDefined();
+      expect(after.archive.requiredEventCapabilities).toContain(
+        "alternate-wager",
+      );
+    }
+  });
+
+  it("verifies a kit without artwork", () => {
+    const result = verifyArchive(withKit(v9, themeOnly, []));
+    expect(result.ok).toBe(true);
+  });
+
+  it("rejects a kit whose version or files disagree with the manifest", () => {
+    const withoutKit = parts.filter(({ path }) => !KIT_FILE_RE.test(path));
+    const kitParts = parts.filter(({ path }) => KIT_FILE_RE.test(path));
+    const replay = parts.findIndex(
+      ({ path }) => path === "replay-evidence.json",
+    );
+    const reordered = [...parts];
+    [reordered[replay], reordered[replay + 1]] = [
+      reordered[replay + 1]!,
+      reordered[replay]!,
+    ];
+    for (const [archive, message] of [
+      [packListed(parts, 8), /requires version 9/],
+      [packListed(withoutKit, 9), /requires version 9/],
+      [packListed([...withoutKit, ...kitParts.slice(1)], 9), /optional file/],
+      [packListed(reordered, 9), /digest/],
+      [
+        packListed([...parts, { path: "notes.txt", body: gem.body }], 9),
+        /digest/,
+      ],
+      [
+        packListed([...parts.slice(0, -2), ...parts.slice(-2).reverse()], 9),
+        /sorted/,
+      ],
+    ] as const) {
+      const { error } = verifyFailure(archive);
+      expect(error.stage).toBe("canonicalJson");
+      expect(error.message).toMatch(message);
+    }
+  });
+
+  it("rejects asset bytes that disagree with their digest or filename", () => {
+    const tampered = parts.map((part) => ({ ...part }));
+    const last = tampered[tampered.length - 1]!;
+    last.body = new Uint8Array(last.body);
+    last.body[0]! ^= 1;
+    expect(verifyFailure(packTar(tampered)).error.stage).toBe("digests");
+
+    // Listing the new digest leaves the content-addressed filename stale.
+    const { error } = verifyFailure(packListed(tampered, 9));
+    expect(error).toEqual({
+      stage: "canonicalJson",
+      message: "visual-kit asset path disagrees with its digest",
+    });
+  });
+
+  it("rejects kits that disagree with their assets or the game", () => {
+    const logo = assetReference(gem, 8, 8);
+    const other = svgAsset(canonicalSvg("<g/>"));
+    for (const [archive, message] of [
+      [withKit(v9, themeOnly, [gem]), /not referenced/],
+      [withKit(v9, { ...themeOnly, logo }, [gem, other]), /not referenced/],
+      [withKit(v9, { ...themeOnly, logo }, []), /missing/],
+      [
+        withKit(v9, { ...themeOnly, logo: assetReference(gem, 8, 9) }, [gem]),
+        /dimensions/,
+      ],
+      [
+        withKit(
+          v9,
+          {
+            ...themeOnly,
+            logo,
+            symbols: [
+              { id: "A", name: "Ace", artwork: assetReference(gem, 9, 8) },
+            ],
+          },
+          [gem],
+        ),
+        /dimensions/,
+      ],
+      [
+        withKit(v9, { ...themeOnly, symbols: [{ id: "ZZ", name: "Z" }] }, []),
+        /ZZ is absent from every mode/,
+      ],
+      [withKit(v9, { ...themeOnly, logo: null }, []), /logo/],
+    ] as const) {
+      const { error, report } = verifyFailure(archive);
+      expect(error.stage).toBe("supplements");
+      expect(error.message).toMatch(message);
+      expect(report.checks.supplements.status).toBe("fail");
+      expect(report.checks["visual-kit"]).toEqual({
+        status: "fail",
+        message: error.message,
+      });
+      expect(report.checks.distributionMath.status).toBe("pass");
+      expect(report.checks.eventLedger.status).toBe("skipped");
+    }
+  });
+
+  it("rejects unsafe or noncanonical artwork that is correctly addressed", () => {
+    const png = fixtureAsset(".png", "image/png");
+    const webp = fixtureAsset(".webp", "image/webp");
+    const safe = canonicalSvg("<g/>");
+    const artwork: readonly DraftAsset[] = [
+      svgAsset(`\ufeff${safe}`),
+      svgAsset(canonicalSvg("<!-- note -->")),
+      svgAsset(canonicalSvg("<script>alert(1)</script>")),
+      svgAsset(safe.replace("<svg ", '<svg onload="alert(1)" ')),
+      svgAsset(canonicalSvg('<clipPath clip-path="url(#a)" id="a"/>')),
+      svgAsset(safe.replace(' width="8"', ' width="8.0"')),
+      { ...png, body: Uint8Array.from([...png.body, 0x3c]) },
+      { ...png, mimeType: "image/webp" },
+      { ...webp, mimeType: "image/png" },
+      { ...webp, body: webp.body.subarray(0, -1) },
+    ];
+    for (const asset of artwork) {
+      const { error } = verifyFailure(
+        withKit(v9, { ...themeOnly, logo: assetReference(asset, 8, 8) }, [
+          asset,
+        ]),
+      );
+      expect(error.stage).toBe("supplements");
+      expect(error.message).toMatch(/^invalid (?:SVG|PNG|WebP) /);
+    }
+    // The same wrapper accepts valid artwork, so each rejection has one cause.
+    const control = withKit(
+      v9,
+      { ...themeOnly, logo: assetReference(svgAsset(safe), 8, 8) },
+      [svgAsset(safe)],
+    );
+    expect(verifyArchive(control).ok).toBe(true);
+  });
+
+  it("rejects a noncanonical visual-kit.json", () => {
+    const spaced = parts.map((part) =>
+      part.path === "visual-kit.json"
+        ? { ...part, body: encodeUtf8(`${JSON.stringify(kit, null, 1)}\n`) }
+        : part,
+    );
+    const { error } = verifyFailure(packListed(spaced, 9));
+    expect(error.stage).toBe("supplements");
+    expect(error.message).toMatch(/noncanonical/);
+  });
+});
+
+describe("symbols across game modes", () => {
+  it("includes symbols that only the Free Spins feature draws", () => {
+    const definition = unpackTar(loadRunFixture("run-v7-free-spins.tar")).find(
+      ({ path }) => path === "definition.json",
+    )!;
+    const math = JSON.parse(decodeUtf8Strict(definition.body)) as unknown[];
+    const base = (math[2] as unknown[])[2] as unknown[];
+    const feature = math[3] as unknown[];
+    const baseSymbols = base[6] as string[];
+    feature[6] = [...(feature[6] as string[]), "zz.only"];
+    const parsed = parseCanonicalRunMath(
+      encodeUtf8(`${JSON.stringify(math)}\n`),
+    );
+    expect(baseSymbols).not.toContain("zz.only");
+    expect(parsed.symbols).toEqual(
+      [...new Set([...baseSymbols, ...(feature[6] as string[])])].sort(),
+    );
+  });
+});
+
+describe("byte order marks", () => {
+  it("rejects a leading BOM in a canonical JSON entry", () => {
+    const bom = Uint8Array.of(0xef, 0xbb, 0xbf);
+    const prefixed = (body: Uint8Array) => Uint8Array.from([...bom, ...body]);
+    const parts = unpackTar(loadRunFixture("run-v2-core.tar"));
+    expect(() => parseCanonicalJsonObject(prefixed(parts[0]!.body))).toThrow();
+    const targets = parts.findIndex(({ path }) => path === "targets.json");
+    parts[targets]!.body = prefixed(parts[targets]!.body);
+    expect(verifyFailure(packListed(parts, 2)).error.stage).toBe(
+      "canonicalJson",
+    );
   });
 });
