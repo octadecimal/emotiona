@@ -65,8 +65,10 @@ Rules:
 
 ### Slice 4: Skip Rust checks on `main` when Rust is unchanged
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/467 (50282f321b09a064d29b9b0bef02f253bf24985e) on Dec 19, 2026.
 
 **Outcome** A push to `main` whose Rust inputs match the live release's skips the Rust checks and still deploys a release built from source.
 
@@ -133,9 +135,11 @@ Stages share one game, so an editor change can break Generate or Export. The cor
 
 ### Slice 6: Benchmark six browser shards
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 4, retire-studio-0x/2
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/467 (50282f321b09a064d29b9b0bef02f253bf24985e) on Dec 19, 2026.
 
 **Outcome** The browser suite runs in six shards if that measurably shortens CI. Otherwise it stays at four and the result is recorded.
 

@@ -146,9 +146,11 @@ Rules:
 
 ### Slice 4: Make a saved game public or private from Studio 1.x
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** retire-studio-0x/11
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/465 (c23ef6ad433dff60efdef877b2b10acbf15d652e) on Dec 19, 2026.
 
 The owner asked for this proposal and chose the single sharing step on Dec 19, 2026 (Decision 5). The rest of the design below is the plan's choice, not an owner decision.
 
