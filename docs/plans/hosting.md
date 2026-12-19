@@ -312,7 +312,6 @@ The slice covers:
 
 - **Status:** proposed
 - **Depends on:** Slice 12
-- **Gates:** The owner creates the dev deploy key pair and keeps its private key for Slice 16.
 
 **Outcome** A second, isolated Emotiona instance can be activated on the server through its own forced command, while production's paths, users and forced-command protocol stay exactly as they are.
 
@@ -350,7 +349,6 @@ Rules:
 
 - **Status:** proposed
 - **Depends on:** Slice 13
-- **Gates:** The owner creates the R2 bucket `emotiona-dev-backups` and an Object Read & Write token for it alone.
 
 **Outcome** Dev's accounts database replicates to `emotiona-dev-backups` with its own Litestream service, user and credentials, and dev can never write to production's bucket.
 
@@ -375,11 +373,10 @@ Rules:
 
 - **Status:** proposed
 - **Depends on:** Slice 12
-- **Gates:** The owner adds the Cloudflare DNS route for dev.emotiona.app.
 
-**Outcome** dev.emotiona.app reaches `localhost:8090` through the existing tunnel, behind dev's own sign-in.
+**Outcome** dev.emotiona.app reaches `127.0.0.1:8090` through the existing tunnel, behind dev's own sign-in.
 
-`deploy/vps/cloudflared.yml` gains `dev.emotiona.app` before the catch-all 404, following the contract. Until dev listens on 8090 the hostname returns 502 or 503, which is fine. dev.emotiona.app has no `www` name.
+`deploy/vps/cloudflared.yml` gains `dev.emotiona.app` before the catch-all 404, following the contract. Every Emotiona ingress entry uses `127.0.0.1`, not `localhost` (the owner's decision of 2026-12-19, to match Folkstead): `emotiona.app` and `www.emotiona.app` move to `http://127.0.0.1:8080`, and `dev.emotiona.app` uses `http://127.0.0.1:8090`. The production change rides on this slice's one restart. Until dev listens on 8090 the hostname returns 502 or 503, which is fine. dev.emotiona.app has no `www` name.
 
 **Verify** `cloudflared tunnel ingress validate` on the new file, and `cloudflared tunnel ingress rule https://dev.emotiona.app` names port 8090. Apply it with the runbook steps from Slice 12, at a quiet time. Afterwards emotiona.app still serves production, and once Slice 13 is installed, `https://dev.emotiona.app/api/health` reports dev's release.
 
