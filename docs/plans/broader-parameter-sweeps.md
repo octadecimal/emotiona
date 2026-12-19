@@ -53,36 +53,17 @@ Rules:
 
 ### Slice 2: Sensitivity metrics pipeline, multi-parameter workbench UI, charts, tables and inspector
 
-- **Status:** in progress
+- **Status:** merged in #381
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/360 (5715aa2c945c9e355b76fbdc36b3c9d6c5697886) on Dec 18, 2026.
+Extended `apps/studio/src/analysis/sweep-jobs.ts` to extract full Final and exact Natural metrics from `decodeAnalysis`, query `loadBreakdown` (`payout: ""`) for per-feature weighted entry probabilities, and run deterministic 1,000-round Common Random Numbers natural samples via `readSample` (shared per `studyId`, linked to the sweep's `AbortSignal`, and degrading gracefully on error) whenever exact enumeration is unavailable. Upgraded `apps/studio/src/analysis/parameter-sweep.tsx` and `apps/studio/src/analysis/experiments.css` with mode scoping and inherited-override badges, a 5-family grouped Parameter selector with auto-filled bounds and `3/5/7/9` point grids, deduplication and seed-cost preview, multi-metric `CheckpointLinePlot` with 95% CI bands and Natural/Final toggles, a scrollable Sensitivity comparison table, phone-ready layout (`>= 44px` touch targets), and an expanded right-rail `ParameterSweepInspector`.
 
-**Outcome** `Analyze → Experiments → Parameter Sweep` delivers the full `Evaluator 8` sensitivity workbench: mode and multi-family parameter selection, `3/5/7/9` point grid & cost preview, exact + CRN-sampled sensitivity metrics, interactive chart + comparison table + point cards + right-rail `ParameterSweepInspector`, and phone-ready layout.
+Rules:
 
-**Changes for members** In **Analyze → Experiments → Parameter Sweep**, members can choose a game mode (when feature modes exist), pick any supported parameter across Paytable & Win Rules, Weights & Reels, Free Spins, Hold & Spin, and Grid Effects, choose 3, 5, 7, or 9 sweep points with upfront seed-cost and distinct-value preview, compare Natural RTP (exact or CRN-sampled), Final assigned RTP, Hit Rate, Volatility (SD), Feature Entry Rate, and Coverage in an interactive chart, comparison table, and right-rail inspector, and adopt any completed non-center point in one undoable click.
-
-The slice covers:
-
-- Extend `apps/studio/src/analysis/sweep-jobs.ts` (`PointResult` and `runSweepPoint`) to collect full sensitivity metrics per completed point using existing endpoints only (Decision 3):
-  - Extract `assignedRtp`, `coverage`, `finalHitRate`, and `finalVolatility` (SD in `× wager` when complete) from `decodeAnalysis` (`analysis.final`), plus exact `naturalRtp`, `naturalHitRate`, and `naturalVolatility` (`naturalSource: "exact"`) when `analysis.natural.method === "enumerated"`.
-  - Call `loadBreakdown` (`POST /api/generation/jobs/{id}/breakdown`, `payout: ""`) when result evidence is present to extract exact per-feature weighted `finalFeatures: { path, entryProbability, visitsPerRound }[]` (never summing marginal `entryProbability` across multiple features), degrading gracefully if unavailable.
-  - When `analysis.natural.method !== "enumerated"` (such as `Evaluator 8` multi-spin games or large reel spaces), call `readSample` (`POST /api/generation/jobs/{id}/sample`, `source: "natural"`, default `1_000` rounds) with a fixed deterministic 64-hex CRN seed derived once per `studyId` and shared across all points in the study, computing `naturalSource: "sampled"`, `naturalRtp`, `naturalRtpHalfWidth` (95% CI in pp), `naturalHitRate`, `naturalVolatility` (SD in `× wager`), and `naturalFeatureEntryRate` (`%` of sampled rounds with `featureEntries > 0`). Catch `/sample` budget/network failures gracefully (`naturalSampleIssue`) without failing the point or discarding exact Final metrics.
-- Upgrade `apps/studio/src/analysis/parameter-sweep.tsx`, `apps/studio/src/analysis/experiments.css`, and `apps/studio/src/analysis/view.tsx` (Decision 3, Decision 4):
-  - Keep `[data-tour="analyze-parameter-sweep"]` on the configuration card so guided tours stay intact.
-  - Add a **Mode** selector (shown when `enabledModes(revision.value).length > 1`, synced with `effectiveModeId(revision.value, draft.mode.get())`) with a clear inline badge when sweeping an inherited child-mode section (`"Sweeps Free Spins override only; Base stays unchanged"`).
-  - Replace the award-only dropdown with a grouped **Parameter** selector (`<optgroup>` by family: Paytable & Win Rules, Weights & Reels, Free Spins, Hold & Spin, Grid Effects) plus smart auto-filled default **Lower** / **Upper** bounds, unit/increment hints, and a **Points** selector (`3`, `5`, `7`, `9`).
-  - Show exact distinct point values, a deduplication notice whenever integer or increment-quantized paytable bounds yield fewer distinct points than requested, total seed cost (`N points × seedBudget search seeds across N jobs`), CRN natural-sampling note when applicable, and the 2-minute per-point cancellation notice before starting; keep mid-sweep **Cancel sweep** and **Reproduce center** working at arbitrary `centerIndex`.
-  - Upgrade **Sweep results** with:
-    - Metric switcher for **Natural RTP** (badged `exact` or `sampled`), **Final RTP**, **Hit Rate**, **Volatility (SD)**, **Feature Entry** (enabled when feature data is present, following Decision 3's single- vs multi-feature exactness rules so marginal feature probabilities are never summed), and **Coverage**, plus a Natural / Final source toggle where both are directly comparable.
-    - Interactive `CheckpointLinePlot` (showing 95% CI band for sampled Natural RTP, dashed Center reference line, clickable points, and dynamic Y/X axis unit labels) synchronized with the **Inspect sweep point** slider and delta-vs-Center callout (`pp` for percentages, `×` for SD).
-    - Compact **Sensitivity comparison table** summarizing all sweep points (Point, Value, Natural RTP, Final RTP, Hit Rate, Volatility SD, Feature Entry, Coverage, Status) alongside expandable point detail cards (`Point provenance`, `Inspect`, and one-click `Adopt <valueLabel>`).
-    - Updated right-rail `ParameterSweepInspector` showing parameter category, mode/override scope, symbol glyph when applicable, selected point vs. Center deltas across every metric (including individual per-feature Final `entryProbability` rows on multi-feature games), exact/sampled source labels, and provenance/status.
-  - Style controls, comparison table wrapper, metric pills, and point cards in `experiments.css` for desktop clarity and phone responsiveness (`320px`/`390px`: zero horizontal overflow, `>= 44px` interactive touch targets).
-- Update unit/component tests (`apps/studio/src/analysis/sweep-jobs.test.ts` or `parameter-sweep.test.tsx`, `apps/studio/src/studio-preview/saved-history.test.tsx`) and keep existing E2E selectors aligned in `apps/studio/e2e/studio-sweep.spec.ts` and `apps/studio/e2e/studio-full-workflow.spec.ts`.
-
-**Verify** `corepack pnpm exec nx run studio:test -- sweep parameter-sweep saved-history`, `corepack pnpm exec nx run studio:e2e -- apps/studio/e2e/studio-sweep.spec.ts apps/studio/e2e/studio-full-workflow.spec.ts`, and `corepack pnpm check` pass.
+- `runSweepPoint` derives one deterministic 64-hex CRN seed per `studyId` (`deriveSweepNaturalSeed`) for non-enumerated `/sample` calls, composes the sweep `AbortSignal` with per-request timeouts (`AbortSignal.any`), and records optional `naturalSampleIssue` / `breakdownIssue` without failing completed points or discarding Final metrics.
+- Feature Entry never sums marginal `finalFeatures[*].entryProbability` across multiple features: single-feature games compare exact Final vs sampled Natural directly, while multi-feature games label Natural explicitly as `Any-feature entry (sampled)`, render per-feature Final rows separately in the inspector and point details, and only plot a Final Feature Entry curve when sweeping a `free-spins` or `hold-spin` parameter (scoped to that feature's `modeId`).
+- Parameter Sweep preserves `[data-tour="analyze-parameter-sweep"]`, syncs mode selection through `draft.mode` / `draft.setMode`, and keeps comparison tables inside `.experiment-table-scroll` (`overflow-x: auto`) with `>= 44px` interactive touch targets at `<= 640px`.
 
 ### Slice 3: End-to-end verification across Evaluator 8 families, modes, multi-point sweeps and phone viewports
 
