@@ -126,35 +126,17 @@ Rules:
 
 ### Slice 4: Bounded API Compute Pool (`EMOTIONA_COMPUTE_THREADS`), Worker & Monte Carlo Sampling Integration, and Release Benchmarks
 
-- **Status:** in progress
+- **Status:** merged in #450
 - **Depends on:** Slice 2, Slice 3
 - **Merge:** on green
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/426 (572ae986fd8ab22993ce09b78448d97598efd8ee) on Dec 18, 2026.
+`emotiona-api` now runs generation, `lines-optimizer-v2`, checkpoint restores, export verification, and natural sampling on one `ComputePool`, sized by `EMOTIONA_COMPUTE_THREADS`. `crates/emotiona-api/tests/compute_pool.rs` holds every pool worker to show that HTTP and SQLite requests still answer, and checks that results, packages, and samples are byte-identical at 1, 2, and 4 threads. The release benchmarks are in #450.
 
-Merge condition (owner, Dec 18, 2026, Decision 1): merge on green once the plan is settled and CI passes on the current PR head.
+Rules:
 
-**Outcome** `emotiona-api` runs all background generation, optimizer v2, cold checkpoint restore, export verification, and Natural Monte Carlo sampling workloads on one process-wide bounded `ComputePool` configurable via `EMOTIONA_COMPUTE_THREADS`, keeping HTTP and SQLite responsive on 2-vCPU hosts with zero changes to `/api/admin/ops`, `apps/studio/`, or `deploy/vps/`.
-
-The slice covers:
-
-- Owned files: `crates/emotiona-api/src/{lib.rs,main.rs}`, `crates/emotiona-api/src/jobs/{mod.rs,worker.rs,generation.rs,optimizer.rs,sampling.rs,export.rs,tests.rs}`, `crates/emotiona-api/src/jobs/export/staging/tests.rs`, `crates/emotiona-api/tests/compute_pool.rs`, and `README.md`.
-- Add `pub compute_pool: Option<Arc<ComputePool>>` to `emotiona_api::Config` (defaulting to `None` in `Config::new(auth)` with zero OS threads spawned). Do NOT add a duplicate `compute_pool` field to `AppState` (leaving `AppState` and `jobs/par_sheet.rs` untouched).
-- Parse and validate optional `EMOTIONA_COMPUTE_THREADS` in `crates/emotiona-api/src/main.rs` (`1..=MAX_COMPUTE_THREADS`, defaulting to `default_compute_threads()`, rejecting `0`, `> 64`, non-integers, and non-UTF8 with `invalid EMOTIONA_COMPUTE_THREADS: ...`), build `ComputePool::new(threads)?`, set `config.compute_pool = Some(Arc::new(pool))` (guaranteeing zero spawned worker threads when `EMOTIONA_COMPUTE_THREADS=1`), and include `compute threads {threads}` in the startup log line.
-- Store `compute_pool: Arc<ComputePool>` solely on `jobs::Checkpoints` (`Checkpoints::new(pool)` and `Checkpoints::compute_pool(&self) -> &Arc<ComputePool>`, with `Checkpoints::default()` using `Arc::new(ComputePool::single_threaded())` for unit tests):
-  - `serve`: resolves `config.compute_pool.unwrap_or_else(|| Arc::new(ComputePool::default_bounded()))` into `Arc::new(jobs::Checkpoints::new(pool))` for `app_with_checkpoints` and `jobs::run`.
-  - `try_app`: resolves `config.compute_pool.unwrap_or_else(|| Arc::new(ComputePool::single_threaded()))` into `Arc::new(jobs::Checkpoints::new(pool))` for `app_with_checkpoints` (keeping existing `cargo test` routers thread-lean unless a test explicitly supplies `config.compute_pool`).
-  - `app_with_checkpoints`: continues taking a caller-supplied `Arc<jobs::Checkpoints>` verbatim for `jobs/tests.rs`.
-  - Route `Checkpoints::verified_ref` -> `VerifiedProgress::restore_with_pool` (accelerating cold restores across `/progress`, `/trace`, `analysis.rs`, `par_sheet.rs`, `playtest.rs`, and `sampling.rs` without editing untouched modules).
-  - Route `jobs::run` -> `worker::tick_with_cache` -> `generation::evaluate(..., checkpoints.compute_pool())` (`scan_with_pool`, `VerifiedProgress::restore_with_pool`) and `optimizer::evaluate_v2(..., checkpoints.compute_pool())` (`step_with_pool`, `finalize_early_with_pool`), updating direct unit-test call sites in `crates/emotiona-api/src/jobs/tests.rs`.
-  - Route `jobs::export.rs` -> `verify_source` (`VerifiedProgress::restore_with_pool`) and `VerifiedProgress::check_package(..., state.generation_checkpoints.compute_pool())` (`read_run_package_with_pool`), updating direct unit-test call sites in `crates/emotiona-api/src/jobs/export/staging/tests.rs`.
-  - Route `jobs::sampling::sample` (`Source::Natural`) -> fixed `SAMPLE_CHUNK_SIZE = 256` parallel chunks via `state.generation_checkpoints.compute_pool().par_map_ordered(...)`, committing sequentially to preserve exact `MAX_EVENTS = 500_000` budget enforcement, first `natural_error` precedence, and deterministic `Vec<Draw>` output.
-- Keep `/api/admin/ops` JSON wire contract (`schemaVersion: 1`), `apps/studio/`, and `deploy/vps/` completely untouched.
-- Document `EMOTIONA_COMPUTE_THREADS` in `README.md`.
-- Add `crates/emotiona-api/tests/compute_pool.rs` covering `EMOTIONA_COMPUTE_THREADS` parsing/validation, concurrent HTTP `/api/health` responsiveness while the compute pool is saturated, deterministic `Source::Natural` and `Source::Final` sampling (including `MAX_EVENTS` cutoff parity) across `threads = 1, 2, 4`, and end-to-end Generation + Export verification + Optimizer v2 job execution on the shared compute pool.
-- Record release-mode before/after benchmark tables (`threads = 1, 2, 8, 16`) across the baseline fixtures (`Solar Ways`, `Cascade Temple`, `Vault Hold & Spin`, `Prism Clusters`, `Heavy 8×8 Cluster + Cascade + Free Spins`) in the Slice 4 PR description.
-
-**Verify** `cargo test -p emotiona-api --test compute_pool`, `corepack pnpm check`, and release benchmark verification across `threads = 1, 2, 8, 16` pass.
+- `jobs::Checkpoints` owns the process's only pool, outside its cache lock. New heavy work takes it from `checkpoints.compute_pool()` and runs inside `spawn_blocking`, never while the cache or the database is locked.
+- `Config::new` spawns no threads. With no configured pool, `serve` builds `ComputePool::default_bounded()` and `try_app` stays single-threaded, so a test that needs threads sets `config.compute_pool`.
+- Natural sampling plays fixed 256-round chunks and keeps only each round's draw and event count. Rounds are charged in index order, so the first failure wins, whether a round failed or the 500,000-event budget ran out.
 
 ## Considered and set aside
 
