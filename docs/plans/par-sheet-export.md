@@ -33,9 +33,11 @@ Proposed on Dec 18, 2026. Built on the merged `Evaluator 8` (`emotiona-composed-
 
 ### Slice 1: `ParSheet` canonical IR, exact rational statistics, and `v1`, `v3`–`v8` extraction
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** composable-modes-and-effects/9
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/354 (febdd2ab66a17d2879f2df60ab4cdcc1ba6dc34f) on Dec 18, 2026.
 
 **Outcome** `emotiona-contract` exposes read-only inspection accessors for resolved game definitions and breakdowns, and `emotiona-export` builds a deterministic, exact-rational `ParSheet` IR from any `v1`, `v3`–`v8` `ResolvedSnapshot`, verified `Generation` + `Discovery`, or reopened `RunPackage`.
 
@@ -52,9 +54,11 @@ The slice covers:
 
 ### Slice 2: Deterministic Markdown, CSV, and print-ready HTML renderers + CLI inspection
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/354 (febdd2ab66a17d2879f2df60ab4cdcc1ba6dc34f) on Dec 18, 2026.
 
 **Outcome** `emotiona-export` renders any `ParSheet` into deterministic GFM Markdown, RFC-4180 CSV, and zero-script print-ready HTML via bounded writers, and `examples/inspect.rs` emits PAR sheets directly from verified `.tar` archives.
 
@@ -71,9 +75,11 @@ The slice covers:
 
 ### Slice 3: Authenticated Run and Draft PAR sheet HTTP API endpoints
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 2
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/354 (febdd2ab66a17d2879f2df60ab4cdcc1ba6dc34f) on Dec 18, 2026.
 
 **Outcome** `emotiona-api` serves authenticated, digest-bound PAR sheets for both retained Generation runs and unsaved/draft game definitions in `json`, `markdown`, `csv`, and `html`.
 
@@ -89,9 +95,11 @@ The slice covers:
 
 ### Slice 4: Studio Export PAR sheet preview, format downloads, Print/PDF flow, and E2E
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 3
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/354 (febdd2ab66a17d2879f2df60ab4cdcc1ba6dc34f) on Dec 18, 2026.
 
 **Outcome** Studio Export gains a live `"PAR sheet"` view for both retained runs and unverified drafts, with compact section navigation, a dedicated right-rail export inspector, SHA-256 verified downloads (`.md`, `.csv`, `.html`), clipboard Markdown copy, and popup-free Print / Save PDF.
 
