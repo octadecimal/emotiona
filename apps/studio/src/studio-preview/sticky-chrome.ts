@@ -8,6 +8,7 @@ import {
 
 const stickyHeight = "--studio-preview-sticky-height";
 export const phoneMediaQuery = "(max-width: 640px)";
+export const wideToggleMediaQuery = "(min-width: 1260px)";
 const keyboardDropPx = 120;
 
 function readPhoneMatch(): boolean {
@@ -16,6 +17,41 @@ function readPhoneMatch(): boolean {
     typeof window.matchMedia === "function" &&
     window.matchMedia(phoneMediaQuery).matches
   );
+}
+
+function readWideToggleMatch(): boolean {
+  if (
+    typeof window === "undefined" ||
+    typeof window.matchMedia !== "function"
+  ) {
+    return true;
+  }
+  return window.matchMedia(wideToggleMediaQuery).matches;
+}
+
+/**
+ * Observes whether the viewport is wide enough (>= 1260px) for the desktop
+ * full-width vs. centered layout toggle to make a meaningful difference.
+ */
+export function useWideToggleAvailable(): boolean {
+  const [available, setAvailable] = useState(readWideToggleMatch);
+
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const media = window.matchMedia(wideToggleMediaQuery);
+    const onChange = (event: MediaQueryListEvent) => {
+      setAvailable(event.matches);
+    };
+    setAvailable(media.matches);
+    if (typeof media.addEventListener === "function") {
+      media.addEventListener("change", onChange);
+      return () => media.removeEventListener("change", onChange);
+    }
+    media.addListener(onChange);
+    return () => media.removeListener(onChange);
+  }, []);
+
+  return available;
 }
 
 /**

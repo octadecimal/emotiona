@@ -596,3 +596,46 @@ test("animates the mobile inspector sheet in over 0.5s and dims the workspace", 
   await expect(scrim).toHaveCSS("animation-name", "none");
   await expect(scrim).toHaveCSS("background-color", "rgba(4, 7, 12, 0.72)");
 });
+
+test("toggles full-width and centered desktop layouts and persists the choice", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto("/e2e/studio-shell.html");
+  await page.getByRole("button", { name: "From template" }).click();
+
+  const main = page.locator('main.studio-preview[data-stage="game"]');
+  const toggle = page.getByRole("button", { name: "Full-width layout" });
+  const content = page.locator(".studio-preview-work");
+
+  await expect(toggle).toBeVisible();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(main).toHaveAttribute("data-wide", "true");
+
+  const widePadding = await content.evaluate((el) =>
+    parseFloat(getComputedStyle(el).paddingLeft),
+  );
+  expect(widePadding).toBeGreaterThanOrEqual(22);
+  expect(widePadding).toBeLessThanOrEqual(36);
+
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await expect(main).not.toHaveAttribute("data-wide");
+
+  const centeredPadding = await content.evaluate((el) =>
+    parseFloat(getComputedStyle(el).paddingLeft),
+  );
+  // At 1600px, centered 1160px leaves ~220px padding per side.
+  expect(centeredPadding).toBeGreaterThan(180);
+
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: "Full-width layout" }),
+  ).toHaveAttribute("aria-pressed", "false");
+  await expect(main).not.toHaveAttribute("data-wide");
+
+  await page.setViewportSize({ width: 1100, height: 720 });
+  await expect(
+    page.getByRole("button", { name: "Full-width layout" }),
+  ).toHaveCount(0);
+});
