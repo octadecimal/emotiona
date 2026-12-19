@@ -15,7 +15,13 @@ mod worker;
 
 pub(crate) use export::migrate as migrate_exports;
 pub(crate) use retention::migrate;
-pub(crate) use worker::{Checkpoints, run};
+pub(crate) use store::{
+    EPHEMERAL_TOTAL_QUEUED, EPHEMERAL_TOTAL_ROWS, TOTAL_BATCHES_PER_MINUTE,
+    TOTAL_INPUTS_PER_MINUTE, TOTAL_QUEUED, TOTAL_ROWS,
+};
+pub(crate) use worker::{
+    Checkpoints, CheckpointsSnapshot, INSTALLATION_SLOTS, WARM_CHECKPOINTS, run,
+};
 
 use axum::{
     Extension, Json, Router,

@@ -4,10 +4,10 @@ use super::{Error, Result};
 
 pub(super) const RETENTION_SECONDS: i64 = 24 * 60 * 60;
 pub(super) const EPHEMERAL_RETENTION_SECONDS: i64 = 10 * 60;
-pub(super) const OWNER_BYTES: i64 = 64 * 1024 * 1024;
-pub(super) const TOTAL_BYTES: i64 = 512 * 1024 * 1024;
-pub(super) const EPHEMERAL_OWNER_BYTES: i64 = 16 * 1024 * 1024;
-pub(super) const EPHEMERAL_TOTAL_BYTES: i64 = 64 * 1024 * 1024;
+pub(crate) const OWNER_BYTES: i64 = 64 * 1024 * 1024;
+pub(crate) const TOTAL_BYTES: i64 = 512 * 1024 * 1024;
+pub(crate) const EPHEMERAL_OWNER_BYTES: i64 = 16 * 1024 * 1024;
+pub(crate) const EPHEMERAL_TOTAL_BYTES: i64 = 64 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum QuotaScope {

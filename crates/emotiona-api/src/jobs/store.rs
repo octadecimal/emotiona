@@ -13,17 +13,17 @@ use super::{
 };
 
 const OWNER_QUEUED: i64 = 4;
-const TOTAL_QUEUED: i64 = 32;
+pub(crate) const TOTAL_QUEUED: i64 = 32;
 const OWNER_ROWS: i64 = 64;
-const TOTAL_ROWS: i64 = 512;
+pub(crate) const TOTAL_ROWS: i64 = 512;
 const EPHEMERAL_OWNER_QUEUED: i64 = 2;
-const EPHEMERAL_TOTAL_QUEUED: i64 = 16;
+pub(crate) const EPHEMERAL_TOTAL_QUEUED: i64 = 16;
 const EPHEMERAL_OWNER_ROWS: i64 = 16;
-const EPHEMERAL_TOTAL_ROWS: i64 = 128;
+pub(crate) const EPHEMERAL_TOTAL_ROWS: i64 = 128;
 pub(super) const OWNER_BATCHES_PER_MINUTE: i64 = 256;
-pub(super) const TOTAL_BATCHES_PER_MINUTE: i64 = 1024;
+pub(crate) const TOTAL_BATCHES_PER_MINUTE: i64 = 1024;
 const OWNER_INPUTS_PER_MINUTE: i64 = 32;
-const TOTAL_INPUTS_PER_MINUTE: i64 = 128;
+pub(crate) const TOTAL_INPUTS_PER_MINUTE: i64 = 128;
 
 const INITIAL_IDS: &[u8] = b"[]";
 

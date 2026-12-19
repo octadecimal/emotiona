@@ -29,7 +29,7 @@ const HEALTH_PATH: &str = "/api/health";
 const ADMIN_PATH: &str = "/api/admin";
 const LOGIN_PATH: &str = "/api/auth/login";
 /// The client address of a request that carries no connection information.
-const UNKNOWN_CLIENT: &str = "unknown";
+pub(crate) const UNKNOWN_CLIENT: &str = "unknown";
 
 fn session_cookie(token: &str) -> HeaderValue {
     let max_age = super::sessions::ABSOLUTE_SECONDS;
@@ -129,8 +129,10 @@ pub(crate) async fn guard(
         return next.run(request).await;
     }
 
+    let is_reads = matches!(*request.method(), Method::GET | Method::HEAD);
     let is_changelog = path == crate::changelog::PATH;
-    if is_changelog {
+    let is_admin_ops_read = is_reads && api.as_deref() == Some(crate::ops::PATH);
+    if is_changelog || is_admin_ops_read {
         let headers = request.headers();
         // Browser GETs may omit Origin. When the browser supplies origin
         // information, require it to describe this origin.
@@ -143,8 +145,9 @@ pub(crate) async fn guard(
 
     let (sent, token) = cookie_token(request.headers());
     let client = client_address(&request);
+    let touch = !(is_changelog || is_admin_ops_read);
     let current = match token {
-        Some(token) => match lookup(auth, token, client, !is_changelog).await {
+        Some(token) => match lookup(auth, token, client, touch).await {
             Ok(current) => current,
             Err(()) => return rejection(ApiError::internal()),
         },
