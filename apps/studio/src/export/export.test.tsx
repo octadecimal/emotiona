@@ -11,6 +11,7 @@ import { StudioShell } from "../studio-preview/shell";
 import { phoneMediaQuery } from "../studio-preview/sticky-chrome";
 import type { Readiness, Replay } from "./client";
 import { Export } from "./export";
+import type { ParSheet } from "./par-sheet-client";
 
 const digest = "a".repeat(64);
 const sampleRun: SavedGenerationRun = {
@@ -32,6 +33,7 @@ const mocks = vi.hoisted(() => ({
   readReplay: vi.fn(),
   downloadPackage: vi.fn(),
   readGenerationInput: vi.fn(),
+  fetchParSheet: vi.fn(),
 }));
 
 vi.mock("../generation/selection", () => ({
@@ -57,6 +59,18 @@ vi.mock("./client", async (importOriginal) => {
       mocks.readReplay(...args) as Promise<Replay>,
     downloadPackage: (...args: unknown[]) =>
       mocks.downloadPackage(...args) as Promise<void>,
+  };
+});
+
+vi.mock("./par-sheet-client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./par-sheet-client")>();
+  return {
+    ...actual,
+    fetchParSheet: (...args: unknown[]) =>
+      mocks.fetchParSheet(...args) as Promise<{
+        sheet: ParSheet;
+        etag: string;
+      }>,
   };
 });
 
@@ -237,9 +251,64 @@ function makeReplay(): Replay {
   };
 }
 
-function renderExportShell(onStage = vi.fn()) {
-  const initial = decodeLinesDraft(orchardLines);
-  const draft = createStudioDraft(initial, decodeLinesDraft, "base");
+function makeSampleSheet(scope: ParSheet["scope"]): ParSheet {
+  return {
+    schemaVersion: 1,
+    scope,
+    options: { includeReelStrips: false, includePayoutLedger: false },
+    metadata: {
+      title: "Orchard Lines",
+      definitionId: "orchard-lines",
+      baseModeId: "base",
+      mathHash: digest,
+      ...(scope !== "draft-spec" ? { planHash: digest, runHash: digest } : {}),
+      evaluatorVersion: 1,
+      streamVersion: 1,
+      requiredEventCapabilities: [],
+      dimensions: { reels: 5, rows: 3 },
+      cap: "5000000000",
+      capMultiple: "5000×",
+    },
+    modes: [
+      {
+        modeId: "base",
+        isBase: true,
+        inheritance: {
+          symbols: "base",
+          source: "base",
+          lines: "base",
+          awards: "base",
+          winRules: "base",
+        },
+        symbols: ["cherry"],
+        source: {
+          kind: "cyclic",
+          stripLengths: [4, 4, 4, 4, 4],
+          totalCycle: "1024",
+          symbolMatrix: [],
+        },
+        paytable: [],
+        lines: [],
+      },
+    ],
+    features: [],
+    natural: {
+      status: "combination-limit-exceeded",
+      combinations: "1024",
+      limit: 100,
+    },
+  };
+}
+
+function renderExportShell(
+  onStage = vi.fn(),
+  existingDraft = createStudioDraft(
+    decodeLinesDraft(orchardLines),
+    decodeLinesDraft,
+    "base",
+  ),
+) {
+  const draft = existingDraft;
   const source: StudioSource = {
     id: "orchard-lines",
     name: "Orchard Lines",
@@ -261,7 +330,7 @@ function renderExportShell(onStage = vi.fn()) {
       preview: () => <p>Preview body</p>,
     },
   };
-  return render(
+  const renderElement = () => (
     <StudioShell
       available={["generate", "export"]}
       draft={draft}
@@ -272,8 +341,9 @@ function renderExportShell(onStage = vi.fn()) {
       visible
       onStage={onStage}
       exitButton={null}
-    />,
+    />
   );
+  return { ...render(renderElement()), draft, renderElement };
 }
 
 beforeEach(() => {
@@ -290,6 +360,14 @@ beforeEach(() => {
   mocks.reviewRun.mockResolvedValue(makeReadiness());
   mocks.readReplay.mockResolvedValue(makeReplay());
   mocks.downloadPackage.mockResolvedValue(undefined);
+  mocks.fetchParSheet.mockImplementation((target: { kind: string }) =>
+    Promise.resolve({
+      sheet: makeSampleSheet(
+        target.kind === "draft" ? "draft-spec" : "verified-run",
+      ),
+      etag: digest,
+    }),
+  );
 });
 
 afterEach(() => {
@@ -476,6 +554,136 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
     );
     expect(
       screen.getByRole("heading", { name: "events.ndjson" }),
+    ).toBeVisible();
+  });
+
+  it("keeps Readiness as default when run is null, supports Draft PAR sheet, clamps run-only tabs, and preserves PAR sheet across null <-> run", async () => {
+    const user = userEvent.setup();
+    mocks.selection = {
+      owner: "test",
+      current: null,
+      report: null,
+      saved: [sampleRun],
+      select: vi.fn(),
+      remember: vi.fn(),
+    };
+    const { rerender, renderElement } = renderExportShell();
+
+    // Readiness is default even when run === null, keeping Export settings landmark intact.
+    expect(
+      screen.getByRole("complementary", { name: "Export settings" }),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Readiness" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: "Package" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Round replay" })).toBeDisabled();
+
+    // Switching to PAR sheet loads Draft Math Spec — unverified with Go to Generate CTA.
+    await user.click(screen.getByRole("button", { name: "PAR sheet" }));
+    expect(
+      await screen.findByRole("heading", { name: "Orchard Lines" }),
+    ).toBeVisible();
+    expect(
+      screen.getAllByText("Draft Math Spec — unverified").length,
+    ).toBeGreaterThanOrEqual(1);
+    expect(
+      screen.getByRole("button", { name: "Go to Generate" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("complementary", { name: "PAR sheet export" }),
+    ).toBeVisible();
+    expect(mocks.fetchParSheet).toHaveBeenLastCalledWith(
+      expect.objectContaining({ kind: "draft", title: "Orchard Lines" }),
+      { includeReelStrips: false, includePayoutLedger: false },
+      expect.any(AbortSignal),
+    );
+
+    // Transitioning null -> run preserves PAR sheet tab, switches to Run PAR sheet, and keeps DraftNotice mounted.
+    mocks.selection = {
+      owner: "test",
+      current: sampleRun,
+      report: null,
+      saved: [sampleRun],
+      select: vi.fn(),
+      remember: vi.fn(),
+    };
+    rerender(renderElement());
+    await vi.waitFor(() => {
+      expect(mocks.fetchParSheet).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          kind: "run",
+          run: sampleRun,
+          title: "Orchard Lines",
+        }),
+        { includeReelStrips: false, includePayoutLedger: false },
+        expect.any(AbortSignal),
+      );
+    });
+    expect(screen.getByRole("button", { name: "PAR sheet" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(
+      screen.getByRole("complementary", { name: "PAR sheet export" }),
+    ).toBeVisible();
+    expect(
+      document.querySelector(".studio-export-draft-notice"),
+    ).not.toBeNull();
+
+    // Transitioning run -> null while on PAR sheet preserves PAR sheet and returns to Draft spec.
+    mocks.selection = {
+      owner: "test",
+      current: null,
+      report: null,
+      saved: [sampleRun],
+      select: vi.fn(),
+      remember: vi.fn(),
+    };
+    rerender(renderElement());
+    await vi.waitFor(() => {
+      expect(mocks.fetchParSheet).toHaveBeenLastCalledWith(
+        expect.objectContaining({ kind: "draft", title: "Orchard Lines" }),
+        { includeReelStrips: false, includePayoutLedger: false },
+        expect.any(AbortSignal),
+      );
+    });
+    expect(screen.getByRole("button", { name: "PAR sheet" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+
+    // Selecting run, switching to run-only Package tab, then clearing run clamps back to Readiness.
+    mocks.selection = {
+      owner: "test",
+      current: sampleRun,
+      report: null,
+      saved: [sampleRun],
+      select: vi.fn(),
+      remember: vi.fn(),
+    };
+    rerender(renderElement());
+    await user.click(await screen.findByRole("button", { name: "Package" }));
+    expect(
+      screen.getByRole("heading", { name: "Package contents" }),
+    ).toBeVisible();
+
+    mocks.selection = {
+      owner: "test",
+      current: null,
+      report: null,
+      saved: [sampleRun],
+      select: vi.fn(),
+      remember: vi.fn(),
+    };
+    rerender(renderElement());
+    expect(screen.getByRole("button", { name: "Readiness" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(
+      screen.getByRole("complementary", { name: "Export settings" }),
     ).toBeVisible();
   });
 });

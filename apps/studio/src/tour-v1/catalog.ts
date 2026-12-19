@@ -326,6 +326,7 @@ const analyzeNavSelectors: Readonly<Record<AnalyzeView, string>> = {
 const exportTabSelectors: Readonly<Record<ExportView, string>> = {
   Readiness: '[data-tour="export-tab-readiness"]',
   Package: '[data-tour="export-tab-package"]',
+  "PAR sheet": '[data-tour="export-tab-par-sheet"]',
   "Round replay": '[data-tour="export-tab-replay"]',
 };
 

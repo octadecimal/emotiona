@@ -1940,13 +1940,13 @@ export function serializeDraftForParSheet(
   draft: LinesDraft,
 ): SerializedDraftParSheet {
   try {
-    const raw = linesAuthoringJson(draft);
+    const parsed: unknown = JSON.parse(linesAuthoringJson(draft));
     const capValue = draft.targets.cap;
     const cap =
       capValue > 0n && capValue <= maxU64 ? capValue.toString() : undefined;
     return {
       ok: true,
-      draft: raw,
+      draft: parsed,
       ...(cap !== undefined ? { cap } : {}),
     };
   } catch (error) {

@@ -730,6 +730,8 @@ describe("par-sheet-client trust-boundary validation and integrity", () => {
     const serialized = serializeDraftForParSheet(draft);
     expect(serialized.ok).toBe(true);
     if (serialized.ok) {
+      expect(typeof serialized.draft).toBe("object");
+      expect(serialized.draft).not.toBeNull();
       expect(serialized.cap).toBe(draft.targets.cap.toString());
     }
     expect(formatParPercent(undefined)).toBe(PAR_SHEET_ABSENT);

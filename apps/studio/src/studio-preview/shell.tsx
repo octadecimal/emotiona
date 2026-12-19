@@ -1118,6 +1118,7 @@ export function StudioShell<Draft>({
     inspect,
     openStage,
     ...(registry.playtest ? { openPlaytest } : {}),
+    gameTitle: source.name,
   };
 
   useLayoutEffect(() => {
