@@ -240,10 +240,6 @@ h2[tabindex="-1"]:focus {
   color: var(--color-muted);
 }
 
-.workspace {
-  padding-bottom: 25px;
-}
-
 .workspace-frame {
   display: grid;
   min-height: 128px;
