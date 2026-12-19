@@ -90,6 +90,68 @@ install_file() {
   printf '%s: updated\n' "$dest"
 }
 
+ensure_shared_swap() {
+  local work=$1 swapfile='/swapfile' fstab=/etc/fstab
+  local config=/etc/sysctl.d/90-shared-server-swap.conf active size entry tmp current
+
+  active=$(swapon --show --noheadings --raw --output NAME,TYPE) || die "cannot inspect active swap"
+  if [ -n "$active" ] && [ "$active" != "$swapfile file" ]; then
+    die "unsupported active swap; expected only $swapfile, found: $active"
+  fi
+  check_dest "$swapfile"
+  check_dest "$fstab"
+  check_dest "$config"
+  entry=$(awk -v path="$swapfile" '
+    /^[[:space:]]*#/ { next }
+    $3 == "swap" || $1 == path {
+      if ($1 != path || $3 != "swap" || ++count > 1 || $4 ~ /(^|,)noauto(,|$)/) {
+        exit 1
+      }
+      print "present"
+    }
+  ' "$fstab") || die "cannot use $fstab; inspect its existing swap entries"
+
+  if [ -n "$active" ]; then
+    # The kernel's usable swap count excludes the header page. Check the file
+    # size so a newly created 2 GiB swapfile meets the same check on rerun.
+    size=$(stat -c %s "$swapfile") || die "cannot measure active $swapfile"
+    [ "$size" -ge 2147483648 ] || die "active $swapfile is smaller than 2 GiB"
+    printf '%s: unchanged\n' "$swapfile"
+    printf '%s enable: unchanged\n' "$swapfile"
+  else
+    if [ -e "$swapfile" ] || [ -n "$entry" ]; then
+      die "inactive swap setup for $swapfile; inspect the file and $fstab before retrying"
+    fi
+    tmp=$(mktemp "$swapfile.XXXXXX") || die "cannot create a temporary swapfile"
+    if ! chmod 0600 "$tmp" || ! fallocate -l 2147483648 "$tmp" || ! mkswap "$tmp" >/dev/null ||
+      ! ln -T "$tmp" "$swapfile"; then
+      rm -f "$tmp"
+      die "cannot create 2 GiB swap at $swapfile"
+    fi
+    rm -f "$tmp" || die "cannot remove temporary swapfile link $tmp"
+    printf '%s: updated\n' "$swapfile"
+    swapon "$swapfile" || die "cannot enable $swapfile"
+    printf '%s enable: updated\n' "$swapfile"
+  fi
+
+  if [ -n "$entry" ]; then
+    printf '%s swap entry: unchanged\n' "$fstab"
+  else
+    printf '\n%s none swap sw 0 0\n' "$swapfile" >>"$fstab" || die "cannot add $swapfile to $fstab"
+    printf '%s swap entry: updated\n' "$fstab"
+  fi
+
+  printf 'vm.swappiness=10\n' >"$work/swappiness" || die "cannot write swappiness settings"
+  install_file "$work/swappiness" "$config" 0644 root:root
+  current=$(sysctl -n vm.swappiness) || die "cannot read vm.swappiness"
+  if [ "$CHANGED" -eq 0 ] && [ "$current" = 10 ]; then
+    echo "vm.swappiness: unchanged"
+  else
+    sysctl -p "$config" >/dev/null || die "cannot apply $config"
+    echo "vm.swappiness: updated"
+  fi
+}
+
 main() {
   local here key_file key_line key_re f sshd_conf sshd_backup
   local -a key_lines
@@ -117,6 +179,8 @@ main() {
   # Global, not local: the EXIT trap runs after main returns.
   tmp_dir=$(mktemp -d) || die "cannot create a temporary directory"
   trap 'rm -rf "$tmp_dir"' EXIT
+
+  ensure_shared_swap "$tmp_dir"
 
   # ---- users and directories ------------------------------------------------
 

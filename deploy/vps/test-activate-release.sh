@@ -1242,15 +1242,19 @@ case_install_helpers_fail_loudly() {
 }
 
 # Runs a copy of install.sh against a fake root: every absolute path under /var,
-# /opt, /usr and /etc points into $CASE/fake, and the system commands are stubs.
+# /opt, /usr and /etc, and /swapfile, point into $CASE/fake.
 # Variables: INSTALL_FAIL=<systemctl subcommand> makes that subcommand fail.
 prepare_fake_installer() {
   local fake=$CASE/fake bin=$CASE/bin f
   rm -rf "$fake" "$bin" "$CASE/pkg"
   mkdir -p "$bin" "$CASE/pkg" "$fake/var/lib" "$fake/opt" "$fake/usr/local/lib" \
-    "$fake/etc/ssh/sshd_config.d" "$fake/etc/sudoers.d" "$fake/etc/systemd/system"
+    "$fake/etc/ssh/sshd_config.d" "$fake/etc/sudoers.d" "$fake/etc/systemd/system" "$fake/etc/sysctl.d"
+  : >"$fake/etc/fstab"
+  : >"$fake/swaps"
+  printf '60\n' >"$fake/swappiness"
   for f in activate-release.sh deploy-command.sh emotiona.service; do cp "$HERE/$f" "$CASE/pkg/$f"; done
-  sed -E "s#(^|[ \"=])/(var|opt|usr|etc)/#\\1$fake/\\2/#g" "$INSTALL" >"$CASE/pkg/install.sh"
+  sed -E -e "s#(^|[ \"=])/(var|opt|usr|etc)/#\\1$fake/\\2/#g" \
+    -e "s#'/swapfile'#'$fake/swapfile'#g" "$INSTALL" >"$CASE/pkg/install.sh"
   cat >"$bin/id" <<'EOF'
 #!/usr/bin/env bash
 if [ "${1:-}" = -u ]; then echo 0; else exec /usr/bin/id "$@"; fi
@@ -1263,13 +1267,73 @@ case $1 in is-active | is-enabled) exit 1 ;; esac
 exit 0
 EOF
   for f in useradd sshd visudo ssh-keygen chown; do printf '#!/usr/bin/env bash\nexit 0\n' >"$bin/$f"; done
+  cat >"$bin/fallocate" <<'EOF'
+#!/usr/bin/env bash
+[ "$1" = -l ] && truncate -s "$2" "$3"
+EOF
+  cat >"$bin/mkswap" <<'EOF'
+#!/usr/bin/env bash
+[ "$(stat -c %a:%s "$1")" = 600:2147483648 ] && echo mkswap >>"$FAKE_LOG"
+EOF
+  cat >"$bin/swapon" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in
+  '--show --noheadings --raw --output NAME,TYPE') cat "$FAKE_ROOT/swaps" ;;
+  "$FAKE_ROOT/swapfile")
+    grep -qx mkswap "$FAKE_LOG" || exit 1
+    printf '%s file\n' "$1" >"$FAKE_ROOT/swaps"
+    echo swapon >>"$FAKE_LOG" ;;
+  *) exit 1 ;;
+esac
+EOF
+  cat >"$bin/sysctl" <<'EOF'
+#!/usr/bin/env bash
+case "$1 $2" in
+  '-n vm.swappiness') cat "$FAKE_ROOT/swappiness" ;;
+  "-p $FAKE_ROOT/etc/sysctl.d/90-shared-server-swap.conf")
+    grep -qxF 'vm.swappiness=10' "$2" && printf '10\n' >"$FAKE_ROOT/swappiness" ;;
+  *) exit 1 ;;
+esac
+EOF
   printf '#!/usr/bin/env bash\nexit 0\n' >"$bin/getent"
   chmod +x "$bin"/*
   printf 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFakeKeyForTests test\n' >"$CASE/key.pub"
   : >"$CASE/fake.log"
 }
 run_fake_installer() { # <env assignments...>
-  env PATH="$CASE/bin:$PATH" FAKE_LOG="$CASE/fake.log" "$@" timeout 20 bash "$CASE/pkg/install.sh" "$CASE/key.pub" >"$CASE/install.out" 2>&1
+  env PATH="$CASE/bin:$PATH" FAKE_LOG="$CASE/fake.log" FAKE_ROOT="$CASE/fake" "$@" \
+    timeout 20 bash "$CASE/pkg/install.sh" "$CASE/key.pub" >"$CASE/install.out" 2>&1
+}
+
+case_installer_shared_swap() {
+  setup installer-swap
+  local fake=$CASE/fake rc
+  prepare_fake_installer
+
+  run_fake_installer
+  rc=$?
+  check "fresh swap install succeeds" test "$rc" -eq 0
+  check "2 GiB swapfile is private" eq "$(stat -c %a:%s "$fake/swapfile" 2>/dev/null)" "600:2147483648"
+  check "swapfile enabled" grep -qxF "$fake/swapfile file" "$fake/swaps"
+  check "swapfile persists at boot" grep -qxF "$fake/swapfile none swap sw 0 0" "$fake/etc/fstab"
+  check "swappiness persists at boot" grep -qxF "vm.swappiness=10" "$fake/etc/sysctl.d/90-shared-server-swap.conf"
+  check "swappiness was applied" eq "$(cat "$fake/swappiness")" 10
+
+  : >"$CASE/fake.log"
+  run_fake_installer
+  rc=$?
+  check "existing active 2 GiB swap is accepted" test "$rc" -eq 0
+  check "existing swap is reported unchanged" grep -qxF "$fake/swapfile: unchanged" "$CASE/install.out"
+  check "existing swap is neither formatted nor re-enabled" bash -c '! grep -Eq "^(mkswap|swapon)$" "$1"' _ "$CASE/fake.log"
+  check "fstab has exactly one swap entry" eq "$(grep -cF "$fake/swapfile " "$fake/etc/fstab")" 1
+
+  prepare_fake_installer
+  printf '/dev/sda2 partition\n' >"$fake/swaps"
+  run_fake_installer
+  rc=$?
+  check "other active swap stops the installer" test "$rc" -ne 0
+  check "the conflict identifies existing swap" grep -qF "unsupported active swap" "$CASE/install.out"
+  check "the conflict leaves the swapfile absent" test ! -e "$fake/swapfile"
 }
 
 case_installer_manifest_is_last() {
@@ -2163,6 +2227,7 @@ case_ordering_guard_corrupt_state_fails_closed() {
 }
 
 CASES=(
+  case_installer_shared_swap
   case_installer_manifest_is_last
   case_installer_refuses_odd_destinations
   case_install_file_uses_no_target_directory

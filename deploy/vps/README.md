@@ -8,7 +8,7 @@ The tunnel that carries `emotiona.app` to the API is described under [Cloudflare
 
 | File                       | Installed as                                | Purpose                                                          |
 | -------------------------- | ------------------------------------------- | ---------------------------------------------------------------- |
-| `install.sh`               | run once from a copy of this folder         | Creates users, directories, sshd and sudo rules, and the unit.   |
+| `install.sh`               | run from a copy of this folder              | Sets up shared swap, users, directories, sshd and sudo rules, and the unit. |
 | `activate-release.sh`      | `/usr/local/lib/emotiona/activate-release`  | Validates, installs, starts, and checks one release.             |
 | `deploy-command.sh`        | `/usr/local/lib/emotiona/deploy-command`    | SSH forced command for `emotiona-deploy`.                        |
 | `emotiona.service`         | `/etc/systemd/system/emotiona.service`      | Hardened systemd unit for `emotiona-api`.                        |
@@ -237,17 +237,58 @@ The helper runs the same checks as in CI and keeps the current release as its fa
 Activation done this way is not recorded in GitHub, so the next merge may deploy forward past it.
 See the CI README (`deploy/ci/README.md`) for what the ordering rule can and cannot see.
 
+## Shared server
+
+The OVHcloud VPS `emotiona` is the shared host for Emotiona production, Emotiona dev and Folkstead production. The table reserves each instance's resources as it joins. Keep listeners on loopback and use the existing Cloudflare Tunnel for web traffic. Changes to this contract need a pull request in both repositories.
+
+| Instance | App / pre-flight ports | Unix users | Tunnel hostnames | R2 bucket |
+| --- | --- | --- | --- | --- |
+| Emotiona production | 8080 / 8081 | `emotiona`, `emotiona-deploy`, `emotiona-backup` | `emotiona.app`, `www.emotiona.app` | `emotiona-backups` |
+| Emotiona dev | 8090 / 8091 | `emotiona-dev`, `emotiona-dev-deploy`, `emotiona-dev-backup` | `dev.emotiona.app` | `emotiona-dev-backups` |
+| Folkstead production | 3082 for both app and readiness | `folkstead`, `folkstead-deploy`, `folkstead-backup` | `folkstead.app`, `www.folkstead.app` | `folkstead-backups` |
+
+Port 3081 stays reserved for Virtue Crew. Keep `android.folkstead.app` out of the tunnel and DNS. The owner adds Cloudflare DNS routes. Scope each R2 token to its instance's bucket.
+
+Folkstead's own installer creates its users and units. Add or change Folkstead's ingress through a pull request to `deploy/vps/cloudflared.yml` in this repository, the canonical copy of `/etc/cloudflared/config.yml`. Each instance's CI uses its own deploy user and forced command. Tailnet policy limits `tag:ci` to TCP 22 on the server. If sshd uses `AllowUsers` or `AllowGroups`, include every deploy user or its group as applicable.
+
+### Resource caps and memory budget
+
+| Unit | CPU weight | CPU quota | Memory limit |
+| --- | --- | --- | --- |
+| Emotiona production and its pre-flight | 100 | | 1 GiB |
+| Emotiona dev and its pre-flight (planned) | 20 | 100% (one core) | 768 MiB |
+| Folkstead production | 100 | | 512 MiB |
+| Each Litestream service | | | 256 MiB |
+
+On 2026-12-19 the VPS used about 610 MB and had 3.2 GB available. Emotiona and Litestream peaked at 71 MB and 53 MB respectively, and CPU pressure was low (PSI `some avg300` 0.05). The memory limits are ceilings. Together with about 600 MB for the system they total about 3.6 GB on the 3.8 GB host. Overlapping production and dev pre-flights could briefly raise that ceiling to about 5.4 GB. The baseline projects about 1.1 GB of actual use and relies on swap for headroom. The dev plan calls for `MemorySwapMax=128M` to limit its share. If usage rises toward the ceilings, lower dev's cap first. The optional 4 vCPU, 8 GB VPS upgrade belongs to the owner and requires no changes to these files.
+
+### Swap
+
+Whichever app's installer runs first sets up the shared 2 GiB `/swapfile` with mode 0600 and `vm.swappiness=10`. Emotiona's installer preserves an existing active `/swapfile` of at least 2 GiB and stops if it detects an incompatible swap setup. Check the running configuration with:
+
+```sh
+swapon --show
+sysctl vm.swappiness
+```
+
+Expect one swap file at `/swapfile` (2G on a fresh install) and `vm.swappiness = 10`.
+
 ## Cloudflare Tunnel
 
 `cloudflared.yml` is the tunnel config, installed as `/etc/cloudflared/config.yml`.
 It holds no credentials; the tunnel credentials file stays in `/etc/cloudflared` on the server and never goes into Git.
 The service unit runs `cloudflared --no-autoupdate --config /etc/cloudflared/config.yml tunnel run`.
 
-Apply a change by copying the file, validating it, installing it, and restarting the service:
+Apply changes at a quiet time and notify the other app owners first. Restarting `cloudflared` briefly drops the tunnel for every app on the server.
+
+Copy the proposed file to the VPS, back up the installed config, validate the proposed file, then install it and restart `cloudflared`:
 
 ```sh
 d=$(ssh emotiona 'mktemp -d') && scp deploy/vps/cloudflared.yml "emotiona:$d/config.yml" &&
-  ssh emotiona "sudo cloudflared tunnel --config '$d/config.yml' ingress validate && sudo install -m 0644 -o root -g root '$d/config.yml' /etc/cloudflared/config.yml && sudo systemctl restart cloudflared; rc=\$?; rm -rf '$d'; exit \$rc"
+  ssh emotiona "sudo cp --preserve=mode,ownership /etc/cloudflared/config.yml /etc/cloudflared/config.yml.\$(date -u +%Y%m%dT%H%M%SZ).bak &&
+    sudo cloudflared tunnel --config '$d/config.yml' ingress validate &&
+    sudo install -m 0644 -o root -g root '$d/config.yml' /etc/cloudflared/config.yml &&
+    sudo systemctl restart cloudflared; rc=\$?; rm -rf '$d'; exit \$rc"
 ```
 
 Keep the catch-all `http_status:404` rule last, so any other host name gets a 404.
@@ -267,4 +308,3 @@ CI also runs `shellcheck deploy/vps/*.sh`.
 ## Out of scope
 
 Host hardening (firewall, sshd settings beyond the drop-in, unattended upgrades) stays outside Git.
-If sshd uses `AllowUsers` or `AllowGroups`, add `emotiona-deploy` yourself.
