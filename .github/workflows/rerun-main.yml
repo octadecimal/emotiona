@@ -1,13 +1,13 @@
 name: Re-run failed main
 
-# A flaky check on main would otherwise leave the site on an older release until
+# A flaky check on main would otherwise leave dev.emotiona.app on an older release until
 # the next merge. When a CI run for a push to main fails, this re-runs its failed
 # jobs once. It never re-runs pull request, schedule or manual runs, a cancelled
 # run, or a second attempt, so a real failure fails twice and then stays failed.
 #
-# A re-run is safe for deploys. `gh run rerun --failed` also re-runs the jobs
+# A re-run is safe for dev deploys. `gh run rerun --failed` also re-runs the jobs
 # that were skipped behind the failed one. If `release` already succeeded,
-# `deploy` reuses its artifact ID. If `release` runs again, it uploads a new
+# `deploy_dev` reuses its artifact ID. If `release` runs again, it uploads a new
 # artifact with a new activation ID <sha>-<artifact id>. deploy/ci/deploy.sh
 # refuses to replace a newer active release, wherever it was activated, so
 # re-running an older commit after newer ones deployed skips instead of

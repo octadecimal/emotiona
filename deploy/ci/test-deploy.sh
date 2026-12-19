@@ -1535,52 +1535,63 @@ glob_case "a glob_regex that prints nothing is exit 5" 'glob_regex() { :; }'
 
 # ---- the workflow contract ---------------------------------------------------------------------
 
-# One "<name>|<id>|<if>" line for each step of the deploy job in ci.yml, in order.
-workflow_steps=$(tr -d '\r' <"$HERE/../../.github/workflows/ci.yml" | awk -v job="$job:" '
-  /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { if (injob) exit; injob = ($1 == job); next }
-  !injob { next }
-  /^      - name:/ { if (name != "") print name "|" id "|" cond; name = $0; sub(/^      - name:[[:space:]]*/, "", name); id = ""; cond = ""; next }
-  /^        id:/ && name != "" { id = $0; sub(/^        id:[[:space:]]*/, "", id); next }
-  /^        if:/ && name != "" { cond = $0; sub(/^        if:[[:space:]]*/, "", cond); next }
-  END { if (name != "") print name "|" id "|" cond }
-')
-want_if="\${{ !cancelled() && steps.activate.outputs.activated == 'true' }}"
-step_at() { printf '%s\n' "$workflow_steps" | sed -n "${1}p"; }
-activate_line=$(printf '%s\n' "$workflow_steps" | grep -n '^Activate the release|' | cut -d: -f1)
-
-start_case "workflow: the deploy job's steps were parsed"
-expect "steps were found" test -n "$workflow_steps"
-expect "the activate step exists once" test -n "$activate_line" -a "$(printf '%s\n' "$workflow_steps" | grep -c '^Activate the release|')" = 1
-
-start_case "workflow: the activate step has id activate"
-expect "id is activate" test "$(step_at "$activate_line" | cut -d'|' -f2)" = activate
-
-start_case "workflow: Record the activation comes right after Activate the release"
-expect "next step is the marker" test "$(step_at $((activate_line + 1)) | cut -d'|' -f1)" = "Record the activation"
-expect "the marker step is named exactly as deploy.sh looks for it" \
-  bash -c 'grep -q "^MARKER_STEP=.Record the activation.$" "$1"' _ "$DEPLOY"
-expect "the marker runs even after a failed step, unless cancelled" \
-  test "$(step_at $((activate_line + 1)) | cut -d'|' -f3)" = "$want_if"
-
-start_case "workflow: Check emotiona.app comes after the marker with the same condition"
-expect "next step is the public check" test "$(step_at $((activate_line + 2)) | cut -d'|' -f1)" = "Check ${PUBLIC_URL#https://}"
-expect "same condition" test "$(step_at $((activate_line + 2)) | cut -d'|' -f3)" = "$want_if"
-
-start_case "workflow: deploy checkout fetches full history for release order"
-deploy_checkout=$(tr -d '\r' <"$HERE/../../.github/workflows/ci.yml" | awk -v job="$job:" '
-  /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { if (injob) exit; injob = ($1 == job); next }
-  !injob { next }
-  /^      - uses: actions\/checkout@/ { incheckout = 1; next }
-  incheckout && /^      - / { exit }
-  incheckout { print }
-')
-expect "deploy checkout sets fetch-depth: 0" bash -c 'grep -Eq "^[[:space:]]+fetch-depth:[[:space:]]*0[[:space:]]*$" <<<"$1"' _ "$deploy_checkout"
+workflow="$HERE/../../.github/workflows/ci.yml"
+start_case "workflow: main CI deploys only to dev"
+if grep -Eq '^[[:space:]]+environment:.*production' "$workflow"; then
+  fail "main CI uses the production environment"
+else
+  ok
+fi
+hygiene=$(tr -d '\r' <"$workflow" | sed -n '/^  hygiene:$/,/^  [A-Za-z0-9_-]*:$/p')
+expect "hygiene reads the dev deploy switch" grep -qF 'DEPLOY_ENABLED: &deploy-enabled ${{ vars.EMOTIONA_DEV_DEPLOY_ENABLED }}' <<<"$hygiene"
+expect "hygiene reads dev health" grep -qFx '          PUBLIC_URL: https://dev.emotiona.app' <<<"$hygiene"
 
 start_case "workflow: main release retention and verified dev provenance"
-workflow="$HERE/../../.github/workflows/ci.yml"
 expect "main release is retained for 90 days, other releases for 7" \
   grep -qF "retention-days: \${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 90 || 7 }}" "$workflow"
+
 if [[ $INSTANCE == dev ]]; then
+  # One "<name>|<id>|<if>" line for each step of the deploy job in ci.yml, in order.
+  workflow_steps=$(tr -d '\r' <"$HERE/../../.github/workflows/ci.yml" | awk -v job="$job:" '
+    /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { if (injob) exit; injob = ($1 == job); next }
+    !injob { next }
+    /^      - name:/ { if (name != "") print name "|" id "|" cond; name = $0; sub(/^      - name:[[:space:]]*/, "", name); id = ""; cond = ""; next }
+    /^        id:/ && name != "" { id = $0; sub(/^        id:[[:space:]]*/, "", id); next }
+    /^        if:/ && name != "" { cond = $0; sub(/^        if:[[:space:]]*/, "", cond); next }
+    END { if (name != "") print name "|" id "|" cond }
+  ')
+  want_if="\${{ !cancelled() && steps.activate.outputs.activated == 'true' }}"
+  step_at() { printf '%s\n' "$workflow_steps" | sed -n "${1}p"; }
+  activate_line=$(printf '%s\n' "$workflow_steps" | grep -n '^Activate the release|' | cut -d: -f1)
+
+  start_case "workflow: the deploy job's steps were parsed"
+  expect "steps were found" test -n "$workflow_steps"
+  expect "the activate step exists once" test -n "$activate_line" -a "$(printf '%s\n' "$workflow_steps" | grep -c '^Activate the release|')" = 1
+
+  start_case "workflow: the activate step has id activate"
+  expect "id is activate" test "$(step_at "$activate_line" | cut -d'|' -f2)" = activate
+
+  start_case "workflow: Record the activation comes right after Activate the release"
+  expect "next step is the marker" test "$(step_at $((activate_line + 1)) | cut -d'|' -f1)" = "Record the activation"
+  expect "the marker step is named exactly as deploy.sh looks for it" \
+    bash -c 'grep -q "^MARKER_STEP=.Record the activation.$" "$1"' _ "$DEPLOY"
+  expect "the marker runs even after a failed step, unless cancelled" \
+    test "$(step_at $((activate_line + 1)) | cut -d'|' -f3)" = "$want_if"
+
+  start_case "workflow: Check dev.emotiona.app comes after the marker with the same condition"
+  expect "next step is the public check" test "$(step_at $((activate_line + 2)) | cut -d'|' -f1)" = "Check ${PUBLIC_URL#https://}"
+  expect "same condition" test "$(step_at $((activate_line + 2)) | cut -d'|' -f3)" = "$want_if"
+
+  start_case "workflow: deploy checkout fetches full history for release order"
+  deploy_checkout=$(tr -d '\r' <"$HERE/../../.github/workflows/ci.yml" | awk -v job="$job:" '
+    /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { if (injob) exit; injob = ($1 == job); next }
+    !injob { next }
+    /^      - uses: actions\/checkout@/ { incheckout = 1; next }
+    incheckout && /^      - / { exit }
+    incheckout { print }
+  ')
+  expect "deploy checkout sets fetch-depth: 0" bash -c 'grep -Eq "^[[:space:]]+fetch-depth:[[:space:]]*0[[:space:]]*$" <<<"$1"' _ "$deploy_checkout"
+
   provenance_if="steps.activate.outcome == 'success' && steps.public.outcome == 'success'"
   expect "write and upload both require verified activation" \
     test "$(printf '%s\n' "$workflow_steps" | grep -cF "|$provenance_if")" = 2
