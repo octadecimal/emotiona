@@ -1,6 +1,6 @@
 /* Feature-scoped styles for the root Accounts / Operations tabs and dashboard. */
 
-.account-page-ops {
+.account-page.account-page-ops {
   max-width: 72rem;
 }
 
@@ -587,6 +587,11 @@
     text-align: left;
   }
 
+  .ops-ledger-table td > * {
+    grid-column: 2;
+    min-width: 0;
+  }
+
   .ops-ledger-table td.ops-ledger-account {
     display: flex;
     justify-content: space-between;
@@ -594,6 +599,10 @@
     padding-bottom: 8px;
     margin-bottom: 2px;
     text-align: left;
+  }
+
+  .ops-ledger-table td.ops-ledger-account > * {
+    grid-column: auto;
   }
 
   .ops-ledger-table td.ops-ledger-account::before {

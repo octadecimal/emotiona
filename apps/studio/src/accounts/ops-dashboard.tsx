@@ -774,12 +774,14 @@ function AccountLedgerRow({ row }: { row: OpsAccountStorageLedger }) {
         {row.liveJobs} live ({row.activeJobs} active)
       </td>
       <td data-label="Reserved">
-        <div>
-          {formatBytes(row.reservedBytes)} / {formatBytes(row.quotaCapBytes)}
-        </div>
-        <div className="ops-muted-meta">
-          Actual {formatBytes(row.actualArtifactBytes)} · Ephemeral{" "}
-          {formatBytes(row.ephemeralReservedBytes)}
+        <div className="ops-ledger-stack">
+          <div>
+            {formatBytes(row.reservedBytes)} / {formatBytes(row.quotaCapBytes)}
+          </div>
+          <div className="ops-muted-meta">
+            Actual {formatBytes(row.actualArtifactBytes)} · Ephemeral{" "}
+            {formatBytes(row.ephemeralReservedBytes)}
+          </div>
         </div>
       </td>
       <td data-label="Protected">

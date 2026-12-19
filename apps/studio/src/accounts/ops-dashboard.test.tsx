@@ -633,4 +633,24 @@ describe("OpsDashboard", () => {
     });
     expect(fetch).toHaveBeenCalledTimes(2);
   });
+
+  it("clears the auto-refresh timer and visibility listener on unmount", async () => {
+    vi.useFakeTimers();
+    const fetch = vi.fn(() => Promise.resolve(Response.json(makeSnapshot())));
+    vi.stubGlobal("fetch", fetch);
+
+    const { unmount } = render(<OpsDashboard onForbidden={vi.fn()} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByLabelText("Auto-refresh (10s)"));
+    unmount();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
 });
