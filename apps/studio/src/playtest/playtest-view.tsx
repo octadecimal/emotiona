@@ -860,16 +860,15 @@ export function PlaytestView({
           if (skipRequestedRef.current || epoch !== sessionEpochRef.current) {
             break;
           }
-          if (step.featureEntryBanner) {
-            const banner = step.featureEntryBanner;
+          const entryBanner = step.featureEntryBanner;
+          if (entryBanner) {
             if (audioEnabledRef.current) playFeatureEntryChime();
             const bannerGridKey = gridKeyRef.current;
             const bannerIndex = choreography.steps.indexOf(step);
             showFrame((fmt) => {
               const view = choreographyFor(fmt);
               const banner =
-                view.steps[bannerIndex]?.featureEntryBanner ??
-                step.featureEntryBanner!;
+                view.steps[bannerIndex]?.featureEntryBanner ?? entryBanner;
               return {
                 mode: banner.tone,
                 grid: view.baseGrid,
