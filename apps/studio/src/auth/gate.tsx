@@ -6,6 +6,7 @@ import { fetchAccount, onUnauthenticated, signOut } from "./client";
 import type { Account } from "./client";
 import type { RecoveryAccess } from "../games/use-saved-games";
 import { useGenerationSelection } from "../generation/selection";
+import { useSyncMotionAttribute } from "../preferences";
 import { SignIn } from "./sign-in";
 import { StudioPreviewHost } from "../studio-preview/host";
 import { linesEntry, linesStudioPath } from "../studio-preview/entry";
@@ -41,6 +42,7 @@ function PreviewRunHistory(props: RunHistoryProps) {
 }
 
 export function AuthGate() {
+  useSyncMotionAttribute();
   const [state, setState] = useState<State>({ kind: "checking" });
   const [signOutFailed, setSignOutFailed] = useState(false);
   const [signingOut, setSigningOut] = useState(false);

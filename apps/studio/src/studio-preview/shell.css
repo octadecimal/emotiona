@@ -1624,6 +1624,42 @@
   box-shadow: inset 0 0 0 1px rgba(104, 229, 202, 0.4);
 }
 
+.studio-playtest-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.studio-preview .studio-playtest-prefs-trigger {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0;
+  border: 1px solid #283548;
+  border-radius: 6px;
+  background: #141c28;
+  color: #bcc7d8;
+}
+
+.studio-preview .studio-playtest-prefs-trigger:hover:not(:disabled) {
+  background: #1d293a;
+  color: #f1f5fc;
+}
+
+.studio-preview .studio-playtest-prefs-trigger .studio-preview-tool-icon {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+.studio-preview .studio-playtest-prefs-trigger .studio-preview-tool-label {
+  display: none;
+}
+
 .studio-preview .studio-playtest-back-btn {
   min-height: 26px;
   padding: 4px 9px;
@@ -1680,6 +1716,17 @@
 
   .studio-playtest-game-tag {
     max-width: 11rem;
+  }
+
+  .studio-preview .studio-playtest-prefs-trigger {
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+  }
+
+  .studio-preview .studio-playtest-prefs-trigger .studio-preview-tool-icon {
+    width: 19px;
+    height: 19px;
   }
 
   .studio-preview .studio-playtest-back-btn {
@@ -2776,12 +2823,45 @@
   }
 }
 
+@media (max-width: 420px) {
+  .studio-preview-game {
+    display: none;
+  }
+
+  .studio-preview-tools {
+    margin-inline-start: auto;
+  }
+
+  .studio-preview .studio-preview-tools .release-version {
+    max-width: 72px;
+    padding: 0 4px;
+  }
+}
+
 @media (max-width: 360px) {
-  .studio-preview .studio-preview-tool-button,
+  .studio-preview-header:not(.studio-playtest-shell-header) {
+    padding-inline: 8px 4px;
+  }
+
+  .studio-preview-header:not(.studio-playtest-shell-header) .brand img {
+    width: 24px;
+    height: 24px;
+  }
+
+  .studio-preview
+    .studio-preview-tool-button:not(.studio-playtest-prefs-trigger),
   .studio-preview .studio-preview-icon-button {
-    width: 40px;
+    width: 38px;
     height: 44px;
     min-height: 44px;
+  }
+
+  .studio-preview .studio-preview-tools .release-version {
+    min-width: 40px;
+    max-width: 54px;
+    height: 44px;
+    padding: 0 3px;
+    font-size: 10px;
   }
 
   .studio-preview .studio-preview-bottom-toolbar button svg {

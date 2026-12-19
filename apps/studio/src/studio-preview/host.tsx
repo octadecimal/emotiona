@@ -14,6 +14,7 @@ import type { ComponentType, ReactNode } from "react";
 import { Brand } from "../brand";
 import { clearMemoryGenerationState } from "../generation/live-state";
 import { GenerationSelectionProvider } from "../generation/selection";
+import { useSyncMotionAttribute } from "../preferences";
 import { FeatureShowcaseHero } from "../showcase/feature-showcase";
 import { clearShowcaseHandoff, peekShowcaseHandoff } from "../showcase/handoff";
 import type { ShowcasePlaybackSnapshot } from "../showcase/handoff";
@@ -221,6 +222,7 @@ export function StudioPreviewHost<Draft>({
   persistence?: PreviewPersistence<Draft>;
   children: ReactNode;
 }) {
+  useSyncMotionAttribute();
   const key = `emotiona:studio-preview:${viewer}`;
   const sourceKey = `${key}:source`;
   const optedInKey = `${key}:active`;
