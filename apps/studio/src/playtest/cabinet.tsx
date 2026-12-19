@@ -118,7 +118,9 @@ const ReelGridStage = memo(function ReelGridStage({
   );
   const dense = reels >= 6 || rows >= 5;
   const applicableLayout =
-    layout !== undefined && layout.heights.length === reels
+    layout !== undefined &&
+    layout.heights.length === reels &&
+    layout.heights.every((height) => height >= 1 && height <= rows)
       ? layout
       : undefined;
 

@@ -9,6 +9,7 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GenerationReport } from "../generation/report";
 import type { SavedGenerationRun } from "../generation/selection";
+import { resolveLines } from "../round-contract/resolution";
 import { readPlayback } from "../round-player/source";
 import { createStudioDraft } from "../studio-preview/draft";
 import {
@@ -2316,6 +2317,75 @@ describe("LiveMathCabinet variable dimensions and staggered layouts", () => {
     );
   });
 
+  it("ignores taller-row layouts (height > rows) so active empty cells are never masked as inactive", () => {
+    const draft = makeDraft();
+    const frame5x3: CabinetFrameState = {
+      mode: "base",
+      grid: [
+        ["cherry", "lemon", null],
+        ["lemon", "bell", "cherry"],
+        [null, "bell", "seven"],
+        ["diamond", "cherry", "lemon"],
+        ["seven", "lemon", "cherry"],
+      ],
+      gridKey: 1,
+      winCells: new Set(),
+      winLines: [],
+      heldCells: new Set(),
+      featureHeldCells: new Set(),
+      lockedValues: new Map(),
+      changedCells: new Set(),
+      nearMissCols: [],
+      dropping: false,
+      isTrigger: false,
+      hudBadge: "Final Pool",
+      hudBadgeTone: "mint",
+      hudText: "Spin #1 settled",
+      hudMetaLabel: "Seed",
+      hudMetaValue: "abcd",
+      showSkipFeature: false,
+      amountText: "0×",
+      amountTone: "none",
+      outcomeSub: "Settled",
+      chips: [],
+      canInspectLatest: true,
+    };
+
+    render(
+      <LiveMathCabinet
+        frame={frame5x3}
+        symbols={draft.symbols}
+        layout={{ heights: [2, 4, 5, 4, 2], inactive: [[2, 0]] }}
+        speed={0}
+        spinDisabled={false}
+        autoDisabled={false}
+        spinning={false}
+        autoRemaining={0}
+        stopRules={{
+          stopOnFeature: true,
+          stopOnBig: false,
+          stopOnZero: false,
+        }}
+        onSpin={vi.fn()}
+        onSkipFeature={vi.fn()}
+        onStartAuto={vi.fn()}
+        onStopAuto={vi.fn()}
+        onToggleStopRule={vi.fn()}
+      />,
+    );
+
+    const grid = screen.getByRole("img", { name: "5 by 3 reel grid" });
+    expect(grid.querySelectorAll('[data-inactive="true"]')).toHaveLength(0);
+    expect(grid.querySelector('[data-cell="0,2"]')).toHaveAttribute(
+      "data-empty",
+      "true",
+    );
+    expect(grid.querySelector('[data-cell="2,0"]')).toHaveAttribute(
+      "data-empty",
+      "true",
+    );
+  });
+
   it("omits live draft layout masking when spinning a diverged retained run, while preserving it on natural-draft and matching runs", async () => {
     mockReducedMotion(true);
     mockSelection.current = makeRun();
@@ -2482,6 +2552,172 @@ describe("LiveMathCabinet variable dimensions and staggered layouts", () => {
       "true",
     );
     expect(matchingGrid.querySelector('[data-cell="2,2"]')).toHaveAttribute(
+      "data-empty",
+      "true",
+    );
+  });
+
+  it("fails closed on Final Pool while resolveLines is pending, rejected, or stale after a draft edit, while Natural applies immediately", async () => {
+    mockReducedMotion(true);
+    mockSelection.current = makeRun();
+    mockSelection.report = makeReport({ snapshotHash: MOCK_HASH });
+
+    const staggered = resizeDraftDimensions(
+      makeDraft(),
+      { reels: 5, rows: 5 },
+      { heights: [3, 4, 5, 4, 3], inactive: [[2, 0]] },
+    );
+    const retainedRound = makeVariableDimensionRound({
+      reels: 5,
+      rows: 5,
+      columns: [
+        ["cherry", "lemon", "bell", "diamond", null],
+        ["lemon", "bell", "cherry", "diamond", "seven"],
+        [null, "bell", "cherry", "diamond", "lemon"],
+        ["diamond", "cherry", "lemon", "bell", "star"],
+        ["seven", "lemon", "cherry", "bell", "diamond"],
+      ],
+    });
+    vi.spyOn(playtestClient, "fetchJobPlaytest").mockResolvedValue({
+      version: 1,
+      source: "final",
+      inputDigest: INPUT_DIGEST,
+      resultDigest: RESULT_DIGEST,
+      sessionSeed: "9".repeat(64),
+      startIndex: 0,
+      rounds: [retainedRound],
+    });
+
+    const resolveLinesMock = vi.mocked(resolveLines);
+
+    // 1. Pending resolveLines on mount: spinning Final Pool immediately must NOT mask null cells
+    resolveLinesMock.mockImplementationOnce(() => new Promise(() => undefined));
+    const pendingDraft = createStudioDraft(
+      staggered,
+      decodeLinesDraft,
+      linesMode.id,
+    );
+    const pendingView = render(
+      <PlaytestView
+        draft={pendingDraft}
+        source={orchardSource}
+        returnStage="analyze"
+        launchOptions={{ fromStage: "analyze" }}
+        onClose={vi.fn()}
+        openStage={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /SPIN · 1×/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Spin #1 settled/i)).toBeInTheDocument();
+    });
+    const pendingGrid = screen.getByRole("img", { name: "5 by 5 reel grid" });
+    expect(pendingGrid.querySelectorAll('[data-inactive="true"]')).toHaveLength(
+      0,
+    );
+    expect(pendingGrid.querySelector('[data-cell="0,4"]')).toHaveAttribute(
+      "data-empty",
+      "true",
+    );
+    expect(pendingGrid.querySelector('[data-cell="2,0"]')).toHaveAttribute(
+      "data-empty",
+      "true",
+    );
+
+    // Switching to Natural (live draft) applies the staggered layout immediately even while resolveLines is pending
+    fireEvent.click(screen.getByRole("button", { name: "Natural" }));
+    expect(pendingGrid.querySelectorAll('[data-inactive="true"]')).toHaveLength(
+      7,
+    );
+    expect(pendingGrid.querySelector('[data-cell="2,0"]')).toHaveAttribute(
+      "data-inactive",
+      "true",
+    );
+    pendingView.unmount();
+
+    // 2. Rejected resolveLines on mount: Final Pool remains fail-closed
+    resolveLinesMock.mockRejectedValueOnce(new Error("worker unavailable"));
+    const rejectedDraft = createStudioDraft(
+      staggered,
+      decodeLinesDraft,
+      linesMode.id,
+    );
+    const rejectedView = render(
+      <PlaytestView
+        draft={rejectedDraft}
+        source={orchardSource}
+        returnStage="analyze"
+        launchOptions={{ fromStage: "analyze" }}
+        onClose={vi.fn()}
+        openStage={vi.fn()}
+      />,
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    fireEvent.click(screen.getByRole("button", { name: /SPIN · 1×/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Spin #1 settled/i)).toBeInTheDocument();
+    });
+    const rejectedGrid = screen.getByRole("img", { name: "5 by 5 reel grid" });
+    expect(
+      rejectedGrid.querySelectorAll('[data-inactive="true"]'),
+    ).toHaveLength(0);
+    expect(rejectedGrid.querySelector('[data-cell="0,4"]')).toHaveAttribute(
+      "data-empty",
+      "true",
+    );
+    expect(rejectedGrid.querySelector('[data-cell="2,0"]')).toHaveAttribute(
+      "data-empty",
+      "true",
+    );
+    rejectedView.unmount();
+
+    // 3. Stale hash after draft mutation: starts matching MOCK_HASH, then edits to staggered while next resolveLines is pending
+    currentResolvedHash = MOCK_HASH;
+    const base5x5 = resizeDraftDimensions(makeDraft(), { reels: 5, rows: 5 });
+    const mutatingDraft = createStudioDraft(
+      base5x5,
+      decodeLinesDraft,
+      linesMode.id,
+    );
+
+    render(
+      <PlaytestView
+        draft={mutatingDraft}
+        source={orchardSource}
+        returnStage="analyze"
+        launchOptions={{ fromStage: "analyze" }}
+        onClose={vi.fn()}
+        openStage={vi.fn()}
+      />,
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    fireEvent.click(screen.getByRole("button", { name: /SPIN · 1×/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Spin #1 settled/i)).toBeInTheDocument();
+    });
+
+    // Mutate draft to staggered layout while the new resolveLines call stays pending
+    resolveLinesMock.mockImplementationOnce(() => new Promise(() => undefined));
+    act(() => {
+      mutatingDraft.edit("Apply staggered layout", () => staggered);
+    });
+
+    const mutatedGrid = screen.getByRole("img", { name: "5 by 5 reel grid" });
+    expect(mutatedGrid.querySelectorAll('[data-inactive="true"]')).toHaveLength(
+      0,
+    );
+    expect(mutatedGrid.querySelector('[data-cell="0,4"]')).toHaveAttribute(
+      "data-empty",
+      "true",
+    );
+    expect(mutatedGrid.querySelector('[data-cell="2,0"]')).toHaveAttribute(
       "data-empty",
       "true",
     );
