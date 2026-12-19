@@ -4,7 +4,8 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { delimiter, dirname, join, resolve } from 'node:path';
+import { findPassingRun } from './passing-run.mjs';
 
 function parseOutputs(text) {
   return Object.fromEntries(
@@ -492,6 +493,309 @@ test('PR path classification scopes rust_changed, deploy_changed, and release_ch
       { docs_only: 'false', rust_changed: 'true', deploy_changed: 'true', release_changed: 'true' },
     );
   } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const WORKFLOW = 77;
+const CURRENT_RUN = 900;
+const passed = (name, attempt = 1) => ({ name, run_attempt: attempt, status: 'completed', conclusion: 'success' });
+const ended = (name, conclusion, attempt = 1) => ({ ...passed(name, attempt), conclusion });
+const pushRun = (id, sha, jobs, overrides = {}) => ({
+  id, head_sha: sha, head_branch: 'main', event: 'push', workflow_id: WORKFLOW,
+  run_attempt: Math.max(...jobs.map((job) => job.run_attempt)), jobs, ...overrides,
+});
+
+// Answers the GitHub API calls findPassingRun makes from a list of runs. Like
+// GitHub, filter=latest returns only the jobs of a run's latest attempt.
+function answerGitHub(url, runs) {
+  const { pathname, searchParams } = new URL(url, 'http://localhost');
+  const prefix = '/repos/octadecimal/emotiona/actions';
+  if (pathname === `${prefix}/runs/${CURRENT_RUN}`) return { id: CURRENT_RUN, workflow_id: WORKFLOW };
+  const size = Number(searchParams.get('per_page'));
+  const start = (Number(searchParams.get('page')) - 1) * size;
+  if (pathname === `${prefix}/workflows/${WORKFLOW}/runs`) {
+    assert.equal(searchParams.get('branch'), 'main');
+    assert.equal(searchParams.get('event'), 'push');
+    const matching = runs.filter((run) => run.head_sha === searchParams.get('head_sha'));
+    return {
+      total_count: matching.length,
+      workflow_runs: matching.slice(start, start + size).map(({ jobs: _, ...run }) => run),
+    };
+  }
+  const run = runs.find(({ id }) => pathname === `${prefix}/runs/${id}/jobs`);
+  assert.ok(run, `unexpected GitHub API request ${url}`);
+  assert.equal(searchParams.get('filter'), 'latest');
+  const latest = Math.max(...run.jobs.map((job) => job.run_attempt));
+  const jobs = run.jobs.filter((job) => job.run_attempt === latest);
+  return { total_count: jobs.length, jobs: jobs.slice(start, start + size) };
+}
+
+const apiEnv = {
+  GITHUB_API_URL: 'http://localhost', GITHUB_REPOSITORY: 'octadecimal/emotiona',
+  GITHUB_RUN_ID: String(CURRENT_RUN), GH_TOKEN: 'test-token',
+};
+
+test('a commit counts as passing only when one run passed check and release in its latest attempt', async () => {
+  const sha = 'a'.repeat(40);
+  const find = (runs) => findPassingRun(sha, {
+    env: apiEnv,
+    request: async (url, { headers }) => {
+      assert.equal(headers.authorization, 'Bearer test-token');
+      return Response.json(answerGitHub(url, runs));
+    },
+  });
+  const both = [passed('check'), passed('release')];
+  const manyJobs = Array.from({ length: 150 }, (_, index) => passed(`job ${index}`));
+
+  assert.equal(await find([pushRun(1, sha, both)]), 1);
+  // A later failure, such as the public check, does not undo the proof.
+  assert.equal(await find([pushRun(1, sha, [...both, ended('deploy', 'failure')])]), 1);
+  // A partial rerun lists carried-over jobs again under the new attempt.
+  assert.equal(await find([pushRun(1, sha, [
+    ended('check', 'failure'), passed('release'), passed('check', 2), passed('release', 2),
+  ])]), 1);
+  // The jobs sit on the second page.
+  assert.equal(await find([pushRun(1, sha, [...manyJobs, ...both])]), 1);
+  // Another run for the same commit meets the whole rule by itself.
+  assert.equal(await find([pushRun(1, sha, [ended('check', 'failure'), passed('release')]), pushRun(2, sha, both)]), 2);
+
+  for (const [name, runs] of Object.entries({
+    'no run': [],
+    'check failed but release uploaded': [pushRun(1, sha, [ended('check', 'failure'), passed('release')])],
+    'release failed': [pushRun(1, sha, [passed('check'), ended('release', 'failure')])],
+    'docs-only run': [pushRun(1, sha, [passed('check'), ended('release', 'skipped')])],
+    'full rerun passed only check': [pushRun(1, sha, [...both, passed('check', 2), ended('release', 'skipped', 2)])],
+    'full rerun failed check': [pushRun(1, sha, [...both, ended('check', 'failure', 2), passed('release', 2)])],
+    'full rerun still running': [pushRun(1, sha, [...both, { ...passed('release', 2) }])],
+    'jobs lag behind a new attempt': [pushRun(1, sha, both, { run_attempt: 2 })],
+    'unfinished check': [pushRun(1, sha, [{ ...passed('check'), status: 'in_progress', conclusion: null }, passed('release')])],
+    'halves from two runs': [
+      pushRun(1, sha, [passed('check'), ended('release', 'skipped')]),
+      pushRun(2, sha, [ended('check', 'failure'), passed('release')]),
+    ],
+    'duplicate job names': [pushRun(1, sha, [...both, passed('check')])],
+    'another event': [pushRun(1, sha, both, { event: 'workflow_dispatch' })],
+    'another branch': [pushRun(1, sha, both, { head_branch: 'feature' })],
+    'another workflow': [pushRun(1, sha, both, { workflow_id: 78 })],
+  })) {
+    await assert.rejects(find(runs), /No run of this workflow on main passed/, name);
+  }
+});
+
+test('any doubtful GitHub API answer is an error, never a passing run', async () => {
+  const sha = 'a'.repeat(40);
+  const runs = [pushRun(1, sha, [passed('check'), passed('release')])];
+  const find = (change, { env = apiEnv, commit = sha } = {}) => findPassingRun(commit, {
+    env,
+    request: async (url) => change(url, answerGitHub(url, runs)),
+  });
+  const same = async (_, body) => Response.json(body);
+  assert.equal(await find(same), 1);
+  for (const part of [`/runs/${CURRENT_RUN}`, `/workflows/${WORKFLOW}/runs`, '/runs/1/jobs']) {
+    const only = (answer) => (url, body) => (url.split('?')[0].endsWith(part) ? answer(body) : Response.json(body));
+    for (const [name, answer] of Object.entries({
+      'HTTP error': () => new Response('{}', { status: 502 }),
+      'rate limit': () => new Response('{}', { status: 403 }),
+      'not JSON': () => new Response('<html>'),
+      'empty object': () => Response.json({}),
+      null: () => Response.json(null),
+      'network failure': () => { throw new TypeError('fetch failed'); },
+    })) {
+      await assert.rejects(find(only(answer)), Error, `${part}: ${name}`);
+    }
+  }
+  for (const part of ['/jobs', `/workflows/${WORKFLOW}/runs`]) {
+    // A list that promises more than its pages hold is incomplete.
+    await assert.rejects(
+      find((url, body) => Response.json(url.split('?')[0].endsWith(part) ? { ...body, total_count: 102 } : body)),
+      /incomplete/,
+      part,
+    );
+  }
+  for (const name of Object.keys(apiEnv)) {
+    await assert.rejects(find(same, { env: { ...apiEnv, [name]: '' } }), /are required/, name);
+  }
+  await assert.rejects(find(same, { commit: 'main' }), /full commit SHA/);
+});
+
+test('a push to main skips Rust only when nothing but listed paths differ from a confirmed live release', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ci-changes-rust-'));
+  const repoDir = join(dir, 'repo');
+  mkdirSync(repoDir);
+  const git = (...args) => execFileSync('git', args, { cwd: repoDir, encoding: 'utf8' }).trim();
+  const commit = (files, subject = 'test: change') => {
+    for (const [path, content] of Object.entries(files)) {
+      mkdirSync(dirname(join(repoDir, path)), { recursive: true });
+      writeFileSync(join(repoDir, path), content);
+    }
+    git('add', '-A');
+    git('commit', '-qm', subject);
+    return git('rev-parse', 'HEAD');
+  };
+  const studio = (content) => commit({ 'apps/studio/src/main.tsx': `${content}\n` });
+  const rust = (content) => commit({ 'crates/emotiona-api/src/lib.rs': `${content}\n` });
+
+  let live = '';
+  let runs = [];
+  let apiStatus = 200;
+  let apiRequests = 0;
+  const server = createServer((req, res) => {
+    if (req.url === '/api/health') {
+      res.writeHead(live ? 200 : 503);
+      res.end(JSON.stringify({ status: 'ok', release: live }));
+      return;
+    }
+    apiRequests++;
+    res.writeHead(apiStatus, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(answerGitHub(req.url, runs)));
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const output = join(dir, 'output');
+  const start = (command, args, env) => new Promise((done, reject) => {
+    writeFileSync(output, '');
+    const child = spawn(command, args, { cwd: repoDir, env: {
+      ...process.env, ...apiEnv, GITHUB_API_URL: origin, GITHUB_EVENT_NAME: 'push', GITHUB_REF: 'refs/heads/main',
+      DEPLOY_ENABLED: 'true', GITHUB_SHA: git('rev-parse', 'HEAD'), ...env,
+    } });
+    let stderr = '';
+    child.stderr.on('data', (chunk) => { stderr += chunk; });
+    child.on('error', reject);
+    child.on('close', (status) => done({ status, stderr }));
+  });
+  const classify = async (env = {}) => {
+    const { status, stderr } = await start(bash, [script], {
+      BASE_SHA: git('rev-parse', 'HEAD^'), PR_HEAD_SHA: '', GITHUB_OUTPUT: output.replaceAll('\\', '/'), PUBLIC_URL: origin, ...env,
+    });
+    assert.equal(status, 0, stderr);
+    const { base_sha: _, ...flags } = parseOutputs(readFileSync(output, 'utf8'));
+    return flags;
+  };
+  const everything = {
+    docs_only: 'false', rust_changed: 'true', deploy_changed: 'true', release_changed: 'true', rust_reference: '',
+  };
+  const skipsRust = (reference) => ({ ...everything, rust_changed: 'false', rust_reference: reference });
+  const confirm = (reference, env) => start(bash, [script, 'confirm-rust-skip', reference], env);
+
+  try {
+    git('init', '-q', '-b', 'main');
+    git('config', 'user.email', 'test@example.com');
+    git('config', 'user.name', 'Test');
+    git('config', 'core.autocrlf', 'false');
+    const base = commit({
+      'apps/studio/src/main.tsx': 'one\n',
+      'crates/emotiona-api/src/lib.rs': 'one\n',
+      'crates/emotiona-contract/tests/fixtures/a.json': '{}\n',
+      'docs/reel-strips/v3/examples.json': '{}\n',
+    });
+    const confirmedRuns = [pushRun(1, base, [passed('check'), passed('release')])];
+    live = base;
+    runs = confirmedRuns;
+
+    const first = studio('two');
+    assert.deepEqual(await classify(), skipsRust(base), 'Studio-only push');
+    assert.equal((await confirm(base)).status, 0, 'the check job agrees');
+
+    // The check job runs confirm-rust-skip itself and refuses a flag it cannot confirm.
+    const jobs = (reference, env = {}) => start(process.execPath, [
+      resolve('scripts/ci/check.mjs'), 'jobs', 'false', 'trusted', 'success', 'skipped', 'success', 'success', 'success',
+      'success', 'success', 'skipped', 'false', 'true', 'true', 'push', reference,
+    ], { PATH: `${dirname(bash)}${delimiter}${process.env.PATH}`, ...env });
+    let result = await jobs(base);
+    assert.equal(result.status, 0, result.stderr);
+    for (const [reference, env] of [['', {}], [first, {}], [base, { DEPLOY_ENABLED: '' }], [base, { GH_TOKEN: '' }]]) {
+      result = await jobs(reference, env);
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /Required CI jobs/);
+    }
+
+    // Anything in doubt runs everything, without failing the job.
+    assert.deepEqual(await classify({ DEPLOY_ENABLED: '' }), everything, 'deployment disabled');
+    assert.deepEqual(await classify({ GITHUB_REF: 'refs/heads/other' }), everything, 'another branch');
+    assert.deepEqual(await classify({ GH_TOKEN: '' }), everything, 'no token');
+    assert.deepEqual(await classify({ PUBLIC_URL: '' }), everything, 'no public URL');
+    apiStatus = 500;
+    assert.deepEqual(await classify(), everything, 'GitHub API error');
+    apiStatus = 200;
+    runs = [];
+    assert.deepEqual(await classify(), everything, 'live release activated by hand');
+    runs = [pushRun(1, base, [passed('check'), passed('release'), passed('check', 2), ended('release', 'skipped', 2)])];
+    assert.deepEqual(await classify(), everything, 'full rerun passed only check');
+    assert.notEqual((await confirm(base)).status, 0, 'check refuses an unconfirmed run');
+    runs = confirmedRuns;
+    live = '';
+    assert.deepEqual(await classify(), everything, 'unreadable live release');
+    live = first;
+    assert.deepEqual(await classify(), everything, 'nothing differs from the live release');
+    live = 'b'.repeat(40);
+    assert.deepEqual(await classify(), everything, 'unknown live release');
+
+    // A live release on another line of history is not an ancestor.
+    git('checkout', '-qb', 'side', base);
+    const side = studio('side');
+    git('checkout', '-q', 'main');
+    live = side;
+    runs = [...confirmedRuns, pushRun(2, side, [passed('check'), passed('release')])];
+    assert.deepEqual(await classify(), everything, 'live release is not an ancestor');
+    assert.notEqual((await confirm(side)).status, 0, 'check refuses a commit that is not an ancestor');
+
+    // A documentation push over an undeployed Studio change deploys without the Rust checks.
+    live = base;
+    runs = confirmedRuns;
+    commit({ 'README.md': 'docs\n' });
+    assert.deepEqual(await classify(), skipsRust(base), 'docs push over an undeployed Studio change');
+    commit({
+      'deploy/ci/a.sh': 'a\n', 'scripts/release/a.sh': 'a\n', 'packages/emotiona-consumer/src/a.ts': 'a\n', 'docs/a.svg': 'a\n',
+    });
+    assert.deepEqual(await classify(), skipsRust(base), 'every listed area');
+
+    // A Rust commit that has not deployed, whether it failed or is waiting, keeps Rust on.
+    rust('broken');
+    const requestsBefore = apiRequests;
+    assert.deepEqual(await classify(), everything, 'Rust push');
+    studio('three');
+    assert.deepEqual(await classify(), everything, 'Studio push after an undeployed Rust commit');
+    assert.equal(apiRequests, requestsBefore, 'a Rust difference settles it without the API');
+    assert.notEqual((await confirm(base)).status, 0, 'check refuses a changed Rust file');
+    const deployedRust = git('rev-parse', 'HEAD');
+
+    // Reverting that undeployed commit leaves Rust as the live release has it.
+    rust('one');
+    studio('four');
+    assert.deepEqual(await classify(), skipsRust(base), 'Studio push after reverting an undeployed Rust commit');
+
+    // Reverting a deployed Rust commit is a Rust change.
+    live = deployedRust;
+    runs = [pushRun(3, deployedRust, [passed('check'), passed('release')])];
+    assert.deepEqual(await classify(), everything, 'Studio push after reverting a deployed Rust commit');
+
+    // Reverting everything undeployed leaves no difference, which runs everything.
+    git('checkout', '-qB', 'reverted', base);
+    rust('undeployed');
+    rust('one');
+    live = base;
+    runs = confirmedRuns;
+    assert.deepEqual(await classify(), everything, 'revert back to the live release');
+
+    for (const path of [
+      'crates/emotiona-contract/tests/fixtures/a.json', 'docs/reel-strips/v3/examples.json', 'new-area/file.txt',
+      '.github/workflows/ci.yml', 'scripts/ci/changes.sh', 'Cargo.lock', 'package.json',
+    ]) {
+      git('checkout', '-qB', 'path', base);
+      commit({ [path]: 'changed\n', 'apps/studio/src/main.tsx': 'changed\n' });
+      assert.deepEqual(await classify(), everything, path);
+    }
+    // A rename out of crates/ counts both names.
+    git('checkout', '-qB', 'path', base);
+    git('mv', 'crates/emotiona-api/src/lib.rs', 'apps/studio/src/lib.rs');
+    commit({});
+    assert.deepEqual(await classify(), everything, 'rename out of crates/');
+
+    // Only a push to main can skip this way.
+    assert.notEqual((await confirm(base, { GITHUB_EVENT_NAME: 'workflow_dispatch' })).status, 0);
+  } finally {
+    await new Promise((done) => server.close(done));
     rmSync(dir, { recursive: true, force: true });
   }
 });

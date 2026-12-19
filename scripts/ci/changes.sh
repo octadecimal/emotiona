@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-base_sha="$BASE_SHA"
+# Usage:
+#   bash scripts/ci/changes.sh                         Decide which checks this event needs.
+#   bash scripts/ci/changes.sh confirm-rust-skip SHA   Succeed only when this push may skip the
+#                                                      Rust checks because SHA passed them.
+
+base_sha="${BASE_SHA-}"
 if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
   # The event base may be stale; the pinned test merge records the actual base.
   [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ && "$PR_HEAD_SHA" =~ ^[0-9a-f]{40}$ ]] || {
@@ -52,17 +57,18 @@ is_docs_only_path() {
   [[ "$path" =~ ^docs/plans/mockups/[^/]+/[^/]*\.html$ ]]
 }
 
-classify_pr_changes() {
+# Sets the change flags from the paths that differ between a commit and HEAD.
+classify_changes() {
   local base=$1
   local diff_file path seen_any=false
   rust_changed=false
   deploy_changed=false
   release_changed=false
-  diff_file=$(mktemp)
+  diff_file=$(mktemp) || return 1
   if ! git diff --name-only --no-renames -z "$base" HEAD -- > "$diff_file"; then
     rm -f "$diff_file"
-    echo 'Unable to list changed paths for pull request check scoping.' >&2
-    exit 1
+    echo 'Unable to list changed paths for check scoping.' >&2
+    return 1
   fi
   while IFS= read -r -d '' path; do
     seen_any=true
@@ -97,6 +103,37 @@ classify_pr_changes() {
   fi
 }
 
+# Succeeds only when this push to main may skip the Rust checks: the reference is
+# an ancestor of HEAD that passed CI on main, something differs from it, and none
+# of that affects Rust. Returns failure for every doubt, so the caller runs them.
+rust_matches_passing_release() {
+  local reference=$1 run_id
+  local rust_changed deploy_changed release_changed # set by classify_changes
+  if [[ "$GITHUB_EVENT_NAME" != push || "${GITHUB_REF:-}" != refs/heads/main || "${DEPLOY_ENABLED:-}" != true ]]; then
+    echo 'Rust checks are only skipped on pushes to main with deployment enabled.' >&2
+    return 1
+  fi
+  if [[ ! "$reference" =~ ^[0-9a-f]{40}$ ]] || ! git merge-base --is-ancestor "$reference" HEAD 2>/dev/null; then
+    printf 'Commit "%s" is not an ancestor of HEAD; the Rust checks are needed.\n' "$reference" >&2
+    return 1
+  fi
+  classify_changes "$reference" || return 1
+  if [[ "$rust_changed" != false ]]; then
+    printf 'Rust inputs may differ from %s, or nothing does; the Rust checks are needed.\n' "$reference" >&2
+    return 1
+  fi
+  # Require the printed run ID as well as the exit status.
+  if ! run_id=$(node "$(dirname "${BASH_SOURCE[0]}")/passing-run.mjs" "$reference") || [[ ! "$run_id" =~ ^[1-9][0-9]*$ ]]; then
+    printf 'Cannot confirm that %s passed CI on main; the Rust checks are needed.\n' "$reference" >&2
+    return 1
+  fi
+  printf 'Rust is unchanged since %s, which passed CI in run %s; skipping the Rust checks.\n' "$reference" "$run_id" >&2
+}
+
+if [[ "${1:-}" == confirm-rust-skip ]]; then
+  if rust_matches_passing_release "${2:-}"; then exit 0; else exit 1; fi
+fi
+
 git diff --check "$base_sha" HEAD --
 docs_only=false
 if [[ "$GITHUB_EVENT_NAME" == pull_request || "$GITHUB_EVENT_NAME" == push ]]; then
@@ -105,9 +142,10 @@ if [[ "$GITHUB_EVENT_NAME" == pull_request || "$GITHUB_EVENT_NAME" == push ]]; t
   fi
 fi
 
-# On main pushes with deploy enabled, do not let a docs-only push skip CI/deploy
-# while undeployed non-docs changes exist since the live release.
-if [[ "$docs_only" == true && "$GITHUB_EVENT_NAME" == push && "${GITHUB_REF:-}" == refs/heads/main && "${DEPLOY_ENABLED:-}" == true ]]; then
+# On main pushes with deploy enabled, read the live release once. Docs-only pushes
+# and the Rust checks are both compared with it.
+live_sha=""
+if [[ "$GITHUB_EVENT_NAME" == push && "${GITHUB_REF:-}" == refs/heads/main && "${DEPLOY_ENABLED:-}" == true ]]; then
   health_pattern='^\{"status":"ok","release":"([0-9a-f]{40})"\}$'
   health_body=""
   health_rc=0
@@ -118,16 +156,20 @@ if [[ "$docs_only" == true && "$GITHUB_EVENT_NAME" == push && "${GITHUB_REF:-}" 
       "$PUBLIC_URL/api/health" 2>/dev/null) || health_rc=$?
   fi
   if [[ $health_rc -eq 0 && $health_body =~ $health_pattern ]]; then
-    deployed_sha="${BASH_REMATCH[1]}"
-    if git merge-base --is-ancestor "$deployed_sha" HEAD 2>/dev/null; then
-      if ! is_docs_only_diff "$deployed_sha"; then
-        printf 'Live release %s is behind HEAD with undeployed non-docs changes; running full CI.\n' "$deployed_sha" >&2
+    live_sha="${BASH_REMATCH[1]}"
+    # Do not let a docs-only push skip CI/deploy while undeployed non-docs changes
+    # exist since the live release.
+    if [[ "$docs_only" != true ]]; then
+      :
+    elif git merge-base --is-ancestor "$live_sha" HEAD 2>/dev/null; then
+      if ! is_docs_only_diff "$live_sha"; then
+        printf 'Live release %s is behind HEAD with undeployed non-docs changes; running full CI.\n' "$live_sha" >&2
         docs_only=false
       fi
-    elif git merge-base --is-ancestor HEAD "$deployed_sha" 2>/dev/null; then
+    elif git merge-base --is-ancestor HEAD "$live_sha" 2>/dev/null; then
       : # HEAD is already at or behind the live release.
     else
-      printf '::warning::Live release %s is not in the history of HEAD; running full CI to avoid masking an undeployed change.\n' "$deployed_sha" >&2
+      printf '::warning::Live release %s is not in the history of HEAD; running full CI to avoid masking an undeployed change.\n' "$live_sha" >&2
       docs_only=false
     fi
   else
@@ -138,12 +180,16 @@ fi
 rust_changed=true
 deploy_changed=true
 release_changed=true
+rust_reference=""
 if [[ "$docs_only" == true ]]; then
   rust_changed=false
   deploy_changed=false
   release_changed=false
 elif [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-  classify_pr_changes "$base_sha"
+  classify_changes "$base_sha" || exit 1
+elif [[ -n "$live_sha" ]] && rust_matches_passing_release "$live_sha"; then
+  rust_changed=false
+  rust_reference="$live_sha"
 fi
-printf 'base_sha=%s\ndocs_only=%s\nrust_changed=%s\ndeploy_changed=%s\nrelease_changed=%s\n' \
-  "$base_sha" "$docs_only" "$rust_changed" "$deploy_changed" "$release_changed" >> "$GITHUB_OUTPUT"
+printf 'base_sha=%s\ndocs_only=%s\nrust_changed=%s\ndeploy_changed=%s\nrelease_changed=%s\nrust_reference=%s\n' \
+  "$base_sha" "$docs_only" "$rust_changed" "$deploy_changed" "$release_changed" "$rust_reference" >> "$GITHUB_OUTPUT"

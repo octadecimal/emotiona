@@ -103,6 +103,29 @@ test('required check enforces explicit change flags, deploy_checks gating, and n
   }
 });
 
+test('required check accepts skipped Rust on a push only when it confirmed the skip itself', () => {
+  const args = ['false', 'trusted', 'success', 'skipped', 'success', 'success', 'success', 'success', 'success', 'skipped'];
+  checkJobs(...args, 'false', 'true', 'true', 'push', true);
+  for (const [flags, event, confirmed] of [
+    [['false', 'true', 'true'], 'push', false],
+    [['false', 'true', 'true'], 'push', undefined],
+    [['false', 'true', 'true'], 'push', 'true'],
+    [['false', 'true', 'true'], 'workflow_dispatch', true],
+    [['false', 'false', 'true'], 'push', true],
+    [['false', 'true', 'false'], 'push', true],
+    [['true', 'false', 'true'], 'push', true],
+    [['true', 'true', 'false'], 'push', true],
+  ]) {
+    assert.throws(() => checkJobs(...args, ...flags, event, confirmed), /Required CI jobs/, `${flags} ${event} ${confirmed}`);
+  }
+  // deploy_checks and release still have to pass.
+  for (const index of [6, 8]) {
+    const results = [...args];
+    results[index] = 'skipped';
+    assert.throws(() => checkJobs(...results, 'false', 'true', 'true', 'push', true), /Required CI jobs/);
+  }
+});
+
 test('required check enforces release and release_studio_preview mutual exclusivity', () => {
   for (const args of [
     // docs_only=true requires both release jobs to be skipped
@@ -181,6 +204,26 @@ test('ci.yml workflow contract keeps release clean from source and isolates rele
   const deploy = jobBlock('deploy');
   assert.match(deploy, /^    needs:\s*\[check,\s*release\]$/m);
   assert.doesNotMatch(deploy, /\brelease_studio_preview\b/);
+});
+
+test('ci.yml gives hygiene and check the same deployment switch and the read access to confirm a Rust skip', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const [hygiene, check] = ['hygiene', 'check'].map((name) => {
+    const block = workflow.split(new RegExp(`^  ${name}:\\n`, 'm'))[1]?.split(/^  [A-Za-z0-9_-]+:\n/m)[0];
+    assert.ok(block, `expected job ${name} in .github/workflows/ci.yml`);
+    return block;
+  });
+  for (const job of [hygiene, check]) {
+    assert.match(job, /^      actions: read$/m);
+    assert.match(job, /^          fetch-depth: 0$/m);
+    assert.match(job, /^          GH_TOKEN: \$\{\{ github\.token \}\}$/m);
+  }
+  // One value for both jobs, so pointing hygiene at another instance moves check too.
+  assert.match(hygiene, /^          DEPLOY_ENABLED: &deploy-enabled \$\{\{ vars\.\w+ \}\}$/m);
+  assert.match(check, /^          DEPLOY_ENABLED: \*deploy-enabled$/m);
+  assert.match(hygiene, /^      rust_reference: \$\{\{ steps\.changes\.outputs\.rust_reference \}\}$/m);
+  assert.match(check, /^          RUST_REFERENCE: \$\{\{ needs\.hygiene\.outputs\.rust_reference \}\}$/m);
+  assert.match(check, /"\$GITHUB_EVENT_NAME" "\$RUST_REFERENCE"$/m);
 });
 
 test('individual shard jobs must have a successful latest result, including after a partial rerun', () => {
