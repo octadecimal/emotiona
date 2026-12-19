@@ -1,0 +1,566 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { launchWelcomeLiveTour, welcomeLiveTourButton } from "./tour-steps";
+
+test.use({ storageState: { cookies: [], origins: [] } });
+
+const storageKey = "emotiona:studio-preferences";
+
+function ownerFor(projectName: string): string {
+  return projectName === "desktop"
+    ? "preferences-desktop"
+    : "preferences-phone";
+}
+
+async function signIn(page: Page, owner: string): Promise<void> {
+  await page.goto("/");
+  await page.getByLabel("Username").fill(owner);
+  await page.getByLabel("Password").fill("test");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(welcomeLiveTourButton(page)).toBeVisible();
+}
+
+async function openOrchard(page: Page): Promise<void> {
+  await page.getByRole("button", { name: "Start Orchard Free Spins" }).click();
+  await expect(preferencesTrigger(page)).toBeVisible();
+}
+
+async function openPlaytest(page: Page): Promise<Locator> {
+  await page.getByRole("button", { name: "Playtest", exact: true }).click();
+  const playtest = page.getByRole("region", {
+    name: "Emotiona Studio Interactive Playtest",
+  });
+  await expect(playtest).toBeVisible();
+  return playtest;
+}
+
+function preferencesTrigger(page: Page): Locator {
+  return page.getByRole("button", { name: "Preferences", exact: true });
+}
+
+function preferencesDialog(page: Page): Locator {
+  return page.getByRole("dialog", { name: "Studio preferences" });
+}
+
+async function openPreferences(page: Page): Promise<Locator> {
+  const dialog = preferencesDialog(page);
+  if (await dialog.isVisible()) return dialog;
+  await preferencesTrigger(page).click();
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+async function closePreferences(page: Page): Promise<void> {
+  const dialog = preferencesDialog(page);
+  if (!(await dialog.isVisible())) return;
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+}
+
+function radio(dialog: Locator, group: string, name: string): Locator {
+  return dialog
+    .getByRole("radiogroup", { name: group })
+    .getByRole("radio", { name, exact: true });
+}
+
+async function readStoredPreferences(page: Page): Promise<string | null> {
+  return page.evaluate((key) => localStorage.getItem(key), storageKey);
+}
+
+async function expectNoHorizontalOverflow(page: Page): Promise<void> {
+  const fits = await page.evaluate(
+    () =>
+      document.documentElement.scrollWidth <=
+      document.documentElement.clientWidth,
+  );
+  expect(fits).toBe(true);
+}
+
+async function expectPhoneTouchTargets(dialog: Locator): Promise<void> {
+  const small = await dialog.evaluate((root) =>
+    [...root.querySelectorAll("button, select, input")]
+      .filter((element) => {
+        const rect = element.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0;
+      })
+      .map((element) => ({
+        label: (
+          element.getAttribute("aria-label") ??
+          element.textContent?.trim() ??
+          element.tagName
+        ).slice(0, 40),
+        height: Math.round(element.getBoundingClientRect().height),
+      }))
+      .filter((item) => item.height < 44),
+  );
+  expect(small).toEqual([]);
+}
+
+async function expectPreferencesSurface(
+  page: Page,
+  phone: boolean,
+): Promise<void> {
+  const trigger = preferencesTrigger(page);
+  const dialog = await openPreferences(page);
+  const close = dialog.getByRole("button", { name: "Close preferences" });
+  if (phone) {
+    await expect(dialog).toHaveClass(/studio-prefs-sheet/u);
+    await expect(close).toBeInViewport({ ratio: 1 });
+    await expectPhoneTouchTargets(dialog);
+  } else {
+    await expect(dialog).toHaveClass(/studio-prefs-popover/u);
+    await expect(close).toHaveCount(0);
+    await expect(dialog).toBeInViewport({ ratio: 1 });
+  }
+  await expectNoHorizontalOverflow(page);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toBeFocused();
+}
+
+test("opens Preferences from the Studio and Playtest headers on desktop and phone widths", async ({
+  page,
+  isMobile,
+}, testInfo) => {
+  test.setTimeout(90_000);
+  await signIn(page, ownerFor(testInfo.project.name));
+  await openOrchard(page);
+
+  const widths = isMobile
+    ? [
+        { width: 390, height: 844 },
+        { width: 375, height: 667 },
+        { width: 320, height: 640 },
+      ]
+    : [
+        { width: 1280, height: 800 },
+        { width: 1600, height: 900 },
+      ];
+  for (const size of widths) {
+    await page.setViewportSize(size);
+    await expect(preferencesTrigger(page)).toBeVisible();
+    await expect(
+      page.locator(".studio-preview-tools .release-version"),
+    ).toBeInViewport({ ratio: 1 });
+    await expectNoHorizontalOverflow(page);
+    if (isMobile) {
+      const box = await preferencesTrigger(page).boundingBox();
+      expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+    }
+    await expectPreferencesSurface(page, isMobile);
+  }
+
+  await openPlaytest(page);
+  await expect(
+    page.locator(".studio-playtest-header-actions").getByRole("button", {
+      name: "Preferences",
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+  await expectPreferencesSurface(page, isMobile);
+});
+
+test("syncs master sound, volume, and stage bells with Playtest, Generate, and Optimize and persists across reload", async ({
+  page,
+  isMobile,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  const owner = ownerFor(testInfo.project.name);
+  await signIn(page, owner);
+  await openOrchard(page);
+
+  let dialog = await openPreferences(page);
+  const master = dialog.getByRole("switch", { name: "Master sound" });
+  await expect(master).toHaveAttribute("aria-checked", "true");
+  await master.click();
+  await expect(master).toHaveAttribute("aria-checked", "false");
+  await expect(preferencesTrigger(page)).toHaveAttribute("data-muted", "true");
+  await expect(dialog.getByRole("button", { name: "Test" })).toBeDisabled();
+  await master.click();
+  await expect(preferencesTrigger(page)).not.toHaveAttribute("data-muted");
+  await dialog.getByRole("slider", { name: "Master volume" }).fill("40");
+  await expect(dialog.getByText("40%", { exact: true })).toBeVisible();
+  await dialog.getByRole("button", { name: "Test" }).click();
+
+  const playtestSwitch = dialog.getByRole("switch", {
+    name: "Playtest spins & wins",
+  });
+  await playtestSwitch.click();
+  await expect(playtestSwitch).toHaveAttribute("aria-checked", "false");
+  await closePreferences(page);
+
+  // Playtest bell reflects the category and turns it back on.
+  const playtest = await openPlaytest(page);
+  const bell = playtest.getByRole("button", { name: /🔔 (On|Off)/u });
+  await expect(bell).toHaveAttribute("aria-pressed", "false");
+  await bell.click();
+  await expect(bell).toHaveAttribute("aria-pressed", "true");
+  dialog = await openPreferences(page);
+  await expect(
+    dialog.getByRole("switch", { name: "Playtest spins & wins" }),
+  ).toHaveAttribute("aria-checked", "true");
+  await closePreferences(page);
+  await page.getByRole("button", { name: /^← Back to/u }).click();
+  await expect(playtest).toBeHidden();
+
+  // Optimize bell starts off and follows its category switch.
+  await page
+    .getByRole("navigation", { name: "Studio stages" })
+    .getByRole("button", { name: "Optimize", exact: true })
+    .click();
+  const optimizeBell = page.getByRole("button", { name: "Toggle chimes" });
+  await expect(optimizeBell).toHaveAttribute("aria-pressed", "false");
+  dialog = await openPreferences(page);
+  const optimizeSwitch = dialog.getByRole("switch", {
+    name: "Optimize GA breakthroughs & target",
+  });
+  await optimizeSwitch.click();
+  await expect(optimizeSwitch).toHaveAttribute("aria-checked", "true");
+  await closePreferences(page);
+  await expect(optimizeBell).toHaveAttribute("aria-pressed", "true");
+
+  if (!isMobile) {
+    // Generate's bell appears once a search has frames to play.
+    await page.goto("/");
+    await page.getByRole("button", { name: "Quick start" }).click();
+    await page.getByRole("button", { name: "Continue to Generate" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Generate", exact: true }),
+    ).toBeVisible();
+    const budgetPreset = page.getByRole("group", { name: "Budget preset" });
+    if (!(await budgetPreset.isVisible().catch(() => false))) {
+      await page
+        .getByRole("group", { name: "Inspector views" })
+        .getByRole("button", { name: "Run" })
+        .click();
+    }
+    await budgetPreset
+      .getByRole("button", { name: "Preview", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "Start search", exact: true })
+      .click();
+    const generateBell = page.getByRole("button", {
+      name: /^Chimes (on|off)$/u,
+    });
+    await expect(generateBell).toBeVisible({ timeout: 30_000 });
+    await expect(generateBell).toHaveAttribute("aria-pressed", "true");
+    dialog = await openPreferences(page);
+    await dialog
+      .getByRole("switch", { name: "Generate bucket milestones" })
+      .click();
+    await closePreferences(page);
+    await expect(generateBell).toHaveAttribute("aria-pressed", "false");
+    await generateBell.click();
+    dialog = await openPreferences(page);
+    await expect(
+      dialog.getByRole("switch", { name: "Generate bucket milestones" }),
+    ).toHaveAttribute("aria-checked", "true");
+    await closePreferences(page);
+  }
+
+  const stored = JSON.parse((await readStoredPreferences(page)) ?? "null") as {
+    sound: {
+      enabled: boolean;
+      volume: number;
+      categories: Record<string, boolean>;
+    };
+  } | null;
+  expect(stored?.sound).toEqual({
+    enabled: true,
+    volume: 0.4,
+    categories: { playtest: true, generation: true, optimization: true },
+  });
+
+  await page.reload();
+  await expect(preferencesTrigger(page)).toBeVisible();
+  dialog = await openPreferences(page);
+  await expect(dialog.getByText("40%", { exact: true })).toBeVisible();
+  await expect(
+    dialog.getByRole("switch", { name: "Optimize GA breakthroughs & target" }),
+  ).toHaveAttribute("aria-checked", "true");
+});
+
+test("applies the Reduced Motion override across Studio, Welcome, sign-in, and Playtest playback", async ({
+  page,
+  browser,
+}, testInfo) => {
+  test.setTimeout(90_000);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await signIn(page, ownerFor(testInfo.project.name));
+  const root = page.locator("html");
+  await expect(root).toHaveAttribute("data-reduced-motion", "false");
+  await openOrchard(page);
+
+  let dialog = await openPreferences(page);
+  await radio(dialog, "Motion", "Reduced").click();
+  await expect(root).toHaveAttribute("data-motion-preference", "reduced");
+  await expect(root).toHaveAttribute("data-reduced-motion", "true");
+  await radio(dialog, "Motion", "Full").click();
+  await expect(root).toHaveAttribute("data-reduced-motion", "false");
+  await radio(dialog, "Motion", "System").click();
+  await expect(root).toHaveAttribute("data-reduced-motion", "false");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(root).toHaveAttribute("data-reduced-motion", "true");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await expect(root).toHaveAttribute("data-reduced-motion", "false");
+
+  // Reduced snaps Playtest playback: the reel grid never drops.
+  await radio(dialog, "Motion", "Reduced").click();
+  await closePreferences(page);
+  const playtest = await openPlaytest(page);
+  const grid = playtest.getByRole("img", { name: /reel grid/u });
+  const watchDropping = () =>
+    grid.evaluate((element) => {
+      const seen: string[] = [];
+      new MutationObserver(() => {
+        seen.push(element.getAttribute("data-dropping") ?? "");
+      }).observe(element, { attributes: true });
+      (window as unknown as { droppingSeen: string[] }).droppingSeen = seen;
+    });
+  const droppingSeen = () =>
+    page.evaluate(
+      () => (window as unknown as { droppingSeen: string[] }).droppingSeen,
+    );
+  await watchDropping();
+  await playtest.getByRole("button", { name: /^SPIN · /u }).click();
+  await expect(playtest.getByText(/Spin #1 settled/u)).toBeVisible();
+  expect(await droppingSeen()).not.toContain("true");
+
+  dialog = await openPreferences(page);
+  await radio(dialog, "Motion", "Full").click();
+  await closePreferences(page);
+  await watchDropping();
+  await playtest.getByRole("button", { name: /^SPIN · /u }).click();
+  await expect(playtest.getByText(/Spin #2 settled/u)).toBeVisible({
+    timeout: 20_000,
+  });
+  expect(await droppingSeen()).toContain("true");
+
+  // Welcome / Showcase picks up the stored override.
+  dialog = await openPreferences(page);
+  await radio(dialog, "Motion", "Reduced").click();
+  await closePreferences(page);
+  await page.goto("/");
+  await expect(welcomeLiveTourButton(page)).toBeVisible();
+  await expect(root).toHaveAttribute("data-reduced-motion", "true");
+
+  // Standalone /sign-in reads the same stored preference.
+  const stored = await readStoredPreferences(page);
+  expect(stored).not.toBeNull();
+  const signedOut = await browser.newContext({
+    baseURL: testInfo.project.use.baseURL ?? "",
+    reducedMotion: "no-preference",
+  });
+  try {
+    await signedOut.addInitScript(
+      ([key, value]) => localStorage.setItem(key, value),
+      [storageKey, stored ?? ""] as const,
+    );
+    const signInPage = await signedOut.newPage();
+    await signInPage.goto("/sign-in");
+    await expect(signInPage.getByLabel("Username")).toBeVisible();
+    await expect(signInPage.locator("html")).toHaveAttribute(
+      "data-motion-preference",
+      "reduced",
+    );
+    await expect(signInPage.locator("html")).toHaveAttribute(
+      "data-reduced-motion",
+      "true",
+    );
+  } finally {
+    await signedOut.close();
+  }
+});
+
+test("keeps desktop layout width in sync between Preferences and the header toggle", async ({
+  page,
+  isMobile,
+}, testInfo) => {
+  test.skip(isMobile, "The full-width toggle applies on screens ≥ 1260px");
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await signIn(page, ownerFor(testInfo.project.name));
+  await openOrchard(page);
+
+  const headerToggle = page.getByRole("button", { name: "Full-width layout" });
+  await expect(headerToggle).toHaveAttribute("aria-pressed", "true");
+  const dialog = await openPreferences(page);
+  const wide = radio(dialog, "Desktop layout width", "Full width");
+  const centered = radio(dialog, "Desktop layout width", "Centered");
+  await expect(wide).toHaveAttribute("aria-checked", "true");
+  await centered.click();
+  await expect(headerToggle).toHaveAttribute("aria-pressed", "false");
+  await closePreferences(page);
+  await headerToggle.click();
+  await expect(headerToggle).toHaveAttribute("aria-pressed", "true");
+  await openPreferences(page);
+  await expect(wide).toHaveAttribute("aria-checked", "true");
+  await expect(centered).toHaveAttribute("aria-checked", "false");
+});
+
+test("formats Playtest and stage readouts in currency and high precision live while inputs stay exact", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(90_000);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await signIn(page, ownerFor(testInfo.project.name));
+  await openOrchard(page);
+  const playtest = await openPlaytest(page);
+  const cabinet = playtest.locator(".pt-cabinet");
+  const rail = playtest.getByRole("complementary", {
+    name: "Playtest session telemetry",
+  });
+  const bandLabels = () =>
+    rail.locator(".pt-conv-col > span").allTextContents();
+
+  await expect(
+    playtest.getByText("Ready · 1× wager per paid round"),
+  ).toBeVisible();
+  expect((await bandLabels())[0]).toBe("0×");
+
+  // Idle cabinet switches to currency without a spin.
+  let dialog = await openPreferences(page);
+  await radio(dialog, "Payout units", "Currency").click();
+  await dialog.getByRole("combobox", { name: "Currency" }).selectOption("EUR");
+  const stake = dialog.getByRole("spinbutton", { name: "Base stake" });
+  await stake.fill("2");
+  await stake.blur();
+  await closePreferences(page);
+  await expect(
+    playtest.getByText("Ready · €2.00 wager per paid round"),
+  ).toBeVisible();
+  await expect(
+    playtest.getByRole("button", { name: /^SPIN · €2\.00/u }),
+  ).toBeVisible();
+  const euroBands = await bandLabels();
+  expect(euroBands[0]).toBe("€0.00");
+  expect(euroBands.at(-1)).toMatch(/^€[\d,]+\.\d{2}\+$/u);
+  await expect(
+    rail.getByRole("combobox", { name: "Starting bankroll" }),
+  ).toContainText("€200.00");
+
+  // Settled cabinet re-formats live when precision changes.
+  await playtest.getByRole("button", { name: /^SPIN · /u }).click();
+  await expect(
+    playtest.getByText(/Spin #1 settled · Cost €2\.00/u),
+  ).toBeVisible();
+  dialog = await openPreferences(page);
+  await radio(dialog, "Metric precision", "High (4 dec.)").click();
+  await closePreferences(page);
+  await expect(
+    playtest.getByText(/Spin #1 settled · Cost €2\.0000/u),
+  ).toBeVisible();
+  await expect(rail.locator(".pt-bankroll-card strong").first()).toHaveText(
+    /^−?€[\d,]+\.\d{4}$/u,
+  );
+  await expect(rail.locator(".pt-kpi strong").first()).toHaveText(
+    /^\d+\.\d{4}%$/u,
+  );
+  expect((await bandLabels())[0]).toBe("€0.0000");
+  await expect(cabinet).not.toContainText(/\d×\s*$/u);
+
+  // Targets KPI labels follow High precision while editable inputs stay exact.
+  await page.getByRole("button", { name: /^← Back to/u }).click();
+  await page
+    .getByRole("navigation", { name: "Studio stages" })
+    .getByRole("button", { name: "Targets", exact: true })
+    .click();
+  await expect(
+    page
+      .locator("main")
+      .getByText(/\d+\.\d{4}%/u)
+      .first(),
+  ).toBeVisible();
+  const inputValues = await page
+    .locator("main input:not([type=range]):not([type=checkbox])")
+    .evaluateAll((inputs) =>
+      inputs.map((input) => (input as HTMLInputElement).value),
+    );
+  for (const value of inputValues) {
+    expect(value).not.toMatch(/[€$£¥]/u);
+  }
+
+  // Reset restores byte-identical default readouts and clears storage.
+  await page.getByRole("button", { name: "Playtest", exact: true }).click();
+  await expect(playtest).toBeVisible();
+  dialog = await openPreferences(page);
+  await dialog.getByRole("button", { name: "Reset to defaults" }).click();
+  await closePreferences(page);
+  expect(await readStoredPreferences(page)).toBeNull();
+  await expect(playtest.getByText(/Spin #1 settled · Cost 1×/u)).toBeVisible();
+  expect((await bandLabels())[0]).toBe("0×");
+});
+
+test("isolates Live Tour preference changes from localStorage and restores persisted preferences", async ({
+  page,
+  isMobile,
+}, testInfo) => {
+  test.setTimeout(90_000);
+  if (isMobile) await page.setViewportSize({ width: 320, height: 640 });
+  await signIn(page, ownerFor(testInfo.project.name));
+
+  // Persist a non-default preference before the tour.
+  await openOrchard(page);
+  let dialog = await openPreferences(page);
+  await radio(dialog, "Metric precision", "High (4 dec.)").click();
+  await closePreferences(page);
+  const persisted = await readStoredPreferences(page);
+  expect(persisted).toContain('"precision":"high"');
+  await page.goto("/");
+  await expect(welcomeLiveTourButton(page)).toBeVisible();
+
+  await launchWelcomeLiveTour(page);
+  const card = page.locator('[data-tour-card="active"]');
+  await expect(card).toBeVisible();
+  const pause = card.getByRole("button", { name: "Pause tour autoplay" });
+  if (await pause.isVisible().catch(() => false)) await pause.click();
+
+  const trigger = preferencesTrigger(page);
+  await expect(trigger).toBeVisible();
+  await trigger.dispatchEvent("click");
+  dialog = preferencesDialog(page);
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText("Tour sandbox · session only")).toBeVisible();
+  await expect(
+    radio(dialog, "Metric precision", "High (4 dec.)"),
+  ).toHaveAttribute("aria-checked", "true");
+  if (isMobile) {
+    await expect(
+      dialog.getByRole("button", { name: "Close preferences" }),
+    ).toBeInViewport({ ratio: 1 });
+    await expectNoHorizontalOverflow(page);
+  }
+
+  const master = dialog.getByRole("switch", { name: "Master sound" });
+  await master.dispatchEvent("click");
+  await expect(master).toHaveAttribute("aria-checked", "false");
+  await radio(dialog, "Payout units", "Currency").dispatchEvent("click");
+  await radio(dialog, "Metric precision", "Standard").dispatchEvent("click");
+  expect(await readStoredPreferences(page)).toBe(persisted);
+
+  if (isMobile) {
+    await dialog
+      .getByRole("button", { name: "Close preferences" })
+      .dispatchEvent("click");
+  } else {
+    await trigger.dispatchEvent("click");
+  }
+  await expect(dialog).toBeHidden();
+  expect(await readStoredPreferences(page)).toBe(persisted);
+
+  await card.getByRole("button", { name: "End tour" }).click();
+  await expect(page.locator('[data-tour-sandbox="true"]')).toHaveCount(0);
+  expect(await readStoredPreferences(page)).toBe(persisted);
+
+  await openOrchard(page);
+  dialog = await openPreferences(page);
+  await expect(
+    dialog.getByRole("switch", { name: "Master sound" }),
+  ).toHaveAttribute("aria-checked", "true");
+  await expect(
+    radio(dialog, "Metric precision", "High (4 dec.)"),
+  ).toHaveAttribute("aria-checked", "true");
+  await expect(
+    radio(dialog, "Payout units", "Multipliers (×)"),
+  ).toHaveAttribute("aria-checked", "true");
+});

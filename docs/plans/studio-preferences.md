@@ -115,32 +115,17 @@ Rules:
 
 ### Slice 4: Display Formatting Integration & Desktop/Phone Playwright E2E Suite
 
-- **Status:** in progress
+- **Status:** merged in #443
 - **Merge:** on green
 - **Depends on:** Slice 2, Slice 3
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/423 (80fada0) on Dec 18, 2026.
+Wired `useDisplayFormatters()` through Playtest (frames rebuilt from a payout formatter so idle, active, and settled cabinet readouts, bankroll telemetry, convergence bands, spin ribbon, inspector, and alternate wager costs re-format live without a new spin), Round Player, Export replay, Targets, Generate, Optimize (`fit-kpi.ts`), and Analyze, keeping editable inputs, canonical drafts, API payloads, and exports exact and default `multiplier` + `standard` text byte-identical. Folded in the Slice 2 review fixes (wrapping Tour sandbox badge, base stake lower bound with blur-only clamping, `/sign-in` motion sync, `380px` compact header) and added `preferences-desktop` / `preferences-phone` accounts with `apps/studio/e2e/studio-preferences.spec.ts` covering headers, sound and stage bells, motion, layout width, display formatting, and Live Tour isolation.
 
-**Outcome** Currency/base-stake payout display and Standard/High metric precision format presentation readouts live across Playtest (including idle, active, and settled cabinet states plus convergence bands), Round Player, Targets, Generate, Optimize, and Analyze without altering canonical math, default formatting strings, or exports, and an end-to-end Playwright suite verifies the full Studio Preferences experience on desktop and phone.
+Rules:
 
-**Changes for members** Switching Payout Units to `Currency` (with `USD`/`EUR`/`GBP`/`JPY` and configurable base stake) or Metric Precision to `High` (4 decimals) updates payout headlines, bankroll telemetry, convergence band labels, spin inspector amounts, round replay awards, alternate wager cost labels, and stage KPI readouts live across Studio while preserving exact `1×` inputs, drafts, and exports.
-
-The slice covers:
-
-- Wire `useDisplayFormatters()` across presentation-only readouts while keeping editable numeric inputs, canonical drafts, `mathHash`, API payloads, `.tar` archives, and PAR sheet exports strictly exact `1×` / micro-unit values (and keeping `"standard"` + `"multiplier"` outputs byte-identical to existing defaults):
-  - **Playtest (`apps/studio/src/playtest/{playtest-view.tsx,choreography.ts,session.ts,cabinet.tsx,telemetry.tsx,inspector.tsx}`):** Carry raw micro-unit values (`amountMicros`, `capMicros`, `wagerMicros`, band `lowerMicros`/`upperMicros`) or re-format dynamically at render time via `useDisplayFormatters()` so toggling `Multipliers (×)` ↔ `Currency` immediately updates idle, active, and settled `CabinetFrameState` readouts, bankroll balance/net curve/deltas, convergence band labels (`session.ts`), spin ribbon/history, locked coin values, session RTP/hit precision, and bankroll preset display labels. Where alternate wager modes (`Buy Bonus & Ante Bet`) are present, format wager costs (`costMicros`) through `formatPayout(costMicros, display)` while keeping return-on-cost ratios dimensionless (`× cost`).
-  - **Round Player & Export Replay (`apps/studio/src/round-player/player.tsx`, `apps/studio/src/export/round.tsx`):** Format award deltas, running totals, and locked coin summaries via `useDisplayFormatters()`.
-  - **Stage KPI Readouts:** `apps/studio/src/targets/live-mix-view.tsx` & `apps/studio/src/targets/live-mix-display.ts` (KPI summary readouts and range display labels only; editable inputs stay exact `×` / `%`), `apps/studio/src/generation/discovery.tsx` (live RTP/hit/range readouts via `formatPercentPoints`), `apps/studio/src/studio-preview/fit-view.tsx` (champion/target RTP & hit KPI readouts via `formatPercentPoints`), and `apps/studio/src/analysis/view.tsx` (overview KPI cards and distribution payout labels preserving `< 1e-4` scientific notation).
-- Add dedicated per-project member accounts (`preferences-desktop`, `preferences-phone`) in `apps/studio/e2e/run.ts` so parallel Playwright projects never collide on drafts or `localStorage`.
-- Add `apps/studio/e2e/studio-preferences.spec.ts` verifying on desktop (`1280×800`, `1600×900`) and phone (`390×844` and `320×640` header fit):
-  - Opening Preferences popover on desktop and modal bottom sheet on phone from both the Studio header and Playtest header, Escape close, focus restoration, `>= 44px` phone touch targets, `.release-version` remaining in viewport, and zero horizontal overflow (`scrollWidth <= clientWidth`).
-  - Master Sound toggle, Master Volume slider, Test sound preview, and per-category switches syncing with Generate, Optimize, and Playtest inline bell buttons and persisting across reload in `"emotiona:studio-preferences"`.
-  - Reduced Motion (`System` / `Reduced` / `Full`) syncing `document.documentElement.dataset.reducedMotion` across Studio and Welcome/Showcase and updating playback behavior.
-  - Desktop Layout Width sync (`1600×900`) between Preferences and the header `LayoutWidthIcon` toggle.
-  - Currency (`EUR` / custom base stake) and High precision (4 decimals) updating Playtest (including idle/settled cabinet and convergence bands) and stage KPI readouts live while leaving editable inputs and canonical draft math untouched, plus Reset to defaults.
-  - Live Tour sandbox isolation: modifying preferences during the Live Tour produces zero `localStorage` changes and restores persisted preferences upon tour exit.
-
-**Verify** Vitest suites covering formatted readouts across `playtest`, `round-player`, `targets`, `generation`, `studio-preview`, and `analysis`, Playwright E2E `corepack pnpm exec nx run studio:e2e -- apps/studio/e2e/studio-preferences.spec.ts` (plus regression checks on `studio-shell.spec.ts`, `release-history.spec.ts`, `studio-playtest.spec.ts`, and `studio-tour.spec.ts`), and `corepack pnpm check` pass.
+- Format presentation readouts only through `apps/studio/src/preferences/format.ts` (`useDisplayFormatters()` or the pure helpers), never in editable inputs, `linesAuthoringJson`, API payloads, feasibility inputs, exports, or PAR sheets.
+- Keep Standard precision byte-identical to each stage's existing default text by passing `standardDigits` and `standardScientific: false` where a stage never used scientific notation; High precision shows four decimals.
+- Store Playtest cabinet frames as builders of a payout formatter (and build choreography with `buildPlaytestChoreography(round, draft, fmt)`) so display changes re-render without replaying a spin.
 
 ## Considered and set aside
 
