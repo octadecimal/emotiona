@@ -1,13 +1,24 @@
 import { render, screen, within } from "@testing-library/react";
-import { expect, it } from "vitest";
-import { Studio } from "./studio";
+import { afterEach, expect, it, vi } from "vitest";
+import { AuthGate } from "./auth/gate";
 import { ReleaseList } from "./release-history/release-list";
 
+afterEach(() => vi.unstubAllGlobals());
+
 it("shows Development beside the account controls when the build has no stamp", async () => {
-  render(
-    <Studio account={{ username: "ada", role: "root" }} onSignOut={() => {}} />,
+  vi.stubGlobal("fetch", (path: string, init?: RequestInit) =>
+    Promise.resolve(
+      Response.json(
+        path === "/api/auth/me"
+          ? { username: "ada", role: "root" }
+          : init?.method === "GET"
+            ? { version: 1, context: "a".repeat(43) }
+            : { games: [], next: null, counts: { active: 0, archived: 0 } },
+      ),
+    ),
   );
-  await screen.findByRole("heading", { name: /Welcome to Emotiona Studio/ });
+  render(<AuthGate />);
+  await screen.findByRole("heading", { name: "Emotiona Studio" });
   const controls = within(screen.getByRole("navigation", { name: "Account" }));
   expect(controls.getByText("Development", { exact: true })).toBeVisible();
   expect(controls.getByRole("button", { name: "Accounts" })).toBeVisible();

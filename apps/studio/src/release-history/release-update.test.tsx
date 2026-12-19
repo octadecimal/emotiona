@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { onUnauthenticated } from "../auth/client";
-import { Studio } from "../studio";
+import { AuthGate } from "../auth/gate";
 import { StudioPreviewHost } from "../studio-preview/host";
 import type { StudioRegistry } from "../studio-preview/registry";
 import { ReleaseUpdate } from "./release-update";
@@ -36,17 +36,31 @@ vi.mock("./running-release", () => ({
   refreshNeedsRetry: false,
 }));
 
-vi.mock("../tour/Guide", () => ({
-  Guide: ({ onFinish }: { onFinish: () => void }) => (
-    <button type="button" onClick={onFinish}>
-      Finish
-    </button>
-  ),
+// The account-page tests render the gate, which only needs a draft to hide.
+vi.mock("../studio-preview/production", () => ({
+  studioPreviewRegistry: {
+    capabilities: new Set(),
+    decode: Number,
+    modes: () => [],
+    sources: [
+      {
+        id: "starter",
+        name: "Starter",
+        label: "Start draft",
+        kind: "template",
+        input: () => 0,
+      },
+    ],
+    editors: { game: { requires: [], View: () => null } },
+    panels: {},
+  } satisfies StudioRegistry<number>,
 }));
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
+  window.history.replaceState(null, "", "/");
+  sessionStorage.clear();
 });
 
 function delayedResponse() {
@@ -74,9 +88,58 @@ async function finishPending(
   });
 }
 
+const previewRegistry: StudioRegistry<number> = {
+  capabilities: new Set(),
+  decode: Number,
+  modes: () => [],
+  sources: [
+    {
+      id: "starter",
+      name: "Starter",
+      label: "Start draft",
+      kind: "template",
+      input: () => 0,
+    },
+  ],
+  editors: { game: { requires: [], View: () => null } },
+  panels: {},
+};
+
+function PreviewWithRelease() {
+  const [changelogOpen, setChangelogOpen] = useState(false);
+  return (
+    <StudioPreviewHost
+      registry={previewRegistry}
+      viewer="test"
+      releaseVersion={<ReleaseVersion onOpenChange={setChangelogOpen} />}
+      renderReleaseUpdate={(safe) => (
+        <ReleaseUpdate safe={safe && !changelogOpen} />
+      )}
+    />
+  );
+}
+
 async function welcome() {
-  render(<Studio account={{ username: "test", role: "member" }} />);
-  await screen.findByRole("heading", { name: /Welcome to Emotiona Studio/ });
+  render(<PreviewWithRelease />);
+  await screen.findByRole("heading", { name: "Emotiona Studio" });
+}
+
+// The session and saved-game answers the gate needs before and behind Welcome.
+function gateFetch(changelog: () => Promise<Response>) {
+  return (path: string, init?: RequestInit) => {
+    if (path === "/api/changelog") return changelog();
+    if (path === "/api/auth/me")
+      return Promise.resolve(
+        Response.json({ username: "test", role: "member" }),
+      );
+    return Promise.resolve(
+      Response.json(
+        init?.method === "GET"
+          ? { version: 1, context: "a".repeat(43) }
+          : { games: [], next: null, counts: { active: 0, archived: 0 } },
+      ),
+    );
+  };
 }
 
 const latest = {
@@ -95,7 +158,7 @@ const latest = {
 
 it("requires a refresh on Welcome and shows the complete prefix in numeric version order", async () => {
   vi.stubGlobal("fetch", () => Promise.resolve(Response.json(incoming)));
-  render(<Studio account={{ username: "test", role: "member" }} />);
+  await welcome();
 
   const update = await screen.findByRole("alertdialog", {
     name: "Update available",
@@ -160,51 +223,45 @@ it("preserves an offer through outages and unrelated histories but withdraws a c
   expect(screen.queryByRole("alertdialog")).toBeNull();
 });
 
-it.each([
-  { trigger: /changelog/, title: "Changelog" },
-  { trigger: "Open replay", title: "Open replay" },
-  { trigger: "Create your game", title: "Create your game" },
-  { trigger: "Help", title: "How Emotiona builds slot math" },
-])("waits for the $title dialog to close", async ({ trigger, title }) => {
+it("waits for Welcome while an account page is open", async () => {
   const pending = delayedResponse();
-  vi.stubGlobal("fetch", () => pending.response);
+  vi.stubGlobal(
+    "fetch",
+    gateFetch(() => pending.response),
+  );
   const user = userEvent.setup();
-  await welcome();
-  await user.click(screen.getByRole("button", { name: trigger }));
-  await screen.findByRole("dialog", { name: title });
+  render(<AuthGate />);
+  await user.click(await screen.findByRole("button", { name: "Your account" }));
+  const back = await screen.findByRole("button", { name: "Back to Studio" });
   await finishPending(pending, incoming);
-  expect(
-    screen.queryByRole("alertdialog", { name: "Update available" }),
-  ).toBeNull();
-  await user.keyboard("{Escape}");
+  // The notice stays with the hidden host; a prompt would cover the account page.
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  await user.click(back);
   expect(
     await screen.findByRole("alertdialog", { name: "Update available" }),
   ).toBeVisible();
 });
 
-it("waits for the active game even when account pages hide the workspace", async () => {
+it("waits for the open draft even when an account page hid it", async () => {
   const pending = delayedResponse();
-  vi.stubGlobal("fetch", (path: string) =>
-    path === "/api/changelog"
-      ? pending.response
-      : Promise.reject(new Error("offline")),
+  vi.stubGlobal(
+    "fetch",
+    gateFetch(() => pending.response),
   );
   const user = userEvent.setup();
-  await welcome();
-  await user.click(screen.getByRole("button", { name: /Explore Solar Ridge/ }));
-  await screen.findByRole("heading", { name: "Solar Ridge" });
-  await user.click(screen.getByRole("button", { name: "Account menu" }));
-  await user.click(screen.getByRole("menuitem", { name: "Your account" }));
-  const back = await screen.findByRole("button", { name: /back/i });
+  render(<AuthGate />);
+  await user.click(await screen.findByRole("button", { name: "Start draft" }));
+  await screen.findByRole("heading", { name: "Game configuration" });
+  // Browser Back keeps the draft mounted behind Welcome.
+  act(() => window.history.back());
+  await user.click(await screen.findByRole("button", { name: "Your account" }));
+  const back = await screen.findByRole("button", { name: "Back to Studio" });
   await finishPending(pending, incoming);
-  expect(screen.getByRole("status")).toHaveTextContent(
-    "after returning to Welcome",
-  );
-  expect(screen.queryByRole("alertdialog")).toBeNull();
   await user.click(back);
-  await user.click(
-    await screen.findByRole("button", { name: "Emotiona Studio home" }),
-  );
+  expect(screen.getByText(/after returning to Welcome/)).toBeVisible();
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  act(() => window.history.forward());
+  await user.click(await screen.findByRole("button", { name: "Studio home" }));
   expect(
     await screen.findByRole("alertdialog", { name: "Update available" }),
   ).toBeVisible();
@@ -223,7 +280,7 @@ it("rechecks on click, reviews a changed activation, then navigates once with th
     .mockResolvedValueOnce(Response.json(latest));
   vi.stubGlobal("fetch", fetch);
   const user = userEvent.setup();
-  await welcome();
+  render(<ReleaseUpdate safe />);
   const refresh = await screen.findByRole("button", {
     name: "Refresh Emotiona",
   });
@@ -262,36 +319,14 @@ it("keeps the page intact on session expiry and stops all later checks", async (
     expect(expired).not.toHaveBeenCalled();
     expect(replace).not.toHaveBeenCalled();
     expect(
-      screen.getByRole("heading", { name: /Welcome to Emotiona Studio/ }),
+      screen.getByRole("heading", { name: "Emotiona Studio" }),
     ).toBeVisible();
   } finally {
     unsubscribe();
   }
 });
 
-it("keeps the guided sample active after Finish and waits for Return to studio", async () => {
-  const pending = delayedResponse();
-  vi.stubGlobal("fetch", (path: string) =>
-    path === "/api/changelog"
-      ? pending.response
-      : Promise.reject(new Error("offline")),
-  );
-  const user = userEvent.setup();
-  await welcome();
-  await user.click(
-    screen.getByRole("button", { name: /Take the guided tour/ }),
-  );
-  await finishPending(pending, incoming);
-  expect(screen.queryByRole("alertdialog")).toBeNull();
-  await user.click(screen.getByRole("button", { name: "Finish" }));
-  expect(screen.queryByRole("alertdialog")).toBeNull();
-  await user.click(screen.getByRole("button", { name: "Return to studio" }));
-  expect(
-    await screen.findByRole("alertdialog", { name: "Update available" }),
-  ).toBeVisible();
-});
-
-it("aborts confirmation if sign-out makes Welcome unsafe and does not act on the late response", async () => {
+it("aborts confirmation if Welcome becomes unsafe and does not act on the late response", async () => {
   const recheck = delayedResponse();
   const replace = vi.fn();
   vi.stubGlobal("location", { replace });
@@ -300,18 +335,17 @@ it("aborts confirmation if sign-out makes Welcome unsafe and does not act on the
     .mockResolvedValueOnce(Response.json(incoming))
     .mockReturnValueOnce(recheck.response);
   vi.stubGlobal("fetch", fetch);
-  const account = { username: "test", role: "member" } as const;
   const user = userEvent.setup();
-  const studio = render(<Studio account={account} />);
+  const view = render(<ReleaseUpdate safe />);
   await user.click(
     await screen.findByRole("button", { name: "Refresh Emotiona" }),
   );
-  studio.rerender(<Studio account={account} signingOut />);
+  view.rerender(<ReleaseUpdate safe={false} />);
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(fetch.mock.calls[1]?.[1].signal?.aborted).toBe(true);
   await finishPending(recheck, incoming);
   expect(replace).not.toHaveBeenCalled();
-  studio.rerender(<Studio account={account} />);
+  view.rerender(<ReleaseUpdate safe />);
   expect(screen.getByRole("alertdialog")).toHaveTextContent(
     "Could not verify the update. Try again.",
   );
@@ -327,7 +361,7 @@ it("times out a hung poll, deduplicates visible events and recovers after reconn
     .mockReturnValueOnce(first.response)
     .mockResolvedValueOnce(Response.json(incoming));
   vi.stubGlobal("fetch", fetch);
-  render(<Studio account={{ username: "test", role: "member" }} />);
+  render(<ReleaseUpdate safe />);
   await event("focus");
   await event("online");
   await event("pageshow");
@@ -350,7 +384,7 @@ it("waits three visible minutes and checks on visibility return", async () => {
   try {
     const fetch = vi.fn(() => Promise.resolve(Response.json(loaded)));
     vi.stubGlobal("fetch", fetch);
-    render(<Studio account={{ username: "test", role: "member" }} />);
+    render(<ReleaseUpdate safe />);
     await act(() => vi.advanceTimersByTimeAsync(179_999));
     expect(fetch).toHaveBeenCalledTimes(1);
     await act(() => vi.advanceTimersByTimeAsync(1));
@@ -374,80 +408,43 @@ it("waits three visible minutes and checks on visibility return", async () => {
   }
 });
 
-const previewRegistry: StudioRegistry<number> = {
-  capabilities: new Set(),
-  decode: Number,
-  modes: () => [],
-  sources: [
-    {
-      id: "starter",
-      name: "Starter",
-      label: "Start draft",
-      kind: "template",
-      input: () => 0,
-    },
-  ],
-  editors: { game: { requires: [], View: () => null } },
-  panels: {},
-};
-
-function PreviewWithRelease() {
-  const [changelogOpen, setChangelogOpen] = useState(false);
-  return (
-    <StudioPreviewHost
-      registry={previewRegistry}
-      viewer="test"
-      releaseVersion={<ReleaseVersion onOpenChange={setChangelogOpen} />}
-      renderReleaseUpdate={(safe) => (
-        <ReleaseUpdate safe={safe && !changelogOpen} />
-      )}
-    />
-  );
-}
-
 it("defers a 1.x update while in a draft or viewing Changelog and prompts on Welcome", async () => {
   const user = userEvent.setup();
   let feed = loaded;
   vi.stubGlobal("fetch", () => Promise.resolve(Response.json(feed)));
-  const view = render(<PreviewWithRelease />);
-  try {
-    await screen.findByRole("heading", { name: "Emotiona Studio" });
-    await user.click(screen.getByRole("button", { name: "v0.9.0 changelog" }));
-    expect(screen.getByRole("dialog", { name: "Changelog" })).toBeVisible();
+  render(<PreviewWithRelease />);
+  await screen.findByRole("heading", { name: "Emotiona Studio" });
+  await user.click(screen.getByRole("button", { name: "v0.9.0 changelog" }));
+  expect(screen.getByRole("dialog", { name: "Changelog" })).toBeVisible();
 
-    feed = incoming;
-    await event("online");
-    expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect(screen.getByText(/after returning to Welcome/)).toBeVisible();
+  feed = incoming;
+  await event("online");
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(screen.getByText(/after returning to Welcome/)).toBeVisible();
 
-    await user.keyboard("{Escape}");
-    expect(
-      await screen.findByRole("alertdialog", { name: "Update available" }),
-    ).toBeVisible();
+  await user.keyboard("{Escape}");
+  expect(
+    await screen.findByRole("alertdialog", { name: "Update available" }),
+  ).toBeVisible();
 
-    // Revert the update, open a 1.x draft, then activate an update while editing.
-    feed = loaded;
-    await event("online");
-    expect(screen.queryByRole("alertdialog")).toBeNull();
+  // Revert the update, open a 1.x draft, then activate an update while editing.
+  feed = loaded;
+  await event("online");
+  expect(screen.queryByRole("alertdialog")).toBeNull();
 
-    await user.click(screen.getByRole("button", { name: "Start draft" }));
-    await screen.findByRole("heading", { name: "Game configuration" });
-    expect(
-      screen.getByRole("button", { name: "v0.9.0 changelog" }),
-    ).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Start draft" }));
+  await screen.findByRole("heading", { name: "Game configuration" });
+  expect(
+    screen.getByRole("button", { name: "v0.9.0 changelog" }),
+  ).toBeVisible();
 
-    feed = incoming;
-    await event("online");
-    expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect(screen.getByText(/after returning to Welcome/)).toBeVisible();
+  feed = incoming;
+  await event("online");
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(screen.getByText(/after returning to Welcome/)).toBeVisible();
 
-    await user.click(screen.getByRole("button", { name: "Studio home" }));
-    expect(
-      await screen.findByRole("alertdialog", { name: "Update available" }),
-    ).toBeVisible();
-  } finally {
-    view.unmount();
-    window.history.replaceState(null, "", "/");
-    sessionStorage.clear();
-  }
+  await user.click(screen.getByRole("button", { name: "Studio home" }));
+  expect(
+    await screen.findByRole("alertdialog", { name: "Update available" }),
+  ).toBeVisible();
 });

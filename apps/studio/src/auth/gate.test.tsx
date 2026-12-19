@@ -20,7 +20,13 @@ vi.mock("../studio-preview/production", () => ({
         input: () => 0,
       },
     ],
-    editors: { game: { requires: [], View: () => null } },
+    editors: {
+      game: {
+        requires: [],
+        // Unapplied input shows whether the same draft stayed mounted.
+        View: () => <input aria-label="Scratch" />,
+      },
+    },
     panels: {},
   } satisfies StudioRegistry<number>,
 }));
@@ -141,6 +147,64 @@ describe("AuthGate", () => {
     });
     act(() => reportUnauthenticated());
     expect(replace).toHaveBeenCalledWith("/sign-in?expired=1");
+  });
+
+  it("offers Accounts to root only", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", "/");
+    stubApi(emptyWorkspace);
+    const member = render(<AuthGate />);
+    await screen.findByRole("button", { name: "Your account" });
+    expect(screen.queryByRole("button", { name: "Accounts" })).toBeNull();
+    member.unmount();
+
+    stubApi((path, init) =>
+      path === "/api/auth/me"
+        ? Response.json({ username: "ada", role: "root" })
+        : emptyWorkspace(path, init),
+    );
+    render(<AuthGate />);
+    await user.click(await screen.findByRole("button", { name: "Accounts" }));
+    expect(
+      await screen.findByRole("heading", { name: "Accounts" }),
+    ).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Back to Studio" }));
+    expect(
+      await screen.findByRole("heading", { name: /^Emotiona Studio$/u }),
+    ).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Accounts" })).toBeNull();
+  });
+
+  it("keeps a draft open behind an account page", async () => {
+    const user = userEvent.setup();
+    window.history.replaceState(null, "", "/");
+    stubApi(emptyWorkspace);
+    const gate = render(<AuthGate />);
+    try {
+      await user.click(
+        await screen.findByRole("button", { name: "From template" }),
+      );
+      await user.type(
+        await screen.findByRole("textbox", { name: "Scratch" }),
+        "half typed",
+      );
+      // Browser Back shows Welcome and keeps the draft behind it.
+      act(() => window.history.back());
+      await user.click(
+        await screen.findByRole("button", { name: "Your account" }),
+      );
+      await screen.findByRole("heading", { name: "Your account" });
+      expect(screen.queryByRole("textbox", { name: "Scratch" })).toBeNull();
+      await user.click(screen.getByRole("button", { name: "Back to Studio" }));
+      act(() => window.history.forward());
+      expect(
+        await screen.findByRole("textbox", { name: "Scratch" }),
+      ).toHaveValue("half typed");
+    } finally {
+      gate.unmount();
+      window.history.replaceState(null, "", "/");
+      sessionStorage.clear();
+    }
   });
 
   it("signs out through the server then navigates", async () => {
