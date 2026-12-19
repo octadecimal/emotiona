@@ -115,21 +115,17 @@ Rules:
 
 ### Slice 4: HTTP API integration & end-to-end backend tests for Alternate Wager Modes
 
-- **Status:** in progress
+- **Status:** merged in #418
 - **Merge:** on green
 - **Depends on:** Slice 2, Slice 3
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/403 (df85fbc) on Dec 18, 2026.
+Audited all `crates/emotiona-api` Studio, Generation, Optimization, Playtest, Sampling, Export, and PAR Sheet endpoints (`src/{seeded_round,playtest,lines_feasibility,lines_scenario,par_sheet}.rs` and `src/jobs/{generation,analysis,playtest,sampling,export,par_sheet,optimizer,input}.rs`) for `Evaluator 8` alternate wager modes (`AnteBet` and `BuyBonus`), added defense-in-depth `package.wager != self.snapshot.wager()` verification in `VerifiedProgress::check_package` (`crates/emotiona-api/src/jobs/generation.rs`), and added the comprehensive end-to-end HTTP integration suite in `crates/emotiona-api/tests/wager_modes.rs` exercising Ante Bet (`1.25×`), Buy Bonus Free Spins (`100×`), Buy Bonus Hold & Spin (`80×`, including `carryTriggerHolds: true`, `MaximumReturnPolicy`, and zero-spin `ResetEarlyExit`), and standard `1×` regression checks across all HTTP routes without touching Studio UI files.
 
-**Outcome** Every Studio, Generation, Optimization, Playtest, Sampling, Export, and PAR Sheet HTTP API endpoint in `crates/emotiona-api` accepts, validates, executes, and persists `Evaluator 8` Ante Bet and Buy Bonus workflows end-to-end with verified HTTP integration tests.
+Rules:
 
-The slice covers:
-
-- Audit and update `crates/emotiona-api/src/{seeded_round.rs,playtest.rs,lines_feasibility.rs,lines_scenario.rs,par_sheet.rs}` and `crates/emotiona-api/src/jobs/{generation.rs,analysis.rs,playtest.rs,sampling.rs,optimizer.rs}` so alternate-wager `v8` drafts flow cleanly through request/response limits, `SnapshotIdentity`, natural/pool playtest, breakdown/sampling, verified `.tar` archive download/reopen, PAR sheet rendering (`json`/`markdown`/`csv`/`html`), and `lines-optimizer-v2` jobs (including `Until target` confirmation and `wager_cost` gene).
-- Ensure `lines_scenario.rs` evaluates Ante Bet modes (`modeId: "ante-bet"`) and bought feature modes cleanly, and `seeded_round.rs` (`feature-test`) supports `forced-composed` scenarios on `AnteBet` and `BuyBonus` drafts without rejecting valid `BuyBonus` options.
-- Add comprehensive end-to-end HTTP integration tests in `crates/emotiona-api/tests/wager_modes.rs` exercising Ante Bet (`1.25×`), Buy Free Spins (`100×`), and Buy Hold & Spin (`80×`, with `carryTriggerHolds: true` and `MaximumReturnPolicy`) across `/api/studio/seeded-round`, `/api/studio/playtest/natural`, `/api/studio/feature-test`, `/api/studio/lines-feasibility`, `/api/studio/lines-scenario`, `/api/studio/par-sheet`, `/api/generation/jobs` (full generate → breakdown → sample → playtest → export `.tar` reopen → run PAR sheet), and `/api/optimization/jobs` (both fixed-cost and `wager_cost` price discovery).
-
-**Verify** `cargo test -p emotiona-api` (including `wager_modes` integration suite) and `corepack pnpm check` pass with zero Studio UI files modified.
+- Verify `package.wager == self.snapshot.wager()` in `VerifiedProgress::check_package` before publishing staged export packages alongside `math_hash`, `plan_hash`, `run_hash`, and `distribution_hash`.
+- Keep all `Evaluator 8` Studio endpoints (`/api/studio/{seeded-round,feature-test,playtest/natural,lines-feasibility,lines-scenario,par-sheet}`) and job endpoints (`/api/generation/jobs/*`) free of hardcoded `1×` (`1_000_000`) assumptions, returning exact `wager`, `RoundStarted.wagerMode`, `EventCapability::AlternateWager`, and wager-normalized RTP/PAR sheets for alternate wager modes while omitting alternate-wager fields/capabilities on `1×` games.
+- Keep legacy `lines-optimizer-v1` rejected on alternate-wager drafts and `wagerCost` rejected on `1×` drafts while supporting both fixed-cost Ante Bet optimization (with explicit `false` feature `inheritedFromBase`) and `BuyBonus` `wager_cost` price discovery with `Until target` confirmation via `lines-optimizer-v2`.
 
 ### Slice 5: Studio Authoring for Buy Bonus & Ante Bet, Game Mode Selector integration, Wager Mode Switcher, and Optimize cost-gene UI
 
