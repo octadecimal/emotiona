@@ -27,6 +27,9 @@ for helper in deploy-command activate-release; do
   [ "$rc" -eq 64 ] || fail "$helper outside the installed directory returned $rc (expected 64)"
   [ ! -s "$tmp/out" ] || fail "$helper outside the installed directory wrote to stdout"
   [ ! -e "$EMOTIONA_LOCK_FILE" ] || fail "$helper outside the installed directory opened a lock"
+  rc=0
+  PATH="$tmp/bin:$PATH" bash "$tmp/outside/$helper" "$id" order=12 </dev/null >"$tmp/out" 2>&- || rc=$?
+  [ "$rc" -eq 64 ] || fail "$helper outside the installed directory returned $rc with stderr closed (expected 64)"
 done
 
 # Translate only absolute filesystem roots in the fixture. The helper still

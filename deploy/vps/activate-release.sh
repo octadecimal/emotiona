@@ -46,7 +46,7 @@ case "$helper_dir" in
     resource_caps=(CPUWeight=20 CPUQuota=100% MemoryMax=768M MemorySwapMax=128M)
     ;;
   *)
-    echo "activate-release: unsupported installation directory: $helper_dir" >&2
+    (trap '' PIPE; printf 'activate-release: unsupported installation directory: %s\n' "$helper_dir" >&2) || true
     exit 64
     ;;
 esac

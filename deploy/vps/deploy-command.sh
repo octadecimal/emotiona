@@ -18,7 +18,7 @@ helper_dir=$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")
 case "$helper_dir" in
   /usr/local/lib/emotiona | /usr/local/lib/emotiona-dev) ;;
   *)
-    echo "deploy-command: unsupported installation directory: $helper_dir" >&2
+    (trap '' PIPE; printf 'deploy-command: unsupported installation directory: %s\n' "$helper_dir" >&2) || true
     exit 64
     ;;
 esac
