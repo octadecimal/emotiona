@@ -22,6 +22,7 @@ import {
   solarWays,
   vaultHoldSpin,
 } from "./showcase-starters";
+import { SymbolThemeScope } from "./symbol-glyph";
 import { LinesPreview, SymbolsLibrary } from "./symbols-library";
 
 const symbolsEditor = {
@@ -179,6 +180,7 @@ export const studioPreviewRegistry: StudioRegistry<LinesDraft> = {
     preview: symbolsEditor.requires,
   },
   playtest: PlaytestView,
+  DraftScope: SymbolThemeScope,
   footerSummary(draft) {
     const active = resolveActiveTargets(draft.revision.get().value);
     const ledger = buildAllocationLedger(active.mix, active.wager);

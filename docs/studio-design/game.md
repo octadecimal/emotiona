@@ -37,6 +37,8 @@ Show each reel's stop numbers, wrap marker and visible window. Scroll one strip 
 
 **Behavior catalog.** A symbol can combine regular, wild, scatter, multiplier, trigger, expanding, sticky, collector or blank behavior. Specify wild exclusions, own pay and whether use is required for a multiplier. Highest-only, additive bonuses and multiplicative stacking differ. For two 2× bonuses on a 10× award they give 20×, 30× and 40×. Define scope, order and reset points for each effect.
 
+**Theme.** A game can carry a visual theme: a preset or custom palette, symbol frame, badge style, default artwork fit and an optional logo. Symbols can use uploaded PNG, WebP or SVG artwork. Uploads belong to a saved game. Theme and artwork are presentation only and never change game math. Removing artwork is undoable, while deleting an unused file is permanent.
+
 ## Features and game state
 
 Modes and directed transitions describe the complete paid round. Templates compose the same reusable behaviors as manual authoring. Use event, condition and ordered actions, typed variables scoped to spin, feature or round, deterministic random choices and a restricted expression representation. Avoid state carried between paid rounds. Behavior families include grid operations, symbol changes, spin counters, awards, state, branching and random selection. Weighted coin values, mystery transformations and random positions should use common distribution controls and be replayable.

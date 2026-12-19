@@ -20,7 +20,9 @@ import { ModeInheritanceBar } from "./mode-inheritance-bar";
 import { effectiveModeId, resolveModeDraft } from "./mode-overrides";
 import type { EditorProps } from "./registry";
 import { emitTourEvent } from "../tour-v1/signals";
-import { SymbolGlyph } from "./symbol-glyph";
+import { GameLogo, SymbolGlyph } from "./symbol-glyph";
+import { themeKitCssVars } from "./theme-kit";
+import { ThemeKitPanel } from "./theme-kit-panel";
 import "./symbols.css";
 
 const gameTabSlugs: Record<GameView, string> = {
@@ -31,6 +33,7 @@ const gameTabSlugs: Record<GameView, string> = {
   Paylines: "paylines",
   "Win Rules": "win-rules",
   Features: "features",
+  Theme: "theme",
 };
 
 export function useSelectedSymbol(draft: EditorProps<LinesDraft>["draft"]) {
@@ -211,8 +214,21 @@ function GameOverview({
     "--grid-rows": dimensions.rows,
   } as CSSProperties;
 
+  const { themeKit } = draftValue;
+
   return (
-    <div className="studio-preview-card" data-tour="overview-card">
+    <div
+      className="studio-preview-card studio-overview-card"
+      data-tour="overview-card"
+      data-theme-preset={themeKit?.presetId}
+      data-symbol-frame={themeKit?.symbolFrame}
+      style={themeKitCssVars(themeKit)}
+    >
+      {themeKit?.logoAssetId && (
+        <div className="studio-overview-masthead">
+          <GameLogo assetId={themeKit.logoAssetId} />
+        </div>
+      )}
       <ModeInheritanceBar
         draft={draft}
         resolved={resolved}
@@ -348,7 +364,8 @@ export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
       symbolId &&
       next !== "Paylines" &&
       next !== "Win Rules" &&
-      next !== "Features"
+      next !== "Features" &&
+      next !== "Theme"
     ) {
       const symbol = { kind: "symbol", id: symbolId };
       if (next === "Reels") {
@@ -395,6 +412,8 @@ export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
         <Paylines draft={draft} testRules={() => open("Win Rules")} />
       ) : view === "Features" ? (
         <FeatureEditor draft={draft} />
+      ) : view === "Theme" ? (
+        <ThemeKitPanel draft={draft} />
       ) : view === "Win Rules" ? (
         <LinesScenario
           draft={draft}

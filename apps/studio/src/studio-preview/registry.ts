@@ -1,4 +1,4 @@
-import type { ComponentType } from "react";
+import type { ComponentType, ReactNode } from "react";
 import type { StudioDraft, StudioSelection } from "./draft";
 
 export const stages = {
@@ -103,6 +103,11 @@ export interface StudioRegistry<Draft> {
     Partial<Record<Panel, readonly string[]>>
   >;
   readonly playtest?: ComponentType<PlaytestWorkspaceProps<Draft>>;
+  /** Wraps the whole workspace, including phone sheets, with draft-wide context. */
+  readonly DraftScope?: ComponentType<{
+    readonly draft: StudioDraft<Draft>;
+    readonly children: ReactNode;
+  }>;
   readonly issueCount?: (draft: StudioDraft<Draft>) => number;
   readonly footerSummary?: (
     draft: StudioDraft<Draft>,

@@ -180,6 +180,24 @@
   height: 100%;
 }
 
+/* Uploaded artwork */
+
+.studio-symbol-glyph-custom {
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  border-radius: var(--tk-symbol-frame, 6px);
+  background: transparent;
+}
+
+.studio-symbol-art-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
 .studio-symbol-row .studio-symbol-glyph {
   width: 28px;
   height: 28px;
@@ -513,6 +531,50 @@
 .studio-preview .studio-overview-tile[aria-pressed="true"] {
   border-color: var(--preview-accent);
   background: #1b393d;
+}
+
+/* A chosen theme recolors the overview. Studio Slate keeps the colors above. */
+
+.studio-overview-masthead {
+  display: flex;
+  justify-content: center;
+}
+
+.studio-overview-card[data-theme-preset]:not(
+    [data-theme-preset="studio-slate"]
+  ) {
+  border-color: var(--tk-cabinet-border);
+  background: var(--tk-cabinet-bg);
+
+  .studio-overview-grid {
+    background: var(--tk-reel-bg);
+  }
+
+  .studio-overview-tile {
+    border-color: var(--tk-cell-border);
+    border-radius: min(var(--tk-symbol-frame, 7px), 24px);
+    background: var(--tk-cell-bg);
+  }
+
+  .studio-overview-tile:hover:not(:disabled) {
+    border-color: var(--tk-accent);
+    background: var(--tk-cell-bg);
+  }
+
+  .studio-overview-tile[aria-pressed="true"] {
+    border-color: var(--tk-accent);
+    background: color-mix(in srgb, var(--tk-accent), var(--tk-cell-bg) 80%);
+  }
+
+  .studio-overview-tile-inactive {
+    border-color: var(--tk-cell-border);
+    background: transparent;
+  }
+}
+
+.studio-overview-card[data-symbol-frame="borderless"]
+  .studio-overview-tile:not([aria-pressed="true"], :hover) {
+  border-color: transparent;
 }
 
 .studio-overview-tile .studio-symbol-glyph {

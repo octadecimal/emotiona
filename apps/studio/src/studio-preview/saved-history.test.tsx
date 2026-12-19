@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ParameterSweep } from "../analysis/parameter-sweep";
 import { sweepParameters } from "../analysis/sweep";
@@ -28,7 +29,7 @@ import {
 } from "./lines-draft";
 import { orchardLines } from "./lines-starter";
 import { studioPreviewRegistry } from "./production";
-import { encodeEditor } from "./revision-client";
+import { decodeEditorJson, encodeEditor } from "./revision-client";
 import {
   adoptRevisionParts,
   clearSavedDraftStorage,
@@ -36,6 +37,7 @@ import {
   dedupeOwnedGames,
 } from "./saved-history";
 import { DraftHistorySlot } from "./shell";
+import { extractDraftAssetIds, themePresets } from "./theme-kit";
 
 function deferred<T>() {
   let settle: (value: T) => void = () => {};
@@ -120,6 +122,12 @@ function toOwnerDetail(record: GameRecord) {
   };
 }
 
+type AssetHandler = (
+  method: string,
+  gameId: string,
+  assetId: string | undefined,
+) => Response;
+
 type ApiOp = { type: string; [key: string]: unknown };
 
 function requestUrl(input: RequestInfo | URL): string {
@@ -138,6 +146,7 @@ function createMockGamesServer(initial: GameRecord[]) {
   let listPageSize = 20;
   let duplicateId = GAME_NEW;
   let createdId = GAME_NEW;
+  let assetHandler: AssetHandler | undefined;
 
   const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     const path = requestUrl(input);
@@ -145,6 +154,15 @@ function createMockGamesServer(initial: GameRecord[]) {
       return Promise.resolve(
         Response.json({ username: OWNER, role: "member" }),
       );
+    }
+    const asset = /^\/api\/games\/([^/]+)\/assets(?:\/([^/]+))?$/u.exec(path);
+    if (asset) {
+      const response = assetHandler?.(
+        init?.method ?? "GET",
+        asset[1] ?? "",
+        asset[2],
+      );
+      if (response) return Promise.resolve(response);
     }
     if (path !== "/api/games") {
       return Promise.resolve(new Response(null, { status: 404 }));
@@ -486,6 +504,9 @@ function createMockGamesServer(initial: GameRecord[]) {
     ) => {
       intercept = fn;
     },
+    setAssets: (handler: AssetHandler) => {
+      assetHandler = handler;
+    },
     setPageSize: (size: number) => {
       listPageSize = size;
     },
@@ -820,25 +841,31 @@ describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
     const attach = vi.fn();
     const open = vi.fn();
     const close = vi.fn();
-    const saved = {
-      id: GAME_1,
-      title: "My Slot",
-      version: 1,
-      value: draft.revision.get().value,
-    };
-    const view = render(
-      <div className="studio-preview">
-        <persistence.History
-          draft={draft}
-          saved={saved}
-          name={saved.title}
-          attach={attach}
-          open={open}
-          close={close}
-        />
-        <DraftHistorySlot />
-      </div>,
-    );
+    function Host() {
+      const [saved, setSaved] = useState({
+        id: GAME_1,
+        title: "My Slot",
+        version: 1,
+        value: draft.revision.get().value,
+      });
+      return (
+        <div className="studio-preview">
+          <persistence.History
+            draft={draft}
+            saved={saved}
+            name={saved.title}
+            attach={(next) => {
+              attach(next);
+              setSaved(next);
+            }}
+            open={open}
+            close={close}
+          />
+          <DraftHistorySlot />
+        </div>
+      );
+    }
+    const view = render(<Host />);
     return { draft, attach, open, close, view };
   }
 
@@ -986,6 +1013,143 @@ describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
       ),
     );
     expect(server.games.get(GAME_NEW)?.editor).toContain("Recovered Gem");
+  });
+
+  describe("artwork when saving edits as a new game", () => {
+    const ART = "a".repeat(64);
+    const LOGO = "b".repeat(64);
+    const dressed = decodeLinesDraft({
+      ...orchardLines,
+      symbols: orchardLines.symbols.map((symbol, index) =>
+        index === 0
+          ? {
+              ...symbol,
+              artwork: {
+                assetId: ART,
+                mimeType: "image/png",
+                width: 64,
+                height: 64,
+              },
+            }
+          : symbol,
+      ),
+      themeKit: { ...themePresets["obsidian-gold"], logoAssetId: LOGO },
+    });
+
+    function copyingAssets(available: readonly string[]) {
+      let last = "";
+      const uploads: string[] = [];
+      const handler: AssetHandler = (method, gameId, assetId) => {
+        if (method === "POST") {
+          uploads.push(gameId);
+          return Response.json({
+            assetId: last,
+            mimeType: "image/png",
+            width: 64,
+            height: 64,
+            bytes: 3,
+            url: `/api/games/${gameId}/assets/${last}`,
+          });
+        }
+        last = assetId ?? "";
+        if (gameId !== GAME_1 || !available.includes(last))
+          return Response.json(
+            {
+              error: {
+                code: "asset_not_found",
+                message: "Artwork asset not found.",
+                path: null,
+              },
+            },
+            { status: 404 },
+          );
+        return new Response(new Uint8Array([1, 2, 3]), {
+          headers: { "Content-Type": "image/png" },
+        });
+      };
+      return { handler, uploads };
+    }
+
+    const savedEditor = (server: ReturnType<typeof createMockGamesServer>) =>
+      decodeLinesDraft(
+        decodeEditorJson(server.games.get(GAME_NEW)?.editor ?? ""),
+      );
+
+    async function openArchivedRecovery(
+      user: ReturnType<typeof userEvent.setup>,
+    ) {
+      const server = createMockGamesServer([
+        makeGame(GAME_1, "My Slot", { archivedAt: 1_700_000_500 }),
+      ]);
+      const history = renderHistory(dressed);
+      history.draft.edit("Unsaved work", (value) => ({
+        ...value,
+        symbols: value.symbols.map((symbol, index) =>
+          index === 1 ? { ...symbol, name: "Edited" } : symbol,
+        ),
+      }));
+      await user.click(screen.getByRole("button", { name: "Save draft" }));
+      const save = await screen.findByRole("button", {
+        name: "Save edits as new game",
+      });
+      return { server, save, ...history };
+    }
+
+    it("copies artwork out of an archived game", async () => {
+      const user = userEvent.setup();
+      const { server, save, draft, attach } = await openArchivedRecovery(user);
+      const { handler, uploads } = copyingAssets([ART, LOGO]);
+      server.setAssets(handler);
+      const edited = draft.revision.get();
+      await user.click(save);
+      await waitFor(() => expect(attach).toHaveBeenCalled());
+      expect(uploads).toEqual([GAME_NEW, GAME_NEW]);
+      expect([...extractDraftAssetIds(savedEditor(server))]).toEqual([
+        ART,
+        LOGO,
+      ]);
+      expect(savedEditor(server).symbols[1]?.name).toBe("Edited");
+      expect(draft.revision.get()).toBe(edited);
+      expect(draft.dirty.get()).toBe(false);
+    });
+
+    it("retries a temporary copy failure without dropping artwork", async () => {
+      const user = userEvent.setup();
+      const { server, save, attach } = await openArchivedRecovery(user);
+      server.setAssets(() => new Response(null, { status: 503 }));
+      await user.click(save);
+      expect(
+        await screen.findByText(/artwork service could not finish/iu),
+      ).toBeVisible();
+      expect(attach).not.toHaveBeenCalled();
+
+      server.setAssets(copyingAssets([ART, LOGO]).handler);
+      await user.click(save);
+      await waitFor(() => expect(attach).toHaveBeenCalled());
+      expect(
+        server.operations.filter(({ type }) => type === "create"),
+      ).toHaveLength(1);
+      expect(extractDraftAssetIds(savedEditor(server)).size).toBe(2);
+    });
+
+    it("strips artwork that a deleted game took with it", async () => {
+      const user = userEvent.setup();
+      const server = createMockGamesServer([]);
+      server.setAssets(copyingAssets([]).handler);
+      const { draft, attach } = renderHistory(dressed);
+      await user.click(
+        await screen.findByRole("button", { name: "Save as new game" }),
+      );
+      await waitFor(() => expect(attach).toHaveBeenCalled());
+      const saved = savedEditor(server);
+      expect(extractDraftAssetIds(saved).size).toBe(0);
+      expect(saved.themeKit).toEqual(themePresets["obsidian-gold"]);
+      expect(draft.revision.get().value).toEqual(saved);
+      expect(draft.dirty.get()).toBe(false);
+      expect(
+        screen.getByText(/without artwork that could not be copied/iu),
+      ).toBeVisible();
+    });
   });
 
   it("discards and returns to Welcome from cross-tab 404 game_not_found", async () => {
@@ -1389,6 +1553,35 @@ describe("component-level useStudioSavedGameId() propagation across Generate, Sw
     await session.start(OWNER, { gameId: GAME_1 });
     expect(submittedBodies[2]?.gameId).toBe(GAME_1);
     expect(submittedBodies[2]?.driver).toBe("lines-optimizer-v1");
+  });
+
+  it("adopts artwork and the theme only with presentation", () => {
+    const plain = decodeLinesDraft(orchardLines);
+    const dressed = decodeLinesDraft({
+      ...orchardLines,
+      symbols: orchardLines.symbols.map((symbol) => ({
+        ...symbol,
+        artwork: {
+          assetId: "a".repeat(64),
+          mimeType: "image/webp",
+          width: 32,
+          height: 32,
+          fit: "cover",
+        },
+      })),
+      themeKit: themePresets["crimson-royal"],
+    });
+    const adopted = adoptRevisionParts(plain, dressed, ["presentation"]);
+    expect(adopted).toEqual(dressed);
+    expect(linesAuthoringJson(adopted)).toBe(linesAuthoringJson(plain));
+    expect(adoptRevisionParts(plain, dressed, ["lines", "targets"])).toEqual(
+      plain,
+    );
+    // Adopting an undecorated revision removes both.
+    expect(adoptRevisionParts(dressed, plain, ["presentation"])).toEqual(plain);
+    expect(adoptRevisionParts(dressed, plain, ["lines"]).themeKit).toEqual(
+      themePresets["crimson-royal"],
+    );
   });
 
   it("enforces cross-dimension and layout compatibility in adoptRevisionParts", () => {

@@ -89,6 +89,8 @@ import {
 import type { CellWeights, ReelSource } from "./reel-source";
 import { decodeReelWeights, stripSatisfiesReelWeight } from "./reel-weighting";
 import type { ReelWeight, ReelWeighting } from "./reel-weighting";
+import { decodeSymbolArtwork, decodeThemeKit } from "./theme-kit";
+import type { SymbolArtworkRef, VisualThemeKit } from "./theme-kit";
 import { activeWagerMode, cleanupOrphanedWagerModes } from "./wager-modes";
 import type {
   DraftAnteBetMode,
@@ -139,6 +141,8 @@ export interface LinesSymbol {
   readonly enabled: boolean;
   readonly weight: SymbolSetting;
   readonly clustering: SymbolSetting;
+  /** Presentation only: never part of the authored math. */
+  readonly artwork?: SymbolArtworkRef;
 }
 
 export interface LinesAward {
@@ -232,6 +236,8 @@ export interface LinesDraft extends TargetDraft {
   readonly wagerModes?: readonly DraftWagerMode[];
   readonly activeWagerModeId?: string;
   readonly wagerTargets?: Readonly<Record<string, LinesAllocationInput>>;
+  /** Presentation only: never part of the authored math. */
+  readonly themeKit?: VisualThemeKit;
 }
 
 export function withoutFreeSpins(draft: LinesDraft): LinesDraft {
@@ -384,6 +390,9 @@ export function decodeSymbol(input: unknown): LinesSymbol {
     enabled: wire.enabled,
     weight: symbolSetting(wire.weight, weightRange),
     clustering: symbolSetting(wire.clustering, clusteringRange),
+    ...(wire.artwork !== undefined && {
+      artwork: decodeSymbolArtwork(wire.artwork),
+    }),
   };
 }
 
@@ -1781,6 +1790,9 @@ export function decodeLinesDraft(input: unknown): LinesDraft {
     ...(wire.paytable !== undefined && {
       paytable: decodePaytable(wire.paytable, baseDraft, dimensions.reels),
     }),
+    ...(wire.themeKit !== undefined && {
+      themeKit: decodeThemeKit(wire.themeKit),
+    }),
   };
 }
 
@@ -2630,6 +2642,7 @@ export function resizeDraftDimensions(
     ...(draft.wagerTargets !== undefined && {
       wagerTargets: draft.wagerTargets,
     }),
+    ...(draft.themeKit !== undefined && { themeKit: draft.themeKit }),
     targets: draft.targets,
   };
 

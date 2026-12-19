@@ -18,6 +18,10 @@ import { findOnReel, reelViewing } from "./reel-viewing";
 import type { EditorProps } from "./registry";
 import { SymbolGlyph } from "./symbol-glyph";
 import { useSelectedSymbol } from "./symbols-library";
+import { AssetUpload } from "./asset-upload";
+import type { GameAsset } from "./asset-client";
+import { assetFormatLabels, artworkFits, withoutArtwork } from "./theme-kit";
+import type { SymbolArtworkRef } from "./theme-kit";
 
 type Draft = EditorProps<LinesDraft>["draft"];
 
@@ -574,6 +578,104 @@ function SymbolSlider({
   );
 }
 
+function SymbolArtworkCard({
+  draft,
+  symbol,
+  defaultFit,
+}: {
+  draft: Draft;
+  symbol: LinesSymbol;
+  defaultFit: NonNullable<SymbolArtworkRef["fit"]>;
+}) {
+  const pending = useStudioValue(draft.pending);
+  const headingId = useId();
+  const { artwork } = symbol;
+  const fit = artwork?.fit ?? defaultFit;
+
+  function edit(label: string, change: (symbol: LinesSymbol) => LinesSymbol) {
+    draft.edit(label, (current) => ({
+      ...current,
+      symbols: current.symbols.map((item) =>
+        item.id === symbol.id ? change(item) : item,
+      ),
+    }));
+  }
+
+  function attach({ assetId, mimeType, width, height }: GameAsset) {
+    edit(`Upload ${symbol.name} artwork`, (item) => ({
+      ...item,
+      artwork: {
+        assetId,
+        mimeType,
+        width,
+        height,
+        ...(item.artwork?.fit && { fit: item.artwork.fit }),
+      },
+    }));
+  }
+
+  return (
+    <section
+      className="studio-symbol-artwork studio-preview-line"
+      aria-labelledby={headingId}
+    >
+      <h4 id={headingId}>Custom Artwork</h4>
+      {artwork && (
+        <>
+          <div className="studio-symbol-artwork-current">
+            <SymbolGlyph symbol={symbol} />
+            <small>
+              {assetFormatLabels[artwork.mimeType]} · {artwork.width} ×{" "}
+              {artwork.height} px
+            </small>
+          </div>
+          <div
+            className="studio-theme-choices"
+            role="group"
+            aria-label="Artwork fit"
+          >
+            {artworkFits.map((option) => (
+              <button
+                key={option}
+                type="button"
+                className="studio-preview-outline"
+                aria-pressed={fit === option}
+                disabled={pending}
+                onClick={() => {
+                  if (artwork.fit === option) return;
+                  edit(`Set ${symbol.name} artwork fit`, (item) =>
+                    item.artwork
+                      ? { ...item, artwork: { ...item.artwork, fit: option } }
+                      : item,
+                  );
+                }}
+              >
+                {option === "contain" ? "Contain" : "Cover"}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      <AssetUpload
+        draft={draft}
+        label={artwork ? "Replace artwork" : "Upload artwork"}
+        unsavedMessage="Save this game to upload custom symbol artwork."
+        onUploaded={attach}
+      />
+      {artwork && (
+        <button
+          type="button"
+          className="studio-preview-outline"
+          disabled={pending}
+          onClick={() => edit(`Remove ${symbol.name} artwork`, withoutArtwork)}
+        >
+          Remove artwork
+        </button>
+      )}
+    </section>
+  );
+}
+
 function SymbolDetailsBody({
   draft,
   revisionId,
@@ -701,6 +803,11 @@ function SymbolDetailsBody({
       <p className="studio-symbol-note">
         Adjusting a slider locks that setting for future fits.
       </p>
+      <SymbolArtworkCard
+        draft={draft}
+        symbol={symbol}
+        defaultFit={value.themeKit?.defaultArtworkFit ?? "contain"}
+      />
       <details
         className="studio-symbol-settings"
         open={settingsOpen}

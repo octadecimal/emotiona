@@ -12,6 +12,7 @@ import type { GameCounts, GameCursor, OwnedEntry } from "../games/client";
 import { createLibraryClient } from "../library/client";
 import type { LibraryClient } from "../library/client";
 import { PersonalLibrary } from "../library/library";
+import { copyReferencedAssetsOrStrip } from "./asset-client";
 import { activeCells, isActive } from "../round-contract/topology";
 import { validGameId } from "../targets/service";
 import { useStudioValue } from "./draft";
@@ -41,6 +42,7 @@ import type { Revision } from "./revision-client";
 import { RunHistory } from "./run-history";
 import type { RunHistoryProps } from "./run-history";
 import { DraftHistorySlot, useReportDraftConflict } from "./shell";
+import { extractDraftAssetIds, stripMissingAssetRefs } from "./theme-kit";
 import { cleanupOrphanedWagerModes } from "./wager-modes";
 import "./saved-history.css";
 
@@ -1190,12 +1192,16 @@ type Group = (typeof groups)[number]["key"];
 
 function parts(draft: LinesDraft) {
   return {
-    presentation: draft.symbols.map(({ id, name, icon, color }) => ({
-      id,
-      name,
-      icon,
-      color,
-    })),
+    presentation: {
+      symbols: draft.symbols.map(({ id, name, icon, color, artwork }) => ({
+        id,
+        name,
+        icon,
+        color,
+        artwork,
+      })),
+      themeKit: draft.themeKit,
+    },
     lines: draft.lines,
     payouts: {
       awards: draft.awards,
@@ -1375,8 +1381,9 @@ function adopt(
     ...(choices.includes("presentation") && {
       symbols: current.symbols.map((symbol) => ({
         ...symbol,
-        ...adopted.presentation.find(({ id }) => id === symbol.id),
+        ...adopted.presentation.symbols.find(({ id }) => id === symbol.id),
       })),
+      themeKit: adopted.presentation.themeKit,
     }),
     ...(choices.includes("lines") && { lines: adopted.lines }),
     ...(choices.includes("targets") && {
@@ -1452,6 +1459,8 @@ function SavedHistory({
     title: string;
     gameId: string | undefined;
     value: LinesDraft;
+    artworkCopied: boolean;
+    artworkRemoved: boolean;
   } | null>(null);
   const lifecycleRetry = useRef<{ signature: string; key: string } | null>(
     null,
@@ -1586,12 +1595,39 @@ function SavedHistory({
       title: copyTitle,
       gameId: undefined,
       value,
+      artworkCopied: false,
+      artworkRemoved: false,
     };
     saveAsNewRetry.current = attempt;
     const newId =
       attempt.gameId ?? (await client.create(attempt.title, attempt.id));
     attempt = { ...attempt, gameId: newId };
     saveAsNewRetry.current = attempt;
+    if (!attempt.artworkCopied) {
+      const recovered = await copyReferencedAssetsOrStrip(
+        saved?.id,
+        newId,
+        attempt.value,
+      );
+      const artworkRemoved = recovered !== attempt.value;
+      let copied = recovered;
+      if (artworkRemoved) {
+        const kept = extractDraftAssetIds(recovered);
+        const unchanged = draft.revision.get().value === attempt.value;
+        draft.edit("Remove unavailable artwork", (value) =>
+          stripMissingAssetRefs(value, kept),
+        );
+        if (unchanged) copied = draft.revision.get().value;
+      }
+      // The save below keeps one operation ID, so a retry must send this value.
+      attempt = {
+        ...attempt,
+        value: copied,
+        artworkCopied: true,
+        artworkRemoved,
+      };
+      saveAsNewRetry.current = attempt;
+    }
     const version = await client.save(newId, 0, attempt.value, attempt.id);
     draft.markSaved(attempt.value);
     attach({
@@ -1607,7 +1643,11 @@ function SavedHistory({
     setRevisions([]);
     setSelected("");
     setComparison(undefined);
-    setStatus("Saved as new game");
+    setStatus(
+      attempt.artworkRemoved
+        ? "Saved as new game without artwork that could not be copied"
+        : "Saved as new game",
+    );
     setManual(false);
   }
 
@@ -2250,6 +2290,9 @@ function SavedHistory({
                   </label>
                 );
               })}
+              {choices.includes("presentation") && (
+                <p>Includes custom artwork and the visual theme.</p>
+              )}
               {choices.includes("targets") && (
                 <p>
                   The adopted threshold uses this draft’s maximum return policy.
