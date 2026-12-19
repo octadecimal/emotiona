@@ -174,10 +174,14 @@ test("syncs master sound, volume, and stage bells with Playtest, Generate, and O
   await expect(master).toHaveAttribute("aria-checked", "true");
   await master.click();
   await expect(master).toHaveAttribute("aria-checked", "false");
-  await expect(preferencesTrigger(page)).toHaveAttribute("data-muted", "true");
+  // The phone sheet makes the header inert, so read the trigger by selector.
+  const triggerButton = page
+    .locator('button[aria-label="Preferences"]')
+    .first();
+  await expect(triggerButton).toHaveAttribute("data-muted", "true");
   await expect(dialog.getByRole("button", { name: "Test" })).toBeDisabled();
   await master.click();
-  await expect(preferencesTrigger(page)).not.toHaveAttribute("data-muted");
+  await expect(triggerButton).not.toHaveAttribute("data-muted");
   await dialog.getByRole("slider", { name: "Master volume" }).fill("40");
   await expect(dialog.getByText("40%", { exact: true })).toBeVisible();
   await dialog.getByRole("button", { name: "Test" }).click();
@@ -459,7 +463,18 @@ test("formats Playtest and stage readouts in currency and high precision live wh
   expect((await bandLabels())[0]).toBe("€0.0000");
   await expect(cabinet).not.toContainText(/\d×\s*$/u);
 
+  // Reset restores byte-identical default readouts and clears storage.
+  dialog = await openPreferences(page);
+  await dialog.getByRole("button", { name: "Reset to defaults" }).click();
+  await closePreferences(page);
+  expect(await readStoredPreferences(page)).toBeNull();
+  await expect(playtest.getByText(/Spin #1 settled · Cost 1×/u)).toBeVisible();
+  expect((await bandLabels())[0]).toBe("0×");
+
   // Targets KPI labels follow High precision while editable inputs stay exact.
+  dialog = await openPreferences(page);
+  await radio(dialog, "Metric precision", "High (4 dec.)").click();
+  await closePreferences(page);
   await page.getByRole("button", { name: /^← Back to/u }).click();
   await page
     .getByRole("navigation", { name: "Studio stages" })
@@ -477,18 +492,8 @@ test("formats Playtest and stage readouts in currency and high precision live wh
       inputs.map((input) => (input as HTMLInputElement).value),
     );
   for (const value of inputValues) {
-    expect(value).not.toMatch(/[€$£¥]/u);
+    expect(value).not.toMatch(/[€$£¥]|\.\d{4}$/u);
   }
-
-  // Reset restores byte-identical default readouts and clears storage.
-  await page.getByRole("button", { name: "Playtest", exact: true }).click();
-  await expect(playtest).toBeVisible();
-  dialog = await openPreferences(page);
-  await dialog.getByRole("button", { name: "Reset to defaults" }).click();
-  await closePreferences(page);
-  expect(await readStoredPreferences(page)).toBeNull();
-  await expect(playtest.getByText(/Spin #1 settled · Cost 1×/u)).toBeVisible();
-  expect((await bandLabels())[0]).toBe("0×");
 });
 
 test("isolates Live Tour preference changes from localStorage and restores persisted preferences", async ({
