@@ -2,7 +2,7 @@
 # Install or refresh the Emotiona deploy setup on the VPS.
 #
 # Run as root from a copy of deploy/vps/:
-#   sudo ./install.sh <deploy-public-key-file>
+#   sudo ./install.sh [--instance dev] <deploy-public-key-file>
 #
 # The key file holds exactly one line: ssh-ed25519 <base64> [comment].
 # Safe to run again: every item prints "unchanged" or "updated".
@@ -21,14 +21,12 @@ CHANGED=0
 
 mode_of() { printf '%d' "$((8#$1))"; }
 
-# The files whose hashes the manifest holds, in this order. deploy.sh in CI
-# computes the same manifest from the checkout.
-MANIFEST_FILES=(activate-release.sh deploy-command.sh emotiona.service install.sh)
-
-# write_manifest <source dir> <output file>: the sha256sum lines of MANIFEST_FILES.
+# write_manifest <source dir> <output file> [unit file]
+# deploy.sh in CI computes the same production manifest from the checkout.
 write_manifest() {
   local sums
-  sums=$(cd "$1" && sha256sum "${MANIFEST_FILES[@]}") || die "cannot hash the files in $1"
+  sums=$(cd "$1" && sha256sum activate-release.sh deploy-command.sh "${3:-emotiona.service}" install.sh) ||
+    die "cannot hash the files in $1"
   printf '%s\n' "$sums" >"$2" || die "cannot write $2"
 }
 
@@ -94,7 +92,7 @@ ensure_shared_swap() {
   local work=$1 swapfile='/swapfile' fstab=/etc/fstab
   local config=/etc/sysctl.d/90-shared-server-swap.conf active size entry tmp current
 
-  active=$(swapon --show --noheadings --raw --output NAME,TYPE) || die "cannot inspect active swap"
+  active=$(swapon --show=NAME,TYPE --noheadings --raw) || die "cannot inspect active swap"
   if [ -n "$active" ] && [ "$active" != "$swapfile file" ]; then
     die "unsupported active swap; expected only $swapfile, found: $active"
   fi
@@ -154,15 +152,30 @@ ensure_shared_swap() {
 
 main() {
   local here key_file key_line key_re f sshd_conf sshd_backup
+  local instance=emotiona port=8080
+  local deploy_user service data_home deploy_home root lib config
   local -a key_lines
 
   [ "$(id -u)" -eq 0 ] || die "run as root"
-  [ "$#" -eq 1 ] || die "usage: install.sh <deploy-public-key-file>"
+  if [ "$#" -eq 3 ] && [ "$1" = --instance ] && [ "$2" = dev ]; then
+    instance=emotiona-dev
+    port=8090
+    shift 2
+  fi
+  [ "$#" -eq 1 ] || die "usage: install.sh [--instance dev] <deploy-public-key-file>"
+
+  deploy_user=$instance-deploy
+  service=$instance.service
+  data_home=/var/lib/$instance
+  deploy_home=/var/lib/$deploy_user
+  root=/opt/$instance
+  lib=/usr/local/lib/$instance
+  config=/etc/$instance
 
   here=$(dirname "$(readlink -f "$0")")
   key_file=$1
 
-  for f in activate-release.sh deploy-command.sh emotiona.service; do
+  for f in activate-release.sh deploy-command.sh "$service"; do
     [ -f "$here/$f" ] || die "missing $here/$f"
   done
 
@@ -184,52 +197,52 @@ main() {
 
   # ---- users and directories ------------------------------------------------
 
-  if getent passwd emotiona >/dev/null; then
-    echo "user emotiona: unchanged"
+  if getent passwd "$instance" >/dev/null; then
+    echo "user $instance: unchanged"
   else
-    useradd --system --create-home --home-dir /var/lib/emotiona --shell /usr/sbin/nologin emotiona ||
-      die "cannot create the emotiona user"
-    echo "user emotiona: updated"
+    useradd --system --create-home --home-dir "$data_home" --shell /usr/sbin/nologin "$instance" ||
+      die "cannot create the $instance user"
+    echo "user $instance: updated"
   fi
 
-  if getent passwd emotiona-deploy >/dev/null; then
-    echo "user emotiona-deploy: unchanged"
+  if getent passwd "$deploy_user" >/dev/null; then
+    echo "user $deploy_user: unchanged"
   else
     # No password, but a real shell: sshd runs the forced command through it.
-    useradd --system --home-dir /var/lib/emotiona-deploy --shell /bin/sh emotiona-deploy ||
-      die "cannot create the emotiona-deploy user"
-    echo "user emotiona-deploy: updated"
+    useradd --system --home-dir "$deploy_home" --shell /bin/sh "$deploy_user" ||
+      die "cannot create the $deploy_user user"
+    echo "user $deploy_user: updated"
   fi
 
-  ensure_dir /var/lib/emotiona 0750 emotiona:emotiona
-  ensure_dir /var/lib/emotiona/data 0750 emotiona:emotiona
-  ensure_dir /opt/emotiona 0755 root:root
-  ensure_dir /opt/emotiona/releases 0750 root:emotiona
+  ensure_dir "$data_home" 0750 "$instance:$instance"
+  ensure_dir "$data_home/data" 0750 "$instance:$instance"
+  ensure_dir "$root" 0755 root:root
+  ensure_dir "$root/releases" 0750 "root:$instance"
 
   # ---- deploy user's forced-command key -------------------------------------
   # Everything here is root-owned so the deploy user cannot change its own
   # forced command.
 
-  ensure_dir /var/lib/emotiona-deploy 0755 root:root
-  ensure_dir /var/lib/emotiona-deploy/.ssh 0755 root:root
-  printf 'restrict,command="/usr/local/lib/emotiona/deploy-command" %s\n' "$key_line" >"$tmp_dir/authorized_keys" ||
+  ensure_dir "$deploy_home" 0755 root:root
+  ensure_dir "$deploy_home/.ssh" 0755 root:root
+  printf 'restrict,command="%s/deploy-command" %s\n' "$lib" "$key_line" >"$tmp_dir/authorized_keys" ||
     die "cannot write the authorized_keys file"
-  install_file "$tmp_dir/authorized_keys" /var/lib/emotiona-deploy/.ssh/authorized_keys 0644 root:root
+  install_file "$tmp_dir/authorized_keys" "$deploy_home/.ssh/authorized_keys" 0644 root:root
 
   # ---- scripts ----------------------------------------------------------------
 
-  ensure_dir /usr/local/lib/emotiona 0755 root:root
-  install_file "$here/activate-release.sh" /usr/local/lib/emotiona/activate-release 0755 root:root
-  install_file "$here/deploy-command.sh" /usr/local/lib/emotiona/deploy-command 0755 root:root
+  ensure_dir "$lib" 0755 root:root
+  install_file "$here/activate-release.sh" "$lib/activate-release" 0755 root:root
+  install_file "$here/deploy-command.sh" "$lib/deploy-command" 0755 root:root
 
   # ---- sshd drop-in -----------------------------------------------------------
 
-  cat >"$tmp_dir/sshd.conf" <<'EOF' || die "cannot write the sshd drop-in"
-Match User emotiona-deploy
+  cat >"$tmp_dir/sshd.conf" <<EOF || die "cannot write the sshd drop-in"
+Match User $deploy_user
     AuthenticationMethods publickey
     PasswordAuthentication no
     KbdInteractiveAuthentication no
-    ForceCommand /usr/local/lib/emotiona/deploy-command
+    ForceCommand $lib/deploy-command
     PermitTTY no
     AllowTcpForwarding no
     AllowStreamLocalForwarding no
@@ -239,7 +252,7 @@ Match User emotiona-deploy
     PermitUserRC no
 EOF
 
-  sshd_conf=/etc/ssh/sshd_config.d/20-emotiona-deploy.conf
+  sshd_conf=/etc/ssh/sshd_config.d/20-$deploy_user.conf
   mkdir -p /etc/ssh/sshd_config.d || die "cannot create /etc/ssh/sshd_config.d"
   sshd_backup=""
   # Before the backup copy: cp must never read a fifo or follow a symlink.
@@ -266,46 +279,46 @@ EOF
 
   # ---- sudoers ----------------------------------------------------------------
 
-  cat >"$tmp_dir/sudoers" <<'EOF' || die "cannot write the sudoers file"
+  cat >"$tmp_dir/sudoers" <<EOF || die "cannot write the sudoers file"
 # Managed by deploy/vps/install.sh.
 # sudo-rs cannot match arguments by regex, so the script validates its own argument.
-emotiona-deploy ALL=(root) NOPASSWD: /usr/local/lib/emotiona/activate-release
+$deploy_user ALL=(root) NOPASSWD: $lib/activate-release
 EOF
   if command -v visudo >/dev/null; then
     visudo -cf "$tmp_dir/sudoers" >/dev/null || die "visudo rejected the sudoers file"
   fi
-  install_file "$tmp_dir/sudoers" /etc/sudoers.d/emotiona-deploy 0440 root:root
+  install_file "$tmp_dir/sudoers" "/etc/sudoers.d/$deploy_user" 0440 root:root
 
   # ---- service configuration -------------------------------------------------
 
-  ensure_dir /etc/emotiona 0755 root:root
-  cat >"$tmp_dir/env" <<'EOF' || die "cannot write the service environment"
+  ensure_dir "$config" 0755 root:root
+  cat >"$tmp_dir/env" <<EOF || die "cannot write the service environment"
 # Managed by deploy/vps/install.sh. EMOTIONA_RELEASE comes from the release's release.env.
-EMOTIONA_ADDR=127.0.0.1:8080
-EMOTIONA_STATIC_DIR=/opt/emotiona/current/web
+EMOTIONA_ADDR=127.0.0.1:$port
+EMOTIONA_STATIC_DIR=$root/current/web
 EMOTIONA_DRAIN_SECONDS=10
-EMOTIONA_DATA_DIR=/var/lib/emotiona/data
+EMOTIONA_DATA_DIR=$data_home/data
 EOF
-  install_file "$tmp_dir/env" /etc/emotiona/env 0600 root:root
+  install_file "$tmp_dir/env" "$config/env" 0600 root:root
 
-  install_file "$here/emotiona.service" /etc/systemd/system/emotiona.service 0644 root:root
+  install_file "$here/$service" "/etc/systemd/system/$service" 0644 root:root
   if [ "$CHANGED" -eq 1 ]; then
     systemctl daemon-reload || die "systemctl daemon-reload failed"
-    if systemctl is-active --quiet emotiona.service; then
-      echo "note: emotiona.service is running; restart it to apply the new unit"
+    if systemctl is-active --quiet "$service"; then
+      echo "note: $service is running; restart it to apply the new unit"
     fi
   fi
 
-  if [ "$(systemctl is-enabled emotiona.service 2>/dev/null || true)" = "enabled" ]; then
-    echo "emotiona.service enable: unchanged"
+  if [ "$(systemctl is-enabled "$service" 2>/dev/null || true)" = "enabled" ]; then
+    echo "$service enable: unchanged"
   else
-    systemctl enable emotiona.service >/dev/null 2>&1 || die "cannot enable emotiona.service"
-    echo "emotiona.service enable: updated"
+    systemctl enable "$service" >/dev/null 2>&1 || die "cannot enable $service"
+    echo "$service enable: updated"
   fi
 
   # Last, so the manifest only exists once everything above succeeded.
-  write_manifest "$here" "$tmp_dir/installed.sha256" || die "cannot write the manifest"
-  install_file "$tmp_dir/installed.sha256" /usr/local/lib/emotiona/installed.sha256 0644 root:root
+  write_manifest "$here" "$tmp_dir/installed.sha256" "$service" || die "cannot write the manifest"
+  install_file "$tmp_dir/installed.sha256" "$lib/installed.sha256" 0644 root:root
 
   echo "done. Activation starts the service; this script never does."
 }

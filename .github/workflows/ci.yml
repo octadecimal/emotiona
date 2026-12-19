@@ -134,6 +134,8 @@ jobs:
         run: bash deploy/vps/test-cloudflared.sh
       - name: Test VPS release activation
         run: bash deploy/vps/test-activate-release.sh
+      - name: Test VPS instance isolation
+        run: bash deploy/vps/test-dev-instance.sh
       - name: Test the backup installer
         run: bash deploy/vps/test-install-backup.sh
       - name: Test the backup restore script

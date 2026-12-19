@@ -9,8 +9,6 @@
 set -uo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-ACTIVATE=$HERE/activate-release.sh
-DEPLOY_COMMAND=$HERE/deploy-command.sh
 INSTALL=$HERE/install.sh
 
 TMP=$(mktemp -d)
@@ -45,7 +43,11 @@ trap 'exit 143' TERM
 cat >"$STUB_SYSTEMCTL" <<'EOF'
 #!/usr/bin/env bash
 state=$STUB_STATE
-preflight_unit=emotiona-preflight.service
+preflight_unit=$STUB_INSTANCE-preflight.service
+case "${!#}" in
+  "$preflight_unit" | "$STUB_INSTANCE.service") ;;
+  *) echo "unexpected unit: ${!#}" >>"$state/errors"; exit 2 ;;
+esac
 kill_and_wait() { # <pid file>
   if [ -f "$1" ]; then
     pid=$(cat "$1")
@@ -455,11 +457,45 @@ EOF
 
 # ---- case plumbing ----------------------------------------------------------
 
+# Redirect only fixture copies. The installed helpers have no test switches.
+cat >"$TMP/activation-fixture" <<'EOF'
+# Check the real loopback targets before substituting disposable listener ports.
+case "$STUB_INSTANCE $BASE_URL $PREFLIGHT_PORT" in
+  'emotiona http://127.0.0.1:8080 8081' | 'emotiona-dev http://127.0.0.1:8090 8091') ;;
+  *) echo "unexpected instance ports: $STUB_INSTANCE $BASE_URL $PREFLIGHT_PORT" >&2; exit 1 ;;
+esac
+[ "$SERVICE_GROUP" = "$STUB_INSTANCE" ] || exit 1
+ROOT=$EMOTIONA_ROOT
+SERVICE_GROUP=$EMOTIONA_SERVICE_GROUP
+SYSTEMCTL=$EMOTIONA_SYSTEMCTL
+SYSTEMD_RUN=$EMOTIONA_SYSTEMD_RUN
+ENV_FILE=$EMOTIONA_ENV_FILE
+PREFLIGHT_PORT=$EMOTIONA_PREFLIGHT_PORT
+PREFLIGHT_TIMEOUT=$EMOTIONA_PREFLIGHT_TIMEOUT
+JOURNALCTL=$EMOTIONA_JOURNALCTL
+SS=${EMOTIONA_SS:-ss}
+BASE_URL=$EMOTIONA_BASE_URL
+HEALTH_TIMEOUT=$EMOTIONA_HEALTH_TIMEOUT
+HEALTH_INTERVAL=$EMOTIONA_HEALTH_INTERVAL
+LOCK_FILE=$EMOTIONA_LOCK_FILE
+KEEP_RELEASES=${EMOTIONA_KEEP_RELEASES:-5}
+MAX_ARCHIVE_BYTES=${EMOTIONA_MAX_ARCHIVE_BYTES:-268435456}
+MANIFEST=$EMOTIONA_MANIFEST
+EOF
+
 setup() {
   stop_servers
   CASE=$TMP/$1
   rm -rf "$CASE"
   mkdir -p "$CASE/state" "$CASE/root"
+  export STUB_INSTANCE=${2:-emotiona}
+  STUB_LIB=$CASE/usr/local/lib/$STUB_INSTANCE
+  mkdir -p "$STUB_LIB"
+  ACTIVATE=$STUB_LIB/activate-release
+  DEPLOY_COMMAND=$STUB_LIB/deploy-command
+  sed -e "s#/usr/local/lib/#$CASE/usr/local/lib/#g" -e "/^MANIFEST=/r $TMP/activation-fixture" \
+    "$HERE/activate-release.sh" >"$ACTIVATE"
+  sed "s#/usr/local/lib/#$CASE/usr/local/lib/#g" "$HERE/deploy-command.sh" >"$DEPLOY_COMMAND"
   EMOTIONA_ROOT=$CASE/root
   EMOTIONA_SERVICE_GROUP=$(id -gn)
   EMOTIONA_SYSTEMCTL=$STUB_SYSTEMCTL
@@ -903,7 +939,7 @@ case_first_activation_fails() {
 }
 
 case_deploy_command() {
-  setup deploy
+  setup deploy "${1:-emotiona}"
   local id stub_bin
   id=$(id_for 255) # contains letters so the uppercase variant differs
   stub_bin=$CASE/bin
@@ -918,19 +954,19 @@ EOF
   rm -f "$CASE/args" "$CASE/stdin"
   SSH_ORIGINAL_COMMAND="activate $id order=42" PATH=$stub_bin:$PATH bash "$DEPLOY_COMMAND" <<<"archive bytes" 2>/dev/null
   check "accepted order command exits 0 (got $?)" test -f "$CASE/args"
-  check "sudo receives exact order command" eq "$(tr "\n" " " <"$CASE/args")" "-n /usr/local/lib/emotiona/activate-release $id order=42 "
+  check "sudo receives exact order command" eq "$(tr "\n" " " <"$CASE/args")" "-n $STUB_LIB/activate-release $id order=42 "
   check "stdin passes through" eq "$(cat "$CASE/stdin")" "archive bytes"
 
   rm -f "$CASE/args" "$CASE/stdin"
   SSH_ORIGINAL_COMMAND="activate $id order=42 force" PATH=$stub_bin:$PATH bash "$DEPLOY_COMMAND" <<<"archive bytes 2" 2>/dev/null
   check "accepted order+force command exits 0 (got $?)" test -f "$CASE/args"
-  check "sudo receives exact order+force command" eq "$(tr "\n" " " <"$CASE/args")" "-n /usr/local/lib/emotiona/activate-release $id order=42 force "
+  check "sudo receives exact order+force command" eq "$(tr "\n" " " <"$CASE/args")" "-n $STUB_LIB/activate-release $id order=42 force "
   check "stdin passes through for order+force" eq "$(cat "$CASE/stdin")" "archive bytes 2"
 
   rm -f "$CASE/args" "$CASE/stdin"
   SSH_ORIGINAL_COMMAND="activate $id force" PATH=$stub_bin:$PATH bash "$DEPLOY_COMMAND" <<<"archive bytes 3" 2>/dev/null
   check "accepted force command exits 0 (got $?)" test -f "$CASE/args"
-  check "sudo receives exact force command" eq "$(tr "\n" " " <"$CASE/args")" "-n /usr/local/lib/emotiona/activate-release $id force "
+  check "sudo receives exact force command" eq "$(tr "\n" " " <"$CASE/args")" "-n $STUB_LIB/activate-release $id force "
   check "stdin passes through for force" eq "$(cat "$CASE/stdin")" "archive bytes 3"
 
   local upper=${id^^}
@@ -971,6 +1007,8 @@ EOF
   check "no command (interactive login) refused with 126 (got $?)" eq "$?" 126
   check "sudo not run without a command" test ! -e "$CASE/args"
 }
+
+case_dev_deploy_command() { case_deploy_command emotiona-dev; }
 
 case_health_deadline_is_hard() {
   setup late
@@ -1252,7 +1290,9 @@ prepare_fake_installer() {
   : >"$fake/etc/fstab"
   : >"$fake/swaps"
   printf '60\n' >"$fake/swappiness"
-  for f in activate-release.sh deploy-command.sh emotiona.service; do cp "$HERE/$f" "$CASE/pkg/$f"; done
+  for f in activate-release.sh deploy-command.sh emotiona.service emotiona-dev.service; do
+    cp "$HERE/$f" "$CASE/pkg/$f"
+  done
   sed -E -e "s#(^|[ \"=])/(var|opt|usr|etc)/#\\1$fake/\\2/#g" \
     -e "s#'/swapfile'#'$fake/swapfile'#g" "$INSTALL" >"$CASE/pkg/install.sh"
   cat >"$bin/id" <<'EOF'
@@ -1278,7 +1318,12 @@ EOF
   cat >"$bin/swapon" <<'EOF'
 #!/usr/bin/env bash
 case "$*" in
-  '--show --noheadings --raw --output NAME,TYPE') cat "$FAKE_ROOT/swaps" ;;
+  '--show=NAME,TYPE --noheadings --raw') cat "$FAKE_ROOT/swaps" ;;
+  -*)
+    # An unrecognized query yields the default columns, as before the fix.
+    while IFS= read -r swap; do
+      printf '%s 2G 0B -1 fixture-uuid\n' "$swap"
+    done <"$FAKE_ROOT/swaps" ;;
   "$FAKE_ROOT/swapfile")
     grep -qx mkswap "$FAKE_LOG" || exit 1
     printf '%s file\n' "$1" >"$FAKE_ROOT/swaps"
@@ -1301,8 +1346,52 @@ EOF
   : >"$CASE/fake.log"
 }
 run_fake_installer() { # <env assignments...>
+  local -a instance_args=()
+  if [ "${1:-}" = --instance ]; then
+    instance_args=("$1" "$2")
+    shift 2
+  fi
   env PATH="$CASE/bin:$PATH" FAKE_LOG="$CASE/fake.log" FAKE_ROOT="$CASE/fake" "$@" \
-    timeout 20 bash "$CASE/pkg/install.sh" "$CASE/key.pub" >"$CASE/install.out" 2>&1
+    timeout 20 bash "$CASE/pkg/install.sh" "${instance_args[@]}" "$CASE/key.pub" >"$CASE/install.out" 2>&1
+}
+
+case_installer_dev() {
+  setup installer-dev
+  local fake=$CASE/fake lib=$CASE/fake/usr/local/lib/emotiona-dev
+  prepare_fake_installer
+  printf '#!/bin/sh\nexit 2\n' >"$CASE/bin/getent"
+  cat >"$CASE/bin/useradd" <<'EOF'
+#!/bin/bash
+printf 'useradd %s\n' "${!#}" >>"$FAKE_LOG"
+EOF
+
+  run_fake_installer --instance invalid
+  check "unknown instance is refused" test "$?" -eq 1
+  check "invalid instance makes no changes" test ! -s "$CASE/fake.log"
+  run_fake_installer --instance dev
+  check "dev installer succeeds" test "$?" -eq 0
+  check "dev service user created" grep -qxF 'useradd emotiona-dev' "$CASE/fake.log"
+  check "dev deploy user created" grep -qxF 'useradd emotiona-dev-deploy' "$CASE/fake.log"
+  check "dev gets its own release and data directories" test -d "$fake/opt/emotiona-dev/releases" -a -d "$fake/var/lib/emotiona-dev/data"
+  check "dev env selects 8090" grep -qxF 'EMOTIONA_ADDR=127.0.0.1:8090' "$fake/etc/emotiona-dev/env"
+  check "dev env selects its files" grep -qxF "EMOTIONA_DATA_DIR=$fake/var/lib/emotiona-dev/data" "$fake/etc/emotiona-dev/env"
+  check "dev unit installed verbatim" cmp "$HERE/emotiona-dev.service" "$fake/etc/systemd/system/emotiona-dev.service"
+  check "sshd selects dev user" grep -qxF 'Match User emotiona-dev-deploy' "$fake/etc/ssh/sshd_config.d/20-emotiona-dev-deploy.conf"
+  check "sshd forces dev helper" grep -qxF "    ForceCommand $lib/deploy-command" "$fake/etc/ssh/sshd_config.d/20-emotiona-dev-deploy.conf"
+  check "dev key forces dev helper" grep -qxF "restrict,command=\"$lib/deploy-command\" $(cat "$CASE/key.pub")" \
+    "$fake/var/lib/emotiona-dev-deploy/.ssh/authorized_keys"
+  check "dev sudoers selects dev activation" grep -qxF "emotiona-dev-deploy ALL=(root) NOPASSWD: $lib/activate-release" "$fake/etc/sudoers.d/emotiona-dev-deploy"
+  check "dev manifest selects dev unit in the expected order" diff -u \
+    <(cd "$CASE/pkg" && sha256sum activate-release.sh deploy-command.sh emotiona-dev.service install.sh) "$lib/installed.sha256"
+  check "dev install creates no production file, directory or user" bash -c '
+    ! find "$1" \( -name emotiona -o -name emotiona.service -o -name emotiona-deploy -o -name 20-emotiona-deploy.conf \) | grep . &&
+    ! grep -Eq "^useradd emotiona(-deploy)?$" "$2"
+  ' _ "$fake" "$CASE/fake.log"
+
+  run_fake_installer --instance dev
+  check "dev installer can run again" test "$?" -eq 0
+  check "dev reinstall keeps its manifest" diff -u \
+    <(cd "$CASE/pkg" && sha256sum activate-release.sh deploy-command.sh emotiona-dev.service install.sh) "$lib/installed.sha256"
 }
 
 case_installer_shared_swap() {
@@ -1621,31 +1710,32 @@ case_preflight_pass_then_switch() {
 # The pre-flight runs under the sandboxing of emotiona.service: every sandboxing
 # line of the unit must be handed to systemd-run, and nothing else may be added.
 case_preflight_sandbox_matches_unit() {
-  setup psandbox
+  setup psandbox "${1:-emotiona}"
   build_release "$CASE/r1.tgz" 1 ok
   run_activate "$(id_for 1)" "$CASE/r1.tgz"
   check "release 1 activates (got $RC: $ERR)" eq "$RC" 0
-  local unit_lines props_lines unit_user unit_group
+  local unit_lines props_lines unit_user unit
+  unit=$HERE/$STUB_INSTANCE.service
   # In file order, no sorting: the properties must come in the unit's order.
-  unit_lines=$(awk '/^\[/ { s = ($0 == "[Service]"); next } s && NF && !/^#/' "$HERE/emotiona.service" |
+  unit_lines=$(awk '/^\[/ { s = ($0 == "[Service]"); next } s && NF && !/^#/' "$unit" |
     grep -Ev '^(Type|User|Group|EnvironmentFile|ExecStart|Restart|RestartSec|TimeoutStopSec)=')
   props_lines=$(preflight_props | grep -Ev '^(User|Group|EnvironmentFile|RuntimeMaxSec|TimeoutStopSec|LogExtraFields)=')
   check "the unit file has sandboxing lines to compare" test "$(wc -l <<<"$unit_lines")" -ge 15
   check "the sandboxing handed to systemd-run equals the unit's, in order" diff <(printf '%s\n' "$unit_lines") <(printf '%s\n' "$props_lines")
-  check "TimeoutStopSec equals the unit's" grep -qxF -- "$(grep '^TimeoutStopSec=' "$HERE/emotiona.service")" <<<"$(preflight_props)"
+  check "TimeoutStopSec equals the unit's" grep -qxF -- "$(grep '^TimeoutStopSec=' "$unit")" <<<"$(preflight_props)"
   check "the run tag is a LogExtraFields property with a 32-hex nonce" grep -Eqx 'LogExtraFields=EMOTIONA_PREFLIGHT_RUN=[0-9a-f]{32}' <<<"$(preflight_props)"
   check "it is the only extra property" eq "$(preflight_props | grep -c '^LogExtraFields=')" 1
 
-  unit_user=$(grep '^User=' "$HERE/emotiona.service")
-  unit_group=$(grep '^Group=' "$HERE/emotiona.service")
+  unit_user=$(grep '^User=' "$unit")
   check "the user handed to systemd-run is the unit's" grep -qxF -- "$unit_user" <<<"$(preflight_props)"
   check "the group handed to systemd-run is the configured one" grep -qxF -- "Group=$EMOTIONA_SERVICE_GROUP" <<<"$(preflight_props)"
-  check "the script's default user is the unit's" grep -qF -- "SERVICE_USER=\${EMOTIONA_SERVICE_USER:-${unit_user#User=}}" "$ACTIVATE"
-  check "the script's default group is the unit's" grep -qF -- "SERVICE_GROUP=\${EMOTIONA_SERVICE_GROUP:-${unit_group#Group=}}" "$ACTIVATE"
+  check "the pre-flight uses the selected instance's unit name" grep -qxF "start $STUB_INSTANCE-preflight.service" "$STUB_STATE/calls"
   check "the user and group come first" eq "$(preflight_props | head -n2 | tr '\n' ' ')" "$unit_user Group=$EMOTIONA_SERVICE_GROUP "
   # Pre-flight timeout 6, cleanup budget 25+5+5+5+5+5+5 = 55, margin 60.
   check "the exact runtime cap" grep -qx 'RuntimeMaxSec=121' <<<"$(preflight_props)"
 }
+
+case_dev_preflight_sandbox_matches_unit() { case_preflight_sandbox_matches_unit emotiona-dev; }
 
 # Re-activating the running release re-checks it; it has no use for a pre-flight.
 case_reactivate_current_runs_no_preflight() {
@@ -2228,6 +2318,7 @@ case_ordering_guard_corrupt_state_fails_closed() {
 
 CASES=(
   case_installer_shared_swap
+  case_installer_dev
   case_installer_manifest_is_last
   case_installer_refuses_odd_destinations
   case_install_file_uses_no_target_directory
@@ -2250,6 +2341,7 @@ CASES=(
   case_closed_output_still_rolls_back
   case_first_activation_fails
   case_deploy_command
+  case_dev_deploy_command
   case_health_deadline_is_hard
   case_signals_after_swap_still_roll_back
   case_term_before_swap_changes_nothing
@@ -2261,6 +2353,7 @@ CASES=(
   case_preflight_side_port_in_use
   case_preflight_pass_then_switch
   case_preflight_sandbox_matches_unit
+  case_dev_preflight_sandbox_matches_unit
   case_reactivate_current_runs_no_preflight
   case_preflight_crash_fails_fast
   case_preflight_clears_leftover_unit
