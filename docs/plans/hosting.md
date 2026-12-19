@@ -1,12 +1,12 @@
 # Hosting and deployment
 
-**Status:** complete
+**Status:** active
 
-This plan was proposed on 2026-12-14, after the Emotiona VPS and its Cloudflare Tunnel were provisioned. All 11 slices have merged: emotiona.app serves the signed-in Studio, green `main` releases pre-flight and deploy automatically with server-side monotonic ordering, and the accounts database is continuously backed up to R2 with non-destructive restore drills.
+This plan was proposed on 2026-12-14, after the Emotiona VPS and its Cloudflare Tunnel were provisioned. All 11 slices have merged: emotiona.app serves the signed-in Studio, green `main` releases pre-flight and deploy automatically with server-side monotonic ordering, and the accounts database is continuously backed up to R2 with non-destructive restore drills. Slices 12 onward were proposed on 2026-12-19. They add an Emotiona dev instance on the same VPS and a manual Promote from dev to production. None of them is authorized yet.
 
 [Planning index](../plans.md) · [Emotiona Studio](solar-ridge.md)
 
-**Goal** Once CI passes, a merge to `main` deploys to the Emotiona VPS without manual steps, and a failed release rolls itself back. Signed-in viewers use Studio at emotiona.app, and the root account manages the other accounts.
+**Goal** Once CI passes, a merge to `main` deploys to dev.emotiona.app without manual steps, and a failed release rolls itself back. A manual Promote ships the exact build tested on dev to emotiona.app without a rebuild. Signed-in viewers use Studio at emotiona.app, and the root account manages the other accounts.
 
 ## Why
 
@@ -29,14 +29,21 @@ The pipeline adapts Folkstead's `production` and `deploy` jobs. Folkstead builds
 1. Host the demo on one OVHcloud VPS for no more than $20 a month. Route web traffic through Cloudflare Tunnel and administrative SSH through Tailscale, with no inbound public ports. Confirmed 2026-12-14.
 2. Serve the bare domain emotiona.app. Confirmed 2026-12-14.
 3. Gate the whole site behind Emotiona's own login, with no third-party authentication. Store accounts and hashed passwords in SQLite. The root account `dylanh` creates the other accounts from an admin section. Confirmed 2026-12-14.
-4. Once CI passes on `main`, a merge deploys automatically, as in Folkstead. Confirmed 2026-12-14.
+4. Once CI passes on `main`, a merge deploys automatically, as in Folkstead. Confirmed 2026-12-14. Replaced by decision 12: a merge now deploys dev, and production changes only through Promote.
 5. Clients of the v1 API treat `503 service_busy` as retryable and resend after `Retry-After`. This also binds the Emotiona Studio plan's live client. From slice 1 (#25).
 6. The release archive layout and the `release` job's outputs are a contract. The archive is `emotiona-release.tar.gz` with `bin/emotiona-api`, `web/` and `release.txt`, entries owned 0:0 with modes 0750 and 0640 and no links, and the job outputs `artifact-name` and `artifact-id`. From slice 2 (#31).
 7. The deploy forced command is CI's only way onto the server. It accepts only `activate <40 lowercase hex>-<digits>` with a monotonic `order=<n>` key or an explicit `force` override (updated from bare `activate <id>` in slice 10, #316), and checks after a deploy read its result line, `activated <id> release=<sha> index-sha256=<hex>`, instead of adding SSH commands. New service variables go in the env file that `deploy/vps/install.sh` writes. From slice 3 (#36) and slice 10 (#316).
-8. Production deploy credentials live only in the GitHub `production` environment, which accepts `main` alone, and pull request jobs never reference them. From slice 4 (#41).
+8. Production deploy credentials live only in the GitHub `production` environment, which accepts `main` alone, and pull request jobs never reference them. From slice 4 (#41). Amended by decisions 12 and 16: dev's credentials live in their own `dev` environment, which also accepts `main` alone, and Promote is the only job that reads `production`.
 9. Signed-out visitors get only the sign-in page and its own files ("Hide the code too", the owner's decision of 2026-12-14). Every `/api` path except health and login needs a session, and a proxy in front of the service must forward the original `Host`. From slice 5 (#38).
 10. Re-run `deploy/vps/install.sh` from the pull request head just before merging any pull request that changes `deploy/vps/`. Until the server's manifest matches, deploys fail with exit 3. From slice 8 (#70).
-11. A deploy skips only for a newer runtime commit whose deploy job is already pending, or for a newer live release, and documentation-only commits never block one. The live release is defined by the `Record the activation` step, which must keep that name. From slice 8 (#70).
+11. A deploy skips only for a newer runtime commit whose deploy job is already pending, or for a newer live release, and documentation-only commits never block one. The live release is defined by the `Record the activation` step, which must keep that name. From slice 8 (#70). Slices 16 to 18 propose how this carries over to the dev deploy and to Promote.
+12. A merge to `main` deploys dev automatically. A manual Promote ships the exact build already on dev to production, with no rebuild. Confirmed 2026-12-19.
+13. The existing OVHcloud VPS `emotiona` becomes the shared host for Emotiona production, Emotiona dev and Folkstead production. Virtue Crew may move there later as a separate phase, so leave room for it. Confirmed 2026-12-19.
+14. All web traffic keeps using the existing Cloudflare Tunnel, with no open ports. dev.emotiona.app runs on the same tunnel. Confirmed 2026-12-19.
+15. Litestream backs up each app and instance to its own R2 bucket, with a key scoped to that one bucket. Emotiona dev never uses the production bucket. Confirmed 2026-12-19.
+16. Emotiona dev runs on the same VPS, isolated with systemd. It has its own service, Unix users, data directory, port, R2 bucket and hostname. It gets a low `CPUWeight`, a `CPUQuota` ceiling of about one core and a `MemoryMax`, so production always wins. Confirmed 2026-12-19.
+17. Upgrade the VPS to OVHcloud's 4 vCPU, 8 GB plan only if it really costs about $4.50 a month more. The owner checks the quote in the OVHcloud US Control Panel and performs or approves the upgrade. No slice depends on it: everything fits the current server, and the upgrade stays inside decision 1's $20 cap. Confirmed 2026-12-19.
+18. Emotiona and Folkstead each keep their own plan, and the shared-server contract appears in both runbooks. Confirmed 2026-12-19.
 
 ## Slices
 
@@ -225,14 +232,225 @@ Rules:
 - Canonical comparison checks `PRAGMA integrity_check`, the `accounts` table, `PRAGMA user_version`, `PRAGMA application_id`, all non-`sqlite_` schema objects, and all rows of every non-`sqlite_` table using raw-byte `TEXT` handling (so `TEXT` stays distinct from `BLOB` and invalid UTF-8 never leaks row contents in exceptions). Mismatches fail with exit 1 and report only table names, row counts, and hashes.
 - Re-run `deploy/vps/install-backup.sh` on the VPS to install updates to `restore-backup.sh`; `install.sh`'s deploy manifest does not cover backup scripts.
 
+### Dev instance and Promote
+
+Slices 12 to 18 were proposed on 2026-12-19. Each is one pull request. Slice 12 comes first, because it owns the shared-server contract and changes the files the others build on. After Slice 12, Slices 13 and 15 can start together. Slice 14 follows Slice 13, and Slice 16 follows Slices 13 and 15. Slices 16, 17 and 18 then run in order, and Slice 14 can land at any point before Slice 18. Folkstead's plan (`folkstead/folkstead` docs/plans/deployment.md) also waits for Slice 12, for the swap file and the contract, and adds its tunnel hostnames through its own small pull request to `deploy/vps/cloudflared.yml`. That pull request and Slice 15 both edit the file, so whichever merges second rebases.
+
+Until Slice 18 merges, every green `main` release still deploys to production as it does today. Decision 10 applies to every slice that changes `deploy/vps/`: re-run `install.sh` from the pull request head just before merging.
+
+Owner actions are never approved by merging this plan. Each one happens at build time, when the owner approves it: creating R2 buckets and tokens, adding DNS routes, creating GitHub environments, secrets and Tailscale OAuth clients, and upgrading the VPS.
+
+#### Shared-server contract
+
+Slice 12 owns this contract and copies it into `deploy/vps/README.md`. Folkstead's runbook carries the same contract. A change to it needs a pull request in both repositories.
+
+Loopback ports:
+
+- Emotiona production 8080, and its pre-flight 8081 (as today).
+- Emotiona dev 8090, and its pre-flight 8091.
+- Folkstead production 3082. It checks readiness on 3082 itself and uses no pre-flight port.
+- 3081 stays reserved for Virtue Crew.
+
+Unix users:
+
+- Emotiona production keeps `emotiona`, `emotiona-deploy` and `emotiona-backup`.
+- Emotiona dev uses `emotiona-dev`, `emotiona-dev-deploy` and `emotiona-dev-backup`.
+- Folkstead uses `folkstead`, `folkstead-deploy` and `folkstead-backup`. Folkstead's plan owns them.
+
+Tunnel hostnames, all on the one existing tunnel:
+
+- `emotiona.app` and `www.emotiona.app` go to 8080.
+- `dev.emotiona.app` goes to 8090.
+- `folkstead.app` and `www.folkstead.app` go to 3082.
+- The catch-all 404 stays last.
+- `android.folkstead.app` never gets a tunnel hostname or a DNS record.
+
+R2 buckets, each with a token scoped to that bucket alone: `emotiona-backups` (production), `emotiona-dev-backups` (dev) and `folkstead-backups`.
+
+Resource caps, set in each unit:
+
+- Emotiona production: `CPUWeight=100` (explicit) and `MemoryMax=1G`.
+- Emotiona dev: `CPUWeight=20`, `CPUQuota=100%` and `MemoryMax=768M`.
+- Folkstead production: `CPUWeight=100` and `MemoryMax=512M`.
+- Each Litestream service: `MemoryMax=256M`.
+
+Rules:
+
+- The Emotiona repository owns `/etc/cloudflared/config.yml`. `deploy/vps/cloudflared.yml` is its canonical copy and lists every app's hostnames. Folkstead adds or changes its ingress through a small pull request to this repository, which its runbook links.
+- To apply a tunnel change, back up the installed file, run `cloudflared tunnel ingress validate` on the new one, install it and restart `cloudflared`. There is no hot reload, so every restart briefly drops the tunnel for every app on the server, Emotiona and Folkstead alike. Apply changes at a quiet time, and tell the other app's owner first.
+- The owner adds each hostname's Cloudflare DNS route.
+- The server has one 2 GB `/swapfile` with `vm.swappiness=10`. Whichever slice runs first, in either repository, creates it idempotently. Both runbooks check that it is there.
+- Each app's CI joins the tailnet with its own deploy user and forced command. The tailnet policy still lets `tag:ci` reach only TCP 22 on the server.
+
+#### Memory budget
+
+On 2026-12-19 the server used about 610 MB, with 3.2 GB available. `emotiona.service` peaked at 71 MB and Litestream at 53 MB, and CPU pressure was low (PSI `some avg300` 0.05).
+
+The caps are ceilings, not reservations. Production 1 GB, dev 768 MB, Folkstead 512 MB, three Litestream services at 256 MB each and about 600 MB for the system add up to about 3.6 GB, nearly all of the server's 3.8 GB. A deploy briefly runs a second copy of the app as its pre-flight, which adds another 1 GB (production) or 768 MB (dev) ceiling, so the worst case is more than the server has. That is acceptable only because real use is about 1.1 GB, and the swap file is the cushion. If real use grows toward the ceilings, lower dev's cap first, then consider the VPS upgrade in decision 17.
+
+### Slice 12: Shared-server baseline
+
+- **Status:** proposed
+
+**Outcome** The server has its swap file, production's caps are explicit, and `deploy/vps/README.md` holds the shared-server contract that Folkstead and the dev instance build on.
+
+The slice covers:
+
+- **Swap.** `install.sh` creates a 2 GB `/swapfile` with mode 0600, enables it, adds it to `/etc/fstab` and writes `vm.swappiness=10` to a file in `/etc/sysctl.d/`. Each step prints `unchanged` or `updated`. An existing active `/swapfile` of at least 2 GB is accepted as it is, because Folkstead may have created it first. Any other existing swap setup stops the installer with a clear message instead of being changed.
+- **Production caps.** `emotiona.service` gains `CPUWeight=100` next to its existing `MemoryMax=1G`. The pre-flight sandbox list in `activate-release.sh` gains the same line in the same place, because the slice 9 rule keeps the two line for line. The proposal is that the pre-flight carries production's caps too. It runs for a few seconds, and an uncapped copy could take memory production needs.
+- **Litestream.** `litestream.service` already has `MemoryMax=256M`. A test checks it stays there.
+- **Runbook.** A "Shared server" section in `deploy/vps/README.md` holds the contract above, the memory budget and the swap check (`swapon --show`, `sysctl vm.swappiness`). It explains how Folkstead joins: Folkstead's own installer creates its users and units, and its ingress comes through a pull request to `deploy/vps/cloudflared.yml`. The "Cloudflare Tunnel" section gains the backup and restart steps and the warning that a restart drops every app. The section also says the VPS upgrade is optional, needs the owner and changes nothing in these files.
+
+**Verify** `bash deploy/vps/test-activate-release.sh` and ShellCheck, with a test that `install.sh` treats an existing 2 GB swap file as unchanged. On the server, after `install.sh` runs from the pull request head, `swapon --show` lists `/swapfile` at 2 GB, `sysctl vm.swappiness` prints 10, `systemctl show emotiona -p CPUWeight -p MemoryMax` prints 100 and 1073741824, and the next production deploy passes its pre-flight.
+
+### Slice 13: Run a dev instance on the server
+
+- **Status:** proposed
+- **Depends on:** Slice 12
+- **Gates:** The owner creates the dev deploy key and runs the installer on the server.
+
+**Outcome** A second, isolated Emotiona instance can be activated on the server through its own forced command, while production's paths, users and forced-command protocol stay exactly as they are.
+
+The proposal is to parameterize the scripts by instance rather than copy them. `install.sh --instance dev` installs the dev setup, and `install.sh` with no option keeps installing production as today. `activate-release` and `deploy-command` find their instance from a root-owned file installed next to them, and map it to a fixed table of paths compiled into the script. Production has no such file and keeps today's defaults, so its installed helper behaves the same. No path comes from the environment, because sudo resets it.
+
+The dev instance uses:
+
+- users `emotiona-dev` and `emotiona-dev-deploy`, with the deploy user's own key, sshd `Match` block and sudo rule;
+- `/var/lib/emotiona-dev/data`, `/opt/emotiona-dev` with its own `releases`, `current`, `ready-release` and `active-order`, and `/etc/emotiona-dev/env` with `EMOTIONA_ADDR=127.0.0.1:8090`;
+- `/usr/local/lib/emotiona-dev/` for its helpers and its own `installed.sha256`;
+- the lock `/run/lock/emotiona-dev-activate.lock`;
+- `emotiona-dev.service`, with the same sandboxing as `emotiona.service` plus `CPUWeight=20`, `CPUQuota=100%` and `MemoryMax=768M`;
+- the pre-flight unit `emotiona-dev-preflight.service` on `127.0.0.1:8091`, mirroring the dev unit's sandboxing and caps line for line.
+
+Rules:
+
+- The dev forced command accepts exactly the production syntax, `activate <sha>-<artifact id>` with `order=<n>`, `force` or both, and runs only the dev helper.
+- A dev helper never reads or writes a production path, and a production helper never reads or writes a dev path. Tests cover both.
+- `emotiona-dev.service` is a file in `deploy/vps/`. A test checks that it differs from `emotiona.service` only in its user, group, paths and caps.
+- Dev data is test data only. It is never a copy of production's accounts or games. The owner creates the dev root account with `create-root` at build time, and other dev accounts use the password `test`.
+- Production's manifest, exit codes and result line are unchanged.
+
+**Verify** `bash deploy/vps/test-activate-release.sh` for both instances and ShellCheck. On the server, install production from the pull request head (decision 10), then install dev, and activate a `main` release on dev by hand through `emotiona-dev-deploy`. `curl http://127.0.0.1:8090/api/health` reports that release, production's `/api/health` and `active-order` are unchanged, and `systemctl show emotiona-dev` reports the dev caps.
+
+### Slice 14: Back up dev to its own bucket
+
+- **Status:** proposed
+- **Depends on:** Slice 13
+- **Gates:** The owner creates the R2 bucket `emotiona-dev-backups` and an Object Read & Write token for it alone.
+
+**Outcome** Dev's accounts database replicates to `emotiona-dev-backups` with its own Litestream service, user and credentials, and dev can never write to production's bucket.
+
+`install-backup.sh --instance dev` installs `litestream-dev.service` and `litestream-dev.path` as `emotiona-dev-backup`, with the supplementary group `emotiona-dev`, `/etc/emotiona-dev/litestream.env` and `litestream.yml`, and state in `/var/lib/emotiona-dev-backup`. The unit keeps `MemoryMax=256M`. The proposal is to keep production's settings for dev (10 s sync, daily snapshots kept 30 days), because dev writes little and stays inside R2's free tier. `restore-backup` gains the same instance option and takes dev's lock.
+
+Rules:
+
+- The dev token reaches only `emotiona-dev-backups`, and production's token only `emotiona-backups`. The installer refuses a dev config that names `emotiona-backups`.
+- Without the option, `install-backup.sh` and `restore-backup` behave exactly as today.
+
+**Verify** `bash deploy/vps/test-install-backup.sh` and `bash deploy/vps/test-restore-backup.sh` for both instances, and ShellCheck. On the server, sign in to dev and change a password, then run `restore-backup --instance dev drill`. Confirm with the dev token that it cannot list `emotiona-backups`. Update `deploy/vps/BACKUP.md`.
+
+### Slice 15: Route dev.emotiona.app
+
+- **Status:** proposed
+- **Depends on:** Slice 12
+- **Gates:** The owner adds the Cloudflare DNS route for dev.emotiona.app.
+
+**Outcome** dev.emotiona.app reaches `localhost:8090` through the existing tunnel, behind dev's own sign-in.
+
+`deploy/vps/cloudflared.yml` gains `dev.emotiona.app` before the catch-all 404, following the contract. Until dev listens on 8090 the hostname returns 502 or 503, which is fine. dev.emotiona.app has no `www` name.
+
+**Verify** `cloudflared tunnel ingress validate` on the new file, and `cloudflared tunnel ingress rule https://dev.emotiona.app` names port 8090. Apply it with the runbook steps from Slice 12, at a quiet time. Afterwards emotiona.app still serves production, and once Slice 13 is installed, `https://dev.emotiona.app/api/health` reports dev's release.
+
+### Slice 16: Deploy main to dev
+
+- **Status:** proposed
+- **Depends on:** Slice 13, Slice 15
+- **Gates:** The owner creates the GitHub `dev` environment, its secrets and variables, a Tailscale OAuth client for it, and sets `EMOTIONA_DEV_DEPLOY_ENABLED`.
+
+**Outcome** Every green `main` release deploys to dev as well as to production, and each build that dev verified is kept where a later Promote can fetch the same bytes.
+
+A `deploy_dev` job in `.github/workflows/ci.yml` follows the `deploy` job's shape. It runs on pushes to `main` after `release`, uses the `dev` environment, which accepts `main` alone, and the `emotiona-dev` concurrency group with `queue: max`. It streams the same artifact to `emotiona-dev-deploy` with `order=<n>` and checks `https://dev.emotiona.app`. The production `deploy` job is untouched in this slice.
+
+`deploy/ci/deploy.sh` reads the instance from the job: the job name its rules A and B look for (`deploy` or `deploy_dev`), the manifest file list, and the public URL. Dev's live release is the run whose `deploy_dev` job has a successful `Record the activation` step that finished last. Production keeps its own markers.
+
+Builds that Promote can ship:
+
+- The proposal is to keep using the `release` job's artifact. Its `retention-days` rises from 7 to 90 on pushes to `main`, which is GitHub's maximum for a public repository. Nothing else stores builds.
+- `deploy_dev` records the archive's SHA-256 in its run. Its `Record the activation` step prints `Activated <sha> archive-sha256=<hex>`, and the job also exposes the hash as an output and in its step summary. The step keeps its name.
+- A build older than 90 days cannot be promoted, because its artifact is gone. The remedy is to deploy a newer `main` to dev and promote that.
+
+Rules:
+
+- Dev credentials live only in the `dev` environment: `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET` and `EMOTIONA_DEV_DEPLOY_SSH_KEY`, with variables `EMOTIONA_DEV_DEPLOY_HOST` and `EMOTIONA_DEV_DEPLOY_KNOWN_HOSTS`. The OAuth client is separate from production's, still tagged `tag:ci`.
+- A failed dev deploy never blocks the production deploy, and the reverse.
+- Keep the `Record the activation` name in both jobs.
+
+**Verify** `bash deploy/ci/test-deploy.sh` with both instances, `actionlint` as in slice 4, and the contract test extended to `deploy_dev` and to the 90-day retention. After merging, one `main` push activates on both production and dev, and the `deploy_dev` log shows the archive's SHA-256.
+
+### Slice 17: Promote a dev build to production
+
+- **Status:** proposed
+- **Depends on:** Slice 16
+
+**Outcome** The owner can ship the exact build live on dev to emotiona.app from a manual workflow, with production's existing forced command and checks.
+
+A new `promote.yml` workflow runs on `workflow_dispatch` from `main` only. It uses the `production` environment and the `emotiona-production` concurrency group, so it waits behind any `deploy` job still running. Its optional input is a commit SHA. By default it takes the SHA that `https://dev.emotiona.app/api/health` reports.
+
+The job:
+
+1. requires that dev activated that SHA: either dev reports it live, or a `deploy_dev` job recorded its activation;
+2. finds, through the API, the run whose `deploy_dev` job recorded that activation, and downloads that run's release artifact by ID with `actions/download-artifact` (`run-id` and `github-token`, with `actions: read`). It checks the artifact digest the API reports, and the archive's SHA-256 against the `archive-sha256` that `deploy_dev` recorded in that run. A missing or expired artifact fails the run;
+3. checks that `release.txt` is the SHA and hashes `web/sign-in.html`;
+4. computes `order=<n>` from a full checkout, as `deploy.sh` does, and streams the archive to `emotiona-deploy` as `activate <sha>-<artifact id> order=<n>`, the same activation ID dev used;
+5. checks the result line, runs a step named `Record the activation` and checks emotiona.app, as the `deploy` job does.
+
+Rules:
+
+- Promote never builds. It ships only bytes that dev verified.
+- Promote uses dev's activation ID. While production still deploys from `main`, promoting the build already live on production sends the same ID, which the server re-checks without a restart.
+- The server's ordering guard still applies. A Promote of a SHA older than production's live one exits 66 and is refused. An input `allow_older` sends `force` instead of `order=<n>`, which keeps the `active-order` floor, for a deliberate rollback.
+- Production's live release is what emotiona.app's `/api/health` reports, together with the server's guard. Promote does not use rule A.
+
+**Verify** `bash deploy/ci/test-deploy.sh` and new tests for Promote's selection and hash checks, including a tampered archive, a missing record, a SHA dev never activated and an older SHA. `actionlint` on `promote.yml`. After merging, run Promote once for the SHA already on production, which only re-checks it. Then run it for a newer build that dev has but production does not, or for the next merge if `main` already deployed it.
+
+### Slice 18: Stop deploying main to production
+
+- **Status:** proposed
+- **Depends on:** Slice 17
+- **Gates:** Slice 17's two Promote runs passed on production.
+
+**Outcome** A merge to `main` deploys only dev. Production changes only through Promote.
+
+**Changes for members** A merge no longer reaches emotiona.app until the owner promotes it. dev.emotiona.app shows the newest `main`, with its own accounts.
+
+The slice removes the `deploy` job from `.github/workflows/ci.yml` and the repository variable `EMOTIONA_DEPLOY_ENABLED` from its conditions. `scripts/ci/changes.sh` compares a docs-only push with dev's live release at `https://dev.emotiona.app`, because dev is now what `main` deploys. `rerun-main.yml` and its comments speak of the dev deploy. `deploy/ci/README.md` documents the dev deploy, the `dev` environment, Promote, the 90-day limit on promotable builds and how to roll production back by promoting an earlier dev build with `allow_older`. The production manifest and forced command are unchanged.
+
+Rules:
+
+- Merge this slice only after the production queue has drained and the latest `main` release is live on both dev and production, so no undeployed change is stranded.
+- `production` accepts `main` alone and is read only by Promote.
+- Production's `/opt/emotiona/active-order` floor carries over unchanged.
+
+**Verify** `bash deploy/ci/test-deploy.sh` and the contract tests, which now assert that no `main` push job uses `production`. After merging, one `main` push deploys dev and leaves production on its release, and the next Promote moves production forward.
+
 ## Considered and set aside
 
 - **Cloud Run, Firebase Hosting and Cloudflare Workers.** Request timeouts, cookie limits or the lack of a safe home for SQLite rule them out, as the hosting research found. A small VPS also fits decision 1's budget.
 - **Tailscale SSH for deploys.** Its check mode requires browser reauthentication, which blocks unattended deploys. The server uses OpenSSH, reachable only on the tailnet.
 - **Pulling releases on the server.** Having the server poll GitHub for releases would need a GitHub token on the server and would leave CI blind to failures. Pushing from CI reports the outcome on the merge's run, as Folkstead's deploys do.
+- **Approving each production deploy in its run (decision 12, 2026-12-19).** Required reviewers on `production` would pause every `main` run. Only the newest run could usefully ship, and every merge would need testing again before approval.
+- **Promoting by version tag (decision 12, 2026-12-19).** A tag would trigger a new build, so production would not run the bytes that were tested on dev.
+- **A second server for dev (decision 16, 2026-12-19).** The current server has room for dev with systemd caps, and one server stays inside decision 1's budget.
+- **Storing dev builds as release assets (decision 9, 2026-12-19).** The repository is public, so a release asset would publish the Studio code to anyone, which breaks "Hide the code too".
 
 ## Risks
 
 - **Two cores, long runs.** A heavy run can starve requests or exceed Cloudflare's proxy timeout. Slice 1 caps concurrent runs and measures the largest run. Slice 8 retests through the tunnel.
 - **Two slices edit the CI workflow.** Slices 2 and 4 here and ci-performance/3 all change `.github/workflows/ci.yml`. Each keeps the required `check` name, and the later pull request adapts to the earlier one.
 - **The CI path into the tailnet.** A leaked CI credential could reach the server. The tag policy limits it to SSH on one host, and the forced command limits that to activating a release whose SHA matches. Both credentials live only in the `production` environment.
+- **A shared two-core server.** Emotiona production, Emotiona dev and Folkstead share 2 vCPUs. Dev's `CPUWeight=20` and one-core `CPUQuota` keep a heavy dev run from starving production, but production can still slow down while dev runs at its ceiling. A long run on dev can also hit dev's memory cap and restart dev.
+- **Memory ceilings above the RAM.** The caps add up to more than the server has during a deploy's pre-flight. Real use is about 1.1 GB, and the 2 GB swap file absorbs a spike. Watch `free -m` and the units' `MemoryPeak` after each new app moves in.
+- **One tunnel config for two repositories.** `/etc/cloudflared/config.yml` serves every app, and a restart drops all of them for a moment. A bad edit from either repository could take down both sites. Validate before every install, keep a backup and restart at a quiet time.
+- **Production data during the cutover.** Slices 13 to 17 run dev beside production without touching production's paths, and `main` keeps deploying production until Slice 18. Each slice that changes `deploy/vps/` re-runs production's installer first (decision 10), and its tests check that the dev helper never touches a production path. Dev never receives a copy of production data.
+- **Release artifacts are downloadable.** On a public repository any signed-in GitHub user can download a run's artifacts, including the Studio code in the release archive. That exposure already exists for today's 7-day artifacts. Slice 16's 90-day retention only makes it last longer. If it starts to matter, the fix is to keep archives on the server instead.
+- **No alerting on production.** Nothing pages the owner when emotiona.app is down between deploys. This was already true and is out of scope here. A small uptime check could be a later slice.
