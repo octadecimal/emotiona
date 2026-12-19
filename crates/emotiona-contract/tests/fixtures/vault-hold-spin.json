@@ -1,0 +1,362 @@
+{
+  "version": 1,
+  "evaluatorVersion": 8,
+  "streamVersion": 1,
+  "id": "orchard-lines",
+  "modeId": "base",
+  "dimensions": {
+    "reels": 5,
+    "rows": 3
+  },
+  "winRules": {
+    "between": "sum",
+    "stack": "highest",
+    "wilds": [],
+    "multipliers": [],
+    "rules": [
+      {
+        "id": "rule-1",
+        "kind": "line",
+        "direction": "left-to-right",
+        "minimum": 1,
+        "priority": 0,
+        "exclusive": false,
+        "overlap": true,
+        "within": "highest-per-path",
+        "symbols": [],
+        "awards": []
+      }
+    ]
+  },
+  "features": [
+    {
+      "modeId": "hold-spin",
+      "priority": 50,
+      "trigger": {
+        "symbolId": "coin",
+        "from": [
+          "base"
+        ],
+        "entryThreshold": 3,
+        "timing": "initial"
+      },
+      "behavior": {
+        "kind": "reset",
+        "initialSpins": 3,
+        "carryTriggerHolds": true,
+        "fullGridBonus": "10000000",
+        "multiplier": {
+          "initial": 1,
+          "increment": 0,
+          "stepOn": "spin",
+          "resetPerSpin": false,
+          "multiplyCoins": false
+        }
+      }
+    }
+  ],
+  "modes": [
+    {
+      "id": "base",
+      "symbols": [
+        "key",
+        "shield",
+        "vault",
+        "diamond",
+        "crown",
+        "coin",
+        "blank"
+      ],
+      "strips": [
+        [
+          "key",
+          "shield",
+          "vault",
+          "crown",
+          "key",
+          "shield",
+          "coin",
+          "vault",
+          "key",
+          "diamond",
+          "shield",
+          "key"
+        ],
+        [
+          "shield",
+          "vault",
+          "diamond",
+          "key",
+          "vault",
+          "shield",
+          "key",
+          "coin",
+          "crown",
+          "vault",
+          "key",
+          "shield"
+        ],
+        [
+          "key",
+          "vault",
+          "shield",
+          "vault",
+          "coin",
+          "diamond",
+          "key",
+          "shield",
+          "vault",
+          "key",
+          "shield",
+          "crown"
+        ],
+        [
+          "shield",
+          "vault",
+          "key",
+          "crown",
+          "shield",
+          "key",
+          "vault",
+          "shield",
+          "coin",
+          "diamond",
+          "key",
+          "vault"
+        ],
+        [
+          "key",
+          "diamond",
+          "shield",
+          "vault",
+          "key",
+          "coin",
+          "shield",
+          "crown",
+          "vault",
+          "key",
+          "vault",
+          "shield"
+        ]
+      ],
+      "lines": [
+        {
+          "id": "middle",
+          "rows": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ]
+        },
+        {
+          "id": "top",
+          "rows": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "bottom",
+          "rows": [
+            2,
+            2,
+            2,
+            2,
+            2
+          ]
+        },
+        {
+          "id": "valley",
+          "rows": [
+            0,
+            1,
+            2,
+            1,
+            0
+          ]
+        },
+        {
+          "id": "peak",
+          "rows": [
+            2,
+            1,
+            0,
+            1,
+            2
+          ]
+        }
+      ],
+      "awards": [
+        {
+          "symbolId": "key",
+          "count": 3,
+          "amount": [
+            "0.5"
+          ],
+          "quantize": "exact"
+        },
+        {
+          "symbolId": "key",
+          "count": 4,
+          "amount": [
+            "1"
+          ],
+          "quantize": "exact"
+        },
+        {
+          "symbolId": "key",
+          "count": 5,
+          "amount": [
+            "1.5"
+          ],
+          "quantize": "exact"
+        },
+        {
+          "symbolId": "shield",
+          "count": 3,
+          "amount": [
+            "1"
+          ],
+          "quantize": "exact"
+        },
+        {
+          "symbolId": "shield",
+          "count": 4,
+          "amount": [
+            "1.5"
+          ],
+          "quantize": "exact"
+        },
+        {
+          "symbolId": "shield",
+          "count": 5,
+          "amount": [
+            "2"
+          ],
+          "quantize": "exact"
+        },
+        {
+          "symbolId": "vault",
+          "count": 3,
+          "amount": [
+            "2"
+          ],
+          "quantize": "exact"
+        },
+        {
+          "symbolId": "vault",
+          "count": 4,
+          "amount": [
+            "2.5"
+          ],
+          "quantize": "exact"
+        },
+        {
+          "symbolId": "vault",
+          "count": 5,
+          "amount": [
+            "3"
+          ],
+          "quantize": "exact"
+        },
+        {
+          "symbolId": "diamond",
+          "count": 3,
+          "amount": [
+            "2"
+          ],
+          "quantize": "exact"
+        },
+        {
+          "symbolId": "diamond",
+          "count": 4,
+          "amount": [
+            "3"
+          ],
+          "quantize": "exact"
+        },
+        {
+          "symbolId": "diamond",
+          "count": 5,
+          "amount": [
+            "4"
+          ],
+          "quantize": "exact"
+        },
+        {
+          "symbolId": "crown",
+          "count": 3,
+          "amount": [
+            "2"
+          ],
+          "quantize": "exact"
+        },
+        {
+          "symbolId": "crown",
+          "count": 4,
+          "amount": [
+            "3.5"
+          ],
+          "quantize": "exact"
+        },
+        {
+          "symbolId": "crown",
+          "count": 5,
+          "amount": [
+            "5"
+          ],
+          "quantize": "exact"
+        }
+      ]
+    },
+    {
+      "id": "hold-spin",
+      "parent": "base",
+      "independentWeights": [
+        [
+          "coin",
+          6
+        ],
+        [
+          "blank",
+          44
+        ]
+      ],
+      "awards": [],
+      "gridEffects": {
+        "repeat": "none",
+        "limit": 0,
+        "actions": [
+          {
+            "id": "lock-coins",
+            "kind": "lock",
+            "select": {
+              "kind": "symbol",
+              "id": "coin"
+            },
+            "values": [
+              [
+                "1000000",
+                5
+              ],
+              [
+                "2000000",
+                3
+              ],
+              [
+                "5000000",
+                1
+              ]
+            ],
+            "scope": "feature"
+          }
+        ]
+      }
+    }
+  ]
+}
