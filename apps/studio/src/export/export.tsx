@@ -88,6 +88,19 @@ type GenerationSelection = NonNullable<
   ReturnType<typeof useGenerationSelection>
 >;
 
+function OfflineVerifierLink() {
+  return (
+    <a
+      href="/verify"
+      target="_blank"
+      rel="noopener noreferrer"
+      className="studio-preview-outline"
+    >
+      Open Offline Verifier
+    </a>
+  );
+}
+
 function RunSelector({
   selection,
   run,
@@ -224,6 +237,7 @@ function DraftExport({
               ▶ Playtest
             </button>
           )}
+          <OfflineVerifierLink />
           <RunSelector selection={selection} run={run} />
         </div>
       </div>
@@ -363,6 +377,7 @@ function ReviewRun({
               ▶ Playtest run
             </button>
           )}
+          <OfflineVerifierLink />
           <RunSelector selection={selection} run={run} />
         </div>
       </div>
@@ -536,6 +551,7 @@ function RunEvidence({
               ▶ Playtest run
             </button>
           )}
+          <OfflineVerifierLink />
           <RunSelector selection={selection} run={run} />
         </div>
       </div>

@@ -1,10 +1,10 @@
 import { useMemo, useState } from "react";
 import {
   PoolSampler,
-  WAGER_UNITS,
   deriveSeedFromString,
   getArchiveDimensions,
   getArchiveLayout,
+  getArchiveWager,
   projectRoundTimeline,
   type PoolStats,
   type RoundFrame,
@@ -34,7 +34,7 @@ interface LastSpinDisplay {
   readonly highlightKeys: ReadonlySet<string>;
 }
 
-const STARTING_BANKROLL = 100n * WAGER_UNITS;
+const STARTING_BANKROLL_SPINS = 100n;
 const MAX_HISTORY = 12;
 
 function roundLabel(
@@ -106,8 +106,10 @@ export function OfflinePlaytest({
   }, [archive]);
   const dimensions = useMemo(() => getArchiveDimensions(archive), [archive]);
   const layout = useMemo(() => getArchiveLayout(archive), [archive]);
+  const wager = useMemo(() => getArchiveWager(archive), [archive]);
+  const startingBankroll = STARTING_BANKROLL_SPINS * wager;
 
-  const [bankroll, setBankroll] = useState<bigint>(STARTING_BANKROLL);
+  const [bankroll, setBankroll] = useState<bigint>(startingBankroll);
   const [spins, setSpins] = useState(0);
   const [hits, setHits] = useState(0);
   const [totalReturned, setTotalReturned] = useState<bigint>(0n);
@@ -158,7 +160,7 @@ export function OfflinePlaytest({
           nextSeedCounter += 1;
         }
         nextSpins += 1;
-        nextBankroll = nextBankroll - WAGER_UNITS + sampled.payout;
+        nextBankroll = nextBankroll - wager + sampled.payout;
         nextReturned += sampled.payout;
         if (sampled.payout > 0n) {
           nextHits += 1;
@@ -203,7 +205,7 @@ export function OfflinePlaytest({
   }
 
   function handleReset(): void {
-    setBankroll(STARTING_BANKROLL);
+    setBankroll(startingBankroll);
     setSpins(0);
     setHits(0);
     setTotalReturned(0n);
@@ -214,7 +216,7 @@ export function OfflinePlaytest({
     setSpinError(null);
   }
 
-  const totalWagered = BigInt(spins) * WAGER_UNITS;
+  const totalWagered = BigInt(spins) * wager;
   const observedRtpText =
     totalWagered > 0n
       ? formatSharePercentExact(
@@ -229,7 +231,7 @@ export function OfflinePlaytest({
           2,
         )
       : "—";
-  const netDelta = bankroll - STARTING_BANKROLL;
+  const netDelta = bankroll - startingBankroll;
 
   return (
     <div className="verifier-playtest">
@@ -246,7 +248,7 @@ export function OfflinePlaytest({
             className="button button-primary"
             onClick={() => executeSpins(1)}
           >
-            Spin (1.00×)
+            Spin ({formatWagerMultiplier(wager)})
           </button>
           <button
             type="button"

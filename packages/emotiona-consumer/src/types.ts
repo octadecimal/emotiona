@@ -9,7 +9,21 @@ export type EventCapability =
   | "scoped-variables"
   | "topology-win-rules"
   | "grid-transformations"
-  | "locked-coins";
+  | "locked-coins"
+  | "alternate-wager";
+
+export type WagerMode =
+  | {
+      readonly kind: "ante-bet";
+      readonly id: string;
+      readonly cost: bigint;
+    }
+  | {
+      readonly kind: "buy-bonus";
+      readonly id: string;
+      readonly cost: bigint;
+      readonly featureModeId: string;
+    };
 
 export type RetentionPolicy = "global-limit" | "per-bucket";
 export type CoverageScope = "exact" | "remainder" | "whole-range";
@@ -190,6 +204,8 @@ export interface ParsedMathSummary {
   readonly dimensions: GridDimensions;
   readonly layout: GridLayout | undefined;
   readonly maximumReturnPolicy: MaximumReturnPolicy | undefined;
+  readonly wagerMode: WagerMode | undefined;
+  readonly wager: bigint;
   readonly requiredEventCapabilities: readonly EventCapability[];
   readonly mathHash: string;
 }
@@ -279,6 +295,8 @@ export interface VerifiedRunArchive {
   readonly maximumReturn: MaximumReturnStats | undefined;
   readonly payoutWeights: ReadonlyMap<bigint, Share>;
   readonly odds: RunOdds;
+  readonly wager: bigint;
+  readonly wagerMode: WagerMode | undefined;
   readonly pool: readonly RunPoolRound[];
   readonly rounds: readonly JsonObject[];
   readonly files: readonly ArchiveFileEntry[];

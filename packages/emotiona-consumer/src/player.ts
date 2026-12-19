@@ -12,6 +12,7 @@ import {
   type JsonValue,
 } from "./canonical-json.js";
 import { parseMaximumReturnPolicy } from "./identities.js";
+import { WAGER_UNITS } from "./rational.js";
 import {
   asBoolean,
   asJsonArray,
@@ -301,6 +302,16 @@ export function getArchiveDimensions(archive: VerifiedArchive): GridDimensions {
     return DEFAULT_DIMENSIONS;
   }
   return archive.math.dimensions;
+}
+
+/**
+ * Return the round wager in micro-units declared by a verified archive (`1_000_000n` for standard 1×).
+ */
+export function getArchiveWager(archive: VerifiedArchive): bigint {
+  if (archive.kind === "v1-illustrative") {
+    return WAGER_UNITS;
+  }
+  return archive.wager;
 }
 
 /**

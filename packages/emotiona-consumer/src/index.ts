@@ -3,6 +3,7 @@ export { Sha256, bytesToHex, sha256Bytes, sha256Hex } from "./sha256.js";
 export {
   ARCHIVE_SHARE_MAX_DIGITS,
   DEFAULT_SHARE_MAX_DIGITS,
+  MAX_WAGER_COST,
   ONE_SHARE,
   WAGER_UNITS,
   ZERO_SHARE,
@@ -21,6 +22,7 @@ export {
   shareEquals,
   shareToNumber,
   subShare,
+  wagerRatio,
   wagerShare,
   type Share,
 } from "./rational.js";
@@ -79,6 +81,8 @@ export {
   expectedArchiveVersion,
   parseCanonicalRunMath,
   parseMaximumReturnPolicy,
+  parseWagerMode,
+  wagerModesEqual,
 } from "./identities.js";
 
 export { verifyArchive, type VerifyArchiveOptions } from "./verify.js";
@@ -109,6 +113,7 @@ export {
   getArchiveDimensions,
   getArchiveLayout,
   getArchiveSymbols,
+  getArchiveWager,
   isCellActive,
   projectRawRoundTimeline,
   projectRoundFrame,
@@ -186,4 +191,5 @@ export {
   type VerifiedArchive,
   type VerifiedRunArchive,
   type VerifiedV1Archive,
+  type WagerMode,
 } from "./types.js";

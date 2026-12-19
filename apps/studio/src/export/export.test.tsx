@@ -687,4 +687,57 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
       screen.getByRole("complementary", { name: "Export settings" }),
     ).toBeVisible();
   });
+
+  it("renders the Open Offline Verifier handoff link in both draft and reviewed-run Export headers without altering tabs", async () => {
+    mocks.selection = {
+      owner: "test",
+      current: null,
+      report: null,
+      saved: [sampleRun],
+      select: vi.fn(),
+      remember: vi.fn(),
+    };
+    const { rerender, renderElement } = renderExportShell();
+
+    const draftLink = screen.getByRole("link", {
+      name: "Open Offline Verifier",
+    });
+    expect(draftLink).toBeVisible();
+    expect(draftLink).toHaveAttribute("href", "/verify");
+    expect(draftLink).toHaveAttribute("target", "_blank");
+    expect(draftLink).toHaveAttribute("rel", "noopener noreferrer");
+
+    const draftTabs = within(
+      screen.getByRole("navigation", { name: "Export views" }),
+    )
+      .getAllByRole("button")
+      .map((btn) => btn.textContent);
+    expect(draftTabs).toEqual([
+      "Readiness",
+      "Package",
+      "PAR sheet",
+      "Round replay",
+    ]);
+
+    mocks.selection = {
+      owner: "test",
+      current: sampleRun,
+      report: null,
+      saved: [sampleRun],
+      select: vi.fn(),
+      remember: vi.fn(),
+    };
+    rerender(renderElement());
+
+    expect(
+      await screen.findByRole("heading", { name: "Verified" }),
+    ).toBeVisible();
+    const runLink = screen.getByRole("link", {
+      name: "Open Offline Verifier",
+    });
+    expect(runLink).toBeVisible();
+    expect(runLink).toHaveAttribute("href", "/verify");
+    expect(runLink).toHaveAttribute("target", "_blank");
+    expect(runLink).toHaveAttribute("rel", "noopener noreferrer");
+  });
 });

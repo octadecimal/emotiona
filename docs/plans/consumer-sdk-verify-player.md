@@ -102,29 +102,16 @@ Rules:
 
 ### Slice 4: Rust ↔ TypeScript cross-verification parity suite, Studio Export handoff link, and Playwright desktop + phone E2E
 
-- **Status:** in progress
+- **Status:** merged in #430
 - **Merge:** on green
-- **Depends on:** Slice 3
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/400 (7e4feeccf9dcbf4d8de2eab68a8ebacae2c26540) on Dec 18, 2026.
+Synced `@emotiona/consumer` with `AlternateWager` (`"alternate-wager"`, optional `manifest.wager`, `RoundStarted.wagerMode`, and wager-normalized RTP/stats) and expanded the compact (`< 32 KiB`) Rust golden fixtures (`run-v7-topology.tar`, `run-v7-grid-effects.tar`, `run-v8-alternate-wager.tar`) with canonical `crates/emotiona-export/tests/fixtures/parity-manifest.json` and a shared 21-vector adversarial mutation matrix verified identically in Rust (`sdk_golden_fixtures.rs`) and TypeScript (`parity.test.ts`). Added the non-invasive `"Open Offline Verifier"` (`href="/verify"`) handoff link to Studio Export headers (`apps/studio/src/export/export.tsx`) without altering tab order or tour targets, backed by unit coverage in `export.test.tsx`. Added Playwright desktop (`1440×800`) and phone (`390×844`) E2E tests in `apps/studio/e2e/consumer-verifier.spec.ts` covering unauthenticated Rust release-server isolation, zero-network offline verification/Playtest/Replay/Archive Files, valid and tampered `.tar` uploads, responsive touch targets, and signed-in Studio Export handoff.
 
-**Outcome** Automated parity tests prove 100% agreement between `crates/emotiona-export` and `@emotiona/consumer` across `v1`–`v8` golden and tampered adversarial archives; Studio Export offers a clean `"Open Offline Verifier"` link to `/verify`; and Playwright E2E tests verify the complete `/verify` journey on desktop and phone viewports.
+Rules:
 
-**Changes for members** Studio's Export stage adds an `"Open Offline Verifier"` link to `/verify` so designers can immediately test downloaded `.tar` packages in the standalone verifier, backed by full Rust ↔ TypeScript parity tests and browser E2E coverage.
-
-The slice covers:
-
-- Add a deterministic Rust ↔ TypeScript cross-verification parity suite:
-  - Expand the committed compact golden fixtures in the single canonical `crates/emotiona-export/tests/fixtures/` directory (plus `crates/emotiona-export/examples/fixtures/lines-v1.tar`) and add a Rust fixture generator / parity harness covering `v1` illustrative, `v2` core, `v3` supplemented, `v4` maximum-return, `v5` pattern-pinned, `v6` diversity-fitted, `v7` Free Spins / Topology / Grid Effects, and `v8` Composed Per-Bucket flexible grid + Locked Coins.
-  - Assert that **every golden fixture** passes both `emotiona_export::read_package` / `read_run_package` AND `@emotiona/consumer` `verifyArchive` with identical parsed identities (`mathHash`, `planHash`, `runHash`, `distributionHash`), `checkpointSha256`, exact rational `hitRate` / `rtp`, `roundCount`, `eventCount`, and `requiredEventCapabilities`.
-  - Generate an adversarial mutation matrix (bad TAR checksum, non-zero TAR padding, trailing archive bytes, path traversal, PAX header, manifest SHA-256 mismatch, unsorted JSON keys, duplicate escaped JSON key, float number token, Evaluator 8 vs non-Evaluator-8 cap violation, tampered `planHash`/`runHash`/`distributionHash`/`checkpointSha256`, wrong `archiveVersion`, undeclared `EventCapability`, altered pool weight breaking `totalMass = 1/1`, altered `math-report.json` / `replay-evidence.json`, event ledger running-total / payout mismatch) and assert that **both** Rust and `@emotiona/consumer` reject every single tampered archive.
-- Add a minimal, non-invasive `"Open Offline Verifier"` external/new-tab link (`/verify`) inside `apps/studio/src/export/export.tsx` (respecting PAR Sheet Export Slice 4's merged layout and tour targets, without altering tab order or default `"Readiness"` view), with a unit assertion in `apps/studio/src/export/export.test.tsx`.
-- Add Playwright E2E spec `apps/studio/e2e/consumer-verifier.spec.ts` running at both desktop (`1440×800`) and phone (`390×844`) viewports (targeting signed-out isolation checks against the Rust release server at `EMOTIONA_E2E_API_PORT`, and provisioning a dedicated E2E account in `apps/studio/e2e/run.ts` if needed):
-  - Verify `/verify` loads cleanly **without logging in** against the Rust server (confirming zero `/api/*` or sample-fetch network requests during archive verification, Playtest, and Replay, and confirming Studio private routes still redirect to `/sign-in`).
-  - Load a bundled sample archive, assert all verification scorecard checks pass and identities render, run Offline Playtest spins (verifying bankroll/observed RTP updates and grid rendering), open Round Replay and step through events, upload both a valid `v8` `.tar` and a tampered `.tar` via file input (confirming pass and structured failure states), and assert zero horizontal overflow and `>= 44px` phone touch targets.
-  - Verify signed-in navigation from Studio Export's `"Open Offline Verifier"` link to `/verify`.
-
-**Verify** `corepack pnpm check`, `corepack pnpm exec nx run studio:e2e -- apps/studio/e2e/consumer-verifier.spec.ts`, and regression run of `apps/studio/e2e/studio-feature-export.spec.ts` pass.
+- `crates/emotiona-export/tests/fixtures/parity-manifest.json` is the Rust-generated source of truth asserting exact field-for-field identity, capability, wager, and rational math parity across all 11 `v1`–`v8` golden fixtures, and all 21 adversarial mutation vectors must be rejected by both `crates/emotiona-export` and `@emotiona/consumer`.
+- `@emotiona/consumer` enforces `AlternateWager` capability binding, `manifest.wager`, `RoundStarted.wagerMode`, and exact wager-normalized RTP (`payout / wager`) matching `crates/emotiona-export`.
+- Studio Export exposes `"Open Offline Verifier"` (`href="/verify"`, `target="_blank"`, `rel="noopener noreferrer"`) in draft and run headers without altering tab order (`Readiness`, `Package`, `PAR sheet`, `Round replay`), default `"Readiness"` view, or `data-tour` attributes.
 
 ## Considered and set aside
 

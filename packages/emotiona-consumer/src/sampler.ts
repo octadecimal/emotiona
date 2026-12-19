@@ -19,6 +19,7 @@ import {
   mulShare,
   shareToNumber,
   subShare,
+  wagerRatio,
   wagerShare,
   type Share,
 } from "./rational.js";
@@ -79,6 +80,7 @@ export type RandomBytesProvider = (length: number) => Uint8Array;
 export interface PayoutTableEntry {
   readonly payout: bigint;
   readonly multiplier: number;
+  readonly returnMultiple: number;
   readonly probability: Share;
   readonly probabilityNumber: number;
   readonly roundCount: number;
@@ -98,6 +100,7 @@ export interface PayoutBand {
 }
 
 export interface PoolStats {
+  readonly wager: bigint;
   readonly rtp: Share;
   readonly rtpNumber: number;
   readonly hitRate: Share;
@@ -519,46 +522,49 @@ interface BandDefinition {
   readonly maxPayoutExclusive: bigint | null;
 }
 
-const STANDARD_BANDS: readonly BandDefinition[] = [
-  { id: "zero", label: "0x", minPayout: 0n, maxPayoutExclusive: 1n },
-  {
-    id: "sub-1x",
-    label: "< 1x",
-    minPayout: 1n,
-    maxPayoutExclusive: WAGER_UNITS,
-  },
-  {
-    id: "1x-2x",
-    label: "1x–<2x",
-    minPayout: WAGER_UNITS,
-    maxPayoutExclusive: 2n * WAGER_UNITS,
-  },
-  {
-    id: "2x-5x",
-    label: "2x–<5x",
-    minPayout: 2n * WAGER_UNITS,
-    maxPayoutExclusive: 5n * WAGER_UNITS,
-  },
-  {
-    id: "5x-20x",
-    label: "5x–<20x",
-    minPayout: 5n * WAGER_UNITS,
-    maxPayoutExclusive: 20n * WAGER_UNITS,
-  },
-  {
-    id: "20x-plus",
-    label: "20x+",
-    minPayout: 20n * WAGER_UNITS,
-    maxPayoutExclusive: null,
-  },
-];
+function buildStandardBands(wager: bigint): readonly BandDefinition[] {
+  const costSuffix = wager === WAGER_UNITS ? "" : " cost";
+  return [
+    { id: "zero", label: "0x", minPayout: 0n, maxPayoutExclusive: 1n },
+    {
+      id: "sub-1x",
+      label: `< 1x${costSuffix}`,
+      minPayout: 1n,
+      maxPayoutExclusive: wager,
+    },
+    {
+      id: "1x-2x",
+      label: `1x–<2x${costSuffix}`,
+      minPayout: wager,
+      maxPayoutExclusive: 2n * wager,
+    },
+    {
+      id: "2x-5x",
+      label: `2x–<5x${costSuffix}`,
+      minPayout: 2n * wager,
+      maxPayoutExclusive: 5n * wager,
+    },
+    {
+      id: "5x-20x",
+      label: `5x–<20x${costSuffix}`,
+      minPayout: 5n * wager,
+      maxPayoutExclusive: 20n * wager,
+    },
+    {
+      id: "20x-plus",
+      label: `20x+${costSuffix}`,
+      minPayout: 20n * wager,
+      maxPayoutExclusive: null,
+    },
+  ];
+}
 
-function classifyBandIndex(payout: bigint): number {
+function classifyBandIndex(payout: bigint, wager: bigint): number {
   if (payout === 0n) return 0;
-  if (payout < WAGER_UNITS) return 1;
-  if (payout < 2n * WAGER_UNITS) return 2;
-  if (payout < 5n * WAGER_UNITS) return 3;
-  if (payout < 20n * WAGER_UNITS) return 4;
+  if (payout < wager) return 1;
+  if (payout < 2n * wager) return 2;
+  if (payout < 5n * wager) return 3;
+  if (payout < 20n * wager) return 4;
   return 5;
 }
 
@@ -677,16 +683,18 @@ export function computePoolStats(archive: VerifiedArchive): PoolStats {
   const minPayout = sortedPayouts[0]!;
   const maxPayout = sortedPayouts[sortedPayouts.length - 1]!;
 
+  const wager = archive.kind === "run-package" ? archive.wager : WAGER_UNITS;
+  const standardBands = buildStandardBands(wager);
   const payoutTable: PayoutTableEntry[] = [];
-  const bandProbabilities: Share[] = STANDARD_BANDS.map(() => ZERO_SHARE);
-  const bandCounts: number[] = STANDARD_BANDS.map(() => 0);
+  const bandProbabilities: Share[] = standardBands.map(() => ZERO_SHARE);
+  const bandCounts: number[] = standardBands.map(() => 0);
 
   let rtp = ZERO_SHARE;
   let secondMoment = ZERO_SHARE;
 
   for (const payout of sortedPayouts) {
     const bucket = bucketMap.get(payout)!;
-    const x = wagerShare(payout);
+    const x = wagerRatio(payout, wager);
     const prob = bucket.probability;
 
     rtp = addShare(rtp, mulShare(prob, x));
@@ -694,18 +702,19 @@ export function computePoolStats(archive: VerifiedArchive): PoolStats {
 
     payoutTable.push({
       payout,
-      multiplier: shareToNumber(x),
+      multiplier: shareToNumber(wagerShare(payout)),
+      returnMultiple: shareToNumber(x),
       probability: prob,
       probabilityNumber: shareToNumber(prob),
       roundCount: bucket.count,
     });
 
-    const bandIdx = classifyBandIndex(payout);
+    const bandIdx = classifyBandIndex(payout, wager);
     bandProbabilities[bandIdx] = addShare(bandProbabilities[bandIdx]!, prob);
     bandCounts[bandIdx] = bandCounts[bandIdx]! + bucket.count;
   }
 
-  const payoutBands: PayoutBand[] = STANDARD_BANDS.map((def, idx) => {
+  const payoutBands: PayoutBand[] = standardBands.map((def, idx) => {
     const probability = bandProbabilities[idx]!;
     return {
       id: def.id,
@@ -735,6 +744,7 @@ export function computePoolStats(archive: VerifiedArchive): PoolStats {
       : archive.odds.eventCount;
 
   return {
+    wager,
     rtp,
     rtpNumber,
     hitRate,
