@@ -2,6 +2,7 @@ import {
   changeGenerationJob,
   GenerationEvidenceError,
   GenerationRequestError,
+  generationMessage,
   invalidGeneration,
   missingGeneration,
   newGenerationId,
@@ -14,10 +15,21 @@ import {
 } from "../generation/client";
 import { generationRunHash, jobReport } from "../generation/report";
 import { resolveLines } from "../round-contract/resolution";
-import { approximate } from "./report";
+import { loadBreakdown } from "./breakdown";
 import { decodeAnalysis } from "./evidence";
 import { readNaturalEvidence } from "./read-run";
+import { approximate, wager, type ScientificNumber } from "./report";
+import { readSample, type Draw } from "./sampling";
 import type { PreparedSweep, SweepPoint } from "./sweep";
+
+export const sweepNaturalSampleRounds = 1_000;
+const naturalSeedDomain = "emotiona-sweep-natural-v1\0";
+
+export type SweepFeatureMetric = {
+  readonly path: readonly string[];
+  readonly entryProbability: number;
+  readonly visitsPerRound: number;
+};
 
 export type PointResult = {
   value: string;
@@ -35,11 +47,96 @@ export type PointResult = {
   resultDigest?: string;
   assignedRtp?: number;
   coverage?: number;
+  finalHitRate?: number;
+  finalVolatility?: number;
+  finalFeatures?: readonly SweepFeatureMetric[];
+  breakdownIssue?: string;
+  naturalSource?: "exact" | "sampled";
+  naturalSeed?: string;
+  naturalSampleRounds?: number;
   naturalRtp?: number;
+  naturalRtpHalfWidth?: number;
+  naturalHitRate?: number;
+  naturalVolatility?: number;
+  naturalFeatureEntryRate?: number;
+  naturalSampleIssue?: string;
   issue?: string;
 };
 
 const timeout = () => AbortSignal.timeout(30_000);
+const linkedSignal = (signal: AbortSignal) =>
+  AbortSignal.any([signal, timeout()]);
+
+function scientificValue({ coefficient, exponent }: ScientificNumber): number {
+  return coefficient === 0 ? 0 : coefficient * 10 ** exponent;
+}
+
+export async function deriveSweepNaturalSeed(studyId: string): Promise<string> {
+  const bytes = new TextEncoder().encode(`${naturalSeedDomain}${studyId}`);
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join(
+    "",
+  );
+}
+
+export function summarizeNaturalSample(draws: readonly Draw[]): {
+  readonly naturalSource: "sampled";
+  readonly naturalSampleRounds: number;
+  readonly naturalRtp: number;
+  readonly naturalRtpHalfWidth?: number;
+  readonly naturalHitRate: number;
+  readonly naturalVolatility?: number;
+  readonly naturalFeatureEntryRate: number;
+} {
+  const count = draws.length;
+  if (count === 0) {
+    return {
+      naturalSource: "sampled",
+      naturalSampleRounds: 0,
+      naturalRtp: 0,
+      naturalHitRate: 0,
+      naturalFeatureEntryRate: 0,
+    };
+  }
+  let total = 0n;
+  let sumOfSquares = 0n;
+  let hits = 0;
+  let featureRounds = 0;
+  for (const draw of draws) {
+    total += draw.payout;
+    sumOfSquares += draw.payout * draw.payout;
+    if (draw.payout > 0n) hits += 1;
+    if (draw.featureEntries > 0) featureRounds += 1;
+  }
+  const wagerUnits = Number(wager);
+  const naturalRtp = (100 * Number(total)) / count / wagerUnits;
+  const naturalHitRate = (100 * hits) / count;
+  const naturalFeatureEntryRate = (100 * featureRounds) / count;
+  if (count <= 1) {
+    return {
+      naturalSource: "sampled",
+      naturalSampleRounds: count,
+      naturalRtp,
+      naturalHitRate,
+      naturalFeatureEntryRate,
+    };
+  }
+  // Keep the variance numerator exact in BigInt before scaling to wager units.
+  const varianceNumerator = BigInt(count) * sumOfSquares - total * total;
+  const sampleVariance =
+    Number(varianceNumerator) / (count * (count - 1)) / wagerUnits ** 2;
+  const sampleSd = Math.sqrt(Math.max(0, sampleVariance));
+  const naturalRtpHalfWidth = 1.96 * (sampleSd / Math.sqrt(count)) * 100;
+  return {
+    naturalSource: "sampled",
+    naturalSampleRounds: count,
+    naturalRtp,
+    naturalRtpHalfWidth,
+    naturalHitRate,
+    naturalVolatility: sampleSd,
+    naturalFeatureEntryRate,
+  };
+}
 
 async function cancelPoint(id: string, owner: string) {
   try {
@@ -61,6 +158,8 @@ export async function runSweepPoint({
   index,
   studyId,
   sourceMathHash,
+  naturalSeed,
+  naturalSampleRounds = sweepNaturalSampleRounds,
   gameId,
   signal,
   publish,
@@ -71,6 +170,8 @@ export async function runSweepPoint({
   index: number;
   studyId: string;
   sourceMathHash: string;
+  naturalSeed?: string;
+  naturalSampleRounds?: number;
   gameId?: string;
   signal: AbortSignal;
   publish: (result: PointResult) => void;
@@ -197,15 +298,102 @@ export async function runSweepPoint({
     result,
     natural,
   );
+  const finalHitRate = 100 * approximate(analysis.final.hit);
+  const finalVolatility =
+    analysis.final.standardDeviation !== null
+      ? scientificValue(analysis.final.standardDeviation)
+      : undefined;
+
+  let finalFeatures: readonly SweepFeatureMetric[] | undefined;
+  let breakdownIssue: string | undefined;
+  let sampledNatural:
+    | (ReturnType<typeof summarizeNaturalSample> & {
+        readonly naturalSeed: string;
+      })
+    | undefined;
+  let naturalSampleIssue: string | undefined;
+
+  if (job.state === "succeeded" && !signal.aborted) {
+    const selection = {
+      owner,
+      run: { id, inputDigest, resultDigest: result.digest },
+    };
+    const breakdownTask = (async () => {
+      try {
+        const breakdown = await loadBreakdown(
+          selection,
+          analysis,
+          "",
+          linkedSignal(signal),
+        );
+        finalFeatures = breakdown.features.map((feature) => ({
+          path: feature.path,
+          entryProbability: 100 * approximate(feature.entryProbability),
+          visitsPerRound: approximate(feature.visitsPerRound),
+        }));
+      } catch (error) {
+        if (!signal.aborted) {
+          breakdownIssue = generationMessage(error);
+        }
+      }
+    })();
+
+    const sampleTask =
+      analysis.natural.method === "enumerated"
+        ? Promise.resolve()
+        : (async () => {
+            try {
+              const seed =
+                naturalSeed ?? (await deriveSweepNaturalSeed(studyId));
+              if (signal.aborted) return;
+              const draws = await readSample(
+                selection,
+                "natural",
+                seed,
+                naturalSampleRounds,
+                linkedSignal(signal),
+                { cap: analysis.cap, policy: analysis.maximumReturn?.policy },
+              );
+              sampledNatural = {
+                ...summarizeNaturalSample(draws),
+                naturalSeed: seed,
+              };
+            } catch (error) {
+              if (!signal.aborted) {
+                naturalSampleIssue = generationMessage(error);
+              }
+            }
+          })();
+
+    await Promise.all([breakdownTask, sampleTask]);
+  }
+
+  const exactNatural =
+    analysis.natural.method === "enumerated"
+      ? {
+          naturalSource: "exact" as const,
+          naturalRtp: 100 * approximate(analysis.natural.summary.rtp),
+          naturalHitRate: 100 * approximate(analysis.natural.summary.hit),
+          ...(analysis.natural.summary.standardDeviation !== null && {
+            naturalVolatility: scientificValue(
+              analysis.natural.summary.standardDeviation,
+            ),
+          }),
+        }
+      : undefined;
+
   return {
     ...base,
     status: job.state,
     resultDigest: result.digest,
     assignedRtp: report.assignedRtp,
     coverage: 100 - report.missingProbability,
-    ...(analysis.natural.method === "enumerated" && {
-      naturalRtp: 100 * approximate(analysis.natural.summary.rtp),
-    }),
+    finalHitRate,
+    ...(finalVolatility !== undefined && { finalVolatility }),
+    ...(finalFeatures !== undefined && { finalFeatures }),
+    ...(breakdownIssue !== undefined && { breakdownIssue }),
+    ...(exactNatural ?? sampledNatural),
+    ...(naturalSampleIssue !== undefined && { naturalSampleIssue }),
     ...(job.failure && { issue: job.failure }),
   };
 }

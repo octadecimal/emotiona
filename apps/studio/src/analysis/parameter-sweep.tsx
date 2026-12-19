@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   generationMessage,
   newGenerationId,
@@ -10,6 +10,12 @@ import { useStudioValue, type StudioDraft } from "../studio-preview/draft";
 import { useStudioSavedGameId } from "../studio-preview/host";
 import { useStageInspector } from "../studio-preview/inspector-slot";
 import type { LinesDraft } from "../studio-preview/lines-draft";
+import {
+  effectiveModeId,
+  enabledModes,
+  linesMode,
+  modeLabel,
+} from "../studio-preview/mode-overrides";
 import { SymbolGlyph } from "../studio-preview/symbol-glyph";
 import { CheckpointLinePlot } from "./sampling-view";
 import {
@@ -18,12 +24,53 @@ import {
   prepareSweep,
   runSweep,
   sweepBudgets,
+  sweepParameterFamilyLabels,
   sweepParameters,
+  sweepPointCounts,
   type PreparedSweep,
+  type SweepParameter,
+  type SweepParameterFamily,
 } from "./sweep";
-import { runSweepPoint, type PointResult } from "./sweep-jobs";
+import {
+  deriveSweepNaturalSeed,
+  runSweepPoint,
+  sweepNaturalSampleRounds,
+  type PointResult,
+  type SweepFeatureMetric,
+} from "./sweep-jobs";
 
 const decimal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 4 });
+const compactDecimal = new Intl.NumberFormat(undefined, {
+  maximumFractionDigits: 2,
+});
+
+const familyOrder: readonly SweepParameterFamily[] = [
+  "awards",
+  "weights",
+  "free-spins",
+  "hold-spin",
+  "grid-effects",
+];
+
+export type SweepMetric =
+  | "naturalRtp"
+  | "finalRtp"
+  | "hitRate"
+  | "volatility"
+  | "featureEntry"
+  | "coverage";
+
+export type SweepMetricSource = "natural" | "final";
+
+export type SweepFeatureContext = {
+  readonly hasFeatureData: boolean;
+  readonly isMultiFeature: boolean;
+  readonly featurePaths: readonly (readonly string[])[];
+  readonly scopedFeatureModeId: string | null;
+  readonly scopedFeatureLabel: string | null;
+  readonly hasNaturalFeatureRate: boolean;
+  readonly hasPlottableFinalFeatureRate: boolean;
+};
 
 function pointLabel(index: number, count: number, centerIndex: number): string {
   if (index === centerIndex) return "Center";
@@ -36,10 +83,12 @@ function pointValueLabel(point: Pick<PointResult, "value" | "valueLabel">) {
   return point.valueLabel ?? `${point.value}×`;
 }
 
-type SweepMetric = "naturalRtp" | "assignedRtp" | "coverage";
-
 function percent(value: number | undefined) {
   return value === undefined ? "—" : `${decimal.format(value)}%`;
+}
+
+function wagerSd(value: number | undefined) {
+  return value === undefined ? "—" : `${decimal.format(value)}×`;
 }
 
 function signedPoints(delta: number | undefined) {
@@ -50,31 +99,325 @@ function signedPoints(delta: number | undefined) {
   return "+0 pp";
 }
 
-function pointMetricValue(
+function signedWager(delta: number | undefined) {
+  if (delta === undefined) return "—";
+  const formatted = decimal.format(Math.abs(delta));
+  if (delta > 0) return `+${formatted}×`;
+  if (delta < 0) return `−${formatted}×`;
+  return "+0×";
+}
+
+function formatMetricValue(value: number | undefined, unit: "%" | "×"): string {
+  return unit === "×" ? wagerSd(value) : percent(value);
+}
+
+function formatMetricDelta(delta: number | undefined, unit: "%" | "×"): string {
+  return unit === "×" ? signedWager(delta) : signedPoints(delta);
+}
+
+function deltaToneClass(delta: number | undefined): string | undefined {
+  if (delta === undefined) return undefined;
+  if (delta > 0) return "experiment-delta-pos";
+  if (delta < 0) return "experiment-delta-neg";
+  return "experiment-delta-zero";
+}
+
+function compactStatusLabel(status: PointResult["status"]): string {
+  switch (status) {
+    case "ready":
+      return "Pending";
+    case "submitting":
+      return "Submitting";
+    case "queued":
+      return "Queued";
+    case "running":
+      return "Running";
+    case "paused":
+      return "Paused";
+    case "succeeded":
+      return "Done";
+    case "cancelled":
+      return "Cancelled";
+    case "failed":
+      return "Failed";
+    case "rejected":
+      return "Rejected";
+    case "unconfirmed":
+      return "Unconfirmed";
+  }
+}
+
+function boundUnitSuffix(parameter: SweepParameter | undefined): string {
+  if (!parameter) return "";
+  if (
+    parameter.kind === "free-spins" &&
+    parameter.field === "multiplierIncrement"
+  ) {
+    return " (+×)";
+  }
+  if (parameter.unit === "×") return " (× wager)";
+  return ` (${parameter.unit})`;
+}
+
+function parameterModeScopeText(
+  draft: LinesDraft,
+  parameter: SweepParameter,
+): string {
+  if (parameter.modeId === "game") return "Game-level";
+  return modeLabel(draft, parameter.modeId);
+}
+
+function expectsSampledNatural(
+  draft: LinesDraft,
+  enumerationLimit: number,
+): boolean {
+  if (
+    draft.freeSpins ||
+    draft.holdSpin ||
+    draft.gridEffects ||
+    draft.winRules ||
+    draft.source === "independent"
+  ) {
+    return true;
+  }
+  let combinations = 1;
+  for (const strip of draft.strips) {
+    combinations *= strip.length;
+    if (combinations > enumerationLimit) return true;
+  }
+  return false;
+}
+
+function featurePathKey(path: readonly string[]): string {
+  return path.join("\0");
+}
+
+function featurePathLabel(path: readonly string[]): string {
+  return path.join(" / ");
+}
+
+function findFeatureMetric(
+  features: readonly SweepFeatureMetric[] | undefined,
+  pathKey: string,
+): SweepFeatureMetric | undefined {
+  return features?.find((entry) => featurePathKey(entry.path) === pathKey);
+}
+
+export function finalFeatureEntryValue(
+  point: PointResult,
+  isMultiFeature: boolean,
+  scopedFeatureModeId: string | null,
+): number | undefined {
+  if (point.finalFeatures === undefined) return undefined;
+  if (!isMultiFeature) {
+    if (point.finalFeatures.length === 0) return 0;
+    if (point.finalFeatures.length === 1) {
+      return point.finalFeatures[0]?.entryProbability;
+    }
+    return undefined;
+  }
+  if (!scopedFeatureModeId) return undefined;
+  const matches = point.finalFeatures.filter(
+    (entry) => entry.path[entry.path.length - 1] === scopedFeatureModeId,
+  );
+  if (matches.length === 0) return 0;
+  if (matches.length === 1) return matches[0]?.entryProbability;
+  const direct = matches.find(
+    (entry) =>
+      entry.path.length === 2 &&
+      entry.path[0] === linesMode.id &&
+      entry.path[1] === scopedFeatureModeId,
+  );
+  return direct?.entryProbability;
+}
+
+export function resolveFeatureContext(
+  draft: LinesDraft,
+  parameter: SweepParameter,
+  rows: readonly PointResult[],
+): SweepFeatureContext {
+  const pathMap = new Map<string, readonly string[]>();
+  for (const row of rows) {
+    for (const feature of row.finalFeatures ?? []) {
+      const key = featurePathKey(feature.path);
+      if (!pathMap.has(key)) pathMap.set(key, feature.path);
+    }
+  }
+  const featurePaths = [...pathMap.values()];
+  const configuredFeatureModes: string[] = [];
+  if (draft.freeSpins) configuredFeatureModes.push(draft.freeSpins.modeId);
+  if (draft.holdSpin) configuredFeatureModes.push(draft.holdSpin.modeId);
+  const isMultiFeature =
+    featurePaths.length > 1 || configuredFeatureModes.length > 1;
+
+  let scopedFeatureModeId: string | null = null;
+  if (!isMultiFeature) {
+    scopedFeatureModeId =
+      featurePaths[0]?.[featurePaths[0].length - 1] ??
+      configuredFeatureModes[0] ??
+      null;
+  } else if (parameter.kind === "free-spins") {
+    scopedFeatureModeId = draft.freeSpins?.modeId ?? "free-spins";
+  } else if (parameter.kind === "hold-spin") {
+    scopedFeatureModeId = draft.holdSpin?.modeId ?? "hold-spin";
+  }
+
+  const scopedFeatureLabel = scopedFeatureModeId
+    ? modeLabel(draft, scopedFeatureModeId)
+    : null;
+  const hasAnyFeatureSignal =
+    featurePaths.length > 0 ||
+    configuredFeatureModes.length > 0 ||
+    rows.some((row) => (row.naturalFeatureEntryRate ?? 0) > 0);
+  const hasNaturalFeatureRate =
+    hasAnyFeatureSignal &&
+    rows.some((row) => row.naturalFeatureEntryRate !== undefined);
+  const hasPlottableFinalFeatureRate =
+    (featurePaths.length > 0 || configuredFeatureModes.length > 0) &&
+    rows.some(
+      (row) =>
+        finalFeatureEntryValue(row, isMultiFeature, scopedFeatureModeId) !==
+        undefined,
+    );
+  const hasFeatureData =
+    hasNaturalFeatureRate ||
+    hasPlottableFinalFeatureRate ||
+    featurePaths.length > 0;
+
+  return {
+    hasFeatureData,
+    isMultiFeature,
+    featurePaths,
+    scopedFeatureModeId,
+    scopedFeatureLabel,
+    hasNaturalFeatureRate,
+    hasPlottableFinalFeatureRate,
+  };
+}
+
+export function pointMetricValue(
   point: PointResult,
   metric: SweepMetric,
+  source: SweepMetricSource,
+  featureContext: SweepFeatureContext,
 ): number | undefined {
   switch (metric) {
     case "naturalRtp":
       return point.naturalRtp;
-    case "assignedRtp":
+    case "finalRtp":
       return point.assignedRtp;
+    case "hitRate":
+      return source === "natural" ? point.naturalHitRate : point.finalHitRate;
+    case "volatility":
+      return source === "natural"
+        ? point.naturalVolatility
+        : point.finalVolatility;
+    case "featureEntry":
+      return source === "natural"
+        ? point.naturalFeatureEntryRate
+        : finalFeatureEntryValue(
+            point,
+            featureContext.isMultiFeature,
+            featureContext.scopedFeatureModeId,
+          );
     case "coverage":
       return point.coverage;
   }
 }
 
+function metricUnit(metric: SweepMetric): "%" | "×" {
+  return metric === "volatility" ? "×" : "%";
+}
+
+function metricDisplayLabel(
+  metric: SweepMetric,
+  source: SweepMetricSource,
+  naturalSourceKind: "exact" | "sampled" | undefined,
+  featureContext: SweepFeatureContext,
+): string {
+  const natTag = naturalSourceKind ? ` (${naturalSourceKind})` : "";
+  switch (metric) {
+    case "naturalRtp":
+      return `Natural RTP${natTag}`;
+    case "finalRtp":
+      return "Final RTP";
+    case "hitRate":
+      return source === "natural"
+        ? `Natural Hit Rate${natTag}`
+        : "Final Hit Rate";
+    case "volatility":
+      return source === "natural"
+        ? `Natural Volatility SD${natTag}`
+        : "Final Volatility (SD)";
+    case "featureEntry":
+      if (source === "natural") {
+        return featureContext.isMultiFeature
+          ? "Any-feature entry (sampled)"
+          : "Natural Feature Entry (sampled)";
+      }
+      return featureContext.isMultiFeature && featureContext.scopedFeatureLabel
+        ? `${featureContext.scopedFeatureLabel} entry (Final)`
+        : "Final Feature Entry";
+    case "coverage":
+      return "Coverage";
+  }
+}
+
 export type ParameterSweepInspectorState = {
   readonly parameterLabel: string | null;
+  readonly parameterFamily: SweepParameterFamily | null;
+  readonly parameterKind: SweepParameter["kind"] | null;
+  readonly modeId: string | null;
+  readonly modeLabel: string | null;
+  readonly willOverrideSection: boolean;
   readonly symbolId: string | null;
-  readonly currentAmount: string | null;
+  readonly currentLabel: string | null;
   readonly increment: string | null;
+  readonly unit: string | null;
+  readonly pointCount: number;
   readonly budget: number;
   readonly rows: readonly PointResult[];
   readonly centerIndex: number;
   readonly inspectedIndex: number;
   readonly metric: SweepMetric;
+  readonly metricSource: SweepMetricSource;
+  readonly isMultiFeature: boolean;
+  readonly hasFeatures: boolean;
 };
+
+function InspectorDeltaRow({
+  label,
+  value,
+  delta,
+  unit,
+  badge,
+}: {
+  label: string;
+  value: string;
+  delta?: number | undefined;
+  unit?: "%" | "×";
+  badge?: string | undefined;
+}) {
+  return (
+    <div className="analysis-kv-row">
+      <span>
+        {label}
+        {badge && <span className="experiment-source-badge">{badge}</span>}
+      </span>
+      <strong>
+        {value}
+        {delta !== undefined && unit && (
+          <>
+            {" "}
+            <span className={deltaToneClass(delta)}>
+              ({formatMetricDelta(delta, unit)})
+            </span>
+          </>
+        )}
+      </strong>
+    </div>
+  );
+}
 
 export function ParameterSweepInspector({
   state,
@@ -90,8 +433,9 @@ export function ParameterSweepInspector({
       <div className="analysis-inspector-body">
         <h2>Parameter Sweep</h2>
         <p>
-          Choose an unlocked paytable award and run a sweep to inspect how
-          natural and assigned RTP respond across values.
+          Choose a parameter across Paytable &amp; Win Rules, Weights &amp;
+          Reels, Free Spins, Hold &amp; Spin, or Grid Effects and run a sweep to
+          inspect how natural and final metrics respond across values.
         </p>
         <button
           type="button"
@@ -108,6 +452,9 @@ export function ParameterSweepInspector({
     : undefined;
   const inspected = state.rows[state.inspectedIndex];
   const center = state.rows[state.centerIndex];
+  const familyName = state.parameterFamily
+    ? sweepParameterFamilyLabels[state.parameterFamily]
+    : null;
 
   if (!inspected) {
     return (
@@ -120,20 +467,45 @@ export function ParameterSweepInspector({
           )}
           <h2>{state.parameterLabel ?? "Sweep configuration"}</h2>
         </div>
+        {(familyName || state.modeLabel) && (
+          <div className="experiment-inspector-tags">
+            {familyName && (
+              <span className="experiment-inspector-tag">{familyName}</span>
+            )}
+            {state.modeLabel && (
+              <span className="experiment-inspector-tag">
+                {state.modeLabel}
+              </span>
+            )}
+            {state.willOverrideSection && (
+              <span className="experiment-scope-badge">
+                Override only · Base unchanged
+              </span>
+            )}
+          </div>
+        )}
         <p>Preview and start the sweep to inspect each point.</p>
         <div className="analysis-kv-list">
-          {state.currentAmount && (
+          {state.currentLabel && (
             <div className="analysis-kv-row">
-              <span>Current award</span>
-              <strong>{state.currentAmount}×</strong>
+              <span>Current value</span>
+              <strong>{state.currentLabel}</strong>
             </div>
           )}
           {state.increment && (
             <div className="analysis-kv-row">
               <span>Increment</span>
-              <strong>{state.increment}×</strong>
+              <strong>
+                {state.unit === "×"
+                  ? `${state.increment}×`
+                  : `${state.increment} ${state.unit ?? ""}`.trim()}
+              </strong>
             </div>
           )}
+          <div className="analysis-kv-row">
+            <span>Sweep points</span>
+            <strong>{state.pointCount}</strong>
+          </div>
           <div className="analysis-kv-row">
             <span>Seeds per point</span>
             <strong>{state.budget.toLocaleString()}</strong>
@@ -159,10 +531,33 @@ export function ParameterSweepInspector({
     state.rows.length,
     state.centerIndex,
   );
-  const rtpChange =
-    inspected.naturalRtp !== undefined && center?.naturalRtp !== undefined
-      ? inspected.naturalRtp - center.naturalRtp
+  const diff = (
+    current: number | undefined,
+    baseline: number | undefined,
+  ): number | undefined =>
+    current !== undefined && baseline !== undefined
+      ? current - baseline
       : undefined;
+
+  const featurePathList: (readonly string[])[] = [];
+  const seenFeatureKeys = new Set<string>();
+  for (const feature of [
+    ...(inspected.finalFeatures ?? []),
+    ...(center?.finalFeatures ?? []),
+  ]) {
+    const key = featurePathKey(feature.path);
+    if (!seenFeatureKeys.has(key)) {
+      seenFeatureKeys.add(key);
+      featurePathList.push(feature.path);
+    }
+  }
+
+  const naturalRtpText =
+    inspected.naturalRtp === undefined
+      ? "—"
+      : inspected.naturalRtpHalfWidth !== undefined
+        ? `${percent(inspected.naturalRtp)} ± ${compactDecimal.format(inspected.naturalRtpHalfWidth)} pp`
+        : percent(inspected.naturalRtp);
 
   return (
     <div className="analysis-inspector-body">
@@ -178,30 +573,142 @@ export function ParameterSweepInspector({
         {label}
         {center ? ` · Relative to ${pointValueLabel(center)}` : ""}
       </p>
+      {(familyName || state.modeLabel || state.willOverrideSection) && (
+        <div className="experiment-inspector-tags">
+          {familyName && (
+            <span className="experiment-inspector-tag">{familyName}</span>
+          )}
+          {state.modeLabel && (
+            <span className="experiment-inspector-tag">{state.modeLabel}</span>
+          )}
+          {state.willOverrideSection && (
+            <span className="experiment-scope-badge">
+              Override only · Base unchanged
+            </span>
+          )}
+        </div>
+      )}
       <div className="analysis-kv-list">
-        <div className="analysis-kv-row">
-          <span>Natural RTP</span>
-          <strong>{percent(inspected.naturalRtp)}</strong>
-        </div>
-        <div className="analysis-kv-row">
-          <span>RTP change</span>
-          <strong>{signedPoints(rtpChange)}</strong>
-        </div>
-        <div className="analysis-kv-row">
-          <span>Final assigned RTP</span>
-          <strong>{percent(inspected.assignedRtp)}</strong>
-        </div>
-        <div className="analysis-kv-row">
-          <span>Represented probability</span>
-          <strong>{percent(inspected.coverage)}</strong>
-        </div>
+        <InspectorDeltaRow
+          label="Natural RTP"
+          badge={inspected.naturalSource}
+          value={naturalRtpText}
+          delta={diff(inspected.naturalRtp, center?.naturalRtp)}
+          unit="%"
+        />
+        <InspectorDeltaRow
+          label="Final assigned RTP"
+          value={percent(inspected.assignedRtp)}
+          delta={diff(inspected.assignedRtp, center?.assignedRtp)}
+          unit="%"
+        />
+        {(inspected.naturalHitRate !== undefined ||
+          center?.naturalHitRate !== undefined) && (
+          <InspectorDeltaRow
+            label="Natural hit rate"
+            badge={inspected.naturalSource}
+            value={percent(inspected.naturalHitRate)}
+            delta={diff(inspected.naturalHitRate, center?.naturalHitRate)}
+            unit="%"
+          />
+        )}
+        {(inspected.finalHitRate !== undefined ||
+          center?.finalHitRate !== undefined) && (
+          <InspectorDeltaRow
+            label="Final hit rate"
+            value={percent(inspected.finalHitRate)}
+            delta={diff(inspected.finalHitRate, center?.finalHitRate)}
+            unit="%"
+          />
+        )}
+        {(inspected.naturalVolatility !== undefined ||
+          center?.naturalVolatility !== undefined) && (
+          <InspectorDeltaRow
+            label="Natural volatility (SD)"
+            badge={inspected.naturalSource}
+            value={wagerSd(inspected.naturalVolatility)}
+            delta={diff(inspected.naturalVolatility, center?.naturalVolatility)}
+            unit="×"
+          />
+        )}
+        {(inspected.finalVolatility !== undefined ||
+          center?.finalVolatility !== undefined) && (
+          <InspectorDeltaRow
+            label="Final volatility (SD)"
+            value={wagerSd(inspected.finalVolatility)}
+            delta={diff(inspected.finalVolatility, center?.finalVolatility)}
+            unit="×"
+          />
+        )}
+        {state.hasFeatures &&
+          (inspected.naturalFeatureEntryRate !== undefined ||
+            center?.naturalFeatureEntryRate !== undefined) && (
+            <InspectorDeltaRow
+              label={
+                state.isMultiFeature
+                  ? "Any-feature entry"
+                  : "Natural feature entry"
+              }
+              badge="sampled"
+              value={percent(inspected.naturalFeatureEntryRate)}
+              delta={diff(
+                inspected.naturalFeatureEntryRate,
+                center?.naturalFeatureEntryRate,
+              )}
+              unit="%"
+            />
+          )}
+        {featurePathList.map((path) => {
+          const key = featurePathKey(path);
+          const currentFeature = findFeatureMetric(
+            inspected.finalFeatures,
+            key,
+          );
+          const centerFeature = findFeatureMetric(center?.finalFeatures, key);
+          return (
+            <InspectorDeltaRow
+              key={key}
+              label={`Final · ${featurePathLabel(path)}`}
+              value={percent(currentFeature?.entryProbability)}
+              delta={diff(
+                currentFeature?.entryProbability,
+                centerFeature?.entryProbability,
+              )}
+              unit="%"
+            />
+          );
+        })}
+        <InspectorDeltaRow
+          label="Represented probability"
+          value={percent(inspected.coverage)}
+          delta={diff(inspected.coverage, center?.coverage)}
+          unit="%"
+        />
         <div className="analysis-kv-row">
           <span>Status</span>
           <strong>
             {inspected.status === "ready" ? "Not started" : inspected.status}
           </strong>
         </div>
+        {inspected.id && (
+          <div className="analysis-kv-row">
+            <span>Run ID</span>
+            <strong>
+              <code>{inspected.id.slice(0, 8)}</code>
+            </strong>
+          </div>
+        )}
       </div>
+      {inspected.naturalSampleIssue && (
+        <p className="analysis-provisional-status">
+          Natural sample unavailable: {inspected.naturalSampleIssue}
+        </p>
+      )}
+      {inspected.breakdownIssue && (
+        <p className="analysis-provisional-status">
+          Feature breakdown unavailable: {inspected.breakdownIssue}
+        </p>
+      )}
       <p className="analysis-hint">
         Exploration only. The saved game and targets stay unchanged.
       </p>
@@ -220,12 +727,16 @@ function Point({
   point,
   label,
   selected,
+  hasFeatures,
+  isMultiFeature,
   onSelect,
   adopt,
 }: {
   point: PointResult;
   label: string;
   selected?: boolean;
+  hasFeatures: boolean;
+  isMultiFeature: boolean;
   onSelect?: () => void;
   adopt?: () => void;
 }) {
@@ -255,12 +766,80 @@ function Point({
         {point.cursor !== undefined && ` · ${point.cursor} seeds searched`}
       </p>
       {point.issue && <p>{point.issue}</p>}
+      {point.naturalSampleIssue && (
+        <p className="analysis-hint">
+          Natural sample: {point.naturalSampleIssue}
+        </p>
+      )}
+      {point.breakdownIssue && (
+        <p className="analysis-hint">Breakdown: {point.breakdownIssue}</p>
+      )}
       {point.resultDigest && (
         <dl>
-          <dt>Natural RTP</dt>
-          <dd>{percent(point.naturalRtp)}</dd>
+          <dt>
+            Natural RTP
+            {point.naturalSource && (
+              <span className="experiment-source-badge">
+                {point.naturalSource}
+              </span>
+            )}
+          </dt>
+          <dd>
+            {point.naturalRtp === undefined
+              ? "—"
+              : point.naturalRtpHalfWidth !== undefined
+                ? `${percent(point.naturalRtp)} ± ${compactDecimal.format(point.naturalRtpHalfWidth)} pp`
+                : percent(point.naturalRtp)}
+          </dd>
           <dt>Final assigned RTP</dt>
           <dd>{percent(point.assignedRtp)}</dd>
+          {(point.naturalHitRate !== undefined ||
+            point.finalHitRate !== undefined) && (
+            <>
+              <dt>Hit rate</dt>
+              <dd>
+                {point.naturalHitRate !== undefined &&
+                point.finalHitRate !== undefined
+                  ? `Nat ${percent(point.naturalHitRate)} · Fin ${percent(point.finalHitRate)}`
+                  : point.naturalHitRate !== undefined
+                    ? percent(point.naturalHitRate)
+                    : percent(point.finalHitRate)}
+              </dd>
+            </>
+          )}
+          {(point.naturalVolatility !== undefined ||
+            point.finalVolatility !== undefined) && (
+            <>
+              <dt>Volatility (SD)</dt>
+              <dd>
+                {point.naturalVolatility !== undefined &&
+                point.finalVolatility !== undefined
+                  ? `Nat ${wagerSd(point.naturalVolatility)} · Fin ${wagerSd(point.finalVolatility)}`
+                  : point.naturalVolatility !== undefined
+                    ? wagerSd(point.naturalVolatility)
+                    : wagerSd(point.finalVolatility)}
+              </dd>
+            </>
+          )}
+          {hasFeatures && point.naturalFeatureEntryRate !== undefined && (
+            <>
+              <dt>
+                {isMultiFeature
+                  ? "Any-feature entry (sampled)"
+                  : "Natural feature entry (sampled)"}
+              </dt>
+              <dd>{percent(point.naturalFeatureEntryRate)}</dd>
+            </>
+          )}
+          {(point.finalFeatures ?? []).map((feature) => (
+            <div key={featurePathKey(feature.path)}>
+              <dt>Final · {featurePathLabel(feature.path)}</dt>
+              <dd>
+                {percent(feature.entryProbability)} (
+                {decimal.format(feature.visitsPerRound)} visits/round)
+              </dd>
+            </div>
+          ))}
           <dt>Represented probability</dt>
           <dd>{percent(point.coverage)}</dd>
         </dl>
@@ -297,6 +876,20 @@ function Point({
                 </dd>
               </>
             )}
+            {point.naturalSampleRounds !== undefined && (
+              <>
+                <dt>Natural CRN sample</dt>
+                <dd>{point.naturalSampleRounds.toLocaleString()} rounds</dd>
+              </>
+            )}
+            {point.naturalSeed && (
+              <>
+                <dt>Natural CRN seed</dt>
+                <dd>
+                  <code>{point.naturalSeed}</code>
+                </dd>
+              </>
+            )}
           </dl>
         </details>
       )}
@@ -313,7 +906,11 @@ function Point({
   );
 }
 
-type Study = { id: string; sweep: PreparedSweep; label: string };
+type Study = {
+  id: string;
+  sweep: PreparedSweep;
+  label: string;
+};
 
 export function ParameterSweep({
   draft,
@@ -329,9 +926,11 @@ export function ParameterSweep({
   const savedGameId = useStudioSavedGameId();
   const revision = useStudioValue(draft.revision);
   const pending = useStudioValue(draft.pending);
+  const storedMode = useStudioValue(draft.mode);
   const [target, setTarget] = useState("");
   const [lower, setLower] = useState("");
   const [upper, setUpper] = useState("");
+  const [pointCount, setPointCount] = useState<number>(3);
   const [budget, setBudget] = useState(64);
   const [approvedRevision, setApprovedRevision] = useState<typeof revision>();
   const [preview, setPreview] = useState<PreparedSweep>();
@@ -339,6 +938,8 @@ export function ParameterSweep({
   const [rows, setRows] = useState<readonly PointResult[]>([]);
   const [inspectedIndex, setInspectedIndex] = useState(0);
   const [metric, setMetric] = useState<SweepMetric>("naturalRtp");
+  const [metricSource, setMetricSource] =
+    useState<SweepMetricSource>("natural");
   const [repeat, setRepeat] = useState<PointResult>();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -350,8 +951,22 @@ export function ParameterSweep({
     [draft],
   );
 
-  const parameters = sweepParameters(revision.value).filter(
-    (param) => param.kind === "paytable-award",
+  const modes = enabledModes(revision.value);
+  const activeMode = effectiveModeId(revision.value, storedMode);
+  const parameters = useMemo(
+    () => sweepParameters(revision.value, activeMode),
+    [revision.value, activeMode],
+  );
+  const groupedParameters = useMemo(
+    () =>
+      familyOrder
+        .map((family) => ({
+          family,
+          label: sweepParameterFamilyLabels[family],
+          items: parameters.filter((param) => param.family === family),
+        }))
+        .filter((group) => group.items.length > 0),
+    [parameters],
   );
   const selected = parameters.find(({ key }) => key === target);
   const centerIndex = study?.sweep.centerIndex ?? 0;
@@ -359,35 +974,139 @@ export function ParameterSweep({
   const needsPayoutConsent = hasAppliedRoundTargets(revision.value);
   const payoutApproved = approvedRevision === revision;
 
-  const hasNaturalMetric = rows.some((row) => row.naturalRtp !== undefined);
+  const featureContext: SweepFeatureContext = useMemo(() => {
+    if (!study) {
+      return {
+        hasFeatureData: false,
+        isMultiFeature: false,
+        featurePaths: [],
+        scopedFeatureModeId: null,
+        scopedFeatureLabel: null,
+        hasNaturalFeatureRate: false,
+        hasPlottableFinalFeatureRate: false,
+      };
+    }
+    return resolveFeatureContext(
+      study.sweep.source.value,
+      study.sweep.parameter,
+      rows,
+    );
+  }, [study, rows]);
+
+  const naturalSourceKind = rows.find(
+    (row) => row.naturalSource,
+  )?.naturalSource;
+  const hasNaturalRtp = rows.some((row) => row.naturalRtp !== undefined);
+  const hasNaturalHit = rows.some((row) => row.naturalHitRate !== undefined);
+  const hasFinalHit = rows.some((row) => row.finalHitRate !== undefined);
+  const hasHitRate = hasNaturalHit || hasFinalHit;
+  const hasNaturalVol = rows.some((row) => row.naturalVolatility !== undefined);
+  const hasFinalVol = rows.some((row) => row.finalVolatility !== undefined);
+  const hasVolatility = hasNaturalVol || hasFinalVol;
+
   const effectiveMetric: SweepMetric =
-    metric === "naturalRtp" && !hasNaturalMetric ? "assignedRtp" : metric;
+    metric === "naturalRtp" && !hasNaturalRtp
+      ? "finalRtp"
+      : metric === "hitRate" && !hasHitRate
+        ? hasNaturalRtp
+          ? "naturalRtp"
+          : "finalRtp"
+        : metric === "volatility" && !hasVolatility
+          ? hasNaturalRtp
+            ? "naturalRtp"
+            : "finalRtp"
+          : metric === "featureEntry" && !featureContext.hasFeatureData
+            ? hasNaturalRtp
+              ? "naturalRtp"
+              : "finalRtp"
+            : metric;
+
+  let canToggleSource = false;
+  let effectiveSource: SweepMetricSource = "final";
+  if (effectiveMetric === "naturalRtp") {
+    effectiveSource = "natural";
+  } else if (effectiveMetric === "hitRate") {
+    canToggleSource = hasNaturalHit && hasFinalHit;
+    effectiveSource =
+      metricSource === "natural"
+        ? hasNaturalHit
+          ? "natural"
+          : "final"
+        : hasFinalHit
+          ? "final"
+          : "natural";
+  } else if (effectiveMetric === "volatility") {
+    canToggleSource = hasNaturalVol && hasFinalVol;
+    effectiveSource =
+      metricSource === "natural"
+        ? hasNaturalVol
+          ? "natural"
+          : "final"
+        : hasFinalVol
+          ? "final"
+          : "natural";
+  } else if (effectiveMetric === "featureEntry") {
+    canToggleSource =
+      featureContext.hasNaturalFeatureRate &&
+      featureContext.hasPlottableFinalFeatureRate;
+    effectiveSource =
+      metricSource === "natural"
+        ? featureContext.hasNaturalFeatureRate
+          ? "natural"
+          : "final"
+        : featureContext.hasPlottableFinalFeatureRate
+          ? "final"
+          : "natural";
+  }
+
   const clampedInspected = Math.max(
     0,
     Math.min(inspectedIndex, Math.max(0, rows.length - 1)),
   );
 
+  const activeParameter = study?.sweep.parameter ?? selected ?? null;
+  const activeParameterDraft = study?.sweep.source.value ?? revision.value;
+  const activeModeLabel = activeParameter
+    ? parameterModeScopeText(activeParameterDraft, activeParameter)
+    : null;
+
   useEffect(() => {
     onInspectorStateChange?.({
       parameterLabel: study?.label ?? selected?.label ?? null,
-      symbolId: study?.sweep.parameter.symbolId ?? selected?.symbolId ?? null,
-      currentAmount: selected?.amount ?? null,
-      increment: selected?.increment ?? null,
-      budget,
+      parameterFamily: activeParameter?.family ?? null,
+      parameterKind: activeParameter?.kind ?? null,
+      modeId: activeParameter?.modeId ?? null,
+      modeLabel: activeModeLabel,
+      willOverrideSection: activeParameter?.willOverrideSection ?? false,
+      symbolId: activeParameter?.symbolId ?? null,
+      currentLabel: activeParameter?.currentLabel ?? null,
+      increment: activeParameter?.increment ?? null,
+      unit: activeParameter?.unit ?? null,
+      pointCount: study?.sweep.points.length ?? pointCount,
+      budget: study?.sweep.settings.seedBudget ?? budget,
       rows,
       centerIndex,
       inspectedIndex: clampedInspected,
       metric: effectiveMetric,
+      metricSource: effectiveSource,
+      isMultiFeature: featureContext.isMultiFeature,
+      hasFeatures: featureContext.hasFeatureData,
     });
   }, [
     onInspectorStateChange,
     study,
     selected,
+    activeParameter,
+    activeModeLabel,
+    pointCount,
     budget,
     rows,
     centerIndex,
     clampedInspected,
     effectiveMetric,
+    effectiveSource,
+    featureContext.isMultiFeature,
+    featureContext.hasFeatureData,
   ]);
 
   function invalidate() {
@@ -443,7 +1162,10 @@ export function ParameterSweep({
     }
     try {
       if (!centerPoint) throw new Error("The sweep is missing its center.");
-      const { mathHash } = await resolveLines(centerPoint.authoring);
+      const [{ mathHash }, naturalSeed] = await Promise.all([
+        resolveLines(centerPoint.authoring),
+        deriveSweepNaturalSeed(studyId),
+      ]);
       await requireGenerationOwner(owner, signal);
       const run = async (
         point: PreparedSweep["points"][number],
@@ -457,6 +1179,7 @@ export function ParameterSweep({
             index,
             studyId,
             sourceMathHash: mathHash,
+            naturalSeed,
             ...(savedGameId !== undefined ? { gameId: savedGameId } : {}),
             signal,
             publish: (result) => publish(index, result),
@@ -532,30 +1255,78 @@ export function ParameterSweep({
     }
   }
 
+  const unit = metricUnit(effectiveMetric);
+  const metricLabel = metricDisplayLabel(
+    effectiveMetric,
+    effectiveSource,
+    naturalSourceKind,
+    featureContext,
+  );
   const plottedPoints = rows
     .map((point, index) => ({
       index,
       point,
-      value: pointMetricValue(point, effectiveMetric),
+      value: pointMetricValue(
+        point,
+        effectiveMetric,
+        effectiveSource,
+        featureContext,
+      ),
     }))
     .filter(
       (entry): entry is { index: number; point: PointResult; value: number } =>
         entry.value !== undefined,
     );
+  const hasCiBand =
+    effectiveMetric === "naturalRtp" &&
+    plottedPoints.some(({ point }) => point.naturalRtpHalfWidth !== undefined);
   const referenceValue = center
-    ? (pointMetricValue(center, effectiveMetric) ?? null)
+    ? (pointMetricValue(
+        center,
+        effectiveMetric,
+        effectiveSource,
+        featureContext,
+      ) ?? null)
     : null;
   const plottedCursor = Math.max(
     0,
     plottedPoints.findIndex((entry) => entry.index === clampedInspected),
   );
   const inspectedPoint = rows[clampedInspected];
-  const metricLabel =
-    effectiveMetric === "naturalRtp"
-      ? "Natural RTP"
-      : effectiveMetric === "assignedRtp"
-        ? "Assigned RTP"
-        : "Coverage";
+  const inspectedMetricValue = inspectedPoint
+    ? pointMetricValue(
+        inspectedPoint,
+        effectiveMetric,
+        effectiveSource,
+        featureContext,
+      )
+    : undefined;
+
+  const previewSampledNote = preview
+    ? expectsSampledNatural(
+        preview.source.value,
+        preview.settings.enumerationLimit,
+      )
+    : false;
+
+  const tableHitSource: SweepMetricSource =
+    effectiveMetric === "hitRate"
+      ? effectiveSource
+      : hasNaturalHit
+        ? "natural"
+        : "final";
+  const tableVolSource: SweepMetricSource =
+    effectiveMetric === "volatility"
+      ? effectiveSource
+      : hasNaturalVol
+        ? "natural"
+        : "final";
+  const tableFeatureSource: SweepMetricSource =
+    effectiveMetric === "featureEntry"
+      ? effectiveSource
+      : featureContext.hasNaturalFeatureRate
+        ? "natural"
+        : "final";
 
   return (
     <section className="experiment-stack" aria-label="Parameter Sweep">
@@ -563,7 +1334,7 @@ export function ParameterSweep({
         <h2 className="analysis-header-title">Parameter Sweep</h2>
         {selected && (
           <span className="analysis-run-tag">
-            {selected.label} · {selected.amount}×
+            {selected.label} · {selected.currentLabel}
           </span>
         )}
       </div>
@@ -572,9 +1343,9 @@ export function ParameterSweep({
         data-tour="analyze-parameter-sweep"
       >
         <p>
-          Test one paytable award at a lower value, its current value and an
-          upper value. Each job uses its own snapshot and the same target plan
-          and seed stream.
+          Sweep one parameter across 3 to 9 values while keeping the target plan
+          and seed stream fixed. Compare natural and final sensitivity metrics
+          across points before adopting a value.
         </p>
         <form
           onSubmit={(event) => {
@@ -588,7 +1359,7 @@ export function ParameterSweep({
                   selected,
                   lower,
                   upper,
-                  3,
+                  pointCount,
                   budget,
                   approvedRevision,
                 ),
@@ -602,27 +1373,78 @@ export function ParameterSweep({
           <fieldset disabled={busy}>
             <legend>Sweep settings</legend>
             <div className="experiment-form">
+              {modes.length > 1 && (
+                <label>
+                  Mode
+                  <select
+                    value={activeMode}
+                    onChange={(event) => {
+                      const nextMode = event.target.value;
+                      draft.setMode(nextMode);
+                      const nextParams = sweepParameters(
+                        revision.value,
+                        nextMode,
+                      );
+                      const nextParam = nextParams.find(
+                        ({ key }) => key === target,
+                      );
+                      if (nextParam) {
+                        setLower(nextParam.defaultLower);
+                        setUpper(nextParam.defaultUpper);
+                      } else {
+                        setTarget("");
+                        setLower("");
+                        setUpper("");
+                      }
+                      invalidate();
+                    }}
+                  >
+                    {modes.map((mode) => (
+                      <option key={mode.id} value={mode.id}>
+                        {mode.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               <label>
-                Award
+                Parameter
                 <select
-                  value={target}
+                  value={selected ? target : ""}
                   onChange={(event) => {
-                    setTarget(event.target.value);
+                    const nextKey = event.target.value;
+                    setTarget(nextKey);
+                    const nextParam = parameters.find(
+                      ({ key }) => key === nextKey,
+                    );
+                    if (nextParam) {
+                      setLower(nextParam.defaultLower);
+                      setUpper(nextParam.defaultUpper);
+                    } else {
+                      setLower("");
+                      setUpper("");
+                    }
                     invalidate();
                   }}
                 >
-                  <option value="">Choose an unlocked award</option>
-                  {parameters.map(({ key, label }) => (
-                    <option key={key} value={key}>
-                      {label}
-                    </option>
+                  <option value="">Choose a parameter</option>
+                  {groupedParameters.map(({ family, label, items }) => (
+                    <optgroup key={family} label={label}>
+                      {items.map((item) => (
+                        <option key={item.key} value={item.key}>
+                          {item.label}
+                        </option>
+                      ))}
+                    </optgroup>
                   ))}
                 </select>
               </label>
               <label>
-                Lower award (× wager)
+                Lower bound{boundUnitSuffix(selected)}
                 <input
-                  inputMode="decimal"
+                  inputMode={
+                    selected?.inputKind === "integer" ? "numeric" : "decimal"
+                  }
                   maxLength={21}
                   required
                   value={lower}
@@ -633,9 +1455,11 @@ export function ParameterSweep({
                 />
               </label>
               <label>
-                Upper award (× wager)
+                Upper bound{boundUnitSuffix(selected)}
                 <input
-                  inputMode="decimal"
+                  inputMode={
+                    selected?.inputKind === "integer" ? "numeric" : "decimal"
+                  }
                   maxLength={21}
                   required
                   value={upper}
@@ -644,6 +1468,22 @@ export function ParameterSweep({
                     invalidate();
                   }}
                 />
+              </label>
+              <label>
+                Points
+                <select
+                  value={pointCount}
+                  onChange={(event) => {
+                    setPointCount(Number(event.target.value));
+                    invalidate();
+                  }}
+                >
+                  {sweepPointCounts.map((count) => (
+                    <option key={count} value={count}>
+                      {count}
+                    </option>
+                  ))}
+                </select>
               </label>
               <label>
                 Seeds per point
@@ -662,13 +1502,32 @@ export function ParameterSweep({
                 </select>
               </label>
             </div>
+            {selected?.willOverrideSection && (
+              <p className="experiment-scope-line">
+                <span className="experiment-scope-badge">
+                  Sweeps {modeLabel(revision.value, selected.modeId)} override
+                  only; Base stays unchanged
+                </span>
+              </p>
+            )}
             {selected && (
               <p className="analysis-hint">
-                Current award {selected.amount}× · increment{" "}
-                {selected.increment}×
-                {selected.min &&
-                  selected.max &&
-                  ` · fit bounds ${selected.min}× to ${selected.max}×`}
+                Current {selected.currentLabel}
+                {selected.increment &&
+                  ` · increment ${selected.unit === "×" ? `${selected.increment}×` : selected.increment}`}
+                {selected.min !== undefined && selected.max !== undefined
+                  ? ` · bounds ${selected.min} to ${selected.max}`
+                  : selected.min !== undefined
+                    ? ` · min ${selected.min}`
+                    : ""}
+                {selected.kind === "reel-stop-count" &&
+                  ` · strip length ${selected.stripLength}`}
+                {selected.modeId === "game"
+                  ? " · game-level setting"
+                  : selected.modeId !== linesMode.id &&
+                      !selected.willOverrideSection
+                    ? ` · ${modeLabel(revision.value, selected.modeId)} override`
+                    : ""}
               </p>
             )}
             {needsPayoutConsent && (
@@ -710,12 +1569,19 @@ export function ParameterSweep({
               <div className="analysis-formula">
                 {preview.points.map(({ valueLabel }) => valueLabel).join(" · ")}
               </div>
+              {preview.deduplicated && (
+                <p className="analysis-provisional-status">
+                  Requested {preview.requestedPointCount} points; bounds yield{" "}
+                  {preview.points.length} distinct values.
+                </p>
+              )}
               <p>
                 Up to {preview.seedCost.toLocaleString()} search seeds across{" "}
-                {preview.points.length} jobs. Exact enumeration is limited to{" "}
-                {preview.settings.enumerationLimit.toLocaleString()}{" "}
-                possibilities per point. Studio requests cancellation after two
-                minutes per active point.
+                {preview.points.length} jobs.{" "}
+                {previewSampledNote
+                  ? `Natural metrics use a ${sweepNaturalSampleRounds.toLocaleString()}-round shared-seed Common Random Numbers sample per completed point. `
+                  : `Exact enumeration is limited to ${preview.settings.enumerationLimit.toLocaleString()} possibilities per point; non-enumerated points use a ${sweepNaturalSampleRounds.toLocaleString()}-round shared-seed natural sample. `}
+                Studio requests cancellation after two minutes per active point.
               </p>
               <button
                 type="button"
@@ -725,7 +1591,7 @@ export function ParameterSweep({
                   void execute({
                     id: newGenerationId(),
                     sweep: preview,
-                    label: selected?.label ?? "Award sweep",
+                    label: preview.parameter.label,
                   })
                 }
               >
@@ -760,38 +1626,95 @@ export function ParameterSweep({
         >
           <div className="analysis-toolbar">
             <h3>Sweep results</h3>
-            <div
-              className="analysis-metric-switch"
-              role="group"
-              aria-label="Sweep chart metric"
-            >
-              <button
-                type="button"
-                aria-pressed={effectiveMetric === "naturalRtp"}
-                disabled={!hasNaturalMetric}
-                onClick={() => setMetric("naturalRtp")}
+            <div className="experiment-metric-controls">
+              <div
+                className="analysis-metric-switch"
+                role="group"
+                aria-label="Sweep chart metric"
               >
-                Natural RTP
-              </button>
-              <button
-                type="button"
-                aria-pressed={effectiveMetric === "assignedRtp"}
-                onClick={() => setMetric("assignedRtp")}
-              >
-                Assigned RTP
-              </button>
-              <button
-                type="button"
-                aria-pressed={effectiveMetric === "coverage"}
-                onClick={() => setMetric("coverage")}
-              >
-                Coverage
-              </button>
+                <button
+                  type="button"
+                  aria-pressed={effectiveMetric === "naturalRtp"}
+                  disabled={!hasNaturalRtp}
+                  onClick={() => setMetric("naturalRtp")}
+                >
+                  Natural RTP
+                  {naturalSourceKind && (
+                    <span className="experiment-source-badge">
+                      {naturalSourceKind}
+                    </span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={effectiveMetric === "finalRtp"}
+                  onClick={() => setMetric("finalRtp")}
+                >
+                  Final RTP
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={effectiveMetric === "hitRate"}
+                  disabled={!hasHitRate}
+                  onClick={() => setMetric("hitRate")}
+                >
+                  Hit Rate
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={effectiveMetric === "volatility"}
+                  disabled={!hasVolatility}
+                  onClick={() => setMetric("volatility")}
+                >
+                  Volatility (SD)
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={effectiveMetric === "featureEntry"}
+                  disabled={!featureContext.hasFeatureData}
+                  onClick={() => setMetric("featureEntry")}
+                >
+                  Feature Entry
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={effectiveMetric === "coverage"}
+                  onClick={() => setMetric("coverage")}
+                >
+                  Coverage
+                </button>
+              </div>
+              {canToggleSource && (
+                <div
+                  className="analysis-metric-switch"
+                  role="group"
+                  aria-label="Metric source"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={effectiveSource === "natural"}
+                    onClick={() => setMetricSource("natural")}
+                  >
+                    Natural
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={effectiveSource === "final"}
+                    onClick={() => setMetricSource("final")}
+                  >
+                    Final
+                  </button>
+                </div>
+              )}
             </div>
           </div>
           <p>
-            Study <code>{study.id}</code> · fixed seed prefix ·{" "}
-            {study.sweep.settings.seedBudget} seeds per point.
+            Study <code>{study.id}</code> · {study.label} ·{" "}
+            {parameterModeScopeText(
+              study.sweep.source.value,
+              study.sweep.parameter,
+            )}{" "}
+            · {study.sweep.settings.seedBudget} seeds per point.
           </p>
           {study.sweep.payoutOnly && (
             <p className="analysis-hint">
@@ -803,6 +1726,15 @@ export function ParameterSweep({
               The draft changed. Preview a new sweep to adopt another value.
             </p>
           )}
+          {effectiveMetric === "featureEntry" &&
+            featureContext.isMultiFeature && (
+              <p className="analysis-hint">
+                Multiple features are active. Natural shows Any-feature entry
+                (sampled) without summing marginal probabilities; individual
+                Final feature entry rates appear separately in the inspector and
+                point details.
+              </p>
+            )}
 
           {plottedPoints.length > 0 && (
             <div className="experiment-sweep-chart">
@@ -811,19 +1743,34 @@ export function ParameterSweep({
                   <i style={{ background: "#68e5ca" }} />
                   {metricLabel}
                 </span>
+                {hasCiBand && (
+                  <span>
+                    <i style={{ background: "#ab97f8" }} />
+                    95% CI
+                  </span>
+                )}
                 {referenceValue !== null && (
                   <span>
                     <i style={{ background: "#ffca81" }} />
-                    Center {percent(referenceValue)}
+                    Center {formatMetricValue(referenceValue, unit)}
                   </span>
                 )}
               </div>
               <CheckpointLinePlot
                 label={`${study.label} sweep ${metricLabel}`}
-                points={plottedPoints.map(({ point, value }) => ({
-                  label: pointValueLabel(point),
-                  value,
-                }))}
+                points={plottedPoints.map(({ point, value }) => {
+                  const halfWidth =
+                    effectiveMetric === "naturalRtp"
+                      ? point.naturalRtpHalfWidth
+                      : undefined;
+                  return {
+                    label: pointValueLabel(point),
+                    value,
+                    ...(halfWidth !== undefined
+                      ? { lower: value - halfWidth, upper: value + halfWidth }
+                      : {}),
+                  };
+                })}
                 reference={referenceValue}
                 cursor={plottedCursor}
                 onSelect={(plotIndex) => {
@@ -833,11 +1780,11 @@ export function ParameterSweep({
                     openInspector();
                   }
                 }}
-                traceKey={`${study.id}-${effectiveMetric}-${plottedPoints.length}`}
+                traceKey={`${study.id}-${effectiveMetric}-${effectiveSource}-${plottedPoints.length}`}
               />
               <div className="analysis-scale" aria-hidden="true">
-                <span>Percent</span>
-                <span>Award value</span>
+                <span>{unit === "×" ? "× wager" : "Percent"}</span>
+                <span>{study.sweep.parameter.label}</span>
               </div>
               {rows.length > 1 && inspectedPoint && (
                 <div className="analysis-chooser">
@@ -868,11 +1815,9 @@ export function ParameterSweep({
                     {pointValueLabel(inspectedPoint)})
                   </strong>{" "}
                   · {metricLabel}{" "}
-                  {percent(pointMetricValue(inspectedPoint, effectiveMetric))}
-                  {referenceValue !== null &&
-                  pointMetricValue(inspectedPoint, effectiveMetric) !==
-                    undefined
-                    ? ` (${signedPoints((pointMetricValue(inspectedPoint, effectiveMetric) ?? 0) - referenceValue)} vs Center)`
+                  {formatMetricValue(inspectedMetricValue, unit)}
+                  {referenceValue !== null && inspectedMetricValue !== undefined
+                    ? ` (${formatMetricDelta(inspectedMetricValue - referenceValue, unit)} vs Center)`
                     : ""}
                   .
                 </div>
@@ -880,13 +1825,109 @@ export function ParameterSweep({
             </div>
           )}
 
+          {rows.length > 0 && (
+            <div className="experiment-table-scroll">
+              <table
+                className="experiment-sweep-table"
+                aria-label="Sensitivity comparison"
+              >
+                <thead>
+                  <tr>
+                    <th scope="col">Point</th>
+                    <th scope="col">Value</th>
+                    <th scope="col">Natural RTP</th>
+                    <th scope="col">Final RTP</th>
+                    <th scope="col">Hit Rate</th>
+                    <th scope="col">Volatility (SD)</th>
+                    <th scope="col">Feature Entry</th>
+                    <th scope="col">Coverage</th>
+                    <th scope="col">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((point, index) => {
+                    const rowLabel = pointLabel(
+                      index,
+                      rows.length,
+                      centerIndex,
+                    );
+                    const isSelected = index === clampedInspected;
+                    const rowHit = pointMetricValue(
+                      point,
+                      "hitRate",
+                      tableHitSource,
+                      featureContext,
+                    );
+                    const rowVol = pointMetricValue(
+                      point,
+                      "volatility",
+                      tableVolSource,
+                      featureContext,
+                    );
+                    const rowFeature = featureContext.hasFeatureData
+                      ? pointMetricValue(
+                          point,
+                          "featureEntry",
+                          tableFeatureSource,
+                          featureContext,
+                        )
+                      : undefined;
+                    return (
+                      <tr
+                        key={`${point.value}-${index}`}
+                        className={
+                          isSelected ? "experiment-table-row-active" : undefined
+                        }
+                        onClick={() => {
+                          setInspectedIndex(index);
+                          openInspector();
+                        }}
+                      >
+                        <th scope="row">
+                          <button
+                            type="button"
+                            className="experiment-table-point-btn"
+                            aria-pressed={isSelected}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setInspectedIndex(index);
+                              openInspector();
+                            }}
+                          >
+                            {rowLabel}
+                          </button>
+                        </th>
+                        <td>{pointValueLabel(point)}</td>
+                        <td>
+                          {point.naturalRtp === undefined
+                            ? "—"
+                            : point.naturalRtpHalfWidth !== undefined
+                              ? `${percent(point.naturalRtp)} ± ${compactDecimal.format(point.naturalRtpHalfWidth)}`
+                              : percent(point.naturalRtp)}
+                        </td>
+                        <td>{percent(point.assignedRtp)}</td>
+                        <td>{percent(rowHit)}</td>
+                        <td>{wagerSd(rowVol)}</td>
+                        <td>{percent(rowFeature)}</td>
+                        <td>{percent(point.coverage)}</td>
+                        <td>{compactStatusLabel(point.status)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+
           <ol className="experiment-points">
             {rows.map((point, index) => (
               <Point
-                key={point.value}
+                key={`${point.value}-${index}`}
                 point={point}
                 label={pointLabel(index, rows.length, centerIndex)}
                 selected={index === clampedInspected}
+                hasFeatures={featureContext.hasFeatureData}
+                isMultiFeature={featureContext.isMultiFeature}
                 onSelect={() => {
                   setInspectedIndex(index);
                   openInspector();
@@ -901,7 +1942,14 @@ export function ParameterSweep({
                   })}
               />
             ))}
-            {repeat && <Point point={repeat} label="Center reproduction" />}
+            {repeat && (
+              <Point
+                point={repeat}
+                label="Center reproduction"
+                hasFeatures={featureContext.hasFeatureData}
+                isMultiFeature={featureContext.isMultiFeature}
+              />
+            )}
           </ol>
           {center?.resultDigest && (
             <button

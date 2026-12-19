@@ -135,16 +135,19 @@ test("requires revision consent to sweep payouts and supports reproduction, canc
     expect(sweepBox!.width).toBeGreaterThan(450);
     if (original) await page.setViewportSize(original);
   }
-  const award = sweep.getByRole("combobox", { name: "Award", exact: true });
+  const parameter = sweep.getByRole("combobox", {
+    name: "Parameter",
+    exact: true,
+  });
   await expect(
-    award.getByRole("option", { name: "Cherry · 3 matches" }),
+    parameter.getByRole("option", { name: "Cherry · 3 matches" }),
   ).toHaveCount(0);
-  await award.selectOption({ label: "Cherry · 4 matches" });
+  await parameter.selectOption({ label: "Cherry · 4 matches" });
   await sweep
     .getByRole("combobox", { name: "Seeds per point" })
     .selectOption("256");
-  await sweep.getByLabel("Lower award").fill("0.4");
-  await sweep.getByLabel("Upper award").fill("0.6");
+  await sweep.getByLabel(/Lower bound/u).fill("0.4");
+  await sweep.getByLabel(/Upper bound/u).fill("0.6");
   const consent = sweep.getByRole("checkbox", {
     name: "Sweep payout targets only for this draft revision",
   });

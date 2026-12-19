@@ -16,6 +16,7 @@
 }
 
 .experiment-card {
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 
@@ -32,6 +33,7 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
   gap: 10px;
+  min-width: 0;
 }
 
 .experiment-form label {
@@ -52,6 +54,66 @@
   align-self: end;
 }
 
+.experiment-scope-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.experiment-scope-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border: 1px solid #2e536b;
+  border-radius: 999px;
+  background: #142736;
+  color: #9ad9ff;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.experiment-source-badge {
+  display: inline-block;
+  margin-left: 5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #1d2838;
+  color: #c4d5eb;
+  font-size: 10px;
+  font-weight: 600;
+  vertical-align: middle;
+}
+
+.experiment-metric-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.experiment-inspector-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.experiment-inspector-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border: 1px solid var(--preview-border);
+  border-radius: 999px;
+  background: #101925;
+  color: #c4d5eb;
+  font-size: 11px;
+  font-weight: 550;
+}
+
 .experiment-consent {
   display: grid;
   gap: 6px;
@@ -70,6 +132,15 @@
   margin-top: 10px;
 }
 
+.experiment-table-scroll {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  margin-top: 4px;
+}
+
 .experiment-table {
   width: 100%;
   border-collapse: collapse;
@@ -77,6 +148,75 @@
   text-align: right;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+}
+
+.experiment-sweep-table {
+  width: 100%;
+  min-width: 660px;
+  border-collapse: collapse;
+  text-align: right;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.experiment-sweep-table th:first-child,
+.experiment-sweep-table td:first-child,
+.experiment-sweep-table th:nth-child(2),
+.experiment-sweep-table td:nth-child(2) {
+  text-align: left;
+}
+
+.experiment-sweep-table thead th {
+  padding: 7px 6px;
+  border-bottom: 1px solid var(--preview-border);
+  color: var(--preview-muted);
+  font-size: 11px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.experiment-sweep-table tbody th,
+.experiment-sweep-table tbody td {
+  padding: 7px 6px;
+  border-bottom: 1px solid var(--preview-border);
+  color: var(--preview-text);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.experiment-sweep-table tbody tr {
+  cursor: pointer;
+}
+
+.experiment-sweep-table tbody tr:hover {
+  background: #172230;
+}
+
+.experiment-sweep-table tbody tr.experiment-table-row-active {
+  background: #14282e;
+}
+
+.experiment-sweep-table tbody tr.experiment-table-row-active th,
+.experiment-sweep-table tbody tr.experiment-table-row-active td {
+  color: #dffcf5;
+}
+
+.studio-preview .experiment-table-point-btn {
+  min-height: 28px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.studio-preview .experiment-table-point-btn[aria-pressed="true"] {
+  border-color: #68e5ca;
+  background: #183a3e;
+  color: #8ef3de;
 }
 
 .experiment-table th:first-child,
@@ -132,6 +272,7 @@
 .experiment-sweep-chart {
   display: grid;
   gap: 4px;
+  min-width: 0;
 }
 
 .experiment-points {
@@ -143,6 +284,7 @@
   display: grid;
   align-content: start;
   gap: 6px;
+  min-width: 0;
   padding: 10px;
   border: 1px solid var(--preview-border);
   border-radius: 8px;
@@ -184,5 +326,25 @@
 
   .experiment-points {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .studio-preview .experiment-card button,
+  .studio-preview .experiment-card select,
+  .studio-preview .experiment-card input:not([type="checkbox"]) {
+    min-height: 44px;
+  }
+
+  .experiment-checkbox {
+    min-height: 44px;
+  }
+
+  .studio-preview .experiment-metric-controls .analysis-metric-switch button {
+    min-height: 44px;
+    padding: 8px 10px;
+  }
+
+  .studio-preview .experiment-table-point-btn {
+    min-height: 44px;
+    padding: 8px 10px;
   }
 }
