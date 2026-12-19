@@ -18,6 +18,22 @@ use serde::Serialize;
 use serde_json::value::RawValue;
 pub(super) use verified::execute_work;
 
+/// Returns the saved-game title when `game_id` is accessible to `member` under
+/// [`read::accessible_game`]'s visibility rules, or `Ok(None)` when missing or
+/// not visible to `member`.
+pub(crate) fn accessible_game_title(
+    tx: &Transaction<'_>,
+    member: i64,
+    game_id: &str,
+) -> std::result::Result<Option<String>, String> {
+    match read::accessible_game(tx, member, game_id) {
+        Ok(game) => Ok(Some(game.title)),
+        Err(StoreError::Missing) => Ok(None),
+        Err(StoreError::Storage(error)) => Err(error),
+        Err(_) => Ok(None),
+    }
+}
+
 type Result<T> = std::result::Result<T, StoreError>;
 
 #[derive(Debug)]

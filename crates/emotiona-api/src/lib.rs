@@ -44,6 +44,7 @@ mod games;
 mod jobs;
 mod lines_feasibility;
 mod lines_scenario;
+mod par_sheet;
 mod playtest;
 mod seeded_round;
 
@@ -310,6 +311,7 @@ pub(crate) fn app_with_checkpoints(
         .route("/api/studio/seeded-round", post(seeded_round::replay))
         .route("/api/studio/feature-test", post(seeded_round::test_feature))
         .route("/api/studio/playtest/natural", post(playtest::natural))
+        .route("/api/studio/par-sheet", post(par_sheet::draft))
         .route("/api", any(unknown_api_route))
         .route("/api/", any(unknown_api_route))
         .route("/api/{*path}", any(unknown_api_route))

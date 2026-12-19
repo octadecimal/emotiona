@@ -8,6 +8,7 @@ mod store;
 mod work;
 
 pub(crate) use schema::migrate;
+pub(crate) use store::accessible_game_title;
 
 use crate::{ApiError, AppState, Auth, auth::CurrentAccount, request};
 use axum::{

@@ -423,6 +423,36 @@ impl VerifiedProgress {
     pub(super) fn discovery(&self) -> &Discovery {
         &self.discovery
     }
+
+    pub(super) fn par_sheet(
+        &self,
+        run_id: &str,
+        input_digest: &str,
+        result_digest: &str,
+        title: Option<&str>,
+        options: emotiona_export::par_sheet::ParSheetOptions,
+    ) -> Result<emotiona_export::par_sheet::ParSheet> {
+        let run = self.frozen_run()?;
+        let provenance = emotiona_export::par_sheet::ParSheetProvenance {
+            run_id: Some(run_id.to_owned()),
+            revision_id: self
+                .input
+                .revision
+                .as_ref()
+                .map(|revision| revision.revision_id.clone()),
+            input_digest: Some(input_digest.to_owned()),
+            result_digest: Some(result_digest.to_owned()),
+        };
+        emotiona_export::par_sheet::ParSheet::from_run(
+            &self.snapshot,
+            &run,
+            &self.discovery,
+            title,
+            Some(provenance),
+            options,
+        )
+        .map_err(|error| Error::ExportBlocked(error.to_string()))
+    }
 }
 
 pub(super) enum Action {

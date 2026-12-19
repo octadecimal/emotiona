@@ -110,7 +110,7 @@ async fn readiness(
     Ok(Json(evidence))
 }
 
-fn validate_source(run: &str, input_digest: &str, result_digest: &str) -> Result<()> {
+pub(super) fn validate_source(run: &str, input_digest: &str, result_digest: &str) -> Result<()> {
     if !valid_id(run) || !staging::is_digest(input_digest) || !staging::is_digest(result_digest) {
         return Err(Error::Invalid);
     }

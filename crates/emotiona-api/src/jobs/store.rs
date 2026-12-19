@@ -845,6 +845,163 @@ pub(super) fn confirm_analysis_artifacts(
     })
 }
 
+pub(super) struct ParSheetContext {
+    pub(super) result: Vec<u8>,
+    pub(super) saved_game_title: Option<String>,
+    pub(super) checkpoint_digest: String,
+}
+
+struct ParSheetRow {
+    cursor: u32,
+    checkpoint: Vec<u8>,
+    saved_checkpoint_digest: String,
+    bound_input: String,
+    direct_game_id: Option<String>,
+    actual_input: String,
+    input_bytes: Vec<u8>,
+    actual_result: String,
+    result_bytes: Vec<u8>,
+}
+
+/// Loads and verifies the exportable run artifacts and resolves the authoritative
+/// saved-game title (via [`source_game_id`] and [`crate::games::accessible_game_title`])
+/// for a PAR sheet request.
+pub(super) fn load_par_sheet_context(
+    auth: &Auth,
+    account: &CurrentAccount,
+    run: &str,
+    input_hash: &str,
+    result_hash: &str,
+    expected_checkpoint_digest: Option<&str>,
+    leased: bool,
+) -> Result<ParSheetContext> {
+    read(auth, |tx, now| {
+        authorize(tx, account, now)?;
+        let owner = account.account_id;
+        let row = tx
+            .query_row(
+                "SELECT j.cursor, j.retained, j.checkpoint_digest, j.input_digest, j.game_id,
+                        i.digest, i.bytes, o.digest, o.bytes
+                 FROM generation_jobs j
+                 JOIN generation_runs r ON r.owner = j.owner AND r.job_id = j.id
+                 LEFT JOIN generation_bookmarks b ON b.owner = j.owner AND b.job_id = j.id
+                 JOIN generation_artifacts i ON i.owner = j.owner AND i.job_id = j.id AND i.kind = 'input'
+                 JOIN generation_artifacts o ON o.owner = j.owner AND o.job_id = j.id AND o.kind = 'result'
+                 WHERE j.owner = ?1 AND j.id = ?2 AND j.driver = ?3
+                   AND j.cursor > 0 AND j.cursor <= j.seed_count
+                   AND ((j.expires_at > ?4 AND i.expires_at > ?4 AND o.expires_at > ?4)
+                        OR b.job_id IS NOT NULL
+                        OR (?5 AND EXISTS (SELECT 1 FROM generation_read_leases l
+                                           WHERE l.owner = ?1 AND l.job_id = ?2 AND l.expires_at > ?4)))
+                   AND (j.state = 'succeeded'
+                        OR (j.state = 'failed' AND j.failure IN ('seed_budget', 'retained_outcomes')))",
+                (owner, run, super::generation::DRIVER, now, leased),
+                |row| {
+                    Ok(ParSheetRow {
+                        cursor: row.get(0)?,
+                        checkpoint: row.get(1)?,
+                        saved_checkpoint_digest: row.get(2)?,
+                        bound_input: row.get(3)?,
+                        direct_game_id: row.get(4)?,
+                        actual_input: row.get(5)?,
+                        input_bytes: row.get(6)?,
+                        actual_result: row.get(7)?,
+                        result_bytes: row.get(8)?,
+                    })
+                },
+            )
+            .optional()?;
+        let Some(ParSheetRow {
+            cursor,
+            checkpoint,
+            saved_checkpoint_digest,
+            bound_input,
+            direct_game_id,
+            actual_input,
+            input_bytes,
+            actual_result,
+            result_bytes,
+        }) = row
+        else {
+            return Err(Error::Missing);
+        };
+        if input_hash != actual_input
+            || result_hash != actual_result
+            || expected_checkpoint_digest
+                .is_some_and(|expected| expected != saved_checkpoint_digest)
+        {
+            return Err(Error::Conflict);
+        }
+        if digest(&input_bytes) != input_hash
+            || digest(&result_bytes) != result_hash
+            || input_digest(owner, run, &input_bytes) != bound_input
+            || checkpoint_digest(&bound_input, cursor, &checkpoint) != saved_checkpoint_digest
+        {
+            return Err(Error::ExportBlocked(
+                "The frozen run evidence is corrupt.".into(),
+            ));
+        }
+        let saved_game_title = match source_game_id(tx, owner, run, direct_game_id)? {
+            Some(game_id) => {
+                crate::games::accessible_game_title(tx, owner, &game_id).map_err(Error::Storage)?
+            }
+            None => None,
+        };
+        Ok(ParSheetContext {
+            result: result_bytes,
+            saved_game_title,
+            checkpoint_digest: saved_checkpoint_digest,
+        })
+    })
+}
+
+/// Post-verifies that the authenticated account is still active and the run's
+/// `input`, `result`, and `checkpoint_digest` artifacts still match before
+/// returning rendered PAR sheet bytes.
+pub(super) fn confirm_par_sheet_artifacts(
+    auth: &Auth,
+    account: &CurrentAccount,
+    run: &str,
+    input_hash: &str,
+    result_hash: &str,
+    expected_checkpoint_digest: &str,
+) -> Result<()> {
+    read(auth, |tx, now| {
+        authorize(tx, account, now)?;
+        let owner = account.account_id;
+        let current: Option<(String, String, String)> = tx
+            .query_row(
+                "SELECT j.checkpoint_digest, i.digest, o.digest
+                 FROM generation_jobs j
+                 JOIN generation_runs r ON r.owner = j.owner AND r.job_id = j.id
+                 LEFT JOIN generation_bookmarks b ON b.owner = j.owner AND b.job_id = j.id
+                 JOIN generation_artifacts i ON i.owner = j.owner AND i.job_id = j.id AND i.kind = 'input'
+                 JOIN generation_artifacts o ON o.owner = j.owner AND o.job_id = j.id AND o.kind = 'result'
+                 WHERE j.owner = ?1 AND j.id = ?2 AND j.driver = ?3
+                   AND j.cursor > 0 AND j.cursor <= j.seed_count
+                   AND ((j.expires_at > ?4 AND i.expires_at > ?4 AND o.expires_at > ?4)
+                        OR b.job_id IS NOT NULL
+                        OR EXISTS (SELECT 1 FROM generation_read_leases l
+                                   WHERE l.owner = ?1 AND l.job_id = ?2 AND l.expires_at > ?4))
+                   AND (j.state = 'succeeded'
+                        OR (j.state = 'failed' AND j.failure IN ('seed_budget', 'retained_outcomes')))",
+                (owner, run, super::generation::DRIVER, now),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .optional()?;
+        let Some((checkpoint_digest, actual_input, actual_result)) = current else {
+            return Err(Error::Missing);
+        };
+        if checkpoint_digest != expected_checkpoint_digest
+            || actual_input != input_hash
+            || actual_result != result_hash
+        {
+            return Err(Error::Conflict);
+        }
+        Ok(())
+    })
+}
+
 pub(super) fn stop_optimizer(auth: &Auth, account: &CurrentAccount, id: &str) -> Result<Job> {
     write(auth, |tx, now| {
         authorize(tx, account, now)?;
