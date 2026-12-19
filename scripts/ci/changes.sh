@@ -103,14 +103,19 @@ classify_changes() {
   fi
 }
 
-# Succeeds only when this push to main may skip the Rust checks: the reference is
-# an ancestor of HEAD that passed CI on main, something differs from it, and none
-# of that affects Rust. Returns failure for every doubt, so the caller runs them.
+# Succeeds only when this push to main may skip the Rust checks: HEAD is the pushed
+# commit, the reference is an ancestor of it that passed CI on main, something
+# differs from it, and none of that affects Rust. Returns failure for every doubt,
+# so the caller runs them.
 rust_matches_passing_release() {
   local reference=$1 run_id
   local rust_changed deploy_changed release_changed # set by classify_changes
   if [[ "$GITHUB_EVENT_NAME" != push || "${GITHUB_REF:-}" != refs/heads/main || "${DEPLOY_ENABLED:-}" != true ]]; then
     echo 'Rust checks are only skipped on pushes to main with deployment enabled.' >&2
+    return 1
+  fi
+  if [[ ! "${GITHUB_SHA:-}" =~ ^[0-9a-f]{40}$ || "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]]; then
+    printf 'HEAD is not the pushed commit "%s"; the Rust checks are needed.\n' "${GITHUB_SHA:-}" >&2
     return 1
   fi
   if [[ ! "$reference" =~ ^[0-9a-f]{40}$ ]] || ! git merge-base --is-ancestor "$reference" HEAD 2>/dev/null; then

@@ -613,6 +613,15 @@ test('any doubtful GitHub API answer is an error, never a passing run', async ()
       part,
     );
   }
+  // A run and its jobs that agree on a missing or invalid attempt prove nothing.
+  for (const attempt of [undefined, null, 0, -1, 1.5, '1']) {
+    const replace = (items) => items?.map((item) => ({ ...item, run_attempt: attempt }));
+    await assert.rejects(
+      find(async (_, body) => Response.json({ ...body, workflow_runs: replace(body.workflow_runs), jobs: replace(body.jobs) })),
+      /No run of this workflow on main passed/,
+      `run_attempt ${attempt}`,
+    );
+  }
   for (const name of Object.keys(apiEnv)) {
     await assert.rejects(find(same, { env: { ...apiEnv, [name]: '' } }), /are required/, name);
   }
@@ -696,6 +705,24 @@ test('a push to main skips Rust only when nothing but listed paths differ from a
     const first = studio('two');
     assert.deepEqual(await classify(), skipsRust(base), 'Studio-only push');
     assert.equal((await confirm(base)).status, 0, 'the check job agrees');
+    // With everything else in order, each of these alone refuses the skip.
+    for (const env of [
+      { GITHUB_REF: 'refs/heads/other' }, { GITHUB_REF: '' }, { GITHUB_EVENT_NAME: 'workflow_dispatch' },
+      { DEPLOY_ENABLED: '' }, { DEPLOY_ENABLED: 'false' },
+    ]) {
+      const { status, stderr } = await confirm(base, env);
+      assert.equal(status, 1, JSON.stringify(env));
+      assert.match(stderr, /only skipped on pushes to main with deployment enabled/, JSON.stringify(env));
+    }
+
+    // The pushed commit changed Rust, but the checkout is another, Studio-only commit.
+    git('checkout', '-qb', 'pushed', base);
+    const pushed = rust('pushed');
+    git('checkout', '-q', 'main');
+    for (const sha of [pushed, '', first.slice(0, 12)]) {
+      assert.deepEqual(await classify({ GITHUB_SHA: sha }), everything, `HEAD is not GITHUB_SHA "${sha}"`);
+      assert.equal((await confirm(base, { GITHUB_SHA: sha })).status, 1, `check refuses GITHUB_SHA "${sha}"`);
+    }
 
     // The check job runs confirm-rust-skip itself and refuses a flag it cannot confirm.
     const jobs = (reference, env = {}) => start(process.execPath, [
@@ -791,9 +818,6 @@ test('a push to main skips Rust only when nothing but listed paths differ from a
     git('mv', 'crates/emotiona-api/src/lib.rs', 'apps/studio/src/lib.rs');
     commit({});
     assert.deepEqual(await classify(), everything, 'rename out of crates/');
-
-    // Only a push to main can skip this way.
-    assert.notEqual((await confirm(base, { GITHUB_EVENT_NAME: 'workflow_dispatch' })).status, 0);
   } finally {
     await new Promise((done) => server.close(done));
     rmSync(dir, { recursive: true, force: true });

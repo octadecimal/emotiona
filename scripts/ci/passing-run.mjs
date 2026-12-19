@@ -52,6 +52,8 @@ export async function findPassingRun(sha, { env = process.env, request = fetch }
     if (
       !Number.isSafeInteger(run?.id) || run.workflow_id !== workflow || run.head_sha !== sha
       || run.event !== 'push' || run.head_branch !== 'main'
+      // Without a real attempt number, the jobs below would match on a missing value.
+      || !Number.isSafeInteger(run.run_attempt) || run.run_attempt < 1
     ) continue;
     const jobs = await list(`runs/${run.id}/jobs?filter=latest`, 'jobs');
     const passed = requiredJobs.every((name) => {
