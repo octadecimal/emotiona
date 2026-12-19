@@ -95,17 +95,14 @@ export default defineConfig({
   optimizeDeps: {
     exclude: ["@emotiona/consumer"],
     include: [
-      "ajv/dist/2020.js",
       "react",
       "react/jsx-runtime",
       "react/jsx-dev-runtime",
       "react-dom",
       "react-dom/client",
-      "@hookstate/core",
       "@radix-ui/react-alert-dialog",
       "@radix-ui/react-dialog",
       "@radix-ui/react-popover",
-      "@tanstack/react-router",
       "react-joyride",
     ],
   },

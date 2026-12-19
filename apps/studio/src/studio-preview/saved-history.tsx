@@ -14,7 +14,7 @@ import type { LibraryClient } from "../library/client";
 import { PersonalLibrary } from "../library/library";
 import { copyReferencedAssetsOrStrip } from "./asset-client";
 import { activeCells, isActive } from "../round-contract/topology";
-import { validGameId } from "../targets/service";
+import { validGameId } from "../games/ids";
 import { useStudioValue } from "./draft";
 import type {
   ArchivedDraftInfo,

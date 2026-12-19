@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { validGameId } from "../src/targets/service";
+import { validGameId } from "../src/games/ids";
 import {
   closeDraftMenu,
   closePhonePanelSheet,

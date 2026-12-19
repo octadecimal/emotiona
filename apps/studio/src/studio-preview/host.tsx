@@ -33,18 +33,12 @@ import type { StudioShellHandle } from "./shell";
 
 const routeKey = "studio-preview";
 const historyKey = "emotionaStudioPreviewDraft";
-// Only unmounted 0.x code reads this; it keeps the default until that is deleted.
-const PreviewActivity = createContext({ active: false, legacyVisible: true });
 const PreviewViewer = createContext("");
 
 export {
   StudioSavedGameIdProvider,
   useStudioSavedGameId,
 } from "./saved-game-id";
-
-export function useStudioPreviewActivity() {
-  return useContext(PreviewActivity);
-}
 
 export function useStudioPreviewViewer() {
   return useContext(PreviewViewer);

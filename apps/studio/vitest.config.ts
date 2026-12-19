@@ -9,7 +9,6 @@ const jsdomTsTests = [
   "src/preferences/motion.test.ts",
   "src/preferences/sound-engine.test.ts",
   "src/preferences/store.test.ts",
-  "src/reels/draft/draft-contract.test.ts",
   "src/release-history/snapshot.test.ts",
   "src/showcase/handoff.test.ts",
   "src/studio-preview/evolution-timeline.test.ts",

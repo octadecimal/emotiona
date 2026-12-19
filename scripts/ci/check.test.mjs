@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { checkBrowser, checkJobs, checkShardJobs, selectWorkspace } from './check.mjs';
+import { checkBrowser, checkJobs, checkShardJobs, selectWorkspace, skipExceptions } from './check.mjs';
 
 test('only configured protected main pushes in Emotiona select the trusted workspace', () => {
   const trusted = {
@@ -204,11 +204,15 @@ const phone = { ...desktop, project: 'narrow-phone' };
 const phoneException = {
   ...phone,
   id: 'drag',
-  file: 'reel-editor.spec.ts',
-  title: 'reorders the middle reel by mouse drag',
+  file: 'drag.spec.ts',
+  title: 'drags with a mouse',
   status: 'skipped',
-  skipReason: 'The phone project exercises the touch action.',
+  skipReason: 'The phone project exercises touch.',
 };
+skipExceptions.set(
+  `${phoneException.project}:${phoneException.file}:${phoneException.title}`,
+  phoneException.skipReason,
+);
 const third = { ...desktop, id: 'third' };
 const fourth = { ...phone, id: 'fourth' };
 const inventory = [setup, desktop, phone, phoneException, third, fourth];

@@ -1,8 +1,5 @@
 import { useEffect, useRef } from "react";
 import type { MouseEvent, ReactNode } from "react";
-import { Landscape } from "./landscape";
-import { ReplayLauncher } from "./replay/replay";
-import type { SessionGame } from "./session";
 
 type ButtonHandler = (event: MouseEvent<HTMLButtonElement>) => void;
 
@@ -27,30 +24,6 @@ export function Icon({
     >
       {children}
     </svg>
-  );
-}
-
-function SunIcon() {
-  return (
-    <Icon>
-      <circle cx="12" cy="12" r="4" />
-      <path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5" />
-    </Icon>
-  );
-}
-
-function SessionNote() {
-  return (
-    <p className="session-note">
-      <Icon size={17}>
-        <circle cx="12" cy="12" r="9" />
-        <path d="M12 11v5m0-8h.01" />
-      </Icon>
-      <span>
-        Games live in this session. Reloading or closing this page clears your
-        work.
-      </span>
-    </p>
   );
 }
 
@@ -142,139 +115,5 @@ export function AccountButton({
       <circle cx="12" cy="8" r="4" />
       <path d="M4.5 20.5c0-4 3.4-6.5 7.5-6.5s7.5 2.5 7.5 6.5" />
     </NavButton>
-  );
-}
-
-function ExampleBadge() {
-  return <span className="example-badge">Example</span>;
-}
-
-interface WorkspaceActionsProps {
-  game: SessionGame;
-  gameIdentity?: ReactNode;
-  onReturn?: ButtonHandler | undefined;
-}
-
-export function WorkspaceActions({
-  game,
-  gameIdentity,
-  onReturn,
-}: WorkspaceActionsProps) {
-  return (
-    <div className="studio-header-identity">
-      {onReturn ? (
-        <button
-          className="button button-quiet workspace-return"
-          type="button"
-          onClick={onReturn}
-        >
-          <Icon>
-            <path d="m10 6-6 6 6 6M4 12h16" />
-          </Icon>
-          <span>Return to game</span>
-        </button>
-      ) : (
-        (gameIdentity ?? (
-          <p className="current-game" title={game.name}>
-            <span className="sr-only">Current game</span>
-            <span className="current-name">{game.name}</span>
-          </p>
-        ))
-      )}
-    </div>
-  );
-}
-
-export function TourIcon() {
-  return (
-    <Icon>
-      <path d="M12 2l2.3 7.7L22 12l-7.7 2.3L12 22l-2.3-7.7L2 12l7.7-2.3z" />
-    </Icon>
-  );
-}
-
-export function Welcome({
-  onCreate,
-  onExplore,
-  onTour,
-  onReplayOpenChange,
-  onOpen,
-  notice,
-}: {
-  onCreate: ButtonHandler;
-  onExplore: () => void;
-  onTour: ButtonHandler;
-  onReplayOpenChange: (open: boolean) => void;
-  onOpen?: ButtonHandler | undefined;
-  notice?: string | undefined;
-}) {
-  return (
-    <main className="studio-container">
-      <section className="landscape-frame welcome-frame">
-        <Landscape animated />
-        <div className="welcome-copy">
-          <PageHeading>
-            <>
-              Welcome to
-              <br /> Emotiona Studio
-            </>
-          </PageHeading>
-          <p className="welcome-purpose">
-            Explore how payout targets and generator odds shape a pool of slot
-            outcomes.
-          </p>
-          <div className="welcome-actions">
-            {onOpen && <OpenGameButton onClick={onOpen} />}
-            <button
-              className={`button button-${onOpen ? "secondary" : "primary"}`}
-              type="button"
-              onClick={onCreate}
-            >
-              <Icon>
-                <path d="M12 5v14M5 12h14" />
-              </Icon>{" "}
-              Create your game
-            </button>
-          </div>
-          {notice && <p role="alert">{notice}</p>}
-          <div className="welcome-actions welcome-tools">
-            <button
-              className="button button-secondary"
-              type="button"
-              onClick={onTour}
-            >
-              <TourIcon /> Take the guided tour
-            </button>
-            <button
-              className="button button-secondary example-action"
-              type="button"
-              onClick={onExplore}
-            >
-              <SunIcon /> Explore Solar Ridge <ExampleBadge />
-            </button>
-            <ReplayLauncher onOpenChange={onReplayOpenChange} />
-          </div>
-          {onOpen ? (
-            <p className="session-note">
-              Only you can see unfinished drafts. Samples and replays live in
-              this tab.
-            </p>
-          ) : (
-            <SessionNote />
-          )}
-        </div>
-      </section>
-    </main>
-  );
-}
-
-function OpenGameButton({ onClick }: { onClick: ButtonHandler }) {
-  return (
-    <button className="button button-primary" type="button" onClick={onClick}>
-      <Icon>
-        <path d="M3 18V6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v1M3 19l3-8h16l-3 9H3Z" />
-      </Icon>
-      Open game
-    </button>
   );
 }

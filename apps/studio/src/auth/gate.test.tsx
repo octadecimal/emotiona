@@ -164,6 +164,11 @@ describe("AuthGate", () => {
         : emptyWorkspace(path, init),
     );
     render(<AuthGate />);
+    await user.click(
+      await screen.findByRole("button", { name: "Your account" }),
+    );
+    expect(await screen.findByText("Root", { exact: false })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Back to Studio" }));
     await user.click(await screen.findByRole("button", { name: "Accounts" }));
     expect(
       await screen.findByRole("heading", { name: "Accounts" }),
