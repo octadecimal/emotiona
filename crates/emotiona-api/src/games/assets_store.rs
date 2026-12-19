@@ -210,14 +210,25 @@ pub(crate) fn can_read_game_assets(
     if archived_at.is_some() || visibility != "public" {
         return Ok(false);
     }
+    let exists: bool = tx.query_row(
+        "SELECT EXISTS (
+             SELECT 1 FROM workspace_game_assets
+             WHERE game_id = ?1 AND asset_id = ?2
+         )",
+        (game_id, asset_id),
+        |row| row.get(0),
+    )?;
+    if !exists {
+        return Ok(false);
+    }
     let mut stmt = tx.prepare(
         "SELECT e.source
          FROM workspace_revision_shares s
          JOIN workspace_revision_editor e
            ON e.game_id = s.game_id AND e.revision_id = s.revision_id
-         WHERE s.game_id = ?1 AND s.audience_revision = ?2",
+         WHERE s.game_id = ?1 AND s.audience_revision = ?2 AND instr(e.source, ?3) > 0",
     )?;
-    let rows = stmt.query_map((game_id, visibility_revision), |row| {
+    let rows = stmt.query_map((game_id, visibility_revision, asset_id), |row| {
         row.get::<_, String>(0)
     })?;
     for row in rows {

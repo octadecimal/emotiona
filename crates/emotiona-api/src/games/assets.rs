@@ -9,7 +9,7 @@ use std::error::Error as _;
 use axum::{
     Extension, Router,
     body::{Body, to_bytes},
-    extract::{Path, Request, State},
+    extract::{Path, Request, State, rejection::PathRejection},
     http::{
         HeaderMap, HeaderValue, StatusCode,
         header::{
@@ -64,6 +64,14 @@ struct AssetError(ApiError);
 impl AssetError {
     fn new(status: StatusCode, code: &'static str, message: impl Into<String>) -> Self {
         Self(ApiError::new(status, code, message, None))
+    }
+
+    fn bad_request() -> Self {
+        Self::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_asset_request",
+            "Send a valid UTF-8 asset path.",
+        )
     }
 
     fn game_not_found() -> Self {
@@ -207,9 +215,10 @@ struct UploadResponse {
 async fn upload_asset(
     State(auth): State<Auth>,
     Extension(account): Extension<CurrentAccount>,
-    Path(game_id): Path<String>,
+    path: Result<Path<String>, PathRejection>,
     request: Request,
 ) -> Result<Response, AssetError> {
+    let Path(game_id) = path.map_err(|_| AssetError::bad_request())?;
     if !valid_game_id(&game_id) {
         return Err(AssetError::game_not_found());
     }
@@ -351,8 +360,9 @@ struct AssetListResponse {
 async fn list_assets(
     State(auth): State<Auth>,
     Extension(account): Extension<CurrentAccount>,
-    Path(game_id): Path<String>,
+    path: Result<Path<String>, PathRejection>,
 ) -> Result<Response, AssetError> {
+    let Path(game_id) = path.map_err(|_| AssetError::bad_request())?;
     if !valid_game_id(&game_id) {
         return Err(AssetError::game_not_found());
     }
@@ -429,9 +439,10 @@ fn etag_matches(headers: &HeaderMap, expected_etag: &str) -> bool {
 async fn get_asset(
     State(auth): State<Auth>,
     Extension(account): Extension<CurrentAccount>,
-    Path((game_id, asset_id)): Path<(String, String)>,
+    path: Result<Path<(String, String)>, PathRejection>,
     headers: HeaderMap,
 ) -> Result<Response, AssetError> {
+    let Path((game_id, asset_id)) = path.map_err(|_| AssetError::bad_request())?;
     if !valid_game_id(&game_id) || !is_valid_asset_id(&asset_id) {
         return Err(AssetError::asset_not_found());
     }
@@ -493,9 +504,10 @@ struct DeleteResponse {
 async fn delete_asset(
     State(auth): State<Auth>,
     Extension(account): Extension<CurrentAccount>,
-    Path((game_id, asset_id)): Path<(String, String)>,
+    path: Result<Path<(String, String)>, PathRejection>,
     request: Request,
 ) -> Result<Response, AssetError> {
+    let Path((game_id, asset_id)) = path.map_err(|_| AssetError::bad_request())?;
     if !valid_game_id(&game_id) || !is_valid_asset_id(&asset_id) {
         return Err(AssetError::asset_not_found());
     }

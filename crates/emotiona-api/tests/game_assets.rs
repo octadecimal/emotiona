@@ -990,6 +990,17 @@ async fn strict_non_owner_isolation_and_shared_revision_access() {
             .status,
         StatusCode::NOT_FOUND
     );
+    // Non-owner probe for a missing 64-hex asset ID on a public game with shared revisions
+    // returns 404 immediately with private, no-store.
+    let missing_probe = other
+        .get_asset(&router, &game_id, &"f".repeat(64), None)
+        .await;
+    assert_eq!(missing_probe.status, StatusCode::NOT_FOUND);
+    assert_eq!(missing_probe.code(), "asset_not_found");
+    assert_eq!(
+        missing_probe.header(&CACHE_CONTROL),
+        Some("private, no-store")
+    );
     assert_eq!(
         other.list_assets(&router, &game_id).await.status,
         StatusCode::NOT_FOUND,
@@ -1384,4 +1395,42 @@ async fn unauthenticated_and_cross_origin_requests_are_rejected() {
     )
     .await;
     assert_eq!(no_ct_post.status, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+}
+
+#[tokio::test]
+async fn malformed_utf8_asset_paths_return_400_with_private_no_store() {
+    let site = site().without_static();
+    let router = site.router();
+    let owner = Client::new(&router, MEMBER, PASSWORD).await;
+    let game_id = owner
+        .create_game(&router, "bad-path-create", "Path Check", "private")
+        .await;
+
+    for (method, uri, body) in [
+        ("GET", "/api/games/%FF/assets".to_owned(), Body::empty()),
+        (
+            "GET",
+            format!("/api/games/{game_id}/assets/%FF"),
+            Body::empty(),
+        ),
+        ("POST", "/api/games/%FF/assets".to_owned(), Body::from("{}")),
+        (
+            "DELETE",
+            format!("/api/games/{game_id}/assets/%FF"),
+            Body::from("{}"),
+        ),
+    ] {
+        let mut builder = authed(Request::builder().method(method).uri(&uri), &owner.cookie);
+        if matches!(method, "POST" | "DELETE") {
+            builder = builder.header(CONTENT_TYPE, "application/json");
+        }
+        let reply = send(&router, builder.body(body).unwrap()).await;
+        assert_eq!(reply.status, StatusCode::BAD_REQUEST, "{method} {uri}");
+        assert_eq!(reply.code(), "invalid_asset_request", "{method} {uri}");
+        assert_eq!(
+            reply.header(&CACHE_CONTROL),
+            Some("private, no-store"),
+            "{method} {uri}"
+        );
+    }
 }
