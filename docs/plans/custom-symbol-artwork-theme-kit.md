@@ -213,6 +213,23 @@ Rules:
 - Artwork counts as shown only when its `<img>` has decoded (`naturalWidth` above 0), because a failed image falls back to the built-in glyph.
 - The math hash is compared before and after visual edits, after reopening, on the duplicate, and in the exported archive.
 
+### Slice 8: Follow-up hardening for PAR visual decoder cap, frozen-run PAR symbol frame isolation, and `/verify` object-URL swap safety
+
+- **Status:** proposed
+- **Depends on:** Slice 6
+
+**Outcome** Closes three verified findings from the late cross-provider adversary review of Slice 6 (#458) in client-side PAR sheet decoding, frozen-run PAR sheet preview isolation, and `/verify` object-URL lifecycle handling.
+
+**Changes for members** Frozen-run PAR sheet previews display the run's own symbol frame style even when the open draft uses a different frame, client-side PAR sheet decoding enforces the 4 MiB cumulative visual-kit cap, and swapping `visualKit` props in `/verify` never momentarily references a revoked blob URL.
+
+The slice covers:
+
+- **Enforce 4 MiB cumulative asset byte cap in `readParSheetVisuals` (`apps/studio/src/export/par-sheet-visuals.ts`):** Found in #458 (source: `docs/plans/custom-symbol-artwork-theme-kit.md`, Decision #2: "`<= 32` assets and `<= 4 MiB` (`4_194_304` bytes) total per game"). Sum decoded asset `bytes` across `assets` and reject payloads exceeding `4_194_304` total bytes, with unit test coverage in `par-sheet-client.test.ts`.
+- **Override `SymbolThemeContext` inside PAR sheet `VisualKit` preview (`apps/studio/src/export/par-sheet-visual-preview.tsx`):** Found in #458 (source: `docs/plans/custom-symbol-artwork-theme-kit.md`, Slice 3 Rules: "Exports and run PAR sheets read the kit from the frozen revision's editor when the run has a revision, otherwise from the game's current draft editor."). Provide `SymbolThemeContext` from `sheet.visuals.themeKit` (`symbolFrame` and `defaultArtworkFit`) inside `VisualKit` so frozen-run PAR sheet thumbnails do not inherit the open draft's `data-symbol-frame` from `StudioShell`'s `SymbolThemeScope`, with component test coverage in `par-sheet-view.test.tsx`.
+- **Pair `VisualKitProvider` object URLs with their owning `visualKit` reference (`apps/studio/src/verifier/visual-kit.tsx`):** Found in #458 (source: `docs/plans/custom-symbol-artwork-theme-kit.md`, Slice 6: "Manage object URLs via `@emotiona/consumer`'s `createVisualKitObjectUrls(archive.visualKit)` with deterministic `revoke()` cleanup on archive swap/unmount."). Store `{ kit: visualKit, urls }` in state (returning `noUrls` whenever `state.kit !== visualKit`) so a direct prop swap without remounting never pairs a new manifest with the previous kit's about-to-be-revoked blob URLs, with test coverage in `apps/studio/src/verifier/visual-kit.test.tsx`.
+
+**Verify** `corepack pnpm exec nx run studio:format`, `studio:lint`, `studio:typecheck`, `studio:test`, and `corepack pnpm check` pass.
+
 ## Considered and set aside
 
 - **Storing uploaded artwork on the filesystem outside SQLite (`assets/` directory on disk):** Set aside because Emotiona's single-database SQLite architecture (`workspace_games`, `export_packages`, `generation_artifacts`, WAL backups, atomic transactions) guarantees atomic copy-on-duplicate, atomic cascade deletion, and exact quota accounting without orphaned files on crash or extra VPS directory permissions. At `<= 4 MiB` per game and `<= 32 MiB` per account with content-addressed deduplication, SQLite `STRICT` BLOBs are fast, bounded, and directly observable in `GET /api/admin/ops`.
