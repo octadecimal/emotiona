@@ -121,32 +121,17 @@ The slice covers:
 
 ### Slice 3: Parallel `lines-optimizer-v2` GA evolution, CV training, holdout, and 256k chunked confirmation
 
-- **Status:** in progress
+- **Status:** merged in #440
 - **Depends on:** Slice 1
 - **Merge:** on green
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/426 (572ae986fd8ab22993ce09b78448d97598efd8ee) on Dec 18, 2026.
+Added `GeneticSearch::{step_with_pool, finalize_early_with_pool, run_all_with_pool}`, `measure_seeds_fast_with_pool`, and `measure_composed_training_cv_with_pool`, which run candidate evaluation, conditional-expectation training, 16k screening and holdout, and 256k confirmation on a `ComputePool`. The existing methods delegate to `ComputePool::single_threaded()`, and `crates/emotiona-contract/tests/parallel_optimizer.rs` pins byte-identical `GeneticCheckpoint` and `GeneticReport` JSON at 1, 2, 4, and 8 threads.
 
-Merge condition (owner, Dec 18, 2026, Decision 1): merge on green once the plan is settled and CI passes on the current PR head.
+Rules:
 
-**Outcome** `lines-optimizer-v2` evaluates candidate populations, conditional-expectation training micro-batches, independent 16k holdout banks, and 256k deep confirmation chunks in parallel via `ComputePool` while producing byte-identical `GeneticCheckpoint` and `GeneticReport` JSON across all thread counts.
-
-The slice covers:
-
-- Owned files: `crates/emotiona-contract/src/optimization/{mod.rs,genetic.rs}` and `crates/emotiona-contract/tests/parallel_optimizer.rs`.
-- Add `GeneticSearch::{step_with_pool, finalize_early_with_pool, run_all_with_pool}`, `measure_seeds_fast_with_pool`, and `measure_composed_training_cv_with_pool` (re-exported from `optimization/mod.rs`; existing methods delegate to `&ComputePool::single_threaded()`).
-- Parallelize all four hot sites in `genetic.rs` with strict sequential commit order and bounded memory:
-  1. `run_generation`: resolve proposals in parallel, deduplicate uncached unique `snapshot_hash`es in exact first-occurrence order (keeping Gen 0 baseline CV probe semantics identical), evaluate uncached snapshots in parallel via `pool` (running per-candidate seed evaluation sequentially inside outer candidate-level `par_iter` to avoid nested candidate × seed buffer fan-out), and commit `eval_cache`, `archive`, `pop_points`, `next_population`, `unique_evaluated`, rejections, and `baseline_training_metrics` in exact proposal order.
-  2. `SeedAccumulator::ingest_with_pool`: map seeds in fixed `SEED_CHUNK_SIZE = 4_096` sub-chunks via `pool` to `Vec<Result<FastRoundOutcome, RoundError>>`, then fold sequentially in exact seed index order so Welford `f64` `mean`/`m2` and `HoldoutConfidence` (`rtp_low_ppm`, `rtp_high_ppm`, `rtp_se_ppm`) are bit-for-bit identical across thread counts.
-  3. `measure_composed_training_cv_inner`: parallelize base-spin micro-batches (`fast_base_spin`) in fixed `CV_BASE_CHUNK_SIZE = 512` sub-chunks via `pool` (keeping in-flight `FastBaseSpin` buffers to `~156 KiB` and allowing early cap-hit bailout during the Gen 0 probe) followed by exact sequential cap-hit bailout and `splitmix64` reservoir sampling per chunk, and parallelize forced-feature micro-batches (`fast_forced_features`) per combo followed by exact sequential cap-hit bailout and reduction.
-  4. `run_holdout`: parallelize baseline + unconfirmed finalist evaluations via `pool` (sequential per-candidate seed evaluation when `>= 2` finalists run concurrently; `ingest_with_pool` for single-candidate holdout/baseline) followed by exact sequential rejection accounting and canonical sorting.
-- Add `crates/emotiona-contract/tests/parallel_optimizer.rs` asserting exact byte-for-byte JSON equality of `GeneticCheckpoint` and `GeneticReport` across `threads = 1, 2, 4, 8` on:
-  - Fixed-budget `Standard` runs (including Exact classic and Sampled v8).
-  - `UntilTarget` runs exercising Stage 2 `16k` screening, training seed rotation (`training_epoch`), adaptive fine-tuning bump (`fine_tune_rounds`), Stage 3 chunked deep confirmation + futility pruning, and `finalize_early_with_pool`.
-  - Conditional-expectation (`CV`) enabled v8 feature games (`measure_composed_training_cv_with_pool`).
-  - Alternate wager modes (`BuyBonus` with `wager_cost` gene and `AnteBet`), all `MaximumReturnPolicy` modes, and Heavy 8×8 Cluster + Cascade + Free Spins.
-
-**Verify** `cargo test -p emotiona-contract --test parallel_optimizer` and `corepack pnpm check` pass.
+- Optimizer code computes in parallel but commits sequentially in input order: proposals, seeds, base spins, forced features, and finalists. Chunk sizes are fixed constants and never depend on the thread count.
+- Candidates go through `map_candidates`: two or more run concurrently with sequential seeds, and a lone candidate gets the whole pool for its seeds. Never nest candidate and seed parallelism. One runaway genome, such as a near-endless Free Spins retrigger, therefore limits how much a generation can speed up.
+- JSON parity cannot see `f64` drift, because confidence bounds round to whole ppm. Changes to seed folding must keep the raw `mean` and `m2` bits pinned by the `genetic.rs` unit test.
 
 ### Slice 4: Bounded API Compute Pool (`EMOTIONA_COMPUTE_THREADS`), Worker & Monte Carlo Sampling Integration, and Release Benchmarks
 
