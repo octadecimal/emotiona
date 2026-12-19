@@ -157,7 +157,10 @@ Slice 1 can start at merge. Slices 2 to 4 run in order, and Slice 5 can run besi
 
 ### Slice 1: Style guide
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** after testing
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
 
 Mockup: [Style guide](mockups/studio-redesign/1.html)
 
