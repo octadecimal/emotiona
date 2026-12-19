@@ -44,27 +44,17 @@ Rules:
 
 ### Slice 2: Welcome starter chooser UI, registry registration, and Feature Showcase refresh
 
-- **Status:** in progress
+- **Status:** merged in #378
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/353 (ddbd81ab15cc52e2422a589b4d62f00811e67e57) on Dec 18, 2026.
+Extended `StudioSource` in `apps/studio/src/studio-preview/registry.ts` with optional `badge` and `category` (`"classic" | "showcase"`) fields and registered all four Showcase Starters (`solar-ways`, `cascade-temple`, `prism-clusters`, `vault-hold-spin`) in `apps/studio/src/studio-preview/production.ts` alongside the five existing starters (`orchard-quick` at `sources[0]` plus the four classic templates with unchanged IDs, names, labels, and kinds). Updated the Welcome Templates UI in `apps/studio/src/studio-preview/host.tsx`, `apps/studio/src/studio-preview/shell.css`, and Welcome-scoped sizing in `apps/studio/src/showcase/feature-showcase.css` to render all eight templates in a compact 4×2 desktop / 2×4 tablet / 1×8 phone grid with `aria-hidden="true"` mechanic pill badges and preserved exact `aria-label={source.label}` buttons, keeping `scrollHeight <= 955` and the footer 100% in viewport at `1920×955` for both empty and populated Saved Games. Updated `SHOWCASE_SLIDES[0].description` in `apps/studio/src/showcase/feature-showcase.tsx` without em dashes or card clipping, and expanded `apps/studio/src/studio-preview/production.test.tsx` and `apps/studio/e2e/studio-welcome.spec.ts` to verify all eight templates, mechanic badges, showcase launches/modes, tablet/phone grids, and `1920×955` empty + populated zero-scroll compliance.
 
-**Outcome** All four Showcase Starters are registered in `studioPreviewRegistry.sources` and launchable in one click from the Welcome screen's compact 4×2 template grid with mechanic pill badges, while preserving desktop zero-scroll (`<= 955px` at `1920×955` for both empty and populated Saved Games), phone usability (`>= 44px` touch targets, zero horizontal overflow), and all five existing starters.
+Rules:
 
-**Changes for members** The Welcome screen's **Start from a template** grid now presents eight ready-to-play templates across two compact rows on wide desktop (four classic templates plus **Start 243 Ways**, **Start Cascade Free Spins**, **Start Cluster & Effects**, and **Start Hold & Spin**), each tagged with a mechanic pill badge, and the first Feature Showcase slide highlights lines, ways, clusters, cascades, Free Spins, and Hold & Spin.
-
-The slice covers:
-
-- Extend `StudioSource` in `apps/studio/src/studio-preview/registry.ts` with optional `badge?: string` and `category?: "classic" | "showcase"` fields (Decision 2).
-- Register `solar-ways`, `cascade-temple`, `prism-clusters`, and `vault-hold-spin` in `apps/studio/src/studio-preview/production.ts` alongside the five existing starters (`orchard-quick` at `sources[0]` plus the four existing templates, keeping existing IDs and labels unchanged) and assign concise mechanic badges to all eight template sources.
-- Update the Welcome Templates section in `apps/studio/src/studio-preview/host.tsx`, `apps/studio/src/studio-preview/shell.css`, and (as needed for Welcome-only vertical budget) `apps/studio/src/showcase/feature-showcase.css`:
-  - Render each template card's mechanic badge (`aria-hidden="true"`) cleanly alongside its title (with subtle accent styling for `category === "showcase"`) while preserving exact `aria-label={source.label}` on every `<button>` so existing exact-label selectors remain intact.
-  - Tune Welcome vertical spacing, `[data-surface="welcome"]` hero row sizing, template card spacing/clamping, and grid gaps so eight templates render in 2 compact rows × 4 columns on desktop (`>= 1040px`), 4×2 on tablet (`761–1039px`), and 8×1 on phones (`<= 760px`), keeping `document.documentElement.scrollHeight <= 955` on `1920×955` with the footer 100% in viewport (`ratio: 1`) in both empty and populated Saved Games states, and every button `>= 44px` tall with zero horizontal overflow at `320×640`.
-- Update `SHOWCASE_SLIDES[0].description` in `apps/studio/src/showcase/feature-showcase.tsx` to concisely highlight lines, ways, clusters, cascades, Free Spins, and Hold & Spin—preserving `title: "Reels, paylines & features"`, zero em dashes (`feature-showcase.test.tsx`), and card zero-overflow (`scrollHeight <= clientHeight`).
-- Update `apps/studio/src/studio-preview/production.test.tsx` and `apps/studio/e2e/studio-welcome.spec.ts` to verify all eight template cards, mechanic badges, desktop 2-row zero-scroll compliance (`1920×955` with empty and populated Saved Games), tablet/phone layouts (`320×640`, `390×844`), and Feature Showcase zero-clipping.
-
-**Verify** `corepack pnpm exec nx run studio:test -- production`, `corepack pnpm exec nx run studio:e2e -- apps/studio/e2e/studio-welcome.spec.ts`, and `corepack pnpm check` pass.
+- Preserve all five existing `studioPreviewRegistry.sources` entries (`orchard-quick` at `sources[0]`, followed by `orchard-lines`, `orchard-free-spins`, `pocket-lines`, `pocket-free-spins`) with exact IDs, names, labels, and kinds, and keep `aria-hidden="true"` on template card badges with `aria-label={source.label}` on every template button so exact-name selectors stay intact.
+- Keep the Welcome screen zero-scroll (`scrollHeight <= 955` and `footer.studio-preview-start-footer` `ratio: 1`) on `1920×955` desktop in both empty and populated Saved Games states, while maintaining `>= 44px` phone touch targets, zero horizontal overflow, and zero Feature Showcase card clipping (`scrollHeight <= clientHeight`).
+- Keep `SHOWCASE_SLIDES` free of em dashes (`\u2014`) and preserve `title: "Reels, paylines & features"` on Slide 0.
 
 ### Slice 3: End-to-end full-workflow verification across all four Showcase Starters
 
