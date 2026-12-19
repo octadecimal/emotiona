@@ -334,14 +334,27 @@ async fn enqueue(
                 input.sweep,
             )?;
             prepared.job.ephemeral = input.ephemeral;
-            store::enqueue_run_for_game(
+            let initial_cursor = prepared.cursor;
+            let initial_checkpoint = prepared.checkpoint.clone();
+            let initial_progress = prepared.initial_progress.take();
+            let job = store::enqueue_run_for_game(
                 &state.auth,
                 &account,
                 &input.id,
                 prepared,
                 None,
                 input.game_id.as_deref(),
-            )?
+            )?;
+            if job.cursor == initial_cursor
+                && let Some(bytes) = initial_progress
+            {
+                let digest =
+                    input::checkpoint_digest(&job.input_digest, job.cursor, &initial_checkpoint);
+                state
+                    .generation_checkpoints
+                    .remember_progress(digest, bytes);
+            }
+            job
         } else {
             let job = store::enqueue(
                 &state.auth,
@@ -682,8 +695,20 @@ async fn follow(
         let warm = state
             .generation_checkpoints
             .get_warm(&evidence.checkpoint_digest);
-        let prepared = generation::follow(&evidence, action, warm.as_deref())?;
+        let mut prepared = generation::follow(&evidence, action, warm.as_deref())?;
+        let initial_cursor = prepared.cursor;
+        let initial_checkpoint = prepared.checkpoint.clone();
+        let initial_progress = prepared.initial_progress.take();
         let job = store::enqueue_run(&state.auth, &account, &id, prepared, Some(&evidence))?;
+        if job.cursor == initial_cursor
+            && let Some(bytes) = initial_progress
+        {
+            let digest =
+                input::checkpoint_digest(&job.input_digest, job.cursor, &initial_checkpoint);
+            state
+                .generation_checkpoints
+                .remember_progress(digest, bytes);
+        }
         Ok((StatusCode::ACCEPTED, Json(job)))
     })
     .await
@@ -752,6 +777,23 @@ async fn inspect(
 ) -> Result<(HeaderMap, Vec<u8>)> {
     if !valid_id(&id) {
         return Err(Error::Missing);
+    }
+    // Serve precomputed `/progress` reports for warm checkpoints without
+    // consuming a `run_limit` worker permit. Cold misses still acquire a slot
+    // before replaying `0..cursor`.
+    if ordinal.is_none() {
+        let auth = state.auth.clone();
+        let acct = account.clone();
+        let job_id = id.clone();
+        let checkpoints = state.generation_checkpoints.clone();
+        if let Some(bytes) = blocking(move || {
+            let evidence = store::evidence(&auth, &acct, &job_id)?;
+            Ok(checkpoints.get_progress(&evidence.checkpoint_digest))
+        })
+        .await?
+        {
+            return json_artifact(&input::digest(&bytes), bytes.to_vec());
+        }
     }
     let permit = slot(&state)?;
     let bytes = blocking(move || {

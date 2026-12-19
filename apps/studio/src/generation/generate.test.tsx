@@ -76,7 +76,8 @@ vi.mock("./live-state", () => ({
 }));
 
 vi.mock("./live-run", () => ({
-  isWorking: () => false,
+  isWorking: (job: GenerationJob | null) =>
+    job?.state === "queued" || job?.state === "running",
   useLiveGeneration: vi.fn(),
 }));
 
@@ -1439,5 +1440,65 @@ describe("Generate extension bounds and defaults", () => {
       resolveSpy.mockRestore();
       reclassifySpy.mockRestore();
     }
+  });
+
+  it("mounts placeholder discovery vessels immediately while a verified live search is running before the first frame arrives", () => {
+    const draftValue = { ...orchardFreeSpins, targets: starterMix };
+    mockState.targets = starterMix;
+    vi.mocked(readLiveGeneration).mockReturnValue({
+      id: "6".repeat(32),
+      seconds: 60,
+      inputDigest: hash,
+    });
+    vi.mocked(useLiveGeneration).mockReturnValue({
+      job: {
+        id: "6".repeat(32),
+        state: "running",
+        cursor: 4096,
+        seedCount: 200_000,
+        inputDigest: hash,
+        snapshotHash: hash,
+        expiresAt: null,
+        failure: null,
+        roundsPerSecond: 5500,
+      },
+      frames: [],
+      saved: null,
+      connection: "connected",
+      ownerVerified: true,
+      segment: 0,
+      pressure: false,
+      settled: false,
+      issue: "",
+      busy: false,
+      control: vi.fn(),
+      reconnect: vi.fn(),
+    });
+
+    const draft = {
+      revision: { get: () => ({ id: 1, value: draftValue }) },
+      edit: vi.fn(),
+      select: vi.fn(),
+    } as unknown as EditorProps<LinesDraft>["draft"];
+
+    render(
+      <InspectorShell openInspector={vi.fn()}>
+        <Generate
+          draft={draft}
+          stage="generate"
+          available={["generate", "targets"]}
+          openStage={vi.fn()}
+          inspect={vi.fn()}
+        />
+      </InspectorShell>,
+    );
+
+    expect(
+      screen.getByRole("region", { name: "Recorded discovery" }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Payout buckets")).toBeInTheDocument();
+    expect(screen.getByTestId("live-cursor")).toHaveTextContent(
+      "4,096 / 200,000",
+    );
   });
 });

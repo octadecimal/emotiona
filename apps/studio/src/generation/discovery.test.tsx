@@ -933,4 +933,71 @@ describe("Discovery", () => {
     );
     expect(within(bucket).getByText("0%")).toBeInTheDocument();
   });
+
+  it("renders placeholder vessels with live-cursor progress while waiting for the first frame and enables smooth live streaming once frames arrive", () => {
+    const placeholder = makeReport({
+      retained: 0,
+      minimum: 10,
+      retentionPolicy: "per-bucket",
+      retentionCap: 20,
+    }).groups;
+
+    const { rerender, container } = render(
+      <InspectorHarness openInspector={vi.fn()}>
+        <Discovery
+          frames={[]}
+          placeholderGroups={placeholder}
+          placeholderMaxRetained={2048}
+          liveRunning={true}
+          commandBar={{
+            statusText: "Discovering outcomes",
+            beaconState: "live",
+            cursor: { searched: 4096, budget: 10_000 },
+          }}
+        />
+      </InspectorHarness>,
+    );
+
+    expect(
+      screen.getByRole("region", { name: "Recorded discovery" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Waiting for first live progress batch…"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Starting discovery")).toBeInTheDocument();
+    const progressFill = container.querySelector<HTMLElement>(
+      ".generation-cmd-progress > i",
+    );
+    expect(progressFill?.style.width).toBe("40.96%");
+
+    const liveFrameReport: GenerationReport = {
+      ...makeReport({
+        retained: 5,
+        minimum: 10,
+        retentionPolicy: "per-bucket",
+        retentionCap: 20,
+      }),
+      searched: 4096,
+      seedBudget: 10_000,
+    };
+    rerender(
+      <InspectorHarness openInspector={vi.fn()}>
+        <Discovery
+          frames={[{ time: 500, segment: 0, report: liveFrameReport }]}
+          placeholderGroups={placeholder}
+          placeholderMaxRetained={2048}
+          liveRunning={true}
+          commandBar={{
+            statusText: "Discovering outcomes",
+            beaconState: "live",
+            cursor: { searched: 4096, budget: 10_000 },
+          }}
+        />
+      </InspectorHarness>,
+    );
+
+    expect(
+      screen.getByRole("region", { name: "Recorded discovery" }),
+    ).toHaveClass("generation-live-streaming");
+  });
 });

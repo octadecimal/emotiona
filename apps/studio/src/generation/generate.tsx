@@ -1355,7 +1355,11 @@ function LiveJob({
     job?.failure,
     last?.report ?? null,
   );
-  const hasDiscovery = run.ownerVerified && frames.length > 0;
+  const working = Boolean(job && isWorking(job));
+  const showDiscovery = run.ownerVerified && (frames.length > 0 || working);
+  const liveMaxRetained = budgetDraft.customMode
+    ? budgetDraft.customBudget.maxRetained
+    : presets[selectedPreset].maxRetained;
   const activeReport =
     (run.ownerVerified ? last?.report : undefined) ?? selection?.report ?? null;
   const fallbackGroup = activeReport?.groups[0] ?? placeholderGroups[0];
@@ -1377,7 +1381,6 @@ function LiveJob({
     .filter(Boolean)
     .join(" · ");
 
-  const working = Boolean(job && isWorking(job));
   const beaconState: CommandStripProps["beaconState"] = canReconnect
     ? "warn"
     : working
@@ -1503,6 +1506,7 @@ function LiveJob({
               group={group}
               shade={shade}
               isIdle={isIdle}
+              liveRunning={working}
               weightedPayouts={weightSnapshot?.weightedPayouts}
               dirtyPayout={weightSnapshot?.dirtyPayout}
               onInspectPayout={
@@ -1596,10 +1600,11 @@ function LiveJob({
 
   return (
     <>
-      {hasDiscovery ? (
+      {showDiscovery ? (
         <Discovery
           frames={frames}
           placeholderGroups={placeholderGroups}
+          placeholderMaxRetained={liveMaxRetained}
           runId={live.id}
           autoPlay={autoPlay}
           liveRunning={working}

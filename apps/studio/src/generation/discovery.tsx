@@ -841,6 +841,7 @@ export function BucketInspectorContent({
   group,
   shade = vesselShades[0],
   isIdle = false,
+  liveRunning = false,
   weightedPayouts,
   dirtyPayout,
   onInspectPayout,
@@ -849,6 +850,7 @@ export function BucketInspectorContent({
   group?: GenerationReport["groups"][number] | undefined;
   shade?: string | undefined;
   isIdle?: boolean | undefined;
+  liveRunning?: boolean | undefined;
   weightedPayouts?: ReadonlySet<string> | undefined;
   dirtyPayout?: string | null | undefined;
   onInspectPayout?: ((groupId: string, payout: bigint) => void) | undefined;
@@ -877,7 +879,9 @@ export function BucketInspectorContent({
     : quotaMet
       ? "Quota met · filling to cap"
       : isIdle
-        ? "Waiting for launch"
+        ? liveRunning
+          ? "Starting discovery"
+          : "Waiting for launch"
         : "Filling diversity quota";
   const denom = Math.max(
     1,
@@ -2181,7 +2185,9 @@ export const Discovery = memo(function Discovery({
 
   const vesselCols = Math.max(1, Math.min(visibleGroups.length, 6));
   const visualProgressPct = isIdle
-    ? 0
+    ? commandBar?.cursor && commandBar.cursor.budget > 0
+      ? (commandBar.cursor.searched / commandBar.cursor.budget) * 100
+      : 0
     : timeline && timeline.searched > 0
       ? ((activeTimelineDraw ?? timeline.searched) / timeline.searched) * 100
       : displayReport && displayReport.seedBudget > 0
@@ -2292,6 +2298,7 @@ export const Discovery = memo(function Discovery({
     "generation-runbox",
     reduced ? "generation-reduced" : "",
     isIdle ? "generation-idle-stage" : "",
+    followingLive ? "generation-live-streaming" : "",
     isTerminalVisual ? "generation-terminal-stage" : "",
     isPausedMidRun ? "generation-paused-motion generation-stopped" : "",
     !activeMotion && !isPausedMidRun ? "generation-stopped" : "",
@@ -2317,6 +2324,7 @@ export const Discovery = memo(function Discovery({
               group={group}
               shade={groupShade}
               isIdle={isIdle}
+              liveRunning={liveRunning}
               weightedPayouts={weightedPayouts}
               dirtyPayout={dirtyPayout}
               onInspectPayout={onInspectPayout}
@@ -2344,7 +2352,7 @@ export const Discovery = memo(function Discovery({
               <strong>{(displayReport?.retained ?? 0).toLocaleString()}</strong>
               <small>
                 {isIdle
-                  ? `of ${placeholderMaxRetained.toLocaleString()} cap · ${groups.length} payout ${groups.length === 1 ? "bucket" : "buckets"} configured`
+                  ? `of ${placeholderMaxRetained.toLocaleString()} cap · ${groups.length} payout ${groups.length === 1 ? "bucket" : "buckets"}${liveRunning ? " · Starting discovery" : " configured"}`
                   : `/ ${(displayReport?.maxRetained ?? 0).toLocaleString()} retained · ${quotasMetCount} of ${groups.length} quotas · ${saturatedGroups} saturated${heroPhaseTag ? ` · ${heroPhaseTag}` : ""}`}
               </small>
             </div>
@@ -2585,7 +2593,11 @@ export const Discovery = memo(function Discovery({
             <div className="generation-scrubber-meta">
               <span>
                 {isIdle ? (
-                  "Click Start search to launch 15s choreographed discovery"
+                  liveRunning ? (
+                    "Waiting for first live progress batch…"
+                  ) : (
+                    "Click Start search to launch 15s choreographed discovery"
+                  )
                 ) : (
                   <>
                     <span data-testid="recorded-cursor">
