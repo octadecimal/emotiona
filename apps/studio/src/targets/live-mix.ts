@@ -11,18 +11,17 @@ import type {
   LinesAllocationInput,
   LinesAllocationLedger,
 } from "./lines-allocation";
-import {
-  noWin,
-  one,
-  share,
-  targetRtp,
-  wagerUnits,
-  zero,
-} from "./live-mix-starter";
+import { one, share, wagerUnits, zero } from "./live-mix-starter";
+import { decimalText, percent } from "./live-mix-display";
 
 export interface MixSelection {
   readonly range: number;
   readonly payout?: bigint;
+}
+
+export interface CheckedMixExpectation {
+  readonly zeroProbability?: AllocationFraction;
+  readonly rtp?: AllocationFraction;
 }
 
 export type MixQuantity = "chance" | "contribution";
@@ -145,6 +144,7 @@ function chooseBalance(
   ranges: readonly RangeInput[],
   measured: readonly Pick<Range, "probability" | "mean" | "contribution">[],
   zeroProbability: AllocationFraction,
+  expectedRtp: AllocationFraction,
   edited: number,
   lockedRangeEditRtp: AllocationFraction | null,
 ) {
@@ -168,9 +168,9 @@ function chooseBalance(
           throw new RangeError("Define the range mean before balancing RTP.");
         rtp = sum(rtp, bucket.contribution);
       }
-      if (lessThan(one, mass) || lessThan(targetRtp, rtp)) continue;
+      if (lessThan(one, mass) || lessThan(expectedRtp, rtp)) continue;
       const remaining = difference(one, mass);
-      const required = difference(targetRtp, rtp);
+      const required = difference(expectedRtp, rtp);
       const minimum = product(remaining, left.mean);
       if (
         lessThan(required, minimum) ||
@@ -231,9 +231,9 @@ function chooseBalance(
           if (match) middle.push(match);
         }
       }
-      if (!lessThan(one, fixedMass) && !lessThan(targetRtp, fixedRtp)) {
+      if (!lessThan(one, fixedMass) && !lessThan(expectedRtp, fixedRtp)) {
         const remaining = difference(one, fixedMass);
-        const required = difference(targetRtp, fixedRtp);
+        const required = difference(expectedRtp, fixedRtp);
         const minRtp = product(remaining, lowest.mean);
         const maxRtp = product(remaining, highest.mean);
         if (!lessThan(required, minRtp) && !lessThan(maxRtp, required)) {
@@ -294,9 +294,11 @@ function chooseBalance(
       if (lowest && lessThan(entry.mean, lowest.mean)) lowest = entry;
       if (highest && lessThan(highest.mean, entry.mean)) highest = entry;
     }
-    const extreme = lessThan(lockedRangeEditRtp, targetRtp) ? highest : lowest;
+    const extreme = lessThan(lockedRangeEditRtp, expectedRtp)
+      ? highest
+      : lowest;
     if (extreme) {
-      const needed = magnitude(lockedRangeEditRtp, targetRtp);
+      const needed = magnitude(lockedRangeEditRtp, expectedRtp);
       const capacity = magnitude(actual, product(mass, extreme.mean));
       if (capacity.numerator > 0n && !lessThan(capacity, needed)) {
         const transfer = quotient(needed, capacity);
@@ -313,8 +315,9 @@ function chooseBalance(
       }
     }
   }
+  const hitRate = difference(one, zeroProbability);
   throw new RangeError(
-    "This edit cannot keep 35% hits and 96% RTP. Try a smaller change or unlock another range.",
+    `This edit cannot keep ${percent(hitRate)} hits and ${percent(expectedRtp)} RTP. Try a smaller change or unlock another range.`,
   );
 }
 
@@ -325,6 +328,11 @@ export function editMix(
   value: AllocationFraction,
 ): LinesAllocationInput {
   const before = buildAllocationLedger(input);
+  const expectedRtp = before.contribution;
+  if (!expectedRtp) {
+    throw new RangeError("Define all range means before editing the mix.");
+  }
+  const expectedHitRate = mixHitRate(before);
   const current = before.ranges[index];
   const range = input.ranges[index];
   if (!current || !range)
@@ -345,8 +353,10 @@ export function editMix(
   const chance =
     quantity === "contribution" && mean ? quotient(value, mean) : value;
   if (sameValue(chance, (exact ?? current).probability)) return input;
-  if (lessThan(mixHitRate(before), chance))
-    throw new RangeError("A payout cannot exceed the 35% hit budget.");
+  if (lessThan(expectedHitRate, chance))
+    throw new RangeError(
+      `A payout cannot exceed the ${percent(expectedHitRate)} hit budget.`,
+    );
   if (payout === undefined && range.share.kind === "locked")
     throw new RangeError("Unlock the range to change its chance.");
 
@@ -388,65 +398,102 @@ export function editMix(
     zero,
   );
   const updates =
-    sameValue(total, one) && rtp && sameValue(rtp, targetRtp)
+    sameValue(total, one) && rtp && sameValue(rtp, expectedRtp)
       ? new Map<number, AllocationFraction>()
       : chooseBalance(
           ranges,
           measured,
           before.zero.probability,
+          expectedRtp,
           index,
           range.share.kind === "locked" ? rtp : null,
         );
-  return checkedMix({
-    ...input,
-    ranges: ranges.map((bucket, position) => {
-      const balanced = updates.get(position);
-      return balanced ? { ...bucket, share: share(balanced) } : bucket;
-    }),
-  });
+  return checkedMix(
+    {
+      ...input,
+      ranges: ranges.map((bucket, position) => {
+        const balanced = updates.get(position);
+        return balanced ? { ...bucket, share: share(balanced) } : bucket;
+      }),
+    },
+    { zeroProbability: before.zero.probability, rtp: expectedRtp },
+  );
 }
 
-export function checkedMix(input: LinesAllocationInput) {
+export function checkedMix(
+  input: LinesAllocationInput,
+  expected?: CheckedMixExpectation,
+) {
   const ledger = buildAllocationLedger(input);
-  if (
+  const totalProbability = ledger.ranges.reduce(
+    (total, bucket) => sum(total, bucket.probability),
+    ledger.zero.probability,
+  );
+  const invalidConservation =
     ledger.unresolved.numerator > 0n ||
-    !sameValue(ledger.zero.probability, noWin) ||
+    !sameValue(totalProbability, one) ||
     !ledger.contribution ||
-    !sameValue(ledger.contribution, targetRtp)
-  ) {
+    ledger.contribution.numerator < 0n;
+  const mismatchedZero =
+    expected?.zeroProbability !== undefined &&
+    !sameValue(ledger.zero.probability, expected.zeroProbability);
+  const mismatchedRtp =
+    expected?.rtp !== undefined &&
+    (!ledger.contribution || !sameValue(ledger.contribution, expected.rtp));
+  if (invalidConservation || mismatchedZero || mismatchedRtp) {
+    if (expected?.zeroProbability !== undefined && expected.rtp !== undefined) {
+      const hitLabel = percent(difference(one, expected.zeroProbability));
+      const rtpLabel = decimalText(expected.rtp, 100n);
+      throw new RangeError(
+        `The mix must allocate 100% of probability with ${hitLabel} hits and ${rtpLabel} RTP points.`,
+      );
+    }
     throw new RangeError(
-      "The mix must allocate 100% of probability with 35% hits and 96 RTP points.",
+      "The mix must allocate 100% of probability with a defined non-negative RTP.",
     );
   }
   return input;
+}
+
+function preservedExpectation(
+  ledger: LinesAllocationLedger,
+): CheckedMixExpectation {
+  return {
+    zeroProbability: ledger.zero.probability,
+    ...(ledger.contribution ? { rtp: ledger.contribution } : {}),
+  };
 }
 
 export function lockMix(
   input: LinesAllocationInput,
   { range: index, payout }: MixSelection,
 ): LinesAllocationInput {
-  const current = buildAllocationLedger(input).ranges[index];
+  const before = buildAllocationLedger(input);
+  const current = before.ranges[index];
   if (!current) return input;
   function toggle(prior: RangeInput["share"], value: AllocationFraction) {
     return share(value, prior.kind === "locked" ? "flexible" : "locked");
   }
-  return checkedMix({
-    ...input,
-    ranges: input.ranges.map((range, position) => {
-      if (position !== index) return range;
-      if (payout === undefined)
-        return { ...range, share: toggle(range.share, current.probability) };
-      return {
-        ...range,
-        exacts: range.exacts.map((leaf, exactIndex) => {
-          const metrics = current.exacts[exactIndex];
-          return leaf.payout === payout && metrics
-            ? { ...leaf, share: toggle(leaf.share, metrics.conditionalShare) }
-            : leaf;
-        }),
-      };
-    }),
-  });
+  return checkedMix(
+    {
+      ...input,
+      ranges: input.ranges.map((range, position) => {
+        if (position !== index) return range;
+        if (payout === undefined)
+          return { ...range, share: toggle(range.share, current.probability) };
+        return {
+          ...range,
+          exacts: range.exacts.map((leaf, exactIndex) => {
+            const metrics = current.exacts[exactIndex];
+            return leaf.payout === payout && metrics
+              ? { ...leaf, share: toggle(leaf.share, metrics.conditionalShare) }
+              : leaf;
+          }),
+        };
+      }),
+    },
+    preservedExpectation(before),
+  );
 }
 
 export function changeMixSeeds(
@@ -459,6 +506,7 @@ export function changeMixSeeds(
   }
   const bucket = index < 0 ? input.zero : input.ranges[index];
   if (!bucket || bucket.minima?.distinctSeeds === distinctSeeds) return input;
+  const before = buildAllocationLedger(input);
   return checkedMix(
     index < 0
       ? { ...input, zero: updated(input.zero) }
@@ -468,6 +516,7 @@ export function changeMixSeeds(
             position === index ? updated(item) : item,
           ),
         },
+    preservedExpectation(before),
   );
 }
 
@@ -476,17 +525,21 @@ export function addExact(
   index: number,
   payout: bigint,
 ): LinesAllocationInput {
-  return checkedMix({
-    ...input,
-    ranges: input.ranges.map((range, position) =>
-      position === index
-        ? {
-            ...range,
-            exacts: [...range.exacts, { payout, share: share(zero) }].sort(
-              (a, b) => (a.payout < b.payout ? -1 : 1),
-            ),
-          }
-        : range,
-    ),
-  });
+  const before = buildAllocationLedger(input);
+  return checkedMix(
+    {
+      ...input,
+      ranges: input.ranges.map((range, position) =>
+        position === index
+          ? {
+              ...range,
+              exacts: [...range.exacts, { payout, share: share(zero) }].sort(
+                (a, b) => (a.payout < b.payout ? -1 : 1),
+              ),
+            }
+          : range,
+      ),
+    },
+    preservedExpectation(before),
+  );
 }

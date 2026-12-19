@@ -6,7 +6,11 @@ import { StudioPreviewEntry, StudioPreviewHost } from "../studio-preview/host";
 import { studioPreviewRegistry } from "../studio-preview/production";
 import { decodeLinesDraft } from "../studio-preview/lines-draft";
 import { orchardLines } from "../studio-preview/lines-starter";
+import { createStudioDraft } from "../studio-preview/draft";
 import { fraction } from "./allocation-fraction";
+import { targetSelection } from "./live-mix-display";
+import { TargetInspector } from "./live-mix-inspector";
+import { buildVolatilityMix } from "./volatility-profiles";
 
 it("opens discovery directly from the unchanged production Targets draft", async () => {
   const user = userEvent.setup();
@@ -383,4 +387,67 @@ it("switches to Feature contributions and applies a Free Spins target", async ()
   expect(
     screen.getByRole("heading", { name: "Planned payout mix" }),
   ).toBeVisible();
+});
+
+it("falls back to defaultRange in TargetInspector when selection is stale and renders dynamic slider bounds and copy", async () => {
+  const user = userEvent.setup();
+  const initial = decodeLinesDraft(orchardLines);
+  const draft = createStudioDraft(initial, decodeLinesDraft, "base");
+  // Select an exact payout (0.2× in range 0) that does not exist in Low volatility (0.5×, 0.75×)
+  draft.select(targetSelection({ range: 0, payout: 200_000n }));
+
+  render(
+    <TargetInspector
+      draft={draft}
+      stage="targets"
+      available={["targets", "game", "optimize", "generate"]}
+      inspect={(next) => draft.select(next)}
+      openStage={() => {}}
+    />,
+  );
+  expect(screen.getByRole("heading", { name: "0.2× payout" })).toBeVisible();
+  expect(screen.getByRole("slider", { name: "Adjust chance" })).toHaveAttribute(
+    "max",
+    "35",
+  );
+  expect(
+    screen.getByText(/Auto-balance keeps 96% RTP and 35% hits\./u),
+  ).toBeVisible();
+
+  // Switch draft to Low 92.25% RTP (44% hits) where 0.2× exact is absent
+  act(() => {
+    draft.edit("Apply Low 92.25%", (value) => ({
+      ...value,
+      targets: buildVolatilityMix("low", fraction(9225n, 10_000n), {
+        cap: value.targets.cap,
+      }),
+    }));
+  });
+  // Stale selection falls back cleanly to defaultRange (range 1: "1× to <5×") instead of blanking
+  expect(screen.getByRole("heading", { name: "1× to <5×" })).toBeVisible();
+  expect(screen.getByRole("slider", { name: "Adjust chance" })).toHaveAttribute(
+    "max",
+    "44",
+  );
+  expect(
+    screen.getByText(/Auto-balance keeps 92\.25% RTP and 44% hits\./u),
+  ).toBeVisible();
+
+  // RTP share slider max rounds fractional RTP up (92.25% -> 93)
+  await user.click(screen.getByRole("button", { name: "RTP share" }));
+  expect(
+    screen.getByRole("slider", { name: "Adjust RTP share" }),
+  ).toHaveAttribute("max", "93");
+
+  // Out-of-bounds range index also falls back cleanly
+  act(() => {
+    draft.select(targetSelection({ range: 99 }));
+  });
+  expect(screen.getByRole("heading", { name: "1× to <5×" })).toBeVisible();
+
+  // No-win row reflects the active 44% hit target
+  act(() => {
+    draft.select(targetSelection({ range: -1 }));
+  });
+  expect(screen.getByText("Fixed by the 44% hit target.")).toBeVisible();
 });
