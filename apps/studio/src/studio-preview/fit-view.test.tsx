@@ -9,7 +9,11 @@ import { fitPresets } from "./fit-ranking";
 import { fitSession } from "./fit-session";
 import { fitSettings, geneticPresets } from "./fit-settings";
 import { FitView } from "./fit-view";
-import { decodeLinesDraft, linesAuthoringJson } from "./lines-draft";
+import {
+  decodeLinesDraft,
+  linesAuthoringJson,
+  resizeDraftDimensions,
+} from "./lines-draft";
 import type { LinesDraft } from "./lines-draft";
 import {
   featureIndependentWeights,
@@ -1168,5 +1172,54 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
         /Stopped at Gen 1 · best candidates verified on holdout/u,
       ),
     ).toBeInTheDocument();
+  });
+
+  it("summarizes active arrangement constraints using per-reel layout heights", async () => {
+    const user = userEvent.setup();
+    const staggered = resizeDraftDimensions(
+      decodeLinesDraft(orchardLines),
+      { reels: 5, rows: 5 },
+      { heights: [2, 4, 5, 4, 2], inactive: [] },
+    );
+    const configured = decodeLinesDraft({
+      ...staggered,
+      reelWeights: [
+        {
+          // Reel 1 (height 2): maxVisible=2 is unrestricted -> should NOT appear as active
+          reel: 0,
+          rows: [
+            {
+              symbolId: "cherry",
+              weight: 10,
+              minSeparation: 0,
+              maxStack: 4096,
+              maxVisible: 2,
+            },
+          ],
+        },
+        {
+          // Reel 3 (height 5): maxVisible=3 IS restricted -> SHOULD appear as active
+          reel: 2,
+          rows: [
+            {
+              symbolId: "cherry",
+              weight: 10,
+              minSeparation: 0,
+              maxStack: 4096,
+              maxVisible: 3,
+            },
+          ],
+        },
+      ],
+    });
+    renderOptimize(configured);
+    const toggle = screen.getByText(/Protected values/i);
+    await user.click(toggle);
+    expect(
+      screen.getByText(/Reel 3 · arrangement limits active/i),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(/Reel 1 · arrangement limits active/i),
+    ).not.toBeInTheDocument();
   });
 });

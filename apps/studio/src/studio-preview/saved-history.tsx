@@ -12,6 +12,7 @@ import type { GameCounts, GameCursor, OwnedEntry } from "../games/client";
 import { createLibraryClient } from "../library/client";
 import type { LibraryClient } from "../library/client";
 import { PersonalLibrary } from "../library/library";
+import { activeCells, isActive } from "../round-contract/topology";
 import { validGameId } from "../targets/service";
 import { useStudioValue } from "./draft";
 import type {
@@ -20,7 +21,10 @@ import type {
   PreviewPersistence,
 } from "./host";
 import {
+  activeLines,
   decodeLinesDraft,
+  draftDimensions,
+  sameDimensions,
   withoutFreeSpins,
   withoutGridEffects,
   withoutHoldSpin,
@@ -1234,8 +1238,74 @@ function adopt(
     throw new Error(
       "The symbol IDs differ. Fork the revision to keep its symbols.",
     );
+  const adoptLines = choices.includes("lines");
   const adoptPayouts = choices.includes("payouts");
   const adoptFeatures = choices.includes("features");
+  const currentDims = draftDimensions(current);
+  const sourceDims = draftDimensions(source);
+  if (
+    (adoptLines || adoptPayouts || adoptFeatures) &&
+    !sameDimensions(currentDims, sourceDims)
+  )
+    throw new Error(
+      `This revision uses a ${sourceDims.reels}×${sourceDims.rows} grid, while the current draft is ${currentDims.reels}×${currentDims.rows}. Resize the current draft to ${sourceDims.reels}×${sourceDims.rows} first or fork the revision.`,
+    );
+  const effectiveLayout = adoptPayouts
+    ? source.winRules?.layout
+    : current.winRules?.layout;
+  if (effectiveLayout && (adoptLines || adoptPayouts || adoptFeatures)) {
+    const effectiveLines = adoptLines ? source.lines : current.lines;
+    if (
+      activeLines(effectiveLines).some(({ rows }) =>
+        rows.some((row, reel) => !isActive(effectiveLayout, [reel, row])),
+      )
+    )
+      throw new Error(
+        "The selected revision parts conflict with this draft’s active-cell layout. Adjust the layout first or fork the revision.",
+      );
+    const effectiveActiveCells = activeCells(effectiveLayout).length;
+    const effectiveFreeSpins = adoptFeatures
+      ? source.freeSpins
+      : current.freeSpins;
+    const effectiveHoldSpin = adoptFeatures
+      ? source.holdSpin
+      : current.holdSpin;
+    if (
+      (effectiveFreeSpins &&
+        (effectiveFreeSpins.entryThreshold > effectiveActiveCells ||
+          effectiveFreeSpins.retriggerThreshold > effectiveActiveCells)) ||
+      (effectiveHoldSpin &&
+        effectiveHoldSpin.entryThreshold > effectiveActiveCells)
+    )
+      throw new Error(
+        "The selected revision’s feature thresholds exceed the active-cell count of this layout. Adjust the layout first or fork the revision.",
+      );
+    const effectiveGridEffects = adoptFeatures
+      ? source.gridEffects
+      : current.gridEffects;
+    if (
+      effectiveGridEffects?.actions.some(
+        (action) =>
+          action.select.kind === "position" &&
+          !isActive(effectiveLayout, [action.select.column, action.select.row]),
+      )
+    )
+      throw new Error(
+        "The selected revision’s Grid Effects target cells that are inactive in this layout. Adjust the layout first or fork the revision.",
+      );
+    if (
+      current.reelWeights?.some(({ reel, rows }) =>
+        rows.some(
+          (row) =>
+            row.maxVisible >
+            (effectiveLayout.heights[reel] ?? currentDims.rows),
+        ),
+      )
+    )
+      throw new Error(
+        "The selected revision’s layout conflicts with this draft’s per-reel arrangement limits. Adjust the layout first or fork the revision.",
+      );
+  }
   if (adoptPayouts && !adoptFeatures && current.freeSpins && !source.winRules)
     throw new Error(
       "This revision has no Win Rules. Also adopt Free Spins to remove the feature, or keep the current Paytable and win rules.",

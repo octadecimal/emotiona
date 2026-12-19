@@ -51,8 +51,12 @@ async fn evaluate(State(state): State<AppState>, request: Request) -> Result<Res
 }
 
 fn calculate(body: &[u8]) -> Result<Response, ApiError> {
-    let input: Input<'_> = serde_json::from_str(json_body(body)?.get())
-        .map_err(|_| invalid("Send a Lines draft and five columns of three symbols.", "/"))?;
+    let input: Input<'_> = serde_json::from_str(json_body(body)?.get()).map_err(|_| {
+        invalid(
+            "Send a Lines draft and columns matching its grid dimensions.",
+            "/",
+        )
+    })?;
     let snapshot = resolve_lines(input.draft.get()).map_err(|error| invalid(error, "/draft"))?;
     let result = if let Some(composed) = snapshot.composed() {
         let mode_id = input

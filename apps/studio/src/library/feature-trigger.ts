@@ -1,3 +1,8 @@
+import { isActive } from "../round-contract/topology";
+import {
+  draftActiveCellCount,
+  draftLayout,
+} from "../studio-preview/grid-dimensions";
 import type { LinesDraft } from "../studio-preview/lines-draft";
 import { linesMode, resolveModeDraft } from "../studio-preview/mode-overrides";
 import { cellWeightRows } from "../studio-preview/reel-source";
@@ -12,26 +17,34 @@ function maximumTriggerCount(
     return cellWeightRows(active).some(
       ([id, weight]) => id === symbolId && weight > 0,
     )
-      ? 15
+      ? draftActiveCellCount(active)
       : 0;
   }
 
-  // A cyclic draw reveals three consecutive stops per reel, including wrap.
-  return active.strips.reduce(
-    (total, strip) =>
+  const layout = draftLayout(active);
+  // A cyclic draw reveals each reel's active visible window, including wrap.
+  return active.strips.reduce((total, strip, reel) => {
+    const height = layout.heights[reel] ?? 0;
+    const activeRows: number[] = [];
+    for (let row = 0; row < height; row++) {
+      if (isActive(layout, [reel, row])) activeRows.push(row);
+    }
+    return (
       total +
       strip.reduce(
-        (max, id, stop) =>
+        (max, _id, stop) =>
           Math.max(
             max,
-            Number(id === symbolId) +
-              Number(strip[(stop + 1) % strip.length] === symbolId) +
-              Number(strip[(stop + 2) % strip.length] === symbolId),
+            activeRows.reduce(
+              (count, row) =>
+                count + Number(strip[(stop + row) % strip.length] === symbolId),
+              0,
+            ),
           ),
         0,
-      ),
-    0,
-  );
+      )
+    );
+  }, 0);
 }
 
 export function preserveFeatureTrigger(before: LinesDraft, after: LinesDraft) {

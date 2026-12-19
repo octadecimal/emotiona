@@ -1,4 +1,5 @@
 import { maxCellWeight } from "../round-contract/independent";
+import { reelHeightFor } from "./grid-dimensions";
 import type { LinesDraft } from "./lines-draft";
 import {
   featureIndependentWeights,
@@ -37,10 +38,11 @@ export function stripArrangementSpec(draft: LinesDraft, reel: number) {
   const bounds = reelConstraints(draft, reel);
   const minLength = bounds.fixed ?? bounds.min ?? length;
   const maxLength = bounds.fixed ?? bounds.max ?? length;
+  const reelHeight = reelHeightFor(draft, reel);
   const limits =
     draft.reelWeights
       ?.find((entry) => entry.reel === reel)
-      ?.rows.filter(hasArrangementLimits)
+      ?.rows.filter((row) => hasArrangementLimits(row, reelHeight))
       .map(({ symbolId, minSeparation, maxStack, maxVisible }) => ({
         symbolId,
         minSeparation,
@@ -172,10 +174,11 @@ function stripVariants(draft: LinesDraft, reel: number, seed: number[]) {
       .map(({ stop }) => stop),
   );
   const slots = original.flatMap((_, stop) => (locked.has(stop) ? [] : [stop]));
+  const reelHeight = reelHeightFor(draft, reel);
   const limits =
     draft.reelWeights
       ?.find((entry) => entry.reel === reel)
-      ?.rows.filter(hasArrangementLimits)
+      ?.rows.filter((row) => hasArrangementLimits(row, reelHeight))
       .map(({ symbolId, minSeparation, maxStack, maxVisible }) => ({
         symbolId,
         minSeparation,

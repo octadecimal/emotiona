@@ -20,11 +20,17 @@ import {
   useStageInspectorHost,
 } from "./inspector-slot";
 import type { Stage } from "./registry";
-import { decodeLinesDraft, linesAuthoringJson } from "./lines-draft";
+import {
+  decodeLinesDraft,
+  draftDimensions,
+  linesAuthoringJson,
+  resizeDraftDimensions,
+} from "./lines-draft";
 import { orchardLines } from "./lines-starter";
 import { studioPreviewRegistry } from "./production";
 import { encodeEditor } from "./revision-client";
 import {
+  adoptRevisionParts,
   clearSavedDraftStorage,
   createPreviewPersistence,
   dedupeOwnedGames,
@@ -1381,5 +1387,51 @@ describe("component-level useStudioSavedGameId() propagation across Generate, Sw
     await session.start(OWNER, { gameId: GAME_1 });
     expect(submittedBodies[2]?.gameId).toBe(GAME_1);
     expect(submittedBodies[2]?.driver).toBe("lines-optimizer-v1");
+  });
+
+  it("enforces cross-dimension and layout compatibility in adoptRevisionParts", () => {
+    const grid6x4 = resizeDraftDimensions(decodeLinesDraft(orchardLines), {
+      reels: 6,
+      rows: 4,
+    });
+    const grid6x4Renamed = decodeLinesDraft({
+      ...grid6x4,
+      symbols: grid6x4.symbols.map((sym) =>
+        sym.id === "cherry" ? { ...sym, name: "Crimson Cherry" } : sym,
+      ),
+    });
+    const grid3x3 = resizeDraftDimensions(decodeLinesDraft(orchardLines), {
+      reels: 3,
+      rows: 3,
+    });
+
+    // Dimension-independent presentation & targets adopt across any grid size
+    const adopted = adoptRevisionParts(grid3x3, grid6x4Renamed, [
+      "presentation",
+      "targets",
+    ]);
+    expect(adopted.symbols[0]?.name).toBe("Crimson Cherry");
+    expect(draftDimensions(adopted)).toEqual({ reels: 3, rows: 3 });
+
+    // Dimension-dependent groups reject mismatched dimensions with resize/fork guidance
+    for (const group of ["lines", "payouts", "features"] as const) {
+      expect(() =>
+        adoptRevisionParts(grid3x3, grid6x4Renamed, [group]),
+      ).toThrow(/resize.*fork/iu);
+    }
+
+    // Incompatible staggered layout rejects conflicting lines
+    const staggered6x4 = resizeDraftDimensions(
+      grid6x4,
+      { reels: 6, rows: 4 },
+      { heights: [1, 4, 4, 4, 4, 4], inactive: [] },
+    );
+    const highLineRev = decodeLinesDraft({
+      ...grid6x4,
+      lines: [{ id: "row-3", rows: [3, 3, 3, 3, 3, 3] }],
+    });
+    expect(() =>
+      adoptRevisionParts(staggered6x4, highLineRev, ["lines"]),
+    ).toThrow(/layout|fork/iu);
   });
 });

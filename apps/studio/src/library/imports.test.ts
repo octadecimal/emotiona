@@ -3,7 +3,9 @@ import { orchardLines } from "../studio-preview/lines-starter";
 import { classicWinRules } from "../round-contract/win-rules";
 import {
   decodeLinesDraft,
+  draftDimensions,
   linesAuthoringJson,
+  resizeDraftDimensions,
 } from "../studio-preview/lines-draft";
 import { featureIndependentWeights } from "../studio-preview/mode-overrides";
 import {
@@ -287,5 +289,104 @@ describe("Studio library imports", () => {
         "paytable",
       ).awards,
     ).toEqual([{ symbolId: "cherry", count: 3, multiplier: "1.25" }]);
+  });
+
+  it("imports explicit default dimensions, single-mode v8 authoring JSON, and variable-reel tables", () => {
+    // Editor JSON with explicit default { reels: 5, rows: 3 } imports cleanly
+    const withDefaultDims = exportDefinition(source).replace(
+      '"draft":{',
+      '"draft":{"dimensions":{"reels":5,"rows":3},',
+    );
+    expect(previewDefinition(withDefaultDims)).toEqual(source);
+
+    // Single-mode cyclic v8 authoring JSON with non-5x3 dimensions and staggered layout
+    const staggered = resizeDraftDimensions(
+      source,
+      { reels: 6, rows: 4 },
+      { heights: [3, 4, 4, 4, 4, 3], inactive: [[1, 3]] },
+    );
+    const importedV8 = previewDefinition(linesAuthoringJson(staggered));
+    expect(draftDimensions(importedV8)).toEqual({ reels: 6, rows: 4 });
+    expect(importedV8.winRules?.layout).toEqual({
+      heights: [3, 4, 4, 4, 4, 3],
+      inactive: [[1, 3]],
+    });
+    expect(importedV8.strips).toHaveLength(6);
+
+    // Multi-reel table imports use draftDimensions(draft).reels
+    const sixReelTable = [
+      "reel (1-based),stop (1-based),symbol ID",
+      "1,1,cherry",
+      "2,1,lemon",
+      "3,1,bell",
+      "4,1,star",
+      "5,1,seven",
+      "6,1,diamond",
+    ].join("\n");
+    const sixDraft = resizeDraftDimensions(orchardLines, { reels: 6, rows: 4 });
+    expect(previewTable(sixReelTable, sixDraft, "strips").strips).toHaveLength(
+      6,
+    );
+    expect(
+      previewTable(
+        "symbol ID,match count,total wager multiplier\ndiamond,6,50",
+        sixDraft,
+        "paytable",
+      ).awards,
+    ).toEqual([{ symbolId: "diamond", count: 6, multiplier: "50" }]);
+    expect(() =>
+      previewTable(
+        "symbol ID,match count,total wager multiplier\ndiamond,7,50",
+        sixDraft,
+        "paytable",
+      ),
+    ).toThrow(/1 to 6/iu);
+  });
+
+  it("enforces cross-dimension and layout compatibility in adoptLibraryParts while allowing single-mode v8 sources", () => {
+    const grid6x4A = resizeDraftDimensions(orchardLines, { reels: 6, rows: 4 });
+    const grid6x4B = decodeLinesDraft({
+      ...grid6x4A,
+      symbols: grid6x4A.symbols.map((sym) =>
+        sym.id === "cherry" ? { ...sym, name: "Wild Cherry" } : sym,
+      ),
+      strips: grid6x4A.strips.map(() => ["cherry", "bell"]),
+    });
+    const grid3x3 = resizeDraftDimensions(orchardLines, { reels: 3, rows: 3 });
+
+    // Single-mode v8 source without features/gridEffects adopts cleanly on matching 6x4
+    const adoptedReels = adoptLibraryParts(grid6x4A, grid6x4B, ["reels"], {});
+    expect(adoptedReels.strips[5]).toEqual(["cherry", "bell"]);
+
+    // Dimension-independent symbols and mix adopt across mismatched dimensions (6x4 -> 3x3)
+    const adoptedSymbols = adoptLibraryParts(
+      grid3x3,
+      grid6x4B,
+      ["symbols", "mix"],
+      {},
+    );
+    expect(adoptedSymbols.symbols[0]?.name).toBe("Wild Cherry");
+    expect(draftDimensions(adoptedSymbols)).toEqual({ reels: 3, rows: 3 });
+
+    // Dimension-dependent parts reject mismatched dimensions with resize/fork guidance
+    for (const part of ["reels", "lines", "pays"] as const) {
+      expect(() => adoptLibraryParts(grid3x3, grid6x4B, [part], {})).toThrow(
+        /resize.*fork/iu,
+      );
+    }
+
+    // Incompatible layout rejects lines hitting inactive cells
+    const masked6x4 = resizeDraftDimensions(
+      grid6x4A,
+      { reels: 6, rows: 4 },
+      { heights: [1, 4, 4, 4, 4, 4], inactive: [] },
+    );
+    const highLineSource = decodeLinesDraft({
+      ...grid6x4B,
+      lines: [{ id: "row-3", rows: [3, 3, 3, 3, 3, 3] }],
+    });
+    expect(() =>
+      adoptLibraryParts(masked6x4, highLineSource, ["lines"], {}),
+    ).toThrow(/inactive|layout/iu);
   });
 });

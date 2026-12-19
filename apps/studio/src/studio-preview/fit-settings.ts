@@ -3,6 +3,11 @@ import type { resolveLinesMath } from "../round-contract/resolution";
 import type { AllocationFraction } from "../targets/allocation-fraction";
 import { buildAllocationLedger } from "../targets/lines-allocation";
 import { mixHitRate } from "../targets/live-mix";
+import {
+  draftDimensions,
+  isDefaultDimensions,
+  reelHeightFor,
+} from "./grid-dimensions";
 import { activeLines, tiers } from "./lines-draft";
 import type { LinesDraft } from "./lines-draft";
 import {
@@ -55,7 +60,11 @@ export function fitCountScope(draft: LinesDraft, scope: FitScope) {
   for (const reel of draft.strips.keys()) {
     if (scope.reel !== undefined && scope.reel !== reel) continue;
     const rows = draft.reelWeights?.find((entry) => entry.reel === reel)?.rows;
-    (rows?.some(hasArrangementLimits) ? excluded : included).push(reel);
+    const reelHeight = reelHeightFor(draft, reel);
+    (rows?.some((row) => hasArrangementLimits(row, reelHeight))
+      ? excluded
+      : included
+    ).push(reel);
   }
   return { included, excluded };
 }
@@ -264,6 +273,8 @@ export type FitSettings = ReturnType<typeof fitSettings>;
 
 // The optimizer accepts only cyclic strips with the classic v1 evaluator.
 export function fitBlockReason(draft: LinesDraft, scope?: FitScope) {
+  if (!isDefaultDimensions(draftDimensions(draft)))
+    return "Lattice fitting supports 5×3 grids only. Use Genetic optimization (lines-optimizer-v2) for custom grid dimensions.";
   if (draft.maximumReturnPolicy)
     return "Fit requires the Hard stop maximum return policy.";
   if (scope?.kind === "distribution") {

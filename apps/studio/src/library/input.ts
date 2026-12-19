@@ -1,5 +1,5 @@
 export const maxImportBytes = 256 * 1024;
-const maxRows = 5 * 4096 + 1;
+const maxRows = 8 * 4096 + 1;
 
 export function requireBoundedImport(text: string) {
   if (

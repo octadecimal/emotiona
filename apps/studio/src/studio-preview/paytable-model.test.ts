@@ -5,10 +5,12 @@ import {
   changeSymbolParticipation,
   decodeLinesDraft,
   linesAuthoringJson,
+  resizeDraftDimensions,
 } from "./lines-draft";
 import { orchardLines } from "./lines-starter";
 import {
   applyPayRow,
+  decodePaytable,
   editPay,
   proposePayRow,
   readPayCell,
@@ -368,4 +370,45 @@ it("keeps a dormant match on disable but removes its settings on delete", () => 
   expect(
     deleted.paytable?.rules.some((rule) => rule.symbolId === "diamond"),
   ).toBe(false);
+});
+
+it("supports up to 8-reel match counts and up to 1024 paytable rules while keeping 5-reel default compatibility", () => {
+  const wide = resizeDraftDimensions(decodeLinesDraft(orchardLines), {
+    reels: 8,
+    rows: 4,
+  });
+  const diamond8 = { symbolId: "diamond", count: 8 };
+  const edited = editPay(wide, diamond8, {
+    ...edit,
+    amount: "100",
+  });
+  expect(readPayCell(edited, diamond8)).toMatchObject({
+    amount: "100",
+    policy: "Locked",
+  });
+  expect(
+    decodePaytable(edited.paytable, edited).rules.find(
+      (rule) => rule.symbolId === "diamond" && rule.count === 8,
+    ),
+  ).toMatchObject({ policy: "Locked", count: 8 });
+  // Out-of-bounds match count (> reels) is rejected
+  expect(() =>
+    decodePaytable(
+      {
+        increment: "0.1",
+        rules: [{ symbolId: "diamond", count: 9, policy: "Disabled" }],
+      },
+      edited,
+    ),
+  ).toThrow(/invalid paytable cell/iu);
+  // Default 5-reel draft still rejects count 6
+  expect(() =>
+    decodePaytable(
+      {
+        increment: "0.1",
+        rules: [{ symbolId: "diamond", count: 6, policy: "Disabled" }],
+      },
+      orchardLines,
+    ),
+  ).toThrow(/invalid paytable cell/iu);
 });
