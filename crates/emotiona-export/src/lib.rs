@@ -14,7 +14,7 @@ pub use par_sheet::{
 pub use run::{
     EventCapability, Kind, Origin, RunPackage, RunPoolRound, SeedShortfall, Supplements,
     check_run_eligibility, encode_run_package, encode_run_package_with_supplements,
-    read_run_package, required_event_capabilities,
+    read_run_package, read_run_package_with_pool, required_event_capabilities,
 };
 pub use wire::{PoolRound, Provenance};
 

@@ -1,14 +1,21 @@
 use super::{Error, Generation, digest_hex, is_zero, retention::RetentionTracker};
 use crate::{
     Amount,
-    maximum_return::{MaximumReturnStats, RoundAward},
-    round::{GeneratedRound, Payload, play_resolved_round_with_event_budget},
+    compute::ComputePool,
+    maximum_return::{FastRoundOutcome, MaximumReturnStats, RoundAward, RoundMaximumReturn},
+    round::{
+        GeneratedRound, Payload, fast_round_outcome, play_resolved_round_with_event_budget,
+        supports_fast_outcome,
+    },
     stream::Seed,
 };
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, ops::Range};
 
 const MAX_CHECKPOINT_BYTES: usize = 512 * 1024;
+/// Seeds screened together. The size bounds buffered rounds and the work
+/// discarded past a saturation cutoff; it never affects results.
+const SCAN_CHUNK_SIZE: u32 = 512;
 
 /// Replay inputs and fingerprints. The trace hash binds the complete seeded
 /// ledger, including draws and completion. Replay materializes it on demand.
@@ -123,6 +130,37 @@ impl Discovery {
     }
 }
 
+/// One seed's settlement. Evaluators without a ledger-free path have already
+/// played the round, so an allocatable one is carried along for description.
+struct Screened {
+    settlement: FastRoundOutcome,
+    round: Option<GeneratedRound>,
+}
+
+struct Selected {
+    ordinal: u32,
+    payout: Amount,
+    screened: Screened,
+}
+
+fn settlement(round: &GeneratedRound) -> FastRoundOutcome {
+    FastRoundOutcome {
+        raw_award: round
+            .maximum_return()
+            .map_or(round.total(), |evidence| evidence.raw_award),
+        credited_award: round.total(),
+        pool_eligible: round.pool_eligible(),
+    }
+}
+
+/// Matches `GeneratedRound::allocation_payout`.
+fn allocation_payout(settlement: &FastRoundOutcome) -> Option<Amount> {
+    settlement
+        .pool_eligible
+        .then(|| settlement.credited_award.as_amount())
+        .flatten()
+}
+
 impl Generation<'_> {
     pub fn start(&self) -> Discovery {
         Discovery {
@@ -136,12 +174,25 @@ impl Generation<'_> {
         }
     }
 
+    /// [`Self::scan_with_pool`] on the calling thread.
+    pub fn scan(&self, discovery: &mut Discovery, range: Range<u32>) -> Result<(), Error> {
+        self.scan_with_pool(discovery, range, &ComputePool::single_threaded())
+    }
+
     /// Scan a half-open range. A failed scan commits neither outcomes nor
     /// cursor, so a caller can safely retry it. Independently scanned shards
     /// can be joined in any completion order under the legacy global limit;
     /// per-bucket runs scan a contiguous zero-based prefix and stop early once
     /// every positive bucket has reached its retention cap.
-    pub fn scan(&self, discovery: &mut Discovery, range: Range<u32>) -> Result<(), Error> {
+    ///
+    /// Workers screen and describe seeds, while every decision is committed in
+    /// ordinal order, so results are identical for any thread count.
+    pub fn scan_with_pool(
+        &self,
+        discovery: &mut Discovery,
+        range: Range<u32>,
+        pool: &ComputePool,
+    ) -> Result<(), Error> {
         self.check_run(&discovery.run_hash)?;
         self.check_range(&range)?;
         let full_ranges = joined_ranges(&discovery.ranges, std::slice::from_ref(&range))?;
@@ -151,6 +202,7 @@ impl Generation<'_> {
             .rules()
             .cap
             .ok_or(Error::StaleIdentity)?;
+        let mut limits = None;
         if let Some(plan) = &self.retention {
             let expected_start = discovery.ranges.last().map_or(0, |last| last.end);
             if range.start != expected_start {
@@ -159,93 +211,159 @@ impl Generation<'_> {
             if discovery.saturated {
                 return Ok(());
             }
-            let mut tracker = discovery
+            let tracker = discovery
                 .tracker
                 .clone()
                 .unwrap_or_else(|| RetentionTracker::new(plan));
-            let mut retained = BTreeMap::new();
-            let mut unclassified_attempts = 0;
-            let mut maximum_return = self.maximum_return_stats();
-            let mut scanned_end = range.start;
-            for index in range.start..range.end {
-                let round = match self.play(index, None) {
-                    Ok(round) => round,
-                    Err(Error::Replay(error)) if error.is_unclassified_attempt(self.snapshot) => {
-                        unclassified_attempts += 1;
-                        scanned_end = index + 1;
-                        continue;
-                    }
-                    Err(error) => return Err(error),
-                };
-                scanned_end = index + 1;
-                if let (Some(stats), Some(observation)) =
-                    (&mut maximum_return, round.maximum_return())
-                {
-                    stats.observe(observation, cap);
-                }
-                if let Some((payout, bucket_idx)) = round.allocation_payout().and_then(|key| {
-                    self.weights
-                        .index_of(key)
-                        .map(|bucket_idx| (key, bucket_idx))
-                }) && tracker.can_retain(plan, bucket_idx)
-                {
-                    let outcome = self.describe(index, &round, payout)?;
-                    tracker.record(plan, bucket_idx);
-                    retained.insert(index, outcome);
-                    if tracker.is_all_saturated(plan) {
-                        break;
-                    }
-                }
-            }
-            let ranges = if scanned_end == range.end {
-                full_ranges
-            } else {
-                joined_ranges(
-                    &discovery.ranges,
-                    std::slice::from_ref(&(range.start..scanned_end)),
-                )?
-            };
-            discovery.outcomes.append(&mut retained);
-            discovery.ranges = ranges;
-            discovery.unclassified_attempts += unclassified_attempts;
-            if let (Some(stats), Some(shard)) = (&mut discovery.maximum_return, maximum_return) {
-                stats.merge(shard);
-            }
-            discovery.saturated = tracker.is_all_saturated(plan);
-            discovery.tracker = Some(tracker);
-            return Ok(());
+            limits = Some((plan, tracker));
         }
         let mut retained = BTreeMap::new();
         let mut unclassified_attempts = 0;
         let mut maximum_return = self.maximum_return_stats();
-        for index in range {
-            let round = match self.play(index, None) {
-                Ok(round) => round,
-                Err(Error::Replay(error)) if error.is_unclassified_attempt(self.snapshot) => {
-                    unclassified_attempts += 1;
-                    continue;
+        let mut scanned_end = range.start;
+        let mut saturated = false;
+        while scanned_end < range.end && !saturated {
+            let chunk = scanned_end..range.end.min(scanned_end + SCAN_CHUNK_SIZE);
+            let screened = self.screen(chunk.clone(), cap, pool);
+            let mut selected = Vec::new();
+            let mut failure = None;
+            for (ordinal, attempt) in chunk.zip(screened) {
+                let screened = match attempt {
+                    Ok(screened) => screened,
+                    Err(Error::Replay(error)) if error.is_unclassified_attempt(self.snapshot) => {
+                        unclassified_attempts += 1;
+                        scanned_end = ordinal + 1;
+                        continue;
+                    }
+                    Err(error) => {
+                        failure = Some(error);
+                        break;
+                    }
+                };
+                scanned_end = ordinal + 1;
+                let FastRoundOutcome {
+                    raw_award,
+                    credited_award,
+                    pool_eligible,
+                } = screened.settlement;
+                if let Some(stats) = &mut maximum_return {
+                    let policy = stats.policy;
+                    stats.observe(
+                        RoundMaximumReturn {
+                            policy,
+                            raw_award,
+                            credited_award,
+                            pool_eligible,
+                        },
+                        cap,
+                    );
                 }
-                Err(error) => return Err(error),
-            };
-            if let (Some(stats), Some(observation)) = (&mut maximum_return, round.maximum_return())
-            {
-                stats.observe(observation, cap);
+                let Some((payout, bucket)) =
+                    allocation_payout(&screened.settlement).and_then(|payout| {
+                        self.weights.index_of(payout).map(|bucket| (payout, bucket))
+                    })
+                else {
+                    continue;
+                };
+                if let Some((plan, tracker)) = &mut limits {
+                    if !tracker.can_retain(plan, bucket) {
+                        continue;
+                    }
+                    tracker.record(plan, bucket);
+                    saturated = tracker.is_all_saturated(plan);
+                } else if let Err(error) = self
+                    .check_retention(discovery.outcomes.len() + retained.len() + selected.len() + 1)
+                {
+                    failure = Some(error);
+                    break;
+                }
+                selected.push(Selected {
+                    ordinal,
+                    payout,
+                    screened,
+                });
+                if saturated {
+                    break;
+                }
             }
-            if let Some(payout) = round
-                .allocation_payout()
-                .filter(|key| self.weights.contains(*key))
-            {
-                self.check_retention(discovery.outcomes.len() + retained.len() + 1)?;
-                retained.insert(index, self.describe(index, &round, payout)?);
+            // Describing comes before a later seed's failure, so the first
+            // error in ordinal order is the one reported.
+            for outcome in pool.par_map_ordered(&selected, |seed| self.materialize(seed)) {
+                let outcome = outcome?;
+                retained.insert(outcome.ordinal, outcome);
+            }
+            if let Some(error) = failure {
+                return Err(error);
             }
         }
+        let ranges = if scanned_end == range.end {
+            full_ranges
+        } else {
+            joined_ranges(
+                &discovery.ranges,
+                std::slice::from_ref(&(range.start..scanned_end)),
+            )?
+        };
         discovery.outcomes.append(&mut retained);
-        discovery.ranges = full_ranges;
+        discovery.ranges = ranges;
         discovery.unclassified_attempts += unclassified_attempts;
         if let (Some(stats), Some(shard)) = (&mut discovery.maximum_return, maximum_return) {
             stats.merge(shard);
         }
+        if let Some((_, tracker)) = limits {
+            discovery.tracker = Some(tracker);
+            discovery.saturated = saturated;
+        }
         Ok(())
+    }
+
+    /// Settle each seed in the range, in order. The ledger-free path assumes
+    /// the default step limit, so any other limit plays the full round.
+    fn screen(
+        &self,
+        range: Range<u32>,
+        cap: Amount,
+        pool: &ComputePool,
+    ) -> Vec<Result<Screened, Error>> {
+        let step_limit = self.allocation.identity().rules().step_limit;
+        let ledger_free = supports_fast_outcome(self.snapshot)
+            && step_limit == self.snapshot.default_step_limit();
+        pool.par_map_range(range, |ordinal| {
+            if ledger_free {
+                return fast_round_outcome(self.snapshot, self.settings.seed(ordinal), cap)
+                    .map(|settlement| Screened {
+                        settlement,
+                        round: None,
+                    })
+                    .map_err(Error::Replay);
+            }
+            let round = self.play(ordinal, None)?;
+            // Drop ledgers that cannot be retained before buffering the chunk.
+            let allocatable = round
+                .allocation_payout()
+                .is_some_and(|payout| self.weights.contains(payout));
+            Ok(Screened {
+                settlement: settlement(&round),
+                round: allocatable.then_some(round),
+            })
+        })
+    }
+
+    fn materialize(&self, selected: &Selected) -> Result<Outcome, Error> {
+        let &Selected {
+            ordinal,
+            payout,
+            ref screened,
+        } = selected;
+        if let Some(round) = &screened.round {
+            return self.describe(ordinal, round, payout);
+        }
+        let round = self.play(ordinal, None)?;
+        // The complete ledger is authoritative: refuse a screen it contradicts.
+        if settlement(&round) != screened.settlement {
+            return Err(Error::InvalidTrace);
+        }
+        self.describe(ordinal, &round, payout)
     }
 
     pub fn merge(&self, discovery: &mut Discovery, shard: Discovery) -> Result<(), Error> {
@@ -272,9 +390,14 @@ impl Generation<'_> {
         Ok(())
     }
 
+    /// [`Self::restore_with_pool`] on the calling thread.
+    pub fn restore(&self, bytes: &[u8]) -> Result<Discovery, Error> {
+        self.restore_with_pool(bytes, &ComputePool::single_threaded())
+    }
+
     /// Restore only from canonical ranges and the same frozen run. Replaying
     /// the bounded scanned positions checks both retained IDs and omissions.
-    pub fn restore(&self, bytes: &[u8]) -> Result<Discovery, Error> {
+    pub fn restore_with_pool(&self, bytes: &[u8], pool: &ComputePool) -> Result<Discovery, Error> {
         if bytes.len() > MAX_CHECKPOINT_BYTES {
             return Err(Error::InvalidCheckpoint);
         }
@@ -297,7 +420,7 @@ impl Generation<'_> {
         self.check_retention(checkpoint.retained_ordinals.len())?;
         let mut discovery = self.start();
         for range in &checkpoint.ranges {
-            self.scan(&mut discovery, range.clone())?;
+            self.scan_with_pool(&mut discovery, range.clone(), pool)?;
         }
         if discovery.ranges != checkpoint.ranges
             || discovery.unclassified_attempts != checkpoint.unclassified_attempts
@@ -313,13 +436,29 @@ impl Generation<'_> {
         Ok(discovery)
     }
 
+    /// [`Self::extend_with_pool`] on the calling thread.
+    pub fn extend(
+        self,
+        discovery: Discovery,
+        seed_budget: u32,
+        max_retained: u32,
+    ) -> Result<(Self, Discovery), Error> {
+        self.extend_with_pool(
+            discovery,
+            seed_budget,
+            max_retained,
+            &ComputePool::single_threaded(),
+        )
+    }
+
     /// Transfer already verified progress to a run with the same frozen
     /// allocation and seed ordering and budgets at least as large.
-    pub fn extend(
+    pub fn extend_with_pool(
         self,
         mut discovery: Discovery,
         seed_budget: u32,
         max_retained: u32,
+        pool: &ComputePool,
     ) -> Result<(Self, Discovery), Error> {
         self.check_discovery(&discovery)?;
         let rescan = self.retention.is_some() && max_retained != self.settings.max_retained;
@@ -327,7 +466,7 @@ impl Generation<'_> {
         if rescan {
             let mut rescanned = extended.start();
             for range in discovery.scanned_ranges() {
-                extended.scan(&mut rescanned, range.clone())?;
+                extended.scan_with_pool(&mut rescanned, range.clone(), pool)?;
             }
             return Ok((extended, rescanned));
         }
