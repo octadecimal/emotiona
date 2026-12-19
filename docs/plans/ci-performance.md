@@ -74,17 +74,17 @@ Pull requests don't have to be up to date, so `main` is the first place merged c
 The slice covers:
 
 - **Reference:** In `scripts/ci/changes.sh`, compare `HEAD` with the live release that `/api/health` reports, as docs-only pushes already do. A deployment requires `check` and `release` to pass. So the live release either passed the Rust checks or had the same Rust inputs as an earlier release that did.
-- **Proof that it passed:** An operator can activate a release by hand, and `release` uploads its archive even when `check` fails. Before trusting the live commit, ask the GitHub API for its `CI` push run on `main` and require successful `check` and `release` jobs, counting all attempts. The `hygiene` job needs `actions: read` for this.
-- **When Rust is unchanged:** Reuse the path list in `classify_pr_changes`. Set `rust_changed=false` only if everything that differs from the live release is in that list. Keep `deploy_changed` and `release_changed` true on `main`.
+- **Proof that it passed:** An operator can activate a release by hand, and `release` uploads its archive even when `check` fails. So confirm the live commit through the GitHub API before trusting it. Look up the current run's workflow ID, as `deploy.sh` does, and find that workflow's push run on `main` for the live commit. Read every page of its jobs. The latest attempt of both `check` and `release` must have succeeded. An earlier success doesn't count, because a full rerun can take the docs-only path and pass `check` without running Rust. If several runs match, at least one must meet the whole rule by itself. The `hygiene` job needs `actions: read`, and the step that runs `changes.sh` needs the token.
+- **When Rust is unchanged:** Reuse the path list in `classify_pr_changes`. Set `rust_changed=false` only if something differs from the live release and all of it is in that list. An empty difference still runs everything, as it does today. Keep `deploy_changed` and `release_changed` true on `main`.
 - **When in doubt, run everything:** This applies when deployment is disabled, the live release can't be read, it isn't an ancestor of `HEAD`, its run can't be confirmed, or any other path differs.
 - **Workflow:** Run `check:studio` whenever `rust_changed` is false, on `workspace` and `workspace_trusted` alike. The other Rust steps in those jobs already use the flag. `release` is gated by event, so it doesn't change.
-- **Required check:** `checkJobs` accepts `rust_changed=false` on a push only when the other two flags are true. It still rejects every other false flag outside pull requests.
+- **Required check:** `checkJobs` sees only the flags today, so it would accept a wrong `rust_changed=false`. When `hygiene` skips Rust on a push, it also outputs the commit it compared with. The `check` job fetches full history and confirms for itself that this is a push to `main` with deployment enabled, that the commit is an ancestor with a passing run, and that only listed paths differ. It requires the other two flags to be true, and still rejects every other false flag outside pull requests.
 - **Docs:** Update the description of `changes.sh` in `deploy/ci/README.md`.
 
 These cases need no extra handling:
 
 - **Merges close together:** While a Rust change waits to deploy, later pushes also run the Rust checks.
-- **Reverts:** Reverting an undeployed Rust commit restores inputs that already passed, so Rust can be skipped. Reverting a deployed one runs the checks.
+- **Reverts:** Reverting an undeployed Rust commit leaves nothing different from the live release, so that push runs everything. The next Studio-only push can skip Rust. Reverting a deployed Rust commit runs the checks.
 - **Reruns:** Rerunning failed jobs keeps the first attempt's flags, which stay valid because they compare two fixed commits. A full rerun compares again, and runs everything if a newer release is live.
 - **Shared fixtures:** Files under `crates/` and JSON under `docs/` aren't in the path list, so changing them runs the Rust checks.
 
@@ -97,6 +97,8 @@ In a replay of 54 recent full runs on `main`, 37 pushes changed no Rust. Of thos
 - A Rust commit that failed on `main`, then a Studio-only commit: Rust runs.
 - A Studio-only commit on top of a confirmed live release: Rust is skipped, and the deploy and release flags stay true.
 - A live release that can't be read, isn't an ancestor, or has no passing run, and disabled deployment: everything runs.
+- A live commit whose first attempt passed `release` and whose full rerun passed only `check`: everything runs.
+- A wrong `rust_changed=false` with a changed Rust file, a commit that isn't an ancestor, or no reference commit: `check` fails.
 - Reverts of an undeployed and a deployed Rust commit, each followed by a Studio commit.
 - A changed fixture under `crates/` or `docs/`, and a path outside the list: Rust runs.
 
@@ -106,24 +108,25 @@ This slice's own merge changes CI files, so it runs everything. After the next S
 
 - **Status:** proposed
 - **Depends on:** retire-studio-0x/13
-- **Gates:** a replay of at least 20 Studio pull requests merged after retire-studio-0x/13 shows that half or more would run a subset
+- **Gates:** a replay of the first 20 pull requests that change `apps/studio/` and merge after the whole retire-studio-0x plan, including any that also change Rust, shows that half or more would run a subset
 
 **Outcome** A pull request that changes only one area of Studio runs that area's browser specs and a core set. Every push to `main` that isn't docs-only still runs the full suite before deployment.
 
-The measured benefit is small. Replaying the last 40 merged pull requests that changed Studio, with today's folders mapped to the new layout, 11 would have run a subset. Eight changed Rust or other shared inputs, and 21 changed shared Studio folders, configuration or browser-test helpers. Browser test time falls by about 22% overall. For those 11, the median run goes from about 7m 0s to 5m 15s, because the workspace job then becomes the slowest part. Averaged over the pull requests that changed no Rust, that is about 37 seconds each. The gate repeats the replay once the new layout is in use. If it isn't met, mark this slice `not kept`.
+The projected benefit is small. These figures come from replaying the last 40 merged pull requests that changed Studio, with today's folders mapped to the new layout, an estimated spec table, and test durations from one CI run. Of the 40, 11 would have run a subset. Eight changed Rust or other shared inputs, and 21 changed shared Studio folders, configuration or browser-test helpers. Browser test time would fall by about 22% overall. For those 11, the median run would go from about 7m 0s to 5m 15s, where the workspace job becomes the slowest part. Averaged over the pull requests that changed no Rust, that is about 37 seconds each. The gate repeats the replay once the new layout is in use. It waits for the whole retirement plan because that plan's extractions each change one area and would skew the result. If it isn't met, mark this slice `not kept`.
 
 The slice covers:
 
-- **Table:** `apps/studio/e2e/areas.mjs` maps each spec to the areas it exercises. An area is a stage folder (layer 9 in the [folder layers](retire-studio-0x.md#folder-layers)), `tour/`, `accounts/`, `verifier/`, `showcase/` or `release-history/`. A test fails if a spec is missing, an entry has no file, or an area isn't in `module-layers.mjs`.
-- **Selection:** A change in an area selects every spec that lists it, plus the core set: `auth`, `studio-shell`, `studio-lines-journey` and `studio-full-workflow`. A changed spec always runs.
-- **Full suite:** Anything else runs all specs: other layers, `studio/`, root modules, `accounts/views.tsx`, browser-test helpers and fixtures, the two tables, configuration, dependencies, the consumer package, Rust and unrecognized paths.
-- **On request:** A line reading `Browser tests: full` in the pull request's description runs all specs. CI already reruns when a description is edited, while a label would need a new trigger. Read the description through an environment variable, as the title check does, and match the whole line.
+- **Table:** `apps/studio/e2e/areas.mjs` maps each spec to the areas it exercises. An area is a stage folder (layer 9 in the [folder layers](retire-studio-0x.md#folder-layers)), `tour/`, `accounts/`, `verifier/`, `showcase/` or `release-history/`. A spec that covers only shared folders, such as `studio-preferences`, has an empty list. A test fails if a spec is missing, an entry has no file, or an area isn't in `module-layers.mjs`.
+- **Selection:** A change in an area selects every spec that lists it, plus the core set: `auth`, `studio-shell`, `studio-lines-journey` and `studio-full-workflow`. Every subset includes the core set. An edited spec runs too, even when nothing else changed. Adding, deleting or renaming a spec runs the full suite.
+- **Full suite:** Anything else runs all specs: other layers, `studio/`, root modules, browser-test helpers and fixtures, the two tables, configuration, dependencies, the consumer package, Rust and unrecognized paths.
+- **Shared files inside an area:** A file that another folder imports also runs all specs, unless `studio/` is the only importer. After the folder move, that includes `accounts/views.tsx` and `showcase/symbol-vectors.tsx`, whose glyphs appear in most stages. List these files in the table, and have a test compare the list with the import graph from retire-studio-0x/13.
+- **On request:** A line reading `Browser tests: full` in the pull request's description runs all specs. CI already reruns when a description is edited, while a label would need a new trigger. Read the description through an environment variable, as the title check does, and match the whole line. Descriptions edited on GitHub use CRLF line endings, so allow a trailing carriage return.
 - **Shards:** A subset uses two shards and the full suite keeps four. Four would leave some empty: with the core set alone, two get no tests. With two, Playwright puts the desktop tests in one and the phone tests in the other. `checkShardJobs` and `checkBrowser` take the expected count from the selection.
-- **Guarantee:** The workspace job still lists the full inventory. The `check` job works out the selection again from the Git diff, requires it to match what the shards were given, and filters the inventory to it. Every selected spec must have tests. Missing, extra, duplicate and undocumented skipped tests still fail.
+- **Guarantee:** The workspace job still lists the full inventory. The `check` job works out the selection again, requires it to match what the shards were given, and filters the inventory to it. For this it needs the test merge's parents, which its shallow checkout doesn't fetch today, plus the pull request's head commit and description. Every selected spec must have tests. Missing, extra, duplicate and undocumented skipped tests still fail.
 
 Stages share one game, so an editor change can break Generate or Export. The core set catches some of these before merge, but others will reach `main`. The full run there blocks deployment and names the failing test. After the automatic rerun also fails, whoever merged the change reverts it or opens a fix that requests the full suite, and adds the missed area to that spec's row. Nothing else deploys until `main` passes. Document this in `deploy/ci/README.md`.
 
-**Verify** `corepack pnpm check` and `node --test scripts/ci/changes.test.mjs scripts/ci/check.test.mjs`. Tests cover one area, two areas, a changed, new and deleted spec, each full-suite trigger, the request line, a rename between areas, and a push to `main`. They also prove that `check` rejects a selection that differs from its own, a missing selected test and an empty shard. Then open draft pull requests that change one stage and one shared folder, and confirm what runs. Compare elapsed and runner time with the previous five comparable pull requests.
+**Verify** `corepack pnpm check` and `node --test scripts/ci/changes.test.mjs scripts/ci/check.test.mjs`. Tests cover one area, two areas, an edited, new and deleted spec, each full-suite trigger, the request line with LF and CRLF endings, a rename between areas, and a push to `main`. They also prove that `check` rejects a selection that differs from its own, a missing selected test and an empty shard. Then open draft pull requests that change one stage and one shared folder, and confirm what runs. Compare elapsed and runner time with the previous five comparable pull requests.
 
 ## Considered and set aside
 
