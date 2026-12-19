@@ -21,6 +21,7 @@ import type { PreparedSweep, SweepPoint } from "./sweep";
 
 export type PointResult = {
   value: string;
+  valueLabel?: string;
   status:
     | GenerationJob["state"]
     | "ready"
@@ -75,9 +76,9 @@ export async function runSweepPoint({
   publish: (result: PointResult) => void;
 }): Promise<PointResult> {
   const id = newGenerationId();
-  const { value } = point;
+  const { value, valueLabel } = point;
   const { mathHash } = await resolveLines(point.authoring);
-  if (signal.aborted) return { value, status: "ready" };
+  if (signal.aborted) return { value, valueLabel, status: "ready" };
   const draft: unknown = JSON.parse(point.authoring);
   const submit = () =>
     submitGeneration(
@@ -90,17 +91,21 @@ export async function runSweepPoint({
         sweep: {
           studyId,
           sourceMathHash,
-          symbolId: sweep.cell.symbolId,
-          matchCount: sweep.cell.count,
+          parameterKind: sweep.parameter.kind,
+          parameterKey: sweep.parameter.key,
+          parameterLabel: sweep.parameter.label,
+          modeId: sweep.parameter.modeId,
           point: index,
-          awardUnits: point.units,
+          pointCount: sweep.points.length,
+          centerPoint: sweep.centerIndex,
+          valueLabel,
           ...(sweep.payoutOnly && { payoutOnly: true }),
         },
         ...(gameId !== undefined ? { gameId } : {}),
       },
       timeout(),
     );
-  publish({ value, status: "submitting", id });
+  publish({ value, valueLabel, status: "submitting", id });
   let job;
   try {
     job = await submit();
@@ -109,7 +114,7 @@ export async function runSweepPoint({
       error instanceof GenerationRequestError &&
       error.code === "infeasible_generation"
     )
-      return { value, status: "rejected", issue: error.message };
+      return { value, valueLabel, status: "rejected", issue: error.message };
     if (
       error instanceof GenerationEvidenceError ||
       (error instanceof GenerationRequestError && error.status < 500)
@@ -136,6 +141,7 @@ export async function runSweepPoint({
         invalidGeneration();
       publish({
         value,
+        valueLabel,
         status: job.state,
         id,
         cursor: job.cursor,
@@ -165,6 +171,7 @@ export async function runSweepPoint({
   );
   const base = {
     value,
+    valueLabel,
     id,
     cursor: job.cursor,
     math: job.snapshotHash,

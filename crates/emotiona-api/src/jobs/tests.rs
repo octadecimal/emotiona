@@ -163,10 +163,14 @@ fn sweep_fixture() -> (Box<serde_json::value::RawValue>, Value) {
         json!({
             "studyId": id(42),
             "sourceMathHash": resolved.math_hash(),
-            "symbolId": "A",
-            "matchCount": 5,
+            "parameterKind": "paytable-award",
+            "parameterKey": "paytable:A:5",
+            "parameterLabel": "Ace · 5 matches",
+            "modeId": "base",
             "point": 1,
-            "awardUnits": "2000000"
+            "pointCount": 3,
+            "centerPoint": 1,
+            "valueLabel": "2×"
         }),
     )
 }
@@ -197,18 +201,190 @@ fn prepare_sweep(
 }
 
 #[test]
+fn sweep_accepts_generalized_parameter_kinds_modes_and_utf8_labels() {
+    let (draft, base_sweep) = sweep_fixture();
+    let cases = [
+        (
+            "paytable-award",
+            "paytable:cherry:4",
+            "Cherry · 4 matches",
+            "base",
+            0,
+            5,
+            0,
+            "0.5×",
+            true,
+        ),
+        (
+            "win-rule-award",
+            "win-rule:scatter-1:3",
+            "Scatter (scatter-1) · 3 matches",
+            "free-spins",
+            2,
+            5,
+            2,
+            "10×",
+            true,
+        ),
+        (
+            "cell-weight",
+            "cell-weight:wild",
+            "Wild · cell weight",
+            "free-spins",
+            4,
+            5,
+            2,
+            "12",
+            false,
+        ),
+        (
+            "reel-stop-count",
+            "reel-stop:0:cherry",
+            "Reel 1 · Cherry stops",
+            "base",
+            1,
+            7,
+            3,
+            "4 stops",
+            false,
+        ),
+        (
+            "free-spins",
+            "free-spins:multiplierIncrement",
+            "Free Spins · Multiplier increment",
+            "game",
+            0,
+            9,
+            0,
+            "+0×",
+            true,
+        ),
+        (
+            "hold-spin",
+            "hold-spin:fullGridBonus",
+            "Hold & Spin · Full-grid bonus",
+            "game",
+            1,
+            2,
+            0,
+            "100×",
+            false,
+        ),
+        (
+            "grid-effects",
+            "grid-effects:refill:gem",
+            "Grid refill · Gem — ★ weight",
+            "hold-spin",
+            9,
+            10,
+            4,
+            "−5%",
+            false,
+        ),
+    ];
+    for (
+        parameter_kind,
+        parameter_key,
+        parameter_label,
+        mode_id,
+        point,
+        point_count,
+        center_point,
+        value_label,
+        is_center,
+    ) in cases
+    {
+        let mut sweep = base_sweep.clone();
+        sweep["parameterKind"] = json!(parameter_kind);
+        sweep["parameterKey"] = json!(parameter_key);
+        sweep["parameterLabel"] = json!(parameter_label);
+        sweep["modeId"] = json!(mode_id);
+        sweep["point"] = json!(point);
+        sweep["pointCount"] = json!(point_count);
+        sweep["centerPoint"] = json!(center_point);
+        sweep["valueLabel"] = json!(value_label);
+        if !is_center {
+            sweep["sourceMathHash"] = json!("0".repeat(64));
+        }
+        assert!(
+            prepare_sweep(Some(&draft), None, Some(sweep)).is_ok(),
+            "expected valid sweep for {parameter_kind}"
+        );
+    }
+}
+
+#[test]
 fn sweep_rejects_invalid_point_identity_and_revision_submissions() {
     let (draft, sweep) = sweep_fixture();
-    for (field, wrong) in [
-        ("studyId", json!("invalid")),
-        ("point", json!(3)),
-        ("sourceMathHash", json!("a".repeat(63))),
-        ("sourceMathHash", json!("A".repeat(64))),
-        ("sourceMathHash", json!("0".repeat(64))),
-        ("symbolId", json!("B")),
-        ("matchCount", json!(4)),
-        ("awardUnits", json!("0")),
-        ("awardUnits", json!("2000001")),
+    let over_160_chars = "a".repeat(161);
+    let over_512_bytes_under_160_chars = "🍒".repeat(129); // 129 chars <= 160, 516 bytes > 512
+    let over_64_chars = "v".repeat(65);
+    let over_192_bytes_under_64_chars = "🍒".repeat(49); // 49 chars <= 64, 196 bytes > 192
+    for (label, field, wrong) in [
+        ("invalid studyId", "studyId", json!("invalid")),
+        (
+            "short sourceMathHash",
+            "sourceMathHash",
+            json!("a".repeat(63)),
+        ),
+        (
+            "uppercase sourceMathHash",
+            "sourceMathHash",
+            json!("A".repeat(64)),
+        ),
+        (
+            "mismatched center sourceMathHash",
+            "sourceMathHash",
+            json!("0".repeat(64)),
+        ),
+        ("empty parameterKey", "parameterKey", json!("")),
+        (
+            "too long parameterKey",
+            "parameterKey",
+            json!("k".repeat(129)),
+        ),
+        (
+            "invalid char in parameterKey",
+            "parameterKey",
+            json!("bad key"),
+        ),
+        ("empty parameterLabel", "parameterLabel", json!("")),
+        (
+            "untrimmed parameterLabel",
+            "parameterLabel",
+            json!(" Ace · 5 matches"),
+        ),
+        (
+            "control char in parameterLabel",
+            "parameterLabel",
+            json!("Ace\n5"),
+        ),
+        (
+            "parameterLabel > 160 chars",
+            "parameterLabel",
+            json!(over_160_chars),
+        ),
+        (
+            "parameterLabel > 512 bytes",
+            "parameterLabel",
+            json!(over_512_bytes_under_160_chars),
+        ),
+        ("empty modeId", "modeId", json!("")),
+        ("too long modeId", "modeId", json!("m".repeat(65))),
+        ("invalid char in modeId", "modeId", json!("base/mode")),
+        ("point == pointCount", "point", json!(3)),
+        ("pointCount < 2", "pointCount", json!(1)),
+        ("pointCount > 10", "pointCount", json!(11)),
+        ("centerPoint == pointCount", "centerPoint", json!(3)),
+        ("empty valueLabel", "valueLabel", json!("")),
+        ("untrimmed valueLabel", "valueLabel", json!("2× ")),
+        ("control char in valueLabel", "valueLabel", json!("2\t×")),
+        ("valueLabel > 64 chars", "valueLabel", json!(over_64_chars)),
+        (
+            "valueLabel > 192 bytes",
+            "valueLabel",
+            json!(over_192_bytes_under_64_chars),
+        ),
     ] {
         let mut invalid = sweep.clone();
         invalid[field] = wrong;
@@ -217,9 +393,18 @@ fn sweep_rejects_invalid_point_identity_and_revision_submissions() {
                 prepare_sweep(Some(&draft), None, Some(invalid)),
                 Err(Error::Invalid)
             ),
-            "{field}"
+            "{label}"
         );
     }
+    // Unknown parameterKind and legacy unknown fields must fail deserialization.
+    let mut bad_kind = sweep.clone();
+    bad_kind["parameterKind"] = json!("unknown-kind");
+    assert!(serde_json::from_value::<generation::Sweep>(bad_kind).is_err());
+
+    let mut legacy_field = sweep.clone();
+    legacy_field["symbolId"] = json!("A");
+    assert!(serde_json::from_value::<generation::Sweep>(legacy_field).is_err());
+
     let resolved = emotiona_contract::resolution::resolve_lines(draft.get()).unwrap();
     let revision = generation::Revision {
         game_id: id(1),

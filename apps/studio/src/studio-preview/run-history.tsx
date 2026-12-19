@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { fetchAccount, reportUnauthenticated } from "../auth/client";
-import { maxArtifactBytes } from "../generation/client";
+import { maxArtifactBytes, sweepParameterKinds } from "../generation/client";
 import { readRecord } from "../games/client";
 import { resolveLines } from "../round-contract/resolution";
 import type { LinesDraft } from "./lines-draft";
-import { multiplier } from "./paytable-model";
+import { modeLabel } from "./mode-overrides";
 import {
   requireId,
   requireNumber,
@@ -24,27 +24,97 @@ function runId(value: unknown) {
   return value;
 }
 
+const sweepKeyPattern = /^[A-Za-z0-9_.:/-]{1,128}$/u;
+const sweepModePattern = /^[A-Za-z0-9_.-]{1,64}$/u;
+const controlCharPattern = /\p{Cc}/u;
+const utf8Encoder = new TextEncoder();
+const allowedSweepKeys = new Set([
+  "studyId",
+  "sourceMathHash",
+  "parameterKind",
+  "parameterKey",
+  "parameterLabel",
+  "modeId",
+  "point",
+  "pointCount",
+  "centerPoint",
+  "valueLabel",
+  "payoutOnly",
+]);
+
+function requireSweepLabel(value: unknown, maxChars: number, maxBytes: number) {
+  if (
+    typeof value !== "string" ||
+    value.length === 0 ||
+    value.trim() !== value ||
+    Array.from(value).length > maxChars ||
+    utf8Encoder.encode(value).byteLength > maxBytes ||
+    controlCharPattern.test(value)
+  )
+    throw new Error("Invalid sweep point provenance.");
+  return value;
+}
+
+function readSweepProvenance(value: unknown, snapshotHash: string) {
+  if (value == null) return null;
+  const sweep = readRecord(value);
+  // Pre-generalization historical rows lack the parameterKind discriminator;
+  // degrade to null so existing accounts with archived/live legacy sweeps still load.
+  if (!("parameterKind" in sweep)) return null;
+  for (const key of Object.keys(sweep)) {
+    if (!allowedSweepKeys.has(key))
+      throw new Error("Invalid sweep point provenance.");
+  }
+  const parameterKind = sweepParameterKinds.find(
+    (kind) => kind === sweep.parameterKind,
+  );
+  if (!parameterKind) throw new Error("Invalid sweep point provenance.");
+  const id = runId(sweep.studyId);
+  const math = digest(sweep.sourceMathHash);
+  const parameterKey = sweep.parameterKey;
+  if (typeof parameterKey !== "string" || !sweepKeyPattern.test(parameterKey))
+    throw new Error("Invalid sweep point provenance.");
+  const parameterLabel = requireSweepLabel(sweep.parameterLabel, 160, 512);
+  const modeId = sweep.modeId;
+  if (typeof modeId !== "string" || !sweepModePattern.test(modeId))
+    throw new Error("Invalid sweep point provenance.");
+  const pointCount = requireNumber(sweep.pointCount);
+  const index = requireNumber(sweep.point);
+  const centerPoint = requireNumber(sweep.centerPoint);
+  const valueLabel = requireSweepLabel(sweep.valueLabel, 64, 192);
+  if (sweep.payoutOnly !== undefined && typeof sweep.payoutOnly !== "boolean")
+    throw new Error("Invalid sweep point provenance.");
+  if (
+    pointCount < 2 ||
+    pointCount > 10 ||
+    index >= pointCount ||
+    centerPoint >= pointCount ||
+    (index === centerPoint && math !== snapshotHash)
+  )
+    throw new Error("Invalid sweep point provenance.");
+  return {
+    id,
+    math,
+    parameterKind,
+    parameterKey,
+    parameterLabel,
+    modeId,
+    index,
+    pointCount,
+    centerPoint,
+    valueLabel,
+    payoutOnly: sweep.payoutOnly === true,
+  };
+}
+
 function readRun(value: unknown) {
   const wire = readRecord(value);
   const provenance =
     wire.provenance === null ? {} : readRecord(wire.provenance);
   const revision =
     provenance.revision == null ? null : readRecord(provenance.revision);
-  const sweep = provenance.sweep == null ? null : readRecord(provenance.sweep);
-  const awardUnits = sweep && requireText(sweep.awardUnits);
-  if (
-    awardUnits !== null &&
-    (!/^[1-9][0-9]{0,19}$/u.test(awardUnits) ||
-      BigInt(awardUnits) > (1n << 64n) - 1n)
-  )
-    throw new Error("Invalid swept award.");
-  const sweepPoint = sweep && requireNumber(sweep.point);
-  const sweepMath = sweep && digest(sweep.sourceMathHash);
-  if (
-    sweepPoint !== null &&
-    (sweepPoint > 2 || (sweepPoint === 1 && sweepMath !== wire.snapshotHash))
-  )
-    throw new Error("Invalid sweep point provenance.");
+  const math = digest(wire.snapshotHash);
+  const sweep = readSweepProvenance(provenance.sweep, math);
   if (
     typeof wire.available !== "boolean" ||
     typeof wire.bookmarked !== "boolean"
@@ -59,7 +129,7 @@ function readRun(value: unknown) {
     cursor: requireNumber(wire.cursor),
     seeds: requireNumber(wire.seedCount),
     expires: wire.expiresAt === null ? null : requireNumber(wire.expiresAt),
-    math: digest(wire.snapshotHash),
+    math,
     input: wire.inputDigest === null ? null : digest(wire.inputDigest),
     result: wire.resultDigest === null ? null : digest(wire.resultDigest),
     gameId: revision && requireId(revision.gameId),
@@ -69,18 +139,7 @@ function readRun(value: unknown) {
     plan: provenance.planHash == null ? null : digest(provenance.planHash),
     source: provenance.sourceJob == null ? null : runId(provenance.sourceJob),
     failure: wire.failure === null ? null : requireText(wire.failure),
-    sweep:
-      sweep && awardUnits && sweepMath && sweepPoint !== null
-        ? {
-            id: runId(sweep.studyId),
-            math: sweepMath,
-            symbol: requireText(sweep.symbolId),
-            count: requireNumber(sweep.matchCount),
-            index: sweepPoint,
-            award: multiplier(BigInt(awardUnits)),
-            payoutOnly: sweep.payoutOnly === true,
-          }
-        : null,
+    sweep,
   };
 }
 
@@ -385,15 +444,19 @@ export function RunHistory({
                       <>
                         <dt>Parameter sweep</dt>
                         <dd>
-                          {run.sweep.id} · point {run.sweep.index + 1}/3
+                          {run.sweep.id} · point {run.sweep.index + 1}/
+                          {run.sweep.pointCount}
                         </dd>
-                        <dt>Award</dt>
+                        <dt>Parameter</dt>
                         <dd>
-                          {run.sweep.symbol} · {run.sweep.count} matches ·{" "}
-                          {run.sweep.award}×
+                          {run.sweep.parameterLabel}
+                          {run.sweep.modeId !== "game" &&
+                            ` · ${modeLabel(draft, run.sweep.modeId)}`}
+                          {" · "}
+                          {run.sweep.valueLabel}
                         </dd>
                         <dt>
-                          {run.sweep.index === 1
+                          {run.sweep.index === run.sweep.centerPoint
                             ? "Verified center snapshot"
                             : "Client-reported source snapshot"}
                         </dt>

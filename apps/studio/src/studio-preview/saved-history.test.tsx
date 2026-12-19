@@ -1298,8 +1298,12 @@ describe("component-level useStudioSavedGameId() propagation across Generate, Sw
     );
     const param = sweepParameters(draft.revision.get().value).find(
       (p) =>
-        p.label.includes("Diamond") && Number(p.amount) > Number(p.increment),
+        p.kind === "paytable-award" &&
+        p.label.includes("Diamond") &&
+        Number(p.amount) > Number(p.increment),
     )!;
+    if (param.kind !== "paytable-award")
+      throw new Error("Expected paytable award");
     const centerAmount = Number(param.amount);
     const step = Number(param.increment);
 

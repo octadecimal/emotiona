@@ -73,45 +73,78 @@ pub(super) struct Revision {
     pub(super) math_hash: String,
 }
 
-/// Descriptive provenance for the three independently admitted generation jobs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub(super) enum SweepParameterKind {
+    PaytableAward,
+    WinRuleAward,
+    CellWeight,
+    ReelStopCount,
+    FreeSpins,
+    HoldSpin,
+    GridEffects,
+}
+
+fn is_lower_hex_64(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn is_sweep_parameter_key(value: &str) -> bool {
+    (1..=128).contains(&value.len())
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b':' | b'/' | b'-'))
+}
+
+fn is_sweep_mode_id(value: &str) -> bool {
+    (1..=64).contains(&value.len())
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
+}
+
+fn is_sweep_label(value: &str, max_chars: usize, max_bytes: usize) -> bool {
+    !value.is_empty()
+        && value.trim() == value
+        && value.len() <= max_bytes
+        && value.chars().count() <= max_chars
+        && !value.chars().any(char::is_control)
+}
+
+/// Descriptive provenance for independently admitted parameter-sweep generation jobs.
 /// It does not authorize access to the source draft or any other job.
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Sweep {
     study_id: String,
     source_math_hash: String,
-    symbol_id: String,
-    match_count: u8,
+    parameter_kind: SweepParameterKind,
+    parameter_key: String,
+    parameter_label: String,
+    mode_id: String,
     point: u8,
-    award_units: Amount,
+    point_count: u8,
+    center_point: u8,
+    value_label: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     payout_only: bool,
 }
 
 impl Sweep {
     fn validate(&self, snapshot: &ResolvedSnapshot) -> Result<()> {
-        let max_count = snapshot
-            .composed()
-            .map_or(5_u8, |composed| composed.dimensions.reels as u8);
-        let awards = snapshot.composed().map_or(
-            snapshot.snapshot().definition.awards.as_slice(),
-            |composed| composed.base.awards.as_slice(),
-        );
         if !valid_id(&self.study_id)
-            || self.source_math_hash.len() != 64
-            || !self
-                .source_math_hash
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-            || !(1..=max_count).contains(&self.match_count)
-            || self.point > 2
-            || self.award_units.0 == 0
-            || (self.point == 1 && self.source_math_hash != snapshot.math_hash())
-            || !awards.iter().any(|award| {
-                award.symbol_id == self.symbol_id
-                    && award.count == self.match_count as usize
-                    && award.amount == self.award_units
-            })
+            || !is_lower_hex_64(&self.source_math_hash)
+            || !is_sweep_parameter_key(&self.parameter_key)
+            || !is_sweep_label(&self.parameter_label, 160, 512)
+            || !is_sweep_mode_id(&self.mode_id)
+            || !(2..=10).contains(&self.point_count)
+            || self.point >= self.point_count
+            || self.center_point >= self.point_count
+            || !is_sweep_label(&self.value_label, 64, 192)
+            || (self.point == self.center_point && self.source_math_hash != snapshot.math_hash())
         {
             return Err(Error::Invalid);
         }

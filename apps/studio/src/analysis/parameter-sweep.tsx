@@ -24,7 +24,17 @@ import {
 import { runSweepPoint, type PointResult } from "./sweep-jobs";
 
 const decimal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 4 });
-const pointLabels = ["Lower", "Center", "Upper"] as const;
+
+function pointLabel(index: number, count: number, centerIndex: number): string {
+  if (index === centerIndex) return "Center";
+  if (index === 0) return "Lower";
+  if (index === count - 1) return "Upper";
+  return `Point ${index + 1}`;
+}
+
+function pointValueLabel(point: Pick<PointResult, "value" | "valueLabel">) {
+  return point.valueLabel ?? `${point.value}×`;
+}
 
 type SweepMetric = "naturalRtp" | "assignedRtp" | "coverage";
 
@@ -61,6 +71,7 @@ export type ParameterSweepInspectorState = {
   readonly increment: string | null;
   readonly budget: number;
   readonly rows: readonly PointResult[];
+  readonly centerIndex: number;
   readonly inspectedIndex: number;
   readonly metric: SweepMetric;
 };
@@ -96,7 +107,7 @@ export function ParameterSweepInspector({
     ? draft?.symbols.find((item) => item.id === state.symbolId)
     : undefined;
   const inspected = state.rows[state.inspectedIndex];
-  const center = state.rows[1];
+  const center = state.rows[state.centerIndex];
 
   if (!inspected) {
     return (
@@ -143,7 +154,11 @@ export function ParameterSweepInspector({
     );
   }
 
-  const label = pointLabels[state.inspectedIndex] ?? "Point";
+  const label = pointLabel(
+    state.inspectedIndex,
+    state.rows.length,
+    state.centerIndex,
+  );
   const rtpChange =
     inspected.naturalRtp !== undefined && center?.naturalRtp !== undefined
       ? inspected.naturalRtp - center.naturalRtp
@@ -157,11 +172,11 @@ export function ParameterSweepInspector({
             <SymbolGlyph symbol={symbol} />
           </span>
         )}
-        <h2>{inspected.value}×</h2>
+        <h2>{pointValueLabel(inspected)}</h2>
       </div>
       <p>
         {label}
-        {center ? ` · Relative to ${center.value}×` : ""}
+        {center ? ` · Relative to ${pointValueLabel(center)}` : ""}
       </p>
       <div className="analysis-kv-list">
         <div className="analysis-kv-row">
@@ -218,7 +233,7 @@ function Point({
     <li className={selected ? "experiment-point-active" : undefined}>
       <div className="analysis-kv-row">
         <h3>
-          {label} · {point.value}×
+          {label} · {pointValueLabel(point)}
         </h3>
         {onSelect && (
           <button
@@ -291,7 +306,7 @@ function Point({
           className="studio-preview-outline"
           onClick={adopt}
         >
-          Adopt {point.value}×
+          Adopt {pointValueLabel(point)}
         </button>
       )}
     </li>
@@ -322,7 +337,7 @@ export function ParameterSweep({
   const [preview, setPreview] = useState<PreparedSweep>();
   const [study, setStudy] = useState<Study>();
   const [rows, setRows] = useState<readonly PointResult[]>([]);
-  const [inspectedIndex, setInspectedIndex] = useState(1);
+  const [inspectedIndex, setInspectedIndex] = useState(0);
   const [metric, setMetric] = useState<SweepMetric>("naturalRtp");
   const [repeat, setRepeat] = useState<PointResult>();
   const [busy, setBusy] = useState(false);
@@ -335,9 +350,12 @@ export function ParameterSweep({
     [draft],
   );
 
-  const parameters = sweepParameters(revision.value);
+  const parameters = sweepParameters(revision.value).filter(
+    (param) => param.kind === "paytable-award",
+  );
   const selected = parameters.find(({ key }) => key === target);
-  const center = rows[1];
+  const centerIndex = study?.sweep.centerIndex ?? 0;
+  const center = study ? rows[centerIndex] : undefined;
   const needsPayoutConsent = hasAppliedRoundTargets(revision.value);
   const payoutApproved = approvedRevision === revision;
 
@@ -352,11 +370,12 @@ export function ParameterSweep({
   useEffect(() => {
     onInspectorStateChange?.({
       parameterLabel: study?.label ?? selected?.label ?? null,
-      symbolId: study?.sweep.cell.symbolId ?? selected?.cell.symbolId ?? null,
+      symbolId: study?.sweep.parameter.symbolId ?? selected?.symbolId ?? null,
       currentAmount: selected?.amount ?? null,
       increment: selected?.increment ?? null,
       budget,
       rows,
+      centerIndex,
       inspectedIndex: clampedInspected,
       metric: effectiveMetric,
     });
@@ -366,6 +385,7 @@ export function ParameterSweep({
     selected,
     budget,
     rows,
+    centerIndex,
     clampedInspected,
     effectiveMetric,
   ]);
@@ -401,11 +421,17 @@ export function ParameterSweep({
     setIssue("");
     setNotice("");
     const { sweep, id: studyId } = nextStudy;
-    const centerPoint = sweep.points[1];
+    const centerPoint = sweep.points[sweep.centerIndex];
     if (!reproduce) {
       setStudy(nextStudy);
-      setRows(sweep.points.map(({ value }) => ({ value, status: "ready" })));
-      setInspectedIndex(1);
+      setRows(
+        sweep.points.map(({ value, valueLabel }) => ({
+          value,
+          valueLabel,
+          status: "ready",
+        })),
+      );
+      setInspectedIndex(sweep.centerIndex);
       setRepeat(undefined);
     }
     function publish(index: number, result: PointResult) {
@@ -449,7 +475,13 @@ export function ParameterSweep({
           });
           if (reproduce)
             setRepeat((row) =>
-              failed(row ?? { value: point.value, status: "ready" }),
+              failed(
+                row ?? {
+                  value: point.value,
+                  valueLabel: point.valueLabel,
+                  status: "ready",
+                },
+              ),
             );
           else
             setRows((previous) =>
@@ -460,7 +492,7 @@ export function ParameterSweep({
       };
       if (reproduce) {
         if (signal.aborted) return;
-        const replay = await run(centerPoint, 1);
+        const replay = await run(centerPoint, sweep.centerIndex);
         if (!signal.aborted)
           setNotice(
             replay.inputDigest === center?.inputDigest &&
@@ -487,12 +519,14 @@ export function ParameterSweep({
     }
   }
 
-  function adopt(point: PointResult) {
+  function adopt(point: PointResult, index: number) {
     if (!study || busy || !point.resultDigest) return;
     setIssue("");
     try {
-      adoptSweepPoint(draft, study.sweep, point);
-      setNotice(`Adopted ${point.value}×. Use Undo to restore the draft.`);
+      adoptSweepPoint(draft, study.sweep, index, point.status);
+      setNotice(
+        `Adopted ${pointValueLabel(point)}. Use Undo to restore the draft.`,
+      );
     } catch (error) {
       setIssue(generationMessage(error));
     }
@@ -551,9 +585,10 @@ export function ParameterSweep({
               setPreview(
                 prepareSweep(
                   revision,
-                  selected.cell,
+                  selected,
                   lower,
                   upper,
+                  3,
                   budget,
                   approvedRevision,
                 ),
@@ -673,11 +708,11 @@ export function ParameterSweep({
           (!preview.payoutOnly || payoutApproved) && (
             <div className="studio-preview-line">
               <div className="analysis-formula">
-                {preview.points.map(({ value }) => `${value}×`).join(" · ")}
+                {preview.points.map(({ valueLabel }) => valueLabel).join(" · ")}
               </div>
               <p>
-                Up to {preview.seedCost.toLocaleString()} search seeds across 3
-                jobs. Exact enumeration is limited to{" "}
+                Up to {preview.seedCost.toLocaleString()} search seeds across{" "}
+                {preview.points.length} jobs. Exact enumeration is limited to{" "}
                 {preview.settings.enumerationLimit.toLocaleString()}{" "}
                 possibilities per point. Studio requests cancellation after two
                 minutes per active point.
@@ -786,7 +821,7 @@ export function ParameterSweep({
               <CheckpointLinePlot
                 label={`${study.label} sweep ${metricLabel}`}
                 points={plottedPoints.map(({ point, value }) => ({
-                  label: `${point.value}×`,
+                  label: pointValueLabel(point),
                   value,
                 }))}
                 reference={referenceValue}
@@ -809,8 +844,8 @@ export function ParameterSweep({
                   <div className="analysis-kv-row">
                     <span>Inspect parameter</span>
                     <strong>
-                      {pointLabels[clampedInspected] ?? "Point"} ·{" "}
-                      {inspectedPoint.value}×
+                      {pointLabel(clampedInspected, rows.length, centerIndex)} ·{" "}
+                      {pointValueLabel(inspectedPoint)}
                     </strong>
                   </div>
                   <input
@@ -819,7 +854,7 @@ export function ParameterSweep({
                     min={0}
                     max={rows.length - 1}
                     value={clampedInspected}
-                    aria-valuetext={`${pointLabels[clampedInspected] ?? "Point"} ${inspectedPoint.value}×`}
+                    aria-valuetext={`${pointLabel(clampedInspected, rows.length, centerIndex)} ${pointValueLabel(inspectedPoint)}`}
                     onChange={(event) =>
                       setInspectedIndex(event.currentTarget.valueAsNumber)
                     }
@@ -829,8 +864,8 @@ export function ParameterSweep({
               {inspectedPoint && (
                 <div className="analysis-call" aria-live="polite">
                   <strong>
-                    {pointLabels[clampedInspected] ?? "Point"} (
-                    {inspectedPoint.value}×)
+                    {pointLabel(clampedInspected, rows.length, centerIndex)} (
+                    {pointValueLabel(inspectedPoint)})
                   </strong>{" "}
                   · {metricLabel}{" "}
                   {percent(pointMetricValue(inspectedPoint, effectiveMetric))}
@@ -850,7 +885,7 @@ export function ParameterSweep({
               <Point
                 key={point.value}
                 point={point}
-                label={pointLabels[index] ?? "Point"}
+                label={pointLabel(index, rows.length, centerIndex)}
                 selected={index === clampedInspected}
                 onSelect={() => {
                   setInspectedIndex(index);
@@ -861,7 +896,9 @@ export function ParameterSweep({
                   study.sweep.source === revision &&
                   point.status === "succeeded" &&
                   point.resultDigest &&
-                  index !== 1 && { adopt: () => adopt(point) })}
+                  index !== study.sweep.centerIndex && {
+                    adopt: () => adopt(point, index),
+                  })}
               />
             ))}
             {repeat && <Point point={repeat} label="Center reproduction" />}

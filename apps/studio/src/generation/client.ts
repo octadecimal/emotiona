@@ -219,13 +219,29 @@ export type GenerationSettings = {
   retentionPolicy?: RetentionPolicy;
 };
 
+export const sweepParameterKinds = [
+  "paytable-award",
+  "win-rule-award",
+  "cell-weight",
+  "reel-stop-count",
+  "free-spins",
+  "hold-spin",
+  "grid-effects",
+] as const;
+
+export type SweepParameterKind = (typeof sweepParameterKinds)[number];
+
 export type SweepProvenance = {
   studyId: string;
   sourceMathHash: string;
-  symbolId: string;
-  matchCount: number;
+  parameterKind: SweepParameterKind;
+  parameterKey: string;
+  parameterLabel: string;
+  modeId: string;
   point: number;
-  awardUnits: string;
+  pointCount: number;
+  centerPoint: number;
+  valueLabel: string;
   payoutOnly?: boolean;
 };
 
