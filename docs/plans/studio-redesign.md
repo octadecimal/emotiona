@@ -24,7 +24,7 @@ The dark navy and mint identity, the flower mark, the symbol art, tabular numera
 
 ## Decisions
 
-The owner confirmed every decision on Dec 19, 2026. Decisions 1 to 16 approve the study's four revisions. Decisions 17, 18 and 20 to 25 were confirmed in the planning thread.
+The owner confirmed every decision on Dec 19, 2026. Decisions 1 to 16 approve the study's four revisions. Decisions 17, 18 and 20 to 26 were confirmed in the planning thread.
 
 1. Desktop navigation moves to a 216px left rail that collapses to 56px, with stage state and nested sections. The phone gets a bottom stage bar and a scrolling section strip.
 2. The landscape band leaves the stages. The art stays at the product's edges: sign-in, Home's tour card and the verifier.
@@ -55,9 +55,10 @@ The owner confirmed every decision on Dec 19, 2026. Decisions 1 to 16 approve th
 20. The Jump to palette and the shortcut set are part of this plan.
 21. The Math, Issues and Jobs panels stay reachable as further inspector tabs beside Inspector and Preview.
 22. Preferences and Help are restyled in the shell slice on the drawn menu and sheet patterns, with unchanged content and no mockup of their own. That slice's pull request shows before-and-after captures of both.
+23. Home keeps the columns as drawn. Where the saved-games response already carries the data, the list derives the column. Where it does not, the Home slice may add a small read-only field to that response. Anything that needs a migration or new stored state goes to the owner before the pull request opens.
 24. Analyze and Export show the lock mark while the game has no generation result, but they stay enterable. Only the sections that need a result are locked, so Analyze › Parameter sweep and the Export draft PAR sheet open as today. Whether those two flows move elsewhere is revisited at the mockup review of the remaining Analyze sections (Slice 17), not in this plan. This refines Decision 6.
 25. Generate's Bucket tab shows the latest kept seeds per bucket, with the base and feature split and "Replay seed", live during a search, as the mockup draws it.
-23. Home keeps the columns as drawn. Where the saved-games response already carries the data, the list derives the column. Where it does not, the Home slice may add a small read-only field to that response. Anything that needs a migration or new stored state goes to the owner before the pull request opens.
+26. Home's status column shows Draft and Generated only. The mockup's third status, Verified, is left out, because Studio keeps no lasting record of a verified export. Slice 23's pull request lists it as an approved deviation.
 
 ## Supersedes
 
