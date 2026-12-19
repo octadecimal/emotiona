@@ -8,6 +8,7 @@ Use this as the entry point for continuing design. The owner approved one produc
 2. Read [Mathematics and execution](math.md) for constraints, outcomes, analysis and delivery.
 3. Read [Planning map](roadmap.md) for ownership, prerequisites, overlap with existing work and proposals for review.
 4. Use the [approved first integration milestone](roadmap.md#first-integration-milestone) when sequencing the plans.
+5. Build screens from the [style guide](style-guide.md). It holds the design rules, colour and type roles, components and shared states of the [Studio redesign](../plans/studio-redesign.md).
 
 ## Product direction
 
@@ -39,6 +40,19 @@ Open the linked HTML studies in a browser. Use **Reset sample** or reload to res
 | [13 · Analyze](../plans/studio-analysis.md#slice-1-overview-and-distribution) | Compare distributions, change metrics and inspect exact returns. | Keep Overview concise. |
 | [14 · Analyze navigation](math.md#analyze-experiment-and-deliver) | Use the grouped list to explore the available views. | One navigation component, with no separate dropdown for advanced analysis. |
 | [15 · Export](math.md#export-review) | Switch retained runs, expand checks, inspect package files and step through a round. | Always open on Readiness. Keep Package and Round replay directly accessible. |
+
+## Superseded by the redesign
+
+The [Studio redesign](../plans/studio-redesign.md#supersedes) replaces these decisions from the studies and earlier plans. The rest of each decision stands.
+
+- **Shell and navigation:** Top stage tabs, section tab rows and the bottom status bar give way to a rail, stage header and phone bars. The landscape band leaves the stages.
+- **Single inspector rail (visual fidelity):** It stays, 320px wide with tabs.
+- **Welcome showcase and tour card:** The carousel is on sign-in only. Home keeps a still tour card. Tour steps and wording stay, with a new card and spotlight.
+- **Generate and Optimize (02, 10):** The zero-scroll cockpit layouts are replaced. The filling vessels, seed matrix, algorithm and telemetry stay. Optimize tuning moves to an inspector tab once a run exists.
+- **Playtest:** It loses its own header and uses the shell.
+- **Analyze (13, 14):** Series take the range’s hue instead of violet, amber and mint. The grouped section list moves into the rail.
+- **Export (15) and verifier:** Export still opens on Readiness, and the download and its options move there from Package. The verifier result becomes five sections.
+- **Preferences, Help and version:** They open from the game menu, account menu and the phone’s More sheet.
 
 ## Design handoff
 

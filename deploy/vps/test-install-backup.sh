@@ -733,6 +733,7 @@ case_shipped_files() {
     "EnvironmentFile=/etc/emotiona/litestream.env" \
     "Restart=always" \
     "RestartSec=5" \
+    "MemoryMax=256M" \
     "ReadWritePaths=/var/lib/emotiona/data" \
     "After=network-online.target emotiona.service" \
     "NoNewPrivileges=yes" \

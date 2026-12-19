@@ -292,27 +292,24 @@ The caps are ceilings, not reservations. Production 1 GB, dev 768 MB, Folkstead 
 
 ### Slice 12: Shared-server baseline
 
-- **Status:** in progress
+- **Status:** merged in #470
 - **Merge:** after testing
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/466 (d62af6b625a4f1fcc9212916e089c0a5871cd982) on 2026-12-19.
+`install.sh` establishes shared swap and applies swappiness immediately. The production unit and its pre-flight share explicit resource controls. The [VPS runbook](../../deploy/vps/README.md#shared-server) documents the shared-server contract and memory budget.
 
-**Outcome** The server has its swap file, production's caps are explicit, and `deploy/vps/README.md` holds the shared-server contract that Folkstead and the dev instance build on.
+Rules:
 
-The slice covers:
-
-- **Swap.** `install.sh` creates a 2 GB `/swapfile` with mode 0600, enables it, adds it to `/etc/fstab` and writes `vm.swappiness=10` to a file in `/etc/sysctl.d/`, then applies that file at once with `sysctl -p <file>`. Each step prints `unchanged` or `updated`. An existing active `/swapfile` of at least 2 GB is accepted as it is, because Folkstead may have created it first. Any other existing swap setup stops the installer with a clear message instead of being changed.
-- **Production caps.** `emotiona.service` gains `CPUWeight=100` next to its existing `MemoryMax=1G`. The pre-flight sandbox list in `activate-release.sh` gains the same line in the same place, because the slice 9 rule keeps the two line for line. The proposal is that the pre-flight carries production's caps too. It runs for a few seconds, and an uncapped copy could take memory production needs.
-- **Litestream.** `litestream.service` already has `MemoryMax=256M`. A test in `test-install-backup.sh` checks it stays there.
-- **Runbook.** A "Shared server" section in `deploy/vps/README.md` holds the contract above, the memory budget and the swap check (`swapon --show`, `sysctl vm.swappiness`). It explains how Folkstead joins: Folkstead's own installer creates its users and units, and its ingress comes through a pull request to `deploy/vps/cloudflared.yml`. It reminds the owner that if sshd uses `AllowUsers` or `AllowGroups`, every deploy user must be listed. The "Cloudflare Tunnel" section gains the backup and restart steps and the warning that a restart drops every app. The section also says the VPS upgrade is optional, needs the owner and changes nothing in these files.
-
-**Verify** `bash deploy/vps/test-activate-release.sh`, `bash deploy/vps/test-install-backup.sh` and ShellCheck, with a test that `install.sh` treats an existing 2 GB swap file as unchanged. On the server, after `install.sh` runs from the pull request head, `swapon --show` lists `/swapfile` at 2 GB, `sysctl vm.swappiness` prints 10, `systemctl show emotiona -p CPUWeight -p MemoryMax` prints 100 and 1073741824, and the next production deploy passes its pre-flight.
+- The shared host uses one active `/swapfile` of at least 2 GiB and `vm.swappiness=10`. Either app installer can establish it and preserves an existing conforming swapfile. Emotiona's installer stops on conflicting swap setups.
+- Keep production and its pre-flight at `CPUWeight=100` and `MemoryMax=1G`. Each Litestream service has `MemoryMax=256M`.
+- Emotiona owns the shared tunnel configuration in `deploy/vps/cloudflared.yml`. App ingress changes go through this repository and use explicit IPv4 loopback targets. Back up and validate the configuration before a coordinated restart, which briefly drops traffic to every app on the host.
 
 ### Slice 13: Run a dev instance on the server
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** after testing
 - **Depends on:** Slice 12
-- **Gates:** The owner creates the dev deploy key pair and keeps its private key for Slice 16.
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/466 (d62af6b625a4f1fcc9212916e089c0a5871cd982) on 2026-12-19.
 
 **Outcome** A second, isolated Emotiona instance can be activated on the server through its own forced command, while production's paths, users and forced-command protocol stay exactly as they are.
 
@@ -348,9 +345,11 @@ Rules:
 
 ### Slice 14: Back up dev to its own bucket
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** after testing
 - **Depends on:** Slice 13
-- **Gates:** The owner creates the R2 bucket `emotiona-dev-backups` and an Object Read & Write token for it alone.
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/466 (d62af6b625a4f1fcc9212916e089c0a5871cd982) on 2026-12-19.
 
 **Outcome** Dev's accounts database replicates to `emotiona-dev-backups` with its own Litestream service, user and credentials, and dev can never write to production's bucket.
 
@@ -373,21 +372,21 @@ Rules:
 
 ### Slice 15: Route dev.emotiona.app
 
-- **Status:** proposed
+- **Status:** merged in #475
+- **Merge:** after testing
 - **Depends on:** Slice 12
-- **Gates:** The owner adds the Cloudflare DNS route for dev.emotiona.app.
 
-**Outcome** dev.emotiona.app reaches `localhost:8090` through the existing tunnel, behind dev's own sign-in.
+The shared tunnel routes dev.emotiona.app to the dev service and keeps production on its own port.
 
-`deploy/vps/cloudflared.yml` gains `dev.emotiona.app` before the catch-all 404, following the contract. Until dev listens on 8090 the hostname returns 502 or 503, which is fine. dev.emotiona.app has no `www` name.
+Rules:
 
-**Verify** `cloudflared tunnel ingress validate` on the new file, and `cloudflared tunnel ingress rule https://dev.emotiona.app` names port 8090. Apply it with the runbook steps from Slice 12, at a quiet time. Afterwards emotiona.app still serves production, and once Slice 13 is installed, `https://dev.emotiona.app/api/health` reports dev's release.
+- Route emotiona.app and www.emotiona.app to `http://127.0.0.1:8080`, and dev.emotiona.app to `http://127.0.0.1:8090`.
+- Keep the catch-all 404 last; there is no www.dev hostname. Apply changes using the coordinated tunnel runbook.
 
 ### Slice 16: Deploy main to dev
 
 - **Status:** proposed
 - **Depends on:** Slice 13, Slice 15
-- **Gates:** The owner creates the GitHub `dev` environment with its secrets and variables, a Tailscale OAuth client for it, and the repository variable `EMOTIONA_DEV_DEPLOY_ENABLED`.
 
 **Outcome** Every green `main` release deploys to dev as well as to production, and each build that dev verified can be found and fetched again by a later Promote.
 

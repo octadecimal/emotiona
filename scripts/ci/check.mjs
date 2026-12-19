@@ -1,4 +1,6 @@
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 export function selectWorkspace(docsOnly, env = process.env) {
   if (docsOnly === 'true') return 'none';
@@ -11,6 +13,13 @@ export function selectWorkspace(docsOnly, env = process.env) {
     ? 'trusted' : 'regular';
 }
 
+// Repeats the comparison for itself instead of trusting the flag from hygiene.
+function confirmRustSkip(reference) {
+  const script = join(import.meta.dirname, 'changes.sh').replaceAll('\\', '/');
+  return spawnSync('bash', [script, 'confirm-rust-skip', reference], { stdio: 'inherit' }).status === 0;
+}
+
+// rustSkipConfirmed is true only when this job confirmed a push's skipped Rust checks.
 export function checkJobs(
   docsOnly,
   path,
@@ -26,6 +35,7 @@ export function checkJobs(
   deployChanged,
   releaseChanged,
   eventName,
+  rustSkipConfirmed = false,
 ) {
   const isBoolean = (value) => value === 'true' || value === 'false';
   const validFlags =
@@ -37,7 +47,8 @@ export function checkJobs(
     eventName.length > 0 &&
     (docsOnly === 'true'
       ? rustChanged === 'false' && deployChanged === 'false' && releaseChanged === 'false'
-      : eventName === 'pull_request' || (rustChanged === 'true' && deployChanged === 'true' && releaseChanged === 'true'));
+      : eventName === 'pull_request' || ((rustChanged === 'true' || eventName === 'push' && rustSkipConfirmed === true)
+          && deployChanged === 'true' && releaseChanged === 'true'));
   const validPath = docsOnly === 'true' && path === 'none'
     || docsOnly === 'false' && ['regular', 'trusted'].includes(path);
   const expectedDeployChecks = docsOnly === 'false' && deployChanged === 'true' ? 'success' : 'skipped';
@@ -152,8 +163,11 @@ if (import.meta.main) {
   const [command, ...args] = process.argv.slice(2);
   if (command === 'workspace') {
     console.log(`path=${selectWorkspace(args[0])}`);
-  } else if (command === 'jobs' && args.length === 14) {
-    checkJobs(...args);
+  } else if (command === 'jobs' && args.length === 15) {
+    const rustReference = args.pop();
+    const [docsOnly, rustChanged, eventName] = [args[0], args[10], args[13]];
+    const skipsRustOnPush = eventName === 'push' && docsOnly === 'false' && rustChanged === 'false';
+    checkJobs(...args, skipsRustOnPush && confirmRustSkip(rustReference));
   } else if (command === 'shard-jobs') {
     checkShardJobs(JSON.parse(readFileSync(0, 'utf8')).flatMap((page) => page.jobs));
   } else if (command === 'browser' && args.length === 5) {
@@ -163,6 +177,6 @@ if (import.meta.main) {
     }
     console.log('Desktop and narrow-phone test IDs match the unsharded inventory.');
   } else {
-    throw new Error('Use check.mjs workspace DOCS_ONLY, jobs DOCS_ONLY PATH HYGIENE WORKSPACE TRUSTED_WORKSPACE BROWSER DEPLOY_CHECKS BROWSER_API RELEASE RELEASE_STUDIO_PREVIEW RUST_CHANGED DEPLOY_CHANGED RELEASE_CHANGED EVENT_NAME, shard-jobs, or browser INVENTORY SHARD_1 SHARD_2 SHARD_3 SHARD_4');
+    throw new Error('Use check.mjs workspace DOCS_ONLY, jobs DOCS_ONLY PATH HYGIENE WORKSPACE TRUSTED_WORKSPACE BROWSER DEPLOY_CHECKS BROWSER_API RELEASE RELEASE_STUDIO_PREVIEW RUST_CHANGED DEPLOY_CHANGED RELEASE_CHANGED EVENT_NAME RUST_REFERENCE, shard-jobs, or browser INVENTORY SHARD_1 SHARD_2 SHARD_3 SHARD_4');
   }
 }

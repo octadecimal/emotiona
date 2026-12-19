@@ -1,0 +1,310 @@
+# Studio style guide
+
+The design language for Studio, sign-in and the verifier. Build screens from it, and cite rules by number. It comes from the [Studio redesign plan](../plans/studio-redesign.md). When you add a pattern, add it here in the same pull request.
+
+[Rules](#rules) · [Colour](#colour-roles) · [Type](#type-roles) · [Size and space](#size-and-space) · [Components](#components) · [Status](#status-values) · [States](#shared-states) · [Contrast](#contrast)
+
+**Token values live in [`styles.css`](../../apps/studio/src/styles.css), which is the single source.** The values quoted here show what each role is meant to be. If they differ from `styles.css`, `styles.css` wins. The redesign's token names and values are not in CSS yet: [Slice 2](../plans/studio-redesign.md#slice-2-one-token-set-and-shared-components) defines them and removes the `--preview-*` set.
+
+"Desktop" is the 1280px form and "phone" is the 390px form. Studio is dark only, set in Inter, with tabular numerals.
+
+## Rules
+
+### Rule 1: Three surfaces, one border
+
+Page content uses three surfaces: canvas, panel, well. Panels sit on the canvas. Wells (inputs, plots, reel windows) sit inside panels. Nothing nests deeper.
+
+- **Raised:** a fourth tone for hover and selection, including the hovered menu item. Toasts and a few small fills use it too ([colour roles](#colour-roles)). Menus themselves use the panel tone.
+- **Chrome:** the tone of the shell's frame: top bar, rail, inspector, dock and stage bar. The frame is not one of the three content surfaces.
+- **Radii:** 12, 8 and 4. The exceptions are 10px for menus, toasts and the connection strip, and 20px for the top corners of phone sheets. Small parts such as menu items (6px) and swatches (3px) keep the radius given under [components](#components), and pills and circles are fully round.
+
+The rule on each width:
+
+- **Desktop:** Rail and inspector are chrome-toned columns, not cards, with one hairline between each and the canvas.
+- **Phone:** Panels run nearly edge to edge with a 14px gutter. Sheets use the panel tone.
+
+### Rule 2: Seven type roles, whole pixels, three weights
+
+Display 28, Title 20, Heading 15, Body, Label 12, Eyebrow 11 caps, Figure 22. Weights 400, 550, 700. Numbers stay tabular. Eyebrows are grey, never mint. See [type roles](#type-roles).
+
+- **Desktop:** Body 13px, rows 40px, controls 32px. Dense, for pointer and keyboard.
+- **Phone:** Body 14px, rows 56px, controls 44px. Nothing below 12px except the 11px eyebrow and tab label.
+
+### Rule 2a: The carousel is the one place Emotiona performs
+
+The carousel is on sign-in only, not on Home. It has five slides, auto-advance and tabs, and each slide is an animated scene: reels spin to a win, the payout mix rebalances, a DNA helix turns over mutating genes, seeds drop into vessels, and checks draw their ticks. It uses the product's panels, type roles and data colours, so it previews the real screens. Its only mint is the progress line under the active tab, which is live progress. It always has a pause button, and it stands still when the system asks for reduced motion.
+
+- **Desktop:** Full size beside the sign-in form.
+- **Phone:** One card under the form, 44px tabs, names without numbers.
+
+### Rule 3: Mint means forward
+
+Mint fill is for one thing per screen: the action that moves the game on. Mint lines mark where you are (current stage, selected row edge, focus ring) and live progress. Mint is never a label colour, a toggle fill, or data. The one label in mint is the text of the "good or live" [chip](#chips) (Balanced, Searching).
+
+- **Desktop:** The filled button is always top right of the stage header.
+- **Phone:** The filled button is always in the dock above the stage bar.
+- **In a tour:** The card's Next is the one filled button. The target is spotlit and the rest dims.
+
+### Rule 3a: Status is an icon that carries the colour
+
+The check's name and value stay in neutral text, so a column of results reads as text first and colour second. Amber text is kept for a value that changed or needs action. There are [four status values](#status-values).
+
+- **Desktop:** 44px rows. A check expands in place to show its evidence.
+- **Phone:** 56px two-line rows. Evidence opens in a sheet.
+
+### Rule 4: Data owns its colours
+
+Payout buckets use one fixed cool-to-warm ramp (slate, blue, violet, pink, amber) everywhere: bars, vessels, swatches, seed cells. Symbols use their art colours. Amber text means "changed or needs attention". No data series is mint.
+
+- **Both:** A bucket is the same colour on every stage and width.
+- **Phone:** Swatches grow from 10px to 12px, so colour still reads next to larger text.
+
+### Rule 4a: Comparison series share a hue and differ by treatment
+
+Natural, planned and final are the same quantity at three moments, so they take the range's own colour: natural faded (38% opacity), final solid, planned a 2px dashed line. No series gets mint, amber or violet by convention, and table numbers are never coloured by column.
+
+- **Desktop:** Legend and a one-line note sit under the chart.
+- **Phone:** The same chart, five groups across. The legend wraps.
+
+### Rule 5: One place for the next step
+
+Every stage declares one primary action and at most two secondary ones. The shell places them. While a run is in progress nothing is filled: Pause is secondary and the progress bar carries the mint.
+
+- **Desktop:** Right end of the stage header, which does not scroll.
+- **Phone:** A 64px dock pinned above the stage bar. Secondary actions collapse to one icon button.
+
+### Rule 5a: Playtest's one mint button is Spin
+
+Playtest has no next step, so nothing is filled in its header. Spin is the only mint on the screen. Toggles that are on are white, and a win is a white outline with the rest of the grid dimmed. Playtest is a rail tool, not a seventh stage.
+
+- **Desktop:** Spin sits under the reels, 48px tall, with Space as its key.
+- **Phone:** Spin is in the dock, 52px tall, where every other stage keeps its main action.
+
+### Rule 6: Lists are rows, one item opens in the inspector
+
+Collections are hairline-divided rows inside a single panel, never a card per item. Selecting a row marks it (raised, mint edge) and opens its editor. With nothing selected the inspector shows the game summary.
+
+- **Desktop:** The inspector is a persistent 320px right column with Inspector and Preview tabs, plus further tabs for Math, Issues and Jobs. Rows show hover.
+- **Phone:** Rows are two-line with a chevron. The same inspector content opens as a bottom sheet.
+
+### Rule 7: The workflow is the navigation
+
+Six stages with state (done, current, optional, locked) are the only primary navigation. The rail numbers them, and [stage marks](#selection-and-position) shows how each state is drawn. A stage's sections belong to it, not to a second tab row. [Stage state](../plans/studio-redesign.md#stage-state) says when each state applies.
+
+- **Desktop:** A 216px left rail: stages, with the current stage's sections nested beneath. It collapses to 56px. Content starts 48px from the top.
+- **Phone:** The six stages stay in the bottom bar, as icons and names, with a done dot. Sections become one horizontally scrolling strip, 56px tall.
+
+## Colour roles
+
+All tokens are in the `--color-*` family. "Kept" names exist in `styles.css` today. The others arrive with Slice 2, and the values below are the ones it sets.
+
+| Token | Role | Value | Name |
+| --- | --- | --- | --- |
+| `--color-canvas` | Surface: page | `#0b0f16` | Kept |
+| `--color-card` | Surface: panel, sheet, dialog, menu | `#131923` | Kept |
+| `--color-input` | Surface: well (inputs, plots, reel windows) | `#0c111a` | Kept |
+| `--color-raised` | Hover and selection, including the hovered menu item. Also the fill of toasts, secondary buttons, neutral chips, key caps, skeletons, the grey status circle and a disabled primary button | `#1a2230` | Replaces `--color-hover` |
+| `--color-raised-hover` | Hovered secondary button | `#232d3d` | New |
+| `--color-row-hover` | Hovered table row or stage | `#161d29` | New |
+| `--color-chrome` | Shell frame: top bar, rail, inspector, dock, stage bar | `#0e131b` | New |
+| `--color-line` | The one border and hairline | `#252d39` | Kept |
+| `--color-line-strong` | Control, menu and dialog outlines, slider track | `#364557` | New |
+| `--color-foreground` | Text | `#f1f5fc` | Kept |
+| `--color-secondary` | Supporting text, toggle "on" track | `#bcc7d8` | Kept |
+| `--color-muted` | Labels and eyebrows | `#a5b6cc` | Kept, value changes |
+| `--color-locked` | Locked stage labels only, never other text | `#7d8aa0` | New |
+| `--color-action` | Mint: main action fill, position marks, live progress, good or live chip text | `#68e5ca` | Kept |
+| `--color-action-ink` | Text on mint | `#092622` | Kept |
+| `--color-action-hover` | Hovered main action | `#86ecd6` | New |
+| `--color-action-soft` | Behind passed icons, done stages and live chips | `#203b3d` | New |
+| `--color-warning` | Attention icon, changed or attention value | `#ffc384` | Kept, value changes |
+| `--color-warning-soft` | Behind attention icons, chips and the connection strip | `#382925` | New |
+| `--color-warning-line` | Connection strip border | `#5a4030` | New |
+| `--color-danger` | Failed icon, field error outline, destructive button | `#ff8f9c` | New |
+| `--color-danger-soft` | Behind failed icons | `#3a2228` | New |
+| `--color-skeleton-sheen` | Moving highlight over `--color-raised` in a skeleton | `#263143` | New |
+| `--color-scrim` | Dim behind a sheet or dialog | `rgba(5, 8, 13, 0.62)` | New |
+| `--color-shadow` | Menu, toast, dialog and sheet shadows | `rgba(4, 8, 14, 0.6)` | New |
+| `--color-win` | Fill of a winning tile, inside its white outline | `#202b3c` | New |
+
+A toggle that is on has a `--color-secondary` track and a `--color-canvas` knob. That is what "white, not mint" means in Rule 5a.
+
+### Bucket ramp
+
+| Token | Range | Value |
+| --- | --- | --- |
+| `--color-bucket-0` | First (no win), slate | `#64748a` |
+| `--color-bucket-1` | Second, blue | `#5ebef2` |
+| `--color-bucket-2` | Third, violet | `#a18aff` |
+| `--color-bucket-3` | Fourth, pink | `#ed91ce` |
+| `--color-bucket-4` | Fifth, amber | `#ffbd7d` |
+| `--color-bucket-5` | Sixth, indigo | `#6789fd` |
+
+Later ranges cycle from the second colour: the seventh range takes `--color-bucket-1`.
+
+## Type roles
+
+Type, radius and size tokens have their own prefixes, so that Tailwind does not read them as colours. Slice 2 defines them in `styles.css`, which is the source for these values too.
+
+| Token | Role | Size / line | Weight | Also |
+| --- | --- | --- | --- | --- |
+| `--text-display` | Display: the page title on Home | 28 / 34px | 700 | tracking −0.6px |
+| `--text-title` | Title: stage or page title | 20 / 26px | 700 | tracking −0.3px |
+| `--text-heading` | Heading: panel, section, dialog | 15 / 20px | 700 | tracking −0.1px |
+| `--text-body` | Body | 13px desktop, 14px phone / 20px | 400 | |
+| `--text-label` | Label: field names, captions, table heads | 12 / 16px | 550 | muted |
+| `--text-eyebrow` | Eyebrow | 11 / 16px | 550 | caps, tracking 0.07em, muted |
+| `--text-figure` | Figure: a headline number | 22 / 26px | 700 | tracking −0.3px |
+
+Weights are `--font-weight-normal` (400), `--font-weight-medium` (550) and `--font-weight-bold` (700). Use no others. Button text is 550 at 13px (14px on phone), and 700 on the main and destructive buttons. Identifiers such as run ids are 12px monospace.
+
+## Size and space
+
+| Token | Role | Desktop | Phone |
+| --- | --- | --- | --- |
+| `--control-height` | Buttons, fields, segmented controls, menu items | 32px | 44px |
+| `--row-height` | Table and list rows | 40px | 56px |
+| `--radius-panel` | Panels, dialogs | 12px | 12px |
+| `--radius-control` | Buttons, fields, wells, rows' tiles | 8px | 8px |
+| `--radius-chip` | Chips, key caps | 4px | 4px |
+| `--radius-overlay` | Menus, toasts, connection strip | 10px | 10px |
+| `--radius-sheet` | Top corners of a sheet | | 20px |
+| `--space-4` | Spacing step | 4px | 4px |
+| `--space-8` | Spacing step | 8px | 8px |
+| `--space-12` | Spacing step | 12px | 12px |
+| `--space-16` | Spacing step, panel padding | 16px | 16px |
+| `--space-24` | Spacing step | 24px | 24px |
+| `--space-gutter` | Edge of the work area | 24px | 14px |
+
+Space things with the five steps: 4, 8, 12, 16, 24. The phone's 14px gutter is the one exception. The phone's section strip pills are fully rounded. Rule 3a's status rows are the other row height: 44px on desktop, 56px on phone.
+
+Shell sizes: top bar 48px (phone 52px), rail 216px or 56px, inspector 320px, dock 64px, phone stage bar 64px.
+
+## Components
+
+Slice 2 builds these as shared classes in `styles.css`, so that sign-in and the verifier can use them without importing Studio components. Every focused control shows a 2px `--color-action` outline at 2px offset.
+
+### Buttons
+
+One mint fill per screen. Height `--control-height`, radius 8, side padding 12px (phone 16px).
+
+| Kind | Look | Hover |
+| --- | --- | --- |
+| Primary | Mint fill, ink text, 700 | `--color-action-hover` |
+| Secondary | Raised fill, strong outline, text colour | `--color-raised-hover` |
+| Quiet | No fill or outline, secondary text | Raised fill, text colour |
+| Icon | Square, quiet or secondary, with a title | As its kind |
+| Destructive | Red outline and red text, no fill, never mint | |
+
+Disabled is 42% opacity and takes no pointer. A disabled primary button is instead raised, with a `--color-line` border and muted text at full opacity.
+
+### Fields
+
+- **Text and number:** `--control-height`, well fill, strong outline, radius 8, side padding 10px, 550.
+- **Slider:** 4px strong-line track, secondary-colour fill, 14px round thumb (phone 22px).
+- **Toggle:** 36×20px (phone 44×26px). Off is a strong-line track with a muted knob.
+- **Error:** see [field error](#shared-states).
+
+### Segmented controls and section strip
+
+- **Segmented:** a well with a `--color-line` border and 2px padding. The chosen segment is raised, with a 2px mint inner edge at the bottom.
+- **Section strip (phone):** 36px pills on the panel tone. The chosen pill is raised, strong-outlined, with the same mint edge.
+
+### Chips
+
+State, never action. 20px tall (phone 22px), radius 4, 11px (phone 12px) at 550.
+
+- **Neutral:** raised fill, secondary text.
+- **Good or live:** mint on `--color-action-soft`, with a tick (Balanced) or a pulsing dot (Searching).
+- **Attention:** amber on `--color-warning-soft`, with a dot (Draft · not saved).
+
+### Panels
+
+Panel fill, one `--color-line` border, radius 12. A panel header is at least 48px tall with 16px side padding. The body has 16px padding. Wells inside use radius 8.
+
+### Rows
+
+- **Table:** 32px header in label type, rows `--row-height`, hairline between rows, 12px cell padding (16px at the outer edges). Numbers align right. Hover uses `--color-row-hover`. A selected row is raised with a 2px mint left edge.
+- **Phone list:** two lines and a chevron, `--row-height`, hairline between. A selected row is raised with a 3px mint left edge.
+
+### Menus
+
+Panel fill, strong outline, radius 10, 4px padding, shadow. Items are `--control-height` with radius 6 and secondary text. The hovered item is raised. A key cap sits at the right, and a hairline separates groups.
+
+### Sheets and dialogs
+
+- **Sheet (phone):** from the bottom, panel fill, top corners 20px, a strong line on top, a 36×4px grab handle, 16px side padding, scrim behind. Used for the inspector and confirms.
+- **Dialog (desktop):** panel fill, strong outline, radius 12, 16px padding, shadow, scrim behind.
+
+### Selection and position
+
+Selection is a raised surface plus a mint edge: left on rows, bottom on segments and strip pills.
+
+| Stage mark | Rail | Phone stage bar |
+| --- | --- | --- |
+| Not started | Number in a strong-line ring, secondary text | Muted icon and label |
+| Current | Raised row, 3px mint bar at the left, number in mint inside a mint ring | 3px mint bar on top, text colour |
+| Done | Mint tick on `--color-action-soft` | 6px mint dot at the icon's upper right |
+| Optional | "optional" at the right of the row, 11px, muted | No extra mark |
+| Locked | `--color-locked` label, lock in a dashed circle | `--color-locked` icon and label |
+
+The rail shows a stage's number in a 20px circle, and a tick or a lock takes its place. A current stage shows its number. The phone bar shows stage icons instead of numbers. In the collapsed rail only the circles remain. Playtest sits below the stages, past a hairline, with a play icon in place of the circle.
+
+A stage name under a phone bar icon is 11px at 550.
+
+### Data marks
+
+- **Swatch:** 10px (phone 12px), radius 3.
+- **Stacked bar:** 14px tall, radius 4, 2px gaps on a well.
+- **Progress bar:** 6px tall, radius 3, mint fill on a well.
+
+### Win highlight
+
+A winning tile has a white outline on `--color-win`. Everything else dims. A win's amount is a chip with a white fill and canvas-coloured text.
+
+## Status values
+
+The icon carries the colour (Rule 3a). Each icon sits in a 20px circle, and the name and value beside it stay neutral.
+
+| Value | Icon | Colour | Use for |
+| --- | --- | --- | --- |
+| Passed | Tick | Mint on `--color-action-soft` | The check ran and holds |
+| Needs attention | Amber triangle | Amber on `--color-warning-soft` | Usable, but someone should act |
+| Failed | Cross | Red on `--color-danger-soft` | The check ran and does not hold |
+| Skipped or not run | Grey dash | Muted on `--color-raised` | No result: nothing to check, or an earlier failure stopped it |
+
+## Shared states
+
+[Slice 5](../plans/studio-redesign.md#slice-5-shared-states) builds these as components.
+
+| State | What it is | Rules |
+| --- | --- | --- |
+| **Empty list** | Centred tile, heading, one sentence, actions | Says what is missing and offers the one action that fixes it. That button may be filled, because it is the next step |
+| **Nothing selected** | The inspector's game summary, with a line on what to select | The inspector is never blank and never an illustration |
+| **Skeleton** | Bars and tiles in the shape of what is coming | Shown after 300ms. No full-page spinner and no mint |
+| **Load error** | Failed icon, what failed, whether work is safe, then one way forward (Try again) and a quiet Copy details | Red is on the icon only |
+| **Field error** | Red outline, and a message under the field saying what is accepted, beside a red cross | The message is neutral text. The typed value stays |
+| **Confirm** | Desktop dialog with actions at the right. Phone bottom sheet with full-width 44px buttons, destructive first | Only for what Undo cannot reverse. The title is the question, the button repeats the verb, and the destructive button is red-outlined, never mint |
+| **Toast** | Raised box, strong outline, radius 10: status icon, message, Undo, dismiss | Confirms something that just happened. One at a time, six seconds. Bottom left on desktop, above the dock on phone |
+| **Connection strip** | Attention icon, sentence and Retry, on `--color-warning-soft` with a `--color-warning-line` border, radius 10 | Under the top bar on every screen until it clears. Amber, because nothing is lost |
+| **Locked stage** | Muted label (`--color-locked`), dashed circle and a lock mark | See below |
+| **Running action** | Searching chip, Pause (secondary) and Stop (quiet), mint progress bar, count and time left | Nothing is filled while work runs. The rail shows the percentage on the stage |
+
+**Locked stage.** Analyze and Export carry the lock mark while the game has no generation result, but both stay enterable. Only the sections that need a result are locked. The lock mark and each locked section show the tooltip "Generate or select a result first" on hover, focus or tap. Parameter sweep, Compare runs, Readiness and the draft PAR sheet stay open. [Stage state](../plans/studio-redesign.md#stage-state) lists every section and says what happens on a link to a locked one.
+
+## Contrast
+
+Ratios from the design study, on panel `#131923` unless noted:
+
+| Foreground | Ratio |
+| --- | --- |
+| Text `#f1f5fc` | 16.1:1 |
+| Secondary `#bcc7d8` | 10.3:1 |
+| Muted `#a5b6cc` | 8.5:1 |
+| Mint `#68e5ca` | 11.5:1 |
+| Amber `#ffc384` | 11.2:1 |
+| Ink `#092622` on the mint button | 10.4:1 |
+| Locked `#7d8aa0` on the rail | 5.3:1 |
+| Danger `#ff8f9c` (computed from the hex values, not in the study) | 8.1:1 |
+
+The study did not check Safari, Firefox, screen readers or a physical phone. It gives no ratios for text on raised or soft fills, for the bucket colours, or for borders and focus outlines. Check those where a screen relies on them.

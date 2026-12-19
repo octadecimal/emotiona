@@ -19,11 +19,15 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      # changes.sh confirms that the live release passed CI.
+      actions: read
     outputs:
       docs_only: ${{ steps.changes.outputs.docs_only }}
       rust_changed: ${{ steps.changes.outputs.rust_changed }}
       deploy_changed: ${{ steps.changes.outputs.deploy_changed }}
       release_changed: ${{ steps.changes.outputs.release_changed }}
+      # The live release whose Rust checks stand in for this push's, when skipped.
+      rust_reference: ${{ steps.changes.outputs.rust_reference }}
       workspace-path: ${{ steps.workspace.outputs.path }}
       history-artifact-id: ${{ steps.history.outputs.artifact-id }}
     steps:
@@ -32,14 +36,19 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
       - name: Check whitespace and conflict markers
         id: changes
         shell: bash
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          DEPLOY_ENABLED: ${{ vars.EMOTIONA_DEPLOY_ENABLED }}
+          # The check job reuses this value to confirm a Rust skip.
+          DEPLOY_ENABLED: &deploy-enabled ${{ vars.EMOTIONA_DEPLOY_ENABLED }}
           PUBLIC_URL: https://emotiona.app
+          GH_TOKEN: ${{ github.token }}
         run: bash scripts/ci/changes.sh
       - name: Check Conventional Commit title and subjects
         if: github.event_name == 'pull_request'
@@ -69,9 +78,6 @@ jobs:
             check "Commit $sha" "$subject"
           done <<< "$commits"
           exit "$status"
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: .nvmrc
       - name: Select the workspace job
         id: workspace
         env:
@@ -124,6 +130,8 @@ jobs:
           persist-credentials: false
       - name: Lint deploy scripts
         run: shellcheck deploy/vps/*.sh deploy/ci/*.sh
+      - name: Test tunnel ingress
+        run: bash deploy/vps/test-cloudflared.sh
       - name: Test VPS release activation
         run: bash deploy/vps/test-activate-release.sh
       - name: Test the backup installer
@@ -182,7 +190,7 @@ jobs:
           EMOTIONA_CACHE_URL: ${{ steps.cache-tailnet.outcome == 'success' && vars.EMOTIONA_CACHE_URL || '' }}
           RUST_CHANGED: ${{ needs.hygiene.outputs.rust_changed }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == pull_request && "$RUST_CHANGED" == false ]]; then
+          if [[ "$RUST_CHANGED" == false ]]; then
             corepack pnpm check:studio
           else
             corepack pnpm check
@@ -332,12 +340,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
+          # Confirming a Rust skip compares HEAD with the live release.
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
       - name: Require successful jobs for the selected path
         env:
+          DEPLOY_ENABLED: *deploy-enabled
+          GH_TOKEN: ${{ github.token }}
+          RUST_REFERENCE: ${{ needs.hygiene.outputs.rust_reference }}
           DOCS_ONLY: ${{ needs.hygiene.outputs.docs_only }}
           RUST_CHANGED: ${{ needs.hygiene.outputs.rust_changed }}
           DEPLOY_CHANGED: ${{ needs.hygiene.outputs.deploy_changed }}
@@ -351,7 +364,7 @@ jobs:
           BROWSER_API: ${{ needs.browser_api.result }}
           RELEASE: ${{ needs.release.result }}
           RELEASE_STUDIO_PREVIEW: ${{ needs.release_studio_preview.result }}
-        run: node scripts/ci/check.mjs jobs "$DOCS_ONLY" "$WORKSPACE_PATH" "$HYGIENE" "$WORKSPACE" "$TRUSTED_WORKSPACE" "$BROWSER" "$DEPLOY_CHECKS" "$BROWSER_API" "$RELEASE" "$RELEASE_STUDIO_PREVIEW" "$RUST_CHANGED" "$DEPLOY_CHANGED" "$RELEASE_CHANGED" "$GITHUB_EVENT_NAME"
+        run: node scripts/ci/check.mjs jobs "$DOCS_ONLY" "$WORKSPACE_PATH" "$HYGIENE" "$WORKSPACE" "$TRUSTED_WORKSPACE" "$BROWSER" "$DEPLOY_CHECKS" "$BROWSER_API" "$RELEASE" "$RELEASE_STUDIO_PREVIEW" "$RUST_CHANGED" "$DEPLOY_CHANGED" "$RELEASE_CHANGED" "$GITHUB_EVENT_NAME" "$RUST_REFERENCE"
       - name: Require all individual browser jobs
         if: needs.hygiene.outputs.docs_only == 'false'
         shell: bash

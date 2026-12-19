@@ -220,6 +220,24 @@ the pull request against its base. A push containing runtime changes still
 produces its own release. Rule B compares commits regardless of which paths
 changed.
 
+Any other push to `main` skips only the Rust checks in the workspace job, and only
+when Rust is known to match the live release. `changes.sh` sets
+`rust_changed=false` when all of these hold:
+
+- `EMOTIONA_DEPLOY_ENABLED` is `true`, and `$PUBLIC_URL/api/health` reports a live
+  release that is an ancestor of `HEAD`.
+- Something differs from that release, and every changed path is one that
+  `classify_changes` lists as not affecting Rust. A new kind of path counts as Rust.
+- One push run of this workflow on `main` for the live commit passed both `check`
+  and `release` in its latest attempt, according to the GitHub API
+  (`scripts/ci/passing-run.mjs`). A release activated by hand without such a run
+  doesn't count.
+
+If any of them is false or can't be read, the Rust checks run. The `check` job
+repeats the comparison with `changes.sh confirm-rust-skip` and fails if it can't
+confirm the skip. `deploy_checks` and the from-source `release` build always run
+on these pushes.
+
 **Rule B: never replace a newer active release.** The active release is the
 `head_sha` of the run whose marker step finished last (by the step's
 `completed_at`, not by when the run was created). The marker is a successful
