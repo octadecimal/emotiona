@@ -207,9 +207,11 @@ The slice covers:
 
 ### Slice 5: Studio Asset Client, Visual Theme Kit Editor, `SymbolGlyph` Artwork Rendering, & Symbol Inspector Upload (`apps/studio/src/studio-preview/`)
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 2, buy-bonus-ante-bet/5
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/425 (c24d4e939800dfb9b532d9338f3f3e83829b1618) on Dec 18, 2026.
 
 **Outcome** Designers can upload custom PNG/WebP/SVG artwork per symbol directly inside Symbol Inspector (with fit controls and unsaved-game guidance), configure a Visual Theme Kit (7 presets, 8 palette colors, frame/badge/fit tokens, optional game logo) in a dedicated **Game → Theme** tab, see uploaded artwork immediately across Overview, Symbols, Reels, Paytable, Paylines, Win Rules, Features, Analyze Breakdown, and Parameter Sweep, with full Undo/Redo, Save/Reopen, revision presentation adopt/compare, safe `saveEditsAsNewGame` asset recovery, and zero `mathHash` change.
 
@@ -243,9 +245,11 @@ The slice covers:
 
 ### Slice 6: End-to-End Visual Kit Rendering Across Playtest, Export, PAR Sheet UI, Round Replay, and Offline `/verify` Player
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 3, Slice 4, Slice 5, buy-bonus-ante-bet/6, consumer-sdk-verify-player/3
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/425 (c24d4e939800dfb9b532d9338f3f3e83829b1618) on Dec 18, 2026.
 
 **Outcome** Visual Theme Kits and uploaded symbol/logo artwork render consistently in Interactive Playtest, Export `v9` package creation, Studio PAR Sheet preview/download, Export Round Replay, and the standalone offline `/verify` Drop-to-Verify & Replay Player without breaking `/verify`'s strict Studio isolation or non-artwork workflows.
 
@@ -273,9 +277,11 @@ The slice covers:
 
 ### Slice 7: End-to-End Playwright Verification (Desktop & Phone) for Custom Symbol Artwork & Visual Theme Kit
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 6
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/425 (c24d4e939800dfb9b532d9338f3f3e83829b1618) on Dec 18, 2026.
 
 **Outcome** The complete live Studio + Rust API + offline `/verify` flow for custom symbol artwork and Visual Theme Kits is verified end-to-end on both desktop and phone viewports with zero regression on non-artwork games.
 
