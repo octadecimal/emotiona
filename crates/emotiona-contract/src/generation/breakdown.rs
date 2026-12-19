@@ -54,10 +54,10 @@ pub struct ExperienceSeed {
 #[derive(PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Award {
-    mode: Vec<String>,
-    rule: Option<String>,
-    line: Option<String>,
-    symbol: Option<String>,
+    pub mode: Vec<String>,
+    pub rule: Option<String>,
+    pub line: Option<String>,
+    pub symbol: Option<String>,
 }
 
 #[derive(Serialize)]

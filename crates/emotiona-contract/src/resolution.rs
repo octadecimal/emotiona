@@ -238,11 +238,11 @@ impl ResolvedSnapshot {
         self.maximum_return_policy
     }
 
-    pub(crate) fn grid_effects(&self) -> Option<&grid_effects::Config> {
+    pub fn grid_effects(&self) -> Option<&grid_effects::Config> {
         self.grid_effects.as_ref()
     }
 
-    pub(crate) fn free_spins(&self) -> Option<&free_spins::Resolved> {
+    pub fn free_spins(&self) -> Option<&free_spins::Resolved> {
         self.free_spins.as_ref()
     }
 

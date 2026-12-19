@@ -1,8 +1,8 @@
 pub(crate) mod fast;
-mod topology;
+pub mod topology;
 
-use topology::{Adjacency, directions, present, read_layout, reels_for};
-pub use topology::{EVALUATOR_VERSION as TOPOLOGY_EVALUATOR_VERSION, Layout};
+pub use topology::{Adjacency, EVALUATOR_VERSION as TOPOLOGY_EVALUATOR_VERSION, Layout};
+use topology::{directions, present, read_layout, reels_for};
 
 use crate::{
     Amount, Award, Definition,
@@ -33,7 +33,7 @@ macro_rules! choices {
     ($name:ident { $($variant:ident),+ $(,)? }) => {
         #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
         #[serde(rename_all = "kebab-case")]
-        enum $name { $($variant),+ }
+        pub enum $name { $($variant),+ }
     };
 }
 
@@ -97,56 +97,76 @@ pub struct WinRules {
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Wild {
-    symbol_id: String,
-    excludes: Vec<String>,
-    own_pay: bool,
+pub struct Wild {
+    pub symbol_id: String,
+    pub excludes: Vec<String>,
+    pub own_pay: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Multiplier {
-    symbol_id: String,
-    factor: u32,
-    scope: Scope,
+pub struct Multiplier {
+    pub symbol_id: String,
+    pub factor: u32,
+    pub scope: Scope,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
-struct Rule {
-    id: String,
-    kind: Kind,
-    direction: Direction,
-    minimum: usize,
-    priority: u16,
-    exclusive: bool,
-    overlap: bool,
-    within: Within,
-    symbols: Vec<String>,
+pub struct Rule {
+    pub id: String,
+    pub kind: Kind,
+    pub direction: Direction,
+    pub minimum: usize,
+    pub priority: u16,
+    pub exclusive: bool,
+    pub overlap: bool,
+    pub within: Within,
+    pub symbols: Vec<String>,
     #[serde(deserialize_with = "objects")]
-    awards: Vec<GridAward>,
+    pub awards: Vec<GridAward>,
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
-    adjacency: Option<Adjacency>,
+    pub adjacency: Option<Adjacency>,
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
-    patterns: Option<Vec<Vec<Position>>>,
+    pub patterns: Option<Vec<Vec<Position>>>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
-struct GridAward {
-    count: usize,
-    amount: Amount,
+pub struct GridAward {
+    pub count: usize,
+    pub amount: Amount,
 }
 
 impl WinRules {
+    pub fn between(&self) -> Between {
+        self.between
+    }
+
+    pub fn stack(&self) -> Stack {
+        self.stack
+    }
+
+    pub fn wilds(&self) -> &[Wild] {
+        &self.wilds
+    }
+
+    pub fn multipliers(&self) -> &[Multiplier] {
+        &self.multipliers
+    }
+
+    pub fn rules(&self) -> &[Rule] {
+        &self.rules
+    }
+
     pub fn layout(&self) -> Option<&Layout> {
         self.layout.as_ref()
     }

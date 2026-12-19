@@ -17,6 +17,8 @@ pub mod win_rules;
 
 pub mod modes;
 
+pub use feasibility::Share;
+
 /// Exact millionths of the original total wager in the v1 wire contract.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(try_from = "String")]
