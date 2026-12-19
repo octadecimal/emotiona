@@ -361,8 +361,11 @@ Rules:
 
 ### Slice 16: Deploy main to dev
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** after testing
 - **Depends on:** Slice 13, Slice 15
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/466 (d62af6b625a4f1fcc9212916e089c0a5871cd982) on 2026-12-19.
 
 **Outcome** Every green `main` release deploys to dev as well as to production, and each build that dev verified can be found and fetched again by a later Promote.
 
