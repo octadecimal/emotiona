@@ -1,8 +1,8 @@
 # Optimizer indefinite GA until target threshold
 
-**Status:** active
+**Status:** complete
 
-Extends [Studio Genetic Optimization & Evolution Cockpit](studio-genetic-optimization.md) and [Real-game optimization extensions](optimize-real-games.md) (`lines-optimizer-v2`) to support an **Until target** mode that evolves continuously until a candidate is verified within editable RTP and hit-rate target thresholds (or until the user requests **Stop & verify** or a soft safety ceiling is reached).
+Completed on Dec 17, 2026 across Slices 1–3 in #308 (`283c606`). Extends [Studio Genetic Optimization & Evolution Cockpit](studio-genetic-optimization.md) and [Real-game optimization extensions](optimize-real-games.md) (`lines-optimizer-v2`) to support an **Until target** mode that evolves continuously until a candidate is verified within editable RTP and hit-rate target thresholds (or until the user requests **Stop & verify** or a soft safety ceiling is reached).
 
 [Planning index](../plans.md) · [Studio Genetic Optimization & Evolution Cockpit](studio-genetic-optimization.md) · [Real-game optimization extensions](optimize-real-games.md) · [Studio game optimization](studio-optimize.md)
 
@@ -25,11 +25,11 @@ Extends [Studio Genetic Optimization & Evolution Cockpit](studio-genetic-optimiz
 
 ### Slice 1: Indefinite GA engine, 3-stage confirmation funnel, and bounded checkpoints
 
-- **Status:** in progress
+- **Status:** merged in #308
 - **Merge:** on green
 - **Depends on:** optimize-real-games/3
 
-Extend `crates/emotiona-contract/src/optimization/` (`mod.rs`, `genetic.rs`) with additive `TargetStopConfig`, `GeneticPreset::UntilTarget`, `StopReason::{TargetReached, UserStopped, SafetyLimit}`, cyclical annealing + stagnation restarts, 3-stage verification funnel (training → `16k` screen with training seed rotation & adaptive fine-tune bump → chunked `32k` deep confirmation with 95% CI futility pruning), `screened_archive` preservation across seed rotations, bounded checkpoint compaction (`eval_cache`, `checked_hashes`, `generations`), and deterministic `step` / `finalize_holdout` / `report` semantics with comprehensive Rust tests.
+Extended `crates/emotiona-contract/src/optimization/` (`mod.rs`, `genetic.rs`) with additive `TargetStopConfig`, `GeneticPreset::UntilTarget`, `StopReason::{TargetReached, UserStopped, SafetyLimit}`, 24-generation cyclical annealing waves and 16-generation stagnation restarts, the sequential 3-stage verification funnel (immediate stop on `Method::Exact`, `16,384`-round salted screening with 95% CI overfit rejection, `training_epoch` seed rotation, and adaptive `4×` / `4,096`-round fine-tuning, followed by chunked `32,000`-round deep confirmation up to `confirmRounds` with 95% CI futility pruning), `screened_archive` preservation (capped at `32`), deterministic checkpoint compaction (`eval_cache <= 2,048`, `checked_hashes <= 512`, `generations <= 64`), and Rust verification tests in `crates/emotiona-contract/tests/genetic_optimization.rs`.
 
 Rules:
 
@@ -39,11 +39,11 @@ Rules:
 
 ### Slice 2: API graceful `/stop`, client heartbeat, SQLite migration, and Studio client contract
 
-- **Status:** authorized on Dec 17, 2026
+- **Status:** merged in #308
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Extend `crates/emotiona-api/src/jobs/` (`retention.rs`, `store.rs`, `worker.rs`, `optimizer.rs`, `mod.rs`, `OPTIMIZATION.md`) with `generation_jobs` schema migration (`stop_requested` column and `lines-optimizer-v2` early-success `CHECK`), `POST /api/generation/jobs/{id}/stop`, 60-second client-polling heartbeat tracking via `auth.now_secs()`, soft safety-cap graceful finalization into holdout verification, confirmation telemetry on `/progress`, and Studio client updates (`fit-settings.ts`, `fit-service.ts`, `fit-session.ts`) supporting `until-target`, scope-aware default thresholds, `stopFit`, deep-confirmed `holdoutMetrics.rounds` decoding, and progress-driven client watchdogs.
+Extended `crates/emotiona-api/src/jobs/` (`retention.rs`, `store.rs`, `worker.rs`, `optimizer.rs`, `mod.rs`, `tests.rs`, `OPTIMIZATION.md`) with the `generation_jobs` `stop_requested` migration and `lines-optimizer-v2` early-success `CHECK`, `POST /api/generation/jobs/{id}/stop`, 60-second client-polling heartbeat tracking via `auth.now_secs()` in `Checkpoints`, graceful holdout finalization on `/stop`, heartbeat expiry, and soft safety caps (`state = "succeeded"`), permit-free `/progress` confirmation telemetry, and Studio client support (`fit-settings.ts`, `fit-service.ts`, `fit-session.ts`) for `until-target`, scope- and priority-aware `defaultTargetStopFor`, `stopFit`, deep-confirmed `holdoutMetrics.rounds` decoding, and progress-driven watchdogs.
 
 Rules:
 
@@ -52,11 +52,11 @@ Rules:
 
 ### Slice 3: Evolution Cockpit `Until target` UI, Swarm target zone, and verification
 
-- **Status:** authorized on Dec 17, 2026
+- **Status:** merged in #308
 - **Merge:** on green
 - **Depends on:** Slice 2
 
-Update `apps/studio/src/studio-preview/` (`fit-view.tsx`, `fit.css`, `evolution-timeline.ts`) and test suites (`fit-genetic.test.ts`, `fit-session.test.ts`, `fit-view.test.tsx`, `apps/studio/e2e/studio-genetic-optimization.spec.ts`) with the `Until target` preset card, editable scope/priority-aware RTP & Hit tolerance controls, Custom safety-cap & deep-confirm knobs, Command Strip `Stop & verify` button, live ΔRTP / ΔHit / confirmation status, translucent Swarm target tolerance box, and distinct `Target reached` / `Stopped` / `Safety cap` banners.
+Updated `apps/studio/src/studio-preview/` (`fit-view.tsx`, `fit.css`) and test suites (`fit-genetic.test.ts`, `fit-view.test.tsx`, `apps/studio/e2e/studio-genetic-optimization.spec.ts`) with the 4th `Until target` preset card, editable inline scope/priority-aware RTP and Hit tolerance controls (with award-only Hit Rate auto-disable and disclosure), Custom safety-cap (`Max gens (cap)`, `Max time (s)`) and `Deep confirm` knobs, Command Strip `Stop & verify` button alongside `Cancel`, live generation / screened metrics / confirmation status, translucent `.opt-target-zone` Swarm tolerance box, compacted timeline `activeFrame` fallback, distinct `Target reached` / `Stopped` / `Safety cap` banners, zero desktop vertical scroll (`1280×800`, `1440×900`), and `>= 44px` phone touch targets.
 
 Rules:
 

@@ -1,10 +1,10 @@
 # Consolidated Live Tour on Welcome and Help
 
-**Status:** active
+**Status:** complete
 
-Proposed on Dec 18, 2026 to update the Studio Welcome screen hero, Feature Showcase stage link, and `?` Help popover for the consolidated **~3m hands-free Live Tour**. Supersedes the dual Quick/Full tour presentation in [quick-tour.md](quick-tour.md) while keeping `tour-v1/catalog.ts` and `tour-v1/controller.tsx` untouched for zero merge conflicts with the parallel tour auto-advance work.
+Proposed and completed on Dec 18, 2026 in #311 (`d09cbc9`, with autoplay test follow-up in #322) to update the Studio Welcome screen hero, Feature Showcase stage link, and `?` Help popover for the consolidated hands-free Live Tour. Supersedes the dual Quick/Full tour presentation in [quick-tour.md](quick-tour.md) while keeping `tour-v1/catalog.ts` and `tour-v1/controller.tsx` untouched for zero merge conflicts with the parallel tour auto-advance work. The `~3m` duration badges and desktop stage trail were subsequently updated to `~2m` and the Playtest-first sequence in [Impact-first Studio 1.x Live Tour (~2m)](live-tour-resequence.md) (#377).
 
-[Planning index](../plans.md) · [Studio 1.x Quick Tour and Welcome Tour Prominence](quick-tour.md) · [Feature showcase on Welcome and Sign-in](feature-showcase.md)
+[Planning index](../plans.md) · [Studio 1.x Quick Tour and Welcome Tour Prominence](quick-tour.md) · [Feature showcase on Welcome and Sign-in](feature-showcase.md) · [Impact-first Studio 1.x Live Tour (~2m)](live-tour-resequence.md)
 
 **Goal** Replace the dual `Quick Tour (~50s)` and `Full Tour (~10m)` buttons on Welcome and in the `?` Help popover with the approved **Option B Hands-free Tour card** (`Start live tour`, `Live in Studio · ~3m`) and consolidated `?` Help menu (`Start live tour` / `Restart live tour` above the 6 stage jumpers), and align the Feature Showcase card link copy to `Start tour here →`.
 
@@ -14,7 +14,7 @@ The hands-free auto-advancing tour is being consolidated into a single ~3-minute
 
 ## Decisions
 
-1. **Approved Option B Welcome Tour Card ([1.html](mockups/welcome-live-tour/1.html)):**
+1. **Approved Option B Welcome Tour Card (approved `docs/plans/mockups/welcome-live-tour/1.html`, removed after merge):**
    - Render a dedicated frosted-glass `.studio-welcome-tour-card` inside `.welcome-copy` featuring the `Hands-free Tour` eyebrow (with glowing mint live dot), `Live in Studio · ~3m` pill badge, concise body copy (*"Drives a real game across all 6 stages inside Studio. Pause, step back, or take over anytime."*), desktop 6-stage trail (`Game › Targets › Optimize › Generate › Analyze › Export`, hidden at phone widths), and full-width mint sheen primary button with a virtual-cursor icon: **Start live tour →** (`data-tour="welcome-live-tour"`, launching `"quick"`).
    - Keep **Quick start** and conditional **Reopen draft** cleanly in `.studio-welcome-builder` underneath a hairline divider, keeping both **Start live tour** and **Quick start** 100% inside the `320×640` mobile viewport with zero horizontal overflow. (Dec 18, 2026)
 2. **Aligned secondary tour entry points:**
@@ -33,10 +33,10 @@ The hands-free auto-advancing tour is being consolidated into a single ~3-minute
 
 ### Slice 1: Option B Welcome Live Tour card, Showcase copy alignment, and consolidated Help popover
 
-- **Status:** in progress
+- **Status:** merged in #311
 - **Merge:** on green
 
-Approved mockup: [1.html](mockups/welcome-live-tour/1.html). Replace the dual Quick/Full tour buttons on Welcome (`host.tsx`, `shell.css`) and in `?` Help (`workflow-help.tsx`, `workflow-help.css`) with the approved Option B **Start live tour** (`Hands-free · ~3m`) experience, update Feature Showcase's stage link to `Start tour here →`, and update affected unit and Playwright tests.
+Replaced the dual Quick/Full tour buttons on Welcome (`apps/studio/src/studio-preview/host.tsx`, `shell.css`, `icons.tsx`) and in `?` Help (`workflow-help.tsx`, `workflow-help.css`) with the approved Option B `.studio-welcome-tour-card` (`Start live tour`, `data-tour="welcome-live-tour"`, reduced-motion-gated glow/sheen keyframes, zero horizontal overflow and full `320×640` fit for both `Start live tour` and `Quick start`) and consolidated `Live tour` Help popover (`Start live tour` / `Restart live tour`, subnote, and `Jump to a stage` above `tourCatalog`), updated Feature Showcase's Welcome CTA (`apps/studio/src/showcase/feature-showcase.tsx`) to `Start tour here →` while preserving `apps/studio/src/showcase/` bundle isolation, updated unit and Playwright suites (`workflow-help.test.tsx`, `feature-showcase.test.tsx`, `studio-welcome.spec.ts`, `studio-tour.spec.ts`, plus autoplay test alignment in #322), and removed the shipped mockup `docs/plans/mockups/welcome-live-tour/1.html`. Duration badges (`~3m` → `~2m`) and the desktop stage trail were subsequently evolved in [live-tour-resequence.md](live-tour-resequence.md) (#377).
 
 Rules:
 
