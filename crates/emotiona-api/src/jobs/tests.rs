@@ -5231,7 +5231,7 @@ async fn lines_optimizer_v2_runs_v8_composed_job_and_rejects_stale_v1_checkpoint
         stale["version"],
         json!(emotiona_contract::optimization::CHECKPOINT_VERSION)
     );
-    for legacy_version in [1u8, 2u8] {
+    for legacy_version in [1u8, 2u8, 3u8] {
         stale["version"] = json!(legacy_version);
         let stale_bytes = serde_json::to_vec(&stale).unwrap();
         let stale_digest = super::input::checkpoint_digest(&input_digest, cursor, &stale_bytes);
@@ -5641,4 +5641,185 @@ async fn lines_generation_serves_warm_progress_without_worker_slot_and_gates_col
         "re-warmed progress should be permit-free: {cached_again}"
     );
     assert_eq!(cached_again["pool"]["searched"], 5_000);
+}
+
+#[tokio::test]
+async fn lines_optimizer_v2_evolves_v8_buy_bonus_wager_cost_and_checkpoint_v4() {
+    let store = Store::new();
+    let auth = &store.auth;
+    let session = auth.sign_in("a", "test", "127.0.0.1").unwrap();
+    let cookie = format!("__Host-emotiona_session={}", session.token);
+
+    let checkpoints = std::sync::Arc::new(super::Checkpoints::default());
+    let router =
+        crate::app_with_checkpoints(crate::Config::new(auth.clone()), checkpoints.clone()).unwrap();
+
+    let buy_draft = json!({
+        "version": 1,
+        "evaluatorVersion": 8,
+        "streamVersion": 1,
+        "id": "api-v8-buy-bonus-wager-cost",
+        "modeId": "base",
+        "dimensions": { "reels": 5, "rows": 3 },
+        "wagerMode": {
+            "kind": "buy-bonus",
+            "id": "buy-free-spins",
+            "cost": "100000000",
+            "featureModeId": "free-spins"
+        },
+        "winRules": {
+            "between": "sum",
+            "stack": "highest",
+            "rules": [{
+                "id": "lines",
+                "kind": "line",
+                "direction": "left-to-right",
+                "minimum": 3,
+                "priority": 10,
+                "exclusive": false,
+                "overlap": true,
+                "within": "highest-per-path",
+                "symbols": [],
+                "awards": []
+            }],
+            "wilds": [],
+            "multipliers": []
+        },
+        "modes": [
+            {
+                "id": "base",
+                "symbols": ["A", "B", "S"],
+                "independentWeights": [["A", 4], ["B", 4], ["S", 2]],
+                "lines": [
+                    { "id": "top", "rows": [0, 0, 0, 0, 0] },
+                    { "id": "mid", "rows": [1, 1, 1, 1, 1] },
+                    { "id": "bot", "rows": [2, 2, 2, 2, 2] }
+                ],
+                "awards": [
+                    { "symbolId": "A", "count": 3, "amount": ["2"], "quantize": "exact" },
+                    { "symbolId": "B", "count": 3, "amount": ["1"], "quantize": "exact" }
+                ]
+            },
+            {
+                "id": "free-spins",
+                "parent": "base",
+                "independentWeights": [["A", 6], ["B", 3], ["S", 1]],
+                "awards": [
+                    { "symbolId": "A", "count": 3, "amount": ["8"], "quantize": "exact" },
+                    { "symbolId": "B", "count": 3, "amount": ["3"], "quantize": "exact" }
+                ]
+            }
+        ],
+        "features": [{
+            "modeId": "free-spins",
+            "priority": 10,
+            "trigger": {
+                "symbolId": "S",
+                "from": ["base"],
+                "entryThreshold": 3,
+                "timing": "initial"
+            },
+            "behavior": {
+                "kind": "additive",
+                "initialSpins": 6,
+                "retriggerThreshold": 3,
+                "retriggerSpins": 2,
+                "multiplier": {
+                    "initial": 1,
+                    "increment": 0,
+                    "stepOn": "spin",
+                    "resetPerSpin": false,
+                    "multiplyCoins": false
+                }
+            }
+        }]
+    });
+
+    let job_id = id(990);
+    let submission = json!({
+        "version": 1,
+        "id": job_id,
+        "owner": "a",
+        "ephemeral": true,
+        "driver": "lines-optimizer-v2",
+        "draft": buy_draft,
+        "settings": {
+            "config": {
+                "preset": "custom",
+                "generations": 2,
+                "populationSize": 6,
+                "trainingRounds": 32,
+                "holdoutRounds": 256,
+                "holdoutTopK": 3
+            },
+            "maxSeconds": 30,
+            "sampleSeed": vec![7u8; 32],
+            "cap": "500000000",
+            "targetRtp": "960000",
+            "priority": { "rtp": 100, "hit": 0, "edits": 0, "diversity": 0 },
+            "wagerCost": {
+                "min": "20000000",
+                "max": "200000000",
+                "increment": "5000000"
+            }
+        }
+    });
+
+    let (status, created) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        "/api/generation/jobs",
+        Some(submission),
+    )
+    .await;
+    assert_eq!(status, 202, "{created}");
+    assert_eq!(created["seedCount"], 4);
+
+    worker::tick_with_cache(auth, false, &checkpoints, || true).unwrap();
+    let (status, prog) = api_call(
+        &router,
+        &cookie,
+        "GET",
+        &format!("/api/generation/jobs/{job_id}/progress?since=0"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{prog}");
+    assert_eq!(prog["cursor"], 2);
+    assert_eq!(prog["baselineTrainingMetrics"]["wager"], json!("100000000"));
+
+    worker::tick_with_cache(auth, false, &checkpoints, || true).unwrap();
+    let (status, result) = api_call(
+        &router,
+        &cookie,
+        "GET",
+        &format!("/api/generation/jobs/{job_id}/result"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "{result}");
+    assert_eq!(result["holdoutVerified"], true);
+    assert_eq!(result["support"]["wagerCost"], true);
+    assert_eq!(result["support"]["awards"], false);
+    assert_eq!(result["support"]["baseWeights"], false);
+    let ranked = result["ranked"].as_array().unwrap();
+    assert!(!ranked.is_empty());
+    assert!(ranked.iter().any(|c| c["edits"].get("wagerCost").is_some()));
+    assert!(ranked[0]["holdoutMetrics"]["wager"].is_string());
+
+    // Confirm persisted checkpoint version is CHECKPOINT_VERSION (4).
+    let raw_checkpoint: Vec<u8> = auth
+        .db()
+        .query_row(
+            "SELECT retained FROM generation_jobs WHERE id = ?1",
+            [job_id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let cp: serde_json::Value = serde_json::from_slice(&raw_checkpoint).unwrap();
+    assert_eq!(
+        cp["version"],
+        json!(emotiona_contract::optimization::CHECKPOINT_VERSION)
+    );
 }

@@ -424,7 +424,8 @@ pub(super) fn measure(
         payouts.insert(payout);
     }
     Some((
-        Metrics::basic(seeds.len() as u32, hits, total_units, payouts.len()),
+        Metrics::basic(seeds.len() as u32, hits, total_units, payouts.len())
+            .with_wager(snapshot.wager()),
         payouts,
     ))
 }

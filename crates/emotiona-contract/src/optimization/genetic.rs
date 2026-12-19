@@ -11,7 +11,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::{
-    Amount, composed, free_spins, grid_effects, independent,
+    Amount,
+    composed::{self, BASE_WAGER, MAX_WAGER_COST},
+    free_spins, grid_effects, independent,
     lines::{self, CyclicLines, MatchDisposition, cyclic_window, trace_grid},
     maximum_return::{FastRoundOutcome, MaximumReturnPolicy, PolicyKind, RoundAward},
     resolution::{ResolvedSnapshot, valid_id},
@@ -24,7 +26,7 @@ use super::{
     AwardBounds, AwardKey, Constraints, CountBounds, CountLock, MAX_EXACT_STOPS, MAX_PATH_CHECKS,
     Method, Metrics, PPM, Rejection, StopLock, StopReason,
     genome::{
-        CompactGenome, FreeSpinsRuleBounds, GeneSpace, GeneSupport, GeneticEdits,
+        AmountBounds, CompactGenome, FreeSpinsRuleBounds, GeneSpace, GeneSupport, GeneticEdits,
         GridCollectWeightsSpec, MAX_V2_ARRANGEMENTS, MAX_V2_AWARD_ORDER, MAX_V2_AWARDS,
         MAX_V2_COLLECT_ACTIONS, MAX_V2_COUNTS, MAX_V2_RULE_AWARDS, MAX_V2_TIES, MAX_V2_WEIGHTS,
         ModeGeneSettings, ModeInheritanceFlags, RuleAwardBounds, RuleAwardKey,
@@ -33,7 +35,7 @@ use super::{
 };
 
 pub const DRIVER_V2: &str = "lines-optimizer-v2";
-pub const CHECKPOINT_VERSION: u8 = 3;
+pub const CHECKPOINT_VERSION: u8 = 4;
 pub const MAX_GENERATIONS: u32 = 64;
 pub const MAX_UNTIL_TARGET_GENERATIONS: u32 = 25_000;
 pub const DEFAULT_UNTIL_TARGET_GENERATIONS: u32 = 5_000;
@@ -288,10 +290,13 @@ impl ExactLoss {
     }
 
     /// Compute exact rational weighted loss matching `fit-ranking.ts`:
-    /// - `rtpLoss = |totalUnits / (rounds * 1e6) - targetRtp / 1e6| / (5 / 100)`
+    /// - `rtpLoss = |totalUnits / (rounds * wager) - targetRtp / 1e6| / (5 / 100)`
     /// - `hitLoss = |hits / rounds - targetHitPpm / 1e6| / (5 / 100)`
     /// - `editsLoss = edits / eligibleEdits`
     /// - `diversityLoss = max(0, 16 - distinctPayouts) / 16`
+    ///
+    /// Uses separate denominators for RTP (`ODDS_GAP_DENOM * rounds * wager`) and hit-rate
+    /// (`ODDS_GAP_DENOM * rounds`) so alternate wagers never dilute hit-rate loss.
     pub fn compute(
         metrics: &Metrics,
         edits: usize,
@@ -301,22 +306,28 @@ impl ExactLoss {
         weights: PriorityWeights,
     ) -> Self {
         let rounds = u128::from(metrics.scored_rounds().max(1));
+        let wager = u128::from(metrics.wager.0.max(1));
         let total_weight =
             u128::from(weights.active_total(target_rtp.is_some(), target_hit_ppm.is_some()));
         if total_weight == 0 {
             return Self::zero();
         }
-        let odds_den = BigUint::from(rounds * ODDS_GAP_DENOM);
+        let hit_den = BigUint::from(rounds) * BigUint::from(ODDS_GAP_DENOM);
+        let rtp_den = &hit_den * BigUint::from(wager);
         let mut acc = Ratio::new(BigUint::zero(), BigUint::from(1_u32));
 
         if let Some(target) = target_rtp
             && weights.rtp > 0
         {
-            let gap = metrics.total_units.abs_diff(u128::from(target.0) * rounds);
-            let term = Ratio::new(
-                BigUint::from(gap) * BigUint::from(weights.rtp),
-                odds_den.clone(),
-            );
+            let total_scaled = BigUint::from(metrics.total_units) * BigUint::from(PPM);
+            let target_scaled =
+                BigUint::from(target.0) * BigUint::from(rounds) * BigUint::from(wager);
+            let gap = if total_scaled >= target_scaled {
+                total_scaled - target_scaled
+            } else {
+                target_scaled - total_scaled
+            };
+            let term = Ratio::new(gap * BigUint::from(weights.rtp), rtp_den);
             acc += term;
         }
 
@@ -325,7 +336,7 @@ impl ExactLoss {
         {
             let gap = (u128::from(metrics.hits) * u128::from(PPM))
                 .abs_diff(u128::from(target_hit) * rounds);
-            let term = Ratio::new(BigUint::from(gap) * BigUint::from(weights.hit), odds_den);
+            let term = Ratio::new(BigUint::from(gap) * BigUint::from(weights.hit), hit_den);
             acc += term;
         }
 
@@ -626,6 +637,8 @@ pub struct GeneticSettings {
     pub inherited_from_base: BTreeMap<String, ModeInheritanceFlags>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub mode_genes: BTreeMap<String, ModeGeneSettings>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wager_cost: Option<AmountBounds>,
     #[serde(default)]
     pub constraints: Constraints,
 }
@@ -636,12 +649,30 @@ impl GeneticSettings {
     }
 
     pub fn valid_for_policy(&self, policy: Option<MaximumReturnPolicy>) -> bool {
+        self.valid_for_policy_and_wager(policy, BASE_WAGER)
+    }
+
+    pub fn valid_for_snapshot(&self, source: &ResolvedSnapshot) -> bool {
+        (self.wager_cost.is_none() || source.wager_mode().is_some())
+            && self.valid_for_policy_and_wager(source.maximum_return_policy(), source.wager())
+    }
+
+    pub fn valid_for_policy_and_wager(
+        &self,
+        policy: Option<MaximumReturnPolicy>,
+        wager: Amount,
+    ) -> bool {
         let c = &self.constraints;
-        let max_allowed = if policy.is_some_and(|p| p.kind == PolicyKind::NaturalLimit) {
+        let is_natural_limit = policy.is_some_and(|p| p.kind == PolicyKind::NaturalLimit);
+        let max_allowed = if is_natural_limit {
             Amount(u64::MAX)
         } else {
             self.cap
         };
+        let wager_u128 = u128::from(wager.0);
+        let cap_ppm_u128 = u128::from(self.cap.0) * u128::from(PPM);
+        let rtp_within_cap =
+            |rtp: Amount| is_natural_limit || u128::from(rtp.0) * wager_u128 <= cap_ppm_u128;
         let max_secs_limit = if self.config.target_stop.is_some() {
             MAX_UNTIL_TARGET_SECONDS
         } else {
@@ -653,6 +684,7 @@ impl GeneticSettings {
                 .max_seconds
                 .is_none_or(|seconds| (1..=max_secs_limit).contains(&seconds))
             && self.cap.0 > 0
+            && wager.0 > 0
             && (self.target_rtp.is_some() || self.target_hit_ppm.is_some())
             && self.target_hit_ppm.is_none_or(|hit| hit <= PPM)
             && self
@@ -672,6 +704,12 @@ impl GeneticSettings {
                 .mode_genes
                 .iter()
                 .all(|(k, v)| valid_id(k) && v.valid_limits())
+            && self.wager_cost.is_none_or(|b| {
+                b.min >= BASE_WAGER
+                    && b.max <= MAX_WAGER_COST
+                    && b.min <= b.max
+                    && b.increment.0 > 0
+            })
             && self
                 .base_weights
                 .as_ref()
@@ -694,8 +732,9 @@ impl GeneticSettings {
                 .grid_collect_weights
                 .iter()
                 .all(|c| c.bounds.len() <= 8 && c.baseline.len() <= 8)
-            && c.min_rtp.unwrap_or(Amount(0)) <= c.max_rtp.unwrap_or(max_allowed)
-            && c.max_rtp.is_none_or(|rtp| rtp <= max_allowed)
+            && c.min_rtp
+                .is_none_or(|min| c.max_rtp.is_none_or(|max| min <= max) && rtp_within_cap(min))
+            && c.max_rtp.is_none_or(rtp_within_cap)
             && c.min_hit_ppm.unwrap_or(0) <= c.max_hit_ppm.unwrap_or(PPM)
             && c.max_hit_ppm.is_none_or(|hit| hit <= PPM)
             && c.required_payouts.len() <= 32
@@ -1004,9 +1043,7 @@ pub fn derive_seeds(domain: &[u8], sample_seed: Seed, count: u32) -> Vec<Seed> {
 
 impl<'a> GeneticSearch<'a> {
     pub fn new(source: &'a ResolvedSnapshot, settings: &'a GeneticSettings) -> Option<Self> {
-        if source.wager_mode().is_some()
-            || !settings.valid_for_policy(source.maximum_return_policy())
-        {
+        if !settings.valid_for_snapshot(source) {
             return None;
         }
         let space = GeneSpace::new(source, settings)?;
@@ -1435,7 +1472,7 @@ impl<'a> GeneticSearch<'a> {
                             && self
                                 .source
                                 .composed()
-                                .is_some_and(|c| !c.features.is_empty()) =>
+                                .is_some_and(|c| !c.features.is_empty() && !c.is_buy_bonus()) =>
                     {
                         if let Some((metrics, payouts)) =
                             measure_composed_training_cv(self.source, seeds, self.settings.cap)
@@ -1880,13 +1917,21 @@ impl<'a> GeneticSearch<'a> {
 
     fn within_band(&self, metrics: &Metrics, rtp_tol: Option<u32>, hit_tol: Option<u32>) -> bool {
         let scored = metrics.scored_rounds();
-        if scored == 0 {
+        let wager = u128::from(metrics.wager.0);
+        if scored == 0 || wager == 0 {
             return false;
         }
         let rounds = u128::from(scored);
         if let (Some(tol), Some(target)) = (rtp_tol, self.settings.target_rtp) {
-            let gap = metrics.total_units.abs_diff(u128::from(target.0) * rounds);
-            if gap > u128::from(tol) * rounds {
+            let total_scaled = BigUint::from(metrics.total_units) * BigUint::from(PPM);
+            let rw = BigUint::from(rounds) * BigUint::from(wager);
+            let target_scaled = BigUint::from(target.0) * &rw;
+            let gap = if total_scaled >= target_scaled {
+                total_scaled - target_scaled
+            } else {
+                target_scaled - total_scaled
+            };
+            if gap > BigUint::from(tol) * rw {
                 return false;
             }
         }
@@ -2027,7 +2072,7 @@ impl<'a> GeneticSearch<'a> {
         screen_domain.extend_from_slice(&check_index.to_be_bytes());
         let screen_seeds = derive_seeds(&screen_domain, self.settings.sample_seed, screen_rounds);
 
-        let mut acc = SeedAccumulator::new();
+        let mut acc = SeedAccumulator::new(snapshot.wager());
         if !acc.ingest(&snapshot, &screen_seeds, self.settings.cap) {
             return;
         }
@@ -2395,10 +2440,16 @@ impl<'a> GeneticSearch<'a> {
         if !self.exact && any_bound {
             return Some(Rejection::IncompleteNaturalEvidence);
         }
+        let wager = u128::from(metrics.wager.0);
+        if wager == 0 {
+            return Some(Rejection::IncompleteNaturalEvidence);
+        }
+        let total_scaled = BigUint::from(metrics.total_units) * BigUint::from(PPM);
+        let rw = BigUint::from(rounds) * BigUint::from(wager);
         if c.min_rtp
-            .is_some_and(|min| metrics.total_units < u128::from(min.0) * rounds)
+            .is_some_and(|min| total_scaled < BigUint::from(min.0) * &rw)
             || c.max_rtp
-                .is_some_and(|max| metrics.total_units > u128::from(max.0) * rounds)
+                .is_some_and(|max| total_scaled > BigUint::from(max.0) * &rw)
         {
             return Some(Rejection::RtpBounds);
         }
@@ -2443,11 +2494,23 @@ fn tournament_select<'a>(
 
 pub fn metrics_rtp_ppm(metrics: &Metrics) -> u64 {
     let scored = metrics.scored_rounds();
-    if scored == 0 {
+    let wager = u128::from(metrics.wager.0);
+    if scored == 0 || wager == 0 {
         return 0;
     }
     let rounds = u128::from(scored);
-    ((metrics.total_units * 2 + rounds) / (2 * rounds)).min(u128::from(u64::MAX)) as u64
+    if let Some(num) = metrics.total_units.checked_mul(u128::from(PPM))
+        && let Some(den) = rounds.checked_mul(wager)
+        && let Some(two_num) = num.checked_mul(2)
+        && let Some(numer) = two_num.checked_add(den)
+        && let Some(two_den) = den.checked_mul(2)
+    {
+        return (numer / two_den).min(u128::from(u64::MAX)) as u64;
+    }
+    let num_big = BigUint::from(metrics.total_units) * BigUint::from(PPM);
+    let den_big = BigUint::from(rounds) * BigUint::from(wager);
+    let rounded = (&num_big * 2_u32 + &den_big) / (&den_big * 2_u32);
+    rounded.to_u64().unwrap_or(u64::MAX)
 }
 
 pub fn metrics_hit_ppm(metrics: &Metrics) -> u32 {
@@ -2495,12 +2558,14 @@ fn measure_classic_stops(
         payouts.insert(outcome.credited_award);
     }
     let rounds = stops.len() as u32;
+    let wager = snapshot.wager();
     let metrics = if policy.is_some() {
         Metrics {
             rounds,
             hits,
             total_units,
             distinct_payouts: payouts.len(),
+            wager,
             eligible_rounds: Some(eligible_rounds),
             clipped,
             over_limit,
@@ -2509,7 +2574,7 @@ fn measure_classic_stops(
             max_payout,
         }
     } else {
-        Metrics::basic(rounds, hits, total_units, payouts.len())
+        Metrics::basic(rounds, hits, total_units, payouts.len()).with_wager(wager)
     };
     Some((metrics, payouts))
 }
@@ -2682,6 +2747,7 @@ fn compact_checkpoint(state: &mut GeneticCheckpoint) {
 }
 
 struct SeedAccumulator {
+    wager: Amount,
     payouts: BTreeSet<RoundAward>,
     total_units: u128,
     hits: u32,
@@ -2698,8 +2764,9 @@ struct SeedAccumulator {
 }
 
 impl SeedAccumulator {
-    fn new() -> Self {
+    fn new(wager: Amount) -> Self {
         Self {
+            wager,
             payouts: BTreeSet::new(),
             total_units: 0,
             hits: 0,
@@ -2717,8 +2784,10 @@ impl SeedAccumulator {
     }
 
     fn ingest(&mut self, snapshot: &ResolvedSnapshot, seeds: &[Seed], cap: Amount) -> bool {
+        debug_assert_eq!(self.wager, snapshot.wager());
         let policy = snapshot.maximum_return_policy();
         let cap_u128 = u128::from(cap.0);
+        let wager_f64 = self.wager.0 as f64;
         let classic_eval = (snapshot.snapshot().evaluator_version
             == lines::LINES_EVALUATOR_VERSION)
             .then(|| CyclicLines::new(&snapshot.snapshot().definition));
@@ -2777,7 +2846,7 @@ impl SeedAccumulator {
             self.payouts.insert(outcome.credited_award);
 
             self.count += 1;
-            let x = (outcome.credited_award.0 as f64) / (PPM as f64);
+            let x = (outcome.credited_award.0 as f64) / wager_f64;
             let delta = x - self.mean;
             self.mean += delta / (self.count as f64);
             let delta2 = x - self.mean;
@@ -2797,6 +2866,7 @@ impl SeedAccumulator {
             hits: self.hits,
             total_units: self.total_units,
             distinct_payouts: self.payouts.len(),
+            wager: self.wager,
             eligible_rounds: include_policy_fields.then_some(self.eligible_rounds),
             clipped: self.clipped,
             over_limit: self.over_limit,
@@ -2851,7 +2921,7 @@ fn measure_composed_training_cv_inner(
     reject_cap_or_common: bool,
 ) -> Option<(Metrics, BTreeSet<RoundAward>)> {
     let comp = snapshot.composed()?;
-    if comp.features.is_empty() || seeds.is_empty() || cap.0 == 0 {
+    if comp.features.is_empty() || comp.is_buy_bonus() || seeds.is_empty() || cap.0 == 0 {
         return None;
     }
     let policy = snapshot.maximum_return_policy();
@@ -3088,6 +3158,7 @@ fn measure_composed_training_cv_inner(
         hits,
         total_units,
         distinct_payouts,
+        wager: snapshot.wager(),
         eligible_rounds: policy.is_some().then_some(scored_rounds),
         clipped,
         over_limit,
@@ -3105,7 +3176,7 @@ pub fn measure_seeds_fast(
     seeds: &[Seed],
     cap: Amount,
 ) -> Option<(Metrics, Option<HoldoutConfidence>, BTreeSet<RoundAward>)> {
-    let mut acc = SeedAccumulator::new();
+    let mut acc = SeedAccumulator::new(snapshot.wager());
     if !acc.ingest(snapshot, seeds, cap) {
         return None;
     }
@@ -3114,11 +3185,11 @@ pub fn measure_seeds_fast(
 
 fn compute_holdout_confidence(metrics: &Metrics, m2: f64) -> Option<HoldoutConfidence> {
     let scored = metrics.scored_rounds();
-    if scored < 2 {
+    if scored < 2 || metrics.wager.0 == 0 {
         return None;
     }
     let n = f64::from(scored);
-    let rtp_mean = (metrics.total_units as f64) / (n * f64::from(PPM));
+    let rtp_mean = (metrics.total_units as f64) / (n * (metrics.wager.0 as f64));
     let variance = (m2 / (n - 1.0)).max(0.0);
     let rtp_se = (variance / n).sqrt();
     let rtp_half = Z_95 * rtp_se;

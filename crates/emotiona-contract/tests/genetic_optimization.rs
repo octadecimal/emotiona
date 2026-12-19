@@ -140,6 +140,7 @@ fn orchard_settings(seed_byte: u8, config: GeneticConfig) -> GeneticSettings {
         mirror_feature_source: None,
         inherited_from_base: BTreeMap::new(),
         mode_genes: BTreeMap::new(),
+        wager_cost: None,
         constraints: Default::default(),
     }
 }
@@ -201,6 +202,7 @@ fn gene_support_matrix_enforced_across_all_evaluators() {
             grid_refill_weights: false,
             grid_collect_weights: false,
             free_spins_rules: false,
+            wager_cost: false,
             modes: BTreeMap::new(),
             blocked_reason: None,
         }
@@ -239,6 +241,7 @@ fn gene_support_matrix_enforced_across_all_evaluators() {
         mirror_feature_source: None,
         inherited_from_base: BTreeMap::new(),
         mode_genes: BTreeMap::new(),
+        wager_cost: None,
         constraints: Default::default(),
     };
     assert!(GeneSpace::new(&cyclic, &bad_settings).is_none());
@@ -285,6 +288,7 @@ fn gene_support_matrix_enforced_across_all_evaluators() {
             grid_refill_weights: false,
             grid_collect_weights: false,
             free_spins_rules: false,
+            wager_cost: false,
             modes: BTreeMap::new(),
             blocked_reason: None,
         }
@@ -305,6 +309,7 @@ fn gene_support_matrix_enforced_across_all_evaluators() {
             grid_refill_weights: false,
             grid_collect_weights: false,
             free_spins_rules: true,
+            wager_cost: false,
             modes: BTreeMap::from([(
                 "free-spins".into(),
                 ModeGeneSupport {
@@ -341,6 +346,7 @@ fn gene_support_matrix_enforced_across_all_evaluators() {
             grid_refill_weights: false,
             grid_collect_weights: false,
             free_spins_rules: true,
+            wager_cost: false,
             modes: BTreeMap::from([(
                 "free-spins".into(),
                 ModeGeneSupport {
@@ -393,6 +399,7 @@ fn gene_support_matrix_enforced_across_all_evaluators() {
             grid_refill_weights: false,
             grid_collect_weights: false,
             free_spins_rules: false,
+            wager_cost: false,
             modes: BTreeMap::new(),
             blocked_reason: None,
         }
@@ -438,6 +445,7 @@ fn gene_support_matrix_enforced_across_all_evaluators() {
             grid_refill_weights: true,
             grid_collect_weights: false,
             free_spins_rules: false,
+            wager_cost: false,
             modes: BTreeMap::new(),
             blocked_reason: None,
         }
@@ -466,6 +474,7 @@ fn gene_support_matrix_enforced_across_all_evaluators() {
                 grid_refill_weights: false,
                 grid_collect_weights: false,
                 free_spins_rules: true,
+                wager_cost: false,
                 modes: BTreeMap::from([(
                     "free-spins".into(),
                     ModeGeneSupport {
@@ -732,6 +741,7 @@ fn snapshot_hash_deduplication_keeps_fewest_edits_for_gcd_equivalent_weights() {
         mirror_feature_source: None,
         inherited_from_base: BTreeMap::new(),
         mode_genes: BTreeMap::new(),
+        wager_cost: None,
         constraints: Default::default(),
     };
     let search = GeneticSearch::new(&source, &settings).unwrap();
@@ -915,6 +925,7 @@ fn exact_enumeration_and_strip_arrangement_work_cleanly() {
         mirror_feature_source: None,
         inherited_from_base: BTreeMap::new(),
         mode_genes: BTreeMap::new(),
+        wager_cost: None,
         constraints: Default::default(),
     };
     let search = GeneticSearch::new(&source, &settings).unwrap();
@@ -1152,6 +1163,7 @@ fn maximum_return_policy_canonical_patching_matches_studio_math_hash() {
             mirror_feature_source: None,
             inherited_from_base: BTreeMap::new(),
             mode_genes: BTreeMap::new(),
+            wager_cost: None,
             constraints: Default::default(),
         };
         let classic_space = GeneSpace::new(&classic_source, &classic_settings).unwrap();
@@ -1212,6 +1224,7 @@ fn maximum_return_policy_canonical_patching_matches_studio_math_hash() {
             mirror_feature_source: None,
             inherited_from_base: BTreeMap::new(),
             mode_genes: BTreeMap::new(),
+            wager_cost: None,
             constraints: Default::default(),
         };
         let grid_space = GeneSpace::new(&grid_source, &grid_settings).unwrap();
@@ -1442,6 +1455,7 @@ fn maximum_return_policy_training_holdout_and_all_excluded_rejection() {
         mirror_feature_source: None,
         inherited_from_base: BTreeMap::new(),
         mode_genes: BTreeMap::new(),
+        wager_cost: None,
         constraints: Default::default(),
     };
 
@@ -1612,6 +1626,7 @@ fn unclassified_step_limit_and_grid_repeat_limit_rejected_as_incomplete_natural_
         mirror_feature_source: None,
         inherited_from_base: BTreeMap::new(),
         mode_genes: BTreeMap::new(),
+        wager_cost: None,
         constraints: Default::default(),
     };
     assert_eq!(
@@ -1842,6 +1857,7 @@ fn holdout_rejections_preserve_report_invariants_and_never_promote_unverified_ca
         mirror_feature_source: None,
         inherited_from_base: BTreeMap::new(),
         mode_genes: BTreeMap::new(),
+        wager_cost: None,
         constraints: Default::default(),
     };
     let rare_search = GeneticSearch::new(&rare_snapshot, &rare_settings).unwrap();
@@ -1933,6 +1949,7 @@ fn holdout_rejections_preserve_report_invariants_and_never_promote_unverified_ca
         mirror_feature_source: None,
         inherited_from_base: BTreeMap::new(),
         mode_genes: BTreeMap::new(),
+        wager_cost: None,
         constraints: Default::default(),
     };
     let fs_bad_search = GeneticSearch::new(&fs_bad_snapshot, &fs_bad_settings).unwrap();
@@ -2041,6 +2058,7 @@ fn holdout_rejections_preserve_report_invariants_and_never_promote_unverified_ca
         mirror_feature_source: None,
         inherited_from_base: BTreeMap::new(),
         mode_genes: BTreeMap::new(),
+        wager_cost: None,
         constraints: Default::default(),
     };
     let mut saw_unpoisoned_breakthrough = false;
@@ -2117,6 +2135,7 @@ fn natural_limit_allows_constraints_above_cap_and_single_eligible_round_omits_co
         mirror_feature_source: None,
         inherited_from_base: BTreeMap::new(),
         mode_genes: BTreeMap::new(),
+        wager_cost: None,
         constraints: Constraints {
             min_rtp: Some(Amount(2_100_000)),
             max_rtp: Some(Amount(2_600_000)),
@@ -2346,6 +2365,7 @@ fn non_line_win_rules_ways_and_clusters_evolve_with_exact_math_hash_parity() {
             mirror_feature_source: None,
             inherited_from_base: BTreeMap::new(),
             mode_genes: BTreeMap::new(),
+            wager_cost: None,
             constraints: Default::default(),
         };
 
@@ -2472,6 +2492,7 @@ fn non_line_win_rules_ways_and_clusters_evolve_with_exact_math_hash_parity() {
         mirror_feature_source: None,
         inherited_from_base: BTreeMap::new(),
         mode_genes: BTreeMap::new(),
+        wager_cost: None,
         constraints: Default::default(),
     };
     let cluster_space = GeneSpace::new(&cluster_source, &cluster_settings).unwrap();
@@ -2585,6 +2606,7 @@ fn grid_effects_refill_and_collect_weights_evolve_with_gcd_parity_across_policie
             mirror_feature_source: None,
             inherited_from_base: BTreeMap::new(),
             mode_genes: BTreeMap::new(),
+            wager_cost: None,
             constraints: Default::default(),
         };
 
@@ -2760,6 +2782,7 @@ fn free_spins_rule_genes_evolve_with_math_hash_parity_and_overflow_rejection() {
         mirror_feature_source: None,
         inherited_from_base: BTreeMap::new(),
         mode_genes: BTreeMap::new(),
+        wager_cost: None,
         constraints: Default::default(),
     };
     let big_space = GeneSpace::new(&big_source, &big_settings).unwrap();
@@ -2884,6 +2907,7 @@ fn locked_top_award_repair_non_ascending_line_baseline_and_malformed_counts_safe
         mirror_feature_source: None,
         inherited_from_base: BTreeMap::new(),
         mode_genes: BTreeMap::new(),
+        wager_cost: None,
         constraints: Default::default(),
     };
 
@@ -3024,6 +3048,7 @@ fn until_target_exact_reaches_target_and_validates_config() {
         mirror_feature_source: None,
         inherited_from_base: BTreeMap::new(),
         mode_genes: BTreeMap::new(),
+        wager_cost: None,
         constraints: Constraints::default(),
     };
 
