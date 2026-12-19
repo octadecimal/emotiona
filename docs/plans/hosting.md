@@ -305,43 +305,18 @@ Rules:
 
 ### Slice 13: Run a dev instance on the server
 
-- **Status:** in progress
+- **Status:** merged in #477
 - **Merge:** after testing
 - **Depends on:** Slice 12
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/466 (d62af6b625a4f1fcc9212916e089c0a5871cd982) on 2026-12-19.
-
-**Outcome** A second, isolated Emotiona instance can be activated on the server through its own forced command, while production's paths, users and forced-command protocol stay exactly as they are.
-
-The proposal is to parameterize the scripts by instance rather than copy them. `install.sh --instance dev` installs the dev setup, and `install.sh` with no option keeps installing production as today.
-
-How an installed helper knows its instance:
-
-- `activate-release`, `deploy-command` and the restore helper resolve their own path with `readlink -f` and take the instance from its directory. `/usr/local/lib/emotiona` means production and `/usr/local/lib/emotiona-dev` means dev. Any other directory is refused with exit 64 before the lock or stdin.
-- Each instance maps to a fixed table of paths compiled into the script. No path or instance comes from the environment, because sudo resets it, and the test overrides that exist today only work outside sudo.
-- No instance file is used, so a missing file can never fall back to production.
-
-The dev instance uses:
-
-- users `emotiona-dev` and `emotiona-dev-deploy`, with the deploy user's own key, sshd `Match` block (`/etc/ssh/sshd_config.d/20-emotiona-dev-deploy.conf`) and sudo rule (`/etc/sudoers.d/emotiona-dev-deploy`);
-- `/var/lib/emotiona-dev/data`, `/opt/emotiona-dev` with its own `releases`, `current`, `ready-release` and `active-order`, and `/etc/emotiona-dev/env` with `EMOTIONA_ADDR=127.0.0.1:8090`;
-- `/usr/local/lib/emotiona-dev/` for its helpers and its own `installed.sha256`;
-- the lock `/run/lock/emotiona-dev-activate.lock`;
-- `emotiona-dev.service`, with the same sandboxing as `emotiona.service` plus `CPUWeight=20`, `CPUQuota=100%`, `MemoryMax=768M` and `MemorySwapMax=128M`. The swap limit is a proposal: without it dev could fill the shared swap file;
-- the pre-flight unit `emotiona-dev-preflight.service` on `127.0.0.1:8091`, mirroring the dev unit's sandboxing and caps line for line.
-
-Dev's manifest lists `activate-release.sh`, `deploy-command.sh`, `emotiona-dev.service` and `install.sh`, in that order. Production's manifest is unchanged. Proposed amendment to decision 10: before merging a pull request that changes any file in dev's manifest, also re-run `install.sh --instance dev` from the pull request head.
+`install.sh --instance dev` installs an isolated dev service and deploy account on the shared VPS. Dev uses the same forced-command protocol and activation checks as production. The [VPS runbook](../../deploy/vps/README.md#dev-instance) covers installation and the owner rehearsal.
 
 Rules:
 
-- The dev forced command accepts exactly the production syntax, `activate <sha>-<artifact id>` with `order=<n>`, `force` or both, and runs only the dev helper.
-- A dev helper never reads or writes a production path, and a production helper never reads or writes a dev path. Tests cover both, and a helper copied to any other directory refuses to run.
-- `emotiona-dev.service` is a file in `deploy/vps/`. A test checks that it differs from `emotiona.service` only in its user, group, paths and caps.
-- Dev data is test data only. It is never a copy of production's accounts or games. Other dev accounts use the password `test`.
-- Production's manifest, exit codes and result line are unchanged.
-- New test scripts run in the `deploy_checks` job of `.github/workflows/ci.yml`.
-
-**Verify** `bash deploy/vps/test-activate-release.sh` for both instances and ShellCheck. On the server, the owner installs production from the pull request head (decision 10), then runs `install.sh --instance dev` with the dev public key. If sshd uses `AllowUsers` or `AllowGroups`, the owner adds `emotiona-dev-deploy`. Activate a `main` release on dev by hand through `emotiona-dev-deploy`, then the owner creates dev's root account with `create-root` as `emotiona-dev`. `curl http://127.0.0.1:8090/api/health` reports that release, production's `/api/health` and `active-order` are unchanged, and `systemctl show emotiona-dev` reports the dev caps.
+- Installed helpers resolve their own location with `readlink -f`. Use `/usr/local/lib/emotiona` for production and `/usr/local/lib/emotiona-dev` for dev. Any other directory exits 64 before the lock or stdin. Each instance has its own deploy user and fixed paths for its environment, data, release tree, ordering floor and lock.
+- The dev service and its transient pre-flight listen on IPv4 loopback ports 8090 and 8091. Both use the same sandboxing and caps in the same order, including `CPUWeight=20`, `CPUQuota=100%`, `MemoryMax=768M` and `MemorySwapMax=128M`.
+- Dev's manifest lists `activate-release.sh`, `deploy-command.sh`, `emotiona-dev.service` and `install.sh` in that order. Extend decision 10 by running `install.sh --instance dev` from the PR head before merging changes to any of these files, alongside the production installer run.
+- Use test data and the password `test` for dev accounts. Create the dev root as `emotiona-dev` using its own data directory.
 
 ### Slice 14: Back up dev to its own bucket
 
