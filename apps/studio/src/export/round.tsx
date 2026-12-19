@@ -6,8 +6,8 @@ import { useStudioValue } from "../studio-preview/draft";
 import type { LinesDraft, LinesSymbol } from "../studio-preview/lines-draft";
 import type { EditorProps } from "../studio-preview/registry";
 import { SymbolGlyph } from "../studio-preview/symbol-glyph";
-import { formatWagerModeTitle } from "../studio-preview/wager-modes";
-import { multiplier } from "../targets/live-mix-display";
+import { useDisplayFormatters } from "../preferences/format";
+import { formatWagerModeName } from "../studio-preview/wager-modes";
 import { emitTourEvent } from "../tour-v1/signals";
 import { readReplay } from "./client";
 import type { Readiness, Replay } from "./client";
@@ -45,7 +45,10 @@ export function eventName({ payload }: Event) {
   }
 }
 
-function eventDeltaLabel(event: Event): string | null {
+function eventDeltaLabel(
+  event: Event,
+  multiplier: (micros: bigint) => string,
+): string | null {
   if (event.payload.kind === "award-applied" || event.delta > 0n) {
     return `+${multiplier(event.delta)}`;
   }
@@ -269,6 +272,7 @@ function ReplayGrid({
   positions: ReadonlySet<string>;
   lockedValues: ReadonlyMap<string, bigint>;
 }) {
+  const { formatPayout: multiplier } = useDisplayFormatters();
   const { value } = useStudioValue(draft.revision);
   if (!grid) {
     return (
@@ -373,6 +377,7 @@ export function RoundReplay({
   onInspectEvent: (index: number) => void;
   replayState: ExportRoundState;
 }) {
+  const { formatPayout: multiplier } = useDisplayFormatters();
   const round = review.rounds.find((item) => item.ordinal === ordinal);
   if (!round) {
     return (
@@ -515,7 +520,7 @@ export function RoundReplay({
           >
             {events.map((item, position) => {
               const active = position === safeIndex;
-              const delta = eventDeltaLabel(item);
+              const delta = eventDeltaLabel(item, multiplier);
               return (
                 <button
                   key={item.sequence}
@@ -555,6 +560,7 @@ export function EventInspector({
   index: number;
   onViewPackage: () => void;
 }) {
+  const { formatPayout } = useDisplayFormatters();
   if (!replayState) {
     return (
       <div className="studio-export-inspector">
@@ -593,7 +599,10 @@ export function EventInspector({
     <div className="studio-export-inspector">
       {wagerMode && (
         <p className="studio-export-hint">
-          <strong>{formatWagerModeTitle(wagerMode)}</strong>
+          <strong>
+            {formatWagerModeName(wagerMode)} ·{" "}
+            {formatPayout(BigInt(wagerMode.cost))}
+          </strong>
           {returnOnCost ? ` · Running ${returnOnCost}` : ""}
         </p>
       )}

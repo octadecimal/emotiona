@@ -1,14 +1,15 @@
 import { memo, useMemo } from "react";
+import { useDisplayFormatters } from "../preferences/format";
 import { formatReturnOnCost } from "../round-player/frame";
-import { formatWagerModeTitle } from "../studio-preview/wager-modes";
-import { formatMicrosX, wagerMicros } from "./choreography";
+import { formatWagerModeTitleWith, wagerMicros } from "./choreography";
 import { roundWagerMicros, roundWagerMode, type PlaytestRound } from "./client";
 import { SpinInspector } from "./inspector";
 import type { PlaytestSessionSnapshot } from "./playtest-view";
 import {
   bankrollChoices,
   computePlaytestSessionMetrics,
-  formatPercent,
+  formatBandLabel,
+  formatSessionPercent,
   type NaturalPlaytestReference,
   type PlaytestConvergenceBand,
 } from "./session";
@@ -39,6 +40,7 @@ const CumulativeNetChart = memo(function CumulativeNetChart({
   readonly history: readonly PlaytestRound[];
   readonly onInspectSpin: (index: number) => void;
 }) {
+  const { display, formatPayout } = useDisplayFormatters();
   const geometry = useMemo(() => {
     const pts = curvePoints.map(microsToUnits);
     const minVal = Math.min(-4, ...pts);
@@ -81,7 +83,7 @@ const CumulativeNetChart = memo(function CumulativeNetChart({
         cx: xOf(idx + 1).toFixed(1),
         cy: yOf(point).toFixed(1),
         isFeature,
-        payoutText: formatMicrosX(round.payout),
+        payoutText: formatPayout(round.payout),
       });
     }
 
@@ -100,12 +102,16 @@ const CumulativeNetChart = memo(function CumulativeNetChart({
           : "rgba(243, 118, 138, 0.14)",
       markers,
     };
-  }, [curvePoints, history]);
+  }, [curvePoints, formatPayout, history]);
 
   return (
     <div className="pt-chart-box">
       <div className="pt-chart-title">
-        <b>Cumulative net (wager units)</b>
+        <b>
+          {display.unitMode === "currency"
+            ? `Cumulative net (${display.currency})`
+            : "Cumulative net (wager units)"}
+        </b>
         <span>Click any gold/purple dot to inspect</span>
       </div>
       <svg
@@ -130,7 +136,7 @@ const CumulativeNetChart = memo(function CumulativeNetChart({
           fill="#687b93"
           textAnchor="end"
         >
-          0×
+          {formatPayout(0n)}
         </text>
         {geometry.hasPoints ? (
           <>
@@ -198,6 +204,8 @@ const ConvergenceBars = memo(function ConvergenceBars({
   readonly paidSpins: number;
   readonly expectedAvailable: boolean;
 }) {
+  const { display, formatPayout } = useDisplayFormatters();
+  const formatPercent = (ratio: number) => formatSessionPercent(ratio, display);
   const maxScale = useMemo(() => {
     let peak = 0.8;
     for (const band of bands) {
@@ -246,10 +254,15 @@ const ConvergenceBars = memo(function ConvergenceBars({
             band.expectedProbability !== null
               ? Math.min(96, (band.expectedProbability / maxScale) * 100)
               : null;
+          const label = formatBandLabel(
+            band.lowerMicros,
+            band.upperMicros,
+            formatPayout,
+          );
           const title =
             band.expectedProbability !== null
-              ? `${band.label}: Observed ${formatPercent(band.observedProbability)} (${band.observedCount}/${paidSpins}) vs Expected ${formatPercent(band.expectedProbability)}`
-              : `${band.label}: Observed ${formatPercent(band.observedProbability)} (${band.observedCount}/${paidSpins}) · Natural expected unavailable`;
+              ? `${label}: Observed ${formatPercent(band.observedProbability)} (${band.observedCount}/${paidSpins}) vs Expected ${formatPercent(band.expectedProbability)}`
+              : `${label}: Observed ${formatPercent(band.observedProbability)} (${band.observedCount}/${paidSpins}) · Natural expected unavailable`;
 
           return (
             <div key={band.id} className="pt-conv-col" data-band={band.label}>
@@ -268,7 +281,7 @@ const ConvergenceBars = memo(function ConvergenceBars({
                   />
                 )}
               </div>
-              <span>{band.label}</span>
+              <span>{label}</span>
             </div>
           );
         })}
@@ -286,6 +299,7 @@ const RecentSpinsRibbon = memo(function RecentSpinsRibbon({
   readonly inspectedIndex: number | null;
   readonly onInspectSpin: (index: number) => void;
 }) {
+  const { formatPayout } = useDisplayFormatters();
   const recent = history.slice(-maxRibbonSpins);
   const offset = history.length - recent.length;
 
@@ -313,7 +327,7 @@ const RecentSpinsRibbon = memo(function RecentSpinsRibbon({
                 : isHit
                   ? " hit"
                   : "";
-            const payoutText = formatMicrosX(round.payout);
+            const payoutText = formatPayout(round.payout);
             const prefix =
               wagerMode?.kind === "buy-bonus"
                 ? "B·"
@@ -324,7 +338,7 @@ const RecentSpinsRibbon = memo(function RecentSpinsRibbon({
                     : "";
             const pillLabel = prefix || isHit ? `${prefix}${payoutText}` : "0";
             const modeDetails = wagerMode
-              ? ` · ${formatWagerModeTitle(wagerMode)} (${formatReturnOnCost(round.payout, roundCost)})`
+              ? ` · ${formatWagerModeTitleWith(wagerMode, formatPayout)} (${formatReturnOnCost(round.payout, roundCost)})`
               : "";
             return (
               <button
@@ -354,6 +368,8 @@ export const PlaytestTelemetryRail = memo(function PlaytestTelemetryRail({
   onSelectTab,
   onInspectSpin,
 }: PlaytestTelemetryRailProps) {
+  const { display, formatPayout } = useDisplayFormatters();
+  const formatPercent = (ratio: number) => formatSessionPercent(ratio, display);
   const metrics = useMemo(
     () =>
       computePlaytestSessionMetrics({
@@ -393,7 +409,7 @@ export const PlaytestTelemetryRail = memo(function PlaytestTelemetryRail({
       roundWagerMicros(round) !== wagerMicros,
   );
   const expectedRtpSub = hasAlternateWager
-    ? `Staked ${formatMicrosX(metrics.totalWageredMicros)}`
+    ? `Staked ${formatPayout(metrics.totalWageredMicros)}`
     : metrics.expected.available && metrics.expected.rtp !== null
       ? `Expected ${formatPercent(metrics.expected.rtp)}`
       : "Natural expected unavailable";
@@ -460,7 +476,7 @@ export const PlaytestTelemetryRail = memo(function PlaytestTelemetryRail({
               <strong
                 className={metrics.balanceMicros < 0n ? "neg" : undefined}
               >
-                {formatMicrosX(metrics.balanceMicros)}
+                {formatPayout(metrics.balanceMicros)}
               </strong>
             </div>
             <div className="pt-bk-stat">
@@ -474,7 +490,7 @@ export const PlaytestTelemetryRail = memo(function PlaytestTelemetryRail({
                       : undefined
                 }
               >
-                {formatMicrosX(metrics.netMicros, { signed: true })}
+                {formatPayout(metrics.netMicros, { signed: true })}
               </strong>
             </div>
             <div className="pt-bk-stat">
@@ -498,13 +514,13 @@ export const PlaytestTelemetryRail = memo(function PlaytestTelemetryRail({
               >
                 {bankrollChoices.map((choice) => (
                   <option key={choice} value={choice}>
-                    {choice}×
+                    {formatPayout(BigInt(choice) * wagerMicros)}
                   </option>
                 ))}
               </select>{" "}
               · Max DD{" "}
               <strong data-testid="pt-max-drawdown">
-                {formatMicrosX(metrics.maxDrawdownMicros)}
+                {formatPayout(metrics.maxDrawdownMicros)}
               </strong>
             </span>
             <button
@@ -560,7 +576,7 @@ export const PlaytestTelemetryRail = memo(function PlaytestTelemetryRail({
               <small>Bonus cadence</small>
               <strong>{bonusValue}</strong>
               <span className="pt-kpi-sub">
-                Best round: {formatMicrosX(metrics.bestRoundMicros)}
+                Best round: {formatPayout(metrics.bestRoundMicros)}
               </span>
             </div>
           </div>

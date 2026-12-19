@@ -1,7 +1,14 @@
 import type { GenerationReport } from "../generation/report";
 import type { LinesDraft } from "../studio-preview/lines-draft";
 import type { AllocationFraction } from "../targets/allocation-fraction";
-import { bigWinMicros, formatMicrosX, wagerMicros } from "./choreography";
+import type { DisplayPreferences } from "../preferences/types";
+import { formatRatioPercent } from "../preferences/format";
+import {
+  bigWinMicros,
+  formatMicrosX,
+  wagerMicros,
+  type PayoutFormatter,
+} from "./choreography";
 import {
   roundWagerMicros,
   type PlaytestRound,
@@ -142,19 +149,38 @@ export function formatAllocationPercent(value: AllocationFraction): string {
   return `${pct.toFixed(1)}%`;
 }
 
-function compactMultiplier(micros: bigint): string {
-  return formatMicrosX(micros).replace(/×$/u, "");
+/**
+ * Session percentage for presentation: one decimal under Standard precision
+ * (matching `formatPercent`), four under High.
+ */
+export function formatSessionPercent(
+  ratio: number,
+  display: DisplayPreferences,
+): string {
+  return formatRatioPercent(ratio, display, {
+    standardDigits: 1,
+    standardScientific: false,
+    preserveScientificBelow: 0,
+  });
 }
 
-function formatBandLabel(lower: bigint, upper: bigint | null): string {
-  if (lower === 0n && upper === 1n) return "0×";
+/**
+ * Label for a convergence band's `[lower, upper)` payout range. Multiplier
+ * ranges drop the repeated `×` on the lower bound (`2–5×`); currency ranges
+ * keep the symbol on both bounds (`€2.00–€5.00`).
+ */
+export function formatBandLabel(
+  lower: bigint,
+  upper: bigint | null,
+  fmt: PayoutFormatter = formatMicrosX,
+): string {
+  if (lower === 0n && upper === 1n) return fmt(0n);
   if (upper === null) {
-    return `${formatMicrosX(lower)}+`;
+    return `${fmt(lower)}+`;
   }
-  if (lower === 1n) {
-    return `0–${formatMicrosX(upper)}`;
-  }
-  return `${compactMultiplier(lower)}–${formatMicrosX(upper)}`;
+  const low = lower === 1n ? fmt(0n) : fmt(lower);
+  const lowText = low.endsWith("×") ? low.slice(0, -1) : low;
+  return `${lowText}–${fmt(upper)}`;
 }
 
 export function matchesPlaytestBand(

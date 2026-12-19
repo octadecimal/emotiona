@@ -3,13 +3,9 @@ import { dispositionLabel } from "../round-contract/win-rules";
 import { maximumReturnLabels } from "../round-contract/maximum-return";
 import { isActive } from "../round-contract/topology";
 import type { Layout } from "../round-contract/topology";
-import { formatWagerModeTitle } from "../studio-preview/wager-modes";
-import {
-  eventTitle,
-  formatAmount,
-  formatReturnOnCost,
-  projectFrame,
-} from "./frame";
+import { useDisplayFormatters } from "../preferences/format";
+import { formatWagerModeName } from "../studio-preview/wager-modes";
+import { eventTitle, formatReturnOnCost, projectFrame } from "./frame";
 import type { PlaybackEvent, RoundPlayback } from "./source";
 import "./player.css";
 
@@ -24,6 +20,7 @@ function Stat({ label, value }: { label: string; value: string }) {
 }
 
 function EventDetails({ event }: { event: PlaybackEvent }) {
+  const { formatPayout: formatAmount } = useDisplayFormatters();
   const { payload } = event;
   switch (payload.kind) {
     case "award-applied": {
@@ -157,6 +154,7 @@ function Grid({
   featureHeld?: ReadonlySet<string>;
   lockedValues?: ReadonlyMap<string, bigint>;
 }) {
+  const { formatPayout: formatAmount } = useDisplayFormatters();
   const colCount = columns.length;
   const rowCount =
     columns.reduce((max, column) => Math.max(max, column.length), 0) || 3;
@@ -251,6 +249,10 @@ export function RoundPlayer({ playback }: { playback: RoundPlayback }) {
 }
 
 function PlaybackSession({ playback }: { playback: RoundPlayback }) {
+  const { formatPayout: formatAmount } = useDisplayFormatters();
+  const wagerModeTitle = playback.wagerMode
+    ? `${formatWagerModeName(playback.wagerMode)} · ${formatAmount(BigInt(playback.wagerMode.cost))}`
+    : undefined;
   const [cursor, setCursor] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
@@ -270,7 +272,7 @@ function PlaybackSession({ playback }: { playback: RoundPlayback }) {
           {event.delta > 0n ? ` (+${formatAmount(event.delta)})` : ""}
         </option>
       )),
-    [playback.events],
+    [formatAmount, playback.events],
   );
 
   useEffect(() => {
@@ -323,7 +325,7 @@ function PlaybackSession({ playback }: { playback: RoundPlayback }) {
           {playback.wagerMode && (
             <span className="round-player-wager-badge">
               {" · "}
-              {formatWagerModeTitle(playback.wagerMode)}
+              {wagerModeTitle}
             </span>
           )}
         </h2>
@@ -387,10 +389,7 @@ function PlaybackSession({ playback }: { playback: RoundPlayback }) {
             />
             {playback.wagerMode && (
               <>
-                <Stat
-                  label="Wager mode"
-                  value={formatWagerModeTitle(playback.wagerMode)}
-                />
+                <Stat label="Wager mode" value={wagerModeTitle ?? ""} />
                 <Stat
                   label="Return on cost"
                   value={formatReturnOnCost(

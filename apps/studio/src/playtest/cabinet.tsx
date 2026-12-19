@@ -4,13 +4,12 @@ import { isActive } from "../round-contract/topology";
 import type { Layout } from "../round-contract/topology";
 import type { LinesSymbol } from "../studio-preview/lines-draft";
 import { SymbolGlyph } from "../studio-preview/symbol-glyph";
+import { useDisplayFormatters } from "../preferences/format";
 import {
-  formatWagerMultiple,
   type DraftAnteBetMode,
   type DraftBuyBonusMode,
 } from "../studio-preview/wager-modes";
 import {
-  formatMicrosX,
   type AmountTone,
   type CabinetGrid,
   type CabinetPayline,
@@ -126,6 +125,7 @@ const ReelGridStage = memo(function ReelGridStage({
   readonly isTrigger: boolean;
   readonly speed: PlaytestSpeed;
 }) {
+  const { formatPayout } = useDisplayFormatters();
   const hasWin = winCells.size > 0;
   const nearMissSet = useMemo(() => new Set(nearMissCols), [nearMissCols]);
   const staggerMs = speed === 2 ? 18 : 42;
@@ -205,7 +205,7 @@ const ReelGridStage = memo(function ReelGridStage({
                   symbolId !== null ? symbolById.get(symbolId) : undefined;
                 const lockedCoinText =
                   lockedCoin !== undefined
-                    ? formatMicrosX(lockedCoin)
+                    ? formatPayout(lockedCoin)
                     : undefined;
 
                 let cls = "pt-cell";
@@ -305,6 +305,7 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
   onToggleStopRule,
   onInspectLatest,
 }: LiveMathCabinetProps) {
+  const { formatPayout } = useDisplayFormatters();
   const symbolById = useMemo(
     () => new Map(symbols.map((symbol) => [symbol.id, symbol])),
     [symbols],
@@ -435,11 +436,11 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
                 title={
                   wagerDeck.controlsDisabled
                     ? wagerDeck.disabledReason
-                    : `Toggle ${wagerDeck.anteMode.label} (${formatWagerMultiple(wagerDeck.anteMode.cost)} per spin)`
+                    : `Toggle ${wagerDeck.anteMode.label} (${formatPayout(BigInt(wagerDeck.anteMode.cost))} per spin)`
                 }
                 onClick={wagerDeck.onToggleAnte}
               >
-                Ante · {formatWagerMultiple(wagerDeck.anteMode.cost)}
+                Ante · {formatPayout(BigInt(wagerDeck.anteMode.cost))}
               </button>
             )}
             {wagerDeck.buyModes.map((mode) => (
@@ -452,11 +453,11 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
                 title={
                   wagerDeck.controlsDisabled
                     ? wagerDeck.disabledReason
-                    : `Fire one direct ${mode.label} round (${formatWagerMultiple(mode.cost)})`
+                    : `Fire one direct ${mode.label} round (${formatPayout(BigInt(mode.cost))})`
                 }
                 onClick={() => wagerDeck.onBuyBonus?.(mode)}
               >
-                {mode.label} · {formatWagerMultiple(mode.cost)}
+                {mode.label} · {formatPayout(BigInt(mode.cost))}
               </button>
             ))}
           </div>

@@ -1,7 +1,9 @@
 import { defaultDimensions } from "../round-contract/composed";
 import type { GridDimensions, WagerMode } from "../round-contract/composed";
 import { isActive } from "../round-contract/topology";
-import { formatAmount, formatReturnOnCost } from "../round-player/frame";
+import { DEFAULT_STUDIO_PREFERENCES } from "../preferences/types";
+import { formatPayout } from "../preferences/format";
+import { formatReturnOnCost } from "../round-player/frame";
 import type { PlaybackEvent } from "../round-player/source";
 import { pluralizeSymbol } from "../studio-preview/feature-test";
 import {
@@ -11,10 +13,7 @@ import {
 import { activeLines } from "../studio-preview/lines-draft";
 import type { LinesDraft, LinesSymbol } from "../studio-preview/lines-draft";
 import { cellWeightRows } from "../studio-preview/reel-source";
-import {
-  formatWagerModeTitle,
-  formatWagerMultiple,
-} from "../studio-preview/wager-modes";
+import { formatWagerModeName } from "../studio-preview/wager-modes";
 import { roundWagerMicros, roundWagerMode, type PlaytestRound } from "./client";
 
 export type CabinetGrid = readonly (readonly (string | null)[])[];
@@ -111,16 +110,21 @@ export interface PlaytestChoreography {
 export const wagerMicros = 1_000_000n;
 export const bigWinMicros = 2_000_000n;
 
-export function formatMicrosX(
+export type PayoutFormatter = (
   micros: bigint,
   options?: { readonly signed?: boolean },
+) => string;
+
+/** Exact `1×` payout text, identical to the default display preferences. */
+export const formatMicrosX: PayoutFormatter = (micros, options) =>
+  formatPayout(micros, DEFAULT_STUDIO_PREFERENCES.display, options);
+
+/** `"<Name> · <Cost>"` with the cost formatted for the active display. */
+export function formatWagerModeTitleWith(
+  mode: WagerMode,
+  fmt: PayoutFormatter,
 ): string {
-  const negative = micros < 0n;
-  const abs = negative ? -micros : micros;
-  const base = formatAmount(abs);
-  if (negative) return `−${base}`;
-  if (options?.signed && micros > 0n) return `+${base}`;
-  return base;
+  return `${formatWagerModeName(mode)} · ${fmt(BigInt(mode.cost))}`;
 }
 
 function emptyGrid(
@@ -277,6 +281,7 @@ function extractWinsFromEvents(
   grid: CabinetGrid,
   draft: LinesDraft,
   symbols: ReadonlyMap<string, LinesSymbol>,
+  fmt: PayoutFormatter,
   multiplierValue = 1,
 ): ExtractedWins {
   const winCells = new Set<string>();
@@ -327,7 +332,7 @@ function extractWinsFromEvents(
           ? `${candidate.ways} ways ${symName}`
           : `${candidate.positions.length}× ${symName}`;
       chips.push({
-        text: `${label} · ${countText} · +${formatMicrosX(credited)}`,
+        text: `${label} · ${countText} · +${fmt(credited)}`,
         tone: "win",
       });
     }
@@ -344,7 +349,7 @@ function extractWinsFromEvents(
       const line = lineById.get(lineId);
       if (!line) {
         chips.push({
-          text: `${lineId} · +${formatMicrosX(event.delta)}`,
+          text: `${lineId} · +${fmt(event.delta)}`,
           tone: "win",
         });
         continue;
@@ -374,7 +379,7 @@ function extractWinsFromEvents(
         ? displaySymbolName(firstSym, symbols)
         : "Symbol";
       chips.push({
-        text: `${line.id} · ${points.length || 3}× ${symName} · +${formatMicrosX(event.delta)}`,
+        text: `${line.id} · ${points.length || 3}× ${symName} · +${fmt(event.delta)}`,
         tone: "win",
       });
     }
@@ -445,6 +450,7 @@ function buildGridTransformStep(options: {
   readonly stepEvents: readonly PlaybackEvent[];
   readonly draft: LinesDraft;
   readonly symbols: ReadonlyMap<string, LinesSymbol>;
+  readonly fmt: PayoutFormatter;
   readonly inFeature: boolean;
   readonly featureKind?: "additive" | "reset";
   readonly previousLockedValues?: ReadonlyMap<string, bigint>;
@@ -466,6 +472,7 @@ function buildGridTransformStep(options: {
     stepEvents,
     draft,
     symbols,
+    fmt,
     inFeature,
     featureKind = "additive",
     previousLockedValues = new Map<string, bigint>(),
@@ -508,6 +515,7 @@ function buildGridTransformStep(options: {
     stepGrid,
     draft,
     symbols,
+    fmt,
     activeMultiplier,
   );
   const stepEndEvent = stepEvents.at(-1) ?? transformEvent;
@@ -530,13 +538,13 @@ function buildGridTransformStep(options: {
   const stepChips: OutcomeChip[] = [...stepWins.chips];
   if (collectedDisplay > 0n) {
     stepChips.push({
-      text: `Collect · +${formatMicrosX(collectedDisplay)}`,
+      text: `Collect · +${fmt(collectedDisplay)}`,
       tone: "win",
     });
   }
   if (transform.operation === "lock" && newlyLockedKeys.length > 0) {
     stepChips.push({
-      text: `+${newlyLockedKeys.length} locked ${newlyLockedKeys.length === 1 ? "coin" : "coins"} (+${formatMicrosX(newlyLockedSum)})`,
+      text: `+${newlyLockedKeys.length} locked ${newlyLockedKeys.length === 1 ? "coin" : "coins"} (+${fmt(newlyLockedSum)})`,
       tone: "hold-spin",
     });
   }
@@ -589,7 +597,7 @@ function buildGridTransformStep(options: {
   }
   if (stepHardCap) {
     stepChips.push({
-      text: `Hard cap · ${formatMicrosX(stepRunningTotal)}`,
+      text: `Hard cap · ${fmt(stepRunningTotal)}`,
       tone: "win",
     });
   }
@@ -603,10 +611,10 @@ function buildGridTransformStep(options: {
     const notes: string[] = [];
     if (transform.operation === "lock" && newlyLockedKeys.length > 0) {
       notes.push(
-        `Locked ${newlyLockedKeys.length} ${newlyLockedKeys.length === 1 ? "coin" : "coins"} (+${formatMicrosX(newlyLockedSum)})`,
+        `Locked ${newlyLockedKeys.length} ${newlyLockedKeys.length === 1 ? "coin" : "coins"} (+${fmt(newlyLockedSum)})`,
       );
     } else if (stepWins.totalAward > 0n) {
-      notes.push(`${opShort} +${formatMicrosX(stepWins.totalAward)}`);
+      notes.push(`${opShort} +${fmt(stepWins.totalAward)}`);
     } else if (featureHeldSet.size > 0 && transform.operation === "hold") {
       notes.push(
         `${featureHeldSet.size} sticky ${featureHeldSet.size === 1 ? "cell locked" : "cells locked"} for ${isResetFeature ? "Hold & Spin" : "Free Spins"}`,
@@ -626,7 +634,7 @@ function buildGridTransformStep(options: {
       );
     }
     if (stepHardCap) {
-      notes.push(`Hard cap reached at ${formatMicrosX(stepRunningTotal)}`);
+      notes.push(`Hard cap reached at ${fmt(stepRunningTotal)}`);
     }
 
     const displayRemaining =
@@ -653,10 +661,9 @@ function buildGridTransformStep(options: {
         : `Free Spin ${subSpinNumber} of ${totalKnown} · ${activeMultiplier}× mult · ${remainingAfterConsume} left`,
       hudMetaLabel: isResetFeature ? "Locked" : "Running",
       hudMetaValue: isResetFeature
-        ? `${formatMicrosX(lockedSum)}`
-        : `+${formatMicrosX(stepRunningTotal)}`,
-      amountText:
-        stepRunningTotal > 0n ? `+${formatMicrosX(stepRunningTotal)}` : "0×",
+        ? `${fmt(lockedSum)}`
+        : `+${fmt(stepRunningTotal)}`,
+      amountText: stepRunningTotal > 0n ? `+${fmt(stepRunningTotal)}` : fmt(0n),
       amountTone: "feature",
       outcomeSub: notes.join(" · "),
       chips:
@@ -686,7 +693,7 @@ function buildGridTransformStep(options: {
     );
   }
   if (collectedDisplay > 0n) {
-    detailParts.push(`+${formatMicrosX(collectedDisplay)} collected`);
+    detailParts.push(`+${fmt(collectedDisplay)} collected`);
   }
   const hudText =
     detailParts.join(" · ") || `Action ${transform.action} applied`;
@@ -713,10 +720,8 @@ function buildGridTransformStep(options: {
     hudBadge: operationLabel(transform.operation, stepIndex),
     hudText,
     hudMetaLabel: "Round total",
-    hudMetaValue:
-      stepRunningTotal > 0n ? `+${formatMicrosX(stepRunningTotal)}` : "0×",
-    amountText:
-      stepRunningTotal > 0n ? `+${formatMicrosX(stepRunningTotal)}` : "0×",
+    hudMetaValue: stepRunningTotal > 0n ? `+${fmt(stepRunningTotal)}` : fmt(0n),
+    amountText: stepRunningTotal > 0n ? `+${fmt(stepRunningTotal)}` : fmt(0n),
     amountTone:
       stepRunningTotal >= bigWinThreshold
         ? "big"
@@ -734,6 +739,7 @@ function buildGridTransformStep(options: {
 export function buildPlaytestChoreography(
   round: PlaytestRound,
   draft: LinesDraft,
+  fmt: PayoutFormatter = formatMicrosX,
 ): PlaytestChoreography {
   const symbols = symbolNameMap(draft);
   const events = round.playback.events;
@@ -797,7 +803,7 @@ export function buildPlaytestChoreography(
       : [];
   const baseWins: ExtractedWins = isDirectBuyBonus
     ? { winCells: new Set<string>(), winLines: [], chips: [], totalAward: 0n }
-    : extractWinsFromEvents(baseSlice, baseGrid, draft, symbols);
+    : extractWinsFromEvents(baseSlice, baseGrid, draft, symbols, fmt);
 
   // Determine the final base grid for trigger count display (initial or settled)
   const lastBaseTransformIdx = baseTransformIndices.at(-1);
@@ -825,11 +831,11 @@ export function buildPlaytestChoreography(
   let nearMissSymbolId = draft.freeSpins?.symbolId ?? "";
   let featureEntryTitle =
     isDirectBuyBonus && wagerMode
-      ? `${formatWagerModeTitle(wagerMode)} · Direct entry`
+      ? `${formatWagerModeTitleWith(wagerMode, fmt)} · Direct entry`
       : "Feature triggered";
   let featureEntryChip =
     isDirectBuyBonus && wagerMode
-      ? `Direct bonus entry · ${formatWagerMultiple(wagerMode.cost)} cost`
+      ? `Direct bonus entry · ${fmt(BigInt(wagerMode.cost))} cost`
       : "Entering bonus · Playing sub-spins…";
 
   if (!isDirectBuyBonus && draft.freeSpins) {
@@ -952,6 +958,7 @@ export function buildPlaytestChoreography(
       stepEvents,
       draft,
       symbols,
+      fmt,
       inFeature: false,
       stepIndex: idx + 1,
       totalBaseSteps: totalBaseTransforms,
@@ -1026,18 +1033,18 @@ export function buildPlaytestChoreography(
         isDirectBuyBonus && wagerMode
           ? isResetFeature
             ? {
-                badge: `🔒 ${formatWagerModeTitle(wagerMode)}`,
+                badge: `🔒 ${formatWagerModeTitleWith(wagerMode, fmt)}`,
                 tone: "hold-spin",
-                title: `${formatWagerModeTitle(wagerMode)} · Direct entry`,
+                title: `${formatWagerModeTitleWith(wagerMode, fmt)} · Direct entry`,
                 amountText: "BUY BONUS!",
-                chip: `Direct Hold & Spin entry · ${formatWagerMultiple(wagerMode.cost)} cost`,
+                chip: `Direct Hold & Spin entry · ${fmt(BigInt(wagerMode.cost))} cost`,
               }
             : {
-                badge: `★ ${formatWagerModeTitle(wagerMode)}`,
+                badge: `★ ${formatWagerModeTitleWith(wagerMode, fmt)}`,
                 tone: "feature",
-                title: `${formatWagerModeTitle(wagerMode)} · Direct entry`,
+                title: `${formatWagerModeTitleWith(wagerMode, fmt)} · Direct entry`,
                 amountText: "BUY BONUS!",
-                chip: `Direct Free Spins entry · ${formatWagerMultiple(wagerMode.cost)} cost`,
+                chip: `Direct Free Spins entry · ${fmt(BigInt(wagerMode.cost))} cost`,
               }
           : isResetFeature
             ? {
@@ -1136,16 +1143,14 @@ export function buildPlaytestChoreography(
             hudBadge: "🔒 Hold & Spin · Carry",
             hudText: `${carryLocked.size} trigger ${carryLocked.size === 1 ? "coin" : "coins"} carried · ${remainingAfterConsume} ${remainingAfterConsume === 1 ? "respin" : "respins"} left`,
             hudMetaLabel: "Locked",
-            hudMetaValue: formatMicrosX(carrySum),
+            hudMetaValue: fmt(carrySum),
             amountText:
-              event.runningTotal > 0n
-                ? `+${formatMicrosX(event.runningTotal)}`
-                : "0×",
+              event.runningTotal > 0n ? `+${fmt(event.runningTotal)}` : fmt(0n),
             amountTone: "feature",
-            outcomeSub: `Carried ${carryLocked.size} locked ${carryLocked.size === 1 ? "coin" : "coins"} (${formatMicrosX(carrySum)})`,
+            outcomeSub: `Carried ${carryLocked.size} locked ${carryLocked.size === 1 ? "coin" : "coins"} (${fmt(carrySum)})`,
             chips: [
               {
-                text: `Carry-lock · ${carryLocked.size} ${carryLocked.size === 1 ? "coin" : "coins"} (${formatMicrosX(carrySum)})`,
+                text: `Carry-lock · ${carryLocked.size} ${carryLocked.size === 1 ? "coin" : "coins"} (${fmt(carrySum)})`,
                 tone: "hold-spin",
               },
             ],
@@ -1308,15 +1313,16 @@ export function buildPlaytestChoreography(
             subGrid,
             draft,
             symbols,
+            fmt,
             activeMultiplier,
           );
           const totalKnown = Math.max(totalAwardedSpins, subSpinNumber);
           const notes: string[] = [];
           if (revealWins.totalAward > 0n) {
-            notes.push(`Spin win +${formatMicrosX(revealWins.totalAward)}`);
+            notes.push(`Spin win +${fmt(revealWins.totalAward)}`);
           } else if (isResetFeature) {
             notes.push(
-              `${revealLocked.size} locked ${revealLocked.size === 1 ? "coin" : "coins"} (${formatMicrosX(sumLockedValues(revealLocked))})`,
+              `${revealLocked.size} locked ${revealLocked.size === 1 ? "coin" : "coins"} (${fmt(sumLockedValues(revealLocked))})`,
             );
           } else if (revealFeatureHeld.size > 0) {
             notes.push(
@@ -1334,9 +1340,7 @@ export function buildPlaytestChoreography(
             notes.push(`Counter reset to ${resetToSpins}`);
           }
           if (!hasInnerTransforms && subHardCap) {
-            notes.push(
-              `Hard cap reached at ${formatMicrosX(spinRunningTotal)}`,
-            );
+            notes.push(`Hard cap reached at ${fmt(spinRunningTotal)}`);
           } else if (
             !hasInnerTransforms &&
             updatedNextMult > activeMultiplier &&
@@ -1348,7 +1352,7 @@ export function buildPlaytestChoreography(
           const revealChips: OutcomeChip[] = [...revealWins.chips];
           if (isResetFeature && revealLocked.size > 0) {
             revealChips.push({
-              text: `${revealLocked.size} locked · ${formatMicrosX(sumLockedValues(revealLocked))}`,
+              text: `${revealLocked.size} locked · ${fmt(sumLockedValues(revealLocked))}`,
               tone: "hold-spin",
             });
           } else if (revealFeatureHeld.size > 0) {
@@ -1371,7 +1375,7 @@ export function buildPlaytestChoreography(
           }
           if (!hasInnerTransforms && subHardCap) {
             revealChips.push({
-              text: `Hard cap · ${formatMicrosX(spinRunningTotal)}`,
+              text: `Hard cap · ${fmt(spinRunningTotal)}`,
               tone: "win",
             });
           }
@@ -1402,12 +1406,10 @@ export function buildPlaytestChoreography(
               : `Free Spin ${subSpinNumber} of ${totalKnown} · ${activeMultiplier}× mult`,
             hudMetaLabel: isResetFeature ? "Locked" : "Running",
             hudMetaValue: isResetFeature
-              ? formatMicrosX(sumLockedValues(revealLocked))
-              : `+${formatMicrosX(revealRunningTotal)}`,
+              ? fmt(sumLockedValues(revealLocked))
+              : `+${fmt(revealRunningTotal)}`,
             amountText:
-              revealRunningTotal > 0n
-                ? `+${formatMicrosX(revealRunningTotal)}`
-                : "0×",
+              revealRunningTotal > 0n ? `+${fmt(revealRunningTotal)}` : fmt(0n),
             amountTone: "feature",
             outcomeSub: notes.join(" · "),
             chips: revealChips,
@@ -1469,6 +1471,7 @@ export function buildPlaytestChoreography(
               stepEvents: tStepEvents,
               draft,
               symbols,
+              fmt,
               inFeature: true,
               featureKind: counterMode,
               previousLockedValues: prevLocked,
@@ -1511,25 +1514,23 @@ export function buildPlaytestChoreography(
         const settleParts: string[] = [];
         if (blockFullGridBonus > 0n) {
           settleChips.push({
-            text: `Full-grid bonus · +${formatMicrosX(blockFullGridBonus)}`,
+            text: `Full-grid bonus · +${fmt(blockFullGridBonus)}`,
             tone: "win",
           });
-          settleParts.push(
-            `Full-grid bonus +${formatMicrosX(blockFullGridBonus)}`,
-          );
+          settleParts.push(`Full-grid bonus +${fmt(blockFullGridBonus)}`);
         }
         if (blockDeferredCoinsCount > 0) {
           settleChips.push({
-            text: `${blockDeferredCoinsCount} locked ${blockDeferredCoinsCount === 1 ? "coin" : "coins"} · +${formatMicrosX(blockDeferredCoinsTotal)}`,
+            text: `${blockDeferredCoinsCount} locked ${blockDeferredCoinsCount === 1 ? "coin" : "coins"} · +${fmt(blockDeferredCoinsTotal)}`,
             tone: "hold-spin",
           });
           settleParts.push(
-            `${blockDeferredCoinsCount} coins settled (+${formatMicrosX(blockDeferredCoinsTotal)})`,
+            `${blockDeferredCoinsCount} coins settled (+${fmt(blockDeferredCoinsTotal)})`,
           );
         }
         if (blockSettlementHardCap) {
           settleChips.push({
-            text: `Hard cap · ${formatMicrosX(blockSettlementRunningTotal)}`,
+            text: `Hard cap · ${fmt(blockSettlementRunningTotal)}`,
             tone: "win",
           });
           settleParts.push("Hard cap reached");
@@ -1556,11 +1557,11 @@ export function buildPlaytestChoreography(
               : "🔒 Hold & Spin · Settle",
           hudText: settleParts.join(" · "),
           hudMetaLabel: "Running",
-          hudMetaValue: `+${formatMicrosX(blockSettlementRunningTotal)}`,
+          hudMetaValue: `+${fmt(blockSettlementRunningTotal)}`,
           amountText:
             blockSettlementRunningTotal > 0n
-              ? `+${formatMicrosX(blockSettlementRunningTotal)}`
-              : "0×",
+              ? `+${fmt(blockSettlementRunningTotal)}`
+              : fmt(0n),
           amountTone: blockFullGridBonus > 0n ? "big" : "feature",
           outcomeSub: settleParts.join(" · "),
           chips: settleChips,
@@ -1586,14 +1587,14 @@ export function buildPlaytestChoreography(
   const settledChips: OutcomeChip[] = [];
   if (wagerMode?.kind === "ante-bet") {
     settledChips.push({
-      text: formatWagerModeTitle(wagerMode),
+      text: formatWagerModeTitleWith(wagerMode, fmt),
       tone: "muted",
     });
   }
   if (hasFreeSpins) {
     if (isDirectBuyBonus && wagerMode) {
       settledChips.push({
-        text: `${formatWagerModeTitle(wagerMode)} · ${freeSpinCount} ${freeSpinCount === 1 ? "spin" : "spins"}`,
+        text: `${formatWagerModeTitleWith(wagerMode, fmt)} · ${freeSpinCount} ${freeSpinCount === 1 ? "spin" : "spins"}`,
         tone: "feature",
       });
     } else {
@@ -1621,8 +1622,8 @@ export function buildPlaytestChoreography(
     const holdSpinLabel =
       isDirectBuyBonus && wagerMode
         ? holdSpinCount === 0
-          ? `${formatWagerModeTitle(wagerMode)} · Full-grid instant settle`
-          : `${formatWagerModeTitle(wagerMode)} (${holdSpinCount} ${holdSpinCount === 1 ? "respin" : "respins"}${holdSpinResetCount > 0 ? ` · ${holdSpinResetCount} ${holdSpinResetCount === 1 ? "reset" : "resets"}` : ""})`
+          ? `${formatWagerModeTitleWith(wagerMode, fmt)} · Full-grid instant settle`
+          : `${formatWagerModeTitleWith(wagerMode, fmt)} (${holdSpinCount} ${holdSpinCount === 1 ? "respin" : "respins"}${holdSpinResetCount > 0 ? ` · ${holdSpinResetCount} ${holdSpinResetCount === 1 ? "reset" : "resets"}` : ""})`
         : `Hold & Spin (${holdSpinCount} ${holdSpinCount === 1 ? "respin" : "respins"}${holdSpinResetCount > 0 ? ` · ${holdSpinResetCount} ${holdSpinResetCount === 1 ? "reset" : "resets"}` : ""})`;
     settledChips.push({
       text: holdSpinLabel,
@@ -1630,13 +1631,13 @@ export function buildPlaytestChoreography(
     });
     if (fullGridBonusAmount > 0n) {
       settledChips.push({
-        text: `Full-grid bonus · +${formatMicrosX(fullGridBonusAmount)}`,
+        text: `Full-grid bonus · +${fmt(fullGridBonusAmount)}`,
         tone: "win",
       });
     }
     if (deferredCoinsCount > 0) {
       settledChips.push({
-        text: `${deferredCoinsCount} locked ${deferredCoinsCount === 1 ? "coin" : "coins"} · +${formatMicrosX(deferredCoinsTotal)}`,
+        text: `${deferredCoinsCount} locked ${deferredCoinsCount === 1 ? "coin" : "coins"} · +${fmt(deferredCoinsTotal)}`,
         tone: "hold-spin",
       });
     }
@@ -1657,14 +1658,14 @@ export function buildPlaytestChoreography(
 
   if (hardCapReached) {
     settledChips.push({
-      text: `Hard cap · ${formatMicrosX(round.payout)}`,
+      text: `Hard cap · ${fmt(round.payout)}`,
       tone: "win",
     });
   } else if (round.playback.maximumReturn) {
     const { policy, rawAward, creditedAward } = round.playback.maximumReturn;
     if (creditedAward < rawAward) {
       settledChips.push({
-        text: `Capped (${policy.kind}) · ${formatMicrosX(creditedAward)}`,
+        text: `Capped (${policy.kind}) · ${fmt(creditedAward)}`,
         tone: "win",
       });
     }
@@ -1689,10 +1690,10 @@ export function buildPlaytestChoreography(
   const settledSub =
     isDirectBuyBonus && wagerMode
       ? hardCapReached
-        ? `${formatWagerModeTitle(wagerMode)} complete · Hard cap${returnNote}`
+        ? `${formatWagerModeTitleWith(wagerMode, fmt)} complete · Hard cap${returnNote}`
         : fullGridBonusAmount > 0n
-          ? `${formatWagerModeTitle(wagerMode)} · Full-grid bonus!${returnNote}`
-          : `${formatWagerModeTitle(wagerMode)} complete${returnNote}`
+          ? `${formatWagerModeTitleWith(wagerMode, fmt)} · Full-grid bonus!${returnNote}`
+          : `${formatWagerModeTitleWith(wagerMode, fmt)} complete${returnNote}`
       : hasFreeSpins && hasHoldSpin
         ? hardCapReached
           ? "Free Spins + Hold & Spin complete · Hard cap"
