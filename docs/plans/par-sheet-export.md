@@ -1,8 +1,8 @@
 # Human-readable PAR sheet export
 
-**Status:** proposed
+**Status:** complete
 
-Proposed on Dec 18, 2026. Built on the merged `Evaluator 8` (`emotiona-composed-math`) foundation to deliver deterministic, human-readable PAR sheets in Markdown, CSV, and print-ready HTML/PDF for any Emotiona game draft, retained Generation run, or exported consumer archive. No slices are authorized yet.
+Completed on Dec 18, 2026. Built on the merged `Evaluator 8` (`emotiona-composed-math`) foundation to deliver deterministic, human-readable PAR sheets in Markdown, CSV, and print-ready HTML/PDF for any Emotiona game draft, retained Generation run, or exported consumer archive. All four slices merged on Dec 18, 2026 (#359, #373, #383, and #393).
 
 [Planning index](../plans.md) · [Studio export and verification](studio-export.md) · [Per-mode overrides and composable Free Spins × Grid Effects](composable-modes-and-effects.md) · [Mathematics and execution](../studio-design/math.md)
 
