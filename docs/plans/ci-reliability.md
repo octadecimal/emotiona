@@ -73,22 +73,17 @@ Rules:
 
 ### Slice 3: Burn down repeat CI browser flakes and sharpen flake reporting
 
-- **Status:** in progress
+- **Status:** merged in #372
 - **Merge:** on green
 - **Depends on:** Slice 2, saved-game-lifecycle/2, and frontend-rust-isolation/2
 
-Picked for a build by the user on Dec 18, 2026.
+Root-caused the `studio-full-workflow.spec.ts:101` (`narrow-phone`) flake to `closePhonePanelSheet` leaking an uncancelled `Promise.race` `Close panels` click onto the next opened sheet and replaced it with a strictly awaited `ElementHandle` click in `apps/studio/e2e/studio-panels.ts`. Added `apps/studio/src/generation/live-run.test.tsx` locking down terminal `/result` frame delivery for `studio-live-generation.spec.ts:744` (Run `50268839530`), fixed the 2x repeat `studio-features-preview.spec.ts:736` and matching `studio-lines-journey.spec.ts:274` `RailSavedResults` unmount-abort races found in the 20-run CI audit by awaiting `aria-pressed="true"`, and sharpened CI flake reporting with `flakySummary` counts (`### Flaky browser tests (N)`) and pure `flakyLogLine` (`FLAKY_TESTS=<N>: ...`) wired into `apps/studio/e2e/run.ts`.
 
-**Outcome** The observed repeat Playwright failures in `studio-live-generation.spec.ts` and `studio-full-workflow.spec.ts` (plus any additional repeat flakes surfaced by auditing recent CI runs) are root-caused and fixed cleanly—in application source or E2E spec as the evidence dictates—and CI logs emit a concise single-line flaky-retry warning alongside the step summary table.
+Rules:
 
-The slice covers:
-
-- Investigating and fixing the observed CI flake in `apps/studio/e2e/studio-live-generation.spec.ts:744` (Run `50268839530`, `[desktop] › runs >4,096 seeds with slim progress, per-bucket saturation, and downstream inspection`): trace why `.generation-m-tick` never resolved (check `milestoneTicks` computation and rendering in `apps/studio/src/generation/discovery.tsx` and the spec's completion/state assumptions) and fix the actual root cause in source and/or spec without weakening assertions.
-- Investigating and fixing the observed CI flake in `apps/studio/e2e/studio-full-workflow.spec.ts:101` (Run `50264056792`, `[narrow-phone] › fits, forks, resumes, sweeps and exports the original feature run`): trace why the `Result <id>` button in `RailSavedResults` (`apps/studio/src/generation/generate.tsx`) detached from the DOM during click on `narrow-phone` and never resolved again, and fix the root cause in `generate.tsx` and/or `studio-full-workflow.spec.ts`.
-- Auditing the last 20 completed CI runs' `browser` job annotations and flaky summaries at build start to catch any additional repeat flaky spec (addressing up to 2 additional clearly root-caused flakes within `apps/studio/` if found, or recording in the PR summary that none appeared).
-- Enhancing `apps/studio/e2e/flaky.ts` (keeping all exports pure, with unit tests in `apps/studio/src/e2e-flaky.test.ts`) to include the total count in `flakySummary` (`### Flaky browser tests (N)`) and export a pure `flakyLogLine(tests)` formatter (`FLAKY_TESTS=<N>: ...`), and wiring `apps/studio/e2e/run.ts` (safe after `frontend-rust-isolation/2`) to log `console.warn(flakyLogLine(flaky))` when `flaky.length > 0`.
-
-**Verify** Run `corepack pnpm check`, run **three separate fresh-data invocations** of `corepack pnpm exec nx run studio:e2e -- studio-live-generation.spec.ts studio-full-workflow.spec.ts --workers=2` (each invocation gets a fresh `EMOTIONA_DATA_DIR` and account quota, avoiding shared-account 64 MiB export-cap failures from `--repeat-each`), confirming zero failures and zero retries across both `desktop` and `narrow-phone`, and confirm full 4-shard CI passes with zero flaky browser tests in the PR run.
+- Never `Promise.race` a Playwright `locator.click(...)` against `waitFor(...)` in `apps/studio/e2e/studio-panels.ts`; use a strictly awaited `ElementHandle` click so an auto-closing phone sheet detaches and stops immediately without ambushing a later dialog.
+- Always await `aria-pressed="true"` on a `RailSavedResults` `Result <id>` button before closing the phone sheet or switching stages so `RailSavedResults` unmount cleanup cannot abort `verifyGenerationSelection`.
+- Keep `apps/studio/e2e/flaky.ts` pure with Node-project unit tests in `apps/studio/src/e2e-flaky.test.ts`, and emit both `flakyLogLine` (`FLAKY_TESTS=<N>: ...`) and `flakySummary` (`### Flaky browser tests (N)`) from `apps/studio/e2e/run.ts` in CI.
 
 ## Considered and set aside
 
