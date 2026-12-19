@@ -1,6 +1,6 @@
 # Targets volatility presets and math-first game synthesis
 
-**Status:** proposed
+**Status:** active
 
 Authorized by the owner on Dec 18, 2026 for best-judgment design (no backwards-compatibility constraints), merge on green across the plan and all slices, and fresh-context reviews preferring `claude-opus-5-5` via `antigravity` (`thought_level: "high"`) when quota is available with transparent fallback to `gemini-4-neon` if quota-limited.
 
@@ -35,8 +35,10 @@ The slices form a three-step chain strictly within `apps/studio/src/targets/` an
 
 ### Slice 1: Generalized exact mix engine and Volatility Profiles (`Low`, `Medium`, `High`, `Extreme` at `92%–98%` RTP)
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/358 (eedfa698e17e3f09aef5044bf66902885de16871) on Dec 18, 2026.
 
 **Outcome** Any valid exact payout mix with arbitrary hit share and Target RTP (`92%–98%` and beyond) edits, locks, rebalances, and decodes cleanly with zero unresolved probability, and four exact BigInt rational Volatility Profiles (**Low**, **Medium**, **High**, **Extreme**) plus custom RTP rescaling and theoretical volatility `σ` calculation exist with full unit coverage.
 
@@ -60,9 +62,11 @@ The slice covers:
 
 ### Slice 2: Math-first Game Synthesis engine (`game-synthesizer.ts`)
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/358 (eedfa698e17e3f09aef5044bf66902885de16871) on Dec 18, 2026.
 
 **Outcome** A pure, deterministic client-side synthesizer transforms any valid `LinesDraft` and its active Targets mix into a schema-valid, constraint-respecting `SynthesisProposal` calibrated toward the requested RTP, hit rate, and volatility shape, complete with before/after/target metrics, parameter diffs, preserved-constraint summaries, and disclosure warnings.
 
@@ -88,9 +92,11 @@ The slice covers:
 
 ### Slice 3: Targets Volatility Profile bar, Synthesis Preview/Diff UI, Optimize & Playtest handoff, and E2E verification
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 1, Slice 2
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/358 (eedfa698e17e3f09aef5044bf66902885de16871) on Dec 18, 2026.
 
 **Outcome** Designers can pick a Volatility Profile (**Low**, **Medium**, **High**, **Extreme**) and Target RTP (`92%–98%` quick presets or custom value) directly inside Targets, preview a synthesized matching game with clear before/after metrics and paytable/reel diffs before explicitly applying it in one undoable gesture, and launch directly into **Optimize** (`Until target` GA) or **Playtest game**, verified on desktop and phone viewports without regressing any existing Targets test or guided tour selector.
 
