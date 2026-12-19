@@ -128,13 +128,27 @@ Tours find their targets by `data-tour` name. Those names are the contract:
 
 The rail and the stage bar show one state per stage, derived from the draft and its runs. The study names the states but not every rule, so these are proposed:
 
-- **Lock mark:** Analyze and Export while this game has no retained generation result (Decisions 6 and 24). The test is the game's own runs, not the account's other games and not only the selected run. A marked stage stays enterable.
-- **Locked sections:** A section is locked when it reads a generation result. A section that works from the draft alone is not. Today that leaves Analyze › Parameter sweep open and every other Analyze section locked. On Export, Readiness stays open and says what is missing, PAR sheet stays open and shows the draft sheet marked unverified, and Package and Round replay are locked, as they are disabled today. A new section declares which kind it is in the stage registry.
-- **Tooltip:** A locked section, and the stage's lock mark, name the missing step: "Generate a result first".
+- **Lock mark:** Analyze and Export while no generation result is selected (Decisions 6 and 24). A marked stage stays enterable.
+- **Why "selected":** It is the only test Studio can make without an API change, and it is the test today's Analyze and Export already use. The run selection is account-wide and carries no game, and the generation history response has no game id, so "this game has a run" can't be computed for draft runs. A member who has saved results but none selected picks one from Generate's saved results, as today.
+- **Locked sections:** A section is locked when it reads the selected result and none is selected. On Analyze that is Overview and Distribution, which open to a "choose a result" prompt today, and Sessions, Symbols & lines, Features, Pool diversity and Convergence, which are disabled today. Parameter sweep and Compare runs stay open, as today. On Export, Readiness stays open and says what is missing, PAR sheet stays open and shows the draft sheet marked unverified, and Package and Round replay are locked, as they are disabled today. A new section declares which kind it is in the stage registry.
+- **Tooltip:** A locked section, and the stage's lock mark, name the missing step: "Generate or select a result first".
 - **Never locked while unknown:** The run selection restores and verifies a saved run after the page opens. Until that settles, nothing is marked, locked or redirected, so a link or a restored position waits for the answer. A tour sandbox is exempt, because the live tour opens on Export before its sandbox run exists.
 - **Redirects:** Once the selection has settled, a saved position or a link that points at a locked section opens that stage's first open section (Parameter sweep, or Readiness) and shows the tooltip's sentence as a notice. Entering a marked stage from the rail does the same.
 - **Optional:** Optimize.
-- **Done:** Game and Targets once the member has moved past them with no blocking issue, Optimize once a candidate is applied, Generate once a result matches the current draft, and Export once an archive is verified.
+- **Done:** Game and Targets once the member has moved past them with no blocking issue, Optimize once a candidate is applied, and Generate once the selected result matches the current draft. Export is never marked done, because Studio keeps no lasting record of a verified export.
+
+### Standard checks
+
+Each slice's Verify adds to these:
+
+- `corepack pnpm check`, and the named specs with `corepack pnpm exec nx run studio:e2e -- <spec>`. CI runs the full suite.
+- **Capture pairs:** For each frame in the slice's mockup, capture the implementation in the same state at 1280×800 and 390×844 and put the pairs in the pull request. Fix every difference or list it for the owner.
+- **Preview:** Start Studio from the slice's worktree with demo data, share it on the tailnet, and check the changed screens on a phone.
+- **Editing:** Where the slice touches an editor, check undo and redo, and save and reopen.
+- **Budget:** Stay inside the JavaScript and CSS limits that `retire-studio-0x/4` adds to `verify-build.test.ts`, or raise them deliberately in the pull request.
+- **Style guide:** Update `style-guide.md` when the slice adds a pattern.
+
+Studio has no screenshot baselines. Its specs assert computed colours and sizes in places. Slice 2 owns updating every assertion that a token or bucket colour changes, and each later slice updates the assertions for the screens it changes.
 
 ## Slices
 
@@ -183,7 +197,7 @@ The slice covers:
 ### Slice 3: Navigation shell
 
 - **Status:** proposed
-- **Depends on:** Slice 2, retire-studio-0x/4, retire-studio-0x/11 and retire-studio-0x/12
+- **Depends on:** Slice 2, retire-studio-0x/4, retire-studio-0x/11, retire-studio-0x/12 and saved-game-lifecycle/4
 
 Mockup: [Navigation shell](mockups/studio-redesign/3.html)
 
@@ -194,7 +208,7 @@ Mockup: [Navigation shell](mockups/studio-redesign/3.html)
 The slice covers:
 
 - The rail, its collapsed 56px form with tooltips, and a remembered preference (Decision 1, Rule 7). Game's eight sections, Targets' two and Analyze's grouped list render from the stage registry.
-- The top bar, game switcher, save-state chip, game menu and account menu. Save, history, rename and duplicate are rendered by `studio/saved-history/`, which is why this slice waits for its split.
+- The top bar, game switcher, save-state chip, game menu and account menu. Save, history, rename and duplicate are rendered by `studio/saved-history/`, which is why this slice waits for its split. It also waits for `saved-game-lifecycle/4`, which adds the visibility line to `history.tsx`, and keeps that line and its wording.
 - Preferences and Help on the menu and sheet patterns, with unchanged content and before-and-after captures of both in the pull request (Decision 22).
 - The version button in the account menu and the phone's More sheet. It stays the `ReleaseVersion` control: a changelog button in release and preview builds, with its open state still reported to the gate so required-update prompts wait as today.
 - The phone top bar, section strip, stage bar and More sheet (Decision 5).
@@ -229,7 +243,7 @@ The slice covers:
 ### Slice 5: Shared states
 
 - **Status:** proposed
-- **Depends on:** Slice 2, retire-studio-0x/4 and retire-studio-0x/11
+- **Depends on:** Slice 2, retire-studio-0x/4, retire-studio-0x/11 and saved-game-lifecycle/4
 
 Mockup: [Shared states](mockups/studio-redesign/5.html)
 
@@ -240,7 +254,7 @@ Mockup: [Shared states](mockups/studio-redesign/5.html)
 The slice covers:
 
 - Components for empty, skeleton, error, field error, confirm, toast and the connection strip, in `stage-kit/`. Their look comes from shared classes in `styles.css`, so the account pages, sign-in and the verifier, which sit below `stage-kit/`, can match them.
-- Existing dialogs, alerts and the loading and failed-load states from `retire-studio-0x/4`, moved onto them. This includes the rename, archive and delete dialogs in `studio/saved-history/dialogs.tsx`. Their wording and behaviour stay.
+- Existing dialogs, alerts and the loading and failed-load states from `retire-studio-0x/4`, moved onto them. This includes the rename, archive and delete dialogs in `studio/saved-history/dialogs.tsx`, and the share and make-private dialogs that `saved-game-lifecycle/4` adds there. Their wording and behaviour stay.
 - Status rows with the four values (Rule 3a, Decision 16).
 
 **Verify** Standard checks, with `studio-saved-history.spec.ts`, `saved-game-lifecycle.spec.ts`, `studio-loading.spec.ts` and `studio-shell.spec.ts`. Each state is reached in the preview at both widths. Confirm and toast are announced to assistive technology, and Escape closes a confirm.
@@ -386,17 +400,19 @@ The slice covers:
 - **Status:** proposed
 - **Depends on:** retire-studio-0x/3
 
-**Outcome** While a search runs, its progress reports each bucket's latest kept seeds with what Slice 14's Bucket tab needs to show and replay them. No screen changes.
+**Outcome** While a search runs, its progress reports each bucket's latest kept seeds with their base and feature split, a listed seed can be replayed at once, and the split is still there when the run finishes or is reopened. No screen changes.
 
 The slice covers:
 
-- **Contract (`crates/emotiona-contract/src/generation/discovery.rs`):** `Discovery` already holds every kept `Outcome` during a run and reports `recent_seed_decisions` for the last scanned ordinals. Add a per-bucket view of the latest kept outcomes: ordinal, seed tag, payout, and the base and feature parts of the payout.
-- **API (`crates/emotiona-api/src/jobs/generation.rs`, `worker.rs` and the `/api/generation/jobs/{id}/progress` route in `jobs/mod.rs`):** The progress snapshot carries that list for each bucket. Replaying a listed seed mid-run uses the path that replays a kept seed after the run, so both give the same round.
-- **Studio (`runs/report.ts`, today `generation/report.ts`):** `decodeGenerationProgress` rejects `outcomes` on a per-bucket progress snapshot today. It accepts the new list as optional, validates it at the boundary, and keeps accepting a snapshot without it.
-- **Bounded size:** At most eight kept seeds per bucket, newest first, whatever the retention cap. The slice states the largest snapshot this allows and asserts it in a test.
-- **Unchanged:** Which seeds are kept, the finished report, checkpoints and run hashes. `crates/emotiona-core` is touched only if the base and feature split has to be computed there.
+- **Split (`crates/emotiona-contract/src/generation/discovery.rs`):** Nothing retains the split today. Compute it where a kept round is described, from the round's events: credited amounts at the top of the mode path are base, and deeper ones are feature. This needs nothing from `crates/emotiona-core`.
+- **Progress:** `Discovery` already holds every kept `Outcome` during a run. The progress report gains an optional per-bucket list of the latest kept outcomes: ordinal, seed tag, payout and the split. The progress report is built in memory and only serialized. `Checkpoint` is persisted and rejects unknown fields, so it stays byte-for-byte as it is and paused jobs resume.
+- **Finished and reopened results:** Studio switches from `/progress` to `/result` when a search ends (`generation/live-run.ts`) and when a saved result is opened, and `Outcome` there has no split. The split is carried for finished results too, as an optional value. If putting it inside `Outcome` would change export archive bytes or any hash that verified archives rely on, carry it beside the outcomes. A result saved before this change decodes without it.
+- **Replay mid-run (`crates/emotiona-api/src/jobs/mod.rs`, `worker.rs`):** Replay is `GET /api/generation/jobs/{id}/trace/{ordinal}`, during and after a run. Today it takes a `run_limit` slot, which the job's own worker holds during each batch, so with the default limit of 1 it answers 429 `job_capacity`. Each published batch also evicts the previous checkpoint from the cache, so a request that races a publish rescans from seed 0. The slice makes a trace request for a listed kept seed succeed while its own job runs, without a full rescan, and without letting trace requests exceed the service's compute bound.
+- **Studio (`runs/report.ts`, today `generation/report.ts`):** `decodeGenerationProgress` rejects `outcomes` on a per-bucket progress snapshot today. It accepts the new list and the split as optional, validates them at the boundary, and keeps accepting data without them.
+- **Bounded size:** At most eight kept seeds per bucket in progress, newest first, whatever the retention cap. The slice states the largest snapshot this allows and asserts it in a test.
+- **Unchanged:** Which seeds are kept, checkpoints, run hashes, and the bytes of exported archives.
 
-**Verify** `corepack pnpm check`, with `studio-live-generation.spec.ts` and `studio-generation-service.spec.ts`. Trace one run through Rust, the API and the Studio decoder. For a fixed game and seed budget, the kept seeds reported for each bucket match a list derived independently from the finished report, and each split sums to its payout. A kept seed replayed mid-run gives the same round, by trace hash, as the same seed replayed after the run. A paused job resumes and finishes with the same result as an uninterrupted one. Progress saved before this change still decodes in Rust and in Studio. Follow the [symbol model](../symbol-model/README.md) fixtures for expected values.
+**Verify** `corepack pnpm check`, with `studio-live-generation.spec.ts`, `studio-generation-service.spec.ts` and `studio-feature-export.spec.ts`. Trace one run through Rust, the API and the Studio decoder. For a fixed game and seed budget, the kept seeds reported for each bucket match a list derived independently from the finished result, and each split sums to its payout and matches a hand-derived split for a known Free Spins round from the [symbol model](../symbol-model/README.md) fixtures. With the run limit at 1, a kept seed replayed mid-run answers without a 429, including while a batch is being published, and gives the same round, by trace hash, as the same seed replayed after the run. The split is the same in progress, in the finished result and after reopening it. A paused job resumes and finishes with the same result as an uninterrupted one. A checkpoint, a progress snapshot and a result saved before this change still decode in Rust and in Studio. An archive exported from a new result verifies in `/verify`, and one exported before the change still verifies.
 
 ### Slice 14: Generate
 
@@ -412,7 +428,7 @@ Mockup: [Generate](mockups/studio-redesign/14.html)
 The slice covers:
 
 - The progress headline, with seeds per second and a time estimate.
-- The Bucket tab, with each bucket's latest kept seeds, their base and feature split and "Replay seed", live during a search (Decision 25). The data comes from Slice 13a.
+- The Bucket tab, with each bucket's latest kept seeds, their base and feature split and "Replay seed", live during a search (Decision 25). The data comes from Slice 13a. A result saved before Slice 13a shows its kept seeds without the split.
 - The vessels, the seed matrix and the pool panel in shared panels (Rule 4).
 - The run settings, saved results and conditional weights as inspector tabs. Playback, pause and resume keep their behaviour.
 
@@ -555,7 +571,7 @@ The slice covers:
 ### Slice 23: Home
 
 - **Status:** proposed
-- **Depends on:** Slice 3, Slice 5, Slice 22, retire-studio-0x/11 and saved-game-lifecycle/4
+- **Depends on:** Slice 3, Slice 5, Slice 22 and retire-studio-0x/11
 
 Mockup: [Home](mockups/studio-redesign/23.html)
 
@@ -569,11 +585,10 @@ The slice covers:
 - The tour card with `data-tour="welcome-live-tour"`, the templates, and the first-run empty state (Decision 3).
 - Removing the showcase from `studio/host.tsx`, then deleting `FeatureShowcaseHero`, its styles and tests, and `showcase/handoff.ts`, which nothing uses after Slice 22.
 - The version button on Home, which keeps opening the changelog.
-- The public or private control from `saved-game-lifecycle/4`, kept in each row's actions. The mockup does not draw it, so its capture pair is listed for the owner.
-- The list's fields (Decision 23). The list response carries only identity, title, dates, revision, visibility, archive state and `hasStudioDraft`, so kind, progress, target RTP and status all need an addition. The expected addition is one read-only summary per entry, computed when the list is read: kind (grid and win model) and target RTP from the stored Studio draft, and status (draft, generated or verified) from the game's retained runs and exports. Progress is shown from the same facts. The summary is absent for a game with no Studio draft, and the list's page size bounds the extra reads.
-- The line to the owner: a stored "furthest stage", any backfill or migration, or a new write path.
+- The list's fields (Decision 23). The list response carries only identity, title, dates, revision, visibility, archive state and `hasStudioDraft`, so kind, progress, target RTP and status all need an addition. The expected addition is one read-only summary per entry, computed when the list is read: kind (grid and win model) and target RTP from the stored Studio draft, and status (draft or generated) from the game's retained runs. Progress is shown from the same facts. The mockup's third status, verified, can't be computed on read: exported packages are staging rows that are deleted 15 minutes after export, and nothing else records a verified export. Home shows it only if the owner approves stored state for it (Decision 23), and the pull request lists its absence as a deviation otherwise. The summary is absent for a game with no Studio draft, and the list's page size bounds the extra reads.
+- The line to the owner: a stored "furthest stage", a stored record of a verified export, any backfill or migration, or a new write path.
 
-**Verify** Standard checks, with `studio-welcome.spec.ts`, `saved-game-lifecycle.spec.ts`, `studio-saved-history.spec.ts`, `studio-library.spec.ts`, `studio-showcase-starters.spec.ts`, `release-history.spec.ts` and `studio-tour.spec.ts`. The API's own tests cover the summary, including a game with no draft and one with a verified export, and the list is no slower for a full page of games. Open, rename, archive and restore a game on both widths. An empty account shows the first-run state. A game with no Studio draft still shows its badge and its allowed actions.
+**Verify** Standard checks, with `studio-welcome.spec.ts`, `saved-game-lifecycle.spec.ts`, `studio-saved-history.spec.ts`, `studio-library.spec.ts`, `studio-showcase-starters.spec.ts`, `release-history.spec.ts` and `studio-tour.spec.ts`. The API's own tests cover the summary, including a game with no draft and one with a retained run, and the list is no slower for a full page of games. Open, rename, archive and restore a game on both widths. An empty account shows the first-run state. A game with no Studio draft still shows its badge and its allowed actions.
 
 ### Slice 24: Offline verifier: frame and Checks
 
@@ -672,10 +687,10 @@ The slice covers:
 ## Risks
 
 - **Collision with the retirement build:** Every code slice waits for the retirement slices that own its files, as listed above. If that plan changes a destination path, the slice follows the merged layout.
-- **Other work in flight:** `saved-game-lifecycle/4` adds a public or private control to the saved-games list and is in progress, so Slice 23 waits for it. [Playtest animations Slice 4](playtest-cascade-animations.md) and [Artwork Slice 8](custom-symbol-artwork-theme-kit.md) touch `playtest/`, `verifier/` and `export/`. They rebase over Slices 20, 21, 24 and 25, or those slices rebase over them.
+- **Other work in flight:** `saved-game-lifecycle/4` is in progress. It adds a visibility line to `studio/saved-history/history.tsx` and two dialogs to `dialogs.tsx`, and adds nothing to Home, so Slices 3 and 5 wait for it and Slice 23 does not. [Playtest animations Slice 4](playtest-cascade-animations.md) and [Artwork Slice 8](custom-symbol-artwork-theme-kit.md) touch `playtest/`, `verifier/` and `export/`. They rebase over Slices 20, 21, 24 and 25, or those slices rebase over them.
 - **A mixed look for weeks:** Old stage bodies sit in the new shell until their slices land. Slice 2 converges colours first, and the stage slices can run in parallel to shorten the period.
 - **Longer phone pages:** The 12px floor and 44px controls add height. The dock and sheets keep the main action and editing in reach, and each slice checks scroll length on a phone.
 - **Tours break quietly:** A renamed or removed anchor makes a step wait and time out. The `data-tour` contract and `studio-tour.spec.ts` in every affected slice catch it.
 - **Unchecked platforms:** The study checked Chromium only. Slices 3 and 28 check Firefox, a physical phone and a screen reader. iOS Safari is covered only by the owner's phone test.
 - **Pages without a mockup:** Seven slices are gated on a mockup review. Until each passes, its pages keep today's layout on the new shell and tokens.
-- **Rust in a styling plan:** Slice 23 adds a read-only field to the saved-games list, and Slice 13a extends the generation progress contract. Each runs the Rust checks and stays inside its stated limit.
+- **Rust in a styling plan:** Slice 23 adds a read-only field to the saved-games list, and Slice 13a extends generation progress, results and seed replay. Each runs the Rust checks and stays inside its stated limit.
