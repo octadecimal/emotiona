@@ -107,6 +107,46 @@ Rules:
 - Assert top-level `layout` omission on rectangular non-`5×3` `Evaluator 8` requests and explicit top-level `layout` + `null` inactive scenario cells on staggered/masked grids in live E2E specs.
 - Verify dense (`7×7`) and staggered (`[3, 4, 5, 4, 3]`) Studio surfaces at both desktop (`1280×800`) and `390×844` phone viewports for zero horizontal page overflow, contained cell bounds, and `>= 44px` phone touch targets.
 
+### Slice 5: Omit full-rectangular layout when decoding single-mode Evaluator 8 imports
+
+- **Status:** proposed
+
+**Outcome** Importing a single-mode cyclic `Evaluator 8` authoring JSON with an explicit full-rectangular `layout` on `5×3` omits `layout` instead of downgrading to `Evaluator 6` or failing the `v6` 4,000-candidate limit on collapsed-ways drafts.
+
+Follow-up from post-merge review of PR #371 (`flexible-grid-dimensions/1`), source `apps/studio/src/library/imports.ts:103-125`: in `readAuthoringDefinition`, the `evaluatorVersion === composedEvaluatorVersion` branch attaches `comp.layout` without checking `!isFullLayout(comp.layout, comp.dimensions)`. When importing a `5×3` `v8` JSON with `{ heights: [3, 3, 3, 3, 3], inactive: [] }`, `linesAuthoringJson` treats the retained `winRules.layout` as a `v6` topology draft and throws `"Win Rules exceed the 4000 candidate limit."` on valid collapsed-ways drafts (or silently downgrades re-serialization to `v6`). Gate attaching `layout` on `comp.layout !== undefined && !isFullLayout(comp.layout, comp.dimensions)` and add Vitest regressions in `apps/studio/src/library/imports.test.ts`.
+
+**Verify** `corepack pnpm exec nx run studio:test -- imports` and `corepack pnpm check:studio` pass.
+
+### Slice 6: Guard live draft layout masking on diverged retained runs in Interactive Playtest
+
+- **Status:** proposed
+
+**Outcome** Spinning a retained generation run in Interactive Playtest never hides real non-null symbols, win highlights, or locked coins when the live draft has diverged to a smaller or staggered layout.
+
+Follow-up from post-merge review of PR #380 (`flexible-grid-dimensions/3`), source `apps/studio/src/playtest/playtest-view.tsx:1085-1089` and `apps/studio/src/playtest/cabinet.tsx:148-165`: `PlaytestView` unconditionally passes `draftValue.winRules?.layout` to `<LiveMathCabinet>` even when `sourceResolution.diverged` is true, and `LiveMathCabinet` checks `!isActive(layout, [col, row])` before checking `symbolId !== null`, `lockedCoin !== undefined`, `isWin`, or `layout.heights.length === reels`. Only pass `layout` when `activeSource === "natural-draft" || !sourceResolution.diverged`, guard inactive rendering in `cabinet.tsx` so populated cells and mismatched reel counts are never masked, and add Vitest regressions in `apps/studio/src/playtest/cabinet.test.tsx`.
+
+**Verify** `corepack pnpm exec nx run studio:test -- cabinet` and `corepack pnpm check:studio` pass.
+
+### Slice 7: Guard live draft layout masking on diverged runs in Analyze EventInspector
+
+- **Status:** proposed
+
+**Outcome** Inspecting a recorded event in Analyze `EventInspector` never hides recorded non-null symbols or locked values when the live draft's staggered layout differs from the inspected run.
+
+Follow-up from post-merge review of PR #380 (`flexible-grid-dimensions/3`), source `apps/studio/src/analysis/breakdown-view.tsx:1679-1693` and `apps/studio/src/analysis/breakdown-view.tsx:1815-1824`: `BreakdownInspector` forwards the mutable live `draft.winRules.layout` to `EventInspector`, which checks `!isActive(layout, [col, row])` before reading `column[row]`/`lockedValues` or verifying `layout.heights.length === colCount`. Read `raw = column[row] ?? null` and `locked = lockedValues.get(...)` first, only render `is-inactive` when `raw === null && locked === undefined && layout !== undefined && layout.heights.length === colCount && !isActive(layout, [col, row])` (and omit `layout` when the live draft does not match the inspected run), and add Vitest regressions in `apps/studio/src/analysis/breakdown-view.test.tsx`.
+
+**Verify** `corepack pnpm exec nx run studio:test -- breakdown-view` and `corepack pnpm check:studio` pass.
+
+### Slice 8: Filter lines-scenario response predicates by request payload in grid-dimensions E2E
+
+- **Status:** proposed
+
+**Outcome** `studio-grid-dimensions.spec.ts` deterministically matches the intended `/api/studio/lines-scenario` evaluation responses under CI load without racing against in-flight pre-layout `5×5` requests.
+
+Follow-up from post-merge review of PR #389 (`flexible-grid-dimensions/4`), source `apps/studio/e2e/studio-grid-dimensions.spec.ts:111-116` (`configureStaggered5x5Layout`) and `apps/studio/e2e/studio-grid-dimensions.spec.ts:324-329` (`paintEval`): both `page.waitForResponse` predicates match any `200 OK` `POST /api/studio/lines-scenario` response without inspecting `response.request().postDataJSON()`, so an in-flight pre-layout `5×5` request triggered by preceding stepper clicks can resolve `scenarioResponse` or `paintEval` early. Filter `configureStaggered5x5Layout` on `draft.layout?.heights` matching `[3, 4, 5, 4, 3]` and `paintEval` on `columns[0]?.[0] === "cherry"` and `columns[2]?.[4] === null`.
+
+**Verify** `corepack pnpm exec nx run studio:e2e -- apps/studio/e2e/studio-grid-dimensions.spec.ts` and `corepack pnpm check:studio` pass.
+
 ## Considered and set aside
 
 - **Per-mode grid dimensions or per-mode `Layout`:** Set aside because `Evaluator 8` explicitly keeps `dimensions` and `Layout` game-wide so `carryTriggerHolds`, payline coordinates, and active-cell masks never diverge between Base, Free Spins, and Hold & Spin. Showing a read-only game-wide indicator in child modes keeps the mental model clear.
