@@ -1,8 +1,8 @@
 # Unified Global Sound & Studio Preferences
 
-**Status:** active
+**Status:** complete
 
-Proposed and accepted on Dec 18, 2026 (Plan PR #423). Unifies Emotiona Studio's scattered per-stage audio chimes, desktop layout-width toggle, reduced-motion checks, and presentation-only display formatting into a single accessible **Studio Preferences** system across Slices 1–4.
+Completed on Dec 19, 2026. Unified Emotiona Studio's scattered per-stage audio chimes, desktop layout-width toggle, reduced-motion checks, and presentation-only display formatting into a single accessible **Studio Preferences** system across all four merged slices (`#428`, `#434`, `#435`, and `#443`).
 
 [Planning index](../plans.md) · [Studio workspace and integration](studio-shell.md) · [Studio Interactive Playtest](studio-playtest.md) · [Studio Generation live demo dashboard](generation-demo-dashboard.md) · [Studio Genetic Optimization & Evolution Cockpit](studio-genetic-optimization.md) · [Optimizer indefinite GA until target threshold](optimize-until-target.md) · [Studio 1.x interactive guided tour](studio-tour.md) · [Buy Bonus & Ante Bet (Alternate Wager Modes)](buy-bonus-ante-bet.md)
 
