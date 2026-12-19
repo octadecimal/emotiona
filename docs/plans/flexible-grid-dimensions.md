@@ -132,16 +132,16 @@ Rules:
 
 ### Slice 7: Guard live draft layout masking on diverged runs in Analyze EventInspector
 
-- **Status:** in progress
+- **Status:** merged in #399
 - **Merge:** on green
 
-Picked for a build by the user on Dec 18, 2026.
+Added `useMatchingDraftLayout` in `apps/studio/src/analysis/breakdown-view.tsx` so `BreakdownInspector` resolves `resolveLines(linesAuthoringJson(draft))` and only forwards `draft.winRules.layout` to `EventInspector` when the live draft's `mathHash` matches `analysis.mathHash`, omitting `layout` while pending or when diverged; updated `EventInspector` to compute `applicableLayout` requiring both `layout.heights.length === colCount` and `layout.heights.every((height) => height >= 1 && height <= rowCount)`, read `raw = column[row] ?? null` and `locked = lockedValues.get(...)` before evaluating inactivity, and only render `is-inactive` when `raw === null && locked === undefined && applicableLayout !== undefined && !isActive(applicableLayout, [col, row])`; added Vitest regressions in `apps/studio/src/analysis/breakdown-view.test.tsx` covering diverged live drafts, recorded non-null symbols and locked values at inactive coordinates, mismatched column counts, and layout heights exceeding the recorded grid row count alongside matching staggered layouts; and aligned the Analyze & Export test in `apps/studio/e2e/studio-grid-dimensions.spec.ts` to save and open the exact `deterministicStaggered` draft via `/api/games` so Studio's live `mathHash` matches `analysis.mathHash`.
 
-**Outcome** Inspecting a recorded event in Analyze `EventInspector` never hides recorded non-null symbols or locked values when the live draft's staggered layout differs from the inspected run.
+Rules:
 
-Follow-up from post-merge review of PR #380 (`flexible-grid-dimensions/3`), source `apps/studio/src/analysis/breakdown-view.tsx:1679-1693` and `apps/studio/src/analysis/breakdown-view.tsx:1815-1824`: `BreakdownInspector` forwards the mutable live `draft.winRules.layout` to `EventInspector`, which checks `!isActive(layout, [col, row])` before reading `column[row]`/`lockedValues` or verifying `layout.heights.length === colCount`. Read `raw = column[row] ?? null` and `locked = lockedValues.get(...)` first, only render `is-inactive` when `raw === null && locked === undefined && layout !== undefined && layout.heights.length === colCount && !isActive(layout, [col, row])` (and omit `layout` when the live draft does not match the inspected run), and add Vitest regressions in `apps/studio/src/analysis/breakdown-view.test.tsx`.
-
-**Verify** `corepack pnpm exec nx run studio:test -- breakdown-view` and `corepack pnpm check:studio` pass.
+- Only forward the live draft's `layout` into Analyze `EventInspector` when the live draft's resolved `mathHash` matches `analysis.mathHash`, omitting `layout` when diverged or unresolved.
+- In `EventInspector`, read recorded cell symbols and `lockedValues` first and only mark a cell `is-inactive` when `raw === null && locked === undefined`, `layout.heights.length === colCount`, `layout.heights.every((height) => height >= 1 && height <= rowCount)`, and `!isActive(layout, [col, row])`.
+- In Playwright E2E specs asserting `EventInspector` layout masking against a pre-generated run, load the exact draft whose `mathHash` matches the run's `analysis.mathHash` (for example via `/api/games` and `?studio-preview=game&studio-draft=<gameId>`).
 
 ### Slice 8: Filter lines-scenario response predicates by request payload in grid-dimensions E2E
 

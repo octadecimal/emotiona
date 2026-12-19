@@ -1,8 +1,11 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import * as resolutionModule from "../round-contract/resolution";
+import { resolveLines } from "../round-contract/resolution";
 import {
   activeLines,
   decodeLinesDraft,
+  linesAuthoringJson,
   resizeDraftDimensions,
 } from "../studio-preview/lines-draft";
 import { orchardLines } from "../studio-preview/lines-starter";
@@ -30,67 +33,71 @@ const one = { numerator: "1", denominator: "1" };
 const zero = { numerator: "0", denominator: "1" };
 const four = { numerator: "4", denominator: "1" };
 
-const analysis = decodeAnalysis(
-  identity,
-  {
-    digest: identity.inputDigest,
-    data: {
-      driver: "lines-generation-v1",
-      snapshotHash,
-      planHash,
-      runHash,
-      seedBudget: 5,
-      maxRetained: 5,
-      plan: { cap },
-    },
-  },
-  {
-    digest: identity.resultDigest,
-    data: {
-      version: 1,
-      driver: "lines-generation-v1",
-      snapshotHash,
-      allocation: {
-        version: 1,
-        identity: { mathHash: snapshotHash, cap },
-        exacts: [{ payout: cap, probability: one }],
-        rtp: four,
-        hitRate: one,
-      },
-      pool: {
+function makeAnalysis(mathHash = snapshotHash) {
+  return decodeAnalysis(
+    identity,
+    {
+      digest: identity.inputDigest,
+      data: {
+        driver: "lines-generation-v1",
+        snapshotHash: mathHash,
         planHash,
         runHash,
-        searched: 5,
         seedBudget: 5,
-        buckets: [
-          {
-            payout: cap,
-            probability: one,
-            conditionalShare: one,
-            missingStatus: null,
-            outcomes: [{ payout: cap, ordinal: 2 }],
-          },
-        ],
-        assignedRtp: four,
-        assignedHitRate: one,
-        missingProbability: zero,
-        shortfalls: [],
+        maxRetained: 5,
+        plan: { cap },
       },
     },
-  },
-  {
-    version: 1,
-    ...identity,
-    snapshotHash,
-    cap,
-    distribution: {
-      method: "enumerated",
-      combinations: "4",
-      counts: { "0": 3, [cap]: 1 },
-      uncappedMaximum: "6000000",
+    {
+      digest: identity.resultDigest,
+      data: {
+        version: 1,
+        driver: "lines-generation-v1",
+        snapshotHash: mathHash,
+        allocation: {
+          version: 1,
+          identity: { mathHash, cap },
+          exacts: [{ payout: cap, probability: one }],
+          rtp: four,
+          hitRate: one,
+        },
+        pool: {
+          planHash,
+          runHash,
+          searched: 5,
+          seedBudget: 5,
+          buckets: [
+            {
+              payout: cap,
+              probability: one,
+              conditionalShare: one,
+              missingStatus: null,
+              outcomes: [{ payout: cap, ordinal: 2 }],
+            },
+          ],
+          assignedRtp: four,
+          assignedHitRate: one,
+          missingProbability: zero,
+          shortfalls: [],
+        },
+      },
     },
-  },
-);
+    {
+      version: 1,
+      ...identity,
+      snapshotHash: mathHash,
+      cap,
+      distribution: {
+        method: "enumerated",
+        combinations: "4",
+        counts: { "0": 3, [cap]: 1 },
+        uncappedMaximum: "6000000",
+      },
+    },
+  );
+}
+
+const analysis = makeAnalysis();
 
 const selection = { owner: "test", run: { id: "f".repeat(32), ...identity } };
 
@@ -229,6 +236,8 @@ describe("BreakdownView variable-dimension heatmap and EventInspector recorded g
       { reels: 5, rows: 5 },
       { heights: [3, 4, 5, 4, 3], inactive: [[2, 0]] },
     );
+    const { mathHash } = await resolveLines(linesAuthoringJson(staggered));
+    const staggeredAnalysis = makeAnalysis(mathHash);
     const firstLine = activeLines(staggered.lines)[0]!;
     const report = makeBreakdown(firstLine.id);
     vi.spyOn(breakdownModule, "loadBreakdown").mockResolvedValue(report);
@@ -279,7 +288,7 @@ describe("BreakdownView variable-dimension heatmap and EventInspector recorded g
       <InspectorScope>
         <BreakdownView
           view="Symbols & Lines"
-          analysis={analysis}
+          analysis={staggeredAnalysis}
           selection={selection}
           draft={staggered}
           payout=""
@@ -295,7 +304,7 @@ describe("BreakdownView variable-dimension heatmap and EventInspector recorded g
             report,
             selection: breakdownSelection,
           }}
-          analysis={analysis}
+          analysis={staggeredAnalysis}
           selection={selection}
           draft={staggered}
           onDimensionChange={() => undefined}
@@ -319,17 +328,411 @@ describe("BreakdownView variable-dimension heatmap and EventInspector recorded g
     expect(eventTable.closest(".analysis-event-grid-wrap")).not.toBeNull();
 
     // 7 inactive layout slots vs 1 active empty cell ([2,2])
-    const inactiveCells = within(eventTable).getAllByRole("cell", {
-      name: "Inactive cell",
+    await waitFor(() => {
+      const inactiveCells = within(eventTable).getAllByRole("cell", {
+        name: "Inactive cell",
+      });
+      expect(inactiveCells).toHaveLength(7);
+      for (const cell of inactiveCells) {
+        expect(cell).toHaveClass("is-inactive");
+        expect(cell).toHaveAttribute("data-inactive", "true");
+      }
     });
-    expect(inactiveCells).toHaveLength(7);
-    for (const cell of inactiveCells) {
-      expect(cell).toHaveClass("is-inactive");
-      expect(cell).toHaveAttribute("data-inactive", "true");
-    }
 
     const activeEmptyCells = eventTable.querySelectorAll('[data-empty="true"]');
     expect(activeEmptyCells).toHaveLength(1);
     expect(activeEmptyCells[0]).toHaveTextContent("—");
+  });
+
+  it("omits live draft layout masking in EventInspector when the live draft diverges from the inspected run", async () => {
+    const staggered = resizeDraftDimensions(
+      decodeLinesDraft(orchardLines),
+      { reels: 5, rows: 5 },
+      { heights: [3, 4, 5, 4, 3], inactive: [[2, 0]] },
+    );
+    const firstLine = activeLines(staggered.lines)[0]!;
+    const report = makeBreakdown(firstLine.id);
+    // `analysis` uses synthetic snapshotHash ("c".repeat(64)), diverging from `staggered`.
+    vi.spyOn(breakdownModule, "readRecordedRound").mockResolvedValue([
+      {
+        sequence: 0,
+        modePath: ["base"],
+        delta: 0n,
+        runningTotal: 0n,
+        payload: { kind: "round-started", dimensions: { reels: 5, rows: 5 } },
+      },
+      {
+        sequence: 1,
+        modePath: ["base"],
+        delta: 0n,
+        runningTotal: 0n,
+        payload: { kind: "spin-started" },
+      },
+      {
+        sequence: 2,
+        modePath: ["base"],
+        delta: 0n,
+        runningTotal: 0n,
+        payload: {
+          kind: "grid-transformed",
+          action: "lock-coins",
+          operation: "lock",
+          drawSequences: [],
+          positions: [
+            [0, 4],
+            [1, 4],
+          ],
+          held: [
+            [0, 4],
+            [1, 4],
+          ],
+          before: [
+            ["cherry", "lemon", "bell", "diamond", null],
+            ["lemon", "bell", "cherry", "diamond", "coin"],
+            [null, "bell", "lemon", "cherry", "seven"],
+            ["diamond", "cherry", "lemon", "bell", "seven"],
+            ["seven", "lemon", "cherry", "bell", "lemon"],
+          ],
+          after: [
+            ["cherry", "lemon", "bell", "diamond", null],
+            ["lemon", "bell", "cherry", "diamond", "coin"],
+            [null, "bell", "lemon", "cherry", "seven"],
+            ["diamond", "cherry", "lemon", "bell", "seven"],
+            ["seven", "lemon", "cherry", "bell", "lemon"],
+          ],
+          lockedValues: [
+            [[0, 4], 5_000_000n],
+            [[1, 4], 2_000_000n],
+          ],
+          collected: 0n,
+        },
+      },
+    ]);
+
+    const breakdownSelection: BreakdownSelectionState = {
+      dimension: "paylines",
+      selectedSymbol: null,
+      selectedLine: firstLine.id,
+      selectedFeature: 0,
+      selectedPoolRange: 0,
+      reference: { ordinal: 2, sequence: 2 },
+    };
+
+    const resolveSpy = vi.spyOn(resolutionModule, "resolveLines");
+    render(
+      <BreakdownInspector
+        state={{
+          view: "Symbols & Lines",
+          payout: "",
+          report,
+          selection: breakdownSelection,
+        }}
+        analysis={analysis}
+        selection={selection}
+        draft={staggered}
+        onDimensionChange={() => undefined}
+        onClearEvent={() => undefined}
+        onOpenCompare={() => undefined}
+        onInspectPayouts={() => undefined}
+      />,
+    );
+
+    const eventTable = await waitFor(() =>
+      screen.getByRole("table", { name: "Recorded grid" }),
+    );
+    // Wait for BreakdownInspector's own resolveLines check to settle, then verify zero cells are masked.
+    await waitFor(() => expect(resolveSpy).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await resolveSpy.mock.results[0]?.value;
+    });
+    expect(eventTable.querySelectorAll('[data-inactive="true"]')).toHaveLength(
+      0,
+    );
+    expect(within(eventTable).getByText("— (5×)")).toBeInTheDocument();
+    expect(within(eventTable).getByText("coin (2×)")).toBeInTheDocument();
+    // Active empty cell [2, 0] and locked-only null cell [0, 4] both stay unmasked.
+    expect(eventTable.querySelectorAll('[data-empty="true"]')).toHaveLength(2);
+    // Recorded non-null symbol at [0, 3] (inactive in live staggered draft) is preserved.
+    const row3Cells = within(eventTable).getAllByRole("row")[3]!.children;
+    expect(row3Cells[0]).toHaveTextContent("diamond");
+  });
+
+  it("never masks recorded non-null symbols or locked values at inactive coordinates in EventInspector", async () => {
+    const staggered = resizeDraftDimensions(
+      decodeLinesDraft(orchardLines),
+      { reels: 5, rows: 5 },
+      { heights: [3, 4, 5, 4, 3], inactive: [[2, 0]] },
+    );
+    const { mathHash } = await resolveLines(linesAuthoringJson(staggered));
+    const matchingAnalysis = makeAnalysis(mathHash);
+    const firstLine = activeLines(staggered.lines)[0]!;
+    const report = makeBreakdown(firstLine.id);
+
+    vi.spyOn(breakdownModule, "readRecordedRound").mockResolvedValue([
+      {
+        sequence: 0,
+        modePath: ["base"],
+        delta: 0n,
+        runningTotal: 0n,
+        payload: { kind: "round-started", dimensions: { reels: 5, rows: 5 } },
+      },
+      {
+        sequence: 1,
+        modePath: ["base"],
+        delta: 0n,
+        runningTotal: 0n,
+        payload: { kind: "spin-started" },
+      },
+      {
+        sequence: 2,
+        modePath: ["base"],
+        delta: 0n,
+        runningTotal: 0n,
+        payload: {
+          kind: "grid-transformed",
+          action: "lock-coins",
+          operation: "lock",
+          drawSequences: [],
+          positions: [[0, 4]],
+          held: [[0, 4]],
+          before: [
+            ["cherry", "lemon", "bell", "diamond", null],
+            ["lemon", "bell", "cherry", "diamond", null],
+            [null, "bell", "lemon", "cherry", "seven"],
+            ["diamond", "cherry", "lemon", "bell", null],
+            ["seven", "lemon", "cherry", null, null],
+          ],
+          after: [
+            ["cherry", "lemon", "bell", "diamond", null],
+            ["lemon", "bell", "cherry", "diamond", null],
+            [null, "bell", "lemon", "cherry", "seven"],
+            ["diamond", "cherry", "lemon", "bell", null],
+            ["seven", "lemon", "cherry", null, null],
+          ],
+          lockedValues: [[[0, 4], 5_000_000n]],
+          collected: 0n,
+        },
+      },
+    ]);
+
+    const breakdownSelection: BreakdownSelectionState = {
+      dimension: "paylines",
+      selectedSymbol: null,
+      selectedLine: firstLine.id,
+      selectedFeature: 0,
+      selectedPoolRange: 0,
+      reference: { ordinal: 2, sequence: 2 },
+    };
+
+    render(
+      <BreakdownInspector
+        state={{
+          view: "Symbols & Lines",
+          payout: "",
+          report,
+          selection: breakdownSelection,
+        }}
+        analysis={matchingAnalysis}
+        selection={selection}
+        draft={staggered}
+        onDimensionChange={() => undefined}
+        onClearEvent={() => undefined}
+        onOpenCompare={() => undefined}
+        onInspectPayouts={() => undefined}
+      />,
+    );
+
+    const eventTable = await waitFor(() =>
+      screen.getByRole("table", { name: "Recorded grid" }),
+    );
+    // 7 layout-inactive coordinates minus [0,3] (non-null "diamond") and [0,4] (locked 5×) = 5 inactive cells.
+    await waitFor(() => {
+      expect(
+        within(eventTable).getAllByRole("cell", { name: "Inactive cell" }),
+      ).toHaveLength(5);
+    });
+    const rows = within(eventTable).getAllByRole("row");
+    expect(rows[3]!.children[0]).toHaveTextContent("diamond");
+    expect(rows[3]!.children[0]).not.toHaveAttribute("data-inactive");
+    expect(rows[4]!.children[0]).toHaveTextContent("— (5×)");
+    expect(rows[4]!.children[0]).not.toHaveAttribute("data-inactive");
+  });
+
+  it("does not apply layout masking when recorded grid column count differs from layout.heights.length", async () => {
+    const staggered = resizeDraftDimensions(
+      decodeLinesDraft(orchardLines),
+      { reels: 5, rows: 5 },
+      { heights: [3, 4, 5, 4, 3], inactive: [[2, 0]] },
+    );
+    const { mathHash } = await resolveLines(linesAuthoringJson(staggered));
+    const matchingAnalysis = makeAnalysis(mathHash);
+    const firstLine = activeLines(staggered.lines)[0]!;
+    const report = makeBreakdown(firstLine.id);
+
+    vi.spyOn(breakdownModule, "readRecordedRound").mockResolvedValue([
+      {
+        sequence: 0,
+        modePath: ["base"],
+        delta: 0n,
+        runningTotal: 0n,
+        payload: { kind: "round-started", dimensions: { reels: 6, rows: 5 } },
+      },
+      {
+        sequence: 1,
+        modePath: ["base"],
+        delta: 0n,
+        runningTotal: 0n,
+        payload: { kind: "spin-started" },
+      },
+      {
+        sequence: 2,
+        modePath: ["base"],
+        delta: 0n,
+        runningTotal: 0n,
+        payload: {
+          kind: "grid-revealed",
+          stops: [0, 0, 0, 0, 0, 0],
+          columns: [
+            ["cherry", "lemon", "bell", null, null],
+            ["lemon", "bell", "cherry", "diamond", null],
+            [null, "bell", "lemon", "cherry", "seven"],
+            ["diamond", "cherry", "lemon", "bell", null],
+            ["seven", "lemon", "cherry", null, null],
+            ["cherry", "bell", "lemon", "diamond", null],
+          ],
+        },
+      },
+    ]);
+
+    const breakdownSelection: BreakdownSelectionState = {
+      dimension: "paylines",
+      selectedSymbol: null,
+      selectedLine: firstLine.id,
+      selectedFeature: 0,
+      selectedPoolRange: 0,
+      reference: { ordinal: 2, sequence: 2 },
+    };
+
+    const resolveSpy = vi.spyOn(resolutionModule, "resolveLines");
+    render(
+      <BreakdownInspector
+        state={{
+          view: "Symbols & Lines",
+          payout: "",
+          report,
+          selection: breakdownSelection,
+        }}
+        analysis={matchingAnalysis}
+        selection={selection}
+        draft={staggered}
+        onDimensionChange={() => undefined}
+        onClearEvent={() => undefined}
+        onOpenCompare={() => undefined}
+        onInspectPayouts={() => undefined}
+      />,
+    );
+
+    const eventTable = await waitFor(() =>
+      screen.getByRole("table", { name: "Recorded grid" }),
+    );
+    // Wait for BreakdownInspector to forward the matching 5-reel layout before asserting colCount guard.
+    await waitFor(() => expect(resolveSpy).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await resolveSpy.mock.results[0]?.value;
+    });
+    expect(eventTable.querySelectorAll('[data-inactive="true"]')).toHaveLength(
+      0,
+    );
+    expect(eventTable.querySelectorAll('[data-empty="true"]')).toHaveLength(8);
+  });
+
+  it("does not apply layout masking when layout reel heights exceed the recorded grid row count", async () => {
+    const staggered = resizeDraftDimensions(
+      decodeLinesDraft(orchardLines),
+      { reels: 5, rows: 5 },
+      { heights: [3, 4, 5, 4, 3], inactive: [[2, 0]] },
+    );
+    const { mathHash } = await resolveLines(linesAuthoringJson(staggered));
+    const matchingAnalysis = makeAnalysis(mathHash);
+    const firstLine = activeLines(staggered.lines)[0]!;
+    const report = makeBreakdown(firstLine.id);
+
+    vi.spyOn(breakdownModule, "readRecordedRound").mockResolvedValue([
+      {
+        sequence: 0,
+        modePath: ["base"],
+        delta: 0n,
+        runningTotal: 0n,
+        payload: { kind: "round-started", dimensions: { reels: 5, rows: 3 } },
+      },
+      {
+        sequence: 1,
+        modePath: ["base"],
+        delta: 0n,
+        runningTotal: 0n,
+        payload: { kind: "spin-started" },
+      },
+      {
+        sequence: 2,
+        modePath: ["base"],
+        delta: 0n,
+        runningTotal: 0n,
+        payload: {
+          kind: "grid-revealed",
+          stops: [0, 0, 0, 0, 0],
+          columns: [
+            ["cherry", "lemon", "bell"],
+            ["lemon", "bell", "cherry"],
+            [null, "bell", "lemon"],
+            ["diamond", "cherry", "lemon"],
+            ["seven", "lemon", "cherry"],
+          ],
+        },
+      },
+    ]);
+
+    const breakdownSelection: BreakdownSelectionState = {
+      dimension: "paylines",
+      selectedSymbol: null,
+      selectedLine: firstLine.id,
+      selectedFeature: 0,
+      selectedPoolRange: 0,
+      reference: { ordinal: 2, sequence: 2 },
+    };
+
+    const resolveSpy = vi.spyOn(resolutionModule, "resolveLines");
+    render(
+      <BreakdownInspector
+        state={{
+          view: "Symbols & Lines",
+          payout: "",
+          report,
+          selection: breakdownSelection,
+        }}
+        analysis={matchingAnalysis}
+        selection={selection}
+        draft={staggered}
+        onDimensionChange={() => undefined}
+        onClearEvent={() => undefined}
+        onOpenCompare={() => undefined}
+        onInspectPayouts={() => undefined}
+      />,
+    );
+
+    const eventTable = await waitFor(() =>
+      screen.getByRole("table", { name: "Recorded grid" }),
+    );
+    // Wait for BreakdownInspector to forward the matching 5×5 staggered layout before asserting row-bounds guard.
+    await waitFor(() => expect(resolveSpy).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await resolveSpy.mock.results[0]?.value;
+    });
+    expect(eventTable.querySelectorAll('[data-inactive="true"]')).toHaveLength(
+      0,
+    );
+    const row0Cells = within(eventTable).getAllByRole("row")[0]!.children;
+    expect(row0Cells[2]).toHaveAttribute("data-empty", "true");
+    expect(row0Cells[2]).not.toHaveAttribute("data-inactive");
+    expect(eventTable.querySelectorAll('[data-empty="true"]')).toHaveLength(1);
   });
 });
