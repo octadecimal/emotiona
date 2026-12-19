@@ -148,3 +148,247 @@ it.each([
     }
   },
 );
+
+function mockHistoryResponse(runs: readonly Record<string, unknown>[]) {
+  vi.stubGlobal("crypto", webcrypto);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((path: string) => {
+      if (path === "/api/generation/history") {
+        return Promise.resolve(
+          Response.json({
+            measuredBytes: 500,
+            reservedBytes: 600,
+            ownerQuotaBytes: 2000000,
+            installationQuotaBytes: 16000000,
+            retentionSeconds: 86400,
+            runs,
+          }),
+        );
+      }
+      return Promise.resolve(new Response(null, { status: 404 }));
+    }),
+  );
+}
+
+function baseHistoryRun(
+  runOverrides: Record<string, unknown> = {},
+  provenanceOverrides: Record<string, unknown> = {},
+) {
+  return {
+    id,
+    available: true,
+    bookmarked: false,
+    state: "succeeded",
+    bytes: 500,
+    cursor: 64,
+    seedCount: 64,
+    expiresAt: 1800000000,
+    snapshotHash,
+    inputDigest: sha(input),
+    resultDigest: sha(result),
+    failure: null,
+    provenance: {
+      planHash: "c".repeat(64),
+      ...provenanceOverrides,
+    },
+    ...runOverrides,
+  };
+}
+
+const studyId = "d".repeat(32);
+const otherMathHash = "e".repeat(64);
+
+it("renders valid generalized sweep provenance across base, feature, and game modes", async () => {
+  const user = userEvent.setup();
+  mockHistoryResponse([
+    baseHistoryRun(
+      { id: "1".repeat(32) },
+      {
+        sweep: {
+          studyId,
+          sourceMathHash: snapshotHash,
+          parameterKind: "paytable-award",
+          parameterKey: "paytable:cherry:4",
+          parameterLabel: "Cherry · 4 matches",
+          modeId: "base",
+          point: 2,
+          pointCount: 5,
+          centerPoint: 2,
+          valueLabel: "0.5×",
+          payoutOnly: true,
+        },
+      },
+    ),
+    baseHistoryRun(
+      { id: "2".repeat(32) },
+      {
+        sweep: {
+          studyId,
+          sourceMathHash: otherMathHash,
+          parameterKind: "free-spins",
+          parameterKey: "free-spins:multiplierIncrement",
+          parameterLabel: "Free Spins · Multiplier increment",
+          modeId: "game",
+          point: 0,
+          pointCount: 7,
+          centerPoint: 3,
+          valueLabel: "+0×",
+        },
+      },
+    ),
+    baseHistoryRun(
+      { id: "3".repeat(32) },
+      {
+        sweep: {
+          studyId,
+          sourceMathHash: otherMathHash,
+          parameterKind: "cell-weight",
+          parameterKey: "cell-weight:wild",
+          parameterLabel: "Wild · cell weight",
+          modeId: "free-spins",
+          point: 1,
+          pointCount: 4,
+          centerPoint: 0,
+          valueLabel: "12",
+        },
+      },
+    ),
+  ]);
+
+  render(<RunHistory owner="owner" draft={orchardLines} gameId={gameId} />);
+
+  await user.click(await screen.findByText(/11111111 · succeeded/));
+  expect(screen.getByText(`${studyId} · point 3/5`)).toBeVisible();
+  expect(
+    screen.getByText("Cherry · 4 matches · Base game · 0.5×"),
+  ).toBeVisible();
+  expect(screen.getByText("Verified center snapshot")).toBeVisible();
+  expect(screen.getByText("Payout targets only")).toBeVisible();
+
+  await user.click(screen.getByText(/22222222 · succeeded/));
+  expect(screen.getByText(`${studyId} · point 1/7`)).toBeVisible();
+  // modeId === "game" omits any redundant mode suffix.
+  expect(
+    screen.getByText("Free Spins · Multiplier increment · +0×"),
+  ).toBeVisible();
+  expect(screen.getAllByText("Client-reported source snapshot")).toHaveLength(
+    2,
+  );
+
+  await user.click(screen.getByText(/33333333 · succeeded/));
+  expect(screen.getByText(`${studyId} · point 2/4`)).toBeVisible();
+  expect(
+    screen.getByText("Wild · cell weight · Free Spins · 12"),
+  ).toBeVisible();
+});
+
+it("degrades pre-generalization legacy sweep rows lacking parameterKind to sweep: null", async () => {
+  const user = userEvent.setup();
+  mockHistoryResponse([
+    baseHistoryRun(
+      {
+        id: "4".repeat(32),
+        available: false,
+        inputDigest: null,
+        resultDigest: null,
+      },
+      {
+        sweep: {
+          studyId,
+          sourceMathHash: snapshotHash,
+          symbolId: "cherry",
+          matchCount: 4,
+          point: 1,
+          awardUnits: "500000",
+          payoutOnly: true,
+        },
+      },
+    ),
+  ]);
+
+  render(<RunHistory owner="owner" draft={orchardLines} gameId={gameId} />);
+  await user.click(await screen.findByText(/44444444 · succeeded/));
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.queryByText("Parameter sweep")).not.toBeInTheDocument();
+});
+
+it.each([
+  {
+    label: "unknown parameterKind",
+    patch: { parameterKind: "unsupported" },
+  },
+  {
+    label: "pointCount below 2",
+    patch: { point: 0, centerPoint: 0, pointCount: 1 },
+  },
+  {
+    label: "pointCount above 10",
+    patch: { pointCount: 11 },
+  },
+  {
+    label: "point >= pointCount",
+    patch: { point: 3, pointCount: 3 },
+  },
+  {
+    label: "centerPoint >= pointCount",
+    patch: { centerPoint: 3, pointCount: 3 },
+  },
+  {
+    label: "center point hash mismatch",
+    patch: { point: 1, centerPoint: 1, sourceMathHash: otherMathHash },
+  },
+  {
+    label: "invalid parameterKey characters",
+    patch: { parameterKey: "bad key" },
+  },
+  {
+    label: "invalid modeId characters",
+    patch: { modeId: "base/mode" },
+  },
+  {
+    label: "untrimmed parameterLabel",
+    patch: { parameterLabel: " Cherry · 4 matches" },
+  },
+  {
+    label: "control character in valueLabel",
+    patch: { valueLabel: "0.5\n×" },
+  },
+  {
+    label: "parameterLabel exceeding 512 UTF-8 bytes",
+    patch: { parameterLabel: "🍒".repeat(129) },
+  },
+  {
+    label: "unknown extra field",
+    patch: { extraField: true },
+  },
+])(
+  "rejects malformed generalized sweep provenance with $label",
+  async ({ patch }) => {
+    mockHistoryResponse([
+      baseHistoryRun(
+        {},
+        {
+          sweep: {
+            studyId,
+            sourceMathHash: snapshotHash,
+            parameterKind: "paytable-award",
+            parameterKey: "paytable:cherry:4",
+            parameterLabel: "Cherry · 4 matches",
+            modeId: "base",
+            point: 1,
+            pointCount: 3,
+            centerPoint: 1,
+            valueLabel: "0.5×",
+            ...patch,
+          },
+        },
+      ),
+    ]);
+
+    render(<RunHistory owner="owner" draft={orchardLines} gameId={gameId} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Run history could not be loaded.",
+    );
+  },
+);

@@ -255,9 +255,16 @@ test("requires revision consent to sweep payouts and supports reproduction, canc
       provenance: {
         sweep: {
           studyId: string;
-          point: number;
-          awardUnits: string;
           sourceMathHash: string;
+          parameterKind: string;
+          parameterKey: string;
+          parameterLabel: string;
+          modeId: string;
+          point: number;
+          pointCount: number;
+          centerPoint: number;
+          valueLabel: string;
+          payoutOnly?: boolean;
         } | null;
       };
     }[];
@@ -265,8 +272,14 @@ test("requires revision consent to sweep payouts and supports reproduction, canc
   const cancelled = data.runs.find(({ state }) => state === "cancelled")
     ?.provenance.sweep;
   expect(cancelled).toMatchObject({
+    parameterKind: "paytable-award",
+    parameterKey: "paytable:cherry:4",
+    parameterLabel: "Cherry · 4 matches",
+    modeId: "base",
     point: 1,
-    awardUnits: "500000",
+    pointCount: 3,
+    centerPoint: 1,
+    valueLabel: "0.5×",
     payoutOnly: true,
     sourceMathHash: expect.stringMatching(/^[0-9a-f]{64}$/u),
   });
