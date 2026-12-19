@@ -1,0 +1,351 @@
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import {
+  closePhonePanelSheet,
+  isPhoneViewport,
+  openStage,
+  openUtilityPanel,
+  redoDraft,
+  undoDraft,
+  utilityPanel,
+} from "./studio-panels";
+
+async function openSource(page: Page, sourceLabel: string) {
+  await page.goto("/");
+  await expect(
+    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: sourceLabel, exact: true }).click();
+}
+
+async function auditPhoneTouchTargetsAndOverflow(
+  page: Page,
+  expectedMaxWidth: number,
+) {
+  const result = await page.evaluate(() => {
+    const controls = Array.from(
+      document.querySelectorAll(
+        ".studio-mix-vol-card button, .studio-mix-vol-card input, .studio-synth-card button, .studio-synth-card summary",
+      ),
+    ).filter((el) => {
+      const rect = el.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0;
+    });
+    const under44 = controls
+      .map((el) => ({
+        label: (
+          el.textContent?.trim() ||
+          el.getAttribute("aria-label") ||
+          el.tagName
+        ).slice(0, 40),
+        height: Math.round(el.getBoundingClientRect().height),
+      }))
+      .filter((item) => item.height < 44);
+    return {
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+      under44,
+    };
+  });
+  expect(result.scrollWidth).toBeLessThanOrEqual(expectedMaxWidth);
+  expect(result.scrollWidth).toBeLessThanOrEqual(result.innerWidth);
+  expect(result.under44).toEqual([]);
+}
+
+test("applies Volatility Profiles and custom Target RTP with dynamic inspector bounds, stale-selection fallback, Undo/Redo, footer updates, and phone ergonomics", async ({
+  page,
+}) => {
+  await openSource(page, "Quick start");
+  const phone = isPhoneViewport(page);
+
+  const volCard = page.getByRole("region", {
+    name: "Volatility & Target RTP",
+  });
+  await expect(volCard).toBeVisible();
+
+  const profilesGroup = volCard.getByRole("group", {
+    name: "Volatility profiles",
+  });
+  await expect(
+    profilesGroup.getByRole("button", { name: /^Medium/u }),
+  ).toHaveAttribute("aria-pressed", "true");
+
+  const footer = page.locator("footer.studio-preview-status");
+  await expect(footer).toContainText("Target RTP 96%");
+  await expect(footer).toContainText("Hit rate 35%");
+
+  // Select 0.2× exact payout (exists in Medium, absent in Low) to test stale-selection fallback
+  await page.getByRole("button", { name: "Below 1×", exact: true }).click();
+  await closePhonePanelSheet(page);
+  await page.getByRole("button", { name: "0.2× payout", exact: true }).click();
+  const inspector = utilityPanel(page, "Inspector");
+  await expect(
+    inspector.getByRole("heading", { name: "0.2× payout" }),
+  ).toBeVisible();
+  await expect(
+    inspector.getByRole("slider", { name: "Adjust chance" }),
+  ).toHaveAttribute("max", "35");
+  await closePhonePanelSheet(page);
+
+  // Switch to Low volatility (44% hits, preserves 96% RTP)
+  await profilesGroup.getByRole("button", { name: /^Low/u }).click();
+  await expect(
+    profilesGroup.getByRole("button", { name: /^Low/u }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(footer).toContainText("Target RTP 96%");
+  await expect(footer).toContainText("Hit rate 44%");
+  await expect(page.getByText("Balanced · 96% RTP and 44% hits")).toBeVisible();
+
+  // Confirm stale 0.2× selection fell back cleanly to 1× to <5× with dynamic max=44 and live rebalancing
+  if (phone) await openUtilityPanel(page, "Inspector");
+  await expect(
+    inspector.getByRole("heading", { name: "1× to <5×" }),
+  ).toBeVisible();
+  await expect(
+    inspector.getByRole("slider", { name: "Adjust chance" }),
+  ).toHaveAttribute("max", "44");
+  await expect(
+    inspector.getByText(/Auto-balance keeps 96% RTP and 44% hits\./u),
+  ).toBeVisible();
+
+  const chanceInput = inspector.getByRole("textbox", {
+    name: "Chance (% of paid rounds)",
+  });
+  await chanceInput.fill("24");
+  await chanceInput.press("Enter");
+  await closePhonePanelSheet(page);
+  await expect(page.getByText("Balanced · 96% RTP and 44% hits")).toBeVisible();
+  await undoDraft(page);
+
+  // Custom exact decimal Target RTP (94.5%) + out-of-range validation without mutating draft
+  const customRtp = volCard.getByRole("textbox", { name: /Custom RTP/u });
+  await customRtp.fill("94.5");
+  await volCard.getByRole("button", { name: "Apply RTP", exact: true }).click();
+  await expect(footer).toContainText("Target RTP 94.5%");
+  await expect(footer).toContainText("Hit rate 44%");
+
+  await customRtp.fill("99.5");
+  await customRtp.press("Enter");
+  await expect(volCard.getByRole("alert")).toContainText(/92%.*98%/u);
+  await expect(footer).toContainText("Target RTP 94.5%");
+
+  // Switch to High volatility (25% hits) -> preserves 94.5% RTP and clears stale alert
+  await profilesGroup.getByRole("button", { name: /^High/u }).click();
+  await expect(volCard.getByRole("alert")).toHaveCount(0);
+  await expect(
+    profilesGroup.getByRole("button", { name: /^High/u }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(footer).toContainText("Target RTP 94.5%");
+  await expect(footer).toContainText("Hit rate 25%");
+
+  // Single-gesture Undo restores Low (44% hits), Redo restores High (25% hits)
+  await undoDraft(page);
+  await expect(
+    profilesGroup.getByRole("button", { name: /^Low/u }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(footer).toContainText("Hit rate 44%");
+
+  await redoDraft(page);
+  await expect(
+    profilesGroup.getByRole("button", { name: /^High/u }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(footer).toContainText("Hit rate 25%");
+
+  // Viewport overflow and phone touch-target audit (320×640 and 390×844 on phone, 1280 desktop)
+  if (phone) {
+    await auditPhoneTouchTargetsAndOverflow(page, 320);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await auditPhoneTouchTargetsAndOverflow(page, 390);
+    await page.setViewportSize({ width: 320, height: 640 });
+  } else {
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= window.innerWidth,
+      ),
+    ).toBe(true);
+  }
+});
+
+test("previews game synthesis without mutating the draft, applies with Undo/Redo, and preserves locked parameters", async ({
+  page,
+}) => {
+  await openSource(page, "Start 5×3 Lines");
+  const phone = isPhoneViewport(page);
+
+  // Lock Seven 5-match (100×) in Game -> Paytable
+  await page.getByRole("button", { name: "Paytable", exact: true }).click();
+  await page.getByRole("button", { name: /^Seven, 5 matches, 100×/u }).click();
+  const inspector = utilityPanel(page, "Inspector");
+  await inspector.getByLabel("Optimizer control").selectOption("Locked");
+  await inspector
+    .getByRole("button", { name: "Apply & lock", exact: true })
+    .click();
+  await closePhonePanelSheet(page);
+  await expect(
+    page.getByRole("button", { name: /^Seven, 5 matches, 100×, Locked/u }),
+  ).toBeVisible();
+
+  // Switch to Targets, choose High volatility, and preview game synthesis
+  await openStage(page, "Targets");
+  const volCard = page.getByRole("region", {
+    name: "Volatility & Target RTP",
+  });
+  await volCard
+    .getByRole("group", { name: "Volatility profiles" })
+    .getByRole("button", { name: /^High/u })
+    .click();
+
+  const synthCard = page.getByRole("region", {
+    name: "Math-first game synthesis",
+  });
+  await synthCard
+    .getByRole("button", { name: "Synthesize matching game", exact: true })
+    .click();
+
+  // Preview opens with Before/After/Target metrics table and expandable diffs
+  const metricsTable = synthCard.getByRole("table", {
+    name: "Synthesis metrics comparison",
+  });
+  await expect(metricsTable).toBeVisible();
+  await expect(
+    metricsTable.getByRole("rowheader", { name: "Natural RTP" }),
+  ).toBeVisible();
+  await expect(
+    metricsTable.getByRole("rowheader", { name: "Hit rate" }),
+  ).toBeVisible();
+  await expect(
+    metricsTable.getByRole("rowheader", { name: "Volatility σ" }),
+  ).toBeVisible();
+
+  await expect(synthCard.getByText(/Preserved constraints/u)).toBeVisible();
+  await synthCard.locator("details.studio-synth-details summary").click();
+  await expect(synthCard.locator(".studio-synth-diffs")).toBeVisible();
+
+  if (phone) {
+    await auditPhoneTouchTargetsAndOverflow(page, 320);
+  }
+
+  // Navigating away before Apply proves zero mutation occurred during preview
+  await openStage(page, "Game");
+  await page.getByRole("button", { name: "Paytable", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: /^Cherry, 3 matches, 0\.1×/u }),
+  ).toBeVisible();
+
+  // Return to Targets, synthesize, and explicitly Apply
+  await openStage(page, "Targets");
+  await synthCard
+    .getByRole("button", { name: "Synthesize matching game", exact: true })
+    .click();
+  await synthCard
+    .getByRole("button", { name: "Apply synthesized game", exact: true })
+    .click();
+  await expect(
+    synthCard.getByText(/Synthesized game applied in one undoable step\./u),
+  ).toBeVisible();
+
+  // Confirm locked Seven 5-match (100×) survived synthesis while unlocked awards updated
+  await openStage(page, "Game");
+  await page.getByRole("button", { name: "Paytable", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: /^Seven, 5 matches, 100×, Locked/u }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /^Cherry, 3 matches, 0\.1×/u }),
+  ).toHaveCount(0);
+
+  // Undo restores original Cherry 3-match (0.1×) in one step, Redo reapplies synthesized game
+  await undoDraft(page);
+  await expect(
+    page.getByRole("button", { name: /^Cherry, 3 matches, 0\.1×/u }),
+  ).toBeVisible();
+  await redoDraft(page);
+  await expect(
+    page.getByRole("button", { name: /^Seven, 5 matches, 100×, Locked/u }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /^Cherry, 3 matches, 0\.1×/u }),
+  ).toHaveCount(0);
+});
+
+test("hands off from Targets to Playtest game (natural-draft live spin) and Optimize to target (Genetic Until target)", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openSource(page, "Quick start");
+  const phone = isPhoneViewport(page);
+
+  const volCard = page.getByRole("region", {
+    name: "Volatility & Target RTP",
+  });
+  await volCard
+    .getByRole("group", { name: "Volatility profiles" })
+    .getByRole("button", { name: /^High/u })
+    .click();
+
+  const synthCard = page.getByRole("region", {
+    name: "Math-first game synthesis",
+  });
+  await synthCard
+    .getByRole("button", { name: "Synthesize matching game", exact: true })
+    .click();
+  await synthCard
+    .getByRole("button", { name: "Apply synthesized game", exact: true })
+    .click();
+
+  // 1. Playtest game handoff -> opens Interactive Playtest on Natural draft and settles a live spin
+  await synthCard
+    .getByRole("button", { name: "Playtest game", exact: true })
+    .click();
+  const playtest = page.getByRole("region", {
+    name: "Emotiona Studio Interactive Playtest",
+  });
+  await expect(playtest).toBeVisible();
+  await expect(
+    playtest.getByRole("button", { name: "Natural", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await playtest.getByRole("button", { name: "Turbo", exact: true }).click();
+  await playtest.getByRole("button", { name: /SPIN · 1×/u }).click();
+  await expect(playtest.getByText(/Spin #1 settled/u)).toBeVisible();
+  await page.getByRole("button", { name: "← Back to Targets" }).click();
+
+  // 2. Optimize to target handoff -> opens Optimize on Genetic with Until target active and starts cleanly
+  await expect(synthCard).toBeVisible();
+  await synthCard
+    .getByRole("button", { name: "Optimize to target", exact: true })
+    .click();
+  await expect(page.locator('[data-tour="optimize-card"]')).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Population swarm" }),
+  ).toBeVisible();
+  await expect(page.locator(".opt-target-zone")).toBeVisible();
+
+  if (phone) {
+    await page.locator('[data-tour="optimize-priorities-trigger"]').click();
+  }
+  const rail = phone
+    ? page.getByRole("dialog", { name: "Optimize tuning" })
+    : page.getByRole("complementary", { name: "Optimize tuning" });
+  await expect(
+    rail.getByRole("button", { name: /Until target/u }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await closePhonePanelSheet(page);
+
+  // Start the real Rust lines-optimizer-v2 GA job and verify it starts cleanly
+  const gaRequest = page.waitForRequest(
+    (req) =>
+      req.method() === "POST" &&
+      new URL(req.url()).pathname === "/api/generation/jobs" &&
+      (req.postData() ?? "").includes('"driver":"lines-optimizer-v2"'),
+  );
+  await page.locator('[data-tour="optimize-run"]').click();
+  const request = await gaRequest;
+  expect(request.postData()).toContain('"targetStop"');
+
+  // Stop/cancel cleanly so the test finishes promptly without waiting for full convergence
+  const cancelBtn = page.getByRole("button", { name: "Cancel", exact: true });
+  if (await cancelBtn.isVisible().catch(() => false)) {
+    await cancelBtn.click();
+  }
+});
