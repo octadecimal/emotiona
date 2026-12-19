@@ -389,6 +389,7 @@ fn calculate_draft(body: &[u8], max_response_bytes: usize) -> Result<Response, A
     let options = ParSheetOptions {
         include_reel_strips: input.include_reel_strips,
         include_payout_ledger: input.include_payout_ledger,
+        include_visual_kit: false,
     };
     let sheet = ParSheet::from_snapshot(
         &snapshot,
@@ -547,6 +548,7 @@ mod tests {
             ParSheetOptions {
                 include_reel_strips: true,
                 include_payout_ledger: true,
+                include_visual_kit: false,
             },
         )
         .unwrap();

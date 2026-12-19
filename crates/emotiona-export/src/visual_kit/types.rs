@@ -225,6 +225,16 @@ pub enum SymbolArtworkFit {
     Cover,
 }
 
+impl SymbolArtworkFit {
+    /// Wire value, also used as the report label.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Contain => "contain",
+            Self::Cover => "cover",
+        }
+    }
+}
+
 /// Symbol frame geometry token.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -236,6 +246,18 @@ pub enum SymbolFrameStyle {
     Borderless,
 }
 
+impl SymbolFrameStyle {
+    /// Wire value, also used as the report label.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Rounded => "rounded",
+            Self::Sharp => "sharp",
+            Self::Pill => "pill",
+            Self::Borderless => "borderless",
+        }
+    }
+}
+
 /// HUD/win badge styling token.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -244,6 +266,17 @@ pub enum BadgeStyle {
     Solid,
     Outline,
     Glass,
+}
+
+impl BadgeStyle {
+    /// Wire value, also used as the report label.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Solid => "solid",
+            Self::Outline => "outline",
+            Self::Glass => "glass",
+        }
+    }
 }
 
 /// Curated Visual Theme Kit presets plus custom overrides.
@@ -258,6 +291,21 @@ pub enum ThemePresetId {
     CrimsonRoyal,
     ArcticCrystal,
     Custom,
+}
+
+impl ThemePresetId {
+    /// Wire value, also used as the report label.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::StudioSlate => "studio-slate",
+            Self::ObsidianGold => "obsidian-gold",
+            Self::EmeraldVelvet => "emerald-velvet",
+            Self::NeonArcade => "neon-arcade",
+            Self::CrimsonRoyal => "crimson-royal",
+            Self::ArcticCrystal => "arctic-crystal",
+            Self::Custom => "custom",
+        }
+    }
 }
 
 /// Eight validated lowercase `#rrggbb` color tokens for cabinet and symbol surfaces.
@@ -275,8 +323,9 @@ pub struct ThemePalette {
 }
 
 impl ThemePalette {
-    pub fn validate(&self) -> Result<(), AssetValidationError> {
-        let fields = [
+    /// Every token as `(field name, color)`, in declaration order.
+    pub fn entries(&self) -> [(&'static str, &str); 8] {
+        [
             ("cabinetBg", self.cabinet_bg.as_str()),
             ("cabinetBorder", self.cabinet_border.as_str()),
             ("reelBg", self.reel_bg.as_str()),
@@ -285,8 +334,11 @@ impl ThemePalette {
             ("accentColor", self.accent_color.as_str()),
             ("winGlowColor", self.win_glow_color.as_str()),
             ("featureAccentColor", self.feature_accent_color.as_str()),
-        ];
-        for (field, value) in fields {
+        ]
+    }
+
+    pub fn validate(&self) -> Result<(), AssetValidationError> {
+        for (field, value) in self.entries() {
             if !is_valid_hex_color(value) {
                 return Err(AssetValidationError::InvalidColor {
                     field: field.to_owned(),
@@ -900,6 +952,24 @@ pub struct ParSheetVisuals {
     pub logo_asset_id: Option<String>,
     pub symbols: Vec<ParSheetSymbolVisual>,
     pub assets: BTreeMap<String, ParSheetAsset>,
+}
+
+impl ParSheetVisuals {
+    /// The presentation entry for `id`, if the kit names that symbol.
+    pub fn symbol(&self, id: &str) -> Option<&ParSheetSymbolVisual> {
+        self.symbols.iter().find(|symbol| symbol.id == id)
+    }
+
+    /// The logo's ID and payload, when the kit has one.
+    pub fn logo(&self) -> Option<(&str, &ParSheetAsset)> {
+        let id = self.logo_asset_id.as_deref()?;
+        Some((id, self.assets.get(id)?))
+    }
+
+    /// How `symbol`'s artwork fits its cell, falling back to the theme default.
+    pub fn fit(&self, symbol: &ParSheetSymbolVisual) -> SymbolArtworkFit {
+        symbol.fit.unwrap_or(self.theme_kit.default_artwork_fit)
+    }
 }
 
 /// Validates a strict lowercase 6-digit `#rrggbb` hex color string.

@@ -5,18 +5,21 @@ use std::io::{self, Write};
 use super::{
     DistributionSummary, FeatureBehaviorSpec, ModeSpec, ParSheet, SourceSpec,
     format::{
-        ABSENT, action_kind_label, active_distributions, adjacency_label, between_label,
-        coverage_scope_label, direction_label, eligibility_label, event_capability_label,
-        format_amount_multiple, format_award_multiple, format_decimal_share, format_inactive_cells,
-        format_multiplier_config, format_natural_status_note, format_one_in, format_opt_f64,
-        format_opt_percent, format_opt_share_multiple_with_unit, format_patterns_summary,
-        format_percent, format_rows_tuple, format_share_multiple, format_share_ratio,
-        format_wager_mode_display, has_alternate_cost, hold_scope_label, inheritance_label,
-        mult_scope_label, payout_status_label, paytable_counts, policy_kind_label, repeat_label,
+        ABSENT, action_kind_label, active_distributions, adjacency_label, asset_summary,
+        between_label, coverage_scope_label, direction_label, eligibility_label,
+        event_capability_label, format_amount_multiple, format_award_multiple,
+        format_decimal_share, format_inactive_cells, format_multiplier_config,
+        format_natural_status_note, format_one_in, format_opt_f64, format_opt_percent,
+        format_opt_share_multiple_with_unit, format_patterns_summary, format_percent,
+        format_rows_tuple, format_share_multiple, format_share_ratio, format_wager_mode_display,
+        has_alternate_cost, hold_scope_label, inheritance_label, mult_scope_label,
+        payout_status_label, paytable_counts, policy_kind_label, repeat_label,
         retention_policy_label, rule_kind_label, scope_code, scope_label, selection_label,
         stack_label, symbol_role_label, trigger_timing_label, with_base_unit, within_label,
     },
 };
+
+use crate::visual_kit::ParSheetVisuals;
 
 #[derive(Clone, Copy)]
 enum Align {
@@ -198,6 +201,9 @@ pub fn write_markdown(sheet: &ParSheet, writer: &mut impl Write) -> io::Result<(
     )?;
 
     write_metadata_section(sheet, writer)?;
+    if let Some(visuals) = &sheet.visuals {
+        write_visuals_section(visuals, writer)?;
+    }
     write_distributions_section(sheet, writer)?;
     write_tail_odds_section(sheet, writer)?;
     write_payout_bands_section(sheet, writer)?;
@@ -363,6 +369,79 @@ fn write_metadata_section(sheet: &ParSheet, writer: &mut impl Write) -> io::Resu
         &["Field".into(), "Value".into()],
         &[Align::Left, Align::Left],
         &rows,
+    )
+}
+
+fn write_visuals_section(visuals: &ParSheetVisuals, writer: &mut impl Write) -> io::Result<()> {
+    writeln!(writer, "## Visual Theme & Symbol Artwork\n")?;
+    let theme = &visuals.theme_kit;
+    let mut rows = vec![
+        vec!["Preset".into(), escape_markdown(theme.preset_id.as_str())],
+        vec!["Symbol Frame".into(), theme.symbol_frame.as_str().into()],
+        vec!["Badge Style".into(), theme.badge_style.as_str().into()],
+        vec![
+            "Default Artwork Fit".into(),
+            theme.default_artwork_fit.as_str().into(),
+        ],
+    ];
+    if let Some((id, logo)) = visuals.logo() {
+        rows.push(vec!["Logo".into(), escape_markdown(&asset_summary(logo))]);
+        rows.push(vec!["Logo SHA-256".into(), escape_markdown(id)]);
+    }
+    let left = |count| vec![Align::Left; count];
+    write_aligned_table(writer, &["Field".into(), "Value".into()], &left(2), &rows)?;
+
+    writeln!(writer, "### Palette\n")?;
+    let palette: Vec<_> = theme
+        .palette
+        .entries()
+        .into_iter()
+        .map(|(token, color)| vec![token.to_owned(), escape_markdown(color)])
+        .collect();
+    write_aligned_table(
+        writer,
+        &["Token".into(), "Color".into()],
+        &left(2),
+        &palette,
+    )?;
+
+    if visuals.symbols.is_empty() {
+        return Ok(());
+    }
+    writeln!(writer, "### Symbol Catalog\n")?;
+    let text = |value: Option<&str>| value.map_or_else(|| ABSENT.to_owned(), escape_markdown);
+    let symbols: Vec<_> = visuals
+        .symbols
+        .iter()
+        .map(|symbol| {
+            let asset = symbol
+                .asset_id
+                .as_ref()
+                .and_then(|id| visuals.assets.get(id));
+            vec![
+                escape_markdown(&symbol.id),
+                escape_markdown(&symbol.name),
+                text(symbol.color.as_deref()),
+                text(symbol.icon.as_deref()),
+                text(asset.map(asset_summary).as_deref()),
+                text(asset.map(|_| visuals.fit(symbol).as_str())),
+                text(symbol.asset_id.as_deref()),
+            ]
+        })
+        .collect();
+    write_aligned_table(
+        writer,
+        &[
+            "Symbol".into(),
+            "Name".into(),
+            "Color".into(),
+            "Icon".into(),
+            "Artwork".into(),
+            "Fit".into(),
+            "Asset SHA-256".into(),
+        ],
+        &left(7),
+        &symbols,
     )
 }
 

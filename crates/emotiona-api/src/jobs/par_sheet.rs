@@ -113,6 +113,7 @@ fn render_run_par_sheet(
         let options = ParSheetOptions {
             include_reel_strips: input.include_reel_strips,
             include_payout_ledger: input.include_payout_ledger,
+            include_visual_kit: false,
         };
         let sheet = verified.par_sheet(
             id,

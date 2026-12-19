@@ -12,8 +12,9 @@ use emotiona_contract::{
 use serde_json::json;
 
 use super::{
-    HTML_META_CSP, ParSheet, ParSheetOptions, ParSheetScope, TagContribution, render_csv,
-    render_html, render_markdown, write_csv, write_html, write_markdown,
+    HTML_META_CSP, HTML_META_CSP_WITH_IMAGES, ParSheet, ParSheetOptions, ParSheetScope,
+    TagContribution, render_csv, render_html, render_markdown, write_csv, write_html,
+    write_markdown,
 };
 
 fn share(n: u64, d: u64) -> Share {
@@ -430,6 +431,7 @@ fn byte_for_byte_determinism_across_v1_v6_and_v8() {
             ParSheetOptions {
                 include_reel_strips: true,
                 include_payout_ledger: true,
+                include_visual_kit: false,
             },
             Some(Amount(4_000_000)),
         ),
@@ -564,6 +566,7 @@ fn csv_neutralizes_formulas_and_preserves_signed_numeric_cells() {
         ParSheetOptions {
             include_reel_strips: true,
             include_payout_ledger: true,
+            include_visual_kit: false,
         },
     )
     .unwrap();
@@ -698,6 +701,7 @@ fn cross_evaluator_renders_include_v1_appendices_v6_topology_and_v8_inheritance(
         ParSheetOptions {
             include_reel_strips: true,
             include_payout_ledger: true,
+            include_visual_kit: false,
         },
         Some(Amount(4_000_000)),
     );
@@ -943,6 +947,7 @@ fn alternate_wager_par_renderers_label_base_vs_cost_and_escape_wager_ids() {
         ParSheetOptions {
             include_reel_strips: false,
             include_payout_ledger: true,
+            include_visual_kit: false,
         },
     )
     .unwrap();
@@ -1044,6 +1049,7 @@ fn non_visual_sheets_stay_byte_identical_to_pre_visual_kit_output() {
     let full = ParSheetOptions {
         include_reel_strips: true,
         include_payout_ledger: true,
+        include_visual_kit: false,
     };
     let sheets = [
         build_v1_sheet(ParSheetOptions::default(), None),
@@ -1090,4 +1096,135 @@ fn render_digests(sheet: &ParSheet) -> [String; 4] {
         render_html(sheet),
     ]
     .map(|text| sha256_hex(text.as_bytes()))
+}
+
+/// The committed version 9 archive: a composed run with a logo and three symbols.
+const V9_PACKAGE: &[u8] = include_bytes!("../../tests/fixtures/run-v9-visual-kit.tar");
+
+fn v9_sheet(include_visual_kit: bool) -> ParSheet {
+    let package = crate::read_run_package(V9_PACKAGE, None).unwrap();
+    let options = ParSheetOptions {
+        include_visual_kit,
+        ..Default::default()
+    };
+    ParSheet::from_run_package(&package, Some("Visual"), options).unwrap()
+}
+
+#[test]
+fn run_package_visuals_appear_only_when_requested() {
+    let plain = v9_sheet(false);
+    let visual = v9_sheet(true);
+    assert!(plain.visuals.is_none());
+    let package = crate::read_run_package(V9_PACKAGE, None).unwrap();
+    assert_eq!(
+        visual.visuals,
+        package.visual_kit.map(|kit| kit.to_par_sheet_visuals())
+    );
+
+    // The two added keys are the whole JSON difference.
+    let mut json = serde_json::to_value(&visual).unwrap();
+    assert_eq!(json["options"]["includeVisualKit"], true);
+    json["options"]
+        .as_object_mut()
+        .unwrap()
+        .remove("includeVisualKit");
+    json.as_object_mut().unwrap().remove("visuals");
+    assert_eq!(json, serde_json::to_value(&plain).unwrap());
+    let plain_json = serde_json::to_string(&plain).unwrap();
+    assert!(!plain_json.contains("\"visuals\"") && !plain_json.contains("includeVisualKit"));
+
+    // A package without a kit renders normally even when asked for one.
+    let v8 = include_bytes!("../../tests/fixtures/run-v8-composed-per-bucket.tar");
+    let package = crate::read_run_package(v8.as_slice(), None).unwrap();
+    let sheet = ParSheet::from_run_package(&package, None, visual.options).unwrap();
+    assert!(sheet.visuals.is_none());
+    assert!(render_html(&sheet).contains(HTML_META_CSP));
+}
+
+#[test]
+fn visual_sheets_embed_each_payload_once() {
+    let sheet = v9_sheet(true);
+    let visuals = sheet.visuals.as_ref().unwrap();
+    let html = render_html(&sheet);
+    assert_eq!(visuals.assets.len(), 4);
+    assert_eq!(html.matches("<img ").count(), 4);
+    for asset in visuals.assets.values() {
+        assert_eq!(html.matches(&asset.data_uri()).count(), 1);
+    }
+    let (masthead, body) = html.split_once("</header>").unwrap();
+    assert_eq!(masthead.matches("<img class=\"masthead-logo\"").count(), 1);
+    let (_, catalog) = body
+        .split_once("<h2>Visual Theme &amp; Symbol Artwork</h2>")
+        .unwrap();
+    let (catalog, tables) = catalog.split_once("</section>").unwrap();
+    assert_eq!(catalog.matches("<img class=\"symbol-art\"").count(), 3);
+    assert!(catalog.contains("object-fit:cover") && catalog.contains("object-fit:contain"));
+    assert!(tables.contains(
+        "<td class=\"mono\"><span class=\"swatch\" style=\"background:#f7d06b\"></span>A<span class=\"symbol-label\">Ace</span></td>"
+    ));
+    assert!(html.contains(&format!("content=\"{HTML_META_CSP_WITH_IMAGES}\"")));
+    assert!(!html.contains(HTML_META_CSP));
+    assert!(!html.contains("<script"));
+
+    // Text formats describe artwork but never carry it.
+    let markdown = render_markdown(&sheet);
+    let csv = render_csv(&sheet);
+    let json = serde_json::to_string(&sheet).unwrap();
+    for (id, asset) in &visuals.assets {
+        assert!(!markdown.contains(&asset.data_base64));
+        assert!(!csv.contains(&asset.data_base64));
+        assert!(markdown.contains(id) && csv.contains(id));
+        assert_eq!(json.matches(&asset.data_base64).count(), 1);
+    }
+    assert!(markdown.contains("## Visual Theme & Symbol Artwork\n"));
+    assert!(markdown.contains("emerald-velvet") && markdown.contains("#3dd6a3"));
+    let rows = parse_rfc4180_csv(&csv);
+    let (_, theme) = find_csv_section(&rows, "[VISUAL_THEME]");
+    assert!(theme.contains(&vec!["preset_id".to_owned(), "emerald-velvet".to_owned()]));
+    assert!(theme.contains(&vec!["palette.cabinetBg".to_owned(), "#0c1a16".to_owned()]));
+    let (header, symbols) = find_csv_section(&rows, "[SYMBOL_VISUALS]");
+    assert_eq!(header.len(), 10);
+    assert_eq!(symbols.len(), 3);
+    assert_eq!(symbols[0][..4], ["A", "Ace", "#f7d06b", "A"]);
+    assert_eq!(symbols[0][5..8], ["image/webp", "16", "16"]);
+    assert_eq!(symbols[0][9], "cover");
+    assert_eq!(symbols[2][0], "_GEM.1");
+}
+
+#[test]
+fn shared_artwork_is_embedded_for_its_first_symbol_only() {
+    let mut sheet = v9_sheet(true);
+    let visuals = sheet.visuals.as_mut().unwrap();
+    let shared = visuals.symbols[0].asset_id.clone();
+    visuals.symbols[1].asset_id = shared.clone();
+    let uri = visuals.assets[&shared.unwrap()].data_uri();
+    let html = render_html(&sheet);
+    assert_eq!(html.matches(&uri).count(), 1);
+    assert!(html.contains("<td>Same as A</td>"));
+}
+
+#[test]
+fn hostile_visual_labels_are_neutralized_in_every_format() {
+    let mut sheet = v9_sheet(true);
+    let visuals = sheet.visuals.as_mut().unwrap();
+    visuals.symbols[0].name = "=HYPERLINK(\"http://x\",\"y\")".into();
+    visuals.symbols[0].icon = Some("@SUM(A1)".into());
+    visuals.symbols[1].name = "\"><script>alert(1)</script>|`x`".into();
+    visuals.symbols[1].color = Some("red\" onload=\"x".into());
+    visuals.symbols[2].id = "-GEM".into();
+    visuals.theme_kit.palette.cell_bg = "url(http://x)".into();
+
+    let html = render_html(&sheet);
+    assert!(!html.contains("<script") && !html.contains("onload=\"x"));
+    assert!(!html.contains("background:url") && !html.contains("background:red"));
+
+    let markdown = render_markdown(&sheet);
+    assert!(!markdown.contains("<script"));
+    assert!(markdown.contains("&lt;script&gt;alert(1)&lt;/script&gt;\\|\\`x\\`"));
+
+    let rows = parse_rfc4180_csv(&render_csv(&sheet));
+    let (_, symbols) = find_csv_section(&rows, "[SYMBOL_VISUALS]");
+    assert_eq!(symbols[0][1], "'=HYPERLINK(\"http://x\",\"y\")");
+    assert_eq!(symbols[0][3], "'@SUM(A1)");
+    assert_eq!(symbols[2][0], "'-GEM");
 }
