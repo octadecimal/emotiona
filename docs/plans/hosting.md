@@ -353,35 +353,13 @@ Main releases can deploy independently to dev and production. The dev job uses i
 
 ### Slice 17: Promote a dev build to production
 
-- **Status:** in progress
+- **Status:** merged in #489
 - **Merge:** after testing
 - **Depends on:** Slice 16
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/466 (d62af6b625a4f1fcc9212916e089c0a5871cd982) on 2026-12-19.
+The manual Promote workflow reuses the release artifact from a verified dev activation. It checks provenance and archive contents before sending the release to production and confirms the public SHA and sign-in page afterward. Production's ordering guard rejects older releases unless the owner supplies an explicit SHA with `allow_older`.
 
-**Outcome** The owner can ship the exact build live on dev to emotiona.app from a manual workflow, with production's existing forced command and checks.
-
-A new `promote.yml` workflow runs on `workflow_dispatch`. Dispatch has no branch filter, so the job runs only when `github.ref` is `refs/heads/main`, and the `production` environment accepts `main` alone. It uses the `emotiona-production` concurrency group with `queue: max`, so it waits behind any `deploy` job still running. Its inputs are an optional commit SHA and `allow_older`. Without a SHA it takes the one that `https://dev.emotiona.app/api/health` reports. The resolved SHA reaches scripts only through `env:`, never through `${{ inputs.* }}` inside `run:`, and must be 40 lowercase hex characters.
-
-The job:
-
-1. finds the `main` push runs for that SHA (`head_sha`) whose `deploy_dev` job has a successful `Record the activation` step, and picks the latest one. With none, it fails;
-2. downloads that run's provenance artifact, then the release artifact it names, by ID, with `actions/download-artifact` (`run-id` and `github-token`, with `actions: read`). A missing or expired artifact fails the run;
-3. checks that the API's digest for the release artifact matches the provenance, that the downloaded archive's SHA-256 matches the provenance, that `release.txt` is the SHA, and hashes `web/sign-in.html`;
-4. computes `order=<n>` as the reachable commit count of the target SHA (not `GITHUB_SHA`, which is `main`'s head on a dispatch) from a full checkout, and streams the archive to `emotiona-deploy` as `activate <sha>-<artifact id> order=<n>`, the same activation ID dev used;
-5. checks the result line, runs a step named `Record the activation` and checks emotiona.app.
-
-`deploy/ci/deploy.sh` gains a `promote` mode for this. It takes the target SHA from the environment, skips rules A and B, and treats server exit 66 as a failure, not a skip.
-
-Rules:
-
-- Promote never builds. It ships only bytes that dev verified.
-- Promote uses dev's activation ID. While production still deploys from `main`, promoting the build already live on production sends the same ID, which the server re-checks without a restart.
-- The server's ordering guard still applies. A Promote of a SHA older than production's live one fails with exit 66.
-- `allow_older` needs an explicit SHA. It sends `force` instead of `order=<n>`, which keeps the `active-order` floor, for a deliberate rollback. The next forward Promote or deploy moves past it as today.
-- New test scripts run in the `deploy_checks` job.
-
-**Verify** `bash deploy/ci/test-deploy.sh` and new tests for Promote's selection and hash checks. They cover a tampered archive, a missing provenance artifact, a SHA dev never activated, an older SHA, an `allow_older` without a SHA, and that the order comes from the target SHA. `actionlint` on `promote.yml`. After merging, run Promote once for the SHA already on production, which only re-checks it. For the second run, the owner sets `EMOTIONA_DEPLOY_ENABLED` to `false` for a while and merges one runtime change, so dev moves ahead of production. Promote that build and check that production switched to it, then set the variable back to `true`.
+**Verify** After merging, Promote the SHA already on production. The server re-checks the same activation ID without restarting and the public check passes. Then set `EMOTIONA_DEPLOY_ENABLED` to `false`, merge a runtime change and wait for dev to verify it. Promote that release and confirm production reports the new SHA and serves its sign-in page. Set the variable back to `true`. Both runs must pass before Slice 18.
 
 ### Slice 18: Stop deploying main to production
 
