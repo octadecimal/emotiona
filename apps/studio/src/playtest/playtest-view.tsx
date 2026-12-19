@@ -7,18 +7,35 @@ import {
   type ReactNode,
 } from "react";
 import { readNaturalEvidence } from "../analysis/read-run";
+import { readGenerationInput } from "../generation/client";
 import type { GenerationReport } from "../generation/report";
 import {
   useGenerationSelection,
   type SavedGenerationRun,
 } from "../generation/selection";
+import {
+  baseWager,
+  composedMathTag,
+  readCanonicalComposedWagerMode,
+  wagerModeCost,
+  type WagerMode,
+} from "../round-contract/composed";
 import { resolveLines } from "../round-contract/resolution";
 import { useStudioValue } from "../studio-preview/draft";
 import {
   linesAuthoringJson,
   type LinesDraft,
 } from "../studio-preview/lines-draft";
+import { linesMode } from "../studio-preview/mode-overrides";
 import type { PlaytestWorkspaceProps } from "../studio-preview/registry";
+import {
+  activeWagerMode,
+  enabledWagerModes,
+  formatWagerModeBadge,
+  formatWagerMultiple,
+  type DraftAnteBetMode,
+  type DraftBuyBonusMode,
+} from "../studio-preview/wager-modes";
 import {
   playAudioEnabledChime,
   playFeatureEntryChime,
@@ -30,10 +47,10 @@ import {
   LiveMathCabinet,
   type AutoSpinStopRules,
   type CabinetFrameState,
+  type CabinetWagerDeckProps,
   type PlaytestSpeed,
 } from "./cabinet";
 import {
-  bigWinMicros,
   buildPlaytestChoreography,
   formatMicrosX,
   initialPreviewGrid,
@@ -44,6 +61,8 @@ import {
   fetchNaturalPlaytest,
   freshPlaytestSeed,
   maxPlaytestStepsForDraft,
+  roundWagerMicros,
+  roundWagerMode,
   type PlaytestRound,
   type PlaytestSource,
 } from "./client";
@@ -60,7 +79,27 @@ import { PlaytestTelemetryRail, type PlaytestRailTab } from "./telemetry";
 import "./playtest.css";
 
 const autoBatchSize = 10;
-const bigWinStopMicros = 5_000_000n;
+const lockedRunTooltip =
+  "Retained pool runs are bound to their recorded wager mode. Switch to Natural to toggle Ante Bet or Buy Bonus.";
+
+function extractSnapshotWagerMode(data: unknown): WagerMode | undefined {
+  if (typeof data !== "object" || data === null || Array.isArray(data)) {
+    return undefined;
+  }
+  const snapshot = (data as Record<string, unknown>).snapshot;
+  let tuple: unknown = snapshot;
+  if (Array.isArray(tuple) && tuple[0] === "emotiona-maximum-return-math") {
+    tuple = tuple[1];
+  }
+  if (!Array.isArray(tuple) || tuple[0] !== composedMathTag) {
+    return undefined;
+  }
+  try {
+    return readCanonicalComposedWagerMode(snapshot);
+  } catch {
+    return undefined;
+  }
+}
 
 export interface PlaytestSessionSnapshot {
   readonly source: PlaytestSource;
@@ -214,10 +253,71 @@ export function PlaytestView({
   });
   const [railTab, setRailTab] = useState<PlaytestRailTab>("session");
   const [inspectedIndex, setInspectedIndex] = useState<number | null>(null);
+  const [anteEnabled, setAnteEnabled] = useState<boolean>(
+    () => activeWagerMode(draftValue)?.kind === "ante-bet",
+  );
+  const [runWagerCache, setRunWagerCache] = useState<{
+    readonly key: string;
+    readonly mode: WagerMode | undefined;
+  } | null>(null);
   const [naturalRefCache, setNaturalRefCache] = useState<{
     readonly key: string;
     readonly value: NaturalPlaytestReference | null;
   } | null>(null);
+
+  const wagerModes = useMemo(() => enabledWagerModes(draftValue), [draftValue]);
+  const anteMode = useMemo(
+    () =>
+      wagerModes.find(
+        (mode): mode is DraftAnteBetMode => mode.kind === "ante-bet",
+      ),
+    [wagerModes],
+  );
+  const buyModes = useMemo(
+    () =>
+      wagerModes.filter(
+        (mode): mode is DraftBuyBonusMode => mode.kind === "buy-bonus",
+      ),
+    [wagerModes],
+  );
+  const effectiveAnteActive =
+    activeSource === "natural-draft" && anteMode !== undefined && anteEnabled;
+
+  const runWagerKey =
+    selectedRun && activeSource !== "natural-draft"
+      ? `${selectedRun.id}|${selectedRun.inputDigest}`
+      : null;
+
+  useEffect(() => {
+    if (!runWagerKey || !selectedRun) return;
+    if (runWagerCache?.key === runWagerKey) return;
+    const controller = new AbortController();
+    void readGenerationInput(selectedRun.id, controller.signal)
+      .then((artifact) => {
+        if (controller.signal.aborted) return;
+        const mode =
+          artifact.digest === selectedRun.inputDigest
+            ? extractSnapshotWagerMode(artifact.data)
+            : undefined;
+        setRunWagerCache({ key: runWagerKey, mode });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setRunWagerCache({ key: runWagerKey, mode: undefined });
+        }
+      });
+    return () => controller.abort();
+  }, [runWagerCache?.key, runWagerKey, selectedRun]);
+
+  const lockedRunWagerMode: WagerMode | undefined =
+    runWagerKey !== null && runWagerCache?.key === runWagerKey
+      ? runWagerCache.mode
+      : history.length > 0
+        ? roundWagerMode(history[history.length - 1]!)
+        : undefined;
+  const lockedRunWagerMicros = lockedRunWagerMode
+    ? wagerModeCost(lockedRunWagerMode)
+    : baseWager;
 
   const naturalRunKey =
     selectedRun &&
@@ -235,11 +335,15 @@ export function PlaytestView({
     void readNaturalEvidence(selectedRun.id, controller.signal)
       .then((raw) => {
         if (controller.signal.aborted) return;
-        const decoded = decodeNaturalPlaytestReference(raw, {
-          inputDigest: selectedRun.inputDigest,
-          resultDigest: selectedRun.resultDigest,
-          snapshotHash: runReport.snapshotHash,
-        });
+        const decoded = decodeNaturalPlaytestReference(
+          raw,
+          {
+            inputDigest: selectedRun.inputDigest,
+            resultDigest: selectedRun.resultDigest,
+            snapshotHash: runReport.snapshotHash,
+          },
+          lockedRunWagerMicros,
+        );
         setNaturalRefCache({ key: naturalRunKey, value: decoded });
       })
       .catch(() => {
@@ -248,7 +352,13 @@ export function PlaytestView({
         }
       });
     return () => controller.abort();
-  }, [naturalRefCache?.key, naturalRunKey, runReport, selectedRun]);
+  }, [
+    lockedRunWagerMicros,
+    naturalRefCache?.key,
+    naturalRunKey,
+    runReport,
+    selectedRun,
+  ]);
 
   const naturalReference =
     naturalRunKey !== null && naturalRefCache?.key === naturalRunKey
@@ -284,6 +394,8 @@ export function PlaytestView({
   const selectedRunRef = useRef(selectedRun);
   const runReportRef = useRef(runReport);
   const ownerRef = useRef(owner);
+  const anteEnabledRef = useRef(effectiveAnteActive);
+  const anteModeRef = useRef(anteMode);
 
   balanceMicrosRef.current = balanceMicros;
   speedRef.current = speed;
@@ -297,6 +409,8 @@ export function PlaytestView({
   selectedRunRef.current = selectedRun;
   runReportRef.current = runReport;
   ownerRef.current = owner;
+  anteEnabledRef.current = effectiveAnteActive;
+  anteModeRef.current = anteMode;
 
   const clearTimers = useCallback(() => {
     if (activeTimerRef.current !== null) {
@@ -443,14 +557,19 @@ export function PlaytestView({
   }, []);
 
   const fetchNextRound = useCallback(
-    async (epoch: number): Promise<PlaytestRound | null> => {
-      const buffered = queueRef.current.shift();
-      if (buffered) return buffered;
+    async (
+      epoch: number,
+      overrideWagerModeId?: string,
+    ): Promise<PlaytestRound | null> => {
+      if (overrideWagerModeId === undefined) {
+        const buffered = queueRef.current.shift();
+        if (buffered) return buffered;
+      }
 
       const source = activeSourceRef.current;
       const startIndex = nextFetchIndexRef.current;
       const desiredCount =
-        autoRemainingRef.current > 0
+        overrideWagerModeId === undefined && autoRemainingRef.current > 0
           ? Math.min(autoBatchSize, autoRemainingRef.current)
           : 1;
 
@@ -459,36 +578,55 @@ export function PlaytestView({
 
       let rounds: readonly PlaytestRound[];
       if (source === "natural-draft") {
-        let mathHash = draftMathHashRef.current;
+        const currentDraft = draftValueRef.current;
+        const selectedWagerModeId =
+          overrideWagerModeId ??
+          (anteEnabledRef.current && anteModeRef.current
+            ? anteModeRef.current.id
+            : linesMode.id);
+        const targetAuthoringJson = linesAuthoringJson(
+          currentDraft,
+          selectedWagerModeId,
+        );
+        let mathHash =
+          targetAuthoringJson === authoringJsonRef.current
+            ? draftMathHashRef.current
+            : null;
         if (!mathHash) {
-          const targetAuthoringJson = authoringJsonRef.current;
           const resolved = await resolveLines(targetAuthoringJson);
           if (epoch !== sessionEpochRef.current || controller.signal.aborted) {
             return null;
           }
           mathHash = resolved.mathHash;
-          draftMathHashRef.current = mathHash;
-          setResolvedDraftMath({
-            authoringJson: targetAuthoringJson,
-            mathHash,
-          });
+          if (targetAuthoringJson === authoringJsonRef.current) {
+            draftMathHashRef.current = mathHash;
+            setResolvedDraftMath({
+              authoringJson: targetAuthoringJson,
+              mathHash,
+            });
+          }
         }
-        const parsedDraftObj = JSON.parse(authoringJsonRef.current) as Readonly<
+        const parsedDraftObj = JSON.parse(targetAuthoringJson) as Readonly<
           Record<string, unknown>
         >;
+        const modeCap =
+          selectedWagerModeId !== linesMode.id
+            ? (currentDraft.wagerTargets?.[selectedWagerModeId]?.cap ??
+              currentDraft.targets.cap)
+            : currentDraft.targets.cap;
         const batch = await fetchNaturalPlaytest(
           {
-            draft: authoringJsonRef.current,
+            draft: targetAuthoringJson,
             mathHash,
             sessionSeed: sessionSeedRef.current,
             startIndex,
             count: desiredCount,
             rules: {
               stepLimit: maxPlaytestStepsForDraft(parsedDraftObj),
-              cap: draftValueRef.current.targets.cap,
+              cap: modeCap,
             },
-            ...(draftValueRef.current.maximumReturnPolicy !== undefined
-              ? { policy: draftValueRef.current.maximumReturnPolicy }
+            ...(currentDraft.maximumReturnPolicy !== undefined
+              ? { policy: currentDraft.maximumReturnPolicy }
               : {}),
           },
           controller.signal,
@@ -526,7 +664,7 @@ export function PlaytestView({
 
       nextFetchIndexRef.current = startIndex + rounds.length;
       const [first, ...rest] = rounds;
-      if (rest.length > 0) {
+      if (rest.length > 0 && overrideWagerModeId === undefined) {
         queueRef.current.push(...rest);
       }
       return first ?? null;
@@ -534,276 +672,291 @@ export function PlaytestView({
     [],
   );
 
-  const executeSpinRef = useRef<() => Promise<void>>(() => Promise.resolve());
+  const executeSpinRef = useRef<
+    (overrideWagerModeId?: string) => Promise<void>
+  >(() => Promise.resolve());
 
-  const executeSpin = useCallback(async () => {
-    const source = activeSourceRef.current;
-    if (source === "final" && !sourceResolution.finalAvailable) return;
+  const executeSpin = useCallback(
+    async (overrideWagerModeId?: string) => {
+      const source = activeSourceRef.current;
+      if (source === "final" && !sourceResolution.finalAvailable) return;
 
-    if (audioEnabledRef.current) {
-      unlockPlaytestAudio();
-    }
+      if (audioEnabledRef.current) {
+        unlockPlaytestAudio();
+      }
 
-    if (spinningRef.current) {
-      skipRequestedRef.current = true;
-      clearTimers();
-      return;
-    }
-
-    const epoch = sessionEpochRef.current;
-    spinningRef.current = true;
-    skipRequestedRef.current = false;
-    setSpinning(true);
-    setErrorMessage(null);
-
-    const spinNumber = committedCountRef.current + 1;
-    setFrame((previous) => ({
-      ...previous,
-      hudText: `Spinning #${spinNumber}…`,
-      showSkipFeature: false,
-    }));
-
-    let round: PlaytestRound | null;
-    try {
-      round = await fetchNextRound(epoch);
-    } catch (error) {
-      if (epoch !== sessionEpochRef.current) return;
-      spinningRef.current = false;
-      setSpinning(false);
-      stopAuto();
-      if (error instanceof DOMException && error.name === "AbortError") {
+      if (spinningRef.current) {
+        if (overrideWagerModeId !== undefined) return;
+        skipRequestedRef.current = true;
+        clearTimers();
         return;
       }
-      const message =
-        error instanceof Error
-          ? error.message
-          : "Could not complete playtest spin.";
-      setErrorMessage(message);
+
+      const epoch = sessionEpochRef.current;
+      spinningRef.current = true;
+      skipRequestedRef.current = false;
+      setSpinning(true);
+      setErrorMessage(null);
+
+      const spinNumber = committedCountRef.current + 1;
       setFrame((previous) => ({
         ...previous,
-        hudText: "Spin interrupted",
-        outcomeSub: message,
-      }));
-      return;
-    }
-
-    if (!round || epoch !== sessionEpochRef.current) return;
-
-    const currentDraft = draftValueRef.current;
-    const choreography = buildPlaytestChoreography(round, currentDraft);
-    const instant =
-      speedRef.current === 0 ||
-      skipRequestedRef.current ||
-      prefersReducedMotion();
-
-    // Phase 1: Base grid reveal drop (with near-miss anticipation halo if applicable)
-    if (!instant) {
-      gridKeyRef.current += 1;
-      setFrame((previous) => ({
-        ...previous,
-        mode: "base",
-        grid: choreography.baseGrid,
-        gridKey: gridKeyRef.current,
-        winCells: new Set(),
-        winLines: [],
-        heldCells: new Set(),
-        featureHeldCells: new Set(),
-        changedCells: new Set(),
-        nearMissCols: choreography.nearMissCols,
-        dropping: true,
-        isTrigger: false,
-        hudBadge: sourceHudLabel(source),
-        hudBadgeTone: "mint",
-        hudText: `Spinning #${round.index + 1}…`,
+        hudText:
+          overrideWagerModeId !== undefined
+            ? `Buying bonus #${spinNumber}…`
+            : `Spinning #${spinNumber}…`,
         showSkipFeature: false,
-        canInspectLatest: false,
       }));
-      await waitDelay(290);
-      if (epoch !== sessionEpochRef.current) return;
-    }
 
-    // Phase 2: Highlight base wins / trigger
-    const shouldAnimateSteps =
-      choreography.steps.length > 0 &&
-      !skipRequestedRef.current &&
-      speedRef.current !== 0 &&
-      !prefersReducedMotion();
-
-    if (shouldAnimateSteps) {
-      for (const step of choreography.steps) {
-        if (skipRequestedRef.current || epoch !== sessionEpochRef.current) {
-          break;
+      let round: PlaytestRound | null;
+      try {
+        round = await fetchNextRound(epoch, overrideWagerModeId);
+      } catch (error) {
+        if (epoch !== sessionEpochRef.current) return;
+        spinningRef.current = false;
+        setSpinning(false);
+        stopAuto();
+        if (error instanceof DOMException && error.name === "AbortError") {
+          return;
         }
-        if (step.featureEntryBanner) {
-          const banner = step.featureEntryBanner;
-          if (audioEnabledRef.current) playFeatureEntryChime();
-          setFrame({
-            mode: banner.tone,
-            grid: choreography.baseGrid,
-            gridKey: gridKeyRef.current,
-            winCells: choreography.baseWinCells,
-            winLines: choreography.baseWinLines,
-            heldCells: new Set(),
-            featureHeldCells: new Set(),
-            lockedValues: new Map(),
-            changedCells: new Set(),
-            nearMissCols: [],
-            dropping: false,
-            isTrigger: choreography.baseIsTrigger,
-            hudBadge: banner.badge,
-            hudBadgeTone: banner.tone,
-            hudText: banner.title,
-            hudMetaLabel: "Running",
-            hudMetaValue: round.payout > 0n ? `+${formatMicrosX(0n)}` : "0×",
-            showSkipFeature: true,
-            amountText: banner.amountText,
-            amountTone: "feature",
-            outcomeSub: banner.title,
-            chips: [{ text: banner.chip, tone: banner.tone }],
-            canInspectLatest: false,
-          });
-          await waitDelay(520);
+        const message =
+          error instanceof Error
+            ? error.message
+            : "Could not complete playtest spin.";
+        setErrorMessage(message);
+        setFrame((previous) => ({
+          ...previous,
+          hudText: "Spin interrupted",
+          outcomeSub: message,
+        }));
+        return;
+      }
+
+      if (!round || epoch !== sessionEpochRef.current) return;
+
+      const currentDraft = draftValueRef.current;
+      const choreography = buildPlaytestChoreography(round, currentDraft);
+      const roundCost = roundWagerMicros(round);
+      const bigWinThreshold = roundCost * 2n;
+      const instant =
+        speedRef.current === 0 ||
+        skipRequestedRef.current ||
+        prefersReducedMotion();
+
+      // Phase 1: Base grid reveal drop (skipped for direct-entry Buy Bonus rounds)
+      if (!instant && !choreography.isDirectBuyBonus) {
+        gridKeyRef.current += 1;
+        setFrame((previous) => ({
+          ...previous,
+          mode: "base",
+          grid: choreography.baseGrid,
+          gridKey: gridKeyRef.current,
+          winCells: new Set(),
+          winLines: [],
+          heldCells: new Set(),
+          featureHeldCells: new Set(),
+          changedCells: new Set(),
+          nearMissCols: choreography.nearMissCols,
+          dropping: true,
+          isTrigger: false,
+          hudBadge: sourceHudLabel(source),
+          hudBadgeTone: "mint",
+          hudText: `Spinning #${round.index + 1}…`,
+          showSkipFeature: false,
+          canInspectLatest: false,
+        }));
+        await waitDelay(290);
+        if (epoch !== sessionEpochRef.current) return;
+      }
+
+      // Phase 2: Highlight base wins / trigger or direct-entry feature choreography
+      const shouldAnimateSteps =
+        choreography.steps.length > 0 &&
+        !skipRequestedRef.current &&
+        speedRef.current !== 0 &&
+        !prefersReducedMotion();
+
+      if (shouldAnimateSteps) {
+        for (const step of choreography.steps) {
           if (skipRequestedRef.current || epoch !== sessionEpochRef.current) {
             break;
           }
+          if (step.featureEntryBanner) {
+            const banner = step.featureEntryBanner;
+            if (audioEnabledRef.current) playFeatureEntryChime();
+            setFrame({
+              mode: banner.tone,
+              grid: choreography.baseGrid,
+              gridKey: gridKeyRef.current,
+              winCells: choreography.baseWinCells,
+              winLines: choreography.baseWinLines,
+              heldCells: new Set(),
+              featureHeldCells: new Set(),
+              lockedValues: new Map(),
+              changedCells: new Set(),
+              nearMissCols: [],
+              dropping: false,
+              isTrigger: choreography.baseIsTrigger,
+              hudBadge: banner.badge,
+              hudBadgeTone: banner.tone,
+              hudText: banner.title,
+              hudMetaLabel: "Running",
+              hudMetaValue: round.payout > 0n ? `+${formatMicrosX(0n)}` : "0×",
+              showSkipFeature: true,
+              amountText: banner.amountText,
+              amountTone: "feature",
+              outcomeSub: banner.title,
+              chips: [{ text: banner.chip, tone: banner.tone }],
+              canInspectLatest: false,
+            });
+            await waitDelay(520);
+            if (skipRequestedRef.current || epoch !== sessionEpochRef.current) {
+              break;
+            }
+          }
+
+          const stepMode = step.inFeature
+            ? step.featureKind === "reset"
+              ? "hold-spin"
+              : "feature"
+            : "cascade";
+          gridKeyRef.current += 1;
+          setFrame({
+            mode: stepMode,
+            grid: step.grid,
+            gridKey: gridKeyRef.current,
+            winCells: step.winCells,
+            winLines: step.winLines,
+            heldCells: step.heldCells,
+            featureHeldCells: step.featureHeldCells,
+            lockedValues: step.lockedValues,
+            changedCells: step.changedCells,
+            nearMissCols: [],
+            dropping: step.isReveal,
+            isTrigger: false,
+            hudBadge: step.hudBadge,
+            hudBadgeTone: stepMode,
+            hudText: step.hudText,
+            hudMetaLabel: step.hudMetaLabel,
+            hudMetaValue: step.hudMetaValue,
+            showSkipFeature: true,
+            amountText: step.amountText,
+            amountTone: step.amountTone,
+            outcomeSub: step.outcomeSub,
+            chips: step.chips,
+            canInspectLatest: false,
+          });
+          if (audioEnabledRef.current && step.isWin) {
+            playFeatureStepChime();
+          }
+          await waitDelay(620);
+          if (epoch !== sessionEpochRef.current) return;
         }
-
-        const stepMode = step.inFeature
-          ? step.featureKind === "reset"
-            ? "hold-spin"
-            : "feature"
-          : "cascade";
-        gridKeyRef.current += 1;
-        setFrame({
-          mode: stepMode,
-          grid: step.grid,
-          gridKey: gridKeyRef.current,
-          winCells: step.winCells,
-          winLines: step.winLines,
-          heldCells: step.heldCells,
-          featureHeldCells: step.featureHeldCells,
-          lockedValues: step.lockedValues,
-          changedCells: step.changedCells,
-          nearMissCols: [],
-          dropping: step.isReveal,
-          isTrigger: false,
-          hudBadge: step.hudBadge,
-          hudBadgeTone: stepMode,
-          hudText: step.hudText,
-          hudMetaLabel: step.hudMetaLabel,
-          hudMetaValue: step.hudMetaValue,
-          showSkipFeature: true,
-          amountText: step.amountText,
-          amountTone: step.amountTone,
-          outcomeSub: step.outcomeSub,
-          chips: step.chips,
-          canInspectLatest: false,
-        });
-        if (audioEnabledRef.current && step.isWin) {
-          playFeatureStepChime();
+      } else if (audioEnabledRef.current && round.payout > 0n) {
+        if (choreography.hasAnyFeature) {
+          playFeatureEntryChime();
+        } else {
+          playWinChime(round.payout >= bigWinThreshold);
         }
-        await waitDelay(620);
-        if (epoch !== sessionEpochRef.current) return;
       }
-    } else if (audioEnabledRef.current && round.payout > 0n) {
-      if (choreography.hasAnyFeature) {
-        playFeatureEntryChime();
-      } else {
-        playWinChime(round.payout >= bigWinMicros);
-      }
-    }
 
-    if (epoch !== sessionEpochRef.current) return;
+      if (epoch !== sessionEpochRef.current) return;
 
-    // Phase 3: Commit round & render settled frame
-    const nextBalance = balanceMicrosRef.current - wagerMicros + round.payout;
-    balanceMicrosRef.current = nextBalance;
-    committedCountRef.current += 1;
-    setBalanceMicros(nextBalance);
-    setHistory((previous) => [...previous, round]);
+      // Phase 3: Commit round & render settled frame
+      const nextBalance = balanceMicrosRef.current - roundCost + round.payout;
+      balanceMicrosRef.current = nextBalance;
+      committedCountRef.current += 1;
+      setBalanceMicros(nextBalance);
+      setHistory((previous) => [...previous, round]);
 
-    const settledAmountTone = choreography.hasAnyFeature
-      ? "feature"
-      : round.payout >= bigWinMicros
-        ? "big"
-        : round.payout > 0n
-          ? "hit"
-          : "none";
+      const settledAmountTone = choreography.hasAnyFeature
+        ? "feature"
+        : round.payout >= bigWinThreshold
+          ? "big"
+          : round.payout > 0n
+            ? "hit"
+            : "none";
 
-    // Check Auto-Spin stop conditions before finalizing subtitle
-    let autoStopReason: string | undefined;
-    let shouldContinueAuto = false;
-    if (autoRemainingRef.current > 0) {
-      const rules = stopRulesRef.current;
-      const stopFeat = rules.stopOnFeature && round.featureEntries > 0;
-      const stopBig = rules.stopOnBig && round.payout >= bigWinStopMicros;
-      const stopZero = rules.stopOnZero && nextBalance <= 0n;
-      const remaining = autoRemainingRef.current - 1;
-      autoRemainingRef.current = remaining;
-      if (stopFeat || stopBig || stopZero || remaining <= 0) {
-        autoStopReason = stopFeat
-          ? "Auto-Spin paused on Feature entry"
-          : stopBig
-            ? "Auto-Spin paused on ≥ 5× win"
-            : stopZero
-              ? "Auto-Spin paused at 0× balance"
-              : undefined;
-        autoRemainingRef.current = 0;
-        setAutoRemaining(0);
-        queueRef.current = [];
-        nextFetchIndexRef.current = committedCountRef.current;
-      } else {
-        setAutoRemaining(remaining);
-        shouldContinueAuto = true;
-      }
-    }
-
-    setFrame({
-      mode: "base",
-      grid: choreography.settledGrid,
-      gridKey: gridKeyRef.current,
-      winCells: choreography.settledWinCells,
-      winLines: choreography.settledWinLines,
-      heldCells: choreography.settledHeldCells,
-      featureHeldCells: choreography.settledFeatureHeldCells,
-      lockedValues: choreography.settledLockedValues,
-      changedCells: choreography.settledChangedCells,
-      nearMissCols: [],
-      dropping: false,
-      isTrigger: choreography.settledIsTrigger,
-      hudBadge: sourceHudLabel(source),
-      hudBadgeTone: "mint",
-      hudText: `Spin #${round.index + 1} settled · Cost 1×`,
-      hudMetaLabel: "Seed",
-      hudMetaValue: round.seedTag,
-      showSkipFeature: false,
-      amountText: round.payout > 0n ? `+${formatMicrosX(round.payout)}` : "0×",
-      amountTone: settledAmountTone,
-      outcomeSub: autoStopReason ?? choreography.settledSub,
-      chips: choreography.settledChips,
-      canInspectLatest: true,
-    });
-
-    spinningRef.current = false;
-    setSpinning(false);
-
-    if (shouldContinueAuto) {
-      const gap = delayMs(round.payout > 0n ? 320 : 120);
-      autoTimerRef.current = window.setTimeout(() => {
-        autoTimerRef.current = null;
-        if (epoch === sessionEpochRef.current && autoRemainingRef.current > 0) {
-          void executeSpinRef.current();
+      // Check Auto-Spin stop conditions before finalizing subtitle
+      let autoStopReason: string | undefined;
+      let shouldContinueAuto = false;
+      if (autoRemainingRef.current > 0) {
+        const rules = stopRulesRef.current;
+        const stopFeat = rules.stopOnFeature && round.featureEntries > 0;
+        const stopBig = rules.stopOnBig && round.payout >= roundCost * 5n;
+        const stopZero = rules.stopOnZero && nextBalance <= 0n;
+        const remaining = autoRemainingRef.current - 1;
+        autoRemainingRef.current = remaining;
+        if (stopFeat || stopBig || stopZero || remaining <= 0) {
+          autoStopReason = stopFeat
+            ? "Auto-Spin paused on Feature entry"
+            : stopBig
+              ? "Auto-Spin paused on ≥ 5× win"
+              : stopZero
+                ? "Auto-Spin paused at 0× balance"
+                : undefined;
+          autoRemainingRef.current = 0;
+          setAutoRemaining(0);
+          queueRef.current = [];
+          nextFetchIndexRef.current = committedCountRef.current;
+        } else {
+          setAutoRemaining(remaining);
+          shouldContinueAuto = true;
         }
-      }, gap);
-    }
-  }, [
-    clearTimers,
-    delayMs,
-    fetchNextRound,
-    sourceResolution.finalAvailable,
-    stopAuto,
-    waitDelay,
-  ]);
+      }
+
+      setFrame({
+        mode: "base",
+        grid: choreography.settledGrid,
+        gridKey: gridKeyRef.current,
+        winCells: choreography.settledWinCells,
+        winLines: choreography.settledWinLines,
+        heldCells: choreography.settledHeldCells,
+        featureHeldCells: choreography.settledFeatureHeldCells,
+        lockedValues: choreography.settledLockedValues,
+        changedCells: choreography.settledChangedCells,
+        nearMissCols: [],
+        dropping: false,
+        isTrigger: choreography.settledIsTrigger,
+        hudBadge: sourceHudLabel(source),
+        hudBadgeTone: "mint",
+        hudText: `Spin #${round.index + 1} settled · Cost ${formatWagerMultiple(roundCost)}`,
+        hudMetaLabel: "Seed",
+        hudMetaValue: round.seedTag,
+        showSkipFeature: false,
+        amountText:
+          round.payout > 0n ? `+${formatMicrosX(round.payout)}` : "0×",
+        amountTone: settledAmountTone,
+        outcomeSub: autoStopReason ?? choreography.settledSub,
+        chips: choreography.settledChips,
+        canInspectLatest: true,
+      });
+
+      spinningRef.current = false;
+      setSpinning(false);
+
+      if (shouldContinueAuto) {
+        const gap = delayMs(round.payout > 0n ? 320 : 120);
+        autoTimerRef.current = window.setTimeout(() => {
+          autoTimerRef.current = null;
+          if (
+            epoch === sessionEpochRef.current &&
+            autoRemainingRef.current > 0
+          ) {
+            void executeSpinRef.current();
+          }
+        }, gap);
+      }
+    },
+    [
+      clearTimers,
+      delayMs,
+      fetchNextRound,
+      sourceResolution.finalAvailable,
+      stopAuto,
+      waitDelay,
+    ],
+  );
 
   executeSpinRef.current = executeSpin;
 
@@ -898,6 +1051,42 @@ export function PlaytestView({
     setRailTab("inspect");
   }, []);
 
+  const handleToggleAnte = useCallback(() => {
+    if (activeSourceRef.current !== "natural-draft" || !anteModeRef.current) {
+      return;
+    }
+    const next = !anteEnabledRef.current;
+    anteEnabledRef.current = next;
+    setAnteEnabled(next);
+    queueRef.current = [];
+    nextFetchIndexRef.current =
+      committedCountRef.current + (spinningRef.current ? 1 : 0);
+    if (!spinningRef.current) {
+      const costText = next
+        ? `${formatWagerMultiple(anteModeRef.current.cost)} ${anteModeRef.current.label}`
+        : "1× wager";
+      setFrame((previous) => ({
+        ...previous,
+        hudText: `Ready · ${costText} per paid round`,
+      }));
+    }
+  }, []);
+
+  const handleBuyBonus = useCallback(
+    (mode: DraftBuyBonusMode) => {
+      if (activeSourceRef.current !== "natural-draft" || spinningRef.current) {
+        return;
+      }
+      if (autoRemainingRef.current > 0) {
+        stopAuto();
+      }
+      queueRef.current = [];
+      nextFetchIndexRef.current = committedCountRef.current;
+      void executeSpinRef.current(mode.id);
+    },
+    [stopAuto],
+  );
+
   const handleInspectLatest = useCallback(() => {
     const latest = committedCountRef.current - 1;
     if (latest < 0) return;
@@ -959,6 +1148,45 @@ export function PlaytestView({
     activeSource === "natural-draft" || draftMatchesRun
       ? draftValue.winRules?.layout
       : undefined;
+
+  const isRunLocked = activeSource !== "natural-draft";
+  const spinCostMicros = isRunLocked
+    ? lockedRunWagerMicros
+    : effectiveAnteActive && anteMode
+      ? BigInt(anteMode.cost)
+      : wagerMicros;
+  const lockedLabel =
+    isRunLocked &&
+    (lockedRunWagerMode !== undefined ||
+      anteMode !== undefined ||
+      buyModes.length > 0)
+      ? lockedRunWagerMode
+        ? `Run locked · ${formatWagerModeBadge(lockedRunWagerMode)}`
+        : "Run locked · Base 1×"
+      : undefined;
+  const wagerDeck: CabinetWagerDeckProps | undefined = useMemo(() => {
+    if (!anteMode && buyModes.length === 0 && !lockedLabel) return undefined;
+    return {
+      anteMode,
+      anteActive: effectiveAnteActive,
+      buyModes,
+      spinCostText: formatWagerMultiple(spinCostMicros),
+      lockedLabel,
+      controlsDisabled: isRunLocked,
+      disabledReason: isRunLocked ? lockedRunTooltip : undefined,
+      onToggleAnte: handleToggleAnte,
+      onBuyBonus: handleBuyBonus,
+    };
+  }, [
+    anteMode,
+    buyModes,
+    effectiveAnteActive,
+    handleBuyBonus,
+    handleToggleAnte,
+    isRunLocked,
+    lockedLabel,
+    spinCostMicros,
+  ]);
 
   return (
     <div
@@ -1113,6 +1341,7 @@ export function PlaytestView({
           spinning={spinning}
           autoRemaining={autoRemaining}
           stopRules={stopRules}
+          wagerDeck={wagerDeck}
           onSpin={() => void executeSpin()}
           onSkipFeature={handleSkipFeature}
           onStartAuto={handleStartAuto}

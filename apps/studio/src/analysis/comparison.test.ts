@@ -121,4 +121,22 @@ it("extracts execution identity for Evaluator 8 composed snapshots", () => {
       ],
     },
   });
+  expect(result.wager).toBe(1_000_000n);
+  expect(result.wagerMode).toBeUndefined();
+
+  const buyBonusMode = {
+    kind: "buy-bonus" as const,
+    id: "buy-hold-spin",
+    cost: "80000000",
+    featureModeId: "hold-spin",
+  };
+  const buyResult = identity([...composed, buyBonusMode]);
+  expect(buyResult.wager).toBe(80_000_000n);
+  expect(buyResult.wagerMode).toEqual(buyBonusMode);
+  expect(buyResult.execution).toMatchObject({
+    composed: {
+      wagerMode: buyBonusMode,
+    },
+  });
+  expect(identity([...composed, null]).execution).toBeNull();
 });

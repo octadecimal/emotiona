@@ -10,8 +10,10 @@ import {
   requireGenerationOwner,
 } from "../generation/client";
 import {
+  baseWager,
   composedEvaluatorVersion,
   maxComposedSteps,
+  type WagerMode,
 } from "../round-contract/composed";
 import type { MaximumReturnPolicy } from "../round-contract/maximum-return";
 import type { ExpectedRoundExecution } from "../round-contract/seeded";
@@ -56,11 +58,21 @@ export interface PlaytestRound {
   readonly index: number;
   readonly seedTag: string;
   readonly payout: bigint;
+  readonly wagerMicros?: bigint;
+  readonly wagerMode?: WagerMode;
   readonly featureEntries: number;
   readonly snapshotId: string;
   readonly seed: readonly number[];
   readonly playback: RoundPlayback;
   readonly poolOutcome?: PlaytestPoolOutcome;
+}
+
+export function roundWagerMicros(round: PlaytestRound): bigint {
+  return round.wagerMicros ?? round.playback.wager ?? baseWager;
+}
+
+export function roundWagerMode(round: PlaytestRound): WagerMode | undefined {
+  return round.wagerMode ?? round.playback.wagerMode;
 }
 
 export interface NaturalPlaytestRequest {
@@ -422,6 +434,10 @@ function decodePlaytestRound(
     index: spinIndex,
     seedTag,
     payout,
+    wagerMicros: playback.wager,
+    ...(playback.wagerMode !== undefined
+      ? { wagerMode: playback.wagerMode }
+      : {}),
     featureEntries,
     snapshotId,
     seed,

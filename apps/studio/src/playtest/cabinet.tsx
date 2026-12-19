@@ -5,6 +5,11 @@ import type { Layout } from "../round-contract/topology";
 import type { LinesSymbol } from "../studio-preview/lines-draft";
 import { SymbolGlyph } from "../studio-preview/symbol-glyph";
 import {
+  formatWagerMultiple,
+  type DraftAnteBetMode,
+  type DraftBuyBonusMode,
+} from "../studio-preview/wager-modes";
+import {
   formatMicrosX,
   type AmountTone,
   type CabinetGrid,
@@ -47,6 +52,18 @@ export interface AutoSpinStopRules {
   readonly stopOnZero: boolean;
 }
 
+export interface CabinetWagerDeckProps {
+  readonly anteMode?: DraftAnteBetMode | undefined;
+  readonly anteActive: boolean;
+  readonly buyModes: readonly DraftBuyBonusMode[];
+  readonly spinCostText: string;
+  readonly lockedLabel?: string | undefined;
+  readonly controlsDisabled: boolean;
+  readonly disabledReason?: string | undefined;
+  readonly onToggleAnte?: (() => void) | undefined;
+  readonly onBuyBonus?: ((mode: DraftBuyBonusMode) => void) | undefined;
+}
+
 export interface LiveMathCabinetProps {
   readonly frame: CabinetFrameState;
   readonly symbols: readonly LinesSymbol[];
@@ -57,6 +74,7 @@ export interface LiveMathCabinetProps {
   readonly spinning: boolean;
   readonly autoRemaining: number;
   readonly stopRules: AutoSpinStopRules;
+  readonly wagerDeck?: CabinetWagerDeckProps | undefined;
   readonly onSpin: () => void;
   readonly onSkipFeature: () => void;
   readonly onStartAuto: (count: number) => void;
@@ -279,6 +297,7 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
   spinning,
   autoRemaining,
   stopRules,
+  wagerDeck,
   onSpin,
   onSkipFeature,
   onStartAuto,
@@ -388,6 +407,61 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
         </div>
       </div>
 
+      {wagerDeck &&
+        (wagerDeck.anteMode ||
+          wagerDeck.buyModes.length > 0 ||
+          wagerDeck.lockedLabel) && (
+          <div
+            className="pt-wager-deck"
+            role="group"
+            aria-label="Alternate wager controls"
+            data-testid="playtest-wager-deck"
+          >
+            {wagerDeck.lockedLabel && (
+              <span
+                className="pt-wager-locked-badge"
+                title={wagerDeck.disabledReason}
+              >
+                {wagerDeck.lockedLabel}
+              </span>
+            )}
+            {wagerDeck.anteMode && (
+              <button
+                type="button"
+                className={`pt-wager-ante-btn${wagerDeck.anteActive ? " is-active" : ""}`}
+                data-testid="playtest-ante-toggle"
+                aria-pressed={wagerDeck.anteActive}
+                disabled={wagerDeck.controlsDisabled}
+                title={
+                  wagerDeck.controlsDisabled
+                    ? wagerDeck.disabledReason
+                    : `Toggle ${wagerDeck.anteMode.label} (${formatWagerMultiple(wagerDeck.anteMode.cost)} per spin)`
+                }
+                onClick={wagerDeck.onToggleAnte}
+              >
+                Ante · {formatWagerMultiple(wagerDeck.anteMode.cost)}
+              </button>
+            )}
+            {wagerDeck.buyModes.map((mode) => (
+              <button
+                key={mode.id}
+                type="button"
+                className={`pt-wager-buy-btn${mode.featureModeId === "hold-spin" ? " is-hold-spin" : ""}`}
+                data-testid={`playtest-buy-${mode.id}`}
+                disabled={wagerDeck.controlsDisabled || spinning}
+                title={
+                  wagerDeck.controlsDisabled
+                    ? wagerDeck.disabledReason
+                    : `Fire one direct ${mode.label} round (${formatWagerMultiple(mode.cost)})`
+                }
+                onClick={() => wagerDeck.onBuyBonus?.(mode)}
+              >
+                {mode.label} · {formatWagerMultiple(mode.cost)}
+              </button>
+            ))}
+          </div>
+        )}
+
       <div className="pt-controls-bar">
         <button
           type="button"
@@ -396,7 +470,11 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
           disabled={spinDisabled}
           onClick={onSpin}
         >
-          <span>{spinning ? "SNAP · 1×" : "SPIN · 1×"}</span>
+          <span>
+            {spinning
+              ? `SNAP · ${wagerDeck?.spinCostText ?? "1×"}`
+              : `SPIN · ${wagerDeck?.spinCostText ?? "1×"}`}
+          </span>
           <span className="pt-kbd">Space</span>
         </button>
         <div className="pt-auto-group">

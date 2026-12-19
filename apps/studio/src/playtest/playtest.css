@@ -842,6 +842,85 @@
   cursor: not-allowed;
 }
 
+/* Alternate Wager Mode Deck (Ante Bet toggle & Buy Bonus actions) */
+.pt-wager-deck {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.pt-wager-locked-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(171, 151, 248, 0.35);
+  background: rgba(171, 151, 248, 0.12);
+  color: #dcd3ff;
+  font-size: 11px;
+  font-weight: 700;
+  max-width: 100%;
+}
+
+.studio-playtest .pt-wager-ante-btn,
+.studio-playtest .pt-wager-buy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    filter 120ms ease,
+    border-color 120ms ease,
+    background-color 120ms ease;
+}
+
+.studio-playtest .pt-wager-ante-btn {
+  border: 1px solid rgba(104, 229, 202, 0.35);
+  background: rgba(104, 229, 202, 0.08);
+  color: #b7f5e7;
+}
+
+.studio-playtest .pt-wager-ante-btn.is-active {
+  border-color: rgba(104, 229, 202, 0.9);
+  background: rgba(104, 229, 202, 0.24);
+  color: #ecfffb;
+  box-shadow: 0 0 0 1px rgba(104, 229, 202, 0.3);
+}
+
+.studio-playtest .pt-wager-buy-btn {
+  border: 1px solid rgba(171, 151, 248, 0.48);
+  background: rgba(171, 151, 248, 0.16);
+  color: #e6dfff;
+}
+
+.studio-playtest .pt-wager-buy-btn.is-hold-spin {
+  border-color: rgba(255, 203, 130, 0.5);
+  background: rgba(255, 203, 130, 0.14);
+  color: #ffe5bd;
+}
+
+.studio-playtest .pt-wager-ante-btn:hover:not(:disabled),
+.studio-playtest .pt-wager-buy-btn:hover:not(:disabled) {
+  filter: brightness(1.12);
+}
+
+.studio-playtest .pt-wager-ante-btn:disabled,
+.studio-playtest .pt-wager-buy-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 /* Spin & Auto-Spin Controls */
 .pt-controls-bar {
   display: flex;
@@ -1532,6 +1611,14 @@
 }
 
 @media (max-width: 640px) {
+  .studio-playtest .pt-wager-ante-btn,
+  .studio-playtest .pt-wager-buy-btn {
+    min-height: 44px;
+    padding: 0 14px;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
   .pt-footer {
     padding-bottom: calc(58px + env(safe-area-inset-bottom, 0px));
   }

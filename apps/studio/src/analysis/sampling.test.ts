@@ -135,3 +135,28 @@ it("keeps wide natural observations and only accepts narrow eligible weighted dr
     maximumReturn: { rawAward: exact, creditedAward: cap, poolEligible: true },
   });
 });
+
+it("normalizes session bankroll deltas, streaks, and checkpoint RTP against alternate wager cost", () => {
+  const buyWager = 100_000_000n;
+  const draws = [
+    { payout: 50_000_000n, featureEntries: 1 }, // -50× (loss < 100×)
+    { payout: 150_000_000n, featureEntries: 1 }, // +50× (profit > 100×)
+    { payout: 100_000_000n, featureEntries: 1 }, // 0× (break-even = 100×)
+    { payout: 84_000_000n, featureEntries: 1 }, // -16× (loss < 100×)
+  ];
+  const session = describeSession(draws, 1, buyWager);
+  expect(session.path).toEqual([0n, -50_000_000n, 0n, 0n, -16_000_000n]);
+  expect(session.net).toBe(-16_000_000n);
+  expect(session.total).toBe(384_000_000n);
+  expect(session.drawdown).toBe(50_000_000n);
+  expect(session.longestLoss).toBe(1);
+  expect(session.longestWin).toBe(1);
+
+  const summary = describeSessions(draws, 2, buyWager);
+  expect(summary.total).toBe(384_000_000n);
+  expect(summary.ahead).toBe(0);
+
+  const points = checkpoints(draws, [2, 4], buyWager);
+  expect(points[0]?.mean).toBeCloseTo(1.0, 10);
+  expect(points[1]?.mean).toBeCloseTo(0.96, 10);
+});

@@ -116,7 +116,12 @@ export function freshSeed() {
   return newGenerationId() + newGenerationId();
 }
 
-export function describeSession(draws: readonly Draw[], id: number) {
+export function describeSession(
+  draws: readonly Draw[],
+  id: number,
+  wagerCost: bigint = wager,
+) {
+  const effectiveWager = wagerCost > 0n ? wagerCost : wager;
   const path = [0n];
   let net = 0n;
   let high = 0n;
@@ -129,13 +134,13 @@ export function describeSession(draws: readonly Draw[], id: number) {
   let featureEntries = 0;
   let featureRounds = 0;
   for (const draw of draws) {
-    net += draw.payout - wager;
+    net += draw.payout - effectiveWager;
     path.push(net);
     if (net > high) high = net;
     if (high - net > drawdown) drawdown = high - net;
     if (draw.payout > largest) largest = draw.payout;
-    loss = draw.payout < wager ? loss + 1 : 0;
-    win = draw.payout > wager ? win + 1 : 0;
+    loss = draw.payout < effectiveWager ? loss + 1 : 0;
+    win = draw.payout > effectiveWager ? win + 1 : 0;
     longestLoss = Math.max(longestLoss, loss);
     longestWin = Math.max(longestWin, win);
     featureEntries += draw.featureEntries;
@@ -152,11 +157,17 @@ export function describeSession(draws: readonly Draw[], id: number) {
     longestWin,
     featureEntries,
     featureRounds,
-    total: net + BigInt(draws.length) * wager,
+    total: net + BigInt(draws.length) * effectiveWager,
   };
 }
 
-export function describeSessions(draws: readonly Draw[], length: number) {
+export function describeSessions(
+  draws: readonly Draw[],
+  length: number,
+  wagerCost: bigint = wager,
+) {
+  const effectiveWager = wagerCost > 0n ? wagerCost : wager;
+  const largeThreshold = 100n * effectiveWager;
   const ranked = [];
   let total = 0n;
   let ahead = 0;
@@ -166,18 +177,25 @@ export function describeSessions(draws: readonly Draw[], length: number) {
     const session = describeSession(
       draws.slice(start, start + length),
       ranked.length + 1,
+      effectiveWager,
     );
     ranked.push(session);
     total += session.total;
     if (session.net > 0n) ahead += 1;
-    if (session.largest >= largeAward) withLargeAward += 1;
+    if (session.largest >= largeThreshold) withLargeAward += 1;
     if (session.featureRounds) withFeature += 1;
   }
   ranked.sort((a, b) => (a.net < b.net ? -1 : a.net > b.net ? 1 : a.id - b.id));
   return { ranked, total, ahead, withLargeAward, withFeature };
 }
 
-export function checkpoints(draws: readonly Draw[], sizes: readonly number[]) {
+export function checkpoints(
+  draws: readonly Draw[],
+  sizes: readonly number[],
+  wagerCost: bigint = wager,
+) {
+  const effectiveWager = wagerCost > 0n ? wagerCost : wager;
+  const largeThreshold = 100n * effectiveWager;
   let rounds = 0;
   let total = 0n;
   let sumOfSquares = 0n;
@@ -187,16 +205,16 @@ export function checkpoints(draws: readonly Draw[], sizes: readonly number[]) {
       rounds += 1;
       total += payout;
       sumOfSquares += payout * payout;
-      if (payout >= largeAward) largeAwards += 1;
+      if (payout >= largeThreshold) largeAwards += 1;
     }
-    const mean = Number(total) / rounds / Number(wager);
+    const mean = Number(total) / rounds / Number(effectiveWager);
     // Keep the difference exact before converting to wager units. Close
     // awards near the amount limit can round to the same floating point value.
     const varianceNumerator = BigInt(rounds) * sumOfSquares - total * total;
     const standardError =
       rounds > 1
         ? Math.sqrt(Number(varianceNumerator) / (rounds ** 2 * (rounds - 1))) /
-          Number(wager)
+          Number(effectiveWager)
         : null;
     const halfWidth = standardError ? 1.96 * standardError : null;
     return { rounds, mean, standardError, halfWidth, largeAwards };

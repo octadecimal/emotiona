@@ -1,6 +1,9 @@
 import {
   composedEvaluatorVersion,
   composedMathTag,
+  readWagerMode,
+  wagerModeCost,
+  type WagerMode,
 } from "../round-contract/composed";
 import {
   digestPattern,
@@ -69,7 +72,8 @@ function composedReelModel(source: unknown) {
 }
 
 function composedExecution(input: unknown) {
-  if (!Array.isArray(input) || input.length !== 8) return null;
+  if (!Array.isArray(input) || (input.length !== 8 && input.length !== 9))
+    return null;
   const [
     tag,
     evaluator,
@@ -79,7 +83,17 @@ function composedExecution(input: unknown) {
     baseTuple,
     featureOverrides,
     features,
+    rawWagerMode,
   ] = input as unknown[];
+  let wagerMode: WagerMode | undefined;
+  if (input.length === 9) {
+    if (rawWagerMode === null || rawWagerMode === undefined) return null;
+    try {
+      wagerMode = readWagerMode(rawWagerMode);
+    } catch {
+      return null;
+    }
+  }
   if (
     tag !== composedMathTag ||
     evaluator !== composedEvaluatorVersion ||
@@ -152,6 +166,7 @@ function composedExecution(input: unknown) {
     composed: {
       dimensions: { reels: dims.reels, rows: dims.rows },
       features: featureModes,
+      ...(wagerMode !== undefined ? { wagerMode } : {}),
     },
   };
 }
@@ -227,14 +242,21 @@ export function comparisonIdentity(input: unknown) {
           )
         ? policy.kind
         : null;
+  const parsedExecution = execution(
+    wrapped && canonical.length === 3 ? canonical[1] : snapshot,
+  );
+  const wagerMode =
+    parsedExecution && "composed" in parsedExecution
+      ? parsedExecution.composed.wagerMode
+      : undefined;
   return {
     math: snapshotHash,
     plan: planHash,
     run: runHash,
     revision: revisionId,
-    execution: execution(
-      wrapped && canonical.length === 3 ? canonical[1] : snapshot,
-    ),
+    execution: parsedExecution,
+    wager: wagerModeCost(wagerMode),
+    ...(wagerMode !== undefined ? { wagerMode } : {}),
     limitPolicy,
     prefix: seedPrefix.join(","),
     budget: seedBudget,

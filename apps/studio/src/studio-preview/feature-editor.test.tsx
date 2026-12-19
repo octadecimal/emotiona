@@ -914,14 +914,14 @@ it("caps Free Spins thresholds to active cells on staggered layouts", async () =
   );
 });
 
-it("authors Ante Bet and Buy Bonus in WagerModesPanel with boost, deep link, and Max RTP cap warning while staying hidden in FeatureEditor under WAGER_MODES_UI_ENABLED=false", async () => {
-  expect(WAGER_MODES_UI_ENABLED).toBe(false);
+it("authors Ante Bet and Buy Bonus in WagerModesPanel with boost, deep link, and Max RTP cap warning and mounts in FeatureEditor under WAGER_MODES_UI_ENABLED=true", async () => {
+  expect(WAGER_MODES_UI_ENABLED).toBe(true);
   const user = userEvent.setup();
 
-  // FeatureEditor hides WagerModesPanel while WAGER_MODES_UI_ENABLED is false
+  // FeatureEditor mounts WagerModesPanel when WAGER_MODES_UI_ENABLED is true
   const initialBase = decodeLinesDraft(orchardLines);
   const { unmount } = render(<FeatureEditorHarness initial={initialBase} />);
-  expect(screen.queryByRole("region", { name: "Wager Modes" })).toBeNull();
+  expect(screen.getByRole("region", { name: "Wager Modes" })).toBeVisible();
   unmount();
 
   // Direct test of WagerModesPanel with no features enabled shows Buy Bonus hint

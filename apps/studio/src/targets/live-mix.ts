@@ -48,22 +48,37 @@ export function mixHitRate(ledger: LinesAllocationLedger) {
   return difference(one, ledger.zero.probability);
 }
 
-function conditionalMix(input: LinesAllocationInput) {
+function rtpPerProbability(
+  baseMean: AllocationFraction,
+  wager: bigint,
+): AllocationFraction {
+  return wager === wagerUnits
+    ? baseMean
+    : product(baseMean, fraction(wagerUnits, wager));
+}
+
+function conditionalMix(input: LinesAllocationInput, wager = wagerUnits) {
   // Give every range positive trial mass so its conditional mean is available
   // even when its current round probability is zero.
-  return buildAllocationLedger({
-    ...input,
-    zero: { share: share(zero) },
-    ranges: input.ranges.map((range) => ({ ...range, share: share(one) })),
-  });
+  return buildAllocationLedger(
+    {
+      ...input,
+      zero: { share: share(zero) },
+      ranges: input.ranges.map((range) => ({ ...range, share: share(one) })),
+    },
+    wager,
+  );
 }
 
 export function mixRangeMean(
   input: LinesAllocationInput,
   current: Range,
   index: number,
+  wager = wagerUnits,
 ) {
-  return current.mean ?? conditionalMix(input).ranges[index]?.mean ?? null;
+  return (
+    current.mean ?? conditionalMix(input, wager).ranges[index]?.mean ?? null
+  );
 }
 
 function revisedExact(
@@ -326,8 +341,9 @@ export function editMix(
   { range: index, payout }: MixSelection,
   quantity: MixQuantity,
   value: AllocationFraction,
+  wager = wagerUnits,
 ): LinesAllocationInput {
-  const before = buildAllocationLedger(input);
+  const before = buildAllocationLedger(input, wager);
   const expectedRtp = before.contribution;
   if (!expectedRtp) {
     throw new RangeError("Define all range means before editing the mix.");
@@ -343,15 +359,21 @@ export function editMix(
       : current.exacts.find((leaf) => leaf.payout === payout);
   if (payout !== undefined && !exact)
     throw new RangeError("Select an exact payout within the range.");
-  const mean =
+  const baseMean =
     payout === undefined
-      ? mixRangeMean(input, current, index)
+      ? mixRangeMean(input, current, index, wager)
       : fraction(payout, wagerUnits);
-  if (quantity === "contribution" && (!mean || mean.numerator === 0n)) {
+  const unitContribution = baseMean ? rtpPerProbability(baseMean, wager) : null;
+  if (
+    quantity === "contribution" &&
+    (!unitContribution || unitContribution.numerator === 0n)
+  ) {
     throw new RangeError("Enter chance when the mean payout is undefined.");
   }
   const chance =
-    quantity === "contribution" && mean ? quotient(value, mean) : value;
+    quantity === "contribution" && unitContribution
+      ? quotient(value, unitContribution)
+      : value;
   if (sameValue(chance, (exact ?? current).probability)) return input;
   if (lessThan(expectedHitRate, chance))
     throw new RangeError(
@@ -375,10 +397,11 @@ export function editMix(
           ),
         },
   );
-  const conditional = conditionalMix({ ...input, ranges });
+  const conditional = conditionalMix({ ...input, ranges }, wager);
   const measured = ranges.map((bucket, position) => {
     const probability = bucket.share.value;
-    const mean = conditional.ranges[position]?.mean ?? null;
+    const rangeBaseMean = conditional.ranges[position]?.mean ?? null;
+    const mean = rangeBaseMean ? rtpPerProbability(rangeBaseMean, wager) : null;
     return {
       probability,
       mean,
@@ -417,14 +440,16 @@ export function editMix(
       }),
     },
     { zeroProbability: before.zero.probability, rtp: expectedRtp },
+    wager,
   );
 }
 
 export function checkedMix(
   input: LinesAllocationInput,
   expected?: CheckedMixExpectation,
+  wager = wagerUnits,
 ) {
-  const ledger = buildAllocationLedger(input);
+  const ledger = buildAllocationLedger(input, wager);
   const totalProbability = ledger.ranges.reduce(
     (total, bucket) => sum(total, bucket.probability),
     ledger.zero.probability,
@@ -467,8 +492,9 @@ function preservedExpectation(
 export function lockMix(
   input: LinesAllocationInput,
   { range: index, payout }: MixSelection,
+  wager = wagerUnits,
 ): LinesAllocationInput {
-  const before = buildAllocationLedger(input);
+  const before = buildAllocationLedger(input, wager);
   const current = before.ranges[index];
   if (!current) return input;
   function toggle(prior: RangeInput["share"], value: AllocationFraction) {
@@ -493,6 +519,7 @@ export function lockMix(
       }),
     },
     preservedExpectation(before),
+    wager,
   );
 }
 
@@ -500,13 +527,14 @@ export function changeMixSeeds(
   input: LinesAllocationInput,
   index: number,
   distinctSeeds: number,
+  wager = wagerUnits,
 ): LinesAllocationInput {
   function updated<T extends LinesAllocationInput["zero"]>(bucket: T): T {
     return { ...bucket, minima: { ...bucket.minima, distinctSeeds } };
   }
   const bucket = index < 0 ? input.zero : input.ranges[index];
   if (!bucket || bucket.minima?.distinctSeeds === distinctSeeds) return input;
-  const before = buildAllocationLedger(input);
+  const before = buildAllocationLedger(input, wager);
   return checkedMix(
     index < 0
       ? { ...input, zero: updated(input.zero) }
@@ -517,6 +545,7 @@ export function changeMixSeeds(
           ),
         },
     preservedExpectation(before),
+    wager,
   );
 }
 
@@ -524,8 +553,9 @@ export function addExact(
   input: LinesAllocationInput,
   index: number,
   payout: bigint,
+  wager = wagerUnits,
 ): LinesAllocationInput {
-  const before = buildAllocationLedger(input);
+  const before = buildAllocationLedger(input, wager);
   return checkedMix(
     {
       ...input,
@@ -541,5 +571,6 @@ export function addExact(
       ),
     },
     preservedExpectation(before),
+    wager,
   );
 }

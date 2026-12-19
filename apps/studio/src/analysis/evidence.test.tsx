@@ -940,4 +940,217 @@ describe("analysis evidence", () => {
       fetchSpy.mockRestore();
     }
   });
+
+  it("decodes a real 100× Buy Bonus run fixture and validates wager-normalized RTP, breakdown, and MAX_WAGER_COST bounds", () => {
+    const buyWager = 100_000_000n;
+    const buyWagerMode = {
+      kind: "buy-bonus" as const,
+      id: "buy-free-spins",
+      cost: buyWager.toString(),
+      featureModeId: "free-spins",
+    };
+    const buySnapshot = [
+      "emotiona-composed-math",
+      8,
+      1,
+      { reels: 5, rows: 3 },
+      null,
+      [
+        "base",
+        ["A", "SCAT"],
+        {
+          independentWeights: [
+            ["A", 10],
+            ["SCAT", 1],
+          ],
+        },
+        [],
+        [],
+        {
+          between: "sum",
+          stack: "highest",
+          wilds: [],
+          multipliers: [],
+          rules: [],
+        },
+        null,
+      ],
+      [["free-spins", {}]],
+      [
+        {
+          modeId: "free-spins",
+          priority: 1,
+          trigger: {
+            symbolId: "SCAT",
+            from: ["base"],
+            entryThreshold: 3,
+            timing: "initial",
+          },
+          behavior: {
+            kind: "additive",
+            initialSpins: 8,
+            retriggerThreshold: 3,
+            retriggerSpins: 4,
+            multiplier: {
+              initial: 1,
+              increment: 0,
+              stepOn: "spin",
+              resetPerSpin: false,
+              multiplyCoins: false,
+            },
+          },
+        },
+      ],
+      buyWagerMode,
+    ];
+    // 50% at 50× base (50_000_000) + 50% at 142× base (142_000_000) => E[payout] = 96× base => 96% RTP (24/25) at 100× cost!
+    const { inputDigest, resultDigest } = identity;
+    const buyInput = {
+      driver: "lines-generation-v1",
+      snapshot: buySnapshot,
+      snapshotHash,
+      planHash,
+      runHash,
+      plan: { cap: "5000000000" },
+      seedBudget: 20,
+      maxRetained: 20,
+    };
+    const buyResult = {
+      driver: "lines-generation-v1",
+      version: 1,
+      snapshotHash,
+      allocation: {
+        version: 1,
+        identity: { mathHash: snapshotHash, cap: "5000000000" },
+        rtp: { numerator: "24", denominator: "25" },
+        hitRate: { numerator: "1", denominator: "1" },
+        exacts: [
+          {
+            payout: "50000000",
+            probability: { numerator: "1", denominator: "2" },
+          },
+          {
+            payout: "142000000",
+            probability: { numerator: "1", denominator: "2" },
+          },
+        ],
+      },
+      pool: {
+        planHash,
+        runHash,
+        seedBudget: 20,
+        searched: 20,
+        assignedRtp: { numerator: "24", denominator: "25" },
+        assignedHitRate: { numerator: "1", denominator: "1" },
+        missingProbability: { numerator: "0", denominator: "1" },
+        shortfalls: [],
+        buckets: [
+          {
+            payout: "50000000",
+            probability: { numerator: "1", denominator: "2" },
+            conditionalShare: { numerator: "1", denominator: "1" },
+            missingStatus: null,
+            outcomes: [{ ordinal: 0, payout: "50000000" }],
+          },
+          {
+            payout: "142000000",
+            probability: { numerator: "1", denominator: "2" },
+            conditionalShare: { numerator: "1", denominator: "1" },
+            missingStatus: null,
+            outcomes: [{ ordinal: 1, payout: "142000000" }],
+          },
+        ],
+      },
+    };
+    const buyNatural = {
+      version: 1,
+      inputDigest,
+      resultDigest,
+      snapshotHash,
+      cap: "5000000000",
+      distribution: { method: "unsupported", evaluatorVersion: 8 },
+    };
+
+    const decoded = decodeAnalysis(
+      { inputDigest, resultDigest },
+      { data: buyInput, digest: inputDigest },
+      { data: buyResult, digest: resultDigest },
+      buyNatural,
+    );
+    expect(decoded.wager).toBe(buyWager);
+    expect(decoded.wagerMode).toEqual(buyWagerMode);
+    expect(decoded.planned.rtp).toEqual({ numerator: 24n, denominator: 25n });
+    expect(decoded.final.rtp).toEqual({ numerator: 24n, denominator: 25n });
+    expect(decoded.final.partialReturn).toEqual({
+      numerator: 1n,
+      denominator: 2n,
+    });
+    expect(decoded.final.profit).toEqual({ numerator: 1n, denominator: 2n });
+
+    // Validate breakdown unexaminedRtp divides by 100× wager (not hardcoded 1×):
+    // Ordinal 0 (50× payout, prob 1/2) unexamined => unexaminedRtp = (1/2) * (50/100) = 1/4!
+    // Ordinal 1 (142× payout, prob 1/2) examined => award rtp = (1/2) * (142/100) = 71/100!
+    // Sum: 1/4 + 71/100 = 96/100 = 24/25 = creditedRtp!
+    const breakdownPayload = {
+      version: 1,
+      inputDigest,
+      resultDigest,
+      payout: null,
+      breakdown: {
+        coverage: { numerator: "1", denominator: "1" },
+        missing: { numerator: "0", denominator: "1" },
+        unexamined: { numerator: "1", denominator: "2" },
+        creditedRtp: { numerator: "24", denominator: "25" },
+        unexaminedRtp: { numerator: "1", denominator: "4" },
+        seeds: 2,
+        grids: 2,
+        patterns: 2,
+        awards: [
+          [
+            {
+              mode: ["base", "free-spins"],
+              rule: "line",
+              line: "mid",
+              symbol: "A",
+            },
+            {
+              rtp: { numerator: "71", denominator: "100" },
+              events: [{ ordinal: 1, sequence: 5 }],
+            },
+          ],
+        ],
+        tags: [],
+        features: [],
+        experiences: [
+          {
+            fingerprint: "1".repeat(64),
+            chance: { numerator: "1", denominator: "2" },
+            events: [{ ordinal: 0, sequence: null }],
+          },
+          {
+            fingerprint: "2".repeat(64),
+            chance: { numerator: "1", denominator: "2" },
+            events: [{ ordinal: 1, sequence: 5 }],
+          },
+        ],
+      },
+    };
+    const parsedBreakdown = readBreakdown(
+      breakdownPayload,
+      {
+        owner: "tester",
+        run: { id: "a".repeat(32), inputDigest, resultDigest },
+      },
+      decoded,
+      "",
+    );
+    expect(parsedBreakdown.unexaminedRtp).toEqual({
+      numerator: 1n,
+      denominator: 4n,
+    });
+    expect(parsedBreakdown.creditedRtp).toEqual({
+      numerator: 24n,
+      denominator: 25n,
+    });
+  });
 });

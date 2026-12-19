@@ -8,6 +8,13 @@ import {
 } from "../targets/allocation-fraction";
 import { combineDenominators, summarize, type WeightedReturn } from "./report";
 import {
+  composedMathTag,
+  maxWagerCost,
+  readCanonicalComposedWagerMode,
+  wagerModeCost,
+  type WagerMode,
+} from "../round-contract/composed";
+import {
   roundAward,
   readFrozenMaximumReturnPolicy,
   readMaximumReturnPolicy,
@@ -16,10 +23,29 @@ import {
 } from "../round-contract/maximum-return";
 
 // Match the v1 generation sampler's integer-weight budget. RTP also has an
-// unsigned 64-bit payout and a 1,000,000-unit wager in its exact ratio.
+// unsigned 64-bit payout and up to MAX_WAGER_COST (10_000_000_000) in its exact ratio.
 const weightLimit = 1n << 16_384n;
 const rtpNumeratorLimit = weightLimit << 64n;
-const rtpDenominatorLimit = weightLimit * 1_000_000n;
+const rtpDenominatorLimit = weightLimit * maxWagerCost;
+const weightDigits = (weightLimit - 1n).toString().length;
+const rtpNumeratorDigits = (rtpNumeratorLimit - 1n).toString().length;
+const rtpDenominatorDigits = (rtpDenominatorLimit - 1n).toString().length;
+
+function snapshotWagerMode(snapshot: unknown): WagerMode | undefined {
+  let tuple: unknown = snapshot;
+  if (Array.isArray(tuple) && tuple[0] === "emotiona-maximum-return-math") {
+    if (tuple.length !== 3) return invalid();
+    tuple = tuple[1];
+  }
+  if (Array.isArray(tuple) && tuple[0] === composedMathTag) {
+    try {
+      return readCanonicalComposedWagerMode(snapshot);
+    } catch {
+      return invalid();
+    }
+  }
+  return undefined;
+}
 
 export interface EvidenceArtifact {
   readonly data: unknown;
@@ -75,8 +101,11 @@ function count(value: unknown, limit: number) {
 
 function readRatio(value: unknown, rtp = false): AllocationFraction {
   const { numerator, denominator } = record(value);
-  const n = exactInteger(numerator, rtp ? 4952 : 4933);
-  const d = exactInteger(denominator, rtp ? 4939 : 4933);
+  const n = exactInteger(numerator, rtp ? rtpNumeratorDigits : weightDigits);
+  const d = exactInteger(
+    denominator,
+    rtp ? rtpDenominatorDigits : weightDigits,
+  );
   if (
     d === 0n ||
     n >= (rtp ? rtpNumeratorLimit : weightLimit) ||
@@ -113,6 +142,7 @@ function naturalEvidence(
   mathHash: string,
   cap: bigint,
   policy: MaximumReturnPolicy | undefined,
+  wagerCost: bigint,
 ) {
   const wire = record(value);
   if (
@@ -160,7 +190,7 @@ function naturalEvidence(
     },
   );
   if (assigned !== Number(combinations)) return invalid();
-  const summary = summarize(rows, cap, combinations);
+  const summary = summarize(rows, cap, combinations, wagerCost);
   const uncappedMaximum =
     distribution.uncappedMaximum === null
       ? null
@@ -192,6 +222,8 @@ export function decodeAnalysis(
     return invalid();
   const input = record(inputArtifact.data);
   const policy = readFrozenMaximumReturnPolicy(input.snapshot);
+  const wagerMode = snapshotWagerMode(input.snapshot);
+  const wagerCost = wagerModeCost(wagerMode);
   const result = record(resultArtifact.data);
   const pins = readWeightPins(input.weightPins);
   const fits = readDiversityFits(input.diversityFits);
@@ -243,7 +275,7 @@ export function decodeAnalysis(
     0n,
   );
   if (mass !== commonDenominator) return invalid();
-  const planned = summarize(weights, cap, commonDenominator);
+  const planned = summarize(weights, cap, commonDenominator, wagerCost);
   if (
     !equals(planned.rtp, readRatio(allocation.rtp, true)) ||
     !equals(planned.hit, readRatio(allocation.hitRate))
@@ -385,7 +417,7 @@ export function decodeAnalysis(
     )
   )
     return invalid();
-  const final = summarize(represented, cap, commonDenominator);
+  const final = summarize(represented, cap, commonDenominator, wagerCost);
   if (
     !equals(final.rtp, readRatio(pool.assignedRtp, true)) ||
     !equals(final.hit, readRatio(pool.assignedHitRate)) ||
@@ -397,8 +429,17 @@ export function decodeAnalysis(
     planned,
     final,
     cap,
+    wager: wagerCost,
+    ...(wagerMode !== undefined ? { wagerMode } : {}),
     maximumReturn,
-    natural: naturalEvidence(natural, identity, mathHash, cap, policy),
+    natural: naturalEvidence(
+      natural,
+      identity,
+      mathHash,
+      cap,
+      policy,
+      wagerCost,
+    ),
     retained: outcomesByOrdinal.size,
     outcomesByOrdinal,
     mathHash,

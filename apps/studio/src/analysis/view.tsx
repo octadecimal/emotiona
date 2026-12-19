@@ -11,6 +11,7 @@ import {
   useStageInspector,
 } from "../studio-preview/inspector-slot";
 import type { LinesDraft } from "../studio-preview/lines-draft";
+import { formatWagerModeBadge } from "../studio-preview/wager-modes";
 import {
   fraction,
   sum,
@@ -44,6 +45,7 @@ import {
 import {
   approximate,
   ranges,
+  rangesForWager,
   scientific,
   wager,
   type ReturnSummary,
@@ -71,6 +73,21 @@ const rangeTitles = [
   "20× to <100×",
   "100× and up",
 ] as const;
+
+function rangeTitleFor(wagerCost: bigint, index: number): string {
+  if (wagerCost === wager) {
+    return rangeTitles[index] ?? ranges[index]?.label ?? "";
+  }
+  const costTitles = [
+    "No win",
+    "Partial return (<1× cost)",
+    "1× to <5× cost",
+    "5× to <20× cost",
+    "20× to <100× cost",
+    "100× cost and up",
+  ];
+  return costTitles[index] ?? rangesForWager(wagerCost)[index]?.label ?? "";
+}
 
 const metrics = [
   { key: "probability", label: "Chance", description: "Chance" },
@@ -278,7 +295,7 @@ function InsightCallout({
   selected: number;
 }) {
   const range = final.ranges[selected];
-  const title = rangeTitles[selected] ?? ranges[selected]?.label ?? "";
+  const title = rangeTitleFor(final.wager, selected);
   if (!range) return null;
   return (
     <p className="analysis-call">
@@ -406,7 +423,11 @@ function CompactHeader({
   const { final, natural } = analysis;
   const provisional = final.missing.numerator > 0n;
   const shortRun = runId ? `Run ${runId.slice(0, 8)}` : null;
+  const wagerTag = analysis.wagerMode
+    ? formatWagerModeBadge(analysis.wagerMode)
+    : null;
   const statusTag = [
+    wagerTag,
     provisional ? "Provisional pool" : "Completed pool",
     shortRun,
   ]
@@ -532,7 +553,11 @@ function PayoutRangesChart({
         ))}
       </div>
       <div className="analysis-bars-chart">
-        {ranges.map(({ label }, index) => {
+        {rangesForWager(
+          sources[2]?.summary?.wager ?? sources[1]?.summary?.wager ?? wager,
+        ).map(({ label }, index) => {
+          const activeWager =
+            sources[2]?.summary?.wager ?? sources[1]?.summary?.wager ?? wager;
           const naturalVal = sources[0]?.summary?.ranges[index]?.[metric];
           const plannedVal = sources[1]?.summary?.ranges[index]?.[metric];
           const finalVal = sources[2]?.summary?.ranges[index]?.[metric];
@@ -542,7 +567,7 @@ function PayoutRangesChart({
             plannedVal && max > 0 ? (100 * approximate(plannedVal)) / max : 0;
           const finPct =
             finalVal && max > 0 ? (100 * approximate(finalVal)) / max : 0;
-          const fullTitle = rangeTitles[index] ?? label;
+          const fullTitle = rangeTitleFor(activeWager, index);
           return (
             <button
               key={label}
@@ -715,20 +740,23 @@ function RoundStatisticsDetails({
                     {payout(quantile)}
                   </Definition>
                 )) ?? <Definition name="P50 / P95 / P99">—</Definition>}
-                {ranges.slice(-3).map(({ label: rangeLabel }, offset) => {
-                  const tail = summary.ranges
-                    .slice(offset + 3)
-                    .map((range) => range.probability)
-                    .reduce(sum);
-                  return (
-                    <Definition
-                      key={rangeLabel}
-                      name={`At least ${rangeLabel.split(/[–+]/u)[0] ?? ""}${rangeLabel.includes("–") ? "×" : ""}`}
-                    >
-                      {ratio(summary.mean && tail)}
-                    </Definition>
-                  );
-                })}
+                {rangesForWager(summary.wager)
+                  .slice(-3)
+                  .map(({ label: rangeLabel }, offset) => {
+                    const tail = summary.ranges
+                      .slice(offset + 3)
+                      .map((range) => range.probability)
+                      .reduce(sum);
+                    const suffix = summary.wager === wager ? "" : " cost";
+                    return (
+                      <Definition
+                        key={rangeLabel}
+                        name={`At least ${rangeLabel.split(/[–+]/u)[0] ?? ""}${rangeLabel.includes("–") ? "×" : ""}${suffix}`}
+                      >
+                        {ratio(summary.mean && tail)}
+                      </Definition>
+                    );
+                  })}
                 <Definition
                   name={
                     label === "Final"
@@ -965,8 +993,9 @@ function RangeInspectorBody({
   view: View;
   onToggleView: () => void;
 }) {
-  const rangeLabel = ranges[selected]?.label ?? "";
-  const rangeTitle = rangeTitles[selected] ?? rangeLabel;
+  const activeRanges = rangesForWager(final.wager);
+  const rangeLabel = activeRanges[selected]?.label ?? "";
+  const rangeTitle = rangeTitleFor(final.wager, selected);
   const finalRange = final.ranges[selected];
   const finalReturns = finalRange?.returns ?? [];
   const finalExact =

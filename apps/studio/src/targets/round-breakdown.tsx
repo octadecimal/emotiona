@@ -119,11 +119,12 @@ export function RoundBreakdown({
     rounds.map(({ seed }, index) => [seed, weights[index] ?? fraction(0n)]),
   );
   const filtered = rounds.filter((round) => matchesRound(round, { tags }));
-  const result = partitionRounds(rounds, weights);
+  const result = partitionRounds(rounds, weights, ledger?.wager);
   const payouts = tags.length
     ? partitionRounds(
         filtered,
         filtered.map(({ seed }) => seedWeights.get(seed) ?? fraction(0n)),
+        ledger?.wager,
       ).payouts
     : result.payouts;
   const render = (items: readonly Payout[]) =>

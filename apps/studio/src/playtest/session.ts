@@ -2,7 +2,11 @@ import type { GenerationReport } from "../generation/report";
 import type { LinesDraft } from "../studio-preview/lines-draft";
 import type { AllocationFraction } from "../targets/allocation-fraction";
 import { bigWinMicros, formatMicrosX, wagerMicros } from "./choreography";
-import type { PlaytestRound, PlaytestSource } from "./client";
+import {
+  roundWagerMicros,
+  type PlaytestRound,
+  type PlaytestSource,
+} from "./client";
 
 export const bankrollChoices = [50, 100, 250, 500] as const;
 
@@ -61,6 +65,7 @@ export interface PlaytestSessionMetrics {
   readonly peakNetMicros: bigint;
   readonly maxDrawdownMicros: bigint;
   readonly totalPayoutMicros: bigint;
+  readonly totalWageredMicros: bigint;
   readonly bestRoundMicros: bigint;
   readonly paidSpins: number;
   readonly hitCount: number;
@@ -87,13 +92,17 @@ const maxBands = 5;
 
 export function classifyPlaytestPayout(
   payoutMicros: bigint,
+  roundCost: bigint = wagerMicros,
 ): PayoutClassification {
+  const effectiveWager = roundCost > 0n ? roundCost : wagerMicros;
+  const bigThreshold =
+    effectiveWager === wagerMicros ? bigWinMicros : effectiveWager * 2n;
   const isHit = payoutMicros > 0n;
-  const isProfit = payoutMicros > wagerMicros;
-  const isBreakEven = payoutMicros === wagerMicros;
-  const isPartial = payoutMicros > 0n && payoutMicros < wagerMicros;
-  const isDry = payoutMicros < wagerMicros;
-  const isBigWin = payoutMicros >= bigWinMicros;
+  const isProfit = payoutMicros > effectiveWager;
+  const isBreakEven = payoutMicros === effectiveWager;
+  const isPartial = payoutMicros > 0n && payoutMicros < effectiveWager;
+  const isDry = payoutMicros < effectiveWager;
+  const isBigWin = payoutMicros >= bigThreshold;
   const category: PayoutCategory = !isHit
     ? "miss"
     : isPartial
@@ -236,6 +245,7 @@ export function decodeNaturalPlaytestReference(
     readonly resultDigest: string;
     readonly snapshotHash: string;
   },
+  wagerCost: bigint = wagerMicros,
 ): NaturalPlaytestReference | null {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
     return null;
@@ -297,10 +307,11 @@ export function decodeNaturalPlaytestReference(
 
   if (totalObserved !== combinations) return null;
 
+  const effectiveWager = wagerCost > 0n ? wagerCost : wagerMicros;
   return {
     method: "enumerated",
     combinations,
-    rtp: ratioToNumber(totalWeightedPayout, combinations * wagerMicros),
+    rtp: ratioToNumber(totalWeightedPayout, combinations * effectiveWager),
     hitRate: ratioToNumber(hitTotal, combinations),
     counts,
   };
@@ -398,6 +409,7 @@ export function computePlaytestSessionMetrics(options: {
   let peakNetMicros = 0n;
   let maxDrawdownMicros = 0n;
   let totalPayoutMicros = 0n;
+  let totalWageredMicros = 0n;
   let bestRoundMicros = 0n;
 
   let hitCount = 0;
@@ -416,8 +428,10 @@ export function computePlaytestSessionMetrics(options: {
 
   for (const round of history) {
     const payout = round.payout;
+    const roundCost = roundWagerMicros(round);
     totalPayoutMicros += payout;
-    runningNetMicros += payout - wagerMicros;
+    totalWageredMicros += roundCost;
+    runningNetMicros += payout - roundCost;
     curvePoints.push(runningNetMicros);
 
     if (runningNetMicros > peakNetMicros) {
@@ -431,7 +445,7 @@ export function computePlaytestSessionMetrics(options: {
       bestRoundMicros = payout;
     }
 
-    const cls = classifyPlaytestPayout(payout);
+    const cls = classifyPlaytestPayout(payout, roundCost);
     if (cls.isHit) hitCount += 1;
     if (cls.isProfit) profitCount += 1;
     if (cls.isBreakEven) breakEvenCount += 1;
@@ -467,9 +481,10 @@ export function computePlaytestSessionMetrics(options: {
 
   const paidSpins = history.length;
   const balanceMicros = startBankrollMicros + runningNetMicros;
-  const totalWagerMicros = BigInt(paidSpins) * wagerMicros;
   const realizedRtp =
-    paidSpins > 0 ? ratioToNumber(totalPayoutMicros, totalWagerMicros) : null;
+    totalWageredMicros > 0n
+      ? ratioToNumber(totalPayoutMicros, totalWageredMicros)
+      : null;
   const hitRate = paidSpins > 0 ? hitCount / paidSpins : null;
   const profitRate = paidSpins > 0 ? profitCount / paidSpins : null;
 
@@ -490,6 +505,7 @@ export function computePlaytestSessionMetrics(options: {
     peakNetMicros,
     maxDrawdownMicros,
     totalPayoutMicros,
+    totalWageredMicros,
     bestRoundMicros,
     paidSpins,
     hitCount,

@@ -105,6 +105,7 @@ function makeReadiness(overrides: Partial<Readiness> = {}): Readiness {
     distributionHash: null,
     planHash: digest,
     evaluatorVersion: 1,
+    wager: 1_000_000n,
     requiredEventCapabilities: [],
     streamVersion: 1,
     rounds: [

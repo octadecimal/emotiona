@@ -6,7 +6,6 @@ import {
   checkpoints,
   describeSessions,
   freshSeed,
-  largeAward,
   readSample,
   seedPattern,
   type Draw,
@@ -41,6 +40,7 @@ type RecordedSample = {
   readonly source: SampleSource;
   readonly seed: string;
   readonly size: number;
+  readonly wagerCost: bigint;
   readonly draws: readonly Draw[];
 };
 
@@ -355,10 +355,11 @@ export function SessionReplayInspector({
   const selected = selectedRankedSession(state);
   if (!selected) return null;
   const { sample, round } = state;
+  const roundWager = sample.wagerCost;
   const draw = selected.draws[round - 1];
   const net = selected.path[round] ?? 0n;
   const realizedSoFar =
-    (Number(net) + round * Number(wager)) / (round * Number(wager));
+    (Number(net) + round * Number(roundWager)) / (round * Number(roundWager));
   return (
     <div className="analysis-inspector-body">
       <h2>Session #{selected.id}</h2>
@@ -379,7 +380,9 @@ export function SessionReplayInspector({
           rows={[
             [
               "Realized RTP",
-              percent(Number(selected.total) / (sample.size * Number(wager))),
+              percent(
+                Number(selected.total) / (sample.size * Number(roundWager)),
+              ),
             ],
             ["Largest win", units(selected.largest)],
             ["Max drawdown", units(selected.drawdown)],
@@ -491,6 +494,7 @@ function SessionResultsBody({
 function SessionAggregateCard({ state }: { state: SessionReplayState }) {
   const { sample, described } = state;
   const { ranked, total, ahead, withLargeAward, withFeature } = described;
+  const largeLabel = units(100n * sample.wagerCost);
   return (
     <section className="studio-preview-card analysis-sample-card analysis-subcard">
       <h2>Across {ranked.length} simulated sessions</h2>
@@ -499,10 +503,15 @@ function SessionAggregateCard({ state }: { state: SessionReplayState }) {
         rows={[
           [
             "Realized RTP",
-            percent(Number(total) / (sample.draws.length * Number(wager))),
+            percent(
+              Number(total) / (sample.draws.length * Number(sample.wagerCost)),
+            ),
           ],
           ["Ended ahead", percent(ahead / ranked.length)],
-          ["Included a 100×+ award", percent(withLargeAward / ranked.length)],
+          [
+            `Included a ${largeLabel}+ award`,
+            percent(withLargeAward / ranked.length),
+          ],
           ["Included a feature entry", percent(withFeature / ranked.length)],
         ]}
       />
@@ -707,7 +716,10 @@ function ConvergenceResults({
                 : `${percent(current.mean - current.halfWidth)} to ${percent(current.mean + current.halfWidth)}`,
             ],
             ["Known RTP", exact === null ? "Unavailable" : percent(exact)],
-            [`${units(largeAward)} or higher`, `${current.largeAwards} hits`],
+            [
+              `${units(100n * sample.wagerCost)} or higher`,
+              `${current.largeAwards} hits`,
+            ],
             [
               "Expected count",
               tail
@@ -795,12 +807,13 @@ export function SamplingView({
           source,
           size,
           seed: nextSeed,
+          wagerCost: analysis.wager,
           draws,
         };
         if (sessions) {
           onSessionStateChange?.({
             sample: recorded,
-            described: describeSessions(draws, size),
+            described: describeSessions(draws, size, analysis.wager),
             rank: 2,
             round: size,
           });
@@ -808,6 +821,7 @@ export function SamplingView({
           const values = checkpoints(
             draws,
             sampleSizes.filter((rounds) => rounds <= size),
+            analysis.wager,
           );
           const distribution =
             source === "final"

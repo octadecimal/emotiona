@@ -1,4 +1,8 @@
-import { baseWager, maxWagerCost } from "../round-contract/composed";
+import {
+  baseWager,
+  maxWagerCost,
+  type WagerMode,
+} from "../round-contract/composed";
 import { maxCellWeight } from "../round-contract/independent";
 import { awardUnits } from "../round-contract/resolution-exact";
 import type { LinesDraft } from "./lines-draft";
@@ -16,10 +20,10 @@ import { reelHeightFor } from "./grid-dimensions";
 
 /**
  * UI visibility gate for Buy Bonus & Ante Bet authoring and mode switching.
- * Held at `false` in Slice 5 until Slice 6 wires Targets, Generate, Analyze,
- * Playtest, RoundPlayer, and Export for alternate wager modes.
+ * Enabled in Slice 6 once Targets, Generate, Analyze, Playtest, RoundPlayer,
+ * and Export are all wager-aware.
  */
-export const WAGER_MODES_UI_ENABLED = false;
+export const WAGER_MODES_UI_ENABLED = true;
 
 export const DEFAULT_ANTE_BET_ID = "ante-bet";
 
@@ -152,6 +156,44 @@ export function formatWagerMultiple(costMicros: bigint | string): string {
   if (frac === 0n) return `${whole.toString()}×`;
   const decimals = frac.toString().padStart(6, "0").replace(/0+$/u, "");
   return `${whole.toString()}.${decimals}×`;
+}
+
+function formatModeIdentifier(modeId: string): string {
+  if (modeId === "free-spins") return "Free Spins";
+  if (modeId === "hold-spin") return "Hold & Spin";
+  if (modeId === DEFAULT_ANTE_BET_ID) return "Ante Bet";
+  return modeId
+    .split(/[-_]+/u)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+}
+
+/**
+ * Formats a canonical `WagerMode` into a human-readable name (e.g., `"Ante Bet"`,
+ * `"Buy Free Spins"`, `"Buy Hold & Spin"`).
+ */
+export function formatWagerModeName(mode: WagerMode): string {
+  if (mode.kind === "ante-bet") {
+    return formatModeIdentifier(mode.id);
+  }
+  return `Buy ${formatModeIdentifier(mode.featureModeId)}`;
+}
+
+/**
+ * Formats a canonical `WagerMode` with its exact cost multiple (e.g.,
+ * `"1.25× Ante Bet"`, `"100× Buy Free Spins"`).
+ */
+export function formatWagerModeBadge(mode: WagerMode): string {
+  return `${formatWagerMultiple(mode.cost)} ${formatWagerModeName(mode)}`;
+}
+
+/**
+ * Formats a canonical `WagerMode` as `"<Name> · <Cost>"` (e.g.,
+ * `"Buy Free Spins · 100×"`, `"Ante Bet · 1.25×"`).
+ */
+export function formatWagerModeTitle(mode: WagerMode): string {
+  return `${formatWagerModeName(mode)} · ${formatWagerMultiple(mode.cost)}`;
 }
 
 /**

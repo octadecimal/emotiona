@@ -5,8 +5,10 @@ import {
   requireGenerationOwner,
 } from "../generation/client";
 import type { SavedGenerationRun } from "../generation/selection";
+import { readWagerMode, type WagerMode } from "../round-contract/composed";
 import { linesAuthoringJson } from "../studio-preview/lines-draft";
 import type { LinesDraft } from "../studio-preview/lines-draft";
+import { resolveActiveTargets } from "../targets/active-targets";
 
 export type ParSheetScope = "draft-spec" | "verified-run" | "development-run";
 export type ParSheetFormat = "json" | "markdown" | "csv" | "html";
@@ -39,7 +41,8 @@ export type ParSheetEventCapability =
   | "scoped-variables"
   | "topology-win-rules"
   | "grid-transformations"
-  | "locked-coins";
+  | "locked-coins"
+  | "alternate-wager";
 
 export type ParSheetPolicyKind =
   "capped-continuation" | "natural-limit" | "pool-exclusion";
@@ -74,6 +77,9 @@ export interface ParSheetMetadata {
   readonly maximumReturnPolicy?: ParSheetMaximumReturnPolicy;
   readonly cap?: string;
   readonly capMultiple?: string;
+  readonly wager?: string;
+  readonly wagerMultiple?: string;
+  readonly wagerMode?: WagerMode;
 }
 
 export type ParSheetSectionInheritance =
@@ -571,6 +577,7 @@ const eventCapabilityValues = [
   "topology-win-rules",
   "grid-transformations",
   "locked-coins",
+  "alternate-wager",
 ] as const;
 const policyKindValues = [
   "capped-continuation",
@@ -830,6 +837,19 @@ function readMetadata(value: unknown): ParSheetMetadata {
         );
   const cap = asOptionalDecimalString(rec.cap, "metadata.cap", 20);
   const capMultiple = asOptionalString(rec.capMultiple, "metadata.capMultiple");
+  const wager = asOptionalDecimalString(rec.wager, "metadata.wager", 20);
+  const wagerMultiple = asOptionalString(
+    rec.wagerMultiple,
+    "metadata.wagerMultiple",
+  );
+  let wagerMode: WagerMode | undefined;
+  if (rec.wagerMode !== undefined && rec.wagerMode !== null) {
+    try {
+      wagerMode = readWagerMode(rec.wagerMode);
+    } catch {
+      fail("metadata.wagerMode must be a valid wager mode");
+    }
+  }
 
   return {
     title: asString(rec.title, "metadata.title"),
@@ -864,6 +884,9 @@ function readMetadata(value: unknown): ParSheetMetadata {
     ...(maximumReturnPolicy !== undefined ? { maximumReturnPolicy } : {}),
     ...(cap !== undefined ? { cap } : {}),
     ...(capMultiple !== undefined ? { capMultiple } : {}),
+    ...(wager !== undefined ? { wager } : {}),
+    ...(wagerMultiple !== undefined ? { wagerMultiple } : {}),
+    ...(wagerMode !== undefined ? { wagerMode } : {}),
   };
 }
 
@@ -1941,7 +1964,7 @@ export function serializeDraftForParSheet(
 ): SerializedDraftParSheet {
   try {
     const parsed: unknown = JSON.parse(linesAuthoringJson(draft));
-    const capValue = draft.targets.cap;
+    const capValue = resolveActiveTargets(draft).mix.cap;
     const cap =
       capValue > 0n && capValue <= maxU64 ? capValue.toString() : undefined;
     return {

@@ -3,7 +3,13 @@ import { dispositionLabel } from "../round-contract/win-rules";
 import { maximumReturnLabels } from "../round-contract/maximum-return";
 import { isActive } from "../round-contract/topology";
 import type { Layout } from "../round-contract/topology";
-import { eventTitle, formatAmount, projectFrame } from "./frame";
+import { formatWagerModeTitle } from "../studio-preview/wager-modes";
+import {
+  eventTitle,
+  formatAmount,
+  formatReturnOnCost,
+  projectFrame,
+} from "./frame";
 import type { PlaybackEvent, RoundPlayback } from "./source";
 import "./player.css";
 
@@ -312,7 +318,15 @@ function PlaybackSession({ playback }: { playback: RoundPlayback }) {
   return (
     <section className="round-player" aria-labelledby={titleId}>
       <header className="round-player-heading">
-        <h2 id={titleId}>{playback.label}</h2>
+        <h2 id={titleId}>
+          {playback.label}
+          {playback.wagerMode && (
+            <span className="round-player-wager-badge">
+              {" · "}
+              {formatWagerModeTitle(playback.wagerMode)}
+            </span>
+          )}
+        </h2>
         <span>
           Event {cursor + 1} of {last + 1}
         </span>
@@ -371,6 +385,21 @@ function PlaybackSession({ playback }: { playback: RoundPlayback }) {
               label="Round total"
               value={formatAmount(current.runningTotal)}
             />
+            {playback.wagerMode && (
+              <>
+                <Stat
+                  label="Wager mode"
+                  value={formatWagerModeTitle(playback.wagerMode)}
+                />
+                <Stat
+                  label="Return on cost"
+                  value={formatReturnOnCost(
+                    current.runningTotal,
+                    playback.wager,
+                  )}
+                />
+              </>
+            )}
             <Stat label="Mode" value={current.modePath.join(" › ")} />
             <EventDetails event={current} />
             {current.payload.kind === "round-completed" &&

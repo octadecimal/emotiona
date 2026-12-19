@@ -842,4 +842,48 @@ describe("par-sheet-client trust-boundary validation and integrity", () => {
       "100.00%",
     );
   });
+
+  it("validates optional alternate-wager metadata fields and alternate-wager capability", () => {
+    const basePayload = makeSampleParSheetPayload();
+    const baseMetadata = basePayload.metadata as Record<string, unknown>;
+    const baseCaps = baseMetadata.requiredEventCapabilities as string[];
+    const altPayload = {
+      ...basePayload,
+      metadata: {
+        ...baseMetadata,
+        requiredEventCapabilities: [...baseCaps, "alternate-wager"],
+        wager: "100000000",
+        wagerMultiple: "100×",
+        wagerMode: {
+          kind: "buy-bonus",
+          id: "buy-free-spins",
+          cost: "100000000",
+          featureModeId: "free-spins",
+        },
+      },
+    };
+    const sheet = readParSheet(altPayload);
+    expect(sheet.metadata.wager).toBe("100000000");
+    expect(sheet.metadata.wagerMultiple).toBe("100×");
+    expect(sheet.metadata.wagerMode).toEqual({
+      kind: "buy-bonus",
+      id: "buy-free-spins",
+      cost: "100000000",
+      featureModeId: "free-spins",
+    });
+    expect(sheet.metadata.requiredEventCapabilities).toContain(
+      "alternate-wager",
+    );
+
+    const invalidWagerMode = {
+      ...altPayload,
+      metadata: {
+        ...altPayload.metadata,
+        wagerMode: { kind: "buy-bonus", id: "bad", cost: "500000" },
+      },
+    };
+    expect(() => readParSheet(invalidWagerMode)).toThrow(
+      ParSheetValidationError,
+    );
+  });
 });

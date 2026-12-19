@@ -9,6 +9,8 @@ import type { TargetRequest } from "./round-target-intent";
 import { orchardFreeSpins } from "../studio-preview/orchard-free-spins";
 import { pocketLines } from "../studio-preview/pocket-lines";
 import {
+  assertCapFeasible,
+  buildDefaultWagerMix,
   buildVolatilityMix,
   detectVolatilityProfile,
   MAX_TARGET_RTP,
@@ -348,5 +350,76 @@ describe("volatility profiles", () => {
     expect(() => rescaleMixRtp(singleFlexible, fraction(92n, 100n))).toThrow(
       /Unlock/u,
     );
+  });
+
+  it("enforces exact cap * hitRate >= targetRtp * wager and rejects 50× cap on 100× Buy Bonus at 96% RTP", () => {
+    const buyWager = 100n * wagerUnits;
+    const lowCap = 50n * wagerUnits;
+    const rtp96 = fraction(96n, 100n);
+
+    expect(() =>
+      assertCapFeasible(lowCap, fraction(1n, 1n), rtp96, "Buy Bonus", buyWager),
+    ).toThrow(/requires a payout cap of at least 96× \(active cap is 50×\)/u);
+
+    expect(() => buildDefaultWagerMix(lowCap, buyWager, rtp96)).toThrow(
+      /requires a payout cap of at least .* \(active cap is 50×\)/u,
+    );
+
+    expect(() =>
+      buildVolatilityMix("medium", rtp96, { cap: lowCap, wager: buyWager }),
+    ).toThrow(/requires a payout cap of at least .* \(active cap is 50×\)/u);
+
+    // Skipped under NaturalLimit
+    expect(() =>
+      assertCapFeasible(
+        lowCap,
+        fraction(1n, 1n),
+        rtp96,
+        "Buy Bonus",
+        buyWager,
+        true,
+      ),
+    ).not.toThrow();
+  });
+
+  it("builds valid cost-scaled Buy Bonus and Ante Bet mixes with exact RTP, rescaling, and return-on-wager sigma", () => {
+    const buyWager = 100n * wagerUnits;
+    const anteWager = 1_250_000n;
+    const cap = 5000n * wagerUnits;
+    const rtp96 = fraction(96n, 100n);
+
+    const buyMix = buildDefaultWagerMix(cap, buyWager, rtp96);
+    const buyLedger = buildAllocationLedger(buyMix, buyWager);
+    expect(buyLedger.wager).toBe(buyWager);
+    expect(buyLedger.unresolved).toEqual(fraction(0n));
+    expect(buyLedger.contribution).toEqual(rtp96);
+    expect(mixHitRate(buyLedger)).toEqual(fraction(95n, 100n));
+    const buySigma = mixVolatilitySigma(buyLedger);
+    expect(buySigma).not.toBeNull();
+    expect(buySigma!).toBeGreaterThan(0);
+
+    // Rescale Buy Bonus mix to 94% RTP preserving exact hit rate and wager normalization
+    const buy94 = rescaleMixRtp(buyMix, fraction(94n, 100n), buyWager);
+    const buy94Ledger = buildAllocationLedger(buy94, buyWager);
+    expect(buy94Ledger.contribution).toEqual(fraction(94n, 100n));
+    expect(mixHitRate(buy94Ledger)).toEqual(fraction(95n, 100n));
+
+    // Edit Buy Bonus mix by chance and preserve 96% RTP
+    const editedBuy = editMix(
+      buyMix,
+      { range: 1 },
+      "chance",
+      fraction(25n, 100n),
+      buyWager,
+    );
+    expect(buildAllocationLedger(editedBuy, buyWager).contribution).toEqual(
+      rtp96,
+    );
+
+    // Ante Bet 1.25× cost-scaled default mix
+    const anteMix = buildDefaultWagerMix(cap, anteWager, rtp96);
+    const anteLedger = buildAllocationLedger(anteMix, anteWager);
+    expect(anteLedger.contribution).toEqual(rtp96);
+    expect(mixVolatilitySigma(anteLedger)).not.toBeNull();
   });
 });

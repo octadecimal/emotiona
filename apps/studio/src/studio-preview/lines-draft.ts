@@ -1363,18 +1363,19 @@ function decodeWagerTargets(
 ): Readonly<Record<string, LinesAllocationInput>> | undefined {
   if (input === undefined) return undefined;
   const wire = record(input);
-  const validIds = new Set((wagerModes ?? []).map((mode) => mode.id));
+  const modesById = new Map((wagerModes ?? []).map((mode) => [mode.id, mode]));
   const entries = Object.entries(wire);
   if (entries.length === 0) return undefined;
   if (entries.length > 16) throw new Error("Too many wager target entries.");
   const result: Record<string, LinesAllocationInput> = {};
   for (const [modeId, rawMix] of entries) {
-    if (!validIds.has(modeId)) {
+    const mode = modesById.get(modeId);
+    if (!mode) {
       throw new Error(
         `Wager target mix references unknown wager mode “${modeId}”.`,
       );
     }
-    result[modeId] = decodeMix(rawMix);
+    result[modeId] = decodeMix(rawMix, BigInt(mode.cost));
   }
   return result;
 }

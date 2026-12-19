@@ -27,6 +27,11 @@ import {
 } from "../studio-preview/inspector-slot";
 import type { LinesDraft } from "../studio-preview/lines-draft";
 import type { EditorProps } from "../studio-preview/registry";
+import {
+  activeWagerMode,
+  formatWagerModeBadge,
+  formatWagerMultiple,
+} from "../studio-preview/wager-modes";
 import { multiplier } from "../targets/live-mix-display";
 import { emitTourEvent, useTourHost } from "../tour-v1/signals";
 import { downloadPackage, percentage, reviewRun } from "./client";
@@ -195,11 +200,20 @@ function DraftExport({
 }) {
   const viewSignal = exportView(draft);
   const view = useStudioValue(viewSignal);
+  const revision = useStudioValue(draft.revision);
+  const activeWager = activeWagerMode(revision.value);
   const effectiveDraftView = view === "PAR sheet" ? "PAR sheet" : "Readiness";
   return (
     <div className="studio-export-flow">
       <div className="studio-export-top">
-        <strong>Export</strong>
+        <div className="studio-export-meta">
+          <strong>Export</strong>
+          {activeWager && (
+            <small className="studio-export-digests">
+              {formatWagerMultiple(activeWager.cost)} {activeWager.label}
+            </small>
+          )}
+        </div>
         <div className="studio-preview-actions">
           {openPlaytest && (
             <button
@@ -502,6 +516,11 @@ function RunEvidence({
         <div className="studio-export-meta">
           <strong>Revision {review.revision?.slice(0, 8) ?? "unsaved"}</strong>
           <small className="studio-export-digests">
+            {review.wagerMode && (
+              <>
+                <strong>{formatWagerModeBadge(review.wagerMode)}</strong> ·{" "}
+              </>
+            )}
             Math <code>{review.mathHash.slice(0, 12)}</code> · Frozen payout
             plan <code>{review.planHash.slice(0, 12)}</code>
           </small>
@@ -839,6 +858,12 @@ function Checks({
           </div>
         </div>
         <dl className="studio-export-kpis">
+          {review.wagerMode && (
+            <div>
+              <dt>Wager mode</dt>
+              <dd>{formatWagerModeBadge(review.wagerMode)}</dd>
+            </div>
+          )}
           <div>
             <dt>Weighted RTP</dt>
             <dd>{percentage(review.assignedRtp)}</dd>
@@ -1093,6 +1118,7 @@ function PackageFiles({
       ...(review.distributionHash && {
         distributionHash: review.distributionHash,
       }),
+      ...(review.wagerMode && { wager: review.wager.toString() }),
       odds,
       ...(review.maximumReturnPolicy && {
         maximumReturn: { policy: review.maximumReturnPolicy },

@@ -4,6 +4,8 @@ import { useStageInspector } from "../studio-preview/inspector-slot";
 import { linesAuthoringJson } from "../studio-preview/lines-draft";
 import type { LinesDraft } from "../studio-preview/lines-draft";
 import type { EditorProps } from "../studio-preview/registry";
+import { formatWagerMultiple } from "../studio-preview/wager-modes";
+import { resolveActiveTargets, withActiveTargets } from "./active-targets";
 import { sum } from "./allocation-fraction";
 import { LinesFeasibility } from "./feasibility-check";
 import { feasibilityPlan } from "./feasibility-client";
@@ -158,13 +160,21 @@ export function LiveMix({
   const view = useStudioValue(viewSignal);
   const { openInspector } = useStageInspector();
   const selection = selectedTarget(useStudioValue(draft.selection));
+  const activeTarget = useMemo(
+    () => resolveActiveTargets(revision.value),
+    [revision.value],
+  );
+  const beforeTarget = useMemo(
+    () => resolveActiveTargets(revision.before),
+    [revision.before],
+  );
   const ledger = useMemo(
-    () => buildAllocationLedger(revision.value.targets),
-    [revision.value.targets],
+    () => buildAllocationLedger(activeTarget.mix, activeTarget.wager),
+    [activeTarget],
   );
   const before = useMemo(
-    () => buildAllocationLedger(revision.before.targets),
-    [revision.before.targets],
+    () => buildAllocationLedger(beforeTarget.mix, beforeTarget.wager),
+    [beforeTarget],
   );
   const [open, setOpen] = useState<number | null>(1);
   const authoring = useMemo(
@@ -191,9 +201,8 @@ export function LiveMix({
     ledger.ranges.length > 1 ? 1 : ledger.ranges.length > 0 ? 0 : -1;
   const activeRange = selection ? selection.range : defaultRange;
   const features = useMemo(
-    () =>
-      featureContributionSummary(revision.value.targets, ledger.contribution),
-    [revision.value.targets, ledger.contribution],
+    () => featureContributionSummary(activeTarget.mix, ledger.contribution),
+    [activeTarget.mix, ledger.contribution],
   );
   const freePct = fractionRatioPercent(features.freeSpins, ledger.contribution);
   const basePct = fractionRatioPercent(features.base, ledger.contribution);
@@ -205,18 +214,34 @@ export function LiveMix({
 
   function changeRoundTargets(requests: readonly TargetRequest[]) {
     draft.edit("Edit complete-round targets", (value) => {
-      const { roundTargets: previous, ...targets } = value.targets;
+      const currentMix = resolveActiveTargets(value).mix;
+      const { roundTargets: previous, ...targets } = currentMix;
       if (!previous?.length && requests.length === 0) return value;
-      return {
-        ...value,
-        targets: requests.length
-          ? { ...targets, roundTargets: requests }
-          : targets,
-      };
+      return withActiveTargets(
+        value,
+        requests.length ? { ...targets, roundTargets: requests } : targets,
+      );
     });
   }
   return (
     <div className="studio-mix">
+      {activeTarget.active && (
+        <div
+          className={`studio-mix-feedback${activeTarget.capWarning ? " bad" : ""}`}
+          role={activeTarget.capWarning ? "alert" : "status"}
+        >
+          <strong>
+            {activeTarget.active.label} ·{" "}
+            {formatWagerMultiple(activeTarget.wager)}
+          </strong>{" "}
+          —{" "}
+          {activeTarget.capWarning
+            ? activeTarget.capWarning
+            : activeTarget.isDefaulted
+              ? "Using cost-scaled default targets for this wager mode. Edits save independently from Base (1×); payout brackets stay in 1× base multiples while RTP divides by wager cost."
+              : "Editing dedicated targets for this wager mode. Payout brackets stay in 1× base multiples while RTP divides by wager cost."}
+        </div>
+      )}
       <div
         className="studio-preview-actions studio-preview-ghost studio-mix-tabs"
         role="group"
@@ -413,8 +438,8 @@ export function LiveMix({
                 const label = rangeLabel(ledger, range);
                 const definition =
                   range < 0
-                    ? revision.value.targets.zero
-                    : revision.value.targets.ranges[range];
+                    ? activeTarget.mix.zero
+                    : activeTarget.mix.ranges[range];
                 const prior = range < 0 ? before.zero : before.ranges[range];
                 const moved = changed(prior, bucket);
                 const chanceMoved = chanceChanged(prior, bucket);
@@ -476,7 +501,7 @@ export function LiveMix({
                           (item) => item.payout === leaf.payout,
                         );
                         const locked =
-                          revision.value.targets.ranges[range]?.exacts.find(
+                          activeTarget.mix.ranges[range]?.exacts.find(
                             (item) => item.payout === leaf.payout,
                           )?.share.kind === "locked";
                         const moved = changed(priorLeaf, leaf);
@@ -545,13 +570,13 @@ export function LiveMix({
             authoring={authoring}
             independent={revision.value.source === "independent"}
             ledger={ledger}
-            payoutOnly={Boolean(revision.value.targets.roundTargets?.length)}
+            payoutOnly={Boolean(activeTarget.mix.roundTargets?.length)}
           />
           <RoundPartitionView
             authoring={authoring}
             applied={{
               ledger,
-              requests: revision.value.targets.roundTargets ?? [],
+              requests: activeTarget.mix.roundTargets ?? [],
               change: changeRoundTargets,
             }}
             revisionKey={authoring + JSON.stringify(feasibilityPlan(ledger))}

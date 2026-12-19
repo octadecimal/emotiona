@@ -1,6 +1,6 @@
 import type { AllocationShare, LinesAllocationInput } from "./lines-allocation";
 import { checkedMix } from "./live-mix";
-import { starterMix } from "./live-mix-starter";
+import { starterMix, wagerUnits } from "./live-mix-starter";
 import { copyMinima } from "./allocation-diversity";
 import { decodeRoundTargets } from "./round-target-intent";
 
@@ -36,8 +36,11 @@ function bucket(wire: Record<string, unknown>): LinesAllocationInput["zero"] {
   };
 }
 
-export function decodeMix(input: unknown): LinesAllocationInput {
-  if (input === undefined) return checkedMix(starterMix);
+export function decodeMix(
+  input: unknown,
+  wager: bigint = wagerUnits,
+): LinesAllocationInput {
+  if (input === undefined) return checkedMix(starterMix, undefined, wager);
   const wire = record(input);
   if (!Array.isArray(wire.ranges))
     throw new RangeError("Expected payout ranges.");
@@ -66,10 +69,14 @@ export function decodeMix(input: unknown): LinesAllocationInput {
   if (zero.share.kind !== "locked")
     throw new RangeError("The no-win share must stay locked.");
   const roundTargets = decodeRoundTargets(wire.roundTargets);
-  return checkedMix({
-    cap: integer(wire.cap),
-    zero,
-    ranges,
-    ...(roundTargets.length ? { roundTargets } : {}),
-  });
+  return checkedMix(
+    {
+      cap: integer(wire.cap),
+      zero,
+      ranges,
+      ...(roundTargets.length ? { roundTargets } : {}),
+    },
+    undefined,
+    wager,
+  );
 }

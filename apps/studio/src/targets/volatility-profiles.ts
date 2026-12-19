@@ -34,6 +34,8 @@ export interface VolatilityProfileDefinition {
 export interface BuildVolatilityMixOptions {
   readonly cap?: bigint;
   readonly roundTargets?: readonly TargetRequest[];
+  readonly wager?: bigint;
+  readonly naturalLimit?: boolean;
 }
 
 export const TARGET_RTP_PRESETS = [92, 94, 96, 98] as const;
@@ -146,19 +148,28 @@ function assertRoundTargetsCompatible(
   }
 }
 
-function assertCapFeasible(
+export function assertCapFeasible(
   cap: bigint,
   hitRate: AllocationFraction,
   targetRtp: AllocationFraction,
   contextLabel: string,
+  wager: bigint = wagerUnits,
+  naturalLimit = false,
 ): void {
   if (cap <= 0n) {
     throw new RangeError("Payout cap must be greater than 0×.");
   }
-  const capMultiplier = fraction(cap, wagerUnits);
-  const maxAchievableRtp = product(capMultiplier, hitRate);
-  if (lessThan(maxAchievableRtp, targetRtp)) {
-    const requiredCap = quotient(targetRtp, hitRate);
+  if (wager <= 0n) {
+    throw new RangeError("Wager must be positive.");
+  }
+  if (naturalLimit) return;
+  const maxTotal = cap * hitRate.numerator * targetRtp.denominator;
+  const requiredTotal = targetRtp.numerator * wager * hitRate.denominator;
+  if (maxTotal < requiredTotal) {
+    const requiredCap = quotient(
+      product(targetRtp, fraction(wager, wagerUnits)),
+      hitRate,
+    );
     throw new RangeError(
       `${contextLabel} (${percent(hitRate)} hits) at ${percent(targetRtp)} RTP requires a payout cap of at least ${decimalText(requiredCap)}× (active cap is ${multiplier(cap)}).`,
     );
@@ -517,12 +528,19 @@ const ADAPTIVE_ANCHOR_GRID: readonly bigint[] = [
 
 function adaptiveRangeBounds(
   cap: bigint,
+  wager: bigint = wagerUnits,
 ): readonly { readonly lower: bigint; readonly upper: bigint }[] {
-  const cutoffs =
-    cap <= 10n * wagerUnits
-      ? [wagerUnits, 2n * wagerUnits, 5n * wagerUnits]
-      : [wagerUnits, 5n * wagerUnits, 20n * wagerUnits, 100n * wagerUnits];
-  const validCutoffs = cutoffs.filter((cutoff) => cutoff < cap);
+  let rawCutoffs: readonly bigint[];
+  if (wager >= 5n * wagerUnits) {
+    rawCutoffs = [wager / 4n, wager, (wager * 5n) / 2n, wager * 10n];
+  } else if (cap <= 10n * wager) {
+    rawCutoffs = [wager, 2n * wager, 5n * wager];
+  } else {
+    rawCutoffs = [wager, 5n * wager, 20n * wager, 100n * wager];
+  }
+  const validCutoffs = [
+    ...new Set(rawCutoffs.filter((cutoff) => cutoff > 1n && cutoff < cap)),
+  ].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const bounds: { lower: bigint; upper: bigint }[] = [];
   let lower = 1n;
   for (const cutoff of validCutoffs) {
@@ -533,6 +551,37 @@ function adaptiveRangeBounds(
   return bounds;
 }
 
+function adaptiveAnchorGrid(wager: bigint): readonly bigint[] {
+  if (wager === wagerUnits) return ADAPTIVE_ANCHOR_GRID;
+  if (wager >= 5n * wagerUnits) {
+    return [
+      wager / 10n,
+      wager / 5n,
+      (wager * 2n) / 5n,
+      (wager * 3n) / 4n,
+      wager,
+      (wager * 3n) / 2n,
+      wager * 2n,
+      wager * 4n,
+      (wager * 15n) / 2n,
+      wager * 15n,
+      wager * 25n,
+    ].filter((anchor) => anchor >= 1n);
+  }
+  return [
+    wager / 2n,
+    wager,
+    2n * wager,
+    3n * wager,
+    5n * wager,
+    10n * wager,
+    25n * wager,
+    50n * wager,
+    100n * wager,
+    250n * wager,
+  ].filter((anchor) => anchor >= 1n);
+}
+
 function addTwoAnchorDistribution(
   weights: Map<bigint, AllocationFraction>,
   lowPayout: bigint,
@@ -540,6 +589,7 @@ function addTwoAnchorDistribution(
   componentWeight: AllocationFraction,
   hitRate: AllocationFraction,
   targetRtp: AllocationFraction,
+  wager: bigint = wagerUnits,
 ): void {
   if (componentWeight.numerator === 0n) return;
   const scaledHit = product(componentWeight, hitRate);
@@ -548,8 +598,8 @@ function addTwoAnchorDistribution(
     weights.set(lowPayout, sum(weights.get(lowPayout) ?? zero, scaledHit));
     return;
   }
-  const lowMult = fraction(lowPayout, wagerUnits);
-  const highMult = fraction(highPayout, wagerUnits);
+  const lowMult = fraction(lowPayout, wager);
+  const highMult = fraction(highPayout, wager);
   const highMass = quotient(
     difference(scaledRtp, product(scaledHit, lowMult)),
     difference(highMult, lowMult),
@@ -564,16 +614,20 @@ function buildCapAdaptiveProfileMix(
   targetRtp: AllocationFraction,
   cap: bigint,
   roundTargets: readonly TargetRequest[] | undefined,
+  wager: bigint = wagerUnits,
+  hitRateOverride?: AllocationFraction,
 ): LinesAllocationInput {
   const profile = getVolatilityProfile(profileId);
+  const hitRate = hitRateOverride ?? profile.hitRate;
   const config = ADAPTIVE_PROFILE_WEIGHTS[profileId];
-  const zeroProbability = difference(one, profile.hitRate);
-  const bounds = adaptiveRangeBounds(cap);
+  const zeroProbability = difference(one, hitRate);
+  const bounds = adaptiveRangeBounds(cap, wager);
+  const anchorGrid = adaptiveAnchorGrid(wager);
 
   const rangeExactLists: bigint[][] = bounds.map(({ lower, upper }, index) => {
     const isFinal = index === bounds.length - 1;
     const lastKey = isFinal ? upper : upper - 1n;
-    const selected = ADAPTIVE_ANCHOR_GRID.filter(
+    const selected = anchorGrid.filter(
       (anchor) => anchor >= lower && anchor <= lastKey,
     );
     if (isFinal && !selected.includes(cap)) {
@@ -587,27 +641,31 @@ function buildCapAdaptiveProfileMix(
   });
 
   const allAnchors = rangeExactLists.flat();
-  const conditionalMean = quotient(targetRtp, profile.hitRate);
+  const conditionalMean = quotient(targetRtp, hitRate);
   const anchorWeights = new Map<bigint, AllocationFraction>();
 
-  const capMult = fraction(cap, wagerUnits);
+  const capMult = fraction(cap, wager);
   if (sameValue(capMult, conditionalMean)) {
-    anchorWeights.set(cap, profile.hitRate);
+    anchorWeights.set(cap, hitRate);
   } else {
-    const preferredAnchors = allAnchors.filter(
-      (anchor) => anchor <= config.maxAnchorUnits,
-    );
+    const maxAnchor =
+      wager === wagerUnits
+        ? config.maxAnchorUnits
+        : wager >= 5n * wagerUnits
+          ? (config.maxAnchorUnits * wager) / (10n * wagerUnits)
+          : (config.maxAnchorUnits * wager) / wagerUnits;
+    const preferredAnchors = allAnchors.filter((anchor) => anchor <= maxAnchor);
     const highestPreferred = preferredAnchors[preferredAnchors.length - 1];
     const activeAnchors =
       highestPreferred !== undefined &&
-      !lessThan(fraction(highestPreferred, wagerUnits), conditionalMean)
+      !lessThan(fraction(highestPreferred, wager), conditionalMean)
         ? preferredAnchors
         : allAnchors;
 
     const belowOrEqual: bigint[] = [];
     const aboveOrEqual: bigint[] = [];
     for (const anchor of activeAnchors) {
-      const mult = fraction(anchor, wagerUnits);
+      const mult = fraction(anchor, wager);
       if (!lessThan(conditionalMean, mult)) belowOrEqual.push(anchor);
       if (!lessThan(mult, conditionalMean)) aboveOrEqual.push(anchor);
     }
@@ -640,38 +698,43 @@ function buildCapAdaptiveProfileMix(
       tightLo,
       tightHi,
       config.tight,
-      profile.hitRate,
+      hitRate,
       targetRtp,
+      wager,
     );
     addTwoAnchorDistribution(
       anchorWeights,
       midLo,
       midHi,
       config.mid,
-      profile.hitRate,
+      hitRate,
       targetRtp,
+      wager,
     );
     addTwoAnchorDistribution(
       anchorWeights,
       wideLo,
       wideHi,
       config.wide,
-      profile.hitRate,
+      hitRate,
       targetRtp,
+      wager,
     );
     addTwoAnchorDistribution(
       anchorWeights,
       tailLo,
       tailHi,
       config.tail,
-      profile.hitRate,
+      hitRate,
       targetRtp,
+      wager,
     );
   }
 
   const seedDefaults =
-    cap >= 100n * wagerUnits ? [96, 72, 36, 6, 2] : [16, 12, 8, 6, 2];
-  const zeroSeeds = cap >= 100n * wagerUnits ? 160 : 40;
+    cap >= 100n * wager ? [96, 72, 36, 6, 2] : [16, 12, 8, 6, 2];
+  const zeroSeeds =
+    zeroProbability.numerator === 0n ? 0 : cap >= 100n * wager ? 160 : 24;
   const lockFinal = bounds.length >= 4;
 
   const ranges: PayoutRangeInput[] = bounds.map(({ lower, upper }, index) => {
@@ -713,6 +776,7 @@ function buildCapAdaptiveProfileMix(
       ...(roundTargets?.length ? { roundTargets } : {}),
     },
     { zeroProbability, rtp: targetRtp },
+    wager,
   );
 }
 
@@ -729,6 +793,8 @@ export function buildVolatilityMix(
   const targetRtp = normalizeTargetRtp(rtp);
   const cap = options?.cap ?? DEFAULT_CAP;
   const roundTargets = options?.roundTargets;
+  const wager = options?.wager ?? wagerUnits;
+  const naturalLimit = options?.naturalLimit ?? false;
 
   assertRoundTargetsCompatible(roundTargets, targetRtp);
   assertCapFeasible(
@@ -736,21 +802,97 @@ export function buildVolatilityMix(
     profile.hitRate,
     targetRtp,
     `${profile.label} volatility`,
+    wager,
+    naturalLimit,
   );
 
-  if (cap >= STANDARD_TEMPLATE_MIN_CAP) {
+  if (wager === wagerUnits && cap >= STANDARD_TEMPLATE_MIN_CAP) {
     return buildStandardProfileMix(profileId, targetRtp, cap, roundTargets);
   }
-  return buildCapAdaptiveProfileMix(profileId, targetRtp, cap, roundTargets);
+  return buildCapAdaptiveProfileMix(
+    profileId,
+    targetRtp,
+    cap,
+    roundTargets,
+    wager,
+  );
 }
 
 /**
- * Computes exact theoretical standard deviation σ = sqrt(E[X^2] - E[X]^2) from
- * the allocation ledger. Returns null whenever any probability sits in an
+ * Builds a valid, cap-feasible cost-scaled default payout mix for an alternate
+ * wager mode (Ante Bet or Buy Bonus) at the requested Target RTP.
+ */
+export function buildDefaultWagerMix(
+  cap: bigint,
+  wager: bigint,
+  rtp: AllocationFraction = BASE_TEMPLATE_RTP,
+  options?: {
+    readonly roundTargets?: readonly TargetRequest[];
+    readonly naturalLimit?: boolean;
+  },
+): LinesAllocationInput {
+  const targetRtp = normalizeTargetRtp(rtp);
+  const roundTargets = options?.roundTargets;
+  const naturalLimit = options?.naturalLimit ?? false;
+  assertRoundTargetsCompatible(roundTargets, targetRtp);
+
+  if (wager === wagerUnits) {
+    return buildVolatilityMix("medium", targetRtp, {
+      cap,
+      ...(roundTargets ? { roundTargets } : {}),
+      naturalLimit,
+    });
+  }
+
+  // Buy Bonus (>= 5× base wager) enters a bonus directly, so almost every round
+  // pays a positive return. Use a 95% default hit rate (clamped up to 98%/100%
+  // when cap is tight) with cost-scaled brackets around `wager`.
+  if (wager >= 5n * wagerUnits) {
+    const preferredHitRates = [
+      fraction(95n, 100n),
+      fraction(98n, 100n),
+      one,
+    ] as const;
+    const chosenHitRate =
+      preferredHitRates.find(
+        (candidate) =>
+          cap * candidate.numerator * targetRtp.denominator >=
+          targetRtp.numerator * wager * candidate.denominator,
+      ) ?? preferredHitRates[0];
+    assertCapFeasible(
+      cap,
+      chosenHitRate,
+      targetRtp,
+      "Buy Bonus mix",
+      wager,
+      naturalLimit,
+    );
+    return buildCapAdaptiveProfileMix(
+      "medium",
+      targetRtp,
+      cap,
+      roundTargets,
+      wager,
+      chosenHitRate,
+    );
+  }
+
+  return buildVolatilityMix("medium", targetRtp, {
+    cap,
+    wager,
+    ...(roundTargets ? { roundTargets } : {}),
+    naturalLimit,
+  });
+}
+
+/**
+ * Computes exact theoretical standard deviation σ = sqrt(E[(X/W)^2] - E[X/W]^2)
+ * from the allocation ledger. Returns null whenever any probability sits in an
  * unresolved bucket or a non-exact remainder bucket.
  */
 export function mixVolatilitySigma(
   ledger: LinesAllocationLedger,
+  wager: bigint = ledger.wager,
 ): number | null {
   if (ledger.unresolved.numerator !== 0n || !ledger.contribution) {
     return null;
@@ -764,7 +906,7 @@ export function mixVolatilitySigma(
     totalProbability = sum(totalProbability, range.probability);
     for (const exact of range.exacts) {
       if (exact.probability.numerator === 0n) continue;
-      const x = fraction(exact.payout, wagerUnits);
+      const x = fraction(exact.payout, wager);
       const xSquared = product(x, x);
       secondMoment = sum(secondMoment, product(exact.probability, xSquared));
     }
@@ -827,10 +969,11 @@ function sameLedgerDistribution(
  */
 export function detectVolatilityProfile(
   input: LinesAllocationInput,
+  wager: bigint = wagerUnits,
 ): VolatilityProfileId | null {
   let ledger: LinesAllocationLedger;
   try {
-    ledger = buildAllocationLedger(input);
+    ledger = buildAllocationLedger(input, wager);
   } catch {
     return null;
   }
@@ -851,8 +994,12 @@ export function detectVolatilityProfile(
   try {
     const canonical = buildVolatilityMix(match.id, ledger.contribution, {
       cap: input.cap,
+      wager,
     });
-    return sameLedgerDistribution(ledger, buildAllocationLedger(canonical))
+    return sameLedgerDistribution(
+      ledger,
+      buildAllocationLedger(canonical, wager),
+    )
       ? match.id
       : null;
   } catch {
@@ -860,12 +1007,18 @@ export function detectVolatilityProfile(
   }
 }
 
-function conditionalLedger(input: LinesAllocationInput): LinesAllocationLedger {
-  return buildAllocationLedger({
-    ...input,
-    zero: { share: share(zero) },
-    ranges: input.ranges.map((range) => ({ ...range, share: share(one) })),
-  });
+function conditionalLedger(
+  input: LinesAllocationInput,
+  wager: bigint = wagerUnits,
+): LinesAllocationLedger {
+  return buildAllocationLedger(
+    {
+      ...input,
+      zero: { share: share(zero) },
+      ranges: input.ranges.map((range) => ({ ...range, share: share(one) })),
+    },
+    wager,
+  );
 }
 
 /**
@@ -876,27 +1029,41 @@ function conditionalLedger(input: LinesAllocationInput): LinesAllocationLedger {
 export function rescaleMixRtp(
   input: LinesAllocationInput,
   nextRtp: AllocationFraction,
+  wager: bigint = wagerUnits,
+  naturalLimit = false,
 ): LinesAllocationInput {
   const targetRtp = normalizeTargetRtp(nextRtp);
   assertRoundTargetsCompatible(input.roundTargets, targetRtp);
 
-  const before = buildAllocationLedger(input);
+  const before = buildAllocationLedger(input, wager);
   if (before.unresolved.numerator > 0n || !before.contribution) {
     throw new RangeError(
       "Resolve all payout allocations before changing Target RTP.",
     );
   }
   const hitRate = mixHitRate(before);
-  assertCapFeasible(input.cap, hitRate, targetRtp, "This mix");
+  assertCapFeasible(
+    input.cap,
+    hitRate,
+    targetRtp,
+    "This mix",
+    wager,
+    naturalLimit,
+  );
 
   if (sameValue(before.contribution, targetRtp)) {
-    return checkedMix(input, {
-      zeroProbability: before.zero.probability,
-      rtp: targetRtp,
-    });
+    return checkedMix(
+      input,
+      {
+        zeroProbability: before.zero.probability,
+        rtp: targetRtp,
+      },
+      wager,
+    );
   }
 
-  const conditional = conditionalLedger(input);
+  const conditional = conditionalLedger(input, wager);
+  const rtpScale = wager === wagerUnits ? one : fraction(wagerUnits, wager);
   let fixedMass = before.zero.probability;
   let fixedRtp = zero;
 
@@ -910,7 +1077,14 @@ export function rescaleMixRtp(
     const rangeInput = input.ranges[index];
     const currentRange = before.ranges[index];
     if (!rangeInput || !currentRange) continue;
-    const mean = currentRange.mean ?? conditional.ranges[index]?.mean ?? null;
+    const baseMean =
+      currentRange.mean ?? conditional.ranges[index]?.mean ?? null;
+    const mean =
+      baseMean === null
+        ? null
+        : wager === wagerUnits
+          ? baseMean
+          : product(baseMean, rtpScale);
     if (rangeInput.share.kind === "flexible" && mean !== null) {
       flexible.push({
         index,
@@ -1020,5 +1194,6 @@ export function rescaleMixRtp(
       }),
     },
     { zeroProbability: before.zero.probability, rtp: targetRtp },
+    wager,
   );
 }

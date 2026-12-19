@@ -92,21 +92,22 @@ export function matchesRound(round: TargetRound, scope: RoundScope = {}) {
 function metricValue(
   round: TargetRound,
   metric: RoundMetric,
+  wagerCost: bigint = wager,
 ): AllocationFraction {
   const payout = round.base + round.bonus;
   switch (metric) {
     case "chance":
       return one;
     case "payout":
-      return fraction(payout, wager);
+      return fraction(payout, wagerCost);
     case "base":
     case "bonus":
-      return fraction(round[metric], wager);
+      return fraction(round[metric], wagerCost);
     case "visits":
     case "extensions":
       return fraction(BigInt(round[metric]));
     case "secondMoment":
-      return fraction(payout ** 2n, wager ** 2n);
+      return fraction(payout ** 2n, wagerCost ** 2n);
   }
 }
 
@@ -164,12 +165,15 @@ export function mixConstraints(
 export function reconcileRoundTargets(
   rounds: readonly TargetRound[],
   constraints: readonly RoundTargetConstraint[],
+  wagerCost: bigint = wager,
 ) {
   return solveRoundWeights(rounds.length, [
     { coefficients: rounds.map(() => one), relation: "=", value: one },
     ...constraints.map(({ scope, metric, relation, value }) => ({
       coefficients: rounds.map((round) =>
-        matchesRound(round, scope) ? metricValue(round, metric) : zero,
+        matchesRound(round, scope)
+          ? metricValue(round, metric, wagerCost)
+          : zero,
       ),
       relation,
       value,
@@ -197,17 +201,21 @@ function groupRounds<Key>(
   return groups;
 }
 
-function total(rows: readonly WeightedRound[], metric: RoundMetric) {
+function total(
+  rows: readonly WeightedRound[],
+  metric: RoundMetric,
+  wagerCost: bigint,
+) {
   return rows.reduce(
     (value, { round, weight }) =>
-      sum(value, product(weight, metricValue(round, metric))),
+      sum(value, product(weight, metricValue(round, metric, wagerCost))),
     zero,
   );
 }
 
-function metrics(rows: readonly WeightedRound[]) {
-  const chance = total(rows, "chance");
-  const payout = total(rows, "payout");
+function metrics(rows: readonly WeightedRound[], wagerCost: bigint) {
+  const chance = total(rows, "chance", wagerCost);
+  const payout = total(rows, "payout", wagerCost);
   return {
     chance,
     payout,
@@ -218,15 +226,16 @@ function metrics(rows: readonly WeightedRound[]) {
 export function partitionRounds(
   rounds: readonly TargetRound[],
   weights: readonly AllocationFraction[],
+  wagerCost: bigint = wager,
 ) {
   const rows = rounds.map((round, index) => ({
     round,
     weight: weights[index] ?? zero,
   }));
-  const visits = total(rows, "visits");
-  const bonus = total(rows, "bonus");
-  const { payout } = metrics(rows);
-  const secondMoment = total(rows, "secondMoment");
+  const visits = total(rows, "visits", wagerCost);
+  const bonus = total(rows, "bonus", wagerCost);
+  const { payout } = metrics(rows, wagerCost);
+  const secondMoment = total(rows, "secondMoment", wagerCost);
   const squaredMean = product(payout, payout);
   const payouts = [
     ...groupRounds(rows, ({ round }) => round.base + round.bonus),
@@ -234,26 +243,26 @@ export function partitionRounds(
     .sort(([a], [b]) => (a < b ? -1 : Number(a > b)))
     .map(([amount, group]) => ({
       amount,
-      ...metrics(group),
+      ...metrics(group, wagerCost),
       compositions: [
         ...groupRounds(group, ({ round }) => composition(round)),
       ].map(([composition, group]) => ({
         composition,
-        ...metrics(group),
+        ...metrics(group, wagerCost),
         patterns: [...groupRounds(group, ({ round }) => round.pattern)]
           .sort(([a], [b]) => a.localeCompare(b))
           .map(([pattern, group]) => ({
             pattern,
             label: group[0]?.round.patternLabel ?? pattern,
-            ...metrics(group),
+            ...metrics(group, wagerCost),
             seeds: group.map(({ round }) => round),
           })),
       })),
     }));
   return {
     visits,
-    extensions: total(rows, "extensions"),
-    base: total(rows, "base"),
+    extensions: total(rows, "extensions", wagerCost),
+    base: total(rows, "base", wagerCost),
     bonus,
     bonusMean: visits.numerator > 0n ? quotient(bonus, visits) : null,
     payout,

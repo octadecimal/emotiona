@@ -5,6 +5,7 @@ import {
 } from "../round-contract/maximum-return";
 import { useStudioValue, type StudioDraft } from "../studio-preview/draft";
 import type { LinesDraft } from "../studio-preview/lines-draft";
+import { resolveActiveTargets } from "./active-targets";
 import { multiplier } from "./live-mix-display";
 
 const descriptions = {
@@ -51,7 +52,8 @@ export function MaximumReturnControl({
         ))}
       </select>
       <p id={`${id}-description`}>
-        Threshold {multiplier(value.targets.cap)}. {descriptions[kind]}
+        Threshold {multiplier(resolveActiveTargets(value).mix.cap)}.{" "}
+        {descriptions[kind]}
       </p>
     </section>
   );

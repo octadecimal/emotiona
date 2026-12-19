@@ -1,11 +1,7 @@
 import { baseWager, maxWagerCost } from "../round-contract/composed";
 import { awardUnits } from "../round-contract/resolution-exact";
 import type { resolveLinesMath } from "../round-contract/resolution";
-import {
-  fraction,
-  quotient,
-  type AllocationFraction,
-} from "../targets/allocation-fraction";
+import type { AllocationFraction } from "../targets/allocation-fraction";
 import { buildAllocationLedger } from "../targets/lines-allocation";
 import { mixHitRate } from "../targets/live-mix";
 import {
@@ -174,16 +170,10 @@ export function fitTargets(draft: LinesDraft) {
   const customMix = active ? draft.wagerTargets?.[active.id] : undefined;
   const mix = customMix ?? draft.targets;
   const wager = activeWagerMicros(draft);
-  const ledger = buildAllocationLedger(mix);
-  const rtp =
-    customMix !== undefined &&
-    ledger.contribution !== null &&
-    wager !== baseWager
-      ? quotient(ledger.contribution, fraction(wager, baseWager))
-      : ledger.contribution;
+  const ledger = buildAllocationLedger(mix, customMix ? wager : baseWager);
   return {
     cap: ledger.cap,
-    rtp,
+    rtp: ledger.contribution,
     hit: mixHitRate(ledger),
     wager,
   };
@@ -191,8 +181,13 @@ export function fitTargets(draft: LinesDraft) {
 
 export function plannedExactPayouts(draft: LinesDraft) {
   const active = activeWagerMode(draft);
-  const mix = (active && draft.wagerTargets?.[active.id]) ?? draft.targets;
-  const { zero, ranges } = buildAllocationLedger(mix);
+  const customMix = active ? draft.wagerTargets?.[active.id] : undefined;
+  const mix = customMix ?? draft.targets;
+  const wager = activeWagerMicros(draft);
+  const { zero, ranges } = buildAllocationLedger(
+    mix,
+    customMix ? wager : baseWager,
+  );
   const positive = ranges.flatMap(({ exacts }) =>
     exacts
       .filter(({ probability }) => probability.numerator > 0n)

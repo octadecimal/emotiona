@@ -1,3 +1,5 @@
+import type { MaximumReturnPolicy } from "../round-contract/maximum-return";
+import type { DraftWagerMode } from "../studio-preview/wager-modes";
 import { fraction, quotient } from "./allocation-fraction";
 import type {
   AllocationFraction,
@@ -10,6 +12,10 @@ import type { MixSelection } from "./live-mix";
 
 export interface TargetDraft {
   readonly targets: LinesAllocationInput;
+  readonly wagerModes?: readonly DraftWagerMode[];
+  readonly activeWagerModeId?: string;
+  readonly wagerTargets?: Readonly<Record<string, LinesAllocationInput>>;
+  readonly maximumReturnPolicy?: MaximumReturnPolicy;
 }
 
 export type TargetView = "mix" | "features";

@@ -19,6 +19,18 @@ export const ranges = [
   { label: "100×+", lower: 100n * wager },
 ];
 
+export function rangesForWager(wagerCost: bigint = wager) {
+  if (wagerCost === wager) return ranges;
+  return [
+    { label: "0×", lower: 0n },
+    { label: "<1× cost", lower: 1n },
+    { label: "1–5× cost", lower: wagerCost },
+    { label: "5–20× cost", lower: 5n * wagerCost },
+    { label: "20–100× cost", lower: 20n * wagerCost },
+    { label: "100×+ cost", lower: 100n * wagerCost },
+  ];
+}
+
 export interface ScientificNumber {
   readonly coefficient: number;
   readonly exponent: number;
@@ -92,7 +104,10 @@ export function summarize(
         : common,
     1n,
   ),
+  wagerCost: bigint = wager,
 ) {
+  const effectiveWager = wagerCost > 0n ? wagerCost : wager;
+  const activeRanges = rangesForWager(effectiveWager);
   const rows = weights
     .filter(({ probability }) => probability.numerator > 0n)
     .map(({ payout, probability }) => ({
@@ -116,8 +131,8 @@ export function summarize(
     first += weightedPayout;
     second += weightedSquare;
     third += weightedSquare * payout;
-    if (payout > wager) profit += tickets;
-    else if (payout === wager) breakEven += tickets;
+    if (payout > effectiveWager) profit += tickets;
+    else if (payout === effectiveWager) breakEven += tickets;
     else if (payout > 0n) partialReturn += tickets;
     if (payout === cap) capFrequency += tickets;
   }
@@ -126,7 +141,7 @@ export function summarize(
   // Each exact return contributes t (D x − M_1)² / (D (D M_2 − M_1²)).
   // Keeping the common denominator avoids reducing a large ratio per outcome.
   const complete = mass === denominator;
-  const scale = denominator * wager;
+  const scale = denominator * effectiveWager;
   const rtp = fraction(first, scale);
   const varianceNumerator = complete ? denominator * second - first ** 2n : 0n;
   const variance = complete ? fraction(varianceNumerator, scale ** 2n) : null;
@@ -151,6 +166,7 @@ export function summarize(
       : magnitude;
 
   return {
+    wager: effectiveWager,
     coverage: fraction(mass, denominator),
     missing: fraction(denominator - mass, denominator),
     rtp,
@@ -169,8 +185,8 @@ export function summarize(
     maximum: rows.at(-1)?.payout ?? null,
     capFrequency: fraction(capFrequency, denominator),
     quantiles: complete ? quantiles(rows, denominator) : null,
-    ranges: ranges.map((range, index) => {
-      const upper = ranges[index + 1]?.lower;
+    ranges: activeRanges.map((range, index) => {
+      const upper = activeRanges[index + 1]?.lower;
       let rangeMass = 0n;
       let rangeTotal = 0n;
       let rangeSquaredResiduals = 0n;
@@ -192,7 +208,7 @@ export function summarize(
             payout,
             probability: { numerator: tickets, denominator },
             rtp: { numerator: weightedPayout, denominator: scale },
-            mean: fraction(payout, wager),
+            mean: fraction(payout, effectiveWager),
             varianceShare:
               varianceShare === null
                 ? null
@@ -202,7 +218,10 @@ export function summarize(
       return {
         probability: fraction(rangeMass, denominator),
         rtp: fraction(rangeTotal, scale),
-        mean: rangeMass === 0n ? null : fraction(rangeTotal, rangeMass * wager),
+        mean:
+          rangeMass === 0n
+            ? null
+            : fraction(rangeTotal, rangeMass * effectiveWager),
         varianceShare:
           varianceShare === null
             ? null
