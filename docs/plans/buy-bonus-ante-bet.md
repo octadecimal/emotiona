@@ -73,9 +73,11 @@ Slices 1–4 complete the full backend Rust and `round-contract` foundation with
 
 ### Slice 1: `Evaluator 8` `WagerMode` contract (`AnteBet` & `BuyBonus`), engine, fast path, and TS `round-contract` parity
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** composable-modes-and-effects/9
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/403 (df85fbc) on Dec 18, 2026.
 
 **Outcome** `Evaluator 8` (`emotiona-composed-math`) resolves, validates, hashes, executes (both ledger engine and zero-allocation fast path), and decodes `AnteBet` and `BuyBonus` snapshots in Rust and TypeScript with 100% byte-identical `mathHash` parity and zero `mathHash` churn on existing `1×` `v1..=v8` snapshots.
 
@@ -92,9 +94,11 @@ The slice covers:
 
 ### Slice 2: Exact `total_return / bet_cost` math across Feasibility, Generation, Breakdown, Verified Export, and PAR Sheet
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/403 (df85fbc) on Dec 18, 2026.
 
 **Outcome** Feasibility assessment, Generation pools, fitting, and breakdowns, Verified `.tar` export/reopen verification, and deterministic Markdown/CSV/HTML/JSON PAR sheets compute exact `E[payout] / bet_cost` RTP, moments, profit/break-even/partial rates, and `alternate-wager` capabilities for any `WagerMode` with zero regression on `1×` archives.
 
@@ -111,9 +115,11 @@ The slice covers:
 
 ### Slice 3: `lines-optimizer-v2` wager-aware scoring, Buy Bonus fast training, and `wager_cost` gene optimization
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/403 (df85fbc) on Dec 18, 2026.
 
 **Outcome** `lines-optimizer-v2` optimizes Ante Bet and Buy Bonus snapshots with exact candidate-wager RTP scoring, direct fast training on Buy Bonus, and an optional `wager_cost` gene that lets authors either tune mechanics at a fixed price or lock mechanics and solve for the exact Buy Bonus / Ante Bet cost that hits target RTP.
 
@@ -129,9 +135,11 @@ The slice covers:
 
 ### Slice 4: HTTP API integration & end-to-end backend tests for Alternate Wager Modes
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 2, Slice 3
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/403 (df85fbc) on Dec 18, 2026.
 
 **Outcome** Every Studio, Generation, Optimization, Playtest, Sampling, Export, and PAR Sheet HTTP API endpoint in `crates/emotiona-api` accepts, validates, executes, and persists `Evaluator 8` Ante Bet and Buy Bonus workflows end-to-end with verified HTTP integration tests.
 
