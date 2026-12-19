@@ -37,7 +37,8 @@ export const SHOWCASE_SLIDES: readonly ShowcaseSlideSpec[] = [
     cardTag: "01 · Reels",
     cardPill: "3× Diamond · 10×",
     title: "Reels, paylines & features",
-    description: "Build cyclic strips, paytables, and Free Spins rules.",
+    description:
+      "Build lines, ways, clusters, cascades, Free Spins & Hold & Spin.",
     tourId: "game",
   },
   {

@@ -73,6 +73,8 @@ export interface StudioSource {
   readonly name: string;
   readonly label: string;
   readonly description?: string;
+  readonly badge?: string;
+  readonly category?: "classic" | "showcase";
   readonly kind: "quick" | "template" | "custom";
   readonly input: () => unknown;
 }

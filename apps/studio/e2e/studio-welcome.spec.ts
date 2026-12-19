@@ -24,7 +24,23 @@ test("keeps Welcome actions usable on phones and wide desktops", async ({
   await expect(quick).toBeInViewport({ ratio: 1 });
   const templates = page.getByRole("region", { name: "Templates" });
   const cards = templates.getByRole("button");
-  await expect(cards).toHaveCount(4);
+  await expect(cards).toHaveCount(8);
+  for (const showcase of [
+    { label: "Start 243 Ways", badge: "243 Ways" },
+    { label: "Start Cascade Free Spins", badge: "Cascades + FS" },
+    { label: "Start Cluster & Effects", badge: "Clusters" },
+    { label: "Start Hold & Spin", badge: "Hold & Spin" },
+  ]) {
+    const button = templates.getByRole("button", {
+      name: showcase.label,
+      exact: true,
+    });
+    await expect(button).toBeVisible();
+    await expect(button).toHaveAttribute("data-category", "showcase");
+    await expect(button.locator(".studio-preview-source-badge")).toHaveText(
+      showcase.badge,
+    );
+  }
   const boxes = await cards.evaluateAll((buttons) =>
     buttons.map((button) => {
       const { top, left, right, height } = button.getBoundingClientRect();
@@ -36,8 +52,8 @@ test("keeps Welcome actions usable on phones and wide desktops", async ({
     expect(box.left).toBeGreaterThanOrEqual(0);
     expect(box.right).toBeLessThanOrEqual(width);
   }
-  const rows = new Set(boxes.map((box) => box.top));
-  expect(rows.size).toBe(isMobile ? 4 : 1);
+  const rows = new Set(boxes.map((box) => Math.round(box.top)));
+  expect(rows.size).toBe(isMobile ? 8 : 2);
   const footer = page.locator("footer.studio-preview-start-footer");
   await expect(
     footer.getByRole("link", { name: "Dylan Heyes" }),
@@ -52,6 +68,20 @@ test("keeps Welcome actions usable on phones and wide desktops", async ({
     footer.getByRole("link", { name: /Built with\s*Upshot/u }),
   ).toHaveAttribute("href", "https://www.upshot-plugin.com");
   if (!isMobile) {
+    // Tablet (761-1039px) uses a 2x4 grid with zero horizontal overflow.
+    await page.setViewportSize({ width: 900, height: 900 });
+    const tabletBoxes = await cards.evaluateAll((buttons) =>
+      buttons.map((button) => {
+        const { top, left, right, height } = button.getBoundingClientRect();
+        return { top, left, right, height };
+      }),
+    );
+    const tabletRows = new Set(tabletBoxes.map((box) => Math.round(box.top)));
+    expect(tabletRows.size).toBe(4);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(900);
+
     // Welcome fits inside a standard 1080p browser viewport (~955px) without vertical scrolling.
     await page.setViewportSize({ width: 1920, height: 955 });
     expect(
@@ -65,6 +95,81 @@ test("keeps Welcome actions usable on phones and wide desktops", async ({
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     width,
   );
+});
+
+test("keeps Welcome zero-scroll at 1920×955 with populated Saved Games", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "Desktop 1920×955 zero-scroll check");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 1920, height: 955 });
+
+  await page.route("**/api/games", async (route) => {
+    const request = route.request();
+    if (request.method() === "POST") {
+      const payload = request.postDataJSON() as {
+        operation?: { type?: string };
+      } | null;
+      if (payload?.operation?.type === "list") {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            games: [
+              {
+                gameId: "11111111-1111-4111-8111-111111111111",
+                owner: "test",
+                title: "Solar Prototype",
+                access: "owner",
+                visibility: "private",
+                visibilityRevision: 1,
+                contentRevision: 1,
+                createdAt: 1766000000,
+                savedAt: 1766000100,
+                archivedAt: null,
+                hasStudioDraft: true,
+              },
+              {
+                gameId: "22222222-2222-4222-8222-222222222222",
+                owner: "test",
+                title: "Vault Draft",
+                access: "owner",
+                visibility: "private",
+                visibilityRevision: 1,
+                contentRevision: 1,
+                createdAt: 1766000200,
+                savedAt: 1766000300,
+                archivedAt: null,
+                hasStudioDraft: true,
+              },
+            ],
+            next: null,
+            counts: { active: 2, archived: 0 },
+          }),
+        });
+        return;
+      }
+    }
+    await route.continue();
+  });
+
+  await page.goto("/");
+  const savedSection = page.locator("section.studio-welcome-saved");
+  await expect(savedSection.getByText("Solar Prototype")).toBeVisible();
+  await expect(savedSection.getByText("Vault Draft")).toBeVisible();
+
+  const templates = page.getByRole("region", { name: "Templates" });
+  await expect(templates.getByRole("button")).toHaveCount(8);
+
+  const footer = page.locator("footer.studio-preview-start-footer");
+  expect(
+    await page.evaluate(() => document.documentElement.scrollHeight),
+  ).toBeLessThanOrEqual(955);
+  await expect(footer).toBeInViewport({ ratio: 1 });
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(1920);
 });
 
 test("renders all 5 Feature Showcase slides without clipping and supports auto-cycle + Pause", async ({

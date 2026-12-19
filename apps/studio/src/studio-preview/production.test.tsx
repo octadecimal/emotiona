@@ -20,6 +20,170 @@ it("registers Pocket Lines with a complete 96% planned return", () => {
   ).toEqual([1_000_000n, 2_000_000n, 3_000_000n, 4_000_000n]);
 });
 
+it("registers all eight template sources with mechanic badges, categories, and valid drafts", () => {
+  expect(studioPreviewRegistry.sources[0]).toMatchObject({
+    id: "orchard-quick",
+    name: "Orchard Lines",
+    label: "Quick start",
+    kind: "quick",
+  });
+
+  const templates = studioPreviewRegistry.sources.slice(1);
+  expect(
+    templates.map(({ id, name, label, badge, category, kind }) => ({
+      id,
+      name,
+      label,
+      badge,
+      category,
+      kind,
+    })),
+  ).toEqual([
+    {
+      id: "orchard-lines",
+      name: "Orchard Lines",
+      label: "Start 5×3 Lines",
+      badge: "Lines",
+      category: "classic",
+      kind: "template",
+    },
+    {
+      id: "orchard-free-spins",
+      name: "Orchard Free Spins",
+      label: "Start Orchard Free Spins",
+      badge: "Free Spins",
+      category: "classic",
+      kind: "template",
+    },
+    {
+      id: "pocket-lines",
+      name: "Pocket Lines",
+      label: "Start Pocket Lines",
+      badge: "Exact Lines",
+      category: "classic",
+      kind: "template",
+    },
+    {
+      id: "pocket-free-spins",
+      name: "Pocket Free Spins",
+      label: "Start Pocket Free Spins",
+      badge: "Exact FS",
+      category: "classic",
+      kind: "template",
+    },
+    {
+      id: "solar-ways",
+      name: "Solar 243 Ways",
+      label: "Start 243 Ways",
+      badge: "243 Ways",
+      category: "showcase",
+      kind: "template",
+    },
+    {
+      id: "cascade-temple",
+      name: "Cascade Temple",
+      label: "Start Cascade Free Spins",
+      badge: "Cascades + FS",
+      category: "showcase",
+      kind: "template",
+    },
+    {
+      id: "prism-clusters",
+      name: "Prism Clusters",
+      label: "Start Cluster & Effects",
+      badge: "Clusters",
+      category: "showcase",
+      kind: "template",
+    },
+    {
+      id: "vault-hold-spin",
+      name: "Vault Hold & Spin",
+      label: "Start Hold & Spin",
+      badge: "Hold & Spin",
+      category: "showcase",
+      kind: "template",
+    },
+  ]);
+
+  for (const template of templates) {
+    const draft = studioPreviewRegistry.decode(template.input());
+    const ledger = buildAllocationLedger(draft.targets);
+    expect(ledger.unresolved.numerator, `${template.id} unresolved`).toBe(0n);
+  }
+});
+
+it("renders all eight templates with hidden badges, exact accessible names, and launches showcase starters with expected modes", async () => {
+  const user = userEvent.setup();
+  const showcaseCases = [
+    {
+      label: "Start 243 Ways",
+      badge: "243 Ways",
+      modes: ["base", "free-spins"],
+    },
+    {
+      label: "Start Cascade Free Spins",
+      badge: "Cascades + FS",
+      modes: ["base", "free-spins"],
+    },
+    {
+      label: "Start Cluster & Effects",
+      badge: "Clusters",
+      modes: ["base"],
+    },
+    {
+      label: "Start Hold & Spin",
+      badge: "Hold & Spin",
+      modes: ["base", "hold-spin"],
+    },
+  ] as const;
+
+  const { unmount } = render(
+    <StudioPreviewHost
+      registry={studioPreviewRegistry}
+      viewer="showcase-welcome-test"
+    >
+      <StudioPreviewEntry />
+    </StudioPreviewHost>,
+  );
+
+  const templatesRegion = screen.getByRole("region", { name: "Templates" });
+  const buttons = within(templatesRegion).getAllByRole("button");
+  expect(buttons).toHaveLength(8);
+
+  for (const template of studioPreviewRegistry.sources.slice(1)) {
+    const button = within(templatesRegion).getByRole("button", {
+      name: template.label,
+    });
+    expect(button).toHaveAttribute("data-category", template.category);
+    const badge = button.querySelector(".studio-preview-source-badge");
+    expect(badge).not.toBeNull();
+    expect(badge).toHaveAttribute("aria-hidden", "true");
+    expect(badge).toHaveTextContent(template.badge ?? "");
+  }
+  unmount();
+
+  for (const starter of showcaseCases) {
+    const rendered = render(
+      <StudioPreviewHost
+        registry={studioPreviewRegistry}
+        viewer={`showcase-launch-${starter.label}`}
+      >
+        <StudioPreviewEntry />
+      </StudioPreviewHost>,
+    );
+    await user.click(screen.getByRole("button", { name: starter.label }));
+    expect(
+      screen.getByRole("heading", { name: "Game overview" }),
+    ).toBeVisible();
+    const modeSelect = screen.getByRole("combobox", { name: "Game mode" });
+    const optionValues = Array.from(modeSelect.querySelectorAll("option")).map(
+      (option) => option.value,
+    );
+    expect(optionValues).toEqual([...starter.modes]);
+    rendered.unmount();
+  }
+});
+
 it("opens Export on Readiness after opting into Studio", async () => {
   const user = userEvent.setup();
   render(
