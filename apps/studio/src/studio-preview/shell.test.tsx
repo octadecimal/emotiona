@@ -14,6 +14,10 @@ import { studioPreviewRegistry } from "./production";
 import type { EditorProps, StudioRegistry, StudioSource } from "./registry";
 import { StudioShell, useReportDraftConflict } from "./shell";
 import { phoneMediaQuery, wideToggleMediaQuery } from "./sticky-chrome";
+import {
+  STUDIO_PREFERENCES_STORAGE_KEY,
+  resetPreferences,
+} from "../preferences";
 
 const source: StudioSource = {
   id: "status-test",
@@ -94,7 +98,8 @@ afterEach(() => {
     configurable: true,
     writable: true,
   });
-  window.localStorage.removeItem("emotiona:studio-layout-width");
+  window.localStorage.removeItem(STUDIO_PREFERENCES_STORAGE_KEY);
+  resetPreferences();
   vi.restoreAllMocks();
 });
 
@@ -1806,7 +1811,7 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
     expect(footer).toHaveTextContent("© 2026 Dylan Heyes");
   });
 
-  it("defaults to full-width layout, toggles centered width, and persists preference", async () => {
+  it("defaults to full-width layout, toggles centered width, syncs with Preferences, and persists preference", async () => {
     const user = userEvent.setup();
     Object.defineProperty(window, "matchMedia", {
       configurable: true,
@@ -1829,7 +1834,7 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
     expect(main).toHaveAttribute("data-wide", "true");
     expect(toggle).toHaveAttribute("aria-pressed", "true");
     expect(toggle).toHaveAttribute("data-tooltip", "Use centered width");
-    expect(window.localStorage.getItem("emotiona:studio-layout-width")).toBe(
+    expect(window.localStorage.getItem(STUDIO_PREFERENCES_STORAGE_KEY)).toBe(
       null,
     );
 
@@ -1837,9 +1842,31 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
     expect(main).not.toHaveAttribute("data-wide");
     expect(toggle).toHaveAttribute("aria-pressed", "false");
     expect(toggle).toHaveAttribute("data-tooltip", "Fit content to edges");
-    expect(window.localStorage.getItem("emotiona:studio-layout-width")).toBe(
-      "centered",
+    const persistedCentered = JSON.parse(
+      window.localStorage.getItem(STUDIO_PREFERENCES_STORAGE_KEY) ?? "{}",
+    ) as { layoutWidth?: string };
+    expect(persistedCentered.layoutWidth).toBe("centered");
+
+    // Bidirectional sync: Preferences menu reflects Centered and switches back to Full width.
+    await user.click(screen.getByRole("button", { name: "Preferences" }));
+    const prefsDialog = screen.getByRole("dialog", {
+      name: "Studio preferences",
+    });
+    const layoutGroup = within(prefsDialog).getByRole("radiogroup", {
+      name: "Desktop layout width",
+    });
+    expect(
+      within(layoutGroup).getByRole("radio", { name: "Centered" }),
+    ).toHaveAttribute("aria-checked", "true");
+    await user.click(
+      within(layoutGroup).getByRole("radio", { name: "Full width" }),
     );
+    expect(main).toHaveAttribute("data-wide", "true");
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await user.keyboard("{Escape}");
+
+    await user.click(toggle);
+    expect(main).not.toHaveAttribute("data-wide");
 
     unmount();
     const second = render(shell(true));
@@ -1853,12 +1880,70 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
     await user.click(secondToggle);
     expect(secondMain).toHaveAttribute("data-wide", "true");
     expect(secondToggle).toHaveAttribute("aria-pressed", "true");
-    expect(window.localStorage.getItem("emotiona:studio-layout-width")).toBe(
-      "wide",
-    );
+    const persistedWide = JSON.parse(
+      window.localStorage.getItem(STUDIO_PREFERENCES_STORAGE_KEY) ?? "{}",
+    ) as { layoutWidth?: string };
+    expect(persistedWide.layoutWidth).toBe("wide");
   });
 
-  it("does not write layout preference to localStorage in tour sandbox mode", async () => {
+  it("mounts Preferences in Playtest header and marks main inert when phone Preferences sheet is open", async () => {
+    const user = userEvent.setup();
+    const media = createMediaController(false);
+    const playtestRegistry: StudioRegistry<number> = {
+      ...registry,
+      capabilities: new Set(["game"]),
+      editors: {
+        game: { requires: ["game"], View: () => <p>Game view</p> },
+      },
+      playtest: () => <p>Playtest body</p>,
+    };
+
+    const { container } = render(
+      <StudioShell
+        available={["game"]}
+        draft={createStudioDraft(1, Number, "base")}
+        registry={playtestRegistry}
+        source={source}
+        modes={[]}
+        stage="game"
+        visible
+        onStage={() => undefined}
+        exitButton={null}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Playtest" }));
+    expect(screen.getByText("Playtest body")).toBeVisible();
+    const playtestActions = container.querySelector(
+      ".studio-playtest-header-actions",
+    );
+    expect(playtestActions).not.toBeNull();
+    const prefsBtn = within(playtestActions as HTMLElement).getByRole(
+      "button",
+      { name: "Preferences" },
+    );
+    await user.click(prefsBtn);
+    expect(
+      screen.getByRole("dialog", { name: "Studio preferences" }),
+    ).toBeVisible();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    // Switch to phone: opening Preferences bottom sheet marks <main> inert and restores focus on close.
+    media.setPhone(true);
+    const phonePrefsBtn = screen.getByRole("button", { name: "Preferences" });
+    await user.click(phonePrefsBtn);
+    expect(
+      screen.getByRole("dialog", { name: "Studio preferences" }),
+    ).toBeVisible();
+    expect(screen.getByRole("main", { hidden: true })).toHaveAttribute("inert");
+    await user.click(screen.getByRole("button", { name: "Close preferences" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("main")).not.toHaveAttribute("inert");
+    expect(phonePrefsBtn).toHaveFocus();
+  });
+
+  it("does not write preferences to localStorage in tour sandbox mode even when co-mounted with a hidden personal shell", async () => {
     const user = userEvent.setup();
     Object.defineProperty(window, "matchMedia", {
       configurable: true,
@@ -1874,10 +1959,73 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
         dispatchEvent: () => true,
       }),
     });
-    render(
+    const personalDraft = createStudioDraft(1, Number, "base");
+    const tourDraft = createStudioDraft(1, Number, "base");
+
+    const { rerender } = render(
+      <>
+        <div hidden inert>
+          <StudioShell
+            available={[]}
+            draft={personalDraft}
+            registry={registry}
+            source={source}
+            modes={[]}
+            stage={undefined}
+            visible={false}
+            onStage={() => undefined}
+            exitButton={null}
+            sandbox={false}
+          />
+        </div>
+        <div data-tour-sandbox="true">
+          <StudioShell
+            available={[]}
+            draft={tourDraft}
+            registry={registry}
+            source={source}
+            modes={[]}
+            stage={undefined}
+            visible
+            onStage={() => undefined}
+            exitButton={null}
+            sandbox
+          />
+        </div>
+      </>,
+    );
+
+    const sandboxRoot = document.querySelector<HTMLElement>(
+      '[data-tour-sandbox="true"]',
+    );
+    expect(sandboxRoot).not.toBeNull();
+    const toggle = within(sandboxRoot!).getByRole("button", {
+      name: "Full-width layout",
+    });
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+
+    await user.click(
+      within(sandboxRoot!).getByRole("button", { name: "Preferences" }),
+    );
+    const prefsDialog = screen.getByRole("dialog", {
+      name: "Studio preferences",
+    });
+    expect(
+      within(prefsDialog).getByText("Tour sandbox · session only"),
+    ).toBeVisible();
+    await user.click(
+      within(prefsDialog).getByRole("switch", { name: "Master sound" }),
+    );
+    expect(window.localStorage.getItem(STUDIO_PREFERENCES_STORAGE_KEY)).toBe(
+      null,
+    );
+
+    // Closing the sandbox shell restores the persisted wide layout without touching localStorage.
+    rerender(
       <StudioShell
         available={[]}
-        draft={createStudioDraft(1, Number, "base")}
+        draft={personalDraft}
         registry={registry}
         source={source}
         modes={[]}
@@ -1885,13 +2033,13 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
         visible
         onStage={() => undefined}
         exitButton={null}
-        sandbox
+        sandbox={false}
       />,
     );
-    const toggle = screen.getByRole("button", { name: "Full-width layout" });
-    await user.click(toggle);
-    expect(toggle).toHaveAttribute("aria-pressed", "false");
-    expect(window.localStorage.getItem("emotiona:studio-layout-width")).toBe(
+    expect(
+      screen.getByRole("button", { name: "Full-width layout" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(window.localStorage.getItem(STUDIO_PREFERENCES_STORAGE_KEY)).toBe(
       null,
     );
   });

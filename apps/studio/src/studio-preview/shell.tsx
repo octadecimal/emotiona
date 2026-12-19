@@ -17,6 +17,13 @@ import type { CSSProperties, ReactNode, Ref, RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Brand } from "../brand";
 import { useGenerationSelection } from "../generation/selection";
+import {
+  PreferencesMenu,
+  acquirePreferencesSandbox,
+  updatePreferences,
+  usePreference,
+  useSyncMotionAttribute,
+} from "../preferences";
 import { defaultDimensions } from "../round-contract/composed";
 import { activeCells, isFullLayout } from "../round-contract/topology";
 import { useStudioSelector, useStudioValue } from "./draft";
@@ -60,27 +67,6 @@ import { WagerModeSwitcher } from "./wager-mode-switcher";
 import { WAGER_MODES_UI_ENABLED } from "./wager-modes";
 import { WorkflowHelp } from "./workflow-help";
 import "./shell.css";
-
-const wideLayoutStorageKey = "emotiona:studio-layout-width";
-
-function readWideLayoutPreference(): boolean {
-  try {
-    return window.localStorage.getItem(wideLayoutStorageKey) !== "centered";
-  } catch {
-    return true;
-  }
-}
-
-function writeWideLayoutPreference(wide: boolean): void {
-  try {
-    window.localStorage.setItem(
-      wideLayoutStorageKey,
-      wide ? "wide" : "centered",
-    );
-  } catch {
-    // Storage may be unavailable in restricted contexts.
-  }
-}
 
 interface DraftMenuBridgeValue {
   readonly historyNode: ReactNode;
@@ -965,8 +951,16 @@ export function StudioShell<Draft>({
   );
   const [phoneSheetOpen, setPhoneSheetOpen] = useState(false);
   const [draftMenuOpen, setDraftMenuOpen] = useState(false);
-  const [wideLayout, setWideLayout] = useState(readWideLayoutPreference);
+  const [preferencesOpen, setPreferencesOpen] = useState(false);
+  const wideLayout = usePreference(
+    (preferences) => preferences.layoutWidth === "wide",
+  );
   const wideToggleAvailable = useWideToggleAvailable();
+  useSyncMotionAttribute();
+  useLayoutEffect(() => {
+    if (!sandbox) return;
+    return acquirePreferencesSandbox();
+  }, [sandbox]);
   const [playtestState, setPlaytestState] =
     useState<PlaytestState>(closedPlaytest);
   const playtestOpen = Boolean(registry.playtest && playtestState.open);
@@ -1005,6 +999,7 @@ export function StudioShell<Draft>({
     }
 
     setDraftMenuOpen(false);
+    setPreferencesOpen(false);
     if (nextPhone) {
       if (!draft.pending.get()) draft.finishEdit();
       setPhoneSheetOpen(false);
@@ -1069,6 +1064,7 @@ export function StudioShell<Draft>({
       draft.finishEdit();
       setDraftMenuOpen(false);
       setPhoneSheetOpen(false);
+      setPreferencesOpen(false);
       playtestReturnScrollRef.current = null;
       setPlaytestState((previous) =>
         previous.open ? closedPlaytest : previous,
@@ -1084,6 +1080,7 @@ export function StudioShell<Draft>({
       draft.finishEdit();
       setDraftMenuOpen(false);
       setPhoneSheetOpen(false);
+      setPreferencesOpen(false);
       setPlaytestState((previous) => {
         if (!previous.open) {
           playtestReturnScrollRef.current = window.scrollY;
@@ -1108,13 +1105,28 @@ export function StudioShell<Draft>({
     setPlaytestState(closedPlaytest);
   }, [playtestState, stage]);
   const closePlaytest = useCallback(() => {
+    setPreferencesOpen(false);
     setPlaytestState((previous) =>
       previous.open ? { ...previous, open: false } : previous,
     );
   }, []);
+  const handlePreferencesOpenChange = useCallback(
+    (nextOpen: boolean) => {
+      if (nextOpen && phone) {
+        setDraftMenuOpen(false);
+        if (!draft.pending.get()) {
+          setPhoneSheetOpen(false);
+          setPanel(null);
+        }
+      }
+      setPreferencesOpen(nextOpen);
+    },
+    [draft, phone],
+  );
   const openInspector = useCallback(() => {
     if (draft.pending.get()) return;
     setDraftMenuOpen(false);
+    setPreferencesOpen(false);
     setLastPanel("inspector");
     setPanel("inspector");
     if (phone) setPhoneSheetOpen(true);
@@ -1236,7 +1248,7 @@ export function StudioShell<Draft>({
         data-stage={stage ?? undefined}
         data-workspace={playtestOpen ? "playtest" : undefined}
         data-wide={!playtestOpen && wideLayout ? "true" : undefined}
-        inert={phone && (phoneSheetOpen || draftMenuOpen)}
+        inert={phone && (phoneSheetOpen || draftMenuOpen || preferencesOpen)}
       >
         <div className="studio-preview-chrome-slot" ref={sticky.slot}>
           <div
@@ -1281,14 +1293,24 @@ export function StudioShell<Draft>({
                     </button>
                   </nav>
                 )}
-                <button
-                  type="button"
-                  className="studio-playtest-back-btn"
-                  data-tour="playtest-back"
-                  onClick={closePlaytest}
-                >
-                  ← Back to {playtestReturnLabel}
-                </button>
+                <div className="studio-playtest-header-actions">
+                  <PreferencesMenu
+                    phone={phone}
+                    sandbox={sandbox}
+                    wideToggleAvailable={wideToggleAvailable}
+                    open={preferencesOpen}
+                    onOpenChange={handlePreferencesOpenChange}
+                    className="studio-playtest-prefs-trigger"
+                  />
+                  <button
+                    type="button"
+                    className="studio-playtest-back-btn"
+                    data-tour="playtest-back"
+                    onClick={closePlaytest}
+                  >
+                    ← Back to {playtestReturnLabel}
+                  </button>
+                </div>
               </header>
             ) : (
               <header className="studio-preview-header">
@@ -1367,7 +1389,10 @@ export function StudioShell<Draft>({
                         aria-haspopup="dialog"
                         aria-expanded={draftMenuOpen}
                         aria-controls="studio-draft-menu"
-                        onClick={() => setDraftMenuOpen((open) => !open)}
+                        onClick={() => {
+                          setPreferencesOpen(false);
+                          setDraftMenuOpen((open) => !open);
+                        }}
                       >
                         {(dirty || conflictState.conflict || saved) && (
                           <span
@@ -1431,11 +1456,12 @@ export function StudioShell<Draft>({
                             : "Fit content to edges"
                         }
                         onClick={() => {
-                          setWideLayout((current) => {
-                            const next = !current;
-                            if (!sandbox) writeWideLayoutPreference(next);
-                            return next;
-                          });
+                          updatePreferences((current) => ({
+                            layoutWidth:
+                              current.layoutWidth === "wide"
+                                ? "centered"
+                                : "wide",
+                          }));
                         }}
                       >
                         <LayoutWidthIcon />
@@ -1483,7 +1509,10 @@ export function StudioShell<Draft>({
                       aria-haspopup="dialog"
                       aria-expanded={draftMenuOpen}
                       aria-controls="studio-draft-menu"
-                      onClick={() => setDraftMenuOpen((open) => !open)}
+                      onClick={() => {
+                        setPreferencesOpen(false);
+                        setDraftMenuOpen((open) => !open);
+                      }}
                     >
                       <DraftIcon />
                       {(dirty || conflictState.conflict) && (
@@ -1506,12 +1535,20 @@ export function StudioShell<Draft>({
                         if (draft.pending.get()) return;
                         draft.finishEdit();
                         setDraftMenuOpen(false);
+                        setPreferencesOpen(false);
                         setPanel(null);
                         setPhoneSheetOpen(true);
                       }}
                     />
                   )}
                   {releaseVersion}
+                  <PreferencesMenu
+                    phone={phone}
+                    sandbox={sandbox}
+                    wideToggleAvailable={wideToggleAvailable}
+                    open={preferencesOpen}
+                    onOpenChange={handlePreferencesOpenChange}
+                  />
                   {stage && registry.contextualHelp && (
                     <WorkflowHelp
                       stage={stage}
