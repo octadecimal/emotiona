@@ -1,13 +1,14 @@
 use std::{
     collections::BTreeMap,
-    io::{self, BufReader, Read},
+    io::{self, BufRead, BufReader, Read},
 };
 
 use emotiona_contract::{
     Amount,
+    compute::ComputePool,
     feasibility::{CoverageScope, FrozenAllocation, Share},
     generation::{
-        Discovery, DiversityFits, Generation, PatternPins, Pool, RetentionPolicy, Settings,
+        Discovery, DiversityFits, Generation, Outcome, PatternPins, Pool, RetentionPolicy, Settings,
     },
     maximum_return::{MaximumReturnStats, RoundAward},
     resolution::{ResolvedSnapshot, read_canonical_lines},
@@ -21,7 +22,7 @@ use crate::{
     archive, invalid, listed_entry, require,
     wire::{
         DEFINITION_V8, FILES, File, FileEvidence, MAX_RECORD, MAX_RECORD_V8, Record,
-        canonical_json, next_record_with_limit, valid_id,
+        canonical_json, valid_id,
     },
 };
 
@@ -38,6 +39,9 @@ const REFINED_VERSION: u32 = 5;
 const FITTED_VERSION: u32 = 6;
 const FEATURE_VERSION: u32 = 7;
 const PER_BUCKET_VERSION: u32 = 8;
+/// Event rows verified together. Both limits only bound buffered memory.
+const REPLAY_CHUNK_SIZE: usize = 256;
+const REPLAY_CHUNK_BYTES: usize = 8 * 1024 * 1024;
 const MANIFEST: File = File {
     path: "manifest.json",
     limit: 256 * 1024,
@@ -427,9 +431,20 @@ fn check_size(size: usize, max_bytes: usize) -> io::Result<()> {
     Ok(())
 }
 
+/// [`read_run_package_with_pool`] on the calling thread.
+pub fn read_run_package(archive: impl Read, selected: Option<u32>) -> io::Result<RunPackage> {
+    read_run_package_with_pool(archive, selected, &ComputePool::single_threaded())
+}
+
 /// Verify the delivered executable definition, exact odds, and every round.
 /// The caller may select an ordinal for presentation from the verified ledger.
-pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Result<RunPackage> {
+/// The package, or the first error in archive order, is the same for any
+/// thread count.
+pub fn read_run_package_with_pool(
+    mut archive: impl Read,
+    selected: Option<u32>,
+    pool: &ComputePool,
+) -> io::Result<RunPackage> {
     let mut entry = archive::entry(&mut archive, MANIFEST.path, MANIFEST.limit)?;
     let manifest: Manifest = typed_entry(&mut entry)?;
     entry.finish(None)?;
@@ -575,7 +590,7 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
         "distribution identity disagrees",
     )?;
     let checkpoint = serde_json::to_vec(&targets.checkpoint).map_err(invalid)?;
-    let discovery = run.restore(&checkpoint).map_err(engine)?;
+    let discovery = run.restore_with_pool(&checkpoint, pool).map_err(engine)?;
     let checkpoint = discovery.checkpoint().map_err(engine)?;
     let expected = run.build_pool(&discovery).map_err(engine)?;
     let full_budget = matches!(
@@ -608,7 +623,7 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
     let mut reader = BufReader::new(&mut entry);
     let mut buffer = Vec::new();
     let expected = expected_rows(&expected);
-    let mut pool = Vec::with_capacity(expected.len());
+    let mut rows = Vec::with_capacity(expected.len());
     let mut payout_weights = BTreeMap::<Amount, Share>::new();
     for (row, _) in &expected {
         let delivered: RunPoolRound = required_record(&mut reader, &mut buffer, max_record)?;
@@ -620,7 +635,7 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
             .entry(delivered.payout)
             .or_insert_with(|| share(0, 1));
         *mass = &*mass + &delivered.weight;
-        pool.push(delivered);
+        rows.push(delivered);
     }
     end_records(&mut reader)?;
     entry.finish(Some(&manifest.files[2].sha256))?;
@@ -629,17 +644,35 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
     let mut reader = BufReader::new(&mut entry);
     let mut round = None;
     let mut event_count = 0;
-    for (row, outcome) in expected {
-        let delivered: Value = required_record(&mut reader, &mut buffer, max_record)?;
-        let replay = run.replay(outcome).map_err(engine)?;
-        capabilities::check_events(&event_capabilities, replay.events())?;
-        require(
-            encode(&replay)? == buffer,
-            "delivered events differ from deterministic replay",
-        )?;
-        event_count += replay.events().len() as u32;
-        if selected == Some(row.ordinal) {
-            round = Some(delivered);
+    let mut remaining = expected.as_slice();
+    while !remaining.is_empty() {
+        let mut chunk = Vec::new();
+        let mut chunk_bytes = 0;
+        let mut read_error = None;
+        for (_, outcome) in remaining.iter().take(REPLAY_CHUNK_SIZE) {
+            if !chunk.is_empty() && chunk_bytes + max_record > REPLAY_CHUNK_BYTES {
+                break;
+            }
+            let mut record = Vec::new();
+            if let Err(error) = read_record(&mut reader, &mut record, max_record) {
+                read_error = Some(error);
+                break;
+            }
+            chunk_bytes += record.len();
+            chunk.push((*outcome, record));
+        }
+        remaining = &remaining[chunk.len()..];
+        let verified = pool.par_map_ordered(&chunk, |(outcome, record)| {
+            verify_events(&run, &event_capabilities, outcome, record, selected)
+        });
+        for result in verified {
+            let (events, delivered) = result?;
+            event_count += events;
+            round = round.or(delivered);
+        }
+        // The unreadable row follows every row verified above.
+        if let Some(error) = read_error {
+            return Err(error);
         }
     }
     end_records(&mut reader)?;
@@ -653,7 +686,7 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
         total_mass: share(0, 1),
         hit_rate: share(0, 1),
         rtp: share(0, 1),
-        round_count: pool.len() as u32,
+        round_count: rows.len() as u32,
         event_count,
     };
     let wager = snapshot.wager();
@@ -717,7 +750,7 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
         hit_rate: odds.hit_rate,
         wager,
         event_count,
-        pool,
+        pool: rows,
         round,
     })
 }
@@ -742,7 +775,27 @@ fn check_supplement(
     entry.finish(Some(&evidence.sha256))
 }
 
-fn expected_rows(pool: &Pool) -> Vec<(RunPoolRound, &emotiona_contract::generation::Outcome)> {
+/// Replay one delivered ledger. Only the selected round keeps its parsed
+/// value, so a chunk never holds every expanded ledger at once.
+fn verify_events(
+    run: &Generation<'_>,
+    capabilities: &[EventCapability],
+    outcome: &Outcome,
+    record: &[u8],
+    selected: Option<u32>,
+) -> io::Result<(u32, Option<Value>)> {
+    let delivered: Value = parse_record(record)?;
+    let delivered = (selected == Some(outcome.ordinal)).then_some(delivered);
+    let replay = run.replay(outcome).map_err(engine)?;
+    capabilities::check_events(capabilities, replay.events())?;
+    require(
+        encode(&replay)? == record,
+        "delivered events differ from deterministic replay",
+    )?;
+    Ok((replay.events().len() as u32, delivered))
+}
+
+fn expected_rows(pool: &Pool) -> Vec<(RunPoolRound, &Outcome)> {
     pool.buckets()
         .iter()
         .flat_map(|bucket| {
@@ -822,17 +875,35 @@ fn typed_entry<T: Record + Serialize>(entry: &mut archive::Entry<'_>) -> io::Res
 }
 
 fn required_record<T: Record + Serialize>(
-    reader: &mut impl io::BufRead,
+    reader: &mut impl BufRead,
     buffer: &mut Vec<u8>,
     max_record: usize,
 ) -> io::Result<T> {
-    let record = next_record_with_limit(reader, buffer, max_record)?
-        .ok_or_else(|| invalid("missing archive record"))?;
-    require(encode(&record)? == *buffer, "noncanonical typed record")?;
+    read_record(reader, buffer, max_record)?;
+    parse_record(buffer)
+}
+
+/// Read one bounded line without interpreting it.
+fn read_record(
+    reader: &mut impl BufRead,
+    buffer: &mut Vec<u8>,
+    max_record: usize,
+) -> io::Result<()> {
+    buffer.clear();
+    let length = reader
+        .take(max_record as u64 + 1)
+        .read_until(b'\n', buffer)?;
+    require(length != 0, "missing archive record")?;
+    require(length <= max_record, "NDJSON record exceeds bounds")
+}
+
+fn parse_record<T: Record + Serialize>(bytes: &[u8]) -> io::Result<T> {
+    let record = canonical_json(bytes)?;
+    require(encode(&record)? == bytes, "noncanonical typed record")?;
     Ok(record)
 }
 
-fn end_records(reader: &mut impl io::BufRead) -> io::Result<()> {
+fn end_records(reader: &mut impl BufRead) -> io::Result<()> {
     require(reader.fill_buf()?.is_empty(), "extra archive records")
 }
 
