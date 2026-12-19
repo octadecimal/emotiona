@@ -122,16 +122,15 @@ Follow-up from post-merge review of PR #371 (`flexible-grid-dimensions/1`), sour
 
 ### Slice 6: Guard live draft layout masking on diverged retained runs in Interactive Playtest
 
-- **Status:** in progress
+- **Status:** merged in #396
 - **Merge:** on green
 
-Picked for a build by the user on Dec 18, 2026.
+Gated forwarding `draftValue.winRules?.layout` to `<LiveMathCabinet>` in `apps/studio/src/playtest/playtest-view.tsx` on `activeSource === "natural-draft" || !sourceResolution.diverged`; guarded inactive-slot rendering in `apps/studio/src/playtest/cabinet.tsx` (`ReelGridStage`) so populated symbols, win highlights, locked coins, held/changed cells, and layouts with mismatched reel counts (`layout.heights.length !== reels`) are never masked as inactive while genuine empty inactive slots remain distinct from active empty cells; and added Vitest regressions in `apps/studio/src/playtest/cabinet.test.tsx` covering direct `<LiveMathCabinet>` guards plus diverged Final Pool, Frozen Run · Natural, live Natural Draft, and matching Final Pool flows.
 
-**Outcome** Spinning a retained generation run in Interactive Playtest never hides real non-null symbols, win highlights, or locked coins when the live draft has diverged to a smaller or staggered layout.
+Rules:
 
-Follow-up from post-merge review of PR #380 (`flexible-grid-dimensions/3`), source `apps/studio/src/playtest/playtest-view.tsx:1085-1089` and `apps/studio/src/playtest/cabinet.tsx:148-165`: `PlaytestView` unconditionally passes `draftValue.winRules?.layout` to `<LiveMathCabinet>` even when `sourceResolution.diverged` is true, and `LiveMathCabinet` checks `!isActive(layout, [col, row])` before checking `symbolId !== null`, `lockedCoin !== undefined`, `isWin`, or `layout.heights.length === reels`. Only pass `layout` when `activeSource === "natural-draft" || !sourceResolution.diverged`, guard inactive rendering in `cabinet.tsx` so populated cells and mismatched reel counts are never masked, and add Vitest regressions in `apps/studio/src/playtest/cabinet.test.tsx`.
-
-**Verify** `corepack pnpm exec nx run studio:test -- cabinet` and `corepack pnpm check:studio` pass.
+- Forward `draftValue.winRules?.layout` into `<LiveMathCabinet>` only when `activeSource === "natural-draft" || !sourceResolution.diverged` so diverged retained runs never inherit the live draft's staggered or masked layout.
+- In `ReelGridStage` (`apps/studio/src/playtest/cabinet.tsx`), only render a slot as `is-inactive` when the layout matches the grid's reel count (`layout.heights.length === reels`) and the cell has no symbol, win highlight, locked coin, hold, or change state.
 
 ### Slice 7: Guard live draft layout masking on diverged runs in Analyze EventInspector
 
