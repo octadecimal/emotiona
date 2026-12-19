@@ -35,30 +35,17 @@ The slices form a three-step chain strictly within `apps/studio/src/targets/` an
 
 ### Slice 1: Generalized exact mix engine and Volatility Profiles (`Low`, `Medium`, `High`, `Extreme` at `92%–98%` RTP)
 
-- **Status:** in progress
+- **Status:** merged in #369
 - **Merge:** on green
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/358 (eedfa698e17e3f09aef5044bf66902885de16871) on Dec 18, 2026.
+Generalized [live-mix.ts](../../apps/studio/src/targets/live-mix.ts) (`checkedMix`, `chooseBalance`, `editMix`, `lockMix`, `changeMixSeeds`, `addExact`) and [live-mix-draft.ts](../../apps/studio/src/targets/live-mix-draft.ts) (`decodeMix`) to enforce exact probability conservation and preserve the active mix's hit rate and RTP dynamically without hardcoding `35%` / `96%`. Updated [live-mix-inspector.tsx](../../apps/studio/src/targets/live-mix-inspector.tsx) with dynamic slider `max` bounds, dynamic helper copy, and stale-selection fallback in `TargetInspector`. Added [volatility-profiles.ts](../../apps/studio/src/targets/volatility-profiles.ts) implementing exact BigInt rational builders (`buildVolatilityMix`) for **Low** (`44%`), **Medium** (`35%`, matching `starterMix` at `96%` RTP / `5000×` cap), **High** (`25%`), and **Extreme** (`16%`) across `92%–98%` RTP with cap-aware adaptation (`8×–5000×`), `roundTargets` preservation and conflict checks, exact theoretical volatility `mixVolatilitySigma`, `detectVolatilityProfile`, and lock-respecting `rescaleMixRtp`, covered by unit tests in [volatility-profiles.test.ts](../../apps/studio/src/targets/volatility-profiles.test.ts), [live-mix.test.ts](../../apps/studio/src/targets/live-mix.test.ts), and [live-mix-preview.test.tsx](../../apps/studio/src/targets/live-mix-preview.test.tsx).
 
-**Outcome** Any valid exact payout mix with arbitrary hit share and Target RTP (`92%–98%` and beyond) edits, locks, rebalances, and decodes cleanly with zero unresolved probability, and four exact BigInt rational Volatility Profiles (**Low**, **Medium**, **High**, **Extreme**) plus custom RTP rescaling and theoretical volatility `σ` calculation exist with full unit coverage.
+Rules:
 
-The slice covers:
-
-- Generalize [live-mix.ts](../../apps/studio/src/targets/live-mix.ts) (`checkedMix`, `chooseBalance`, `editMix`, `lockMix`, `changeMixSeeds`, `addExact`) and [live-mix-draft.ts](../../apps/studio/src/targets/live-mix-draft.ts) (`decodeMix`) so:
-  - `checkedMix` verifies exact conservation (`unresolved === 0n`, total probability `= 1`, defined non-negative `ledger.contribution`) without hardcoding `65/100` no-win or `96/100` RTP.
-  - `chooseBalance` and `editMix` preserve the active mix's exact `zero.probability` and `ledger.contribution` and format conflict errors using the active mix's formatted hit share and RTP (producing the exact same messages on 35% / 96% mixes).
-- Update [live-mix-inspector.tsx](../../apps/studio/src/targets/live-mix-inspector.tsx) so:
-  - `TargetControls` computes slider `max` bounds and helper copy (`"Fixed by the <hit> hit target."` and `"Auto-balance keeps <rtp> RTP and <hit> hits."`) dynamically from the active ledger, preserving identical strings and slider geometry for 35% / 96% mixes.
-  - `TargetInspector` validates `selectedTarget(selection)` against the active `ledger` (verifying that `range` exists and, when `payout !== undefined`, that `payout` exists in `ledger.ranges[range].exacts`) and falls back to `{ range: defaultRange }` whenever the selected range index or exact payout is absent from the active mix so switching Volatility Profiles or undoing never blanks the right-rail inspector.
-- Add `apps/studio/src/targets/volatility-profiles.ts` implementing:
-  - Exact BigInt rational builders (`buildVolatilityMix`) for `low` (`44%` hit share), `medium` (`35%` hit share; matching Studio's canonical balanced mix structure at `96%` RTP), `high` (`25%` hit share), and `extreme` (`16%` hit share) parameterized by Target RTP across `[92%, 98%]` (quick presets `92%`, `94%`, `96%`, `98%` plus arbitrary exact rational decimals in `[92, 98]`).
-  - Exact theoretical volatility `σ` calculation (`mixVolatilitySigma(ledger): number | null`) derived from the exact ledger distribution (`sqrt(E[X^2] - E[X]^2)`), returning exact `σ` only when `unresolved.numerator === 0n` and every positive-probability bucket is exact (`remainder.probability.numerator === 0n` across all ranges), and returning `null` whenever positive probability sits in a `remainder` or `unresolved`.
-  - Cap-aware feasibility and range/anchor adaptation: verify `cap * hitShare >= targetRtp` in exact BigInt arithmetic and throw an actionable `RangeError` naming the minimum required cap when infeasible (e.g. Extreme `16%` hits at `98%` RTP requires `cap >= 6.125×`), while adapting ranges and exact anchors cleanly for feasible low-cap drafts (e.g. `cap = 8×` or `10×`) and standard `cap >= 500×` drafts.
-  - Strict `roundTargets` preservation: preserve existing `roundTargets` unchanged and throw an actionable `RangeError` if an explicit `=` `bonus` constraint exceeds the requested Target RTP (never silently deleting user-authored `roundTargets`).
-  - Active profile detection (`detectVolatilityProfile`) and `rescaleMixRtp` to update Target RTP on custom mixes while preserving custom shape (enforcing the same `roundTargets` policy and throwing an actionable `RangeError` when locks prevent reaching the requested RTP).
-- Add thorough Vitest unit coverage in `apps/studio/src/targets/volatility-profiles.test.ts` and extend [live-mix.test.ts](../../apps/studio/src/targets/live-mix.test.ts) covering all 4 profiles × multiple RTPs (`92%`, `94%`, `96%`, `98%`, custom decimals like `95.25%`), exact rational conservation (`unresolved === 0n`, exact hit share, exact RTP), strictly increasing `σ` from Low → Medium → High → Extreme, `mixVolatilitySigma` returning `null` on remainder-bearing or unresolved mixes, cap-aware adaptation (`8×`, `10×`, `5000×`) plus low-cap infeasibility `RangeError` (e.g. `cap = 5×` for Extreme at `98%` RTP), `roundTargets` preservation and `bonus > targetRtp` rejection, `rescaleMixRtp` with unlocked/locked mixes, stale-selection fallback in `TargetInspector`, and dynamic editing/rebalancing at non-96%/non-35% mixes.
-
-**Verify** `corepack pnpm exec nx run studio:test -- volatility-profiles live-mix` and `corepack pnpm check` pass.
+- `checkedMix(input, expected?)` always verifies exact conservation (`unresolved === 0n`, total probability `= 1`, defined non-negative RTP) and enforces exact preservation of `zero.probability` and `contribution` only when `expected` is passed by mutation helpers (`editMix`, `lockMix`, `changeMixSeeds`, `addExact`).
+- `mixVolatilitySigma(ledger)` returns exact `sqrt(E[X^2] - E[X]^2)` only when `unresolved.numerator === 0n` and every range has `remainder.probability.numerator === 0n`, returning `null` otherwise so UI never mislabels lower bounds as exact `σ`.
+- `buildVolatilityMix` and `rescaleMixRtp` enforce `cap * hitRate >= targetRtp` in exact BigInt arithmetic (naming the minimum required cap on infeasibility) and preserve existing `roundTargets` unchanged while rejecting any explicit `=` `bonus` constraint above `targetRtp`.
+- `TargetInspector` validates `selectedTarget(selection)` against the active ledger (`range` bounds and `payout` membership) and falls back to `{ range: defaultRange }` whenever stale.
 
 ### Slice 2: Math-first Game Synthesis engine (`game-synthesizer.ts`)
 
