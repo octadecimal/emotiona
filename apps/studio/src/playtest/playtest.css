@@ -1053,6 +1053,257 @@
   height: 13px;
 }
 
+/*
+ * Visual theme kit. Every rule needs `data-symbol-frame`, which only a game
+ * with a theme kit has, so other games keep the look above. The telemetry rail
+ * keeps its Studio colors.
+ */
+.pt-cabinet-logo {
+  display: block;
+  align-self: center;
+  height: 36px;
+  max-width: min(100%, 220px);
+  object-fit: contain;
+}
+
+.studio-playtest[data-symbol-frame] .pt-cabinet {
+  --pt-mint: var(--tk-accent);
+  --pt-gold: var(--tk-win-glow);
+  --pt-lavender: var(--tk-feature-accent);
+  --pt-border: var(--tk-cabinet-border);
+  --pt-radius: min(var(--tk-symbol-frame), 24px);
+  background: var(--tk-cabinet-bg);
+}
+
+.studio-playtest[data-symbol-frame] .pt-cabinet.mode-feature {
+  border-color: var(--tk-feature-accent);
+  box-shadow: inset 0 0 28px
+    color-mix(in srgb, var(--tk-feature-accent), transparent 90%);
+}
+
+.studio-playtest[data-symbol-frame]
+  .pt-cabinet:is(.mode-cascade, .mode-hold-spin) {
+  border-color: var(--tk-win-glow);
+  box-shadow: inset 0 0 28px
+    color-mix(in srgb, var(--tk-win-glow), transparent 90%);
+}
+
+.studio-playtest[data-symbol-frame] .pt-cabinet.mode-feature .pt-cabinet-hud {
+  border-color: color-mix(in srgb, var(--tk-feature-accent), transparent 55%);
+  background: color-mix(in srgb, var(--tk-feature-accent) 14%, #0b1018);
+}
+
+.studio-playtest[data-symbol-frame]
+  .pt-cabinet:is(.mode-cascade, .mode-hold-spin)
+  .pt-cabinet-hud {
+  border-color: color-mix(in srgb, var(--tk-win-glow), transparent 55%);
+  background: color-mix(in srgb, var(--tk-win-glow) 14%, #0b1018);
+}
+
+.studio-playtest[data-symbol-frame] .pt-reel-stage {
+  --gm-glint-color: color-mix(in srgb, var(--tk-win-glow), transparent 76%);
+  --gm-burst-color: var(--tk-win-glow);
+  --gm-expand-color: var(--tk-feature-accent);
+  --gm-lock-color: var(--tk-feature-accent);
+  border-color: var(--tk-cabinet-border);
+  background: var(--tk-reel-bg);
+}
+
+.studio-playtest[data-symbol-frame] .pt-reel-track {
+  border-radius: min(var(--pt-radius), 8px);
+}
+
+.studio-playtest[data-symbol-frame] .pt-reel-col.is-near-miss::after {
+  border-color: var(--tk-feature-accent);
+  box-shadow: 0 0 14px
+    color-mix(in srgb, var(--tk-feature-accent), transparent 68%);
+}
+
+.studio-playtest[data-symbol-frame] .pt-cell {
+  border-radius: var(--pt-radius);
+}
+
+.studio-playtest[data-symbol-frame] .pt-cell:not(.is-inactive) {
+  border-color: var(--tk-cell-border);
+  background: var(--tk-cell-bg);
+}
+
+.studio-playtest[data-symbol-frame="borderless"] .pt-cell:not(.is-inactive) {
+  border-color: transparent;
+}
+
+.studio-playtest[data-symbol-frame] .pt-cell-label,
+.studio-playtest[data-symbol-frame] .pt-cell-empty {
+  color: color-mix(in srgb, var(--pt-cell-ink) 72%, var(--tk-cell-bg));
+}
+
+.studio-playtest[data-symbol-frame] .pt-cell.is-win {
+  --pt-state: var(--tk-win-glow);
+}
+
+.studio-playtest[data-symbol-frame]
+  .pt-cell:is(.is-trigger, .is-feature-held):not(.is-win) {
+  --pt-state: var(--tk-feature-accent);
+}
+
+.studio-playtest[data-symbol-frame] .pt-cell.is-held {
+  --pt-state: var(--tk-accent);
+}
+
+/* A locked coin keeps its gold in every theme. */
+.studio-playtest[data-symbol-frame] .pt-cell.is-locked-coin:not(.is-win) {
+  --pt-state: #ffcb82;
+}
+
+.studio-playtest[data-symbol-frame]
+  .pt-cell:is(
+    .is-win,
+    .is-trigger,
+    .is-held,
+    .is-feature-held,
+    .is-locked-coin
+  ) {
+  border-color: var(--pt-state);
+  background: color-mix(in srgb, var(--pt-state) 18%, var(--tk-cell-bg));
+  box-shadow:
+    0 0 14px color-mix(in srgb, var(--pt-state), transparent 66%),
+    inset 0 0 0 1px color-mix(in srgb, var(--pt-state), transparent 60%);
+}
+
+.studio-playtest[data-symbol-frame] .pt-cell.is-win.is-locked-coin {
+  box-shadow:
+    0 0 14px color-mix(in srgb, var(--pt-state), transparent 66%),
+    inset 0 0 0 1.5px #ffcb82;
+}
+
+.studio-playtest[data-symbol-frame] .pt-cell.is-win.is-feature-held {
+  box-shadow:
+    0 0 14px color-mix(in srgb, var(--pt-state), transparent 66%),
+    inset 0 0 0 1.5px var(--tk-feature-accent);
+}
+
+.studio-playtest[data-symbol-frame]
+  .pt-cell:is(.is-win, .is-trigger)
+  .pt-cell-label {
+  color: var(--pt-cell-ink);
+}
+
+.studio-playtest[data-symbol-frame] .pt-cell-tag.held {
+  color: var(--pt-accent-ink);
+  background: var(--tk-accent);
+}
+
+.studio-playtest[data-symbol-frame] .pt-cell-tag.feature-held {
+  color: var(--pt-feature-ink);
+}
+
+.studio-playtest[data-symbol-frame] .pt-cell-tag.locked-coin {
+  background: #ffcb82;
+}
+
+.studio-playtest[data-symbol-frame] .pt-payline-path {
+  stroke: var(--tk-win-glow);
+  filter: drop-shadow(0 0 5px var(--tk-win-glow));
+}
+
+.studio-playtest[data-symbol-frame] .pt-outcome-amount {
+  text-shadow: none;
+}
+
+/* Status badges and win chips follow the theme's badge style. */
+.studio-playtest[data-symbol-frame]
+  :is(
+    .pt-hud-badge.mint,
+    .pt-hud-badge.feature,
+    .pt-hud-badge.cascade,
+    .pt-hud-badge.hold-spin,
+    .pt-win-chip:not(.nearmiss, .muted)
+  ) {
+  --pt-badge: var(--tk-accent);
+  --pt-badge-ink: var(--pt-accent-ink);
+  border: 1px solid var(--pt-badge);
+  background: var(--pt-badge);
+  color: var(--pt-badge-ink);
+}
+
+.studio-playtest[data-symbol-frame] :is(.pt-hud-badge, .pt-win-chip).feature {
+  --pt-badge: var(--tk-feature-accent);
+  --pt-badge-ink: var(--pt-feature-ink);
+}
+
+.studio-playtest[data-symbol-frame]
+  :is(.pt-hud-badge, .pt-win-chip):is(.cascade, .hold-spin) {
+  --pt-badge: var(--tk-win-glow);
+  --pt-badge-ink: var(--pt-win-ink);
+}
+
+.studio-playtest[data-badge-style="outline"]
+  :is(
+    .pt-hud-badge.mint,
+    .pt-hud-badge.feature,
+    .pt-hud-badge.cascade,
+    .pt-hud-badge.hold-spin,
+    .pt-win-chip:not(.nearmiss, .muted)
+  ) {
+  background: transparent;
+  color: var(--pt-badge);
+}
+
+.studio-playtest[data-badge-style="glass"]
+  :is(
+    .pt-hud-badge.mint,
+    .pt-hud-badge.feature,
+    .pt-hud-badge.cascade,
+    .pt-hud-badge.hold-spin,
+    .pt-win-chip:not(.nearmiss, .muted)
+  ) {
+  border-color: color-mix(in srgb, var(--pt-badge), transparent 60%);
+  background: color-mix(in srgb, var(--pt-badge), transparent 82%);
+  color: var(--pt-badge);
+}
+
+/* Text on the cabinet itself */
+.studio-playtest[data-symbol-frame] .pt-stop-rules {
+  color: color-mix(in srgb, var(--pt-cabinet-ink) 78%, var(--tk-cabinet-bg));
+}
+
+.studio-playtest[data-symbol-frame]
+  :is(.pt-wager-ante-btn, .pt-wager-buy-btn, .pt-wager-locked-badge) {
+  --pt-wager: var(--tk-feature-accent);
+  border-color: color-mix(in srgb, var(--pt-wager), transparent 50%);
+  background: color-mix(in srgb, var(--pt-wager) 16%, var(--tk-cabinet-bg));
+  color: var(--pt-cabinet-ink);
+}
+
+.studio-playtest[data-symbol-frame] .pt-wager-ante-btn {
+  --pt-wager: var(--tk-accent);
+}
+
+.studio-playtest[data-symbol-frame] .pt-wager-buy-btn.is-hold-spin {
+  --pt-wager: var(--tk-win-glow);
+}
+
+.studio-playtest[data-symbol-frame] .pt-wager-ante-btn.is-active {
+  border-color: var(--tk-accent);
+  background: color-mix(in srgb, var(--tk-accent) 28%, var(--tk-cabinet-bg));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--tk-accent), transparent 70%);
+}
+
+.studio-playtest[data-symbol-frame] .pt-spin-primary,
+.studio-playtest[data-symbol-frame] .pt-spin-primary:hover:not(:disabled),
+.studio-playtest[data-symbol-frame] .pt-spin-primary:disabled {
+  background: var(--tk-accent);
+  color: var(--pt-accent-ink);
+}
+
+.studio-playtest[data-symbol-frame] .pt-spin-primary:not(:disabled) {
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--tk-accent), transparent 72%);
+}
+
+.studio-playtest[data-symbol-frame] .pt-kbd {
+  background: color-mix(in srgb, var(--pt-accent-ink), transparent 84%);
+}
+
 /* Right Column: Bankroll, Telemetry & Inspector Rail */
 .pt-rail {
   display: flex;
@@ -1631,6 +1882,10 @@
 }
 
 @media (max-width: 520px) {
+  .pt-cabinet-logo {
+    height: 30px;
+  }
+
   .pt-cabinet-hud {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;

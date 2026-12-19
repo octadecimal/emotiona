@@ -430,6 +430,48 @@
   background: #1b393d;
 }
 
+/* Round Replay wears the draft's theme kit */
+
+.studio-export-grid[data-symbol-frame] {
+  background: var(--tk-reel-bg);
+}
+
+.studio-export-grid[data-symbol-frame] .studio-export-tile {
+  border-color: var(--tk-cell-border);
+  border-radius: min(var(--tk-symbol-frame), 24px);
+  background: var(--tk-cell-bg);
+}
+
+.studio-export-grid[data-symbol-frame="borderless"] .studio-export-tile {
+  border-color: transparent;
+}
+
+.studio-export-grid[data-symbol-frame] .studio-export-tile[data-locked="true"] {
+  border-color: var(--tk-feature-accent);
+  background: color-mix(
+    in srgb,
+    var(--tk-feature-accent) 18%,
+    var(--tk-cell-bg)
+  );
+}
+
+.studio-export-grid[data-symbol-frame] .studio-export-tile[data-win="true"] {
+  border-color: var(--tk-win-glow);
+  background: color-mix(in srgb, var(--tk-win-glow) 18%, var(--tk-cell-bg));
+  box-shadow: 0 0 10px color-mix(in srgb, var(--tk-win-glow), transparent 60%);
+}
+
+.studio-export-grid[data-badge-style="outline"] .studio-export-tile-coin {
+  border: 1px solid #eab308;
+  background: #14120a;
+  color: #eab308;
+}
+
+.studio-export-grid[data-badge-style="glass"] .studio-export-tile-coin {
+  background: rgba(20, 18, 10, 0.72);
+  color: #f5cf5b;
+}
+
 .studio-export-tile .studio-symbol-glyph {
   width: 55%;
   max-width: 38px;
@@ -629,6 +671,17 @@
 .studio-export-checkbox input {
   width: auto;
   margin: 0;
+}
+
+.studio-export-checkbox:has(input:disabled) {
+  color: var(--preview-muted);
+  cursor: not-allowed;
+}
+
+.studio-export-checkbox-hint {
+  margin: -2px 0 2px 20px;
+  color: var(--preview-muted);
+  font-size: 11px;
 }
 
 .studio-export-note {
@@ -930,6 +983,85 @@
   margin: 0;
   font-size: 12px;
   color: var(--preview-secondary);
+}
+
+/* Visual theme & artwork preview */
+
+.studio-par-visual-stage {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--tk-cabinet-border);
+  border-radius: 9px;
+  background: var(--tk-cabinet-bg);
+}
+
+.studio-par-visual-symbols,
+.studio-par-swatches {
+  display: grid;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-par-visual-symbols {
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  gap: 6px;
+  padding: 6px;
+  border-radius: 7px;
+  background: var(--tk-reel-bg);
+}
+
+.studio-par-visual-symbols li {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 6px 4px;
+  border: 1px solid var(--tk-cell-border);
+  border-radius: min(var(--tk-symbol-frame), 18px);
+  background: var(--tk-cell-bg);
+  font-size: 10px;
+}
+
+.studio-par-visual-symbols li > span:last-child {
+  max-width: 100%;
+  overflow: hidden;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: #0b0f16;
+  color: #eaf0f8;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.studio-par-visual-symbols .studio-symbol-glyph {
+  width: 36px;
+  height: 36px;
+}
+
+.studio-par-swatches {
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 4px 12px;
+  font-size: 11px;
+}
+
+.studio-par-swatches li {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  color: var(--preview-secondary);
+}
+
+.studio-par-swatches i {
+  height: 14px;
+  border: 1px solid var(--preview-control);
+  border-radius: 4px;
 }
 
 .studio-par-details {

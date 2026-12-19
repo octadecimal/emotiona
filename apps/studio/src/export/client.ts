@@ -30,7 +30,14 @@ import { topologyEvaluatorVersion } from "../round-contract/topology";
 import { winRulesVersion } from "../round-contract/win-rules";
 
 export type PackageKind = "verified" | "development";
-export type Supplements = { mathReport: boolean; replayEvidence: boolean };
+export type Supplements = {
+  mathReport: boolean;
+  replayEvidence: boolean;
+  visualKit: boolean;
+};
+
+/** The server's limit on distinct artwork files in one visual kit. */
+export const maxVisualKitAssets = 32;
 
 function path(run: SavedGenerationRun) {
   if (
@@ -276,6 +283,12 @@ export function readReadiness(value: unknown) {
   const nullableText = (value: unknown) =>
     value === null ? null : text(value);
   if (typeof data.coverageComplete !== "boolean") invalidGeneration();
+  const { visualKitAvailable } = data;
+  if (typeof visualKitAvailable !== "boolean") invalidGeneration();
+  const visualKitAssetCount = count(
+    data.visualKitAssetCount,
+    visualKitAvailable ? maxVisualKitAssets : 0,
+  );
   const rounds = list(data.rounds, maxRetainedSeeds).map((value) => {
     const [ordinal, payout] = list(value, 2);
     return { ordinal: count(ordinal, maxOrdinal), payout: quantity(payout) };
@@ -353,6 +366,8 @@ export function readReadiness(value: unknown) {
     cap: quantity(data.cap),
     maximum: data.maximum === null ? null : quantity(data.maximum),
     coverageComplete: data.coverageComplete,
+    visualKitAvailable,
+    visualKitAssetCount,
     missing,
     retainedMass,
     missingPayouts: list(data.missingPayouts, 1024).map(quantity),

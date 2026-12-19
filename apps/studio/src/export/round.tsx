@@ -6,6 +6,8 @@ import { useStudioValue } from "../studio-preview/draft";
 import type { LinesDraft, LinesSymbol } from "../studio-preview/lines-draft";
 import type { EditorProps } from "../studio-preview/registry";
 import { SymbolGlyph } from "../studio-preview/symbol-glyph";
+import { themeKitStage } from "../studio-preview/theme-kit";
+import "../studio-preview/theme-kit.css";
 import { useDisplayFormatters } from "../preferences/format";
 import { formatWagerModeName } from "../studio-preview/wager-modes";
 import { emitTourEvent } from "../tour-v1/signals";
@@ -274,9 +276,11 @@ function ReplayGrid({
 }) {
   const { formatPayout: multiplier } = useDisplayFormatters();
   const { value } = useStudioValue(draft.revision);
+  const stage = themeKitStage(value.themeKit);
   if (!grid) {
     return (
       <div
+        {...stage}
         className="studio-export-grid"
         role="img"
         aria-label="Waiting for grid reveal"
@@ -295,8 +299,9 @@ function ReplayGrid({
   const rows = Math.max(3, ...grid.map((column) => column.length));
   return (
     <div
+      {...stage}
       className="studio-export-grid"
-      style={{ "--export-grid-cols": columns } as CSSProperties}
+      style={{ ...stage.style, "--export-grid-cols": columns } as CSSProperties}
       role="table"
       aria-label="Revealed grid"
     >

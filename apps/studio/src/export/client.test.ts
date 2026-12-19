@@ -33,7 +33,42 @@ const readiness = {
   samplePool: [],
   payoutWeights: [],
   developmentGaps: [],
+  visualKitAvailable: false,
+  visualKitAssetCount: 0,
 };
+
+describe("export readiness visual kit", () => {
+  const ready = {
+    ...readiness,
+    requiredEventCapabilities: ["feature-transitions", "scoped-variables"],
+  };
+
+  it("decodes availability and the asset count", () => {
+    expect(readReadiness(ready)).toMatchObject({
+      visualKitAvailable: false,
+      visualKitAssetCount: 0,
+    });
+    expect(
+      readReadiness({
+        ...ready,
+        visualKitAvailable: true,
+        visualKitAssetCount: 4,
+      }),
+    ).toMatchObject({ visualKitAvailable: true, visualKitAssetCount: 4 });
+  });
+
+  it.each([
+    { visualKitAvailable: undefined },
+    { visualKitAvailable: "true" },
+    { visualKitAvailable: true, visualKitAssetCount: undefined },
+    { visualKitAvailable: true, visualKitAssetCount: -1 },
+    { visualKitAvailable: true, visualKitAssetCount: 1.5 },
+    { visualKitAvailable: true, visualKitAssetCount: 33 },
+    { visualKitAvailable: false, visualKitAssetCount: 1 },
+  ])("rejects %o", (fields) => {
+    expect(() => readReadiness({ ...ready, ...fields })).toThrow();
+  });
+});
 
 describe("export readiness event capabilities", () => {
   it.each([

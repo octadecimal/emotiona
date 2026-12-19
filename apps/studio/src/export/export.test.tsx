@@ -9,6 +9,7 @@ import { orchardLines } from "../studio-preview/lines-starter";
 import type { StudioRegistry, StudioSource } from "../studio-preview/registry";
 import { StudioShell } from "../studio-preview/shell";
 import { phoneMediaQuery } from "../studio-preview/sticky-chrome";
+import { themePresets, withThemeKit } from "../studio-preview/theme-kit";
 import type { Readiness, Replay } from "./client";
 import { Export } from "./export";
 import type { ParSheet } from "./par-sheet-client";
@@ -132,6 +133,8 @@ function makeReadiness(overrides: Partial<Readiness> = {}): Readiness {
     payoutWeights: [],
     developmentGaps: [],
     checkpointSha256: digest,
+    visualKitAvailable: false,
+    visualKitAssetCount: 0,
     ...overrides,
   };
 }
@@ -256,7 +259,11 @@ function makeSampleSheet(scope: ParSheet["scope"]): ParSheet {
   return {
     schemaVersion: 1,
     scope,
-    options: { includeReelStrips: false, includePayoutLedger: false },
+    options: {
+      includeReelStrips: false,
+      includePayoutLedger: false,
+      includeVisualKit: false,
+    },
     metadata: {
       title: "Orchard Lines",
       definitionId: "orchard-lines",
@@ -558,6 +565,104 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
     ).toBeVisible();
   });
 
+  it("offers the visual kit only when the run has one, and downloads and previews a v9 package", async () => {
+    const user = userEvent.setup();
+    mocks.selection = {
+      owner: "test",
+      current: sampleRun,
+      report: null,
+      saved: [sampleRun],
+      select: vi.fn(),
+      remember: vi.fn(),
+    };
+    mocks.downloadPackage.mockResolvedValue(undefined);
+    mocks.reviewRun.mockResolvedValue(makeReadiness());
+    const { unmount } = renderExportShell();
+
+    const unavailable = await screen.findByRole("checkbox", {
+      name: "Visual kit",
+    });
+    expect(unavailable).toBeDisabled();
+    expect(unavailable).not.toBeChecked();
+    expect(unavailable).toHaveAccessibleDescription(/saved game/iu);
+    unmount();
+
+    mocks.reviewRun.mockResolvedValue(
+      makeReadiness({ visualKitAvailable: true, visualKitAssetCount: 4 }),
+    );
+    renderExportShell();
+    const toggle = await screen.findByRole("checkbox", { name: "Visual kit" });
+    expect(toggle).toBeEnabled();
+    expect(toggle).not.toBeChecked();
+    expect(toggle).toHaveAccessibleDescription(/4 artwork files/u);
+
+    await user.click(screen.getByRole("button", { name: "Package" }));
+    const files = screen.getByRole("group", { name: "Package files" });
+    expect(within(files).queryByText("visual-kit.json")).toBeNull();
+    await user.click(toggle);
+    expect(within(files).getByText("visual-kit.json")).toBeVisible();
+    expect(screen.getByText(/"version": 9/u)).toBeVisible();
+
+    await user.click(
+      screen.getByRole("button", { name: "Verify and download" }),
+    );
+    expect(mocks.downloadPackage).toHaveBeenCalledWith(
+      sampleRun,
+      "test",
+      "verified",
+      { mathReport: true, replayEvidence: true, visualKit: true },
+      expect.any(AbortSignal),
+    );
+  });
+
+  it("themes the Round Replay grid from the draft's theme kit only when one is set", async () => {
+    const user = userEvent.setup();
+    mocks.selection = {
+      owner: "test",
+      current: sampleRun,
+      report: null,
+      saved: [sampleRun],
+      select: vi.fn(),
+      remember: vi.fn(),
+    };
+    mocks.reviewRun.mockResolvedValue(makeReadiness());
+    mocks.readReplay.mockResolvedValue(makeReplay());
+
+    const { unmount } = renderExportShell();
+    await user.click(
+      await screen.findByRole("button", { name: "Round replay" }),
+    );
+    await user.click(await screen.findByRole("button", { name: "Next →" }));
+    const plain = screen.getByRole("table", { name: "Revealed grid" });
+    expect(plain).not.toHaveAttribute("data-symbol-frame");
+    expect(plain).not.toHaveAttribute("data-badge-style");
+    unmount();
+
+    renderExportShell(
+      vi.fn(),
+      createStudioDraft(
+        withThemeKit(
+          decodeLinesDraft(orchardLines),
+          themePresets["neon-arcade"],
+        ),
+        decodeLinesDraft,
+        "base",
+      ),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Round replay" }),
+    );
+    expect(
+      await screen.findByRole("img", { name: "Waiting for grid reveal" }),
+    ).toHaveAttribute("data-symbol-frame", "sharp");
+    await user.click(screen.getByRole("button", { name: "Next →" }));
+    const themed = screen.getByRole("table", { name: "Revealed grid" });
+    expect(themed).toHaveAttribute("data-symbol-frame", "sharp");
+    expect(themed).toHaveAttribute("data-badge-style", "outline");
+    expect(themed.style.getPropertyValue("--tk-reel-bg")).toBe("#090614");
+    expect(themed.style.getPropertyValue("--export-grid-cols")).toBe("5");
+  });
+
   it("keeps Readiness as default when run is null, supports Draft PAR sheet, clamps run-only tabs, and preserves PAR sheet across null <-> run", async () => {
     const user = userEvent.setup();
     mocks.selection = {
@@ -597,7 +702,11 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
     ).toBeVisible();
     expect(mocks.fetchParSheet).toHaveBeenLastCalledWith(
       expect.objectContaining({ kind: "draft", title: "Orchard Lines" }),
-      { includeReelStrips: false, includePayoutLedger: false },
+      {
+        includeReelStrips: false,
+        includePayoutLedger: false,
+        includeVisualKit: false,
+      },
       expect.any(AbortSignal),
     );
 
@@ -618,7 +727,11 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
           run: sampleRun,
           title: "Orchard Lines",
         }),
-        { includeReelStrips: false, includePayoutLedger: false },
+        {
+          includeReelStrips: false,
+          includePayoutLedger: false,
+          includeVisualKit: false,
+        },
         expect.any(AbortSignal),
       );
     });
@@ -646,7 +759,11 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
     await vi.waitFor(() => {
       expect(mocks.fetchParSheet).toHaveBeenLastCalledWith(
         expect.objectContaining({ kind: "draft", title: "Orchard Lines" }),
-        { includeReelStrips: false, includePayoutLedger: false },
+        {
+          includeReelStrips: false,
+          includePayoutLedger: false,
+          includeVisualKit: false,
+        },
         expect.any(AbortSignal),
       );
     });

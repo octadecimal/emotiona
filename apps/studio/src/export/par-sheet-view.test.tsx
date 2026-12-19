@@ -7,7 +7,9 @@ import { decodeLinesDraft } from "../studio-preview/lines-draft";
 import type { LinesDraft } from "../studio-preview/lines-draft";
 import { orchardLines } from "../studio-preview/lines-starter";
 import type { StudioRegistry, StudioSource } from "../studio-preview/registry";
+import { StudioSavedGameIdProvider } from "../studio-preview/saved-game-id";
 import { StudioShell } from "../studio-preview/shell";
+import { themePresets, withThemeKit } from "../studio-preview/theme-kit";
 import {
   PAR_SHEET_ABSENT,
   ParSheetRequestError,
@@ -64,7 +66,11 @@ function makeMultiModeSheet(overrides: Partial<ParSheet> = {}): ParSheet {
   return {
     schemaVersion: 1,
     scope: "verified-run",
-    options: { includeReelStrips: false, includePayoutLedger: false },
+    options: {
+      includeReelStrips: false,
+      includePayoutLedger: false,
+      includeVisualKit: false,
+    },
     metadata: {
       title: "Orchard Composed",
       definitionId: "orchard-v8",
@@ -339,7 +345,11 @@ function makeMultiModeSheet(overrides: Partial<ParSheet> = {}): ParSheet {
   };
 }
 
-function renderWithShell(source: ParSheetSource, onStage = vi.fn()) {
+function renderWithShell(
+  source: ParSheetSource,
+  onStage = vi.fn(),
+  gameId?: string,
+) {
   const initial = decodeLinesDraft(orchardLines);
   const draft = createStudioDraft(initial, decodeLinesDraft, "base");
   const studioSource: StudioSource = {
@@ -367,17 +377,19 @@ function renderWithShell(source: ParSheetSource, onStage = vi.fn()) {
     },
   };
   return render(
-    <StudioShell
-      available={["export"]}
-      draft={draft}
-      registry={registry}
-      source={studioSource}
-      modes={[]}
-      stage="export"
-      visible
-      onStage={onStage}
-      exitButton={null}
-    />,
+    <StudioSavedGameIdProvider gameId={gameId}>
+      <StudioShell
+        available={["export"]}
+        draft={draft}
+        registry={registry}
+        source={studioSource}
+        modes={[]}
+        stage="export"
+        visible
+        onStage={onStage}
+        exitButton={null}
+      />
+    </StudioSavedGameIdProvider>,
   );
 }
 
@@ -479,7 +491,11 @@ describe("ParSheetWorkspace sections, mode pills, absent Option rendering, and e
 
     expect(clientMocks.fetchParSheet).toHaveBeenCalledWith(
       expect.objectContaining({ kind: "run" }),
-      { includeReelStrips: false, includePayoutLedger: false },
+      {
+        includeReelStrips: false,
+        includePayoutLedger: false,
+        includeVisualKit: false,
+      },
       expect.any(AbortSignal),
     );
 
@@ -487,7 +503,11 @@ describe("ParSheetWorkspace sections, mode pills, absent Option rendering, and e
     expect(stripsToggle).toBeChecked();
     expect(clientMocks.fetchParSheet).toHaveBeenLastCalledWith(
       expect.objectContaining({ kind: "run" }),
-      { includeReelStrips: true, includePayoutLedger: false },
+      {
+        includeReelStrips: true,
+        includePayoutLedger: false,
+        includeVisualKit: false,
+      },
       expect.any(AbortSignal),
     );
 
@@ -504,7 +524,11 @@ describe("ParSheetWorkspace sections, mode pills, absent Option rendering, and e
     expect(clientMocks.downloadParSheetFile).toHaveBeenCalledWith(
       expect.objectContaining({ kind: "run" }),
       "markdown",
-      { includeReelStrips: true, includePayoutLedger: false },
+      {
+        includeReelStrips: true,
+        includePayoutLedger: false,
+        includeVisualKit: false,
+      },
       expect.any(AbortSignal),
     );
 
@@ -514,7 +538,11 @@ describe("ParSheetWorkspace sections, mode pills, absent Option rendering, and e
     expect(clientMocks.downloadParSheetFile).toHaveBeenLastCalledWith(
       expect.objectContaining({ kind: "run" }),
       "csv",
-      { includeReelStrips: true, includePayoutLedger: false },
+      {
+        includeReelStrips: true,
+        includePayoutLedger: false,
+        includeVisualKit: false,
+      },
       expect.any(AbortSignal),
     );
 
@@ -524,7 +552,11 @@ describe("ParSheetWorkspace sections, mode pills, absent Option rendering, and e
     expect(clientMocks.downloadParSheetFile).toHaveBeenLastCalledWith(
       expect.objectContaining({ kind: "run" }),
       "html",
-      { includeReelStrips: true, includePayoutLedger: false },
+      {
+        includeReelStrips: true,
+        includePayoutLedger: false,
+        includeVisualKit: false,
+      },
       expect.any(AbortSignal),
     );
 
@@ -535,6 +567,106 @@ describe("ParSheetWorkspace sections, mode pills, absent Option rendering, and e
     expect(
       within(inspector).getByText(/Verified Markdown copied/u),
     ).toBeVisible();
+  });
+
+  it("requests visuals with the draft's theme and saved game, then previews logo, palette and artwork as images", async () => {
+    const user = userEvent.setup();
+    const logoId = "1".repeat(64);
+    const artId = "2".repeat(64);
+    clientMocks.fetchParSheet.mockImplementation(
+      (_target: unknown, options: ParSheet["options"]) =>
+        Promise.resolve({
+          sheet: makeMultiModeSheet({
+            scope: "draft-spec",
+            options,
+            ...(options.includeVisualKit
+              ? {
+                  visuals: {
+                    themeKit: themePresets["emerald-velvet"],
+                    logoAssetId: logoId,
+                    symbols: [
+                      { id: "cherry", name: "Cherry", assetId: artId },
+                      { id: "coin", name: "Coin", icon: "$" },
+                    ],
+                    assets: {
+                      [logoId]: {
+                        mimeType: "image/svg+xml",
+                        width: 96,
+                        height: 32,
+                        bytes: 3,
+                        dataBase64: "QUJD",
+                      },
+                      [artId]: {
+                        mimeType: "image/png",
+                        width: 64,
+                        height: 64,
+                        bytes: 3,
+                        dataBase64: "REVG",
+                      },
+                    },
+                  },
+                }
+              : {}),
+          }),
+          etag: "e",
+        }),
+    );
+    const draft = createStudioDraft(
+      withThemeKit(
+        decodeLinesDraft(orchardLines),
+        themePresets["emerald-velvet"],
+      ),
+      decodeLinesDraft,
+      "base",
+    );
+    const { container } = renderWithShell(
+      { kind: "draft", draft },
+      undefined,
+      "game-1",
+    );
+    await screen.findByRole("heading", { name: "Orchard Composed" });
+    expect(
+      screen.queryByRole("heading", { name: "Visual theme & artwork" }),
+    ).toBeNull();
+    expect(container.querySelector("img[src^='data:']")).toBeNull();
+
+    const toggle = screen.getByRole("checkbox", {
+      name: "Include visual theme & artwork",
+    });
+    expect(toggle).not.toBeChecked();
+    await user.click(toggle);
+
+    const visuals = await screen.findByRole("region", {
+      name: "Visual theme & artwork",
+    });
+    expect(clientMocks.fetchParSheet).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        kind: "draft",
+        gameId: "game-1",
+        visualDraft: expect.objectContaining({
+          themeKit: themePresets["emerald-velvet"],
+        }) as unknown,
+      }),
+      expect.objectContaining({ includeVisualKit: true }),
+      expect.any(AbortSignal),
+    );
+    expect(
+      Array.from(visuals.querySelectorAll("img"), (image) => image.src),
+    ).toEqual(["data:image/svg+xml;base64,QUJD", "data:image/png;base64,REVG"]);
+    expect(within(visuals).getByText("Cherry")).toBeVisible();
+    expect(within(visuals).getByText("$")).toBeVisible();
+    expect(within(visuals).getByText("#3dd6a3")).toBeVisible();
+    expect(visuals.querySelector("svg")).toBeNull();
+  });
+
+  it("says when a run has no visual kit to include", async () => {
+    const user = userEvent.setup();
+    renderWithShell({ kind: "run", run: sampleRun, owner: "test" });
+    await screen.findByRole("heading", { name: "Orchard Composed" });
+    await user.click(
+      screen.getByRole("checkbox", { name: "Include visual theme & artwork" }),
+    );
+    expect(await screen.findByText(/no visual kit/iu)).toBeVisible();
   });
 
   it("surfaces actionable inline messaging on 422 par_sheet_too_large", async () => {
