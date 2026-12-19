@@ -45,7 +45,7 @@ fn build_png(chunks: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
     out
 }
 
-fn sample_valid_png(width: u32, height: u32) -> Vec<u8> {
+pub(crate) fn sample_valid_png(width: u32, height: u32) -> Vec<u8> {
     let ihdr = ihdr_data(width, height, 8, 6, 0, 0, 0);
     // Minimal non-empty zlib stream bytes (structural validator checks PNG container framing).
     let idat = [0x78, 0x9C, 0x63, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01];
@@ -106,6 +106,53 @@ fn vp8x_payload(flags: u8, width: u32, height: u32) -> [u8; 10] {
     let w = (width - 1).to_le_bytes();
     let h = (height - 1).to_le_bytes();
     [flags, 0, 0, 0, w[0], w[1], w[2], h[0], h[1], h[2]]
+}
+
+/// A kit with an SVG logo whose symbols cycle through PNG, WebP and SVG artwork.
+/// `symbol_ids` must be sorted.
+pub(crate) fn sample_bundle(symbol_ids: &[&str]) -> VisualKitBundle {
+    let svg = |fill: &str| {
+        format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32"><circle cx="16" cy="16" r="12" fill="{fill}"/></svg>"##
+        )
+    };
+    let logo = validate_asset(AssetMimeType::Svg, svg("#3dd6a3").as_bytes()).unwrap();
+    let mut assets = BTreeMap::from([(logo.asset_id.clone(), logo.clone())]);
+    let symbols = symbol_ids
+        .iter()
+        .enumerate()
+        .map(|(index, id)| {
+            let size = 8 + index as u16;
+            let asset = match index % 3 {
+                0 => validate_asset(
+                    AssetMimeType::Png,
+                    &sample_valid_png(size.into(), size.into()),
+                ),
+                1 => validate_asset(
+                    AssetMimeType::Webp,
+                    &build_webp(&[(b"VP8L", &vp8l_payload(size, size, false, 0))]),
+                ),
+                _ => validate_asset(AssetMimeType::Svg, svg(&format!("#{index:06x}")).as_bytes()),
+            }
+            .unwrap();
+            let artwork = asset.to_asset_ref(Some(SymbolArtworkFit::Contain));
+            assets.insert(asset.asset_id.clone(), asset);
+            VisualKitSymbol {
+                id: (*id).to_owned(),
+                name: format!("{id} name"),
+                color: Some("#f7d06b".to_owned()),
+                icon: Some("★".to_owned()),
+                artwork: Some(artwork),
+            }
+        })
+        .collect();
+    let manifest = VisualKitManifest {
+        version: VISUAL_KIT_MANIFEST_VERSION,
+        theme_kit: VisualThemeKit::preset_defaults(ThemePresetId::EmeraldVelvet),
+        symbols,
+        logo: Some(logo.to_asset_ref(None)),
+    };
+    VisualKitBundle::new(manifest, assets).unwrap()
 }
 
 // --- PNG tests ---------------------------------------------------------------
@@ -1094,4 +1141,28 @@ fn manifest_from_canonical_json_rejects_explicit_null_optional_fields() {
         VisualKitManifest::from_canonical_json(&canonical_bytes(with_null_fit)).is_err(),
         "fit: null must be rejected"
     );
+}
+
+#[test]
+fn symbol_ids_follow_the_contract_rule() {
+    let longest = "x".repeat(64);
+    for id in ["A.B", "_A", "-A", ".A", "A", "wild_x2", longest.as_str()] {
+        assert!(is_valid_symbol_id(id), "{id}");
+        let bundle = sample_bundle(&[id]);
+        let encoded = bundle.manifest.to_canonical_json().unwrap();
+        assert_eq!(
+            VisualKitManifest::from_canonical_json(&encoded).unwrap(),
+            bundle.manifest
+        );
+    }
+    let too_long = "x".repeat(65);
+    for id in ["", "A B", "A/B", "é", "A\n", "=A", too_long.as_str()] {
+        assert!(!is_valid_symbol_id(id), "{id:?}");
+        let mut symbol = sample_bundle(&["A"]).manifest.symbols.remove(0);
+        symbol.id = id.to_owned();
+        assert_eq!(
+            symbol.validate().unwrap_err().code(),
+            "visual_kit_invalid_symbol_id"
+        );
+    }
 }

@@ -1,27 +1,68 @@
 //! Deterministic, zero-script, print-ready HTML5 renderer for [`ParSheet`].
 
-use std::io::{self, Write};
+use std::{
+    collections::{BTreeMap, btree_map::Entry},
+    io::{self, Write},
+};
 
 use super::{
     DistributionSummary, FeatureBehaviorSpec, ModeSpec, ParSheet, ParSheetScope,
     SectionInheritance, SourceSpec, VerificationEligibility,
     format::{
-        ABSENT, action_kind_label, active_distributions, adjacency_label, between_label,
-        coverage_scope_label, direction_label, eligibility_label, event_capability_label,
-        format_amount_multiple, format_award_multiple, format_decimal_share, format_inactive_cells,
-        format_mode_path, format_multiplier_config, format_natural_status_note, format_one_in,
-        format_opt_f64, format_opt_percent, format_opt_share_multiple_with_unit,
-        format_patterns_summary, format_percent, format_rows_tuple, format_share_multiple,
-        format_share_ratio, format_wager_mode_display, has_alternate_cost, hold_scope_label,
-        inheritance_label, mult_scope_label, payout_status_label, paytable_counts,
-        policy_kind_label, repeat_label, retention_policy_label, rule_kind_label, scope_code,
-        scope_label, selection_label, stack_label, symbol_role_label, trigger_timing_label,
-        with_base_unit, within_label,
+        ABSENT, action_kind_label, active_distributions, adjacency_label, asset_summary,
+        between_label, coverage_scope_label, direction_label, eligibility_label,
+        event_capability_label, format_amount_multiple, format_award_multiple,
+        format_decimal_share, format_inactive_cells, format_mode_path, format_multiplier_config,
+        format_natural_status_note, format_one_in, format_opt_f64, format_opt_percent,
+        format_opt_share_multiple_with_unit, format_patterns_summary, format_percent,
+        format_rows_tuple, format_share_multiple, format_share_ratio, format_wager_mode_display,
+        has_alternate_cost, hold_scope_label, inheritance_label, mult_scope_label,
+        payout_status_label, paytable_counts, policy_kind_label, repeat_label,
+        retention_policy_label, rule_kind_label, scope_code, scope_label, selection_label,
+        stack_label, symbol_role_label, trigger_timing_label, with_base_unit, within_label,
     },
 };
 
+use crate::visual_kit::{ParSheetVisuals, is_valid_hex_color};
+
 /// Embedded `<meta>` Content-Security-Policy (omits `frame-ancestors` per CSP meta spec).
 pub const HTML_META_CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; img-src 'none'; base-uri 'none'; form-action 'none'";
+
+/// [`HTML_META_CSP`] for a sheet with visuals: artwork may load from `data:` URIs only.
+pub const HTML_META_CSP_WITH_IMAGES: &str = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'";
+
+/// Appended to [`STYLESHEET`] only when the sheet has visuals.
+const VISUAL_STYLESHEET: &str = r#"
+.masthead-logo {
+  display: block;
+  max-width: 220px;
+  max-height: 72px;
+  margin: 0 0 10px;
+}
+.swatch {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  margin-right: 6px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 3px;
+  vertical-align: -1px;
+}
+.symbol-label {
+  margin-left: 6px;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  color: var(--muted);
+  word-break: normal;
+}
+.symbol-art {
+  display: block;
+  width: 48px;
+  height: 48px;
+}
+@media print {
+  .swatch { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+"#;
 
 const STYLESHEET: &str = r#"
 :root {
@@ -374,17 +415,28 @@ pub fn write_html(sheet: &ParSheet, writer: &mut impl Write) -> io::Result<()> {
         .write_all(b"<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n")?;
     writeln!(
         writer,
-        "<meta http-equiv=\"Content-Security-Policy\" content=\"{HTML_META_CSP}\">"
+        "<meta http-equiv=\"Content-Security-Policy\" content=\"{}\">",
+        if sheet.visuals.is_some() {
+            HTML_META_CSP_WITH_IMAGES
+        } else {
+            HTML_META_CSP
+        }
     )?;
     writer.write_all("<title>PAR Sheet — ".as_bytes())?;
     write_html_text(writer, &m.title)?;
     writer.write_all(b"</title>\n<style>")?;
     writer.write_all(STYLESHEET.as_bytes())?;
+    if sheet.visuals.is_some() {
+        writer.write_all(VISUAL_STYLESHEET.as_bytes())?;
+    }
     writer.write_all(b"</style>\n</head>\n<body>\n<main class=\"sheet\">\n")?;
 
     write_masthead(sheet, writer)?;
     write_kpi_strip(sheet, writer)?;
     write_identity_section(sheet, writer)?;
+    if let Some(visuals) = &sheet.visuals {
+        write_visuals_section(visuals, writer)?;
+    }
     write_distributions_section(sheet, writer)?;
     write_tail_odds_section(sheet, writer)?;
     write_payout_bands_section(sheet, writer)?;
@@ -410,6 +462,11 @@ pub fn write_html(sheet: &ParSheet, writer: &mut impl Write) -> io::Result<()> {
 fn write_masthead(sheet: &ParSheet, writer: &mut impl Write) -> io::Result<()> {
     let m = &sheet.metadata;
     writer.write_all(b"<header class=\"masthead\">\n<div class=\"masthead-top\">\n<div>\n")?;
+    if let Some((_, logo)) = sheet.visuals.as_ref().and_then(ParSheetVisuals::logo) {
+        writer.write_all(b"<img class=\"masthead-logo\" alt=\"Game logo\" src=\"")?;
+        write_html_text(writer, &logo.data_uri())?;
+        writer.write_all(b"\">\n")?;
+    }
     writeln!(
         writer,
         "<p class=\"eyebrow\">Probability Accounting Report (PAR Sheet · Schema v{})</p>",
@@ -684,6 +741,126 @@ fn write_identity_section(sheet: &ParSheet, writer: &mut impl Write) -> io::Resu
         )?;
     }
     writer.write_all(b"</tbody>\n</table></div>\n</section>\n")
+}
+
+/// Write a color swatch. A value that is not `#rrggbb` never reaches a style attribute.
+fn write_swatch(writer: &mut impl Write, color: &str) -> io::Result<()> {
+    if is_valid_hex_color(color) {
+        write!(
+            writer,
+            "<span class=\"swatch\" style=\"background:{color}\"></span>"
+        )?;
+    }
+    Ok(())
+}
+
+/// Write a symbol ID, with its swatch and label when the kit names the symbol.
+/// Artwork appears only in the catalog, so payloads never repeat per table.
+fn write_symbol(
+    writer: &mut impl Write,
+    visuals: Option<&ParSheetVisuals>,
+    id: &str,
+) -> io::Result<()> {
+    let Some(symbol) = visuals.and_then(|visuals| visuals.symbol(id)) else {
+        return write_html_text(writer, id);
+    };
+    if let Some(color) = &symbol.color {
+        write_swatch(writer, color)?;
+    }
+    write_html_text(writer, id)?;
+    if symbol.name != id {
+        writer.write_all(b"<span class=\"symbol-label\">")?;
+        write_html_text(writer, &symbol.name)?;
+        writer.write_all(b"</span>")?;
+    }
+    Ok(())
+}
+
+fn write_visuals_section(visuals: &ParSheetVisuals, writer: &mut impl Write) -> io::Result<()> {
+    let theme = &visuals.theme_kit;
+    writer.write_all(b"<section>\n<h2>Visual Theme &amp; Symbol Artwork</h2>\n<div class=\"table-wrap\"><table>\n<tbody>\n")?;
+    write_kv_row(writer, "Preset", theme.preset_id.as_str(), false)?;
+    write_kv_row(writer, "Symbol Frame", theme.symbol_frame.as_str(), false)?;
+    write_kv_row(writer, "Badge Style", theme.badge_style.as_str(), false)?;
+    write_kv_row(
+        writer,
+        "Default Artwork Fit",
+        theme.default_artwork_fit.as_str(),
+        false,
+    )?;
+    if let Some((id, logo)) = visuals.logo() {
+        write_kv_row(writer, "Logo", &asset_summary(logo), false)?;
+        write_kv_row(writer, "Logo SHA-256", id, true)?;
+    }
+    writer.write_all(b"</tbody>\n</table></div>\n<h3>Palette</h3>\n<div class=\"table-wrap\"><table>\n<thead><tr><th>Token</th><th>Color</th></tr></thead>\n<tbody>\n")?;
+    for (token, color) in theme.palette.entries() {
+        write!(writer, "<tr><td>{token}</td><td class=\"mono\">")?;
+        write_swatch(writer, color)?;
+        write_html_text(writer, color)?;
+        writer.write_all(b"</td></tr>\n")?;
+    }
+    writer.write_all(b"</tbody>\n</table></div>\n")?;
+
+    if !visuals.symbols.is_empty() {
+        writer.write_all(b"<h3>Symbol Catalog</h3>\n<div class=\"table-wrap\"><table>\n<thead><tr><th>Artwork</th><th>Symbol</th><th>Name</th><th>Color</th><th>Icon</th><th>Details</th></tr></thead>\n<tbody>\n")?;
+        // Symbols can share artwork. Embed each payload for its first symbol only.
+        let mut shown: BTreeMap<&str, &str> = BTreeMap::new();
+        for symbol in &visuals.symbols {
+            let asset = symbol
+                .asset_id
+                .as_deref()
+                .and_then(|id| Some((id, visuals.assets.get(id)?)));
+            writer.write_all(b"<tr><td>")?;
+            match asset {
+                None => writer.write_all(ABSENT.as_bytes())?,
+                Some((id, asset)) => match shown.entry(id) {
+                    Entry::Occupied(first) => {
+                        writer.write_all(b"Same as ")?;
+                        write_html_text(writer, first.get())?;
+                    }
+                    Entry::Vacant(slot) => {
+                        slot.insert(&symbol.id);
+                        write!(
+                            writer,
+                            "<img class=\"symbol-art\" style=\"object-fit:{}\" alt=\"",
+                            visuals.fit(symbol).as_str()
+                        )?;
+                        write_html_text(writer, &symbol.name)?;
+                        writer.write_all(b"\" src=\"")?;
+                        write_html_text(writer, &asset.data_uri())?;
+                        writer.write_all(b"\">")?;
+                    }
+                },
+            }
+            writer.write_all(b"</td><td class=\"mono\">")?;
+            write_html_text(writer, &symbol.id)?;
+            writer.write_all(b"</td><td>")?;
+            write_html_text(writer, &symbol.name)?;
+            writer.write_all(b"</td><td class=\"mono\">")?;
+            match &symbol.color {
+                Some(color) => {
+                    write_swatch(writer, color)?;
+                    write_html_text(writer, color)?;
+                }
+                None => writer.write_all(ABSENT.as_bytes())?,
+            }
+            writer.write_all(b"</td><td>")?;
+            write_html_text(writer, symbol.icon.as_deref().unwrap_or(ABSENT))?;
+            writer.write_all(b"</td><td>")?;
+            match asset {
+                Some((id, asset)) => {
+                    write_html_text(writer, &asset_summary(asset))?;
+                    writer.write_all(b"<br><span class=\"mono\">")?;
+                    write_html_text(writer, id)?;
+                    writer.write_all(b"</span>")?;
+                }
+                None => writer.write_all(ABSENT.as_bytes())?,
+            }
+            writer.write_all(b"</td></tr>\n")?;
+        }
+        writer.write_all(b"</tbody>\n</table></div>\n")?;
+    }
+    writer.write_all(b"</section>\n")
 }
 
 fn write_distributions_section(sheet: &ParSheet, writer: &mut impl Write) -> io::Result<()> {
@@ -1004,7 +1181,7 @@ fn write_breakdown_section(sheet: &ParSheet, writer: &mut impl Write) -> io::Res
         writer.write_all(b"<h3>Symbol RTP Attribution</h3>\n<div class=\"table-wrap\"><table>\n<thead><tr><th>Symbol</th><th class=\"num\">RTP</th><th class=\"num\">Exact Ratio</th><th class=\"num\">Share of RTP</th></tr></thead>\n<tbody>\n")?;
         for entry in &bd.symbol_rtp {
             writer.write_all(b"<tr><td class=\"mono\">")?;
-            write_html_text(writer, &entry.symbol_id)?;
+            write_symbol(writer, sheet.visuals.as_ref(), &entry.symbol_id)?;
             writer.write_all(b"</td><td class=\"num\">")?;
             write_html_text(writer, &format_percent(&entry.rtp))?;
             writer.write_all(b"</td><td class=\"num\">")?;
@@ -1300,7 +1477,7 @@ fn write_modes_section(sheet: &ParSheet, writer: &mut impl Write) -> io::Result<
         )?;
     }
     for mode in &sheet.modes {
-        write_single_mode(mode, writer)?;
+        write_single_mode(mode, sheet.visuals.as_ref(), writer)?;
     }
     writer.write_all(b"</section>\n")
 }
@@ -1329,7 +1506,11 @@ fn write_inheritance_pill(
     }
 }
 
-fn write_single_mode(mode: &ModeSpec, writer: &mut impl Write) -> io::Result<()> {
+fn write_single_mode(
+    mode: &ModeSpec,
+    visuals: Option<&ParSheetVisuals>,
+    writer: &mut impl Write,
+) -> io::Result<()> {
     writer.write_all(b"<article class=\"mode-section\">\n<div class=\"mode-header\">\n<h3>Mode: <span class=\"mono\">")?;
     write_html_text(writer, &mode.mode_id)?;
     writer.write_all(b"</span></h3>\n")?;
@@ -1410,7 +1591,7 @@ fn write_single_mode(mode: &ModeSpec, writer: &mut impl Write) -> io::Result<()>
         writer.write_all(b"</tr></thead>\n<tbody>\n")?;
         for row in &mode.paytable {
             writer.write_all(b"<tr><td class=\"mono\">")?;
-            write_html_text(writer, &row.symbol_id)?;
+            write_symbol(writer, visuals, &row.symbol_id)?;
             writer.write_all(b"</td><td>")?;
             if row.roles.is_empty() {
                 writer.write_all(ABSENT.as_bytes())?;

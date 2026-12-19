@@ -6,8 +6,11 @@ pub mod types;
 pub mod webp;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
+use std::collections::BTreeSet;
+
+use emotiona_contract::resolution::ResolvedSnapshot;
 use sha2::{Digest, Sha256};
 
 pub use types::{
@@ -16,7 +19,7 @@ pub use types::{
     MAX_VISUAL_KIT_MANIFEST_BYTES, ParSheetAsset, ParSheetSymbolVisual, ParSheetVisuals,
     SymbolArtworkFit, SymbolFrameStyle, ThemePalette, ThemePresetId, VISUAL_KIT_MANIFEST_VERSION,
     ValidatedAsset, VisualKitAssetRef, VisualKitBundle, VisualKitManifest, VisualKitSymbol,
-    VisualThemeKit, is_valid_asset_id, is_valid_hex_color,
+    VisualThemeKit, is_valid_asset_id, is_valid_hex_color, is_valid_symbol_id,
 };
 
 /// Validates (and for SVG, sanitizes and canonically re-serializes) raw artwork bytes,
@@ -46,6 +49,27 @@ pub fn validate_asset(
         height,
         bytes,
     })
+}
+
+/// Union of the symbol IDs in every mode of `snapshot`, so a visual kit can dress
+/// symbols that only a feature mode draws, such as Hold & Spin coins.
+pub fn snapshot_symbol_ids(snapshot: &ResolvedSnapshot) -> BTreeSet<String> {
+    let mut ids: BTreeSet<String> = snapshot
+        .snapshot()
+        .definition
+        .symbols
+        .iter()
+        .cloned()
+        .collect();
+    if let Some(free_spins) = snapshot.free_spins() {
+        ids.extend(free_spins.definition.symbols.iter().cloned());
+    }
+    if let Some(composed) = snapshot.composed() {
+        for mode in std::iter::once(&composed.base).chain(&composed.feature_modes) {
+            ids.extend(mode.symbols.iter().cloned());
+        }
+    }
+    ids
 }
 
 /// Computes lowercase hexadecimal SHA-256 digest of `bytes`.

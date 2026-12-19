@@ -1,5 +1,6 @@
 use std::{
-    collections::BTreeMap,
+    borrow::Cow,
+    collections::{BTreeMap, BTreeSet},
     io::{self, BufRead, BufReader, Read},
 };
 
@@ -19,7 +20,11 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::{
-    archive, invalid, listed_entry, require,
+    archive, invalid, listed_entry, listed_entry_path, require,
+    visual_kit::{
+        MAX_ASSET_BYTES, MAX_GAME_ASSET_BYTES, MAX_GAME_ASSETS, MAX_VISUAL_KIT_MANIFEST_BYTES,
+        VisualKitAssetRef, VisualKitBundle, VisualKitManifest, snapshot_symbol_ids, validate_asset,
+    },
     wire::{
         DEFINITION_V8, FILES, File, FileEvidence, MAX_RECORD, MAX_RECORD_V8, Record,
         canonical_json, valid_id,
@@ -39,6 +44,8 @@ const REFINED_VERSION: u32 = 5;
 const FITTED_VERSION: u32 = 6;
 const FEATURE_VERSION: u32 = 7;
 const PER_BUCKET_VERSION: u32 = 8;
+/// Version of every archive that carries `visual-kit.json`, whatever its math.
+pub const VISUAL_KIT_VERSION: u32 = 9;
 /// Event rows verified together. Both limits only bound buffered memory.
 const REPLAY_CHUNK_SIZE: usize = 256;
 const REPLAY_CHUNK_BYTES: usize = 8 * 1024 * 1024;
@@ -54,13 +61,22 @@ const REPLAY_EVIDENCE: File = File {
     path: "replay-evidence.json",
     limit: 1024,
 };
+const VISUAL_KIT_MANIFEST: File = File {
+    path: "visual-kit.json",
+    limit: MAX_VISUAL_KIT_MANIFEST_BYTES as u64,
+};
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct Supplements {
     pub math_report: bool,
     pub replay_evidence: bool,
+    #[serde(default)]
+    pub visual_kit: bool,
 }
+
+/// Visual kit whose manifest and every asset passed archive verification.
+pub type VerifiedVisualKit = VisualKitBundle;
 
 impl Supplements {
     fn archive_version(
@@ -91,7 +107,9 @@ fn archive_version(
     feature_events: bool,
     retention_policy: RetentionPolicy,
 ) -> u32 {
-    if retention_policy == RetentionPolicy::PerBucket {
+    if supplements.visual_kit {
+        VISUAL_KIT_VERSION
+    } else if retention_policy == RetentionPolicy::PerBucket {
         PER_BUCKET_VERSION
     } else if feature_events {
         FEATURE_VERSION
@@ -260,6 +278,8 @@ pub struct RunPackage {
     pub pool: Vec<RunPoolRound>,
     /// The selected round's complete serialized event ledger.
     pub round: Option<Value>,
+    /// Present exactly when `supplements.visual_kit` is set.
+    pub visual_kit: Option<VerifiedVisualKit>,
 }
 
 /// Encode a candidate. The release gate must reopen the bytes and compare
@@ -292,6 +312,35 @@ pub fn encode_run_package_with_supplements(
     supplements: Supplements,
     max_bytes: usize,
 ) -> io::Result<Vec<u8>> {
+    encode_run_package_with_visual_kit(
+        kind,
+        origin,
+        run,
+        snapshot,
+        discovery,
+        supplements,
+        None,
+        max_bytes,
+    )
+}
+
+/// Encode a candidate that can carry a visual kit. `visual_kit` must be present
+/// exactly when `supplements.visual_kit` is set.
+#[allow(clippy::too_many_arguments)]
+pub fn encode_run_package_with_visual_kit(
+    kind: Kind,
+    origin: Origin,
+    run: &Generation<'_>,
+    snapshot: &ResolvedSnapshot,
+    discovery: &Discovery,
+    supplements: Supplements,
+    visual_kit: Option<&VisualKitBundle>,
+    max_bytes: usize,
+) -> io::Result<Vec<u8>> {
+    require(
+        supplements.visual_kit == visual_kit.is_some(),
+        "visual kit supplement disagrees with the supplied bundle",
+    )?;
     require(
         snapshot.math_hash() == run.allocation().identity().math_hash(),
         "definition identity disagrees with the frozen run",
@@ -339,9 +388,10 @@ pub fn encode_run_package_with_supplements(
         event_count,
     };
     let core_files = [definition_file, &FILES[1], &FILES[2], &FILES[3]];
-    let mut bodies: Vec<_> = core_files
+    let mut bodies: Vec<(Cow<'_, str>, u64, Cow<'_, [u8]>)> = core_files
         .into_iter()
         .zip([definition, targets, rows, events])
+        .map(|(file, bytes)| (file.path.into(), file.limit, bytes.into()))
         .collect();
     if supplements.math_report {
         let weights = pool
@@ -350,14 +400,36 @@ pub fn encode_run_package_with_supplements(
             .filter(|bucket| !bucket.outcomes.is_empty())
             .map(|bucket| (bucket.payout, bucket.probability.clone()))
             .collect();
-        bodies.push((&MATH_REPORT, math_report(&odds, &weights)?));
+        bodies.push((
+            MATH_REPORT.path.into(),
+            MATH_REPORT.limit,
+            math_report(&odds, &weights)?.into(),
+        ));
     }
     if supplements.replay_evidence {
-        let ledger_hash = sha256(&bodies[3].1);
+        let ledger_hash = sha256(&bodies[3].2);
         bodies.push((
-            &REPLAY_EVIDENCE,
-            replay_evidence(&odds, &checkpoint, &ledger_hash)?,
+            REPLAY_EVIDENCE.path.into(),
+            REPLAY_EVIDENCE.limit,
+            replay_evidence(&odds, &checkpoint, &ledger_hash)?.into(),
         ));
+    }
+    if let Some(kit) = visual_kit {
+        kit.validate().map_err(invalid)?;
+        check_kit_symbols(&kit.manifest, snapshot)?;
+        bodies.push((
+            VISUAL_KIT_MANIFEST.path.into(),
+            VISUAL_KIT_MANIFEST.limit,
+            kit.manifest.to_canonical_json().map_err(invalid)?.into(),
+        ));
+        // Asset IDs have one length, so map order is also path order.
+        bodies.extend(kit.assets.values().map(|asset| {
+            (
+                asset.archive_path().into(),
+                MAX_ASSET_BYTES as u64,
+                asset.bytes.as_slice().into(),
+            )
+        }));
     }
     let maximum_return = pool.maximum_return();
     let manifest = encode(&Manifest {
@@ -380,8 +452,8 @@ pub fn encode_run_package_with_supplements(
         distribution_hash: run.distribution_hash().map_err(engine)?,
         files: bodies
             .iter()
-            .map(|(file, bytes)| FileEvidence {
-                path: file.path.to_owned(),
+            .map(|(path, _, bytes)| FileEvidence {
+                path: path.clone().into_owned(),
                 bytes: Amount(bytes.len() as u64),
                 sha256: sha256(bytes),
             })
@@ -390,10 +462,14 @@ pub fn encode_run_package_with_supplements(
         seed_shortfalls,
     })?;
     check_size(manifest.len(), MANIFEST.limit as usize)?;
-    let entries = std::iter::once((&MANIFEST, manifest.as_slice()))
-        .chain(bodies.iter().map(|(file, bytes)| (*file, bytes.as_slice())))
+    let entries = std::iter::once((MANIFEST.path, MANIFEST.limit, manifest.as_slice()))
+        .chain(
+            bodies
+                .iter()
+                .map(|(path, limit, bytes)| (path.as_ref(), *limit, bytes.as_ref())),
+        )
         .collect::<Vec<_>>();
-    let length = archive::encoded_size(entries.iter().map(|(_, bytes)| bytes.len()));
+    let length = archive::encoded_size(entries.iter().map(|(_, _, bytes)| bytes.len()));
     check_size(length, max_bytes)?;
     let mut output = Vec::with_capacity(length);
     archive::write(&mut output, &entries)?;
@@ -458,6 +534,7 @@ pub fn read_run_package_with_pool(
                 | FITTED_VERSION
                 | FEATURE_VERSION
                 | PER_BUCKET_VERSION
+                | VISUAL_KIT_VERSION
         ),
         "unsupported run archive version",
     )?;
@@ -471,32 +548,37 @@ pub fn read_run_package_with_pool(
     let [_, _, _, _, optional @ ..] = manifest.files.as_slice() else {
         return Err(invalid("missing core file evidence"));
     };
+    // Optional files have one fixed order. Anything left over is a visual-kit asset.
+    let mut rest = optional;
+    let math_report_file = take_listed(&mut rest, &MATH_REPORT);
+    let replay_evidence_file = take_listed(&mut rest, &REPLAY_EVIDENCE);
+    let visual_kit_file = take_listed(&mut rest, &VISUAL_KIT_MANIFEST);
+    let asset_files = rest;
     let supplements = Supplements {
-        math_report: optional
-            .first()
-            .is_some_and(|file| file.path == MATH_REPORT.path),
-        replay_evidence: optional
-            .last()
-            .is_some_and(|file| file.path == REPLAY_EVIDENCE.path),
+        math_report: math_report_file.is_some(),
+        replay_evidence: replay_evidence_file.is_some(),
+        visual_kit: visual_kit_file.is_some(),
     };
-    let optional_files = [
-        supplements.math_report.then_some(&MATH_REPORT),
-        supplements.replay_evidence.then_some(&REPLAY_EVIDENCE),
-    ];
     require(
-        optional.len() == optional_files.iter().flatten().count(),
+        supplements.visual_kit || asset_files.is_empty(),
         "invalid optional file evidence",
     )?;
-    for (file, evidence) in FILES
-        .iter()
-        .chain(optional_files.into_iter().flatten())
-        .zip(&manifest.files)
-    {
-        require(
-            evidence.path == file.path && valid_digest(&evidence.sha256),
-            "invalid file evidence",
-        )?;
-    }
+    require(
+        supplements.visual_kit == (manifest.version == VISUAL_KIT_VERSION),
+        "archive version disagrees with optional files: a visual kit requires version 9",
+    )?;
+    require(
+        FILES
+            .iter()
+            .zip(&manifest.files)
+            .all(|(file, evidence)| evidence.path == file.path)
+            && manifest
+                .files
+                .iter()
+                .all(|evidence| valid_digest(&evidence.sha256)),
+        "invalid file evidence",
+    )?;
+    check_asset_evidence(asset_files)?;
 
     let mut entry = listed_entry(&mut archive, &DEFINITION_V8, &manifest.files[0])?;
     let mut math = Vec::new();
@@ -517,9 +599,11 @@ pub fn read_run_package_with_pool(
         if event_capabilities.is_empty() {
             manifest.version != FEATURE_VERSION && manifest.required_event_capabilities.is_none()
         } else {
-            matches!(manifest.version, FEATURE_VERSION | PER_BUCKET_VERSION)
-                && manifest.required_event_capabilities.as_deref()
-                    == Some(event_capabilities.as_slice())
+            matches!(
+                manifest.version,
+                FEATURE_VERSION | PER_BUCKET_VERSION | VISUAL_KIT_VERSION
+            ) && manifest.required_event_capabilities.as_deref()
+                == Some(event_capabilities.as_slice())
         },
         "archive version or required event capabilities disagree with the definition",
     )?;
@@ -597,7 +681,7 @@ pub fn read_run_package_with_pool(
         discovery.scanned_ranges(),
         [range] if *range == (0..targets.settings.seed_budget)
     );
-    let saturated_prefix = manifest.version == PER_BUCKET_VERSION
+    let saturated_prefix = matches!(manifest.version, PER_BUCKET_VERSION | VISUAL_KIT_VERSION)
         && targets.settings.retention_policy == RetentionPolicy::PerBucket
         && matches!(
             discovery.scanned_ranges(),
@@ -704,23 +788,25 @@ pub fn read_run_package_with_pool(
             && &odds.rtp == run.allocation().rtp(),
         "delivered odds differ from frozen targets or manifest",
     )?;
-    let mut evidence = optional.iter();
-    if supplements.math_report {
+    if let Some(evidence) = math_report_file {
         check_supplement(
             &mut archive,
             &MATH_REPORT,
-            evidence.next().unwrap(),
+            evidence,
             math_report(&odds, &payout_weights)?,
         )?;
     }
-    if supplements.replay_evidence {
+    if let Some(evidence) = replay_evidence_file {
         check_supplement(
             &mut archive,
             &REPLAY_EVIDENCE,
-            evidence.next().unwrap(),
+            evidence,
             replay_evidence(&odds, &checkpoint, &manifest.files[3].sha256)?,
         )?;
     }
+    let visual_kit = visual_kit_file
+        .map(|evidence| read_visual_kit(&mut archive, evidence, asset_files, &snapshot))
+        .transpose()?;
     archive::finish(archive)?;
     let pattern_pins = run.pattern_pins().clone();
     let diversity_fits = run.diversity_fits().clone();
@@ -752,7 +838,103 @@ pub fn read_run_package_with_pool(
         event_count,
         pool: rows,
         round,
+        visual_kit,
     })
+}
+
+/// Consume the next listed file when it is `file`, keeping optional files in order.
+fn take_listed<'a>(rest: &mut &'a [FileEvidence], file: &File) -> Option<&'a FileEvidence> {
+    let (first, tail) = rest.split_first()?;
+    if first.path != file.path {
+        return None;
+    }
+    *rest = tail;
+    Some(first)
+}
+
+/// Bound the declared assets before reading any of them.
+fn check_asset_evidence(assets: &[FileEvidence]) -> io::Result<()> {
+    require(
+        assets.len() <= MAX_GAME_ASSETS,
+        "too many visual-kit assets",
+    )?;
+    require(
+        assets.iter().all(|file| {
+            file.path
+                .strip_prefix("assets/")
+                .and_then(|name| name.split_once('.'))
+                .is_some_and(|(hash, extension)| {
+                    hash == file.sha256 && matches!(extension, "png" | "webp" | "svg")
+                })
+        }),
+        "visual-kit asset path disagrees with its digest",
+    )?;
+    require(
+        assets.windows(2).all(|pair| pair[0].path < pair[1].path),
+        "visual-kit assets must be unique and sorted",
+    )?;
+    let total = assets
+        .iter()
+        .try_fold(0_u64, |total, file| total.checked_add(file.bytes.0));
+    require(
+        total.is_some_and(|total| total <= MAX_GAME_ASSET_BYTES as u64),
+        "visual-kit assets exceed their total size limit",
+    )
+}
+
+fn check_kit_symbols(manifest: &VisualKitManifest, snapshot: &ResolvedSnapshot) -> io::Result<()> {
+    let known = snapshot_symbol_ids(snapshot);
+    match manifest
+        .symbols
+        .iter()
+        .find(|symbol| !known.contains(&symbol.id))
+    {
+        Some(symbol) => Err(invalid(format!(
+            "visual-kit symbol {} is absent from every mode of the definition",
+            symbol.id
+        ))),
+        None => Ok(()),
+    }
+}
+
+/// Read `visual-kit.json` and every declared asset. Presentation never enters the
+/// math identity, so this checks the kit against itself and the symbol IDs only.
+fn read_visual_kit(
+    archive: &mut impl Read,
+    evidence: &FileEvidence,
+    asset_files: &[FileEvidence],
+    snapshot: &ResolvedSnapshot,
+) -> io::Result<VerifiedVisualKit> {
+    let mut entry = listed_entry(archive, &VISUAL_KIT_MANIFEST, evidence)?;
+    let mut bytes = Vec::new();
+    entry.read_to_end(&mut bytes)?;
+    entry.finish(Some(&evidence.sha256))?;
+    let manifest = VisualKitManifest::from_canonical_json(&bytes).map_err(invalid)?;
+    check_kit_symbols(&manifest, snapshot)?;
+    let references: BTreeMap<&str, &VisualKitAssetRef> = manifest
+        .asset_refs()
+        .map(|asset| (asset.path.as_str(), asset))
+        .collect();
+    let listed: BTreeSet<&str> = asset_files.iter().map(|file| file.path.as_str()).collect();
+    require(
+        references.keys().copied().eq(listed),
+        "visual-kit manifest and archive list different assets",
+    )?;
+    let mut assets = BTreeMap::new();
+    for (reference, file) in references.values().zip(asset_files) {
+        let mut entry = listed_entry_path(archive, &file.path, MAX_ASSET_BYTES as u64, file)?;
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes)?;
+        entry.finish(Some(&file.sha256))?;
+        let asset = validate_asset(reference.mime_type, &bytes).map_err(invalid)?;
+        require(
+            asset.bytes == bytes,
+            format!("{} is not canonical", file.path),
+        )?;
+        assets.insert(asset.asset_id.clone(), asset);
+    }
+    // Compares MIME types and dimensions with the manifest, for every reference.
+    VisualKitBundle::new(manifest, assets).map_err(invalid)
 }
 
 fn check_supplement(

@@ -20,6 +20,8 @@ use super::{
     },
 };
 
+use crate::visual_kit::ParSheetVisuals;
+
 enum Cell<'a> {
     /// Known-safe static schema label, enum token, or formatted numeric label.
     Label(&'a str),
@@ -164,6 +166,9 @@ pub fn write_csv(sheet: &ParSheet, writer: &mut impl Write) -> io::Result<()> {
     let mut first_section = true;
 
     write_metadata_section(sheet, writer, &mut first_section)?;
+    if let Some(visuals) = &sheet.visuals {
+        write_visuals_sections(visuals, writer, &mut first_section)?;
+    }
     write_distributions_section(sheet, writer, &mut first_section)?;
     write_tail_odds_section(sheet, writer, &mut first_section)?;
     write_payout_bands_section(sheet, writer, &mut first_section)?;
@@ -416,6 +421,75 @@ fn write_metadata_section(
             &[
                 Cell::Label("result_digest"),
                 opt_text(prov.result_digest.as_deref()),
+            ],
+        )?;
+    }
+    Ok(())
+}
+
+fn write_visuals_sections(
+    visuals: &ParSheetVisuals,
+    writer: &mut impl Write,
+    first_section: &mut bool,
+) -> io::Result<()> {
+    write_section_header(writer, first_section, "[VISUAL_THEME]", &["field", "value"])?;
+    let theme = &visuals.theme_kit;
+    let mut field =
+        |name: &str, value: &str| write_row(writer, &[Cell::Label(name), Cell::Text(value)]);
+    field("preset_id", theme.preset_id.as_str())?;
+    field("symbol_frame", theme.symbol_frame.as_str())?;
+    field("badge_style", theme.badge_style.as_str())?;
+    field("default_artwork_fit", theme.default_artwork_fit.as_str())?;
+    for (token, color) in theme.palette.entries() {
+        field(&format!("palette.{token}"), color)?;
+    }
+    if let Some((id, logo)) = visuals.logo() {
+        field("logo_asset_id", id)?;
+        field("logo_mime_type", logo.mime_type.as_str())?;
+        field("logo_width", &logo.width.to_string())?;
+        field("logo_height", &logo.height.to_string())?;
+        field("logo_bytes", &logo.bytes.to_string())?;
+    }
+
+    if visuals.symbols.is_empty() {
+        return Ok(());
+    }
+    write_section_header(
+        writer,
+        first_section,
+        "[SYMBOL_VISUALS]",
+        &[
+            "symbol_id",
+            "name",
+            "color",
+            "icon",
+            "asset_id",
+            "mime_type",
+            "width",
+            "height",
+            "bytes",
+            "fit",
+        ],
+    )?;
+    for symbol in &visuals.symbols {
+        let asset = symbol
+            .asset_id
+            .as_ref()
+            .and_then(|id| visuals.assets.get(id));
+        let number = |value: Option<String>| value.map_or(Cell::Empty, Cell::Numeric);
+        write_row(
+            writer,
+            &[
+                Cell::Text(&symbol.id),
+                Cell::Text(&symbol.name),
+                opt_text(symbol.color.as_deref()),
+                opt_text(symbol.icon.as_deref()),
+                opt_text(symbol.asset_id.as_deref()),
+                opt_text(asset.map(|asset| asset.mime_type.as_str())),
+                number(asset.map(|asset| asset.width.to_string())),
+                number(asset.map(|asset| asset.height.to_string())),
+                number(asset.map(|asset| asset.bytes.to_string())),
+                opt_text(asset.map(|_| visuals.fit(symbol).as_str())),
             ],
         )?;
     }

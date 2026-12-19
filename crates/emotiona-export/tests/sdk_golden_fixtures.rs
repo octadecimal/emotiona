@@ -11,8 +11,14 @@ use emotiona_contract::{
     resolution::{ResolvedSnapshot, resolve_lines},
 };
 use emotiona_export::{
-    EventCapability, Kind, Origin, Supplements, encode_run_package,
-    encode_run_package_with_supplements, read_package, read_run_package,
+    EventCapability, Kind, Origin, Supplements, VISUAL_KIT_VERSION, encode_run_package,
+    encode_run_package_with_supplements, encode_run_package_with_visual_kit, read_package,
+    read_run_package,
+    visual_kit::{
+        AssetMimeType, SymbolArtworkFit, ThemePresetId, VISUAL_KIT_MANIFEST_VERSION,
+        ValidatedAsset, VisualKitBundle, VisualKitManifest, VisualKitSymbol, VisualThemeKit,
+        validate_asset,
+    },
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -136,6 +142,7 @@ fn build_v3_supplemented() -> Vec<u8> {
         Supplements {
             math_report: true,
             replay_evidence: true,
+            visual_kit: false,
         },
         MAX_FIXTURE_BYTES,
     )
@@ -178,6 +185,7 @@ fn build_v4_max_return() -> Vec<u8> {
         Supplements {
             math_report: true,
             replay_evidence: true,
+            visual_kit: false,
         },
         MAX_FIXTURE_BYTES,
     )
@@ -312,6 +320,7 @@ fn build_v6_fitted() -> Vec<u8> {
         Supplements {
             math_report: true,
             replay_evidence: true,
+            visual_kit: false,
         },
         MAX_FIXTURE_BYTES,
     )
@@ -353,14 +362,15 @@ fn build_v7_free_spins() -> Vec<u8> {
         Supplements {
             math_report: true,
             replay_evidence: true,
+            visual_kit: false,
         },
         MAX_FIXTURE_BYTES,
     )
     .unwrap()
 }
 
-fn build_v8_composed_per_bucket() -> Vec<u8> {
-    let draft = json!({
+fn composed_draft() -> Value {
+    json!({
         "version": 1,
         "evaluatorVersion": 8,
         "streamVersion": 1,
@@ -435,7 +445,20 @@ fn build_v8_composed_per_bucket() -> Vec<u8> {
                 }
             }
         }]
-    });
+    })
+}
+
+fn build_v8_composed_per_bucket() -> Vec<u8> {
+    build_composed_per_bucket(&composed_draft(), "sdk-v8-composed", 3, None)
+}
+
+/// Keep the first `outcomes` payouts of a small composed run, one round each.
+fn build_composed_per_bucket(
+    draft: &Value,
+    run_id: &str,
+    outcomes: u32,
+    visual_kit: Option<&VisualKitBundle>,
+) -> Vec<u8> {
     let snapshot = resolve_lines(&draft.to_string()).unwrap();
     let seed_prefix = [4u8; 24];
     let budget = 16u32;
@@ -452,7 +475,7 @@ fn build_v8_composed_per_bucket() -> Vec<u8> {
         }
     }
     // Keep the fixture compact (< 32 KiB) while covering multiple payouts including Hold & Spin feature wins.
-    let selected: Vec<Amount> = payouts.into_iter().take(3).collect();
+    let selected: Vec<Amount> = payouts.into_iter().take(outcomes as usize).collect();
     assert!(!selected.is_empty());
     let count = selected.len() as u64;
     let plan = PlanInput {
@@ -474,22 +497,24 @@ fn build_v8_composed_per_bucket() -> Vec<u8> {
         seed_budget: budget,
         evidence_seeds: budget,
         enumeration_limit: 1,
-        max_retained: 3,
+        max_retained: outcomes,
         retention_policy: RetentionPolicy::PerBucket,
     };
     let run = Generation::prepare(&snapshot, &plan, settings).unwrap();
     let mut discovery = run.start();
     run.scan(&mut discovery, 0..budget).unwrap();
-    encode_run_package_with_supplements(
+    encode_run_package_with_visual_kit(
         Kind::Verified,
-        origin("sdk-v8-composed", Some("rev-1")),
+        origin(run_id, Some("rev-1")),
         &run,
         &snapshot,
         &discovery,
         Supplements {
             math_report: true,
             replay_evidence: true,
+            visual_kit: visual_kit.is_some(),
         },
+        visual_kit,
         MAX_FIXTURE_BYTES,
     )
     .unwrap()
@@ -555,6 +580,7 @@ fn build_v7_topology() -> Vec<u8> {
         Supplements {
             math_report: true,
             replay_evidence: true,
+            visual_kit: false,
         },
         MAX_FIXTURE_BYTES,
     )
@@ -627,6 +653,7 @@ fn build_v7_grid_effects() -> Vec<u8> {
         Supplements {
             math_report: true,
             replay_evidence: true,
+            visual_kit: false,
         },
         MAX_FIXTURE_BYTES,
     )
@@ -730,6 +757,7 @@ fn build_v8_alternate_wager() -> Vec<u8> {
         Supplements {
             math_report: true,
             replay_evidence: true,
+            visual_kit: false,
         },
         MAX_FIXTURE_BYTES,
     )
@@ -1303,4 +1331,171 @@ fn adversarial_mutation_matrix_is_rejected_by_rust_reader() {
             "Rust read_run_package unexpectedly accepted adversarial vector {name}"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// Version 9 visual kit
+// ---------------------------------------------------------------------------
+
+const V9_FIXTURE: &str = "run-v9-visual-kit.tar";
+/// Symbol that only the Hold & Spin mode draws. Its ID is legal in the contract
+/// but not in archive record IDs.
+const FEATURE_ONLY_SYMBOL: &str = "_GEM.1";
+// 16x16 indexed-color PNG and lossless WebP that browsers decode.
+const COIN_PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQAgMAAABinRfyAAAACVBMVEUQJB491qP30GtvIhB1AAAANklEQVR42mNgAANGByDBGgAkREOARNhUoFDUUgcG1qyVAQyiq1aFQAgwFywBVgJRDNYGNgAIAPUiDJ+ccWedAAAAAElFTkSuQmCC";
+const ACE_WEBP: &str = "UklGRhgAAABXRUJQVlA4TAwAAAAvD8ADACh077vW/wA=";
+const GEM_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 2 22 12 12 22 2 12Z" fill="#72e0d1"/></svg>"##;
+const LOGO_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 32"><rect width="96" height="32" rx="8" fill="#21473b"/><circle cx="48" cy="16" r="10" fill="#f7d06b"/></svg>"##;
+
+fn v9_visual_kit() -> VisualKitBundle {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+
+    let asset = |mime, bytes: &[u8]| validate_asset(mime, bytes).unwrap();
+    let logo = asset(AssetMimeType::Svg, LOGO_SVG.as_bytes());
+    let ace = asset(AssetMimeType::Webp, &STANDARD.decode(ACE_WEBP).unwrap());
+    let coin = asset(AssetMimeType::Png, &STANDARD.decode(COIN_PNG).unwrap());
+    let gem = asset(AssetMimeType::Svg, GEM_SVG.as_bytes());
+    let symbol =
+        |id: &str, name: &str, color: &str, icon, art: &ValidatedAsset, fit| VisualKitSymbol {
+            id: id.into(),
+            name: name.into(),
+            color: Some(color.into()),
+            icon: Some(str::to_owned(icon)),
+            artwork: Some(art.to_asset_ref(fit)),
+        };
+    let manifest = VisualKitManifest {
+        version: VISUAL_KIT_MANIFEST_VERSION,
+        theme_kit: VisualThemeKit::preset_defaults(ThemePresetId::EmeraldVelvet),
+        symbols: vec![
+            symbol(
+                "A",
+                "Ace",
+                "#f7d06b",
+                "A",
+                &ace,
+                Some(SymbolArtworkFit::Cover),
+            ),
+            symbol("COIN", "Coin", "#3dd6a3", "$", &coin, None),
+            symbol(FEATURE_ONLY_SYMBOL, "Gem", "#72e0d1", "◆", &gem, None),
+        ],
+        logo: Some(logo.to_asset_ref(None)),
+    };
+    let assets = [logo, ace, coin, gem]
+        .map(|asset| (asset.asset_id.clone(), asset))
+        .into();
+    VisualKitBundle::new(manifest, assets).unwrap()
+}
+
+fn build_v9_visual_kit() -> Vec<u8> {
+    let mut draft = composed_draft();
+    draft["id"] = json!("sdk-v9-visual-kit");
+    let feature = &mut draft["modes"][1];
+    feature["symbols"] = json!(["A", "COIN", FEATURE_ONLY_SYMBOL]);
+    feature["independentWeights"] = json!([["A", 30], ["COIN", 60], [FEATURE_ONLY_SYMBOL, 10]]);
+    build_composed_per_bucket(&draft, "sdk-v9-visual-kit", 2, Some(&v9_visual_kit()))
+}
+
+/// The fixture stays out of `parity-manifest.json` until `@emotiona/consumer`
+/// reads version 9, because its parity test opens every listed archive.
+#[test]
+fn v9_visual_kit_fixture_stays_valid_and_rejects_tampering() {
+    let generated = build_v9_visual_kit();
+    assert!(
+        generated.len() < MAX_FIXTURE_BYTES,
+        "{V9_FIXTURE} is {} bytes",
+        generated.len()
+    );
+    let path = fixtures_dir().join(V9_FIXTURE);
+    if std::env::var_os("UPDATE_SDK_GOLDEN_FIXTURES").is_some() {
+        fs::write(&path, &generated).unwrap();
+    }
+    let committed = fs::read(&path).unwrap_or_else(|err| {
+        panic!("missing {V9_FIXTURE}: {err} (run with UPDATE_SDK_GOLDEN_FIXTURES=1)")
+    });
+    assert_eq!(committed, generated, "{V9_FIXTURE} drifted from generator");
+
+    let package = read_run_package(committed.as_slice(), None).unwrap();
+    let selected = package.pool[0].ordinal;
+    let replay = read_run_package(committed.as_slice(), Some(selected)).unwrap();
+    assert!(replay.round.is_some());
+    assert_eq!(package.version, VISUAL_KIT_VERSION);
+    assert_eq!(package.kind, Kind::Verified);
+    assert_eq!(package.total_mass, share(1, 1));
+    assert_eq!(
+        package.required_event_capabilities,
+        [
+            EventCapability::FeatureTransitions,
+            EventCapability::ScopedVariables,
+            EventCapability::GridTransformations,
+            EventCapability::LockedCoins,
+        ]
+    );
+    assert_eq!(package.visual_kit, Some(v9_visual_kit()));
+    let parts = unpack_tar(&committed);
+    let paths: Vec<&str> = parts.iter().map(|(path, _)| path.as_str()).collect();
+    assert_eq!(
+        paths[5..8],
+        [
+            "math-report.json",
+            "replay-evidence.json",
+            "visual-kit.json"
+        ]
+    );
+    assert_eq!(paths.len(), 12);
+    assert!(paths[8..].is_sorted());
+
+    let rejected = |label: &str, bytes: Vec<u8>| {
+        assert!(
+            read_run_package(bytes.as_slice(), None).is_err(),
+            "{label} was accepted"
+        );
+    };
+    let header = |change: &dyn Fn(&mut [u8; TAR_BLOCK])| {
+        pack_tar_with_header_hook(&parts, |index, raw| {
+            if index == 8 {
+                change(raw);
+            }
+        })
+    };
+    // Untampered repacks still open, so each rejection below has one cause.
+    for control in [
+        header(&|_| {}),
+        repack_with_recomputed_digests(&committed, |_, _| {}),
+    ] {
+        read_run_package(control.as_slice(), None).unwrap();
+    }
+    rejected("USTAR prefix", header(&|raw| raw[345] = b'x'));
+    rejected("link entry", header(&|raw| raw[156] = b'2'));
+    rejected(
+        "path traversal",
+        header(&|raw| raw[..3].copy_from_slice(b"../")),
+    );
+    rejected("trailing bytes", [committed.as_slice(), b"\0"].concat());
+    rejected("asset padding", {
+        let mut bytes = committed.clone();
+        let at = bytes.len() - 2 * TAR_BLOCK - 1;
+        assert_eq!(bytes[at], 0);
+        bytes[at] = 1;
+        bytes
+    });
+    rejected(
+        "version downgrade",
+        repack_with_recomputed_digests(&committed, |manifest, _| {
+            manifest["version"] = json!(8);
+        }),
+    );
+    rejected(
+        "unlisted asset",
+        repack_with_recomputed_digests(&committed, |manifest, _| {
+            manifest["files"].as_array_mut().unwrap().pop();
+        }),
+    );
+    rejected(
+        "unknown symbol",
+        repack_with_recomputed_digests(&committed, |_, parts| {
+            let mut kit: Value = serde_json::from_slice(&parts[7].1).unwrap();
+            kit["symbols"][2]["id"] = json!("_GEM.2");
+            parts[7].1 = canonical_line(&kit);
+        }),
+    );
 }

@@ -225,6 +225,7 @@ fn hand_calculated_v1_lines_draft_and_verified_run() {
         ParSheetOptions {
             include_reel_strips: true,
             include_payout_ledger: true,
+            include_visual_kit: false,
         },
     )
     .unwrap();
@@ -274,6 +275,7 @@ fn hand_calculated_v1_lines_draft_and_verified_run() {
         ParSheetOptions {
             include_reel_strips: true,
             include_payout_ledger: true,
+            include_visual_kit: false,
         },
     )
     .unwrap();
@@ -959,6 +961,7 @@ fn v8_composable_free_spins_grid_effects_and_hold_spin_with_overrides_and_parity
         ParSheetOptions {
             include_reel_strips: false,
             include_payout_ledger: true,
+            include_visual_kit: false,
         },
     )
     .unwrap();
@@ -968,6 +971,7 @@ fn v8_composable_free_spins_grid_effects_and_hold_spin_with_overrides_and_parity
         ParSheetOptions {
             include_reel_strips: false,
             include_payout_ledger: true,
+            include_visual_kit: false,
         },
     )
     .unwrap();
@@ -2090,6 +2094,7 @@ fn wager_normalized_par_sheet_stats_match_hand_calculated_rationals() {
         ParSheetOptions {
             include_reel_strips: false,
             include_payout_ledger: true,
+            include_visual_kit: false,
         },
     )
     .unwrap();

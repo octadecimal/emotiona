@@ -10,8 +10,9 @@ mod store;
 mod work;
 
 pub(crate) use assets::routes as asset_routes;
-#[allow(unused_imports)] // Consumed by Slice 3 export and PAR sheet paths.
-pub(crate) use assets_store::{can_read_game_assets, load_visual_kit_for_game};
+pub(crate) use assets_store::{
+    VisualKitError, build_draft_visual_kit, load_visual_kit_for_game, owns_game,
+};
 pub(crate) use schema::migrate;
 pub(crate) use store::accessible_game_title;
 

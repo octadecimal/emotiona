@@ -177,6 +177,19 @@ pub(crate) fn game_referenced_asset_ids(
     Ok(referenced)
 }
 
+/// Whether `member` owns `game_id`, including an archived game.
+pub(crate) fn owns_game(
+    tx: &Transaction<'_>,
+    member: i64,
+    game_id: &str,
+) -> rusqlite::Result<bool> {
+    tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM workspace_games WHERE id = ?1 AND owner_id = ?2)",
+        (game_id, member),
+        |row| row.get(0),
+    )
+}
+
 /// Strict visibility check for reading `asset_id` from `game_id`:
 /// - Allows the game owner (including archived games for inspection prior to restore).
 /// - Allows a non-owner authenticated member ONLY when the game is active (`archived_at IS NULL`),
@@ -561,6 +574,22 @@ pub(crate) fn copy_template_assets_to_game(
     Ok(())
 }
 
+/// Why a visual kit could not be assembled.
+#[derive(Debug)]
+pub(crate) enum VisualKitError {
+    /// The authored presentation data is not a valid kit.
+    Invalid(String),
+    Storage(String),
+}
+
+impl From<rusqlite::Error> for VisualKitError {
+    fn from(error: rusqlite::Error) -> Self {
+        Self::Storage(error.to_string())
+    }
+}
+
+type KitResult<T> = std::result::Result<T, VisualKitError>;
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct DraftThemeKitJson {
@@ -580,7 +609,7 @@ fn normalize_hex_color(raw: &str) -> Option<String> {
 
 fn parse_draft_theme_kit(
     root: &serde_json::Map<String, Value>,
-) -> std::result::Result<(VisualThemeKit, Option<String>), String> {
+) -> KitResult<(VisualThemeKit, Option<String>)> {
     let Some(raw_kit) = root.get("themeKit") else {
         return Ok((VisualThemeKit::default(), None));
     };
@@ -588,7 +617,7 @@ fn parse_draft_theme_kit(
         return Ok((VisualThemeKit::default(), None));
     }
     let parsed: DraftThemeKitJson = serde_json::from_value(raw_kit.clone())
-        .map_err(|error| format!("invalid themeKit in saved editor: {error}"))?;
+        .map_err(|error| VisualKitError::Invalid(format!("invalid themeKit: {error}")))?;
     let palette = ThemePalette {
         cabinet_bg: parsed.palette.cabinet_bg.to_ascii_lowercase(),
         cabinet_border: parsed.palette.cabinet_border.to_ascii_lowercase(),
@@ -608,7 +637,7 @@ fn parse_draft_theme_kit(
     };
     theme_kit
         .validate()
-        .map_err(|error| format!("invalid themeKit in saved editor: {error}"))?;
+        .map_err(|error| VisualKitError::Invalid(format!("invalid themeKit: {error}")))?;
     let logo_asset_id = parsed
         .logo_asset_id
         .filter(|asset_id| is_valid_asset_id(asset_id));
@@ -619,7 +648,7 @@ fn load_validated_asset(
     tx: &Transaction<'_>,
     game_id: &str,
     asset_id: &str,
-) -> std::result::Result<Option<ValidatedAsset>, String> {
+) -> KitResult<Option<ValidatedAsset>> {
     let row: Option<(String, i64, i64, Vec<u8>)> = tx
         .query_row(
             "SELECT mime_type, width, height, bytes
@@ -628,14 +657,14 @@ fn load_validated_asset(
             (game_id, asset_id),
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
         )
-        .optional()
-        .map_err(|error| error.to_string())?;
+        .optional()?;
     let Some((mime_str, width, height, bytes)) = row else {
         return Ok(None);
     };
-    let mime_type = AssetMimeType::parse(&mime_str).map_err(|error| error.to_string())?;
-    let width = u16::try_from(width).map_err(|_| "invalid stored asset width".to_owned())?;
-    let height = u16::try_from(height).map_err(|_| "invalid stored asset height".to_owned())?;
+    let corrupt = || VisualKitError::Storage(format!("asset {asset_id} has invalid metadata"));
+    let mime_type = AssetMimeType::parse(&mime_str).map_err(|_| corrupt())?;
+    let width = u16::try_from(width).map_err(|_| corrupt())?;
+    let height = u16::try_from(height).map_err(|_| corrupt())?;
     Ok(Some(ValidatedAsset {
         asset_id: asset_id.to_owned(),
         mime_type,
@@ -650,13 +679,12 @@ fn load_validated_asset(
 /// strictly to `allowed_symbol_ids` and gracefully omitting any dangling asset refs.
 ///
 /// Returns `Ok(None)` when no editor record exists for the requested game/revision.
-#[allow(dead_code)] // Consumed by Slice 3 export and PAR sheet paths.
 pub(crate) fn load_visual_kit_for_game(
     tx: &Transaction<'_>,
     game_id: &str,
     revision_id: Option<&str>,
     allowed_symbol_ids: &BTreeSet<String>,
-) -> std::result::Result<Option<VisualKitBundle>, String> {
+) -> KitResult<Option<VisualKitBundle>> {
     let editor_json: Option<String> = match revision_id {
         Some(revision_id) => tx
             .query_row(
@@ -664,27 +692,63 @@ pub(crate) fn load_visual_kit_for_game(
                 (game_id, revision_id),
                 |row| row.get(0),
             )
-            .optional()
-            .map_err(|error| error.to_string())?,
+            .optional()?,
         None => tx
             .query_row(
                 "SELECT source FROM workspace_draft_editor WHERE game_id = ?1",
                 [game_id],
                 |row| row.get(0),
             )
-            .optional()
-            .map_err(|error| error.to_string())?,
+            .optional()?,
     };
     let Some(editor_json) = editor_json else {
         return Ok(None);
     };
     let root = match serde_json::from_str::<Value>(&editor_json) {
         Ok(Value::Object(map)) => map,
-        Ok(_) => return Err("saved editor JSON must be an object".to_owned()),
-        Err(error) => return Err(format!("invalid saved editor JSON: {error}")),
+        Ok(_) => {
+            return Err(VisualKitError::Invalid(
+                "saved editor JSON must be an object".to_owned(),
+            ));
+        }
+        Err(error) => {
+            return Err(VisualKitError::Invalid(format!(
+                "invalid saved editor JSON: {error}"
+            )));
+        }
     };
+    build_visual_kit(&root, allowed_symbol_ids, |asset_id| {
+        load_validated_asset(tx, game_id, asset_id)
+    })
+    .map(Some)
+}
 
-    let (theme_kit, logo_asset_id) = parse_draft_theme_kit(&root)?;
+/// Builds a kit from unsaved editor metadata. Asset bytes come only from
+/// `workspace_game_assets` of a `game_id` whose asset `member` may read. Every other
+/// reference, including all of them without a `game_id`, is omitted.
+pub(crate) fn build_draft_visual_kit(
+    tx: &Transaction<'_>,
+    member: i64,
+    game_id: Option<&str>,
+    draft: &serde_json::Map<String, Value>,
+    allowed_symbol_ids: &BTreeSet<String>,
+) -> KitResult<VisualKitBundle> {
+    build_visual_kit(draft, allowed_symbol_ids, |asset_id| match game_id {
+        Some(game_id) if can_read_game_assets(tx, member, game_id, asset_id)? => {
+            load_validated_asset(tx, game_id, asset_id)
+        }
+        _ => Ok(None),
+    })
+}
+
+/// Builds a kit from an editor JSON object, keeping only `allowed_symbol_ids` and
+/// omitting references that `load` cannot resolve.
+fn build_visual_kit(
+    root: &serde_json::Map<String, Value>,
+    allowed_symbol_ids: &BTreeSet<String>,
+    mut load: impl FnMut(&str) -> KitResult<Option<ValidatedAsset>>,
+) -> KitResult<VisualKitBundle> {
+    let (theme_kit, logo_asset_id) = parse_draft_theme_kit(root)?;
     let mut assets: BTreeMap<String, ValidatedAsset> = BTreeMap::new();
     let mut symbols_by_id: BTreeMap<String, VisualKitSymbol> = BTreeMap::new();
 
@@ -725,7 +789,7 @@ pub(crate) fn load_visual_kit_for_game(
                 };
                 if let Some(existing) = assets.get(asset_id) {
                     Some(existing.to_asset_ref(fit))
-                } else if let Some(loaded) = load_validated_asset(tx, game_id, asset_id)? {
+                } else if let Some(loaded) = load(asset_id)? {
                     let asset_ref = loaded.to_asset_ref(fit);
                     assets.insert(loaded.asset_id.clone(), loaded);
                     Some(asset_ref)
@@ -752,7 +816,7 @@ pub(crate) fn load_visual_kit_for_game(
     let logo = if let Some(asset_id) = logo_asset_id {
         if let Some(existing) = assets.get(&asset_id) {
             Some(existing.to_asset_ref(None))
-        } else if let Some(loaded) = load_validated_asset(tx, game_id, &asset_id)? {
+        } else if let Some(loaded) = load(&asset_id)? {
             let asset_ref = loaded.to_asset_ref(None);
             assets.insert(loaded.asset_id.clone(), loaded);
             Some(asset_ref)
@@ -769,8 +833,8 @@ pub(crate) fn load_visual_kit_for_game(
         symbols: symbols_by_id.into_values().collect(),
         logo,
     };
-    let bundle = VisualKitBundle::new(manifest, assets).map_err(|error| error.to_string())?;
-    Ok(Some(bundle))
+    VisualKitBundle::new(manifest, assets)
+        .map_err(|error| VisualKitError::Invalid(error.to_string()))
 }
 
 #[cfg(test)]

@@ -12,7 +12,7 @@ use crate::jobs::{
     generation::DRIVER,
     input::{checkpoint_digest, digest, input_digest},
     retention,
-    store::{authorize, read, write},
+    store::{authorize, read, source_game_id, write},
 };
 use crate::{Auth, auth::CurrentAccount};
 
@@ -50,6 +50,7 @@ pub(super) struct Source {
     pub(super) cursor: u32,
     pub(super) checkpoint: Vec<u8>,
     checkpoint_digest: String,
+    pub(super) game_id: Option<String>,
 }
 
 pub(super) fn inspect(
@@ -284,10 +285,10 @@ fn load_source(
     now: i64,
     lease: Option<&str>,
 ) -> Result<Source> {
-    let (source, bound_input, actual_input, actual_result): (Source, String, String, String) = tx
+    let (mut source, bound_input, actual_input, actual_result): (Source, String, String, String) = tx
         .query_row(
             "SELECT j.snapshot_hash, j.cursor, j.retained, j.checkpoint_digest, j.input_digest,
-                i.digest, i.bytes, o.digest, o.bytes
+                i.digest, i.bytes, o.digest, o.bytes, j.game_id
          FROM generation_jobs j
          JOIN generation_runs r ON r.owner = j.owner AND r.job_id = j.id
          LEFT JOIN generation_bookmarks b ON b.owner = j.owner AND b.job_id = j.id
@@ -309,6 +310,7 @@ fn load_source(
                         checkpoint_digest: row.get(3)?,
                         input: row.get(6)?,
                         result: row.get(8)?,
+                        game_id: row.get(9)?,
                     },
                     row.get(4)?,
                     row.get(5)?,
@@ -331,6 +333,7 @@ fn load_source(
             "The frozen run evidence is corrupt.".into(),
         ));
     }
+    source.game_id = source_game_id(tx, owner, run, source.game_id.take())?;
     Ok(source)
 }
 

@@ -24,7 +24,9 @@ use emotiona_contract::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::{EventCapability, Origin, RunPackage, required_event_capabilities};
+use crate::{
+    EventCapability, Origin, RunPackage, required_event_capabilities, visual_kit::ParSheetVisuals,
+};
 
 pub use analysis::{
     AwardAttribution, BreakdownSummary, BucketCoverage, FeaturePerformance, ModeRtpEntry,
@@ -32,7 +34,7 @@ pub use analysis::{
     VerificationEligibility, VerificationSummary,
 };
 pub use csv::{render_csv, write_csv};
-pub use html::{HTML_META_CSP, render_html, write_html};
+pub use html::{HTML_META_CSP, HTML_META_CSP_WITH_IMAGES, render_html, write_html};
 pub use markdown::{render_markdown, write_markdown};
 pub use modes::{
     CoinValueEntry, CoinValueTable, FeatureBehaviorSpec, FeatureSpec, GridActionSpec,
@@ -65,6 +67,9 @@ pub struct ParSheetOptions {
     pub include_reel_strips: bool,
     #[serde(default)]
     pub include_payout_ledger: bool,
+    /// Omitted from JSON when false, so sheets without visuals keep their bytes.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub include_visual_kit: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -146,6 +151,9 @@ pub struct ParSheet {
     pub breakdown: Option<BreakdownSummary>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub verification: Option<VerificationSummary>,
+    /// Presentation only. Never part of the math identity.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub visuals: Option<ParSheetVisuals>,
 }
 
 #[derive(Debug)]
@@ -258,6 +266,7 @@ impl ParSheet {
             final_pool: None,
             breakdown: None,
             verification: None,
+            visuals: None,
         })
     }
 
@@ -348,11 +357,13 @@ impl ParSheet {
             final_pool: Some(final_pool),
             breakdown: Some(breakdown),
             verification: Some(verification),
+            visuals: None,
         })
     }
 
     /// Reconstruct `Generation` + `Discovery` from a verified reopened [`RunPackage`] and
-    /// delegate to [`ParSheet::from_run`] for full API/CLI parity.
+    /// delegate to [`ParSheet::from_run`] for full API/CLI parity. Adds the package's
+    /// visual kit when `options.include_visual_kit` is set.
     pub fn from_run_package(
         package: &RunPackage,
         title: Option<&str>,
@@ -367,13 +378,27 @@ impl ParSheet {
         .with_diversity_fits(package.diversity_fits.clone());
         let discovery = run.restore(&package.checkpoint)?;
         let provenance = ParSheetProvenance::from(&package.origin);
-        Self::from_run(
+        let sheet = Self::from_run(
             &package.snapshot,
             &run,
             &discovery,
             title,
             Some(provenance),
             options,
-        )
+        )?;
+        Ok(match &package.visual_kit {
+            Some(kit) if options.include_visual_kit => {
+                sheet.with_visuals(kit.to_par_sheet_visuals())
+            }
+            _ => sheet,
+        })
+    }
+
+    /// Attach theme and symbol artwork. Every other section stays the same.
+    #[must_use]
+    pub fn with_visuals(mut self, visuals: ParSheetVisuals) -> Self {
+        self.options.include_visual_kit = true;
+        self.visuals = Some(visuals);
+        self
     }
 }

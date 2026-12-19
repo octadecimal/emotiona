@@ -8,7 +8,7 @@ use base64::Engine as _;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-use crate::wire::{self, Record, valid_id};
+use crate::wire::{self, Record};
 
 /// Maximum size of a single validated/sanitized asset in bytes (256 KiB).
 pub const MAX_ASSET_BYTES: usize = 262_144;
@@ -27,6 +27,7 @@ pub const MAX_VISUAL_KIT_MANIFEST_BYTES: usize = 256 * 1024;
 /// Schema version for `visual-kit.json`.
 pub const VISUAL_KIT_MANIFEST_VERSION: u32 = 1;
 
+const MAX_SYMBOL_ID_BYTES: usize = 64;
 const MAX_SYMBOL_NAME_CHARS: usize = 120;
 const MAX_SYMBOL_ICON_CHARS: usize = 64;
 
@@ -224,6 +225,16 @@ pub enum SymbolArtworkFit {
     Cover,
 }
 
+impl SymbolArtworkFit {
+    /// Wire value, also used as the report label.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Contain => "contain",
+            Self::Cover => "cover",
+        }
+    }
+}
+
 /// Symbol frame geometry token.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -235,6 +246,18 @@ pub enum SymbolFrameStyle {
     Borderless,
 }
 
+impl SymbolFrameStyle {
+    /// Wire value, also used as the report label.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Rounded => "rounded",
+            Self::Sharp => "sharp",
+            Self::Pill => "pill",
+            Self::Borderless => "borderless",
+        }
+    }
+}
+
 /// HUD/win badge styling token.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -243,6 +266,17 @@ pub enum BadgeStyle {
     Solid,
     Outline,
     Glass,
+}
+
+impl BadgeStyle {
+    /// Wire value, also used as the report label.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Solid => "solid",
+            Self::Outline => "outline",
+            Self::Glass => "glass",
+        }
+    }
 }
 
 /// Curated Visual Theme Kit presets plus custom overrides.
@@ -257,6 +291,21 @@ pub enum ThemePresetId {
     CrimsonRoyal,
     ArcticCrystal,
     Custom,
+}
+
+impl ThemePresetId {
+    /// Wire value, also used as the report label.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::StudioSlate => "studio-slate",
+            Self::ObsidianGold => "obsidian-gold",
+            Self::EmeraldVelvet => "emerald-velvet",
+            Self::NeonArcade => "neon-arcade",
+            Self::CrimsonRoyal => "crimson-royal",
+            Self::ArcticCrystal => "arctic-crystal",
+            Self::Custom => "custom",
+        }
+    }
 }
 
 /// Eight validated lowercase `#rrggbb` color tokens for cabinet and symbol surfaces.
@@ -274,8 +323,9 @@ pub struct ThemePalette {
 }
 
 impl ThemePalette {
-    pub fn validate(&self) -> Result<(), AssetValidationError> {
-        let fields = [
+    /// Every token as `(field name, color)`, in declaration order.
+    pub fn entries(&self) -> [(&'static str, &str); 8] {
+        [
             ("cabinetBg", self.cabinet_bg.as_str()),
             ("cabinetBorder", self.cabinet_border.as_str()),
             ("reelBg", self.reel_bg.as_str()),
@@ -284,8 +334,11 @@ impl ThemePalette {
             ("accentColor", self.accent_color.as_str()),
             ("winGlowColor", self.win_glow_color.as_str()),
             ("featureAccentColor", self.feature_accent_color.as_str()),
-        ];
-        for (field, value) in fields {
+        ]
+    }
+
+    pub fn validate(&self) -> Result<(), AssetValidationError> {
+        for (field, value) in self.entries() {
             if !is_valid_hex_color(value) {
                 return Err(AssetValidationError::InvalidColor {
                     field: field.to_owned(),
@@ -498,7 +551,7 @@ pub struct VisualKitSymbol {
 
 impl VisualKitSymbol {
     pub fn validate(&self) -> Result<(), AssetValidationError> {
-        if !valid_id(&self.id) {
+        if !is_valid_symbol_id(&self.id) {
             return Err(AssetValidationError::InvalidSymbolId {
                 symbol_id: self.id.clone(),
             });
@@ -901,6 +954,24 @@ pub struct ParSheetVisuals {
     pub assets: BTreeMap<String, ParSheetAsset>,
 }
 
+impl ParSheetVisuals {
+    /// The presentation entry for `id`, if the kit names that symbol.
+    pub fn symbol(&self, id: &str) -> Option<&ParSheetSymbolVisual> {
+        self.symbols.iter().find(|symbol| symbol.id == id)
+    }
+
+    /// The logo's ID and payload, when the kit has one.
+    pub fn logo(&self) -> Option<(&str, &ParSheetAsset)> {
+        let id = self.logo_asset_id.as_deref()?;
+        Some((id, self.assets.get(id)?))
+    }
+
+    /// How `symbol`'s artwork fits its cell, falling back to the theme default.
+    pub fn fit(&self, symbol: &ParSheetSymbolVisual) -> SymbolArtworkFit {
+        symbol.fit.unwrap_or(self.theme_kit.default_artwork_fit)
+    }
+}
+
 /// Validates a strict lowercase 6-digit `#rrggbb` hex color string.
 pub fn is_valid_hex_color(value: &str) -> bool {
     let bytes = value.as_bytes();
@@ -909,6 +980,16 @@ pub fn is_valid_hex_color(value: &str) -> bool {
         && bytes[1..]
             .iter()
             .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// Validates a symbol ID by the rule `emotiona-contract` applies to every mode's
+/// symbols: 1 to 64 ASCII bytes, each a letter, digit, `_`, `.` or `-`, in any
+/// position. Unlike archive record IDs, `A.B`, `_A` and `-A` are legal.
+pub fn is_valid_symbol_id(value: &str) -> bool {
+    (1..=MAX_SYMBOL_ID_BYTES).contains(&value.len())
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-'))
 }
 
 /// Validates a 64-character lowercase hexadecimal SHA-256 asset identifier.

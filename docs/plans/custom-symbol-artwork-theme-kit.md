@@ -132,50 +132,22 @@ Rules:
 
 ### Slice 3: Exported `.tar` Archive `v9` Visual Kit & PAR Sheet Visuals (`crates/emotiona-export` + `crates/emotiona-api`)
 
-- **Status:** in progress
+- **Status:** merged in #447
 - **Merge:** on green
 - **Depends on:** Slice 2
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/425 (c24d4e939800dfb9b532d9338f3f3e83829b1618) on Dec 18, 2026.
+Implemented `v9` archives in `crates/emotiona-export/src/{archive,lib,run}.rs` (`encode_run_package_with_visual_kit`, ordered optional-file parsing and full kit verification in `read_run_package`), visual sections in all four PAR sheet formats in `crates/emotiona-export/src/par_sheet/`, and the API wiring in `crates/emotiona-api/src/{par_sheet.rs,jobs/{store,export,generation,par_sheet}.rs,jobs/export/staging.rs,games/assets_store.rs}`. Committed the golden fixture `crates/emotiona-export/tests/fixtures/run-v9-visual-kit.tar` (22 KB, Evaluator 8, PNG + WebP + SVG artwork, a logo, and the feature-only symbol `_GEM.1`) and the integration tests `crates/emotiona-api/tests/visual_kit_export.rs`.
 
-**Outcome** Exported `.tar` archives support the optional `v9` Visual Kit supplement (`visual-kit.json` + content-addressed `assets/<sha256>.<ext>`) with full reopen verification, PAR sheets optionally embed deduplicated theme palettes and symbol/logo thumbnails across JSON/Markdown/CSV/HTML with strict CSP, and non-visual `v2..=v8` archives and PAR sheets remain 100% byte-identical.
-
-**Changes for members** Export and PAR sheet backend APIs accept `supplements.visualKit` and `includeVisualKit`, producing tamper-evident `v9` archives and visual PAR sheets; non-visual exports remain byte-identical.
-
-The slice covers:
-
-- Update `crates/emotiona-export/src/{archive.rs,lib.rs,run.rs}`:
-  - Generalize `archive::write` to accept dynamic entry path/limit pairs (`(&str, u64, &[u8])`) and add `listed_entry_path(archive, path: &str, limit: u64, evidence: &FileEvidence)` while keeping strict USTAR checks (zero `prefix`, `name.len() <= 100`, exact octal size, zero padding/trailer).
-  - Add `const VISUAL_KIT_VERSION: u32 = 9;` and `const VISUAL_KIT_MANIFEST: File = File { path: "visual-kit.json", limit: 256 * 1024 };`, and add `pub visual_kit: bool` (`#[serde(default)]`) to `Supplements`.
-  - Update `archive_version(...)` to return `VISUAL_KIT_VERSION` (9) when `supplements.visual_kit` is true, and unchanged `v2..=v8` when false.
-  - Add `encode_run_package_with_visual_kit(..., supplements, visual_kit: Option<&VisualKitBundle>, max_bytes)` (keeping `encode_run_package` and `encode_run_package_with_supplements` delegating with `None` and requiring `supplements.visual_kit == visual_kit.is_some()`).
-  - Emit canonical `visual-kit.json` and sorted unique `assets/<sha256>.<ext>` entries (each listed in `manifest.files`).
-  - Update `read_run_package`:
-    - Accept `VISUAL_KIT_VERSION` (9); allow `EventCapability` sets and `PerBucket` saturated-prefix checkpoints on `v9` as well as `v7`/`v8`.
-    - Replace `optional.last()` with ordered sequential cursor parsing over `manifest.files[4..]` (`math-report.json` → `replay-evidence.json` → `visual-kit.json` → sorted `assets/<sha256>.<ext>`), rejecting `visual-kit.json` or `assets/*` on `v2..=v8` and requiring `visual-kit.json` on `v9`.
-    - Validate `visual-kit.json` symbol IDs against the **union of symbol IDs across all modes** of `snapshot` (base + feature modes/overrides, supporting feature-only symbols such as Hold & Spin coins); enforce sorted unique symbol IDs, valid `VisualThemeKit`, and strict `assets/<sha256>.<ext>` path format.
-    - Read every declared `assets/<sha256>.<ext>` USTAR entry via `listed_entry_path` in strict ascending lexicographical order: verify SHA-256 == filename hash == `manifest.files[].sha256`, verify count `<= 32` and total bytes `<= 4 MiB`, re-run `visual_kit::validate_asset` (for SVG, require canonical output == archive bytes), verify `(width, height)` match `visual-kit.json`, and reject any orphan or missing asset.
-    - Attach `pub visual_kit: Option<VerifiedVisualKit>` on `RunPackage`.
-- Update `crates/emotiona-export/src/par_sheet/{mod.rs,html.rs,markdown.rs,csv.rs}`:
-  - Add `#[serde(default, skip_serializing_if = "std::ops::Not::not")] pub include_visual_kit: bool` on `ParSheetOptions` and `#[serde(skip_serializing_if = "Option::is_none")] pub visuals: Option<ParSheetVisuals>` on `ParSheet`, plus `ParSheet::with_visuals(...)` and automatic population in `ParSheet::from_run_package` when `options.include_visual_kit` is true and `package.visual_kit` is `Some`.
-  - Keep JSON, Markdown, CSV, and HTML **100% byte-identical** when `sheet.visuals.is_none()` and `options.include_visual_kit == false` (preserving `HTML_META_CSP` with `img-src 'none'`).
-  - When `sheet.visuals.is_some()`:
-    - JSON: emits deduplicated `visuals.assets` map referenced by `assetId`.
-    - Markdown: emit `## Visual Theme & Symbol Artwork` with escaped theme preset, palette table, optional logo metadata, and symbol catalog table.
-    - CSV: emit `[VISUAL_THEME]` and `[SYMBOL_VISUALS]` sections with all free-text/identifier cells formula-neutralized via `Cell::Text`.
-    - HTML: emit `HTML_META_CSP_WITH_IMAGES` (`"default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"`), render optional logo `<img src="data:...">` once in `.masthead`, render each symbol `<img src="data:image/...;base64,...">` **once** inside the Visual Theme & Symbol Artwork catalog alongside `#rrggbb` color swatches, and render compact `#rrggbb` color swatch + symbol label badges in Mode Paytables and Symbol Attribution rows so base64 payloads never multiply across tables.
-- Wire `crates/emotiona-api` export and PAR sheet endpoints:
-  - `crates/emotiona-api/src/jobs/{store.rs,export.rs,export/staging.rs,generation.rs}`:
-    - Expose `pub(super) fn source_game_id(...)` in `jobs/store.rs`, carry `pub(super) game_id: Option<String>` on `staging::Source` and `ParSheetContext` (resolved via `source_game_id` from `generation_jobs.game_id` or `input.revision.gameId`).
-    - Expose `visualKitAvailable` and `visualKitAssetCount` in `package-readiness`.
-    - When `selection.supplements.visual_kit == true`, load the saved game's `VisualKitBundle` (from `workspace_revision_editor` if `origin.revision_id` is present, else `workspace_draft_editor`), filter `editor.symbols` strictly to the all-mode symbol union of the frozen run's `snapshot` (bundling only assets referenced by surviving symbols + `logoAssetId`), pass it into `stage_package` → `encode_run_package_with_visual_kit`, and verify `package.visual_kit == Some(expected)` inside `VerifiedProgress::check_package` before publishing. Reject cleanly with `422 package_verification_failed` if the run has no linked saved game editor.
-  - `crates/emotiona-api/src/par_sheet.rs` and `crates/emotiona-api/src/jobs/par_sheet.rs`:
-    - Add `HTML_HTTP_CSP_WITH_IMAGES` (`format!("{HTML_META_CSP_WITH_IMAGES}; frame-ancestors 'self'")`) and select `HTML_HTTP_CSP` vs `HTML_HTTP_CSP_WITH_IMAGES` based on `sheet.visuals.is_some()`.
-    - On `POST /api/studio/par-sheet` (extracting `Extension(account)`), accept optional `includeVisualKit: bool`, `gameId: Option<String>`, and `visualDraft: Option<DraftVisualMetadata>`. When `gameId` is `None`, allow theme-only `visualDraft` (rejecting or ignoring any `assetId` refs without a readable `gameId`); when `gameId` is `Some`, fetch referenced asset bytes strictly from SQLite `workspace_game_assets` after `can_read_game_assets` check (never trusting raw client base64 inline in PAR requests).
-    - On `POST /api/generation/jobs/{id}/par-sheet`, accept optional `includeVisualKit: bool` and load the linked saved game's visual kit via `context.game_id` (filtered to all-mode snapshot symbols).
-- Commit one compact (`< 32 KiB`) real Rust-generated golden `v9` `.tar` fixture `crates/emotiona-export/tests/fixtures/run-v9-visual-kit.tar` (containing a verified `Evaluator 8` run with theme kit, logo, and PNG + WebP + sanitized SVG symbol art) verified in `crates/emotiona-export/tests/sdk_golden_fixtures.rs`, plus unit/integration tests in `crates/emotiona-export/src/{run/tests.rs,par_sheet/{tests,renderer_tests}.rs}` and `crates/emotiona-api/tests/visual_kit_export.rs` (explicitly asserting `v2..=v8` and non-visual PAR sheets—including JSON—are 100% byte-identical, testing draft symbol drift filtering, tampered `v9` archives, theme-only unsaved-draft PAR sheets, and formula-injected visual labels).
-
-**Verify** `cargo test -p emotiona-export`, `cargo test -p emotiona-api visual_kit_export`, `cargo test -p emotiona-api par_sheet`, and `cargo clippy --workspace --all-targets -- -D warnings` pass.
+Rules:
+- An archive is `v9` exactly when it contains `visual-kit.json`, whatever its evaluator, retention policy, or wager. `v2..=v8` archives and PAR sheets without visuals stay byte-identical to their output before this slice.
+- `manifest.files` order is the four core files, `math-report.json`, `replay-evidence.json`, `visual-kit.json`, then `assets/<sha256>.<ext>` in ascending path order. Readers parse optional files with one forward cursor and reject anything left over.
+- Visual kit symbol IDs follow the `emotiona-contract` symbol rule: 1 to 64 ASCII characters from `[A-Za-z0-9_.-]`, in any position (`A.B`, `_A`, and `-A` are valid). They must be a subset of the symbol IDs across every mode (`visual_kit::snapshot_symbol_ids`).
+- The visual kit is presentation only. It never enters the math, plan, run, or distribution hash.
+- `run-v9-visual-kit.tar` stays out of `parity-manifest.json` until `@emotiona/consumer` reads `v9`, because the consumer's parity test opens every listed archive.
+- Each artwork payload appears once in PAR sheet JSON and once in the HTML symbol catalog. The logo also appears once in the masthead. Markdown and CSV carry metadata only. Only sheets with visuals use the `img-src data:` CSP.
+- Exports and run PAR sheets read the kit from the frozen revision's editor when the run has a revision, otherwise from the game's current draft editor. Only the game's owner can load it. Symbols that the frozen math no longer draws are dropped along with their artwork.
+- `supplements.visualKit` without a usable saved editor returns `422 package_verification_failed`. A run PAR sheet without a saved editor renders without visuals instead.
+- `POST /api/studio/par-sheet` takes `visualDraft` in the saved editor's shape (`themeKit`, `symbols`) and ignores other members. Artwork bytes come only from `workspace_game_assets` after `can_read_game_assets`, and unreadable or unknown references are omitted. With `gameId` and no `visualDraft`, the owner's saved draft supplies the kit.
 
 ### Slice 4: `@emotiona/consumer` `v9` Visual Kit & `WagerMode` Verification, Pure-TS Asset Validation & Extraction (`packages/emotiona-consumer`)
 

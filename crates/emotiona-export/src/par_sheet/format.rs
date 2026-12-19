@@ -449,3 +449,11 @@ pub(crate) fn format_patterns_summary(patterns: &[Vec<[usize; 2]>]) -> String {
         .collect::<Vec<_>>()
         .join("; ")
 }
+
+/// Describe artwork without its payload, such as `image/png · 16×16 px · 155 bytes`.
+pub(super) fn asset_summary(asset: &crate::visual_kit::ParSheetAsset) -> String {
+    format!(
+        "{} · {}×{} px · {} bytes",
+        asset.mime_type, asset.width, asset.height, asset.bytes
+    )
+}

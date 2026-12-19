@@ -13,8 +13,9 @@ pub use par_sheet::{
 };
 pub use run::{
     EventCapability, Kind, Origin, RunPackage, RunPoolRound, SeedShortfall, Supplements,
-    check_run_eligibility, encode_run_package, encode_run_package_with_supplements,
-    read_run_package, read_run_package_with_pool, required_event_capabilities,
+    VISUAL_KIT_VERSION, VerifiedVisualKit, check_run_eligibility, encode_run_package,
+    encode_run_package_with_supplements, encode_run_package_with_visual_kit, read_run_package,
+    read_run_package_with_pool, required_event_capabilities,
 };
 pub use wire::{PoolRound, Provenance};
 
@@ -116,10 +117,19 @@ fn listed_entry<'a>(
     file: &File,
     evidence: &FileEvidence,
 ) -> io::Result<archive::Entry<'a>> {
-    let entry = archive::entry(archive, file.path, file.limit)?;
+    listed_entry_path(archive, file.path, file.limit, evidence)
+}
+
+fn listed_entry_path<'a>(
+    archive: &'a mut impl Read,
+    path: &str,
+    limit: u64,
+    evidence: &FileEvidence,
+) -> io::Result<archive::Entry<'a>> {
+    let entry = archive::entry(archive, path, limit)?;
     require(
         entry.size == evidence.bytes.0,
-        format!("wrong length for {}", file.path),
+        format!("wrong length for {path}"),
     )?;
     Ok(entry)
 }

@@ -253,7 +253,7 @@ fn every_golden_archive_version_reads_identically() {
     }
     versions.sort_unstable();
     versions.dedup();
-    assert_eq!(versions, [2, 3, 4, 5, 6, 7, 8]);
+    assert_eq!(versions, [2, 3, 4, 5, 6, 7, 8, 9]);
 }
 
 #[test]

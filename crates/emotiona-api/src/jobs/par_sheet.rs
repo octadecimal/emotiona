@@ -35,6 +35,8 @@ struct RunParSheetInput {
     #[serde(default)]
     include_payout_ledger: bool,
     #[serde(default)]
+    include_visual_kit: bool,
+    #[serde(default)]
     disposition: Option<ParSheetDisposition>,
 }
 
@@ -113,14 +115,27 @@ fn render_run_par_sheet(
         let options = ParSheetOptions {
             include_reel_strips: input.include_reel_strips,
             include_payout_ledger: input.include_payout_ledger,
+            include_visual_kit: input.include_visual_kit,
         };
-        let sheet = verified.par_sheet(
+        let mut sheet = verified.par_sheet(
             id,
             &input.input_digest,
             &input.result_digest,
             effective_title.as_deref(),
             options,
         )?;
+        // A run without a linked saved editor still has a complete math sheet.
+        if input.include_visual_kit
+            && let Some(kit) = store::load_visual_kit(
+                &state.auth,
+                account,
+                context.game_id.as_deref(),
+                verified.revision_id(),
+                &verified.symbol_ids(),
+            )?
+        {
+            sheet = sheet.with_visuals(kit.to_par_sheet_visuals());
+        }
         let response = render_response(&sheet, input.format, input.disposition, max_response_bytes)
             .map_err(|error| match error {
                 RenderError::TooLarge => Error::ParSheetTooLarge,
@@ -224,6 +239,7 @@ mod tests {
                 title: None,
                 include_reel_strips: false,
                 include_payout_ledger: false,
+                include_visual_kit: false,
                 disposition: None,
             };
             let err =

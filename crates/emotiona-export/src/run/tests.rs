@@ -1,4 +1,8 @@
 use super::*;
+use crate::visual_kit::{
+    ValidatedAsset,
+    tests::{sample_bundle, sample_valid_png},
+};
 use emotiona_contract::{feasibility::PlanInput, resolution::resolve_lines};
 use serde_json::json;
 
@@ -90,14 +94,17 @@ fn each_supplement_can_be_included_independently_and_is_checked() {
         Supplements {
             math_report: true,
             replay_evidence: false,
+            visual_kit: false,
         },
         Supplements {
             math_report: false,
             replay_evidence: true,
+            visual_kit: false,
         },
         Supplements {
             math_report: true,
             replay_evidence: true,
+            visual_kit: false,
         },
     ] {
         let bytes = make_with_supplements(Kind::Verified, 1, usize::MAX, 12, supplements).unwrap();
@@ -151,8 +158,12 @@ fn each_supplement_can_be_included_independently_and_is_checked() {
             .flatten(),
         );
         let mut forged_archive = Vec::new();
-        let entries: Vec<_> = std::iter::once((&MANIFEST, manifest.as_slice()))
-            .chain(files.zip(bodies.iter().map(Vec::as_slice)))
+        let entries: Vec<_> = std::iter::once((MANIFEST.path, MANIFEST.limit, manifest.as_slice()))
+            .chain(
+                files
+                    .zip(&bodies)
+                    .map(|(file, bytes)| (file.path, file.limit, bytes.as_slice())),
+            )
             .collect();
         archive::write(&mut forged_archive, &entries).unwrap();
         rejects(forged_archive, "optional file disagrees with verified data");
@@ -166,7 +177,11 @@ fn archive_with_manifest(bytes: &[u8], manifest: &Manifest) -> Vec<u8> {
         .unwrap() as usize;
     let manifest = encode(manifest).unwrap();
     let mut archive_bytes = Vec::new();
-    archive::write(&mut archive_bytes, &[(&MANIFEST, &manifest)]).unwrap();
+    archive::write(
+        &mut archive_bytes,
+        &[(MANIFEST.path, MANIFEST.limit, &manifest)],
+    )
+    .unwrap();
     archive_bytes.truncate(archive_bytes.len() - 1024);
     archive_bytes.extend_from_slice(&bytes[512 + original_size.next_multiple_of(512)..]);
     archive_bytes
@@ -195,17 +210,12 @@ fn repack(mut parts: [Vec<u8>; 5], change: impl FnOnce(&mut Value, &mut [Vec<u8>
     }
     let head = encode(&manifest).unwrap();
     let mut output = Vec::new();
-    archive::write(
-        &mut output,
-        &[
-            (&MANIFEST, &head),
-            (&FILES[0], &bodies[0]),
-            (&FILES[1], &bodies[1]),
-            (&FILES[2], &bodies[2]),
-            (&FILES[3], &bodies[3]),
-        ],
-    )
-    .unwrap();
+    let entries: Vec<_> = std::iter::once(&MANIFEST)
+        .chain(&FILES)
+        .zip(std::iter::once(&head).chain(&bodies))
+        .map(|(file, bytes)| (file.path, file.limit, bytes.as_slice()))
+        .collect();
+    archive::write(&mut output, &entries).unwrap();
     output
 }
 
@@ -358,6 +368,7 @@ fn refined_archives_bind_reweighted_rows_and_pins_to_the_distribution_identity()
         Supplements {
             math_report: true,
             replay_evidence: true,
+            visual_kit: false,
         },
     ] {
         let archive = make_refined(6_000, supplements);
@@ -1417,6 +1428,7 @@ fn policy_package_binds_observed_statistics_and_credits_to_seeded_replay() {
             let supplements = Supplements {
                 math_report,
                 replay_evidence,
+                visual_kit: false,
             };
             let bytes = package("capped-continuation", "5000000000", 12, supplements).unwrap();
             let verified = read_run_package(bytes.as_slice(), Some(0)).unwrap();
@@ -1618,6 +1630,7 @@ fn per_bucket_saturated_early_stop_archive_verifies_and_rejects_tampering() {
         Supplements {
             math_report: true,
             replay_evidence: true,
+            visual_kit: false,
         },
     ] {
         let bytes = encode_run_package_with_supplements(
@@ -1672,12 +1685,17 @@ fn per_bucket_saturated_early_stop_archive_verifies_and_rejects_tampering() {
             "archive version",
         );
     }
-    rejects(
-        repack(parts.clone(), |manifest, _| {
-            manifest["version"] = json!(9);
-        }),
-        "unsupported run archive version",
-    );
+    for (version, expected) in [
+        (9, "a visual kit requires version 9"),
+        (10, "unsupported run archive version"),
+    ] {
+        rejects(
+            repack(parts.clone(), |manifest, _| {
+                manifest["version"] = json!(version);
+            }),
+            expected,
+        );
+    }
     // Legacy global-limit archive relabelled as v8 is rejected.
     rejects(
         repack(unpack(&make(Kind::Verified, 1).unwrap()), |manifest, _| {
@@ -2595,6 +2613,7 @@ fn alternate_wager_modes_export_verify_reopen_and_reject_tampering() {
     let both_supplements = Supplements {
         math_report: true,
         replay_evidence: true,
+        visual_kit: false,
     };
     let ante_bytes = encode_run_package_with_supplements(
         Kind::Verified,
@@ -2617,6 +2636,33 @@ fn alternate_wager_modes_export_verify_reopen_and_reject_tampering() {
         vec![EventCapability::AlternateWager]
     );
     assert!(ante_pkg.round.is_some());
+
+    // A visual kit keeps the wager, its capability and every odds figure.
+    let kit = sample_bundle(&["A", "D"]);
+    let kit_bytes = encode_run_package_with_visual_kit(
+        Kind::Verified,
+        ante_origin.clone(),
+        &ante_run,
+        &ante_snapshot,
+        &ante_disc,
+        Supplements {
+            visual_kit: true,
+            ..both_supplements
+        },
+        Some(&kit),
+        usize::MAX,
+    )
+    .unwrap();
+    let kit_pkg = read_run_package(kit_bytes.as_slice(), Some(ante_first)).unwrap();
+    assert_eq!(kit_pkg.version, VISUAL_KIT_VERSION);
+    assert_eq!(kit_pkg.visual_kit, Some(kit));
+    assert_eq!(kit_pkg.wager, ante_pkg.wager);
+    assert_eq!(kit_pkg.rtp, ante_pkg.rtp);
+    assert_eq!(kit_pkg.hit_rate, ante_pkg.hit_rate);
+    assert_eq!(
+        kit_pkg.required_event_capabilities,
+        ante_pkg.required_event_capabilities
+    );
 
     let ante_core_bytes = encode_run_package(
         Kind::Verified,
@@ -2905,4 +2951,478 @@ fn alternate_wager_modes_export_verify_reopen_and_reject_tampering() {
     assert_eq!(dev_pkg.wager, Amount(80_000_000));
     assert_eq!(dev_pkg.rtp, share(1, 1));
     assert_eq!(dev_pkg.seed_shortfalls.len(), 1);
+}
+
+/// Hold & Spin draft whose `GEM` symbol exists only in the feature mode.
+fn feature_only_symbol_draft() -> Value {
+    json!({
+        "version":1,"evaluatorVersion":8,"streamVersion":1,"id":"kit","modeId":"base",
+        "dimensions":{"reels":4,"rows":2},
+        "modes":[
+            {
+                "id":"base","symbols":["A","COIN"],
+                "independentWeights":[["A",50],["COIN",50]],
+                "lines":[{"id":"top","rows":[0,0,0,0]}],
+                "awards":[{"symbolId":"A","count":3,"amount":["1"],"quantize":"exact"}],
+                "winRules":{
+                    "between":"sum","stack":"highest","wilds":[],"multipliers":[],
+                    "rules":[{
+                        "id":"paylines","kind":"line","direction":"left-to-right","minimum":3,
+                        "priority":10,"exclusive":false,"overlap":true,
+                        "within":"highest-per-path","symbols":["A"],"awards":[]
+                    }]
+                }
+            },
+            {
+                "id":"hold-spin","parent":"base","symbols":["A","COIN","GEM"],
+                "independentWeights":[["A",30],["COIN",60],["GEM",10]],
+                "gridEffects":{
+                    "repeat":"none","limit":0,
+                    "actions":[{
+                        "id":"lock-coins","kind":"lock","scope":"feature",
+                        "select":{"kind":"symbol","id":"COIN"},
+                        "values":[["2000000",1],["5000000",1]]
+                    }]
+                }
+            }
+        ],
+        "features":[{
+            "modeId":"hold-spin","priority":10,
+            "trigger":{"symbolId":"COIN","from":["base"],"entryThreshold":3,"timing":"initial"},
+            "behavior":{
+                "kind":"reset","initialSpins":3,"carryTriggerHolds":true,"fullGridBonus":"10000000",
+                "multiplier":{"initial":1,"increment":0,"stepOn":"spin","resetPerSpin":false,"multiplyCoins":false}
+            }
+        }]
+    })
+}
+
+/// Encode a per-bucket composed run, optionally with a visual kit.
+fn composed_package(
+    supplements: Supplements,
+    kit: Option<&VisualKitBundle>,
+    max_bytes: usize,
+) -> io::Result<Vec<u8>> {
+    use emotiona_contract::round::play_resolved_round;
+
+    let snapshot = resolve_lines(&feature_only_symbol_draft().to_string()).unwrap();
+    let cap = Amount(100_000_000);
+    let payout = (0..16u64)
+        .find_map(|ordinal| {
+            let mut seed = [0; 32];
+            seed[24..].copy_from_slice(&ordinal.to_be_bytes());
+            play_resolved_round(&snapshot, seed, snapshot.default_rules(Some(cap)))
+                .ok()?
+                .allocation_payout()
+        })
+        .unwrap();
+    let plan = serde_json::from_value(json!({
+        "cap":cap,"ranges":[],
+        "exacts":[{"payout":payout,"probability":{"numerator":"1","denominator":"1"}}]
+    }))
+    .unwrap();
+    let run = Generation::prepare(
+        &snapshot,
+        &plan,
+        Settings {
+            seed_prefix: [0; 24],
+            seed_budget: 16,
+            evidence_seeds: 16,
+            enumeration_limit: 1,
+            max_retained: 1,
+            retention_policy: RetentionPolicy::PerBucket,
+        },
+    )
+    .unwrap();
+    let mut discovery = run.start();
+    run.scan(&mut discovery, 0..16).unwrap();
+    encode_run_package_with_visual_kit(
+        Kind::Verified,
+        Origin {
+            run_id: "kit-run".into(),
+            revision_id: None,
+            input_digest: "a".repeat(64),
+            result_digest: "b".repeat(64),
+        },
+        &run,
+        &snapshot,
+        &discovery,
+        supplements,
+        kit,
+        max_bytes,
+    )
+}
+
+const KIT_ONLY: Supplements = Supplements {
+    math_report: false,
+    replay_evidence: false,
+    visual_kit: true,
+};
+
+/// Archive paths and bodies, in order.
+type Entries = Vec<(String, Vec<u8>)>;
+
+/// The parsed manifest, then every entry after `manifest.json`.
+fn unpack_all(bytes: &[u8]) -> (Value, Entries) {
+    let mut archive = tar::Archive::new(bytes);
+    let mut entries: Vec<_> = archive
+        .entries()
+        .unwrap()
+        .map(|entry| {
+            let mut entry = entry.unwrap();
+            let path = entry.path().unwrap().to_string_lossy().into_owned();
+            let mut bytes = Vec::new();
+            entry.read_to_end(&mut bytes).unwrap();
+            (path, bytes)
+        })
+        .collect();
+    let manifest = serde_json::from_slice(&entries.remove(0).1).unwrap();
+    (manifest, entries)
+}
+
+/// Pack entries with freshly computed evidence, so only a semantic check can fail.
+fn pack_all(
+    manifest: &Value,
+    entries: &[(String, Vec<u8>)],
+    change: impl FnOnce(&mut Value),
+) -> Vec<u8> {
+    let mut manifest = manifest.clone();
+    manifest["files"] = entries
+        .iter()
+        .map(|(path, bytes)| {
+            json!({"path":path,"sha256":sha256(bytes),"bytes":bytes.len().to_string()})
+        })
+        .collect();
+    change(&mut manifest);
+    let head = encode(&manifest).unwrap();
+    let mut output = Vec::new();
+    let all: Vec<_> = std::iter::once((MANIFEST.path, u64::MAX, head.as_slice()))
+        .chain(
+            entries
+                .iter()
+                .map(|(path, bytes)| (path.as_str(), u64::MAX, bytes.as_slice())),
+        )
+        .collect();
+    archive::write(&mut output, &all).unwrap();
+    output
+}
+
+#[test]
+fn visual_kit_archives_round_trip_in_version_nine_with_every_supplement() {
+    let kit = sample_bundle(&["A", "COIN", "GEM"]);
+    for math_report in [false, true] {
+        for replay_evidence in [false, true] {
+            let supplements = Supplements {
+                math_report,
+                replay_evidence,
+                visual_kit: true,
+            };
+            let bytes = composed_package(supplements, Some(&kit), usize::MAX).unwrap();
+            let package = read_run_package(bytes.as_slice(), Some(0)).unwrap();
+            assert_eq!(package.version, VISUAL_KIT_VERSION);
+            assert_eq!(package.supplements, supplements);
+            assert_eq!(package.visual_kit.as_ref(), Some(&kit));
+            assert!(package.round.is_some());
+
+            let (_, entries) = unpack_all(&bytes);
+            let mut expected: Vec<String> = FILES.iter().map(|file| file.path.into()).collect();
+            expected.extend(math_report.then(|| MATH_REPORT.path.into()));
+            expected.extend(replay_evidence.then(|| REPLAY_EVIDENCE.path.into()));
+            expected.push(VISUAL_KIT_MANIFEST.path.into());
+            expected.extend(kit.assets.values().map(ValidatedAsset::archive_path));
+            assert_eq!(
+                entries
+                    .iter()
+                    .map(|(path, _)| path.clone())
+                    .collect::<Vec<_>>(),
+                expected
+            );
+
+            // The kit adds only the version, its two kinds of file and nothing else.
+            let plain = Supplements {
+                visual_kit: false,
+                ..supplements
+            };
+            let plain_bytes = composed_package(plain, None, usize::MAX).unwrap();
+            let plain_package = read_run_package(plain_bytes.as_slice(), None).unwrap();
+            assert_eq!(plain_package.version, PER_BUCKET_VERSION);
+            assert!(plain_package.visual_kit.is_none());
+            assert_eq!(plain_package.math_hash, package.math_hash);
+            assert_eq!(plain_package.distribution_hash, package.distribution_hash);
+            let (_, plain_entries) = unpack_all(&plain_bytes);
+            assert_eq!(plain_entries, entries[..plain_entries.len()]);
+        }
+    }
+}
+
+#[test]
+fn visual_kit_encoder_rejects_mismatched_options_symbols_and_sizes() {
+    let kit = sample_bundle(&["A"]);
+    for (supplements, bundle) in [(KIT_ONLY, None), (Supplements::default(), Some(&kit))] {
+        let error = composed_package(supplements, bundle, usize::MAX).unwrap_err();
+        assert!(
+            error.to_string().contains("supplement disagrees"),
+            "{error}"
+        );
+    }
+    let unknown = sample_bundle(&["A", "Z"]);
+    let error = composed_package(KIT_ONLY, Some(&unknown), usize::MAX).unwrap_err();
+    assert!(error.to_string().contains("symbol Z is absent"), "{error}");
+
+    let mut broken = kit.clone();
+    broken.assets.clear();
+    assert!(composed_package(KIT_ONLY, Some(&broken), usize::MAX).is_err());
+
+    let length = composed_package(KIT_ONLY, Some(&kit), usize::MAX)
+        .unwrap()
+        .len();
+    assert!(composed_package(KIT_ONLY, Some(&kit), length).is_ok());
+    assert!(composed_package(KIT_ONLY, Some(&kit), length - 1).is_err());
+}
+
+#[test]
+fn theme_only_visual_kits_need_no_assets() {
+    let kit = VisualKitBundle::new(
+        VisualKitManifest {
+            version: 1,
+            theme_kit: Default::default(),
+            symbols: vec![],
+            logo: None,
+        },
+        BTreeMap::new(),
+    )
+    .unwrap();
+    let bytes = composed_package(KIT_ONLY, Some(&kit), usize::MAX).unwrap();
+    let package = read_run_package(bytes.as_slice(), None).unwrap();
+    assert_eq!(package.visual_kit, Some(kit));
+}
+
+#[test]
+fn visual_kit_files_belong_to_version_nine_only() {
+    let kit = sample_bundle(&["A"]);
+    let bytes = composed_package(KIT_ONLY, Some(&kit), usize::MAX).unwrap();
+    let (manifest, entries) = unpack_all(&bytes);
+    for version in 2..=8 {
+        rejects(
+            pack_all(&manifest, &entries, |manifest| {
+                manifest["version"] = json!(version);
+            }),
+            "archive version disagrees with optional files",
+        );
+        // Assets alone are never a legal optional file.
+        let mut assets_only = entries.clone();
+        assets_only.retain(|(path, _)| path != VISUAL_KIT_MANIFEST.path);
+        rejects(
+            pack_all(&manifest, &assets_only, |manifest| {
+                manifest["version"] = json!(version);
+            }),
+            "invalid optional file evidence",
+        );
+    }
+    rejects(
+        pack_all(&manifest, &entries[..FILES.len()], |_| {}),
+        "archive version disagrees with optional files",
+    );
+    rejects(
+        pack_all(&manifest, &entries, |manifest| {
+            manifest["version"] = json!(10);
+        }),
+        "unsupported run",
+    );
+}
+
+#[test]
+fn rehashed_visual_kit_tampering_is_rejected() {
+    let kit = sample_bundle(&["A", "COIN", "GEM"]);
+    let supplements = Supplements {
+        math_report: true,
+        replay_evidence: true,
+        visual_kit: true,
+    };
+    let bytes = composed_package(supplements, Some(&kit), usize::MAX).unwrap();
+    let (manifest, entries) = unpack_all(&bytes);
+    assert_eq!(pack_all(&manifest, &entries, |_| {}), bytes);
+    let kit_at = FILES.len() + 2;
+    let first_asset = kit_at + 1;
+    let tamper = |expected: &str, change: &dyn Fn(&mut Entries)| {
+        let mut entries = entries.clone();
+        change(&mut entries);
+        rejects(pack_all(&manifest, &entries, |_| {}), expected);
+    };
+    let edit_kit = |expected: &str, change: &dyn Fn(&mut Value)| {
+        tamper(expected, &|entries| {
+            let mut value: Value = serde_json::from_slice(&entries[kit_at].1).unwrap();
+            change(&mut value);
+            entries[kit_at].1 = encode(&value).unwrap();
+        });
+    };
+
+    // Files: order, uniqueness, presence and naming.
+    tamper("must be unique and sorted", &|entries| {
+        entries.swap(first_asset, first_asset + 1);
+    });
+    tamper("must be unique and sorted", &|entries| {
+        let copy = entries[first_asset].clone();
+        entries.insert(first_asset, copy);
+    });
+    tamper("list different assets", &|entries| {
+        entries.remove(first_asset);
+    });
+    tamper("list different assets", &|entries| {
+        let bytes = sample_valid_png(9, 9);
+        entries.push((format!("assets/{}.png", sha256(&bytes)), bytes));
+        entries[first_asset..].sort();
+    });
+    tamper("path disagrees with its digest", &|entries| {
+        entries[first_asset].1.push(0);
+    });
+    for path in [
+        "assets/../manifest.json",
+        "assets/a.gif",
+        "asset/a.png",
+        "unknown.json",
+    ] {
+        rejects(
+            pack_all(&manifest, &entries, |manifest| {
+                manifest["files"][first_asset]["path"] = json!(path);
+            }),
+            "path disagrees with its digest",
+        );
+    }
+    tamper("path disagrees with its digest", &|entries| {
+        entries.swap(kit_at - 1, kit_at);
+    });
+    tamper("path disagrees with its digest", &|entries| {
+        let copy = entries[kit_at].clone();
+        entries.insert(kit_at, copy);
+    });
+    tamper("too many visual-kit assets", &|entries| {
+        for size in 1..=33 {
+            let bytes = sample_valid_png(size, 1);
+            entries.push((format!("assets/{}.png", sha256(&bytes)), bytes));
+        }
+    });
+
+    // Manifest: every semantic rule, with fresh hashes.
+    edit_kit("absent from every mode", &|kit| {
+        kit["symbols"][2]["id"] = json!("ZZZ");
+    });
+    edit_kit("must be sorted by id", &|kit| {
+        kit["symbols"].as_array_mut().unwrap().swap(0, 1);
+    });
+    edit_kit("duplicate symbol ID", &|kit| {
+        kit["symbols"][1]["id"] = json!("A");
+    });
+    edit_kit("invalid lowercase #rrggbb", &|kit| {
+        kit["themeKit"]["palette"]["cellBg"] = json!("red;background:url(x)");
+    });
+    edit_kit("unsupported visual-kit manifest version", &|kit| {
+        kit["version"] = json!(2);
+    });
+    edit_kit("disagrees with manifest", &|kit| {
+        kit["symbols"][0]["artwork"]["width"] = json!(77);
+    });
+    edit_kit("unknown field", &|kit| kit["extra"] = json!(true));
+    edit_kit("list different assets", &|kit| {
+        kit.as_object_mut().unwrap().remove("logo");
+    });
+    tamper("noncanonical", &|entries| {
+        let value: Value = serde_json::from_slice(&entries[kit_at].1).unwrap();
+        entries[kit_at].1 = serde_json::to_vec_pretty(&value).unwrap();
+        entries[kit_at].1.push(b'\n');
+    });
+
+    // Assets: content that the validator would reject or rewrite.
+    let replace_logo = |expected: &str, body: &[u8]| {
+        let logo = kit.manifest.logo.as_ref().unwrap();
+        let path = format!("assets/{}.svg", sha256(body));
+        tamper(expected, &|entries| {
+            entries.retain(|(entry, _)| *entry != logo.path);
+            entries.push((path.clone(), body.to_vec()));
+            entries[first_asset..].sort();
+            let mut value: Value = serde_json::from_slice(&entries[kit_at].1).unwrap();
+            value["logo"]["assetId"] = json!(sha256(body));
+            value["logo"]["path"] = json!(path);
+            entries[kit_at].1 = encode(&value).unwrap();
+        });
+    };
+    let logo = &kit.assets[&kit.manifest.logo.as_ref().unwrap().asset_id];
+    let mut padded = logo.bytes.clone();
+    padded.extend_from_slice(b"\n\n");
+    replace_logo("is not canonical", &padded);
+    let script = String::from_utf8(logo.bytes.clone())
+        .unwrap()
+        .replace("</svg>", "<script>alert(1)</script></svg>");
+    replace_logo("invalid SVG artwork", script.as_bytes());
+
+    // Bytes that disagree with their declared evidence.
+    rejects(
+        pack_all(&manifest, &entries, |manifest| {
+            let bytes = entries[first_asset].1.len() + 1;
+            manifest["files"][first_asset]["bytes"] = json!(bytes.to_string());
+        }),
+        "wrong length for assets/",
+    );
+    let mut flipped = entries.clone();
+    *flipped[first_asset].1.last_mut().unwrap() ^= 1;
+    rejects(
+        pack_all(&manifest, &flipped, |manifest| {
+            manifest["files"][first_asset]["sha256"] = json!(sha256(&entries[first_asset].1));
+        }),
+        "digest",
+    );
+    rejects(
+        pack_all(&manifest, &entries, |manifest| {
+            for index in 0..entries.len() - first_asset {
+                manifest["files"][first_asset + index]["bytes"] = json!((u64::MAX).to_string());
+            }
+        }),
+        "total size limit",
+    );
+}
+
+#[test]
+fn version_nine_also_wraps_core_and_wager_free_archives() {
+    // A version 1 evaluator would otherwise export as version 2.
+    let kit = sample_bundle(&["A"]);
+    let snapshot = draft("2.0");
+    let plan: PlanInput = serde_json::from_value(json!({
+        "cap":"2000000","ranges":[],
+        "exacts":[{"payout":"1000000","probability":{"numerator":"1","denominator":"1"}}]
+    }))
+    .unwrap();
+    let run = Generation::prepare(
+        &snapshot,
+        &plan,
+        Settings {
+            seed_prefix: [0; 24],
+            seed_budget: 12,
+            evidence_seeds: 0,
+            enumeration_limit: 3,
+            max_retained: 12,
+            retention_policy: Default::default(),
+        },
+    )
+    .unwrap();
+    let mut discovery = run.start();
+    run.scan(&mut discovery, 0..12).unwrap();
+    let bytes = encode_run_package_with_visual_kit(
+        Kind::Development,
+        Origin {
+            run_id: "run".into(),
+            revision_id: None,
+            input_digest: "a".repeat(64),
+            result_digest: "b".repeat(64),
+        },
+        &run,
+        &snapshot,
+        &discovery,
+        KIT_ONLY,
+        Some(&kit),
+        usize::MAX,
+    )
+    .unwrap();
+    let package = read_run_package(bytes.as_slice(), None).unwrap();
+    assert_eq!(package.version, 9);
+    assert_eq!(package.visual_kit, Some(kit));
 }
