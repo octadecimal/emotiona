@@ -1,0 +1,819 @@
+//! Determinism, security, cross-evaluator golden/structural, and streaming tests
+//! for the Markdown, CSV, and print-ready HTML PAR sheet renderers.
+
+use std::io::{self, Write};
+
+use emotiona_contract::{
+    Amount, Share,
+    feasibility::{DiversityMinima, ExactTarget, PlanInput},
+    generation::{Generation, RetentionPolicy, Settings},
+    resolution::resolve_lines,
+};
+use serde_json::json;
+
+use super::{
+    HTML_META_CSP, ParSheet, ParSheetOptions, ParSheetScope, TagContribution, render_csv,
+    render_html, render_markdown, write_csv, write_html, write_markdown,
+};
+
+fn share(n: u64, d: u64) -> Share {
+    Share::new(n, d).unwrap()
+}
+
+/// Strict RFC-4180 CSV parser used to verify structural validity and cell values.
+/// Enforces `\r\n` line endings (never bare `\n` or `\r` outside quoted fields).
+fn parse_rfc4180_csv(input: &str) -> Vec<Vec<String>> {
+    let bytes = input.as_bytes();
+    let mut rows: Vec<Vec<String>> = Vec::new();
+    let mut row: Vec<String> = Vec::new();
+    let mut i = 0;
+
+    while i < bytes.len() {
+        let mut field = String::new();
+        if bytes[i] == b'"' {
+            i += 1;
+            let mut closed = false;
+            while i < bytes.len() {
+                if bytes[i] == b'"' {
+                    if i + 1 < bytes.len() && bytes[i + 1] == b'"' {
+                        field.push('"');
+                        i += 2;
+                    } else {
+                        i += 1;
+                        closed = true;
+                        break;
+                    }
+                } else {
+                    let ch = input[i..].chars().next().unwrap();
+                    field.push(ch);
+                    i += ch.len_utf8();
+                }
+            }
+            assert!(closed, "unterminated quoted CSV field near byte {i}");
+        } else {
+            while i < bytes.len() && bytes[i] != b',' && bytes[i] != b'\r' && bytes[i] != b'\n' {
+                assert_ne!(
+                    bytes[i], b'"',
+                    "unescaped quote inside unquoted CSV field near byte {i}"
+                );
+                let ch = input[i..].chars().next().unwrap();
+                field.push(ch);
+                i += ch.len_utf8();
+            }
+        }
+        row.push(field);
+
+        if i < bytes.len() && bytes[i] == b',' {
+            i += 1;
+            if i == bytes.len() {
+                row.push(String::new());
+            }
+        } else if i < bytes.len() && bytes[i] == b'\r' {
+            assert!(
+                i + 1 < bytes.len() && bytes[i + 1] == b'\n',
+                "bare CR without LF in CSV near byte {i}"
+            );
+            i += 2;
+            rows.push(std::mem::take(&mut row));
+        } else if i < bytes.len() && bytes[i] == b'\n' {
+            panic!("bare LF without CR in RFC-4180 CSV near byte {i}");
+        } else {
+            panic!("CSV output must terminate with CRLF");
+        }
+    }
+    assert!(row.is_empty());
+    rows
+}
+
+fn find_csv_section<'a>(
+    rows: &'a [Vec<String>],
+    marker: &str,
+) -> (&'a [String], &'a [Vec<String>]) {
+    let start = rows
+        .iter()
+        .position(|r| r.len() == 1 && r[0] == marker)
+        .unwrap_or_else(|| panic!("missing CSV section {marker}"));
+    let header = &rows[start + 1];
+    let mut end = start + 2;
+    while end < rows.len() && !(rows[end].len() == 1 && rows[end][0].is_empty()) {
+        assert_eq!(
+            rows[end].len(),
+            header.len(),
+            "column count mismatch in CSV section {marker} row {end}: {:?}",
+            rows[end]
+        );
+        end += 1;
+    }
+    (header.as_slice(), &rows[start + 2..end])
+}
+
+/// Count unescaped `|` delimiters on a Markdown table line.
+fn count_unescaped_pipes(line: &str) -> usize {
+    let mut count = 0;
+    let mut escaped = false;
+    for ch in line.chars() {
+        if escaped {
+            escaped = false;
+        } else if ch == '\\' {
+            escaped = true;
+        } else if ch == '|' {
+            count += 1;
+        }
+    }
+    count
+}
+
+fn assert_markdown_tables_well_formed(md: &str) {
+    let mut expected_pipes: Option<usize> = None;
+    for (idx, line) in md.lines().enumerate() {
+        assert!(
+            !line.chars().any(char::is_control),
+            "control character leaked into Markdown line {}: {:?}",
+            idx + 1,
+            line
+        );
+        if line.starts_with('|') {
+            assert!(
+                line.ends_with('|'),
+                "Markdown table line {} missing trailing pipe: {}",
+                idx + 1,
+                line
+            );
+            let pipes = count_unescaped_pipes(line);
+            match expected_pipes {
+                None => expected_pipes = Some(pipes),
+                Some(exp) => assert_eq!(
+                    pipes,
+                    exp,
+                    "Markdown table pipe count mismatch on line {}: {}",
+                    idx + 1,
+                    line
+                ),
+            }
+        } else {
+            expected_pipes = None;
+        }
+    }
+}
+
+fn build_v1_sheet(options: ParSheetOptions, cap: Option<Amount>) -> ParSheet {
+    let draft = json!({
+        "version": 1,
+        "evaluatorVersion": 1,
+        "streamVersion": 1,
+        "id": "hand-v1",
+        "modeId": "base",
+        "presentation": { "label": "Hand Calc V1", "layout": "5x3" },
+        "modes": [{
+            "id": "base",
+            "symbols": ["A", "B", "C", "D"],
+            "strips": [["A", "B", "C", "D"], ["A"], ["A"], ["A"], ["A"]],
+            "lines": [{ "id": "mid", "rows": [1, 1, 1, 1, 1] }],
+            "awards": [
+                { "symbolId": "B", "count": 1, "amount": ["0.5"], "quantize": "exact" },
+                { "symbolId": "C", "count": 1, "amount": ["1.0"], "quantize": "exact" },
+                { "symbolId": "D", "count": 1, "amount": ["4.0"], "quantize": "exact" }
+            ]
+        }]
+    });
+    let snapshot = resolve_lines(&draft.to_string()).unwrap();
+    ParSheet::from_snapshot(&snapshot, None, cap, 100, options).unwrap()
+}
+
+fn build_v6_sheet() -> ParSheet {
+    let draft = json!({
+        "version": 1,
+        "evaluatorVersion": 6,
+        "streamVersion": 1,
+        "id": "v6-topology",
+        "modeId": "base",
+        "modes": [{
+            "id": "base",
+            "symbols": ["A", "B", "W"],
+            "strips": [["A", "B"], ["A", "W"], ["A"], ["B"], ["B"]],
+            "lines": [],
+            "awards": []
+        }],
+        "winRules": {
+            "between": "sum",
+            "stack": "product",
+            "wilds": [{ "symbolId": "W", "excludes": [], "ownPay": false }],
+            "multipliers": [{ "symbolId": "W", "factor": 2, "scope": "match" }],
+            "layout": {
+                "heights": [2, 3, 2, 3, 2],
+                "inactive": [[1, 2]]
+            },
+            "rules": [
+                {
+                    "id": "ways-a",
+                    "kind": "ways",
+                    "direction": "left-to-right",
+                    "minimum": 3,
+                    "priority": 20,
+                    "exclusive": false,
+                    "overlap": true,
+                    "within": "sum",
+                    "symbols": ["A"],
+                    "awards": [{ "count": 3, "amount": "1000000" }]
+                },
+                {
+                    "id": "cluster-b",
+                    "kind": "cluster",
+                    "direction": "left-to-right",
+                    "minimum": 4,
+                    "priority": 10,
+                    "exclusive": false,
+                    "overlap": true,
+                    "within": "sum",
+                    "symbols": ["B"],
+                    "awards": [{ "count": 4, "amount": "2000000" }],
+                    "adjacency": "orthogonal"
+                }
+            ]
+        }
+    });
+    let snapshot = resolve_lines(&draft.to_string()).unwrap();
+    ParSheet::from_snapshot(
+        &snapshot,
+        Some("Ways & Cluster V6"),
+        None,
+        100,
+        ParSheetOptions::default(),
+    )
+    .unwrap()
+}
+
+fn build_v8_run_sheet(options: ParSheetOptions) -> ParSheet {
+    let draft = json!({
+        "version": 1,
+        "evaluatorVersion": 8,
+        "streamVersion": 1,
+        "id": "v8-composed-par",
+        "modeId": "base",
+        "dimensions": { "reels": 4, "rows": 2 },
+        "modes": [
+            {
+                "id": "base",
+                "symbols": ["A", "B", "COIN", "S"],
+                "independentWeights": [["A", 25], ["B", 20], ["COIN", 30], ["S", 25]],
+                "lines": [{ "id": "top", "rows": [0, 0, 0, 0] }],
+                "awards": [
+                    { "symbolId": "A", "count": 3, "amount": ["1.0"], "quantize": "exact" },
+                    { "symbolId": "B", "count": 3, "amount": ["0.5"], "quantize": "exact" }
+                ],
+                "winRules": {
+                    "between": "sum",
+                    "stack": "highest",
+                    "wilds": [],
+                    "multipliers": [],
+                    "rules": [{
+                        "id": "lines",
+                        "kind": "line",
+                        "direction": "left-to-right",
+                        "minimum": 3,
+                        "priority": 10,
+                        "exclusive": false,
+                        "overlap": true,
+                        "within": "highest-per-path",
+                        "symbols": [],
+                        "awards": []
+                    }]
+                },
+                "gridEffects": {
+                    "repeat": "cascade",
+                    "limit": 2,
+                    "refill": [["A", 1], ["B", 1]],
+                    "actions": [{
+                        "id": "base-collect",
+                        "kind": "collect",
+                        "select": { "kind": "symbol", "id": "COIN" },
+                        "values": [["500000", 1], ["1500000", 3]]
+                    }]
+                }
+            },
+            {
+                "id": "free-spins",
+                "parent": "base",
+                "independentWeights": [["A", 40], ["B", 20], ["S", 40]],
+                "awards": [
+                    { "symbolId": "A", "count": 3, "amount": ["2.0"], "quantize": "exact" },
+                    { "symbolId": "B", "count": 3, "amount": ["1.0"], "quantize": "exact" }
+                ],
+                "gridEffects": null
+            },
+            {
+                "id": "hold-spin",
+                "parent": "base",
+                "independentWeights": [["A", 40], ["COIN", 60]],
+                "gridEffects": {
+                    "repeat": "none",
+                    "limit": 0,
+                    "actions": [{
+                        "id": "lock-coin",
+                        "kind": "lock",
+                        "select": { "kind": "symbol", "id": "COIN" },
+                        "values": [["1000000", 2], ["5000000", 1]],
+                        "scope": "feature"
+                    }]
+                }
+            }
+        ],
+        "features": [
+            {
+                "modeId": "free-spins",
+                "priority": 20,
+                "trigger": {
+                    "symbolId": "S",
+                    "from": ["base"],
+                    "entryThreshold": 3,
+                    "timing": "initial"
+                },
+                "behavior": {
+                    "kind": "additive",
+                    "initialSpins": 2,
+                    "retriggerThreshold": 3,
+                    "retriggerSpins": 1,
+                    "multiplier": {
+                        "initial": 2,
+                        "increment": 1,
+                        "stepOn": "spin",
+                        "resetPerSpin": false,
+                        "multiplyCoins": false
+                    }
+                }
+            },
+            {
+                "modeId": "hold-spin",
+                "priority": 10,
+                "trigger": {
+                    "symbolId": "COIN",
+                    "from": ["base"],
+                    "entryThreshold": 3,
+                    "timing": "initial"
+                },
+                "behavior": {
+                    "kind": "reset",
+                    "initialSpins": 2,
+                    "carryTriggerHolds": true,
+                    "fullGridBonus": "25000000",
+                    "multiplier": {
+                        "initial": 1,
+                        "increment": 0,
+                        "stepOn": "spin",
+                        "resetPerSpin": false,
+                        "multiplyCoins": false
+                    }
+                }
+            }
+        ]
+    });
+    let snapshot = resolve_lines(&draft.to_string()).unwrap();
+
+    let cap = Amount(500_000_000);
+    let settings = Settings {
+        seed_prefix: [7; 24],
+        seed_budget: 64,
+        evidence_seeds: 32,
+        enumeration_limit: 100,
+        max_retained: 64,
+        retention_policy: RetentionPolicy::PerBucket,
+    };
+    let mut observed = std::collections::BTreeSet::new();
+    for i in 0..32_u32 {
+        let mut seed = [0_u8; 32];
+        seed[..24].copy_from_slice(&settings.seed_prefix);
+        seed[24..].copy_from_slice(&u64::from(i).to_be_bytes());
+        let round = emotiona_contract::round::play_resolved_round(
+            &snapshot,
+            seed,
+            snapshot.default_rules(Some(cap)),
+        )
+        .unwrap();
+        if let Some(p) = round.allocation_payout() {
+            observed.insert(p);
+        }
+    }
+    let count = observed.len() as u64;
+    let plan = PlanInput {
+        cap,
+        hit_rate: None,
+        rtp: None,
+        exacts: observed
+            .iter()
+            .map(|&payout| ExactTarget {
+                payout,
+                probability: share(1, count),
+                minima: DiversityMinima::default(),
+            })
+            .collect(),
+        ranges: vec![],
+    };
+    let run = Generation::prepare(&snapshot, &plan, settings).unwrap();
+    let mut discovery = run.start();
+    run.scan(&mut discovery, 0..64).unwrap();
+    ParSheet::from_run(
+        &snapshot,
+        &run,
+        &discovery,
+        Some("Composed V8 Run"),
+        None,
+        options,
+    )
+    .unwrap()
+}
+
+#[test]
+fn byte_for_byte_determinism_across_v1_v6_and_v8() {
+    let sheets = [
+        build_v1_sheet(ParSheetOptions::default(), None),
+        build_v1_sheet(
+            ParSheetOptions {
+                include_reel_strips: true,
+                include_payout_ledger: true,
+            },
+            Some(Amount(4_000_000)),
+        ),
+        build_v6_sheet(),
+        build_v8_run_sheet(ParSheetOptions::default()),
+    ];
+
+    for sheet in &sheets {
+        let md1 = render_markdown(sheet);
+        let md2 = render_markdown(sheet);
+        assert_eq!(md1.as_bytes(), md2.as_bytes(), "Markdown not deterministic");
+        assert_markdown_tables_well_formed(&md1);
+
+        let csv1 = render_csv(sheet);
+        let csv2 = render_csv(sheet);
+        assert_eq!(csv1.as_bytes(), csv2.as_bytes(), "CSV not deterministic");
+        let parsed = parse_rfc4180_csv(&csv1);
+        assert!(!parsed.is_empty());
+
+        let html1 = render_html(sheet);
+        let html2 = render_html(sheet);
+        assert_eq!(html1.as_bytes(), html2.as_bytes(), "HTML not deterministic");
+        assert!(html1.starts_with("<!DOCTYPE html>"));
+        assert!(html1.contains(HTML_META_CSP));
+        assert!(!html1.to_ascii_lowercase().contains("<script"));
+    }
+}
+
+#[test]
+fn html_escapes_xss_payloads_and_embeds_exact_csp_meta() {
+    let mut sheet = build_v8_run_sheet(ParSheetOptions::default());
+    let xss_title =
+        r#"<script>alert("xss")</script> & 'onload'="alert(1)" <img src=x onerror=alert(2)>"#;
+    sheet.metadata.title = xss_title.to_owned();
+    sheet.metadata.definition_id = "<svg/onload=alert(3)>".to_owned();
+    sheet.metadata.cap_multiple = Some("<script>alert(1)</script>".to_owned());
+    sheet.modes[0].mode_id = "base\" onclick=\"alert(4)".to_owned();
+    sheet.modes[0].paytable[0].symbol_id = "<script>S</script>".to_owned();
+    if let Some(bd) = &mut sheet.breakdown {
+        bd.tags.push(TagContribution {
+            tag: "<b>tag'&\"</b>".to_owned(),
+            rtp: share(1, 10),
+            share_of_rtp: Some(share(1, 5)),
+        });
+    }
+    if let Some(ver) = &mut sheet.verification {
+        ver.blocking_reasons
+            .push("<script>evil()</script>".to_owned());
+    }
+
+    let html = render_html(&sheet);
+    assert!(!html.to_ascii_lowercase().contains("<script"));
+
+    // Exact CSP meta tag in <head>, without frame-ancestors
+    let expected_meta =
+        format!("<meta http-equiv=\"Content-Security-Policy\" content=\"{HTML_META_CSP}\">");
+    let head_end = html.find("</head>").expect("missing </head>");
+    assert!(html[..head_end].contains(&expected_meta));
+    assert!(!html[..head_end].contains("frame-ancestors"));
+
+    // Parse every HTML tag in the document and verify zero <script>, zero <img>/<svg>,
+    // zero inline event handlers (`on*`), and zero `javascript:` attributes.
+    let mut rest = html.as_str();
+    while let Some(open) = rest.find('<') {
+        rest = &rest[open + 1..];
+        let close = rest.find('>').expect("unclosed HTML tag");
+        let tag = rest[..close].to_ascii_lowercase();
+        assert!(!tag.starts_with("script"), "found script tag: <{tag}>");
+        assert!(!tag.starts_with("img"), "found injected img tag: <{tag}>");
+        assert!(!tag.starts_with("svg"), "found injected svg tag: <{tag}>");
+        assert!(!tag.contains("onload="), "found onload attribute: <{tag}>");
+        assert!(
+            !tag.contains("onerror="),
+            "found onerror attribute: <{tag}>"
+        );
+        assert!(
+            !tag.contains("onclick="),
+            "found onclick attribute: <{tag}>"
+        );
+        assert!(
+            !tag.contains("javascript:"),
+            "found javascript: URI in tag: <{tag}>"
+        );
+        rest = &rest[close + 1..];
+    }
+
+    // Escaped content is visibly preserved as literal text
+    assert!(html.contains("&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;"));
+    assert!(html.contains("&lt;img src=x onerror=alert(2)&gt;"));
+    assert!(html.contains("&#39;onload&#39;=&quot;alert(1)&quot;"));
+    assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
+    assert!(html.contains("&lt;b&gt;tag&#39;&amp;&quot;&lt;/b&gt;"));
+
+    // Print CSS & typography essentials
+    assert!(html.contains("@page"));
+    assert!(html.contains("@media print"));
+    assert!(html.contains("thead { display: table-header-group; }"));
+    assert!(html.contains("break-inside: avoid;"));
+    assert!(html.contains("font-variant-numeric: tabular-nums;"));
+    assert!(!html.contains("position: running("));
+    assert!(html.contains("mathHash:"));
+    assert!(html.contains("runHash:"));
+}
+
+#[test]
+fn csv_neutralizes_formulas_and_preserves_signed_numeric_cells() {
+    // Construct a game with valid_id-legal leading-minus identifiers AND negative skewness:
+    // Reel 0: [A, B, B, B] (len 4) -> middle row gives 0x (1/4) and 2x (3/4).
+    // Mean = 1.5, third central moment is negative -> skewness = -2/sqrt(3) ≈ -1.154701!
+    let draft = json!({
+        "version": 1,
+        "evaluatorVersion": 1,
+        "streamVersion": 1,
+        "id": "-neg-skew-game",
+        "modeId": "-base-mode",
+        "modes": [{
+            "id": "-base-mode",
+            "symbols": ["-zero", "-win"],
+            "strips": [["-zero", "-win", "-win", "-win"], ["-zero"], ["-zero"], ["-zero"], ["-zero"]],
+            "lines": [{ "id": "-mid-line", "rows": [1, 1, 1, 1, 1] }],
+            "awards": [
+                { "symbolId": "-win", "count": 1, "amount": ["2.0"], "quantize": "exact" }
+            ]
+        }]
+    });
+    let snapshot = resolve_lines(&draft.to_string()).unwrap();
+    let mut sheet = ParSheet::from_snapshot(
+        &snapshot,
+        Some("raw"),
+        Some(Amount(2_000_000)),
+        100,
+        ParSheetOptions {
+            include_reel_strips: true,
+            include_payout_ledger: true,
+        },
+    )
+    .unwrap();
+    // Bypass `from_snapshot` title trimming to verify the CSV renderer itself neutralizes
+    // leading spaces + tab + formula char.
+    sheet.metadata.title = "   \t=CMD|' /C calc'!A0".to_owned();
+
+    // Also test comma + quote + newline + Unicode whitespace + control/formula payloads
+    sheet.metadata.provenance = Some(super::ParSheetProvenance {
+        run_id: Some("\u{00A0}\x00=1+1".to_owned()),
+        revision_id: Some("\u{00A0}\tfoo".to_owned()),
+        input_digest: Some("@IMPORT(\"http://evil\")".to_owned()),
+        result_digest: Some("Title, \"Quoted\"".to_owned()),
+    });
+    sheet.metadata.plan_hash = Some("=SUM(A1:A5)".to_owned());
+    sheet.metadata.run_hash = Some(" \n+1+1".to_owned());
+
+    let csv = render_csv(&sheet);
+    let rows = parse_rfc4180_csv(&csv);
+
+    // 1. Metadata text cells are neutralized
+    let (_, meta) = find_csv_section(&rows, "[METADATA]");
+    let meta_val = |k: &str| {
+        meta.iter()
+            .find(|r| r[0] == k)
+            .map(|r| r[1].as_str())
+            .unwrap_or_else(|| panic!("missing metadata key {k}"))
+    };
+    assert_eq!(meta_val("title"), "'   \t=CMD|' /C calc'!A0");
+    assert_eq!(meta_val("definition_id"), "'-neg-skew-game");
+    assert_eq!(meta_val("base_mode_id"), "'-base-mode");
+    assert_eq!(meta_val("plan_hash"), "'=SUM(A1:A5)");
+    assert_eq!(meta_val("run_hash"), "' \n+1+1");
+    assert_eq!(meta_val("run_id"), "'\u{00A0}\x00=1+1");
+    assert_eq!(meta_val("revision_id"), "'\u{00A0}\tfoo");
+    assert_eq!(meta_val("input_digest"), "'@IMPORT(\"http://evil\")");
+    assert_eq!(meta_val("result_digest"), "Title, \"Quoted\"");
+
+    // 2. Leading-minus identifiers in mode/reel/paytable/payline/ordered-strip tables are neutralized
+    let (_, modes) = find_csv_section(&rows, "[MODES]");
+    assert_eq!(modes[0][0], "'-base-mode");
+
+    let (_, paylines) = find_csv_section(&rows, "[MODE_PAYLINES]");
+    assert_eq!(paylines[0][0], "'-base-mode");
+    assert_eq!(paylines[0][1], "'-mid-line");
+
+    let (_, strips) = find_csv_section(&rows, "[ORDERED_REEL_STRIPS]");
+    assert_eq!(strips[0][0], "'-base-mode");
+    assert_eq!(strips[0][3], "'-zero");
+    assert_eq!(strips[1][3], "'-win");
+
+    // 3. Negative skewness numeric cell is UNCORRUPTED (starts with '-', NOT "'-")
+    let (dist_hdr, dist_rows) = find_csv_section(&rows, "[DISTRIBUTIONS]");
+    let skew_idx = dist_hdr.iter().position(|h| h == "skewness").unwrap();
+    let skew_val = &dist_rows[0][skew_idx];
+    assert!(
+        skew_val.starts_with('-'),
+        "expected negative numeric skewness without leading apostrophe, got {skew_val:?}"
+    );
+    let parsed_skew: f64 = skew_val
+        .parse()
+        .expect("skewness must parse cleanly as f64");
+    assert!((parsed_skew - (-2.0 / 3.0_f64.sqrt())).abs() < 1e-5);
+}
+
+#[test]
+fn markdown_escapes_pipes_newlines_and_controls_in_all_untrusted_fields() {
+    let mut sheet = build_v1_sheet(ParSheetOptions::default(), None);
+    sheet.metadata.title = "Title | Pipe\n## Injected\r\n`tick` <script>\x00\x07\x7F".to_owned();
+    sheet.modes[0].mode_id = "base|mode\nline2".to_owned();
+    sheet.modes[0].lines[0].id = "mid|line\t1".to_owned();
+
+    let md = render_markdown(&sheet);
+    assert_markdown_tables_well_formed(&md);
+    assert!(md.starts_with("# PAR Sheet: Title \\| Pipe ## Injected \\`tick\\` &lt;script&gt;\n"));
+    assert!(!md.contains("<script>"));
+    assert!(md.contains("base\\|mode line2"));
+    assert!(md.contains("mid\\|line 1"));
+}
+
+#[test]
+fn absent_option_metrics_render_as_em_dash_in_md_and_html_and_empty_in_csv() {
+    // DraftSpec without cap: cap is None, Cap tail row is omitted, >=5x has one_in == None.
+    let sheet_nocap = build_v1_sheet(ParSheetOptions::default(), None);
+    assert_eq!(sheet_nocap.scope, ParSheetScope::DraftSpec);
+
+    let md = render_markdown(&sheet_nocap);
+    let html = render_html(&sheet_nocap);
+    let csv = render_csv(&sheet_nocap);
+
+    // Absent Cap & hashes render as em-dash in Markdown and HTML
+    assert!(md.contains("| Maximum Return Cap"));
+    assert!(md.contains("| Cap Frequency"));
+    assert!(md.contains("| >=5×"));
+    assert!(md.contains("—"));
+    let tail_start = md.find("## Tail Odds").expect("missing Tail Odds section");
+    let bands_start = md
+        .find("## Payout Bands")
+        .expect("missing Payout Bands section");
+    let tail_section = &md[tail_start..bands_start];
+    assert!(!tail_section.contains("| Cap "));
+    assert!(!md.contains("Appendix: Exact Payout Ledger"));
+    assert!(!md.contains("Appendix: Full Ordered Reel Strips"));
+
+    assert!(html.contains("Draft Math Spec — unverified"));
+    assert!(html.contains("—"));
+    assert!(!html.contains("Appendix: Exact Payout Ledger"));
+    assert!(!html.contains("Appendix: Full Ordered Reel Strips"));
+
+    let rows = parse_rfc4180_csv(&csv);
+    let (tail_hdr, tail_rows) = find_csv_section(&rows, "[TAIL_ODDS]");
+    let one_in_idx = tail_hdr.iter().position(|h| h == "one_in").unwrap();
+    let ge5 = tail_rows.iter().find(|r| r[1] == ">=5×").unwrap();
+    assert_eq!(ge5[one_in_idx], "");
+    assert!(tail_rows.iter().all(|r| r[1] != "Cap"));
+    assert!(
+        !rows
+            .iter()
+            .any(|r| r.len() == 1 && r[0] == "[PAYOUT_LEDGER]")
+    );
+    assert!(
+        !rows
+            .iter()
+            .any(|r| r.len() == 1 && r[0] == "[ORDERED_REEL_STRIPS]")
+    );
+}
+
+#[test]
+fn cross_evaluator_renders_include_v1_appendices_v6_topology_and_v8_inheritance() {
+    // 1. v1 with appendices enabled
+    let v1_full = build_v1_sheet(
+        ParSheetOptions {
+            include_reel_strips: true,
+            include_payout_ledger: true,
+        },
+        Some(Amount(4_000_000)),
+    );
+    let md_v1 = render_markdown(&v1_full);
+    let html_v1 = render_html(&v1_full);
+    let csv_v1 = render_csv(&v1_full);
+    assert!(md_v1.contains("## Appendix: Exact Payout Ledger"));
+    assert!(md_v1.contains("## Appendix: Full Ordered Reel Strips"));
+    assert!(md_v1.contains("| Cap"));
+    assert!(html_v1.contains("Appendix: Exact Payout Ledger"));
+    assert!(html_v1.contains("Appendix: Full Ordered Reel Strips"));
+    let csv_v1_rows = parse_rfc4180_csv(&csv_v1);
+    let (_, ledger_rows) = find_csv_section(&csv_v1_rows, "[PAYOUT_LEDGER]");
+    assert_eq!(ledger_rows.len(), 4);
+    let (_, strip_rows) = find_csv_section(&csv_v1_rows, "[ORDERED_REEL_STRIPS]");
+    assert_eq!(strip_rows.len(), 8); // 4 + 1 + 1 + 1 + 1 stops
+
+    // 2. v6 Ways & Cluster irregular layout
+    let v6 = build_v6_sheet();
+    let md_v6 = render_markdown(&v6);
+    let html_v6 = render_html(&v6);
+    let csv_v6 = render_csv(&v6);
+    assert!(md_v6.contains("heights [2, 3, 2, 3, 2], inactive (1,2), 11 / 15 active cells"));
+    assert!(md_v6.contains("ways-a"));
+    assert!(md_v6.contains("cluster-b"));
+    assert!(md_v6.contains("adj: orthogonal"));
+    assert!(html_v6.contains("11 / 15 active cells"));
+    assert!(html_v6.contains("cluster-b"));
+    let csv_v6_rows = parse_rfc4180_csv(&csv_v6);
+    let (_, wr_rows) = find_csv_section(&csv_v6_rows, "[MODE_WIN_RULES]");
+    assert_eq!(wr_rows.len(), 2);
+
+    // 3. v8 Composable Free Spins + Grid Effects + Hold & Spin with inheritance callouts
+    let v8 = build_v8_run_sheet(ParSheetOptions::default());
+    let md_v8 = render_markdown(&v8);
+    let html_v8 = render_html(&v8);
+    let csv_v8 = render_csv(&v8);
+    for doc in [&md_v8, &html_v8] {
+        assert!(doc.contains("free-spins"));
+        assert!(doc.contains("hold-spin"));
+        assert!(doc.contains("base-collect"));
+        assert!(doc.contains("lock-coin"));
+        assert!(doc.contains("inherited"));
+        assert!(doc.contains("overridden"));
+        assert!(doc.contains("disabled"));
+        assert!(doc.contains("25×")); // Hold & Spin full-grid bonus
+        assert!(doc.contains("Feature Performance"));
+        assert!(doc.contains("Verification"));
+    }
+    let csv_v8_rows = parse_rfc4180_csv(&csv_v8);
+    let (_, modes) = find_csv_section(&csv_v8_rows, "[MODES]");
+    assert_eq!(modes.len(), 3);
+    assert_eq!(modes[0][7], "base"); // base grid_effects
+    assert_eq!(modes[1][7], "disabled"); // free-spins gridEffects: null
+    assert_eq!(modes[2][7], "overridden"); // hold-spin gridEffects overridden
+    let (_, coins) = find_csv_section(&csv_v8_rows, "[MODE_COIN_VALUES]");
+    assert_eq!(coins.len(), 4); // 2 base-collect + 2 lock-coin entries
+}
+
+/// Bounded writer simulating Slice 3's incremental `MAX_RESPONSE_BYTES` enforcement.
+struct BoundedWriter {
+    limit: usize,
+    written: usize,
+}
+
+impl Write for BoundedWriter {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        if self.written + buf.len() > self.limit {
+            return Err(io::Error::new(
+                io::ErrorKind::WriteZero,
+                "par_sheet_too_large",
+            ));
+        }
+        self.written += buf.len();
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn streaming_writers_enforce_byte_caps_incrementally() {
+    let sheet = build_v8_run_sheet(ParSheetOptions::default());
+
+    for (name, render_fn) in [
+        (
+            "markdown",
+            write_markdown as fn(&ParSheet, &mut BoundedWriter) -> io::Result<()>,
+        ),
+        (
+            "csv",
+            write_csv as fn(&ParSheet, &mut BoundedWriter) -> io::Result<()>,
+        ),
+        (
+            "html",
+            write_html as fn(&ParSheet, &mut BoundedWriter) -> io::Result<()>,
+        ),
+    ] {
+        let mut tiny = BoundedWriter {
+            limit: 128,
+            written: 0,
+        };
+        let err = render_fn(&sheet, &mut tiny).expect_err(&format!(
+            "{name} writer should fail when exceeding 128-byte cap"
+        ));
+        assert_eq!(err.kind(), io::ErrorKind::WriteZero);
+        assert!(tiny.written <= 128);
+
+        let mut generous = BoundedWriter {
+            limit: 8 * 1024 * 1024,
+            written: 0,
+        };
+        render_fn(&sheet, &mut generous)
+            .unwrap_or_else(|e| panic!("{name} writer failed under 8 MiB cap: {e}"));
+        assert!(generous.written > 128);
+    }
+}

@@ -8,6 +8,7 @@ mod wire;
 
 pub use par_sheet::{
     ParSheet, ParSheetError, ParSheetMetadata, ParSheetOptions, ParSheetProvenance, ParSheetScope,
+    render_csv, render_html, render_markdown, write_csv, write_html, write_markdown,
 };
 pub use run::{
     EventCapability, Kind, Origin, RunPackage, RunPoolRound, SeedShortfall, Supplements,
