@@ -138,6 +138,17 @@ Rules:
 - Animate replay only on a forward step. Scrubbing, restarting and stepping backward render settled frames. Clamp stagger and cell animation to the existing transport cadence.
 - Keep `/verify` offline and silent, with the verifier palette, HOLD/SPIN badges and wager copy. Respect the operating system's reduced-motion setting.
 
+### Slice 4: Settle Collect and Remove Effects on Their Post-Effect Grid
+
+- **Status:** proposed
+- **Depends on:** Slice 2
+
+Found by the build's independent review of #454 after it merged. The original Slice 2 text says: "`collect` and `remove` run a brief beat on `beforeGrid` (`gm-anim-collect` / `gm-anim-clear`) before settling to `step.grid` so coins/removed symbols animate visibly before disappearing." In `apps/studio/src/playtest/motion.ts`, `stepMotion` emits a single `effect` beat for these operations. That beat renders `beforeGrid` with no wins and never settles to `step.grid`. When a feature sub-spin runs `collect` or `remove` with no following `refill` or cascade, Studio Playtest never shows the emptied slots or any wins credited on the post-effect grid before the next reveal drops.
+
+**Outcome** After the `collect` or `remove` effect beat, Studio Playtest briefly shows `step.grid` with that step's `winCells`, `winLines` and chips before the next step starts. Space, SNAP, Skip feature, Turbo and reduced motion still settle the draw once.
+
+**Verify** A `cabinet.test.tsx` fake-timer case plays a two-spin Free Spins round whose first spin ends on a `collect` or `remove` that clears a cell and credits a win. It shows `data-empty="true"` on the cleared cell and `.is-win` on the credited cells before the second spin's reveal. `corepack pnpm check` passes.
+
 ## Considered and set aside
 
 - **Adding explicit per-cell drop-offset telemetry to `GridTransformed` in Rust (`crates/emotiona-contract`) and `.tar` archives:** Set aside because both Evaluator 7 and Evaluator 8 execute the exact same deterministic bottom-up `drop_symbols` barrier compaction. Reconstructing trajectories on the frontend requires zero contract or archive version changes, works retroactively on all existing retained runs and exported `v2`–`v8` archives, and carries a verified safe fallback.
