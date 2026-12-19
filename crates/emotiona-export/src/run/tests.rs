@@ -2637,6 +2637,33 @@ fn alternate_wager_modes_export_verify_reopen_and_reject_tampering() {
     );
     assert!(ante_pkg.round.is_some());
 
+    // A visual kit keeps the wager, its capability and every odds figure.
+    let kit = sample_bundle(&["A", "D"]);
+    let kit_bytes = encode_run_package_with_visual_kit(
+        Kind::Verified,
+        ante_origin.clone(),
+        &ante_run,
+        &ante_snapshot,
+        &ante_disc,
+        Supplements {
+            visual_kit: true,
+            ..both_supplements
+        },
+        Some(&kit),
+        usize::MAX,
+    )
+    .unwrap();
+    let kit_pkg = read_run_package(kit_bytes.as_slice(), Some(ante_first)).unwrap();
+    assert_eq!(kit_pkg.version, VISUAL_KIT_VERSION);
+    assert_eq!(kit_pkg.visual_kit, Some(kit));
+    assert_eq!(kit_pkg.wager, ante_pkg.wager);
+    assert_eq!(kit_pkg.rtp, ante_pkg.rtp);
+    assert_eq!(kit_pkg.hit_rate, ante_pkg.hit_rate);
+    assert_eq!(
+        kit_pkg.required_event_capabilities,
+        ante_pkg.required_event_capabilities
+    );
+
     let ante_core_bytes = encode_run_package(
         Kind::Verified,
         ante_origin.clone(),

@@ -1,6 +1,6 @@
 # Studio consumer archives
 
-The server produces seeded v2 through v7 archives. Use `read_run_package` to verify and
+The server produces seeded v2 through v9 archives. Use `read_run_package` to verify and
 read one, or run the consumer example with `--run`.
 
 ~~~sh
@@ -29,6 +29,8 @@ manifest. Version 6 is reserved for fitted distributions.
 | `events.ndjson` | One complete generated round per pool row, in the same order. Playback can use the recorded sequence, including grid reveals, award deltas and running totals. |
 | `math-report.json` (optional) | Exact odds and the payout-weight distribution recomputed from the pool. |
 | `replay-evidence.json` (optional) | Round and event counts, plus SHA-256 fingerprints of the checkpoint and event ledger. |
+| `visual-kit.json` (v9 only) | Theme palette and tokens, plus the name, color, icon and artwork reference of each symbol, and an optional logo. |
+| `assets/<sha256>.<png, webp or svg>` (v9 only) | Artwork referenced by `visual-kit.json`, named by its own SHA-256. |
 
 V2 contains exactly the five core entries. V3 adds at least one optional entry
 after them in the order shown. The manifest includes its length and digest.
@@ -87,6 +89,27 @@ unknown capabilities, and a capability list on v2–5. V7 retains the same
 core files and can carry optional reports, pattern pins, and maximum return
 evidence together. Pinned weights and policy evidence each retain their
 own identity checks.
+
+### Visual kit archives (v9)
+
+Any seeded archive becomes v9 when it carries a visual kit, whatever its
+evaluator, retention policy or wager. V9 keeps the core files, capabilities
+and identity checks that the same run has without a kit. The kit is
+presentation only and never enters the math, plan, run or distribution hash.
+Exports without a kit keep their v2 through v8 version and exact bytes.
+
+`visual-kit.json` is required in v9 and follows any optional reports. Assets
+come last, sorted by path, and `manifest.files` lists every file. The reader
+rejects these files in v2 through v8. In v9 it checks that:
+
+- The kit is canonical JSON with valid colors and sorted, unique symbol IDs,
+  and every symbol appears in at least one mode of the definition.
+- There are at most 32 assets of 256 KiB each and 4 MiB in total.
+- Each asset's bytes match its file name, its manifest digest, and the type
+  and dimensions in the kit. SVG must already be in sanitized form.
+- The kit references every asset, and every reference has an asset.
+
+### Playback
 
 For playback, follow `modePath`, apply `variable-set` within its round,
 feature or spin scope, and use `grid-transformed.after` as the next grid.
