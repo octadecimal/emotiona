@@ -84,6 +84,10 @@ The owner confirmed every decision on Dec 19, 2026. Decisions 1 to 16 approve th
 49. A game with no features cannot take a new feature target, and the section offers "Add a feature" instead. A target that is already set stays visible, with a warning and Clear. (Slice 12, Dec 19, 2026)
 50. The Free Spins example opens from the Targets Tools menu. (Slice 12, Dec 19, 2026)
 51. The base game is grey and features are indigo (`#6789fd`) on Targets › Feature contributions and Analyze › Features. Indigo is also the sixth payout range. (Slice 12, Dec 19, 2026)
+52. The filled button is "Verify and download" on Package and Round replay, and "Print / Save PDF" on PAR sheet. The draft PAR sheet fills "Go to Generate". Next in Round replay is secondary. (Slice 20, Dec 19, 2026)
+53. Package options keep today's names: Math report, Replay evidence and Visual kit. Slice 19's mockup shows items a package can't contain, and a size that is not known before the package is built. Slice 19 follows this decision instead. (Slice 20, Dec 19, 2026)
+54. In Package, a file's contents open in a wide panel under the list, with its facts in the inspector. The phone shows both in one sheet. (Slice 20, Dec 19, 2026)
+55. Round replay's round list gains a payout filter and a seed search. (Slice 20, Dec 19, 2026)
 
 ## Supersedes
 
@@ -594,11 +598,12 @@ The slice covers:
 
 - **Status:** proposed
 - **Depends on:** Slice 19
-- **Gates:** the owner reviews a mockup of the three sections at 1280px and 390px
+
+Mockup: [Export › Package, PAR sheet and Round replay](mockups/studio-redesign/20.html)
 
 **Outcome** The remaining Export sections follow the checks-and-rows pattern.
 
-**Changes for members** Package files are rows with an inspector. The PAR sheet preview and Round replay use the shared panels and type roles.
+**Changes for members** Package files are rows with an inspector, and a file's contents open under the list (Decision 54). The PAR sheet preview and Round replay use the shared panels and type roles. Each section has the filled button of Decision 52, and Round replay's list can be filtered and searched (Decision 55).
 
 **Verify** Standard checks, with `studio-par-sheet.spec.ts`, `studio-feature-export.spec.ts`, `studio-visual-kit.spec.ts` and `studio-tour.spec.ts`. Step through a round, and compare a PAR sheet with the one from before the change.
 
