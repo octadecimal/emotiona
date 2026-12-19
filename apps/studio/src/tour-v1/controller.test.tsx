@@ -8,6 +8,7 @@ import {
   clickWelcomeStageTour,
   getWelcomeLiveTourButton,
   getWelcomeStageTourButton,
+  launchTourFromHelp,
 } from "./test-helpers";
 
 function snapshotStorage(
@@ -251,12 +252,7 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
     const beforeHref = window.location.href;
 
     // Launch Game › Overview from the Help popover while in Targets
-    await user.click(screen.getByRole("button", { name: "Help" }));
-    const popover = screen.getByRole("dialog", { name: "Live tour" });
-    await user.click(
-      within(popover).getByRole("button", { name: "Game subsections" }),
-    );
-    await user.click(within(popover).getByRole("button", { name: "Overview" }));
+    await launchTourFromHelp(user, "Overview", { expand: "Game subsections" });
 
     const step1 = await screen.findByRole("dialog", {
       name: /Meet the live 5×3 Game overview/u,

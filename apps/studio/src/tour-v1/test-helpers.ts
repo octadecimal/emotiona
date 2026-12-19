@@ -1,3 +1,4 @@
+import { screen, within } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
 
 export function getWelcomeLiveTourButton(
@@ -41,4 +42,41 @@ export async function clickWelcomeStageTour(
   options?: { readonly root?: ParentNode; readonly stage?: string },
 ): Promise<void> {
   await user.click(getWelcomeStageTourButton(options?.root, options?.stage));
+}
+
+export async function openHelpTourPopover(
+  user: UserEvent,
+): Promise<HTMLElement> {
+  await user.click(screen.getByRole("button", { name: "Help" }));
+  return screen.getByRole("dialog", { name: "Live tour" });
+}
+
+export async function launchTourFromHelp(
+  user: UserEvent,
+  buttonName: string | RegExp,
+  options?: { readonly expand?: string },
+): Promise<void> {
+  const popover = await openHelpTourPopover(user);
+  if (options?.expand !== undefined) {
+    const toggle = within(popover).getByRole("button", {
+      name: options.expand,
+    });
+    if (toggle.getAttribute("aria-expanded") !== "true") {
+      await user.click(toggle);
+    }
+  }
+  await user.click(within(popover).getByRole("button", { name: buttonName }));
+}
+
+export async function launchLiveTourFromHelp(user: UserEvent): Promise<void> {
+  const popover = await openHelpTourPopover(user);
+  const button = popover.querySelector<HTMLButtonElement>(
+    "button.studio-help-quick-btn",
+  );
+  if (!button) {
+    throw new Error(
+      "Help live tour launcher (button.studio-help-quick-btn) was not found.",
+    );
+  }
+  await user.click(button);
 }

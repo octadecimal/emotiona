@@ -4,6 +4,7 @@ test("keeps Welcome actions usable on phones and wide desktops", async ({
   page,
   isMobile,
 }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   const width = isMobile ? 320 : 1920;
   await page.setViewportSize({ width, height: isMobile ? 640 : 1080 });
   await page.goto("/");
