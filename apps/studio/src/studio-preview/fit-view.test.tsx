@@ -7,6 +7,7 @@ import {
   resetPreferences,
   updatePreferences,
 } from "../preferences/store";
+import * as soundEngine from "../preferences/sound-engine";
 import { STUDIO_PREFERENCES_STORAGE_KEY } from "../preferences/types";
 import { resolveLines } from "../round-contract/resolution";
 import { createStudioDraft } from "./draft";
@@ -1304,6 +1305,50 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
     expect(chimeBtn).toHaveAttribute("aria-pressed", "false");
     expect(getPreferences().sound.enabled).toBe(true);
     expect(getPreferences().sound.categories.optimization).toBe(false);
+
+    // When master is enabled with volume 0 and optimization true, bell renders off and one click restores 0.7 volume.
+    act(() => {
+      updatePreferences({
+        sound: { enabled: true, volume: 0, categories: { optimization: true } },
+      });
+    });
+    expect(chimeBtn).toHaveAttribute("aria-pressed", "false");
+    await user.click(chimeBtn);
+    expect(chimeBtn).toHaveAttribute("aria-pressed", "true");
+    expect(getPreferences().sound.enabled).toBe(true);
+    expect(getPreferences().sound.volume).toBe(0.7);
+    expect(getPreferences().sound.categories.optimization).toBe(true);
+  });
+
+  it("unlocks Web Audio on trusted Run evolution click when Optimize chimes are persisted ON", async () => {
+    const user = userEvent.setup();
+    const unlockSpy = vi
+      .spyOn(soundEngine, "unlockAudio")
+      .mockImplementation(() => undefined);
+
+    updatePreferences({
+      sound: { enabled: true, volume: 0.7, categories: { optimization: true } },
+    });
+
+    const { draft } = renderOptimize(decodeLinesDraft(orchardFreeSpins));
+    const session = fitSession(draft);
+    const startSpy = vi.spyOn(session, "start").mockResolvedValue(undefined);
+
+    const runBtn = screen.getAllByRole("button", { name: /Run evolution/i })[0];
+    expect(runBtn).toBeDefined();
+    await user.click(runBtn!);
+
+    expect(unlockSpy).toHaveBeenCalledTimes(1);
+    expect(startSpy).toHaveBeenCalledTimes(1);
+
+    // When Optimize chimes are off, clicking Run evolution does not eagerly unlock Web Audio.
+    unlockSpy.mockClear();
+    act(() => {
+      updatePreferences({ sound: { categories: { optimization: false } } });
+    });
+    await user.click(runBtn!);
+    expect(unlockSpy).not.toHaveBeenCalled();
+    expect(startSpy).toHaveBeenCalledTimes(2);
   });
 
   it("plays distinct target-reached chime for sampled holdout-confirmed and exact target-reached runs, and falls back to holdout chime otherwise", async () => {

@@ -1792,7 +1792,8 @@ export const Discovery = memo(function Discovery({
   const [playing, setPlaying] = useState(false);
   const [speedIdx, setSpeedIdx] = useState(1); // 1× (14.5s)
   const sound = usePreference(
-    (p) => p.sound.enabled && p.sound.categories.generation,
+    (p) =>
+      p.sound.enabled && p.sound.volume > 0 && p.sound.categories.generation,
   );
   const [streakIds, setStreakIds] = useState<ReadonlySet<string>>(
     () => new Set(),

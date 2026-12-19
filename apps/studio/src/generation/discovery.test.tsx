@@ -243,6 +243,26 @@ describe("Discovery", () => {
     expect(getPreferences().sound.categories.generation).toBe(true);
     expect(activateSuccessChime).toHaveBeenCalledTimes(2);
 
+    // Inline bell shows off when master is enabled at volume 0 with generation true, and one click restores 0.7 volume.
+    act(() => {
+      updatePreferences({
+        sound: { enabled: true, volume: 0, categories: { generation: true } },
+      });
+    });
+    expect(screen.getByRole("button", { name: "Chimes off" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Chimes off" }));
+    expect(screen.getByRole("button", { name: "Chimes on" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(getPreferences().sound.enabled).toBe(true);
+    expect(getPreferences().sound.volume).toBe(0.7);
+    expect(getPreferences().sound.categories.generation).toBe(true);
+    expect(activateSuccessChime).toHaveBeenCalledTimes(3);
+
     // Live search fills the bucket while following live -> chimes once.
     rerender(
       <InspectorHarness openInspector={vi.fn()}>

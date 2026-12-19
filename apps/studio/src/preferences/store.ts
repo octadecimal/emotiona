@@ -5,6 +5,7 @@ import {
   LAYOUT_WIDTH_PREFERENCES,
   MAX_BASE_STAKE,
   METRIC_PRECISIONS,
+  MIN_BASE_STAKE,
   MOTION_PREFERENCES,
   PAYOUT_UNIT_MODES,
   STUDIO_PREFERENCES_STORAGE_KEY,
@@ -48,7 +49,7 @@ function parseBaseStake(value: unknown, fallback: number): number {
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
     return fallback;
   }
-  return Math.min(MAX_BASE_STAKE, value);
+  return Math.min(MAX_BASE_STAKE, Math.max(MIN_BASE_STAKE, value));
 }
 
 function parseSoundCategories(raw: unknown): SoundCategoryMap {
@@ -202,16 +203,21 @@ function reconcilePersistedFromStorage(): StudioPreferences {
 
 function handleStorageEvent(event: StorageEvent): void {
   if (sandboxRefCount > 0) return;
+  if (event.storageArea && event.storageArea !== window.localStorage) {
+    return;
+  }
   if (event.key !== null && event.key !== STUDIO_PREFERENCES_STORAGE_KEY) {
     return;
   }
   const storage = readStorageRaw();
-  const next =
-    event.key === null
-      ? parseRawStorageString(storage.value)
-      : parseRawStorageString(event.newValue);
+  const rawValue = storage.available
+    ? storage.value
+    : event.key === null
+      ? null
+      : event.newValue;
+  const next = parseRawStorageString(rawValue);
   initialized = true;
-  lastRawStorageValue = storage.available ? storage.value : event.newValue;
+  lastRawStorageValue = rawValue;
   if (!preferencesEqual(cachedPersisted, next)) {
     cachedPersisted = next;
     notifyListeners();
@@ -353,7 +359,9 @@ export function acquirePreferencesSandbox(): () => void {
 export function toggleStageSoundCategory(category: SoundCategory): boolean {
   const current = getPreferences();
   const effectivelyAudible =
-    current.sound.enabled && current.sound.categories[category];
+    current.sound.enabled &&
+    current.sound.volume > 0 &&
+    current.sound.categories[category];
   if (effectivelyAudible) {
     updatePreferences({
       sound: {

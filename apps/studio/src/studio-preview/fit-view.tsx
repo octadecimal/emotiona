@@ -3431,7 +3431,8 @@ export function FitView({
   const [playCursor, setPlayCursor] = useState(0);
   const [blend, setBlend] = useState(1);
   const chimesEnabled = usePreference(
-    (p) => p.sound.enabled && p.sound.categories.optimization,
+    (p) =>
+      p.sound.enabled && p.sound.volume > 0 && p.sound.categories.optimization,
   );
 
   const reducedMotion = useReducedMotion();
@@ -3915,6 +3916,7 @@ export function FitView({
 
   const startRun = useCallback(() => {
     if (!viewer) return;
+    if (chimesEnabled) unlockAudio();
     void actions.start(
       viewer,
       tourHost?.active
@@ -3923,7 +3925,7 @@ export function FitView({
           ? { gameId: savedGameId }
           : undefined,
     );
-  }, [actions, savedGameId, tourHost?.active, viewer]);
+  }, [actions, chimesEnabled, savedGameId, tourHost?.active, viewer]);
 
   // Command bar status & progress
   const phaseInfo = useMemo(() => {
@@ -4272,11 +4274,13 @@ export function FitView({
   const handlePlayToggle = () => {
     if (maxAvailableGen === 0) return;
     if (playCursor >= maxAvailableGen && !playing) {
+      if (chimesEnabled) unlockAudio();
       setPlayCursor(0);
       setBlend(0);
       setPlaying(true);
       return;
     }
+    if (!playing && chimesEnabled) unlockAudio();
     setPlaying((prev) => !prev);
   };
 
