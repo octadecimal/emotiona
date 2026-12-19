@@ -1,0 +1,274 @@
+import { useId, useMemo, useState } from "react";
+import { useStudioValue } from "../studio-preview/draft";
+import type { StudioDraft } from "../studio-preview/draft";
+import type { LinesDraft } from "../studio-preview/lines-draft";
+import { fraction, lessThan } from "./allocation-fraction";
+import type {
+  AllocationFraction,
+  LinesAllocationLedger,
+} from "./lines-allocation";
+import { sameValue } from "./live-mix";
+import { decimalText, percent } from "./live-mix-display";
+import {
+  MAX_TARGET_RTP,
+  MIN_TARGET_RTP,
+  TARGET_RTP_PRESETS,
+  VOLATILITY_PROFILES,
+  buildVolatilityMix,
+  detectVolatilityProfile,
+  getVolatilityProfile,
+  mixVolatilitySigma,
+  parseTargetRtpPercent,
+  rescaleMixRtp,
+} from "./volatility-profiles";
+import type { VolatilityProfileId } from "./volatility-profiles";
+
+const DEFAULT_PROFILE_RTP = fraction(96n, 100n);
+
+function formatSigma(sigma: number | null): string {
+  return sigma === null ? "—" : `${sigma.toFixed(2)}×`;
+}
+
+function activeRtpForProfile(
+  contribution: AllocationFraction | null,
+): AllocationFraction {
+  if (
+    contribution &&
+    !lessThan(contribution, MIN_TARGET_RTP) &&
+    !lessThan(MAX_TARGET_RTP, contribution)
+  ) {
+    return contribution;
+  }
+  return DEFAULT_PROFILE_RTP;
+}
+
+export function VolatilityProfileBar({
+  draft,
+  ledger,
+  pending,
+}: {
+  draft: StudioDraft<LinesDraft>;
+  ledger: LinesAllocationLedger;
+  pending: boolean;
+}) {
+  const revision = useStudioValue(draft.revision);
+  const targets = revision.value.targets;
+  const headingId = useId();
+  const rtpInputId = useId();
+
+  const activeProfile = useMemo(
+    () => detectVolatilityProfile(targets),
+    [targets],
+  );
+  const sigma = useMemo(() => mixVolatilitySigma(ledger), [ledger]);
+
+  const [customRtpDraft, setCustomRtpDraft] = useState<{
+    readonly revision: typeof revision;
+    readonly text: string;
+  } | null>(null);
+  const [errorState, setErrorState] = useState<{
+    readonly revision: typeof revision;
+    readonly message: string;
+  } | null>(null);
+
+  const visibleError =
+    errorState && errorState.revision === revision ? errorState.message : null;
+  const displayedRtpText =
+    customRtpDraft && customRtpDraft.revision === revision
+      ? customRtpDraft.text
+      : ledger.contribution
+        ? decimalText(ledger.contribution, 100n).replace(/^</u, "")
+        : "96";
+
+  const activeProfileDef = activeProfile
+    ? getVolatilityProfile(activeProfile)
+    : null;
+
+  function applyProfile(profileId: VolatilityProfileId) {
+    if (pending) return;
+    const profile = getVolatilityProfile(profileId);
+    const nextRtp = activeRtpForProfile(ledger.contribution);
+    if (
+      activeProfile === profileId &&
+      ledger.contribution !== null &&
+      sameValue(ledger.contribution, nextRtp)
+    ) {
+      setErrorState(null);
+      setCustomRtpDraft(null);
+      return;
+    }
+    try {
+      const nextTargets = buildVolatilityMix(profileId, nextRtp, {
+        cap: targets.cap,
+        ...(targets.roundTargets ? { roundTargets: targets.roundTargets } : {}),
+      });
+      setErrorState(null);
+      setCustomRtpDraft(null);
+      draft.edit(
+        `Apply ${profile.label} volatility (${percent(nextRtp)} RTP)`,
+        (value) => ({
+          ...value,
+          targets: nextTargets,
+        }),
+      );
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      setErrorState({ revision, message: error.message });
+    }
+  }
+
+  function applyTargetRtp(nextRtp: AllocationFraction) {
+    if (pending) return;
+    try {
+      const nextTargets =
+        activeProfile !== null
+          ? buildVolatilityMix(activeProfile, nextRtp, {
+              cap: targets.cap,
+              ...(targets.roundTargets
+                ? { roundTargets: targets.roundTargets }
+                : {}),
+            })
+          : rescaleMixRtp(targets, nextRtp);
+      setErrorState(null);
+      setCustomRtpDraft(null);
+      if (
+        ledger.contribution !== null &&
+        sameValue(ledger.contribution, nextRtp)
+      ) {
+        return;
+      }
+      draft.edit(`Set Target RTP to ${percent(nextRtp)}`, (value) => ({
+        ...value,
+        targets: nextTargets,
+      }));
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      setErrorState({ revision, message: error.message });
+    }
+  }
+
+  function handleCustomRtpSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (pending) return;
+    try {
+      const parsed = parseTargetRtpPercent(displayedRtpText);
+      applyTargetRtp(parsed);
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      setErrorState({ revision, message: error.message });
+    }
+  }
+
+  return (
+    <section
+      className="studio-preview-card studio-mix-vol-card"
+      aria-labelledby={headingId}
+    >
+      <div className="studio-mix-vol-head">
+        <div className="studio-mix-vol-title">
+          <h2 id={headingId}>Volatility &amp; Target RTP</h2>
+          <span className="studio-mix-vol-caption">
+            {activeProfileDef
+              ? activeProfileDef.summary
+              : "Custom payout shape"}
+          </span>
+        </div>
+        <div
+          className="studio-mix-vol-sigma"
+          aria-label={`Theoretical volatility sigma ${formatSigma(sigma)}`}
+        >
+          <span>Theoretical σ</span>
+          <strong>{formatSigma(sigma)}</strong>
+        </div>
+      </div>
+
+      <div
+        className="studio-mix-vol-profiles"
+        role="group"
+        aria-label="Volatility profiles"
+      >
+        {VOLATILITY_PROFILES.map((profile) => {
+          const active = activeProfile === profile.id;
+          return (
+            <button
+              key={profile.id}
+              type="button"
+              className="studio-mix-vol-profile"
+              aria-pressed={active}
+              title={profile.summary}
+              disabled={pending}
+              onClick={() => applyProfile(profile.id)}
+            >
+              <strong>{profile.label}</strong>
+              <small>{percent(profile.hitRate)} hits</small>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="studio-mix-vol-rtp-row">
+        <div
+          className="studio-mix-vol-rtp-presets"
+          role="group"
+          aria-label="Target RTP presets"
+        >
+          {TARGET_RTP_PRESETS.map((preset) => {
+            const presetFraction = fraction(BigInt(preset), 100n);
+            const active =
+              ledger.contribution !== null &&
+              sameValue(ledger.contribution, presetFraction);
+            return (
+              <button
+                key={preset}
+                type="button"
+                className="studio-preview-outline studio-mix-vol-rtp-btn"
+                aria-pressed={active}
+                disabled={pending}
+                onClick={() => applyTargetRtp(presetFraction)}
+              >
+                {preset}%
+              </button>
+            );
+          })}
+        </div>
+
+        <form
+          className="studio-mix-vol-rtp-form"
+          onSubmit={handleCustomRtpSubmit}
+        >
+          <label htmlFor={rtpInputId}>Custom RTP (%)</label>
+          <div className="studio-mix-vol-rtp-input-wrap">
+            <input
+              id={rtpInputId}
+              type="text"
+              inputMode="decimal"
+              value={displayedRtpText}
+              aria-invalid={visibleError ? true : undefined}
+              disabled={pending}
+              onChange={(event) => {
+                setCustomRtpDraft({
+                  revision,
+                  text: event.currentTarget.value,
+                });
+                if (errorState) setErrorState(null);
+              }}
+            />
+            <button
+              type="submit"
+              className="studio-preview-outline"
+              disabled={pending}
+            >
+              Apply RTP
+            </button>
+          </div>
+        </form>
+      </div>
+
+      {visibleError && (
+        <div className="studio-mix-feedback bad" role="alert">
+          <p>{visibleError}</p>
+        </div>
+      )}
+    </section>
+  );
+}

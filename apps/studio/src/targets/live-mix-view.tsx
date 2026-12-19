@@ -7,6 +7,7 @@ import type { EditorProps } from "../studio-preview/registry";
 import { sum } from "./allocation-fraction";
 import { LinesFeasibility } from "./feasibility-check";
 import { feasibilityPlan } from "./feasibility-client";
+import { GameSynthesisPanel } from "./game-synthesis-panel";
 import { buildAllocationLedger } from "./lines-allocation";
 import type {
   AllocationFraction,
@@ -16,6 +17,7 @@ import { mixHitRate, sameValue } from "./live-mix";
 import { MaximumReturnControl } from "./maximum-return-control";
 import { RoundPartitionView } from "./round-partition-view";
 import type { TargetRequest } from "./round-target-intent";
+import { VolatilityProfileBar } from "./volatility-profile-bar";
 import { one, zero } from "./live-mix-starter";
 import {
   decimalText,
@@ -147,6 +149,7 @@ export function LiveMix({
   inspect,
   available,
   openStage,
+  openPlaytest,
 }: EditorProps<LinesDraft>) {
   const revision = useStudioValue(draft.revision);
   const history = useStudioValue(draft.history);
@@ -356,6 +359,11 @@ export function LiveMix({
               <dd>{seedTotal.toLocaleString()}</dd>
             </div>
           </dl>
+          <VolatilityProfileBar
+            draft={draft}
+            ledger={ledger}
+            pending={pending}
+          />
           <section
             className="studio-preview-card studio-mix-card"
             data-tour="targets-mix"
@@ -525,6 +533,13 @@ export function LiveMix({
                   : "Mix needs balancing. Check the inspector."}
             </div>
           </section>
+          <GameSynthesisPanel
+            draft={draft}
+            pending={pending}
+            available={available}
+            openStage={openStage}
+            openPlaytest={openPlaytest}
+          />
           <MaximumReturnControl draft={draft} />
           <LinesFeasibility
             authoring={authoring}
