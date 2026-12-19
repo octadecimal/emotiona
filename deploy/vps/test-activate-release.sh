@@ -1318,7 +1318,12 @@ EOF
   cat >"$bin/swapon" <<'EOF'
 #!/usr/bin/env bash
 case "$*" in
-  '--show --noheadings --raw --output NAME,TYPE') cat "$FAKE_ROOT/swaps" ;;
+  '--show=NAME,TYPE --noheadings --raw') cat "$FAKE_ROOT/swaps" ;;
+  -*)
+    # An unrecognized query yields the default columns, as before the fix.
+    while IFS= read -r swap; do
+      printf '%s 2G 0B -1 fixture-uuid\n' "$swap"
+    done <"$FAKE_ROOT/swaps" ;;
   "$FAKE_ROOT/swapfile")
     grep -qx mkswap "$FAKE_LOG" || exit 1
     printf '%s file\n' "$1" >"$FAKE_ROOT/swaps"

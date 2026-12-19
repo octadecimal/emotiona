@@ -316,6 +316,7 @@ Rules:
 - Installed helpers resolve their own location with `readlink -f`. Use `/usr/local/lib/emotiona` for production and `/usr/local/lib/emotiona-dev` for dev. Any other directory exits 64 before the lock or stdin. Each instance has its own deploy user and fixed paths for its environment, data, release tree, ordering floor and lock.
 - The dev service and its transient pre-flight listen on IPv4 loopback ports 8090 and 8091. Both use the same sandboxing and caps in the same order, including `CPUWeight=20`, `CPUQuota=100%`, `MemoryMax=768M` and `MemorySwapMax=128M`.
 - Dev's manifest lists `activate-release.sh`, `deploy-command.sh`, `emotiona-dev.service` and `install.sh` in that order. Extend decision 10 by running `install.sh --instance dev` from the PR head before merging changes to any of these files, alongside the production installer run.
+- Both installer runs use the explicit `swapon --show=NAME,TYPE` column list to recognize a conforming active `/swapfile` on reruns.
 - Use test data and the password `test` for dev accounts. Create the dev root as `emotiona-dev` using its own data directory.
 
 ### Slice 14: Back up dev to its own bucket

@@ -92,7 +92,7 @@ ensure_shared_swap() {
   local work=$1 swapfile='/swapfile' fstab=/etc/fstab
   local config=/etc/sysctl.d/90-shared-server-swap.conf active size entry tmp current
 
-  active=$(swapon --show --noheadings --raw --output NAME,TYPE) || die "cannot inspect active swap"
+  active=$(swapon --show=NAME,TYPE --noheadings --raw) || die "cannot inspect active swap"
   if [ -n "$active" ] && [ "$active" != "$swapfile file" ]; then
     die "unsupported active swap; expected only $swapfile, found: $active"
   fi
