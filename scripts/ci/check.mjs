@@ -77,9 +77,13 @@ export function checkJobs(
   }
 }
 
+// The browser job in .github/workflows/ci.yml uses the same count.
+// check.test.mjs fails when they differ.
+export const browserShards = 4;
+
 export function checkShardJobs(jobs) {
-  for (const shard of [1, 2, 3, 4]) {
-    const name = `browser (${shard}/4)`;
+  for (let shard = 1; shard <= browserShards; shard++) {
+    const name = `browser (${shard}/${browserShards})`;
     // A partial rerun can retain a successful sibling from a previous attempt.
     const latest = jobs.filter((job) => job.name === name)
       .sort((a, b) => b.run_attempt - a.run_attempt)[0];
@@ -111,7 +115,9 @@ function indexTests(tests, label) {
 }
 
 export function checkBrowser(inventory, ...shards) {
-  if (shards.length !== 4) throw new Error('Expected four browser shards');
+  if (shards.length !== browserShards) {
+    throw new Error(`Expected ${browserShards} browser shards, got ${shards.length}`);
+  }
   const expected = indexTests(inventory, 'unsharded');
   if (!['setup', 'desktop', 'narrow-phone'].every(
     (project) => inventory.some((entry) => entry.project === project),
@@ -170,13 +176,13 @@ if (import.meta.main) {
     checkJobs(...args, skipsRustOnPush && confirmRustSkip(rustReference));
   } else if (command === 'shard-jobs') {
     checkShardJobs(JSON.parse(readFileSync(0, 'utf8')).flatMap((page) => page.jobs));
-  } else if (command === 'browser' && args.length === 5) {
+  } else if (command === 'browser' && args.length > 0) {
     const counts = checkBrowser(...args.map((path) => JSON.parse(readFileSync(path, 'utf8'))));
     for (const { label, passed, skipped } of counts) {
       console.log(`${label}: ${passed} passed, ${skipped} documented skips`);
     }
     console.log('Desktop and narrow-phone test IDs match the unsharded inventory.');
   } else {
-    throw new Error('Use check.mjs workspace DOCS_ONLY, jobs DOCS_ONLY PATH HYGIENE WORKSPACE TRUSTED_WORKSPACE BROWSER DEPLOY_CHECKS BROWSER_API RELEASE RELEASE_STUDIO_PREVIEW RUST_CHANGED DEPLOY_CHANGED RELEASE_CHANGED EVENT_NAME RUST_REFERENCE, shard-jobs, or browser INVENTORY SHARD_1 SHARD_2 SHARD_3 SHARD_4');
+    throw new Error('Use check.mjs workspace DOCS_ONLY, jobs DOCS_ONLY PATH HYGIENE WORKSPACE TRUSTED_WORKSPACE BROWSER DEPLOY_CHECKS BROWSER_API RELEASE RELEASE_STUDIO_PREVIEW RUST_CHANGED DEPLOY_CHANGED RELEASE_CHANGED EVENT_NAME RUST_REFERENCE, shard-jobs, or browser INVENTORY and one manifest for each shard in order');
   }
 }
