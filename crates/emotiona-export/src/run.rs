@@ -173,6 +173,12 @@ struct Manifest {
         deserialize_with = "present"
     )]
     required_event_capabilities: Option<Vec<EventCapability>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    wager: Option<Amount>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -245,6 +251,7 @@ pub struct RunPackage {
     pub total_mass: Share,
     pub hit_rate: Share,
     pub rtp: Share,
+    pub wager: Amount,
     pub event_count: u32,
     pub pool: Vec<RunPoolRound>,
     /// The selected round's complete serialized event ledger.
@@ -359,6 +366,7 @@ pub fn encode_run_package_with_supplements(
             run.settings().retention_policy,
         ),
         required_event_capabilities: (!event_capabilities.is_empty()).then_some(event_capabilities),
+        wager: snapshot.wager_mode().map(|mode| mode.cost()),
         maximum_return,
         kind,
         origin,
@@ -499,6 +507,10 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
                     == Some(event_capabilities.as_slice())
         },
         "archive version or required event capabilities disagree with the definition",
+    )?;
+    require(
+        manifest.wager == snapshot.wager_mode().map(|mode| mode.cost()),
+        "definition and manifest disagree on wager",
     )?;
     require(
         snapshot.maximum_return_policy() == manifest.maximum_return.map(|evidence| evidence.policy),
@@ -644,11 +656,12 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
         round_count: pool.len() as u32,
         event_count,
     };
+    let wager = snapshot.wager();
     for (&payout, weight) in &payout_weights {
         odds.total_mass = &odds.total_mass + weight;
         if payout.0 != 0 {
             odds.hit_rate = &odds.hit_rate + weight;
-            odds.rtp = &odds.rtp + &(weight * &share(payout.0, 1_000_000));
+            odds.rtp = &odds.rtp + &(weight * &Share::wager_ratio(payout, wager));
         }
     }
     require(
@@ -702,6 +715,7 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
         total_mass: odds.total_mass,
         rtp: odds.rtp,
         hit_rate: odds.hit_rate,
+        wager,
         event_count,
         pool,
         round,

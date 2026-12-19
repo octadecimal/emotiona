@@ -8,7 +8,7 @@ pub use support::{
     SupportEvidence, inspect_support,
 };
 
-use crate::{Amount, resolution::ResolvedSnapshot};
+use crate::{Amount, composed::BASE_WAGER, resolution::ResolvedSnapshot};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -365,10 +365,10 @@ impl ContributionBounds {
         }
     }
 
-    fn for_range(range: &RangeTarget, keys: (Amount, Amount)) -> Self {
+    fn for_range(range: &RangeTarget, keys: (Amount, Amount), wager: Amount) -> Self {
         Self {
-            minimum: &range.probability * &Share::wager(keys.0),
-            maximum: &range.probability * &Share::wager(keys.1),
+            minimum: &range.probability * &Share::wager_ratio(keys.0, wager),
+            maximum: &range.probability * &Share::wager_ratio(keys.1, wager),
         }
     }
 
@@ -399,6 +399,7 @@ fn assess_range<'a>(
     range: &'a RangeTarget,
     evidence: &SupportEvidence,
     excluded: &BTreeSet<Amount>,
+    wager: Amount,
     remaining_keys: &mut usize,
     blockers: &mut Vec<Blocker>,
 ) -> Option<RangeAllocation<'a>> {
@@ -412,18 +413,26 @@ fn assess_range<'a>(
         });
         return None;
     };
-    let mut possible = ContributionBounds::for_range(range, bounds);
-    let required = range.mean.as_ref().map(|mean| &range.probability * mean);
-    if let Some(contribution) = &required {
-        if !possible.contains(contribution) {
+    let mut possible = ContributionBounds::for_range(range, bounds, wager);
+    let base_to_wager = Share::new(BASE_WAGER.0, wager.0).expect("nonzero wager");
+    let required = range
+        .mean
+        .as_ref()
+        .map(|mean| &(&range.probability * mean) * &base_to_wager);
+    if let Some(mean) = &range.mean {
+        let min_mean = Share::wager(bounds.0);
+        let max_mean = Share::wager(bounds.1);
+        if *mean < min_mean || *mean > max_mean {
             blockers.push(Blocker::RangeMeanOutsideBounds {
                 lower: range.lower,
-                requested: range.mean.clone().expect("checked the range mean"),
-                minimum: Share::wager(bounds.0),
-                maximum: Share::wager(bounds.1),
+                requested: mean.clone(),
+                minimum: min_mean,
+                maximum: max_mean,
             });
             return None;
         }
+        let contribution = required.as_ref().expect("checked the range mean");
+        debug_assert!(possible.contains(contribution));
         possible = ContributionBounds::point(contribution.clone());
     }
     let keys = evidence.witnessed_keys(range.lower, range.upper, excluded, *remaining_keys + 1);
@@ -439,9 +448,14 @@ fn assess_range<'a>(
         .copied()
         .zip(keys.last().copied())
         .and_then(|(first, last)| {
-            let mut bounds = ContributionBounds::for_range(range, (first, last));
+            let mut bounds = ContributionBounds::for_range(range, (first, last), wager);
             let total = keys.iter().map(|key| u128::from(key.0)).sum();
-            let uniform = &range.probability * &Share::wager_mean(total, keys.len() as u64);
+            let uniform = &range.probability
+                * &if wager == BASE_WAGER {
+                    Share::wager_mean(total, keys.len() as u64)
+                } else {
+                    Share::wager_mean_for(total, keys.len() as u64, wager)
+                };
             let preferred = match required {
                 Some(contribution) if bounds.contains(&contribution) => {
                     bounds = ContributionBounds::point(contribution.clone());
@@ -536,9 +550,7 @@ pub fn assess(
     plan: &PlanInput,
     evidence: &SupportEvidence,
 ) -> Assessment {
-    if snapshot.wager_mode().is_some() {
-        return Assessment::blocked(vec![Blocker::StaleEvidence], Vec::new());
-    }
+    let wager = snapshot.wager();
     let payout_limit = if snapshot
         .maximum_return_policy()
         .is_some_and(|policy| policy.kind == crate::maximum_return::PolicyKind::NaturalLimit)
@@ -581,7 +593,7 @@ pub fn assess(
         {
             blockers.push(Blocker::ImpossiblePayout { payout: key.payout });
         }
-        exact_rtp = &exact_rtp + &(&exact.probability * &Share::wager(key.payout));
+        exact_rtp = &exact_rtp + &(&exact.probability * &Share::wager_ratio(key.payout, wager));
     }
     let mut remaining_keys = MAX_FROZEN_KEYS - exacts.len();
     let ranges: Vec<_> = plan
@@ -592,6 +604,7 @@ pub fn assess(
                 range,
                 evidence,
                 &excluded,
+                wager,
                 &mut remaining_keys,
                 &mut blockers,
             )
@@ -643,7 +656,8 @@ pub fn assess(
     for allocation in ranges {
         let observed = allocation.witnessed.expect("checked witnessed bounds");
         let contribution = adjust(&observed.preferred, &observed.bounds, increase, &swing);
-        let allocated = allocate_range(&mut exacts, allocation.range, observed, contribution);
+        let allocated =
+            allocate_range(&mut exacts, allocation.range, observed, contribution, wager);
         allocated_keys.insert(allocation.range.lower, allocated);
     }
     let ratios = exacts
@@ -755,10 +769,11 @@ fn allocate_range(
     range: &RangeTarget,
     observed: WitnessedRange,
     contribution: Share,
+    wager: Amount,
 ) -> Vec<Amount> {
     let first = observed.keys[0];
     let last = observed.keys[observed.keys.len() - 1];
-    let limits = ContributionBounds::for_range(range, (first, last));
+    let limits = ContributionBounds::for_range(range, (first, last), wager);
     let (increase, swing) = adjustment(&contribution, &observed.uniform, &limits);
     let endpoint = if increase { last } else { first };
     let supplemental = &range.probability * &swing;

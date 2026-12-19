@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use emotiona_contract::{
     Amount, Share,
-    composed::{HoldScope, MultiplierConfig, StepOn, TriggerTiming},
+    composed::{BASE_WAGER, HoldScope, MultiplierConfig, StepOn, TriggerTiming, WagerMode},
     feasibility::{CoverageScope, PayoutStatus},
     generation::RetentionPolicy,
     grid_effects,
@@ -66,10 +66,46 @@ pub(crate) fn format_share_multiple(share: &Share) -> String {
     format!("{:.4}×", clean_f64(share_to_f64(share)))
 }
 
-pub(crate) fn format_opt_share_multiple(share: Option<&Share>) -> String {
+pub(crate) fn format_opt_share_multiple_with_unit(share: Option<&Share>, alt_cost: bool) -> String {
     match share {
+        Some(s) if alt_cost => format!("{:.4}× cost", clean_f64(share_to_f64(s))),
         Some(s) => format_share_multiple(s),
         None => ABSENT.to_owned(),
+    }
+}
+
+pub(crate) fn has_alternate_cost(sheet: &ParSheet) -> bool {
+    sheet.metadata.wager.is_some_and(|w| w != BASE_WAGER)
+}
+
+pub(crate) fn with_base_unit(multiple: &str, alt_cost: bool) -> String {
+    if alt_cost {
+        format!("{multiple} base")
+    } else {
+        multiple.to_owned()
+    }
+}
+
+pub(crate) fn wager_mode_kind_label(mode: &WagerMode) -> &'static str {
+    match mode {
+        WagerMode::AnteBet { .. } => "ante-bet",
+        WagerMode::BuyBonus { .. } => "buy-bonus",
+    }
+}
+
+pub(crate) fn format_wager_mode_display(mode: &WagerMode) -> String {
+    match mode {
+        WagerMode::AnteBet { id, cost } => {
+            format!("Ante Bet ({id}, {} base)", format_amount_multiple(*cost))
+        }
+        WagerMode::BuyBonus {
+            id,
+            cost,
+            feature_mode_id,
+        } => format!(
+            "Buy Bonus ({id}, {} base → {feature_mode_id})",
+            format_amount_multiple(*cost)
+        ),
     }
 }
 
@@ -176,6 +212,7 @@ pub(crate) fn event_capability_label(capability: EventCapability) -> &'static st
         EventCapability::TopologyWinRules => "topology-win-rules",
         EventCapability::GridTransformations => "grid-transformations",
         EventCapability::LockedCoins => "locked-coins",
+        EventCapability::AlternateWager => "alternate-wager",
     }
 }
 

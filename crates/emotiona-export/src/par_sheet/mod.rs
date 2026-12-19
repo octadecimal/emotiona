@@ -17,7 +17,7 @@ use std::fmt;
 
 use emotiona_contract::{
     Amount,
-    composed::GridDimensions,
+    composed::{GridDimensions, WagerMode},
     generation::{self, Discovery, Generation},
     maximum_return::MaximumReturnPolicy,
     resolution::ResolvedSnapshot,
@@ -44,7 +44,7 @@ pub use modes::{
 pub use stats::{
     DistributionSummary, PAR_VOLATILITY_Z, PayoutBand, PayoutLedgerEntry, Quantiles, TailOdd,
     WAGER, WeightedOutcome, format_wager_multiple, ratio_to_f64, share_to_f64,
-    summarize_distribution,
+    summarize_distribution, summarize_distribution_for_wager,
 };
 
 pub const PAR_SHEET_SCHEMA_VERSION: u32 = 1;
@@ -120,6 +120,12 @@ pub struct ParSheetMetadata {
     pub cap: Option<Amount>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cap_multiple: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wager: Option<Amount>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wager_multiple: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wager_mode: Option<WagerMode>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -215,6 +221,9 @@ impl ParSheet {
             enumeration_limit,
             options.include_payout_ledger,
         )?;
+        let wager_mode = snapshot.wager_mode().cloned();
+        let wager = wager_mode.as_ref().map(WagerMode::cost);
+        let wager_multiple = wager.map(|w| format_wager_multiple(u128::from(w.0)));
         let metadata = ParSheetMetadata {
             title: resolve_title(snapshot, title),
             definition_id: snapshot.snapshot().definition.id.clone(),
@@ -233,6 +242,9 @@ impl ParSheet {
             maximum_return_policy: snapshot.maximum_return_policy(),
             cap,
             cap_multiple: cap.map(|c| format_wager_multiple(u128::from(c.0))),
+            wager,
+            wager_multiple,
+            wager_mode,
         };
         Ok(Self {
             schema_version: PAR_SHEET_SCHEMA_VERSION,
@@ -275,8 +287,11 @@ impl ParSheet {
             run.settings().enumeration_limit,
             options.include_payout_ledger,
         )?;
-        let planned = analysis::summarize_planned(run.allocation(), options.include_payout_ledger);
-        let final_pool = analysis::summarize_final_pool(&pool, cap, options.include_payout_ledger);
+        let run_wager = snapshot.wager();
+        let planned =
+            analysis::summarize_planned(run.allocation(), run_wager, options.include_payout_ledger);
+        let final_pool =
+            analysis::summarize_final_pool(&pool, cap, run_wager, options.include_payout_ledger);
         let breakdown = analysis::summarize_breakdown(
             &snapshot.snapshot().definition.mode_id,
             &geometry.features,
@@ -296,6 +311,9 @@ impl ParSheet {
                 ParSheetScope::DevelopmentRun
             }
         };
+        let wager_mode = snapshot.wager_mode().cloned();
+        let wager = wager_mode.as_ref().map(WagerMode::cost);
+        let wager_multiple = wager.map(|w| format_wager_multiple(u128::from(w.0)));
         let metadata = ParSheetMetadata {
             title: resolve_title(snapshot, title),
             definition_id: snapshot.snapshot().definition.id.clone(),
@@ -314,6 +332,9 @@ impl ParSheet {
             maximum_return_policy: snapshot.maximum_return_policy(),
             cap: Some(cap),
             cap_multiple: Some(format_wager_multiple(u128::from(cap.0))),
+            wager,
+            wager_multiple,
+            wager_mode,
         };
         Ok(Self {
             schema_version: PAR_SHEET_SCHEMA_VERSION,

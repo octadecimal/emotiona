@@ -304,7 +304,19 @@ impl Generation<'_> {
 
     fn metrics(&self, outcome: &Outcome, round: &GeneratedRound) -> Result<Vec<Metric>, Error> {
         let mut metrics = BTreeSet::new();
-        let grid = revealed_columns(round).ok_or(Error::InvalidTrace)?;
+        let grid = revealed_columns(round)
+            .or_else(|| {
+                round
+                    .events()
+                    .iter()
+                    .find_map(|event| match &event.payload {
+                        Payload::GridTransformed(change) if change.operation == "carry-lock" => {
+                            Some(change.after.as_slice())
+                        }
+                        _ => None,
+                    })
+            })
+            .ok_or(Error::InvalidTrace)?;
         let layout = self
             .snapshot
             .composed()

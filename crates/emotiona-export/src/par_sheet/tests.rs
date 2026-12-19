@@ -1800,3 +1800,335 @@ fn premature_and_non_contiguous_scans_block_verification_while_saturated_prefix_
     assert_eq!(sat_ver.eligibility, VerificationEligibility::Verified);
     assert!(sat_ver.blocking_reasons.is_empty());
 }
+
+#[test]
+fn wager_normalized_par_sheet_stats_match_hand_calculated_rationals() {
+    use emotiona_contract::composed::{BASE_WAGER, MAX_WAGER_COST, WagerMode};
+
+    // 1. Hand-calculated 1.25x Ante Bet distribution (W = 1_250_000):
+    //    Payouts (in base-wager millionths):
+    //      0         (0x base = 0x cost),   p = 1/4
+    //      500_000   (0.5x base = 0.4x cost), p = 1/4
+    //      1_250_000 (1.25x base = 1x cost),  p = 1/4
+    //      2_500_000 (2.5x base = 2x cost),   p = 1/4
+    //    Normalized return Y = X / W in {0, 2/5, 1, 2} each with p = 1/4:
+    //      E[Y] = (0 + 2/5 + 1 + 2) / 4 = 17/20 = 0.85
+    //      E[Y^2] = (0 + 4/25 + 1 + 4) / 4 = 129/100
+    //      Var(Y) = 129/100 - 289/400 = (516 - 289)/400 = 227/400 = 0.5675
+    //      SD(Y) = sqrt(227)/20 ≈ 0.7533259586659681
+    //      VI = 1.96 * SD(Y) ≈ 1.4765188789852975
+    //      CV = SD(Y) / E[Y] = sqrt(227) / 17
+    //      Profit (>1.25M) = 1/4, Break-even (==1.25M) = 1/4, Partial (0 < x < 1.25M) = 1/4, Zero = 1/4
+    let ante_weights = vec![
+        WeightedOutcome {
+            payout: 0,
+            probability: share(1, 4),
+        },
+        WeightedOutcome {
+            payout: 500_000,
+            probability: share(1, 4),
+        },
+        WeightedOutcome {
+            payout: 1_250_000,
+            probability: share(1, 4),
+        },
+        WeightedOutcome {
+            payout: 2_500_000,
+            probability: share(1, 4),
+        },
+    ];
+    let ante_summary = summarize_distribution_for_wager(
+        &ante_weights,
+        Some(Amount(10_000_000)),
+        Amount(1_250_000),
+        true,
+    );
+    assert_eq!(ante_summary.rtp, share(17, 20));
+    assert_eq!(ante_summary.mean, Some(share(17, 20)));
+    assert_eq!(ante_summary.hit_rate, share(3, 4));
+    assert_eq!(ante_summary.profit_rate, share(1, 4));
+    assert_eq!(ante_summary.break_even_rate, share(1, 4));
+    assert_eq!(ante_summary.partial_return_rate, share(1, 4));
+    assert_eq!(ante_summary.zero_win_rate, share(1, 4));
+    assert_eq!(ante_summary.variance, Some(share(227, 400)));
+    let expected_sd = (227.0_f64).sqrt() / 20.0;
+    approx_eq(ante_summary.standard_deviation.unwrap(), expected_sd, 1e-12);
+    approx_eq(
+        ante_summary.volatility_index.unwrap(),
+        PAR_VOLATILITY_Z * expected_sd,
+        1e-12,
+    );
+    approx_eq(
+        ante_summary.coefficient_of_variation.unwrap(),
+        (227.0_f64).sqrt() / 17.0,
+        1e-12,
+    );
+    // Tail odds and bands are cost-relative with explicit `× cost` labels:
+    let ge_1x_cost = ante_summary
+        .tail_odds
+        .iter()
+        .find(|t| t.label == ">=1× cost")
+        .expect("missing >=1× cost tail odd");
+    assert_eq!(ge_1x_cost.threshold, RoundAward(1_250_000));
+    assert_eq!(ge_1x_cost.probability, share(1, 2)); // 1.25M and 2.5M
+    let gt_1x_cost = ante_summary
+        .tail_odds
+        .iter()
+        .find(|t| t.label == ">1× cost")
+        .expect("missing >1× cost tail odd");
+    assert_eq!(gt_1x_cost.probability, share(1, 4)); // 2.5M only
+    let band_lt1 = ante_summary
+        .payout_bands
+        .iter()
+        .find(|b| b.label == "<1× cost")
+        .expect("missing <1× cost band");
+    assert_eq!(band_lt1.outcome_count, 1);
+    assert_eq!(band_lt1.probability, share(1, 4));
+    assert_eq!(band_lt1.rtp, share(1, 10)); // 1/4 * 0.4
+    assert_eq!(band_lt1.mean, Some(share(2, 5))); // 0.4x cost
+    let band_1_5 = ante_summary
+        .payout_bands
+        .iter()
+        .find(|b| b.label == "1–5× cost")
+        .expect("missing 1–5× cost band");
+    assert_eq!(band_1_5.outcome_count, 2); // 1.25M and 2.5M
+    assert_eq!(band_1_5.probability, share(1, 2));
+    assert_eq!(band_1_5.rtp, share(3, 4)); // 1/4 * 1 + 1/4 * 2
+    assert_eq!(band_1_5.mean, Some(share(3, 2))); // 1.5x cost
+
+    // Payout ledger RTP contributions sum exactly to summary.rtp:
+    let ledger = ante_summary.payout_ledger.as_ref().unwrap();
+    let ledger_rtp_sum = ledger
+        .iter()
+        .fold(Share::zero(), |acc, row| &acc + &row.rtp);
+    assert_eq!(ledger_rtp_sum, share(17, 20));
+
+    // 2. Hand-calculated 100x Buy Bonus (W = 100_000_000) & 10_000x MAX_WAGER_COST precision:
+    //    100x Buy Bonus: 50x base (p=1/2), 100x base (p=1/4), 184x base (p=1/4)
+    //    Y = X / 100 in {1/2, 1, 46/25}:
+    //      E[Y] = 1/2*1/2 + 1/4*1 + 1/4*(46/25) = 1/4 + 1/4 + 23/50 = 24/25 = 96%.
+    //      Profit = 1/4, Break-even = 1/4, Partial = 1/2, Zero = 0.
+    let buy_weights = vec![
+        WeightedOutcome {
+            payout: 50_000_000,
+            probability: share(1, 2),
+        },
+        WeightedOutcome {
+            payout: 100_000_000,
+            probability: share(1, 4),
+        },
+        WeightedOutcome {
+            payout: 184_000_000,
+            probability: share(1, 4),
+        },
+    ];
+    let buy_summary = summarize_distribution_for_wager(
+        &buy_weights,
+        Some(Amount(500_000_000)),
+        Amount(100_000_000),
+        true,
+    );
+    assert_eq!(buy_summary.rtp, share(24, 25));
+    assert_eq!(buy_summary.hit_rate, share(1, 1));
+    assert_eq!(buy_summary.profit_rate, share(1, 4));
+    assert_eq!(buy_summary.break_even_rate, share(1, 4));
+    assert_eq!(buy_summary.partial_return_rate, share(1, 2));
+    assert_eq!(buy_summary.zero_win_rate, Share::zero());
+
+    // 10_000x MAX_WAGER_COST precision check (no overflow):
+    let max_weights = vec![
+        WeightedOutcome {
+            payout: 0,
+            probability: share(1, 2),
+        },
+        WeightedOutcome {
+            payout: u128::from(MAX_WAGER_COST.0) * 2,
+            probability: share(1, 2),
+        },
+    ];
+    let max_summary = summarize_distribution_for_wager(&max_weights, None, MAX_WAGER_COST, false);
+    assert_eq!(max_summary.rtp, share(1, 1));
+    assert_eq!(max_summary.variance, Some(share(1, 1)));
+    assert_eq!(max_summary.profit_rate, share(1, 2));
+
+    // 3. 1x BASE_WAGER keeps exact legacy labels and omits wager metadata in JSON!
+    let base_summary =
+        summarize_distribution_for_wager(&ante_weights, Some(Amount(10_000_000)), BASE_WAGER, true);
+    assert_eq!(
+        base_summary,
+        summarize_distribution(&ante_weights, Some(Amount(10_000_000)), true)
+    );
+    assert!(base_summary.tail_odds.iter().any(|t| t.label == ">=1×"));
+    assert!(base_summary.payout_bands.iter().any(|b| b.label == "<1×"));
+
+    // 4. Full ParSheet::from_snapshot, from_run, and from_run_package for 1.25x Ante Bet and 100x Buy Bonus
+    let win_rules = json!({
+        "between": "sum",
+        "stack": "highest",
+        "wilds": [],
+        "multipliers": [],
+        "rules": [{
+            "id": "paylines",
+            "kind": "line",
+            "direction": "left-to-right",
+            "minimum": 1,
+            "priority": 10,
+            "exclusive": false,
+            "overlap": true,
+            "within": "highest-per-path",
+            "symbols": [],
+            "awards": []
+        }]
+    });
+    let ante_draft = json!({
+        "version": 1,
+        "evaluatorVersion": 8,
+        "streamVersion": 1,
+        "id": "par-ante-125x",
+        "modeId": "ante-bet",
+        "dimensions": { "reels": 5, "rows": 3 },
+        "wagerMode": { "kind": "ante-bet", "id": "ante-bet", "cost": "1250000" },
+        "modes": [
+            {
+                "id": "base",
+                "symbols": ["A", "B", "C", "D"],
+                "strips": [["A", "B", "C", "D"], ["A"], ["A"], ["A"], ["A"]],
+                "lines": [{ "id": "mid", "rows": [1, 1, 1, 1, 1] }],
+                "awards": [
+                    { "symbolId": "B", "count": 1, "amount": ["0.5"], "quantize": "exact" },
+                    { "symbolId": "C", "count": 1, "amount": ["1.25"], "quantize": "exact" },
+                    { "symbolId": "D", "count": 1, "amount": ["2.5"], "quantize": "exact" }
+                ],
+                "winRules": win_rules
+            },
+            {
+                "id": "ante-bet",
+                "parent": "base",
+                "strips": [["A", "B", "C", "D"], ["A"], ["A"], ["A"], ["A"]]
+            }
+        ]
+    });
+    let ante_snap = resolve_lines(&ante_draft.to_string()).unwrap();
+    let draft_sheet = ParSheet::from_snapshot(
+        &ante_snap,
+        Some("Ante 1.25x PAR"),
+        Some(Amount(10_000_000)),
+        100,
+        ParSheetOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(draft_sheet.metadata.wager, Some(Amount(1_250_000)));
+    assert_eq!(
+        draft_sheet.metadata.wager_multiple.as_deref(),
+        Some("1.25×")
+    );
+    assert_eq!(
+        draft_sheet.metadata.wager_mode,
+        Some(WagerMode::AnteBet {
+            id: "ante-bet".into(),
+            cost: Amount(1_250_000),
+        })
+    );
+    assert!(
+        draft_sheet
+            .metadata
+            .required_event_capabilities
+            .contains(&EventCapability::AlternateWager)
+    );
+
+    let plan = PlanInput {
+        cap: Amount(10_000_000),
+        hit_rate: Some(share(3, 4)),
+        rtp: Some(share(17, 20)),
+        exacts: vec![
+            ExactTarget {
+                payout: Amount(0),
+                probability: share(1, 4),
+                minima: DiversityMinima::default(),
+            },
+            ExactTarget {
+                payout: Amount(500_000),
+                probability: share(1, 4),
+                minima: DiversityMinima::default(),
+            },
+            ExactTarget {
+                payout: Amount(1_250_000),
+                probability: share(1, 4),
+                minima: DiversityMinima::default(),
+            },
+            ExactTarget {
+                payout: Amount(2_500_000),
+                probability: share(1, 4),
+                minima: DiversityMinima::default(),
+            },
+        ],
+        ranges: vec![],
+    };
+    let settings = Settings {
+        seed_prefix: [0x55; 24],
+        seed_budget: 64,
+        evidence_seeds: 32,
+        enumeration_limit: 100,
+        max_retained: 64,
+        retention_policy: RetentionPolicy::GlobalLimit,
+    };
+    let run = Generation::prepare(&ante_snap, &plan, settings).unwrap();
+    let mut disc = run.start();
+    run.scan(&mut disc, 0..64).unwrap();
+    let origin = Origin {
+        run_id: "par-ante-run".into(),
+        revision_id: None,
+        input_digest: "a".repeat(64),
+        result_digest: "b".repeat(64),
+    };
+    let bytes =
+        encode_run_package(Kind::Verified, origin, &run, &ante_snap, &disc, usize::MAX).unwrap();
+    let pkg = read_run_package(bytes.as_slice(), None).unwrap();
+    let run_sheet = ParSheet::from_run_package(
+        &pkg,
+        Some("Ante 1.25x PAR"),
+        ParSheetOptions {
+            include_reel_strips: false,
+            include_payout_ledger: true,
+        },
+    )
+    .unwrap();
+    assert_eq!(run_sheet.scope, ParSheetScope::VerifiedRun);
+    assert_eq!(run_sheet.planned.as_ref().unwrap().rtp, share(17, 20));
+    assert_eq!(run_sheet.final_pool.as_ref().unwrap().rtp, share(17, 20));
+    assert_eq!(
+        run_sheet.final_pool.as_ref().unwrap().variance,
+        Some(share(227, 400))
+    );
+    assert_eq!(
+        run_sheet.breakdown.as_ref().unwrap().credited_rtp,
+        share(17, 20)
+    );
+
+    // Standard 1x ParSheet JSON omits wager, wagerMultiple, wagerMode completely:
+    let base_snap = resolve_lines(
+        &json!({
+            "version": 1,
+            "evaluatorVersion": 1,
+            "streamVersion": 1,
+            "id": "par-1x-check",
+            "modeId": "base",
+            "modes": [{
+                "id": "base",
+                "symbols": ["A", "B"],
+                "strips": [["A", "B"], ["A"], ["A"], ["A"], ["A"]],
+                "lines": [{ "id": "mid", "rows": [1, 1, 1, 1, 1] }],
+                "awards": [{ "symbolId": "B", "count": 1, "amount": ["2.0"], "quantize": "exact" }]
+            }]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let base_sheet =
+        ParSheet::from_snapshot(&base_snap, None, None, 100, ParSheetOptions::default()).unwrap();
+    let base_json = serde_json::to_value(&base_sheet).unwrap();
+    let meta = base_json["metadata"].as_object().unwrap();
+    assert!(!meta.contains_key("wager"));
+    assert!(!meta.contains_key("wagerMultiple"));
+    assert!(!meta.contains_key("wagerMode"));
+}

@@ -4,11 +4,6 @@ use emotiona_contract::{
         BASE_WAGER, EVALUATOR_VERSION as COMPOSED_VERSION, ForcedComposedOptions, MAX_STEPS_V8,
         MAX_WAGER_COST, WagerMode, fast_outcome_with_draws, forced_composed_round,
     },
-    feasibility::{
-        Blocker, ExactTarget, ExportStatus, PlanInput, Share, SupportError, assess, inspect_support,
-    },
-    generation::{Error as GenerationError, Generation, Settings as GenerationSettings},
-    lines::EnumerationError,
     maximum_return::PolicyKind,
     optimization::{
         Constraints, GeneSpace, GeneSupport, GeneticConfig, GeneticSearch, GeneticSettings,
@@ -1047,34 +1042,7 @@ fn fast_path_matches_ledger_bit_for_bit_across_all_wager_modes_and_policies() {
 fn temporary_downstream_safety_guards_reject_alternate_wager_snapshots() {
     let ante = resolve_lines(&ante_bet_draft().to_string()).unwrap();
     let buy = resolve_lines(&buy_free_spins_draft(false, None).to_string()).unwrap();
-    let standard = resolve_lines(&standard_base_draft().to_string()).unwrap();
 
-    // Get a real SupportEvidence & FrozenAllocation from a standard 1x snapshot so we can test
-    // direct calls to `assess` and `Generation::from_allocation` on alternate-wager snapshots.
-    let std_support = inspect_support(&standard, Amount(100_000_000), 100, &[seed_for(1)], 10)
-        .expect("standard 1x inspect_support works");
-    let zero_plan = PlanInput {
-        cap: Amount(100_000_000),
-        hit_rate: Some(Share::zero()),
-        rtp: Some(Share::zero()),
-        exacts: vec![ExactTarget {
-            payout: Amount(0),
-            probability: Share::new(1, 1).unwrap(),
-            minima: Default::default(),
-        }],
-        ranges: Vec::new(),
-    };
-    let std_assessment = assess(&standard, &zero_plan, &std_support);
-    let std_alloc = std_assessment.allocation.expect("standard allocation");
-
-    let gen_settings = GenerationSettings {
-        seed_prefix: [7_u8; 24],
-        seed_budget: 20,
-        evidence_seeds: 2,
-        enumeration_limit: 100,
-        max_retained: 10,
-        retention_policy: Default::default(),
-    };
     let lattice_settings = LatticeSettings {
         iterations: 5,
         max_seconds: None,
@@ -1122,38 +1090,6 @@ fn temporary_downstream_safety_guards_reject_alternate_wager_snapshots() {
     };
 
     for (label, snap) in [("ante-bet", &ante), ("buy-bonus", &buy)] {
-        assert_eq!(
-            inspect_support(snap, Amount(100_000_000), 100, &[seed_for(1)], 10).err(),
-            Some(SupportError::Enumeration(
-                EnumerationError::UnsupportedEvaluator
-            )),
-            "{label}: inspect_support must reject alternate wager"
-        );
-
-        let blocked = assess(snap, &zero_plan, &std_support);
-        assert_eq!(blocked.export, ExportStatus::Blocked);
-        assert_eq!(blocked.blockers, vec![Blocker::StaleEvidence]);
-        assert!(blocked.allocation.is_none());
-
-        assert!(
-            matches!(
-                Generation::prepare(snap, &zero_plan, gen_settings),
-                Err(GenerationError::Support(SupportError::Enumeration(
-                    EnumerationError::UnsupportedEvaluator
-                )))
-            ),
-            "{label}: Generation::prepare must reject alternate wager"
-        );
-        assert!(
-            matches!(
-                Generation::from_allocation(snap, std_alloc.clone(), gen_settings),
-                Err(GenerationError::Replay(
-                    RoundError::UnsupportedEvaluatorVersion
-                ))
-            ),
-            "{label}: Generation::from_allocation must reject alternate wager"
-        );
-
         assert!(
             Search::new(snap, &lattice_settings).is_none(),
             "{label}: legacy v1 Search::new must reject alternate wager"

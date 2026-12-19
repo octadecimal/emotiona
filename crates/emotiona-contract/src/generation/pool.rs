@@ -273,7 +273,8 @@ impl Generation<'_> {
                 if key.payout.0 > 0 {
                     pool.assigned_hit_rate = &pool.assigned_hit_rate + &key.probability;
                 }
-                let contribution = &key.probability * &share(key.payout.0, 1_000_000);
+                let contribution =
+                    &key.probability * &Share::wager_ratio(key.payout, self.snapshot.wager());
                 pool.assigned_rtp = &pool.assigned_rtp + &contribution;
                 (Some(share(1, diversity.distinct_seeds)), None)
             };

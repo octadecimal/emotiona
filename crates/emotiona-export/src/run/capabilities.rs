@@ -16,6 +16,7 @@ pub enum EventCapability {
     TopologyWinRules,
     GridTransformations,
     LockedCoins,
+    AlternateWager,
 }
 
 /// Event capabilities a seeded archive must declare for this resolved snapshot.
@@ -24,11 +25,6 @@ pub fn required_event_capabilities(
 ) -> io::Result<Vec<EventCapability>> {
     use EventCapability::*;
     if let Some(composed) = snapshot.composed() {
-        if composed.wager_mode.is_some() {
-            return Err(invalid(
-                "alternate wager modes are not yet supported by export",
-            ));
-        }
         let mut capabilities = Vec::new();
         if composed.has_features() {
             capabilities.push(FeatureTransitions);
@@ -42,6 +38,9 @@ pub fn required_event_capabilities(
         }
         if composed.has_locked_coins() {
             capabilities.push(LockedCoins);
+        }
+        if composed.wager_mode.is_some() {
+            capabilities.push(AlternateWager);
         }
         return Ok(capabilities);
     }
@@ -100,8 +99,15 @@ pub(super) fn check_events(capabilities: &[EventCapability], events: &[Event]) -
                     )?;
                 }
             }
-            Payload::RoundStarted { .. }
-            | Payload::SpinStarted
+            Payload::RoundStarted { wager_mode, .. } => {
+                if wager_mode.is_some() {
+                    require(
+                        capabilities.contains(&AlternateWager),
+                        "event requires an undeclared capability",
+                    )?;
+                }
+            }
+            Payload::SpinStarted
             | Payload::Drawn { .. }
             | Payload::WinRulesEvaluated { .. }
             | Payload::AwardApplied { .. }

@@ -25,7 +25,7 @@ use super::{
     modes::FeatureSpec,
     stats::{
         DistributionSummary, WeightedOutcome, format_wager_multiple, inverse_share, ratio,
-        summarize_distribution,
+        summarize_distribution_for_wager,
     },
 };
 
@@ -243,7 +243,12 @@ pub(crate) fn compute_natural_distribution(
                     probability: ratio(BigUint::from(count), total.clone()),
                 })
                 .collect();
-            let summary = summarize_distribution(&weights, cap, include_payout_ledger);
+            let summary = summarize_distribution_for_wager(
+                &weights,
+                cap,
+                snapshot.wager(),
+                include_payout_ledger,
+            );
             Ok(NaturalDistribution::Enumerated {
                 combinations: exact.combinations.to_string(),
                 clipped_at_cap: clips,
@@ -271,6 +276,7 @@ pub(crate) fn compute_natural_distribution(
 
 pub(crate) fn summarize_planned(
     allocation: &FrozenAllocation,
+    wager: Amount,
     include_payout_ledger: bool,
 ) -> DistributionSummary {
     let cap = Some(allocation.identity().cap());
@@ -283,12 +289,13 @@ pub(crate) fn summarize_planned(
             probability: e.probability.clone(),
         })
         .collect();
-    summarize_distribution(&weights, cap, include_payout_ledger)
+    summarize_distribution_for_wager(&weights, cap, wager, include_payout_ledger)
 }
 
 pub(crate) fn summarize_final_pool(
     pool: &Pool,
     cap: Amount,
+    wager: Amount,
     include_payout_ledger: bool,
 ) -> DistributionSummary {
     let weights: Vec<WeightedOutcome> = pool
@@ -300,7 +307,7 @@ pub(crate) fn summarize_final_pool(
             probability: b.probability.clone(),
         })
         .collect();
-    summarize_distribution(&weights, Some(cap), include_payout_ledger)
+    summarize_distribution_for_wager(&weights, Some(cap), wager, include_payout_ledger)
 }
 
 pub(crate) fn summarize_breakdown(

@@ -2480,8 +2480,14 @@ fn v8_allows_definition_and_records_above_256_kib_while_legacy_enforces_256_kib(
 }
 
 #[test]
-fn alternate_wager_modes_are_guarded_in_export_and_par_sheet() {
-    let win_rules = json!({
+fn alternate_wager_modes_export_verify_reopen_and_reject_tampering() {
+    use emotiona_contract::{
+        composed::BASE_WAGER,
+        feasibility::{DiversityMinima, ExactTarget},
+        round::play_resolved_round,
+    };
+
+    let line_win_rules = json!({
         "between": "sum",
         "stack": "highest",
         "wilds": [],
@@ -2490,7 +2496,7 @@ fn alternate_wager_modes_are_guarded_in_export_and_par_sheet() {
             "id": "paylines",
             "kind": "line",
             "direction": "left-to-right",
-            "minimum": 3,
+            "minimum": 1,
             "priority": 10,
             "exclusive": false,
             "overlap": true,
@@ -2499,76 +2505,283 @@ fn alternate_wager_modes_are_guarded_in_export_and_par_sheet() {
             "awards": []
         }]
     });
-    let ante = resolve_lines(
+
+    // 1. 1.25x Ante Bet (wager = 1_250_000)
+    // Reel 0: [A, B, C, D], Reels 1..4: [A]. Line "mid" pays:
+    //   A -> 0x, B -> 0.5x, C -> 1.25x, D -> 2.5x.
+    // Plan: 1/4 each -> exact RTP = (0 + 0.5 + 1.25 + 2.5) / (4 * 1.25) = 4.25 / 5 = 17/20 = 85%.
+    let ante_snapshot = resolve_lines(
         &json!({
             "version": 1,
             "evaluatorVersion": 8,
             "streamVersion": 1,
-            "id": "guard-ante",
+            "id": "export-ante-125x",
             "modeId": "ante-bet",
             "dimensions": { "reels": 5, "rows": 3 },
             "wagerMode": { "kind": "ante-bet", "id": "ante-bet", "cost": "1250000" },
             "modes": [
                 {
                     "id": "base",
-                    "symbols": ["a", "b"],
-                    "strips": [["a", "b"], ["a", "b"], ["a", "b"], ["a", "b"], ["a", "b"]],
+                    "symbols": ["A", "B", "C", "D"],
+                    "strips": [["A", "B", "C", "D"], ["A"], ["A"], ["A"], ["A"]],
                     "lines": [{ "id": "mid", "rows": [1, 1, 1, 1, 1] }],
-                    "awards": [{ "symbolId": "a", "count": 3, "amount": ["1"], "quantize": "exact" }],
-                    "winRules": win_rules
+                    "awards": [
+                        { "symbolId": "B", "count": 1, "amount": ["0.5"], "quantize": "exact" },
+                        { "symbolId": "C", "count": 1, "amount": ["1.25"], "quantize": "exact" },
+                        { "symbolId": "D", "count": 1, "amount": ["2.5"], "quantize": "exact" }
+                    ],
+                    "winRules": line_win_rules
                 },
                 {
                     "id": "ante-bet",
                     "parent": "base",
-                    "strips": [["a", "a"], ["a", "b"], ["a", "b"], ["a", "b"], ["a", "b"]]
+                    "strips": [["A", "B", "C", "D"], ["A"], ["A"], ["A"], ["A"]]
                 }
             ]
         })
         .to_string(),
     )
     .unwrap();
-    let buy = resolve_lines(
+    assert_eq!(
+        required_event_capabilities(&ante_snapshot).unwrap(),
+        vec![EventCapability::AlternateWager]
+    );
+
+    let ante_plan = PlanInput {
+        cap: Amount(10_000_000),
+        hit_rate: Some(share(3, 4)),
+        rtp: Some(share(17, 20)),
+        exacts: vec![
+            ExactTarget {
+                payout: Amount(0),
+                probability: share(1, 4),
+                minima: DiversityMinima::default(),
+            },
+            ExactTarget {
+                payout: Amount(500_000),
+                probability: share(1, 4),
+                minima: DiversityMinima::default(),
+            },
+            ExactTarget {
+                payout: Amount(1_250_000),
+                probability: share(1, 4),
+                minima: DiversityMinima::default(),
+            },
+            ExactTarget {
+                payout: Amount(2_500_000),
+                probability: share(1, 4),
+                minima: DiversityMinima::default(),
+            },
+        ],
+        ranges: vec![],
+    };
+    let ante_settings = Settings {
+        seed_prefix: [0x41; 24],
+        seed_budget: 64,
+        evidence_seeds: 32,
+        enumeration_limit: 100,
+        max_retained: 64,
+        retention_policy: RetentionPolicy::GlobalLimit,
+    };
+    let ante_run = Generation::prepare(&ante_snapshot, &ante_plan, ante_settings).unwrap();
+    let mut ante_disc = ante_run.start();
+    ante_run.scan(&mut ante_disc, 0..64).unwrap();
+    let ante_origin = Origin {
+        run_id: "ante-125x-run".into(),
+        revision_id: Some("rev-1".into()),
+        input_digest: "a".repeat(64),
+        result_digest: "b".repeat(64),
+    };
+    let both_supplements = Supplements {
+        math_report: true,
+        replay_evidence: true,
+    };
+    let ante_bytes = encode_run_package_with_supplements(
+        Kind::Verified,
+        ante_origin.clone(),
+        &ante_run,
+        &ante_snapshot,
+        &ante_disc,
+        both_supplements,
+        usize::MAX,
+    )
+    .unwrap();
+    let ante_first = ante_disc.outcomes().next().unwrap().ordinal;
+    let ante_pkg = read_run_package(ante_bytes.as_slice(), Some(ante_first)).unwrap();
+    assert_eq!(ante_pkg.version, FEATURE_VERSION);
+    assert_eq!(ante_pkg.wager, Amount(1_250_000));
+    assert_eq!(ante_pkg.rtp, share(17, 20));
+    assert_eq!(ante_pkg.hit_rate, share(3, 4));
+    assert_eq!(
+        ante_pkg.required_event_capabilities,
+        vec![EventCapability::AlternateWager]
+    );
+    assert!(ante_pkg.round.is_some());
+
+    let ante_core_bytes = encode_run_package(
+        Kind::Verified,
+        ante_origin.clone(),
+        &ante_run,
+        &ante_snapshot,
+        &ante_disc,
+        usize::MAX,
+    )
+    .unwrap();
+    let ante_parts = unpack(&ante_core_bytes);
+    let ante_manifest: Value = serde_json::from_slice(&ante_parts[0]).unwrap();
+    assert_eq!(ante_manifest["wager"], json!("1250000"));
+    assert_eq!(
+        ante_manifest["requiredEventCapabilities"],
+        json!(["alternate-wager"])
+    );
+    assert_eq!(
+        ante_manifest["odds"]["rtp"],
+        json!({ "numerator": "17", "denominator": "20" })
+    );
+
+    // 1x archive omits manifest.wager and rejects spurious manifest.wager!
+    let base_bytes = make(Kind::Verified, 1).unwrap();
+    let base_pkg = read_run_package(base_bytes.as_slice(), None).unwrap();
+    assert_eq!(base_pkg.wager, BASE_WAGER);
+    let base_parts = unpack(&base_bytes);
+    let base_manifest: Value = serde_json::from_slice(&base_parts[0]).unwrap();
+    assert!(base_manifest.get("wager").is_none());
+    rejects(
+        repack(base_parts, |manifest, _| {
+            manifest["wager"] = json!("1000000");
+        }),
+        "disagree on wager",
+    );
+
+    // Tamper rejections on Ante Bet archive:
+    // a) Tampered manifest.wager value
+    rejects(
+        repack(ante_parts.clone(), |manifest, _| {
+            manifest["wager"] = json!("1000000");
+        }),
+        "disagree on wager",
+    );
+    // b) Missing manifest.wager on alternate-wager archive
+    rejects(
+        repack(ante_parts.clone(), |manifest, _| {
+            manifest.as_object_mut().unwrap().remove("wager");
+        }),
+        "disagree on wager",
+    );
+    // c) Missing alternate-wager capability in manifest
+    rejects(
+        repack(ante_parts.clone(), |manifest, _| {
+            manifest
+                .as_object_mut()
+                .unwrap()
+                .remove("requiredEventCapabilities");
+        }),
+        "event capabilities",
+    );
+    // d) Tampered pool weight
+    rejects(
+        repack(ante_parts.clone(), |_, bodies| {
+            let mut rows = records(&bodies[2]);
+            rows[0]["weight"] = json!(share(1, 999));
+            bodies[2] = encode_records(rows);
+        }),
+        "pool row differs",
+    );
+    // e) Tampered events.jsonl award
+    rejects(
+        repack(ante_parts.clone(), |_, bodies| {
+            let mut events = records(&bodies[3]);
+            events[0]["total"] = json!("9999999");
+            bodies[3] = encode_records(events);
+        }),
+        "deterministic replay",
+    );
+    // f) Direct capabilities::check_events rejects RoundStarted { wager_mode: Some(_) } without AlternateWager
+    let sample_round = play_resolved_round(
+        &ante_snapshot,
+        ante_disc.outcomes().next().unwrap().seed,
+        ante_snapshot.default_rules(Some(Amount(10_000_000))),
+    )
+    .unwrap();
+    let cap_err = capabilities::check_events(&[], sample_round.events()).unwrap_err();
+    assert!(
+        cap_err.to_string().contains("undeclared capability"),
+        "expected undeclared capability error, got: {cap_err}"
+    );
+
+    // 2. 80x Buy Bonus Hold & Spin zero-spin ResetEarlyExit (entryThreshold == active_cells == 4)
+    //    with both Verified and Development archive round-trips (plus PerBucket v8 & supplements).
+    let buy_hs_snapshot = resolve_lines(
         &json!({
             "version": 1,
             "evaluatorVersion": 8,
             "streamVersion": 1,
-            "id": "guard-buy",
+            "id": "export-buy-hs-early-exit",
             "modeId": "base",
-            "dimensions": { "reels": 5, "rows": 3 },
+            "dimensions": { "reels": 2, "rows": 2 },
             "wagerMode": {
                 "kind": "buy-bonus",
-                "id": "buy-fs",
-                "cost": "100000000",
-                "featureModeId": "free-spins"
+                "id": "buy-hs",
+                "cost": "80000000",
+                "featureModeId": "hold-spin"
             },
             "modes": [
                 {
                     "id": "base",
-                    "symbols": ["a", "star"],
-                    "strips": [["a", "star"], ["a", "star"], ["a", "star"], ["a", "star"], ["a", "star"]],
-                    "lines": [{ "id": "mid", "rows": [1, 1, 1, 1, 1] }],
-                    "awards": [{ "symbolId": "a", "count": 3, "amount": ["1"], "quantize": "exact" }],
-                    "winRules": win_rules
+                    "symbols": ["A", "COIN"],
+                    "independentWeights": [["A", 50], ["COIN", 50]],
+                    "lines": [{ "id": "top", "rows": [0, 0] }],
+                    "awards": [{ "symbolId": "A", "count": 2, "amount": ["1"], "quantize": "exact" }],
+                    "winRules": {
+                        "between": "sum",
+                        "stack": "highest",
+                        "wilds": [],
+                        "multipliers": [],
+                        "rules": [{
+                            "id": "paylines",
+                            "kind": "line",
+                            "direction": "left-to-right",
+                            "minimum": 2,
+                            "priority": 10,
+                            "exclusive": false,
+                            "overlap": true,
+                            "within": "highest-per-path",
+                            "symbols": [],
+                            "awards": []
+                        }]
+                    }
                 },
                 {
-                    "id": "free-spins",
-                    "parent": "base"
+                    "id": "hold-spin",
+                    "parent": "base",
+                    "independentWeights": [["A", 50], ["COIN", 50]],
+                    "gridEffects": {
+                        "repeat": "none",
+                        "limit": 0,
+                        "actions": [{
+                            "id": "lock-coin",
+                            "kind": "lock",
+                            "select": { "kind": "symbol", "id": "COIN" },
+                            "values": [["10000000", 1], ["20000000", 1]],
+                            "scope": "feature"
+                        }]
+                    }
                 }
             ],
             "features": [{
-                "modeId": "free-spins",
-                "priority": 100,
+                "modeId": "hold-spin",
+                "priority": 10,
                 "trigger": {
-                    "symbolId": "star",
+                    "symbolId": "COIN",
                     "from": ["base"],
-                    "entryThreshold": 3,
-                    "timing": "settled"
+                    "entryThreshold": 4,
+                    "timing": "initial"
                 },
                 "behavior": {
-                    "kind": "additive",
-                    "initialSpins": 5,
-                    "retriggerThreshold": 3,
-                    "retriggerSpins": 2,
+                    "kind": "reset",
+                    "initialSpins": 3,
+                    "carryTriggerHolds": true,
+                    "fullGridBonus": "20000000",
                     "multiplier": {
                         "initial": 1,
                         "increment": 0,
@@ -2582,29 +2795,114 @@ fn alternate_wager_modes_are_guarded_in_export_and_par_sheet() {
         .to_string(),
     )
     .unwrap();
+    assert_eq!(
+        required_event_capabilities(&buy_hs_snapshot).unwrap(),
+        vec![
+            EventCapability::FeatureTransitions,
+            EventCapability::ScopedVariables,
+            EventCapability::GridTransformations,
+            EventCapability::LockedCoins,
+            EventCapability::AlternateWager,
+        ]
+    );
 
-    for (label, snapshot) in [("ante-bet", &ante), ("buy-bonus", &buy)] {
-        let cap_err = required_event_capabilities(snapshot).unwrap_err();
-        assert!(
-            cap_err
-                .to_string()
-                .contains("alternate wager modes are not yet supported by export"),
-            "{label}: unexpected capabilities error: {cap_err}"
-        );
-        let par_err = crate::par_sheet::ParSheet::from_snapshot(
-            snapshot,
-            None,
-            None,
-            100,
-            crate::par_sheet::ParSheetOptions::default(),
-        )
-        .unwrap_err();
-        assert!(
-            matches!(
-                par_err,
-                crate::par_sheet::ParSheetError::UnsupportedEvaluator(_)
-            ),
-            "{label}: unexpected PAR sheet error: {par_err}"
-        );
-    }
+    // Hand-calculated exact RTP at wager = 80x:
+    //   1/4 * (70/80) + 1/2 * (80/80) + 1/4 * (90/80) = 1/1 = 100%.
+    // Development plan sets distinct_seeds = 999 on 70x so Verified rejects and Development records shortfall.
+    let buy_verified_plan = PlanInput {
+        cap: Amount(100_000_000),
+        hit_rate: Some(share(1, 1)),
+        rtp: Some(share(1, 1)),
+        exacts: vec![
+            ExactTarget {
+                payout: Amount(70_000_000),
+                probability: share(1, 4),
+                minima: DiversityMinima::default(),
+            },
+            ExactTarget {
+                payout: Amount(80_000_000),
+                probability: share(1, 2),
+                minima: DiversityMinima::default(),
+            },
+            ExactTarget {
+                payout: Amount(90_000_000),
+                probability: share(1, 4),
+                minima: DiversityMinima::default(),
+            },
+        ],
+        ranges: vec![],
+    };
+    let buy_settings = Settings {
+        seed_prefix: [0x42; 24],
+        seed_budget: 128,
+        evidence_seeds: 64,
+        enumeration_limit: 100,
+        max_retained: 30,
+        retention_policy: RetentionPolicy::PerBucket,
+    };
+    let buy_run = Generation::prepare(&buy_hs_snapshot, &buy_verified_plan, buy_settings).unwrap();
+    let mut buy_disc = buy_run.start();
+    buy_run.scan(&mut buy_disc, 0..128).unwrap();
+    let buy_bytes = encode_run_package_with_supplements(
+        Kind::Verified,
+        Origin {
+            run_id: "buy-hs-verified".into(),
+            revision_id: None,
+            input_digest: "c".repeat(64),
+            result_digest: "d".repeat(64),
+        },
+        &buy_run,
+        &buy_hs_snapshot,
+        &buy_disc,
+        both_supplements,
+        usize::MAX,
+    )
+    .unwrap();
+    let buy_pkg = read_run_package(buy_bytes.as_slice(), None).unwrap();
+    assert_eq!(buy_pkg.version, PER_BUCKET_VERSION);
+    assert_eq!(buy_pkg.kind, Kind::Verified);
+    assert_eq!(buy_pkg.wager, Amount(80_000_000));
+    assert_eq!(buy_pkg.rtp, share(1, 1));
+    assert_eq!(
+        buy_pkg.required_event_capabilities,
+        vec![
+            EventCapability::FeatureTransitions,
+            EventCapability::ScopedVariables,
+            EventCapability::GridTransformations,
+            EventCapability::LockedCoins,
+            EventCapability::AlternateWager,
+        ]
+    );
+
+    // Development archive with distinct-seed shortfall
+    let mut buy_dev_plan = buy_verified_plan;
+    buy_dev_plan.exacts[0].minima.distinct_seeds = 999;
+    let dev_settings = Settings {
+        retention_policy: RetentionPolicy::GlobalLimit,
+        max_retained: 128,
+        ..buy_settings
+    };
+    let dev_run = Generation::prepare(&buy_hs_snapshot, &buy_dev_plan, dev_settings).unwrap();
+    let mut dev_disc = dev_run.start();
+    dev_run.scan(&mut dev_disc, 0..128).unwrap();
+    let dev_bytes = encode_run_package_with_supplements(
+        Kind::Development,
+        Origin {
+            run_id: "buy-hs-dev".into(),
+            revision_id: None,
+            input_digest: "e".repeat(64),
+            result_digest: "f".repeat(64),
+        },
+        &dev_run,
+        &buy_hs_snapshot,
+        &dev_disc,
+        both_supplements,
+        usize::MAX,
+    )
+    .unwrap();
+    let dev_pkg = read_run_package(dev_bytes.as_slice(), None).unwrap();
+    assert_eq!(dev_pkg.kind, Kind::Development);
+    assert_eq!(dev_pkg.wager, Amount(80_000_000));
+    assert_eq!(dev_pkg.rtp, share(1, 1));
+    assert_eq!(dev_pkg.seed_shortfalls.len(), 1);
 }

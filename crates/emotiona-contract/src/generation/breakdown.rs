@@ -76,8 +76,8 @@ impl Default for Contribution {
 }
 
 impl Contribution {
-    fn credit(&mut self, weight: &Share, amount: Amount, event: EventRef) {
-        self.rtp = &self.rtp + &(weight * &Share::wager(amount));
+    fn credit(&mut self, weight: &Share, amount: Amount, wager: Amount, event: EventRef) {
+        self.rtp = &self.rtp + &(weight * &Share::wager_ratio(amount, wager));
         example(&mut self.events, event);
     }
 }
@@ -199,6 +199,7 @@ impl Generation<'_> {
         let mut credited_rtp = Share::zero();
         let mut unexamined_rtp = Share::zero();
         let mut seeds = 0;
+        let wager = self.snapshot.wager();
         let mut matched = payout.is_none();
         for bucket in pool
             .buckets()
@@ -214,7 +215,7 @@ impl Generation<'_> {
                 grids.insert(&outcome.grid_hash);
                 patterns.insert(&outcome.pattern_hash);
                 coverage = &coverage + &weight;
-                let rtp = &weight * &Share::wager(outcome.payout);
+                let rtp = &weight * &Share::wager_ratio(outcome.payout, wager);
                 credited_rtp = &credited_rtp + &rtp;
                 let experience = experiences
                     .entry(&outcome.experience_hash)
@@ -302,6 +303,7 @@ fn record_round(
     let mut grid: Vec<Vec<Option<String>>> = Vec::new();
     let mut grid_sequence = 0;
     let mut first_grid = None;
+    let wager = generation.snapshot.wager();
     let is_classic =
         generation.snapshot.win_rules().is_none() && generation.snapshot.composed().is_none();
     for event in round.events() {
@@ -338,6 +340,9 @@ fn record_round(
                 collection = None;
             }
             Payload::GridTransformed(change) => {
+                if change.operation == "carry-lock" {
+                    first_grid.get_or_insert(event.sequence);
+                }
                 grid_sequence = event.sequence;
                 grid = change.after.clone();
                 for &(pos, _) in &change.locked_values {
@@ -468,7 +473,8 @@ fn record_round(
                     substitutes,
                 });
                 if let Some(feature) = features.get_mut(&event.mode_path) {
-                    feature.rtp = &feature.rtp + &(weight * &Share::wager(event.delta));
+                    feature.rtp =
+                        &feature.rtp + &(weight * &Share::wager_ratio(event.delta, wager));
                 }
             }
             _ => {}
@@ -497,7 +503,7 @@ fn record_round(
         awards
             .entry(award)
             .or_default()
-            .credit(weight, delta, reference);
+            .credit(weight, delta, wager, reference);
         let shared_wild = substitutes.iter().any(|&cell| {
             uses.get(&(grid_sequence, cell))
                 .is_some_and(|&count| count > 1)
@@ -510,7 +516,7 @@ fn record_round(
             if applies {
                 tags.entry(tag)
                     .or_default()
-                    .credit(weight, delta, reference);
+                    .credit(weight, delta, wager, reference);
             }
         }
     }
