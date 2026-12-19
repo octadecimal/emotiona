@@ -24,7 +24,7 @@ The dark navy and mint identity, the flower mark, the symbol art, tabular numera
 
 ## Decisions
 
-The owner confirmed every decision on Dec 19, 2026. Decisions 1 to 16 approve the study's four revisions. Decisions 17, 18 and 20 to 26 were confirmed in the planning thread.
+The owner confirmed every decision on Dec 19, 2026. Decisions 1 to 16 approve the study's four revisions. Decisions 17, 18 and 20 to 26 were confirmed in the planning thread. Later ones were confirmed at the mockup review of the slice they name.
 
 1. Desktop navigation moves to a 216px left rail that collapses to 56px, with stage state and nested sections. The phone gets a bottom stage bar and a scrolling section strip.
 2. The landscape band leaves the stages. The art stays at the product's edges: sign-in, Home's tour card and the verifier.
@@ -56,9 +56,14 @@ The owner confirmed every decision on Dec 19, 2026. Decisions 1 to 16 approve th
 21. The Math, Issues and Jobs panels stay reachable as further inspector tabs beside Inspector and Preview.
 22. Preferences and Help are restyled in the shell slice on the drawn menu and sheet patterns, with unchanged content and no mockup of their own. That slice's pull request shows before-and-after captures of both.
 23. Home keeps the columns as drawn. Where the saved-games response already carries the data, the list derives the column. Where it does not, the Home slice may add a small read-only field to that response. Anything that needs a migration or new stored state goes to the owner before the pull request opens.
-24. Analyze and Export show the lock mark while the game has no generation result, but they stay enterable. Only the sections that need a result are locked, so Analyze › Parameter sweep and the Export draft PAR sheet open as today. Whether those two flows move elsewhere is revisited at the mockup review of the remaining Analyze sections (Slice 17), not in this plan. This refines Decision 6.
+24. Analyze and Export show the lock mark while the game has no generation result, but they stay enterable. Only the sections that need a result are locked, so Analyze › Parameter sweep and the Export draft PAR sheet open as today. Decision 27 keeps both flows there. This refines Decision 6.
 25. Generate's Bucket tab shows the latest kept seeds per bucket, with the base and feature split and "Replay seed", live during a search, as the mockup draws it.
 26. Home's status column shows Draft and Generated only. The mockup's third status, Verified, is left out, because Studio keeps no lasting record of a verified export. Slice 23's pull request lists it as an approved deviation.
+27. Parameter sweep stays in Analyze, and the draft PAR sheet stays in Export. With no generation result, Analyze opens on Parameter sweep and says why its other sections are locked. (Slice 17, Dec 19, 2026)
+28. On Sessions, Convergence and Compare runs, the filled button is "Run sample" or "Compare" until there is something to read, and then "Review for export". Until then, "Review for export" is a secondary action. (Slice 17, Dec 19, 2026)
+29. Convergence loses its checkpoint slider, because every checkpoint is a row. Sessions loses "Playtest interactively", because Playtest is always in the top bar. (Slice 17, Dec 19, 2026)
+30. A sweep starts in one step. The points and the cost show as it is set up, so "Preview sweep" goes away. (Slice 17, Dec 19, 2026)
+31. A finished sweep keeps the figures that Slice 16's mockup leaves out. Final RTP, volatility, feature entry and coverage go in a "More" menu on the chart, and "Reproduce" for the current value goes in the inspector's Sweep tab. (Slice 17, Dec 19, 2026)
 
 ## Supersedes
 
@@ -514,11 +519,18 @@ The slice covers:
 
 - **Status:** proposed
 - **Depends on:** Slice 15 and Slice 16
-- **Gates:** the owner reviews a mockup of the three sections, the sweep before a run, and the phone sheet for a Distribution row, and decides whether Parameter sweep and the draft PAR sheet stay where they are
+
+Mockup: [Analyze › Sessions, Convergence and Compare runs](mockups/studio-redesign/17.html)
 
 **Outcome** The sampled and comparison views follow the chart-over-rows pattern of Distribution.
 
-**Changes for members** Sessions, Convergence and Compare runs take the chart, rows and inspector of Distribution. A sweep that has not run shows what a sweep is for. The review also settles whether the two flows that work without a result stay in Analyze and Export (Decision 24).
+**Changes for members** Sessions, Convergence and Compare runs take the chart, rows and inspector of Distribution. The sampling setup is one row above the result, with "Run again" for the same seed and "New sample" for a new one. Run provenance moves to an inspector tab. A sweep that has not run shows what a sweep is for, its points and its cost, and starts in one step (Decision 30). On the phone, a Distribution row opens a sheet with the inspector's content.
+
+The slice covers:
+
+- The filled action before and after a sample or comparison (Decision 28), and the two controls that go (Decision 29).
+- Parameter sweep before and during a run, including with no generation result (Decision 27), and the finished sweep's "More" menu and Sweep tab (Decision 31).
+- The phone sheet for an exact payout and for a range in Distribution.
 
 **Verify** Standard checks, with `studio-analysis.spec.ts`, `studio-sweep.spec.ts` and `studio-tour.spec.ts`. Replay a session, and compare two runs of a known game.
 
