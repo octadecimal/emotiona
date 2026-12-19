@@ -226,6 +226,136 @@ describe("ensureTourSandboxRun bootstrap, caching, 404 expiry fallback, and abor
     expect(activeTourEphemeralJobCount()).toBe(0);
   });
 
+  describe("handoff from the cold-open run to a newer Generate run", () => {
+    const coldId = "66666666666666666666666666666666";
+    const generatedRun: generationSelection.SavedGenerationRun = {
+      id: "77777777777777777777777777777777",
+      inputDigest: "7".repeat(64),
+      resultDigest: "8".repeat(64),
+    };
+    const generatedReport = {
+      ...fakeReport,
+      searched: 10_000,
+    };
+
+    function createSelection() {
+      const state: {
+        current: generationSelection.SavedGenerationRun | null;
+        report: GenerationReport | null;
+        saved: readonly generationSelection.SavedGenerationRun[];
+      } = { current: null, report: null, saved: [] };
+      const sel: TourSandboxGenerationSelection = {
+        owner: "test",
+        get current() {
+          return state.current;
+        },
+        get report() {
+          return state.report;
+        },
+        get saved() {
+          return state.saved;
+        },
+        select: (run, report) => {
+          state.current = run;
+          state.report = report ?? null;
+          if (run) {
+            state.saved = [
+              run,
+              ...state.saved.filter(({ id }) => id !== run.id),
+            ];
+          }
+        },
+      };
+      return {
+        sel,
+        remember: (run: generationSelection.SavedGenerationRun) => {
+          state.saved = [run, ...state.saved];
+        },
+      };
+    }
+
+    function mockGeneration(expired: ReadonlySet<string>) {
+      vi.spyOn(generationClient, "newGenerationId").mockReturnValue(coldId);
+      const submitSpy = vi
+        .spyOn(generationClient, "submitGeneration")
+        .mockResolvedValue(makeJob(coldId, "succeeded", 1_900_000_000));
+      vi.spyOn(generationClient, "readGenerationInput").mockResolvedValue({
+        data: {},
+        digest: "a".repeat(64),
+      });
+      vi.spyOn(generationClient, "readGenerationResult").mockResolvedValue({
+        data: {},
+        digest: "b".repeat(64),
+      });
+      vi.spyOn(
+        generationSelection,
+        "verifyGenerationSelection",
+      ).mockImplementation((run) =>
+        expired.has(run.id)
+          ? Promise.reject(
+              new generationClient.GenerationRequestError(404, "Expired."),
+            )
+          : Promise.resolve(
+              run.id === generatedRun.id ? generatedReport : fakeReport,
+            ),
+      );
+      return submitSpy;
+    }
+
+    it("promotes the newer saved run over the run it selected itself", async () => {
+      const submitSpy = mockGeneration(new Set());
+      const { sel, remember } = createSelection();
+      const { signal: live } = new AbortController();
+
+      const cold = await ensureTourSandboxRun("test", sel, live);
+      expect(cold.run.id).toBe(coldId);
+
+      remember(generatedRun);
+      const promoted = await ensureTourSandboxRun("test", sel, live);
+      expect(promoted.run).toEqual(generatedRun);
+      expect(promoted.report.searched).toBe(10_000);
+      expect(sel.current).toEqual(generatedRun);
+
+      // Later steps keep the promoted run without another search.
+      const again = await ensureTourSandboxRun("test", sel, live);
+      expect(again.run).toEqual(generatedRun);
+      expect(submitSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it("falls back to the live cold-open run when the newer saved run expired", async () => {
+      const submitSpy = mockGeneration(new Set([generatedRun.id]));
+      const { sel, remember } = createSelection();
+      const { signal: live } = new AbortController();
+
+      await ensureTourSandboxRun("test", sel, live);
+      remember(generatedRun);
+      const kept = await ensureTourSandboxRun("test", sel, live);
+      expect(kept.run.id).toBe(coldId);
+      expect(sel.current?.id).toBe(coldId);
+      expect(submitSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps a run the visitor selected even when a newer one is saved", async () => {
+      mockGeneration(new Set());
+      const { sel, remember } = createSelection();
+      const picked: generationSelection.SavedGenerationRun = {
+        id: "99999999999999999999999999999999",
+        inputDigest: "9".repeat(64),
+        resultDigest: "9".repeat(64),
+      };
+      sel.select(picked, fakeReport);
+      remember(generatedRun);
+
+      const kept = await ensureTourSandboxRun(
+        "test",
+        sel,
+        new AbortController().signal,
+      );
+      expect(kept.run).toEqual(picked);
+      expect(sel.current).toEqual(picked);
+    });
+  });
+
   it("cancels an in-flight ephemeral job and cleans up the registry when aborted", async () => {
     const jobId = "44444444444444444444444444444444";
     vi.spyOn(generationClient, "newGenerationId").mockReturnValue(jobId);

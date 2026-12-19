@@ -17,6 +17,8 @@ import type { EditorProps } from "../studio-preview/registry";
 import type { LinesDraft } from "../studio-preview/lines-draft";
 import { orchardFreeSpins } from "../studio-preview/orchard-free-spins";
 import * as resolution from "../round-contract/resolution";
+import { subscribeTourEvent } from "../tour-v1/signals";
+import type { TourEvent } from "../tour-v1/signals";
 import { starterMix, wagerUnits } from "../targets/live-mix-starter";
 import * as generationClient from "./client";
 import type { GenerationJob, RetentionPolicy } from "./client";
@@ -808,6 +810,110 @@ describe("Generate extension bounds and defaults", () => {
       });
     } finally {
       submitSpy.mockRestore();
+    }
+  });
+
+  it("reports a rejected submission to the tour as a failed search", async () => {
+    vi.mocked(readLiveGeneration).mockReturnValue(null);
+    const submitSpy = vi
+      .spyOn(generationClient, "submitGeneration")
+      .mockRejectedValue(
+        new generationClient.GenerationRequestError(429, "Too many searches."),
+      );
+    const events: TourEvent[] = [];
+    const unsubscribe = subscribeTourEvent((event) => events.push(event));
+
+    try {
+      render(
+        <InspectorShell>
+          <Generate
+            draft={
+              {
+                revision: { get: () => ({ id: 1, value: orchardFreeSpins }) },
+              } as unknown as EditorProps<LinesDraft>["draft"]
+            }
+            stage="generate"
+            available={["generate", "targets"]}
+            openStage={vi.fn()}
+            inspect={vi.fn()}
+          />
+        </InspectorShell>,
+      );
+      fireEvent.click(
+        within(
+          screen.getByRole("complementary", { name: "Search console" }),
+        ).getByRole("button", { name: /Start search/u }),
+      );
+
+      expect(await screen.findByRole("alert")).toBeVisible();
+      expect(events).toEqual([
+        {
+          type: "generate:failed",
+          jobId: submitSpy.mock.calls[0]?.[0].id,
+        },
+      ]);
+    } finally {
+      unsubscribe();
+      submitSpy.mockRestore();
+    }
+  });
+
+  it("reports a live search that ends without a saved result once, and never one that saved", () => {
+    const events: TourEvent[] = [];
+    const unsubscribe = subscribeTourEvent((event) => events.push(event));
+    const view = () => (
+      <InspectorShell>
+        <Generate
+          draft={draftProp}
+          stage="generate"
+          available={["generate", "targets"]}
+          openStage={vi.fn()}
+          inspect={vi.fn()}
+        />
+      </InspectorShell>
+    );
+
+    try {
+      mockTerminalJob({
+        seedCount: 10_000,
+        maxRetained: 10_000,
+        retentionPolicy: "per-bucket",
+        state: "cancelled",
+        failure: null,
+      });
+      const cancelled = vi.mocked(useLiveGeneration)(
+        { id: "", seconds: 0, inputDigest: hash },
+        "",
+        vi.fn(),
+      );
+      const { rerender, unmount } = render(view());
+      rerender(view());
+      expect(events).toEqual([
+        { type: "generate:failed", jobId: "1".repeat(32) },
+      ]);
+      unmount();
+
+      events.length = 0;
+      vi.mocked(useLiveGeneration).mockReturnValue({
+        ...cancelled,
+        job: null,
+        settled: false,
+        connection: "unavailable",
+      });
+      render(view()).unmount();
+      expect(events).toEqual([
+        { type: "generate:failed", jobId: "1".repeat(32) },
+      ]);
+
+      events.length = 0;
+      vi.mocked(useLiveGeneration).mockReturnValue({
+        ...cancelled,
+        saved: { id: "1".repeat(32), inputDigest: hash, resultDigest: hash },
+      });
+      render(view()).unmount();
+      expect(events).toEqual([]);
+    } finally {
+      unsubscribe();
     }
   });
 

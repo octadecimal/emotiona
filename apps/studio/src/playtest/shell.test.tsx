@@ -1,14 +1,16 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createStudioDraft } from "../studio-preview/draft";
 import type {
   EditorProps,
   PlaytestWorkspaceProps,
+  Stage,
   StudioRegistry,
   StudioSource,
 } from "../studio-preview/registry";
 import { StudioShell } from "../studio-preview/shell";
+import type { StudioShellHandle } from "../studio-preview/shell";
 import { phoneMediaQuery } from "../studio-preview/sticky-chrome";
 
 const originalMatchMedia = Object.getOwnPropertyDescriptor(
@@ -112,7 +114,99 @@ const playtestRegistry: StudioRegistry<number> = {
   playtest: StubPlaytestWorkspace,
 };
 
+function ExternallyStagedShell() {
+  const [draft] = useState(() => createStudioDraft(1, Number, ""));
+  const [stage, setStage] = useState<Stage>("targets");
+  const shell = useRef<StudioShellHandle>(null);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          setStage("export");
+          shell.current?.openPlaytest({ fromStage: "export", source: "final" });
+        }}
+      >
+        Host opens Playtest
+      </button>
+      <button type="button" onClick={() => setStage("targets")}>
+        Host opens Targets
+      </button>
+      <StudioShell
+        ref={shell}
+        available={[
+          "game",
+          "targets",
+          "optimize",
+          "generate",
+          "analyze",
+          "export",
+        ]}
+        draft={draft}
+        registry={playtestRegistry}
+        source={testSource}
+        modes={[]}
+        stage={stage}
+        visible={true}
+        onStage={setStage}
+        exitButton={<button type="button">Home</button>}
+      />
+    </>
+  );
+}
+
 describe("StudioShell Playtest workspace integration", () => {
+  it("keeps Playtest open across a same-batch stage change and closes it when the host moves to another stage", () => {
+    mockPhone(false);
+    vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+    render(<ExternallyStagedShell />);
+    expect(screen.getByText("Targets view")).toBeVisible();
+
+    const openPlaytest = screen.getByRole("button", {
+      name: "Host opens Playtest",
+    });
+    const openTargets = screen.getByRole("button", {
+      name: "Host opens Targets",
+    });
+    for (let round = 0; round < 2; round += 1) {
+      fireEvent.click(openPlaytest);
+      expect(
+        screen.getByRole("region", { name: "Playtest stub workspace" }),
+      ).toBeVisible();
+      expect(screen.getByTestId("playtest-return-stage")).toHaveTextContent(
+        "export",
+      );
+      expect(screen.getByTestId("playtest-requested-source")).toHaveTextContent(
+        "final",
+      );
+
+      fireEvent.click(openTargets);
+      expect(
+        screen.queryByRole("region", { name: "Playtest stub workspace" }),
+      ).not.toBeInTheDocument();
+      expect(screen.getByText("Targets view")).toBeVisible();
+    }
+  });
+
+  it("exposes tour selectors on the desktop Playtest stage pills", () => {
+    mockPhone(false);
+    vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
+    render(<ExternallyStagedShell />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Host opens Playtest" }),
+    );
+
+    const pill = document.querySelector<HTMLButtonElement>(
+      '.studio-playtest-stage-pill[data-tour="stage-targets"]',
+    );
+    expect(pill).toHaveTextContent("Targets");
+    fireEvent.click(pill!);
+    expect(
+      screen.queryByRole("region", { name: "Playtest stub workspace" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("Targets view")).toBeVisible();
+  });
+
   it("preserves 6-stage nav, keeps hidden <Activity> editor state, and restores scroll position on Back", () => {
     mockPhone(false);
     const scrollToSpy = vi

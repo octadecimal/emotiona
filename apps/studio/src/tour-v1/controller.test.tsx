@@ -3,13 +3,43 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StudioPreviewEntry, StudioPreviewHost } from "../studio-preview/host";
 import { studioPreviewRegistry } from "../studio-preview/production";
+import * as playtestClient from "../playtest/client";
+import * as catalog from "./catalog";
+import { ensureTourSandboxRun } from "./sandbox-run";
 import {
   clickWelcomeLiveTour,
   clickWelcomeStageTour,
   getWelcomeLiveTourButton,
   getWelcomeStageTourButton,
+  launchLiveTourFromHelp,
   launchTourFromHelp,
 } from "./test-helpers";
+
+vi.mock("./sandbox-run", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./sandbox-run")>()),
+  ensureTourSandboxRun: vi.fn(),
+}));
+
+const bootstrappedRun = {
+  run: {
+    id: "e".repeat(32),
+    inputDigest: "a".repeat(64),
+    resultDigest: "b".repeat(64),
+  },
+  report: {},
+} as Awaited<ReturnType<typeof ensureTourSandboxRun>>;
+
+function renderHost(viewer: string, registry = studioPreviewRegistry) {
+  render(
+    <StudioPreviewHost registry={registry} viewer={viewer}>
+      <StudioPreviewEntry />
+    </StudioPreviewHost>,
+  );
+}
+
+function playtestCabinet() {
+  return document.querySelector('[data-tour="playtest-cabinet"]');
+}
 
 function snapshotStorage(
   storage: Storage,
@@ -30,6 +60,11 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
     localStorage.clear();
     sessionStorage.clear();
     window.history.replaceState(null, "", "/");
+    vi.mocked(ensureTourSandboxRun).mockResolvedValue(bootstrappedRun);
+    // Spins stay in flight, so closing Playtest always has work to abort.
+    vi.spyOn(playtestClient, "fetchNaturalPlaytest").mockReturnValue(
+      new Promise(() => undefined),
+    );
   });
 
   afterEach(() => {
@@ -177,28 +212,23 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
     expect(window.location.href).toBe(beforeHref);
   });
 
-  it("launches the Guided Quick Tour from Welcome with autoplay controls, step count, and exits cleanly", async () => {
+  it("opens the Quick Tour on live Playtest, closes it on the way to Targets, and reopens it on Back", async () => {
     const user = userEvent.setup();
-    render(
-      <StudioPreviewHost
-        registry={studioPreviewRegistry}
-        viewer="quick-tour-welcome"
-      >
-        <StudioPreviewEntry />
-      </StudioPreviewHost>,
-    );
-
+    renderHost("quick-tour-welcome");
     const beforeLocal = snapshotStorage(localStorage);
     const beforeSession = snapshotStorage(sessionStorage);
 
     await clickWelcomeLiveTour(user);
 
     const step1 = await screen.findByRole("dialog", {
-      name: /Live 5×3 slot preview/u,
+      name: "Spin a verified pool live",
     });
-    expect(step1).toBeVisible();
     expect(
-      within(step1).getByText("Quick tour · Step 1 of 28 · ~180s left"),
+      within(step1).getByText("Quick tour · Step 1 of 21 · ~124s left"),
+    ).toBeVisible();
+    expect(playtestCabinet()).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "← Back to Export" }),
     ).toBeVisible();
 
     // Pause / Play toggle pauses autoplay cleanly
@@ -212,22 +242,158 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
     ).toHaveAttribute("aria-pressed", "false");
 
     await user.click(within(step1).getByRole("button", { name: "Next" }));
-
     const step2 = await screen.findByRole("dialog", {
-      name: /Symbol weights & live mix/u,
+      name: "Balance exact payout targets",
     });
-    expect(step2).toBeVisible();
     expect(
-      within(step2).getByText("Quick tour · Step 2 of 28 · ~175s left"),
+      within(step2).getByText("Quick tour · Step 2 of 21 · ~117s left"),
     ).toBeVisible();
+    expect(playtestCabinet()).toBeNull();
 
-    await user.click(within(step2).getByRole("button", { name: "End tour" }));
+    await user.click(within(step2).getByRole("button", { name: "Back" }));
+    expect(
+      await screen.findByRole("dialog", { name: "Spin a verified pool live" }),
+    ).toBeVisible();
+    expect(playtestCabinet()).toBeVisible();
 
+    await user.click(screen.getByRole("button", { name: "End tour" }));
     await waitFor(() => {
       expect(document.querySelector('[data-tour-sandbox="true"]')).toBeNull();
     });
     expect(snapshotStorage(localStorage)).toEqual(beforeLocal);
     expect(snapshotStorage(sessionStorage)).toEqual(beforeSession);
+  });
+
+  it("restarts the live tour from Help in a fresh sandbox on Playtest", async () => {
+    const user = userEvent.setup();
+    renderHost("quick-tour-restart");
+    await clickWelcomeLiveTour(user);
+    const step1 = await screen.findByRole("dialog", {
+      name: "Spin a verified pool live",
+    });
+    await user.click(within(step1).getByRole("button", { name: "Next" }));
+    await screen.findByRole("dialog", { name: "Balance exact payout targets" });
+
+    await launchLiveTourFromHelp(user);
+    expect(
+      await screen.findByRole("dialog", { name: "Spin a verified pool live" }),
+    ).toBeVisible();
+    expect(playtestCabinet()).toBeVisible();
+  });
+
+  it("keeps the cold open playable on Natural Draft when the verified run cannot be prepared", async () => {
+    const user = userEvent.setup();
+    vi.mocked(ensureTourSandboxRun).mockRejectedValue(
+      new Error("Too many active searches."),
+    );
+    renderHost("quick-tour-degraded");
+    await clickWelcomeLiveTour(user);
+
+    const step1 = await screen.findByRole("dialog", {
+      name: "Spin a verified pool live",
+    });
+    expect(playtestCabinet()).toHaveTextContent(/Natural/u);
+    expect(screen.queryByText("Too many active searches.")).toBeNull();
+    await user.click(within(step1).getByRole("button", { name: "Next" }));
+    expect(
+      await screen.findByRole("dialog", {
+        name: "Balance exact payout targets",
+      }),
+    ).toBeVisible();
+  });
+
+  it("offers Skip to Targets when the Playtest cold open cannot mount", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({
+      advanceTimers: (ms) => vi.advanceTimersByTime(ms),
+    });
+    try {
+      const withoutPlaytest = { ...studioPreviewRegistry };
+      Reflect.deleteProperty(withoutPlaytest, "playtest");
+      renderHost("quick-tour-no-cabinet", withoutPlaytest);
+      await clickWelcomeLiveTour(user);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(14_000);
+      });
+
+      expect(await screen.findByText("Guided tour paused")).toBeVisible();
+      expect(screen.getByRole("button", { name: "Retry" })).toHaveClass(
+        "tour-v1-btn-primary",
+      );
+      await user.click(screen.getByRole("button", { name: "Skip to Targets" }));
+      expect(
+        await screen.findByRole("dialog", {
+          name: "Balance exact payout targets",
+        }),
+      ).toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("offers Playtest, sandbox, and Welcome on the wrap-up card and opens Playtest over the kept sandbox", async () => {
+    const user = userEvent.setup();
+    const wrapup = catalog.compileTour("quick").slice(-1);
+    vi.spyOn(catalog, "compileTour").mockReturnValue(wrapup);
+    renderHost("quick-tour-wrapup");
+    await clickWelcomeLiveTour(user);
+
+    const choices = await screen.findByRole("group", {
+      name: "Choose where to go next",
+    });
+    expect(
+      within(choices)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual(["Playtest this pool", "Explore sandbox", "Back to welcome"]);
+    expect(
+      within(choices).getByRole("button", { name: "Playtest this pool" }),
+    ).toHaveClass("tour-v1-btn-primary");
+    expect(
+      within(choices).getByRole("button", { name: "Explore sandbox" }),
+    ).toHaveClass("tour-v1-btn-secondary");
+
+    await user.click(
+      within(choices).getByRole("button", { name: "Playtest this pool" }),
+    );
+    expect(document.querySelector("[data-tour-card]")).toBeNull();
+    expect(playtestCabinet()).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "← Back to Game" }));
+    expect(
+      screen.getByRole("heading", { name: "Game configuration", level: 1 }),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Exit sandbox" })).toBeVisible();
+  });
+
+  it("keeps the sandbox on Game from Explore sandbox and offers the personal game when one is open", async () => {
+    const user = userEvent.setup();
+    const wrapup = catalog.compileTour("quick").slice(-1);
+    vi.spyOn(catalog, "compileTour").mockReturnValue(wrapup);
+    renderHost("quick-tour-explore");
+    await user.click(
+      screen.getByRole("button", { name: "Start Pocket Free Spins" }),
+    );
+    await launchLiveTourFromHelp(user);
+
+    const choices = await screen.findByRole("group", {
+      name: "Choose where to go next",
+    });
+    expect(
+      within(choices)
+        .getAllByRole("button")
+        .map((button) => button.textContent),
+    ).toEqual([
+      "Playtest this pool",
+      "Explore sandbox",
+      "Return to my game",
+      "Back to welcome",
+    ]);
+    await user.click(
+      within(choices).getByRole("button", { name: "Explore sandbox" }),
+    );
+    expect(document.querySelector("[data-tour-card]")).toBeNull();
+    expect(playtestCabinet()).toBeNull();
+    expect(screen.getByRole("button", { name: "Exit sandbox" })).toBeVisible();
   });
 
   it("keeps an edited personal draft untouched while touring and exits cleanly on browser popstate", async () => {
@@ -275,43 +441,36 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
     expect(window.location.href).toBe(beforeHref);
   });
 
-  it("auto-advances Quick Tour Game cards automatically and pauses when clicking Back", async () => {
+  it("auto-advances from Playtest to Targets and pauses when clicking Back", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({
       advanceTimers: (ms) => vi.advanceTimersByTime(ms),
     });
 
     try {
-      render(
-        <StudioPreviewHost
-          registry={studioPreviewRegistry}
-          viewer="quick-tour-autoplay"
-        >
-          <StudioPreviewEntry />
-        </StudioPreviewHost>,
-      );
-
+      renderHost("quick-tour-autoplay");
       await clickWelcomeLiveTour(user);
+      expect(
+        await screen.findByRole("dialog", {
+          name: "Spin a verified pool live",
+        }),
+      ).toBeVisible();
 
-      const step1 = await screen.findByRole("dialog", {
-        name: /Live 5×3 slot preview/u,
-      });
-      expect(step1).toBeVisible();
-
-      // Let autoplay dwell timer + virtual-mouse shuffle sequence finish automatically
+      // Let Auto 50, the dwell timer, and the click on the Targets pill finish.
       await act(async () => {
         await vi.advanceTimersByTimeAsync(8500);
       });
+      expect(playtestClient.fetchNaturalPlaytest).toHaveBeenCalled();
 
       const step2 = await screen.findByRole("dialog", {
-        name: /Symbol weights & live mix/u,
+        name: "Balance exact payout targets",
       });
-      expect(step2).toBeVisible();
+      expect(playtestCabinet()).toBeNull();
 
       // Clicking Back pauses autoplay so the user stays on Step 1
       await user.click(within(step2).getByRole("button", { name: "Back" }));
       const backStep1 = await screen.findByRole("dialog", {
-        name: /Live 5×3 slot preview/u,
+        name: "Spin a verified pool live",
       });
       expect(
         within(backStep1).getByRole("button", { name: "Resume tour autoplay" }),

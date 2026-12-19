@@ -1331,6 +1331,15 @@ function LiveJob({
     run.connection === "wrong-owner" ||
     run.connection === "stopped" ||
     run.connection === "unavailable";
+  const endedWithoutResult = Boolean((terminal || canReconnect) && !saved);
+  // The ref outlives <Activity> hiding, which would otherwise replay the event.
+  const failureReported = useRef(false);
+  useEffect(() => {
+    if (endedWithoutResult && !failureReported.current) {
+      emitTourEvent({ type: "generate:failed", jobId: live.id });
+    }
+    failureReported.current = endedWithoutResult;
+  }, [endedWithoutResult, live.id]);
   const liveSource: Extension | null =
     terminal && job && last
       ? {
@@ -1824,6 +1833,7 @@ function GenerateWorkspace({
     } catch (error) {
       unregisterTourEphemeralJob(id);
       if (!signal.aborted) setIssue(generationMessage(error));
+      emitTourEvent({ type: "generate:failed", jobId: id });
     } finally {
       if (!signal.aborted) {
         action.current = null;

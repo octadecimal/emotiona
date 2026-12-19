@@ -6,7 +6,7 @@ import type { GenerationReport } from "../generation/report";
 import type { SavedGenerationRun } from "../generation/selection";
 import type { StudioDraft, StudioSelection } from "../studio-preview/draft";
 import type { GameView } from "../studio-preview/lines-game-view";
-import type { Stage } from "../studio-preview/registry";
+import type { PlaytestLaunchOptions, Stage } from "../studio-preview/registry";
 
 export type TourLeafId =
   | "game:overview"
@@ -40,6 +40,7 @@ export type TourEvent =
   | { readonly type: "optimize:replay" }
   | { readonly type: "generate:started"; readonly jobId: string }
   | { readonly type: "generate:completed"; readonly runId: string }
+  | { readonly type: "generate:failed"; readonly jobId: string }
   | { readonly type: "generate:vessel" }
   | { readonly type: "generate:weights" }
   | { readonly type: "generate:saved-select"; readonly runId: string }
@@ -68,6 +69,11 @@ export interface TourStepEntry {
   readonly analyzeView?: AnalyzeView | undefined;
   readonly exportView?: ExportView | undefined;
   readonly requiresRun?: boolean | undefined;
+  /**
+   * With `requiresRun`, opens the step without a run when preparing one fails,
+   * instead of stopping the tour on an error card.
+   */
+  readonly fallbackOnRunError?: boolean | undefined;
   readonly resetCanonicalDraft?: boolean | undefined;
 }
 
@@ -93,6 +99,8 @@ export interface TourStepContext {
   readonly sheetDock: () => HTMLElement | null;
   readonly closeSheet?: ((signal?: AbortSignal) => Promise<void>) | undefined;
   readonly resolveTarget: (selector: string) => HTMLElement | null;
+  readonly openPlaytest?:
+    ((options?: PlaytestLaunchOptions) => void) | undefined;
   readonly generation?: (() => TourGenerationSnapshot | null) | undefined;
   readonly generationSignal?:
     TourReadableSignal<TourGenerationSnapshot | null> | undefined;
@@ -109,6 +117,8 @@ export type TourDemoAction =
   | {
       readonly type: "click";
       readonly selector: string;
+      /** Skips the click when it returns false as the action begins. */
+      readonly when?: ((ctx: TourStepContext) => boolean) | undefined;
       readonly moveMs?: number | undefined;
       readonly hoverMs?: number | undefined;
       readonly afterMs?: number | undefined;

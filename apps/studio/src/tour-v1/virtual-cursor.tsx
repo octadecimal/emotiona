@@ -364,6 +364,7 @@ export async function runDemoChoreography(
     }
 
     if (action.type === "click") {
+      if (action.when?.(ctx) === false) continue;
       const target = await waitForSelector(ctx, action.selector, signal, 1800);
       if (signal.aborted) return;
       if (!target) {

@@ -7,12 +7,13 @@ import {
   useContext,
   useEffect,
   useEffectEvent,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
-import type { CSSProperties, ReactNode, RefObject } from "react";
+import type { CSSProperties, ReactNode, Ref, RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Brand } from "../brand";
 import { useGenerationSelection } from "../generation/selection";
@@ -826,7 +827,27 @@ const BannerArt = memo(function BannerArt() {
   );
 });
 
+export interface StudioShellHandle {
+  readonly openPlaytest: (options?: PlaytestLaunchOptions) => void;
+}
+
+interface PlaytestState {
+  readonly open: boolean;
+  readonly launch: PlaytestLaunchOptions | null;
+  readonly returnStage: Stage | undefined;
+  /** Playtest covers this stage only, and closes when another one is shown. */
+  readonly openedForStage: Stage | undefined;
+}
+
+const closedPlaytest: PlaytestState = {
+  open: false,
+  launch: null,
+  returnStage: undefined,
+  openedForStage: undefined,
+};
+
 export function StudioShell<Draft>({
+  ref,
   available,
   draft,
   registry,
@@ -841,6 +862,7 @@ export function StudioShell<Draft>({
   saved = false,
   sandbox = false,
 }: {
+  ref?: Ref<StudioShellHandle>;
   available: readonly Stage[];
   draft: StudioDraft<Draft>;
   registry: StudioRegistry<Draft>;
@@ -876,11 +898,8 @@ export function StudioShell<Draft>({
   );
   const [phoneSheetOpen, setPhoneSheetOpen] = useState(false);
   const [draftMenuOpen, setDraftMenuOpen] = useState(false);
-  const [playtestState, setPlaytestState] = useState<{
-    readonly open: boolean;
-    readonly launch: PlaytestLaunchOptions | null;
-    readonly returnStage: Stage | undefined;
-  }>({ open: false, launch: null, returnStage: undefined });
+  const [playtestState, setPlaytestState] =
+    useState<PlaytestState>(closedPlaytest);
   const playtestOpen = Boolean(registry.playtest && playtestState.open);
   const playtestReturnScrollRef = useRef<number | null>(null);
   const wasPlaytestOpenRef = useRef(false);
@@ -983,9 +1002,7 @@ export function StudioShell<Draft>({
       setPhoneSheetOpen(false);
       playtestReturnScrollRef.current = null;
       setPlaytestState((previous) =>
-        previous.open
-          ? { open: false, launch: null, returnStage: undefined }
-          : previous,
+        previous.open ? closedPlaytest : previous,
       );
       if (phone) setPanel(null);
       onStage(next);
@@ -1002,15 +1019,25 @@ export function StudioShell<Draft>({
         if (!previous.open) {
           playtestReturnScrollRef.current = window.scrollY;
         }
+        const openedForStage = options?.fromStage ?? stage;
         return {
           open: true,
           launch: options ?? null,
-          returnStage: options?.fromStage ?? stage,
+          returnStage: openedForStage,
+          openedForStage,
         };
       });
     },
     [draft, registry.playtest, stage],
   );
+  useImperativeHandle(ref, () => ({ openPlaytest }), [openPlaytest]);
+  // The host can change the stage without openStage. Comparing with the stage
+  // Playtest was opened for keeps it open when both change in one batch.
+  useLayoutEffect(() => {
+    if (!playtestState.open || playtestState.openedForStage === stage) return;
+    playtestReturnScrollRef.current = null;
+    setPlaytestState(closedPlaytest);
+  }, [playtestState, stage]);
   const closePlaytest = useCallback(() => {
     setPlaytestState((previous) =>
       previous.open ? { ...previous, open: false } : previous,
@@ -1167,6 +1194,7 @@ export function StudioShell<Draft>({
                           type="button"
                           className="studio-playtest-stage-pill"
                           data-stage={id}
+                          data-tour={`stage-${id}`}
                           disabled={!ready}
                           onClick={() => openStage(id)}
                         >

@@ -819,80 +819,123 @@ describe("TourController interactive flows", () => {
     }
   });
 
-  it("compiles the 29-step hands-free Quick Tour across all 6 stages with choreography, breadcrumbs, and wrap-up card", () => {
+  it("compiles the Playtest-first 21-step Quick Tour with choreography, breadcrumbs, and wrap-up card", () => {
     expect(isTourLaunchAvailable("quick")).toBe(true);
 
     const compiled = compileTour("quick");
-    // 28 guided steps + 1 wrap-up modal
-    expect(compiled).toHaveLength(29);
+    // 21 guided steps + 1 wrap-up modal
+    expect(compiled).toHaveLength(22);
 
-    const steps = compiled.slice(0, 28);
-    expect(steps.map((item) => item.step.id)).toEqual([
-      "quick-game-overview",
-      "quick-game-symbols",
-      "quick-game-symbol-tuning",
-      "quick-game-reels",
-      "quick-game-paytable",
-      "quick-game-paytable-edit",
-      "quick-game-paylines",
-      "quick-game-paylines-draw",
-      "quick-game-win-rules",
-      "quick-game-features-flow",
-      "quick-game-features-rules",
-      "quick-targets-mix",
-      "quick-targets-inspector",
-      "quick-targets-features",
-      "quick-optimize-evolve",
-      "quick-optimize-champions",
-      "quick-optimize-apply",
-      "quick-generate-start",
-      "quick-generate-discovery",
-      "quick-generate-vessels",
-      "quick-analyze-overview",
-      "quick-analyze-distribution",
-      "quick-analyze-sessions",
-      "quick-analyze-breakdowns",
-      "quick-analyze-convergence",
-      "quick-export-readiness",
-      "quick-export-package",
-      "quick-export-playtest",
-    ]);
+    const steps = compiled.slice(0, 21);
+    expect(
+      steps.map((item) => [
+        item.step.id,
+        item.stageLabel,
+        item.step.autoPlayMs,
+        item.breadcrumb,
+      ]),
+    ).toEqual(
+      (
+        [
+          ["quick-export-playtest", "Export · Playtest", 6500, 124],
+          ["quick-targets-mix", "Targets · Payout mix", 7800, 117],
+          ["quick-targets-features", "Targets · Features", 6500, 109],
+          ["quick-optimize-evolve", "Optimize · Genetic", 7500, 103],
+          ["quick-optimize-champions", "Optimize · Champions", 5200, 95],
+          ["quick-optimize-apply", "Optimize · Apply", 4800, 90],
+          ["quick-generate-start", "Generate · Search", 3300, 85],
+          ["quick-generate-discovery", "Generate · Discovery", 14_500, 82],
+          ["quick-generate-vessels", "Generate · Vessels", 4800, 67],
+          ["quick-analyze-sessions", "Analyze · Sessions", 5200, 63],
+          ["quick-analyze-distribution", "Analyze · Distribution", 5500, 57],
+          ["quick-analyze-breakdowns", "Analyze · Breakdowns", 5800, 52],
+          ["quick-analyze-overview", "Analyze · Overview", 5200, 46],
+          ["quick-analyze-convergence", "Analyze · Convergence", 4500, 41],
+          ["quick-export-readiness", "Export · Readiness", 5200, 36],
+          ["quick-export-package", "Export · Package", 4000, 31],
+          ["quick-game-symbols", "Game · Symbols", 4800, 27],
+          ["quick-game-reels", "Game · Reels", 4400, 22],
+          ["quick-game-paylines-draw", "Game · Paylines", 6400, 18],
+          ["quick-game-win-rules", "Game · Win Rules", 6600, 12],
+          ["quick-game-features-flow", "Game · Features", 5000, 5],
+        ] as const
+      ).map(([id, label, dwell, left], index) => [
+        id,
+        label,
+        dwell,
+        `Quick tour · Step ${index + 1} of 21 · ~${left}s left`,
+      ]),
+    );
+    expect(
+      steps.reduce((total, item) => total + (item.step.autoPlayMs ?? 0), 0),
+    ).toBe(123_500);
 
-    expect(steps[0]?.breadcrumb).toBe("Quick tour · Step 1 of 28 · ~180s left");
-    expect(steps[11]?.breadcrumb).toBe(
-      "Quick tour · Step 12 of 28 · ~113s left",
-    );
-    expect(steps[14]?.breadcrumb).toBe(
-      "Quick tour · Step 15 of 28 · ~88s left",
-    );
-    expect(steps[17]?.breadcrumb).toBe(
-      "Quick tour · Step 18 of 28 · ~69s left",
-    );
-    expect(steps[20]?.breadcrumb).toBe(
-      "Quick tour · Step 21 of 28 · ~46s left",
-    );
-    expect(steps[25]?.breadcrumb).toBe(
-      "Quick tour · Step 26 of 28 · ~16s left",
-    );
-    expect(steps[27]?.breadcrumb).toBe("Quick tour · Step 28 of 28 · ~6s left");
-
-    // All 28 Quick Tour steps are hands-free auto-advancing explain steps with choreography
+    // All Quick Tour steps are hands-free auto-advancing explain steps with choreography
     for (const step of steps) {
       expect(step.step.kind).toBe("explain");
       expect(step.step.allowTargetInteraction).toBe(true);
       expect(step.step.demoActions?.length).toBeGreaterThan(0);
-      expect(step.step.autoPlayMs).toBeGreaterThan(0);
     }
 
-    // Analyze and Export steps require a verified tour run
-    for (const step of steps.slice(20)) {
-      expect(step.step.entry?.requiresRun).toBe(true);
-    }
+    // The cold open and every Analyze and Export step need a verified run, and only
+    // the cold open may continue without one.
+    expect(
+      steps
+        .filter((item) => item.step.entry?.requiresRun)
+        .map((item) => item.step.id),
+    ).toEqual([
+      "quick-export-playtest",
+      "quick-analyze-sessions",
+      "quick-analyze-distribution",
+      "quick-analyze-breakdowns",
+      "quick-analyze-overview",
+      "quick-analyze-convergence",
+      "quick-export-readiness",
+      "quick-export-package",
+    ]);
+    expect(
+      steps
+        .filter((item) => item.step.entry?.fallbackOnRunError)
+        .map((item) => item.step.id),
+    ).toEqual(["quick-export-playtest"]);
 
-    const wrapup = compiled[28];
+    expect(steps[0]?.step.title).toBe("Spin a verified pool live");
+    expect(steps[0]?.step.body).toBe(
+      "Watch Auto 50 run live on a frozen 96% RTP pool. Next, see how Emotiona engineers every odd from scratch.",
+    );
+    expect(steps.map((item) => item.step.exitClick?.selector)).toEqual([
+      '[data-tour="stage-targets"]',
+      '[data-tour="targets-feature-tab"]',
+      '[data-tour="stage-optimize"]',
+      undefined,
+      undefined,
+      '[data-tour="stage-generate"]',
+      undefined,
+      undefined,
+      '[data-tour="stage-analyze"]',
+      '[data-tour="analyze-nav-distribution"]',
+      '[data-tour="analyze-nav-symbols-lines"]',
+      '[data-tour="analyze-nav-overview"]',
+      '[data-tour="analyze-nav-convergence"]',
+      '[data-tour="stage-export"]',
+      '[data-tour="export-tab-package"]',
+      '[data-tour="stage-game"]',
+      '[data-tour="game-tab-reels"]',
+      '[data-tour="game-tab-paylines"]',
+      '[data-tour="game-tab-win-rules"]',
+      '[data-tour="game-tab-features"]',
+      undefined,
+    ]);
+
+    const wrapup = compiled[21];
     expect(wrapup?.key).toBe("quick:wrapup");
     expect(wrapup?.step.id).toBe("tour-quick-complete-wrapup");
     expect(wrapup?.breadcrumb).toBe("Quick tour · Complete");
+    expect(wrapup?.step.title).toBe("Thanks for watching!");
+    expect(wrapup?.step.body).toBe(
+      "You just spun a verified pool and saw how Emotiona engineers it from exact payout targets, Rust genetic optimization, and 10,000-seed generation to analytics, export readiness, and reel authoring. Jump back into Playtest, explore the sandbox, or head back to Welcome.",
+    );
+    expect(wrapup?.step.entry).toEqual({ stage: "game", gameView: "Features" });
     expect(wrapup?.isFinalLeaf).toBe(true);
   });
 
