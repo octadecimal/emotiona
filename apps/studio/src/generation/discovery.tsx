@@ -4,6 +4,7 @@ import {
   activateSuccessChime,
   playBucketChime,
 } from "../playback/success-chime";
+import { useDisplayFormatters } from "../preferences/format";
 import { useReducedMotion } from "../preferences/motion";
 import { toggleStageSoundCategory, usePreference } from "../preferences/store";
 import { baseWager } from "../round-contract/composed";
@@ -1382,6 +1383,9 @@ function TelemetryBentoCard({
 }) {
   const [metric, setMetric] = useState<DiscoveryCurveMetric>("retained");
   const washId = useId();
+  const { formatPayout, formatPercentPoints } = useDisplayFormatters();
+  const kpiPercent = (pct: number) =>
+    formatPercentPoints(pct, { standardDigits: 1, standardScientific: false });
 
   const targetRtp = useMemo(
     () =>
@@ -1426,8 +1430,8 @@ function TelemetryBentoCard({
         if (best === null || bucket.payout > best) best = bucket.payout;
       }
     }
-    return best === null ? "—" : multiplier(best);
-  }, [groups]);
+    return best === null ? "—" : formatPayout(best);
+  }, [formatPayout, groups]);
 
   const keepRate =
     !isIdle && displayReport && displayReport.searched > 0
@@ -1458,8 +1462,8 @@ function TelemetryBentoCard({
         }
       }
     }
-    return best === null ? "—" : multiplier(best);
-  }, [displayReport, isIdle]);
+    return best === null ? "—" : formatPayout(best);
+  }, [displayReport, formatPayout, isIdle]);
 
   const currentDraw = !isIdle
     ? timeline
@@ -1565,7 +1569,7 @@ function TelemetryBentoCard({
           <small>{isIdle ? "Target RTP" : "Speed"}</small>
           <strong>
             {isIdle
-              ? `${targetRtp.toFixed(1)}%`
+              ? kpiPercent(targetRtp)
               : workerRate && workerRate > 0
                 ? formatRate(workerRate)
                 : "—"}
@@ -1573,9 +1577,7 @@ function TelemetryBentoCard({
         </div>
         <div className="generation-kpi">
           <small>{isIdle ? "Hit rate" : "Keep rate"}</small>
-          <strong>
-            {isIdle ? `${hitRate.toFixed(1)}%` : `${keepRate.toFixed(1)}%`}
-          </strong>
+          <strong>{isIdle ? kpiPercent(hitRate) : kpiPercent(keepRate)}</strong>
         </div>
         <div className="generation-kpi">
           <small>{isIdle ? "Min floor" : "Grids"}</small>
@@ -1618,7 +1620,7 @@ function TelemetryBentoCard({
           <div className="generation-preflight-bar">
             <div className="generation-split-labels">
               <span>RTP contribution</span>
-              <b className="generation-green">{targetRtp.toFixed(1)}%</b>
+              <b className="generation-green">{kpiPercent(targetRtp)}</b>
             </div>
             <div
               className="generation-split-bar generation-split-bar-tall"

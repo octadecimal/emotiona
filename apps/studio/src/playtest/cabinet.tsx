@@ -10,6 +10,7 @@ import {
   type DraftBuyBonusMode,
 } from "../studio-preview/wager-modes";
 import {
+  wagerMicros,
   type AmountTone,
   type CabinetGrid,
   type CabinetPayline,
@@ -473,8 +474,8 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
         >
           <span>
             {spinning
-              ? `SNAP · ${wagerDeck?.spinCostText ?? "1×"}`
-              : `SPIN · ${wagerDeck?.spinCostText ?? "1×"}`}
+              ? `SNAP · ${wagerDeck?.spinCostText ?? formatPayout(wagerMicros)}`
+              : `SPIN · ${wagerDeck?.spinCostText ?? formatPayout(wagerMicros)}`}
           </span>
           <span className="pt-kbd">Space</span>
         </button>

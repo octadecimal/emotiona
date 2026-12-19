@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -8,11 +9,13 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as readRun from "../analysis/read-run";
 import type { GenerationReport } from "../generation/report";
+import { resetPreferences, updatePreferences } from "../preferences/store";
 import type { SavedGenerationRun } from "../generation/selection";
 import { readPlayback } from "../round-player/source";
 import { createStudioDraft } from "../studio-preview/draft";
 import {
   decodeLinesDraft,
+  linesAuthoringJson,
   linesMode,
   type LinesDraft,
 } from "../studio-preview/lines-draft";
@@ -351,6 +354,8 @@ function makeSimpleRound(
 }
 
 afterEach(() => {
+  window.localStorage.clear();
+  resetPreferences();
   mockSelection.current = null;
   mockSelection.report = null;
   vi.restoreAllMocks();
@@ -492,6 +497,114 @@ describe("PlaytestTelemetryRail and SpinInspector integration", () => {
       within(rail).getByText("250×", { selector: "strong" }),
     ).toBeInTheDocument();
     expect(within(rail).getByText("No spins yet")).toBeInTheDocument();
+  });
+
+  it("re-formats idle and settled cabinet, bankroll, ribbon, and convergence bands live when display preferences change", async () => {
+    mockReducedMotion();
+    mockSelection.current = makeRun();
+    mockSelection.report = makeCompleteReport();
+    vi.spyOn(readRun, "readNaturalEvidence").mockRejectedValue(
+      new Error("not needed in final"),
+    );
+    vi.spyOn(playtestClient, "fetchJobPlaytest").mockResolvedValue({
+      version: 1,
+      source: "final",
+      inputDigest: INPUT_DIGEST,
+      resultDigest: RESULT_DIGEST,
+      sessionSeed: "1".repeat(64),
+      startIndex: 0,
+      rounds: [makeSimpleRound(0, 2_500_000n, { weighted: true })],
+    });
+    const draftValue = makeDraft();
+    const draft = createStudioDraft(draftValue, decodeLinesDraft, linesMode.id);
+    const authoringBefore = linesAuthoringJson(draftValue);
+
+    render(
+      <PlaytestView
+        draft={draft}
+        source={orchardSource}
+        returnStage="analyze"
+        launchOptions={{ fromStage: "analyze" }}
+        onClose={vi.fn()}
+        openStage={vi.fn()}
+      />,
+    );
+    const rail = screen.getByRole("complementary", {
+      name: "Playtest session telemetry",
+    });
+    const cabinetText = () =>
+      document.querySelector(".pt-cabinet")?.textContent ?? "";
+
+    // Idle cabinet: default multiplier text, then currency without a spin.
+    expect(screen.getByText("Ready · 1× wager per paid round")).toBeVisible();
+    act(() => {
+      updatePreferences({
+        display: { unitMode: "currency", currency: "EUR", baseStake: 2 },
+      });
+    });
+    expect(
+      screen.getByText("Ready · €2.00 wager per paid round"),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: /^SPIN · €2\.00/u }),
+    ).toBeInTheDocument();
+    expect(
+      within(rail).getByText("€200.00", { selector: "strong" }),
+    ).toBeInTheDocument();
+    expect(
+      within(rail).getByRole("option", { name: "€100.00" }),
+    ).toBeInTheDocument();
+    const bands = [...rail.querySelectorAll(".pt-conv-col > span")].map(
+      (node) => node.textContent,
+    );
+    expect(bands[0]).toBe("€0.00");
+    expect(bands.at(-1)).toMatch(/^€[\d,.]+\+$/u);
+
+    // Back to multipliers and spin once.
+    act(() => {
+      updatePreferences({ display: { unitMode: "multiplier" } });
+    });
+    expect(
+      screen.getByRole("button", { name: /^SPIN · 1×/u }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^SPIN · 1×/u }));
+    await waitFor(() => {
+      expect(cabinetText()).toContain("+2.5×");
+    });
+    expect(
+      within(rail).getByText("101.5×", { selector: "strong" }),
+    ).toBeInTheDocument();
+    expect(
+      within(rail).getByText("+1.5×", { selector: "strong" }),
+    ).toBeInTheDocument();
+    expect(
+      within(within(rail).getByLabelText("Recent spins")).getByRole("button"),
+    ).toHaveTextContent("2.5×");
+
+    // Settled cabinet and telemetry re-format live, without a new spin.
+    act(() => {
+      updatePreferences({
+        display: { unitMode: "currency", currency: "EUR", precision: "high" },
+      });
+    });
+    expect(cabinetText()).toContain("+€5.0000");
+    expect(cabinetText()).not.toContain("2.5×");
+    expect(
+      within(rail).getByText("€203.0000", { selector: "strong" }),
+    ).toBeInTheDocument();
+    expect(
+      within(rail).getByText("+€3.0000", { selector: "strong" }),
+    ).toBeInTheDocument();
+    expect(
+      within(within(rail).getByLabelText("Recent spins")).getByRole("button"),
+    ).toHaveTextContent("€5.0000");
+    const kpi = rail.querySelector(".pt-kpi strong")?.textContent ?? "";
+    expect(kpi).toMatch(/^\d+\.\d{4}%$/u);
+
+    // Display preferences never touch the canonical draft.
+    expect(linesAuthoringJson(draft.revision.get().value)).toBe(
+      authoringBefore,
+    );
   });
 
   it("honestly labels unavailable Natural expected markers without inventing estimates", async () => {

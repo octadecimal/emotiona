@@ -1,4 +1,5 @@
 import { useId, useMemo, useState } from "react";
+import { usePreference } from "../preferences/store";
 import { useStudioValue } from "../studio-preview/draft";
 import { useStageInspector } from "../studio-preview/inspector-slot";
 import { linesAuthoringJson } from "../studio-preview/lines-draft";
@@ -23,11 +24,10 @@ import { VolatilityProfileBar } from "./volatility-profile-bar";
 import { one, zero } from "./live-mix-starter";
 import {
   decimalText,
+  displayRangeLabel,
   featureContributionSummary,
-  multiplier,
-  percent,
+  mixDisplay,
   rangeColor,
-  rangeLabel,
   selectedTarget,
   targetSelection,
   targetView,
@@ -35,6 +35,17 @@ import {
 import "./live-mix.css";
 
 type Bucket = LinesAllocationLedger["zero"];
+
+function useMixDisplay() {
+  const unitMode = usePreference((p) => p.display.unitMode);
+  const currency = usePreference((p) => p.display.currency);
+  const baseStake = usePreference((p) => p.display.baseStake);
+  const precision = usePreference((p) => p.display.precision);
+  return useMemo(
+    () => mixDisplay({ unitMode, currency, baseStake, precision }),
+    [baseStake, currency, precision, unitMode],
+  );
+}
 type Prior = Pick<Bucket, "probability" | "contribution">;
 
 function changed(before: Prior | undefined, after: Prior) {
@@ -64,6 +75,7 @@ function fractionRatioPercent(
 }
 
 function describe(
+  percent: (value: AllocationFraction | null) => string,
   bucket: Prior & { minima: Bucket["minima"] },
   locked: boolean,
   moved: boolean,
@@ -89,6 +101,7 @@ function MixBar({
   ledger: LinesAllocationLedger;
   quantity: "probability" | "contribution";
 }) {
+  const { percent, multiplier } = useMixDisplay();
   const total = quantity === "probability" ? one : ledger.contribution;
   return (
     <div className="studio-mix-bar">
@@ -100,7 +113,7 @@ function MixBar({
         {[ledger.zero, ...ledger.ranges].map((bucket, index) => {
           const value = bucket[quantity];
           if (!value?.numerator) return null;
-          const name = rangeLabel(ledger, index - 1);
+          const name = displayRangeLabel(ledger, index - 1, multiplier);
           const description = name + " · " + percent(value);
           const millionths = (value.numerator * 1_000_000n) / value.denominator;
           return (
@@ -133,6 +146,7 @@ function MetricValues({
   chanceMoved: boolean;
   seedsChanged?: boolean;
 }) {
+  const { percent } = useMixDisplay();
   return (
     <>
       <span className={chanceMoved ? "studio-mix-moved" : undefined}>
@@ -153,6 +167,7 @@ export function LiveMix({
   openStage,
   openPlaytest,
 }: EditorProps<LinesDraft>) {
+  const { percent, multiplier } = useMixDisplay();
   const revision = useStudioValue(draft.revision);
   const history = useStudioValue(draft.history);
   const pending = useStudioValue(draft.pending);
@@ -435,7 +450,7 @@ export function LiveMix({
               </div>
               {[ledger.zero, ...ledger.ranges].map((bucket, position) => {
                 const range = position - 1;
-                const label = rangeLabel(ledger, range);
+                const label = displayRangeLabel(ledger, range, multiplier);
                 const definition =
                   range < 0
                     ? activeTarget.mix.zero
@@ -457,6 +472,7 @@ export function LiveMix({
                       data-tour={`targets-row-${range}`}
                       aria-label={label}
                       aria-description={describe(
+                        percent,
                         bucket,
                         locked,
                         moved || seedsChanged,
@@ -512,7 +528,12 @@ export function LiveMix({
                             className="studio-mix-row studio-mix-exact"
                             key={String(leaf.payout)}
                             aria-label={childLabel + " payout"}
-                            aria-description={describe(leaf, locked, moved)}
+                            aria-description={describe(
+                              percent,
+                              leaf,
+                              locked,
+                              moved,
+                            )}
                             aria-current={
                               selection?.range === range &&
                               selection.payout === leaf.payout
