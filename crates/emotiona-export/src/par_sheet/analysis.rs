@@ -1,6 +1,6 @@
 //! Natural distribution enumeration, verified breakdown attribution, and verification eligibility.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, ops::Range};
 
 use emotiona_contract::{
     Amount, Share,
@@ -464,6 +464,7 @@ pub(crate) fn summarize_breakdown(
 pub(crate) fn summarize_verification(
     snapshot: &ResolvedSnapshot,
     pool: &Pool,
+    scanned_ranges: &[Range<u32>],
     settings: Settings,
     has_pattern_pins: bool,
     has_diversity_fits: bool,
@@ -471,6 +472,22 @@ pub(crate) fn summarize_verification(
     let mut blocking_reasons = Vec::new();
     if let Err(err) = required_event_capabilities(snapshot) {
         blocking_reasons.push(err.to_string());
+    }
+    let full_budget = matches!(
+        scanned_ranges,
+        [range] if *range == (0..settings.seed_budget)
+    );
+    let saturated_prefix = settings.retention_policy == RetentionPolicy::PerBucket
+        && pool.is_saturated()
+        && matches!(
+            scanned_ranges,
+            [range] if range.start == 0 && range.end > 0 && range.end <= settings.seed_budget
+        );
+    if !full_budget && !saturated_prefix {
+        blocking_reasons.push(
+            "Seed scan is incomplete or non-contiguous; scan the full seed budget or saturate every bucket on a contiguous prefix from 0."
+                .to_owned(),
+        );
     }
     if !pool.missing_probability().is_zero() {
         blocking_reasons.push("Uncovered positive payout mass remains in the pool.".to_owned());

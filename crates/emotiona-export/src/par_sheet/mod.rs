@@ -276,6 +276,7 @@ impl ParSheet {
         let verification = analysis::summarize_verification(
             snapshot,
             &pool,
+            discovery.scanned_ranges(),
             run.settings(),
             !run.pattern_pins().is_empty(),
             !run.diversity_fits().is_empty(),

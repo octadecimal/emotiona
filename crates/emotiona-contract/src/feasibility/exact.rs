@@ -19,10 +19,6 @@ impl Share {
         (!denominator.is_zero()).then(|| Self(Ratio::new(numerator, denominator)))
     }
 
-    pub fn from_ratio(ratio: Ratio<BigUint>) -> Self {
-        Self(ratio)
-    }
-
     pub fn as_ratio(&self) -> &Ratio<BigUint> {
         &self.0
     }

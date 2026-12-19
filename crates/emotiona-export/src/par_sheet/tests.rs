@@ -1646,3 +1646,157 @@ fn stale_identity_and_mandatory_outcome_diversity_block_verification() {
             .is_some()
     );
 }
+
+#[test]
+fn premature_and_non_contiguous_scans_block_verification_while_saturated_prefix_passes() {
+    let draft = json!({
+        "version": 1,
+        "evaluatorVersion": 1,
+        "streamVersion": 1,
+        "id": "scan-gate-v1",
+        "modeId": "base",
+        "modes": [{
+            "id": "base",
+            "symbols": ["A", "B"],
+            "strips": [["A", "B"], ["A"], ["A"], ["A"], ["A"]],
+            "lines": [{ "id": "mid", "rows": [1, 1, 1, 1, 1] }],
+            "awards": [{ "symbolId": "B", "count": 1, "amount": ["2.0"], "quantize": "exact" }]
+        }]
+    });
+    let snapshot = resolve_lines(&draft.to_string()).unwrap();
+    let plan = PlanInput {
+        cap: Amount(2_000_000),
+        hit_rate: None,
+        rtp: None,
+        exacts: vec![
+            ExactTarget {
+                payout: Amount(0),
+                probability: share(1, 2),
+                minima: DiversityMinima::default(),
+            },
+            ExactTarget {
+                payout: Amount(2_000_000),
+                probability: share(1, 2),
+                minima: DiversityMinima::default(),
+            },
+        ],
+        ranges: vec![],
+    };
+
+    // GlobalLimit with seed_budget = 16
+    let global_settings = Settings {
+        seed_prefix: [11; 24],
+        seed_budget: 16,
+        evidence_seeds: 0,
+        enumeration_limit: 10,
+        max_retained: 16,
+        retention_policy: RetentionPolicy::GlobalLimit,
+    };
+    let global_run = Generation::prepare(&snapshot, &plan, global_settings).unwrap();
+
+    // 1. Premature scan (0..8 < 16) that fills both buckets and meets all diversity minima -> Blocked
+    let mut premature = global_run.start();
+    global_run.scan(&mut premature, 0..8).unwrap();
+    let premature_pool = global_run.build_pool(&premature).unwrap();
+    assert!(premature_pool.missing_probability().is_zero());
+    assert!(premature_pool.shortfalls().is_empty());
+
+    let premature_sheet = ParSheet::from_run(
+        &snapshot,
+        &global_run,
+        &premature,
+        None,
+        None,
+        ParSheetOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(premature_sheet.scope, ParSheetScope::DevelopmentRun);
+    let premature_ver = premature_sheet.verification.as_ref().unwrap();
+    assert_eq!(premature_ver.eligibility, VerificationEligibility::Blocked);
+    assert!(
+        premature_ver
+            .blocking_reasons
+            .iter()
+            .any(|reason| reason.contains("incomplete or non-contiguous")),
+        "expected scan-completeness blocking reason, got {:?}",
+        premature_ver.blocking_reasons
+    );
+
+    // 2. Non-contiguous scan (0..4 and 6..16) that fills both buckets -> Blocked
+    let mut non_contiguous = global_run.start();
+    global_run.scan(&mut non_contiguous, 0..4).unwrap();
+    global_run.scan(&mut non_contiguous, 6..16).unwrap();
+    let nc_pool = global_run.build_pool(&non_contiguous).unwrap();
+    assert!(nc_pool.missing_probability().is_zero());
+    assert!(nc_pool.shortfalls().is_empty());
+
+    let nc_sheet = ParSheet::from_run(
+        &snapshot,
+        &global_run,
+        &non_contiguous,
+        None,
+        None,
+        ParSheetOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(nc_sheet.scope, ParSheetScope::DevelopmentRun);
+    let nc_ver = nc_sheet.verification.as_ref().unwrap();
+    assert_eq!(nc_ver.eligibility, VerificationEligibility::Blocked);
+    assert!(
+        nc_ver
+            .blocking_reasons
+            .iter()
+            .any(|reason| reason.contains("incomplete or non-contiguous"))
+    );
+
+    // 3. Complete full-budget scan (0..16) -> VerifiedRun / Verified
+    let mut full = global_run.start();
+    global_run.scan(&mut full, 0..16).unwrap();
+    let full_sheet = ParSheet::from_run(
+        &snapshot,
+        &global_run,
+        &full,
+        None,
+        None,
+        ParSheetOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(full_sheet.scope, ParSheetScope::VerifiedRun);
+    let full_ver = full_sheet.verification.as_ref().unwrap();
+    assert_eq!(full_ver.eligibility, VerificationEligibility::Verified);
+    assert!(full_ver.blocking_reasons.is_empty());
+
+    // 4. PerBucket contiguous saturated prefix (0..end with end < seed_budget) -> VerifiedRun / Verified
+    let per_bucket_settings = Settings {
+        seed_prefix: [11; 24],
+        seed_budget: 64,
+        evidence_seeds: 0,
+        enumeration_limit: 10,
+        max_retained: 4,
+        retention_policy: RetentionPolicy::PerBucket,
+    };
+    let pb_run = Generation::prepare(&snapshot, &plan, per_bucket_settings).unwrap();
+    let mut saturated = pb_run.start();
+    let mut end = 0_u32;
+    while !saturated.is_saturated() && end < per_bucket_settings.seed_budget {
+        pb_run.scan(&mut saturated, end..end + 1).unwrap();
+        end += 1;
+    }
+    assert!(saturated.is_saturated());
+    assert!(end < per_bucket_settings.seed_budget);
+
+    let sat_sheet = ParSheet::from_run(
+        &snapshot,
+        &pb_run,
+        &saturated,
+        None,
+        None,
+        ParSheetOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(sat_sheet.scope, ParSheetScope::VerifiedRun);
+    let sat_ver = sat_sheet.verification.as_ref().unwrap();
+    assert!(sat_ver.saturated);
+    assert_eq!(sat_ver.eligibility, VerificationEligibility::Verified);
+    assert!(sat_ver.blocking_reasons.is_empty());
+}
