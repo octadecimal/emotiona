@@ -89,19 +89,9 @@ export function checkShardJobs(jobs) {
   }
 }
 
-// Each exception records the in-test skip reason for one journey and project.
-const headerReason = 'Uses explicit layout viewport sizes and motion settings.';
-const skipExceptions = new Map([
-  ['desktop:payout-editor.spec.ts:fits the 320px phone and the visual viewport at 200% zoom', 'The phone project supplies the 320px touch viewport.'],
-  ['desktop:reel-draft.spec.ts:keeps touched and keyboard-selected stops below the sticky grid on a phone', 'The phone project exercises touch and the sticky grid.'],
-  ['desktop:reel-editor.spec.ts:reorders by touch with the whole preview in view and no motion', 'The desktop project exercises the mouse drag.'],
-  ['desktop:reel-editor.spec.ts:keeps the focused stop clear of the pinned grid on a short phone', 'The short viewport uses touch to select a grid cell.'],
-  ['narrow-phone:reel-editor.spec.ts:reorders the middle reel by mouse drag', 'The phone project exercises the touch action.'],
-  ['narrow-phone:workspace-header.spec.ts:reserves the expanded space while the opaque header sticks and condenses', headerReason],
-  ['narrow-phone:workspace-header.spec.ts:reflows the same focused run controls and keyboard menu through resize and zoom', headerReason],
-  ['narrow-phone:workspace-header.spec.ts:fits the warning identity independently at 305 and 320 pixels', headerReason],
-  ['narrow-phone:workspace-header.spec.ts:fits the example identity independently at 305 and 320 pixels', headerReason],
-]);
+// Each exception records the in-test skip reason for one journey and project,
+// keyed `<project>:<file>:<title>`. No journey skips today.
+export const skipExceptions = new Map();
 
 function indexTests(tests, label) {
   if (!Array.isArray(tests)) throw new Error(`Missing ${label} test manifest`);

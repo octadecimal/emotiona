@@ -266,6 +266,7 @@ test.describe("release server", () => {
       imports?: string[];
       css?: string[];
       assets?: string[];
+      dynamicImports?: string[];
     }
     const manifest = JSON.parse(
       readFileSync(join(staticDir, ".vite", "manifest.json"), "utf8"),
@@ -301,13 +302,14 @@ test.describe("release server", () => {
       expect(key).not.toMatch(forbiddenKeyPattern);
     }
 
+    // Private text from Welcome, the editors, the tour and the service clients.
     const forbiddenMarkers = [
-      "Explore Solar Ridge",
-      "Create your game",
+      "Design a reel game, balance its payouts",
+      "Paytable and win rules",
+      "Paytable progression issues",
+      "Welcome to the Studio guided tour",
       "Orchard Free Spins",
       "/api/generation",
-      "/api/v1/plan",
-      "TourController",
     ];
     for (const relFile of publicFiles) {
       if (!relFile.endsWith(".js") && !relFile.endsWith(".css")) continue;
@@ -315,6 +317,25 @@ test.describe("release server", () => {
       for (const marker of forbiddenMarkers) {
         expect(body, `${relFile} leaked ${marker}`).not.toContain(marker);
       }
+    }
+
+    // A marker that no private chunk holds proves nothing, so fail when one goes
+    // stale.
+    const privateKeys = new Set<string>(["index.html"]);
+    for (const key of privateKeys) {
+      const chunk = manifest[key]!;
+      for (const next of chunk.imports ?? []) privateKeys.add(next);
+      for (const next of chunk.dynamicImports ?? []) privateKeys.add(next);
+    }
+    const privateCode = [...privateKeys]
+      .map((key) => manifest[key]!.file)
+      .filter((file) => !publicFiles.has(file))
+      .map((file) => readFileSync(join(staticDir, file), "utf8"));
+    for (const marker of forbiddenMarkers) {
+      expect(
+        privateCode.some((body) => body.includes(marker)),
+        `no private chunk holds ${marker}`,
+      ).toBe(true);
     }
 
     const code: string[] = [];
@@ -339,8 +360,9 @@ test.describe("release server", () => {
     await Promise.all(pending);
     expect(code.length).toBeGreaterThan(0);
     for (const text of code) {
-      expect(text).not.toContain("Explore Solar Ridge");
-      expect(text).not.toContain("Create your game");
+      for (const marker of forbiddenMarkers) {
+        expect(text).not.toContain(marker);
+      }
     }
 
     const entry = await page.request.get(`/${studioEntry}`);

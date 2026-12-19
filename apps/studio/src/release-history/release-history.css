@@ -54,15 +54,6 @@
   white-space: nowrap;
 }
 
-.workspace-header-tools > .release-version {
-  margin-inline: 4px;
-  padding-inline: 6px;
-}
-
-.workspace-menu-panel > .release-version {
-  padding: 8px 14px;
-}
-
 .dialog-card.changelog-dialog {
   display: flex;
   width: min(680px, calc(100% - 28px));

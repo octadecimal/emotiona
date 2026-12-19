@@ -1,5 +1,8 @@
 # Try a symbol experiment in Studio
 
+This walkthrough uses the screens of Studio 0.x, which is retired. The math
+and the reference fixtures below still apply.
+
 Can a better forecast still leave a pool short? In this experiment, you’ll
 change one line and one award, trace two wins to different symbols, then
 try to fill the same pool with different weights. Use a new personal game
@@ -99,10 +102,3 @@ An **exact** forecast accounts for every possible outcome. An **estimated**
 forecast can miss a rare return. Expected candidate RTP is calculated exactly
 in both cases. The actual numbers in **Overview** come from the draws and
 the seeds kept in that run.
-
-For the inputs and expected results together, see the
-[study values](../../apps/studio/e2e/symbol-workflow-study.ts) and the
-[desktop and phone walkthrough](../../apps/studio/e2e/symbol-workflow.spec.ts).
-The 13-stop guided tour uses a separate [fixed-payout
-example](../solar-ridge/reference/runs.json). You can leave the tour with
-**Escape** and come back to your paused run.

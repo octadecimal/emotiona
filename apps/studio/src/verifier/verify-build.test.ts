@@ -9,7 +9,7 @@ const REPO_ROOT = resolve(import.meta.dirname, "../../../..").replaceAll(
 );
 
 const STUDIO_PRIVATE_SOURCE_PATTERN =
-  /(?:^|\/)(?:accounts|analysis|auth|buckets|compare|export|games|generation|help|legacy-conversion|library|optimize|overview|playback|playtest|preferences|preview|reels|release-history|replay|round-contract|round-player|showcase|studio-preview|symbols|targets|tour|tour-v1)(?:\/|$)|(?:^|\/)(?:dialogs|landscape|main|service-transport|session|sign-in-main|skyline-art|studio|studio-navigation|views|workspace|workspace-header|workspace-run-dock)\.(?:ts|tsx|css)$/u;
+  /(?:^|\/)(?:accounts|analysis|auth|export|games|generation|library|playback|playtest|preferences|release-history|round-contract|round-player|showcase|studio-preview|targets|tour-v1)(?:\/|$)|(?:^|\/)(?:landscape|main|service-transport|sign-in-main|skyline-art|views)\.(?:ts|tsx|css)$/u;
 
 const STUDIO_PRIVATE_PACKAGES = [
   "@tanstack/react-router",

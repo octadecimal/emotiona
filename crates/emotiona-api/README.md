@@ -217,6 +217,14 @@ The original Lines authoring document limit is 256 KiB. The job envelope is capp
 - **Export** can use the canonical input, report allocation and pool as starting evidence. Verify plan and run hashes, versioned replay, exact assigned mass, readiness and mandatory diversity independently before export. Terminal reports can contain incomplete evidence.
 - **Experiments** owns naming and copying revisions. Use the scoped revision reference at submission, then retain the job ID, input digest and result digest as provenance. Copying workspace material does not transfer access to an owner-private job. Retention of jobs stays independent of saved revisions.
 
+## Routes Studio no longer calls
+
+Studio 0.x is retired. These routes have no caller in Studio now. They stay, documented and tested, because the results they serve still exist and they share storage and handlers with operations that Studio uses:
+
+- every `/api/v1/*`, `/api/v2/*` and `/api/v3/*` route
+- on `POST /api/games`, the operations `open`, `recent`, `saveDraft`, `setSelection`, `setVisibility`, `runs`, `run`, `appendRun`, `replaceSwaps`, `copyRun`, `copyConflict` and `position`
+- on the same route, `list` with the `public` scope
+
 ## Saved games
 
 Studio uses the games API for personal work. It follows the same session, origin and JSON rules as [Sign-in](#sign-in). To try it, sign in, then use the same browser session for these requests. Use synthetic data when testing.
@@ -377,7 +385,7 @@ These rules apply only when `EMOTIONA_STATIC_DIR` is set.
 
 - A public file is served as below, with the same caching for everyone.
 - Any other path under `/assets/` is a 404 with `Cache-Control: no-store`. Studio's script and CSS are never sent.
-- Any other path, including `/`, `/workspace`, `/sign-in`, `/index.html`, `/overview.html` and `/targets.html`, is a 200 with the bytes of `sign-in.html`, `Cache-Control: no-store` and `Vary: Cookie`. The page's script then asks `GET /api/auth/me` and sends a signed-in visitor on to the page they asked for.
+- Any other path, including `/`, `/workspace`, `/sign-in` and `/index.html`, is a 200 with the bytes of `sign-in.html`, `Cache-Control: no-store` and `Vary: Cookie`. The page's script then asks `GET /api/auth/me` and sends a signed-in visitor on to the page they asked for.
 
 **With a session**, files are served as before, with `Vary: Cookie` added to pages. `/sign-in` still returns the sign-in page, whose script redirects.
 

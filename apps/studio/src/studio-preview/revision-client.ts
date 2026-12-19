@@ -8,7 +8,7 @@ import type {
   OwnedEntry,
   Visibility,
 } from "../games/client";
-import { validGameId } from "../targets/service";
+import { validGameId } from "../games/ids";
 import { decodeLinesDraft, linesAuthoringJson } from "./lines-draft";
 import type { LinesDraft } from "./lines-draft";
 import type { SavedDraft } from "./host";
@@ -231,7 +231,7 @@ export function createRevisionClient(owner: string) {
     },
     async game(gameId: string, signal?: AbortSignal) {
       const context = await games.connect(owner, signal);
-      return games.detail(context, gameId, "detail", signal);
+      return games.detail(context, gameId, signal);
     },
     async load(
       id: string,
@@ -239,7 +239,7 @@ export function createRevisionClient(owner: string) {
     ): Promise<SavedDraft<LinesDraft>> {
       requireId(id);
       const context = await games.connect(owner, signal);
-      const game = await games.detail(context, id, "detail", signal);
+      const game = await games.detail(context, id, signal);
       if (game.access !== "owner")
         throw new GamesError(
           "game_not_found",

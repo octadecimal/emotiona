@@ -1,11 +1,7 @@
 import { reportUnauthenticated } from "./auth/client";
-import type { SymbolServicePath } from "./symbols/client";
-import type { ServicePath } from "./targets/service";
 
 export async function sendStudioRequest(
   path:
-    | ServicePath
-    | SymbolServicePath
     | "/api/studio/lines-feasibility"
     | "/api/studio/lines-scenario"
     | "/api/studio/seeded-round"
