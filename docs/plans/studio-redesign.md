@@ -70,6 +70,10 @@ The owner confirmed every decision on Dec 19, 2026. Decisions 1 to 16 approve th
 35. Operations gets one overall status: amber for a full limit or a locked sign-in, red for a failed job. A search that runs out of seeds or retained outcomes shows amber in the lists and leaves the overall status alone. (Slice 27, Dec 19, 2026)
 36. Long Operations lists start at five rows with "Show all". Everything stays on one page, in today's order. (Slice 27, Dec 19, 2026)
 37. The phone's More sheet also has "Your account", and "Accounts" for a root account, above the account row. This adds to Slice 3's mockup. (Slice 27, Dec 19, 2026)
+38. When a package fails its checks, the verifier's other four sections still open and say why they are empty. Slice 24 may keep them disabled until Slice 25 lands. (Slice 25, Dec 19, 2026)
+39. In the verifier's Files section, a file's contents open in a wide panel under the list, with its size and digest in the inspector. The phone shows both in one sheet. (Slice 25, Dec 19, 2026)
+40. When a package has no artwork, the verifier shows each symbol by its name, once. It does not borrow Studio's icons. (Slice 25, Dec 19, 2026)
+41. Space starts a spin in the verifier's Playtest, as in Studio. It still skips to the result while a spin plays. (Slice 25, Dec 19, 2026)
 
 ## Supersedes
 
@@ -684,13 +688,14 @@ The slice covers:
 
 - **Status:** proposed
 - **Depends on:** Slice 24
-- **Gates:** the owner reviews a mockup of the four sections at 1280px and 390px
+
+Mockup: [Offline verifier › Pool, Round replay, Playtest and Files](mockups/studio-redesign/25.html)
 
 **Outcome** The four remaining verifier sections match Checks.
 
-**Changes for members** Pool and Files are rows with an inspector. Round replay and Playtest use the shared panels, with Spin as the only mint.
+**Changes for members** Pool and Files are rows with an inspector, and a file's contents open under the list (Decision 39). Round replay and Playtest use the shared panels, with Spin as the only mint. Symbols without artwork show by name (Decision 40), and Space starts a spin (Decision 41). With a failed package, the four sections open and say why they are empty (Decision 38).
 
-**Verify** Standard checks, with `consumer-verifier.spec.ts`. Replay a round and play the sample offline at both widths.
+**Verify** Standard checks, with `consumer-verifier.spec.ts`. Replay a round and play the sample offline at both widths. Open each section with a tampered archive.
 
 ### Slice 26: Live tour
 
