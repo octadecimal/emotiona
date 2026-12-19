@@ -64,6 +64,7 @@ export type SweepMetricSource = "natural" | "final";
 
 export type SweepFeatureContext = {
   readonly hasFeatureData: boolean;
+  readonly hasPlottableFeatureData: boolean;
   readonly isMultiFeature: boolean;
   readonly featurePaths: readonly (readonly string[])[];
   readonly scopedFeatureModeId: string | null;
@@ -279,13 +280,13 @@ export function resolveFeatureContext(
         finalFeatureEntryValue(row, isMultiFeature, scopedFeatureModeId) !==
         undefined,
     );
-  const hasFeatureData =
-    hasNaturalFeatureRate ||
-    hasPlottableFinalFeatureRate ||
-    featurePaths.length > 0;
+  const hasPlottableFeatureData =
+    hasNaturalFeatureRate || hasPlottableFinalFeatureRate;
+  const hasFeatureData = hasPlottableFeatureData || featurePaths.length > 0;
 
   return {
     hasFeatureData,
+    hasPlottableFeatureData,
     isMultiFeature,
     featurePaths,
     scopedFeatureModeId,
@@ -541,14 +542,13 @@ export function ParameterSweepInspector({
 
   const featurePathList: (readonly string[])[] = [];
   const seenFeatureKeys = new Set<string>();
-  for (const feature of [
-    ...(inspected.finalFeatures ?? []),
-    ...(center?.finalFeatures ?? []),
-  ]) {
-    const key = featurePathKey(feature.path);
-    if (!seenFeatureKeys.has(key)) {
-      seenFeatureKeys.add(key);
-      featurePathList.push(feature.path);
+  for (const row of state.rows) {
+    for (const feature of row.finalFeatures ?? []) {
+      const key = featurePathKey(feature.path);
+      if (!seenFeatureKeys.has(key)) {
+        seenFeatureKeys.add(key);
+        featurePathList.push(feature.path);
+      }
     }
   }
 
@@ -660,20 +660,22 @@ export function ParameterSweepInspector({
           )}
         {featurePathList.map((path) => {
           const key = featurePathKey(path);
-          const currentFeature = findFeatureMetric(
-            inspected.finalFeatures,
-            key,
-          );
-          const centerFeature = findFeatureMetric(center?.finalFeatures, key);
+          const currentValue =
+            inspected.finalFeatures === undefined
+              ? undefined
+              : (findFeatureMetric(inspected.finalFeatures, key)
+                  ?.entryProbability ?? 0);
+          const centerValue =
+            center?.finalFeatures === undefined
+              ? undefined
+              : (findFeatureMetric(center.finalFeatures, key)
+                  ?.entryProbability ?? 0);
           return (
             <InspectorDeltaRow
               key={key}
               label={`Final · ${featurePathLabel(path)}`}
-              value={percent(currentFeature?.entryProbability)}
-              delta={diff(
-                currentFeature?.entryProbability,
-                centerFeature?.entryProbability,
-              )}
+              value={percent(currentValue)}
+              delta={diff(currentValue, centerValue)}
               unit="%"
             />
           );
@@ -957,6 +959,22 @@ export function ParameterSweep({
     () => sweepParameters(revision.value, activeMode),
     [revision.value, activeMode],
   );
+  const previousModeRef = useRef(activeMode);
+  useEffect(() => {
+    if (previousModeRef.current === activeMode) return;
+    previousModeRef.current = activeMode;
+    setPreview(undefined);
+    setIssue("");
+    const nextParam = parameters.find(({ key }) => key === target);
+    if (nextParam) {
+      setLower(nextParam.defaultLower);
+      setUpper(nextParam.defaultUpper);
+    } else if (target !== "") {
+      setTarget("");
+      setLower("");
+      setUpper("");
+    }
+  }, [activeMode, parameters, target]);
   const groupedParameters = useMemo(
     () =>
       familyOrder
@@ -978,6 +996,7 @@ export function ParameterSweep({
     if (!study) {
       return {
         hasFeatureData: false,
+        hasPlottableFeatureData: false,
         isMultiFeature: false,
         featurePaths: [],
         scopedFeatureModeId: null,
@@ -1015,7 +1034,7 @@ export function ParameterSweep({
           ? hasNaturalRtp
             ? "naturalRtp"
             : "finalRtp"
-          : metric === "featureEntry" && !featureContext.hasFeatureData
+          : metric === "featureEntry" && !featureContext.hasPlottableFeatureData
             ? hasNaturalRtp
               ? "naturalRtp"
               : "finalRtp"
@@ -1122,6 +1141,19 @@ export function ParameterSweep({
     ) {
       setIssue("The draft changed. Preview a new sweep.");
       return;
+    }
+    if (!reproduce) {
+      const currentMode = effectiveModeId(
+        draft.revision.get().value,
+        draft.mode.get(),
+      );
+      if (
+        nextStudy.sweep.parameter.modeId !== "game" &&
+        nextStudy.sweep.parameter.modeId !== currentMode
+      ) {
+        setIssue("The active mode changed. Preview a new sweep.");
+        return;
+      }
     }
     if (
       nextStudy.sweep.payoutOnly &&
@@ -1379,24 +1411,7 @@ export function ParameterSweep({
                   <select
                     value={activeMode}
                     onChange={(event) => {
-                      const nextMode = event.target.value;
-                      draft.setMode(nextMode);
-                      const nextParams = sweepParameters(
-                        revision.value,
-                        nextMode,
-                      );
-                      const nextParam = nextParams.find(
-                        ({ key }) => key === target,
-                      );
-                      if (nextParam) {
-                        setLower(nextParam.defaultLower);
-                        setUpper(nextParam.defaultUpper);
-                      } else {
-                        setTarget("");
-                        setLower("");
-                        setUpper("");
-                      }
-                      invalidate();
+                      draft.setMode(event.target.value);
                     }}
                   >
                     {modes.map((mode) => (
@@ -1564,6 +1579,8 @@ export function ParameterSweep({
         </form>
         {preview &&
           preview.source === revision &&
+          (preview.parameter.modeId === "game" ||
+            preview.parameter.modeId === activeMode) &&
           (!preview.payoutOnly || payoutApproved) && (
             <div className="studio-preview-line">
               <div className="analysis-formula">
@@ -1671,7 +1688,7 @@ export function ParameterSweep({
                 <button
                   type="button"
                   aria-pressed={effectiveMetric === "featureEntry"}
-                  disabled={!featureContext.hasFeatureData}
+                  disabled={!featureContext.hasPlottableFeatureData}
                   onClick={() => setMetric("featureEntry")}
                 >
                   Feature Entry
@@ -1864,7 +1881,7 @@ export function ParameterSweep({
                       tableVolSource,
                       featureContext,
                     );
-                    const rowFeature = featureContext.hasFeatureData
+                    const rowFeature = featureContext.hasPlottableFeatureData
                       ? pointMetricValue(
                           point,
                           "featureEntry",

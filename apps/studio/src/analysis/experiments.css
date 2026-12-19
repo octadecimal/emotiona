@@ -314,6 +314,10 @@
   font-variant-numeric: tabular-nums;
 }
 
+.experiment-card summary {
+  cursor: pointer;
+}
+
 @media (max-width: 640px) {
   .experiment-table {
     font-size: 11px;
@@ -336,6 +340,13 @@
 
   .experiment-checkbox {
     min-height: 44px;
+  }
+
+  .experiment-card summary {
+    min-height: 44px;
+    padding-block: 10px;
+    align-content: center;
+    box-sizing: border-box;
   }
 
   .studio-preview .experiment-metric-controls .analysis-metric-switch button {

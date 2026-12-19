@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GenerationSelectionProvider } from "../generation/selection";
@@ -539,6 +539,267 @@ describe("ParameterSweep workbench UI", () => {
       resolveModeDraft(e8Draft.revision.get().value, "free-spins").overridden
         .paytable,
     ).toBe(false);
+  });
+
+  it("invalidates stale preview and resyncs bounds when draft.mode changes externally", async () => {
+    const user = userEvent.setup();
+    const baseDraft = evaluator8DualFeatureDraft();
+    const draftWithFsGridOverride = decodeLinesDraft({
+      ...baseDraft,
+      modeOverrides: {
+        ...baseDraft.modeOverrides,
+        "free-spins": {
+          gridEffects: {
+            ...baseDraft.gridEffects!,
+            limit: 6,
+          },
+        },
+      },
+    });
+    const e8Draft = createStudioDraft(
+      draftWithFsGridOverride,
+      decodeLinesDraft,
+      "base",
+    );
+    render(<SweepHarness draft={e8Draft} />);
+
+    const baseParam = sweepParameters(
+      e8Draft.revision.get().value,
+      "base",
+    ).find((p) => p.key === "grid-effects:limit")!;
+    const fsParam = sweepParameters(
+      e8Draft.revision.get().value,
+      "free-spins",
+    ).find((p) => p.key === "grid-effects:limit")!;
+    expect(fsParam.defaultUpper).not.toBe(baseParam.defaultUpper);
+
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Parameter" }),
+      "grid-effects:limit",
+    );
+    await user.click(screen.getByRole("button", { name: "Preview sweep" }));
+    expect(screen.getByRole("button", { name: "Start sweep" })).toBeVisible();
+
+    // External top-bar mode switch via draft.setMode(...)
+    act(() => {
+      e8Draft.setMode("free-spins");
+    });
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Start sweep" }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole("combobox", { name: "Mode" })).toHaveValue(
+      "free-spins",
+    );
+    expect(screen.getByRole("textbox", { name: /Lower bound/i })).toHaveValue(
+      fsParam.defaultLower,
+    );
+    expect(screen.getByRole("textbox", { name: /Upper bound/i })).toHaveValue(
+      fsParam.defaultUpper,
+    );
+  });
+
+  it("disables Feature Entry chart metric on dual-feature non-feature sweeps when /sample fails while keeping per-feature inspector rows", async () => {
+    const user = userEvent.setup();
+    const e8Draft = createStudioDraft(
+      evaluator8DualFeatureDraft(),
+      decodeLinesDraft,
+      "base",
+    );
+    vi.mocked(runSweepPoint).mockImplementation(({ point, index }) =>
+      Promise.resolve({
+        value: point.value,
+        valueLabel: point.valueLabel,
+        status: "succeeded",
+        id: `${index}`.repeat(32),
+        cursor: 64,
+        math: "a".repeat(64),
+        inputDigest: "b".repeat(64),
+        resultDigest: "c".repeat(64),
+        assignedRtp: 96,
+        coverage: 100,
+        finalHitRate: 25 + index,
+        finalFeatures: [
+          {
+            path: ["base", "free-spins"],
+            entryProbability: 6 + index,
+            visitsPerRound: 0.08,
+          },
+          {
+            path: ["base", "hold-spin"],
+            entryProbability: 3,
+            visitsPerRound: 0.03,
+          },
+        ],
+        naturalSampleIssue: "Natural sampling budget exceeded.",
+      }),
+    );
+
+    let latestInspectorState: ParameterSweepInspectorState | null = null;
+    render(
+      <SweepHarness
+        draft={e8Draft}
+        onState={(state) => {
+          latestInspectorState = state;
+        }}
+      />,
+    );
+
+    const paytableParam = sweepParameters(
+      e8Draft.revision.get().value,
+      "base",
+    ).find((p) => p.kind === "paytable-award")!;
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Parameter" }),
+      paytableParam.key,
+    );
+    await user.click(screen.getByRole("button", { name: "Preview sweep" }));
+    await user.click(screen.getByRole("button", { name: "Start sweep" }));
+
+    await waitFor(() =>
+      expect(screen.getByText("Sweep finished.")).toBeVisible(),
+    );
+
+    // Feature Entry chart button must be disabled because neither Natural nor Final can be plotted
+    const metricGroup = screen.getByRole("group", {
+      name: "Sweep chart metric",
+    });
+    expect(
+      within(metricGroup).getByRole("button", { name: "Feature Entry" }),
+    ).toBeDisabled();
+    // Chart and slider remain visible on Final RTP
+    expect(document.querySelector("svg.analysis-plot-deep")).not.toBeNull();
+    expect(
+      screen.getByRole("slider", { name: "Inspect sweep point" }),
+    ).toBeVisible();
+
+    // Right-rail inspector still displays individual per-feature rows
+    expect(latestInspectorState).not.toBeNull();
+    const { container } = render(
+      <ParameterSweepInspector
+        state={latestInspectorState}
+        draft={e8Draft.revision.get().value}
+        onOpenCompare={noop}
+      />,
+    );
+    expect(
+      within(container).getByText("Final · base / free-spins"),
+    ).toBeVisible();
+    expect(
+      within(container).getByText("Final · base / hold-spin"),
+    ).toBeVisible();
+  });
+
+  it("renders 0% and signed delta in ParameterSweepInspector when a broken-down point omits a 0-entry feature path", () => {
+    const draft = evaluator8DualFeatureDraft();
+    const centerPoint: PointResult = {
+      value: "0",
+      valueLabel: "+0×",
+      status: "succeeded",
+      assignedRtp: 96,
+      coverage: 100,
+      finalFeatures: [
+        {
+          path: ["base", "free-spins"],
+          entryProbability: 6,
+          visitsPerRound: 0.07,
+        },
+      ],
+    };
+    const zeroFeaturePoint: PointResult = {
+      value: "1",
+      valueLabel: "+1×",
+      status: "succeeded",
+      assignedRtp: 96,
+      coverage: 100,
+      finalFeatures: [],
+    };
+    const missingBreakdownPoint: PointResult = {
+      value: "2",
+      valueLabel: "+2×",
+      status: "succeeded",
+      assignedRtp: 96,
+      coverage: 100,
+      breakdownIssue: "Unavailable",
+    };
+    const baseState: ParameterSweepInspectorState = {
+      parameterLabel: "Free Spins · Entry threshold",
+      parameterFamily: "free-spins",
+      parameterKind: "free-spins",
+      modeId: "game",
+      modeLabel: "Game-level",
+      willOverrideSection: false,
+      symbolId: "star",
+      currentLabel: "3 symbols",
+      increment: "1",
+      unit: "symbols",
+      pointCount: 3,
+      budget: 64,
+      rows: [centerPoint, zeroFeaturePoint, missingBreakdownPoint],
+      centerIndex: 0,
+      inspectedIndex: 1,
+      metric: "finalRtp",
+      metricSource: "final",
+      isMultiFeature: true,
+      hasFeatures: true,
+    };
+
+    const { container, rerender } = render(
+      <ParameterSweepInspector
+        state={baseState}
+        draft={draft}
+        onOpenCompare={noop}
+      />,
+    );
+    const droppedRow = within(container)
+      .getByText("Final · base / free-spins")
+      .closest(".analysis-kv-row");
+    expect(droppedRow).toHaveTextContent("0% (−6 pp)");
+
+    // When breakdown is missing (finalFeatures === undefined), renders — with no delta
+    rerender(
+      <ParameterSweepInspector
+        state={{ ...baseState, inspectedIndex: 2 }}
+        draft={draft}
+        onOpenCompare={noop}
+      />,
+    );
+    const unavailableRow = within(container)
+      .getByText("Final · base / free-spins")
+      .closest(".analysis-kv-row");
+    expect(unavailableRow).toHaveTextContent("Final · base / free-spins—");
+
+    // When center dropped to 0% and inspected has 4%, renders 4% (+4 pp)
+    rerender(
+      <ParameterSweepInspector
+        state={{
+          ...baseState,
+          rows: [
+            zeroFeaturePoint,
+            {
+              ...centerPoint,
+              finalFeatures: [
+                {
+                  path: ["base", "free-spins"],
+                  entryProbability: 4,
+                  visitsPerRound: 0.05,
+                },
+              ],
+            },
+          ],
+          centerIndex: 0,
+          inspectedIndex: 1,
+        }}
+        draft={draft}
+        onOpenCompare={noop}
+      />,
+    );
+    const gainedRow = within(container)
+      .getByText("Final · base / free-spins")
+      .closest(".analysis-kv-row");
+    expect(gainedRow).toHaveTextContent("4% (+4 pp)");
   });
 });
 
