@@ -39,16 +39,18 @@ function uniqueMember(testInfo: TestInfo, slot: string): string {
 }
 
 /**
- * Generates an isolated RFC 5737 TEST-NET-2 IPv4 address per Playwright
- * project, test slot, and retry so `Key::Address` buckets never collide with
- * `127.0.0.1` or parallel specs.
+ * Generates an isolated RFC 5737 IPv4 address per Playwright project, test
+ * slot, retry, and repeat iteration so `Key::Address` buckets never collide
+ * with `127.0.0.1` or parallel specs.
  */
 function uniqueTestIp(testInfo: TestInfo, slot: number): string {
-  const projectBase = testInfo.project.name === "desktop" ? 10 : 110;
-  const octet = projectBase + slot + testInfo.retry * 20;
+  const prefix =
+    testInfo.project.name === "desktop" ? "198.51.100" : "203.0.113";
+  const octet =
+    10 + slot + testInfo.retry * 20 + (testInfo.repeatEachIndex % 3) * 60;
   expect(octet).toBeGreaterThan(0);
   expect(octet).toBeLessThan(255);
-  return `198.51.100.${octet}`;
+  return `${prefix}.${octet}`;
 }
 
 async function signInUi(page: Page, username: string, password: string) {
@@ -299,14 +301,16 @@ test("enforces root-only access, HTTP method/cache headers, and secret redaction
     const parsed = JSON.parse(rootOps.rawText) as AdminOpsSnapshot;
     expect(parsed.schemaVersion).toBe(1);
 
-    // Serialized payload must never leak passwords, hashes, session tokens, or unknown usernames.
+    // Serialized payload must never leak passwords, hashes, session tokens, or unknown usernames
+    // (including lowercased variants produced by `limiter_name`).
+    const lowerRawText = rootOps.rawText.toLowerCase();
     expect(rootOps.rawText).not.toContain('"test"');
     expect(rootOps.rawText).not.toContain(memberPassword);
-    expect(rootOps.rawText).not.toContain("$argon2");
+    expect(lowerRawText).not.toContain("$argon2");
     expect(rootOps.rawText).not.toContain(rootSessionToken);
     expect(rootOps.rawText).not.toContain(memberSessionToken);
-    expect(rootOps.rawText).not.toContain(sentinelPasswordLike);
-    expect(rootOps.rawText).not.toContain(sentinelValidUnknown);
+    expect(lowerRawText).not.toContain(sentinelPasswordLike.toLowerCase());
+    expect(lowerRawText).not.toContain(sentinelValidUnknown.toLowerCase());
     assertNoSecretFieldsOrValues(
       parsed,
       new Set([
@@ -315,7 +319,9 @@ test("enforces root-only access, HTTP method/cache headers, and secret redaction
         rootSessionToken,
         memberSessionToken,
         sentinelPasswordLike,
+        sentinelPasswordLike.toLowerCase(),
         sentinelValidUnknown,
+        sentinelValidUnknown.toLowerCase(),
       ]),
     );
 
@@ -409,8 +415,10 @@ test("displays live worker, storage, and auth telemetry, updates on Refresh, and
   let secondGameId: string | null = null;
 
   try {
+    const rootSessionToken = await readSessionCookieToken(page);
     const memberPage = await memberContext.newPage();
     await signInUi(memberPage, member, memberPassword);
+    const memberSessionToken = await readSessionCookieToken(memberPage);
 
     // Send failed login probes from the test's isolated RFC 5737 IP.
     await sendFailedLoginProbe(request, origin, clientIp, member, "bad-pass-1");
@@ -605,24 +613,31 @@ test("displays live worker, storage, and auth telemetry, updates on Refresh, and
     await expect(
       failuresList
         .getByRole("listitem")
-        .filter({ hasText: clientIp })
+        .filter({ has: page.getByText(clientIp, { exact: true }) })
         .filter({ has: page.getByText(member, { exact: true }) })
         .first(),
     ).toBeVisible();
     await expect(
       failuresList
         .getByRole("listitem")
-        .filter({ hasText: clientIp })
+        .filter({ has: page.getByText(clientIp, { exact: true }) })
         .filter({ has: page.getByText(REDACTED_ACCOUNT, { exact: true }) })
         .first(),
     ).toBeVisible();
 
-    // Ensure zero secret or unknown-sentinel leakage anywhere in the Operations DOM.
+    // Ensure zero secret, session token, or unknown-sentinel leakage anywhere in
+    // the Operations DOM (visible text or HTML attributes, case-insensitively).
     const opsDomText = await operationsPanel.innerText();
-    expect(opsDomText).not.toContain(sentinelPasswordLike);
-    expect(opsDomText).not.toContain(sentinelValidUnknown);
-    expect(opsDomText).not.toContain(memberPassword);
-    expect(opsDomText).not.toContain("$argon2");
+    const opsDomHtml = await operationsPanel.innerHTML();
+    for (const surface of [opsDomText, opsDomHtml]) {
+      const lowerSurface = surface.toLowerCase();
+      expect(lowerSurface).not.toContain(sentinelPasswordLike.toLowerCase());
+      expect(lowerSurface).not.toContain(sentinelValidUnknown.toLowerCase());
+      expect(surface).not.toContain(memberPassword);
+      expect(surface).not.toContain(rootSessionToken);
+      expect(surface).not.toContain(memberSessionToken);
+      expect(lowerSurface).not.toContain("$argon2");
+    }
 
     // Trigger additional live activity: save a second game + record another failed sign-in.
     const secondGame = await gamesOp(memberPage, {
