@@ -79,7 +79,7 @@ export function checkJobs(
 
 // The browser job in .github/workflows/ci.yml uses the same count.
 // check.test.mjs fails when they differ.
-export const browserShards = 4;
+export const browserShards = 6;
 
 export function checkShardJobs(jobs) {
   for (let shard = 1; shard <= browserShards; shard++) {
