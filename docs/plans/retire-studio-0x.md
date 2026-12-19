@@ -136,14 +136,14 @@ Rules:
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-The repository holds no 0.x Studio source, tests, fixtures or dependencies. `games/client.ts` keeps only identity, list, create, lifecycle and `detail`, game ID and title validation lives in `games/ids.ts`, and the coverage 1.x had borrowed from 0.x tests now sits in 1.x tests. The API routes that lost their Studio caller stay.
+The repository holds no 0.x Studio source, tests, fixtures or dependencies. `games/client.ts` keeps only identity, list, create, lifecycle, `detail` and versioned-draft calls, game ID and title validation lives in `games/ids.ts`, and the coverage 1.x had borrowed from 0.x tests now sits in 1.x tests. The API routes that lost their Studio caller stay.
 
 Rules:
 
 - `ajv`, `@tanstack/react-router` and `@hookstate/core` are no longer installed, and the verifier's blocked-package lists still name them.
 - Every private marker in `auth.spec.ts` must appear in at least one private chunk, so it can't go stale.
 - `service-transport.test.ts` is what holds `sendStudioRequest` to reporting a 401 to the sign-in gate.
-- `games.detail` reads the versioned draft only. It ignores the `working`, `lastOpenedAt` and `readerRunId` fields the server still sends.
+- `games.detail` decodes only the game's entry: access, owner, title, revisions, `archivedAt` and `hasStudioDraft`. It ignores the `working`, `lastOpenedAt` and `readerRunId` fields the server still sends. Drafts go through `games.versioned`.
 
 ### Slice 3: Move Studio into its layered folders
 
