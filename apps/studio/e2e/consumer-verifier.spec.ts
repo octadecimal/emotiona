@@ -231,12 +231,11 @@ test("verifies uploaded valid v8 .tar and rejects tampered .tar with structured 
   await expect(page.getByRole("tab", { name: "Archive Files" })).toBeDisabled();
 });
 
-test("maintains zero horizontal overflow and >= 44px touch targets at phone width (390x844)", async ({
+test("maintains zero horizontal overflow and >= 44px touch targets across viewports", async ({
   page,
   isMobile,
 }) => {
-  test.skip(!isMobile, "phone-only viewport check");
-  await page.setViewportSize(PHONE_VIEWPORT);
+  await page.setViewportSize(viewportForProject(isMobile));
   await page.goto(verifyUrl(), { waitUntil: "networkidle" });
   await expectNoHorizontalOverflow(page);
 
