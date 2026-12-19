@@ -349,6 +349,53 @@ describe("PoolSampler", () => {
     expect(() => new PoolSampler(hugeArchive)).toThrow(
       /MAX_INTEGER_BITS|16384/,
     );
+
+    // Single row whose denominator alone exceeds MAX_INTEGER_BITS is rejected before gcd/multiply.
+    const hugeDenom = 1n << BigInt(MAX_INTEGER_BITS);
+    const singleHugeDenomArchive = makeSyntheticRunArchive([
+      { ordinal: 0, payout: 0n, weight: makeShare(1n, hugeDenom) },
+      {
+        ordinal: 1,
+        payout: WAGER_UNITS,
+        weight: makeShare(hugeDenom - 1n, hugeDenom),
+      },
+    ]);
+    expect(() => new PoolSampler(singleHugeDenomArchive)).toThrow(
+      /MAX_INTEGER_BITS|16384/,
+    );
+  });
+
+  it("handles a 1-entry pool (totalWeight === 1n) cleanly across all sampling APIs", () => {
+    const singleArchive = makeSyntheticRunArchive([
+      { ordinal: 0, payout: 2n * WAGER_UNITS, weight: ONE_SHARE },
+    ]);
+    const sampler = new PoolSampler(singleArchive);
+    expect(sampler.poolSize).toBe(1);
+    expect(sampler.totalWeight).toBe(1n);
+    expect(sampler.payoutBuckets).toHaveLength(1);
+    expect(sampler.payoutBuckets[0]!.payout).toBe(2n * WAGER_UNITS);
+
+    const direct = sampler.sampleAt(0n);
+    expect(direct.poolIndex).toBe(0);
+    expect(direct.draw).toBe(0n);
+    expect(direct.payout).toBe(2n * WAGER_UNITS);
+    expect(() => sampler.sampleAt(1n)).toThrow(RangeError);
+
+    const seed = deriveSeedFromString("single-entry-pool");
+    const seeded = sampler.sampleBySeed(seed, 0n);
+    expect(seeded.poolIndex).toBe(0);
+    expect(seeded.draw).toBe(0n);
+    expect(seeded.drawAttempts).toBe(1);
+
+    let rngCalls = 0;
+    const random = sampler.sampleRandom(() => {
+      rngCalls += 1;
+      return new Uint8Array(1);
+    });
+    expect(random.poolIndex).toBe(0);
+    expect(random.draw).toBe(0n);
+    expect(random.drawAttempts).toBe(1);
+    expect(rngCalls).toBe(0);
   });
 
   it("passes chi-square goodness-of-fit on non-power-of-two rational weights (1/3, 1/6, 1/2)", () => {
@@ -499,6 +546,33 @@ describe("computePoolStats", () => {
     expect(shareEquals(bandById.get("20x-plus")!.probability, ZERO_SHARE)).toBe(
       true,
     );
+  });
+
+  it("handles an all-zero payout pool with rtp === 0, coefficientOfVariation === 0, and no NaN", () => {
+    const zeroArchive = makeSyntheticRunArchive([
+      { ordinal: 0, payout: 0n, weight: makeShare(1, 3) },
+      { ordinal: 1, payout: 0n, weight: makeShare(2, 3) },
+    ]);
+    const stats = computePoolStats(zeroArchive);
+    expect(shareEquals(stats.totalMass, ONE_SHARE)).toBe(true);
+    expect(shareEquals(stats.rtp, ZERO_SHARE)).toBe(true);
+    expect(stats.rtpNumber).toBe(0);
+    expect(shareEquals(stats.hitRate, ZERO_SHARE)).toBe(true);
+    expect(stats.hitRateNumber).toBe(0);
+    expect(shareEquals(stats.varianceShare, ZERO_SHARE)).toBe(true);
+    expect(stats.variance).toBe(0);
+    expect(stats.standardDeviation).toBe(0);
+    expect(stats.volatilityIndex).toBe(0);
+    expect(stats.coefficientOfVariation).toBe(0);
+    expect(Number.isNaN(stats.rtpNumber)).toBe(false);
+    expect(Number.isNaN(stats.variance)).toBe(false);
+    expect(Number.isNaN(stats.standardDeviation)).toBe(false);
+    expect(Number.isNaN(stats.volatilityIndex)).toBe(false);
+    expect(Number.isNaN(stats.coefficientOfVariation)).toBe(false);
+    expect(stats.minPayout).toBe(0n);
+    expect(stats.maxPayout).toBe(0n);
+    expect(stats.payoutTable).toHaveLength(1);
+    expect(stats.payoutTable[0]!.roundCount).toBe(2);
   });
 
   it("agrees identically with declared archive odds across all golden fixtures v1-v8", () => {

@@ -108,7 +108,6 @@ const spin = sampler.sampleRandom();
 ```ts
 import {
   RoundPlayerController,
-  getArchiveLayout,
   isCellActive,
   type RoundFrame,
 } from "@emotiona/consumer";

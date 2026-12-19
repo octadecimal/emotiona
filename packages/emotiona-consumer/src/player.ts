@@ -64,6 +64,67 @@ export type WinDisposition =
   | "overlap"
   | "other-rule";
 
+const VALID_EVENT_KINDS = new Set<string>([
+  "round-started",
+  "spin-started",
+  "drawn",
+  "grid-revealed",
+  "cells-revealed",
+  "grid-transformed",
+  "wins-evaluated",
+  "win-rules-evaluated",
+  "feature-entered",
+  "feature-exited",
+  "variable-set",
+  "award-applied",
+  "round-completed",
+]);
+
+const VALID_WIN_DISPOSITIONS = new Set<string>([
+  "accepted",
+  "duplicate",
+  "stable-tie",
+  "lower-award",
+  "exclusive",
+  "overlap",
+  "other-rule",
+]);
+
+const VALID_VARIABLE_SCOPES = new Set<string>(["round", "feature", "spin"]);
+
+function parseRoundEventKind(
+  raw: JsonValue | undefined,
+  label: string,
+): RoundEventKind {
+  const kind = asString(raw, label);
+  if (!VALID_EVENT_KINDS.has(kind)) {
+    throw new Error(`Unknown round event kind "${kind}" at ${label}`);
+  }
+  return kind as RoundEventKind;
+}
+
+function parseWinDisposition(
+  raw: JsonValue | undefined,
+  label: string,
+): WinDisposition {
+  const disposition = asString(raw, label);
+  if (!VALID_WIN_DISPOSITIONS.has(disposition)) {
+    throw new Error(`Unknown win disposition "${disposition}" at ${label}`);
+  }
+  return disposition as WinDisposition;
+}
+
+function parseVariableScope(
+  raw: JsonValue | undefined,
+  label: string,
+): VariableScope {
+  const scope = asString(raw, label);
+  if (!VALID_VARIABLE_SCOPES.has(scope)) {
+    throw new Error(`Unknown variable scope "${scope}" at ${label}`);
+  }
+  return scope as VariableScope;
+}
+
 export interface HeldCell {
   readonly position: GridPosition;
   readonly scope: HoldScope;
@@ -436,10 +497,10 @@ function parseWinCandidates(
         `candidates[${idx}].multiplier`,
       ),
       amount: parseAmountU64(obj["amount"], `candidates[${idx}].amount`),
-      disposition: asString(
+      disposition: parseWinDisposition(
         obj["disposition"],
         `candidates[${idx}].disposition`,
-      ) as WinDisposition,
+      ),
       ways,
     };
   });
@@ -653,6 +714,10 @@ function formatEventTitle(
       return payload["reason"] === "hard-cap"
         ? "Round complete · Hard cap"
         : "Round complete";
+    default: {
+      const exhaustive: never = kind;
+      throw new Error(`Unknown round event kind: ${String(exhaustive)}`);
+    }
   }
 }
 
@@ -738,6 +803,11 @@ export function projectRawRoundTimeline(
   const classicDef = options?.classicDefinition;
   const cap = parseRoundCap(round);
   const maximumReturn = parseRoundMaximumReturnField(round);
+  const creditCap =
+    maximumReturn === undefined ||
+    maximumReturn.policy.kind === "capped-continuation"
+      ? cap
+      : null;
 
   // Mutable accumulator state cloned into immutable snapshots per event.
   let currentGrid: GridMatrix | undefined;
@@ -786,10 +856,10 @@ export function projectRawRoundTimeline(
       rawEvent["payload"],
       `round.events[${idx}].payload`,
     );
-    const kind = asString(
+    const kind = parseRoundEventKind(
       payload["kind"],
       `round.events[${idx}].payload.kind`,
-    ) as RoundEventKind;
+    );
 
     let frameTransformation: GridTransformationFrame | undefined;
     let frameCollected = 0n;
@@ -800,6 +870,7 @@ export function projectRawRoundTimeline(
         break;
       case "spin-started":
         currentGrid = undefined;
+        gridRevealSequence = -1;
         currentV1Wins = [];
         currentWinCandidates = [];
         lastTransform = undefined;
@@ -945,6 +1016,7 @@ export function projectRawRoundTimeline(
         break;
       case "feature-entered":
         currentGrid = undefined;
+        gridRevealSequence = -1;
         currentV1Wins = [];
         currentWinCandidates = [];
         lastTransform = undefined;
@@ -957,6 +1029,7 @@ export function projectRawRoundTimeline(
         break;
       case "feature-exited":
         currentGrid = undefined;
+        gridRevealSequence = -1;
         currentV1Wins = [];
         currentWinCandidates = [];
         lastTransform = undefined;
@@ -968,10 +1041,10 @@ export function projectRawRoundTimeline(
         shouldPopFeatureAfterFrame = true;
         break;
       case "variable-set": {
-        const scope = asString(
+        const scope = parseVariableScope(
           payload["scope"],
           "variable-set.scope",
-        ) as VariableScope;
+        );
         const varId = asString(payload["id"], "variable-set.id");
         const val = parseVariableValue(payload["value"], "variable-set.value");
         if (scope === "round") {
@@ -1003,6 +1076,10 @@ export function projectRawRoundTimeline(
         const rawReason = payload["reason"];
         completionReason = rawReason === "hard-cap" ? "hard-cap" : "finished";
         break;
+      }
+      default: {
+        const exhaustive: never = kind;
+        throw new Error(`Unknown round event kind: ${String(exhaustive)}`);
       }
     }
 
@@ -1115,7 +1192,7 @@ export function projectRawRoundTimeline(
       (maximumReturn !== undefined &&
         maximumReturn.rawAward > maximumReturn.creditedAward &&
         kind === "round-completed") ||
-      (cap !== null && runningTotal >= cap);
+      (creditCap !== null && runningTotal >= creditCap);
 
     frames.push({
       eventIndex: idx,
@@ -1246,6 +1323,7 @@ export class RoundPlayerController {
   private disposed = false;
   private timerHandle: unknown = undefined;
   private hasTimer = false;
+  private timerToken = 0;
 
   constructor(frames: readonly RoundFrame[], options?: RoundPlayerOptions) {
     if (frames.length === 0) {
@@ -1439,6 +1517,7 @@ export class RoundPlayerController {
   }
 
   private clearTimer(): void {
+    this.timerToken += 1;
     if (this.hasTimer) {
       this.scheduler.clearTimeout(this.timerHandle);
       this.timerHandle = undefined;
@@ -1447,6 +1526,7 @@ export class RoundPlayerController {
   }
 
   private scheduleNext(): void {
+    this.clearTimer();
     if (this.disposed || !this.playing) {
       return;
     }
@@ -1461,21 +1541,34 @@ export class RoundPlayerController {
       this.notify();
       return;
     }
+    const token = this.timerToken;
     const currentFrame = this.frames[this.index]!;
     const nextFrame = this.frames[nextIndex]!;
-    const baseDelay =
-      this.stepDelayMs !== undefined
-        ? Math.max(0, this.stepDelayMs(currentFrame, nextFrame))
-        : this.baseStepMs;
+    let baseDelay = this.baseStepMs;
+    if (this.stepDelayMs !== undefined) {
+      const rawDelay = this.stepDelayMs(currentFrame, nextFrame);
+      if (!Number.isFinite(rawDelay)) {
+        this.playing = false;
+        throw new RangeError("stepDelayMs must return a finite number");
+      }
+      if (this.disposed || !this.playing || token !== this.timerToken) {
+        return;
+      }
+      baseDelay = Math.max(0, rawDelay);
+    }
     const delayMs = baseDelay / this.speed;
+    if (!Number.isFinite(delayMs)) {
+      this.playing = false;
+      throw new RangeError("computed step delay must be a finite number");
+    }
 
     this.hasTimer = true;
     this.timerHandle = this.scheduler.setTimeout(() => {
-      this.hasTimer = false;
-      this.timerHandle = undefined;
-      if (this.disposed || !this.playing) {
+      if (this.disposed || !this.playing || token !== this.timerToken) {
         return;
       }
+      this.hasTimer = false;
+      this.timerHandle = undefined;
       this.index = nextIndex;
       if (this.index >= this.frames.length - 1 && !this.loop) {
         this.playing = false;
@@ -1483,7 +1576,7 @@ export class RoundPlayerController {
         return;
       }
       this.notify();
-      if (this.playing) {
+      if (this.playing && token === this.timerToken) {
         this.scheduleNext();
       }
     }, delayMs);

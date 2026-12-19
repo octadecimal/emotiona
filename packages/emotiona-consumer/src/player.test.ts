@@ -604,6 +604,268 @@ describe("Synthetic topology, grid-transformed, 7x7 Locked Coins, and hard-cap f
     expect(end.settlement.completionReason).toBe("hard-cap");
     expect(end.title).toContain("Hard cap");
   });
+
+  it("keeps settlement.isCapped false on natural-limit rounds above cap and exact-limit pool-exclusion rounds", () => {
+    const cap = 10n * WAGER_UNITS;
+    const aboveCap = 15n * WAGER_UNITS;
+
+    const naturalLimitRound: JsonObject = {
+      rules: { stepLimit: 64, cap: cap.toString() },
+      maximumReturn: {
+        policy: { version: 1, kind: "natural-limit" },
+        rawAward: aboveCap.toString(),
+        creditedAward: aboveCap.toString(),
+        poolEligible: true,
+      },
+      events: [
+        {
+          sequence: 0,
+          modePath: ["base"],
+          delta: "0",
+          runningTotal: "0",
+          payload: { kind: "round-started" },
+        },
+        {
+          sequence: 1,
+          modePath: ["base"],
+          delta: aboveCap.toString(),
+          runningTotal: aboveCap.toString(),
+          payload: {
+            kind: "award-applied",
+            id: "line-1",
+            requested: aboveCap.toString(),
+          },
+        },
+        {
+          sequence: 2,
+          modePath: ["base"],
+          delta: "0",
+          runningTotal: aboveCap.toString(),
+          payload: { kind: "round-completed", reason: "finished" },
+        },
+      ],
+    };
+
+    const naturalTimeline = projectRawRoundTimeline(naturalLimitRound);
+    for (const frame of naturalTimeline) {
+      expect(frame.settlement.isCapped).toBe(false);
+      expect(frame.settlement.clippedAmount).toBe(0n);
+    }
+    expect(naturalTimeline[2]!.runningTotal).toBe(aboveCap);
+
+    const poolExclusionRound: JsonObject = {
+      rules: { stepLimit: 64, cap: cap.toString() },
+      maximumReturn: {
+        policy: { version: 1, kind: "pool-exclusion" },
+        rawAward: cap.toString(),
+        creditedAward: cap.toString(),
+        poolEligible: true,
+      },
+      events: [
+        {
+          sequence: 0,
+          modePath: ["base"],
+          delta: "0",
+          runningTotal: "0",
+          payload: { kind: "round-started" },
+        },
+        {
+          sequence: 1,
+          modePath: ["base"],
+          delta: cap.toString(),
+          runningTotal: cap.toString(),
+          payload: {
+            kind: "award-applied",
+            id: "line-1",
+            requested: cap.toString(),
+          },
+        },
+        {
+          sequence: 2,
+          modePath: ["base"],
+          delta: "0",
+          runningTotal: cap.toString(),
+          payload: { kind: "round-completed", reason: "finished" },
+        },
+      ],
+    };
+
+    const poolExclusionTimeline = projectRawRoundTimeline(poolExclusionRound);
+    for (const frame of poolExclusionTimeline) {
+      expect(frame.settlement.isCapped).toBe(false);
+      expect(frame.settlement.clippedAmount).toBe(0n);
+    }
+    expect(poolExclusionTimeline[2]!.runningTotal).toBe(cap);
+  });
+
+  it("resets gridRevealSequence to -1 whenever the grid is cleared on spin-started, feature-entered, and feature-exited", () => {
+    const grid = [
+      ["a", "b"],
+      ["c", "d"],
+    ];
+    const round: JsonObject = {
+      dimensions: { reels: 2, rows: 2 },
+      events: [
+        {
+          sequence: 0,
+          modePath: ["base"],
+          delta: "0",
+          runningTotal: "0",
+          payload: { kind: "round-started", dimensions: { reels: 2, rows: 2 } },
+        },
+        {
+          sequence: 1,
+          modePath: ["base"],
+          delta: "0",
+          runningTotal: "0",
+          payload: { kind: "spin-started" },
+        },
+        {
+          sequence: 2,
+          modePath: ["base"],
+          delta: "0",
+          runningTotal: "0",
+          payload: { kind: "grid-revealed", columns: grid },
+        },
+        {
+          sequence: 3,
+          modePath: ["base"],
+          delta: "0",
+          runningTotal: "0",
+          payload: { kind: "spin-started" },
+        },
+        {
+          sequence: 4,
+          modePath: ["base"],
+          delta: "0",
+          runningTotal: "0",
+          payload: { kind: "cells-revealed", columns: grid },
+        },
+        {
+          sequence: 5,
+          modePath: ["base", "bonus"],
+          delta: "0",
+          runningTotal: "0",
+          payload: { kind: "feature-entered" },
+        },
+        {
+          sequence: 6,
+          modePath: ["base", "bonus"],
+          delta: "0",
+          runningTotal: "0",
+          payload: { kind: "cells-revealed", columns: grid },
+        },
+        {
+          sequence: 7,
+          modePath: ["base", "bonus"],
+          delta: "0",
+          runningTotal: "0",
+          payload: { kind: "feature-exited" },
+        },
+        {
+          sequence: 8,
+          modePath: ["base"],
+          delta: "0",
+          runningTotal: "0",
+          payload: { kind: "round-completed", reason: "finished" },
+        },
+      ],
+    };
+
+    const timeline = projectRawRoundTimeline(round);
+    expect(timeline[2]!.gridRevealSequence).toBe(2);
+    expect(timeline[3]!.grid).toBeUndefined();
+    expect(timeline[3]!.gridRevealSequence).toBe(-1);
+    expect(timeline[4]!.gridRevealSequence).toBe(4);
+    expect(timeline[5]!.grid).toBeUndefined();
+    expect(timeline[5]!.gridRevealSequence).toBe(-1);
+    expect(timeline[6]!.gridRevealSequence).toBe(6);
+    expect(timeline[7]!.grid).toBeUndefined();
+    expect(timeline[7]!.gridRevealSequence).toBe(-1);
+  });
+
+  it("rejects unknown event kind, variable-set scope, and win-rules candidate disposition at the trust boundary", () => {
+    const unknownKindRound: JsonObject = {
+      events: [
+        {
+          sequence: 0,
+          modePath: ["base"],
+          delta: "0",
+          runningTotal: "0",
+          payload: { kind: "bogus-event" },
+        },
+      ],
+    };
+    expect(() => projectRawRoundTimeline(unknownKindRound)).toThrow(
+      /Unknown round event kind/,
+    );
+
+    const invalidScopeRound: JsonObject = {
+      events: [
+        {
+          sequence: 0,
+          modePath: ["base"],
+          delta: "0",
+          runningTotal: "0",
+          payload: { kind: "round-started" },
+        },
+        {
+          sequence: 1,
+          modePath: ["base"],
+          delta: "0",
+          runningTotal: "0",
+          payload: {
+            kind: "variable-set",
+            scope: "global",
+            id: "x",
+            previous: null,
+            value: { type: "counter", value: 1 },
+          },
+        },
+      ],
+    };
+    expect(() => projectRawRoundTimeline(invalidScopeRound)).toThrow(
+      /Unknown variable scope/,
+    );
+
+    const invalidDispositionRound: JsonObject = {
+      events: [
+        {
+          sequence: 0,
+          modePath: ["base"],
+          delta: "0",
+          runningTotal: "0",
+          payload: { kind: "round-started" },
+        },
+        {
+          sequence: 1,
+          modePath: ["base"],
+          delta: "0",
+          runningTotal: "0",
+          payload: {
+            kind: "win-rules-evaluated",
+            candidates: [
+              {
+                id: "rule-0",
+                ruleId: "rule",
+                lineId: null,
+                symbolId: "a",
+                positions: [[0, 0]],
+                base: "1000000",
+                bonuses: [],
+                multiplier: "1",
+                amount: "1000000",
+                disposition: "invented-disposition",
+              },
+            ],
+          },
+        },
+      ],
+    };
+    expect(() => projectRawRoundTimeline(invalidDispositionRound)).toThrow(
+      /Unknown win disposition/,
+    );
+  });
 });
 
 describe("RoundPlayerController lifecycle with deterministic fake scheduler", () => {
@@ -707,5 +969,96 @@ describe("RoundPlayerController lifecycle with deterministic fake scheduler", ()
     expect(looping.getState().playing).toBe(true);
     looping.dispose();
     expect(loopFake.activeTimers()).toHaveLength(0);
+  });
+
+  it("never leaks or double-fires timers when subscribers re-entrantly call setSpeed, seek, or pause", () => {
+    const v1 = loadVerified(V1_FIXTURE);
+    const fake = createFakeScheduler();
+    const controller = RoundPlayerController.fromArchive(v1, 0, {
+      baseStepMs: 400,
+      scheduler: fake.scheduler,
+    });
+
+    let maxObservedTimers = 0;
+    let reentrantTriggered = false;
+    controller.subscribe((state) => {
+      maxObservedTimers = Math.max(
+        maxObservedTimers,
+        fake.activeTimers().length,
+      );
+      if (state.playing && !reentrantTriggered) {
+        reentrantTriggered = true;
+        controller.setSpeed(2);
+        maxObservedTimers = Math.max(
+          maxObservedTimers,
+          fake.activeTimers().length,
+        );
+        controller.seek(1);
+        maxObservedTimers = Math.max(
+          maxObservedTimers,
+          fake.activeTimers().length,
+        );
+      }
+    });
+
+    controller.play();
+    expect(reentrantTriggered).toBe(true);
+    expect(controller.getState().speed).toBe(2);
+    expect(controller.getState().index).toBe(1);
+    expect(fake.activeTimers()).toHaveLength(1);
+    expect(fake.activeTimers()[0]!.delayMs).toBe(200);
+    expect(maxObservedTimers).toBeLessThanOrEqual(1);
+
+    // Advance one frame, ensure no extra timer leaked
+    expect(fake.fireNext()).toBe(200);
+    expect(controller.getState().index).toBe(2);
+    expect(fake.activeTimers().length).toBeLessThanOrEqual(1);
+    expect(maxObservedTimers).toBeLessThanOrEqual(1);
+
+    // Pause drops active timers to 0
+    controller.pause();
+    expect(fake.activeTimers()).toHaveLength(0);
+
+    // Re-entrant pause inside subscriber during play() leaves 0 active timers
+    const pauseFake = createFakeScheduler();
+    const pauseController = RoundPlayerController.fromArchive(v1, 0, {
+      baseStepMs: 400,
+      scheduler: pauseFake.scheduler,
+    });
+    pauseController.subscribe((state) => {
+      if (state.playing) {
+        pauseController.pause();
+      }
+    });
+    pauseController.play();
+    expect(pauseController.getState().playing).toBe(false);
+    expect(pauseFake.activeTimers()).toHaveLength(0);
+    pauseController.dispose();
+    expect(pauseFake.activeTimers()).toHaveLength(0);
+
+    // Dispose after resuming drops active timers to 0
+    controller.play();
+    expect(fake.activeTimers().length).toBeLessThanOrEqual(1);
+    controller.dispose();
+    expect(fake.activeTimers()).toHaveLength(0);
+  });
+
+  it("rejects non-finite stepDelayMs values cleanly without leaking timers", () => {
+    const v1 = loadVerified(V1_FIXTURE);
+    for (const badDelay of [
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.NEGATIVE_INFINITY,
+    ]) {
+      const fake = createFakeScheduler();
+      const controller = RoundPlayerController.fromArchive(v1, 0, {
+        stepDelayMs: () => badDelay,
+        scheduler: fake.scheduler,
+      });
+      expect(() => controller.play()).toThrow(RangeError);
+      expect(controller.getState().playing).toBe(false);
+      expect(fake.activeTimers()).toHaveLength(0);
+      controller.dispose();
+    }
   });
 });

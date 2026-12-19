@@ -333,7 +333,18 @@ export class PoolSampler {
           throw new PoolSamplerError(`Pool row ${i} weight must be positive`);
         }
         const divisor = row.weight.denominator;
-        denominator = (denominator / gcd(denominator, divisor)) * divisor;
+        if (bitLength(divisor) > MAX_INTEGER_BITS) {
+          throw new PoolSamplerError(
+            `Pool row ${i} denominator exceeds MAX_INTEGER_BITS (${MAX_INTEGER_BITS})`,
+          );
+        }
+        const reduced = denominator / gcd(denominator, divisor);
+        if (bitLength(reduced) + bitLength(divisor) - 1 > MAX_INTEGER_BITS) {
+          throw new PoolSamplerError(
+            `Pool common denominator exceeds MAX_INTEGER_BITS (${MAX_INTEGER_BITS})`,
+          );
+        }
+        denominator = reduced * divisor;
         if (bitLength(denominator) > MAX_INTEGER_BITS) {
           throw new PoolSamplerError(
             `Pool common denominator exceeds MAX_INTEGER_BITS (${MAX_INTEGER_BITS})`,
