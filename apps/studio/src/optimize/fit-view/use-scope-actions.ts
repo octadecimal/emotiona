@@ -232,3 +232,5 @@ export function useScopeActions({
     handleConfirmRoundsChange,
   };
 }
+
+export type ScopeActions = ReturnType<typeof useScopeActions>;
