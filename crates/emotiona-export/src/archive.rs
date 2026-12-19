@@ -4,6 +4,8 @@ use std::io::{self, Read, Take, Write};
 use tar::Header;
 
 const BLOCK: usize = 512;
+/// Longest path that fits the USTAR `name` field. The `prefix` field stays empty.
+const MAX_PATH: usize = 100;
 
 pub(crate) fn encoded_size(lengths: impl IntoIterator<Item = usize>) -> usize {
     2 * BLOCK
@@ -13,17 +15,15 @@ pub(crate) fn encoded_size(lengths: impl IntoIterator<Item = usize>) -> usize {
             .sum::<usize>()
 }
 
-pub(crate) fn write(
-    mut output: impl Write,
-    bodies: &[(&crate::wire::File, &[u8])],
-) -> io::Result<()> {
-    for (file, bytes) in bodies {
+/// Write `(path, byte limit, body)` entries as a strict USTAR subset.
+pub(crate) fn write(mut output: impl Write, entries: &[(&str, u64, &[u8])]) -> io::Result<()> {
+    for &(path, limit, bytes) in entries {
         require(
-            !bytes.is_empty() && bytes.len() as u64 <= file.limit,
+            !bytes.is_empty() && bytes.len() as u64 <= limit && path.len() <= MAX_PATH,
             "archive entry exceeds bounds",
         )?;
         let mut header = Header::new_ustar();
-        header.set_path(file.path)?;
+        header.set_path(path)?;
         header.set_size(bytes.len() as u64);
         header.set_entry_type(tar::EntryType::Regular);
         header.set_cksum();
@@ -37,6 +37,7 @@ pub(crate) fn write(
 /// V1 is a strict USTAR subset. Read headers directly so no TAR extension can
 /// rename an entry, add a sparse map, or substitute bytes behind its declared size.
 pub(crate) fn entry<'a>(input: &'a mut impl Read, path: &str, limit: u64) -> io::Result<Entry<'a>> {
+    require(path.len() <= MAX_PATH, "archive path exceeds bounds")?;
     let mut block = [0; BLOCK];
     input.read_exact(&mut block)?;
     let header = Header::from_byte_slice(&block);

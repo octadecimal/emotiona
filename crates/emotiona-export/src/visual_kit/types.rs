@@ -8,7 +8,7 @@ use base64::Engine as _;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-use crate::wire::{self, Record, valid_id};
+use crate::wire::{self, Record};
 
 /// Maximum size of a single validated/sanitized asset in bytes (256 KiB).
 pub const MAX_ASSET_BYTES: usize = 262_144;
@@ -27,6 +27,7 @@ pub const MAX_VISUAL_KIT_MANIFEST_BYTES: usize = 256 * 1024;
 /// Schema version for `visual-kit.json`.
 pub const VISUAL_KIT_MANIFEST_VERSION: u32 = 1;
 
+const MAX_SYMBOL_ID_BYTES: usize = 64;
 const MAX_SYMBOL_NAME_CHARS: usize = 120;
 const MAX_SYMBOL_ICON_CHARS: usize = 64;
 
@@ -498,7 +499,7 @@ pub struct VisualKitSymbol {
 
 impl VisualKitSymbol {
     pub fn validate(&self) -> Result<(), AssetValidationError> {
-        if !valid_id(&self.id) {
+        if !is_valid_symbol_id(&self.id) {
             return Err(AssetValidationError::InvalidSymbolId {
                 symbol_id: self.id.clone(),
             });
@@ -909,6 +910,16 @@ pub fn is_valid_hex_color(value: &str) -> bool {
         && bytes[1..]
             .iter()
             .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// Validates a symbol ID by the rule `emotiona-contract` applies to every mode's
+/// symbols: 1 to 64 ASCII bytes, each a letter, digit, `_`, `.` or `-`, in any
+/// position. Unlike archive record IDs, `A.B`, `_A` and `-A` are legal.
+pub fn is_valid_symbol_id(value: &str) -> bool {
+    (1..=MAX_SYMBOL_ID_BYTES).contains(&value.len())
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-'))
 }
 
 /// Validates a 64-character lowercase hexadecimal SHA-256 asset identifier.

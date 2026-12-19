@@ -1032,3 +1032,62 @@ fn alternate_wager_par_renderers_label_base_vs_cost_and_escape_wager_ids() {
     assert!(!base_meta.iter().any(|r| r[0].starts_with("wager_")));
     assert!(!base_meta.iter().any(|r| r[0] == "multiple_units"));
 }
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    crate::visual_kit::sha256_hex(bytes)
+}
+
+/// SHA-256 of every `[JSON, Markdown, CSV, HTML]` rendering, recorded before
+/// visual-kit support existed.
+#[test]
+fn non_visual_sheets_stay_byte_identical_to_pre_visual_kit_output() {
+    let full = ParSheetOptions {
+        include_reel_strips: true,
+        include_payout_ledger: true,
+    };
+    let sheets = [
+        build_v1_sheet(ParSheetOptions::default(), None),
+        build_v1_sheet(full, Some(Amount(4_000_000))),
+        build_v6_sheet(),
+        build_v8_run_sheet(ParSheetOptions::default()),
+    ];
+    let expected = [
+        [
+            "5d248ec3194b4405a59cb8506f0eb26fd6cb6be3467f493aab334c94d2055806",
+            "561a47df7b5e07ae30a20ea8080c20204b4c3e70df256c3f4e12872b8dee92c4",
+            "20a103c2a385acd7a198ec8da134749b90d3ad74288b214090b81af421cd3efb",
+            "15f522b6cde1a669a81e179ef61c423afa67178829b5f055b87d66bb9f53d4d7",
+        ],
+        [
+            "6da16ffe3fccd0d862e2ae2f6bfe5d815b8ac432f9d7dcef9eabf001c12936e3",
+            "5211a5b2fc400ad754e48ea53f163c0fbe84dc1017a283d06aa26c815d352cc8",
+            "dec63c4f2f89361c16270ba0ca9f74373cf0a19abc6d2aba93a33dda45499fd5",
+            "3513ad36c3cbc93e113a389e03668fc8d8a479717b517484fdb27e8eba89dd21",
+        ],
+        [
+            "0715e02fe2719ddaa63f390f8bbffca5bd974424c2c7800e2d8a5efa9e2f2ae1",
+            "cba0b1308d401769452c444c91c8fa98a9bd35220d2634ef534393cbf71736e2",
+            "a9255c0951c1b6dc0c008859362f610e768b89b830062bc760b5327a0ecd5f16",
+            "cd9ac8cf0e28750ed8877cbca214f11ad9f156e4d48198154dfa5449c1c0495a",
+        ],
+        [
+            "897d826e8700a3da1ca8aecae4873c8facbf10156ec9b96236211bc92d164a6c",
+            "f5715360b6e399d4b12c527266e9922d24159a965fed5bc177728b7c35f6f53e",
+            "79dfc497f001fe83e870d30257cc6fc64930d03e573c25586cb5834d5044b785",
+            "88c9cef579a9df06a8394f1b2462e96309b21b77131f5b9b8f3a2dcbd9f5289e",
+        ],
+    ];
+    for (sheet, expected) in sheets.iter().zip(expected) {
+        assert_eq!(render_digests(sheet), expected);
+    }
+}
+
+fn render_digests(sheet: &ParSheet) -> [String; 4] {
+    [
+        serde_json::to_string(sheet).unwrap(),
+        render_markdown(sheet),
+        render_csv(sheet),
+        render_html(sheet),
+    ]
+    .map(|text| sha256_hex(text.as_bytes()))
+}
