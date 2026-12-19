@@ -107,48 +107,18 @@ Rules:
 
 ### Slice 2: Studio Playtest 3-Beat Cascades, Column Drops, Grid Effects & Ascending Cascade Audio
 
-- **Status:** in progress
+- **Status:** merged in #454
 - **Depends on:** Slice 1, studio-preferences/3, studio-preferences/4, buy-bonus-ante-bet/6
 - **Merge:** on green
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/439 (f2f20923761f91c770fda4aef81eabb3997cd646) on Dec 19, 2026.
+Studio Playtest highlights accepted wins before each cascade, clears the winning non-barrier cells, and uses the shared motion engine to drop survivors and refills. The cabinet clips full-column initial and free-spin drops inside its reel tracks, keeps held cells above moving tiles, and plays distinct effects and ascending cascade cues through Studio Preferences. The Playwright coverage drives Cascade Temple and Prism Clusters against the natural Playtest API on desktop and phone.
 
-Mockup: [Cascade & Grid Effects Motion Study (cascade-motion@1)](mockups/playtest-cascade-animations/2.html)
+Rules:
 
-**Outcome** Studio Interactive Playtest plays full-column clipped initial and free-spin drops, 3-beat accelerating cascades with exact barrier-aware gravity physics (including the previously skipped base-grid win highlight before cascade 1), bespoke non-cascade grid-effect animations, clean visual cells without `DROP` tags, and ascending Web Audio cues routed through Studio Preferences—preserving `1× / 2× / Turbo` speed controls, `useDisplayFormatters()`, Buy Bonus / Ante Bet flows, and responsive desktop/phone fidelity.
-
-**Changes for members** Playtest cascades now clearly highlight winning cells, burst them away, and drop surviving and newly refilled tiles down their columns (accelerating across long chains), with newly refilled tiles showing a brief glint instead of `DROP` pills and subtle ascending sound cues synced to Studio Preferences. Base-game wins before cascade 1 are no longer skipped, initial and free-spin drops fall cleanly down clipped reel tracks, and Mystery, Expand, Collect, Lock, Remove, Refill, and Respin grid effects each play a distinct animation.
-
-The slice covers:
-
-- **Preferences Web Audio cues (`apps/studio/src/preferences/sound-engine.ts`, `apps/studio/src/preferences/sound-engine.test.ts`, `apps/studio/src/playtest/audio.ts`):**
-  - Add optional `endFrequency` pitch-sweep support to `SoundCueNote` in `sound-engine.ts` and export `playPlaytestCascadeWinCue`, `playPlaytestCascadeClearCue`, `playPlaytestLandTicksCue`, and `playPlaytestGridEffectCue` (routed through the `"playtest"` category with perceptual volume scaling and zero-oscillator mute short-circuiting), re-exported cleanly via `apps/studio/src/playtest/audio.ts` (Decision 3).
-- **Choreography metadata (`apps/studio/src/playtest/choreography.ts`):**
-  - Enrich `ChoreographyStep` (preserving `buy-bonus-ante-bet/6` direct-entry / zero-reveal `carry-lock` support and `studio-preferences/4` raw-micros display formatting) with optional motion metadata for `grid-transformed` steps: `operation`, `beforeGrid`, `clearedCells` (derived from the preceding reveal or step's accepted `win-rules-evaluated` positions minus barriers), `preCascadeWinCells` / `preCascadeWinLines` / `preCascadeAwardMicros` (for base-grid and inter-cascade Beat 1 highlight), `chainIndex` (1-based cascade counter per spin), and `newlyLockedCells` (for `lock`/`carry-lock`/`hold`).
-  - Expose `baseHasPreCascadeWins` (or pre-cascade win fields on step 1) so Phase 1 → Cascade 1 highlights and clears base-grid winners before dropping the post-cascade grid (Decision 2).
-- **Cabinet tracks, cell motion & clean tags (`apps/studio/src/playtest/cabinet.tsx`, `apps/studio/src/playtest/playtest.css`):**
-  - Import `../grid-motion/grid-motion.css` and wrap cells inside `.pt-reel-col` → `.pt-reel-track` (`overflow: hidden`) so vertical column drops clip cleanly while `.pt-reel-col.is-near-miss::after` remains unclipped; define `--pt-gap` (`6px` default, `4px` dense, `2px` dense `<= 520px`) and bind `--gm-gap: var(--pt-gap)` (Decision 4).
-  - Replace the binary `dropping: boolean` / `is-changed` pop with `cellMotions?: ReadonlyMap<string, CellMotion>` and `motionBeat?: "idle" | "initial" | "highlight" | "clear" | "drop" | "effect"` on `CabinetFrameState` (retaining `data-dropping` for backwards-compatible inspection and adding `data-motion-beat` and per-cell `data-motion-kind`).
-  - Remove the `<span className="pt-cell-tag new">DROP</span>` pill tag and `.pt-cell-tag.new` styling while retaining `STICKY`, `HELD`, and locked coin-value badges, subtle landing glint (`gm-anim-refill-glint`), and barrier `z-index` layering above falling tiles (Decisions 3, 4).
-  - Scale `.pt-cell.is-win .studio-symbol-glyph` rather than `.studio-symbol-glyph svg` so both built-in SVG glyphs and uploaded `<img>` artwork animate identically.
-  - Scope `playtest.css`'s `@media (prefers-reduced-motion: reduce)` block with `:root:not([data-reduced-motion="false"])` so Studio Preferences `motion: "full"` animates CSS transitions/keyframes cleanly even when the OS prefers reduced motion.
-- **3-Beat Cascade & Grid Effect Sequencer (`apps/studio/src/playtest/playtest-view.tsx`):**
-  - Keep existing `1× / 2× / Turbo` (`1 | 2 | 0`) speed labels and production Playtest controls untouched (treating `2.html`'s outer prototype toolbar, scenario tabs, `"SPIN DEMO"` label, and footnote strictly as study harness scaffolding).
-  - Phase 1 (initial spin reveal) uses `reconstructInitialDropMotion` + `playPlaytestLandTicksCue` with `initialDropWaitMs` (respecting `useReducedMotion()`, `Turbo`, and Space-snap).
-  - For each `cascade` step:
-    - **Beat 1 (Highlight):** Display `beforeGrid` with pre-cascade `winCells`, `winLines`, and payout increment + `playPlaytestCascadeWinCue(chainIndex)` for `timing.highlightMs`.
-    - **Beat 2 (Clear):** Burst/clear non-barrier winning cells (`gm-anim-clear`) on `beforeGrid` while survivors/barriers stay steady + `playPlaytestCascadeClearCue(chainIndex)` for `timing.clearMs`.
-    - **Beat 3 (Drop & Refill):** Render `step.grid` (`after`) with `reconstructCascadeMotion` per-cell drop distances, column stagger, and refill glint + `playPlaytestLandTicksCue` for `timing.dropWaitMs`.
-  - For non-cascade grid effects:
-    - `collect` and `remove` run a brief beat on `beforeGrid` (`gm-anim-collect` / `gm-anim-clear`) before settling to `step.grid` so coins/removed symbols animate visibly before disappearing; `mystery`, `expand`, `lock`/`carry-lock`/`hold`, `refill`, and `respin` animate directly on `step.grid` using `reconstructGridEffectMotion` + `playPlaytestGridEffectCue`.
-  - Feature sub-spin reveals use `reconstructInitialDropMotion` with carried `featureHeldCells` / `lockedValues` pinned as stationary barriers so sticky wilds and locked coins never falsely drop; when base-game cascades precede a `timing: "settled"` feature entry, display `featureEntryBanner` over the post-cascade trigger grid rather than reverting to `baseGrid`.
-  - Pressing `Space`, clicking `SNAP`, clicking `Skip feature`, switching speed to `Turbo`, or enabling reduced motion cancels pending beat timers cleanly and snaps immediately to the settled frame without stale updates.
-- **Tests & Mockup Verification:**
-  - Update `apps/studio/src/playtest/cabinet.test.tsx` (replacing the obsolete `DROP` badge assertion on line 1071 with `data-changed="true"` / `gm-anim-refill-glint` / absent `DROP` tag checks, verifying Beat 1 base-win highlight → Beat 2 clear → Beat 3 gravity drop with sticky barriers, chain acceleration timings at `1×` and `2×`, non-cascade effect classes, Space-snap, `Skip feature`, `Turbo`, and `useReducedMotion()` including `motion: "full"` over OS reduced motion).
-  - Add Playwright coverage in `apps/studio/e2e/studio-playtest.spec.ts` driving the existing committed showcase starters `cascadeTemple` (`apps/studio/src/studio-preview/starters/cascade-temple.ts` — cascading reels + Free Spins) and `prismClusters` (`apps/studio/src/studio-preview/starters/prism-clusters.ts` — `mystery` → `collect` → `refill` + cluster cascades) via `/api/studio/playtest/natural` to verify animated cascade and grid-effect playback (at normal motion and reduced motion), absence of `DROP` pills, zero horizontal overflow, and `>= 44px` phone touch targets at `1280×800` and `390×844`.
-  - Before opening the PR, capture implementation on `cascadeTemple` / `prismClusters` vs. `mockups/playtest-cascade-animations/2.html` cabinet frames at desktop (`728px` / `1280px`) and phone (`390px`) widths across idle, highlight, clear, drop, and effect states and fix or document any visual deviation.
-
-**Verify** Vitest suites (`apps/studio/src/preferences/sound-engine.test.ts`, `apps/studio/src/playtest/cabinet.test.tsx`), `corepack pnpm exec nx run studio:e2e -- apps/studio/e2e/studio-playtest.spec.ts`, and `corepack pnpm check` pass.
+- Use the immediately preceding trace segment for each cascade's winners and credited payout. Count cascades separately for each spin and keep settled-timing feature entry on its post-cascade trigger grid.
+- Apply shared motion classes and timing to the reel cell containers. Keep the outer column unclipped for near-miss halos, match the shared motion gap to the inner track gap, and layer held, locked, and inactive barriers above falling tiles.
+- Cancel pending beats and settle the draw once on Space, SNAP, Skip feature, Turbo, or reduced motion. Keep frame builders formatter-aware, and preserve direct Buy Bonus entry including zero-reveal carry-lock rounds.
+- Schedule motion cues through the Playtest category in Studio Preferences and cancel queued motion audio when playback snaps.
 
 ### Slice 3: Offline /verify Cabinet Column Tracks, Animated Single Spins & Replay Playback
 
