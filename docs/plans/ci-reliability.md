@@ -47,32 +47,16 @@ This plan coordinates cleanly with active `frontend-rust-isolation` and `saved-g
 
 ### Slice 1: Vitest environment split, timeout resilience, and async leak cleanup
 
-- **Status:** in progress
+- **Status:** merged in #362
 - **Merge:** on green
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/331 (d04d501ac5a82e9e4707e2eaae32576bc9765682) on Dec 18, 2026.
+Split Studio Vitest execution into `node` (60 DOM-free `.test.ts` suites) and `jsdom` (68 `.test.tsx` + DOM-touching `.test.ts` suites) projects with a 15s test timeout and a `vi.restoreAllMocks()`-resilient `window.scrollTo` stub. Split the sequential `Guide.test.tsx` mega-test into three focused `reactStrictMode: true` tests (all `< 2s`) and eliminated all 118 React `act(...)` / suspension warnings across the five noisy suites.
 
-**Outcome** All 55 DOM-free `.test.ts` Studio unit tests run in Node without spawning `jsdom`, long integration tests no longer hit spurious 5-second CPU timeouts, and `studio:test` runs with zero `not wrapped in act(...)` or suspended-in-`act` warnings even when full console output is enabled.
+Rules:
 
-The slice covers:
-
-- Updating `apps/studio/vitest.config.ts` to split test execution into two Vitest 5 `projects`:
-  - `node` project: runs `src/**/*.test.ts` in `environment: "node"` without loading DOM-only `@testing-library/jest-dom` / `window.scrollTo` setup, excluding the 8 DOM-dependent `.test.ts` files (`install-manifest.test.ts`, `generation/live-state.test.ts`, `playback/success-chime.test.ts`, `reels/draft/draft-contract.test.ts`, `release-history/snapshot.test.ts`, `showcase/handoff.test.ts`, `studio-preview/reel-weighting.test.ts`, `tour-v1/catalog.test.ts`). Also guard `window.scrollTo` in `apps/studio/src/test-setup.ts` (`if (typeof window !== "undefined")`) so future Node-targeted tests cannot trip on setup imports.
-  - `jsdom` project: runs `src/**/*.test.tsx` plus the 8 DOM-dependent `.test.ts` files with `environment: "jsdom"` and `setupFiles: ["./src/test-setup.ts"]`.
-  - Setting `testTimeout: 15_000` to eliminate false-positive 5s spikes without masking hangs. Measure `studio:test` elapsed time before changing worker counts (GitHub runners provide 4 vCPUs; do not cap `maxWorkers` unless benchmarks show contention improvement).
-- Splitting the 200-line mega-test in `apps/studio/src/tour/Guide.test.tsx` (`keeps independent section outcomes when trying again and ignores stale completions`, ~25 sequential `userEvent` interactions under `reactStrictMode: true`) into focused, independent test cases covering the exact same behaviors (abandoned-attempt abort/stale completion, independent section history across Back/Next, and Try again reset without leaking prior outcomes) so each case completes well under 2 seconds.
-- Auditing and eliminating all 118 `not wrapped in act(...)` / suspended-in-`act` warning lines across:
-  - `apps/studio/src/release-history/release-update.test.tsx`
-  - `apps/studio/src/studio-preview/paytable.test.tsx`
-  - `apps/studio/src/targets/live-mix-preview.test.tsx`
-  - `apps/studio/src/studio-preview/production.test.tsx`
-  - `apps/studio/src/studio-preview/shell.test.tsx`
-  Ensure every test awaits pending React state/suspense flushes and cleans up timers/abort controllers on unmount without weakening any behavioral assertions.
-
-**Verify** Run `corepack pnpm --filter studio exec vitest run --reporter=default --silent=false` (explicitly disabling Vitest 5's agent-shell console suppression) and full `corepack pnpm check`, confirming:
-- Zero matches for `not wrapped in act` or `suspended inside an` across the full `--reporter=default --silent=false` output.
-- Vitest's environment summary shows `jsdom` created only for the `jsdom` project (~65 files instead of 120+) with a measurable reduction in total `jsdom` setup time.
-- Every test in `src/tour/Guide.test.tsx` passes in `< 2s` locally and preserves 100% of the prior assertions.
+- In `apps/studio/vitest.config.ts`, `src/**/*.test.ts` defaults to the `node` Vitest project without `jsdom` or `test-setup.ts`; add a `.test.ts` file to `jsdomTsTests` only when it touches DOM, Web Storage, or Web Audio globals.
+- Return a Promise from `await act(...)` callbacks that dispatch DOM events so React Testing Library keeps `IS_REACT_ACT_ENVIRONMENT` active through React 19's async flush, and wrap `StudioShell` / `StudioPreviewHost` `rerender(...)` calls that shift focus away from a `userEvent`-edited input in `act(() => { flushSync(() => { rerender(...); }); })`.
+- Audit Studio Vitest console warnings with `--reporter=default --silent=false` so Vitest 5's agent-shell suppression does not hide React `act(...)` or suspension warnings from passing tests.
 
 ### Slice 2: Deterministic Vite dev prebundling, race-free tour E2E, and shared CTA helpers
 
