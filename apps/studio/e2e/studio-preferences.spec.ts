@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { closePhonePanelSheet } from "./studio-panels";
+import { closePhonePanelSheet, isPhoneViewport } from "./studio-panels";
 import { launchWelcomeLiveTour, welcomeLiveTourButton } from "./tour-steps";
 
 test.use({ storageState: { cookies: [], origins: [] } });
@@ -380,9 +380,44 @@ test("applies the Reduced Motion override across Studio, Welcome, sign-in, and P
 
 test("keeps desktop layout width in sync between Preferences and the header toggle", async ({
   page,
-  isMobile,
 }, testInfo) => {
-  test.skip(isMobile, "The full-width toggle applies on screens ≥ 1260px");
+  if (isPhoneViewport(page)) {
+    // Phones never show the header toggle; Preferences explains the threshold
+    // and still stores the choice for wider screens.
+    await signIn(page, ownerFor(testInfo.project.name));
+    await openOrchard(page);
+    await expect(
+      page.getByRole("button", { name: "Full-width layout" }),
+    ).toHaveCount(0);
+    let dialog = await openPreferences(page);
+    await expect(dialog.getByText("Applies on screens ≥ 1260px")).toBeVisible();
+    const phoneWide = radio(dialog, "Desktop layout width", "Full width");
+    const phoneCentered = radio(dialog, "Desktop layout width", "Centered");
+    await expect(phoneWide).toHaveAttribute("aria-checked", "true");
+    await phoneCentered.click();
+    await expect(phoneCentered).toHaveAttribute("aria-checked", "true");
+    await expect
+      .poll(async () => {
+        const raw = await readStoredPreferences(page);
+        return raw === null
+          ? null
+          : (JSON.parse(raw) as { layoutWidth?: unknown }).layoutWidth;
+      })
+      .toBe("centered");
+
+    await page.reload();
+    await expect(preferencesTrigger(page)).toBeVisible();
+    dialog = await openPreferences(page);
+    await expect(
+      radio(dialog, "Desktop layout width", "Centered"),
+    ).toHaveAttribute("aria-checked", "true");
+    await radio(dialog, "Desktop layout width", "Full width").click();
+    await expect(
+      radio(dialog, "Desktop layout width", "Full width"),
+    ).toHaveAttribute("aria-checked", "true");
+    return;
+  }
+
   await page.setViewportSize({ width: 1600, height: 900 });
   await signIn(page, ownerFor(testInfo.project.name));
   await openOrchard(page);
