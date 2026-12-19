@@ -1,6 +1,8 @@
 import { useEffect, useId, useMemo, useState } from "react";
 import { dispositionLabel } from "../round-contract/win-rules";
 import { maximumReturnLabels } from "../round-contract/maximum-return";
+import { isActive } from "../round-contract/topology";
+import type { Layout } from "../round-contract/topology";
 import { eventTitle, formatAmount, projectFrame } from "./frame";
 import type { PlaybackEvent, RoundPlayback } from "./source";
 import "./player.css";
@@ -133,6 +135,7 @@ function EventDetails({ event }: { event: PlaybackEvent }) {
 function Grid({
   columns,
   label,
+  layout,
   accepted,
   changed,
   held,
@@ -141,65 +144,94 @@ function Grid({
 }: {
   columns: (string | null)[][];
   label: string;
+  layout?: Layout;
   accepted?: ReadonlySet<string>;
   changed?: ReadonlySet<string>;
   held?: ReadonlySet<string>;
   featureHeld?: ReadonlySet<string>;
   lockedValues?: ReadonlyMap<string, bigint>;
 }) {
-  const rowCount = columns[0]?.length ?? 3;
+  const colCount = columns.length;
+  const rowCount =
+    columns.reduce((max, column) => Math.max(max, column.length), 0) || 3;
+  const dense = colCount >= 6 || rowCount >= 5;
   return (
-    <table aria-label={label} className="round-player-grid">
-      <tbody>
-        {Array.from({ length: rowCount }, (_, row) => (
-          <tr key={row}>
-            {columns.map((column, reel) => {
-              const symbol = column[row] ?? "Empty";
-              const position = `${reel},${row}`;
-              const win = accepted?.has(position);
-              const edited = changed?.has(position);
-              const coinAmount = lockedValues?.get(position);
-              const coinLabel =
-                coinAmount !== undefined ? formatAmount(coinAmount) : undefined;
-              const isFeatureSticky =
-                featureHeld?.has(position) || coinAmount !== undefined;
-              const sticky = held?.has(position) || isFeatureSticky;
-              return (
-                <td
-                  key={reel}
-                  data-accepted={win ?? false}
-                  data-changed={edited}
-                  data-held={sticky}
-                  data-hold-scope={
-                    isFeatureSticky ? "feature" : sticky ? "spin" : undefined
-                  }
-                  data-locked-value={coinLabel}
-                  aria-label={
-                    coinLabel
-                      ? `${symbol}, locked coin ${coinLabel}`
-                      : win
-                        ? `${symbol}, accepted position`
-                        : edited
-                          ? `${symbol}, changed cell`
-                          : isFeatureSticky
-                            ? `${symbol}, feature sticky held cell`
-                            : sticky
-                              ? `${symbol}, held cell`
-                              : undefined
-                  }
-                >
-                  {win && <span aria-hidden="true">✓ </span>}
-                  {symbol}
-                  {coinLabel && (
-                    <span className="round-player-coin">{coinLabel}</span>
-                  )}
-                </td>
-              );
-            })}
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <div className="round-player-grid-wrap">
+      <table
+        aria-label={label}
+        className="round-player-grid"
+        data-dense={dense ? "true" : undefined}
+      >
+        <tbody>
+          {Array.from({ length: rowCount }, (_, row) => (
+            <tr key={row}>
+              {columns.map((column, reel) => {
+                const inactive =
+                  layout !== undefined && !isActive(layout, [reel, row]);
+                if (inactive) {
+                  return (
+                    <td
+                      key={reel}
+                      data-inactive="true"
+                      aria-label="Inactive cell"
+                    />
+                  );
+                }
+                const rawSymbol = column[row] ?? null;
+                const isEmpty = rawSymbol === null;
+                const symbol = rawSymbol ?? "—";
+                const spokenSymbol = rawSymbol ?? "Empty";
+                const position = `${reel},${row}`;
+                const win = accepted?.has(position);
+                const edited = changed?.has(position);
+                const coinAmount = lockedValues?.get(position);
+                const coinLabel =
+                  coinAmount !== undefined
+                    ? formatAmount(coinAmount)
+                    : undefined;
+                const isFeatureSticky =
+                  featureHeld?.has(position) || coinAmount !== undefined;
+                const sticky = held?.has(position) || isFeatureSticky;
+                return (
+                  <td
+                    key={reel}
+                    data-empty={isEmpty ? "true" : undefined}
+                    data-accepted={win ?? false}
+                    data-changed={edited}
+                    data-held={sticky}
+                    data-hold-scope={
+                      isFeatureSticky ? "feature" : sticky ? "spin" : undefined
+                    }
+                    data-locked-value={coinLabel}
+                    aria-label={
+                      coinLabel
+                        ? `${spokenSymbol}, locked coin ${coinLabel}`
+                        : win
+                          ? `${spokenSymbol}, accepted position`
+                          : edited
+                            ? `${spokenSymbol}, changed cell`
+                            : isFeatureSticky
+                              ? `${spokenSymbol}, feature sticky held cell`
+                              : sticky
+                                ? `${spokenSymbol}, held cell`
+                                : isEmpty
+                                  ? "Empty cell"
+                                  : undefined
+                    }
+                  >
+                    {win && <span aria-hidden="true">✓ </span>}
+                    {symbol}
+                    {coinLabel && (
+                      <span className="round-player-coin">{coinLabel}</span>
+                    )}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -298,6 +330,9 @@ function PlaybackSession({ playback }: { playback: RoundPlayback }) {
                   <Grid
                     columns={change.before}
                     label="Grid before action"
+                    {...(playback.layout !== undefined && {
+                      layout: playback.layout,
+                    })}
                     changed={changed}
                   />
                   <h4>After action</h4>
@@ -307,6 +342,9 @@ function PlaybackSession({ playback }: { playback: RoundPlayback }) {
                 key={reveal}
                 columns={grid.columns}
                 label="Visible grid"
+                {...(playback.layout !== undefined && {
+                  layout: playback.layout,
+                })}
                 accepted={positions}
                 changed={changed}
                 held={held}

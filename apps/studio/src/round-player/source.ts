@@ -9,6 +9,7 @@ import type {
   ExpectedRoundExecution,
   ForcedFeatureKind,
 } from "../round-contract/seeded";
+import type { Layout } from "../round-contract/topology";
 import { array, ensure, index, object } from "../round-contract/wire";
 
 const sourceLabels = {
@@ -22,6 +23,7 @@ const sourceLabels = {
 type RecordedSource = {
   readonly kind: Exclude<keyof typeof sourceLabels, "scenario">;
   readonly round: unknown;
+  readonly layout?: Layout;
 } & (
   | {
       readonly protocol: "seeded-v1";
@@ -36,6 +38,7 @@ type ScenarioSource = {
   // Scenarios use presentation events with independently marked forced reveals.
   readonly events: unknown;
   readonly forcedGridSequences: readonly number[];
+  readonly layout?: Layout;
   readonly recordedAwards?: never;
 };
 
@@ -50,6 +53,7 @@ export interface RoundPlayback {
   readonly kind: RoundSource["kind"];
   readonly label: string;
   readonly dimensions?: GridDimensions;
+  readonly layout?: Layout;
   readonly events: readonly (SeededEvent | LinesEvent)[];
   readonly forced: ReadonlySet<number>;
   readonly awards: RecordedAwards;
@@ -134,6 +138,7 @@ export function readPlayback(source: RoundSource): RoundPlayback {
       kind: source.kind,
       label,
       ...(dimensions && { dimensions }),
+      ...(source.layout !== undefined && { layout: source.layout }),
       events,
       forced,
       awards,
@@ -164,6 +169,7 @@ export function readPlayback(source: RoundSource): RoundPlayback {
     kind: source.kind,
     label,
     ...(dimensions && { dimensions }),
+    ...(source.layout !== undefined && { layout: source.layout }),
     events,
     forced: new Set<number>(),
     awards,
@@ -175,6 +181,7 @@ export function readFeatureTestPlayback(
   input: unknown,
   expected: ExpectedRoundExecution,
   kind: ForcedFeatureKind,
+  layout?: Layout,
 ): RoundPlayback {
   const { events, maximumReturn, forced, dimensions } = readForcedFeatureTest(
     input,
@@ -185,6 +192,7 @@ export function readFeatureTestPlayback(
     kind: "scenario",
     label: sourceLabels.scenario,
     ...(dimensions && { dimensions }),
+    ...(layout !== undefined && { layout }),
     events,
     maximumReturn,
     forced,

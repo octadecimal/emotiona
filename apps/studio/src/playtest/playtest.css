@@ -383,7 +383,7 @@
   line-height: 1;
 }
 
-/* 5x3 Reel Matrix + SVG Payline Overlay */
+/* Reel Matrix + SVG Payline Overlay */
 .pt-reel-stage {
   position: relative;
   padding: 8px;
@@ -392,9 +392,13 @@
   border: 1px solid #253449;
 }
 
+.pt-reel-stage[data-dense="true"] {
+  padding: 6px;
+}
+
 .pt-reel-grid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--pt-reels, 5), minmax(0, 1fr));
   gap: 6px;
   position: relative;
   z-index: 1;
@@ -402,9 +406,15 @@
 
 .pt-reel-col {
   display: grid;
-  grid-template-rows: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(var(--pt-rows, 3), minmax(0, 1fr));
   gap: 6px;
   position: relative;
+  min-width: 0;
+}
+
+.pt-reel-stage[data-dense="true"] .pt-reel-grid,
+.pt-reel-stage[data-dense="true"] .pt-reel-col {
+  gap: 4px;
 }
 
 .pt-reel-col.is-near-miss::after {
@@ -476,6 +486,40 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.pt-cell.is-inactive {
+  background: rgba(8, 12, 19, 0.45);
+  border: 1px dashed #1b2636;
+  box-shadow: none;
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.pt-reel-stage[data-dense="true"] .pt-cell {
+  aspect-ratio: 1 / 1;
+  min-height: 36px;
+  border-radius: 6px;
+}
+
+.pt-reel-stage[data-dense="true"] .pt-cell .studio-symbol-glyph,
+.pt-reel-stage[data-dense="true"] .pt-cell .studio-symbol-glyph svg,
+.pt-reel-stage[data-dense="true"] .pt-cell-empty {
+  width: 22px;
+  height: 22px;
+  font-size: 14px;
+}
+
+.pt-reel-stage[data-dense="true"] .pt-cell-label {
+  font-size: 8px;
+  line-height: 1.1;
+}
+
+.pt-reel-stage[data-dense="true"] .pt-cell-tag {
+  top: 2px;
+  right: 2px;
+  padding: 0 3px;
+  font-size: 7px;
 }
 
 .pt-cell.is-dimmed {
@@ -619,6 +663,12 @@
   z-index: 2;
 }
 
+.pt-reel-stage[data-dense="true"] .pt-payline-svg {
+  inset: 6px;
+  width: calc(100% - 12px);
+  height: calc(100% - 12px);
+}
+
 .pt-payline-path {
   fill: none;
   stroke: var(--pt-mint);
@@ -626,14 +676,14 @@
   stroke-linecap: round;
   stroke-linejoin: round;
   filter: drop-shadow(0 0 5px rgba(104, 229, 202, 0.8));
-  stroke-dasharray: 420;
+  stroke-dasharray: 1;
   stroke-dashoffset: 0;
   animation: ptTraceLine 260ms ease-out;
 }
 
 @keyframes ptTraceLine {
   from {
-    stroke-dashoffset: 420;
+    stroke-dashoffset: 1;
   }
   to {
     stroke-dashoffset: 0;
@@ -1530,6 +1580,45 @@
   .pt-cell-empty {
     width: 24px;
     height: 24px;
+  }
+
+  .pt-reel-stage[data-dense="true"] {
+    padding: 4px;
+  }
+
+  .pt-reel-stage[data-dense="true"] .pt-reel-grid,
+  .pt-reel-stage[data-dense="true"] .pt-reel-col {
+    gap: 2px;
+  }
+
+  .pt-reel-stage[data-dense="true"] .pt-payline-svg {
+    inset: 4px;
+    width: calc(100% - 8px);
+    height: calc(100% - 8px);
+  }
+
+  .pt-reel-stage[data-dense="true"] .pt-cell {
+    min-height: 30px;
+    border-radius: 5px;
+  }
+
+  .pt-reel-stage[data-dense="true"] .pt-cell .studio-symbol-glyph,
+  .pt-reel-stage[data-dense="true"] .pt-cell .studio-symbol-glyph svg,
+  .pt-reel-stage[data-dense="true"] .pt-cell-empty {
+    width: 18px;
+    height: 18px;
+    font-size: 12px;
+  }
+
+  .pt-reel-stage[data-dense="true"] .pt-cell-label {
+    display: none;
+  }
+
+  .pt-reel-stage[data-dense="true"] .pt-cell-tag {
+    top: 1px;
+    right: 1px;
+    padding: 0 2px;
+    font-size: 6.5px;
   }
 
   .pt-outcome-strip {

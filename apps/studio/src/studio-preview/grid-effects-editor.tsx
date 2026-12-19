@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { defaultDimensions } from "../round-contract/composed";
+import type { GridDimensions } from "../round-contract/composed";
 import {
   gridActions,
   gridActionsV8,
@@ -12,9 +14,15 @@ import type {
   GridEffectsConfigV8,
 } from "../round-contract/grid-effects";
 import { classicWinRules } from "../round-contract/win-rules";
-import { activeCells, fullLayout, isActive } from "../round-contract/topology";
+import {
+  activeCells,
+  fullLayoutFor,
+  isActive,
+} from "../round-contract/topology";
+import type { Layout } from "../round-contract/topology";
 import { formatAmount } from "../round-player/frame";
 import { FeatureTest } from "./feature-test";
+import { draftDimensions } from "./grid-dimensions";
 import { StageInspector } from "./inspector-slot";
 import { withoutGridEffects } from "./lines-draft";
 import type { LinesDraft, LinesSymbol } from "./lines-draft";
@@ -73,11 +81,22 @@ export function normalizeGridEffectsForSave(
   };
 }
 
+function centerActiveCell(
+  dimensions: GridDimensions,
+  layout: Layout,
+): readonly [number, number] {
+  const center: readonly [number, number] = [
+    Math.floor(dimensions.reels / 2),
+    Math.floor(dimensions.rows / 2),
+  ];
+  if (isActive(layout, center)) return center;
+  return activeCells(layout)[0] ?? [0, 0];
+}
+
 export function enableGridEffects(draft: LinesDraft): LinesDraft {
-  const layout = draft.winRules?.layout ?? fullLayout;
-  const [column, row] = isActive(layout, [2, 1])
-    ? [2, 1]
-    : (activeCells(layout)[0] ?? [0, 0]);
+  const dimensions = draftDimensions(draft);
+  const layout = draft.winRules?.layout ?? fullLayoutFor(dimensions);
+  const [column, row] = centerActiveCell(dimensions, layout);
   return {
     ...draft,
     ...(!draft.winRules && {
@@ -104,11 +123,10 @@ export function enableGridEffects(draft: LinesDraft): LinesDraft {
 export function defaultFeatureGridEffects(
   draft: LinesDraft,
 ): GridEffectsConfigV8 {
-  const layout = draft.winRules?.layout ?? fullLayout;
+  const dimensions = draftDimensions(draft);
+  const layout = draft.winRules?.layout ?? fullLayoutFor(dimensions);
   const wildSymbol = draft.winRules?.wilds[0]?.symbolId;
-  const [column, row] = isActive(layout, [2, 1])
-    ? [2, 1]
-    : (activeCells(layout)[0] ?? [0, 0]);
+  const [column, row] = centerActiveCell(dimensions, layout);
   return {
     repeat: "none",
     limit: 0,
@@ -245,6 +263,7 @@ function RepeatRules({
 function ActionForm({
   action,
   symbols,
+  dimensions = defaultDimensions,
   allowFeatureScope,
   allowLock = false,
   defaultLockSymbolId,
@@ -252,6 +271,7 @@ function ActionForm({
 }: {
   action: GridEffectActionV8;
   symbols: readonly LinesSymbol[];
+  dimensions?: GridDimensions;
   allowFeatureScope: boolean;
   allowLock?: boolean;
   defaultLockSymbolId?: string;
@@ -410,9 +430,11 @@ function ActionForm({
                 name="column"
                 type="number"
                 min={1}
-                max={5}
+                max={dimensions.reels}
                 defaultValue={
-                  initial.kind === "position" ? initial.column + 1 : 1
+                  initial.kind === "position"
+                    ? Math.min(dimensions.reels, initial.column + 1)
+                    : 1
                 }
                 required
               />
@@ -423,8 +445,12 @@ function ActionForm({
                 name="row"
                 type="number"
                 min={1}
-                max={3}
-                defaultValue={initial.kind === "position" ? initial.row + 1 : 1}
+                max={dimensions.rows}
+                defaultValue={
+                  initial.kind === "position"
+                    ? Math.min(dimensions.rows, initial.row + 1)
+                    : 1
+                }
                 required
               />
             </label>
@@ -511,6 +537,7 @@ function ActionForm({
 export function GridEffectsConfigForm({
   config,
   symbols,
+  dimensions = defaultDimensions,
   allowFeatureScope,
   allowLock = false,
   requiredLockSymbolId,
@@ -519,6 +546,7 @@ export function GridEffectsConfigForm({
 }: {
   config: GridEffectsConfigV8;
   symbols: readonly LinesSymbol[];
+  dimensions?: GridDimensions;
   allowFeatureScope: boolean;
   allowLock?: boolean;
   requiredLockSymbolId?: string;
@@ -610,9 +638,16 @@ export function GridEffectsConfigForm({
                     : ""}
               </legend>
               <ActionForm
-                key={JSON.stringify([action, allowFeatureScope, allowLock])}
+                key={JSON.stringify([
+                  action,
+                  dimensions.reels,
+                  dimensions.rows,
+                  allowFeatureScope,
+                  allowLock,
+                ])}
                 action={action}
                 symbols={symbols}
+                dimensions={dimensions}
                 allowFeatureScope={allowFeatureScope}
                 allowLock={allowLock}
                 {...(requiredLockSymbolId !== undefined && {
@@ -822,6 +857,7 @@ export function GridEffectsEditor({
         <GridEffectsConfigForm
           config={config}
           symbols={symbols}
+          dimensions={draftDimensions(value)}
           allowFeatureScope={false}
           onSave={change}
         />

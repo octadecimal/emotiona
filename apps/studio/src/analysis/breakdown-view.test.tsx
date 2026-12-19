@@ -1,0 +1,335 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  activeLines,
+  decodeLinesDraft,
+  resizeDraftDimensions,
+} from "../studio-preview/lines-draft";
+import { orchardLines } from "../studio-preview/lines-starter";
+import {
+  StageInspectorHostProvider,
+  StageInspectorScopeProvider,
+  useStageInspectorHost,
+} from "../studio-preview/inspector-slot";
+import * as breakdownModule from "./breakdown";
+import type { Breakdown } from "./breakdown";
+import {
+  BreakdownInspector,
+  BreakdownView,
+  type BreakdownInspectorState,
+  type BreakdownSelectionState,
+} from "./breakdown-view";
+import { decodeAnalysis } from "./evidence";
+
+const identity = { inputDigest: "a".repeat(64), resultDigest: "b".repeat(64) };
+const snapshotHash = "c".repeat(64);
+const planHash = "d".repeat(64);
+const runHash = "e".repeat(64);
+const cap = "4000000";
+const one = { numerator: "1", denominator: "1" };
+const zero = { numerator: "0", denominator: "1" };
+const four = { numerator: "4", denominator: "1" };
+
+const analysis = decodeAnalysis(
+  identity,
+  {
+    digest: identity.inputDigest,
+    data: {
+      driver: "lines-generation-v1",
+      snapshotHash,
+      planHash,
+      runHash,
+      seedBudget: 5,
+      maxRetained: 5,
+      plan: { cap },
+    },
+  },
+  {
+    digest: identity.resultDigest,
+    data: {
+      version: 1,
+      driver: "lines-generation-v1",
+      snapshotHash,
+      allocation: {
+        version: 1,
+        identity: { mathHash: snapshotHash, cap },
+        exacts: [{ payout: cap, probability: one }],
+        rtp: four,
+        hitRate: one,
+      },
+      pool: {
+        planHash,
+        runHash,
+        searched: 5,
+        seedBudget: 5,
+        buckets: [
+          {
+            payout: cap,
+            probability: one,
+            conditionalShare: one,
+            missingStatus: null,
+            outcomes: [{ payout: cap, ordinal: 2 }],
+          },
+        ],
+        assignedRtp: four,
+        assignedHitRate: one,
+        missingProbability: zero,
+        shortfalls: [],
+      },
+    },
+  },
+  {
+    version: 1,
+    ...identity,
+    snapshotHash,
+    cap,
+    distribution: {
+      method: "enumerated",
+      combinations: "4",
+      counts: { "0": 3, [cap]: 1 },
+      uncappedMaximum: "6000000",
+    },
+  },
+);
+
+const selection = { owner: "test", run: { id: "f".repeat(32), ...identity } };
+
+function makeBreakdown(lineId: string): Breakdown {
+  const rtp = { numerator: 2n, denominator: 5n };
+  const event = { ordinal: 2, sequence: 2 };
+  return {
+    coverage: { numerator: 1n, denominator: 1n },
+    missing: { numerator: 0n, denominator: 1n },
+    unexamined: { numerator: 0n, denominator: 1n },
+    unexaminedRtp: { numerator: 0n, denominator: 1n },
+    creditedRtp: rtp,
+    seeds: 1,
+    grids: 1,
+    patterns: 1,
+    awards: [
+      {
+        mode: ["base"],
+        rule: null,
+        line: lineId,
+        symbol: "cherry",
+        rtp,
+        events: [event],
+      },
+    ],
+    tags: [],
+    features: [],
+    experiences: [
+      {
+        fingerprint: "f".repeat(64),
+        chance: { numerator: 1n, denominator: 1n },
+        events: [event],
+      },
+    ],
+  };
+}
+
+const noop = () => undefined;
+
+function InspectorScope({ children }: { children: React.ReactNode }) {
+  const { store } = useStageInspectorHost(noop, noop);
+  return (
+    <StageInspectorHostProvider store={store}>
+      <StageInspectorScopeProvider
+        stageId="analyze"
+        active
+        openInspector={noop}
+        closeInspector={noop}
+      >
+        {children}
+      </StageInspectorScopeProvider>
+    </StageInspectorHostProvider>
+  );
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("BreakdownView variable-dimension heatmap and EventInspector recorded grid", () => {
+  it("renders a 6×4 PaylineHeatmap with 6-reel payline matching, dynamic viewBox, and dense attribute", async () => {
+    const draft6x4 = resizeDraftDimensions(decodeLinesDraft(orchardLines), {
+      reels: 6,
+      rows: 4,
+    });
+    const firstLine = activeLines(draft6x4.lines)[0]!;
+    const report = makeBreakdown(firstLine.id);
+    vi.spyOn(breakdownModule, "loadBreakdown").mockResolvedValue(report);
+
+    const breakdownSelection: BreakdownSelectionState = {
+      dimension: "paylines",
+      selectedSymbol: null,
+      selectedLine: firstLine.id,
+      selectedFeature: 0,
+      selectedPoolRange: 0,
+      reference: undefined,
+    };
+
+    render(
+      <InspectorScope>
+        <BreakdownView
+          view="Symbols & Lines"
+          analysis={analysis}
+          selection={selection}
+          draft={draft6x4}
+          payout=""
+          selectPayout={() => undefined}
+          breakdownSelection={breakdownSelection}
+          onBreakdownSelectionChange={() => undefined}
+          onInspectorStateChange={() => undefined}
+        />
+      </InspectorScope>,
+    );
+
+    const heatmap = await screen.findByRole("img", {
+      name: "6 by 4 payline contribution heatmap",
+    });
+    expect(heatmap).toHaveAttribute("data-dense", "true");
+    expect(heatmap.style.getPropertyValue("--grid-reels")).toBe("6");
+    expect(heatmap.style.getPropertyValue("--grid-rows")).toBe("4");
+    expect(heatmap.querySelectorAll(".analysis-linegrid-cell")).toHaveLength(
+      24,
+    );
+    const svg = heatmap.querySelector("svg.analysis-linegrid-svg");
+    expect(svg).toHaveAttribute("viewBox", "0 0 600 400");
+    expect(
+      screen.getByText(
+        "6×4 grid shading shows accumulated RTP points through each reel position.",
+      ),
+    ).toBeInTheDocument();
+
+    const inspectorState: BreakdownInspectorState = {
+      view: "Symbols & Lines",
+      payout: "",
+      report,
+      selection: breakdownSelection,
+    };
+    render(
+      <BreakdownInspector
+        state={inspectorState}
+        analysis={analysis}
+        selection={selection}
+        draft={draft6x4}
+        onDimensionChange={() => undefined}
+        onClearEvent={() => undefined}
+        onOpenCompare={() => undefined}
+        onInspectPayouts={() => undefined}
+      />,
+    );
+    expect(screen.getByText("Rows from reel 1 to 6")).toBeInTheDocument();
+  });
+
+  it("renders inactive staggered layout cells in both PaylineHeatmap and EventInspector recorded grid", async () => {
+    const staggered = resizeDraftDimensions(
+      decodeLinesDraft(orchardLines),
+      { reels: 5, rows: 5 },
+      { heights: [3, 4, 5, 4, 3], inactive: [[2, 0]] },
+    );
+    const firstLine = activeLines(staggered.lines)[0]!;
+    const report = makeBreakdown(firstLine.id);
+    vi.spyOn(breakdownModule, "loadBreakdown").mockResolvedValue(report);
+    vi.spyOn(breakdownModule, "readRecordedRound").mockResolvedValue([
+      {
+        sequence: 0,
+        modePath: ["base"],
+        delta: 0n,
+        runningTotal: 0n,
+        payload: { kind: "round-started", dimensions: { reels: 5, rows: 5 } },
+      },
+      {
+        sequence: 1,
+        modePath: ["base"],
+        delta: 0n,
+        runningTotal: 0n,
+        payload: { kind: "spin-started" },
+      },
+      {
+        sequence: 2,
+        modePath: ["base"],
+        delta: 0n,
+        runningTotal: 0n,
+        payload: {
+          kind: "grid-revealed",
+          stops: [0, 0, 0, 0, 0],
+          columns: [
+            ["cherry", "lemon", "bell", null, null],
+            ["lemon", "bell", "cherry", "diamond", null],
+            [null, "bell", null, "cherry", "seven"],
+            ["diamond", "cherry", "lemon", "bell", null],
+            ["seven", "lemon", "cherry", null, null],
+          ],
+        },
+      },
+    ]);
+
+    const breakdownSelection: BreakdownSelectionState = {
+      dimension: "paylines",
+      selectedSymbol: null,
+      selectedLine: firstLine.id,
+      selectedFeature: 0,
+      selectedPoolRange: 0,
+      reference: { ordinal: 2, sequence: 2 },
+    };
+
+    render(
+      <InspectorScope>
+        <BreakdownView
+          view="Symbols & Lines"
+          analysis={analysis}
+          selection={selection}
+          draft={staggered}
+          payout=""
+          selectPayout={() => undefined}
+          breakdownSelection={breakdownSelection}
+          onBreakdownSelectionChange={() => undefined}
+          onInspectorStateChange={() => undefined}
+        />
+        <BreakdownInspector
+          state={{
+            view: "Symbols & Lines",
+            payout: "",
+            report,
+            selection: breakdownSelection,
+          }}
+          analysis={analysis}
+          selection={selection}
+          draft={staggered}
+          onDimensionChange={() => undefined}
+          onClearEvent={() => undefined}
+          onOpenCompare={() => undefined}
+          onInspectPayouts={() => undefined}
+        />
+      </InspectorScope>,
+    );
+
+    const heatmap = await screen.findByRole("img", {
+      name: "5 by 5 payline contribution heatmap",
+    });
+    // 25 cells - 18 active ([3,4,5,4,3] minus [2,0]) = 7 inactive slots
+    expect(heatmap.querySelectorAll('[data-inactive="true"]')).toHaveLength(7);
+
+    const eventTable = await waitFor(() =>
+      screen.getByRole("table", { name: "Recorded grid" }),
+    );
+    expect(eventTable).toHaveAttribute("data-dense", "true");
+    expect(eventTable.closest(".analysis-event-grid-wrap")).not.toBeNull();
+
+    // 7 inactive layout slots vs 1 active empty cell ([2,2])
+    const inactiveCells = within(eventTable).getAllByRole("cell", {
+      name: "Inactive cell",
+    });
+    expect(inactiveCells).toHaveLength(7);
+    for (const cell of inactiveCells) {
+      expect(cell).toHaveClass("is-inactive");
+      expect(cell).toHaveAttribute("data-inactive", "true");
+    }
+
+    const activeEmptyCells = eventTable.querySelectorAll('[data-empty="true"]');
+    expect(activeEmptyCells).toHaveLength(1);
+    expect(activeEmptyCells[0]).toHaveTextContent("—");
+  });
+});

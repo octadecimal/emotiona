@@ -1,14 +1,25 @@
 import { useEffect, useRef, useState } from "react";
+import type { CSSProperties } from "react";
 import {
   composedEvaluatorVersion,
+  defaultDimensions,
   maxComposedSteps,
 } from "../round-contract/composed";
+import type { GridDimensions } from "../round-contract/composed";
 import { RoundPlayer } from "../round-player/player";
 import { readFeatureTestPlayback, readPlayback } from "../round-player/source";
 import type { RoundPlayback } from "../round-player/source";
 import { resolveLines } from "../round-contract/resolution";
+import {
+  activeCells,
+  fullLayoutFor,
+  isActive,
+  isFullLayout,
+} from "../round-contract/topology";
+import type { Layout } from "../round-contract/topology";
 import { ensure } from "../round-contract/wire";
 import { sendStudioRequest } from "../service-transport";
+import { draftDimensions } from "./grid-dimensions";
 import { activeLines, linesAuthoringJson } from "./lines-draft";
 import type {
   DraftFreeSpinsConfig,
@@ -58,32 +69,90 @@ function parseAwardAmount(multiplier: string): number {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
 }
 
+const classicTriggerSlots = [
+  0, 12, 4, 9, 13, 2, 10, 14, 1, 11, 3, 8, 5, 6, 7,
+] as const;
+
+function spreadTriggerSlots(
+  dimensions: GridDimensions,
+  layout: Layout,
+  reserved: ReadonlySet<number>,
+): readonly number[] {
+  const { reels, rows } = dimensions;
+  if (reels === 5 && rows === 3 && isFullLayout(layout, dimensions)) {
+    return classicTriggerSlots;
+  }
+  const activeIndices: number[] = [];
+  for (let row = 0; row < rows; row++) {
+    for (let reel = 0; reel < reels; reel++) {
+      if (isActive(layout, [reel, row])) {
+        activeIndices.push(row * reels + reel);
+      }
+    }
+  }
+  const preferred = activeIndices.filter((idx) => !reserved.has(idx));
+  const trailing = activeIndices.filter((idx) => reserved.has(idx));
+  const spread: number[] = [];
+  const stride = Math.max(1, Math.floor(preferred.length / 3));
+  const seen = new Set<number>();
+  for (let offset = 0; offset < stride; offset++) {
+    for (let i = offset; i < preferred.length; i += stride) {
+      const idx = preferred[i];
+      if (idx !== undefined && !seen.has(idx)) {
+        seen.add(idx);
+        spread.push(idx);
+      }
+    }
+  }
+  for (const idx of trailing) {
+    if (!seen.has(idx)) {
+      seen.add(idx);
+      spread.push(idx);
+    }
+  }
+  return spread;
+}
+
 function buildSampleGrid(
   spinIndex: number,
   triggerCount: number,
   trigger: LinesSymbol,
   others: readonly LinesSymbol[],
+  dimensions: GridDimensions,
+  layout: Layout,
 ): readonly (LinesSymbol | undefined)[] {
+  const { reels, rows } = dimensions;
+  const totalCells = reels * rows;
   const pool = others.length > 0 ? others : [trigger];
   const cells: (LinesSymbol | undefined)[] = Array.from(
-    { length: 15 },
+    { length: totalCells },
     (_, cell) => {
-      const pick =
-        (spinIndex * 2 + cell + Math.floor(cell / 5) * 2) % pool.length;
+      const reel = cell % reels;
+      const row = Math.floor(cell / reels);
+      if (!isActive(layout, [reel, row])) return undefined;
+      const pick = (spinIndex * 2 + cell + row * 2) % pool.length;
       return pool[pick];
     },
   );
   // Seed a clean 3-of-a-kind middle row on most free spins so multiplier scaling is visible.
+  const midRow = Math.floor(rows / 2);
+  const winCols = Math.min(3, reels);
+  const reserved = new Set<number>();
+  for (let col = 0; col < winCols; col++) {
+    if (isActive(layout, [col, midRow])) {
+      reserved.add(midRow * reels + col);
+    }
+  }
   if (spinIndex > 0 && spinIndex % 3 !== 0) {
     const winSymbol =
       pool[
         spinIndex % 2 === 1 ? Math.min(2, pool.length - 1) : pool.length - 1
       ];
-    cells[5] = winSymbol;
-    cells[6] = winSymbol;
-    cells[7] = winSymbol;
+    for (const idx of reserved) {
+      cells[idx] = winSymbol;
+    }
   }
-  const slots = [0, 12, 4, 9, 13, 2, 10, 14, 1, 11, 3, 8, 5, 6, 7];
+  const slots = spreadTriggerSlots(dimensions, layout, reserved);
   const placed = Math.min(triggerCount, slots.length);
   for (let i = 0; i < placed; i++) {
     const slot = slots[i];
@@ -96,10 +165,13 @@ function evaluateSampleGrid(
   value: LinesDraft,
   grid: readonly (LinesSymbol | undefined)[],
   trigger: LinesSymbol,
+  dimensions: GridDimensions,
+  layout: Layout,
 ): {
   readonly baseWin: number;
   readonly breakdown: readonly SampleRuleBreakdown[];
 } {
+  const { reels } = dimensions;
   const awardMap = new Map<string, number>();
   for (const award of value.awards) {
     awardMap.set(
@@ -111,19 +183,20 @@ function evaluateSampleGrid(
   let lineWin = 0;
   for (const line of enabledLines) {
     const firstRow = line.rows[0];
-    if (firstRow === undefined) continue;
-    const first = grid[firstRow * 5];
+    if (firstRow === undefined || !isActive(layout, [0, firstRow])) continue;
+    const first = grid[firstRow * reels];
     if (!first) continue;
     let count = 1;
-    while (count < 5) {
+    while (count < reels) {
       const row = line.rows[count];
-      if (row === undefined) break;
-      const cell = grid[row * 5 + count];
+      if (row === undefined || !isActive(layout, [count, row])) break;
+      const cell = grid[row * reels + count];
       if (!cell || cell.id !== first.id) break;
       count += 1;
     }
-    if (count >= 3) {
-      lineWin += awardMap.get(`${first.id}:${count}`) ?? 0;
+    const matchedAward = awardMap.get(`${first.id}:${count}`);
+    if (matchedAward !== undefined) {
+      lineWin += matchedAward;
     }
   }
   const breakdown: SampleRuleBreakdown[] = [
@@ -163,6 +236,9 @@ export function buildSampleFeatureFrames(
   config: DraftFreeSpinsConfig,
   paidTriggerCount: number,
 ): readonly SampleFeatureFrame[] {
+  const dimensions = draftDimensions(value);
+  const layout = value.winRules?.layout ?? fullLayoutFor(dimensions);
+  const activeCount = activeCells(layout).length;
   const enabled = value.symbols.filter(({ enabled }) => enabled);
   const trigger =
     enabled.find(({ id }) => id === config.symbolId) ??
@@ -185,14 +261,27 @@ export function buildSampleFeatureFrames(
   ) {
     const triggerCount =
       k === 0
-        ? paidTriggerCount
+        ? Math.min(paidTriggerCount, activeCount)
         : retriggers === 0 && k === Math.min(config.initialSpins, 2)
-          ? Math.min(config.retriggerThreshold, 5)
+          ? Math.min(config.retriggerThreshold, activeCount)
           : k % 3 === 1
-            ? 1
+            ? Math.min(1, activeCount)
             : 0;
-    const grid = buildSampleGrid(k, triggerCount, trigger, others);
-    const { baseWin, breakdown } = evaluateSampleGrid(value, grid, trigger);
+    const grid = buildSampleGrid(
+      k,
+      triggerCount,
+      trigger,
+      others,
+      dimensions,
+      layout,
+    );
+    const { baseWin, breakdown } = evaluateSampleGrid(
+      value,
+      grid,
+      trigger,
+      dimensions,
+      layout,
+    );
     const multiplier = k === 0 ? 1 : nextMultiplier;
     const spinWin = baseWin * multiplier;
     roundTotal += spinWin;
@@ -254,6 +343,8 @@ export function buildSampleFeatureFrames(
 export function FeatureSampleReplay({
   config,
   triggerSymbol,
+  dimensions = defaultDimensions,
+  layout,
   frames,
   step,
   playing,
@@ -262,6 +353,8 @@ export function FeatureSampleReplay({
 }: {
   config: DraftFreeSpinsConfig;
   triggerSymbol: LinesSymbol;
+  dimensions?: GridDimensions;
+  layout?: Layout;
   frames: readonly SampleFeatureFrame[];
   step: number;
   playing: boolean;
@@ -273,6 +366,9 @@ export function FeatureSampleReplay({
   const frame = frames[clampedStep];
   if (!frame) return null;
 
+  const { reels, rows } = dimensions;
+  const effectiveLayout = layout ?? fullLayoutFor(dimensions);
+  const dense = reels >= 6 || rows >= 5;
   const triggerLabel = pluralizeSymbol(triggerSymbol.name, frame.triggerCount);
   const spinLabel = frame.spinsLeft === 1 ? "spin" : "spins";
 
@@ -291,17 +387,30 @@ export function FeatureSampleReplay({
       </div>
       <div
         className="studio-feature-grid"
+        data-dense={dense ? "true" : undefined}
+        style={
+          {
+            "--grid-reels": reels,
+            "--grid-rows": rows,
+          } as CSSProperties
+        }
         role="img"
-        aria-label={`5 by 3 sample grid, ${frame.triggerCount} ${triggerLabel}`}
+        aria-label={`${reels} by ${rows} sample grid, ${frame.triggerCount} ${triggerLabel}`}
       >
-        {frame.grid.map((symbol, index) => (
-          <div
-            key={index}
-            className={`studio-feature-tile${symbol?.id === config.symbolId ? " is-trigger" : ""}`}
-          >
-            {symbol && <SymbolGlyph symbol={symbol} />}
-          </div>
-        ))}
+        {frame.grid.map((symbol, index) => {
+          const reel = index % reels;
+          const row = Math.floor(index / reels);
+          const active = isActive(effectiveLayout, [reel, row]);
+          return (
+            <div
+              key={index}
+              data-inactive={!active ? "true" : undefined}
+              className={`studio-feature-tile${!active ? " is-inactive" : symbol?.id === config.symbolId ? " is-trigger" : ""}`}
+            >
+              {active && symbol && <SymbolGlyph symbol={symbol} />}
+            </div>
+          );
+        })}
       </div>
       <div className="studio-feature-statebar">
         <div>
@@ -487,6 +596,7 @@ export function FeatureTest({ value }: { value: LinesDraft }) {
               : scenario === "forced-grid"
                 ? "forced-grid-effects"
                 : "forced-final-spin",
+            value.winRules?.layout,
           ),
         );
       } else {
@@ -504,6 +614,9 @@ export function FeatureTest({ value }: { value: LinesDraft }) {
             protocol: "seeded-v1",
             round: data,
             expectedExecution,
+            ...(value.winRules?.layout !== undefined && {
+              layout: value.winRules.layout,
+            }),
           }),
         );
       }

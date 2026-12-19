@@ -1,6 +1,13 @@
 import { useEffect, useState } from "react";
+import type { CSSProperties } from "react";
 import { generationMessage } from "../generation/client";
 import { families } from "../generation/diversity";
+import {
+  defaultDimensions,
+  type GridDimensions,
+} from "../round-contract/composed";
+import { isActive, type Layout } from "../round-contract/topology";
+import { draftDimensions } from "../studio-preview/grid-dimensions";
 import type { LinesDraft, LinesSymbol } from "../studio-preview/lines-draft";
 import { useStageInspector } from "../studio-preview/inspector-slot";
 import { SymbolGlyph } from "../studio-preview/symbol-glyph";
@@ -102,15 +109,40 @@ function matchSymbol(key: string, draft?: LinesDraft): LinesSymbol | undefined {
   );
 }
 
+function fallbackLineRows(
+  lineId: string,
+  dimensions: GridDimensions,
+  layout?: Layout,
+): readonly number[] | null {
+  const key = lineId.toLowerCase();
+  let rows: readonly number[] | null = null;
+  if (dimensions.reels === 5 && dimensions.rows === 3) {
+    rows = defaultLineRows[key] ?? null;
+  } else if (key === "top") {
+    rows = Array.from({ length: dimensions.reels }, () => 0);
+  } else if (key === "middle") {
+    const mid = Math.floor(dimensions.rows / 2);
+    rows = Array.from({ length: dimensions.reels }, () => mid);
+  } else if (key === "bottom") {
+    rows = Array.from({ length: dimensions.reels }, () => dimensions.rows - 1);
+  }
+  if (!rows) return null;
+  if (layout && rows.some((row, col) => !isActive(layout, [col, row]))) {
+    return null;
+  }
+  return rows;
+}
+
 function matchLineRows(
   lineId: string,
   draft?: LinesDraft,
+  dimensions?: GridDimensions,
 ): readonly number[] | null {
+  const dims =
+    dimensions ?? (draft ? draftDimensions(draft) : defaultDimensions);
   const fromDraft = draft?.lines.find((line) => line.id === lineId)?.rows;
-  if (fromDraft && fromDraft.length === 5) return fromDraft;
-  const known = defaultLineRows[lineId.toLowerCase()];
-  if (known) return known;
-  return null;
+  if (fromDraft && fromDraft.length === dims.reels) return fromDraft;
+  return fallbackLineRows(lineId, dims, draft?.winRules?.layout);
 }
 
 type SymbolGroup = {
@@ -226,7 +258,13 @@ function groupSymbols(report: Breakdown, draft?: LinesDraft): SymbolGroup[] {
     .sort((a, b) => b.approxRtp - a.approxRtp);
 }
 
-function groupLines(report: Breakdown, draft?: LinesDraft): LineGroup[] {
+function groupLines(
+  report: Breakdown,
+  draft?: LinesDraft,
+  dimensions?: GridDimensions,
+): LineGroup[] {
+  const dims =
+    dimensions ?? (draft ? draftDimensions(draft) : defaultDimensions);
   const map = new Map<
     string,
     { rtp: AllocationFraction; awards: Breakdown["awards"][number][] }
@@ -245,7 +283,7 @@ function groupLines(report: Breakdown, draft?: LinesDraft): LineGroup[] {
     .map(([id, { rtp, awards }]) => ({
       id,
       label: id,
-      rows: matchLineRows(id, draft),
+      rows: matchLineRows(id, draft, dims),
       rtp,
       approxRtp: approximate(rtp) * 100,
       awards,
@@ -378,34 +416,45 @@ function PaylineHeatmap({
   lines,
   selectedLine,
   draft,
+  dimensions,
 }: {
   lines: readonly LineGroup[];
   selectedLine: LineGroup | undefined;
   draft: LinesDraft | undefined;
+  dimensions?: GridDimensions;
 }) {
-  const cells = Array.from({ length: 15 }, () => 0);
+  const dims =
+    dimensions ?? (draft ? draftDimensions(draft) : defaultDimensions);
+  const { reels, rows } = dims;
+  const totalCells = reels * rows;
+  const layout = draft?.winRules?.layout;
+  const dense = reels >= 6 || rows >= 5;
+  const cells = Array.from({ length: totalCells }, () => 0);
   for (const line of lines) {
     const lineRows = line.rows;
     if (!lineRows) continue;
-    for (let col = 0; col < 5; col += 1) {
+    for (let col = 0; col < reels; col += 1) {
       const rowIndex: number | undefined = lineRows[col];
-      if (rowIndex !== undefined && rowIndex >= 0 && rowIndex < 3) {
-        const index = rowIndex * 5 + col;
+      if (rowIndex !== undefined && rowIndex >= 0 && rowIndex < rows) {
+        if (layout && !isActive(layout, [col, rowIndex])) continue;
+        const index = rowIndex * reels + col;
         cells[index] = (cells[index] ?? 0) + line.approxRtp;
       }
     }
   }
   const maxCell = Math.max(0.0001, ...cells);
   const selectedRows = selectedLine?.rows ?? null;
-  const polylinePoints = selectedRows
-    ? selectedRows
-        .map((row, col) => `${50 + 100 * col},${50 + row * 100}`)
-        .join(" ")
-    : null;
+  const polylinePoints =
+    selectedRows && selectedRows.length === reels
+      ? selectedRows
+          .map((row, col) => `${50 + 100 * col},${50 + row * 100}`)
+          .join(" ")
+      : null;
   const sampleGrid = draft?.symbols.length
-    ? Array.from({ length: 15 }, (_, index) => {
-        const col = index % 5;
-        const row = Math.floor(index / 5);
+    ? Array.from({ length: totalCells }, (_, index) => {
+        const col = index % reels;
+        const row = Math.floor(index / reels);
+        if (layout && !isActive(layout, [col, row])) return undefined;
         const strip = draft.strips[col];
         const symId = strip?.[row % Math.max(1, strip.length)];
         return draft.symbols.find((item) => item.id === symId);
@@ -415,12 +464,30 @@ function PaylineHeatmap({
   return (
     <div
       className="analysis-linegrid"
+      data-dense={dense ? "true" : undefined}
+      style={
+        {
+          "--grid-reels": reels,
+          "--grid-rows": rows,
+        } as CSSProperties
+      }
       role="img"
-      aria-label="5 by 3 payline contribution heatmap"
+      aria-label={`${reels} by ${rows} payline contribution heatmap`}
     >
       {cells.map((value, index) => {
-        const col = index % 5;
-        const row = Math.floor(index / 5);
+        const col = index % reels;
+        const row = Math.floor(index / reels);
+        const inactive = layout !== undefined && !isActive(layout, [col, row]);
+        if (inactive) {
+          return (
+            <div
+              key={index}
+              className="analysis-linegrid-cell is-inactive"
+              data-inactive="true"
+              title={`Reel ${col + 1}, row ${row + 1}: inactive`}
+            />
+          );
+        }
         const onPath = selectedRows ? selectedRows[col] === row : false;
         const intensity = 0.06 + (0.56 * value) / maxCell;
         const sym = sampleGrid[index];
@@ -451,7 +518,7 @@ function PaylineHeatmap({
       {selectedRows && polylinePoints && (
         <svg
           className="analysis-linegrid-svg"
-          viewBox="0 0 500 300"
+          viewBox={`0 0 ${reels * 100} ${rows * 100}`}
           preserveAspectRatio="none"
           aria-hidden="true"
         >
@@ -487,8 +554,9 @@ function Symbols({
   inspect: Inspect;
 }) {
   const [limit, setLimit] = useState(12);
+  const dimensions = draft ? draftDimensions(draft) : defaultDimensions;
   const symbolGroups = groupSymbols(report, draft);
-  const lineGroups = groupLines(report, draft);
+  const lineGroups = groupLines(report, draft, dimensions);
   const activeSymbol =
     symbolGroups.find((group) => group.key === selection.selectedSymbol) ??
     symbolGroups[0];
@@ -705,10 +773,11 @@ function Symbols({
                       lines={lineGroups}
                       selectedLine={activeLine}
                       draft={draft}
+                      dimensions={dimensions}
                     />
                     <p className="analysis-hint">
-                      5×3 grid shading shows accumulated RTP points through each
-                      reel position.
+                      {dimensions.reels}×{dimensions.rows} grid shading shows
+                      accumulated RTP points through each reel position.
                     </p>
                   </div>
                 )}
@@ -1501,11 +1570,13 @@ function EventInspector({
   selection: { owner, run },
   analysis,
   reference,
+  layout,
   onClose,
 }: {
   selection: SampleSelection;
   analysis: Analysis;
   reference: RecordedEvent;
+  layout?: Layout;
   onClose: () => void;
 }) {
   const [state, setState] = useState<Result<Ledger>>();
@@ -1589,26 +1660,56 @@ function EventInspector({
       </p>
       <h4 className="analysis-event-name">{name}</h4>
       <p>{event.modePath.join(" / ")}</p>
-      {grid && (
-        <table className="analysis-event-grid">
-          <caption>Recorded grid</caption>
-          <tbody>
-            {Array.from({ length: grid[0]?.length ?? 3 }, (_, row) => (
-              <tr key={row}>
-                {grid.map((column, col) => {
-                  const locked = lockedValues.get(`${col},${row}`);
-                  return (
-                    <td key={col}>
-                      {column[row] ?? "—"}
-                      {locked !== undefined ? ` (${multiplier(locked)})` : ""}
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+      {grid &&
+        (() => {
+          const colCount = grid.length;
+          const rowCount =
+            grid.reduce((max, column) => Math.max(max, column.length), 0) || 3;
+          const dense = colCount >= 6 || rowCount >= 5;
+          return (
+            <div className="analysis-event-grid-wrap">
+              <table
+                className="analysis-event-grid"
+                data-dense={dense ? "true" : undefined}
+              >
+                <caption>Recorded grid</caption>
+                <tbody>
+                  {Array.from({ length: rowCount }, (_, row) => (
+                    <tr key={row}>
+                      {grid.map((column, col) => {
+                        const inactive =
+                          layout !== undefined && !isActive(layout, [col, row]);
+                        if (inactive) {
+                          return (
+                            <td
+                              key={col}
+                              className="is-inactive"
+                              data-inactive="true"
+                              aria-label="Inactive cell"
+                            />
+                          );
+                        }
+                        const raw = column[row] ?? null;
+                        const locked = lockedValues.get(`${col},${row}`);
+                        return (
+                          <td
+                            key={col}
+                            data-empty={raw === null ? "true" : undefined}
+                          >
+                            {raw ?? "—"}
+                            {locked !== undefined
+                              ? ` (${multiplier(locked)})`
+                              : ""}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          );
+        })()}
       {payload.kind === "award-applied" && (
         <p>
           {"id" in payload && /^feat-\d+-full-grid$/u.test(payload.id)
@@ -1716,6 +1817,9 @@ export function BreakdownInspector({
         selection={selection}
         analysis={analysis}
         reference={sel.reference}
+        {...(draft?.winRules?.layout !== undefined && {
+          layout: draft.winRules.layout,
+        })}
         onClose={onClearEvent}
       />
     </div>
@@ -1761,7 +1865,7 @@ export function BreakdownInspector({
               </div>
               {activeLine.rows && (
                 <div className="studio-preview-line">
-                  <small>Rows from reel 1 to 5</small>
+                  <small>Rows from reel 1 to {activeLine.rows.length}</small>
                   <div className="analysis-calc">
                     {activeLine.rows.map((row) => row + 1).join(" → ")}
                   </div>
