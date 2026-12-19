@@ -157,25 +157,16 @@ Slice 1 can start at merge. Slices 2 to 4 run in order, and Slice 5 can run besi
 
 ### Slice 1: Style guide
 
-- **Status:** in progress
+- **Status:** merged in #480
 - **Merge:** after testing
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Added [the Studio style guide](../studio-design/style-guide.md) with the numbered rules, colour and type roles with their token names, size and space, the component sheet, the four status values, the shared states and the measured contrast ratios. The Studio design README links it and lists what the redesign supersedes.
 
-Mockup: [Style guide](mockups/studio-redesign/1.html)
+Rules:
 
-**Outcome** `docs/studio-design/style-guide.md` states the design language that every later slice and plan builds from.
-
-The slice covers:
-
-- The rules of Decision 19, each with its desktop and phone form, as the study words them.
-- Colour roles, type roles, radii, spacing (4, 8, 12, 16, 24), control heights (32px desktop, 44px phone) and row heights (40px and 56px). Each has a proposed CSS token name by role in the `--color-*` family, with a note that values live in `styles.css` (Decision 17).
-- The component sheet: buttons, fields, segmented controls, chips, panels, rows, menus, sheets and the four status values (Rule 3a, Decision 16).
-- The shared states: empty, skeleton, error, field error, confirm, toast, connection strip, locked stage and a running action.
-- The measured contrast ratios from the study, and what the study did not check.
-- A link from `docs/studio-design/README.md`, and a note there on which study decisions this plan supersedes.
-
-**Verify** Every rule, role, component and state in the mockup has an entry. `npm run upshot -- plans check` passes, and the links from the README resolve. Where the guide quotes a value, it says that `styles.css` is the source.
+- Build from `docs/studio-design/style-guide.md`, cite its rules by number, and add a new pattern to it in the same pull request.
+- Define the tokens under the guide’s names. `--color-hover` becomes `--color-raised`, and `styles.css` is the single source of values.
+- A locked stage stays enterable, only result-dependent sections lock, and the tooltip reads "Generate or select a result first".
 
 ### Slice 2: One token set and shared components
 
