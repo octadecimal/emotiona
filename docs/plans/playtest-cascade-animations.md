@@ -92,7 +92,10 @@ Slice 1 delivers the standalone, zero-overlap shared motion engine and CSS keyfr
 
 ### Slice 1: Shared Grid Motion Engine, Gravity Reconstruction & Keyframe Stylesheet
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** after testing
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/439 (f2f20923761f91c770fda4aef81eabb3997cd646) on Dec 19, 2026.
 
 **Outcome** A pure, zero-Studio-dependency `apps/studio/src/grid-motion/` module implements exact Rust-parity `drop_symbols` cascade reconstruction (with safe fallback), non-cascade grid-effect motion planners, chain-accelerating 3-beat timing math, and shared CSS keyframes, fully verified by Vitest node unit tests.
 
@@ -161,8 +164,11 @@ The slice covers:
 
 ### Slice 3: Offline /verify Cabinet Column Tracks, Animated Single Spins & Replay Playback
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 1, consumer-sdk-verify-player/4
+- **Merge:** after testing
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/439 (f2f20923761f91c770fda4aef81eabb3997cd646) on Dec 19, 2026.
 
 Mockup: [Cascade & Grid Effects Motion Study (cascade-motion@1)](mockups/playtest-cascade-animations/3.html)
 
