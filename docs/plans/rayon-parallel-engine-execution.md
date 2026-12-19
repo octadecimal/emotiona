@@ -84,8 +84,10 @@ Execution spans three waves: Wave 1 (Slice 1) establishes `ComputePool`, shared 
 
 ### Slice 1: Bounded `ComputePool`, shared `fast_round_outcome`, and compiled bitmask `Cluster` fast evaluator
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/426 (572ae986fd8ab22993ce09b78448d97598efd8ee) on Dec 18, 2026.
 
 Merge condition (owner, Dec 18, 2026, Decision 1): merge on green once the plan is settled and CI passes on the current PR head.
 
@@ -106,9 +108,11 @@ The slice covers:
 
 ### Slice 2: Fast-screened parallel 500k Discovery, Checkpoint Restore, and Export Replay
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 1
 - **Merge:** on green
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/426 (572ae986fd8ab22993ce09b78448d97598efd8ee) on Dec 18, 2026.
 
 Merge condition (owner, Dec 18, 2026, Decision 1): merge on green once the plan is settled and CI passes on the current PR head.
 
@@ -128,9 +132,11 @@ The slice covers:
 
 ### Slice 3: Parallel `lines-optimizer-v2` GA evolution, CV training, holdout, and 256k chunked confirmation
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 1
 - **Merge:** on green
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/426 (572ae986fd8ab22993ce09b78448d97598efd8ee) on Dec 18, 2026.
 
 Merge condition (owner, Dec 18, 2026, Decision 1): merge on green once the plan is settled and CI passes on the current PR head.
 
@@ -155,9 +161,11 @@ The slice covers:
 
 ### Slice 4: Bounded API Compute Pool (`EMOTIONA_COMPUTE_THREADS`), Worker & Monte Carlo Sampling Integration, and Release Benchmarks
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 2, Slice 3
 - **Merge:** on green
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/426 (572ae986fd8ab22993ce09b78448d97598efd8ee) on Dec 18, 2026.
 
 Merge condition (owner, Dec 18, 2026, Decision 1): merge on green once the plan is settled and CI passes on the current PR head.
 
