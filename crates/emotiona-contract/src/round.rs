@@ -2,8 +2,11 @@ use crate::{
     Amount, Definition,
     composed::{GridDimensions, HeldCell, MAX_STEPS_V8, WagerMode},
     independent::{CELLS, CellDraws},
-    lines::{LINES_EVALUATOR_VERSION, LinesEvaluator, cyclic_window},
-    maximum_return::{PolicyKind, RoundAward, RoundMaximumReturn},
+    lines::{
+        CyclicLines, LINES_EVALUATOR_VERSION, LinesEvaluator, MatchDisposition, cyclic_window,
+        trace_grid,
+    },
+    maximum_return::{FastRoundOutcome, PolicyKind, RoundAward, RoundMaximumReturn},
     resolution::{ResolvedSnapshot, valid_id},
     stream::{DrawStream, Seed, StreamError},
     win_rules::{
@@ -308,6 +311,141 @@ impl Context<'_> {
 pub trait Evaluation {
     fn version(&self) -> u32;
     fn step(&self, context: &Context<'_>) -> Result<Option<Effect>, &'static str>;
+}
+
+/// True when `snapshot` has a ledger-free fast outcome path (everything except
+/// `v7` Grid Effects, whose `fast_round_outcome` delegates to `play_resolved_round`).
+#[allow(dead_code)]
+pub(crate) fn supports_fast_outcome(snapshot: &ResolvedSnapshot) -> bool {
+    matches!(
+        snapshot.snapshot().evaluator_version,
+        LINES_EVALUATOR_VERSION
+            | crate::independent::EVALUATOR_VERSION
+            | WIN_RULES_VERSION
+            | crate::free_spins::EVALUATOR_VERSION
+            | TOPOLOGY_EVALUATOR_VERSION
+            | crate::composed::EVALUATOR_VERSION
+    )
+}
+
+/// Evaluate a resolved snapshot's round outcome without materializing a full event ledger
+/// for evaluators with dedicated fast paths (`v1`, `v2`, `v4`, `v5`, `v6`, `v8`).
+pub(crate) fn fast_round_outcome(
+    snapshot: &ResolvedSnapshot,
+    seed: Seed,
+    cap: Amount,
+) -> Result<FastRoundOutcome, RoundError> {
+    if cap.0 == 0 {
+        return Err(RoundError::InvalidRules);
+    }
+    let version = snapshot.snapshot().evaluator_version;
+    let def = &snapshot.snapshot().definition;
+    let policy = snapshot.maximum_return_policy();
+    let stop_at_cap = policy.is_none();
+    let cap_u128 = u128::from(cap.0);
+    match version {
+        LINES_EVALUATOR_VERSION => {
+            let lengths = def
+                .strips
+                .each_ref()
+                .map(|strip| NonZeroU32::new(strip.len() as u32).expect("validated strip lengths"));
+            let mut stream =
+                DrawStream::new(snapshot.stream_version(), seed).map_err(RoundError::Stream)?;
+            let mut stops = [0_u32; 5];
+            for (stop, length) in stops.iter_mut().zip(lengths) {
+                *stop = stream.draw(length).map_err(RoundError::Stream)?.value;
+            }
+            let raw = CyclicLines::new(def).raw_total_at(def, stops);
+            Ok(FastRoundOutcome::from_single_spin(raw, cap, policy))
+        }
+        crate::independent::EVALUATOR_VERSION => {
+            let cells =
+                CellDraws::new(def).ok_or(RoundError::Evaluation("invalid independent weights"))?;
+            let mut stream =
+                DrawStream::new(snapshot.stream_version(), seed).map_err(RoundError::Stream)?;
+            let mut tickets = [0_u32; CELLS];
+            for ticket in &mut tickets {
+                *ticket = stream.draw(cells.bound).map_err(RoundError::Stream)?.value;
+            }
+            let grid = cells
+                .grid(tickets)
+                .ok_or(RoundError::Evaluation("invalid independent cell tickets"))?;
+            let mut raw = 0_u128;
+            for trace in trace_grid(def, &grid) {
+                for candidate in trace.matches {
+                    if candidate.disposition == MatchDisposition::Accepted {
+                        raw += u128::from(candidate.amount.0);
+                        if stop_at_cap && raw >= cap_u128 {
+                            return Ok(FastRoundOutcome::from_single_spin(cap_u128, cap, policy));
+                        }
+                    }
+                }
+            }
+            Ok(FastRoundOutcome::from_single_spin(raw, cap, policy))
+        }
+        WIN_RULES_VERSION | TOPOLOGY_EVALUATOR_VERSION => {
+            let rules = snapshot
+                .win_rules()
+                .ok_or(RoundError::UnsupportedEvaluatorVersion)?;
+            let mut stream =
+                DrawStream::new(snapshot.stream_version(), seed).map_err(RoundError::Stream)?;
+            let grid = if let Some(cells) = CellDraws::new(def) {
+                let mut tickets = [0_u32; CELLS];
+                for ticket in &mut tickets {
+                    *ticket = stream.draw(cells.bound).map_err(RoundError::Stream)?.value;
+                }
+                cells
+                    .grid(tickets)
+                    .ok_or(RoundError::Evaluation("invalid independent cell tickets"))?
+            } else {
+                let lengths = def.strips.each_ref().map(|strip| {
+                    NonZeroU32::new(strip.len() as u32).expect("validated strip lengths")
+                });
+                let mut stops = [0_u32; 5];
+                for (stop, length) in stops.iter_mut().zip(lengths) {
+                    *stop = stream.draw(length).map_err(RoundError::Stream)?.value;
+                }
+                cyclic_window(def, stops)?
+            };
+            let mut raw = 0_u128;
+            for candidate in rules.evaluate(def, &grid) {
+                if candidate.accepted() {
+                    raw += u128::from(candidate.amount.0);
+                    if stop_at_cap && raw >= cap_u128 {
+                        return Ok(FastRoundOutcome::from_single_spin(cap_u128, cap, policy));
+                    }
+                }
+            }
+            Ok(FastRoundOutcome::from_single_spin(raw, cap, policy))
+        }
+        crate::free_spins::EVALUATOR_VERSION => {
+            crate::free_spins::fast_outcome(snapshot, seed, cap)
+        }
+        crate::composed::EVALUATOR_VERSION => crate::composed::fast_outcome(snapshot, seed, cap),
+        crate::grid_effects::EVALUATOR_VERSION => {
+            let round = play_resolved_round(
+                snapshot,
+                seed,
+                Rules {
+                    cap: Some(cap),
+                    ..Rules::default()
+                },
+            )?;
+            Ok(match round.maximum_return() {
+                Some(mr) => FastRoundOutcome {
+                    raw_award: mr.raw_award,
+                    credited_award: mr.credited_award,
+                    pool_eligible: mr.pool_eligible,
+                },
+                None => FastRoundOutcome {
+                    raw_award: round.total(),
+                    credited_award: round.total(),
+                    pool_eligible: true,
+                },
+            })
+        }
+        _ => Err(RoundError::UnsupportedEvaluatorVersion),
+    }
 }
 
 /// Play the resolved snapshot with the production evaluator registered for its version.
@@ -744,4 +882,198 @@ impl State<'_> {
 
 fn check_id(id: &str) -> Result<(), RoundError> {
     valid_id(id).then_some(()).ok_or(RoundError::InvalidId)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::resolution::resolve_lines;
+    use serde_json::json;
+
+    #[test]
+    fn supports_fast_outcome_matches_evaluator_versions() {
+        let strip = ["A", "B", "A", "B", "A"];
+        let base_cyclic = json!({
+            "id": "base",
+            "symbols": ["A", "B"],
+            "strips": [strip, strip, strip, strip, strip],
+            "lines": [{ "id": "mid", "rows": [1, 1, 1, 1, 1] }],
+            "awards": [{ "symbolId": "A", "count": 3, "amount": ["1"], "quantize": "exact" }]
+        });
+        let base_indep = json!({
+            "id": "base",
+            "symbols": ["A", "B"],
+            "independentWeights": [["A", 1], ["B", 1]],
+            "lines": [{ "id": "mid", "rows": [1, 1, 1, 1, 1] }],
+            "awards": [{ "symbolId": "A", "count": 3, "amount": ["1"], "quantize": "exact" }]
+        });
+        let line_win_rules = json!({
+            "between": "sum",
+            "stack": "highest",
+            "wilds": [],
+            "multipliers": [],
+            "rules": [{
+                "id": "lines",
+                "kind": "line",
+                "direction": "left-to-right",
+                "minimum": 3,
+                "priority": 10,
+                "exclusive": false,
+                "overlap": true,
+                "within": "highest-per-path",
+                "symbols": [],
+                "awards": []
+            }]
+        });
+
+        let v1 = json!({
+            "version": 1,
+            "evaluatorVersion": 1,
+            "streamVersion": 1,
+            "id": "v1-lines",
+            "modeId": "base",
+            "modes": [base_cyclic]
+        });
+        let snap_v1 = resolve_lines(&v1.to_string()).expect("v1 resolves");
+        assert!(supports_fast_outcome(&snap_v1));
+
+        let v3 = json!({
+            "version": 1,
+            "evaluatorVersion": 3,
+            "streamVersion": 1,
+            "id": "v3-indep",
+            "modeId": "base",
+            "modes": [base_indep]
+        });
+        let snap_v3 = resolve_lines(&v3.to_string()).expect("v3 resolves");
+        assert!(supports_fast_outcome(&snap_v3));
+
+        let v4 = json!({
+            "version": 1,
+            "evaluatorVersion": 4,
+            "streamVersion": 1,
+            "id": "v4-rules",
+            "modeId": "base",
+            "winRules": line_win_rules,
+            "modes": [base_indep]
+        });
+        let snap_v4 = resolve_lines(&v4.to_string()).expect("v4 resolves");
+        assert!(supports_fast_outcome(&snap_v4));
+
+        let v5 = json!({
+            "version": 1,
+            "evaluatorVersion": 5,
+            "streamVersion": 1,
+            "id": "v5-free-spins",
+            "modeId": "base",
+            "winRules": line_win_rules,
+            "freeSpins": {
+                "modeId": "free-spins",
+                "symbolId": "B",
+                "entryThreshold": 3,
+                "retriggerThreshold": 3,
+                "initialSpins": 3,
+                "retriggerSpins": 2,
+                "initialMultiplier": 2,
+                "multiplierIncrement": 0
+            },
+            "modes": [
+                base_indep,
+                {
+                    "id": "free-spins",
+                    "symbols": ["A", "B"],
+                    "independentWeights": [["A", 2], ["B", 1]],
+                    "lines": [{ "id": "mid", "rows": [1, 1, 1, 1, 1] }],
+                    "awards": [{ "symbolId": "A", "count": 3, "amount": ["1"], "quantize": "exact" }]
+                }
+            ]
+        });
+        let snap_v5 = resolve_lines(&v5.to_string()).expect("v5 resolves");
+        assert!(supports_fast_outcome(&snap_v5));
+
+        let v6 = json!({
+            "version": 1,
+            "evaluatorVersion": 6,
+            "streamVersion": 1,
+            "id": "v6-topology",
+            "modeId": "base",
+            "winRules": {
+                "between": "sum",
+                "stack": "highest",
+                "wilds": [],
+                "multipliers": [],
+                "layout": { "heights": [3, 3, 3, 3, 3], "inactive": [] },
+                "rules": [{
+                    "id": "clusters",
+                    "kind": "cluster",
+                    "direction": "left-to-right",
+                    "minimum": 3,
+                    "priority": 10,
+                    "exclusive": false,
+                    "overlap": true,
+                    "within": "sum",
+                    "symbols": ["A"],
+                    "adjacency": "orthogonal",
+                    "awards": [{ "count": 3, "amount": "1000000" }]
+                }]
+            },
+            "modes": [base_indep]
+        });
+        let snap_v6 = resolve_lines(&v6.to_string()).expect("v6 resolves");
+        assert!(supports_fast_outcome(&snap_v6));
+
+        let v7 = json!({
+            "version": 1,
+            "evaluatorVersion": 7,
+            "streamVersion": 1,
+            "id": "v7-grid-effects",
+            "modeId": "base",
+            "winRules": line_win_rules,
+            "gridEffects": {
+                "repeat": "cascade",
+                "limit": 2,
+                "refill": [["A", 1], ["B", 1]],
+                "actions": []
+            },
+            "modes": [base_indep]
+        });
+        let snap_v7 = resolve_lines(&v7.to_string()).expect("v7 resolves");
+        assert!(!supports_fast_outcome(&snap_v7));
+
+        let v8 = json!({
+            "version": 1,
+            "evaluatorVersion": 8,
+            "streamVersion": 1,
+            "id": "v8-composed",
+            "modeId": "base",
+            "dimensions": { "reels": 5, "rows": 3 },
+            "winRules": line_win_rules,
+            "modes": [base_indep],
+            "features": []
+        });
+        let snap_v8 = resolve_lines(&v8.to_string()).expect("v8 resolves");
+        assert!(supports_fast_outcome(&snap_v8));
+
+        let seed = [7_u8; 32];
+        let cap = Amount(10_000_000);
+        for snap in [
+            &snap_v1, &snap_v3, &snap_v4, &snap_v5, &snap_v6, &snap_v7, &snap_v8,
+        ] {
+            let fast = fast_round_outcome(snap, seed, cap).expect("fast outcome");
+            let round = play_resolved_round(
+                snap,
+                seed,
+                Rules {
+                    step_limit: snap.default_step_limit(),
+                    cap: Some(cap),
+                },
+            )
+            .expect("play resolved round");
+            assert_eq!(fast.credited_award, round.total());
+        }
+        assert_eq!(
+            fast_round_outcome(&snap_v1, seed, Amount(0)),
+            Err(RoundError::InvalidRules)
+        );
+    }
 }

@@ -1,5 +1,6 @@
 use super::{
-    Between, Direction, Kind, Layout, Rule, Scope, Stack, WinRules, Within, line_qualifies,
+    Adjacency, Between, Direction, Kind, Layout, Rule, Scope, Stack, WinRules, Within,
+    line_qualifies,
     topology::{directions, reels_for},
 };
 use crate::{
@@ -40,6 +41,7 @@ enum CompiledRule {
     Line(CompiledLineRule),
     ScatterOrCount(CompiledScatterRule),
     Ways(CompiledWaysRule),
+    Cluster(Box<CompiledClusterRule>),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -85,6 +87,21 @@ struct CompiledWaysRule {
     reel_orders: Vec<Vec<usize>>,
     /// Whether `Direction::Both` requires cross-direction deduplication.
     dedup_both: bool,
+}
+
+#[derive(Debug)]
+struct CompiledClusterRule {
+    within: Within,
+    /// Qualifying paying symbols sorted in lexical (`u16`) order.
+    qualifying: Vec<u16>,
+    /// Minimum award count across `rule.awards` for early skip.
+    min_award_count: usize,
+    /// Exact-count base award lookup (`0` when no award matches that cluster size).
+    award_by_count: [u64; MAX_CELLS + 1],
+    /// Precomputed active adjacent cell bitmasks for each cell index `0..MAX_CELLS`.
+    neighbors: [u64; MAX_CELLS],
+    /// True when `within == HighestPerPath` and any wild matches >= 2 qualifying symbols.
+    has_shared_wild: bool,
 }
 
 impl FastWinRules {
@@ -149,8 +166,10 @@ impl FastWinRules {
 
         let fast_eligible = win_rules.rules.iter().all(|r| r.overlap && !r.exclusive)
             && win_rules.rules.iter().all(|r| {
-                matches!(r.kind, Kind::Line | Kind::Scatter | Kind::Count)
-                    || (r.kind == Kind::Ways && win_rules.can_collapse_ways(r))
+                matches!(
+                    r.kind,
+                    Kind::Line | Kind::Scatter | Kind::Count | Kind::Cluster
+                ) || (r.kind == Kind::Ways && win_rules.can_collapse_ways(r))
             });
 
         let compiled_rules = fast_eligible.then(|| {
@@ -186,7 +205,16 @@ impl FastWinRules {
                     Kind::Ways => CompiledRule::Ways(compile_ways_rule(
                         win_rules, rule, dimensions, sym_to_id, num_syms,
                     )),
-                    Kind::Pattern | Kind::Cluster => unreachable!("checked by fast_eligible"),
+                    Kind::Cluster => CompiledRule::Cluster(Box::new(compile_cluster_rule(
+                        win_rules,
+                        rule,
+                        dimensions,
+                        active_mask,
+                        sym_to_id,
+                        num_syms,
+                        &matches,
+                    ))),
+                    Kind::Pattern => unreachable!("checked by fast_eligible"),
                 })
                 .collect()
         });
@@ -450,6 +478,14 @@ impl FastWinRules {
             ),
             CompiledRule::Ways(ways_rule) => self.eval_ways_rule(
                 ways_rule,
+                grid,
+                grid_prod,
+                grid_bonus_sum,
+                max_grid_factor,
+                out,
+            ),
+            CompiledRule::Cluster(cluster_rule) => self.eval_cluster_rule(
+                cluster_rule,
                 grid,
                 grid_prod,
                 grid_bonus_sum,
@@ -938,6 +974,122 @@ impl FastWinRules {
         }
     }
 
+    #[inline]
+    fn eval_cluster_rule(
+        &self,
+        rule: &CompiledClusterRule,
+        grid: &[u16; MAX_CELLS],
+        grid_prod: u128,
+        grid_bonus_sum: u128,
+        max_grid_factor: u64,
+        out: &mut Vec<FastWin>,
+    ) {
+        match (rule.within, rule.has_shared_wild) {
+            (Within::Sum, _) | (Within::HighestPerPath, false) => {
+                self.visit_cluster_wins(
+                    rule,
+                    grid,
+                    grid_prod,
+                    grid_bonus_sum,
+                    max_grid_factor,
+                    |amount, _, _, mask| {
+                        out.push(FastWin { amount, mask });
+                    },
+                );
+            }
+            (Within::Highest, _) => {
+                let mut best: Option<(u64, u8, u16, u64)> = None;
+                self.visit_cluster_wins(
+                    rule,
+                    grid,
+                    grid_prod,
+                    grid_bonus_sum,
+                    max_grid_factor,
+                    |amount, size, sym, mask| {
+                        if best.is_none_or(|(b_amt, b_size, b_sym, _)| {
+                            (amount, size, Reverse(sym)) > (b_amt, b_size, Reverse(b_sym))
+                        }) {
+                            best = Some((amount, size, sym, mask));
+                        }
+                    },
+                );
+                if let Some((amount, _, _, mask)) = best {
+                    out.push(FastWin { amount, mask });
+                }
+            }
+            (Within::HighestPerPath, true) => {
+                let mut dedup = ClusterMaskDedup::new();
+                self.visit_cluster_wins(
+                    rule,
+                    grid,
+                    grid_prod,
+                    grid_bonus_sum,
+                    max_grid_factor,
+                    |amount, _, sym, mask| {
+                        dedup.insert(mask, amount, sym);
+                    },
+                );
+                dedup.flush(out);
+            }
+        }
+    }
+
+    #[inline]
+    fn visit_cluster_wins(
+        &self,
+        rule: &CompiledClusterRule,
+        grid: &[u16; MAX_CELLS],
+        grid_prod: u128,
+        grid_bonus_sum: u128,
+        max_grid_factor: u64,
+        mut on_win: impl FnMut(u64, u8, u16, u64),
+    ) {
+        for &sym in &rule.qualifying {
+            let mut sym_mask = 0_u64;
+            let mut active = self.active_mask;
+            while active != 0 {
+                let idx = active.trailing_zeros() as usize;
+                active &= active - 1;
+                if self.cell_matches(grid[idx], sym) {
+                    sym_mask |= 1_u64 << idx;
+                }
+            }
+            let mut rem = sym_mask;
+            while (rem.count_ones() as usize) >= rule.min_award_count {
+                let seed_bit = rem & rem.wrapping_neg();
+                let mut comp = seed_bit;
+                let mut frontier = seed_bit;
+                rem &= !seed_bit;
+                while frontier != 0 {
+                    let mut next_frontier = 0_u64;
+                    let mut f = frontier;
+                    while f != 0 {
+                        let idx = f.trailing_zeros() as usize;
+                        f &= f - 1;
+                        next_frontier |= rule.neighbors[idx];
+                    }
+                    frontier = next_frontier & rem;
+                    comp |= frontier;
+                    rem &= !frontier;
+                }
+                let size = comp.count_ones() as usize;
+                let base_amount = rule.award_by_count[size];
+                if base_amount == 0 {
+                    continue;
+                }
+                let mult = self.candidate_multiplier(
+                    grid,
+                    comp,
+                    sym,
+                    grid_prod,
+                    grid_bonus_sum,
+                    max_grid_factor,
+                );
+                on_win(base_amount * mult, size as u8, sym, comp);
+            }
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     #[inline]
     fn ways_dp_fast(
@@ -1215,5 +1367,136 @@ fn compile_ways_rule(
         uses_shared_wild,
         reel_orders,
         dedup_both: rule.direction == Direction::Both,
+    }
+}
+
+struct ClusterMaskDedup {
+    inline: [(u64, u64, u16); 64],
+    len: usize,
+    spill: Option<Vec<(u64, u64, u16)>>,
+}
+
+impl ClusterMaskDedup {
+    #[inline]
+    fn new() -> Self {
+        Self {
+            inline: [(0, 0, 0); 64],
+            len: 0,
+            spill: None,
+        }
+    }
+
+    #[inline]
+    fn insert(&mut self, mask: u64, amount: u64, sym: u16) {
+        if let Some(vec) = &mut self.spill {
+            if let Some(entry) = vec.iter_mut().find(|e| e.0 == mask) {
+                if (amount, Reverse(sym)) > (entry.1, Reverse(entry.2)) {
+                    entry.1 = amount;
+                    entry.2 = sym;
+                }
+            } else {
+                vec.push((mask, amount, sym));
+            }
+            return;
+        }
+        if let Some(entry) = self.inline[..self.len].iter_mut().find(|e| e.0 == mask) {
+            if (amount, Reverse(sym)) > (entry.1, Reverse(entry.2)) {
+                entry.1 = amount;
+                entry.2 = sym;
+            }
+        } else if self.len < self.inline.len() {
+            self.inline[self.len] = (mask, amount, sym);
+            self.len += 1;
+        } else {
+            let mut vec = Vec::with_capacity(self.inline.len() * 2);
+            vec.extend_from_slice(&self.inline);
+            vec.push((mask, amount, sym));
+            self.spill = Some(vec);
+        }
+    }
+
+    #[inline]
+    fn flush(self, out: &mut Vec<FastWin>) {
+        if let Some(vec) = self.spill {
+            for (mask, amount, _) in vec {
+                out.push(FastWin { amount, mask });
+            }
+        } else {
+            for &(mask, amount, _) in &self.inline[..self.len] {
+                out.push(FastWin { amount, mask });
+            }
+        }
+    }
+}
+
+fn compile_cluster_rule(
+    win_rules: &WinRules,
+    rule: &Rule,
+    dimensions: GridDimensions,
+    active_mask: u64,
+    sym_to_id: &HashMap<&str, u16>,
+    num_syms: usize,
+    matches: &[bool],
+) -> CompiledClusterRule {
+    let mut qualifying: Vec<u16> = rule
+        .symbols
+        .iter()
+        .filter(|sym| win_rules.own_pay(sym))
+        .filter_map(|sym| sym_to_id.get(sym.as_str()).copied())
+        .collect();
+    qualifying.sort_unstable();
+
+    let mut award_by_count = [0_u64; MAX_CELLS + 1];
+    let mut min_award_count = MAX_CELLS + 1;
+    for award in &rule.awards {
+        award_by_count[award.count] = award.amount.0;
+        min_award_count = min_award_count.min(award.count);
+    }
+
+    let mut neighbors = [0_u64; MAX_CELLS];
+    let adjacency = rule.adjacency.expect("validated cluster adjacency");
+    for r1 in 0..dimensions.reels {
+        for c1 in 0..dimensions.rows {
+            let idx1 = r1 * dimensions.rows + c1;
+            if active_mask & (1_u64 << idx1) == 0 {
+                continue;
+            }
+            let mut mask = 0_u64;
+            for r2 in r1.saturating_sub(1)..=(r1 + 1).min(dimensions.reels - 1) {
+                for c2 in c1.saturating_sub(1)..=(c1 + 1).min(dimensions.rows - 1) {
+                    let dx = r1.abs_diff(r2);
+                    let dy = c1.abs_diff(c2);
+                    let adjacent = match adjacency {
+                        Adjacency::Orthogonal => dx + dy == 1,
+                        Adjacency::Diagonal => dx.max(dy) == 1,
+                    };
+                    if adjacent {
+                        mask |= 1_u64 << (r2 * dimensions.rows + c2);
+                    }
+                }
+            }
+            neighbors[idx1] = mask & active_mask;
+        }
+    }
+
+    let has_shared_wild = rule.within == Within::HighestPerPath
+        && win_rules.wilds.iter().any(|wild| {
+            sym_to_id.get(wild.symbol_id.as_str()).is_some_and(|&w_id| {
+                let w = w_id as usize;
+                qualifying
+                    .iter()
+                    .filter(|&&q_id| matches[w * num_syms + q_id as usize])
+                    .count()
+                    >= 2
+            })
+        });
+
+    CompiledClusterRule {
+        within: rule.within,
+        qualifying,
+        min_award_count,
+        award_by_count,
+        neighbors,
+        has_shared_wild,
     }
 }
