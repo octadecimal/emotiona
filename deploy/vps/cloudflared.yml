@@ -5,7 +5,9 @@ credentials-file: /etc/cloudflared/d280635e-4758-47df-be85-2c62a984c81d.json
 ingress:
   # cloudflared forwards the original Host header, which the API's origin rule needs.
   - hostname: emotiona.app
-    service: http://localhost:8080
+    service: http://127.0.0.1:8080
   - hostname: www.emotiona.app
-    service: http://localhost:8080
+    service: http://127.0.0.1:8080
+  - hostname: dev.emotiona.app
+    service: http://127.0.0.1:8090
   - service: http_status:404
