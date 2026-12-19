@@ -3,6 +3,7 @@ import type { FormEvent, RefObject } from "react";
 import { useStudioSelector, useStudioValue } from "./draft";
 import { fitSession } from "./fit-session";
 import { geneticGeneSupport } from "./fit-settings";
+import { draftDimensions } from "./lines-draft";
 import type { LinesDraft, LinesSymbol } from "./lines-draft";
 import { gameView } from "./lines-game-view";
 import {
@@ -645,18 +646,20 @@ export function PaytableInspector({
   const value = resolved.draft;
   const restoreFocus = useRef(false);
   if (view === "Paytable") return null;
+  const reels = draftDimensions(value).reels;
+  const validCount = count >= 1 && count <= reels ? count : reels;
   const symbol = value.symbols.find(
     (item) => item.id === symbolId && item.enabled,
   );
   return symbol ? (
     <div data-tour="paytable-inspector">
       <PayFields
-        key={`${resolved.modeId}:${id}:${symbolId}:${count}`}
+        key={`${resolved.modeId}:${id}:${symbolId}:${validCount}`}
         draft={draft}
         revisionId={id}
         resolved={resolved}
         symbol={symbol}
-        count={count}
+        count={validCount}
         restoreFocus={restoreFocus}
         showFooter={false}
       />

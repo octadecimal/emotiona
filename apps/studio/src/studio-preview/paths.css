@@ -121,14 +121,21 @@
   position: relative;
   isolation: isolate;
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  grid-template-rows: repeat(3, minmax(0, 1fr));
-  height: 184px;
+  grid-template-columns: repeat(var(--grid-reels, 5), minmax(0, 1fr));
+  grid-template-rows: repeat(
+    var(--grid-rows, 3),
+    minmax(var(--grid-row-min, 58px), 1fr)
+  );
   gap: 3px;
   margin: 13px 0 9px;
   border-radius: 8px;
   background: #0b111c;
   touch-action: pan-y;
+}
+
+.studio-path-board[data-dense="true"] {
+  --grid-row-min: 44px;
+  gap: 2px;
 }
 
 .studio-preview .studio-path-board button {
@@ -155,6 +162,14 @@
   min-width: 39px;
   min-height: 39px;
   opacity: 0.55;
+}
+
+.studio-path-board[data-dense="true"] .studio-symbol-glyph {
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  min-height: 24px;
+  font-size: 11px;
 }
 
 .studio-path-board button[data-muted="true"] .studio-symbol-glyph,
@@ -193,6 +208,10 @@
   color: var(--preview-text);
   font-size: 18px;
   font-weight: 600;
+}
+
+.studio-path-board[data-dense="true"] .studio-path-heatval {
+  font-size: 13px;
 }
 
 .studio-path-board > svg {
@@ -474,7 +493,7 @@
 
 .studio-path-heat {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--grid-reels, 5), minmax(0, 1fr));
   gap: 4px;
   margin: 10px 0 6px;
 }
@@ -487,6 +506,12 @@
   font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+
+.studio-path-heat span.studio-path-heat-inactive {
+  border: 1px dashed var(--preview-border);
+  color: var(--preview-muted);
+  opacity: 0.6;
 }
 
 .studio-path-rule-pill {
@@ -648,6 +673,100 @@
   gap: 4px;
 }
 
+.studio-grid-dimensions {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--preview-border);
+  border-radius: 8px;
+  background: #101824;
+}
+
+.studio-grid-dimensions-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.studio-grid-dimensions-head h3 {
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.studio-grid-cell-badge {
+  padding: 2px 8px;
+  border: 1px solid #2b4257;
+  border-radius: 999px;
+  background: #152333;
+  color: var(--preview-accent);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.studio-grid-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.studio-preview .studio-grid-presets button {
+  min-height: 32px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.studio-grid-steppers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
+  gap: 8px;
+}
+
+.studio-grid-stepper {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.studio-grid-stepper label {
+  color: var(--preview-secondary);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.studio-grid-stepper-controls {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 4px;
+  align-items: center;
+}
+
+.studio-preview .studio-grid-stepper-controls button {
+  min-width: 34px;
+  min-height: 34px;
+  padding: 4px 8px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.studio-grid-stepper-controls input {
+  width: 100%;
+  min-width: 0;
+  min-height: 34px;
+  padding: 4px 6px;
+  border: 1px solid #374963;
+  border-radius: 6px;
+  background: var(--preview-input);
+  color: var(--preview-text);
+  text-align: center;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
 .studio-inactive-cell {
   min-height: 0;
   height: 100%;
@@ -657,7 +776,11 @@
 
 @media (max-width: 640px) {
   .studio-path-board {
-    height: 150px;
+    --grid-row-min: 48px;
+  }
+
+  .studio-path-board[data-dense="true"] {
+    --grid-row-min: 44px;
   }
 
   .studio-path-board .studio-symbol-glyph {
@@ -665,6 +788,27 @@
     height: 30px;
     min-width: 30px;
     min-height: 30px;
+  }
+
+  .studio-path-board[data-dense="true"] .studio-symbol-glyph {
+    width: 20px;
+    height: 20px;
+    min-width: 20px;
+    min-height: 20px;
+  }
+
+  .studio-preview .studio-grid-presets button {
+    min-height: 44px;
+    padding: 8px 12px;
+  }
+
+  .studio-preview .studio-grid-stepper-controls button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .studio-grid-stepper-controls input {
+    min-height: 44px;
   }
 
   .studio-preview .studio-path-segment button {

@@ -1,8 +1,14 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import { createStudioDraft } from "./draft";
 import { StudioPreviewEntry, StudioPreviewHost } from "./host";
+import { decodeLinesDraft, resizeDraftDimensions } from "./lines-draft";
+import * as scenarioClient from "./lines-scenario-client";
+import { orchardLines } from "./lines-starter";
 import { studioPreviewRegistry } from "./production";
+import { StudioShell } from "./shell";
+import { LinesPreview } from "./symbols-library";
 
 async function openSymbolsInspector(
   user: ReturnType<typeof userEvent.setup>,
@@ -97,4 +103,98 @@ it("navigates to Reels and Paytable from the Symbol inspector actions", async ()
   expect(
     screen.getByRole("button", { name: "Diamond, 5 matches, 25×, Auto" }),
   ).toHaveAttribute("aria-pressed", "true");
+});
+
+it("renders dynamic grid badges, staggered inactive overview tiles, quick link to Win Rules, and dynamic max-match copy", async () => {
+  vi.spyOn(scenarioClient, "evaluateScenario").mockResolvedValue({
+    total: 0n,
+    trace: [],
+    candidates: undefined,
+  });
+  const user = userEvent.setup();
+  const staggered = resizeDraftDimensions(
+    decodeLinesDraft(orchardLines),
+    { reels: 6, rows: 5 },
+    { heights: [3, 4, 5, 5, 4, 3], inactive: [[2, 2]] },
+  );
+  const draft = createStudioDraft(staggered, decodeLinesDraft, "base");
+  const source = studioPreviewRegistry.sources[0]!;
+  render(
+    <StudioShell
+      available={["game", "targets", "optimize"]}
+      draft={draft}
+      registry={studioPreviewRegistry}
+      source={source}
+      modes={studioPreviewRegistry.modes(staggered)}
+      stage="game"
+      visible
+      onStage={() => undefined}
+      exitButton={null}
+    />,
+  );
+
+  const grid = screen.getByRole("group", { name: "Game overview grid" });
+  expect(grid.style.getPropertyValue("--grid-reels")).toBe("6");
+  expect(grid).toHaveAttribute("data-dense", "true");
+  const inactiveTile = within(grid).getByRole("img", {
+    name: "Inactive reel 3, row 3",
+  });
+  expect(inactiveTile).toBeVisible();
+  expect(inactiveTile).toHaveClass("studio-overview-tile-inactive");
+  expect(inactiveTile).not.toHaveClass("studio-overview-tile");
+  expect(screen.getByText(/6×5 cyclic Lines · 6 reels/)).toBeVisible();
+
+  const quickLink = screen.getByRole("button", {
+    name: /Grid dimensions 6×5, open Win Rules/i,
+  });
+  expect(quickLink).toHaveTextContent("6×5 (23 cells)");
+
+  await user.click(screen.getByRole("button", { name: "Symbols" }));
+  expect(screen.getByText("6 hits")).toBeVisible();
+  await user.click(
+    within(screen.getByRole("group", { name: "Symbol library" })).getByRole(
+      "button",
+      { name: "Diamond" },
+    ),
+  );
+  const inspector = within(
+    screen.getByRole("complementary", { name: "Inspector" }),
+  );
+  expect(inspector.getByText("6 matches")).toBeVisible();
+
+  await user.click(screen.getByRole("button", { name: "Overview" }));
+  await user.click(
+    screen.getByRole("button", {
+      name: /Grid dimensions 6×5, open Win Rules/i,
+    }),
+  );
+  expect(screen.getByRole("region", { name: "Grid dimensions" })).toBeVisible();
+  vi.restoreAllMocks();
+});
+
+it("isolates LinesPreview inactive cells from overview tile classes", () => {
+  const staggered = resizeDraftDimensions(
+    decodeLinesDraft(orchardLines),
+    { reels: 5, rows: 4 },
+    { heights: [3, 4, 4, 4, 3], inactive: [[2, 2]] },
+  );
+  const draft = createStudioDraft(staggered, decodeLinesDraft, "base");
+  const { container } = render(
+    <LinesPreview
+      draft={draft}
+      stage="game"
+      available={["game"]}
+      inspect={() => undefined}
+      openStage={() => undefined}
+    />,
+  );
+  const windowEl = container.querySelector(".studio-symbol-window");
+  expect(windowEl).not.toBeNull();
+  const inactiveSlots = windowEl!.querySelectorAll(
+    ".studio-symbol-window-inactive",
+  );
+  expect(inactiveSlots).toHaveLength(3);
+  expect(
+    windowEl!.querySelectorAll(".studio-overview-tile-inactive"),
+  ).toHaveLength(0);
 });

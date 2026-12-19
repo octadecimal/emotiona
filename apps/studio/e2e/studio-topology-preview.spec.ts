@@ -16,10 +16,14 @@ test("a member authors bounded ways, overlapping patterns and diagonal clusters"
   await page.getByLabel("Reel 2 rows").selectOption("2");
   await page.getByRole("button", { name: "Layout reel 3, row 3" }).click();
   await page.getByRole("button", { name: "Apply win rules" }).click();
-  await expect(page.getByRole("alert")).toContainText(
-    "Enabled paylines must use active cells.",
-  );
+  await expect(
+    page.getByRole("img", { name: "Inactive reel 3, row 3" }),
+  ).toBeVisible();
+  await expect(award).toHaveText("1×");
+  await undoDraft(page);
   await expect(award).toHaveText("26×");
+  await redoDraft(page);
+  await expect(award).toHaveText("1×");
 
   await page.getByText("rule-1 · Line", { exact: true }).click();
   await page.getByLabel("Match type").selectOption("ways");
@@ -74,7 +78,7 @@ test("a member authors bounded ways, overlapping patterns and diagonal clusters"
     page.getByRole("img", { name: "Inactive reel 3, row 3" }),
   ).toBeVisible();
   await undoDraft(page);
-  await expect(award).toHaveText("26×");
+  await expect(award).toHaveText("1×");
   await redoDraft(page);
   await expect(award).toHaveText("10×");
 

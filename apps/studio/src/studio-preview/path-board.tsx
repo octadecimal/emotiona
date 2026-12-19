@@ -1,4 +1,14 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
+import {
+  defaultDimensions,
+  type GridDimensions,
+} from "../round-contract/composed";
 import "./paths.css";
 
 export type Position = readonly [reel: number, row: number];
@@ -10,30 +20,37 @@ type OverlayMetrics = {
   rowGap: number;
 };
 
-const FALLBACK_METRICS: OverlayMetrics = {
-  width: 500,
-  height: 300,
-  columnGap: 0,
-  rowGap: 0,
-};
+function fallbackMetrics(dimensions: GridDimensions): OverlayMetrics {
+  return {
+    width: dimensions.reels * 100,
+    height: dimensions.rows * 100,
+    columnGap: 0,
+    rowGap: 0,
+  };
+}
 
 function cellCenter(
   reel: number,
   row: number,
   { width, height, columnGap, rowGap }: OverlayMetrics,
+  dimensions: GridDimensions,
 ): readonly [x: number, y: number] {
-  const xStep = (width + columnGap) / 5;
-  const yStep = (height + rowGap) / 3;
+  const xStep = (width + columnGap) / dimensions.reels;
+  const yStep = (height + rowGap) / dimensions.rows;
   return [
     (reel + 0.5) * xStep - columnGap / 2,
     (row + 0.5) * yStep - rowGap / 2,
   ];
 }
 
-function formatPoints(positions: readonly Position[], metrics: OverlayMetrics) {
+function formatPoints(
+  positions: readonly Position[],
+  metrics: OverlayMetrics,
+  dimensions: GridDimensions,
+) {
   return positions
     .map(([reel, row]) => {
-      const [x, y] = cellCenter(reel, row, metrics);
+      const [x, y] = cellCenter(reel, row, metrics, dimensions);
       return `${x},${y}`;
     })
     .join(" ");
@@ -49,15 +66,17 @@ export function PathOverlay({
   mini = false,
   connectSelected = true,
   traceKey,
+  dimensions = defaultDimensions,
 }: {
   lines: readonly (readonly Position[])[];
   selected?: readonly Position[];
   mini?: boolean;
   connectSelected?: boolean;
   traceKey?: string;
+  dimensions?: GridDimensions;
 }) {
   const svgRef = useRef<SVGSVGElement>(null);
-  const [metrics, setMetrics] = useState<OverlayMetrics>(FALLBACK_METRICS);
+  const [measured, setMeasured] = useState<OverlayMetrics>();
 
   useLayoutEffect(() => {
     if (mini) return;
@@ -71,7 +90,8 @@ export function PathOverlay({
       const style = parent ? getComputedStyle(parent) : undefined;
       const columnGap = Number.parseFloat(style?.columnGap ?? "") || 0;
       const rowGap = Number.parseFloat(style?.rowGap ?? "") || 0;
-      setMetrics((current) =>
+      setMeasured((current) =>
+        current &&
         current.width === rect.width &&
         current.height === rect.height &&
         current.columnGap === columnGap &&
@@ -91,9 +111,12 @@ export function PathOverlay({
     const observer = new ResizeObserver(measure);
     observer.observe(svg);
     return () => observer.disconnect();
-  }, [mini]);
+  }, [mini, dimensions.reels, dimensions.rows]);
 
-  const activeMetrics = mini ? FALLBACK_METRICS : metrics;
+  const activeMetrics = mini
+    ? fallbackMetrics(dimensions)
+    : (measured ?? fallbackMetrics(dimensions));
+  const dotRadius = dimensions.reels >= 6 || dimensions.rows >= 5 ? 5 : 7;
 
   return (
     <svg
@@ -106,7 +129,7 @@ export function PathOverlay({
         <polyline
           key={index}
           className="studio-path-muted"
-          points={formatPoints(positions, activeMetrics)}
+          points={formatPoints(positions, activeMetrics, dimensions)}
         />
       ))}
       {selected && (
@@ -116,13 +139,20 @@ export function PathOverlay({
               key={traceKey}
               className={mini ? "studio-path-mini-line" : "studio-path-trace"}
               pathLength={mini ? undefined : 1}
-              points={formatPoints(selected, activeMetrics)}
+              points={formatPoints(selected, activeMetrics, dimensions)}
             />
           )}
           {!mini &&
             selected.map(([reel, row]) => {
-              const [cx, cy] = cellCenter(reel, row, activeMetrics);
-              return <circle key={reel * 3 + row} cx={cx} cy={cy} r="7" />;
+              const [cx, cy] = cellCenter(reel, row, activeMetrics, dimensions);
+              return (
+                <circle
+                  key={reel * dimensions.rows + row}
+                  cx={cx}
+                  cy={cy}
+                  r={dotRadius}
+                />
+              );
             })}
         </g>
       )}
@@ -135,21 +165,35 @@ export function PathBoard({
   cell,
   overlay,
   tourTarget,
+  dimensions = defaultDimensions,
 }: {
   label: string;
   cell: (reel: number, row: number, index: number) => ReactNode;
   overlay?: ReactNode;
   tourTarget?: string;
+  dimensions?: GridDimensions;
 }) {
+  const dense = dimensions.reels >= 6 || dimensions.rows >= 5;
+  const style = {
+    "--grid-reels": dimensions.reels,
+    "--grid-rows": dimensions.rows,
+  } as CSSProperties;
+
   return (
     <div
       className="studio-path-board"
+      style={style}
+      data-dense={dense ? "true" : undefined}
       role="group"
       aria-label={label}
       data-tour={tourTarget}
     >
-      {Array.from({ length: 15 }, (_, index) =>
-        cell(index % 5, Math.floor(index / 5), index),
+      {Array.from({ length: dimensions.reels * dimensions.rows }, (_, index) =>
+        cell(
+          index % dimensions.reels,
+          Math.floor(index / dimensions.reels),
+          index,
+        ),
       )}
       {overlay}
     </div>

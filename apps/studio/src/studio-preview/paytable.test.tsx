@@ -5,8 +5,10 @@ import { expect, it, vi } from "vitest";
 import { createStudioDraft } from "./draft";
 import { fitSession } from "./fit-session";
 import { StudioPreviewEntry, StudioPreviewHost } from "./host";
-import { decodeLinesDraft } from "./lines-draft";
+import { decodeLinesDraft, resizeDraftDimensions } from "./lines-draft";
 import { orchardFreeSpins } from "./orchard-free-spins";
+import { orchardLines } from "./lines-starter";
+import { paySelection } from "./paytable";
 import { studioPreviewRegistry } from "./production";
 import { StudioShell } from "./shell";
 
@@ -359,4 +361,63 @@ it("enables Fit this paytable row on Free Spins with PoolExclusion and pre-selec
     reelCounts: false,
     paytableSymbolId: "cherry",
   });
+});
+
+it("renders dynamic 1..reels paytable columns, supports counts 6..8 in paySelection, and uses compact Curve labels", async () => {
+  expect(paySelection({ kind: "paytable", id: "diamond:7" })).toEqual({
+    symbolId: "diamond",
+    count: 7,
+  });
+  expect(paySelection({ kind: "paytable", id: "diamond:8" })).toEqual({
+    symbolId: "diamond",
+    count: 8,
+  });
+  expect(paySelection({ kind: "paytable", id: "diamond:9" })).toBeUndefined();
+
+  const user = userEvent.setup();
+  const grid7 = resizeDraftDimensions(decodeLinesDraft(orchardLines), {
+    reels: 7,
+    rows: 7,
+  });
+  const draft = createStudioDraft(grid7, decodeLinesDraft, "base");
+  const { container } = render(
+    <StudioShell
+      available={["game", "targets", "optimize"]}
+      draft={draft}
+      registry={studioPreviewRegistry}
+      source={studioPreviewRegistry.sources[0]!}
+      modes={studioPreviewRegistry.modes(grid7)}
+      stage="game"
+      visible
+      onStage={() => undefined}
+      exitButton={null}
+    />,
+  );
+
+  await user.click(screen.getByRole("button", { name: "Paytable" }));
+  const table = screen.getByRole("table", { name: "Paytable" });
+  expect(
+    within(table)
+      .getAllByRole("columnheader")
+      .map((header) => header.textContent),
+  ).toEqual([
+    "Symbol",
+    "3 matches",
+    "4 matches",
+    "5 matches",
+    "6 matches",
+    "7 matches",
+  ]);
+
+  const diamond7 = within(table).getByRole("button", {
+    name: /^Diamond, 7 matches/u,
+  });
+  await user.click(diamond7);
+  expect(diamond7).toHaveAttribute("aria-pressed", "true");
+
+  const curveTexts = Array.from(
+    container.querySelectorAll(".studio-pay-curve text"),
+  ).map((node) => node.textContent);
+  expect(curveTexts).toContain("7×");
+  expect(curveTexts).not.toContain("7 matches");
 });

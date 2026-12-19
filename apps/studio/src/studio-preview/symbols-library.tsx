@@ -1,16 +1,21 @@
-import { memo, useState } from "react";
+import { memo, useState, type CSSProperties } from "react";
+import { isActive, isFullLayout } from "../round-contract/topology";
 import { useStudioSelector, useStudioValue } from "./draft";
 import { gameView, gameViews } from "./lines-game-view";
 import type { GameView } from "./lines-game-view";
 import { findOnReel, reelViewing, selectedStop, wrap } from "./reel-viewing";
 import { ReelsEditor } from "./reels-editor";
 import { cellWeightRows } from "./reel-source";
+import {
+  activeLines,
+  draftActiveCellCount,
+  draftDimensions,
+} from "./lines-draft";
 import type { LinesDraft, LinesSymbol } from "./lines-draft";
 import { Paytable, paySelection } from "./paytable";
 import { Paylines } from "./paylines";
 import { FeatureEditor } from "./feature-editor";
 import { LinesScenario } from "./lines-scenario";
-import { activeLines } from "./lines-draft";
 import { ModeInheritanceBar } from "./mode-inheritance-bar";
 import { effectiveModeId, resolveModeDraft } from "./mode-overrides";
 import type { EditorProps } from "./registry";
@@ -39,12 +44,14 @@ export function useSelectedSymbol(draft: EditorProps<LinesDraft>["draft"]) {
 const SymbolRow = memo(function SymbolRow({
   symbol,
   pay,
+  maxCount,
   maxWeight,
   draft,
   inspect,
 }: Pick<EditorProps<LinesDraft>, "draft" | "inspect"> & {
   symbol: LinesSymbol;
   pay: string | undefined;
+  maxCount: number;
   maxWeight: number;
 }) {
   const selected = useStudioSelector(
@@ -52,7 +59,8 @@ const SymbolRow = memo(function SymbolRow({
     (selection) => selection?.kind === "symbol" && selection.id === symbol.id,
   );
   const pending = useStudioValue(draft.pending);
-  const description = `${symbol.tier}${symbol.enabled ? "" : ", disabled"}, weight ${symbol.weight.value}, clustering ${symbol.clustering.value}%, 5 hits ${pay ? `${pay}×` : "none"}`;
+  const hitLabel = maxCount === 1 ? "1 hit" : `${maxCount} hits`;
+  const description = `${symbol.tier}${symbol.enabled ? "" : ", disabled"}, weight ${symbol.weight.value}, clustering ${symbol.clustering.value}%, ${hitLabel} ${pay ? `${pay}×` : "none"}`;
   return (
     <button
       type="button"
@@ -111,8 +119,12 @@ function overviewGridSymbols(
   centers: readonly number[],
   shuffleSeed: number,
 ): readonly (readonly (LinesSymbol | undefined)[])[] {
+  const dimensions = draftDimensions(draftValue);
+  const layout = draftValue.winRules?.layout;
   const byId = new Map(draftValue.symbols.map((symbol) => [symbol.id, symbol]));
-  const columns = draftValue.strips.length;
+  const rowIndices = Array.from({ length: dimensions.rows }, (_, row) => row);
+  const centerRow = Math.floor((dimensions.rows - 1) / 2);
+
   if (draftValue.source === "independent") {
     const weighted = cellWeightRows(draftValue)
       .map(([id, weight]) => ({ symbol: byId.get(id), weight }))
@@ -132,8 +144,9 @@ function overviewGridSymbols(
               weight: Math.max(1, symbol.weight.value),
             }));
     const total = pool.reduce((sum, entry) => sum + entry.weight, 0);
-    return [0, 1, 2].map((row) =>
-      Array.from({ length: columns }, (_, col) => {
+    return rowIndices.map((row) =>
+      Array.from({ length: dimensions.reels }, (_, col) => {
+        if (layout && !isActive(layout, [col, row])) return undefined;
         if (pool.length === 0 || total <= 0) return undefined;
         let cursor =
           seededUnit(shuffleSeed + 1, col * 97 + row * 13 + 7) * total;
@@ -153,9 +166,13 @@ function overviewGridSymbols(
       Math.floor(seededUnit(shuffleSeed, col * 31 + 17) * strip.length);
     return wrap(center + step, strip.length);
   });
-  return [0, 1, 2].map((row) =>
-    draftValue.strips.map((strip, col) => {
-      const id = strip[wrap((offsets[col] ?? 1) + row - 1, strip.length)];
+  return rowIndices.map((row) =>
+    Array.from({ length: dimensions.reels }, (_, col) => {
+      if (layout && !isActive(layout, [col, row])) return undefined;
+      const strip = draftValue.strips[col];
+      if (!strip || strip.length === 0) return undefined;
+      const id =
+        strip[wrap((offsets[col] ?? 1) + row - centerRow, strip.length)];
       return id ? byId.get(id) : undefined;
     }),
   );
@@ -165,7 +182,10 @@ function GameOverview({
   draft,
   inspect,
   openPlaytest,
-}: Pick<EditorProps<LinesDraft>, "draft" | "inspect" | "openPlaytest">) {
+  openWinRules,
+}: Pick<EditorProps<LinesDraft>, "draft" | "inspect" | "openPlaytest"> & {
+  openWinRules: () => void;
+}) {
   const draftValue = useStudioSelector(draft.revision, ({ value }) => value);
   const storedMode = useStudioValue(draft.mode);
   const resolved = resolveModeDraft(
@@ -178,8 +198,18 @@ function GameOverview({
   const [shuffleSeed, setShuffleSeed] = useState(0);
   const selectedSymbolId =
     selection?.kind === "symbol" ? selection.id : undefined;
+  const dimensions = draftDimensions(resolved.draft);
+  const layout = resolved.draft.winRules?.layout;
+  const hasCustomLayout =
+    layout !== undefined && !isFullLayout(layout, dimensions);
+  const activeCount = draftActiveCellCount(resolved.draft);
   const rows = overviewGridSymbols(resolved.draft, centers, shuffleSeed);
   const lineCount = activeLines(resolved.draft.lines).length;
+  const dense = dimensions.reels >= 6 || dimensions.rows >= 5;
+  const gridStyle = {
+    "--grid-reels": dimensions.reels,
+    "--grid-rows": dimensions.rows,
+  } as CSSProperties;
 
   return (
     <div className="studio-preview-card" data-tour="overview-card">
@@ -190,19 +220,42 @@ function GameOverview({
       />
       <div className="studio-symbol-section-title">
         <h2>Game overview</h2>
-        <small>
-          {resolved.draft.strips.length} × 3 · {lineCount}{" "}
-          {lineCount === 1 ? "line" : "lines"}
-        </small>
+        <div className="studio-overview-meta">
+          <button
+            type="button"
+            className="studio-overview-dimensions-link"
+            disabled={pending}
+            aria-label={`Grid dimensions ${dimensions.reels}×${dimensions.rows}, open Win Rules`}
+            onClick={openWinRules}
+          >
+            {dimensions.reels}×{dimensions.rows}
+            {hasCustomLayout ? ` (${activeCount} cells)` : ""}
+          </button>
+          <small>
+            · {lineCount} {lineCount === 1 ? "line" : "lines"}
+          </small>
+        </div>
       </div>
       <div
         className="studio-overview-grid"
+        style={gridStyle}
+        data-dense={dense ? "true" : undefined}
         role="group"
         aria-label="Game overview grid"
         data-tour="overview-grid"
       >
         {rows.flatMap((rowSymbols, row) =>
           rowSymbols.map((symbol, col) => {
+            if (layout && !isActive(layout, [col, row])) {
+              return (
+                <span
+                  key={`${col}:${row}`}
+                  className="studio-overview-tile-inactive"
+                  role="img"
+                  aria-label={`Inactive reel ${col + 1}, row ${row + 1}`}
+                />
+              );
+            }
             if (!symbol) return null;
             const selected = selectedSymbolId === symbol.id;
             return (
@@ -264,6 +317,7 @@ export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
     effectiveModeId(draftValue, storedMode),
   );
   const { symbols, awards, strips, lines, source } = resolved.draft;
+  const dimensions = draftDimensions(resolved.draft);
   const viewing = gameView(draft);
   const view = useStudioValue(viewing);
   const pending = useStudioValue(draft.pending);
@@ -330,6 +384,7 @@ export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
         <GameOverview
           draft={draft}
           inspect={inspect}
+          openWinRules={() => open("Win Rules")}
           {...(props.openPlaytest ? { openPlaytest: props.openPlaytest } : {})}
         />
       ) : view === "Reels" ? (
@@ -380,17 +435,20 @@ export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
               <span>Symbol</span>
               <span>Weight</span>
               <span>Clustering</span>
-              <span>5 hits</span>
+              <span>
+                {dimensions.reels === 1 ? "1 hit" : `${dimensions.reels} hits`}
+              </span>
             </div>
             {symbols.map((symbol) => (
               <SymbolRow
                 key={symbol.id}
                 symbol={symbol}
+                maxCount={dimensions.reels}
                 maxWeight={maxWeight}
                 pay={
                   awards.find(
                     ({ symbolId, count }) =>
-                      symbolId === symbol.id && count === 5,
+                      symbolId === symbol.id && count === dimensions.reels,
                   )?.multiplier
                 }
                 draft={draft}
@@ -408,8 +466,10 @@ export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
         </div>
       )}
       <p className="studio-symbol-note">
-        5×3 {source === "independent" ? "independent" : "cyclic"} Lines ·{" "}
-        {strips.length} reels · {activeLines(lines).length} enabled paylines
+        {dimensions.reels}×{dimensions.rows}{" "}
+        {source === "independent" ? "independent" : "cyclic"} Lines ·{" "}
+        {strips.length} {strips.length === 1 ? "reel" : "reels"} ·{" "}
+        {activeLines(lines).length} enabled paylines
         {resolved.isChild ? ` · ${resolved.modeLabel}` : ""}
       </p>
     </div>
@@ -422,6 +482,10 @@ export function LinesPreview({ draft, inspect }: EditorProps<LinesDraft>) {
   const resolved = resolveModeDraft(value, effectiveModeId(value, storedMode));
   const active = resolved.draft;
   const centers = useStudioValue(reelViewing(draft).centers);
+  const dimensions = draftDimensions(active);
+  const layout = active.winRules?.layout;
+  const centerRow = Math.floor((dimensions.rows - 1) / 2);
+
   if (active.source === "independent") {
     const weights = cellWeightRows(active);
     const total = weights.reduce((sum, [, weight]) => sum + weight, 0);
@@ -444,17 +508,30 @@ export function LinesPreview({ draft, inspect }: EditorProps<LinesDraft>) {
       </>
     );
   }
+  const rowIndices = Array.from({ length: dimensions.rows }, (_, row) => row);
   return (
     <>
       <p className="studio-symbol-note">
         Visible stops on each cyclic reel
         {resolved.isChild ? ` · ${resolved.modeLabel}` : ""}.
       </p>
-      <div className="studio-symbol-window">
-        {[0, 1, 2].flatMap((row) =>
+      <div
+        className="studio-symbol-window"
+        style={{ "--grid-reels": dimensions.reels } as CSSProperties}
+      >
+        {rowIndices.flatMap((row) =>
           active.strips.map((reel, column) => {
+            if (layout && !isActive(layout, [column, row])) {
+              return (
+                <span
+                  key={`${column}:${row}`}
+                  className="studio-symbol-window-inactive"
+                  aria-hidden="true"
+                />
+              );
+            }
             const id =
-              reel[wrap((centers[column] ?? 1) + row - 1, reel.length)];
+              reel[wrap((centers[column] ?? 1) + row - centerRow, reel.length)];
             const symbol = active.symbols.find((item) => item.id === id);
             if (!symbol) return null;
             return (
