@@ -1,8 +1,8 @@
 # Playtest & /verify cascade drop animations
 
-**Status:** proposed
+**Status:** complete
 
-Proposed on Dec 18, 2026 from design review and approved motion study `cascade-motion@1`. No slices are authorized yet.
+All three slices merged on Dec 19, 2026 (#444, #449, and #454), following merged Plan PR #439 (`f2f20923761f91c770fda4aef81eabb3997cd646`). The plan delivered the shared `apps/studio/src/grid-motion/` engine, animated single spins and forward replay on offline `/verify`, and Studio Playtest's 3-beat cascades, clipped column drops, grid effects, and ascending cascade cues. The motion study `cascade-motion@1` was proposed from design review on Dec 18, 2026.
 
 [Planning index](../plans.md) · [Studio Interactive Playtest](studio-playtest.md) · [Unified Global Sound & Studio Preferences](studio-preferences.md) · [Buy Bonus & Ante Bet (Alternate Wager Modes)](buy-bonus-ante-bet.md) · [TypeScript consumer SDK and offline drop-to-verify player](consumer-sdk-verify-player.md) · [Custom Symbol Artwork Upload & Visual Theme Kit](custom-symbol-artwork-theme-kit.md) · [Flexible grid dimensions UI](flexible-grid-dimensions.md)
 
@@ -31,6 +31,9 @@ Proposed on Dec 18, 2026 from design review and approved motion study `cascade-m
 4. **Approved Visual & Motion Study `cascade-motion@1` (user, Dec 18, 2026):** The interactive study (`cascade-motion@1`, verified at 728px and 390px with 0 console errors) is the visual and motion specification for both cabinet surfaces, committed verbatim at [mockups/playtest-cascade-animations/2.html](mockups/playtest-cascade-animations/2.html) (Slice 2) and [mockups/playtest-cascade-animations/3.html](mockups/playtest-cascade-animations/3.html) (Slice 3).
 5. **`/verify` Mockup Scope — Motion & Physics Only (user, Dec 19, 2026):** For Slice 3 (`/verify`), `mockups/playtest-cascade-animations/3.html` specifies the motion grammar, column-track clipping, gravity physics, timing curves, and beat indicator behavior only; `/verify` retains its existing `verifier.css` palette (`verifier-sym-0..7`), `HOLD`/`SPIN` badges, and `Spin (1.00×)` copy (these shell styling differences from `3.html` are pre-approved under `AGENTS.md`).
 6. **Sequence Ahead of `custom-symbol-artwork-theme-kit/6` (user, Dec 19, 2026):** Keep `playtest-cascade-animations/2` and `/3` unblocked by proposed `custom-symbol-artwork-theme-kit/6`; coordinate `custom-symbol-artwork-theme-kit/6` against the updated `.pt-reel-track` / column-tracked `GridCabinet` DOM when it enters build.
+7. **Cascade winners come from the preceding trace segment (promoted from Slice 2, #454):** Studio Playtest reads each cascade's winners and credited payout from the trace segment immediately before that cascade. It counts cascades separately for each spin, and keeps a settled-timing feature entry on its post-cascade trigger grid.
+8. **Shared motion lives on cell containers inside clipped inner tracks (promoted from Slice 2, #454):** Every surface applies the shared `grid-motion` classes and timing to its cell containers, never to artwork. The outer reel column stays unclipped for halos, and the inner track clips. Each surface sets `--gm-gap` to its inner track's row gap, and held, locked, and inactive cells stay in the barrier layer above falling tiles.
+9. **One cancellation path settles each draw once (promoted from Slice 2, #454):** Space, SNAP, Skip feature, Turbo, and reduced motion share one cancellation path that cancels pending beats and queued motion audio and commits the draw exactly once. Frame builders stay formatter-aware, so a display-preference change refreshes the frame without replaying playback. Cascade and effect audio route through the Playtest category in Studio Preferences. Direct Buy Bonus entry, including zero-reveal `carry-lock` rounds, and settled-trigger feature banners stay tied to their recorded grids.
 
 ## Architecture and shared contracts
 
