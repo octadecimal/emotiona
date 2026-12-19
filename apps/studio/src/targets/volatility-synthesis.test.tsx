@@ -537,3 +537,90 @@ it("wires Optimize to target to Genetic Until target with customTargetStop reset
     source: "natural-draft",
   });
 });
+
+it("honors user range locks and custom seed minima when changing Target RTP on a profile mix", async () => {
+  const user = userEvent.setup();
+  const base = decodeLinesDraft(orchardLines);
+  const allLocked: LinesDraft = {
+    ...base,
+    targets: {
+      ...base.targets,
+      ranges: base.targets.ranges.map((range) => ({
+        ...range,
+        share: { ...range.share, kind: "locked" as const },
+      })),
+    },
+  };
+  const { draft, unmount } = renderLiveMix(allLocked);
+
+  const beforeTargets = draft.revision.get().value.targets;
+  await user.click(screen.getByRole("button", { name: "94%" }));
+  expect(screen.getByRole("alert")).toHaveTextContent(/unlock|cannot|94%/iu);
+  expect(draft.revision.get().value.targets).toBe(beforeTargets);
+  unmount();
+
+  // Locking one range and customizing seed minima preserves both via rescaleMixRtp
+  const customized: LinesDraft = {
+    ...base,
+    targets: {
+      ...base.targets,
+      ranges: base.targets.ranges.map((range, index) =>
+        index === 0
+          ? {
+              ...range,
+              share: { ...range.share, kind: "locked" as const },
+              minima: { ...range.minima, distinctSeeds: 123 },
+            }
+          : range,
+      ),
+    },
+  };
+  const { draft: customDraft } = renderLiveMix(customized);
+  await user.click(screen.getByRole("button", { name: "94%" }));
+  const updated = customDraft.revision.get().value.targets;
+  const updatedLedger = buildAllocationLedger(updated);
+  expect(updatedLedger.contribution).toEqual(fraction(94n, 100n));
+  expect(updated.ranges[0]?.share.kind).toBe("locked");
+  expect(updated.ranges[0]?.minima?.distinctSeeds).toBe(123);
+  expect(updatedLedger.ranges[0]?.probability).toEqual(
+    buildAllocationLedger(customized.targets).ranges[0]?.probability,
+  );
+});
+
+it("does not resurrect cleared alerts, invalid custom RTP text, or invalidated synthesis previews after Undo", async () => {
+  const user = userEvent.setup();
+  const { draft } = renderLiveMix(decodeLinesDraft(orchardLines));
+
+  // Trigger an invalid custom RTP error on R1
+  const input = screen.getByRole("textbox", { name: "Custom RTP (%)" });
+  await user.clear(input);
+  await user.type(input, "99.5");
+  await user.click(screen.getByRole("button", { name: "Apply RTP" }));
+  expect(screen.getByRole("alert")).toBeVisible();
+
+  // Open Synthesis preview on R1 as well
+  await user.click(
+    screen.getByRole("button", { name: "Synthesize matching game" }),
+  );
+  expect(
+    screen.getByRole("button", { name: "Apply synthesized game" }),
+  ).toBeVisible();
+
+  // Advance to R2 (clears alert, resets custom RTP text, and invalidates preview)
+  await user.click(screen.getByRole("button", { name: "94%" }));
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(input).toHaveValue("94");
+  expect(
+    screen.queryByRole("button", { name: "Apply synthesized game" }),
+  ).toBeNull();
+
+  // Undo back to R1: cleared alert, invalid text, and invalidated preview must stay gone
+  act(() => {
+    draft.undo();
+  });
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(input).toHaveValue("96");
+  expect(
+    screen.queryByRole("button", { name: "Apply synthesized game" }),
+  ).toBeNull();
+});

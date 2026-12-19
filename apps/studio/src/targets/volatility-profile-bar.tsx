@@ -5,6 +5,7 @@ import type { LinesDraft } from "../studio-preview/lines-draft";
 import { fraction, lessThan } from "./allocation-fraction";
 import type {
   AllocationFraction,
+  LinesAllocationInput,
   LinesAllocationLedger,
 } from "./lines-allocation";
 import { sameValue } from "./live-mix";
@@ -42,6 +43,57 @@ function activeRtpForProfile(
   return DEFAULT_PROFILE_RTP;
 }
 
+function sameMinima(
+  left: LinesAllocationInput["zero"]["minima"],
+  right: LinesAllocationInput["zero"]["minima"],
+): boolean {
+  return (
+    (left?.distinctSeeds ?? undefined) ===
+      (right?.distinctSeeds ?? undefined) &&
+    (left?.grids ?? undefined) === (right?.grids ?? undefined) &&
+    (left?.patterns ?? undefined) === (right?.patterns ?? undefined) &&
+    (left?.experiences ?? undefined) === (right?.experiences ?? undefined)
+  );
+}
+
+function matchesCanonicalProfileMetadata(
+  actual: LinesAllocationInput,
+  canonical: LinesAllocationInput,
+): boolean {
+  if (
+    actual.zero.share.kind !== canonical.zero.share.kind ||
+    !sameMinima(actual.zero.minima, canonical.zero.minima) ||
+    actual.ranges.length !== canonical.ranges.length
+  ) {
+    return false;
+  }
+  for (let i = 0; i < actual.ranges.length; i++) {
+    const a = actual.ranges[i]!;
+    const c = canonical.ranges[i]!;
+    if (
+      a.share.kind !== c.share.kind ||
+      !sameMinima(a.minima, c.minima) ||
+      a.remainder.share.kind !== c.remainder.share.kind ||
+      !sameMinima(a.remainder.minima, c.remainder.minima) ||
+      a.exacts.length !== c.exacts.length
+    ) {
+      return false;
+    }
+    for (let j = 0; j < a.exacts.length; j++) {
+      const ae = a.exacts[j]!;
+      const ce = c.exacts[j]!;
+      if (
+        ae.payout !== ce.payout ||
+        ae.share.kind !== ce.share.kind ||
+        !sameMinima(ae.minima, ce.minima)
+      ) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 export function VolatilityProfileBar({
   draft,
   ledger,
@@ -62,20 +114,19 @@ export function VolatilityProfileBar({
   );
   const sigma = useMemo(() => mixVolatilitySigma(ledger), [ledger]);
 
-  const [customRtpDraft, setCustomRtpDraft] = useState<{
-    readonly revision: typeof revision;
-    readonly text: string;
-  } | null>(null);
-  const [errorState, setErrorState] = useState<{
-    readonly revision: typeof revision;
-    readonly message: string;
-  } | null>(null);
+  const [prevRevision, setPrevRevision] = useState(revision);
+  const [customRtpText, setCustomRtpText] = useState<string | null>(null);
+  const [visibleError, setVisibleError] = useState<string | null>(null);
 
-  const visibleError =
-    errorState && errorState.revision === revision ? errorState.message : null;
+  if (prevRevision !== revision) {
+    setPrevRevision(revision);
+    setCustomRtpText(null);
+    setVisibleError(null);
+  }
+
   const displayedRtpText =
-    customRtpDraft && customRtpDraft.revision === revision
-      ? customRtpDraft.text
+    customRtpText !== null
+      ? customRtpText
       : ledger.contribution
         ? decimalText(ledger.contribution, 100n).replace(/^</u, "")
         : "96";
@@ -93,8 +144,8 @@ export function VolatilityProfileBar({
       ledger.contribution !== null &&
       sameValue(ledger.contribution, nextRtp)
     ) {
-      setErrorState(null);
-      setCustomRtpDraft(null);
+      setVisibleError(null);
+      setCustomRtpText(null);
       return;
     }
     try {
@@ -102,8 +153,8 @@ export function VolatilityProfileBar({
         cap: targets.cap,
         ...(targets.roundTargets ? { roundTargets: targets.roundTargets } : {}),
       });
-      setErrorState(null);
-      setCustomRtpDraft(null);
+      setVisibleError(null);
+      setCustomRtpText(null);
       draft.edit(
         `Apply ${profile.label} volatility (${percent(nextRtp)} RTP)`,
         (value) => ({
@@ -113,15 +164,36 @@ export function VolatilityProfileBar({
       );
     } catch (error) {
       if (!(error instanceof RangeError)) throw error;
-      setErrorState({ revision, message: error.message });
+      setVisibleError(error.message);
     }
   }
 
   function applyTargetRtp(nextRtp: AllocationFraction) {
     if (pending) return;
     try {
+      let useCanonicalProfile = false;
+      if (activeProfile !== null && ledger.contribution !== null) {
+        try {
+          const canonical = buildVolatilityMix(
+            activeProfile,
+            ledger.contribution,
+            {
+              cap: targets.cap,
+              ...(targets.roundTargets
+                ? { roundTargets: targets.roundTargets }
+                : {}),
+            },
+          );
+          useCanonicalProfile = matchesCanonicalProfileMetadata(
+            targets,
+            canonical,
+          );
+        } catch {
+          useCanonicalProfile = false;
+        }
+      }
       const nextTargets =
-        activeProfile !== null
+        useCanonicalProfile && activeProfile !== null
           ? buildVolatilityMix(activeProfile, nextRtp, {
               cap: targets.cap,
               ...(targets.roundTargets
@@ -129,8 +201,8 @@ export function VolatilityProfileBar({
                 : {}),
             })
           : rescaleMixRtp(targets, nextRtp);
-      setErrorState(null);
-      setCustomRtpDraft(null);
+      setVisibleError(null);
+      setCustomRtpText(null);
       if (
         ledger.contribution !== null &&
         sameValue(ledger.contribution, nextRtp)
@@ -143,7 +215,7 @@ export function VolatilityProfileBar({
       }));
     } catch (error) {
       if (!(error instanceof RangeError)) throw error;
-      setErrorState({ revision, message: error.message });
+      setVisibleError(error.message);
     }
   }
 
@@ -155,7 +227,7 @@ export function VolatilityProfileBar({
       applyTargetRtp(parsed);
     } catch (error) {
       if (!(error instanceof RangeError)) throw error;
-      setErrorState({ revision, message: error.message });
+      setVisibleError(error.message);
     }
   }
 
@@ -246,11 +318,8 @@ export function VolatilityProfileBar({
               aria-invalid={visibleError ? true : undefined}
               disabled={pending}
               onChange={(event) => {
-                setCustomRtpDraft({
-                  revision,
-                  text: event.currentTarget.value,
-                });
-                if (errorState) setErrorState(null);
+                setCustomRtpText(event.currentTarget.value);
+                if (visibleError) setVisibleError(null);
               }}
             />
             <button

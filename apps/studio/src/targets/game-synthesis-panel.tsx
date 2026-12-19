@@ -42,18 +42,21 @@ export function GameSynthesisPanel({
     fitState.kind === "running" ||
     geneticState.kind === "running";
 
-  const [previewState, setPreviewState] = useState<{
-    readonly revision: typeof revision;
-    readonly proposal: SynthesisProposal;
-  } | null>(null);
+  const [prevRevision, setPrevRevision] = useState(revision);
+  const [activeProposal, setActiveProposal] =
+    useState<SynthesisProposal | null>(null);
   const [appliedRevision, setAppliedRevision] = useState<
     typeof revision | null
   >(null);
 
-  const activeProposal =
-    previewState && previewState.revision === revision
-      ? previewState.proposal
-      : null;
+  if (prevRevision !== revision) {
+    setPrevRevision(revision);
+    setActiveProposal(null);
+    if (appliedRevision !== revision) {
+      setAppliedRevision(null);
+    }
+  }
+
   const showAppliedBanner =
     appliedRevision !== null && appliedRevision === revision;
   const canUndo = history.position > 0;
@@ -63,18 +66,18 @@ export function GameSynthesisPanel({
     if (pending) return;
     const proposal = synthesizeMatchingGame(revision.value);
     setAppliedRevision(null);
-    setPreviewState({ revision, proposal });
+    setActiveProposal(proposal);
   }
 
   function handleApply() {
     if (pending || !activeProposal || !activeProposal.changed) return;
     draft.edit("Synthesize matching game", () => activeProposal.candidate);
-    setPreviewState(null);
+    setActiveProposal(null);
     setAppliedRevision(draft.revision.get());
   }
 
   function handleDismiss() {
-    setPreviewState(null);
+    setActiveProposal(null);
   }
 
   function handleOptimizeToTarget() {
