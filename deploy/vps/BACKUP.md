@@ -86,8 +86,23 @@ A 30-day month has 2,592,000 seconds, which is 14,400 periods of 180 seconds.
 - **Reads:** compaction reads back change files it merges, well under the 10 million Class B allowance.
 - **Past the free tier:** Class A costs $4.50 per million. Even at a full extra million a month, the bill stays far below the $20 budget with the $5.35 VPS.
 
+R2 counts operations across the Cloudflare account. One idle production instance is estimated at 326,160 Class A operations per 30 days (57,600 PUTs plus 268,560 listings). If Folkstead has the same idle profile and shares the account, three instances at that rate would use 978,480 operations. Emotiona dev uses 60-second monitor and sync intervals and keeps seven days of snapshots. If its idle PUT rate falls in proportion to the interval, budget about 9,600 PUTs for dev. Keeping the full listing allowance for dev gives a conservative planning estimate of about 930,480 operations across the three instances. Actual compaction, retention, traffic and retry rates determine the bill.
+
 Check real usage in the R2 dashboard under `emotiona-backups` → Metrics.
 Lengthen `monitor-interval` and `sync-interval` if operations ever approach the free tier, and shorten `snapshot.retention` or lengthen `snapshot.interval` if the database grows past a few hundred megabytes.
+
+## Dev backup
+
+Create an R2 token scoped only to `emotiona-dev-backups`. From the checked-out PR revision, refresh production first and then install dev:
+
+```bash
+sudo bash deploy/vps/install-backup.sh
+sudo bash deploy/vps/install-backup.sh --instance dev --credentials /root/emotiona-dev-r2.pending.env --endpoint "https://<account-id>.r2.cloudflarestorage.com"
+```
+
+Replace the endpoint placeholder with the Cloudflare account's 32-character hex ID. The dev pending env file follows the same two-line credential format as production. The installer writes the root-only `/etc/emotiona-dev/litestream.env` and removes the pending file after verifying the installation. Subsequent runs can omit both credential options. The dev backup uses `litestream-dev.service`, `litestream-dev.path` and `/var/lib/emotiona-dev-backup`.
+
+After signing in and changing a password on dev, run `sudo /usr/local/lib/emotiona-dev/restore-backup drill`. The drill locks dev activation, gives replication 125 seconds to flush, and uses `/var/lib/emotiona-restore-dev` and `emotiona-dev-restore-drill.service`. Expect matching hashes, table and row counts, and `drill: ok`. Confirm separately that a bucket listing with the dev token fails against `emotiona-backups`.
 
 ## Install
 

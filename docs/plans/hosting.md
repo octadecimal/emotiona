@@ -238,7 +238,7 @@ Slices 12 to 18 were proposed on 2026-12-19. Each is one pull request. Slice 12 
 
 Until Slice 18 merges, every green `main` release still deploys to production as it does today.
 
-Decision 10 still applies to every slice that changes `deploy/vps/`: re-run production's `install.sh` from the pull request head just before merging. Slice 13 adds the dev instance's own installer run and manifest. Slice 14 also re-runs `install-backup.sh`, whose files the manifest does not cover, and Slice 15 applies the tunnel config with the runbook steps.
+Decision 10 still applies to every slice that changes `deploy/vps/`: re-run production's `install.sh` from the pull request head just before merging. Before merging a change to any file in dev's manifest, also re-run `install.sh --instance dev` from the pull request head. Slice 14 also re-runs `install-backup.sh`, whose files the manifest does not cover, and Slice 15 applies the tunnel config with the runbook steps.
 
 Owner actions are never approved by merging this plan. Each one happens at build time, when the owner approves it: creating R2 buckets and tokens, adding DNS routes, creating GitHub environments, secrets, repository variables and Tailscale OAuth clients, creating the dev root account, and upgrading the VPS.
 
@@ -272,7 +272,7 @@ R2 buckets, each with a token scoped to that bucket alone: `emotiona-backups` (p
 Resource caps, set in each unit:
 
 - Emotiona production: `CPUWeight=100` (explicit) and `MemoryMax=1G`.
-- Emotiona dev: `CPUWeight=20`, `CPUQuota=100%` and `MemoryMax=768M`. Slice 13 proposes adding `MemorySwapMax=128M`.
+- Emotiona dev: `CPUWeight=20`, `CPUQuota=100%`, `MemoryMax=768M` and `MemorySwapMax=128M`.
 - Folkstead production: `CPUWeight=100` and `MemoryMax=512M`.
 - Each Litestream service: `MemoryMax=256M`.
 

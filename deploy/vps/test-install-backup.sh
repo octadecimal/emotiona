@@ -71,10 +71,10 @@ cat >"$TMP/bin/getent" <<'STUB'
 #!/usr/bin/env bash
 [ "$1" = passwd ] || exit 2
 case "$2" in
-  emotiona) echo "emotiona:x:990:990::/var/lib/emotiona:/usr/sbin/nologin" ;;
-  emotiona-backup)
-    [ -f "${STUB_STATE:-/nonexistent}/user-emotiona-backup" ] || exit 2
-    echo "emotiona-backup:x:991:991::/var/lib/emotiona-backup:/usr/sbin/nologin"
+  emotiona | emotiona-dev) echo "$2:x:990:990::/var/lib/$2:/usr/sbin/nologin" ;;
+  emotiona-backup | emotiona-dev-backup)
+    [ -f "${STUB_STATE:-/nonexistent}/user-$2" ] || exit 2
+    echo "$2:x:991:991::/var/lib/$2:/usr/sbin/nologin"
     ;;
   *) exit 2 ;;
 esac
@@ -123,7 +123,8 @@ case "$verb" in
     if [[ " $* " == *" NeedDaemonReload "* ]]; then
       # yes while an installed unit file is newer than the last successful reload.
       [[ " ${STUB_FAIL:-} " == *" show:NeedDaemonReload "* ]] && exit 1
-      for u in litestream.service litestream.path; do
+      shift 4
+      for u in "$@"; do
         if [ -f "$state/reloaded" ] && [ ! "$STUB_UNITS_DIR/$u" -nt "$state/reloaded" ]; then
           echo no
         else
@@ -282,7 +283,7 @@ setup_full() {
   make_fixture full file
   export CURL_FIXTURE=$FIX_TARBALL
   local f
-  for f in litestream.yml litestream.service litestream.path backup-prepare.sh; do
+  for f in litestream.yml litestream.service litestream.path litestream-dev.yml litestream-dev.service litestream-dev.path backup-prepare.sh; do
     if [ -f "$HERE/$f" ]; then
       cp "$HERE/$f" "$SRC/$f"
     fi
@@ -295,6 +296,7 @@ setup_full() {
   sed -e "s|^DESTDIR=\"\"\$|DESTDIR=\"$ROOT\"|" \
     -e "s|^ROOT_OWNER=root:root\$|ROOT_OWNER=$OWNER|" \
     -e "s|^BACKUP_OWNER=.*\$|BACKUP_OWNER=$OWNER|" \
+    -e "s|^    BACKUP_OWNER=emotiona-dev-backup:emotiona-dev-backup$|    BACKUP_OWNER=$OWNER|" \
     -e "s|^SQLITE3_CMD=sqlite3\$|SQLITE3_CMD=$SQLITE3_FIXTURE|" \
     -e "s|^LITESTREAM_TARBALL_SHA256=.*|LITESTREAM_TARBALL_SHA256=$FIX_TARBALL_SHA|" \
     -e "s|^LITESTREAM_BINARY_SHA256=.*|LITESTREAM_BINARY_SHA256=$FIX_BINARY_SHA|" \
@@ -1183,7 +1185,47 @@ case_no_secret_in_any_output() {
 
 # ---- run ----------------------------------------------------------------------
 
+case_dev_install() {
+  setup_full dev_install
+  local dev_data=$ROOT/var/lib/emotiona-dev/data
+  local dev_etc=$ROOT/etc/emotiona-dev
+  local dev_lib=$ROOT/usr/local/lib/emotiona-dev
+  mkdir -p "$dev_data"
+  touch "$dev_data/accounts.sqlite3"
+  cp "$SRC/litestream.yml" "$SRC/litestream-dev.yml"
+  run_full --instance dev --credentials "$PENDING" --endpoint "$ENDPOINT"
+  check "prod config rejected for dev" eq "$RC" 1
+  check "rejection names the forbidden bucket" grep -q 'must never name emotiona-backups' <<<"$OUT"
+  check "no mutations on rejection" test ! -s "$STUB_STATE/calls"
+  check "credentials kept on rejection" test -f "$PENDING"
+
+  cp "$HERE/litestream-dev.yml" "$SRC/litestream-dev.yml"
+  run_full --instance dev --credentials "$PENDING" --endpoint "$ENDPOINT"
+  check "dev install succeeded: $OUT" eq "$RC" 0
+  check "dev env protected" eq "$(mode "$dev_etc/litestream.env")" 600
+  check "pending credentials removed" test ! -e "$PENDING"
+  check "dev state protected" eq "$(mode "$ROOT/var/lib/emotiona-dev-backup")" 700
+  check "dev config targets dev bucket" grep -qx '      bucket: emotiona-dev-backups' "$dev_etc/litestream.yml"
+  check "dev monitor interval" grep -q 'monitor-interval: 60s' "$dev_etc/litestream.yml"
+  check "dev sync interval" grep -q 'sync-interval: 60s' "$dev_etc/litestream.yml"
+  check "dev retention" grep -q 'retention: 168h' "$dev_etc/litestream.yml"
+  check "dev backup identity" grep -qx 'User=emotiona-dev-backup' "$UNITS/litestream-dev.service"
+  check "dev supplementary group" grep -qx 'SupplementaryGroups=emotiona-dev' "$UNITS/litestream-dev.service"
+  check "dev memory cap" grep -qx 'MemoryMax=256M' "$UNITS/litestream-dev.service"
+  check "dev path activates dev service" grep -qx 'Unit=litestream-dev.service' "$UNITS/litestream-dev.path"
+  check "dev prepare gets dev data path" grep -q '/backup-prepare /var/lib/emotiona-dev/data$' "$UNITS/litestream-dev.service"
+  check "dev restore helper installed" test -x "$dev_lib/restore-backup"
+  check "dev prepare helper installed" test -x "$dev_lib/backup-prepare"
+  check "prod env untouched" test ! -e "$ENV_FILE"
+  check "prod units untouched" not grep -Eq 'litestream\.(service|path)' "$STUB_STATE/calls"
+
+  run_full --instance dev
+  check "dev reinstall reuses env: $OUT" eq "$RC" 0
+  check "dev service unchanged" grep -qx 'litestream-dev.service: unchanged' <<<"$OUT"
+}
+
 CASES=(
+  case_dev_install
   case_endpoint
   case_credentials
   case_take_credentials

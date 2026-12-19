@@ -1,0 +1,18 @@
+# Managed by deploy/vps/install-backup.sh. Restore steps: deploy/vps/BACKUP.md.
+# Credentials and the endpoint come from /etc/emotiona-dev/litestream.env
+# (LITESTREAM_ACCESS_KEY_ID, LITESTREAM_SECRET_ACCESS_KEY, LITESTREAM_R2_ENDPOINT).
+snapshot:
+  interval: 24h    # one full snapshot a day
+  retention: 168h  # keep 7 days of snapshots
+dbs:
+  - path: /var/lib/emotiona-dev/data/accounts.sqlite3
+    # Litestream's own state, in the emotiona-dev-backup StateDirectory.
+    meta-path: /var/lib/emotiona-dev-backup/accounts.sqlite3-litestream
+    monitor-interval: 60s  # batch new WAL frames into one change file at most every 60 s
+    replica:
+      type: s3
+      bucket: emotiona-dev-backups
+      path: accounts
+      endpoint: ${LITESTREAM_R2_ENDPOINT}
+      region: auto
+      sync-interval: 60s  # upload pending change files at most every 60 s

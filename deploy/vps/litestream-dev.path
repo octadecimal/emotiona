@@ -1,0 +1,12 @@
+[Unit]
+Description=Start the Litestream backup once the Emotiona accounts database exists
+
+# emotiona-dev-api creates the database on first use, after install-backup.sh may
+# have run. To stop backups, stop this unit first and then litestream-dev.service;
+# otherwise this unit starts the service again while the database exists.
+[Path]
+PathExists=/var/lib/emotiona-dev/data/accounts.sqlite3
+Unit=litestream-dev.service
+
+[Install]
+WantedBy=multi-user.target
