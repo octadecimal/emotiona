@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type ReactNode,
 } from "react";
 import { readNaturalEvidence } from "../analysis/read-run";
@@ -32,6 +33,9 @@ import {
 } from "../studio-preview/lines-draft";
 import { linesMode } from "../studio-preview/mode-overrides";
 import type { PlaytestWorkspaceProps } from "../studio-preview/registry";
+import { inkOn, themeKitStage } from "../studio-preview/theme-kit";
+import type { VisualThemeKit } from "../studio-preview/theme-kit";
+import "../studio-preview/theme-kit.css";
 import {
   activeWagerMicros,
   activeWagerMode,
@@ -200,6 +204,24 @@ function formatSeedChip(seed: string, spinCount: number): string {
   return `${seed.slice(0, 4)}·${String(spinCount).padStart(4, "0")}`;
 }
 
+/** The theme kit, plus text colors that stay readable on its palette. */
+function playtestStage(themeKit: VisualThemeKit | undefined) {
+  if (!themeKit) return {};
+  const { palette } = themeKit;
+  const stage = themeKitStage(themeKit);
+  return {
+    ...stage,
+    style: {
+      ...stage.style,
+      "--pt-cabinet-ink": inkOn(palette.cabinetBg),
+      "--pt-cell-ink": inkOn(palette.cellBg),
+      "--pt-accent-ink": inkOn(palette.accentColor),
+      "--pt-win-ink": inkOn(palette.winGlowColor),
+      "--pt-feature-ink": inkOn(palette.featureAccentColor),
+    } as CSSProperties,
+  };
+}
+
 export function PlaytestView({
   draft,
   returnStage,
@@ -209,6 +231,8 @@ export function PlaytestView({
 }: PlaytestViewProps) {
   const revision = useStudioValue(draft.revision);
   const draftValue = revision.value;
+  const { themeKit } = draftValue;
+  const stage = useMemo(() => playtestStage(themeKit), [themeKit]);
   const selection = useGenerationSelection();
   const selectedRun = selection?.current ?? null;
   const runReport = selection?.report ?? null;
@@ -1361,6 +1385,7 @@ export function PlaytestView({
 
   return (
     <div
+      {...stage}
       className="studio-playtest"
       role="region"
       aria-label="Emotiona Studio Interactive Playtest"
@@ -1506,6 +1531,7 @@ export function PlaytestView({
           frame={frame}
           symbols={draftValue.symbols}
           layout={cabinetLayout}
+          themeKit={themeKit}
           spinDisabled={spinDisabled}
           autoDisabled={spinDisabled}
           spinning={spinning}

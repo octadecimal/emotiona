@@ -12,6 +12,8 @@ import type {
   SymbolFrameStyle,
 } from "./theme-kit";
 
+type GlyphSymbol = Pick<LinesSymbol, "color" | "icon" | "artwork">;
+
 export type SymbolAssetResolver = (assetId: string) => string | undefined;
 
 /** Overrides where artwork loads from. By default it is the open saved game. */
@@ -50,7 +52,7 @@ export function useSymbolAssetUrl(assetId: string): string | undefined {
   return gameId === undefined ? undefined : gameAssetUrl(gameId, assetId);
 }
 
-function BuiltInGlyph({ symbol }: { symbol: LinesSymbol }) {
+function BuiltInGlyph({ symbol }: { symbol: GlyphSymbol }) {
   const vector = symbolVectors[symbol.icon];
   if (vector) {
     return (
@@ -81,7 +83,7 @@ function CustomGlyph({
   artwork,
   url,
 }: {
-  symbol: LinesSymbol;
+  symbol: GlyphSymbol;
   artwork: SymbolArtworkRef;
   url: string;
 }) {
@@ -112,7 +114,7 @@ function ArtworkGlyph({
   symbol,
   artwork,
 }: {
-  symbol: LinesSymbol;
+  symbol: GlyphSymbol;
   artwork: SymbolArtworkRef;
 }) {
   const url = useSymbolAssetUrl(artwork.assetId);
@@ -121,7 +123,7 @@ function ArtworkGlyph({
   return <CustomGlyph key={url} symbol={symbol} artwork={artwork} url={url} />;
 }
 
-export function SymbolGlyph({ symbol }: { symbol: LinesSymbol }) {
+export function SymbolGlyph({ symbol }: { symbol: GlyphSymbol }) {
   return symbol.artwork ? (
     <ArtworkGlyph symbol={symbol} artwork={symbol.artwork} />
   ) : (
@@ -129,12 +131,12 @@ export function SymbolGlyph({ symbol }: { symbol: LinesSymbol }) {
   );
 }
 
-function LogoImage({ url }: { url: string }) {
+function LogoImage({ url, className }: { url: string; className: string }) {
   const [failed, setFailed] = useState(false);
   if (failed) return null;
   return (
     <img
-      className="studio-game-logo"
+      className={className}
       src={url}
       alt=""
       decoding="async"
@@ -143,7 +145,13 @@ function LogoImage({ url }: { url: string }) {
   );
 }
 
-export function GameLogo({ assetId }: { assetId: string }) {
+export function GameLogo({
+  assetId,
+  className = "studio-game-logo",
+}: {
+  assetId: string;
+  className?: string;
+}) {
   const url = useSymbolAssetUrl(assetId);
-  return url ? <LogoImage key={url} url={url} /> : null;
+  return url ? <LogoImage key={url} url={url} className={className} /> : null;
 }

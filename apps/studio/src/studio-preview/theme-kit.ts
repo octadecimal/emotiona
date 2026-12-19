@@ -327,6 +327,32 @@ export function themeKitCssVars(
   } as CSSProperties;
 }
 
+/** Text color that stays readable on a chosen background. */
+export function inkOn(background: string) {
+  const [red = 0, green = 0, blue = 0] = [1, 3, 5].map((start) => {
+    const channel = parseInt(background.slice(start, start + 2), 16) / 255;
+    return channel <= 0.04045
+      ? channel / 12.92
+      : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue > 0.18
+    ? "#0b0f16"
+    : "#ffffff";
+}
+
+/**
+ * Attributes for a cabinet or grid that wears the draft's theme kit. An unset
+ * kit returns none, so unthemed games match no themed selector.
+ */
+export function themeKitStage(themeKit: VisualThemeKit | undefined) {
+  if (!themeKit) return {};
+  return {
+    style: themeKitCssVars(themeKit),
+    "data-symbol-frame": themeKit.symbolFrame,
+    "data-badge-style": themeKit.badgeStyle,
+  };
+}
+
 /**
  * Sets a draft's theme kit. The untouched Studio Slate look is stored as no
  * theme kit at all.

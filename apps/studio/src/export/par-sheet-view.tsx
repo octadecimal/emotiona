@@ -7,6 +7,7 @@ import {
 } from "../studio-preview/inspector-slot";
 import type { LinesDraft } from "../studio-preview/lines-draft";
 import type { Stage } from "../studio-preview/registry";
+import { useStudioSavedGameId } from "../studio-preview/saved-game-id";
 import { formatWagerModeBadge } from "../studio-preview/wager-modes";
 import {
   PAR_SHEET_ABSENT,
@@ -24,6 +25,7 @@ import {
   parSheetMessage,
   printParSheetPdf,
   serializeDraftForParSheet,
+  visualDraftForParSheet,
   type ParSheet,
   type ParSheetDistributionSummary,
   type ParSheetFormat,
@@ -34,6 +36,7 @@ import {
   type ParSheetOptions,
   type ParSheetTarget,
 } from "./par-sheet-client";
+import { VisualKitPreview } from "./par-sheet-visual-preview";
 
 const parSheetSections = [
   "Summary & Math",
@@ -224,6 +227,7 @@ function DraftParSheetWorkspace({
   readonly openStage: (stage: Stage) => void;
 }) {
   const revision = useStudioValue(draft.revision);
+  const gameId = useStudioSavedGameId();
   const serialized = useMemo(
     () => serializeDraftForParSheet(revision.value),
     [revision.value],
@@ -235,8 +239,10 @@ function DraftParSheetWorkspace({
       draft: serialized.draft,
       ...(gameTitle !== undefined ? { title: gameTitle } : {}),
       ...(serialized.cap !== undefined ? { cap: serialized.cap } : {}),
+      ...(gameId !== undefined ? { gameId } : {}),
+      visualDraft: visualDraftForParSheet(revision.value),
     };
-  }, [serialized, gameTitle]);
+  }, [serialized, revision.value, gameId, gameTitle]);
 
   return (
     <ParSheetViewBody
@@ -579,7 +585,12 @@ function ParSheetViewBody({
 
           <div className="studio-par-body">
             {section === "Summary & Math" && (
-              <SummaryMathSection sheet={loadState.sheet} />
+              <div className="studio-par-stack">
+                {options.includeVisualKit && (
+                  <VisualKitPreview visuals={loadState.sheet.visuals} />
+                )}
+                <SummaryMathSection sheet={loadState.sheet} />
+              </div>
             )}
             {section === "Modes & Reels" && activeMode && (
               <ModesReelsSection
@@ -1548,6 +1559,19 @@ function ParSheetInspector({
               }
             />
             Exact payout ledger
+          </label>
+          <label className="studio-export-checkbox studio-par-touch">
+            <input
+              type="checkbox"
+              checked={options.includeVisualKit}
+              onChange={(event) =>
+                onOptionsChange({
+                  ...options,
+                  includeVisualKit: event.currentTarget.checked,
+                })
+              }
+            />
+            Include visual theme &amp; artwork
           </label>
         </fieldset>
       </div>

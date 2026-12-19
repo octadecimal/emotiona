@@ -183,35 +183,20 @@ Rules:
 
 ### Slice 6: End-to-End Visual Kit Rendering Across Playtest, Export, PAR Sheet UI, Round Replay, and Offline `/verify` Player
 
-- **Status:** in progress
+- **Status:** merged in #458
 - **Merge:** on green
 - **Depends on:** Slice 3, Slice 4, Slice 5, buy-bonus-ante-bet/6, consumer-sdk-verify-player/3
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/425 (c24d4e939800dfb9b532d9338f3f3e83829b1618) on Dec 18, 2026.
+Implemented visual kit rendering in the rest of Studio and in `/verify`. The Playtest cabinet (`apps/studio/src/playtest/`) wears the theme kit and shows the game logo. Export (`apps/studio/src/export/`) offers a **Visual kit** supplement for `v9` packages and themes the Round Replay grid. The PAR sheet offers **Include visual theme & artwork**, decoded in `par-sheet-visuals.ts` and previewed in `par-sheet-visual-preview.tsx`. `/verify` shows the Visual Kit check, the themed overview, Offline Playtest, Round Replay, and asset previews through `apps/studio/src/verifier/visual-kit.tsx`.
 
-**Outcome** Visual Theme Kits and uploaded symbol/logo artwork render consistently in Interactive Playtest, Export `v9` package creation, Studio PAR Sheet preview/download, Export Round Replay, and the standalone offline `/verify` Drop-to-Verify & Replay Player without breaking `/verify`'s strict Studio isolation or non-artwork workflows.
-
-**Changes for members** Interactive Playtest cabinets adopt the game's Visual Theme Kit and logo; Export adds a `"Visual kit"` package supplement checkbox producing `v9` `.tar` archives; PAR Sheet adds an `"Include visual theme & artwork"` toggle with live thumbnail/swatch previews and HTML/Markdown/CSV/JSON downloads; and `/verify` cryptographically verifies and renders `v9` archives offline with custom symbol artwork, theme colors, and game logo.
-
-The slice covers:
-
-- **Interactive Playtest (`apps/studio/src/playtest/{playtest-view.tsx,cabinet.tsx,playtest.css}`):**
-  - Pass `themeKit?: VisualThemeKit` into `LiveMathCabinet`, apply `themeKitCssVars(themeKit)` + `data-symbol-frame` / `data-badge-style` to `.studio-playtest` (defaulting to exact existing `--pt-*` tokens when `themeKit` is unset so standard games are visually unchanged), and render the optional game logo (`<img className="pt-cabinet-logo" src={gameAssetUrl(savedGameId, logoAssetId)} alt="" />`) cleanly inside the cabinet header on desktop and phone widths.
-- **Export & Round Replay (`apps/studio/src/export/{client.ts,export.tsx,round.tsx}`):**
-  - Extend `Supplements` with `visualKit: boolean`, decode `visualKitAvailable` and `visualKitAssetCount` in `readReadiness`, and add `"Visual kit"` to `supplementOptions` in `export.tsx` (disabled with clear tooltip when `visualKitAvailable` is false, showing asset count when available).
-  - Apply `themeKitCssVars(draft.themeKit)` to Export's `RoundReplay` stage in `round.tsx`.
-- **PAR Sheet UI (`apps/studio/src/export/{par-sheet-client.ts,par-sheet-view.tsx}`):**
-  - Extend `ParSheetOptions` with `includeVisualKit: boolean` (default `false`), decoding `options.includeVisualKit` as an optional boolean defaulting to `false` so non-visual PAR JSON (which omits `"includeVisualKit"`) decodes cleanly.
-  - Pass `gameId` + compact `visualDraft` metadata on draft PAR sheet requests (`POST /api/studio/par-sheet`) and `includeVisualKit` on run PAR sheet requests (`POST /api/generation/jobs/{id}/par-sheet`).
-  - Strictly decode optional deduplicated `sheet.visuals` (`themeKit`, `logoAssetId`, `symbols`, `assets`) in `par-sheet-client.ts`, add an `"Include visual theme & artwork"` checkbox in `ParSheetWorkspace`, and render theme palette swatches, logo preview, and symbol artwork thumbnails (`<img src="data:...">`) in the Studio PAR Sheet preview.
-- **Standalone Offline `/verify` Player (`apps/studio/src/verifier/{verifier-app.tsx,scorecard.tsx,inspector-tabs.tsx,offline-playtest.tsx,round-replay.tsx,verifier.css}`):**
-  - Respect `/verify`'s strict ESLint isolation (consume ONLY `@emotiona/consumer` exports — zero private `apps/studio/src/*` imports!).
-  - Surface the `Visual Kit` verification check in `scorecard.tsx` for `v9` archives (showing asset count and SHA-256 verification status).
-  - Manage object URLs via `@emotiona/consumer`'s `createVisualKitObjectUrls(archive.visualKit)` with deterministic `revoke()` cleanup on archive swap/unmount.
-  - Render verified `themeKit` palette CSS variables, game logo, and symbol artwork (`<img src={objectUrl}>`, falling back to symbol icon/ID) inside `Overview & Pool`, `Offline Playtest`, and `Round Replay`, plus show `visual-kit.json` and `assets/<sha256>.<ext>` metadata in `Archive Files`.
-- Add Vitest component tests covering Playtest theme/logo rendering, Export `visualKit` readiness/toggle, PAR Sheet visual preview/options (including omitted `includeVisualKit` non-visual JSON), and `/verify` `v9` offline scorecard + Playtest/Replay rendering + object-URL cleanup, and confirm `.vite/manifest.json` import-closure isolation for `verify.html` remains intact.
-
-**Verify** `corepack pnpm exec nx run-many --projects=emotiona-consumer,studio --targets=format,lint,typecheck,test,build` and `corepack pnpm check` pass.
+Rules:
+- A game without a theme kit gets no `--tk-*` properties and no `data-symbol-frame` or `data-badge-style` attribute. Every themed CSS rule is scoped to one of those attributes, so unthemed games keep their look. Studio containers get all of them from `themeKitStage`.
+- Text on a chosen color uses `inkOn`. `/verify` keeps its own copy, because `src/verifier/` may not import other Studio modules.
+- Locked coins stay gold in every theme, and the Playtest telemetry rail keeps its Studio colors.
+- `visualKitAssetCount` must be 0 when `visualKitAvailable` is false. The **Visual kit** supplement starts unchecked and is disabled when the run has no kit.
+- A draft PAR request sends `gameId` and `visualDraft` only when visuals are requested. A run request never sends them. The server omits `options.includeVisualKit` when it is off, so the client reads a missing value as `false`.
+- PAR artwork reaches `SymbolGlyph` and `GameLogo` as `data:` URIs through `SymbolAssetResolverContext`, after the decoder checks format, dimensions, base64, and byte count.
+- `VisualKitProvider` owns the object URLs of one archive and revokes them when the archive changes or the page unmounts. Other `/verify` views read URLs from its context and never create their own.
 
 ### Slice 7: End-to-End Playwright Verification (Desktop & Phone) for Custom Symbol Artwork & Visual Theme Kit
 

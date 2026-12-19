@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
   GenerationEvidenceError,
@@ -82,7 +82,20 @@ const kinds = [
 const supplementOptions = [
   { id: "mathReport", label: "Math report" },
   { id: "replayEvidence", label: "Replay evidence" },
+  { id: "visualKit", label: "Visual kit" },
 ] as const;
+
+function artworkFileCount(count: number) {
+  return `${count} artwork ${count === 1 ? "file" : "files"}`;
+}
+
+function visualKitHint(review: Readiness) {
+  if (!review.visualKitAvailable)
+    return "Not available. This run is not linked to a saved game with a theme or artwork.";
+  return review.visualKitAssetCount
+    ? `Theme, symbol styles and ${artworkFileCount(review.visualKitAssetCount)}.`
+    : "Theme and symbol styles. This game has no uploaded artwork.";
+}
 
 type GenerationSelection = NonNullable<
   ReturnType<typeof useGenerationSelection>
@@ -461,6 +474,7 @@ function RunEvidence({
   const [options, setOptions] = useState<Supplements>({
     mathReport: true,
     replayEvidence: true,
+    visualKit: false,
   });
   const [selectedFile, setSelectedFile] = useState("manifest.json");
   const [selectedOrdinal, setSelectedOrdinal] = useState<number | undefined>(
@@ -731,21 +745,38 @@ function ExportSettings({
           disabled={pending || blocked}
         >
           <legend>Include</legend>
-          {supplementOptions.map(({ id, label }) => (
-            <label key={id} className="studio-export-checkbox">
-              <input
-                type="checkbox"
-                checked={options[id]}
-                onChange={(event) =>
-                  onOptionsChange({
-                    ...options,
-                    [id]: event.currentTarget.checked,
-                  })
-                }
-              />
-              {label}
-            </label>
-          ))}
+          {supplementOptions.map(({ id, label }) => {
+            const hint = id === "visualKit" ? visualKitHint(review) : undefined;
+            const unavailable =
+              id === "visualKit" && !review.visualKitAvailable;
+            return (
+              <Fragment key={id}>
+                <label className="studio-export-checkbox" title={hint}>
+                  <input
+                    type="checkbox"
+                    checked={options[id] && !unavailable}
+                    disabled={unavailable}
+                    aria-describedby={hint && "export-visual-kit-hint"}
+                    onChange={(event) =>
+                      onOptionsChange({
+                        ...options,
+                        [id]: event.currentTarget.checked,
+                      })
+                    }
+                  />
+                  {label}
+                </label>
+                {hint && (
+                  <small
+                    id="export-visual-kit-hint"
+                    className="studio-export-checkbox-hint"
+                  >
+                    {hint}
+                  </small>
+                )}
+              </Fragment>
+            );
+          })}
           <p className="studio-export-hint">
             Core files and check status are always included.
           </p>
@@ -1097,6 +1128,12 @@ function PackageFiles({
         checkpointSha256: review.checkpointSha256,
       },
     });
+  if (options.visualKit)
+    files.push({
+      name: "visual-kit.json",
+      description: `Visual kit field summary, with ${artworkFileCount(review.visualKitAssetCount)} under assets/`,
+      value: { assetCount: review.visualKitAssetCount },
+    });
   const eventCapabilities = review.requiredEventCapabilities;
   files.unshift({
     name: "manifest.json",
@@ -1105,19 +1142,21 @@ function PackageFiles({
       version:
         eventCapabilities === null
           ? null
-          : review.retentionPolicy === "per-bucket"
-            ? 8
-            : eventCapabilities.length > 0
-              ? 7
-              : review.targets.diversityFits
-                ? 6
-                : review.distributionHash
-                  ? 5
-                  : review.maximumReturnPolicy
-                    ? 4
-                    : options.mathReport || options.replayEvidence
-                      ? 3
-                      : 2,
+          : options.visualKit
+            ? 9
+            : review.retentionPolicy === "per-bucket"
+              ? 8
+              : eventCapabilities.length > 0
+                ? 7
+                : review.targets.diversityFits
+                  ? 6
+                  : review.distributionHash
+                    ? 5
+                    : review.maximumReturnPolicy
+                      ? 4
+                      : options.mathReport || options.replayEvidence
+                        ? 3
+                        : 2,
       ...(eventCapabilities?.length && {
         requiredEventCapabilities: eventCapabilities,
       }),

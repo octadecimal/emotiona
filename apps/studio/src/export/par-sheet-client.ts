@@ -7,8 +7,11 @@ import {
 import type { SavedGenerationRun } from "../generation/selection";
 import { readWagerMode, type WagerMode } from "../round-contract/composed";
 import { linesAuthoringJson } from "../studio-preview/lines-draft";
-import type { LinesDraft } from "../studio-preview/lines-draft";
+import type { LinesDraft, LinesSymbol } from "../studio-preview/lines-draft";
+import type { VisualThemeKit } from "../studio-preview/theme-kit";
 import { resolveActiveTargets } from "../targets/active-targets";
+import { readParSheetVisuals } from "./par-sheet-visuals";
+import type { ParSheetVisuals } from "./par-sheet-visuals";
 
 export type ParSheetScope = "draft-spec" | "verified-run" | "development-run";
 export type ParSheetFormat = "json" | "markdown" | "csv" | "html";
@@ -17,11 +20,13 @@ export type ParSheetDisposition = "attachment" | "inline";
 export interface ParSheetOptions {
   readonly includeReelStrips: boolean;
   readonly includePayoutLedger: boolean;
+  readonly includeVisualKit: boolean;
 }
 
 export const defaultParSheetOptions: ParSheetOptions = {
   includeReelStrips: false,
   includePayoutLedger: false,
+  includeVisualKit: false,
 };
 
 export interface ParSheetShare {
@@ -519,6 +524,16 @@ export interface ParSheet {
   readonly finalPool?: ParSheetDistributionSummary;
   readonly breakdown?: ParSheetBreakdownSummary;
   readonly verification?: ParSheetVerificationSummary;
+  readonly visuals?: ParSheetVisuals;
+}
+
+/** The unsaved presentation of a draft, in the saved editor shape. */
+export interface ParSheetVisualDraft {
+  readonly themeKit?: VisualThemeKit;
+  readonly symbols: readonly Pick<
+    LinesSymbol,
+    "id" | "name" | "color" | "icon" | "artwork"
+  >[];
 }
 
 export type ParSheetTarget =
@@ -528,6 +543,9 @@ export type ParSheetTarget =
       readonly title?: string;
       readonly cap?: string;
       readonly enumerationLimit?: number;
+      /** The open saved game, which owns any uploaded artwork. */
+      readonly gameId?: string;
+      readonly visualDraft?: ParSheetVisualDraft;
     }
   | {
       readonly kind: "run";
@@ -1902,6 +1920,14 @@ function readVerification(value: unknown): ParSheetVerificationSummary {
   };
 }
 
+function readVisuals(value: unknown): ParSheetVisuals {
+  try {
+    return readParSheetVisuals(value);
+  } catch (error) {
+    fail(`visuals: ${error instanceof Error ? error.message : "invalid"}`);
+  }
+}
+
 /**
  * Strictly validates an untrusted JSON payload against the Rust `ParSheet` schema v1.
  */
@@ -1928,6 +1954,8 @@ export function readParSheet(value: unknown): ParSheet {
     rec.verification === undefined || rec.verification === null
       ? undefined
       : readVerification(rec.verification);
+  const visuals =
+    rec.visuals === undefined ? undefined : readVisuals(rec.visuals);
 
   return {
     schemaVersion: 1,
@@ -1941,6 +1969,10 @@ export function readParSheet(value: unknown): ParSheet {
         optionsRec.includePayoutLedger,
         "options.includePayoutLedger",
       ),
+      // The server omits this option when it is off.
+      includeVisualKit:
+        optionsRec.includeVisualKit !== undefined &&
+        asBoolean(optionsRec.includeVisualKit, "options.includeVisualKit"),
     },
     metadata: readMetadata(rec.metadata),
     modes: asArray(rec.modes, "modes").map((mode, idx) => readMode(mode, idx)),
@@ -1952,6 +1984,7 @@ export function readParSheet(value: unknown): ParSheet {
     ...(finalPool !== undefined ? { finalPool } : {}),
     ...(breakdown !== undefined ? { breakdown } : {}),
     ...(verification !== undefined ? { verification } : {}),
+    ...(visuals !== undefined ? { visuals } : {}),
   };
 }
 
@@ -1981,6 +2014,23 @@ export function serializeDraftForParSheet(
           : "Current draft cannot be serialized for PAR sheet preview.",
     };
   }
+}
+
+/** Only presentation fields: the math goes through `serializeDraftForParSheet`. */
+export function visualDraftForParSheet({
+  themeKit,
+  symbols,
+}: LinesDraft): ParSheetVisualDraft {
+  return {
+    ...(themeKit && { themeKit }),
+    symbols: symbols.map(({ id, name, color, icon, artwork }) => ({
+      id,
+      name,
+      color,
+      icon,
+      ...(artwork && { artwork }),
+    })),
+  };
 }
 
 function sanitizeClientTitle(title: string | undefined): string | undefined {
@@ -2018,6 +2068,7 @@ function buildRequest(
         ...(title !== undefined ? { title } : {}),
         includeReelStrips: options.includeReelStrips,
         includePayoutLedger: options.includePayoutLedger,
+        includeVisualKit: options.includeVisualKit,
         ...(disposition !== undefined ? { disposition } : {}),
       },
     };
@@ -2034,6 +2085,11 @@ function buildRequest(
         : {}),
       includeReelStrips: options.includeReelStrips,
       includePayoutLedger: options.includePayoutLedger,
+      includeVisualKit: options.includeVisualKit,
+      ...(options.includeVisualKit && {
+        gameId: target.gameId,
+        visualDraft: target.visualDraft,
+      }),
       ...(disposition !== undefined ? { disposition } : {}),
     },
   };
@@ -2358,7 +2414,7 @@ export async function printParSheetPdf(
 export function parSheetMessage(error: unknown): string {
   if (error instanceof ParSheetRequestError) {
     if (error.code === "par_sheet_too_large") {
-      return "PAR sheet exceeds the 8 MiB response cap. Turn off Full reel strips or Exact payout ledger and try again.";
+      return "PAR sheet exceeds the 8 MiB response cap. Turn off Full reel strips, Exact payout ledger or the visual theme & artwork and try again.";
     }
     return error.message;
   }

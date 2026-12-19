@@ -16,6 +16,12 @@ import {
 } from "./format";
 import { OfflinePlaytest } from "./offline-playtest";
 import { RoundReplay } from "./round-replay";
+import {
+  KitAssetImage,
+  useVisualKit,
+  VisualKitCard,
+  VisualKitProvider,
+} from "./visual-kit";
 
 export type InspectorTabId = "overview" | "playtest" | "replay" | "files";
 
@@ -33,6 +39,50 @@ const TABS: readonly { readonly id: InspectorTabId; readonly label: string }[] =
 
 const NDJSON_PAGE_SIZE = 25;
 const utf8Decoder = new TextDecoder("utf-8", { fatal: false });
+
+function plural(count: number, noun: string) {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
+
+/** What a `visual-kit.json` or `assets/` file holds, from the verified kit. */
+function VisualKitFileDetails({ path }: { readonly path: string }) {
+  const kit = useVisualKit()?.kit;
+  if (!kit) return null;
+  const { logo, symbols } = kit.manifest;
+  if (path === "visual-kit.json")
+    return (
+      <p className="verifier-file-viewer-meta">
+        {plural(symbols.length, "symbol")} · {plural(kit.assets.size, "asset")}
+      </p>
+    );
+  const asset = [...kit.assets.values()].find((item) => item.path === path);
+  if (!asset) return null;
+  const uses = symbols
+    .filter(({ artwork }) => artwork?.assetId === asset.assetId)
+    .map(({ name }) => name);
+  if (logo?.assetId === asset.assetId) uses.unshift("Game logo");
+  return (
+    <>
+      <dl className="verifier-meta-grid verifier-asset-meta">
+        <div>
+          <dt>Format</dt>
+          <dd>{asset.mimeType}</dd>
+        </div>
+        <div>
+          <dt>Dimensions</dt>
+          <dd>
+            {asset.width} × {asset.height}
+          </dd>
+        </div>
+        <div>
+          <dt>Used by</dt>
+          <dd>{uses.join(", ")}</dd>
+        </div>
+      </dl>
+      <KitAssetImage assetId={asset.assetId} />
+    </>
+  );
+}
 
 function OverviewPanel({
   archive,
@@ -108,6 +158,9 @@ function OverviewPanel({
                     archive.supplements.replayEvidence
                       ? "replay-evidence.json"
                       : null,
+                    archive.visualKit
+                      ? `visual-kit.json (${plural(archive.visualKit.assets.size, "asset")})`
+                      : null,
                   ]
                     .filter((item): item is string => item !== null)
                     .join(", ") || "None"}
@@ -138,6 +191,8 @@ function OverviewPanel({
           </div>
         )}
       </div>
+
+      <VisualKitCard />
 
       <div className="verifier-metrics-strip" aria-label="Exact pool math">
         <div className="verifier-metric-card">
@@ -376,11 +431,12 @@ export function ArchiveFilesPanel({
     files.find((entry) => entry.path === selectedPath) ?? files[0];
 
   const isNdjson = selectedFile?.path.endsWith(".ndjson") ?? false;
+  const isAsset = selectedFile?.path.startsWith("assets/") ?? false;
 
   const decodedText = useMemo(() => {
-    if (!selectedFile || isNdjson) return "";
+    if (!selectedFile || isNdjson || isAsset) return "";
     return utf8Decoder.decode(selectedFile.rawBytes);
-  }, [selectedFile, isNdjson]);
+  }, [selectedFile, isNdjson, isAsset]);
 
   const ndjsonLineRanges = useMemo(() => {
     if (!selectedFile || !isNdjson) return [];
@@ -458,7 +514,7 @@ export function ArchiveFilesPanel({
               </p>
             </div>
             <div className="verifier-file-viewer-controls">
-              {isNdjson ? (
+              {isAsset ? null : isNdjson ? (
                 <>
                   <span className="verifier-file-page-info">
                     {ndjsonLineRanges.length === 0
@@ -498,9 +554,12 @@ export function ArchiveFilesPanel({
               )}
             </div>
           </div>
-          <pre className="verifier-code-block verifier-file-code">
-            {renderedContent}
-          </pre>
+          <VisualKitFileDetails path={selectedFile.path} />
+          {!isAsset && (
+            <pre className="verifier-code-block verifier-file-code">
+              {renderedContent}
+            </pre>
+          )}
         </div>
       )}
     </div>
@@ -575,7 +634,11 @@ export function InspectorTabs({ archive }: InspectorTabsProps) {
           </p>
         </div>
       ) : (
-        <>
+        <VisualKitProvider
+          visualKit={
+            archive.kind === "run-package" ? archive.visualKit : undefined
+          }
+        >
           {activeTab === "overview" && (
             <div
               id="verifier-panel-overview"
@@ -628,7 +691,7 @@ export function InspectorTabs({ archive }: InspectorTabsProps) {
               <ArchiveFilesPanel files={archive.files} />
             </div>
           )}
-        </>
+        </VisualKitProvider>
       )}
     </section>
   );

@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { decodeLinesDraft } from "../studio-preview/lines-draft";
 import { orchardLines } from "../studio-preview/lines-starter";
+import { themePresets, withThemeKit } from "../studio-preview/theme-kit";
 import {
   PAR_SHEET_ABSENT,
   ParSheetIntegrityError,
@@ -19,6 +20,7 @@ import {
   printParSheetPdf,
   readParSheet,
   serializeDraftForParSheet,
+  visualDraftForParSheet,
   type ParSheetTarget,
 } from "./par-sheet-client";
 
@@ -787,6 +789,191 @@ describe("par-sheet-client trust-boundary validation and integrity", () => {
     expect(revokeSpy).toHaveBeenCalledWith("blob:stalled-load");
   });
 
+  describe("visual kit", () => {
+    const logoId = "1".repeat(64);
+    const artId = "2".repeat(64);
+    const makeVisuals = () => ({
+      themeKit: {
+        presetId: "emerald-velvet",
+        palette: {
+          cabinetBg: "#0c1a16",
+          cabinetBorder: "#21473b",
+          reelBg: "#07120f",
+          cellBg: "#10241e",
+          cellBorder: "#1d3d33",
+          accentColor: "#3dd6a3",
+          winGlowColor: "#f7d06b",
+          featureAccentColor: "#72e0d1",
+        },
+        symbolFrame: "rounded",
+        badgeStyle: "glass",
+        defaultArtworkFit: "contain",
+      },
+      logoAssetId: logoId,
+      symbols: [
+        {
+          id: "cherry",
+          name: "Cherry",
+          color: "#f45b79",
+          icon: "C",
+          assetId: artId,
+          fit: "cover",
+        },
+        { id: "bell", name: "Bell" },
+      ],
+      assets: {
+        [logoId]: {
+          mimeType: "image/svg+xml",
+          width: 96,
+          height: 32,
+          bytes: 3,
+          dataBase64: "QUJD",
+        },
+        [artId]: {
+          mimeType: "image/png",
+          width: 64,
+          height: 64,
+          bytes: 4,
+          dataBase64: "QUJDRA==",
+        },
+      } as Record<string, unknown>,
+    });
+    const withVisuals = (visuals: unknown) => ({
+      ...makeSampleParSheetPayload(),
+      options: {
+        includeReelStrips: false,
+        includePayoutLedger: false,
+        includeVisualKit: true,
+      },
+      visuals,
+    });
+
+    it("treats an omitted option as off and reads the included visuals", () => {
+      const plain = readParSheet(makeSampleParSheetPayload());
+      expect(plain.options.includeVisualKit).toBe(false);
+      expect(plain).not.toHaveProperty("visuals");
+
+      const sheet = readParSheet(withVisuals(makeVisuals()));
+      expect(sheet.options.includeVisualKit).toBe(true);
+      expect(sheet.visuals).toEqual(makeVisuals());
+    });
+
+    it.each<[string, (visuals: ReturnType<typeof makeVisuals>) => unknown]>([
+      ["a non-object", () => "kit"],
+      ["an unknown field", (v) => ({ ...v, html: "<svg/>" })],
+      [
+        "a palette color that is not hex",
+        (v) => ({
+          ...v,
+          themeKit: {
+            ...v.themeKit,
+            palette: { ...v.themeKit.palette, reelBg: "url(//x)" },
+          },
+        }),
+      ],
+      [
+        "a symbol color that is not hex",
+        (v) => ({ ...v, symbols: [{ id: "a", name: "A", color: "red" }] }),
+      ],
+      [
+        "a duplicate symbol",
+        (v) => ({ ...v, symbols: [...v.symbols, { id: "bell", name: "B" }] }),
+      ],
+      ["a missing logo asset", (v) => ({ ...v, logoAssetId: "3".repeat(64) })],
+      [
+        "an unreferenced asset",
+        (v) => ({
+          ...v,
+          assets: { ...v.assets, ["4".repeat(64)]: v.assets[logoId] },
+        }),
+      ],
+      [
+        "an asset key that is not a digest",
+        (v) => ({ ...v, assets: { ...v.assets, logo: v.assets[logoId] } }),
+      ],
+      ...(
+        [
+          ["an unsupported format", { mimeType: "text/html" }],
+          [
+            "base64 that leaves the data URI",
+            { dataBase64: 'QUJD" onerror="' },
+          ],
+          ["a byte count that does not match", { bytes: 5 }],
+          ["an oversized dimension", { width: 4096 }],
+        ] as const
+      ).map(
+        ([label, fields]) =>
+          [
+            label,
+            (v: ReturnType<typeof makeVisuals>) => ({
+              ...v,
+              assets: {
+                ...v.assets,
+                [logoId]: { ...(v.assets[logoId] as object), ...fields },
+              },
+            }),
+          ] as [string, (visuals: ReturnType<typeof makeVisuals>) => unknown],
+      ),
+    ])("rejects visuals with %s", (_label, change) => {
+      expect(() => readParSheet(withVisuals(change(makeVisuals())))).toThrow(
+        ParSheetValidationError,
+      );
+    });
+
+    it("sends the unsaved visual draft and saved game only when visuals are requested", async () => {
+      const bodies: Record<string, unknown>[] = [];
+      vi.spyOn(globalThis, "fetch").mockImplementation((_url, init) => {
+        bodies.push(
+          JSON.parse(init?.body as string) as Record<string, unknown>,
+        );
+        return Promise.resolve(new Response("{}", { status: 500 }));
+      });
+      const request = async (
+        target: ParSheetTarget,
+        includeVisualKit: boolean,
+      ) => {
+        await fetchParSheet(
+          target,
+          { ...defaultParSheetOptions, includeVisualKit },
+          new AbortController().signal,
+        ).catch(() => undefined);
+        return bodies.at(-1);
+      };
+      const draft = decodeLinesDraft(orchardLines);
+      const visualDraft = visualDraftForParSheet(
+        withThemeKit(draft, {
+          ...themePresets["neon-arcade"],
+          logoAssetId: logoId,
+        }),
+      );
+      expect(Object.keys(visualDraft).sort()).toEqual(["symbols", "themeKit"]);
+      expect(visualDraft.symbols[0]).toEqual({
+        id: draft.symbols[0]?.id,
+        name: draft.symbols[0]?.name,
+        color: draft.symbols[0]?.color,
+        icon: draft.symbols[0]?.icon,
+      });
+
+      const target = { ...draftTarget, gameId: "game-1", visualDraft };
+      const off = await request(target, false);
+      expect(off).toMatchObject({ includeVisualKit: false });
+      expect(off).not.toHaveProperty("gameId");
+      expect(off).not.toHaveProperty("visualDraft");
+      expect(await request(target, true)).toMatchObject({
+        includeVisualKit: true,
+        gameId: "game-1",
+        visualDraft: {
+          themeKit: { presetId: "neon-arcade", logoAssetId: logoId },
+        },
+      });
+
+      const run = await request(runTarget, true);
+      expect(run).toMatchObject({ includeVisualKit: true });
+      expect(run).not.toHaveProperty("gameId");
+      expect(run).not.toHaveProperty("visualDraft");
+    });
+  });
+
   it("maps 422 par_sheet_too_large to clear actionable inline messaging", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       new Response(
@@ -803,7 +990,11 @@ describe("par-sheet-client trust-boundary validation and integrity", () => {
     try {
       await fetchParSheet(
         draftTarget,
-        { includeReelStrips: true, includePayoutLedger: true },
+        {
+          includeReelStrips: true,
+          includePayoutLedger: true,
+          includeVisualKit: true,
+        },
         new AbortController().signal,
       );
     } catch (error) {

@@ -9,6 +9,7 @@ import { GameLogo, SymbolGlyph } from "./symbol-glyph";
 import {
   artworkFits,
   badgeStyles,
+  inkOn,
   normalizeHexColor,
   paletteKeys,
   symbolFrames,
@@ -44,19 +45,6 @@ const title = (value: string) =>
 function changeThemeKit(change: (kit: VisualThemeKit) => VisualThemeKit) {
   return (value: LinesDraft) =>
     withThemeKit(value, change(value.themeKit ?? defaultThemeKit));
-}
-
-/** Text color that stays readable on a chosen background. */
-function inkOn(background: string) {
-  const [red = 0, green = 0, blue = 0] = [1, 3, 5].map((start) => {
-    const channel = parseInt(background.slice(start, start + 2), 16) / 255;
-    return channel <= 0.04045
-      ? channel / 12.92
-      : ((channel + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * red + 0.7152 * green + 0.0722 * blue > 0.18
-    ? "#0b0f16"
-    : "#ffffff";
 }
 
 function PaletteField({

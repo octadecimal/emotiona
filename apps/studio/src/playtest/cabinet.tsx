@@ -9,7 +9,8 @@ import {
 import { isActive } from "../round-contract/topology";
 import type { Layout } from "../round-contract/topology";
 import type { LinesSymbol } from "../studio-preview/lines-draft";
-import { SymbolGlyph } from "../studio-preview/symbol-glyph";
+import { GameLogo, SymbolGlyph } from "../studio-preview/symbol-glyph";
+import type { VisualThemeKit } from "../studio-preview/theme-kit";
 import { useDisplayFormatters } from "../preferences/format";
 import {
   type DraftAnteBetMode,
@@ -78,6 +79,7 @@ export interface LiveMathCabinetProps {
   readonly frame: CabinetFrameState;
   readonly symbols: readonly LinesSymbol[];
   readonly layout?: Layout | undefined;
+  readonly themeKit?: VisualThemeKit | undefined;
   readonly spinDisabled: boolean;
   readonly autoDisabled: boolean;
   readonly spinning: boolean;
@@ -342,6 +344,7 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
   frame,
   symbols,
   layout,
+  themeKit,
   spinDisabled,
   autoDisabled,
   spinning,
@@ -385,6 +388,9 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
       data-cabinet-mode={frame.mode}
       data-tour="playtest-cabinet"
     >
+      {themeKit?.logoAssetId && (
+        <GameLogo assetId={themeKit.logoAssetId} className="pt-cabinet-logo" />
+      )}
       <div className="pt-cabinet-hud">
         <div className="pt-hud-left">
           <span className={`pt-hud-badge ${frame.hudBadgeTone}`}>
