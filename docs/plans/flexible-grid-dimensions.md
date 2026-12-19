@@ -1,6 +1,6 @@
 # Flexible grid dimensions UI
 
-**Status:** proposed
+**Status:** complete
 
 Authorized by the owner on Dec 18, 2026 for best-judgment design (no backwards-compatibility constraints), Claude Opus (`claude-opus-5-5` via `antigravity`, `thought_level: "high"`) reviews when quota is available with fresh-context Gemini 4 Neon (`gemini-4-neon`) fallback if Antigravity Claude quota is exhausted, and merge on green across the plan and all slices.
 
@@ -44,6 +44,12 @@ Authorized by the owner on Dec 18, 2026 for best-judgment design (no backwards-c
 6. **Clean design, review routing, and merge on green (Dec 18, 2026):**
    - No unnecessary legacy compatibility shims while preserving zero regression on existing `5×3` classic workflows and tests.
    - Run slices in isolated worktree subagents under one coordinator thread; prefer Claude Opus (`claude-opus-5-5` via `antigravity`, `thought_level: "high"`) for reviews when quota is available, falling back to fresh-context Gemini 4 Neon (`gemini-4-neon`) if Antigravity Claude quota is exhausted, recording cross-provider review status per Upshot 3.4+; merge the plan and every slice on green.
+7. **Always omit full-rectangular `layout` on `Evaluator 8` serialization and decoding:** Omit `layout` whenever `isFullLayout(layout, dimensions)` holds so Rust's `Resolved::has_topology()` never emits spurious `TopologyWinRules` capability flags on rectangular grids, while keeping explicit-layout `5×3` base-only `v6` fixtures on `v6` (promoted from #371).
+8. **Evaluate cyclic `maxVisible` limits against per-reel visible height:** Validate, detect (`hasArrangementLimits`), and mutate cyclic `maxVisible` limits and sliding windows against each reel's per-reel visible height (`layout.heights[reel] ?? dimensions.rows`) across Rust (`crates/emotiona-contract/src/optimization/genome.rs`) and Studio (`reel-weighting.ts`, `fit-settings.ts`, `fit-variants.ts`, `fit-view.tsx`), keeping unrestricted `maxVisible` unrestricted when growing a reel's height in `resizeDraftDimensions` (promoted from #371).
+9. **Keep `paytable-model.ts` helper signatures backward-compatible:** Default `reels` from `draftDimensions(draft).reels` (defaulting to `5`) on exported helpers in `apps/studio/src/studio-preview/paytable-model.ts` so `apps/studio/src/analysis/sweep.ts` and legacy `5×3` callers remain unaffected (promoted from #371).
+10. **Thread game-wide `layout` alongside grid column matrices:** Pass game-wide `layout` (`draft.winRules?.layout`) into Playtest (`LiveMathCabinet`), `RoundPlayback` (`RoundPlayer`), and Analyze (`EventInspector` / `PaylineHeatmap`) so inactive layout slots (`!isActive(layout, [reel, row])`) stay visually and semantically distinct from active empty/removed cells (`null`) (promoted from #380).
+11. **Drive variable-grid Studio views with CSS custom properties, dense mode, and dynamic SVG `viewBox`:** Size multi-column Studio grids (`FeatureSampleReplay`, `LiveMathCabinet`, `PaylineHeatmap`, `RoundPlayer`, `EventInspector`) via CSS custom properties (`--grid-reels`/`--grid-rows` or `--pt-reels`/`--pt-rows`), `data-dense="true"` when `reels >= 6 || rows >= 5`, and dynamic SVG `viewBox="0 0 ${reels * 100} ${rows * 100}"` without fixed clipping heights (promoted from #380).
+12. **Scope Playtest shell header grid metadata via a primitive selector child:** Read Playtest shell header grid metadata via a scoped `useStudioSelector` child returning a primitive string in `apps/studio/src/studio-preview/shell.tsx` to avoid re-rendering `StudioShell` on unrelated draft edits and keep `production.ts` and `registry.ts` untouched (promoted from #380).
 
 ## Slices
 
