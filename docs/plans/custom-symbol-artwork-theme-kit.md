@@ -200,29 +200,18 @@ Rules:
 
 ### Slice 7: End-to-End Playwright Verification (Desktop & Phone) for Custom Symbol Artwork & Visual Theme Kit
 
-- **Status:** in progress
+- **Status:** merged in #459
 - **Merge:** on green
 - **Depends on:** Slice 6
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/425 (c24d4e939800dfb9b532d9338f3f3e83829b1618) on Dec 18, 2026.
+Added `apps/studio/e2e/studio-visual-kit.spec.ts`, one browser journey on the live Rust and Studio stack at 1280×800 and 390×844. It uploads PNG, WebP, and SVG artwork and a logo, authors a theme, reopens and duplicates the game, plays it, exports a `v9` package and visual PAR sheets, and verifies that package in `/verify` while signed out. `apps/studio/e2e/run.ts` gives each browser project its own account, `visual-kit-desktop` and `visual-kit-phone`.
 
-**Outcome** The complete live Studio + Rust API + offline `/verify` flow for custom symbol artwork and Visual Theme Kits is verified end-to-end on both desktop and phone viewports with zero regression on non-artwork games.
-
-**Changes for members** Automated Playwright E2E coverage locks in the full upload, theme authoring, Playtest, `v9` export, visual PAR sheet, and offline `/verify` workflow across desktop and phone viewports.
-
-The slice covers:
-
-- Provision dedicated per-project member accounts (`visual-kit-desktop`, `visual-kit-phone`) in `apps/studio/e2e/run.ts` so concurrent Playwright projects never collide on saved games or asset quotas.
-- Add `apps/studio/e2e/studio-visual-kit.spec.ts` exercising the live Rust + Studio stack at desktop (`1280×800`) and phone (`390×844`):
-  - Open Studio, save a game, upload real PNG, WebP, and sanitized SVG artwork to distinct symbols in **Symbol Inspector**, confirm `<img src="/api/games/...">` loads with `200` + `CSP: default-src 'none'; sandbox` + `nosniff` + `Vary: Cookie`, and confirm a malicious SVG (`<script>` / `onload`) is rejected cleanly with an inline alert.
-  - Open **Game → Theme**, switch to **Obsidian Gold**, customize accent color + symbol frame (`Pill`), upload a game logo, confirm Undo/Redo and Save & Reopen persistence, and confirm `mathHash` is identical before and after visual edits.
-  - Duplicate the saved game and confirm uploaded symbol artwork and logo render on the duplicate.
-  - Launch **Interactive Playtest** on desktop and phone: verify themed CSS tokens, game logo, custom symbol `<img>` tiles, spin execution, zero horizontal page overflow, and `>= 44px` phone touch targets.
-  - Run a Preview **Generate** job, open **Export**, verify `Visual kit` readiness, download a `v9` `.tar` archive with `Visual kit` enabled, open **PAR sheet** with `"Include visual theme & artwork"` enabled and verify swatches/thumbnails in preview + downloaded HTML/Markdown/CSV.
-  - Open public `/verify` signed out, drop the downloaded `v9` `.tar` archive, assert all verification stages including `Visual Kit` pass with zero network requests, and confirm uploaded symbol artwork and theme colors render in Offline Playtest and Round Replay.
-- Run regression checks on existing `studio-playtest.spec.ts`, `studio-feature-export.spec.ts`, `consumer-verifier.spec.ts`, and `admin-ops.spec.ts` to confirm zero regression on non-artwork games and Admin Ops.
-
-**Verify** `corepack pnpm exec nx run studio:e2e -- apps/studio/e2e/studio-visual-kit.spec.ts`, regression E2E specs, and `corepack pnpm check` pass.
+Rules:
+- Only the visual kit spec uses the `visual-kit-*` accounts, so its saved games and artwork quotas stay its own.
+- The spec takes its PNG and WebP from `crates/emotiona-export/tests/fixtures/run-v9-visual-kit.tar`. That fixture must keep one browser-decodable image of each format.
+- The spec fixes the Playtest session seed (16 random bytes) and the search seed prefix (24 random bytes) in the browser. Update it if Studio changes either length.
+- Artwork counts as shown only when its `<img>` has decoded (`naturalWidth` above 0), because a failed image falls back to the built-in glyph.
+- The math hash is compared before and after visual edits, after reopening, on the duplicate, and in the exported archive.
 
 ## Considered and set aside
 
