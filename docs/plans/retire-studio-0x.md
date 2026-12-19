@@ -132,39 +132,18 @@ Rules:
 
 ### Slice 2: Delete 0.x code
 
-- **Status:** in progress
+- **Status:** merged in #478
 - **Merge:** on green
 - **Depends on:** Slice 1
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/462 (79026bef6a8b33891b5a1b1c0cb46e0efed22862) on Dec 19, 2026.
+The repository holds no 0.x Studio source, tests, fixtures or dependencies. `games/client.ts` keeps only identity, list, create, lifecycle and `detail`, game ID and title validation lives in `games/ids.ts`, and the coverage 1.x had borrowed from 0.x tests now sits in 1.x tests. The API routes that lost their Studio caller stay.
 
-**Outcome** The repository contains no 0.x Studio source, tests, fixtures or dependencies, and all 1.x behavior that 0.x tests happened to cover is still tested.
+Rules:
 
-The slice covers:
-
-- **Delete these folders under `src/`:** `buckets/`, `compare/`, `help/`, `legacy-conversion/`, `optimize/`, `overview/`, `preview/`, `reels/`, `replay/`, `symbols/`, `tour/`. `tour-v1/` stays.
-- **Delete these root modules:** `dialogs.tsx`, `session.ts`, `studio.tsx`, `studio-navigation.ts`, `workspace.tsx`, `workspace-header.tsx`, `workspace-run-dock.tsx`, `workspace-run-nav.css`.
-- **Delete from mixed folders:** everything in `games/` except `client.ts`; everything in `playback/` except `success-chime.ts`; and `payout-*`, `preview*`, `symbol-targets.tsx`, `targets-sheet.tsx`, `targets.css` and `use-targets-plan.ts` in `targets/`.
-- **Slim what stays:** `games/client.ts` keeps identity, list, lifecycle and versioned-draft calls and loses its run, bundle and original-draft decoders. `targets/service.ts` becomes `validGameId` and `validGameTitle` in `games/ids.ts`, and `studio-full-workflow.spec.ts` imports from there. `service-transport.ts` loses its 0.x path types. `views.tsx` keeps `PageHeading`, the three account buttons and `Icon`. Remove `studioDraftUrl` and `useStudioPreviewActivity`. Remove selectors used only by deleted components from `styles.css`.
-- **Delete development pages and fixtures:** `overview.html`, `targets.html`, `tour-keeping.html`, `tour-symbols.html`, `e2e/playback/`, `e2e/payout-editor/`, and the `workspace-header`, `workspace-header-actions`, `symbol-workflow-study` and `symbol-workflow-wire` fixtures. Keep `e2e/landscape/`, `e2e/free-spins/` and `studio-shell.html`.
-- **Delete browser specs:** `legacy-conversion`, `paylines`, `payout-editor`, `reel-editor` and `symbol-editor`. They drive 0.x fixture pages. The 1.x editors are covered by `studio-paths-preview`, `studio-reels-preview`, `studio-symbols-preview` and `studio-targets-preview`.
-- **Dependencies:** Remove `ajv`, `@tanstack/react-router` and `@hookstate/core` from `package.json`, the lockfile and Vite's `optimizeDeps`. Only deleted code imports them. Keep their names in the verifier's blocked-package lists. They remain the preferred libraries in `AGENTS.md` if 1.x needs one.
-- **Configuration:** Remove deleted names from the ESLint and `verify-build.test.ts` private lists and from `vitest.config.ts`. Remove the nine skip exceptions for deleted specs in `scripts/ci/check.mjs`, and give `check.test.mjs` its own exception fixture instead of `reel-editor.spec.ts`. Leave the fixture inputs in `project.json` alone because `scripts/ci/studio-cache.test.mjs` asserts them.
-- **Docs:** In `docs/studio-design/roadmap.md`, replace the statements that 0.x is current and that legacy games will migrate. In `docs/symbol-model/README.md`, remove the links to the deleted study and the missing walkthrough. In `crates/emotiona-api/README.md`, note which routes Studio no longer calls. Completed plans stay as records of their time.
-
-Port this coverage before deleting its tests:
-
-- `release-update.test.tsx`: re-point the polling, withdrawal, rollback, recheck, expiry, timeout, visibility and sign-out tests from `<Studio>` to `ReleaseUpdate` or the 1.x host. Only the guided-sample test goes.
-- `release-history.test.tsx`: re-point the navigation test to the 1.x host. Keep the ordering test.
-- `studio.test.tsx`: confirm that `gate.test.tsx` covers root-only Accounts, sign-out, and a draft that stays open behind an account page. Add whichever is missing.
-- `saved-games.test.ts`: keep strict list and receipt decoding, account mismatch and response-size limits as `games/client.test.ts`.
-- `targets/service.test.ts`: keep the ID and title validation tests with `games/ids.ts`.
-- Keep `landscape.test.tsx`, `skyline-art.test.tsx` and `success-chime.test.ts`.
-- `auth.spec.ts`: the release-server test looks for private text in the sign-in files. Three of its markers exist only in 0.x, and minification removes `TourController`. Replace those four with text from 1.x Welcome, the editors and the tour. Assert that every marker appears in at least one private chunk, so a marker can't go stale unnoticed.
-
-`scripts/release/reproducibility.sh` appends a probe to `src/studio.test.tsx`. Leave it: the append creates the file in the temporary checkout, as it already does for the missing `e2e/studio.spec.ts`.
-
-**Verify** `corepack pnpm check`, `node --test scripts/ci/check.test.mjs`, and the complete browser suite in CI. List every deleted test in the pull request as either 0.x-only or covered by a named 1.x test. Search the repository for each deleted path and confirm that only completed plans still name it.
+- `ajv`, `@tanstack/react-router` and `@hookstate/core` are no longer installed, and the verifier's blocked-package lists still name them.
+- Every private marker in `auth.spec.ts` must appear in at least one private chunk, so it can't go stale.
+- `service-transport.test.ts` is what holds `sendStudioRequest` to reporting a 401 to the sign-in gate.
+- `games.detail` reads the versioned draft only. It ignores the `working`, `lastOpenedAt` and `readerRunId` fields the server still sends.
 
 ### Slice 3: Move Studio into its layered folders
 
