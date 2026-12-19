@@ -2,7 +2,7 @@
 
 **Status:** active
 
-This plan covers task caching, browser test sharding, and skipping CI work that a change can't affect. Slices 1 to 3 have merged. Slices 4 and 5 were proposed on Dec 19, 2026 and aren't authorized.
+This plan covers task caching, browser test sharding, and skipping CI work that a change can't affect. Slices 1 to 3 have merged. On Dec 19, 2026 the owner approved building Slices 4 and 6. Slice 5 waits for its gate and isn't authorized.
 
 [Planning index](../plans.md) · [Frontend and Rust build isolation](frontend-rust-isolation.md) · [CI and test reliability](ci-reliability.md) · [Retire Studio 0.x](retire-studio-0x.md)
 
@@ -18,6 +18,8 @@ Emotiona runs Cargo checks through Nx and Studio browser journeys through Playwr
 2. Benchmark sharding against the 25 Studio spec files at `93a9d25` and include newer journeys in the implementation. The desktop and narrow-phone projects use isolated test data. Measure end-to-end elapsed time and total runner minutes, including setup and the final required check. Keep the unsharded path if no measured configuration reduces elapsed time.
 3. Target a private cache endpoint at `https://emotiona:8443` on the existing tailnet, configurable for the host's certificate name. Use a dedicated cache-only runner identity and service account, separate from deployment credentials. Require verified GitHub OIDC claims for `octadecimal/emotiona`, `.github/workflows/ci.yml`, the cache audience and a push to protected `refs/heads/main`. Deny PR and fork access. Keep the cache disabled when unconfigured.
 4. Use a separate cache directory and quota outside application data, backups and releases. Retain entries for up to seven days with a hard 1 GiB total cap including temporary writes. Refuse uploads safely when full. Allow no new paid services. Confirm disk headroom, tailnet access and TLS before enabling anything. Infrastructure changes and activation require separate approval. Verify the implementation against a disposable endpoint first.
+5. Skip the full Rust checks on `main` when Rust matches a live release that passed CI. This replaces that part of Decision 2 in [Frontend and Rust build isolation](frontend-rust-isolation.md) (user, Dec 19, 2026).
+6. Benchmark six browser shards before choosing specs by area. Merge Slices 4 and 6 on green (user, Dec 19, 2026).
 
 ## Slices
 
@@ -64,10 +66,11 @@ Rules:
 ### Slice 4: Skip Rust checks on `main` when Rust is unchanged
 
 - **Status:** proposed
+- **Merge:** on green
 
 **Outcome** A push to `main` whose Rust inputs match the live release's skips the Rust checks and still deploys a release built from source.
 
-This replaces part of an earlier decision. [Frontend and Rust build isolation](frontend-rust-isolation.md), Decision 2 (user, Dec 18, 2026), says: "On `push` to `main`, keep full Rust checks, full `deploy_checks`, and full from-source `release` builds whenever `docs_only` is `false` as defense-in-depth." Approving this plan's pull request replaces only "full Rust checks", there and where that plan repeats it. `deploy_checks` and the clean double build in `release` still run on every push to `main` that isn't docs-only.
+This replaces part of an earlier decision. [Frontend and Rust build isolation](frontend-rust-isolation.md), Decision 2 (user, Dec 18, 2026), says: "On `push` to `main`, keep full Rust checks, full `deploy_checks`, and full from-source `release` builds whenever `docs_only` is `false` as defense-in-depth." Decision 5 replaces only "full Rust checks", there and where that plan repeats it. `deploy_checks` and the clean double build in `release` still run on every push to `main` that isn't docs-only.
 
 Pull requests don't have to be up to date, so `main` is the first place merged changes are tested together. Comparing a push only with its previous commit would be unsafe: a Rust commit could fail on `main`, and the next Studio commit would skip Rust and deploy it. The comparison has to start from a commit that already passed.
 
@@ -107,7 +110,7 @@ This slice's own merge changes CI files, so it runs everything. After the next S
 ### Slice 5: Run only the affected browser specs on pull requests
 
 - **Status:** proposed
-- **Depends on:** retire-studio-0x/13
+- **Depends on:** Slice 6, retire-studio-0x/13
 - **Gates:** a replay of the first 20 pull requests that change `apps/studio/` and merge after the whole retire-studio-0x plan, including any that also change Rust, shows that half or more would run a subset
 
 **Outcome** A pull request that changes only one area of Studio runs that area's browser specs and a core set. Every push to `main` that isn't docs-only still runs the full suite before deployment.
@@ -121,18 +124,39 @@ The slice covers:
 - **Full suite:** Anything else runs all specs: other layers, `studio/`, root modules, browser-test helpers and fixtures, the two tables, configuration, dependencies, the consumer package, Rust and unrecognized paths.
 - **Shared files inside an area:** A file that another folder imports also runs all specs, unless `studio/` is the only importer. After the folder move, that includes `accounts/views.tsx` and `showcase/symbol-vectors.tsx`, whose glyphs appear in most stages. List these files in the table, and have a test compare the list with the import graph from retire-studio-0x/13.
 - **On request:** A line reading `Browser tests: full` in the pull request's description runs all specs. CI already reruns when a description is edited, while a label would need a new trigger. Read the description through an environment variable, as the title check does, and match the whole line. Descriptions edited on GitHub use CRLF line endings, so allow a trailing carriage return.
-- **Shards:** A subset uses two shards and the full suite keeps four. Four would leave some empty: with the core set alone, two get no tests. With two, Playwright puts the desktop tests in one and the phone tests in the other. `checkShardJobs` and `checkBrowser` take the expected count from the selection.
+- **Shards:** A subset uses two shards and the full suite keeps the count that Slice 6 settles on. Even four would leave some empty for a subset: with the core set alone, two get no tests. With two, Playwright puts the desktop tests in one and the phone tests in the other. `checkShardJobs` and `checkBrowser` take the expected count from the selection.
 - **Guarantee:** The workspace job still lists the full inventory. The `check` job works out the selection again, requires it to match what the shards were given, and filters the inventory to it. For this it needs the test merge's parents, which its shallow checkout doesn't fetch today, plus the pull request's head commit and description. Every selected spec must have tests. Missing, extra, duplicate and undocumented skipped tests still fail.
 
 Stages share one game, so an editor change can break Generate or Export. The core set catches some of these before merge, but others will reach `main`. The full run there blocks deployment and names the failing test. After the automatic rerun also fails, whoever merged the change reverts it or opens a fix that requests the full suite, and adds the missed area to that spec's row. Nothing else deploys until `main` passes. Document this in `deploy/ci/README.md`.
 
 **Verify** `corepack pnpm check` and `node --test scripts/ci/changes.test.mjs scripts/ci/check.test.mjs`. Tests cover one area, two areas, an edited, new and deleted spec, each full-suite trigger, the request line with LF and CRLF endings, a rename between areas, and a push to `main`. They also prove that `check` rejects a selection that differs from its own, a missing selected test and an empty shard. Then open draft pull requests that change one stage and one shared folder, and confirm what runs. Compare elapsed and runner time with the previous five comparable pull requests.
 
+### Slice 6: Benchmark six browser shards
+
+- **Status:** proposed
+- **Merge:** on green
+- **Depends on:** Slice 4, retire-studio-0x/2
+
+**Outcome** The browser suite runs in six shards if that measurably shortens CI. Otherwise it stays at four and the result is recorded.
+
+Modeled from one run's test durations, six shards cut the slowest by about 70 seconds, with the same tests. That would help every Studio pull request, and `main` once Slice 4 has landed. It costs two more jobs per run, each with about a minute of setup. The workspace job, at about 214 seconds on a Studio-only pull request, limits how much more shards can help.
+
+The slice waits for retire-studio-0x/2 because that slice deletes five specs, so a benchmark before it would measure a different suite. It follows Slice 4 because both change the workflow and `check.mjs`.
+
+The slice covers:
+
+- **Workflow:** Change the browser matrix, job names, `--shard` total and the manifests passed to `check` from four to six.
+- **Guard:** `checkShardJobs` and `checkBrowser` in `scripts/ci/check.mjs` read one shard-count constant instead of repeating four, and a test fails if the workflow's matrix differs from it. Complete coverage, empty shards, duplicates and undocumented skips are still checked as they are today.
+- **Benchmark:** On the pull request, run the same suite three times with four shards and three times with six, one run at a time. Compare the median time from the start of the run to a finished `check`, the slowest shard, total runner time, and tests that needed a retry.
+- **Decision rule:** Keep six if the median time to a finished `check` falls by at least 30 seconds, no shard is empty, and no more tests need a retry than with four. If not, restore the matrix to four, keep the shared constant, and record the figures.
+
+**Verify** `corepack pnpm check` and `node --test scripts/ci/check.test.mjs`. Put links to all six runs and the comparison in the pull request. After merging, confirm that the next full run on `main` passes with the chosen count.
+
 ## Considered and set aside
 
 - **Nx libraries with `nx affected`:** They wouldn't shorten the browser tests. Every spec drives the whole application, and the application depends on every library, so any change would affect all of them. They become worthwhile for lint and unit tests under the conditions in [Retire Studio 0.x](retire-studio-0x.md#considered-and-set-aside).
 - **Comparing with the newest successful `CI` run on `main`:** It wouldn't depend on the site being reachable. But a docs-only run also succeeds, without running the Rust checks, so each candidate's jobs would need checking too. The live release is the commit that deployment already trusts, and it's only a minute or so older than the newest passing check.
-- **More browser shards instead of fewer specs:** Not part of either slice, but a better first step than Slice 5. Modeled from one run's test durations, six shards cut the slowest by about 70 seconds. That would help every Studio pull request and `main` after Slice 4, with no loss of coverage. It costs two more jobs per run and needs a benchmark.
+- **More than six browser shards:** The workspace job becomes the slowest part soon after six, so further shards would add setup time without finishing sooner.
 
 ## Risks
 
