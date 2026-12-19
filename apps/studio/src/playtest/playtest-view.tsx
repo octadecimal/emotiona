@@ -29,6 +29,7 @@ import {
 import { linesMode } from "../studio-preview/mode-overrides";
 import type { PlaytestWorkspaceProps } from "../studio-preview/registry";
 import {
+  activeWagerMicros,
   activeWagerMode,
   enabledWagerModes,
   formatWagerModeBadge,
@@ -319,13 +320,21 @@ export function PlaytestView({
     ? wagerModeCost(lockedRunWagerMode)
     : baseWager;
 
+  const naturalRefWagerMicros =
+    activeSource === "natural-draft"
+      ? activeWagerMicros(draftValue)
+      : lockedRunWagerMicros;
+  const naturalRefWagerReady =
+    activeSource === "natural-draft" ||
+    (runWagerKey !== null && runWagerCache?.key === runWagerKey);
   const naturalRunKey =
+    naturalRefWagerReady &&
     selectedRun &&
     runReport &&
     owner &&
     (activeSource === "natural" ||
       (activeSource === "natural-draft" && !sourceResolution.diverged))
-      ? `${selectedRun.id}|${selectedRun.inputDigest}|${selectedRun.resultDigest}|${runReport.snapshotHash}`
+      ? `${selectedRun.id}|${selectedRun.inputDigest}|${selectedRun.resultDigest}|${runReport.snapshotHash}|${naturalRefWagerMicros.toString()}`
       : null;
 
   useEffect(() => {
@@ -342,7 +351,7 @@ export function PlaytestView({
             resultDigest: selectedRun.resultDigest,
             snapshotHash: runReport.snapshotHash,
           },
-          lockedRunWagerMicros,
+          naturalRefWagerMicros,
         );
         setNaturalRefCache({ key: naturalRunKey, value: decoded });
       })
@@ -353,8 +362,8 @@ export function PlaytestView({
       });
     return () => controller.abort();
   }, [
-    lockedRunWagerMicros,
     naturalRefCache?.key,
+    naturalRefWagerMicros,
     naturalRunKey,
     runReport,
     selectedRun,
@@ -372,6 +381,7 @@ export function PlaytestView({
 
   // Refs for race-free async spin & auto-spin execution
   const sessionEpochRef = useRef(0);
+  const anteToggleGenRef = useRef(0);
   const requestAbortRef = useRef<AbortController | null>(null);
   const activeTimerRef = useRef<number | null>(null);
   const activeWaitResolveRef = useRef<(() => void) | null>(null);
@@ -575,6 +585,7 @@ export function PlaytestView({
 
       const controller = new AbortController();
       requestAbortRef.current = controller;
+      const anteGen = anteToggleGenRef.current;
 
       let rounds: readonly PlaytestRound[];
       if (source === "natural-draft") {
@@ -662,10 +673,16 @@ export function PlaytestView({
         return null;
       }
 
-      nextFetchIndexRef.current = startIndex + rounds.length;
       const [first, ...rest] = rounds;
-      if (rest.length > 0 && overrideWagerModeId === undefined) {
+      if (
+        rest.length > 0 &&
+        overrideWagerModeId === undefined &&
+        anteGen === anteToggleGenRef.current
+      ) {
+        nextFetchIndexRef.current = startIndex + rounds.length;
         queueRef.current.push(...rest);
+      } else {
+        nextFetchIndexRef.current = startIndex + (first ? 1 : 0);
       }
       return first ?? null;
     },
@@ -1057,6 +1074,7 @@ export function PlaytestView({
     }
     const next = !anteEnabledRef.current;
     anteEnabledRef.current = next;
+    anteToggleGenRef.current += 1;
     setAnteEnabled(next);
     queueRef.current = [];
     nextFetchIndexRef.current =

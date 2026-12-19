@@ -1481,6 +1481,7 @@ export function buildPlaytestChoreography(
               multiplierBeforeStep: multBefore,
               retriggeredSpins: isLastInner ? retriggeredSpins : 0,
               resetToSpins: isLastInner ? resetToSpins : 0,
+              bigWinThreshold,
             });
             steps.push(innerStep);
             if (!isResetFeature || tEvent.payload.operation !== "lock") {

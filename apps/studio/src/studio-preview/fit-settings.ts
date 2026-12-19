@@ -2,6 +2,7 @@ import { baseWager, maxWagerCost } from "../round-contract/composed";
 import { awardUnits } from "../round-contract/resolution-exact";
 import type { resolveLinesMath } from "../round-contract/resolution";
 import type { AllocationFraction } from "../targets/allocation-fraction";
+import { resolveActiveTargets } from "../targets/active-targets";
 import { buildAllocationLedger } from "../targets/lines-allocation";
 import { mixHitRate } from "../targets/live-mix";
 import {
@@ -17,7 +18,7 @@ import {
   inheritedFromBaseForDraft,
   resolveModeDraft,
 } from "./mode-overrides";
-import { activeWagerMicros, activeWagerMode } from "./wager-modes";
+import { activeWagerMode } from "./wager-modes";
 import {
   fitVariants,
   stripArrangementSpec,
@@ -166,27 +167,25 @@ function awardSettings(draft: LinesDraft, scope: FitScope) {
 }
 
 export function fitTargets(draft: LinesDraft) {
-  const active = activeWagerMode(draft);
-  const customMix = active ? draft.wagerTargets?.[active.id] : undefined;
-  const mix = customMix ?? draft.targets;
-  const wager = activeWagerMicros(draft);
-  const ledger = buildAllocationLedger(mix, customMix ? wager : baseWager);
+  const activeTargets = resolveActiveTargets(draft);
+  const ledgerWager =
+    activeTargets.capWarning !== undefined ? baseWager : activeTargets.wager;
+  const ledger = buildAllocationLedger(activeTargets.mix, ledgerWager);
   return {
     cap: ledger.cap,
     rtp: ledger.contribution,
     hit: mixHitRate(ledger),
-    wager,
+    wager: activeTargets.wager,
   };
 }
 
 export function plannedExactPayouts(draft: LinesDraft) {
-  const active = activeWagerMode(draft);
-  const customMix = active ? draft.wagerTargets?.[active.id] : undefined;
-  const mix = customMix ?? draft.targets;
-  const wager = activeWagerMicros(draft);
+  const activeTargets = resolveActiveTargets(draft);
+  const ledgerWager =
+    activeTargets.capWarning !== undefined ? baseWager : activeTargets.wager;
   const { zero, ranges } = buildAllocationLedger(
-    mix,
-    customMix ? wager : baseWager,
+    activeTargets.mix,
+    ledgerWager,
   );
   const positive = ranges.flatMap(({ exacts }) =>
     exacts
