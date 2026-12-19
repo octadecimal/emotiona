@@ -144,6 +144,7 @@ jobs:
         run: |
           bash deploy/ci/test-deploy.sh production
           bash deploy/ci/test-deploy.sh dev
+          bash deploy/ci/test-promote.sh
 
   workspace:
     needs: hygiene

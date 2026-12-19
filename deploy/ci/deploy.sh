@@ -4,6 +4,9 @@
 # Usage:
 #   bash deploy/ci/deploy.sh current
 #   bash deploy/ci/deploy.sh activate <emotiona-release.tar.gz>
+#   bash deploy/ci/deploy.sh promote <emotiona-release.tar.gz>
+#   bash deploy/ci/deploy.sh select-promotion
+#   bash deploy/ci/deploy.sh promotion-artifact <provenance.json>
 #   bash deploy/ci/deploy.sh public <emotiona-release.tar.gz>
 #
 # current   Decides whether this run may deploy GITHUB_SHA and appends ok=true to
@@ -65,7 +68,7 @@ api_die() {
 }
 
 usage() {
-  printf 'usage: deploy.sh current | deploy.sh activate <archive> | deploy.sh public <archive>\n' >&2
+  printf 'usage: deploy.sh current | deploy.sh {activate|promote|public} <archive> | deploy.sh select-promotion | deploy.sh promotion-artifact <provenance>\n' >&2
   exit 64
 }
 
@@ -563,6 +566,7 @@ archive_index_hash() {
 
 cmd_public() {
   local archive=$1 check_timeout check_interval dir
+  local GITHUB_SHA=${PROMOTE_SHA:-$GITHUB_SHA}
   require_sha
   check_timeout=$(require_seconds PUBLIC_CHECK_TIMEOUT 90) || exit $?
   check_interval=$(require_seconds PUBLIC_CHECK_INTERVAL 5) || exit $?
@@ -590,9 +594,76 @@ release_order() {
   printf '%s' "$count"
 }
 
+# Resolve the requested release and find the most recent recorded dev activation
+# for it, including reruns. Require the provenance from that run.
+cmd_select_promotion() {
+  local sha=${REQUESTED_SHA:-} health runs run best_run="" best_time="" ids
+  [[ ${ALLOW_OLDER:-false} != true || -n $sha ]] || die "allow_older requires an explicit SHA."
+  if [[ -z $sha ]]; then
+    health=$(curl -fsS --max-time 10 -H 'Cache-Control: no-cache' https://dev.emotiona.app/api/health) ||
+      die "Could not read dev health."
+    [[ $health =~ $HEALTH_PATTERN ]] || die "Dev health did not report a valid release."
+    sha=${BASH_REMATCH[1]}
+  fi
+  [[ $sha =~ $SHA_PATTERN ]] || die "Target SHA must be 40 lowercase hex characters."
+  DEPLOY_JOB=deploy_dev
+  runs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=$sha&per_page=100" \
+    --jq ".workflow_runs[] | select(.head_sha == \"$sha\" and .head_branch == \"main\" and .event == \"push\") | .id")
+  while IFS= read -r run; do
+    [[ -n $run ]] || continue
+    [[ $run =~ ^[1-9][0-9]*$ ]] || die "Unexpected run ID."
+    run_marker_time "$run" 0
+    if [[ -n $MARKER_TIME && $MARKER_TIME > $best_time ]]; then
+      best_time=$MARKER_TIME
+      best_run=$run
+    fi
+  done <<<"$runs"
+  [[ -n $best_run ]] || die "Dev never activated $sha in a main push run."
+  ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$best_run/artifacts?name=emotiona-dev-provenance&per_page=100" \
+    --jq '.artifacts[] | select(.name == "emotiona-dev-provenance" and .expired == false) | .id')
+  [[ $ids =~ ^[1-9][0-9]*$ ]] || die "Expected one unexpired dev provenance artifact in run $best_run."
+  printf 'sha=%s\nrun-id=%s\nprovenance-id=%s\n' "$sha" "$best_run" "$ids" >>"$GITHUB_OUTPUT"
+}
+
+# Validate the provenance fields before using them in API calls or outputs.
+read_provenance() {
+  local file=$1 fields
+  [[ -f $file ]] || die "Dev provenance is missing."
+  fields=$(jq -ers --arg sha "$PROMOTE_SHA" '
+    if length == 1 then .[0] else error("expected one provenance record") end
+    | select(.sha == $sha and (.artifact_id | test("\\A[1-9][0-9]{0,19}\\z"))
+      and (.artifact_name | test("\\Aemotiona-release-[1-9][0-9]*\\z"))
+      and (.digest | test("\\Asha256:[0-9a-f]{64}\\z"))
+      and (.archive_sha256 | test("\\A[0-9a-f]{64}\\z")))
+    | [.artifact_id, .artifact_name, .digest, .archive_sha256] | @tsv
+  ' "$file") || die "Invalid dev provenance for $PROMOTE_SHA."
+  IFS=$'\t' read -r provenance_id provenance_name provenance_digest provenance_archive_hash <<<"$fields"
+}
+
+cmd_promotion_artifact() {
+  local provenance_id provenance_name provenance_digest provenance_archive_hash actual
+  [[ ${PROMOTE_SHA:-} =~ $SHA_PATTERN ]] || die "Target SHA must be 40 lowercase hex characters."
+  [[ ${PROMOTE_RUN_ID:-} =~ ^[1-9][0-9]*$ ]] || die "Invalid promotion run ID."
+  read_provenance "$1"
+  actual=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$provenance_id" \
+    --jq "select(.name == \"$provenance_name\" and .workflow_run.id == $PROMOTE_RUN_ID and .expired == false) | .digest")
+  [[ $actual == "$provenance_digest" ]] || die "Release artifact metadata differs from dev provenance."
+  printf 'artifact-id=%s\narchive-sha256=%s\n' "$provenance_id" "$provenance_archive_hash" >>"$GITHUB_OUTPUT"
+}
+
 cmd_activate() {
-  local archive=$1
-  validate_ordering_inputs
+  local archive=$1 mode=$2
+  if [[ $mode == promote ]]; then
+    [[ $DEPLOY_USER == emotiona-deploy ]] || die "Promote requires the production instance."
+    local archive_hash
+    [[ ${PROMOTE_SHA:-} =~ $SHA_PATTERN ]] || die "Target SHA must be 40 lowercase hex characters."
+    [[ ${PROMOTE_ARCHIVE_SHA256:-} =~ ^[0-9a-f]{64}$ ]] || die "Expected an archive SHA-256 from dev provenance."
+    archive_hash=$(sha256sum -- "$archive")
+    [[ ${archive_hash%% *} == "$PROMOTE_ARCHIVE_SHA256" ]] || die "Archive SHA-256 differs from dev provenance."
+    local GITHUB_SHA=$PROMOTE_SHA
+  else
+    validate_ordering_inputs
+  fi
   local sha=$GITHUB_SHA
 
   local artifact=${ARTIFACT_ID:-}
@@ -632,8 +703,14 @@ cmd_activate() {
   archive_index_hash "$archive" "$index_page"
   local expected_index=$EXPECTED_INDEX
 
-  local order
-  order=$(release_order "$sha") || exit $?
+  local order="" order_arg
+  if [[ $mode == promote && ${ALLOW_OLDER:-false} == true ]]; then
+    [[ ${REQUESTED_SHA:-} == "$sha" ]] || die "allow_older requires an explicit target SHA."
+    order_arg=force
+  else
+    order=$(release_order "$sha") || exit $?
+    order_arg=order=$order
+  fi
 
   umask 077
   local dir
@@ -645,7 +722,7 @@ cmd_activate() {
   printf '%s\n' "$known_hosts" >"$dir/known_hosts"
 
   # The two ordering rules, last thing before the release goes out.
-  if should_skip; then
+  if [[ $mode == activate ]] && should_skip; then
     return 0
   fi
 
@@ -655,7 +732,7 @@ cmd_activate() {
     -o StrictHostKeyChecking=yes -o UpdateHostKeys=no \
     -o "UserKnownHostsFile=$dir/known_hosts" -o GlobalKnownHostsFile=/dev/null \
     -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
-    -i "$dir/key" "$DEPLOY_USER@$host" "activate $sha-$artifact order=$order" \
+    -i "$dir/key" "$DEPLOY_USER@$host" "activate $sha-$artifact $order_arg" \
     <"$archive" >"$dir/out" || status=$?
   cat "$dir/out"
 
@@ -671,7 +748,9 @@ cmd_activate() {
   last=$(grep -v '^[[:space:]]*$' "$dir/out" | tail -n 1 || true)
   result_pattern='^activated ([0-9a-f]{40}-[0-9]{1,20}) release=([0-9a-f]{40}) index-sha256=([0-9a-f]{64})$'
   if [[ $status -ne 66 && $status -ne 67 && $last =~ $result_pattern && ${BASH_REMATCH[1]} == "$sha-$artifact" && ${BASH_REMATCH[2]} == "$sha" ]]; then
-    printf 'activated=true\n' >>"$GITHUB_OUTPUT" || die "cannot write to GITHUB_OUTPUT"
+    if [[ $mode == activate || ${BASH_REMATCH[3]} == "$expected_index" ]]; then
+      printf 'activated=true\n' >>"$GITHUB_OUTPUT" || die "cannot write to GITHUB_OUTPUT"
+    fi
   fi
 
   # The first stdout line is the helper line: the hash of the manifest install.sh
@@ -710,6 +789,7 @@ cmd_activate() {
   case $status in
     0) ;;
     66)
+      [[ $mode != promote ]] || die "The production ordering guard refused $sha ($order_arg)." 66
       printf '::warning::Skipping %s: the server ordering guard refused order %s (a newer release is active or this commit was rolled back). See the server log above.\n' "$sha" "$order" >&2
       printf 'Skipping %s: the server ordering guard refused order %s.\n' "$sha" "$order"
       return 0
@@ -745,9 +825,17 @@ case ${1:-} in
     [[ $# -eq 1 ]] || usage
     cmd_current
     ;;
-  activate)
+  activate | promote)
     [[ $# -eq 2 ]] || usage
-    cmd_activate "$2"
+    cmd_activate "$2" "$1"
+    ;;
+  select-promotion)
+    [[ $# -eq 1 ]] || usage
+    cmd_select_promotion
+    ;;
+  promotion-artifact)
+    [[ $# -eq 2 ]] || usage
+    cmd_promotion_artifact "$2"
     ;;
   public)
     [[ $# -eq 2 ]] || usage
