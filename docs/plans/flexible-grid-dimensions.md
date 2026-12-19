@@ -148,16 +148,14 @@ Follow-up from post-merge review of PR #380 (`flexible-grid-dimensions/3`), sour
 
 ### Slice 8: Filter lines-scenario response predicates by request payload in grid-dimensions E2E
 
-- **Status:** in progress
+- **Status:** merged in #397
 - **Merge:** on green
 
-Picked for a build by the user on Dec 18, 2026.
+Added strictly type-narrowed `/api/studio/lines-scenario` request payload matchers (`readScenarioRequestPayload`, `hasStaggered5x5Layout`, `hasPaintedCherryOnStaggered5x5`) in `apps/studio/e2e/studio-grid-dimensions.spec.ts` so `configureStaggered5x5Layout` waits for a `200 OK` response whose request carries `draft.layout.heights` equal to `[3, 4, 5, 4, 3]` and `draft.layout.inactive` equal to `[[2, 4]]`, and `paintEval` waits for a staggered-layout `200 OK` response with `columns[0][0] === "cherry"` and `columns[2][4] === null`. Audited all remaining `waitForResponse` and `waitForRequest` predicates in `studio-grid-dimensions.spec.ts` and confirmed no other payload-matching races remain.
 
-**Outcome** `studio-grid-dimensions.spec.ts` deterministically matches the intended `/api/studio/lines-scenario` evaluation responses under CI load without racing against in-flight pre-layout `5×5` requests.
+Rules:
 
-Follow-up from post-merge review of PR #389 (`flexible-grid-dimensions/4`), source `apps/studio/e2e/studio-grid-dimensions.spec.ts:111-116` (`configureStaggered5x5Layout`) and `apps/studio/e2e/studio-grid-dimensions.spec.ts:324-329` (`paintEval`): both `page.waitForResponse` predicates match any `200 OK` `POST /api/studio/lines-scenario` response without inspecting `response.request().postDataJSON()`, so an in-flight pre-layout `5×5` request triggered by preceding stepper clicks can resolve `scenarioResponse` or `paintEval` early. Filter `configureStaggered5x5Layout` on `draft.layout?.heights` matching `[3, 4, 5, 4, 3]` and `paintEval` on `columns[0]?.[0] === "cherry"` and `columns[2]?.[4] === null`.
-
-**Verify** `corepack pnpm exec nx run studio:e2e -- apps/studio/e2e/studio-grid-dimensions.spec.ts` and `corepack pnpm check:studio` pass.
+- Filter `POST /api/studio/lines-scenario` `page.waitForResponse` predicates in Playwright E2E specs by safely type-narrowed `response.request().postDataJSON()` fields (such as `draft.layout` heights/inactive cells and painted `columns`, wrapped in `try`/`catch`) so in-flight responses from preceding stepper or draft edits never resolve waits early.
 
 ## Considered and set aside
 
