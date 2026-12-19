@@ -61,6 +61,7 @@ export interface EditorProps<Draft> {
   readonly inspect: (selected: StudioSelection) => void;
   readonly openStage: (stage: Stage) => void;
   readonly openPlaytest?: (options?: PlaytestLaunchOptions) => void;
+  readonly gameTitle?: string;
 }
 
 export interface StudioEditor<Draft> {

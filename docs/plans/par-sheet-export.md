@@ -78,25 +78,18 @@ Rules:
 
 ### Slice 4: Studio Export PAR sheet preview, format downloads, Print/PDF flow, and E2E
 
-- **Status:** in progress
+- **Status:** merged in #393
 - **Merge:** on green
 - **Depends on:** Slice 3
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/354 (febdd2ab66a17d2879f2df60ab4cdcc1ba6dc34f) on Dec 18, 2026.
+Added the trust-boundary PAR sheet client (`par-sheet-client.ts`), compact multi-section `ParSheetWorkspace` view (`par-sheet-view.tsx`) and dedicated `<StageInspector title="PAR sheet export">` right rail in Studio Export, optional `gameTitle` plumbing through `EditorProps`, `[data-tour="export-tab-par-sheet"]` registration, and unit + Playwright desktop/phone E2E coverage for both unverified Draft Math Specs and verified `v8` Runs.
 
-**Outcome** Studio Export gains a live `"PAR sheet"` view for both retained runs and unverified drafts, with compact section navigation, a dedicated right-rail export inspector, SHA-256 verified downloads (`.md`, `.csv`, `.html`), clipboard Markdown copy, and popup-free Print / Save PDF.
+Rules:
 
-**Changes for members** Studio's Export stage includes a `"PAR sheet"` tab (keeping `"Readiness"` as the default landing tab), allows viewing and exporting a clearly badged `Draft Math Spec — unverified` PAR sheet even before running Generation, and adds Print / Save PDF plus Markdown, CSV, and HTML downloads.
-
-The slice covers:
-
-- Add strict trust-boundary client `apps/studio/src/export/par-sheet-client.ts` (`strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`): runtime-validate `ParSheet` JSON responses, verify SHA-256 `ETag` integrity on downloaded `.md`/`.csv`/`.html` blobs before triggering save, provide `copyParSheetMarkdown`, and implement `printParSheetPdf` by loading the verified script-free HTML blob URL into a temporary off-screen `<iframe>` (`position: fixed; width: 0; height: 0; border: 0; opacity: 0; pointer-events: none`, `aria-hidden="true"`, never `display: none`/`hidden`, never a restrictive `sandbox` blocking `allow-same-origin`/`allow-modals`), calling `contentWindow.print()` only after `iframe.onload`, and cleaning up + revoking the `blob:` URL on `afterprint`, component unmount, or a fallback timeout (no popups, no `dangerouslySetInnerHTML`, CSP-safe).
-- Plumb optional `readonly gameTitle?: string` (`source.name`) on `EditorProps` in `apps/studio/src/studio-preview/registry.ts` and `apps/studio/src/studio-preview/shell.tsx` without touching `production.ts` or starter fixtures (Decision 4).
-- Register `"PAR sheet"` in `apps/studio/src/export/export.tsx` (`exportViews = ["Readiness", "Package", "PAR sheet", "Round replay"]`) and add `[data-tour="export-tab-par-sheet"]` to `exportTabTourIds` and `apps/studio/src/tour-v1/catalog.ts`. Keep `"Readiness"` as the initial tab (both with a retained run per `studio-export` Decision 1 and when `run === null` so existing `"Export settings"` landmarks remain intact until `"PAR sheet"` is chosen), clamp run-only tabs (`Package`, `Round replay`) back to `"Readiness"` whenever `run` becomes `null`, and preserve `"PAR sheet"` across `null <-> run` selection changes.
-- Support Draft PAR Sheet preview via `POST /api/studio/par-sheet` when `run === null` (clearly badged `Draft Math Spec — unverified` alongside the existing `"Go to Generate"` CTA, deriving optional `cap` from `draft.targets` when valid and surfacing a clean inline validation state if draft serialization fails), and switch to `POST /api/generation/jobs/{id}/par-sheet` when a retained run is selected while keeping `<DraftNotice>` mounted on Run PAR sheets.
-- Build `apps/studio/src/export/par-sheet-view.tsx` and styling in `apps/studio/src/export/export.css`: compact section switcher (`Summary & Math`, `Modes & Reels`, `Paytable & Rules`, `Contributions & Tail`), mode pills (`Base Game`, `Free Spins`, `Hold & Spin`), collapsible `<details>` for ordered reel strips and exact payout ledger (both toggles defaulting to `false`, preserving zero unintended scroll at `1440×800`), and a dedicated right-rail `<StageInspector title="PAR sheet export">` (responsive sheet on phone with `>= 44px` touch targets) exposing scope/verification seal, digest provenance, `Full reel strips` and `Exact payout ledger` toggles, primary **Print / Save PDF**, **Download Markdown (`.md`)**, **Download CSV (`.csv`)**, **Download HTML (`.html`)**, and **Copy Markdown**.
-
-**Verify** Vitest suites (`par-sheet-client.test.ts`, `par-sheet-view.test.tsx`, updated `export.test.tsx`), `corepack pnpm check`, Playwright desktop (`1440×800`) and phone (`390×844`) E2E spec `apps/studio/e2e/studio-par-sheet.spec.ts` covering Draft Spec and verified `v8` Run PAR previews, downloads, and print trigger, plus regression runs of `studio-feature-export.spec.ts` and `studio-tour.spec.ts`.
+- Validate every `ParSheet` JSON response at the trust boundary (`readParSheet`) and verify the strong quoted SHA-256 `ETag` over exact response bytes before triggering `.md`/`.csv`/`.html` downloads, clipboard Markdown copy, or Print / Save PDF; surface `422 par_sheet_too_large` inline with guidance to disable `Full reel strips` or `Exact payout ledger`.
+- Keep `"Readiness"` as the default landing tab in Export for both `run === null` and retained runs, clamp run-only tabs (`Package`, `Round replay`) back to `"Readiness"` when `run` becomes `null`, preserve `"PAR sheet"` across `null <-> run` selection changes, and keep `<DraftNotice>` mounted on Run PAR sheets.
+- Print verified zero-script HTML via a temporary off-screen `blob:` `<iframe>` (`position: fixed; width: 0; height: 0; border: 0; opacity: 0; pointer-events: none; aria-hidden="true"`, without `display: none`, `hidden`, or restrictive `sandbox`) invoking `contentWindow.print()` only after `iframe.onload` and cleaning up + revoking the `blob:` URL on `afterprint`, abort/unmount, or fallback timeout.
+- Render absent `Option` metrics as `"—"` rather than coercing to `0`, keep `includeReelStrips` and `includePayoutLedger` defaulting to `false`, and preserve zero unintended desktop scroll (`1440×800`) and phone `>= 44px` touch targets with zero horizontal overflow (`390×844`).
 
 ## Considered and set aside
 

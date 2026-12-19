@@ -38,9 +38,15 @@ import {
   RoundReplay,
   useExportRound,
 } from "./round";
+import { ParSheetWorkspace } from "./par-sheet-view";
 import "./export.css";
 
-export const exportViews = ["Readiness", "Package", "Round replay"] as const;
+export const exportViews = [
+  "Readiness",
+  "Package",
+  "PAR sheet",
+  "Round replay",
+] as const;
 export type ExportView = (typeof exportViews)[number];
 
 const exportViewSignals = new WeakMap<
@@ -59,6 +65,7 @@ export function exportView(draft: StudioDraft<unknown>) {
 const exportTabTourIds: Readonly<Record<ExportView, string>> = {
   Readiness: "export-tab-readiness",
   Package: "export-tab-package",
+  "PAR sheet": "export-tab-par-sheet",
   "Round replay": "export-tab-replay",
 };
 
@@ -110,9 +117,11 @@ export function Export({
   stage,
   openStage,
   openPlaytest,
+  gameTitle,
 }: EditorProps<LinesDraft>) {
   const selection = useGenerationSelection();
   const tourHost = useTourHost();
+  const viewSignal = exportView(draft);
   const run = selection?.current;
   const runKey =
     selection && run
@@ -124,16 +133,22 @@ export function Export({
       previousRunKey.current = runKey;
       return;
     }
-    if (
-      stage !== "export" ||
-      (previousRunKey.current !== null &&
-        runKey !== null &&
-        previousRunKey.current !== runKey)
+    const currentView = viewSignal.get();
+    if (stage !== "export") {
+      viewSignal.set("Readiness");
+    } else if (runKey === null) {
+      if (currentView !== "Readiness" && currentView !== "PAR sheet") {
+        viewSignal.set("Readiness");
+      }
+    } else if (
+      previousRunKey.current !== null &&
+      previousRunKey.current !== runKey &&
+      currentView !== "PAR sheet"
     ) {
-      exportView(draft).set("Readiness");
+      viewSignal.set("Readiness");
     }
     previousRunKey.current = runKey;
-  }, [draft, runKey, stage, tourHost?.active]);
+  }, [viewSignal, runKey, stage, tourHost?.active]);
   if (stage !== "export") return null;
   if (selection && run) {
     return (
@@ -146,10 +161,41 @@ export function Export({
           selection={selection}
           openStage={openStage}
           {...(openPlaytest ? { openPlaytest } : {})}
+          {...(gameTitle !== undefined ? { gameTitle } : {})}
         />
       </div>
     );
   }
+  return (
+    <DraftExport
+      draft={draft}
+      selection={selection}
+      run={run}
+      openStage={openStage}
+      {...(openPlaytest ? { openPlaytest } : {})}
+      {...(gameTitle !== undefined ? { gameTitle } : {})}
+    />
+  );
+}
+
+function DraftExport({
+  draft,
+  selection,
+  run,
+  openStage,
+  openPlaytest,
+  gameTitle,
+}: {
+  draft: EditorProps<LinesDraft>["draft"];
+  selection: GenerationSelection | null;
+  run: SavedGenerationRun | null | undefined;
+  openStage: EditorProps<LinesDraft>["openStage"];
+  openPlaytest?: EditorProps<LinesDraft>["openPlaytest"];
+  gameTitle?: string;
+}) {
+  const viewSignal = exportView(draft);
+  const view = useStudioValue(viewSignal);
+  const effectiveDraftView = view === "PAR sheet" ? "PAR sheet" : "Readiness";
   return (
     <div className="studio-export-flow">
       <div className="studio-export-top">
@@ -167,29 +213,59 @@ export function Export({
           <RunSelector selection={selection} run={run} />
         </div>
       </div>
-      <section className="studio-preview-card">
-        <h2>Readiness</h2>
-        <p className="studio-export-muted">
-          Select a retained Generation run to review its export evidence.
-        </p>
-        <div>
-          <button
-            type="button"
-            className="studio-preview-soft"
-            onClick={() => openStage("generate")}
-          >
-            Go to Generate
-          </button>
-        </div>
-      </section>
-      <StageInspector title="Export settings">
-        <div className="studio-export-inspector">
-          <p className="studio-export-hint">
-            Select a retained Generation run to configure package settings and
-            download an archive.
-          </p>
-        </div>
-      </StageInspector>
+      <nav aria-label="Export views" className="studio-export-tabs">
+        {views.map((name) => {
+          const runOnly = name === "Package" || name === "Round replay";
+          return (
+            <button
+              key={name}
+              type="button"
+              data-tour={exportTabTourIds[name]}
+              aria-pressed={effectiveDraftView === name}
+              disabled={runOnly}
+              onClick={() => viewSignal.set(name)}
+            >
+              {name}
+            </button>
+          );
+        })}
+      </nav>
+      {effectiveDraftView === "PAR sheet" ? (
+        <ParSheetWorkspace
+          source={{
+            kind: "draft",
+            draft,
+            ...(gameTitle !== undefined ? { gameTitle } : {}),
+          }}
+          openStage={openStage}
+        />
+      ) : (
+        <>
+          <section className="studio-preview-card">
+            <h2>Readiness</h2>
+            <p className="studio-export-muted">
+              Select a retained Generation run to review its export evidence.
+            </p>
+            <div>
+              <button
+                type="button"
+                className="studio-preview-soft"
+                onClick={() => openStage("generate")}
+              >
+                Go to Generate
+              </button>
+            </div>
+          </section>
+          <StageInspector title="Export settings">
+            <div className="studio-export-inspector">
+              <p className="studio-export-hint">
+                Select a retained Generation run to configure package settings
+                and download an archive.
+              </p>
+            </div>
+          </StageInspector>
+        </>
+      )}
     </div>
   );
 }
@@ -201,6 +277,7 @@ function ReviewRun({
   selection,
   openStage,
   openPlaytest,
+  gameTitle,
 }: {
   draft: EditorProps<LinesDraft>["draft"];
   run: SavedGenerationRun;
@@ -208,6 +285,7 @@ function ReviewRun({
   selection: GenerationSelection;
   openStage: EditorProps<LinesDraft>["openStage"];
   openPlaytest?: EditorProps<LinesDraft>["openPlaytest"];
+  gameTitle?: string;
 }) {
   const [state, setState] = useState<
     { data: Readiness } | { error: string } | null
@@ -250,6 +328,7 @@ function ReviewRun({
         selection={selection}
         openStage={openStage}
         {...(openPlaytest ? { openPlaytest } : {})}
+        {...(gameTitle !== undefined ? { gameTitle } : {})}
         invalidate={(error) => setState({ error })}
       />
     );
@@ -326,6 +405,7 @@ function RunEvidence({
   selection,
   openStage,
   openPlaytest,
+  gameTitle,
   invalidate,
 }: {
   review: Readiness;
@@ -336,6 +416,7 @@ function RunEvidence({
   selection: GenerationSelection;
   openStage: EditorProps<LinesDraft>["openStage"];
   openPlaytest?: EditorProps<LinesDraft>["openPlaytest"];
+  gameTitle?: string;
   invalidate: (message: string) => void;
 }) {
   const { openInspector } = useStageInspector();
@@ -471,6 +552,17 @@ function RunEvidence({
           onReplay={() => setView("Round replay")}
         />
       )}
+      {view === "PAR sheet" && (
+        <ParSheetWorkspace
+          source={{
+            kind: "run",
+            run,
+            owner,
+            ...(gameTitle !== undefined ? { gameTitle } : {}),
+          }}
+          openStage={openStage}
+        />
+      )}
       {view === "Round replay" && (
         <RoundReplay
           review={review}
@@ -505,31 +597,35 @@ function RunEvidence({
           />
         )}
       </div>
-      <StageInspector
-        title={view === "Round replay" ? "Event inspector" : "Export settings"}
-      >
-        {view === "Round replay" ? (
-          <EventInspector
-            replayState={replayState}
-            index={eventIndex}
-            onViewPackage={() => {
-              setSelectedFile("events.ndjson");
-              setView("Package");
-            }}
-          />
-        ) : (
-          <ExportSettings
-            review={review}
-            kind={kind}
-            options={options}
-            pending={pending}
-            status={status}
-            onKindChange={setKind}
-            onOptionsChange={setOptions}
-            onDownload={() => void startDownload()}
-          />
-        )}
-      </StageInspector>
+      {view !== "PAR sheet" && (
+        <StageInspector
+          title={
+            view === "Round replay" ? "Event inspector" : "Export settings"
+          }
+        >
+          {view === "Round replay" ? (
+            <EventInspector
+              replayState={replayState}
+              index={eventIndex}
+              onViewPackage={() => {
+                setSelectedFile("events.ndjson");
+                setView("Package");
+              }}
+            />
+          ) : (
+            <ExportSettings
+              review={review}
+              kind={kind}
+              options={options}
+              pending={pending}
+              status={status}
+              onKindChange={setKind}
+              onOptionsChange={setOptions}
+              onDownload={() => void startDownload()}
+            />
+          )}
+        </StageInspector>
+      )}
     </>
   );
 }

@@ -1,0 +1,1603 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { SavedGenerationRun } from "../generation/selection";
+import { useStudioValue, type StudioDraft } from "../studio-preview/draft";
+import {
+  StageInspector,
+  useStageInspector,
+} from "../studio-preview/inspector-slot";
+import type { LinesDraft } from "../studio-preview/lines-draft";
+import type { Stage } from "../studio-preview/registry";
+import {
+  PAR_SHEET_ABSENT,
+  copyParSheetMarkdown,
+  defaultParSheetOptions,
+  downloadParSheetFile,
+  fetchParSheet,
+  formatParDecimal,
+  formatParOneIn,
+  formatParPercent,
+  formatParScopeLabel,
+  formatParShareDecimal,
+  formatParShareMultiple,
+  formatParWagerMultiple,
+  parSheetMessage,
+  printParSheetPdf,
+  serializeDraftForParSheet,
+  type ParSheet,
+  type ParSheetDistributionSummary,
+  type ParSheetFormat,
+  type ParSheetGridSelection,
+  type ParSheetModeSpec,
+  type ParSheetMultiplierConfig,
+  type ParSheetNaturalDistribution,
+  type ParSheetOptions,
+  type ParSheetTarget,
+} from "./par-sheet-client";
+
+const parSheetSections = [
+  "Summary & Math",
+  "Modes & Reels",
+  "Paytable & Rules",
+  "Contributions & Tail",
+] as const;
+
+type ParSheetSection = (typeof parSheetSections)[number];
+
+type ParSheetAction = "print" | "markdown" | "csv" | "html" | "copy-markdown";
+
+type LoadState =
+  | { readonly kind: "loading" }
+  | { readonly kind: "ready"; readonly sheet: ParSheet; readonly etag: string }
+  | { readonly kind: "error"; readonly message: string };
+
+export type ParSheetSource =
+  | {
+      readonly kind: "draft";
+      readonly draft: StudioDraft<LinesDraft>;
+      readonly gameTitle?: string;
+    }
+  | {
+      readonly kind: "run";
+      readonly run: SavedGenerationRun;
+      readonly owner: string;
+      readonly gameTitle?: string;
+    };
+
+function formatModeLabel(modeId: string, isBase: boolean): string {
+  if (isBase && modeId === "base") return "Base Game";
+  if (modeId === "free-spins") return "Free Spins";
+  if (modeId === "hold-spin") return "Hold & Spin";
+  return modeId
+    .split(/[-_]+/u)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+}
+
+function formatModePath(path: readonly string[]): string {
+  return path.join(" → ");
+}
+
+function formatSelection(select: ParSheetGridSelection): string {
+  switch (select.kind) {
+    case "all":
+      return "All cells";
+    case "random":
+      return "Random";
+    case "symbol":
+      return `Symbol: ${select.id}`;
+    case "position":
+      return `(${select.column}, ${select.row})`;
+  }
+}
+
+function formatMultiplierConfig(config: ParSheetMultiplierConfig): string {
+  const parts = [`${config.initial}× start`];
+  if (config.increment > 0) {
+    parts.push(`+${config.increment}× / ${config.stepOn}`);
+  } else {
+    parts.push("fixed");
+  }
+  if (config.resetPerSpin) parts.push("resets per spin");
+  if (config.multiplyCoins) parts.push("multiplies coins");
+  return parts.join(", ");
+}
+
+function formatNaturalNote(natural: ParSheetNaturalDistribution): string {
+  switch (natural.status) {
+    case "enumerated": {
+      const capNote = natural.clippedAtCap ? "clipped at cap" : "unclipped";
+      const uncapped = natural.uncappedMaximum
+        ? `, uncapped max ${formatParWagerMultiple(natural.uncappedMaximum)}`
+        : "";
+      return `Enumerated (${natural.combinations} combinations, ${capNote}${uncapped})`;
+    }
+    case "multi-spin":
+      return `Multi-spin evaluator (v${natural.evaluatorVersion}); single-spin natural enumeration does not apply.`;
+    case "combination-limit-exceeded":
+      return `Not enumerated (${natural.combinations} combinations exceeds enumeration limit ${natural.limit}).`;
+    case "unsupported-evaluator":
+      return `Not enumerated (evaluator v${natural.evaluatorVersion} does not support exact natural enumeration).`;
+  }
+}
+
+function activeDistributions(sheet: ParSheet): readonly {
+  readonly id: string;
+  readonly label: string;
+  readonly summary: ParSheetDistributionSummary;
+}[] {
+  const list: {
+    readonly id: string;
+    readonly label: string;
+    readonly summary: ParSheetDistributionSummary;
+  }[] = [];
+  if (sheet.natural.status === "enumerated") {
+    list.push({
+      id: "natural",
+      label: "Natural",
+      summary: sheet.natural.summary,
+    });
+  }
+  if (sheet.planned) {
+    list.push({ id: "planned", label: "Planned", summary: sheet.planned });
+  }
+  if (sheet.finalPool) {
+    list.push({
+      id: "final-pool",
+      label: "Final Pool",
+      summary: sheet.finalPool,
+    });
+  }
+  return list;
+}
+
+function primaryDistribution(
+  sheet: ParSheet,
+): ParSheetDistributionSummary | undefined {
+  return (
+    sheet.finalPool ??
+    sheet.planned ??
+    (sheet.natural.status === "enumerated" ? sheet.natural.summary : undefined)
+  );
+}
+
+function scopeBadgeTone(sheet: ParSheet): "draft" | "verified" | "warn" {
+  if (sheet.scope === "draft-spec") return "draft";
+  if (
+    sheet.scope === "verified-run" &&
+    sheet.verification?.eligibility === "verified"
+  ) {
+    return "verified";
+  }
+  return "warn";
+}
+
+function paytableCounts(mode: ParSheetModeSpec): readonly number[] {
+  const counts = new Set<number>();
+  for (const row of mode.paytable) {
+    for (const key of Object.keys(row.payouts)) {
+      const parsed = Number(key);
+      if (Number.isSafeInteger(parsed)) counts.add(parsed);
+    }
+  }
+  return Array.from(counts).sort((a, b) => a - b);
+}
+
+export function ParSheetWorkspace({
+  source,
+  openStage,
+}: {
+  readonly source: ParSheetSource;
+  readonly openStage: (stage: Stage) => void;
+}) {
+  if (source.kind === "draft") {
+    return (
+      <DraftParSheetWorkspace
+        draft={source.draft}
+        {...(source.gameTitle !== undefined
+          ? { gameTitle: source.gameTitle }
+          : {})}
+        openStage={openStage}
+      />
+    );
+  }
+  return (
+    <RunParSheetWorkspace
+      run={source.run}
+      owner={source.owner}
+      {...(source.gameTitle !== undefined
+        ? { gameTitle: source.gameTitle }
+        : {})}
+      openStage={openStage}
+    />
+  );
+}
+
+function DraftParSheetWorkspace({
+  draft,
+  gameTitle,
+  openStage,
+}: {
+  readonly draft: StudioDraft<LinesDraft>;
+  readonly gameTitle?: string;
+  readonly openStage: (stage: Stage) => void;
+}) {
+  const revision = useStudioValue(draft.revision);
+  const serialized = useMemo(
+    () => serializeDraftForParSheet(revision.value),
+    [revision.value],
+  );
+  const target = useMemo<ParSheetTarget | null>(() => {
+    if (!serialized.ok) return null;
+    return {
+      kind: "draft",
+      draft: serialized.draft,
+      ...(gameTitle !== undefined ? { title: gameTitle } : {}),
+      ...(serialized.cap !== undefined ? { cap: serialized.cap } : {}),
+    };
+  }, [serialized, gameTitle]);
+
+  return (
+    <ParSheetViewBody
+      target={target}
+      isDraft
+      {...(!serialized.ok ? { serializationError: serialized.message } : {})}
+      requestKey={`draft:${revision.id}:${gameTitle ?? ""}`}
+      openStage={openStage}
+    />
+  );
+}
+
+function RunParSheetWorkspace({
+  run,
+  owner,
+  gameTitle,
+  openStage,
+}: {
+  readonly run: SavedGenerationRun;
+  readonly owner: string;
+  readonly gameTitle?: string;
+  readonly openStage: (stage: Stage) => void;
+}) {
+  const target = useMemo<ParSheetTarget>(
+    () => ({
+      kind: "run",
+      run,
+      owner,
+      ...(gameTitle !== undefined ? { title: gameTitle } : {}),
+    }),
+    [run, owner, gameTitle],
+  );
+
+  return (
+    <ParSheetViewBody
+      target={target}
+      isDraft={false}
+      requestKey={`run:${owner}:${run.id}:${run.inputDigest}:${run.resultDigest}:${gameTitle ?? ""}`}
+      openStage={openStage}
+    />
+  );
+}
+
+function ParSheetViewBody({
+  target,
+  isDraft,
+  serializationError,
+  requestKey,
+  openStage,
+}: {
+  readonly target: ParSheetTarget | null;
+  readonly isDraft: boolean;
+  readonly serializationError?: string;
+  readonly requestKey: string;
+  readonly openStage: (stage: Stage) => void;
+}) {
+  const { openInspector } = useStageInspector();
+  const [options, setOptions] = useState<ParSheetOptions>(
+    defaultParSheetOptions,
+  );
+  const [section, setSection] = useState<ParSheetSection>("Summary & Math");
+  const [selectedModeId, setSelectedModeId] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [loadState, setLoadState] = useState<LoadState>({ kind: "loading" });
+  const [activeAction, setActiveAction] = useState<ParSheetAction | null>(null);
+  const [actionStatus, setActionStatus] = useState<{
+    readonly message: string;
+    readonly failed: boolean;
+  } | null>(null);
+  const actionControllerRef = useRef<AbortController | null>(null);
+  const printCleanupControllerRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      actionControllerRef.current?.abort();
+      actionControllerRef.current = null;
+      printCleanupControllerRef.current?.abort();
+      printCleanupControllerRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      actionControllerRef.current?.abort();
+      actionControllerRef.current = null;
+      setActiveAction(null);
+    };
+  }, [target, requestKey, options]);
+
+  useEffect(() => {
+    if (!target) return;
+    const controller = new AbortController();
+    setLoadState({ kind: "loading" });
+    setActionStatus(null);
+    void fetchParSheet(target, options, controller.signal).then(
+      ({ sheet, etag }) => {
+        if (controller.signal.aborted) return;
+        setLoadState({ kind: "ready", sheet, etag });
+      },
+      (error: unknown) => {
+        if (controller.signal.aborted) return;
+        setLoadState({ kind: "error", message: parSheetMessage(error) });
+      },
+    );
+    return () => controller.abort();
+  }, [target, requestKey, options, attempt]);
+
+  const sheet = loadState.kind === "ready" ? loadState.sheet : null;
+  const activeMode = useMemo(() => {
+    if (!sheet || sheet.modes.length === 0) return null;
+    return (
+      sheet.modes.find((mode) => mode.modeId === selectedModeId) ??
+      sheet.modes[0] ??
+      null
+    );
+  }, [sheet, selectedModeId]);
+
+  async function runExportAction(action: ParSheetAction) {
+    if (!target || activeAction !== null) return;
+    actionControllerRef.current?.abort();
+    const controller = new AbortController();
+    actionControllerRef.current = controller;
+    setActiveAction(action);
+    setActionStatus(null);
+    try {
+      if (action === "print") {
+        printCleanupControllerRef.current?.abort();
+        const printController = new AbortController();
+        printCleanupControllerRef.current = printController;
+        const abortPendingPrint = () => printController.abort();
+        controller.signal.addEventListener("abort", abortPendingPrint, {
+          once: true,
+        });
+        try {
+          await printParSheetPdf(target, options, printController.signal);
+        } finally {
+          controller.signal.removeEventListener("abort", abortPendingPrint);
+        }
+        if (!controller.signal.aborted) {
+          setActionStatus({
+            message: "Print dialog opened for verified PAR sheet.",
+            failed: false,
+          });
+        }
+      } else if (action === "copy-markdown") {
+        await copyParSheetMarkdown(target, options, controller.signal);
+        if (!controller.signal.aborted) {
+          setActionStatus({
+            message: "Verified Markdown copied to clipboard.",
+            failed: false,
+          });
+        }
+      } else {
+        const format: Exclude<ParSheetFormat, "json"> = action;
+        const { filename } = await downloadParSheetFile(
+          target,
+          format,
+          options,
+          controller.signal,
+        );
+        if (!controller.signal.aborted) {
+          setActionStatus({
+            message: `Verified download started (${filename}).`,
+            failed: false,
+          });
+        }
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        setActionStatus({
+          message: parSheetMessage(error),
+          failed: true,
+        });
+      }
+    } finally {
+      if (actionControllerRef.current === controller) {
+        actionControllerRef.current = null;
+      }
+      if (!controller.signal.aborted) {
+        setActiveAction(null);
+      }
+    }
+  }
+
+  return (
+    <div className="studio-par-sheet" data-testid="par-sheet-workspace">
+      {serializationError ? (
+        <section className="studio-preview-card studio-par-card">
+          <div className="studio-par-header">
+            <div className="studio-par-title-block">
+              <span className="studio-par-badge draft">
+                Draft Math Spec — unverified
+              </span>
+              <h2>PAR sheet unavailable for current draft</h2>
+            </div>
+            <div className="studio-par-header-actions">
+              <button
+                type="button"
+                className="studio-preview-soft studio-par-touch"
+                onClick={() => openStage("generate")}
+              >
+                Go to Generate
+              </button>
+            </div>
+          </div>
+          <p role="alert" className="studio-export-note warn">
+            {serializationError}
+          </p>
+        </section>
+      ) : loadState.kind === "loading" ? (
+        <section className="studio-preview-card studio-par-card">
+          <div className="studio-par-header">
+            <div className="studio-par-title-block">
+              {isDraft && (
+                <span className="studio-par-badge draft">
+                  Draft Math Spec — unverified
+                </span>
+              )}
+              <h2>PAR sheet</h2>
+            </div>
+            {isDraft && (
+              <div className="studio-par-header-actions">
+                <button
+                  type="button"
+                  className="studio-preview-soft studio-par-touch"
+                  onClick={() => openStage("generate")}
+                >
+                  Go to Generate
+                </button>
+              </div>
+            )}
+          </div>
+          <p role="status" className="studio-export-muted">
+            Generating deterministic PAR sheet…
+          </p>
+        </section>
+      ) : loadState.kind === "error" ? (
+        <section className="studio-preview-card studio-par-card">
+          <div className="studio-par-header">
+            <div className="studio-par-title-block">
+              {isDraft && (
+                <span className="studio-par-badge draft">
+                  Draft Math Spec — unverified
+                </span>
+              )}
+              <h2>PAR sheet</h2>
+            </div>
+            <div className="studio-par-header-actions">
+              {isDraft && (
+                <button
+                  type="button"
+                  className="studio-preview-soft studio-par-touch"
+                  onClick={() => openStage("generate")}
+                >
+                  Go to Generate
+                </button>
+              )}
+              <button
+                type="button"
+                className="studio-preview-outline studio-par-touch"
+                onClick={() => setAttempt((prev) => prev + 1)}
+              >
+                Retry PAR sheet
+              </button>
+            </div>
+          </div>
+          <p role="alert" className="studio-export-note warn">
+            {loadState.message}
+          </p>
+        </section>
+      ) : (
+        <section className="studio-preview-card studio-par-card">
+          <div className="studio-par-header">
+            <div className="studio-par-title-block">
+              <div className="studio-par-title-row">
+                <h2>{loadState.sheet.metadata.title}</h2>
+                <span
+                  className={`studio-par-badge ${scopeBadgeTone(loadState.sheet)}`}
+                >
+                  {formatParScopeLabel(loadState.sheet.scope)}
+                </span>
+              </div>
+              <small className="studio-par-submeta">
+                Evaluator v{loadState.sheet.metadata.evaluatorVersion} ·{" "}
+                {loadState.sheet.metadata.dimensions.reels}×
+                {loadState.sheet.metadata.dimensions.rows}
+                {loadState.sheet.metadata.layout
+                  ? ` (${loadState.sheet.metadata.layout.activeCells}/${loadState.sheet.metadata.layout.totalCells} active)`
+                  : ""}{" "}
+                · Cap {loadState.sheet.metadata.capMultiple ?? "Uncapped"} ·{" "}
+                {loadState.sheet.modes.length}{" "}
+                {loadState.sheet.modes.length === 1 ? "mode" : "modes"}
+              </small>
+            </div>
+            <div className="studio-par-header-actions">
+              <button
+                type="button"
+                className="studio-preview-outline studio-export-inspect-btn studio-par-touch"
+                onClick={openInspector}
+              >
+                Export &amp; Print
+              </button>
+              {isDraft && (
+                <button
+                  type="button"
+                  className="studio-preview-soft studio-par-touch"
+                  onClick={() => openStage("generate")}
+                >
+                  Go to Generate
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div
+            role="group"
+            aria-label="PAR sheet sections"
+            className="studio-par-sections"
+          >
+            {parSheetSections.map((item) => (
+              <button
+                key={item}
+                type="button"
+                className="studio-par-section-btn studio-par-touch"
+                aria-pressed={section === item}
+                onClick={() => setSection(item)}
+              >
+                {item}
+              </button>
+            ))}
+          </div>
+
+          <div className="studio-par-body">
+            {section === "Summary & Math" && (
+              <SummaryMathSection sheet={loadState.sheet} />
+            )}
+            {section === "Modes & Reels" && activeMode && (
+              <ModesReelsSection
+                sheet={loadState.sheet}
+                activeMode={activeMode}
+                onSelectMode={setSelectedModeId}
+              />
+            )}
+            {section === "Paytable & Rules" && activeMode && (
+              <PaytableRulesSection
+                sheet={loadState.sheet}
+                activeMode={activeMode}
+                onSelectMode={setSelectedModeId}
+              />
+            )}
+            {section === "Contributions & Tail" && (
+              <ContributionsTailSection sheet={loadState.sheet} />
+            )}
+          </div>
+        </section>
+      )}
+
+      <StageInspector title="PAR sheet export">
+        <ParSheetInspector
+          sheet={sheet}
+          isDraft={isDraft}
+          disabled={!target || Boolean(serializationError)}
+          options={options}
+          activeAction={activeAction}
+          status={actionStatus}
+          onOptionsChange={(next) => {
+            setOptions(next);
+          }}
+          onAction={(action) => void runExportAction(action)}
+        />
+      </StageInspector>
+    </div>
+  );
+}
+
+function ModePills({
+  modes,
+  activeModeId,
+  onSelect,
+}: {
+  readonly modes: readonly ParSheetModeSpec[];
+  readonly activeModeId: string;
+  readonly onSelect: (modeId: string) => void;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label="PAR sheet modes"
+      className="studio-par-mode-pills"
+    >
+      {modes.map((mode) => (
+        <button
+          key={mode.modeId}
+          type="button"
+          className="studio-par-mode-pill studio-par-touch"
+          aria-pressed={mode.modeId === activeModeId}
+          onClick={() => onSelect(mode.modeId)}
+        >
+          {formatModeLabel(mode.modeId, mode.isBase)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function SummaryMathSection({ sheet }: { readonly sheet: ParSheet }) {
+  const distributions = activeDistributions(sheet);
+  const primary = primaryDistribution(sheet);
+  const ledgerSource =
+    sheet.finalPool?.payoutLedger ??
+    sheet.planned?.payoutLedger ??
+    (sheet.natural.status === "enumerated"
+      ? sheet.natural.summary.payoutLedger
+      : undefined);
+
+  return (
+    <div className="studio-par-stack">
+      <dl className="studio-par-kpis">
+        <div>
+          <dt>RTP</dt>
+          <dd>{formatParPercent(primary?.rtp)}</dd>
+        </div>
+        <div>
+          <dt>Hit rate</dt>
+          <dd>{formatParPercent(primary?.hitRate)}</dd>
+        </div>
+        <div>
+          <dt>Volatility index</dt>
+          <dd>{formatParDecimal(primary?.volatilityIndex, 2)}</dd>
+        </div>
+        <div>
+          <dt>Max win</dt>
+          <dd>
+            {primary?.maxObservedMultiple ??
+              sheet.metadata.capMultiple ??
+              PAR_SHEET_ABSENT}
+          </dd>
+        </div>
+      </dl>
+
+      {distributions.length > 0 ? (
+        <div className="studio-par-table-wrap">
+          <table className="studio-par-table">
+            <thead>
+              <tr>
+                <th scope="col">Metric</th>
+                {distributions.map((dist) => (
+                  <th key={dist.id} scope="col" className="num">
+                    {dist.label}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Coverage</th>
+                {distributions.map((dist) => (
+                  <td key={dist.id} className="num">
+                    {formatParPercent(dist.summary.coverage)}
+                  </td>
+                ))}
+              </tr>
+              <tr>
+                <th scope="row">RTP</th>
+                {distributions.map((dist) => (
+                  <td key={dist.id} className="num">
+                    {formatParPercent(dist.summary.rtp, 4)}
+                  </td>
+                ))}
+              </tr>
+              <tr>
+                <th scope="row">Hit rate</th>
+                {distributions.map((dist) => (
+                  <td key={dist.id} className="num">
+                    {formatParPercent(dist.summary.hitRate)}
+                  </td>
+                ))}
+              </tr>
+              <tr>
+                <th scope="row">Std. deviation</th>
+                {distributions.map((dist) => (
+                  <td key={dist.id} className="num">
+                    {formatParDecimal(dist.summary.standardDeviation, 4)}
+                  </td>
+                ))}
+              </tr>
+              <tr>
+                <th scope="row">Volatility index (95%)</th>
+                {distributions.map((dist) => (
+                  <td key={dist.id} className="num">
+                    {formatParDecimal(dist.summary.volatilityIndex, 4)}
+                  </td>
+                ))}
+              </tr>
+              <tr>
+                <th scope="row">Coeff. of variation</th>
+                {distributions.map((dist) => (
+                  <td key={dist.id} className="num">
+                    {formatParDecimal(dist.summary.coefficientOfVariation, 4)}
+                  </td>
+                ))}
+              </tr>
+              <tr>
+                <th scope="row">Skewness</th>
+                {distributions.map((dist) => (
+                  <td key={dist.id} className="num">
+                    {formatParDecimal(dist.summary.skewness, 4)}
+                  </td>
+                ))}
+              </tr>
+              <tr>
+                <th scope="row">P50 / P95 / P99</th>
+                {distributions.map((dist) => (
+                  <td key={dist.id} className="num">
+                    {dist.summary.quantiles
+                      ? `${formatParWagerMultiple(dist.summary.quantiles.p50)} / ${formatParWagerMultiple(dist.summary.quantiles.p95)} / ${formatParWagerMultiple(dist.summary.quantiles.p99)}`
+                      : PAR_SHEET_ABSENT}
+                  </td>
+                ))}
+              </tr>
+              <tr>
+                <th scope="row">Cap frequency</th>
+                {distributions.map((dist) => (
+                  <td key={dist.id} className="num">
+                    {formatParPercent(dist.summary.capFrequency, 4)}
+                  </td>
+                ))}
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="studio-export-muted">
+          {formatNaturalNote(sheet.natural)}
+        </p>
+      )}
+
+      {sheet.natural.status !== "enumerated" && distributions.length > 0 && (
+        <p className="studio-export-hint">
+          Natural: {formatNaturalNote(sheet.natural)}
+        </p>
+      )}
+
+      {sheet.verification && (
+        <div className="studio-par-verification">
+          <strong>
+            Verification:{" "}
+            {sheet.verification.eligibility === "verified"
+              ? "Verified"
+              : sheet.verification.eligibility === "development"
+                ? "Development"
+                : "Blocked"}
+          </strong>
+          <span>
+            {sheet.verification.retainedSeeds.toLocaleString()} retained ·{" "}
+            {sheet.verification.searchedSeeds.toLocaleString()}/
+            {sheet.verification.seedBudget.toLocaleString()} searched ·{" "}
+            {sheet.verification.coveredBuckets}/
+            {sheet.verification.totalBuckets} buckets
+          </span>
+        </div>
+      )}
+
+      <details className="studio-par-details">
+        <summary className="studio-par-touch">
+          Exact payout ledger{" "}
+          <span className="studio-export-muted">
+            {ledgerSource
+              ? `(${ledgerSource.length} entries)`
+              : "(off by default)"}
+          </span>
+        </summary>
+        {ledgerSource && ledgerSource.length > 0 ? (
+          <div className="studio-par-table-wrap">
+            <table className="studio-par-table">
+              <thead>
+                <tr>
+                  <th scope="col">Payout</th>
+                  <th scope="col" className="num">
+                    Probability
+                  </th>
+                  <th scope="col" className="num">
+                    1 in N
+                  </th>
+                  <th scope="col" className="num">
+                    RTP
+                  </th>
+                  <th scope="col" className="num">
+                    Var. share
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {ledgerSource.map((entry) => (
+                  <tr key={entry.payout}>
+                    <td>{entry.multiple}</td>
+                    <td className="num">
+                      {formatParPercent(entry.probability, 4)}
+                    </td>
+                    <td className="num">{formatParOneIn(entry.oneIn)}</td>
+                    <td className="num">{formatParPercent(entry.rtp, 4)}</td>
+                    <td className="num">
+                      {formatParPercent(entry.varianceShare, 2)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="studio-export-muted">
+            Enable <strong>Exact payout ledger</strong> in the PAR sheet export
+            panel to include every discrete payout row.
+          </p>
+        )}
+      </details>
+    </div>
+  );
+}
+
+function ModesReelsSection({
+  sheet,
+  activeMode,
+  onSelectMode,
+}: {
+  readonly sheet: ParSheet;
+  readonly activeMode: ParSheetModeSpec;
+  readonly onSelectMode: (modeId: string) => void;
+}) {
+  const { inheritance, source } = activeMode;
+  return (
+    <div className="studio-par-stack">
+      <ModePills
+        modes={sheet.modes}
+        activeModeId={activeMode.modeId}
+        onSelect={onSelectMode}
+      />
+
+      {!activeMode.isBase && (
+        <div className="studio-par-inheritance">
+          <span>
+            Symbols: <strong>{inheritance.symbols}</strong>
+          </span>
+          <span>
+            Reels/Source: <strong>{inheritance.source}</strong>
+          </span>
+          <span>
+            Lines: <strong>{inheritance.lines}</strong>
+          </span>
+          <span>
+            Paytable: <strong>{inheritance.awards}</strong>
+          </span>
+          <span>
+            Win Rules: <strong>{inheritance.winRules}</strong>
+          </span>
+          {inheritance.gridEffects && (
+            <span>
+              Grid Effects: <strong>{inheritance.gridEffects}</strong>
+            </span>
+          )}
+        </div>
+      )}
+
+      {source.kind === "cyclic" ? (
+        <>
+          <div className="studio-par-meta-line">
+            <span>
+              Strip lengths: <strong>{source.stripLengths.join(" · ")}</strong>
+            </span>
+            <span>
+              Total cycle: <code>{source.totalCycle}</code>
+            </span>
+          </div>
+          <div className="studio-par-table-wrap">
+            <table className="studio-par-table">
+              <thead>
+                <tr>
+                  <th scope="col">Symbol</th>
+                  {source.stripLengths.map((len, idx) => (
+                    <th key={idx} scope="col" className="num">
+                      R{idx + 1} ({len})
+                    </th>
+                  ))}
+                  <th scope="col" className="num">
+                    Total
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {source.symbolMatrix.map((row) => (
+                  <tr key={row.symbolId}>
+                    <td>{row.symbolId}</td>
+                    {row.counts.map((count, idx) => (
+                      <td key={idx} className="num">
+                        {count} ({formatParPercent(row.probabilities[idx], 1)})
+                      </td>
+                    ))}
+                    <td className="num">{row.totalStops}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <details className="studio-par-details">
+            <summary className="studio-par-touch">
+              Ordered reel strips{" "}
+              <span className="studio-export-muted">
+                {source.orderedStrips
+                  ? `(${source.orderedStrips.length} reels)`
+                  : "(off by default)"}
+              </span>
+            </summary>
+            {source.orderedStrips ? (
+              <div className="studio-par-strips">
+                {source.orderedStrips.map((strip, idx) => (
+                  <div key={idx} className="studio-par-strip-row">
+                    <strong>Reel {idx + 1}</strong>
+                    <code>{strip.join(", ")}</code>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="studio-export-muted">
+                Enable <strong>Full reel strips</strong> in the PAR sheet export
+                panel to include stop-by-stop sequences.
+              </p>
+            )}
+          </details>
+        </>
+      ) : (
+        <>
+          <div className="studio-par-meta-line">
+            <span>
+              Source: <strong>Independent cell weights</strong>
+            </span>
+            <span>
+              Total weight: <strong>{source.totalWeight}</strong>
+            </span>
+          </div>
+          <div className="studio-par-table-wrap">
+            <table className="studio-par-table">
+              <thead>
+                <tr>
+                  <th scope="col">Symbol</th>
+                  <th scope="col" className="num">
+                    Weight
+                  </th>
+                  <th scope="col" className="num">
+                    Probability
+                  </th>
+                  <th scope="col" className="num">
+                    1 in N
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {source.weights.map((entry) => (
+                  <tr key={entry.symbolId}>
+                    <td>{entry.symbolId}</td>
+                    <td className="num">{entry.weight}</td>
+                    <td className="num">
+                      {formatParPercent(entry.probability, 2)}
+                    </td>
+                    <td className="num">{formatParOneIn(entry.oneIn)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+
+      {activeMode.gridEffects && (
+        <div className="studio-par-subcard">
+          <h4>
+            Grid effects · {activeMode.gridEffects.repeat} (limit{" "}
+            {activeMode.gridEffects.limit})
+          </h4>
+          {activeMode.gridEffects.actions.length > 0 && (
+            <div className="studio-par-table-wrap">
+              <table className="studio-par-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Action</th>
+                    <th scope="col">Kind</th>
+                    <th scope="col">Target</th>
+                    <th scope="col">Scope</th>
+                    <th scope="col" className="num">
+                      Coin EV
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {activeMode.gridEffects.actions.map((action) => (
+                    <tr key={action.id}>
+                      <td>{action.id}</td>
+                      <td>{action.kind}</td>
+                      <td>{formatSelection(action.select)}</td>
+                      <td>{action.scope ?? PAR_SHEET_ABSENT}</td>
+                      <td className="num">
+                        {action.coinValues
+                          ? formatParShareMultiple(
+                              action.coinValues.expectedValue,
+                              2,
+                            )
+                          : PAR_SHEET_ABSENT}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PaytableRulesSection({
+  sheet,
+  activeMode,
+  onSelectMode,
+}: {
+  readonly sheet: ParSheet;
+  readonly activeMode: ParSheetModeSpec;
+  readonly onSelectMode: (modeId: string) => void;
+}) {
+  const counts = paytableCounts(activeMode);
+  return (
+    <div className="studio-par-stack">
+      <ModePills
+        modes={sheet.modes}
+        activeModeId={activeMode.modeId}
+        onSelect={onSelectMode}
+      />
+
+      <div className="studio-par-table-wrap">
+        <table className="studio-par-table">
+          <thead>
+            <tr>
+              <th scope="col">Symbol</th>
+              <th scope="col">Roles</th>
+              {counts.map((count) => (
+                <th key={count} scope="col" className="num">
+                  {count}×
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {activeMode.paytable.map((row) => (
+              <tr key={row.symbolId}>
+                <td>{row.symbolId}</td>
+                <td>
+                  {row.roles.length > 0
+                    ? row.roles.join(", ")
+                    : PAR_SHEET_ABSENT}
+                </td>
+                {counts.map((count) => (
+                  <td key={count} className="num">
+                    {row.payouts[String(count)]?.multiple ?? PAR_SHEET_ABSENT}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {activeMode.winRules && (
+        <div className="studio-par-subcard">
+          <h4>
+            Win rules · between: {activeMode.winRules.between} · stack:{" "}
+            {activeMode.winRules.stack}
+          </h4>
+          {activeMode.winRules.rules.length > 0 && (
+            <div className="studio-par-table-wrap">
+              <table className="studio-par-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Rule</th>
+                    <th scope="col">Kind</th>
+                    <th scope="col">Direction</th>
+                    <th scope="col" className="num">
+                      Min
+                    </th>
+                    <th scope="col">Within</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {activeMode.winRules.rules.map((rule) => (
+                    <tr key={rule.id}>
+                      <td>{rule.id}</td>
+                      <td>{rule.kind}</td>
+                      <td>{rule.direction}</td>
+                      <td className="num">{rule.minimum}</td>
+                      <td>{rule.within}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {sheet.features.length > 0 && (
+        <div className="studio-par-subcard">
+          <h4>Features ({sheet.features.length})</h4>
+          <div className="studio-par-table-wrap">
+            <table className="studio-par-table">
+              <thead>
+                <tr>
+                  <th scope="col">Mode</th>
+                  <th scope="col">Trigger</th>
+                  <th scope="col">Behavior</th>
+                  <th scope="col">Multiplier</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sheet.features.map((feature) => (
+                  <tr key={feature.modeId}>
+                    <td>{formatModeLabel(feature.modeId, false)}</td>
+                    <td>
+                      {feature.trigger.entryThreshold}+{" "}
+                      {feature.trigger.symbolId} ({feature.trigger.timing})
+                    </td>
+                    <td>
+                      {feature.behavior.kind === "additive"
+                        ? `${feature.behavior.initialSpins} spins (+${feature.behavior.retriggerSpins} on ${feature.behavior.retriggerThreshold}+)`
+                        : `${feature.behavior.initialSpins} respins (reset${feature.behavior.fullGridBonusMultiple ? `, full grid ${feature.behavior.fullGridBonusMultiple}` : ""})`}
+                    </td>
+                    <td>
+                      {formatMultiplierConfig(feature.behavior.multiplier)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {activeMode.lines.length > 0 && (
+        <details className="studio-par-details">
+          <summary className="studio-par-touch">
+            Paylines ({activeMode.lines.length})
+          </summary>
+          <div className="studio-par-table-wrap">
+            <table className="studio-par-table">
+              <thead>
+                <tr>
+                  <th scope="col">Line ID</th>
+                  <th scope="col">Rows</th>
+                </tr>
+              </thead>
+              <tbody>
+                {activeMode.lines.map((line) => (
+                  <tr key={line.id}>
+                    <td>{line.id}</td>
+                    <td>
+                      <code>[{line.rows.join(", ")}]</code>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      )}
+    </div>
+  );
+}
+
+function ContributionsTailSection({ sheet }: { readonly sheet: ParSheet }) {
+  const primary = primaryDistribution(sheet);
+  return (
+    <div className="studio-par-stack">
+      {primary && (
+        <>
+          <div className="studio-par-subcard">
+            <h4>Tail odds</h4>
+            <div className="studio-par-table-wrap">
+              <table className="studio-par-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Threshold</th>
+                    <th scope="col" className="num">
+                      Probability
+                    </th>
+                    <th scope="col" className="num">
+                      1 in N
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {primary.tailOdds.map((row) => (
+                    <tr key={row.label}>
+                      <td>{row.label}</td>
+                      <td className="num">
+                        {formatParPercent(row.probability, 4)}
+                      </td>
+                      <td className="num">{formatParOneIn(row.oneIn)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="studio-par-subcard">
+            <h4>Payout bands</h4>
+            <div className="studio-par-table-wrap">
+              <table className="studio-par-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Band</th>
+                    <th scope="col" className="num">
+                      Prob.
+                    </th>
+                    <th scope="col" className="num">
+                      RTP
+                    </th>
+                    <th scope="col" className="num">
+                      Mean
+                    </th>
+                    <th scope="col" className="num">
+                      Var. share
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {primary.payoutBands.map((band) => (
+                    <tr key={band.label}>
+                      <td>{band.label}</td>
+                      <td className="num">
+                        {formatParPercent(band.probability, 2)}
+                      </td>
+                      <td className="num">{formatParPercent(band.rtp, 2)}</td>
+                      <td className="num">
+                        {formatParShareMultiple(band.mean, 2)}
+                      </td>
+                      <td className="num">
+                        {formatParPercent(band.varianceShare, 2)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      )}
+
+      {sheet.breakdown ? (
+        <>
+          <div className="studio-par-subcard">
+            <h4>Mode RTP attribution</h4>
+            <div className="studio-par-table-wrap">
+              <table className="studio-par-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Mode path</th>
+                    <th scope="col" className="num">
+                      RTP
+                    </th>
+                    <th scope="col" className="num">
+                      Share of RTP
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sheet.breakdown.modeRtp.map((entry) => (
+                    <tr key={entry.modePath.join("/")}>
+                      <td>{formatModePath(entry.modePath)}</td>
+                      <td className="num">{formatParPercent(entry.rtp, 4)}</td>
+                      <td className="num">
+                        {formatParPercent(entry.shareOfRtp, 2)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {sheet.breakdown.featurePerformance.length > 0 && (
+            <div className="studio-par-subcard">
+              <h4>Feature performance</h4>
+              <div className="studio-par-table-wrap">
+                <table className="studio-par-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Feature</th>
+                      <th scope="col" className="num">
+                        Entry
+                      </th>
+                      <th scope="col" className="num">
+                        1 in N
+                      </th>
+                      <th scope="col" className="num">
+                        Visits / rnd
+                      </th>
+                      <th scope="col" className="num">
+                        Avg win
+                      </th>
+                      <th scope="col" className="num">
+                        RTP
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {sheet.breakdown.featurePerformance.map((feat) => (
+                      <tr key={feat.modePath.join("/")}>
+                        <td>{formatModePath(feat.modePath)}</td>
+                        <td className="num">
+                          {formatParPercent(feat.entryProbability, 3)}
+                        </td>
+                        <td className="num">{formatParOneIn(feat.oneIn)}</td>
+                        <td className="num">
+                          {formatParShareDecimal(feat.visitsPerRound, 4)}
+                        </td>
+                        <td className="num">
+                          {formatParShareMultiple(feat.avgWinPerEntry, 2)}
+                        </td>
+                        <td className="num">{formatParPercent(feat.rtp, 4)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {sheet.breakdown.symbolRtp.length > 0 && (
+            <details className="studio-par-details">
+              <summary className="studio-par-touch">
+                Symbol RTP ({sheet.breakdown.symbolRtp.length})
+              </summary>
+              <div className="studio-par-table-wrap">
+                <table className="studio-par-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Symbol</th>
+                      <th scope="col" className="num">
+                        RTP
+                      </th>
+                      <th scope="col" className="num">
+                        Share of RTP
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {sheet.breakdown.symbolRtp.map((entry) => (
+                      <tr key={entry.symbolId}>
+                        <td>{entry.symbolId}</td>
+                        <td className="num">
+                          {formatParPercent(entry.rtp, 4)}
+                        </td>
+                        <td className="num">
+                          {formatParPercent(entry.shareOfRtp, 2)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </details>
+          )}
+        </>
+      ) : (
+        <p className="studio-export-muted">
+          Mode, feature, and symbol RTP attribution appears once a retained
+          Generation run is selected.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function ParSheetInspector({
+  sheet,
+  isDraft,
+  disabled,
+  options,
+  activeAction,
+  status,
+  onOptionsChange,
+  onAction,
+}: {
+  readonly sheet: ParSheet | null;
+  readonly isDraft: boolean;
+  readonly disabled: boolean;
+  readonly options: ParSheetOptions;
+  readonly activeAction: ParSheetAction | null;
+  readonly status: {
+    readonly message: string;
+    readonly failed: boolean;
+  } | null;
+  readonly onOptionsChange: (next: ParSheetOptions) => void;
+  readonly onAction: (action: ParSheetAction) => void;
+}) {
+  const busy = activeAction !== null;
+  const actionsDisabled = disabled || busy;
+  const scopeLabel = sheet
+    ? formatParScopeLabel(sheet.scope)
+    : isDraft
+      ? "Draft Math Spec — unverified"
+      : "Run PAR sheet";
+  const tone = sheet ? scopeBadgeTone(sheet) : isDraft ? "draft" : "warn";
+
+  return (
+    <div className="studio-par-inspector">
+      <div className={`studio-export-note${tone === "warn" ? " warn" : ""}`}>
+        <strong>{scopeLabel}</strong>
+        {sheet?.verification &&
+          sheet.verification.blockingReasons.length > 0 && (
+            <p className="studio-par-inspector-detail">
+              {sheet.verification.blockingReasons[0]}
+            </p>
+          )}
+        {sheet?.verification &&
+          sheet.verification.blockingReasons.length === 0 &&
+          sheet.verification.seedShortfalls.length > 0 && (
+            <p className="studio-par-inspector-detail">
+              Discloses {sheet.verification.seedShortfalls.length} distinct-seed{" "}
+              {sheet.verification.seedShortfalls.length === 1
+                ? "shortfall"
+                : "shortfalls"}
+              .
+            </p>
+          )}
+        {((isDraft && !sheet) || sheet?.scope === "draft-spec") && (
+          <p className="studio-par-inspector-detail">
+            Snapshot-only specification prior to pool verification.
+          </p>
+        )}
+      </div>
+
+      {sheet && (
+        <dl className="studio-par-digests">
+          <div>
+            <dt>Math</dt>
+            <dd title={sheet.metadata.mathHash}>
+              <code>{sheet.metadata.mathHash.slice(0, 12)}</code>
+            </dd>
+          </div>
+          {sheet.metadata.planHash && (
+            <div>
+              <dt>Plan</dt>
+              <dd title={sheet.metadata.planHash}>
+                <code>{sheet.metadata.planHash.slice(0, 12)}</code>
+              </dd>
+            </div>
+          )}
+          {sheet.metadata.runHash && (
+            <div>
+              <dt>Run</dt>
+              <dd title={sheet.metadata.runHash}>
+                <code>{sheet.metadata.runHash.slice(0, 12)}</code>
+              </dd>
+            </div>
+          )}
+          {sheet.metadata.distributionHash && (
+            <div>
+              <dt>Distribution</dt>
+              <dd title={sheet.metadata.distributionHash}>
+                <code>{sheet.metadata.distributionHash.slice(0, 12)}</code>
+              </dd>
+            </div>
+          )}
+        </dl>
+      )}
+
+      <div className="studio-export-line">
+        <fieldset className="studio-export-fieldset" disabled={actionsDisabled}>
+          <legend>Include appendices</legend>
+          <label className="studio-export-checkbox studio-par-touch">
+            <input
+              type="checkbox"
+              checked={options.includeReelStrips}
+              onChange={(event) =>
+                onOptionsChange({
+                  ...options,
+                  includeReelStrips: event.currentTarget.checked,
+                })
+              }
+            />
+            Full reel strips
+          </label>
+          <label className="studio-export-checkbox studio-par-touch">
+            <input
+              type="checkbox"
+              checked={options.includePayoutLedger}
+              onChange={(event) =>
+                onOptionsChange({
+                  ...options,
+                  includePayoutLedger: event.currentTarget.checked,
+                })
+              }
+            />
+            Exact payout ledger
+          </label>
+        </fieldset>
+      </div>
+
+      <div className="studio-export-line studio-par-actions">
+        <button
+          type="button"
+          className="studio-preview-primary studio-export-download studio-par-touch"
+          disabled={actionsDisabled}
+          onClick={() => onAction("print")}
+        >
+          {activeAction === "print" ? "Preparing print…" : "Print / Save PDF"}
+        </button>
+        <div className="studio-par-download-grid">
+          <button
+            type="button"
+            className="studio-preview-outline studio-par-touch"
+            disabled={actionsDisabled}
+            onClick={() => onAction("markdown")}
+          >
+            {activeAction === "markdown"
+              ? "Downloading…"
+              : "Download Markdown (.md)"}
+          </button>
+          <button
+            type="button"
+            className="studio-preview-outline studio-par-touch"
+            disabled={actionsDisabled}
+            onClick={() => onAction("csv")}
+          >
+            {activeAction === "csv" ? "Downloading…" : "Download CSV (.csv)"}
+          </button>
+          <button
+            type="button"
+            className="studio-preview-outline studio-par-touch"
+            disabled={actionsDisabled}
+            onClick={() => onAction("html")}
+          >
+            {activeAction === "html" ? "Downloading…" : "Download HTML (.html)"}
+          </button>
+          <button
+            type="button"
+            className="studio-preview-soft studio-par-touch"
+            disabled={actionsDisabled}
+            onClick={() => onAction("copy-markdown")}
+          >
+            {activeAction === "copy-markdown" ? "Copying…" : "Copy Markdown"}
+          </button>
+        </div>
+      </div>
+
+      {status && (
+        <p
+          role={status.failed ? "alert" : "status"}
+          className={`studio-export-note${status.failed ? " warn" : ""}`}
+        >
+          {status.message}
+        </p>
+      )}
+    </div>
+  );
+}
