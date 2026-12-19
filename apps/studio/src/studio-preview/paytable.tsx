@@ -1,7 +1,8 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, type CSSProperties } from "react";
 import { useStudioValue } from "./draft";
 import type { StudioSelection } from "./draft";
 import { StageInspector } from "./inspector-slot";
+import { draftDimensions } from "./lines-draft";
 import type { LinesDraft, LinesSymbol } from "./lines-draft";
 import { ModeInheritanceBar } from "./mode-inheritance-bar";
 import {
@@ -35,7 +36,7 @@ const marks: Record<PayPolicy, string> = {
 export function paySelection(selected: StudioSelection | null) {
   if (selected?.kind !== "paytable") return;
   const [symbolId, count] = selected.id.split(":");
-  if (symbolId && /^[1-5]$/u.test(count ?? ""))
+  if (symbolId && /^[1-8]$/u.test(count ?? ""))
     return { symbolId, count: Number(count) };
 }
 
@@ -68,7 +69,9 @@ function Curve({
     ...[...current, ...next].map((amount) => toNumber(amount ?? "0")),
   );
   const x = (index: number) =>
-    38 + (index * 254) / Math.max(1, counts.length - 1);
+    counts.length <= 1
+      ? 165
+      : 28 + (index * 274) / Math.max(1, counts.length - 1);
   const y = (amount: string) => 79 - (56 * toNumber(amount)) / max;
   const points = (row: typeof current) =>
     row
@@ -76,10 +79,11 @@ function Curve({
         amount === undefined ? [] : [`${x(index)},${y(amount)}`],
       )
       .join(" ");
+  const compact = counts.length >= 6;
   return (
     <svg className="studio-pay-curve" viewBox="0 0 330 102" aria-hidden="true">
       <path
-        d="M38 79H292M38 51H292M38 23H292"
+        d="M28 79H302M28 51H302M28 23H302"
         fill="none"
         stroke="#354253"
         strokeDasharray="4 5"
@@ -106,7 +110,7 @@ function Curve({
             key={count}
             transform={`translate(${x(index)} 0)`}
             textAnchor="middle"
-            fontSize="11"
+            fontSize={compact ? "10" : "11"}
           >
             {amount !== undefined && (
               <>
@@ -121,7 +125,7 @@ function Curve({
               </>
             )}
             <text y="99" fill="#9db1c7">
-              {count} matches
+              {count}×
             </text>
           </g>
         );
@@ -160,12 +164,15 @@ export function Paytable({
   const symbol =
     symbols.find(({ id }) => id === (selection?.symbolId ?? selected?.id)) ??
     symbols[0];
+  const dimensions = draftDimensions(value);
+  const reels = dimensions.reels;
   const lowCounts = new Set([
     ...value.awards.map(({ count }) => count),
     ...(value.paytable?.rules.map(({ count }) => count) ?? []),
   ]);
-  const counts = [1, 2, 3, 4, 5].filter(
-    (count) => count >= 3 || lowCounts.has(count),
+  const defaultMinCount = reels <= 3 ? Math.min(2, reels) : 3;
+  const counts = Array.from({ length: reels }, (_, index) => index + 1).filter(
+    (count) => count >= defaultMinCount || lowCounts.has(count),
   );
   const shape =
     !readOnly &&
@@ -180,7 +187,8 @@ export function Paytable({
   const otherIssues = [...issues].filter(
     ([rowId]) => !shape || rowId !== symbol?.id,
   );
-  const activeCount = selection?.count ?? 5;
+  const activeCount =
+    selection && selection.count <= reels ? selection.count : reels;
 
   function pick(symbolId: string, count: number) {
     setPreview(undefined);
@@ -250,7 +258,12 @@ export function Paytable({
           <h2>Paytable</h2>
           <small>× base wager</small>
         </div>
-        <div className="studio-pay-matrix" data-tour="paytable-matrix">
+        <div
+          className="studio-pay-matrix"
+          data-tour="paytable-matrix"
+          data-dense={counts.length >= 4 ? "true" : undefined}
+          style={{ "--pay-cols": counts.length } as CSSProperties}
+        >
           <table aria-label="Paytable">
             <thead>
               <tr>

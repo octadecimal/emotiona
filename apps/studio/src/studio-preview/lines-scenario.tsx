@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
+import type { GridDimensions } from "../round-contract/composed";
 import { activeCells, isActive } from "../round-contract/topology";
+import type { Layout } from "../round-contract/topology";
 import {
   betweenModes,
   choice,
@@ -10,7 +12,12 @@ import type { WinRules } from "../round-contract/win-rules";
 import { formatAmount } from "../round-player/frame";
 import { signal, useStudioValue } from "./draft";
 import { StageInspector, useStageInspector } from "./inspector-slot";
-import { activeLines, linesAuthoringJson } from "./lines-draft";
+import {
+  activeLines,
+  draftDimensions,
+  isDefaultDimensions,
+  linesAuthoringJson,
+} from "./lines-draft";
 import type { LinesDraft, LinesSymbol } from "./lines-draft";
 import { gameView } from "./lines-game-view";
 import { evaluateScenario } from "./lines-scenario-client";
@@ -32,7 +39,7 @@ import {
 type Draft = EditorProps<LinesDraft>["draft"];
 type Rule = WinRules["rules"][number];
 
-const sample = [
+const classicSample = [
   ["diamond", "cherry", "bell"],
   ["diamond", "diamond", "bell"],
   ["diamond", "cherry", "diamond"],
@@ -40,9 +47,66 @@ const sample = [
   ["diamond", "star", "lemon"],
 ];
 
+function buildSampleColumns(
+  dimensions: GridDimensions,
+  palette: readonly LinesSymbol[],
+  layout?: Layout,
+): (string | null)[][] {
+  const symbolIds = new Set(palette.map(({ id }) => id));
+  const fallback = palette[0]?.id ?? "";
+  const primary = symbolIds.has("diamond") ? "diamond" : fallback;
+  if (
+    isDefaultDimensions(dimensions) &&
+    ["diamond", "cherry", "bell", "star", "lemon"].every((id) =>
+      symbolIds.has(id),
+    )
+  ) {
+    return classicSample.map((column, reel) =>
+      column.map((id, row) =>
+        layout && !isActive(layout, [reel, row]) ? null : id,
+      ),
+    );
+  }
+  const bottom = Math.max(0, dimensions.rows - 1);
+  return Array.from({ length: dimensions.reels }, (_, reel) =>
+    Array.from({ length: dimensions.rows }, (_, row) => {
+      if (layout && !isActive(layout, [reel, row])) return null;
+      if (row === 0) return primary;
+      const valleyRow =
+        dimensions.reels > 1
+          ? Math.round(
+              (1 - Math.abs((2 * reel) / (dimensions.reels - 1) - 1)) * bottom,
+            )
+          : 0;
+      if (row === valleyRow) return primary;
+      return palette[(reel + row) % palette.length]?.id ?? fallback;
+    }),
+  );
+}
+
+function columnsMatchShape(
+  columns: readonly (readonly (string | null)[])[],
+  dimensions: GridDimensions,
+  layout?: Layout,
+): boolean {
+  if (columns.length !== dimensions.reels) return false;
+  for (let reel = 0; reel < dimensions.reels; reel++) {
+    const column = columns[reel];
+    if (!column || column.length !== dimensions.rows) return false;
+    for (let row = 0; row < dimensions.rows; row++) {
+      const active = !layout || isActive(layout, [reel, row]);
+      if (active && column[row] === null) return false;
+      if (!active && column[row] !== null) return false;
+    }
+  }
+  return true;
+}
+
 function createScenarioView() {
   return {
-    columns: signal(sample),
+    columns: signal<readonly (readonly (string | null)[])[] | undefined>(
+      undefined,
+    ),
     brush: signal("diamond"),
     trace: signal<string | undefined>(undefined),
     selectedRuleId: signal<string | undefined>(undefined),
@@ -184,6 +248,7 @@ function QuickAwardField({
 
 function ScenarioStageInspector({
   rule,
+  reels,
   symbols,
   activeLineCount,
   resultSummary,
@@ -196,6 +261,7 @@ function ScenarioStageInspector({
   openPaytable,
 }: {
   rule: Rule;
+  reels: number;
   symbols: ReadonlyMap<string, LinesSymbol>;
   activeLineCount: number;
   resultSummary: string;
@@ -208,12 +274,8 @@ function ScenarioStageInspector({
   openPaytable: () => void;
 }) {
   const title = ruleTitle(rule, symbols);
-  const minLineOptions =
-    rule.minimum < 3 && rule.minimum > 1 ? [rule.minimum, 3, 4, 5] : [3, 4, 5];
-  const lineMinValue =
-    rule.minimum < 3 && rule.minimum > 1
-      ? rule.minimum
-      : Math.max(3, Math.min(5, rule.minimum));
+  const minLineOptions = Array.from({ length: reels }, (_, index) => index + 1);
+  const lineMinValue = Math.max(1, Math.min(reels, rule.minimum));
 
   return (
     <div className="studio-path-inspector">
@@ -255,7 +317,11 @@ function ScenarioStageInspector({
                 disabled={readOnly}
                 onChange={(event) => {
                   const minimum = Number(event.currentTarget.value);
-                  if (Number.isInteger(minimum) && minimum >= 1 && minimum <= 5)
+                  if (
+                    Number.isInteger(minimum) &&
+                    minimum >= 1 &&
+                    minimum <= reels
+                  )
                     onUpdateRule("Change minimum matches", { minimum });
                 }}
               >
@@ -432,20 +498,35 @@ export function LinesScenario({
   const fallback = palette[0]?.id ?? "";
   const symbols = new Map(palette.map((symbol) => [symbol.id, symbol]));
   const brush = symbols.has(selectedBrush) ? selectedBrush : fallback;
+  const dimensions = draftDimensions(value);
   const layout = value.winRules?.layout;
-  const columns = painted.map((column) =>
-    column.map((id) => (symbols.has(id) ? id : fallback)),
+  const layoutKey = layout
+    ? `${layout.heights.join(",")}:${layout.inactive.map(([c, r]) => `${c},${r}`).join(";")}`
+    : "full";
+  const shapeKey = `${dimensions.reels}x${dimensions.rows}:${layoutKey}`;
+  const rawColumns =
+    painted && columnsMatchShape(painted, dimensions, layout)
+      ? painted
+      : buildSampleColumns(dimensions, palette, layout);
+  const activeColumns = rawColumns.map((column, reel) =>
+    column.map((id, row) => {
+      if (layout && !isActive(layout, [reel, row])) return null;
+      return id !== null && symbols.has(id) ? id : fallback;
+    }),
   );
-  const activeColumns = layout
-    ? columns.map((column, reel) =>
-        column.map((id, row) => (isActive(layout, [reel, row]) ? id : null)),
-      )
-    : columns;
   const body = `{"draft":${linesAuthoringJson(rootValue)},"columns":${JSON.stringify(activeColumns)},"modeId":${JSON.stringify(resolved.modeId)}}`;
 
   useEffect(() => {
+    const stored = views.columns.get();
+    if (stored && !columnsMatchShape(stored, dimensions, layout)) {
+      views.columns.set(undefined);
+      views.trace.set(undefined);
+    }
+  }, [shapeKey, views, dimensions, layout]);
+
+  useEffect(() => {
     const controller = new AbortController();
-    void evaluateScenario(body, controller.signal).then(
+    void evaluateScenario(body, controller.signal, dimensions).then(
       (result) => {
         if (!controller.signal.aborted) setEvaluation({ body, result });
       },
@@ -461,7 +542,7 @@ export function LinesScenario({
       },
     );
     return () => controller.abort();
-  }, [body, attempt]);
+  }, [body, attempt, dimensions]);
 
   const current = evaluation?.body === body ? evaluation : undefined;
   const evaluating = !current;
@@ -627,8 +708,10 @@ export function LinesScenario({
         <PathBoard
           label="Scenario grid"
           tourTarget="win-rules-grid"
+          dimensions={dimensions}
           overlay={
             <PathOverlay
+              dimensions={dimensions}
               lines={overlayLines}
               {...(overlaySelected && {
                 selected: overlaySelected,
@@ -651,7 +734,8 @@ export function LinesScenario({
                   aria-label={`Inactive reel ${reel + 1}, row ${row + 1}`}
                 />
               );
-            const symbol = symbols.get(columns[reel]?.[row] ?? "");
+            const currentId = activeColumns[reel]?.[row] ?? "";
+            const symbol = symbols.get(currentId);
             const paying = (
               selectedCandidate && selectedCandidate.disposition !== "accepted"
                 ? []
@@ -675,12 +759,12 @@ export function LinesScenario({
                 }
                 onClick={() => {
                   emitTourEvent({ type: "win-rules:interact" });
-                  if (columns[reel]?.[row] === brush) return;
+                  if (currentId === brush) return;
                   views.columns.set(
-                    columns.map((column, index) =>
-                      index === reel
-                        ? column.map((id, index) =>
-                            index === row ? brush : id,
+                    activeColumns.map((column, colIndex) =>
+                      colIndex === reel
+                        ? column.map((id, rowIndex) =>
+                            rowIndex === row ? brush : id,
                           )
                         : column,
                     ),
@@ -719,7 +803,9 @@ export function LinesScenario({
             type="button"
             className="studio-preview-outline"
             onClick={() => {
-              views.columns.set(sample);
+              views.columns.set(
+                buildSampleColumns(dimensions, palette, layout),
+              );
               views.trace.set(undefined);
             }}
           >
@@ -931,6 +1017,7 @@ export function LinesScenario({
         <StageInspector title="Inspector">
           <ScenarioStageInspector
             rule={activeRule}
+            reels={dimensions.reels}
             symbols={symbols}
             activeLineCount={activeLineCount}
             resultSummary={ruleSummary(activeRule)}

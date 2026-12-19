@@ -35,6 +35,7 @@
 
 .studio-pay-matrix {
   overflow-x: auto;
+  max-width: 100%;
   margin-top: 13px;
 }
 
@@ -45,6 +46,10 @@
   font-variant-numeric: tabular-nums;
 }
 
+.studio-pay-matrix[data-dense="true"] table {
+  min-width: calc(116px + var(--pay-cols, 4) * 66px);
+}
+
 .studio-pay-matrix th {
   padding: 9px 3px;
   border-bottom: 1px solid var(--preview-border);
@@ -53,6 +58,10 @@
 
 .studio-pay-matrix thead th:first-child {
   width: 33%;
+}
+
+.studio-pay-matrix[data-dense="true"] thead th:first-child {
+  width: 116px;
 }
 
 .studio-pay-matrix thead {
@@ -396,11 +405,20 @@
     width: 32%;
   }
 
+  .studio-pay-matrix[data-dense="true"] table {
+    min-width: calc(104px + var(--pay-cols, 4) * 58px);
+  }
+
+  .studio-pay-matrix[data-dense="true"] thead th:first-child {
+    width: 104px;
+  }
+
   .studio-pay-matrix thead th {
     font-size: 10px;
   }
 
   .studio-preview .studio-pay-matrix button {
+    min-height: 44px;
     padding: 10px 3px;
     font-size: 12px;
   }

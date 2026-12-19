@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import { maxCellWeight } from "../round-contract/independent";
 import type { StudioDraft } from "./draft";
+import { draftActiveCellCount, reelHeightFor } from "./lines-draft";
 import type { LinesDraft } from "./lines-draft";
 import { editModeSection, linesMode, modeEditLabel } from "./mode-overrides";
 import { countStops, maxReelLength, reelConstraints } from "./reel-constraints";
@@ -58,12 +59,14 @@ export function ReelFrequencyControls({
     (sum, weight) => sum + weight,
     0,
   );
+  const reelHeight = reelHeightFor(value, reel);
+  const activeCellCount = draftActiveCellCount(value);
   const locks = reelConstraints(value, reel).counts;
   const appliedLimits =
     !independent &&
     value.reelWeights
       ?.find((entry) => entry.reel === reel)
-      ?.rows.some(hasArrangementLimits);
+      ?.rows.some((row) => hasArrangementLimits(row, reelHeight));
 
   function restoreInputs() {
     setWeights(initial);
@@ -151,7 +154,7 @@ export function ReelFrequencyControls({
         )}
         <p className="studio-symbol-note">
           {independent
-            ? "Each of the 15 cells draws separately from the same weights."
+            ? `Each of the ${activeCellCount} ${activeCellCount === 1 ? "active cell" : "active cells"} draws separately from the same weights.`
             : "Regenerate unlocked stops at the current length. Position and count locks can change the achieved shares."}
         </p>
         <div className="studio-reel-fields">
@@ -236,11 +239,12 @@ export function ReelFrequencyControls({
                 />
               </label>
               <label className="studio-reel-field">
-                Maximum in 3 visible rows
+                Maximum in {reelHeight} visible{" "}
+                {reelHeight === 1 ? "row" : "rows"}
                 <input
                   type="number"
                   min={0}
-                  max={3}
+                  max={reelHeight}
                   step={1}
                   required
                   value={rule.maxVisible}

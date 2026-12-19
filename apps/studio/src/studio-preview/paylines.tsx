@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
+import { isActive } from "../round-contract/topology";
 import { signal, useStudioValue } from "./draft";
 import { StageInspector } from "./inspector-slot";
-import { activeLines, maxDraftLines, possibleLines } from "./lines-draft";
+import { activeLines, draftDimensions, maxComposedLines } from "./lines-draft";
 import type { DraftLine, LinesDraft } from "./lines-draft";
 import { gameView } from "./lines-game-view";
 import { ModeInheritanceBar } from "./mode-inheritance-bar";
@@ -16,9 +17,12 @@ import type { ResolvedModeDraft } from "./mode-overrides";
 import { PathBoard, PathOverlay, pathPositions } from "./path-board";
 import {
   generatePaths,
+  maxLineSetCount,
+  mirrorPath,
   newPathId,
   pathCoverage,
   pathPreset,
+  possiblePathCount,
   unusedPath,
 } from "./path-set";
 import { reelViewing, wrap } from "./reel-viewing";
@@ -92,28 +96,47 @@ function PaylinesStageInspector({
     resolveModeDraft(rootValue, effectiveModeId(rootValue, storedMode));
   const value = activeResolved.draft;
   const readOnly = activeResolved.isChild && activeResolved.inherited.lines;
+  const dimensions = draftDimensions(value);
+  const layout = value.winRules?.layout;
+  const maxGeneratable = maxLineSetCount(dimensions, layout);
   const [count, setCount] = useState("20");
-  const coverage = pathCoverage(value.lines);
-  const min = Math.min(...coverage);
-  const max = Math.max(...coverage);
+  const coverage = pathCoverage(value.lines, dimensions);
+  const activeCoverage = layout
+    ? coverage.filter((_, index) =>
+        isActive(layout, [
+          index % dimensions.reels,
+          Math.floor(index / dimensions.reels),
+        ]),
+      )
+    : coverage;
+  const min = activeCoverage.length > 0 ? Math.min(...activeCoverage) : 0;
+  const max = activeCoverage.length > 0 ? Math.max(...activeCoverage) : 0;
   return (
     <div className="studio-path-inspector">
       <h2>Line coverage</h2>
       <p>Enabled lines through each position</p>
       <div
         className="studio-path-heat"
+        style={{ "--grid-reels": dimensions.reels } as CSSProperties}
         role="group"
         aria-label="Enabled line coverage"
       >
-        {coverage.map((number, index) => (
-          <span
-            key={index}
-            style={heatStyle(number, max)}
-            aria-label={`Reel ${(index % 5) + 1}, row ${Math.floor(index / 5) + 1}: ${number}`}
-          >
-            {number}
-          </span>
-        ))}
+        {coverage.map((number, index) => {
+          const reel = index % dimensions.reels;
+          const row = Math.floor(index / dimensions.reels);
+          const inactive =
+            layout !== undefined && !isActive(layout, [reel, row]);
+          return (
+            <span
+              key={index}
+              className={inactive ? "studio-path-heat-inactive" : undefined}
+              style={inactive ? undefined : heatStyle(number, max)}
+              aria-label={`Reel ${reel + 1}, row ${row + 1}: ${inactive ? "inactive" : number}`}
+            >
+              {inactive ? "—" : number}
+            </span>
+          );
+        })}
       </div>
       <div className="studio-path-row">
         <small>Min {min}</small>
@@ -141,14 +164,14 @@ function PaylinesStageInspector({
             if (
               !Number.isInteger(requested) ||
               requested < 1 ||
-              requested > possibleLines
+              requested > maxGeneratable
             )
               return;
             replacePaths(
               draft,
               activeResolved.modeId,
               "Generate distinct lines",
-              generatePaths(requested),
+              generatePaths(requested, dimensions, layout),
             );
           }}
         >
@@ -158,7 +181,7 @@ function PaylinesStageInspector({
             <input
               type="number"
               min={1}
-              max={possibleLines}
+              max={maxGeneratable}
               step={1}
               required
               disabled={readOnly}
@@ -215,6 +238,10 @@ export function Paylines({
   );
   const value = resolved.draft;
   const readOnly = resolved.isChild && resolved.inherited.lines;
+  const dimensions = draftDimensions(value);
+  const layout = value.winRules?.layout;
+  const centerRow = Math.floor((dimensions.rows - 1) / 2);
+  const totalPossible = possiblePathCount(dimensions, layout);
   const centers = useStudioValue(reelViewing(draft).centers);
   const independent = value.source === "independent";
   const view = pathView(draft);
@@ -224,10 +251,10 @@ export function Paylines({
   const selected =
     value.lines.find((line) => line.id === selectedId) ?? value.lines[0];
   const enabled = activeLines(value.lines);
-  const coverage = pathCoverage(value.lines);
-  const max = Math.max(...coverage);
-  const availablePath = unusedPath(value.lines);
-  const canAdd = !readOnly && value.lines.length < maxDraftLines;
+  const coverage = pathCoverage(value.lines, dimensions);
+  const max = Math.max(0, ...coverage);
+  const availablePath = unusedPath(value.lines, dimensions, layout);
+  const canAdd = !readOnly && value.lines.length < maxComposedLines;
   const selectedIndex = selected ? value.lines.indexOf(selected) + 1 : 0;
   const matching =
     selected &&
@@ -350,9 +377,11 @@ export function Paylines({
         <PathBoard
           label="Payline positions"
           tourTarget="paylines-board"
+          dimensions={dimensions}
           overlay={
             lens !== "Coverage" && (
               <PathOverlay
+                dimensions={dimensions}
                 lines={
                   lens === "All"
                     ? enabled
@@ -368,9 +397,21 @@ export function Paylines({
             )
           }
           cell={(reel, row, index) => {
+            if (layout && !isActive(layout, [reel, row])) {
+              return (
+                <span
+                  key={index}
+                  className="studio-inactive-cell"
+                  role="img"
+                  aria-label={`Inactive reel ${reel + 1}, row ${row + 1}`}
+                />
+              );
+            }
             const strip = independent ? undefined : value.strips[reel];
             const id =
-              strip?.[wrap((centers[reel] ?? 1) + row - 1, strip.length)];
+              strip?.[
+                wrap((centers[reel] ?? 1) + row - centerRow, strip.length)
+              ];
             const symbol = value.symbols.find((symbol) => symbol.id === id);
             const count = coverage[index] ?? 0;
             const onPath = selected?.rows[reel] === row;
@@ -436,8 +477,8 @@ export function Paylines({
               : `${resolved.modeLabel} lines`}
           </h3>
           <small>
-            {enabled.length} / {value.lines.length} enabled · {possibleLines}{" "}
-            possible
+            {enabled.length} / {value.lines.length} enabled ·{" "}
+            {totalPossible.toLocaleString("en-US")} possible
           </small>
         </div>
         <div className="studio-preview-actions studio-path-tools">
@@ -448,14 +489,21 @@ export function Paylines({
             onChange={(event) => {
               const count = Number(event.currentTarget.value);
               if (count === 5 || count === 10 || count === 20)
-                change(`Load ${count}-line preset`, pathPreset(count));
+                change(
+                  `Load ${count}-line preset`,
+                  pathPreset(count, dimensions, layout),
+                );
             }}
           >
             <option value="" disabled>
               Load preset…
             </option>
             {[5, 10, 20].map((count) => (
-              <option key={count} value={count}>
+              <option
+                key={count}
+                value={count}
+                disabled={count > 5 && totalPossible < count}
+              >
                 {count} lines
               </option>
             ))}
@@ -486,7 +534,7 @@ export function Paylines({
                 className="studio-preview-outline"
                 disabled={readOnly}
                 onClick={() => {
-                  const rows = selected.rows.map((row) => 2 - row);
+                  const rows = mirrorPath(selected.rows, dimensions, layout);
                   if (rows.some((row, index) => row !== selected.rows[index]))
                     update({ ...selected, rows }, "Mirror line");
                 }}
@@ -527,6 +575,7 @@ export function Paylines({
             >
               <span>{String(index + 1).padStart(2, "0")}</span>
               <PathOverlay
+                dimensions={dimensions}
                 lines={[]}
                 selected={pathPositions(line.rows)}
                 mini

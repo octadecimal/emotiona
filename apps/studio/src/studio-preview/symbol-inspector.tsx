@@ -5,6 +5,7 @@ import {
   changeSymbolParticipation,
   clusteringRange,
   decodeSymbol,
+  draftDimensions,
   fitPolicies,
   symbolReferences,
   tiers,
@@ -596,8 +597,10 @@ function SymbolDetailsBody({
     totalEnabledWeight > 0
       ? ((100 * symbol.weight.value) / totalEnabledWeight).toFixed(1)
       : "0.0";
-  const fiveMatch = value.awards.find(
-    ({ symbolId, count }) => symbolId === symbol.id && count === 5,
+  const dimensions = draftDimensions(value);
+  const maxMatches = dimensions.reels;
+  const topMatch = value.awards.find(
+    ({ symbolId, count }) => symbolId === symbol.id && count === maxMatches,
   );
 
   function findOnReels() {
@@ -616,7 +619,7 @@ function SymbolDetailsBody({
       ({ symbolId }) => symbolId === symbol.id,
     );
     const targetAward =
-      symbolAwards.find(({ count }) => count === 5) ??
+      symbolAwards.find(({ count }) => count === maxMatches) ??
       symbolAwards.reduce<(typeof symbolAwards)[number] | undefined>(
         (best, item) => (!best || item.count > best.count ? item : best),
         undefined,
@@ -675,8 +678,8 @@ function SymbolDetailsBody({
       </div>
       <div className="studio-preview-line studio-symbol-actions">
         <div className="studio-symbol-award-row">
-          <span>Five matches</span>
-          <strong>{fiveMatch ? `${fiveMatch.multiplier}×` : "—"}</strong>
+          <span>{maxMatches === 1 ? "1 match" : `${maxMatches} matches`}</span>
+          <strong>{topMatch ? `${topMatch.multiplier}×` : "—"}</strong>
         </div>
         <button
           type="button"

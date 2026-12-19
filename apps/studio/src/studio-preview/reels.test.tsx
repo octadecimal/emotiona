@@ -4,7 +4,11 @@ import { expect, it, vi } from "vitest";
 import { resolveLines } from "../round-contract/resolution";
 import { createStudioDraft } from "./draft";
 import { fitSession } from "./fit-session";
-import { decodeLinesDraft, linesAuthoringJson } from "./lines-draft";
+import {
+  decodeLinesDraft,
+  linesAuthoringJson,
+  resizeDraftDimensions,
+} from "./lines-draft";
 import { orchardLines } from "./lines-starter";
 import { orchardFreeSpins } from "./orchard-free-spins";
 import { studioPreviewRegistry } from "./production";
@@ -288,4 +292,52 @@ it("enables Fit this reel and Fit arrangement on Free Spins with CappedContinuat
     stripArrangement: true,
     reel: 0,
   });
+});
+
+it("renders dynamic visible windows, staggered inactive markers, per-reel maxVisible limits, and active-cell independent copy", async () => {
+  const staggered = resizeDraftDimensions(
+    decodeLinesDraft(orchardLines),
+    { reels: 5, rows: 5 },
+    { heights: [3, 4, 5, 4, 3], inactive: [] },
+  );
+  const { user } = await renderReelsInShell(staggered);
+
+  const bank = screen.getByRole("group", { name: "Reel bank" });
+  expect(bank.style.getPropertyValue("--grid-reels")).toBe("5");
+  expect(bank).toHaveAttribute("data-dense", "true");
+  expect(
+    within(bank).getByRole("button", {
+      name: /Reel 1,.*visible row 4, inactive/u,
+    }),
+  ).toHaveAttribute("data-inactive", "true");
+
+  const inspector = within(
+    screen.getByRole("complementary", { name: "Inspector" }),
+  );
+  await user.click(inspector.getByText("Weights and arrangement"));
+  expect(inspector.getByLabelText("Maximum in 3 visible rows")).toHaveAttribute(
+    "max",
+    "3",
+  );
+
+  // Switching to Reel 3 (height 5) updates maxVisible label and max attribute to 5.
+  await user.click(
+    within(bank).getByRole("button", { name: /Reel 3, 10 stops/u }),
+  );
+  expect(inspector.getByLabelText("Maximum in 5 visible rows")).toHaveAttribute(
+    "max",
+    "5",
+  );
+
+  // Independent draw source copy reflects actual active cell count (19), never hardcoded "15 cells".
+  await user.click(inspector.getByText("Draw source"));
+  await user.selectOptions(
+    inspector.getByLabelText("Draw source"),
+    "independent",
+  );
+  expect(
+    screen.getByText(
+      /Each of the 19 active cells draws separately from the same weights\./u,
+    ),
+  ).toBeVisible();
 });
