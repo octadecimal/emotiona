@@ -12,8 +12,8 @@ use axum::{
 };
 use common::{
     ASSET, FAVICON, HOST_NAME, INDEX, MEMBER, ORIGIN_VALUE, OVERVIEW, PASSWORD, PUBLIC_FILES,
-    SIGN_IN, STUDIO_CSS, STUDIO_LAZY, STUDIO_MARKERS, TARGETS, TestSite, authed, body_bytes,
-    login_request, same_origin, sign_in, site,
+    SIGN_IN, STUDIO_CSS, STUDIO_LAZY, STUDIO_MARKERS, TARGETS, TestSite, VERIFY, authed,
+    body_bytes, login_request, same_origin, sign_in, site,
 };
 use rusqlite::Connection;
 use serde_json::{Value, json};
@@ -1204,17 +1204,85 @@ async fn head_mirrors_get_for_the_sign_in_page() {
 }
 
 #[tokio::test]
+async fn verify_page_is_public_and_independent_of_sessions() {
+    let site = site();
+    let router = site.router();
+    let cookie = site.sign_in().await;
+    for path in [
+        "/verify",
+        "/verify?sample=v2",
+        "/verify.html",
+        "//verify",
+        "/./verify",
+        "/%76erify",
+    ] {
+        for session in [None, Some(cookie.as_str())] {
+            let get = get_as(&router, Method::GET, path, session).await;
+            assert_eq!(get.status, StatusCode::OK, "GET {path} {session:?}");
+            assert_eq!(get.body, VERIFY, "GET {path} {session:?}");
+            assert_eq!(
+                get.header(CONTENT_TYPE),
+                "text/html; charset=utf-8",
+                "GET {path}"
+            );
+            assert_eq!(get.header(CACHE_CONTROL), "no-cache", "GET {path}");
+            assert_no_studio_code(&get, path);
+
+            let head = get_as(&router, Method::HEAD, path, session).await;
+            assert_eq!(head.status, StatusCode::OK, "HEAD {path} {session:?}");
+            assert!(head.body.is_empty(), "HEAD {path}");
+            assert_eq!(
+                head.header(CONTENT_TYPE),
+                "text/html; charset=utf-8",
+                "HEAD {path}"
+            );
+            assert_eq!(head.header(CACHE_CONTROL), "no-cache", "HEAD {path}");
+            assert_eq!(
+                head.header(axum::http::header::CONTENT_LENGTH),
+                VERIFY.len().to_string(),
+                "HEAD {path}"
+            );
+        }
+    }
+    // Dynamic imports declared on verify.html and Studio private chunks remain 404 when signed out.
+    for private_asset in [
+        "/assets/index-abc123.js",
+        "/assets/index-ggg777.css",
+        "/assets/lazy-fff666.js",
+    ] {
+        let reply = get_as(&router, Method::GET, private_asset, None).await;
+        assert_eq!(reply.status, StatusCode::NOT_FOUND, "{private_asset}");
+        assert_no_studio_code(&reply, private_asset);
+    }
+    // Subpaths under /verify are not the verifier page and stay gated behind sign-in.
+    let subpath = get_as(&router, Method::GET, "/verify/private", None).await;
+    assert_eq!(subpath.status, StatusCode::OK);
+    assert_eq!(subpath.body, SIGN_IN);
+    assert_no_studio_code(&subpath, "/verify/private");
+}
+
+#[tokio::test]
 async fn other_methods_on_pages_keep_their_405() {
     let site = site();
     let router = site.router();
-    for path in ["/", "/sign-in", "/workspace", "/assets/index-abc123.js"] {
+    let cookie = site.sign_in().await;
+    for path in [
+        "/",
+        "/sign-in",
+        "/verify",
+        "/verify.html",
+        "/workspace",
+        "/assets/index-abc123.js",
+    ] {
         for method in [Method::POST, Method::PUT, Method::DELETE] {
-            let reply = get_as(&router, method.clone(), path, None).await;
-            assert_eq!(
-                reply.status,
-                StatusCode::METHOD_NOT_ALLOWED,
-                "{method} {path}"
-            );
+            for session in [None, Some(cookie.as_str())] {
+                let reply = get_as(&router, method.clone(), path, session).await;
+                assert_eq!(
+                    reply.status,
+                    StatusCode::METHOD_NOT_ALLOWED,
+                    "{method} {path} {session:?}"
+                );
+            }
         }
     }
 }
@@ -1229,15 +1297,29 @@ async fn page_requests_without_a_cookie_never_touch_the_database() {
         .unwrap()
         .execute_batch("DROP TABLE sessions")
         .unwrap();
-    for path in ["/", "/workspace", "/sign-in", "/assets/index-abc123.js"] {
+    for path in [
+        "/",
+        "/workspace",
+        "/sign-in",
+        "/verify",
+        "/verify.html",
+        "/assets/index-abc123.js",
+    ] {
         let reply = get_as(&router, Method::GET, path, None).await;
         assert_ne!(reply.status, StatusCode::INTERNAL_SERVER_ERROR, "{path}");
     }
-    // Sign-in's own files need no session lookup even with a cookie.
-    let (path, body) = PUBLIC_FILES[0];
-    let reply = get_as(&router, Method::GET, path, Some(&cookie)).await;
-    assert_eq!(reply.status, StatusCode::OK);
-    assert_eq!(reply.body, body);
+    // /verify and /verify.html never touch SQLite even when a session cookie is sent.
+    for path in ["/verify", "/verify.html"] {
+        let reply = get_as(&router, Method::GET, path, Some(&cookie)).await;
+        assert_eq!(reply.status, StatusCode::OK, "{path}");
+        assert_eq!(reply.body, VERIFY, "{path}");
+    }
+    // Public entry files need no session lookup even with a cookie.
+    for (path, body) in PUBLIC_FILES {
+        let reply = get_as(&router, Method::GET, path, Some(&cookie)).await;
+        assert_eq!(reply.status, StatusCode::OK, "{path}");
+        assert_eq!(reply.body, body, "{path}");
+    }
     // A request that carries a session cookie does need the lookup, and a
     // failing store is an error, not a signed-out answer.
     let reply = get_as(&router, Method::GET, "/workspace", Some(&cookie)).await;
@@ -1252,5 +1334,7 @@ async fn an_api_only_service_has_no_pages() {
     let reply = get_as(&router, Method::GET, "/", None).await;
     assert_eq!(reply.status, StatusCode::NOT_FOUND);
     let reply = get_as(&router, Method::GET, "/sign-in", None).await;
+    assert_eq!(reply.status, StatusCode::NOT_FOUND);
+    let reply = get_as(&router, Method::GET, "/verify", None).await;
     assert_eq!(reply.status, StatusCode::NOT_FOUND);
 }

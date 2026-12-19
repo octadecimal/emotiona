@@ -179,6 +179,7 @@ function run(args: string[]): void {
   const snapshotPath = join(vite, 'release-history.json');
   const index = decoder.decode(regularBytes(indexPath));
   requireUnstamped(decoder.decode(regularBytes(join(web, 'sign-in.html'))));
+  requireUnstamped(decoder.decode(regularBytes(join(web, 'verify.html'))));
   if (command === 'stamp') {
     requireUnstamped(index);
     const end = closingBody(index);

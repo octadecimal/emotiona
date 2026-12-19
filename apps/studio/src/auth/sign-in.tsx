@@ -210,6 +210,13 @@ export function SignIn({
           </button>
         )}
       </form>
+      {!onRecovery && (
+        <div className="sign-in-verify-footer">
+          <a className="sign-in-verify-link" href="/verify">
+            Verify an archive offline →
+          </a>
+        </div>
+      )}
     </>
   );
 

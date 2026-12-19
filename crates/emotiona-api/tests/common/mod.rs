@@ -46,10 +46,14 @@ pub const STUDIO_MARKERS: [&str; 6] = [
     "STUDIO-TARGETS",
 ];
 
-/// The sign-in page and the files it needs, as a Vite build lays them out.
+/// The public sign-in and offline verifier pages and the files they need, as a
+/// Vite build lays them out.
 pub const SIGN_IN: &str = "<!doctype html><title>Sign in</title><!-- SIGN-IN-PAGE -->";
-pub const PUBLIC_FILES: [(&str, &str); 5] = [
+pub const VERIFY: &str = "<!doctype html><title>Verify</title><!-- VERIFY-PAGE -->";
+pub const PUBLIC_FILES: [(&str, &str); 7] = [
     ("/assets/sign-in-aaa111.js", "console.log('sign-in');"),
+    ("/assets/verify-hhh888.js", "console.log('verify');"),
+    ("/assets/verify-iii999.css", ".verify{color:#fff}"),
     (
         "/assets/client-bbb222.js",
         "console.log('shared client chunk');",
@@ -80,6 +84,13 @@ const MANIFEST: &str = r#"{
     "imports": ["_client-bbb222.js"],
     "assets": ["assets/emotiona-ddd444.svg"]
   },
+  "verify.html": {
+    "file": "assets/verify-hhh888.js", "name": "verify", "src": "verify.html", "isEntry": true,
+    "imports": ["_client-bbb222.js"],
+    "dynamicImports": ["_lazy-fff666.js"],
+    "css": ["assets/verify-iii999.css"],
+    "assets": ["assets/emotiona-ddd444.svg"]
+  },
   "src/emotiona.svg": {"file": "assets/emotiona-ddd444.svg", "src": "src/emotiona.svg"}
 }"#;
 
@@ -98,6 +109,7 @@ pub fn write_static_site(dir: &Path) {
     fs::write(dir.join(".vite/manifest.json"), MANIFEST).unwrap();
     fs::write(dir.join("index.html"), INDEX).unwrap();
     fs::write(dir.join("sign-in.html"), SIGN_IN).unwrap();
+    fs::write(dir.join("verify.html"), VERIFY).unwrap();
     fs::write(dir.join("overview.html"), OVERVIEW).unwrap();
     fs::write(dir.join("targets.html"), TARGETS).unwrap();
     fs::write(dir.join("favicon.svg"), FAVICON).unwrap();

@@ -72,11 +72,12 @@ printf '%s\n' "$sha" | cmp -s - "$dir/release.txt" || fail "release.txt does not
 [[ -f "$dir/bin/emotiona-api" && -x "$dir/bin/emotiona-api" ]] || fail "bin/emotiona-api is not an executable file"
 [[ -f "$dir/web/index.html" ]] || fail "web/index.html is missing"
 [[ -f "$dir/web/sign-in.html" ]] || fail "web/sign-in.html is missing"
+[[ -f "$dir/web/verify.html" ]] || fail "web/verify.html is missing"
 [[ -f "$dir/web/.vite/manifest.json" ]] || fail "web/.vite/manifest.json is missing"
 if [[ -n "$(find "$dir" -type l -print -quit)" ]]; then
   fail "release contains a symlink: $(find "$dir" -type l -print -quit)"
 fi
-ok "release.txt, binary, web/index.html, web/sign-in.html, web/.vite/manifest.json, no symlinks"
+ok "release.txt, binary, web/index.html, web/sign-in.html, web/verify.html, web/.vite/manifest.json, no symlinks"
 
 check "create root account"
 mkdir "$tmp/data"
@@ -125,6 +126,14 @@ cmp -s "$tmp/signin.body" "$dir/web/sign-in.html" || fail "signed-out GET / is n
 cache="$(header_value "$tmp/signin.headers" cache-control)"
 [[ "$cache" == no-store ]] || fail "Cache-Control on signed-out / is '$cache', expected 'no-store'"
 ok "200, same bytes as web/sign-in.html, Cache-Control: no-store"
+
+check "signed-out verify page"
+status="$(get /verify "$tmp/verify.body" "$tmp/verify.headers")"
+[[ "$status" == 200 ]] || fail "GET /verify returned $status"
+cmp -s "$tmp/verify.body" "$dir/web/verify.html" || fail "signed-out GET /verify is not byte-identical to web/verify.html"
+cache="$(header_value "$tmp/verify.headers" cache-control)"
+[[ "$cache" == no-cache ]] || fail "Cache-Control on signed-out /verify is '$cache', expected 'no-cache'"
+ok "200, same bytes as web/verify.html, Cache-Control: no-cache"
 
 # The plan request needs a session: the unauthenticated request must get 401,
 # then the smoke signs in as smoke-root and repeats it with the session cookie

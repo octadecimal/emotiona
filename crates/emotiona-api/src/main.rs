@@ -336,14 +336,15 @@ mod tests {
         );
     }
 
-    /// A Vite build that has a sign-in entry.
+    /// A Vite build that has sign-in and verify entries.
     fn write_build(path: &Path) {
         std::fs::create_dir_all(path.join(".vite")).unwrap();
         std::fs::write(path.join("index.html"), "<html>").unwrap();
         std::fs::write(path.join("sign-in.html"), "<html>sign in").unwrap();
+        std::fs::write(path.join("verify.html"), "<html>verify").unwrap();
         std::fs::write(
             path.join(".vite/manifest.json"),
-            r#"{"sign-in.html": {"file": "assets/sign-in.js", "isEntry": true}}"#,
+            r#"{"sign-in.html": {"file": "assets/sign-in.js", "isEntry": true}, "verify.html": {"file": "assets/verify.js", "isEntry": true}}"#,
         )
         .unwrap();
     }

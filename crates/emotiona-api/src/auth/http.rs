@@ -95,17 +95,19 @@ pub(crate) async fn guard(
         let reads = matches!(*request.method(), Method::GET | Method::HEAD);
         if let Some(site) = site
             && reads
-            && !site.is_public(&normalized_path(path))
         {
-            // A request with no cookie cannot be signed in, so skip the database.
-            if let (_, Some(token)) = cookie_token(request.headers()) {
-                let client = client_address(&request);
-                match lookup(auth, token, client, true).await {
-                    Ok(Some(current)) => {
-                        request.extensions_mut().insert(current);
+            let normalized = normalized_path(path);
+            if !site.is_public(&normalized) && !Site::is_verify_page(&normalized) {
+                // A request with no cookie cannot be signed in, so skip the database.
+                if let (_, Some(token)) = cookie_token(request.headers()) {
+                    let client = client_address(&request);
+                    match lookup(auth, token, client, true).await {
+                        Ok(Some(current)) => {
+                            request.extensions_mut().insert(current);
+                        }
+                        Ok(None) => {}
+                        Err(()) => return rejection(ApiError::internal()),
                     }
-                    Ok(None) => {}
-                    Err(()) => return rejection(ApiError::internal()),
                 }
             }
         }
