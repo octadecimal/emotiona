@@ -2838,7 +2838,7 @@
   }
 }
 
-@media (max-width: 360px) {
+@media (max-width: 380px) {
   .studio-preview-header:not(.studio-playtest-shell-header) {
     padding-inline: 8px 4px;
   }

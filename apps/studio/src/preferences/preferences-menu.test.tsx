@@ -245,12 +245,14 @@ describe("PreferencesMenu", () => {
     });
     expect(stakeInput).toHaveValue(5);
 
-    // Values above MAX_BASE_STAKE clamp cleanly to 10_000 on blur.
+    // Values above MAX_BASE_STAKE never commit mid-edit; they clamp on blur.
     await user.clear(stakeInput);
     await user.type(stakeInput, "25000");
-    expect(getPreferences().display.baseStake).toBe(10_000);
+    expect(stakeInput).toHaveValue(25_000);
+    expect(getPreferences().display.baseStake).toBe(2_500);
     fireEvent.blur(stakeInput);
     expect(stakeInput).toHaveValue(10_000);
+    expect(getPreferences().display.baseStake).toBe(10_000);
 
     // Switching to JPY shows JPY stake presets.
     await user.selectOptions(currencySelect, "JPY");
@@ -276,6 +278,71 @@ describe("PreferencesMenu", () => {
     expect(getPreferences()).toEqual(DEFAULT_STUDIO_PREFERENCES);
     expect(resetBtn).toBeDisabled();
     expect(within(dialog).queryByLabelText("Currency")).toBeNull();
+  });
+
+  it("never commits a base stake below one cent (or one yen) and clamps it on blur", async () => {
+    const user = userEvent.setup();
+    render(<PreferencesMenu phone={false} />);
+
+    await user.click(screen.getByRole("button", { name: "Preferences" }));
+    const dialog = screen.getByRole("dialog", { name: "Studio preferences" });
+    await user.click(
+      within(
+        within(dialog).getByRole("radiogroup", { name: "Payout units" }),
+      ).getByRole("radio", { name: "Currency" }),
+    );
+    const stakeInput = within(dialog).getByRole("spinbutton", {
+      name: "Base stake",
+    });
+    expect(stakeInput).toHaveAttribute("min", "0.01");
+
+    await user.clear(stakeInput);
+    await user.type(stakeInput, "0.0000001");
+    expect(getPreferences().display.baseStake).toBe(1);
+    fireEvent.blur(stakeInput);
+    expect(stakeInput).toHaveValue(0.01);
+    expect(getPreferences().display.baseStake).toBe(0.01);
+
+    fireEvent.change(stakeInput, { target: { value: "1e-7" } });
+    expect(getPreferences().display.baseStake).toBe(0.01);
+    fireEvent.blur(stakeInput);
+    expect(getPreferences().display.baseStake).toBe(0.01);
+
+    await user.selectOptions(
+      within(dialog).getByRole("combobox", { name: "Currency" }),
+      "JPY",
+    );
+    expect(stakeInput).toHaveAttribute("min", "1");
+    fireEvent.change(stakeInput, { target: { value: "0.5" } });
+    expect(getPreferences().display.baseStake).toBe(0.01);
+    fireEvent.blur(stakeInput);
+    expect(stakeInput).toHaveValue(1);
+    expect(getPreferences().display.baseStake).toBe(1);
+  });
+
+  it("wraps the Tour sandbox badge under the title so the phone close button stays in view", async () => {
+    const user = userEvent.setup();
+    const release = acquirePreferencesSandbox();
+    try {
+      render(<PreferencesMenu phone sandbox />);
+      await user.click(screen.getByRole("button", { name: "Preferences" }));
+      const dialog = screen.getByRole("dialog", {
+        name: "Studio preferences",
+      });
+      const badge = within(dialog).getByText("Tour sandbox · session only");
+      const titleGroup = badge.closest(".studio-prefs-head-title");
+      expect(titleGroup).not.toBeNull();
+      expect(titleGroup).toContainElement(
+        within(dialog).getByRole("heading", { name: "Preferences" }),
+      );
+      const close = within(dialog).getByRole("button", {
+        name: "Close preferences",
+      });
+      expect(titleGroup).not.toContainElement(close);
+      expect(close.parentElement).toBe(titleGroup?.parentElement);
+    } finally {
+      release();
+    }
   });
 
   it("shows Tour sandbox badge and performs zero localStorage writes while sandbox lease is active", async () => {

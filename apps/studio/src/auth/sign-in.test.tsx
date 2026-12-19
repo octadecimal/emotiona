@@ -7,6 +7,11 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  STUDIO_PREFERENCES_STORAGE_KEY,
+  resetMotionSyncForTests,
+  resetPreferences,
+} from "../preferences";
 import { peekShowcaseHandoff, SHOWCASE_HANDOFF_KEY } from "../showcase/handoff";
 import { SHOWCASE_SLIDES } from "../showcase/feature-showcase";
 import { stubLocation } from "./location-stub";
@@ -42,9 +47,43 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   sessionStorage.clear();
+  localStorage.clear();
+  resetPreferences();
+  resetMotionSyncForTests();
+  delete document.documentElement.dataset.motionPreference;
+  delete document.documentElement.dataset.reducedMotion;
 });
 
 describe("sign-in page", () => {
+  it("syncs the stored reduced-motion preference onto the root element", async () => {
+    localStorage.setItem(
+      STUDIO_PREFERENCES_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        sound: {
+          enabled: true,
+          volume: 0.7,
+          categories: { playtest: true, generation: true, optimization: false },
+        },
+        motion: "reduced",
+        layoutWidth: "wide",
+        display: {
+          unitMode: "multiplier",
+          currency: "USD",
+          baseStake: 1,
+          precision: "standard",
+        },
+      }),
+    );
+    resetMotionSyncForTests();
+    stubLocation("/sign-in");
+    stubApi(() => unauthenticated());
+    render(<SignIn />);
+    await screen.findByRole("heading", { name: "Sign in to Emotiona Studio" });
+    expect(document.documentElement.dataset.motionPreference).toBe("reduced");
+    expect(document.documentElement.dataset.reducedMotion).toBe("true");
+  });
+
   it("shows the form, lead and focused heading when signed out", async () => {
     stubLocation("/sign-in");
     stubApi(() => unauthenticated());
