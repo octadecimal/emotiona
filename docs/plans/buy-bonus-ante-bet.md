@@ -129,9 +129,11 @@ Rules:
 
 ### Slice 5: Studio Authoring for Buy Bonus & Ante Bet, Game Mode Selector integration, Wager Mode Switcher, and Optimize cost-gene UI
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 4, par-sheet-export/4, flexible-grid-dimensions/5
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/403 (df85fbc) on Dec 18, 2026.
 
 **Outcome** Designers can author Ante Bet and Buy Bonus modes in Studio **Features**, edit Ante Bet reels/weights/rules natively via the Game **Mode Selector**, switch the active wager mode across stages via a compact **Wager Mode Switcher**, and optimize either mechanics or `Wager cost` in **Optimize** (held behind `WAGER_MODES_UI_ENABLED = false` until Slice 6 completes downstream stages).
 
@@ -154,9 +156,11 @@ The slice covers:
 
 ### Slice 6: Studio Targets, Generate, Analyze, Playtest Wager Toggle, RoundPlayer, and Export integration
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 5, flexible-grid-dimensions/6, flexible-grid-dimensions/7
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/403 (df85fbc) on Dec 18, 2026.
 
 **Outcome** Switching the active wager mode works seamlessly across Targets, Generate, Analyze, RoundPlayer, and Export (including PAR sheet), Interactive Playtest lets designers toggle Ante Bet (`1.25×`) and trigger Buy Bonus spins (`100×` / `80×`) live on the cabinet with exact mixed-session bankroll and RTP telemetry, and flipping `WAGER_MODES_UI_ENABLED = true` exposes the complete workflow in Studio.
 
@@ -174,9 +178,11 @@ The slice covers:
 
 ### Slice 7: End-to-End Playwright verification (desktop & phone) for Buy Bonus & Ante Bet
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 6
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/403 (df85fbc) on Dec 18, 2026.
 
 **Outcome** The full live Studio + Rust API stack for Ante Bet and Buy Bonus is verified end-to-end across authoring, optimization, generation, interactive playtest, analysis, export/PAR sheet, undo/redo, and save/reopen on both desktop and phone viewports.
 
