@@ -615,8 +615,33 @@ function makeGridEffectsRound(index: number): PlaytestRound {
     drawSequences: [],
     collected: "0",
   });
-  // Evaluate initial grid (no win)
-  push({ kind: "win-rules-evaluated", candidates: [] });
+  const firstWinId = `grid-${events.length}.win-0`;
+  push({
+    kind: "win-rules-evaluated",
+    candidates: [
+      {
+        id: firstWinId,
+        ruleId: "lines",
+        lineId: "top",
+        symbolId: "cherry",
+        positions: [
+          [0, 0],
+          [1, 0],
+          [2, 0],
+          [1, 1],
+        ],
+        base: "500000",
+        bonuses: [],
+        multiplier: "1",
+        amount: "500000",
+        disposition: "accepted",
+      },
+    ],
+  });
+  push(
+    { kind: "award-applied", id: firstWinId, requested: "500000" },
+    500_000n,
+  );
   // Cascade repeat changing 3 top cells while keeping held cells
   const drawSeq = events.length;
   push({
@@ -658,10 +683,10 @@ function makeGridEffectsRound(index: number): PlaytestRound {
           [1, 0],
           [2, 0],
         ],
-        base: "2000000",
+        base: "1500000",
         bonuses: [],
         multiplier: "1",
-        amount: "2000000",
+        amount: "1500000",
         disposition: "accepted",
       },
     ],
@@ -670,9 +695,9 @@ function makeGridEffectsRound(index: number): PlaytestRound {
     {
       kind: "award-applied",
       id: `grid-${evalSeq}.win-0`,
-      requested: "2000000",
+      requested: "1500000",
     },
-    2_000_000n,
+    1_500_000n,
   );
   push({ kind: "round-completed", reason: "finished" });
 
@@ -994,9 +1019,9 @@ describe("Live Math Cabinet playback, Auto-Spin, choreography, and reduced motio
       return Promise.resolve().then(() => Promise.resolve());
     });
 
-    // Advance past base reel drop (290ms) -> Free Spins entry banner
+    // Advance past base reel drop (422ms) -> Free Spins entry banner
     await act(async () => {
-      vi.advanceTimersByTime(300);
+      vi.advanceTimersByTime(422);
       await Promise.resolve();
     });
     expect(screen.getByText("FREE SPINS!")).toBeInTheDocument();
@@ -1025,7 +1050,7 @@ describe("Live Math Cabinet playback, Auto-Spin, choreography, and reduced motio
     ).not.toBeInTheDocument();
   });
 
-  it("plays Grid Effects cascade choreography with HELD and DROP cell badges", async () => {
+  it("highlights and clears winners before dropping refills while held cells stay fixed", async () => {
     mockReducedMotion(false);
     vi.useFakeTimers();
     const draft = createStudioDraft(
@@ -1064,32 +1089,117 @@ describe("Live Math Cabinet playback, Auto-Spin, choreography, and reduced motio
       await Promise.resolve();
     });
 
-    // Base drop -> hold step (step 1)
+    const grid = screen.getByRole("img", { name: "5 by 3 reel grid" });
+    const cell = (key: string) => grid.querySelector(`[data-cell="${key}"]`);
+    expect(grid).toHaveAttribute("data-motion-beat", "initial");
+    expect(cell("0,0")).toHaveClass("gm-anim-drop");
+
+    // The fifth reel lands at 422ms, after which the hold effect begins.
     await act(async () => {
-      vi.advanceTimersByTime(300);
-      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(422);
     });
     expect(screen.getByText(/Grid Effects · Hold/i)).toBeInTheDocument();
-    const grid = screen.getByRole("img", { name: "5 by 3 reel grid" });
     expect(within(grid).getAllByText("HELD")).toHaveLength(2);
+    expect(cell("1,1")).toHaveClass("gm-anim-lock", "gm-layer-barrier");
 
-    // Advance to cascade step (step 2) -> HELD + DROP badges
     await act(async () => {
-      vi.advanceTimersByTime(630);
-      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(520);
     });
     expect(screen.getByText(/Grid Effects · Cascade 2/i)).toBeInTheDocument();
-    expect(within(grid).getAllByText("HELD")).toHaveLength(2);
-    expect(within(grid).getAllByText("DROP")).toHaveLength(3);
+    expect(grid).toHaveAttribute("data-motion-beat", "highlight");
+    expect(cell("0,0")).toHaveClass("is-win");
+    expect(cell("0,0")).toHaveAttribute("data-symbol", "cherry");
+    expect(screen.getByText("Cascade win +0.5×")).toBeInTheDocument();
 
-    // Settle
     await act(async () => {
-      vi.advanceTimersByTime(630);
-      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(320);
+    });
+    expect(grid).toHaveAttribute("data-motion-beat", "clear");
+    expect(cell("0,0")).toHaveClass("gm-anim-clear");
+    expect(cell("1,1")).toHaveClass("gm-layer-barrier");
+    expect(cell("1,1")).not.toHaveClass("gm-anim-clear");
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(185);
+    });
+    expect(grid).toHaveAttribute("data-motion-beat", "drop");
+    expect(cell("0,0")).toHaveAttribute("data-symbol", "diamond");
+    expect(cell("0,0")).toHaveAttribute("data-changed", "true");
+    expect(cell("0,0")).toHaveClass("gm-anim-drop", "gm-anim-refill-glint");
+    expect(within(grid).getAllByText("HELD")).toHaveLength(2);
+    expect(within(grid).queryByText("DROP")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Diamond.*1\.5×/u)).not.toBeInTheDocument();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(420);
     });
     expect(screen.getByText(/Spin #1 settled/i)).toBeInTheDocument();
     expect(screen.getByText("+2×")).toBeInTheDocument();
   });
+
+  it.each(["SNAP", "Space", "Turbo", "reduced motion"])(
+    "settles once when %s interrupts the clear beat",
+    async (action) => {
+      mockReducedMotion(false);
+      vi.useFakeTimers();
+      const draft = createStudioDraft(
+        makeDraft(),
+        decodeLinesDraft,
+        linesMode.id,
+      );
+      vi.spyOn(playtestClient, "fetchNaturalPlaytest").mockResolvedValue({
+        version: 1,
+        source: "natural-draft",
+        snapshotId: MOCK_HASH,
+        sessionSeed: "1".repeat(64),
+        startIndex: 0,
+        rounds: [makeGridEffectsRound(0)],
+      });
+      render(
+        <PlaytestView
+          draft={draft}
+          source={orchardSource}
+          returnStage="game"
+          launchOptions={{ fromStage: "game" }}
+          onClose={vi.fn()}
+          openStage={vi.fn()}
+        />,
+      );
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: /^SPIN ·/u }));
+        await Promise.resolve();
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(422 + 520 + 320);
+      });
+      const grid = screen.getByRole("img", { name: "5 by 3 reel grid" });
+      expect(grid).toHaveAttribute("data-motion-beat", "clear");
+      await act(async () => {
+        if (action === "reduced motion")
+          updatePreferences({ motion: "reduced" });
+        else if (action === "Space")
+          fireEvent.keyDown(window, { code: "Space" });
+        else
+          fireEvent.click(
+            screen.getByRole("button", { name: new RegExp(`^${action}`, "u") }),
+          );
+        await Promise.resolve();
+      });
+      expect(grid).toHaveAttribute("data-motion-beat", "idle");
+      expect(grid.querySelector('[data-pos="0,0"]')).toHaveAttribute(
+        "data-symbol",
+        "diamond",
+      );
+      expect(grid.querySelector('[class*="gm-anim-"]')).toBeNull();
+      await act(async () => {
+        await vi.runAllTimersAsync();
+      });
+      expect(screen.getByText(/Spin #1 settled/i)).toBeInTheDocument();
+      expect(
+        within(screen.getByLabelText("Recent spins")).getAllByRole("button"),
+      ).toHaveLength(1);
+    },
+  );
 
   it("settles immediately with zero animation delay under prefers-reduced-motion: reduce", async () => {
     mockReducedMotion(true);
@@ -1484,7 +1594,7 @@ describe("Live Math Cabinet playback, Auto-Spin, choreography, and reduced motio
 
     // Base drop -> Free Spins entry banner
     await act(async () => {
-      vi.advanceTimersByTime(300);
+      vi.advanceTimersByTime(422);
       await Promise.resolve();
     });
     expect(screen.getByText("FREE SPINS!")).toBeInTheDocument();
@@ -1507,24 +1617,37 @@ describe("Live Math Cabinet playback, Auto-Spin, choreography, and reduced motio
     expect(within(grid).getAllByText("HELD")).toHaveLength(1);
     expect(screen.getByText(/12 ways Cherry/i)).toBeInTheDocument();
 
-    // Free Spin 1 Cascade step -> live cascade multiplier escalated to 2x!
+    // Hold holds for 520ms; the cascade then highlights winners on that same grid.
     await act(async () => {
-      vi.advanceTimersByTime(630);
-      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(520);
     });
-    expect(screen.getByText(/★ Free Spins · Cascade 1/i)).toBeInTheDocument();
+    expect(grid).toHaveAttribute("data-motion-beat", "highlight");
+    expect(screen.getByText(/Free Spins.*Cascade 1/i)).toBeInTheDocument();
+    expect(within(grid).getAllByText("STICKY")).toHaveLength(1);
+    expect(grid.querySelector('[data-cell="1,1"]')).toHaveClass(
+      "gm-layer-barrier",
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(505);
+    });
+    expect(grid).toHaveAttribute("data-motion-beat", "drop");
     expect(screen.getByText(/2× mult/i)).toBeInTheDocument();
     expect(screen.getByText(/Multiplier → 2×/i)).toBeInTheDocument();
-    expect(within(grid).getAllByText("STICKY")).toHaveLength(1);
 
-    // Free Spin 2 reveal -> carries ONLY the feature-scoped STICKY cell, spin HELD is cleared!
+    // Free Spin 2 carries only the feature-scoped sticky cell.
     await act(async () => {
-      vi.advanceTimersByTime(630);
-      await Promise.resolve();
+      await vi.advanceTimersByTimeAsync(420);
     });
-    expect(screen.getByText(/Free Spin 2 of 2 · 2× mult/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Free Spin 2 of 2 .* 2× mult/i),
+    ).toBeInTheDocument();
+    expect(grid).toHaveAttribute("data-motion-beat", "initial");
     expect(within(grid).getAllByText("STICKY")).toHaveLength(1);
     expect(within(grid).queryByText("HELD")).not.toBeInTheDocument();
+    expect(grid.querySelector('[data-hold-scope="feature"]')).not.toHaveClass(
+      "gm-anim-drop",
+    );
 
     // Settle after feature-exited -> STICKY holds are cleared!
     await act(async () => {
@@ -1845,7 +1968,7 @@ describe("Live Math Cabinet playback, Auto-Spin, choreography, and reduced motio
 
     // Base drop -> Hold & Spin entry banner
     await act(async () => {
-      vi.advanceTimersByTime(300);
+      vi.advanceTimersByTime(422);
       await Promise.resolve();
     });
     expect(screen.getByText("HOLD & SPIN!")).toBeInTheDocument();
@@ -1872,7 +1995,7 @@ describe("Live Math Cabinet playback, Auto-Spin, choreography, and reduced motio
 
     // Respin 1 reveal -> 2 respins left, carried coins persist
     await act(async () => {
-      vi.advanceTimersByTime(630);
+      vi.advanceTimersByTime(520);
       await Promise.resolve();
     });
     expect(screen.getByText(/Respin #1 · 2 respins left/i)).toBeInTheDocument();
@@ -1897,7 +2020,7 @@ describe("Live Math Cabinet playback, Auto-Spin, choreography, and reduced motio
 
     // Settlement step -> Full-grid bonus callout (+50x) and 4 deferred coins (+11x)
     await act(async () => {
-      vi.advanceTimersByTime(630);
+      vi.advanceTimersByTime(520);
       await Promise.resolve();
     });
     expect(
@@ -2227,7 +2350,6 @@ describe("LiveMathCabinet variable dimensions and staggered layouts", () => {
       lockedValues: new Map([["4,3", 5_000_000n]]),
       changedCells: new Set(),
       nearMissCols: [],
-      dropping: false,
       isTrigger: false,
       hudBadge: "Final Pool",
       hudBadgeTone: "mint",
@@ -2255,7 +2377,6 @@ describe("LiveMathCabinet variable dimensions and staggered layouts", () => {
         frame={baseFrame}
         symbols={draft.symbols}
         layout={{ heights: [2, 4, 4, 4, 2], inactive: [[2, 0]] }}
-        speed={0}
         spinDisabled={false}
         autoDisabled={false}
         spinning={false}
@@ -2304,7 +2425,6 @@ describe("LiveMathCabinet variable dimensions and staggered layouts", () => {
         frame={baseFrame}
         symbols={draft.symbols}
         layout={{ heights: [2, 3, 2], inactive: [[1, 2]] }}
-        speed={0}
         spinDisabled={false}
         autoDisabled={false}
         spinning={false}
@@ -2348,7 +2468,6 @@ describe("LiveMathCabinet variable dimensions and staggered layouts", () => {
       lockedValues: new Map(),
       changedCells: new Set(),
       nearMissCols: [],
-      dropping: false,
       isTrigger: false,
       hudBadge: "Final Pool",
       hudBadgeTone: "mint",
@@ -2368,7 +2487,6 @@ describe("LiveMathCabinet variable dimensions and staggered layouts", () => {
         frame={frame5x3}
         symbols={draft.symbols}
         layout={{ heights: [2, 4, 5, 4, 2], inactive: [[2, 0]] }}
-        speed={0}
         spinDisabled={false}
         autoDisabled={false}
         spinning={false}

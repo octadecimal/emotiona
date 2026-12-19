@@ -1,5 +1,11 @@
 import { memo, useMemo } from "react";
 import type { CSSProperties } from "react";
+import {
+  cellKey,
+  cellMotionClasses,
+  cellStyleVars,
+  type CellMotion,
+} from "../grid-motion";
 import { isActive } from "../round-contract/topology";
 import type { Layout } from "../round-contract/topology";
 import type { LinesSymbol } from "../studio-preview/lines-draft";
@@ -16,6 +22,7 @@ import {
   type CabinetPayline,
   type OutcomeChip,
 } from "./choreography";
+import { cabinetGeometry, type MotionBeatKind } from "./motion";
 
 export type PlaytestSpeed = 1 | 2 | 0;
 export type CabinetMode = "base" | "feature" | "cascade" | "hold-spin";
@@ -24,6 +31,7 @@ export interface CabinetFrameState {
   readonly mode: CabinetMode;
   readonly grid: CabinetGrid;
   readonly gridKey: number;
+  readonly layout?: Layout | undefined;
   readonly winCells: ReadonlySet<string>;
   readonly winLines: readonly CabinetPayline[];
   readonly heldCells: ReadonlySet<string>;
@@ -31,7 +39,9 @@ export interface CabinetFrameState {
   readonly lockedValues: ReadonlyMap<string, bigint>;
   readonly changedCells: ReadonlySet<string>;
   readonly nearMissCols: readonly number[];
-  readonly dropping: boolean;
+  readonly cellMotions?: ReadonlyMap<string, CellMotion> | undefined;
+  readonly motionBeat?: MotionBeatKind | undefined;
+  readonly motionLabel?: string | undefined;
   readonly isTrigger: boolean;
   readonly hudBadge: string;
   readonly hudBadgeTone: "mint" | "feature" | "cascade" | "hold-spin";
@@ -68,7 +78,6 @@ export interface LiveMathCabinetProps {
   readonly frame: CabinetFrameState;
   readonly symbols: readonly LinesSymbol[];
   readonly layout?: Layout | undefined;
-  readonly speed: PlaytestSpeed;
   readonly spinDisabled: boolean;
   readonly autoDisabled: boolean;
   readonly spinning: boolean;
@@ -95,6 +104,96 @@ function buildPaylinePath(line: CabinetPayline): string {
     .join(" ");
 }
 
+const ReelCell = memo(function ReelCell({
+  position,
+  symbolId,
+  symbol,
+  inactive,
+  winning,
+  trigger,
+  dimmed,
+  featureHeld,
+  spinHeld,
+  lockedCoinText,
+  changed,
+  motion,
+}: {
+  readonly position: string;
+  readonly symbolId: string | null;
+  readonly symbol: LinesSymbol | undefined;
+  readonly inactive: boolean;
+  readonly winning: boolean;
+  readonly trigger: boolean;
+  readonly dimmed: boolean;
+  readonly featureHeld: boolean;
+  readonly spinHeld: boolean;
+  readonly lockedCoinText: string | undefined;
+  readonly changed: boolean;
+  readonly motion: CellMotion | undefined;
+}) {
+  const held = spinHeld || featureHeld;
+  const barrier = inactive || held || motion?.kind === "barrier";
+  const kind = motion?.kind ?? (barrier ? "barrier" : "stay");
+  if (inactive) {
+    return (
+      <div
+        className="pt-cell is-inactive gm-layer-barrier"
+        data-cell={position}
+        data-pos={position}
+        data-inactive="true"
+        data-motion-kind={kind}
+        aria-hidden="true"
+      />
+    );
+  }
+
+  const classes = ["pt-cell"];
+  if (barrier) classes.push("gm-layer-barrier");
+  else if (kind === "clear" || kind === "collect")
+    classes.push("gm-layer-clear");
+  else classes.push(winning ? "gm-layer-win" : "gm-layer-tile");
+  if (winning) classes.push(trigger ? "is-trigger" : "is-win");
+  if (lockedCoinText !== undefined) classes.push("is-locked-coin");
+  else if (featureHeld) classes.push("is-feature-held");
+  else if (spinHeld && !winning) classes.push("is-held");
+  else if (dimmed) classes.push("is-dimmed");
+  if (motion && kind !== "barrier") classes.push(...cellMotionClasses(motion));
+
+  return (
+    <div
+      className={classes.join(" ")}
+      style={motion ? cellStyleVars(motion) : undefined}
+      data-cell={position}
+      data-pos={position}
+      data-motion-kind={kind}
+      data-symbol={symbolId ?? ""}
+      data-empty={symbolId === null ? "true" : undefined}
+      data-held={held ? "true" : undefined}
+      data-hold-scope={featureHeld ? "feature" : spinHeld ? "spin" : undefined}
+      data-locked-value={lockedCoinText}
+      data-changed={changed ? "true" : undefined}
+    >
+      {lockedCoinText !== undefined ? (
+        <span className="pt-cell-tag locked-coin">{lockedCoinText}</span>
+      ) : featureHeld ? (
+        <span className="pt-cell-tag feature-held">STICKY</span>
+      ) : spinHeld ? (
+        <span className="pt-cell-tag held">HELD</span>
+      ) : null}
+      {symbol ? (
+        <SymbolGlyph symbol={symbol} />
+      ) : (
+        <span className="pt-cell-empty" aria-hidden="true">
+          ·
+        </span>
+      )}
+      <span className="pt-cell-label">
+        {symbol?.name ?? symbolId ?? "Empty"}
+      </span>
+    </div>
+  );
+});
+
 const ReelGridStage = memo(function ReelGridStage({
   grid,
   gridKey,
@@ -107,9 +206,9 @@ const ReelGridStage = memo(function ReelGridStage({
   lockedValues,
   changedCells,
   nearMissCols,
-  dropping,
+  cellMotions,
+  motionBeat = "idle",
   isTrigger,
-  speed,
 }: {
   readonly grid: CabinetGrid;
   readonly gridKey: number;
@@ -122,26 +221,19 @@ const ReelGridStage = memo(function ReelGridStage({
   readonly lockedValues: ReadonlyMap<string, bigint>;
   readonly changedCells: ReadonlySet<string>;
   readonly nearMissCols: readonly number[];
-  readonly dropping: boolean;
+  readonly cellMotions?: CabinetFrameState["cellMotions"];
+  readonly motionBeat?: MotionBeatKind | undefined;
   readonly isTrigger: boolean;
-  readonly speed: PlaytestSpeed;
 }) {
   const { formatPayout } = useDisplayFormatters();
   const hasWin = winCells.size > 0;
   const nearMissSet = useMemo(() => new Set(nearMissCols), [nearMissCols]);
-  const staggerMs = speed === 2 ? 18 : 42;
-  const reels = Math.max(1, grid.length);
-  const rows = Math.max(
-    1,
-    grid.reduce((max, column) => Math.max(max, column.length), 0),
-  );
-  const dense = reels >= 6 || rows >= 5;
-  const applicableLayout =
-    layout !== undefined &&
-    layout.heights.length === reels &&
-    layout.heights.every((height) => height >= 1 && height <= rows)
-      ? layout
-      : undefined;
+  const {
+    reels,
+    rows,
+    dense,
+    layout: applicableLayout,
+  } = cabinetGeometry(grid, layout);
 
   return (
     <div
@@ -159,7 +251,10 @@ const ReelGridStage = memo(function ReelGridStage({
         role="img"
         aria-label={`${reels} by ${rows} reel grid`}
         data-dense={dense ? "true" : undefined}
-        data-dropping={dropping ? "true" : "false"}
+        data-dropping={
+          motionBeat === "initial" || motionBeat === "drop" ? "true" : "false"
+        }
+        data-motion-beat={motionBeat}
       >
         {Array.from({ length: reels }, (_, col) => {
           const column = grid[col];
@@ -170,101 +265,56 @@ const ReelGridStage = memo(function ReelGridStage({
               className={`pt-reel-col${isNearMiss ? " is-near-miss" : ""}`}
               data-near-miss={isNearMiss ? "true" : undefined}
             >
-              {Array.from({ length: rows }, (_, row) => {
-                const cellKey = `${col},${row}`;
-                const symbolId = column?.[row] ?? null;
-                const isWin = winCells.has(cellKey);
-                const lockedCoin = lockedValues.get(cellKey);
-                const isFeatureHeld =
-                  featureHeldCells.has(cellKey) || lockedCoin !== undefined;
-                const isHeld = heldCells.has(cellKey) || isFeatureHeld;
-                const isSpinHeld = isHeld && !isFeatureHeld;
-                const isChanged = changedCells.has(cellKey);
-                const hasCellState =
-                  symbolId !== null ||
-                  isWin ||
-                  lockedCoin !== undefined ||
-                  isHeld ||
-                  isChanged;
-                const inactive =
-                  !hasCellState &&
-                  applicableLayout !== undefined &&
-                  !isActive(applicableLayout, [col, row]);
-                if (inactive) {
+              <div className="pt-reel-track">
+                {Array.from({ length: rows }, (_, row) => {
+                  const position = cellKey(col, row);
+                  const symbolId = column?.[row] ?? null;
+                  const isWin = winCells.has(position);
+                  const lockedCoin = lockedValues.get(position);
+                  const isFeatureHeld =
+                    featureHeldCells.has(position) || lockedCoin !== undefined;
+                  const isHeld = heldCells.has(position) || isFeatureHeld;
+                  const isSpinHeld = isHeld && !isFeatureHeld;
+                  const isChanged = changedCells.has(position);
+                  const hasCellState =
+                    symbolId !== null ||
+                    isWin ||
+                    lockedCoin !== undefined ||
+                    isHeld ||
+                    isChanged;
+                  const inactive =
+                    !hasCellState &&
+                    applicableLayout !== undefined &&
+                    !isActive(applicableLayout, [col, row]);
+                  const symbol =
+                    symbolId !== null ? symbolById.get(symbolId) : undefined;
+                  const lockedCoinText =
+                    lockedCoin !== undefined
+                      ? formatPayout(lockedCoin)
+                      : undefined;
+
+                  const motion = cellMotions?.get(position);
+                  const animated = motion && motion.durationMs > 0;
+
                   return (
-                    <div
-                      key={`${gridKey}-${col}-${row}`}
-                      className="pt-cell is-inactive"
-                      data-cell={cellKey}
-                      data-inactive="true"
-                      aria-hidden="true"
+                    <ReelCell
+                      key={animated ? `${position}-${gridKey}` : position}
+                      position={position}
+                      symbolId={symbolId}
+                      symbol={symbol}
+                      inactive={inactive}
+                      winning={isWin}
+                      trigger={isWin && isTrigger}
+                      dimmed={hasWin && !isWin && !isHeld}
+                      featureHeld={isFeatureHeld}
+                      spinHeld={isSpinHeld}
+                      lockedCoinText={lockedCoinText}
+                      changed={isChanged}
+                      motion={motion?.kind === "stay" ? undefined : motion}
                     />
                   );
-                }
-
-                const symbol =
-                  symbolId !== null ? symbolById.get(symbolId) : undefined;
-                const lockedCoinText =
-                  lockedCoin !== undefined
-                    ? formatPayout(lockedCoin)
-                    : undefined;
-
-                let cls = "pt-cell";
-                if (dropping) cls += " is-dropping";
-                if (isWin) cls += isTrigger ? " is-trigger" : " is-win";
-                if (lockedCoin !== undefined) cls += " is-locked-coin";
-                else if (isFeatureHeld) cls += " is-feature-held";
-                else if (isSpinHeld && !isWin) cls += " is-held";
-                else if (hasWin && !isWin && !isHeld) cls += " is-dimmed";
-                if (isChanged) cls += " is-changed";
-
-                return (
-                  <div
-                    key={`${gridKey}-${col}-${row}`}
-                    className={cls}
-                    style={
-                      dropping
-                        ? { animationDelay: `${col * staggerMs}ms` }
-                        : undefined
-                    }
-                    data-cell={cellKey}
-                    data-symbol={symbolId ?? ""}
-                    data-empty={symbolId === null ? "true" : undefined}
-                    data-held={isHeld ? "true" : undefined}
-                    data-hold-scope={
-                      isFeatureHeld
-                        ? "feature"
-                        : isSpinHeld
-                          ? "spin"
-                          : undefined
-                    }
-                    data-locked-value={lockedCoinText}
-                    data-changed={isChanged ? "true" : undefined}
-                  >
-                    {lockedCoinText !== undefined ? (
-                      <span className="pt-cell-tag locked-coin">
-                        {lockedCoinText}
-                      </span>
-                    ) : isFeatureHeld ? (
-                      <span className="pt-cell-tag feature-held">STICKY</span>
-                    ) : isSpinHeld ? (
-                      <span className="pt-cell-tag held">HELD</span>
-                    ) : isChanged ? (
-                      <span className="pt-cell-tag new">DROP</span>
-                    ) : null}
-                    {symbol ? (
-                      <SymbolGlyph symbol={symbol} />
-                    ) : (
-                      <span className="pt-cell-empty" aria-hidden="true">
-                        ·
-                      </span>
-                    )}
-                    <span className="pt-cell-label">
-                      {symbol?.name ?? symbolId ?? "Empty"}
-                    </span>
-                  </div>
-                );
-              })}
+                })}
+              </div>
             </div>
           );
         })}
@@ -292,7 +342,6 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
   frame,
   symbols,
   layout,
-  speed,
   spinDisabled,
   autoDisabled,
   spinning,
@@ -364,7 +413,7 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
       <ReelGridStage
         grid={frame.grid}
         gridKey={frame.gridKey}
-        layout={layout}
+        layout={frame.layout ?? layout}
         symbolById={symbolById}
         winCells={frame.winCells}
         winLines={frame.winLines}
@@ -373,9 +422,9 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
         lockedValues={frame.lockedValues}
         changedCells={frame.changedCells}
         nearMissCols={frame.nearMissCols}
-        dropping={frame.dropping}
+        cellMotions={frame.cellMotions}
+        motionBeat={frame.motionBeat}
         isTrigger={frame.isTrigger}
-        speed={speed}
       />
 
       <div className="pt-outcome-strip" aria-live="polite">
@@ -386,7 +435,16 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
               {frame.outcomeSub}
             </span>
           </div>
-          {onInspectLatest && (
+          {frame.motionLabel ? (
+            <span
+              className="pt-beat-pill"
+              data-beat={frame.motionBeat ?? "idle"}
+            >
+              <span className="pt-beat-dot" aria-hidden="true" />
+              {frame.motionLabel}
+            </span>
+          ) : null}
+          {onInspectLatest && (frame.canInspectLatest || !frame.motionBeat) && (
             <button
               type="button"
               className="pt-inspect-link"

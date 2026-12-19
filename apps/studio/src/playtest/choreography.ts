@@ -34,11 +34,27 @@ export interface OutcomeChip {
 export type AmountTone = "none" | "hit" | "big" | "feature";
 
 export interface FeatureEntryBanner {
+  readonly grid: CabinetGrid;
+  readonly winCells: ReadonlySet<string>;
+  readonly winLines: readonly CabinetPayline[];
+  readonly isTrigger: boolean;
   readonly badge: string;
   readonly tone: "feature" | "hold-spin";
   readonly title: string;
   readonly amountText: string;
   readonly chip: string;
+}
+
+interface GridTransformMotion {
+  readonly operation: string;
+  readonly beforeGrid: CabinetGrid;
+  readonly newlyLockedCells: ReadonlySet<string>;
+  readonly cascade?: {
+    readonly chainIndex: number;
+    readonly wins: ExtractedWins;
+    readonly clearedCells: ReadonlySet<string>;
+    readonly runningTotal: bigint;
+  };
 }
 
 export interface ChoreographyStep {
@@ -47,6 +63,7 @@ export interface ChoreographyStep {
   readonly featureKind?: "additive" | "reset";
   readonly featureEntryBanner?: FeatureEntryBanner;
   readonly isReveal: boolean;
+  readonly motion?: GridTransformMotion;
   readonly grid: CabinetGrid;
   readonly winCells: ReadonlySet<string>;
   readonly winLines: readonly CabinetPayline[];
@@ -76,6 +93,9 @@ export interface PlaytestChoreography {
   readonly baseGrid: CabinetGrid;
   readonly baseWinCells: ReadonlySet<string>;
   readonly baseWinLines: readonly CabinetPayline[];
+  readonly baseHeldCells: ReadonlySet<string>;
+  readonly baseFeatureHeldCells: ReadonlySet<string>;
+  readonly baseLockedValues: ReadonlyMap<string, bigint>;
   readonly baseIsTrigger: boolean;
   readonly nearMiss: boolean;
   readonly nearMissCols: readonly number[];
@@ -454,6 +474,9 @@ function buildGridTransformStep(options: {
   readonly inFeature: boolean;
   readonly featureKind?: "additive" | "reset";
   readonly previousLockedValues?: ReadonlyMap<string, bigint>;
+  readonly previousHeldCells: ReadonlySet<string>;
+  readonly precedingEvents: readonly PlaybackEvent[];
+  readonly chainIndex: number;
   readonly stepIndex: number;
   readonly totalBaseSteps?: number;
   readonly subSpinNumber?: number;
@@ -476,6 +499,9 @@ function buildGridTransformStep(options: {
     inFeature,
     featureKind = "additive",
     previousLockedValues = new Map<string, bigint>(),
+    previousHeldCells,
+    precedingEvents,
+    chainIndex,
     stepIndex,
     totalBaseSteps,
     subSpinNumber = 0,
@@ -510,6 +536,39 @@ function buildGridTransformStep(options: {
       ? newlyLockedKeys
       : transform.positions.map(([col, row]) => `${col},${row}`),
   );
+  const preCascadeWins =
+    transform.operation === "cascade"
+      ? extractWinsFromEvents(
+          precedingEvents,
+          transform.before,
+          draft,
+          symbols,
+          fmt,
+          multiplierBeforeStep,
+        )
+      : undefined;
+  const motion: GridTransformMotion = {
+    operation: transform.operation,
+    beforeGrid: transform.before,
+    newlyLockedCells: new Set([
+      ...newlyLockedKeys,
+      ...[...heldSet].filter((key) => !previousHeldCells.has(key)),
+    ]),
+    ...(preCascadeWins
+      ? {
+          cascade: {
+            chainIndex,
+            wins: preCascadeWins,
+            clearedCells: new Set(
+              [...preCascadeWins.winCells].filter(
+                (key) => !heldSet.has(key) && !lockedMap.has(key),
+              ),
+            ),
+            runningTotal: transformEvent.runningTotal,
+          },
+        }
+      : {}),
+  };
   const stepWins = extractWinsFromEvents(
     stepEvents,
     stepGrid,
@@ -646,6 +705,7 @@ function buildGridTransformStep(options: {
       inFeature: true,
       featureKind,
       isReveal: false,
+      motion,
       grid: stepGrid,
       winCells: stepWins.winCells,
       winLines: stepWins.winLines,
@@ -710,6 +770,7 @@ function buildGridTransformStep(options: {
     kind: "grid-effect",
     inFeature: false,
     isReveal: false,
+    motion,
     grid: stepGrid,
     winCells: stepWins.winCells,
     winLines: stepWins.winLines,
@@ -781,6 +842,19 @@ export function buildPlaytestChoreography(
             firstRevealPayload.kind === "cells-revealed")
         ? firstRevealPayload.columns
         : initialPreviewGrid(draft);
+  const baseReveal =
+    !isDirectBuyBonus &&
+    (firstRevealPayload?.kind === "grid-revealed" ||
+      firstRevealPayload?.kind === "cells-revealed")
+      ? firstRevealPayload
+      : undefined;
+  const { heldCells: baseHeldCells, featureHeldCells: baseFeatureHeldCells } =
+    baseReveal
+      ? splitHeldFromReveal(baseReveal)
+      : { heldCells: new Set<string>(), featureHeldCells: new Set<string>() };
+  const baseLockedValues = baseReveal
+    ? extractLockedValues(baseReveal)
+    : new Map<string, bigint>();
 
   // 1. Base reveal events (skipped completely for direct-entry Buy Bonus rounds)
   const baseLimitIndex = hasAnyFeature ? featureEnteredIndex : events.length;
@@ -926,9 +1000,9 @@ export function buildPlaytestChoreography(
   let settledGrid: CabinetGrid = baseGrid;
   let settledWinCells: ReadonlySet<string> = baseWinCells;
   let settledWinLines: readonly CabinetPayline[] = baseWins.winLines;
-  let settledHeldCells: ReadonlySet<string> = new Set();
-  let settledFeatureHeldCells: ReadonlySet<string> = new Set();
-  let settledLockedValues: ReadonlyMap<string, bigint> = new Map();
+  let settledHeldCells: ReadonlySet<string> = baseHeldCells;
+  let settledFeatureHeldCells: ReadonlySet<string> = baseFeatureHeldCells;
+  let settledLockedValues: ReadonlyMap<string, bigint> = baseLockedValues;
   let settledChangedCells: ReadonlySet<string> = new Set();
   let settledIsTrigger = baseIsTrigger;
   let hasFreeSpins = false;
@@ -943,6 +1017,8 @@ export function buildPlaytestChoreography(
 
   // 2a. Base Grid Effects steps (before first feature entry or standalone)
   const totalBaseTransforms = baseTransformIndices.length;
+  let baseChain = 0;
+  let precedingBaseEvents = baseSlice;
   for (let idx = 0; idx < baseTransformIndices.length; idx++) {
     const eventIndex = baseTransformIndices[idx];
     if (eventIndex === undefined) continue;
@@ -952,6 +1028,7 @@ export function buildPlaytestChoreography(
     }
     const nextEnd = baseTransformIndices[idx + 1] ?? baseLimitIndex;
     const stepEvents = events.slice(eventIndex + 1, nextEnd);
+    if (transformEvent.payload.operation === "cascade") baseChain += 1;
     const step = buildGridTransformStep({
       transformEvent,
       transform: transformEvent.payload,
@@ -960,12 +1037,17 @@ export function buildPlaytestChoreography(
       symbols,
       fmt,
       inFeature: false,
+      previousHeldCells: settledHeldCells,
+      previousLockedValues: settledLockedValues,
+      precedingEvents: precedingBaseEvents,
+      chainIndex: baseChain,
       stepIndex: idx + 1,
       totalBaseSteps: totalBaseTransforms,
       activeMultiplier: 1,
       multiplierBeforeStep: 1,
       bigWinThreshold,
     });
+    precedingBaseEvents = stepEvents;
     steps.push(step);
     gridEffectStepCount += 1;
     settledGrid = step.grid;
@@ -980,6 +1062,10 @@ export function buildPlaytestChoreography(
 
   // 2b. Process every feature block sequentially (handles Free Spins, Hold & Spin, and simultaneous siblings)
   if (hasAnyFeature) {
+    const settledBaseWins = {
+      winCells: settledWinCells,
+      winLines: settledWinLines,
+    };
     let cursor = featureEnteredIndex;
     while (cursor < events.length) {
       const entryEvent = events[cursor];
@@ -1029,7 +1115,10 @@ export function buildPlaytestChoreography(
       if (isResetFeature) hasHoldSpin = true;
       else hasFreeSpins = true;
 
-      const blockBanner: FeatureEntryBanner =
+      const blockBanner: Omit<
+        FeatureEntryBanner,
+        "grid" | "winCells" | "winLines" | "isTrigger"
+      > =
         isDirectBuyBonus && wagerMode
           ? isResetFeature
             ? {
@@ -1066,10 +1155,30 @@ export function buildPlaytestChoreography(
                 chip: featureEntryChip,
               };
 
+      const trigger = isResetFeature ? draft.holdSpin : draft.freeSpins;
+      const triggerGrid = isResetFeature
+        ? holdSpinTriggerGrid
+        : baseTriggerGrid;
+      const triggerPositions =
+        !isDirectBuyBonus && trigger
+          ? countTriggerPositions(triggerGrid, trigger.symbolId).positions
+          : [];
+      const entryWins =
+        trigger?.timing === "settled" ? settledBaseWins : baseWins;
+      const entryBanner: FeatureEntryBanner = {
+        ...blockBanner,
+        grid: triggerGrid,
+        winCells: new Set([
+          ...entryWins.winCells,
+          ...triggerPositions.map(([col, row]) => `${col},${row}`),
+        ]),
+        winLines: entryWins.winLines,
+        isTrigger: !isDirectBuyBonus && baseIsTrigger,
+      };
       const attachBanner = (step: ChoreographyStep): ChoreographyStep => {
         if (!featureBannerPending) return step;
         featureBannerPending = false;
-        return { ...step, featureEntryBanner: blockBanner };
+        return { ...step, featureEntryBanner: entryBanner };
       };
 
       // Settlement accumulators for this feature block
@@ -1134,6 +1243,11 @@ export function buildPlaytestChoreography(
             featureKind: "reset",
             isReveal: false,
             grid: payload.after,
+            motion: {
+              operation: payload.operation,
+              beforeGrid: payload.before,
+              newlyLockedCells: carryKeys,
+            },
             winCells: new Set(),
             winLines: [],
             heldCells: carryHeld,
@@ -1438,7 +1552,10 @@ export function buildPlaytestChoreography(
           // Emit inner Grid Effects steps inside this feature spin (lock, cascades, sticky holds, collects, etc.)
           let stepMult = activeMultiplier;
           let cascadeCounter = 0;
+          let chainIndex = 0;
           let prevLocked = new Map(revealLocked);
+          let previousHeld: ReadonlySet<string> = revealHeld;
+          let precedingInnerEvents = revealSlice;
           for (let t = 0; t < innerTransformIndices.length; t++) {
             const tIdx = innerTransformIndices[t];
             if (tIdx === undefined) continue;
@@ -1464,6 +1581,7 @@ export function buildPlaytestChoreography(
             ) {
               cascadeCounter += 1;
             }
+            if (tEvent.payload.operation === "cascade") chainIndex += 1;
             const isLastInner = t === innerTransformIndices.length - 1;
             const innerStep = buildGridTransformStep({
               transformEvent: tEvent,
@@ -1475,6 +1593,9 @@ export function buildPlaytestChoreography(
               inFeature: true,
               featureKind: counterMode,
               previousLockedValues: prevLocked,
+              previousHeldCells: previousHeld,
+              precedingEvents: precedingInnerEvents,
+              chainIndex,
               stepIndex: t + 1,
               subSpinNumber,
               totalAwardedSpins: totalKnown,
@@ -1491,6 +1612,8 @@ export function buildPlaytestChoreography(
               gridEffectStepCount += 1;
             }
             prevLocked = new Map(innerStep.lockedValues);
+            previousHeld = innerStep.heldCells;
+            precedingInnerEvents = tStepEvents;
             currentLocked = new Map(innerStep.lockedValues);
             settledGrid = innerStep.grid;
             settledWinCells = innerStep.winCells;
@@ -1729,6 +1852,9 @@ export function buildPlaytestChoreography(
     baseGrid,
     baseWinCells,
     baseWinLines: baseWins.winLines,
+    baseHeldCells,
+    baseFeatureHeldCells,
+    baseLockedValues,
     baseIsTrigger,
     nearMiss,
     nearMissCols,

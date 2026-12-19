@@ -27,6 +27,177 @@ async function signIn(page: Page, owner: string): Promise<void> {
   ).toBeVisible();
 }
 
+async function withSessionSeed(
+  page: Page,
+  byte: number,
+  open: () => Promise<void>,
+) {
+  // Pin the random bytes used to create a Playtest session seed. The API still
+  // receives the real showcase draft and generates the round normally.
+  await page.evaluate((fill) => {
+    const random = crypto.getRandomValues.bind(crypto);
+    crypto.getRandomValues = (bytes) => {
+      if (bytes instanceof Uint8Array && bytes.length === 16) {
+        bytes.fill(fill);
+        return bytes;
+      }
+      return random(bytes);
+    };
+  }, byte);
+  try {
+    await open();
+    await expect(page.locator(".pt-reel-grid")).toHaveAttribute(
+      "data-motion-beat",
+      "idle",
+    );
+  } finally {
+    await page.evaluate(() => {
+      Reflect.deleteProperty(crypto, "getRandomValues");
+    });
+  }
+}
+
+async function openMotionStarter(
+  page: Page,
+  starter: string,
+  seed: number,
+  phone: boolean,
+) {
+  await page.setViewportSize(
+    phone ? { width: 390, height: 844 } : { width: 1280, height: 800 },
+  );
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await signIn(page, phone ? "playtest-phone" : "playtest-desktop");
+  await page.getByRole("button", { name: starter, exact: true }).click();
+  await withSessionSeed(page, seed, () =>
+    page.getByRole("button", { name: "Playtest", exact: true }).click(),
+  );
+  const time = Date.now();
+  await page.clock.install({ time });
+  await page.clock.pauseAt(time + 1_000);
+  return page.getByRole("region", {
+    name: "Emotiona Studio Interactive Playtest",
+  });
+}
+
+async function reachClearBeat(page: Page, chain: number) {
+  const pill = page.locator('.pt-beat-pill[data-beat="clear"]', {
+    hasText: `Chain ${chain} · 2/3 Clear`,
+  });
+  for (let ticks = 0; ticks < 60 && (await pill.count()) === 0; ticks += 1) {
+    await page.clock.runFor(40);
+  }
+  await expect(pill).toBeAttached();
+}
+
+test("Cascade Temple highlights base wins and accelerates gravity chains at 1× and 2×", async ({
+  page,
+}, info) => {
+  const phone = info.project.name !== "desktop";
+  // The first paid spin on this seed has three base-grid cascades.
+  const playtest = await openMotionStarter(
+    page,
+    "Start Cascade Free Spins",
+    220,
+    phone,
+  );
+  const grid = playtest.locator(".pt-reel-grid");
+  const spin = playtest.getByRole("button", { name: /^SPIN ·/u });
+  const motionPill = playtest.locator(".pt-beat-pill");
+  const clear = grid.locator(".gm-anim-clear").first();
+  const [response] = await Promise.all([
+    page.waitForResponse(
+      (candidate) =>
+        new URL(candidate.url()).pathname === "/api/studio/playtest/natural",
+    ),
+    spin.click(),
+  ]);
+  expect(response.ok()).toBe(true);
+  await expect(grid).toHaveAttribute("data-motion-beat", "initial");
+  await expect(grid.locator(".pt-reel-track").first()).toHaveCSS(
+    "overflow",
+    "hidden",
+  );
+  await page.clock.runFor(422);
+  await expect(motionPill).toHaveText("Chain 1 · 1/3 Highlight");
+  await expect(grid.locator(".is-win").first()).toBeAttached();
+  await page.clock.runFor(320);
+  await expect(motionPill).toHaveText("Chain 1 · 2/3 Clear");
+  await expect(clear).toHaveCSS("animation-duration", "0.185s");
+  await page.clock.runFor(185);
+  await expect(grid.locator(".gm-anim-refill-glint").first()).toBeAttached();
+  await expect(grid.getByText("DROP", { exact: true })).toHaveCount(0);
+  await reachClearBeat(page, 3);
+  await expect(clear).toHaveCSS("animation-duration", "0.155s");
+  await page.clock.runFor(600);
+  await expect(playtest.getByText(/Spin #1 settled/u)).toBeVisible();
+  await withSessionSeed(page, 220, () =>
+    playtest.getByRole("button", { name: "New seed" }).click(),
+  );
+  await playtest.getByRole("button", { name: "2×", exact: true }).click();
+  await spin.click();
+  await expect(grid).toHaveAttribute("data-motion-beat", "initial");
+  await reachClearBeat(page, 3);
+  await expect(clear).toHaveCSS("animation-duration", "0.078s");
+  await page.keyboard.press("Space");
+  await expect(playtest.getByText(/Spin #1 settled/u)).toBeVisible();
+  await expect(grid).toHaveAttribute("data-motion-beat", "idle");
+  await expect(grid.locator('[class*="gm-anim-"]')).toHaveCount(0);
+  await expect(
+    playtest.getByLabel("Recent spins").getByRole("button"),
+  ).toHaveCount(1);
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(phone ? 390 : 1280);
+  if (phone)
+    expect((await spin.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+});
+
+test("Prism Clusters animates mystery, collect and refill before reduced motion settles the active spin", async ({
+  page,
+}, info) => {
+  const playtest = await openMotionStarter(
+    page,
+    "Start Cluster & Effects",
+    1,
+    info.project.name !== "desktop",
+  );
+  const grid = playtest.locator(".pt-reel-grid");
+  const spin = playtest.getByRole("button", { name: /^SPIN ·/u });
+  await spin.click();
+  await expect(grid).toHaveAttribute("data-motion-beat", "initial");
+  await page.clock.runFor(422);
+  await expect(grid.locator(".gm-anim-mystery").first()).toHaveCSS(
+    "animation-name",
+    "gmMysteryFlip",
+  );
+  await page.clock.runFor(520);
+  await expect(playtest.getByText(/Spin #1 settled/u)).toBeVisible();
+
+  // Seed 4 collects a real coin and refills its empty slot on the first spin.
+  await withSessionSeed(page, 4, () =>
+    playtest.getByRole("button", { name: "New seed" }).click(),
+  );
+  await spin.click();
+  await expect(grid).toHaveAttribute("data-motion-beat", "initial");
+  await page.clock.runFor(422);
+  await expect(
+    grid.locator('.gm-anim-collect[data-symbol="coin"]').first(),
+  ).toBeAttached();
+  await page.clock.runFor(520);
+  await expect(
+    grid.locator('.gm-anim-refill-glint[data-motion-kind="refill"]').first(),
+  ).toBeAttached();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(playtest.getByText(/Spin #1 settled/u)).toBeVisible();
+  await expect(grid).toHaveAttribute("data-motion-beat", "idle");
+  await expect(grid.locator('[class*="gm-anim-"]')).toHaveCount(0);
+  await spin.click();
+  await expect(playtest.getByText(/Spin #2 settled/u)).toBeVisible();
+  await expect(grid).toHaveAttribute("data-motion-beat", "idle");
+  await expect(grid.locator('[class*="gm-anim-"]')).toHaveCount(0);
+});
+
 async function createOrchardRun(
   page: Page,
   owner: string,

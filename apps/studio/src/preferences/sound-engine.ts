@@ -18,6 +18,7 @@ export interface SoundToneOptions {
 
 export interface SoundCueNote {
   readonly frequency: number;
+  readonly endFrequency?: number | undefined;
   readonly offsetSeconds?: number | undefined;
   readonly gain?: number | undefined;
   readonly duration?: number | undefined;
@@ -76,13 +77,14 @@ function isMasterAudible(): boolean {
 function scheduleNotes(
   notes: readonly SoundCueNote[],
   canPlayNow: () => boolean,
+  signal?: AbortSignal,
 ): void {
-  if (notes.length === 0 || !canPlayNow()) return;
+  if (notes.length === 0 || signal?.aborted || !canPlayNow()) return;
   const audio = getOrCreateAudioContext();
   if (!audio) return;
 
   const renderNotes = () => {
-    if (audio.state !== "running" || !canPlayNow()) return;
+    if (audio.state !== "running" || signal?.aborted || !canPlayNow()) return;
     const { volume } = getPreferences().sound;
     if (volume <= 0) return;
     const baseTime = audio.currentTime;
@@ -106,6 +108,17 @@ function scheduleNotes(
         const gain = audio.createGain();
         oscillator.type = note.type ?? "sine";
         oscillator.frequency.setValueAtTime(note.frequency, start);
+        const { endFrequency } = note;
+        if (
+          endFrequency !== undefined &&
+          Number.isFinite(endFrequency) &&
+          endFrequency > 0
+        ) {
+          oscillator.frequency.exponentialRampToValueAtTime(
+            endFrequency,
+            start + duration,
+          );
+        }
         gain.gain.setValueAtTime(MIN_GAIN, start);
         gain.gain.exponentialRampToValueAtTime(effectivePeak, start + attack);
         gain.gain.exponentialRampToValueAtTime(MIN_GAIN, start + duration);
@@ -113,6 +126,15 @@ function scheduleNotes(
         gain.connect(audio.destination);
         oscillator.start(start);
         oscillator.stop(start + duration + 0.01);
+        if (signal) {
+          const stop = () => oscillator.stop();
+          signal.addEventListener("abort", stop, { once: true });
+          oscillator.onended = () => {
+            signal.removeEventListener("abort", stop);
+            oscillator.disconnect();
+            gain.disconnect();
+          };
+        }
       } catch {
         // Audio is optional; ignore unavailable or interrupted output devices.
       }
@@ -157,9 +179,10 @@ export function playBucketTone(
 export function playCue(
   category: SoundCategory,
   notes: readonly SoundCueNote[],
+  signal?: AbortSignal,
 ): void {
   if (notes.length === 0 || !isCategoryAudible(category)) return;
-  scheduleNotes(notes, () => isCategoryAudible(category));
+  scheduleNotes(notes, () => isCategoryAudible(category), signal);
 }
 
 function playSequence(
@@ -218,6 +241,140 @@ export function playPlaytestFeatureStepCue(): void {
     gain: 0.06,
     duration: 0.14,
   });
+}
+
+export function playPlaytestCascadeWinCue(
+  chainIndex: number,
+  signal?: AbortSignal,
+): void {
+  const frequency = 440 * 2 ** ((Math.min(chainIndex, 7) * 2) / 12);
+  playCue(
+    "playtest",
+    [
+      { frequency, gain: 0.055, duration: 0.12, type: "triangle" },
+      {
+        frequency: frequency * 1.25,
+        offsetSeconds: 0.055,
+        gain: 0.055,
+        duration: 0.14,
+        type: "triangle",
+      },
+    ],
+    signal,
+  );
+}
+
+export function playPlaytestCascadeClearCue(
+  chainIndex: number,
+  signal?: AbortSignal,
+): void {
+  const frequency = 520 + Math.min(chainIndex, 6) * 55;
+  playCue(
+    "playtest",
+    [{ frequency, endFrequency: frequency * 1.45, gain: 0.04, duration: 0.09 }],
+    signal,
+  );
+}
+
+export function playPlaytestLandTicksCue(
+  columnCount: number,
+  staggerMs: number,
+  signal?: AbortSignal,
+): void {
+  playCue(
+    "playtest",
+    Array.from({ length: Math.min(columnCount, 6) }, (_, col) => ({
+      frequency: 145 + col * 14,
+      endFrequency: 82,
+      offsetSeconds: 0.14 + (col * staggerMs) / 1000,
+      gain: 0.032,
+      duration: 0.05,
+      type: "triangle",
+    })),
+    signal,
+  );
+}
+
+const lockCue: readonly SoundCueNote[] = [
+  {
+    frequency: 290,
+    endFrequency: 190,
+    gain: 0.035,
+    duration: 0.07,
+    type: "triangle",
+  },
+];
+
+const gridEffectCues: Readonly<
+  Partial<Record<string, readonly SoundCueNote[]>>
+> = {
+  mystery: [
+    { frequency: 392, endFrequency: 587, gain: 0.045, duration: 0.1 },
+    {
+      frequency: 587,
+      endFrequency: 784,
+      offsetSeconds: 0.08,
+      gain: 0.05,
+      duration: 0.14,
+      type: "triangle",
+    },
+  ],
+  expand: [
+    {
+      frequency: 220,
+      endFrequency: 523,
+      gain: 0.055,
+      duration: 0.24,
+      type: "sawtooth",
+    },
+  ],
+  collect: [
+    { frequency: 659, gain: 0.05, duration: 0.1, type: "triangle" },
+    {
+      frequency: 880,
+      offsetSeconds: 0.06,
+      gain: 0.05,
+      duration: 0.12,
+      type: "triangle",
+    },
+    {
+      frequency: 1174,
+      offsetSeconds: 0.12,
+      gain: 0.055,
+      duration: 0.16,
+      type: "triangle",
+    },
+  ],
+  lock: lockCue,
+  "carry-lock": lockCue,
+  hold: lockCue,
+  remove: [{ frequency: 350, endFrequency: 115, gain: 0.032, duration: 0.09 }],
+  refill: [
+    {
+      frequency: 250,
+      endFrequency: 390,
+      gain: 0.03,
+      duration: 0.1,
+      type: "triangle",
+    },
+  ],
+  respin: [
+    {
+      frequency: 280,
+      endFrequency: 150,
+      gain: 0.03,
+      duration: 0.14,
+      type: "triangle",
+    },
+  ],
+};
+
+export function playPlaytestGridEffectCue(
+  operation: string,
+  signal?: AbortSignal,
+): void {
+  if (!Object.hasOwn(gridEffectCues, operation)) return;
+  playCue("playtest", gridEffectCues[operation] ?? [], signal);
 }
 
 export function playGenerationBucketCue(
