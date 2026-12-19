@@ -12,9 +12,15 @@ The design language for Studio, sign-in and the verifier. Build screens from it,
 
 ### Rule 1: Three surfaces, one border
 
-Canvas, panel, well. Panels sit on the canvas. Wells (inputs, plots, reel windows) sit inside panels. Nothing nests deeper. A fourth tone, raised, is reserved for hover, selection and menus. Radii are 12, 8 and 4.
+Page content uses three surfaces: canvas, panel, well. Panels sit on the canvas. Wells (inputs, plots, reel windows) sit inside panels. Nothing nests deeper.
 
-- **Desktop:** Rail and inspector are canvas-toned columns separated by one hairline, not cards.
+- **Raised:** a fourth tone for hover and selection, including the hovered menu item. Toasts and a few small fills use it too ([colour roles](#colour-roles)). Menus themselves use the panel tone.
+- **Chrome:** the tone of the shell's frame: top bar, rail, inspector, dock and stage bar. The frame is not one of the three content surfaces.
+- **Radii:** 12, 8 and 4. The exceptions are 10px for menus, toasts and the connection strip, and 20px for the top corners of phone sheets. Small parts such as menu items (6px) and swatches (3px) keep the radius given under [components](#components), and pills and circles are fully round.
+
+The rule on each width:
+
+- **Desktop:** Rail and inspector are chrome-toned columns, not cards, with one hairline between each and the canvas.
 - **Phone:** Panels run nearly edge to edge with a 14px gutter. Sheets use the panel tone.
 
 ### Rule 2: Seven type roles, whole pixels, three weights
@@ -33,7 +39,7 @@ The carousel is on sign-in only, not on Home. It has five slides, auto-advance a
 
 ### Rule 3: Mint means forward
 
-Mint fill is for one thing per screen: the action that moves the game on. Mint lines mark where you are (current stage, selected row edge, focus ring) and live progress. Mint is never a label colour, a toggle fill, or data.
+Mint fill is for one thing per screen: the action that moves the game on. Mint lines mark where you are (current stage, selected row edge, focus ring) and live progress. Mint is never a label colour, a toggle fill, or data. The one label in mint is the text of the "good or live" [chip](#chips) (Balanced, Searching).
 
 - **Desktop:** The filled button is always top right of the stage header.
 - **Phone:** The filled button is always in the dock above the stage bar.
@@ -97,17 +103,17 @@ All tokens are in the `--color-*` family. "Kept" names exist in `styles.css` tod
 | `--color-canvas` | Surface: page | `#0b0f16` | Kept |
 | `--color-card` | Surface: panel, sheet, dialog, menu | `#131923` | Kept |
 | `--color-input` | Surface: well (inputs, plots, reel windows) | `#0c111a` | Kept |
-| `--color-raised` | Hover, selection, menu item, secondary button, chip | `#1a2230` | Replaces `--color-hover` |
+| `--color-raised` | Hover and selection, including the hovered menu item. Also the fill of toasts, secondary buttons, neutral chips, key caps, skeletons, the grey status circle and a disabled primary button | `#1a2230` | Replaces `--color-hover` |
 | `--color-raised-hover` | Hovered secondary button | `#232d3d` | New |
 | `--color-row-hover` | Hovered table row or stage | `#161d29` | New |
-| `--color-chrome` | Top bar, rail, inspector, dock, stage bar | `#0e131b` | New |
+| `--color-chrome` | Shell frame: top bar, rail, inspector, dock, stage bar | `#0e131b` | New |
 | `--color-line` | The one border and hairline | `#252d39` | Kept |
 | `--color-line-strong` | Control, menu and dialog outlines, slider track | `#364557` | New |
 | `--color-foreground` | Text | `#f1f5fc` | Kept |
 | `--color-secondary` | Supporting text, toggle "on" track | `#bcc7d8` | Kept |
 | `--color-muted` | Labels and eyebrows | `#a5b6cc` | Kept, value changes |
 | `--color-locked` | Locked stage labels only, never other text | `#7d8aa0` | New |
-| `--color-action` | Mint: main action fill, position marks, live progress | `#68e5ca` | Kept |
+| `--color-action` | Mint: main action fill, position marks, live progress, good or live chip text | `#68e5ca` | Kept |
 | `--color-action-ink` | Text on mint | `#092622` | Kept |
 | `--color-action-hover` | Hovered main action | `#86ecd6` | New |
 | `--color-action-soft` | Behind passed icons, done stages and live chips | `#203b3d` | New |
@@ -161,6 +167,8 @@ Weights are `--font-weight-normal` (400), `--font-weight-medium` (550) and `--fo
 | `--radius-panel` | Panels, dialogs | 12px | 12px |
 | `--radius-control` | Buttons, fields, wells, rows' tiles | 8px | 8px |
 | `--radius-chip` | Chips, key caps | 4px | 4px |
+| `--radius-overlay` | Menus, toasts, connection strip | 10px | 10px |
+| `--radius-sheet` | Top corners of a sheet | | 20px |
 | `--space-4` | Spacing step | 4px | 4px |
 | `--space-8` | Spacing step | 8px | 8px |
 | `--space-12` | Spacing step | 12px | 12px |
