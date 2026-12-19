@@ -1,5 +1,5 @@
 /**
- * Full offline verifier for `v2`–`v8` (`verified` | `development`) run packages,
+ * Full offline verifier for `v2`–`v9` (`verified` | `development`) run packages,
  * matching `crates/emotiona-export/src/{run,run/capabilities,wire}.rs` and
  * `crates/emotiona-contract/src/{feasibility,generation,round}.rs`.
  */
@@ -19,6 +19,7 @@ import {
   FAMILY_DECLARATION_ORDER,
   FEATURE_ARCHIVE_VERSION,
   PER_BUCKET_ARCHIVE_VERSION,
+  VISUAL_KIT_ARCHIVE_VERSION,
   computeCheckpointSha256,
   computeDistributionHash,
   computePlanHash,
@@ -94,6 +95,15 @@ import type {
 } from "./types.js";
 import { UstarReader, type UstarEntry } from "./ustar.js";
 import { StageFailure } from "./verify-v1.js";
+import {
+  MAX_ASSET_BYTES,
+  MAX_VISUAL_KIT_MANIFEST_BYTES,
+} from "./visual-kit-bounds.js";
+import {
+  checkAssetEvidence,
+  verifyVisualKit,
+  type VerifiedVisualKit,
+} from "./visual-kit.js";
 
 export const RUN_MANIFEST_LIMIT = 256 * 1024;
 const DEFINITION_V8_LIMIT = 1024 * 1024 + 1;
@@ -353,6 +363,14 @@ interface ListedFile {
   readonly sha256: string;
 }
 
+/** Files after the four core entries, in their one allowed order. */
+interface OptionalFiles {
+  readonly mathReport: ListedFile | undefined;
+  readonly replayEvidence: ListedFile | undefined;
+  readonly visualKit: ListedFile | undefined;
+  readonly assets: readonly ListedFile[];
+}
+
 interface ParsedRunManifest {
   readonly version: number;
   readonly kind: RunPackageKind;
@@ -362,6 +380,7 @@ interface ParsedRunManifest {
   readonly runHash: string;
   readonly distributionHash: string | undefined;
   readonly files: readonly ListedFile[];
+  readonly optionalFiles: OptionalFiles;
   readonly supplements: RunSupplements;
   readonly odds: RunOdds;
   readonly seedShortfalls: readonly SeedShortfall[];
@@ -450,7 +469,7 @@ function parseRunManifest(obj: JsonObject): ParsedRunManifest {
   );
 
   const version = asU32(obj["version"], "manifest.version");
-  if (version < CORE_ARCHIVE_VERSION || version > PER_BUCKET_ARCHIVE_VERSION) {
+  if (version < CORE_ARCHIVE_VERSION || version > VISUAL_KIT_ARCHIVE_VERSION) {
     throw new Error("unsupported run archive version");
   }
   const rawKind = asString(obj["kind"], "manifest.kind");
@@ -508,7 +527,7 @@ function parseRunManifest(obj: JsonObject): ParsedRunManifest {
   }
 
   const filesArr = asJsonArray(obj["files"], "manifest.files");
-  if (filesArr.length < 4 || filesArr.length > 6) {
+  if (filesArr.length < 4) {
     throw new Error("missing core file evidence");
   }
   const files: ListedFile[] = filesArr.map((raw, idx) => {
@@ -539,17 +558,34 @@ function parseRunManifest(obj: JsonObject): ParsedRunManifest {
       throw new Error("invalid file evidence");
     }
   }
-  const optional = files.slice(4);
-  const supplements: RunSupplements = {
-    mathReport: optional[0]?.path === "math-report.json",
-    replayEvidence:
-      optional[optional.length - 1]?.path === "replay-evidence.json",
+  let cursor = 4;
+  const takeListed = (path: string): ListedFile | undefined => {
+    const next = files[cursor];
+    if (next?.path !== path) {
+      return undefined;
+    }
+    cursor += 1;
+    return next;
   };
-  const expectedOptionalCount =
-    (supplements.mathReport ? 1 : 0) + (supplements.replayEvidence ? 1 : 0);
-  if (optional.length !== expectedOptionalCount) {
+  const mathReport = takeListed("math-report.json");
+  const replayEvidence = takeListed("replay-evidence.json");
+  const visualKit = takeListed("visual-kit.json");
+  // Only a visual kit may be followed by more files, all of them its assets.
+  const assets = files.slice(cursor);
+  if (visualKit === undefined && assets.length > 0) {
     throw new Error("invalid optional file evidence");
   }
+  if ((visualKit !== undefined) !== (version === VISUAL_KIT_ARCHIVE_VERSION)) {
+    throw new Error(
+      "archive version disagrees with optional files: a visual kit requires version 9",
+    );
+  }
+  checkAssetEvidence(assets);
+  const supplements: RunSupplements = {
+    mathReport: mathReport !== undefined,
+    replayEvidence: replayEvidence !== undefined,
+    visualKit: visualKit !== undefined,
+  };
 
   const oddsObj = asJsonObject(obj["odds"], "manifest.odds");
   assertExactKeys(
@@ -631,6 +667,7 @@ function parseRunManifest(obj: JsonObject): ParsedRunManifest {
     runHash,
     distributionHash,
     files,
+    optionalFiles: { mathReport, replayEvidence, visualKit, assets },
     supplements,
     odds,
     seedShortfalls,
@@ -1926,6 +1963,30 @@ function validateRunRound(
   return eventsArr.length;
 }
 
+/** Verify the kit and record its own check beside the `supplements` stage. */
+function verifyKit(
+  manifest: ArchiveFileEntry,
+  assets: readonly ArchiveFileEntry[],
+  mathSymbols: readonly string[],
+  checks: { "visual-kit"?: VerificationStageResult },
+): VerifiedVisualKit {
+  try {
+    const kit = verifyVisualKit(manifest.rawBytes, assets, mathSymbols);
+    checks["visual-kit"] = {
+      status: "pass",
+      message: `Verified visual-kit.json (${kit.manifest.symbols.length} symbols) and ${kit.assets.size} content-addressed assets`,
+    };
+    return kit;
+  } catch (err) {
+    checks["visual-kit"] = {
+      status: "fail",
+      message:
+        err instanceof Error ? err.message : "visual kit verification failed",
+    };
+    throw err;
+  }
+}
+
 export function verifyRunArchive(
   reader: UstarReader,
   manifestEntry: UstarEntry,
@@ -1934,7 +1995,9 @@ export function verifyRunArchive(
   readonly archive: VerifiedRunArchive;
   readonly checks: VerificationChecks;
 } {
-  const checks: Record<VerificationStageName, VerificationStageResult> = {
+  const checks: Record<VerificationStageName, VerificationStageResult> & {
+    "visual-kit"?: VerificationStageResult;
+  } = {
     container: { status: "skipped", message: "pending" },
     digests: { status: "skipped", message: "pending" },
     canonicalJson: { status: "skipped", message: "pending" },
@@ -1963,8 +2026,8 @@ export function verifyRunArchive(
     },
   ];
 
-  // Read core entries (definition.json, targets.json, pool.ndjson, events.ndjson)
-  // plus any optional supplements in strict USTAR order.
+  // Read the core entries (definition.json, targets.json, pool.ndjson,
+  // events.ndjson), then the optional files, in strict USTAR order.
   const coreLimits = [
     DEFINITION_V8_LIMIT,
     TARGETS_LIMIT,
@@ -1972,84 +2035,53 @@ export function verifyRunArchive(
     EVENTS_LIMIT,
   ] as const;
 
-  const coreEntries: UstarEntry[] = [];
-  for (let i = 0; i < 4; i += 1) {
-    const listed = manifest.files[i]!;
+  const readListed = (listed: ListedFile, limit: number): ArchiveFileEntry => {
     try {
-      const entry = reader.readEntry(listed.path, coreLimits[i]!, {
+      const entry = reader.readEntry(listed.path, limit, {
         bytes: listed.bytes,
         sha256: listed.sha256,
       });
-      coreEntries.push(entry);
-      files.push({
+      const file: ArchiveFileEntry = {
         path: entry.path,
         bytes: entry.size,
         sha256: entry.sha256,
         rawBytes: entry.bytes,
-      });
+      };
+      files.push(file);
+      return file;
     } catch (err) {
       const msg = err instanceof Error ? err.message : "USTAR entry error";
-      const stage: VerificationStageName = msg.includes("digest mismatch")
-        ? "digests"
-        : "container";
-      throw new StageFailure(stage, msg);
+      throw new StageFailure(
+        msg.includes("digest mismatch") ? "digests" : "container",
+        msg,
+      );
     }
-  }
+  };
+  const readOptional = (
+    listed: ListedFile | undefined,
+    limit: number,
+  ): ArchiveFileEntry | undefined =>
+    listed === undefined ? undefined : readListed(listed, limit);
 
-  let mathReportEntry: UstarEntry | undefined;
-  let replayEvidenceEntry: UstarEntry | undefined;
-  let optIdx = 4;
-  if (manifest.supplements.mathReport) {
-    const listed = manifest.files[optIdx]!;
-    optIdx += 1;
-    try {
-      mathReportEntry = reader.readEntry(
-        "math-report.json",
-        MATH_REPORT_LIMIT,
-        {
-          bytes: listed.bytes,
-          sha256: listed.sha256,
-        },
-      );
-      files.push({
-        path: mathReportEntry.path,
-        bytes: mathReportEntry.size,
-        sha256: mathReportEntry.sha256,
-        rawBytes: mathReportEntry.bytes,
-      });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "USTAR entry error";
-      throw new StageFailure(
-        msg.includes("digest mismatch") ? "digests" : "container",
-        msg,
-      );
-    }
-  }
-  if (manifest.supplements.replayEvidence) {
-    const listed = manifest.files[optIdx]!;
-    try {
-      replayEvidenceEntry = reader.readEntry(
-        "replay-evidence.json",
-        REPLAY_EVIDENCE_LIMIT,
-        {
-          bytes: listed.bytes,
-          sha256: listed.sha256,
-        },
-      );
-      files.push({
-        path: replayEvidenceEntry.path,
-        bytes: replayEvidenceEntry.size,
-        sha256: replayEvidenceEntry.sha256,
-        rawBytes: replayEvidenceEntry.bytes,
-      });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "USTAR entry error";
-      throw new StageFailure(
-        msg.includes("digest mismatch") ? "digests" : "container",
-        msg,
-      );
-    }
-  }
+  const coreEntries = coreLimits.map((limit, i) =>
+    readListed(manifest.files[i]!, limit),
+  );
+  const { optionalFiles } = manifest;
+  const mathReportEntry = readOptional(
+    optionalFiles.mathReport,
+    MATH_REPORT_LIMIT,
+  );
+  const replayEvidenceEntry = readOptional(
+    optionalFiles.replayEvidence,
+    REPLAY_EVIDENCE_LIMIT,
+  );
+  const visualKitEntry = readOptional(
+    optionalFiles.visualKit,
+    MAX_VISUAL_KIT_MANIFEST_BYTES,
+  );
+  const assetEntries = optionalFiles.assets.map((listed) =>
+    readListed(listed, MAX_ASSET_BYTES),
+  );
 
   try {
     reader.finish();
@@ -2080,10 +2112,10 @@ export function verifyRunArchive(
   const rounds: JsonObject[] = [];
 
   try {
-    math = parseCanonicalRunMath(coreEntries[0]!.bytes);
+    math = parseCanonicalRunMath(coreEntries[0]!.rawBytes);
     const maxRecord = math.isComposed ? MAX_RECORD_V8 : MAX_RECORD;
 
-    const targetsObj = parseCanonicalJsonObject(coreEntries[1]!.bytes);
+    const targetsObj = parseCanonicalJsonObject(coreEntries[1]!.rawBytes);
     assertExactKeys(
       targetsObj,
       ["allocation", "settings", "checkpoint"],
@@ -2101,37 +2133,45 @@ export function verifyRunArchive(
     }
 
     const hasMaxReturn = manifest.maximumReturn !== undefined;
-    forEachCanonicalNdjsonRecord(coreEntries[2]!.bytes, maxRecord, (record) => {
-      assertExactKeys(
-        record,
-        ["ordinal", "seed", "payout", "weight"],
-        ["rawAward"],
-        "pool.ndjson record",
-      );
-      if (hasMaxReturn && !Object.hasOwn(record, "rawAward")) {
-        throw new Error(
-          "missing rawAward in pool row under maximumReturn policy",
+    forEachCanonicalNdjsonRecord(
+      coreEntries[2]!.rawBytes,
+      maxRecord,
+      (record) => {
+        assertExactKeys(
+          record,
+          ["ordinal", "seed", "payout", "weight"],
+          ["rawAward"],
+          "pool.ndjson record",
         );
-      }
-      if (!hasMaxReturn && Object.hasOwn(record, "rawAward")) {
-        throw new Error(
-          "unexpected rawAward in pool row without maximumReturn policy",
-        );
-      }
-      pool.push({
-        ordinal: asU32(record["ordinal"], "pool.ordinal"),
-        seed: parseSeed32(record["seed"], "pool.seed"),
-        payout: parseAmountU64(record["payout"], "pool.payout"),
-        rawAward: Object.hasOwn(record, "rawAward")
-          ? parseRoundAwardU128(record["rawAward"], "pool.rawAward")
-          : undefined,
-        weight: parseShare(record["weight"]),
-      });
-    });
+        if (hasMaxReturn && !Object.hasOwn(record, "rawAward")) {
+          throw new Error(
+            "missing rawAward in pool row under maximumReturn policy",
+          );
+        }
+        if (!hasMaxReturn && Object.hasOwn(record, "rawAward")) {
+          throw new Error(
+            "unexpected rawAward in pool row without maximumReturn policy",
+          );
+        }
+        pool.push({
+          ordinal: asU32(record["ordinal"], "pool.ordinal"),
+          seed: parseSeed32(record["seed"], "pool.seed"),
+          payout: parseAmountU64(record["payout"], "pool.payout"),
+          rawAward: Object.hasOwn(record, "rawAward")
+            ? parseRoundAwardU128(record["rawAward"], "pool.rawAward")
+            : undefined,
+          weight: parseShare(record["weight"]),
+        });
+      },
+    );
 
-    forEachCanonicalNdjsonRecord(coreEntries[3]!.bytes, maxRecord, (record) => {
-      rounds.push(record);
-    });
+    forEachCanonicalNdjsonRecord(
+      coreEntries[3]!.rawBytes,
+      maxRecord,
+      (record) => {
+        rounds.push(record);
+      },
+    );
   } catch (err) {
     throw new StageFailure(
       "canonicalJson",
@@ -2176,8 +2216,8 @@ export function verifyRunArchive(
     } else {
       const declared = manifest.requiredEventCapabilities;
       if (
-        (manifest.version !== FEATURE_ARCHIVE_VERSION &&
-          manifest.version !== PER_BUCKET_ARCHIVE_VERSION) ||
+        // Every version from 7 on can carry capabilities.
+        manifest.version < FEATURE_ARCHIVE_VERSION ||
         declared === undefined ||
         declared.length !== expectedCaps.length ||
         declared.some((cap, idx) => cap !== expectedCaps[idx])
@@ -2249,7 +2289,8 @@ export function verifyRunArchive(
       checkpoint.ranges[0]!.start === 0 &&
       checkpoint.ranges[0]!.end === settings.seedBudget;
     const saturatedPrefix =
-      manifest.version === PER_BUCKET_ARCHIVE_VERSION &&
+      (manifest.version === PER_BUCKET_ARCHIVE_VERSION ||
+        manifest.version === VISUAL_KIT_ARCHIVE_VERSION) &&
       settings.retentionPolicy === "per-bucket" &&
       checkpoint.ranges.length === 1 &&
       checkpoint.ranges[0]!.start === 0 &&
@@ -2707,12 +2748,13 @@ export function verifyRunArchive(
     message: `Exact BigInt rational mass=1/1, hitRate, RTP, and ${payoutWeights.size} payout buckets verified`,
   };
 
-  // Byte-exact supplement verification
+  // Byte-exact supplement verification, then the visual kit
+  let visualKit: VerifiedVisualKit | undefined;
   try {
     const verifiedSupplements: string[] = [];
     if (mathReportEntry !== undefined) {
       const expected = expectedMathReportBytes(manifest.odds, payoutWeights);
-      if (!uint8ArraysEqual(mathReportEntry.bytes, expected)) {
+      if (!uint8ArraysEqual(mathReportEntry.rawBytes, expected)) {
         throw new Error(
           "optional file disagrees with verified data (math-report.json)",
         );
@@ -2725,23 +2767,28 @@ export function verifyRunArchive(
         checkpointSha256,
         coreEntries[3]!.sha256,
       );
-      if (!uint8ArraysEqual(replayEvidenceEntry.bytes, expected)) {
+      if (!uint8ArraysEqual(replayEvidenceEntry.rawBytes, expected)) {
         throw new Error(
           "optional file disagrees with verified data (replay-evidence.json)",
         );
       }
       verifiedSupplements.push("replay-evidence.json");
     }
-    checks.supplements =
+    const results =
       verifiedSupplements.length === 0
+        ? []
+        : [`Byte-exact match verified for ${verifiedSupplements.join(", ")}`];
+    if (visualKitEntry !== undefined) {
+      visualKit = verifyKit(visualKitEntry, assetEntries, math.symbols, checks);
+      results.push("Visual Kit verified");
+    }
+    checks.supplements =
+      results.length === 0
         ? {
             status: "skipped",
             message: "No optional supplement files included in archive",
           }
-        : {
-            status: "pass",
-            message: `Byte-exact match verified for ${verifiedSupplements.join(", ")}`,
-          };
+        : { status: "pass", message: results.join("; ") };
   } catch (err) {
     const message =
       err instanceof Error ? err.message : "supplement verification failed";
@@ -2808,6 +2855,7 @@ export function verifyRunArchive(
       pool,
       rounds,
       files,
+      ...(visualKit !== undefined && { visualKit }),
     },
     checks,
   };

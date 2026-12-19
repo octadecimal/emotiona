@@ -65,6 +65,7 @@ export {
   PER_BUCKET_ARCHIVE_VERSION,
   REFINED_ARCHIVE_VERSION,
   SUPPLEMENTED_ARCHIVE_VERSION,
+  VISUAL_KIT_ARCHIVE_VERSION,
   computeCheckpointSha256,
   computeDistributionHash,
   computeMathHash,
@@ -84,6 +85,42 @@ export {
   parseWagerMode,
   wagerModesEqual,
 } from "./identities.js";
+
+export {
+  MAX_ASSET_BYTES,
+  MAX_ASSET_DIMENSION,
+  MAX_GAME_ASSETS,
+  MAX_GAME_ASSET_BYTES,
+  MAX_VISUAL_KIT_MANIFEST_BYTES,
+  VisualKitError,
+  type AssetDimensions,
+} from "./visual-kit-bounds.js";
+
+export { crc32Ieee, validatePng, validateWebp } from "./visual-kit-raster.js";
+
+export { validateCanonicalSvg } from "./visual-kit-svg.js";
+
+export {
+  assetToDataUri,
+  createVisualKitObjectUrls,
+  parseVisualKitManifest,
+  themeKitCssVars,
+  validateVisualKitAsset,
+  type AssetMimeType,
+  type BadgeStyle,
+  type SymbolArtworkFit,
+  type SymbolFrameStyle,
+  type ThemeKitCssVars,
+  type ThemePalette,
+  type ThemePresetId,
+  type VerifiedVisualKit,
+  type VisualKitAsset,
+  type VisualKitAssetRef,
+  type VisualKitManifest,
+  type VisualKitObjectUrls,
+  type VisualKitSymbol,
+  type VisualThemeKit,
+} from "./visual-kit.js";
 
 export { verifyArchive, type VerifyArchiveOptions } from "./verify.js";
 

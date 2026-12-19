@@ -49,6 +49,7 @@ export const REFINED_ARCHIVE_VERSION = 5;
 export const FITTED_ARCHIVE_VERSION = 6;
 export const FEATURE_ARCHIVE_VERSION = 7;
 export const PER_BUCKET_ARCHIVE_VERSION = 8;
+export const VISUAL_KIT_ARCHIVE_VERSION = 9;
 
 export const MAX_CANONICAL_MATH_BYTES = 256 * 1024;
 export const MAX_CANONICAL_MATH_BYTES_V8 = 1024 * 1024;
@@ -262,6 +263,9 @@ export function expectedArchiveVersion(params: {
   readonly hasRequiredEventCapabilities: boolean;
   readonly retentionPolicy: RetentionPolicy;
 }): number {
+  if (params.supplements.visualKit) {
+    return VISUAL_KIT_ARCHIVE_VERSION;
+  }
   if (params.retentionPolicy === "per-bucket") {
     return PER_BUCKET_ARCHIVE_VERSION;
   }
@@ -284,7 +288,7 @@ export function expectedArchiveVersion(params: {
 }
 
 // ---------------------------------------------------------------------------
-// v2-v8 Canonical Executable Math Parser (`definition.json`)
+// v2-v9 Canonical Executable Math Parser (`definition.json`)
 // ---------------------------------------------------------------------------
 
 function isJsonObject(value: JsonValue | undefined): value is JsonObject {
@@ -430,6 +434,37 @@ function winRulesHasTopology(winRules: JsonObject): boolean {
 }
 
 const MAX_INDEPENDENT_WEIGHT = 60;
+const MAX_SYMBOLS = 128;
+
+/** Parse one mode's nonempty, strictly sorted symbol IDs. */
+function parseModeSymbols(
+  raw: JsonValue | undefined,
+  label: string,
+): readonly string[] {
+  const symbols = expectArray(raw, label).map((s) =>
+    expectString(s, `${label}[]`),
+  );
+  if (symbols.length === 0) {
+    throw new CanonicalJsonError("canonical math requires symbols");
+  }
+  if (symbols.length > MAX_SYMBOLS) {
+    throw new CanonicalJsonError("canonical math has too many symbols");
+  }
+  symbols.forEach((symbol, i) => {
+    if (!isValidResolutionId(symbol)) {
+      throw new CanonicalJsonError("invalid math ID");
+    }
+    if (i > 0 && compareUtf8Bytes(symbols[i - 1]!, symbol) >= 0) {
+      throw new CanonicalJsonError("unordered or duplicate canonical symbols");
+    }
+  });
+  return symbols;
+}
+
+/** Symbols that any mode can draw, including feature-only ones. */
+function unionSymbols(modes: readonly (readonly string[])[]): string[] {
+  return [...new Set(modes.flat())].sort(compareUtf8Bytes);
+}
 
 function parseLinesMathInner(arr: JsonArray): {
   readonly evaluatorVersion: number;
@@ -446,7 +481,6 @@ function parseLinesMathInner(arr: JsonArray): {
   const evaluatorVersion = expectNumber(arr[3], "evaluatorVersion");
   const streamVersion = expectNumber(arr[4], "streamVersion");
   const modeId = expectString(arr[5], "modeId");
-  const symbolsRaw = expectArray(arr[6], "symbols");
   if (
     tag !== "emotiona-lines-math" ||
     version !== 1 ||
@@ -459,19 +493,7 @@ function parseLinesMathInner(arr: JsonArray): {
   if (!isValidResolutionId(modeId)) {
     throw new CanonicalJsonError("invalid math ID");
   }
-  const symbols = symbolsRaw.map((s) => expectString(s, "symbols[]"));
-  if (symbols.length === 0) {
-    throw new CanonicalJsonError("canonical math requires symbols");
-  }
-  for (let i = 0; i < symbols.length; i += 1) {
-    const sym = symbols[i]!;
-    if (!isValidResolutionId(sym)) {
-      throw new CanonicalJsonError("invalid math ID");
-    }
-    if (i > 0 && compareUtf8Bytes(symbols[i - 1]!, sym) >= 0) {
-      throw new CanonicalJsonError("unordered or duplicate canonical symbols");
-    }
-  }
+  const symbols = parseModeSymbols(arr[6], "symbols");
   const symbolSet = new Set(symbols);
 
   // arr[7]: cyclic strips (evaluatorVersion === 1) or { independentWeights } (evaluatorVersion === 3)
@@ -760,21 +782,7 @@ function parseComposedMathInner(arr: JsonArray): {
   if (!isValidResolutionId(baseModeId)) {
     throw new CanonicalJsonError("invalid composed base modeId");
   }
-  const baseSymbols = expectArray(baseTuple[1], "composed.base.symbols").map(
-    (s) => expectString(s, "symbol"),
-  );
-  if (baseSymbols.length === 0) {
-    throw new CanonicalJsonError("composed math requires symbols");
-  }
-  for (let i = 0; i < baseSymbols.length; i += 1) {
-    const sym = baseSymbols[i]!;
-    if (!isValidResolutionId(sym)) {
-      throw new CanonicalJsonError("invalid symbol ID");
-    }
-    if (i > 0 && compareUtf8Bytes(baseSymbols[i - 1]!, sym) >= 0) {
-      throw new CanonicalJsonError("unordered or duplicate base symbols");
-    }
-  }
+  const modeSymbols = [parseModeSymbols(baseTuple[1], "composed.base.symbols")];
   const baseWinRules = expectObject(baseTuple[5], "composed.base.winRules");
   const baseGridEffects = baseTuple[6];
   const baseHasTopology = winRulesHasTopology(baseWinRules);
@@ -807,6 +815,11 @@ function parseComposedMathInner(arr: JsonArray): {
     const sparse = expectObject(pair[1], "featureOverride.sparse");
     modeIds.push(modeId);
     featureModeIds.push(modeId);
+    if (Object.hasOwn(sparse, "symbols")) {
+      modeSymbols.push(
+        parseModeSymbols(sparse["symbols"], "featureOverride.symbols"),
+      );
+    }
 
     const featWinRulesTopology =
       Object.hasOwn(sparse, "winRules") && sparse["winRules"] !== undefined
@@ -895,7 +908,7 @@ function parseComposedMathInner(arr: JsonArray): {
     layout,
     baseModeId,
     modeIds,
-    symbols: baseSymbols,
+    symbols: unionSymbols(modeSymbols),
     wagerMode,
     wager: wagerMode?.cost ?? WAGER_UNITS,
     requiredEventCapabilities: capabilities,
@@ -903,7 +916,7 @@ function parseComposedMathInner(arr: JsonArray): {
 }
 
 /**
- * Parse and validate `v2`–`v8` `definition.json` bytes (including trailing `\n`),
+ * Parse and validate `v2`–`v9` `definition.json` bytes (including trailing `\n`),
  * enforcing Evaluator 8 vs non-Evaluator-8 byte caps, computing `mathHash`,
  * and deriving `requiredEventCapabilities` and `maximumReturnPolicy`.
  */
@@ -1020,7 +1033,7 @@ export function parseCanonicalRunMath(bytes: Uint8Array): ParsedMathSummary {
       isComposed: false,
       baseModeId: base.modeId,
       modeIds: [base.modeId, feature.modeId],
-      symbols: base.symbols,
+      symbols: unionSymbols([base.symbols, feature.symbols]),
       dimensions: { reels: 5, rows: 3 },
       layout: undefined,
       maximumReturnPolicy,
