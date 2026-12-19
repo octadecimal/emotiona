@@ -135,6 +135,21 @@ impl GeneSupport {
     /// All four Maximum Return policies (`HardStop`, `CappedContinuation`,
     /// `NaturalLimit`, and `PoolExclusion`) are supported in `lines-optimizer-v2`.
     pub fn for_snapshot(source: &ResolvedSnapshot) -> Self {
+        if source.wager_mode().is_some() {
+            return Self {
+                awards: false,
+                reel_counts: false,
+                base_weights: false,
+                feature_weights: false,
+                strip_arrangement: false,
+                rule_awards: false,
+                grid_refill_weights: false,
+                grid_collect_weights: false,
+                free_spins_rules: false,
+                modes: BTreeMap::new(),
+                blocked_reason: None,
+            };
+        }
         if let Some(comp) = source.composed() {
             let base_is_independent = matches!(comp.base.source, ModeSource::Independent(_));
             let first_additive = first_additive_feature(comp);
@@ -1231,6 +1246,7 @@ impl<'a> InnerPatcher<'a> {
                 base,
                 feature_modes,
                 features,
+                wager_mode: comp.wager_mode.clone(),
                 fast: std::sync::OnceLock::new(),
             };
             return encode_composed_math(&next_resolved, source.stream_version())
@@ -2456,6 +2472,9 @@ fn build_free_spins_rule_space(
 
 impl<'a> GeneSpace<'a> {
     pub fn new(source: &'a ResolvedSnapshot, settings: &GeneticSettings) -> Option<Self> {
+        if source.wager_mode().is_some() {
+            return None;
+        }
         let support = GeneSupport::for_snapshot(source);
         if support.blocked_reason.is_some() {
             return None;

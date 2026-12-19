@@ -6,9 +6,9 @@ pub(crate) use composed::encode_composed_math;
 use crate::{Amount, Award, Definition, Line, Snapshot, require};
 use crate::{
     composed::{
-        self as composed_model, EVALUATOR_VERSION as COMPOSED_VERSION, FeatureConfig,
+        self as composed_model, BASE_WAGER, EVALUATOR_VERSION as COMPOSED_VERSION, FeatureConfig,
         GridDimensions, MAX_AWARDS_V8, MAX_BYTES_V8, MAX_FEATURES, MAX_LINES_V8, MAX_REELS,
-        MAX_STEPS_V8,
+        MAX_STEPS_V8, WagerMode,
     },
     free_spins::{self, EVALUATOR_VERSION as FREE_SPINS_VERSION},
     grid_effects::{self, EVALUATOR_VERSION as GRID_EFFECTS_VERSION},
@@ -117,6 +117,8 @@ struct Draft {
     #[serde(default, deserialize_with = "present_features")]
     features: Option<Bounded<Object<FeatureConfig>, MAX_FEATURES>>,
     #[serde(default, deserialize_with = "present_object")]
+    wager_mode: Option<Object<WagerMode>>,
+    #[serde(default, deserialize_with = "present_object")]
     maximum_return_policy: Option<Object<MaximumReturnPolicy>>,
 }
 
@@ -208,6 +210,18 @@ pub struct ResolvedSnapshot {
 impl ResolvedSnapshot {
     pub fn composed(&self) -> Option<&composed_model::Resolved> {
         self.composed.as_ref()
+    }
+
+    pub fn wager(&self) -> Amount {
+        self.composed
+            .as_ref()
+            .map_or(BASE_WAGER, composed_model::Resolved::wager)
+    }
+
+    pub fn wager_mode(&self) -> Option<&WagerMode> {
+        self.composed
+            .as_ref()
+            .and_then(composed_model::Resolved::wager_mode)
     }
 
     pub fn is_multi_spin(&self) -> bool {
@@ -825,8 +839,11 @@ pub fn resolve_lines(json: &str) -> Result<ResolvedSnapshot, String> {
     }
     require(json.len() <= MAX_BYTES, "draft exceeds byte limit")?;
     require(
-        draft.dimensions.is_none() && draft.layout.is_none() && draft.features.is_none(),
-        "dimensions, top-level layout, and features require Evaluator 8",
+        draft.dimensions.is_none()
+            && draft.layout.is_none()
+            && draft.features.is_none()
+            && draft.wager_mode.is_none(),
+        "dimensions, top-level layout, features, and wagerMode require Evaluator 8",
     )?;
     require(
         draft.version == 1

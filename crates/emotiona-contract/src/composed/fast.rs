@@ -145,6 +145,7 @@ pub(crate) struct FastComposed {
     feature_mode_indices: Vec<usize>,
     features: Vec<FastFeature>,
     has_carry_reset: bool,
+    is_buy_bonus: bool,
 }
 
 impl FastComposed {
@@ -341,6 +342,7 @@ impl FastComposed {
             feature_mode_indices,
             features,
             has_carry_reset,
+            is_buy_bonus: resolved.is_buy_bonus(),
         }
     }
 }
@@ -412,6 +414,35 @@ pub fn fast_outcome_with_draws(
         Ok((outcome, draw_count))
     };
 
+    if fast.is_buy_bonus {
+        let empty_base = FastBaseSpin {
+            raw_award: 0,
+            credited_award: 0,
+            hit_hard_cap: false,
+            steps: 0,
+            trigger_mask: 1_u8,
+            initial_grid: [EMPTY_SYM; MAX_CELLS],
+            settled_grid: [EMPTY_SYM; MAX_CELLS],
+        };
+        return match run_triggered_features_fast(
+            fast,
+            resolved,
+            policy,
+            cap_u128,
+            stop_at_cap,
+            apply_cap,
+            1_u8,
+            &empty_base,
+            true,
+            &mut stream,
+            &mut draws,
+            &mut scratch_wins,
+        )? {
+            FastFeatureRun::Complete(outcome) => Ok((outcome, draws)),
+            FastFeatureRun::StepMarginFallback => fallback(),
+        };
+    }
+
     let base_state = match run_base_spin_fast(
         fast,
         resolved,
@@ -446,6 +477,7 @@ pub fn fast_outcome_with_draws(
         apply_cap,
         base_state.trigger_mask,
         &base_state,
+        false,
         &mut stream,
         &mut draws,
         &mut scratch_wins,
@@ -589,6 +621,7 @@ fn run_triggered_features_fast(
     apply_cap: bool,
     trigger_mask: u8,
     base_state: &FastBaseSpin,
+    buy_seed_carry: bool,
     stream: &mut DrawStream,
     draws: &mut u64,
     scratch_wins: &mut Vec<FastWin>,
@@ -629,15 +662,6 @@ fn run_triggered_features_fast(
             ..
         } = feat.behavior
         {
-            let frozen = match feat.timing {
-                TriggerTiming::Initial => &base_state.initial_grid,
-                TriggerTiming::Settled => &base_state.settled_grid,
-                TriggerTiming::Accumulated => {
-                    return Err(RoundError::Evaluation(
-                        "carryTriggerHolds cannot use accumulated trigger timing",
-                    ));
-                }
-            };
             let lock_values = feat_mode
                 .grid_effects
                 .as_ref()
@@ -645,11 +669,34 @@ fn run_triggered_features_fast(
                 .expect("validated lock coin values");
             let bound = lock_values.bound();
             let mut carried_count = 0_u32;
-            let mut active = fast.active_mask;
-            while active != 0 {
-                let cell = active.trailing_zeros() as usize;
-                active &= active - 1;
-                if frozen[cell] == feat.trigger_sym {
+            if buy_seed_carry {
+                let mut pool = [0_u8; MAX_CELLS];
+                let mut active_count = 0_usize;
+                let mut active = fast.active_mask;
+                while active != 0 {
+                    let cell = active.trailing_zeros() as usize;
+                    active &= active - 1;
+                    pool[active_count] = cell as u8;
+                    active_count += 1;
+                }
+                let k = feat.entry_threshold;
+                for i in 0..k {
+                    let seed_bound =
+                        NonZeroU32::new((active_count - i) as u32).expect("validated buy seed");
+                    let offset =
+                        stream.draw(seed_bound).map_err(RoundError::Stream)?.value as usize;
+                    *draws += 1;
+                    pool.swap(i, i + offset);
+                }
+                steps += k as u32;
+                let mut selected_mask = 0_u64;
+                for &cell in &pool[..k] {
+                    selected_mask |= 1_u64 << cell;
+                }
+                let mut selected = selected_mask;
+                while selected != 0 {
+                    let cell = selected.trailing_zeros() as usize;
+                    selected &= selected - 1;
                     let ticket = stream.draw(bound).map_err(RoundError::Stream)?.value;
                     *draws += 1;
                     carried_count += 1;
@@ -658,6 +705,31 @@ fn run_triggered_features_fast(
                     feature_held |= bit;
                     locked_mask |= bit;
                     locked_amounts[cell] = lock_values.pick(ticket);
+                }
+            } else {
+                let frozen = match feat.timing {
+                    TriggerTiming::Initial => &base_state.initial_grid,
+                    TriggerTiming::Settled => &base_state.settled_grid,
+                    TriggerTiming::Accumulated => {
+                        return Err(RoundError::Evaluation(
+                            "carryTriggerHolds cannot use accumulated trigger timing",
+                        ));
+                    }
+                };
+                let mut active = fast.active_mask;
+                while active != 0 {
+                    let cell = active.trailing_zeros() as usize;
+                    active &= active - 1;
+                    if frozen[cell] == feat.trigger_sym {
+                        let ticket = stream.draw(bound).map_err(RoundError::Stream)?.value;
+                        *draws += 1;
+                        carried_count += 1;
+                        let bit = 1_u64 << cell;
+                        grid[cell] = feat.trigger_sym;
+                        feature_held |= bit;
+                        locked_mask |= bit;
+                        locked_amounts[cell] = lock_values.pick(ticket);
+                    }
                 }
             }
             if carried_count > 0 {
@@ -953,6 +1025,7 @@ pub(crate) fn fast_forced_features(
         apply_cap,
         trigger_mask,
         base_state,
+        false,
         &mut stream,
         &mut draws,
         &mut scratch_wins,

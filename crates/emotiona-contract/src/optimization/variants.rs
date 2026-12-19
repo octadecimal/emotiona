@@ -270,6 +270,7 @@ impl Variants {
                         base,
                         feature_modes,
                         features,
+                        wager_mode: comp.wager_mode.clone(),
                         fast: std::sync::OnceLock::new(),
                     };
                     let composed_bytes =

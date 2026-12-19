@@ -7,7 +7,7 @@ use crate::{
     composed::{
         self, COMPOSED_MATH_TAG, ComposedLine, ComposedModeDefinition, DEFAULT_DIMENSIONS,
         EVALUATOR_VERSION as COMPOSED_VERSION, FeatureConfig, GridDimensions, MAX_AWARDS_V8,
-        MAX_BYTES_V8, MAX_FEATURES, MAX_LINES_V8, MAX_REELS, ModeSource,
+        MAX_BYTES_V8, MAX_FEATURES, MAX_LINES_V8, MAX_REELS, ModeSource, WagerMode,
     },
     grid_effects, independent, require,
     stream::STREAM_VERSION,
@@ -101,16 +101,29 @@ pub(crate) fn encode_composed_math(
             (mode.mode_id.as_str(), sparse)
         })
         .collect();
-    let bytes = serde_json::to_vec(&(
-        COMPOSED_MATH_TAG,
-        COMPOSED_VERSION,
-        stream_version,
-        resolved.dimensions,
-        resolved.layout.as_ref(),
-        base_tuple,
-        feature_overrides,
-        &resolved.features,
-    ))
+    let bytes = match &resolved.wager_mode {
+        None => serde_json::to_vec(&(
+            COMPOSED_MATH_TAG,
+            COMPOSED_VERSION,
+            stream_version,
+            resolved.dimensions,
+            resolved.layout.as_ref(),
+            base_tuple,
+            feature_overrides,
+            &resolved.features,
+        )),
+        Some(wager_mode) => serde_json::to_vec(&(
+            COMPOSED_MATH_TAG,
+            COMPOSED_VERSION,
+            stream_version,
+            resolved.dimensions,
+            resolved.layout.as_ref(),
+            base_tuple,
+            feature_overrides,
+            &resolved.features,
+            wager_mode,
+        )),
+    }
     .map_err(|error| error.to_string())?;
     require(
         bytes.len() <= MAX_BYTES_V8,
@@ -387,12 +400,16 @@ pub(super) fn resolve_draft_v8(draft: Draft) -> Result<ResolvedSnapshot, String>
         layout.as_ref(),
     )?;
 
+    let wager_mode = draft.wager_mode.map(|Object(mode)| mode);
+    composed::validate_wager_mode(wager_mode.as_ref(), &base, &feature_modes, &features)?;
+
     let resolved_composed = composed::Resolved {
         dimensions,
         layout,
         base,
         feature_modes,
         features,
+        wager_mode,
         fast: std::sync::OnceLock::new(),
     };
 
@@ -501,33 +518,97 @@ struct SparseOverrideIn {
     grid_effects: CanonicalGridOverrideIn,
 }
 
-type CanonicalComposedMathIn = (
-    String,
-    u32,
-    u32,
-    Object<GridDimensions>,
-    Option<Object<Layout>>,
-    CanonicalBaseModeIn,
-    Bounded<(String, Object<SparseOverrideIn>), MAX_FEATURES>,
-    Bounded<Object<FeatureConfig>, MAX_FEATURES>,
-);
+struct CanonicalComposedMathIn {
+    tag: String,
+    version: u32,
+    stream_version: u32,
+    dimensions: Object<GridDimensions>,
+    layout: Option<Object<Layout>>,
+    base: CanonicalBaseModeIn,
+    overrides: Bounded<(String, Object<SparseOverrideIn>), MAX_FEATURES>,
+    features: Bounded<Object<FeatureConfig>, MAX_FEATURES>,
+    wager_mode: Option<Object<WagerMode>>,
+}
+
+impl<'de> Deserialize<'de> for CanonicalComposedMathIn {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        use serde::de::{Error, IgnoredAny, SeqAccess, Visitor};
+        use std::fmt;
+
+        struct TupleVisitor;
+
+        impl<'de> Visitor<'de> for TupleVisitor {
+            type Value = CanonicalComposedMathIn;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("an 8- or 9-element composed canonical math tuple")
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+                let tag = seq
+                    .next_element()?
+                    .ok_or_else(|| A::Error::invalid_length(0, &self))?;
+                let version = seq
+                    .next_element()?
+                    .ok_or_else(|| A::Error::invalid_length(1, &self))?;
+                let stream_version = seq
+                    .next_element()?
+                    .ok_or_else(|| A::Error::invalid_length(2, &self))?;
+                let dimensions = seq
+                    .next_element()?
+                    .ok_or_else(|| A::Error::invalid_length(3, &self))?;
+                let layout = seq
+                    .next_element()?
+                    .ok_or_else(|| A::Error::invalid_length(4, &self))?;
+                let base = seq
+                    .next_element()?
+                    .ok_or_else(|| A::Error::invalid_length(5, &self))?;
+                let overrides = seq
+                    .next_element()?
+                    .ok_or_else(|| A::Error::invalid_length(6, &self))?;
+                let features = seq
+                    .next_element()?
+                    .ok_or_else(|| A::Error::invalid_length(7, &self))?;
+                // Optional 9th element: Object<WagerMode> strictly rejects `null`
+                // while returning Ok(None) when the 8-element tuple ends cleanly.
+                let wager_mode = seq.next_element::<Object<WagerMode>>()?;
+                if seq.next_element::<IgnoredAny>()?.is_some() {
+                    return Err(A::Error::invalid_length(10, &self));
+                }
+                Ok(CanonicalComposedMathIn {
+                    tag,
+                    version,
+                    stream_version,
+                    dimensions,
+                    layout,
+                    base,
+                    overrides,
+                    features,
+                    wager_mode,
+                })
+            }
+        }
+
+        deserializer.deserialize_seq(TupleVisitor)
+    }
+}
 
 pub(super) fn read_canonical_composed(bytes: &[u8]) -> Result<ResolvedSnapshot, String> {
     require(
         bytes.len() <= MAX_BYTES_V8,
         "canonical math exceeds byte limit",
     )?;
-    let (
+    let CanonicalComposedMathIn {
         tag,
         version,
         stream_version,
-        Object(dimensions),
-        layout_opt,
-        (mode_id, symbols, source_in, lines_in, awards_in, Object(win_rules), grid_opt),
-        overrides_in,
-        features_in,
-    ): CanonicalComposedMathIn =
-        serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
+        dimensions: Object(dimensions),
+        layout: layout_opt,
+        base: (mode_id, symbols, source_in, lines_in, awards_in, Object(win_rules), grid_opt),
+        overrides: overrides_in,
+        features: features_in,
+        wager_mode: wager_mode_opt,
+    } = serde_json::from_slice(bytes).map_err(|error| error.to_string())?;
 
     require(
         tag == COMPOSED_MATH_TAG && version == COMPOSED_VERSION && stream_version == STREAM_VERSION,
@@ -693,12 +774,16 @@ pub(super) fn read_canonical_composed(bytes: &[u8]) -> Result<ResolvedSnapshot, 
         layout.as_ref(),
     )?;
 
+    let wager_mode = wager_mode_opt.map(|Object(mode)| mode);
+    composed::validate_wager_mode(wager_mode.as_ref(), &base, &feature_modes, &features)?;
+
     let resolved_composed = composed::Resolved {
         dimensions,
         layout,
         base,
         feature_modes,
         features,
+        wager_mode,
         fast: std::sync::OnceLock::new(),
     };
 

@@ -1004,7 +1004,9 @@ pub fn derive_seeds(domain: &[u8], sample_seed: Seed, count: u32) -> Vec<Seed> {
 
 impl<'a> GeneticSearch<'a> {
     pub fn new(source: &'a ResolvedSnapshot, settings: &'a GeneticSettings) -> Option<Self> {
-        if !settings.valid_for_policy(source.maximum_return_policy()) {
+        if source.wager_mode().is_some()
+            || !settings.valid_for_policy(source.maximum_return_policy())
+        {
             return None;
         }
         let space = GeneSpace::new(source, settings)?;

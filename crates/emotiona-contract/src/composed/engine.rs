@@ -113,6 +113,11 @@ fn play_inner(
     }
     let feature_count = composed.features.len();
     let empty_grid = vec![vec![None; composed.dimensions.rows]; composed.dimensions.reels];
+    let (pending_features, stage) = if composed.is_buy_bonus() {
+        (VecDeque::from([0]), Stage::NextFeature)
+    } else {
+        (VecDeque::new(), Stage::SpinStart)
+    };
 
     let evaluator = ComposedRound {
         composed,
@@ -129,7 +134,7 @@ fn play_inner(
             repeats: 0,
             active_feature: None,
             feature_entry_seq: 0,
-            pending_features: VecDeque::new(),
+            pending_features,
             base_initial_counts: vec![0; feature_count],
             base_accumulated_counts: vec![0; feature_count],
             base_initial_grid: None,
@@ -141,7 +146,7 @@ fn play_inner(
             feature_accumulated_count: 0,
             forced_retriggered: false,
             forced_hold_spin_filled: false,
-            stage: Stage::SpinStart,
+            stage,
         }),
     };
 
@@ -249,6 +254,11 @@ enum Stage<'a> {
     },
     NextFeature,
     FeatureInit(u8),
+    BuySeed {
+        pool: Vec<Position>,
+        next: usize,
+        count: usize,
+    },
     CarryLock {
         positions: Vec<Position>,
         drawn: Vec<usize>,
@@ -1462,35 +1472,53 @@ impl<'a> ComposedRound<'a> {
                                     carry_trigger_holds: true,
                                     ..
                                 } => {
-                                    let frozen = match feature.trigger.timing {
-                                        TriggerTiming::Initial => state
-                                            .base_initial_grid
-                                            .as_ref()
-                                            .ok_or("missing frozen base initial grid")?,
-                                        TriggerTiming::Settled => state
-                                            .base_settled_grid
-                                            .as_ref()
-                                            .ok_or("missing frozen base settled grid")?,
-                                        TriggerTiming::Accumulated => {
-                                            return Err(
-                                                "carryTriggerHolds cannot use accumulated trigger timing",
-                                            );
+                                    if self.composed.is_buy_bonus() {
+                                        let pool: Vec<Position> = dims
+                                            .positions()
+                                            .filter(|&pos| state.inactive & dims.bit(pos) == 0)
+                                            .collect();
+                                        let count = feature.trigger.entry_threshold;
+                                        if count == 0 {
+                                            Stage::FeatureConsume
+                                        } else {
+                                            Stage::BuySeed {
+                                                pool,
+                                                next: 0,
+                                                count,
+                                            }
                                         }
-                                    };
-                                    let trigger_sym = feature.trigger.symbol_id.as_str();
-                                    let carried: Vec<Position> = dims
-                                        .positions()
-                                        .filter(|&pos @ [col, row]| {
-                                            state.inactive & dims.bit(pos) == 0
-                                                && frozen[col][row].as_deref() == Some(trigger_sym)
-                                        })
-                                        .collect();
-                                    if carried.is_empty() {
-                                        Stage::FeatureConsume
                                     } else {
-                                        Stage::CarryLock {
-                                            positions: carried,
-                                            drawn: Vec::new(),
+                                        let frozen = match feature.trigger.timing {
+                                            TriggerTiming::Initial => state
+                                                .base_initial_grid
+                                                .as_ref()
+                                                .ok_or("missing frozen base initial grid")?,
+                                            TriggerTiming::Settled => state
+                                                .base_settled_grid
+                                                .as_ref()
+                                                .ok_or("missing frozen base settled grid")?,
+                                            TriggerTiming::Accumulated => {
+                                                return Err(
+                                                    "carryTriggerHolds cannot use accumulated trigger timing",
+                                                );
+                                            }
+                                        };
+                                        let trigger_sym = feature.trigger.symbol_id.as_str();
+                                        let carried: Vec<Position> = dims
+                                            .positions()
+                                            .filter(|&pos @ [col, row]| {
+                                                state.inactive & dims.bit(pos) == 0
+                                                    && frozen[col][row].as_deref()
+                                                        == Some(trigger_sym)
+                                            })
+                                            .collect();
+                                        if carried.is_empty() {
+                                            Stage::FeatureConsume
+                                        } else {
+                                            Stage::CarryLock {
+                                                positions: carried,
+                                                drawn: Vec::new(),
+                                            }
                                         }
                                     }
                                 }
@@ -1503,6 +1531,44 @@ impl<'a> ComposedRound<'a> {
                             ));
                         }
                     }
+                }
+                Stage::BuySeed {
+                    mut pool,
+                    next,
+                    count,
+                } => {
+                    if next > 0 {
+                        let i = next - 1;
+                        let offset = draw_value(context, sequence - 1)? as usize;
+                        let pick = i + offset;
+                        if pick >= pool.len() {
+                            return Err("invalid buy seed draw index");
+                        }
+                        pool.swap(i, pick);
+                    }
+                    if next < count {
+                        let remaining = pool
+                            .len()
+                            .checked_sub(next)
+                            .ok_or("invalid buy seed pool size")?;
+                        let bound = NonZeroU32::new(remaining as u32)
+                            .ok_or("invalid buy seed draw bound")?;
+                        state.stage = Stage::BuySeed {
+                            pool,
+                            next: next + 1,
+                            count,
+                        };
+                        return Ok(Effect::Draw {
+                            id: format!("buy-seed-{next}"),
+                            bound,
+                        });
+                    }
+                    let mut selected = pool[..count].to_vec();
+                    selected.sort_unstable();
+                    state.stage = Stage::CarryLock {
+                        positions: selected,
+                        drawn: Vec::new(),
+                    };
                 }
                 Stage::CarryLock {
                     positions,

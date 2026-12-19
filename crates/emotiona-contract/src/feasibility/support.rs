@@ -219,6 +219,11 @@ pub fn inspect_support(
     seeds: &[Seed],
     search_budget: usize,
 ) -> Result<SupportEvidence, SupportError> {
+    if snapshot.wager_mode().is_some() {
+        return Err(SupportError::Enumeration(
+            EnumerationError::UnsupportedEvaluator,
+        ));
+    }
     if seeds.len() > MAX_SEARCH_SEEDS
         || search_budget > crate::generation::MAX_SEED_BUDGET as usize
         || seeds.len() > search_budget
