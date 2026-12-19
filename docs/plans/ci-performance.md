@@ -1,10 +1,10 @@
 # CI performance
 
-**Status:** complete
+**Status:** active
 
-This plan covers task caching and browser test sharding for Emotiona.
+This plan covers task caching, browser test sharding, and skipping CI work that a change can't affect. Slices 1 to 3 have merged. Slices 4 and 5 were proposed on Dec 19, 2026 and aren't authorized.
 
-[Planning index](../plans.md)
+[Planning index](../plans.md) · [Frontend and Rust build isolation](frontend-rust-isolation.md) · [CI and test reliability](ci-reliability.md) · [Retire Studio 0.x](retire-studio-0x.md)
 
 **Goal** Reuse verified task results across CI runs and run independent browser journeys in parallel while preserving the required `check` and the docs-only fast path.
 
@@ -60,3 +60,79 @@ Rules:
 - Run Studio browser journeys once across two isolated shards. Keep failure traces separate for each shard and attempt.
 - Require both shard jobs to succeed and cover the complete unsharded desktop and narrow-phone inventory exactly once. Reject empty shards and any skip outside the documented project exceptions.
 - Keep the required check on the aggregator. Docs-only changes require successful hygiene and skip workspace and browser jobs. Forward the hygiene job's release-history artifact to the release job.
+
+### Slice 4: Skip Rust checks on `main` when Rust is unchanged
+
+- **Status:** proposed
+
+**Outcome** A push to `main` whose Rust inputs match the live release's skips the Rust checks and still deploys a release built from source.
+
+This replaces part of an earlier decision. [Frontend and Rust build isolation](frontend-rust-isolation.md), Decision 2 (user, Dec 18, 2026), says: "On `push` to `main`, keep full Rust checks, full `deploy_checks`, and full from-source `release` builds whenever `docs_only` is `false` as defense-in-depth." Approving this plan's pull request replaces only "full Rust checks", there and where that plan repeats it. `deploy_checks` and the clean double build in `release` still run on every push to `main` that isn't docs-only.
+
+Pull requests don't have to be up to date, so `main` is the first place merged changes are tested together. Comparing a push only with its previous commit would be unsafe: a Rust commit could fail on `main`, and the next Studio commit would skip Rust and deploy it. The comparison has to start from a commit that already passed.
+
+The slice covers:
+
+- **Reference:** In `scripts/ci/changes.sh`, compare `HEAD` with the live release that `/api/health` reports, as docs-only pushes already do. A deployment requires `check` and `release` to pass. So the live release either passed the Rust checks or had the same Rust inputs as an earlier release that did.
+- **Proof that it passed:** An operator can activate a release by hand, and `release` uploads its archive even when `check` fails. Before trusting the live commit, ask the GitHub API for its `CI` push run on `main` and require successful `check` and `release` jobs, counting all attempts. The `hygiene` job needs `actions: read` for this.
+- **When Rust is unchanged:** Reuse the path list in `classify_pr_changes`. Set `rust_changed=false` only if everything that differs from the live release is in that list. Keep `deploy_changed` and `release_changed` true on `main`.
+- **When in doubt, run everything:** This applies when deployment is disabled, the live release can't be read, it isn't an ancestor of `HEAD`, its run can't be confirmed, or any other path differs.
+- **Workflow:** Run `check:studio` whenever `rust_changed` is false, on `workspace` and `workspace_trusted` alike. The other Rust steps in those jobs already use the flag. `release` is gated by event, so it doesn't change.
+- **Required check:** `checkJobs` accepts `rust_changed=false` on a push only when the other two flags are true. It still rejects every other false flag outside pull requests.
+- **Docs:** Update the description of `changes.sh` in `deploy/ci/README.md`.
+
+These cases need no extra handling:
+
+- **Merges close together:** While a Rust change waits to deploy, later pushes also run the Rust checks.
+- **Reverts:** Reverting an undeployed Rust commit restores inputs that already passed, so Rust can be skipped. Reverting a deployed one runs the checks.
+- **Reruns:** Rerunning failed jobs keeps the first attempt's flags, which stay valid because they compare two fixed commits. A full rerun compares again, and runs everything if a newer release is live.
+- **Shared fixtures:** Files under `crates/` and JSON under `docs/` aren't in the path list, so changing them runs the Rust checks.
+
+Two gaps remain. The Rust version is pinned in the repository, but a new runner image isn't, so a test that it breaks would surface at the next Rust change. An intermittent Rust failure also gets fewer chances to appear. `release` still compiles the service and smoke-tests it on every deployment.
+
+In a replay of 54 recent full runs on `main`, 37 pushes changed no Rust. Of those, 23 would have skipped the checks, and the other 14 followed a Rust change that wasn't live yet. Projected from those 23 runs, the median time to finish deployment falls from 13m 50s to about 7m 20s. For [#459](https://github.com/octadecimal/emotiona/actions/runs/50489290180), where the workspace job took 1,196 seconds and the slowest browser shard 406, it falls from 21m 19s to about 8m 30s. These are projections that assume a 280-second workspace job.
+
+**Verify** `corepack pnpm check`, `node --test scripts/ci/changes.test.mjs scripts/ci/check.test.mjs`, and `bash deploy/ci/test-deploy.sh`. Push-event tests cover:
+
+- A Rust commit that failed on `main`, then a Studio-only commit: Rust runs.
+- A Studio-only commit on top of a confirmed live release: Rust is skipped, and the deploy and release flags stay true.
+- A live release that can't be read, isn't an ancestor, or has no passing run, and disabled deployment: everything runs.
+- Reverts of an undeployed and a deployed Rust commit, each followed by a Studio commit.
+- A changed fixture under `crates/` or `docs/`, and a path outside the list: Rust runs.
+
+This slice's own merge changes CI files, so it runs everything. After the next Studio-only merge, confirm that the Rust steps were skipped, `deploy_checks` and `release` ran in full, and the site serves the new commit. Record the time to finish deployment for three such merges and compare it with the figures above.
+
+### Slice 5: Run only the affected browser specs on pull requests
+
+- **Status:** proposed
+- **Depends on:** retire-studio-0x/13
+- **Gates:** a replay of at least 20 Studio pull requests merged after retire-studio-0x/13 shows that half or more would run a subset
+
+**Outcome** A pull request that changes only one area of Studio runs that area's browser specs and a core set. Every push to `main` that isn't docs-only still runs the full suite before deployment.
+
+The measured benefit is small. Replaying the last 40 merged pull requests that changed Studio, with today's folders mapped to the new layout, 11 would have run a subset. Eight changed Rust or other shared inputs, and 21 changed shared Studio folders, configuration or browser-test helpers. Browser test time falls by about 22% overall. For those 11, the median run goes from about 7m 0s to 5m 15s, because the workspace job then becomes the slowest part. Averaged over the pull requests that changed no Rust, that is about 37 seconds each. The gate repeats the replay once the new layout is in use. If it isn't met, mark this slice `not kept`.
+
+The slice covers:
+
+- **Table:** `apps/studio/e2e/areas.mjs` maps each spec to the areas it exercises. An area is a stage folder (layer 9 in the [folder layers](retire-studio-0x.md#folder-layers)), `tour/`, `accounts/`, `verifier/`, `showcase/` or `release-history/`. A test fails if a spec is missing, an entry has no file, or an area isn't in `module-layers.mjs`.
+- **Selection:** A change in an area selects every spec that lists it, plus the core set: `auth`, `studio-shell`, `studio-lines-journey` and `studio-full-workflow`. A changed spec always runs.
+- **Full suite:** Anything else runs all specs: other layers, `studio/`, root modules, `accounts/views.tsx`, browser-test helpers and fixtures, the two tables, configuration, dependencies, the consumer package, Rust and unrecognized paths.
+- **On request:** A line reading `Browser tests: full` in the pull request's description runs all specs. CI already reruns when a description is edited, while a label would need a new trigger. Read the description through an environment variable, as the title check does, and match the whole line.
+- **Shards:** A subset uses two shards and the full suite keeps four. Four would leave some empty: with the core set alone, two get no tests. With two, Playwright puts the desktop tests in one and the phone tests in the other. `checkShardJobs` and `checkBrowser` take the expected count from the selection.
+- **Guarantee:** The workspace job still lists the full inventory. The `check` job works out the selection again from the Git diff, requires it to match what the shards were given, and filters the inventory to it. Every selected spec must have tests. Missing, extra, duplicate and undocumented skipped tests still fail.
+
+Stages share one game, so an editor change can break Generate or Export. The core set catches some of these before merge, but others will reach `main`. The full run there blocks deployment and names the failing test. After the automatic rerun also fails, whoever merged the change reverts it or opens a fix that requests the full suite, and adds the missed area to that spec's row. Nothing else deploys until `main` passes. Document this in `deploy/ci/README.md`.
+
+**Verify** `corepack pnpm check` and `node --test scripts/ci/changes.test.mjs scripts/ci/check.test.mjs`. Tests cover one area, two areas, a changed, new and deleted spec, each full-suite trigger, the request line, a rename between areas, and a push to `main`. They also prove that `check` rejects a selection that differs from its own, a missing selected test and an empty shard. Then open draft pull requests that change one stage and one shared folder, and confirm what runs. Compare elapsed and runner time with the previous five comparable pull requests.
+
+## Considered and set aside
+
+- **Nx libraries with `nx affected`:** They wouldn't shorten the browser tests. Every spec drives the whole application, and the application depends on every library, so any change would affect all of them. They become worthwhile for lint and unit tests under the conditions in [Retire Studio 0.x](retire-studio-0x.md#considered-and-set-aside).
+- **Comparing with the newest successful `CI` run on `main`:** It wouldn't depend on the site being reachable. But a docs-only run also succeeds, without running the Rust checks, so each candidate's jobs would need checking too. The live release is the commit that deployment already trusts, and it's only a minute or so older than the newest passing check.
+- **More browser shards instead of fewer specs:** Not part of either slice, but a better first step than Slice 5. Modeled from one run's test durations, six shards cut the slowest by about 70 seconds. That would help every Studio pull request and `main` after Slice 4, with no loss of coverage. It costs two more jobs per run and needs a benchmark.
+
+## Risks
+
+- **A wrong path list skips Rust checks that were needed:** The list names what is known not to affect Rust, so a new path runs everything. No Rust source reads files from the listed folders today.
+- **The site or the GitHub API is unavailable:** Rust runs, as it does now. CI is slower but not less safe.
+- **Browser failures reach `main` more often with Slice 5:** Deployment stops until they are fixed, which can delay unrelated merges.

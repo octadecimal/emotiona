@@ -11,7 +11,7 @@ Read the plan for the work and its explicit dependencies. Follow the repository'
 | [Visual configuration](plans/visual-configuration.md) | Editing payout odds and quotas in Studio, adding the guided slider exercise, or deciding how to author symbols and custom payouts |
 | [Symbol-driven generation](plans/symbol-model.md) | Authoring executable symbols, deriving payout probabilities, or fitting, generating and replaying symbol runs alongside v1 studies |
 | [Reel-strip authoring](plans/reel-strips.md) | Editing ordered cyclic reels, forecasting how adjacency changes payouts, or generating, comparing and replaying reel-strip runs |
-| [CI performance](plans/ci-performance.md) | Designing or implementing remote Nx caching or browser test sharding |
+| [CI performance](plans/ci-performance.md) | Designing or implementing remote Nx caching or browser test sharding, or choosing which Rust checks and browser specs CI runs for a change |
 | [Frontend and Rust build isolation](plans/frontend-rust-isolation.md) | Isolating frontend changes from unchanged Rust builds, checks, or tests locally (Windows GNU/MSVC, Nx, E2E binary cache) or in CI |
 | [CI and test reliability](plans/ci-reliability.md) | Splitting Vitest node/jsdom environments, tuning timeouts and act cleanup, prebundling Vite E2E dev dependencies, decoupling tour CTA test helpers, or burning down flaky browser specs |
 | [Hosting and deployment](plans/hosting.md) | Working on the VPS, release packaging, CI deployment, sign-in and accounts, or opening emotiona.app |
