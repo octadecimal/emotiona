@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -9,8 +9,10 @@ import {
   computePlanHash,
   computePoolStats,
   computeRunHash,
+  deriveSeedFromString,
   encodeCanonicalJsonLine,
   encodeUtf8,
+  projectRoundTimeline,
   sha256Hex,
   verifyArchive,
   type ArchiveFileEntry,
@@ -22,6 +24,7 @@ import {
 import { MAX_VERIFY_ARCHIVE_BYTES } from "./format";
 import { ArchiveFilesPanel } from "./inspector-tabs";
 import { OfflinePlaytest } from "./offline-playtest";
+import { RoundReplay } from "./round-replay";
 import { BUNDLED_SAMPLES } from "./samples";
 import { VerifierApp } from "./verifier-app";
 
@@ -187,7 +190,216 @@ function makeTarFile(bytes: Uint8Array, name: string): File {
   return file;
 }
 
+function motionArchive(): VerifiedRunArchive {
+  // Keep the fixture's pool and payout ledger. Add synthetic zero-delta events to
+  // its first (zero-return) round so each grid transition can be asserted by hand.
+  const parts = unpackTar(BUNDLED_SAMPLES[1]!.getBytes());
+  const manifestPart = parts[0]!;
+  const events = parts.find(({ path }) => path === "events.ndjson")!;
+  const replay = parts.find(({ path }) => path === "replay-evidence.json")!;
+  const math = parts.find(({ path }) => path === "math-report.json")!;
+  const decoder = new TextDecoder();
+  const lines = decoder.decode(events.body).trimEnd().split("\n");
+  const round = JSON.parse(lines[0]!) as { events: JsonObject[] };
+  const originalCount = round.events.length;
+  const base = [
+    ["A", "A"],
+    ["A", "COIN"],
+    ["COIN", "A"],
+    ["A", "A"],
+  ];
+  const dropped = [
+    ["A", "COIN"],
+    ["COIN", "A"],
+    ["COIN", "A"],
+    ["A", "A"],
+  ];
+  const recolored = [
+    ["A", "COIN"],
+    ["COIN", "A"],
+    ["A", "A"],
+    ["A", "A"],
+  ];
+  const expanded = [
+    ["A", "COIN"],
+    ["COIN", "A"],
+    ["A", "A"],
+    ["COIN", "COIN"],
+  ];
+  const collected = [
+    ["A", null],
+    ["COIN", "A"],
+    ["A", "A"],
+    ["COIN", "COIN"],
+  ];
+  const removed = [
+    ["A", null],
+    ["COIN", "A"],
+    ["A", "A"],
+    [null, "COIN"],
+  ];
+  function transform(
+    operation: string,
+    before: (string | null)[][],
+    after: (string | null)[][],
+    positions: number[][],
+  ): JsonObject {
+    return {
+      kind: "grid-transformed",
+      action: operation,
+      operation,
+      before,
+      after,
+      positions,
+      held: [[0, 0]],
+      heldCells: [{ position: [0, 0], scope: "feature" }],
+      drawSequences: [],
+      collected: "0",
+    };
+  }
+  const payloads: JsonObject[] = [
+    transform("hold", base, base, []),
+    {
+      kind: "win-rules-evaluated",
+      candidates: [
+        {
+          id: "held-win",
+          ruleId: "test",
+          lineId: null,
+          symbolId: "A",
+          positions: [
+            [0, 0],
+            [0, 1],
+          ],
+          base: "0",
+          bonuses: [],
+          multiplier: "1",
+          amount: "0",
+          disposition: "accepted",
+        },
+        {
+          id: "coin-win",
+          ruleId: "test",
+          lineId: null,
+          symbolId: "COIN",
+          positions: [[1, 1]],
+          base: "0",
+          bonuses: [],
+          multiplier: "1",
+          amount: "0",
+          disposition: "accepted",
+        },
+      ],
+    },
+    transform("cascade", base, dropped, [
+      [0, 1],
+      [1, 0],
+      [1, 1],
+    ]),
+    transform("mystery", dropped, recolored, [[2, 0]]),
+    transform("expand", recolored, expanded, [
+      [3, 0],
+      [3, 1],
+    ]),
+    transform("collect", expanded, collected, [[0, 1]]),
+    transform("remove", collected, removed, [[3, 0]]),
+    transform("refill", removed, expanded, [
+      [0, 1],
+      [3, 0],
+    ]),
+    transform("respin", expanded, base, [
+      [0, 1],
+      [1, 0],
+      [1, 1],
+      [3, 0],
+      [3, 1],
+    ]),
+  ];
+  const complete = round.events.pop()!;
+  round.events.splice(
+    -1,
+    1,
+    ...payloads.map((payload) => ({ ...complete, payload })),
+  );
+  round.events.push(complete);
+  round.events = round.events.map((event, sequence) => ({
+    ...event,
+    sequence,
+  }));
+  lines[0] = decoder.decode(encodeCanonicalJsonLine(round)).trimEnd();
+  events.body = encodeUtf8(lines.join("\n") + "\n");
+
+  const manifest = JSON.parse(decoder.decode(manifestPart.body)) as {
+    odds: { eventCount: number };
+    files: { path: string; bytes: string; sha256: string }[];
+  };
+  manifest.odds.eventCount += round.events.length - originalCount;
+  replay.body = encodeCanonicalJsonLine({
+    ...(JSON.parse(decoder.decode(replay.body)) as JsonObject),
+    eventCount: manifest.odds.eventCount,
+    eventsSha256: sha256Hex(events.body),
+  });
+  math.body = encodeCanonicalJsonLine({
+    ...(JSON.parse(decoder.decode(math.body)) as JsonObject),
+    odds: manifest.odds,
+  });
+  for (const part of [events, replay, math]) {
+    const entry = manifest.files.find(({ path }) => path === part.path)!;
+    entry.bytes = String(part.body.length);
+    entry.sha256 = sha256Hex(part.body);
+  }
+  manifestPart.body = encodeCanonicalJsonLine(manifest);
+  const verified = verifyArchive(packTar(parts));
+  if (!verified.ok || verified.archive.kind !== "run-package") {
+    throw new Error(verified.ok ? "Expected a v8 run" : verified.error.message);
+  }
+  return verified.archive;
+}
+
 describe("Offline Archive Verifier (/verify)", () => {
+  it.each([
+    [1, 422],
+    [2, 211],
+  ])(
+    "shows clipped column drops and commits single-spin metrics after settling at %d×",
+    async (speed, duration) => {
+      const verified = verifyArchive(BUNDLED_SAMPLES[0]!.getBytes());
+      if (!verified.ok) throw new Error("Expected a verified sample archive");
+      vi.useFakeTimers();
+      try {
+        render(
+          <OfflinePlaytest
+            archive={verified.archive}
+            stats={computePoolStats(verified.archive)}
+            onInspectRound={vi.fn()}
+          />,
+        );
+        expect(screen.getByRole("button", { name: "1×" })).toHaveAttribute(
+          "aria-pressed",
+          "true",
+        );
+        fireEvent.click(screen.getByRole("button", { name: `${speed}×` }));
+        fireEvent.click(screen.getByRole("button", { name: "Spin (1.00×)" }));
+        const metrics = within(
+          screen.getByLabelText("Playtest session metrics"),
+        );
+        expect(metrics.getByText("0", { exact: true })).toBeVisible();
+        const cabinet = screen.getByLabelText("Playtest cabinet grid");
+        expect(
+          cabinet.querySelector(
+            '.verifier-grid-col > .verifier-grid-track > [data-pos="0,0"].gm-anim-drop',
+          ),
+        ).toBeVisible();
+        await act(() => vi.advanceTimersByTimeAsync(duration - 1));
+        expect(metrics.getByText("0", { exact: true })).toBeVisible();
+        await act(() => vi.advanceTimersByTimeAsync(1));
+        expect(metrics.getByText("1", { exact: true })).toBeVisible();
+        expect(cabinet.querySelector(".gm-anim-drop")).toBeNull();
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
   let fetchSpy: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
@@ -200,6 +412,205 @@ describe("Offline Archive Verifier (/verify)", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
+
+  it("highlights, clears and drops a cascade while keeping the held tile in place", async () => {
+    const archive = motionArchive();
+    const sampler = new PoolSampler(archive);
+    const label = ["motion", "cascade", "verifier", "test"].find(
+      (seed) =>
+        sampler.sampleBySeed(deriveSeedFromString(seed), 0).poolIndex === 0,
+    );
+    if (label === undefined)
+      throw new Error("Expected a seed drawing fixture round 0");
+    vi.useFakeTimers();
+    try {
+      render(
+        <OfflinePlaytest
+          archive={archive}
+          stats={computePoolStats(archive)}
+          onInspectRound={vi.fn()}
+        />,
+      );
+      fireEvent.click(screen.getByLabelText("Deterministic seed"));
+      fireEvent.change(screen.getByLabelText("Deterministic seed value"), {
+        target: { value: label },
+      });
+      fireEvent.click(screen.getByRole("button", { name: "Spin (1.00×)" }));
+      const cabinet = screen.getByLabelText("Playtest cabinet grid");
+      const cell = (pos: string) =>
+        cabinet.querySelector(`[data-pos="${pos}"]`);
+      const advance = (duration: number) =>
+        act(() => vi.advanceTimersByTimeAsync(duration));
+      await advance(386);
+      expect(cell("0,0")).toHaveClass("gm-anim-lock", "gm-layer-barrier");
+      await advance(520);
+      expect(screen.getByText("Chain 1 · 1/3 Highlight")).toBeVisible();
+      expect(cell("0,1")).toHaveClass("is-win");
+      expect(cell("1,1")).toHaveTextContent("COIN");
+      await advance(320);
+      expect(cell("0,1")).toHaveClass("gm-anim-clear");
+      expect(cell("0,0")).not.toHaveClass("gm-anim-clear");
+      await advance(185);
+      expect(cell("0,1")).toHaveClass("gm-anim-refill-glint");
+      expect(cell("0,1")).toHaveStyle("--gm-drop-start-opacity: 0.25");
+      expect(cell("1,1")).toHaveAttribute("data-motion-kind", "fall");
+      expect(cell("1,1")).toHaveTextContent("A");
+      expect(cell("0,0")).not.toHaveClass("gm-anim-drop");
+      await advance(402);
+      expect(cell("2,0")).toHaveClass("gm-anim-mystery");
+      await advance(520);
+      expect(cell("3,0")).toHaveClass("gm-anim-expand");
+      await advance(520);
+      expect(cell("0,1")).toHaveClass("gm-anim-collect");
+      expect(cell("0,1")).toHaveTextContent("COIN");
+      await advance(520);
+      expect(cell("3,0")).toHaveClass("gm-anim-clear");
+      expect(cell("0,1")).toHaveTextContent("—");
+      await advance(520);
+      expect(cell("3,0")).toHaveClass("gm-anim-refill-glint");
+      await advance(520);
+      expect(cell("0,1")).toHaveClass("gm-anim-drop");
+      expect(cell("0,0")).not.toHaveClass("gm-anim-drop");
+      await advance(520);
+      expect(screen.getByText("Settled")).toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("commits each reserved draw once across Space, button, tab changes and Auto 100", async () => {
+    const verified = verifyArchive(BUNDLED_SAMPLES[0]!.getBytes());
+    if (!verified.ok) throw new Error("Expected a verified sample archive");
+    const { archive } = verified;
+    const stats = computePoolStats(archive);
+    const view = (visible: boolean) => (
+      <OfflinePlaytest
+        archive={archive}
+        stats={stats}
+        visible={visible}
+        onInspectRound={vi.fn()}
+      />
+    );
+    vi.useFakeTimers();
+    try {
+      const { rerender } = render(view(true));
+      const spin = () =>
+        fireEvent.click(screen.getByRole("button", { name: "Spin (1.00×)" }));
+      const space = () =>
+        fireEvent.keyDown(window, { key: " ", code: "Space" });
+      const expectCount = (value: number) => {
+        expect(
+          within(screen.getByLabelText("Playtest session metrics")).getByText(
+            String(value),
+            { exact: true },
+          ),
+        ).toBeVisible();
+        expect(screen.getByText(`draw #${value}`)).toBeVisible();
+      };
+      fireEvent.click(screen.getByLabelText("Deterministic seed"));
+      spin();
+      expect(screen.getByText("draw #1")).toBeVisible();
+      space();
+      expectCount(1);
+      spin();
+      fireEvent.click(screen.getByRole("button", { name: "Snap (Space)" }));
+      expectCount(2);
+      spin();
+      rerender(view(false));
+      expectCount(3);
+      expect(space()).toBe(true);
+      rerender(view(true));
+      spin();
+      fireEvent.click(screen.getByRole("button", { name: "Auto 100 spins" }));
+      expectCount(104);
+      await act(() => vi.runAllTimersAsync());
+      expectCount(104);
+      spin();
+      fireEvent.click(screen.getByRole("button", { name: "Reset session" }));
+      await act(() => vi.runAllTimersAsync());
+      expectCount(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("bypasses motion when the operating system requests reduced motion", () => {
+    const verified = verifyArchive(BUNDLED_SAMPLES[0]!.getBytes());
+    if (!verified.ok) throw new Error("Expected a verified sample archive");
+    vi.stubGlobal("matchMedia", () => ({
+      matches: true,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    render(
+      <OfflinePlaytest
+        archive={verified.archive}
+        stats={computePoolStats(verified.archive)}
+        onInspectRound={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Spin (1.00×)" }));
+    expect(
+      within(screen.getByLabelText("Playtest session metrics")).getByText("1", {
+        exact: true,
+      }),
+    ).toBeVisible();
+    expect(
+      screen
+        .getByLabelText("Playtest cabinet grid")
+        .querySelector(".gm-anim-drop"),
+    ).toBeNull();
+  });
+
+  it.each([0.5, 1, 2, 4])(
+    "animates only forward replay playback at %d×",
+    (speed) => {
+      const archive = motionArchive();
+      const cascade = projectRoundTimeline(archive, 0).findIndex(
+        (frame) => frame.transformation?.operation === "cascade",
+      );
+      expect(cascade).toBeGreaterThan(0);
+      render(
+        <RoundReplay
+          archive={archive}
+          selectedPoolIndex={0}
+          onSelectPoolIndex={vi.fn()}
+        />,
+      );
+      fireEvent.click(screen.getByRole("button", { name: `${speed}×` }));
+      const seek = (index: number) =>
+        fireEvent.change(screen.getByLabelText("Event timeline scrubber"), {
+          target: { value: String(index) },
+        });
+      const step = () =>
+        fireEvent.click(screen.getByRole("button", { name: "Step Forward" }));
+      const after = () => screen.getByLabelText("Grid after transformation");
+      seek(cascade - 1);
+      step();
+      const falling = after().querySelector<HTMLElement>(
+        '[data-pos="1,1"].gm-anim-drop',
+      )!;
+      expect(falling).toBeVisible();
+      expect(falling).toHaveTextContent("A");
+      const end =
+        parseFloat(falling.style.getPropertyValue("--gm-anim-dur")) +
+        parseFloat(falling.style.getPropertyValue("--gm-anim-delay"));
+      expect(end).toBeLessThanOrEqual(Math.floor((450 / speed) * 0.85));
+      const before = screen.getByLabelText("Grid before transformation");
+      expect(
+        before.querySelector('[data-pos="0,1"].gm-anim-clear'),
+      ).toBeVisible();
+      expect(
+        before.querySelector('[data-pos="0,0"].gm-layer-barrier'),
+      ).toBeVisible();
+      step();
+      fireEvent.click(screen.getByRole("button", { name: "Step Back" }));
+      expect(after().querySelector(".gm-anim-drop")).toBeNull();
+      seek(cascade - 1);
+      seek(cascade);
+      expect(after().querySelector(".gm-anim-drop")).toBeNull();
+    },
+  );
 
   it("loads both bundled sample archives (v2 and v8) with zero network requests and renders full scorecard", async () => {
     const user = userEvent.setup();
@@ -288,6 +699,7 @@ describe("Offline Archive Verifier (/verify)", () => {
     await user.click(screen.getByRole("tab", { name: "Offline Playtest" }));
 
     // Enable deterministic seed and spin 3 times
+    await user.click(screen.getByRole("button", { name: "Instant" }));
     const seedToggle = screen.getByLabelText("Deterministic seed");
     await user.click(seedToggle);
     const seedInput = screen.getByLabelText("Deterministic seed value");
@@ -396,6 +808,7 @@ describe("Offline Archive Verifier (/verify)", () => {
     const seedInput = screen.getByLabelText("Deterministic seed value");
     await user.clear(seedInput);
     await user.type(seedInput, "preserve-state-seed");
+    await user.click(screen.getByRole("button", { name: "Instant" }));
 
     const spinButton = screen.getByRole("button", { name: "Spin (1.00×)" });
     await user.click(spinButton);
@@ -570,6 +983,7 @@ describe("Offline Archive Verifier (/verify)", () => {
       expect(screen.getByText(/10000000000000001\.00×/u)).toBeVisible();
 
       // After 1 spin returning hugePayout on 1 wager, observed RTP preserves all significant digits
+      await user.click(screen.getByRole("button", { name: "Instant" }));
       await user.click(screen.getByRole("button", { name: "Spin (1.00×)" }));
       expect(screen.getByText("1000000000000000100.00%")).toBeVisible();
     } finally {
@@ -617,6 +1031,7 @@ describe("Offline Archive Verifier (/verify)", () => {
       expect(within(metrics).getByText("125.00×")).toBeVisible();
       expect(within(metrics).getByText("Net +0.00×")).toBeVisible();
 
+      await user.click(screen.getByRole("button", { name: "Instant" }));
       await user.click(screen.getByRole("button", { name: "Spin (1.25×)" }));
       expect(within(metrics).getByText("123.75×")).toBeVisible();
       expect(within(metrics).getByText("Net -1.25×")).toBeVisible();
