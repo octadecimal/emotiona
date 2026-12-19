@@ -7,6 +7,9 @@ import {
   useState,
 } from "react";
 import type { CSSProperties, KeyboardEvent } from "react";
+import { useReducedMotion } from "../preferences/motion";
+import { unlockAudio } from "../preferences/sound-engine";
+import { toggleStageSoundCategory, usePreference } from "../preferences/store";
 import { awardUnits } from "../round-contract/resolution-exact";
 import { maximumReturnLabels } from "../round-contract/maximum-return";
 import { fraction } from "../targets/allocation-fraction";
@@ -22,13 +25,11 @@ import {
   EVOLUTION_SPEEDS,
   formatSpeedLabel,
   interpolateSwarmPoints,
-  loadChimePreference,
   metricsToHitPct,
   metricsToRtpPct,
   playBreakthroughChime,
   playHoldoutVerifiedChime,
-  prefersReducedMotion,
-  saveChimePreference,
+  playTargetReachedChime,
   stepDurationMs,
 } from "./evolution-timeline";
 import type {
@@ -3429,11 +3430,11 @@ export function FitView({
   const [speedIndex, setSpeedIndex] = useState(1); // default 1×
   const [playCursor, setPlayCursor] = useState(0);
   const [blend, setBlend] = useState(1);
-  const [chimesEnabled, setChimesEnabled] = useState<boolean>(() =>
-    loadChimePreference(),
+  const chimesEnabled = usePreference(
+    (p) => p.sound.enabled && p.sound.categories.optimization,
   );
 
-  const reducedMotion = prefersReducedMotion();
+  const reducedMotion = useReducedMotion();
   const speed: EvolutionSpeed = EVOLUTION_SPEEDS[speedIndex] ?? 1;
   const isLattice = strategy === "lattice";
   const currentDraft = revision.value;
@@ -3525,7 +3526,13 @@ export function FitView({
         setBlend(1);
         setPlaying(false);
       }
-      if (geneticState.comparison.report.holdoutVerified) {
+      const report = geneticState.comparison.report;
+      if (
+        report.stopReason === "target-reached" &&
+        (report.holdoutVerified || report.method === "exact")
+      ) {
+        playTargetReachedChime(chimesEnabled);
+      } else if (report.holdoutVerified) {
         playHoldoutVerifiedChime(chimesEnabled);
       }
     } else if (
@@ -4255,10 +4262,11 @@ export function FitView({
   };
 
   const handleToggleChimes = () => {
-    const next = !chimesEnabled;
-    setChimesEnabled(next);
-    saveChimePreference(next);
-    if (next) playBreakthroughChime(3, true);
+    const next = toggleStageSoundCategory("optimization");
+    if (next) {
+      unlockAudio();
+      playBreakthroughChime(3, true);
+    }
   };
 
   const handlePlayToggle = () => {

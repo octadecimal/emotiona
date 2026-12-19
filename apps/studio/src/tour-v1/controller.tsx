@@ -21,6 +21,7 @@ import type { Step, TooltipRenderProps } from "react-joyride";
 import { analyzeView } from "../analysis/view";
 import { exportView } from "../export/export";
 import { useGenerationSelection } from "../generation/selection";
+import { useReducedMotion } from "../preferences/motion";
 import {
   signal,
   useStudioValue,
@@ -763,15 +764,17 @@ function TourSession<Draft>({
   );
   const [announcement, setAnnouncement] = useState("");
   const [phone, setPhone] = useState(() => matchesMedia("(max-width: 640px)"));
-  const [reduceMotion] = useState(() =>
-    matchesMedia("(prefers-reduced-motion: reduce)"),
-  );
+  const reduceMotion = useReducedMotion();
   const supportsAutoPlay = launchId === "quick";
   const [autoPlay, setAutoPlay] = useState(
     () => supportsAutoPlay && !reduceMotion,
   );
   const [autoPlayEpoch, setAutoPlayEpoch] = useState(0);
   const [exitingVisitKey, setExitingVisitKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (reduceMotion) setAutoPlay(false);
+  }, [reduceMotion]);
 
   const virtualCursorSignalRef =
     useRef<ReturnType<typeof signal<VirtualCursorState>>>(null);

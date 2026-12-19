@@ -1,37 +1,27 @@
 import {
-  activateSuccessChime,
-  playBucketChime,
-} from "../playback/success-chime";
-
-function playChimeSequence(
-  frequencies: readonly number[],
-  durationSeconds = 0.14,
-): void {
-  frequencies.forEach((frequency, index) => {
-    playBucketChime(frequency, index * 0.06, {
-      gain: 0.06,
-      duration: durationSeconds,
-    });
-  });
-}
+  playPlaytestEnabledCue,
+  playPlaytestFeatureEntryCue,
+  playPlaytestFeatureStepCue,
+  playPlaytestWinCue,
+  unlockAudio,
+} from "../preferences/sound-engine";
 
 export function unlockPlaytestAudio(): void {
-  activateSuccessChime();
+  unlockAudio();
 }
 
 export function playAudioEnabledChime(): void {
-  unlockPlaytestAudio();
-  playChimeSequence([523.25, 659.25], 0.12);
+  playPlaytestEnabledCue();
 }
 
 export function playWinChime(isBigWin: boolean): void {
-  playChimeSequence(isBigWin ? [523.25, 659.25, 783.99] : [440, 554.37], 0.14);
+  playPlaytestWinCue(isBigWin);
 }
 
 export function playFeatureEntryChime(): void {
-  playChimeSequence([523.25, 659.25, 783.99, 1046.5], 0.22);
+  playPlaytestFeatureEntryCue();
 }
 
 export function playFeatureStepChime(): void {
-  playChimeSequence([587.33, 880], 0.14);
+  playPlaytestFeatureStepCue();
 }

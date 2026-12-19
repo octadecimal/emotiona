@@ -13,6 +13,8 @@ import {
   useGenerationSelection,
   type SavedGenerationRun,
 } from "../generation/selection";
+import { useReducedMotion } from "../preferences/motion";
+import { toggleStageSoundCategory, usePreference } from "../preferences/store";
 import {
   baseWager,
   composedMathTag,
@@ -119,12 +121,6 @@ export interface PlaytestSessionSnapshot {
 
 export interface PlaytestViewProps extends PlaytestWorkspaceProps<LinesDraft> {
   readonly renderRightRail?: (snapshot: PlaytestSessionSnapshot) => ReactNode;
-}
-
-function prefersReducedMotion(): boolean {
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function")
-    return false;
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
 function makeIdleFrame(
@@ -239,7 +235,10 @@ export function PlaytestView({
     freshPlaytestSeed(),
   );
   const [speed, setSpeed] = useState<PlaytestSpeed>(1);
-  const [audioEnabled, setAudioEnabled] = useState(true);
+  const audioEnabled = usePreference(
+    (p) => p.sound.enabled && p.sound.volume > 0 && p.sound.categories.playtest,
+  );
+  const reducedMotion = useReducedMotion();
   const [startBankrollMicros, setStartBankrollMicros] =
     useState<bigint>(100_000_000n);
   const [balanceMicros, setBalanceMicros] = useState<bigint>(100_000_000n);
@@ -395,6 +394,7 @@ export function PlaytestView({
   const balanceMicrosRef = useRef(balanceMicros);
   const speedRef = useRef(speed);
   const audioEnabledRef = useRef(audioEnabled);
+  const reducedMotionRef = useRef(reducedMotion);
   const stopRulesRef = useRef(stopRules);
   const activeSourceRef = useRef(activeSource);
   const sessionSeedRef = useRef(sessionSeed);
@@ -410,6 +410,7 @@ export function PlaytestView({
   balanceMicrosRef.current = balanceMicros;
   speedRef.current = speed;
   audioEnabledRef.current = audioEnabled;
+  reducedMotionRef.current = reducedMotion;
   stopRulesRef.current = stopRules;
   activeSourceRef.current = activeSource;
   sessionSeedRef.current = sessionSeed;
@@ -523,7 +524,7 @@ export function PlaytestView({
     if (
       speedRef.current === 0 ||
       skipRequestedRef.current ||
-      prefersReducedMotion()
+      reducedMotionRef.current
     ) {
       return 0;
     }
@@ -758,7 +759,7 @@ export function PlaytestView({
       const instant =
         speedRef.current === 0 ||
         skipRequestedRef.current ||
-        prefersReducedMotion();
+        reducedMotionRef.current;
 
       // Phase 1: Base grid reveal drop (skipped for direct-entry Buy Bonus rounds)
       if (!instant && !choreography.isDirectBuyBonus) {
@@ -791,7 +792,7 @@ export function PlaytestView({
         choreography.steps.length > 0 &&
         !skipRequestedRef.current &&
         speedRef.current !== 0 &&
-        !prefersReducedMotion();
+        !reducedMotionRef.current;
 
       if (shouldAnimateSteps) {
         for (const step of choreography.steps) {
@@ -1046,13 +1047,11 @@ export function PlaytestView({
   }, []);
 
   const handleToggleAudio = useCallback(() => {
-    setAudioEnabled((previous) => {
-      const next = !previous;
-      if (next) {
-        playAudioEnabledChime();
-      }
-      return next;
-    });
+    const next = toggleStageSoundCategory("playtest");
+    if (next) {
+      unlockPlaytestAudio();
+      playAudioEnabledChime();
+    }
   }, []);
 
   const handleChangeStartBankroll = useCallback(

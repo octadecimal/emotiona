@@ -1,6 +1,7 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetPreferences, updatePreferences } from "../preferences/store";
 import { StudioPreviewEntry, StudioPreviewHost } from "../studio-preview/host";
 import { studioPreviewRegistry } from "../studio-preview/production";
 import * as playtestClient from "../playtest/client";
@@ -59,6 +60,7 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
+    resetPreferences();
     window.history.replaceState(null, "", "/");
     vi.mocked(ensureTourSandboxRun).mockResolvedValue(bootstrappedRun);
     // Spins stay in flight, so closing Playtest always has work to abort.
@@ -69,6 +71,9 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    resetPreferences();
+    localStorage.clear();
   });
 
   it("renders Welcome live-tour and stage-tour launchers with their exact accessible labels", () => {
@@ -478,5 +483,64 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("honors global motion: reduced and motion: full overrides on Live Tour autoplay with zero localStorage drift", async () => {
+    const user = userEvent.setup();
+
+    // 1. OS is not reduced, preference is "reduced" -> Live Tour starts paused with zero storage drift.
+    vi.stubGlobal("matchMedia", (media: string) => ({
+      media,
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    updatePreferences({ motion: "reduced" });
+    const beforeReduced = snapshotStorage(localStorage);
+
+    const reducedView = render(
+      <StudioPreviewHost
+        registry={studioPreviewRegistry}
+        viewer="tour-motion-reduced"
+      >
+        <StudioPreviewEntry />
+      </StudioPreviewHost>,
+    );
+    await clickWelcomeLiveTour(user);
+    const reducedStep = await screen.findByRole("dialog", {
+      name: "Spin a verified pool live",
+    });
+    expect(
+      within(reducedStep).getByRole("button", { name: "Resume tour autoplay" }),
+    ).toHaveAttribute("aria-pressed", "false");
+    expect(snapshotStorage(localStorage)).toEqual(beforeReduced);
+    reducedView.unmount();
+
+    // 2. OS is reduced, preference is "full" -> Live Tour starts active with zero storage drift.
+    vi.stubGlobal("matchMedia", (media: string) => ({
+      media,
+      matches: media === "(prefers-reduced-motion: reduce)",
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    updatePreferences({ motion: "full" });
+    const beforeFull = snapshotStorage(localStorage);
+
+    render(
+      <StudioPreviewHost
+        registry={studioPreviewRegistry}
+        viewer="tour-motion-full"
+      >
+        <StudioPreviewEntry />
+      </StudioPreviewHost>,
+    );
+    await clickWelcomeLiveTour(user);
+    const fullStep = await screen.findByRole("dialog", {
+      name: "Spin a verified pool live",
+    });
+    expect(
+      within(fullStep).getByRole("button", { name: "Pause tour autoplay" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(snapshotStorage(localStorage)).toEqual(beforeFull);
   });
 });

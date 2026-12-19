@@ -1,9 +1,16 @@
 import { webcrypto } from "node:crypto";
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  getPreferences,
+  resetPreferences,
+  updatePreferences,
+} from "../preferences/store";
+import { STUDIO_PREFERENCES_STORAGE_KEY } from "../preferences/types";
 import { resolveLines } from "../round-contract/resolution";
 import { createStudioDraft } from "./draft";
+import * as evolutionTimeline from "./evolution-timeline";
 import { fitIdentity } from "./fit-candidate";
 import { fitPresets } from "./fit-ranking";
 import { fitSession } from "./fit-session";
@@ -482,11 +489,15 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
   beforeEach(() => {
     vi.stubGlobal("crypto", webcrypto);
     window.localStorage.clear();
+    resetPreferences();
     setPhoneViewport(false);
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
+    resetPreferences();
+    window.localStorage.clear();
     if (originalMatchMedia) {
       Object.defineProperty(window, "matchMedia", originalMatchMedia);
     }
@@ -1253,5 +1264,246 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
     });
     expect(session.geneticScope.get().wagerCost).toBe(true);
     expect(session.geneticScope.get().awards).toBe(false);
+  });
+
+  it("persists Optimize chimes in unified preferences and unmutes master sound when toggled on while muted", async () => {
+    const user = userEvent.setup();
+    renderOptimize(decodeLinesDraft(orchardFreeSpins));
+
+    const chimeBtn = screen.getByRole("button", { name: "Toggle chimes" });
+    expect(chimeBtn).toHaveAttribute("aria-pressed", "false");
+
+    // Start muted with zero volume; clicking the inline bell unmutes master and enables optimization.
+    act(() => {
+      updatePreferences({
+        sound: {
+          enabled: false,
+          volume: 0,
+          categories: { optimization: false },
+        },
+      });
+    });
+    await user.click(chimeBtn);
+    expect(chimeBtn).toHaveAttribute("aria-pressed", "true");
+    expect(window.localStorage.getItem("emotiona.optimize.chimes")).toBeNull();
+    expect(getPreferences().sound.enabled).toBe(true);
+    expect(getPreferences().sound.volume).toBeGreaterThan(0);
+    expect(getPreferences().sound.categories.optimization).toBe(true);
+    expect(
+      JSON.parse(
+        window.localStorage.getItem(STUDIO_PREFERENCES_STORAGE_KEY) ?? "{}",
+      ) as {
+        sound?: { enabled?: boolean; categories?: { optimization?: boolean } };
+      },
+    ).toMatchObject({
+      sound: { enabled: true, categories: { optimization: true } },
+    });
+
+    // Clicking off disables only optimization category, keeping master sound enabled.
+    await user.click(chimeBtn);
+    expect(chimeBtn).toHaveAttribute("aria-pressed", "false");
+    expect(getPreferences().sound.enabled).toBe(true);
+    expect(getPreferences().sound.categories.optimization).toBe(false);
+  });
+
+  it("plays distinct target-reached chime for sampled holdout-confirmed and exact target-reached runs, and falls back to holdout chime otherwise", async () => {
+    const targetSpy = vi
+      .spyOn(evolutionTimeline, "playTargetReachedChime")
+      .mockImplementation(() => undefined);
+    const holdoutSpy = vi
+      .spyOn(evolutionTimeline, "playHoldoutVerifiedChime")
+      .mockImplementation(() => undefined);
+
+    updatePreferences({
+      sound: { enabled: true, categories: { optimization: true } },
+    });
+
+    async function runWithReport(params: {
+      readonly method: "sampled" | "exact";
+      readonly holdoutVerified: boolean;
+      readonly stopReason: "target-reached" | "user-stopped";
+    }) {
+      const { draft, unmount } = renderOptimize(
+        decodeLinesDraft(orchardFreeSpins),
+      );
+      const original = draft.revision.get().value;
+      const identity = await fitIdentity(original);
+      const trainMetrics = {
+        rounds: 256,
+        hits: 90,
+        totalUnits: String(256 * 960_000),
+        distinctPayouts: 12,
+      };
+      const holdoutMetrics = {
+        rounds: 16_384,
+        hits: 5_734,
+        totalUnits: String(16_384 * 960_000),
+        distinctPayouts: 12,
+      };
+
+      vi.stubGlobal(
+        "fetch",
+        vi.fn((path: string, init?: RequestInit) => {
+          if (path === "/api/generation/jobs") {
+            const body =
+              typeof init?.body === "string"
+                ? (JSON.parse(init.body) as { id?: string })
+                : {};
+            return Promise.resolve(
+              Response.json({
+                id: body.id ?? "ga-chime-test",
+                snapshotHash: identity.mathHash,
+                seedCount: 3,
+                cursor: 0,
+                state: "queued",
+                failure: null,
+              }),
+            );
+          }
+          if (path.includes("/progress")) {
+            const jobId = path.split("/")[4] ?? "ga-chime-test";
+            return Promise.resolve(
+              Response.json({
+                version: 2,
+                driver: "lines-optimizer-v2",
+                id: jobId,
+                state: "succeeded",
+                failure: null,
+                phase: "complete",
+                snapshotHash: identity.mathHash,
+                targetHash: identity.targetHash,
+                cursor: 3,
+                seedCount: 3,
+                since: 0,
+                method: params.method,
+                trainingRounds: 256,
+                holdoutRounds: params.holdoutVerified ? 16_384 : 0,
+                totalGenerations: 1,
+                generationsCompleted: 1,
+                holdoutSteps: 1,
+                populationSize: 16,
+                totalEvaluated: 16,
+                uniqueEvaluated: 12,
+                baselineTrainingMetrics: trainMetrics,
+                rejections: {},
+                generations: [],
+              }),
+            );
+          }
+          if (path.endsWith("/result")) {
+            return Promise.resolve(
+              Response.json({
+                version: 2,
+                driver: "lines-optimizer-v2",
+                snapshotHash: identity.mathHash,
+                targetHash: identity.targetHash,
+                method: params.method,
+                trainingRounds: 256,
+                holdoutRounds: params.holdoutVerified ? 16_384 : 0,
+                ...(params.stopReason === "target-reached" &&
+                params.holdoutVerified
+                  ? { confirmRounds: 64_000 }
+                  : {}),
+                totalGenerations: 1,
+                generationsCompleted: 1,
+                populationSize: 16,
+                eligibleEdits: 10,
+                priority: fitPresets.rtp.weights,
+                totalEvaluated: 16,
+                uniqueEvaluated: 12,
+                holdoutVerified: params.holdoutVerified,
+                stopReason: params.stopReason,
+                baselineMetrics: params.holdoutVerified
+                  ? holdoutMetrics
+                  : trainMetrics,
+                baselineTrainingMetrics: trainMetrics,
+                ranked: [
+                  {
+                    snapshotHash: identity.mathHash,
+                    genome: {
+                      awards: [],
+                      reelCounts: [],
+                      baseWeights: [],
+                      featureWeights: [],
+                      stripArrangements: [],
+                    },
+                    edits: {
+                      awards: [],
+                      counts: [],
+                      baseWeights: [],
+                      featureWeights: [],
+                      stripArrangements: [],
+                    },
+                    editCount: 0,
+                    firstGeneration: 0,
+                    origin: "baseline",
+                    trainingMetrics: trainMetrics,
+                    ...(params.holdoutVerified
+                      ? {
+                          holdoutMetrics,
+                          holdoutConfidence: {
+                            rtpLowPpm: 950_000,
+                            rtpHighPpm: 970_000,
+                            rtpSePpm: 5_000,
+                            hitLowPpm: 340_000,
+                            hitHighPpm: 360_000,
+                          },
+                          holdoutLoss: { numerator: "1", denominator: "50" },
+                        }
+                      : {}),
+                    trainingLoss: { numerator: "1", denominator: "50" },
+                  },
+                ],
+                rejections: {},
+                generations: [],
+              }),
+            );
+          }
+          return Promise.reject(new Error(`Unexpected path: ${path}`));
+        }),
+      );
+
+      const session = fitSession(draft);
+      session.setGeneticConfig(geneticPresets.quick);
+      await act(async () => {
+        await session.start("test", { sampleSeed: Array<number>(32).fill(7) });
+      });
+      expect(session.geneticState.get().kind).toBe("report");
+      unmount();
+    }
+
+    // 1. Sampled + holdoutVerified + target-reached -> target-reached chime
+    await runWithReport({
+      method: "sampled",
+      holdoutVerified: true,
+      stopReason: "target-reached",
+    });
+    expect(targetSpy).toHaveBeenCalledTimes(1);
+    expect(targetSpy).toHaveBeenLastCalledWith(true);
+    expect(holdoutSpy).not.toHaveBeenCalled();
+
+    // 2. Exact + holdoutVerified: false + target-reached -> target-reached chime
+    targetSpy.mockClear();
+    holdoutSpy.mockClear();
+    await runWithReport({
+      method: "exact",
+      holdoutVerified: false,
+      stopReason: "target-reached",
+    });
+    expect(targetSpy).toHaveBeenCalledTimes(1);
+    expect(targetSpy).toHaveBeenLastCalledWith(true);
+    expect(holdoutSpy).not.toHaveBeenCalled();
+
+    // 3. Sampled + holdoutVerified + user-stopped -> holdout-verified chime
+    targetSpy.mockClear();
+    holdoutSpy.mockClear();
+    await runWithReport({
+      method: "sampled",
+      holdoutVerified: true,
+      stopReason: "user-stopped",
+    });
+    expect(holdoutSpy).toHaveBeenCalledTimes(1);
+    expect(holdoutSpy).toHaveBeenLastCalledWith(true);
+    expect(targetSpy).not.toHaveBeenCalled();
   });
 });

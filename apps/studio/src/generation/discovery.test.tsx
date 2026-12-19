@@ -5,6 +5,8 @@ import {
   activateSuccessChime,
   playBucketChime,
 } from "../playback/success-chime";
+import { getPreferences, updatePreferences } from "../preferences/store";
+import { STUDIO_PREFERENCES_STORAGE_KEY } from "../preferences/types";
 import {
   StageInspectorHostProvider,
   StageInspectorPortalHosts,
@@ -200,16 +202,46 @@ describe("Discovery", () => {
       </InspectorHarness>,
     );
 
-    // Chimes default to on; toggling off and back on persists and unlocks audio.
+    // Chimes default to on; toggling off and back on persists in unified preferences and unlocks audio.
     expect(
       screen.getByRole("button", { name: "Chimes on" }),
     ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Chimes on" }));
-    expect(localStorage.getItem("emotiona:generation-chimes")).toBe("off");
+    expect(localStorage.getItem("emotiona:generation-chimes")).toBeNull();
+    expect(getPreferences().sound.categories.generation).toBe(false);
+    expect(getPreferences().sound.enabled).toBe(true);
+    expect(
+      JSON.parse(
+        localStorage.getItem(STUDIO_PREFERENCES_STORAGE_KEY) ?? "{}",
+      ) as { sound?: { categories?: { generation?: boolean } } },
+    ).toMatchObject({
+      sound: { enabled: true, categories: { generation: false } },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Chimes off" }));
-    expect(localStorage.getItem("emotiona:generation-chimes")).toBe("on");
+    expect(getPreferences().sound.categories.generation).toBe(true);
+    expect(
+      JSON.parse(
+        localStorage.getItem(STUDIO_PREFERENCES_STORAGE_KEY) ?? "{}",
+      ) as { sound?: { categories?: { generation?: boolean } } },
+    ).toMatchObject({
+      sound: { enabled: true, categories: { generation: true } },
+    });
     expect(activateSuccessChime).toHaveBeenCalledTimes(1);
     expect(playBucketChime).not.toHaveBeenCalled();
+
+    // Inline bell shows off while master sound is muted, and clicking it unmutes master + enables generation.
+    act(() => {
+      updatePreferences({ sound: { enabled: false, volume: 0 } });
+    });
+    expect(screen.getByRole("button", { name: "Chimes off" })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Chimes off" }));
+    expect(getPreferences().sound.enabled).toBe(true);
+    expect(getPreferences().sound.volume).toBeGreaterThan(0);
+    expect(getPreferences().sound.categories.generation).toBe(true);
+    expect(activateSuccessChime).toHaveBeenCalledTimes(2);
 
     // Live search fills the bucket while following live -> chimes once.
     rerender(

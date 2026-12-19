@@ -12,6 +12,7 @@ const jsdomTsTests = [
   "src/reels/draft/draft-contract.test.ts",
   "src/release-history/snapshot.test.ts",
   "src/showcase/handoff.test.ts",
+  "src/studio-preview/evolution-timeline.test.ts",
   "src/studio-preview/reel-weighting.test.ts",
   "src/tour-v1/catalog.test.ts",
 ];

@@ -4,6 +4,8 @@ import {
   activateSuccessChime,
   playBucketChime,
 } from "../playback/success-chime";
+import { useReducedMotion } from "../preferences/motion";
+import { toggleStageSoundCategory, usePreference } from "../preferences/store";
 import { baseWager } from "../round-contract/composed";
 import { maximumReturnLabels } from "../round-contract/maximum-return";
 import {
@@ -41,7 +43,6 @@ const vesselShades = [
 ] as const;
 const chimeFrequencies = [523, 587, 659, 784, 880, 988] as const;
 const particleIndices = [0, 1, 2, 3, 4, 5, 6] as const;
-const chimesStorageKey = "emotiona:generation-chimes";
 const milestoneHoldMs = 460;
 const fastGraceMs = 1500;
 
@@ -66,22 +67,6 @@ export function formatRate(rate: number): string {
 
 export function vesselShade(index: number): string {
   return vesselShades[index % vesselShades.length] ?? "#68e5ca";
-}
-
-function readChimesPreference(): boolean {
-  try {
-    return localStorage.getItem(chimesStorageKey) !== "off";
-  } catch {
-    return true;
-  }
-}
-
-function writeChimesPreference(on: boolean) {
-  try {
-    localStorage.setItem(chimesStorageKey, on ? "on" : "off");
-  } catch {
-    // Ignore storage errors in restricted environments.
-  }
 }
 
 function fractionPercent(numerator: bigint, denominator: bigint): number {
@@ -1806,7 +1791,9 @@ export const Discovery = memo(function Discovery({
   const [timelineDraw, setTimelineDraw] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
   const [speedIdx, setSpeedIdx] = useState(1); // 1× (14.5s)
-  const [sound, setSound] = useState<boolean>(readChimesPreference);
+  const sound = usePreference(
+    (p) => p.sound.enabled && p.sound.categories.generation,
+  );
   const [streakIds, setStreakIds] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
@@ -1818,9 +1805,7 @@ export const Discovery = memo(function Discovery({
   const pendingReplayRef = useRef(false);
   const streamedMidRunRef = useRef(false);
   const holdUntilRef = useRef(0);
-  const [reduced, setReduced] = useState(
-    () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-  );
+  const reduced = useReducedMotion();
   const [selection, setSelection] = useState<string>();
   const [page, setPage] = useState(0);
   const [scrubReset, setScrubReset] = useState(0);
@@ -1828,13 +1813,6 @@ export const Discovery = memo(function Discovery({
   const speed = playbackSpeeds[speedIdx] ?? playbackSpeeds[1];
   const end = latest?.time ?? 0;
   const isIdle = !first || !latest;
-
-  useEffect(() => {
-    const query = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const update = () => setReduced(query.matches);
-    query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
-  }, []);
 
   // Track run transitions for fast-job grace choreography.
   useEffect(() => {
@@ -2126,10 +2104,8 @@ export const Discovery = memo(function Discovery({
   const isScrubbedBack = liveRunning && frameCursor !== null;
 
   function toggleChimes() {
-    const next = !sound;
+    const next = toggleStageSoundCategory("generation");
     if (next) activateSuccessChime();
-    writeChimesPreference(next);
-    setSound(next);
   }
 
   function handleRewind() {

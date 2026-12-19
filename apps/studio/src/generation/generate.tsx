@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { baseWager } from "../round-contract/composed";
 import { resolveLines } from "../round-contract/resolution";
-import { activateSuccessChime } from "../playback/success-chime";
+import { isCategoryAudible, unlockAudio } from "../preferences/sound-engine";
 import { useStudioSelector } from "../studio-preview/draft";
 import { useStudioSavedGameId } from "../studio-preview/host";
 import {
@@ -309,7 +309,7 @@ function buildRecoveryModel({
             onOpenExtension();
             return;
           }
-          activateSuccessChime();
+          if (isCategoryAudible("generation")) unlockAudio();
           onQuickExtend(source, quickPlan.budget);
         },
       }
@@ -327,7 +327,7 @@ function buildRecoveryModel({
     ? {
         adjustedCount: lowerPlan.adjustedCount,
         onClick: () => {
-          activateSuccessChime();
+          if (isCategoryAudible("generation")) unlockAudio();
           onReclassify(
             source.id,
             report,
@@ -347,7 +347,7 @@ function buildRecoveryModel({
         payouts: dropPlan.droppedPayouts,
         adjustedMinimaCount: dropPlan.adjustedMinimaCount,
         onApply: () => {
-          activateSuccessChime();
+          if (isCategoryAudible("generation")) unlockAudio();
           onReclassify(
             source.id,
             report,
@@ -700,7 +700,7 @@ function RailBudgetForm({
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canSubmit || (payoutOnly && !payoutOnlyApproved)) return;
-    activateSuccessChime();
+    if (isCategoryAudible("generation")) unlockAudio();
     if (source) extend(source, budget, approvedRevision);
     else start(budget, approvedRevision);
   }
@@ -2308,7 +2308,7 @@ function GenerateWorkspace({
                     if (roundTargetsRevision !== undefined) {
                       openRunRail();
                     } else {
-                      activateSuccessChime();
+                      if (isCategoryAudible("generation")) unlockAudio();
                       start({
                         seedBudget: activePresetBudget.seedBudget,
                         maxRetained: activePresetBudget.maxRetained,
