@@ -5,7 +5,7 @@ import type { ReactElement } from "react";
 import { flushSync } from "react-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createStudioDraft } from "./draft";
-import { StudioPreviewEntry, StudioPreviewHost } from "./host";
+import { StudioPreviewHost } from "./host";
 import { StageInspector, useStageInspector } from "./inspector-slot";
 import { decodeLinesDraft } from "./lines-draft";
 import { LinesInspector } from "./lines-inspector";
@@ -1173,9 +1173,7 @@ describe("Help and Return focus restoration across rest, condensed and phone sta
     };
 
     render(
-      <StudioPreviewHost registry={hostRegistry} viewer="focus-restore-test">
-        <StudioPreviewEntry />
-      </StudioPreviewHost>,
+      <StudioPreviewHost registry={hostRegistry} viewer="focus-restore-test" />,
     );
     await user.click(screen.getByRole("button", { name: "Start status test" }));
     await user.click(screen.getByRole("button", { name: "Make dirty" }));
@@ -1777,9 +1775,10 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
 
   it("shows the copyright notice and Built with Upshot badge in the Welcome footer", () => {
     const { container } = render(
-      <StudioPreviewHost registry={studioPreviewRegistry} viewer="footer-test">
-        <div>legacy</div>
-      </StudioPreviewHost>,
+      <StudioPreviewHost
+        registry={studioPreviewRegistry}
+        viewer="footer-test"
+      />,
     );
 
     const footer = container.querySelector<HTMLElement>(

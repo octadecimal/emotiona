@@ -401,9 +401,7 @@ function PreviewWithRelease() {
       renderReleaseUpdate={(safe) => (
         <ReleaseUpdate safe={safe && !changelogOpen} />
       )}
-    >
-      <div />
-    </StudioPreviewHost>
+    />
   );
 }
 

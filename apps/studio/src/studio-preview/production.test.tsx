@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { flushSync } from "react-dom";
 import { expect, it } from "vitest";
 import { buildAllocationLedger } from "../targets/lines-allocation";
-import { StudioPreviewEntry, StudioPreviewHost } from "./host";
+import { StudioPreviewHost } from "./host";
 import { studioPreviewRegistry } from "./production";
 
 it("registers Pocket Lines with a complete 96% planned return", () => {
@@ -137,9 +137,7 @@ it("renders all eight templates with hidden badges, exact accessible names, and 
     <StudioPreviewHost
       registry={studioPreviewRegistry}
       viewer="showcase-welcome-test"
-    >
-      <StudioPreviewEntry />
-    </StudioPreviewHost>,
+    />,
   );
 
   const templatesRegion = screen.getByRole("region", { name: "Templates" });
@@ -163,9 +161,7 @@ it("renders all eight templates with hidden badges, exact accessible names, and 
       <StudioPreviewHost
         registry={studioPreviewRegistry}
         viewer={`showcase-launch-${starter.label}`}
-      >
-        <StudioPreviewEntry />
-      </StudioPreviewHost>,
+      />,
     );
     await user.click(screen.getByRole("button", { name: starter.label }));
     expect(
@@ -183,9 +179,7 @@ it("renders all eight templates with hidden badges, exact accessible names, and 
 it("opens Export on Readiness after opting into Studio", async () => {
   const user = userEvent.setup();
   render(
-    <StudioPreviewHost registry={studioPreviewRegistry} viewer="export-test">
-      <StudioPreviewEntry />
-    </StudioPreviewHost>,
+    <StudioPreviewHost registry={studioPreviewRegistry} viewer="export-test" />,
   );
   await user.click(screen.getByRole("button", { name: "Quick start" }));
   await user.click(screen.getByRole("button", { name: "Export" }));
@@ -195,9 +189,7 @@ it("opens Export on Readiness after opting into Studio", async () => {
 it("guides the feature example through optional fitting with stage-aware tour help", async () => {
   const user = userEvent.setup();
   render(
-    <StudioPreviewHost registry={studioPreviewRegistry} viewer="guide-test">
-      <StudioPreviewEntry />
-    </StudioPreviewHost>,
+    <StudioPreviewHost registry={studioPreviewRegistry} viewer="guide-test" />,
   );
   await user.click(
     screen.getByRole("button", { name: "Start Pocket Free Spins" }),
@@ -253,9 +245,7 @@ it("keeps edits and undo when a partial Orchard preview gains new stages", async
   const user = userEvent.setup();
   const viewer = "preview-upgrade";
   const host = (registry: typeof studioPreviewRegistry) => (
-    <StudioPreviewHost registry={registry} viewer={viewer}>
-      <StudioPreviewEntry />
-    </StudioPreviewHost>
+    <StudioPreviewHost registry={registry} viewer={viewer} />
   );
   const { rerender } = render(
     host({
@@ -287,9 +277,10 @@ it("keeps edits and undo when a partial Orchard preview gains new stages", async
 it("opens Game overview with a 5×3 grid and Symbols editor through the production opt-in", async () => {
   const user = userEvent.setup();
   render(
-    <StudioPreviewHost registry={studioPreviewRegistry} viewer="preview-test">
-      <StudioPreviewEntry />
-    </StudioPreviewHost>,
+    <StudioPreviewHost
+      registry={studioPreviewRegistry}
+      viewer="preview-test"
+    />,
   );
   expect(screen.queryByRole("heading", { name: "Game overview" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
@@ -320,9 +311,7 @@ it("holds unapplied input and exact selection when capability is withdrawn", asy
             : { ...studioPreviewRegistry, capabilities: new Set() }
         }
         viewer="rollback-test"
-      >
-        <StudioPreviewEntry />
-      </StudioPreviewHost>
+      />
     );
   }
   const { rerender } = render(host(true));
@@ -372,9 +361,7 @@ it("discards unapplied symbol text while Game is unavailable and preserves appli
           : new Set(["lines-targets"]),
       }}
       viewer="symbol-discard-test"
-    >
-      <StudioPreviewEntry />
-    </StudioPreviewHost>
+    />
   );
   const { rerender } = render(host(true));
   await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));

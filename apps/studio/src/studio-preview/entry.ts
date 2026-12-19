@@ -1,14 +1,12 @@
-import { linkedGame } from "../games/use-saved-games";
+import { validGameId } from "../targets/service";
 
-export const legacyStudioPath = "/studio/0";
 export const linesStudioPath = "/studio/1";
 
 export function studioDraftUrl(gameId: string) {
   return `${linesStudioPath}?studio-draft=${encodeURIComponent(gameId)}`;
 }
 
-export function linesEntry(pathname: string, search: string) {
-  if (!linkedGame(pathname)) return true;
-  const params = new URLSearchParams(search);
-  return params.has("studio-draft") || params.has("studio-share");
+export function linkedGame(pathname: string) {
+  const id = pathname.startsWith("/games/") ? pathname.slice(7) : null;
+  return validGameId(id) ? id : null;
 }

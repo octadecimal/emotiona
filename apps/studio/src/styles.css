@@ -795,21 +795,6 @@ h2[tabindex="-1"]:focus {
   }
 }
 
-.sign-in-card {
-  border: 1px solid #31404c;
-  border-radius: 15px;
-  background: linear-gradient(150deg, #1b2c3a, #15202d 65%);
-  padding: 23px;
-}
-
-.sign-in-card h1 {
-  font-size: 26px;
-  font-weight: 660;
-  letter-spacing: -0.05em;
-  line-height: 1.15;
-  overflow-wrap: anywhere;
-}
-
 .sign-in-heading-lead {
   display: block;
   margin-bottom: 4px;
@@ -909,9 +894,6 @@ h2[tabindex="-1"]:focus {
   }
   .account-nav {
     gap: 0;
-  }
-  .sign-in-card {
-    padding: 18px;
   }
 }
 

@@ -4,7 +4,7 @@ import { flushSync } from "react-dom";
 import { expect, it, vi } from "vitest";
 import { createStudioDraft } from "./draft";
 import { fitSession } from "./fit-session";
-import { StudioPreviewEntry, StudioPreviewHost } from "./host";
+import { StudioPreviewHost } from "./host";
 import { decodeLinesDraft, resizeDraftDimensions } from "./lines-draft";
 import { orchardFreeSpins } from "./orchard-free-spins";
 import { orchardLines } from "./lines-starter";
@@ -15,9 +15,10 @@ import { StudioShell } from "./shell";
 it("locks an exact pay only after validating its increment and restores it on undo", async () => {
   const user = userEvent.setup();
   render(
-    <StudioPreviewHost registry={studioPreviewRegistry} viewer="paytable-test">
-      <StudioPreviewEntry />
-    </StudioPreviewHost>,
+    <StudioPreviewHost
+      registry={studioPreviewRegistry}
+      viewer="paytable-test"
+    />,
   );
   await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
   expect(screen.queryByRole("button", { name: "Paytable" })).toBeVisible();
@@ -57,9 +58,7 @@ it("preserves unapplied paytable input when preview capability is withdrawn", as
             : { ...studioPreviewRegistry, capabilities: new Set() }
         }
         viewer="paytable-rollback"
-      >
-        <StudioPreviewEntry />
-      </StudioPreviewHost>
+      />
     );
   }
   const { rerender } = render(host(true));
@@ -108,9 +107,7 @@ it("recovers or discards the default increment across stage switch and capabilit
           : new Set(["lines-targets"]),
       }}
       viewer="paytable-increment-rollback"
-    >
-      <StudioPreviewEntry />
-    </StudioPreviewHost>
+    />
   );
   const { rerender } = render(host(true));
   await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
@@ -176,9 +173,10 @@ it("recovers or discards the default increment across stage switch and capabilit
 it("discloses ties and restores focus when applying or canceling a progression or Inspector edit", async () => {
   const user = userEvent.setup();
   render(
-    <StudioPreviewHost registry={studioPreviewRegistry} viewer="paytable-tie">
-      <StudioPreviewEntry />
-    </StudioPreviewHost>,
+    <StudioPreviewHost
+      registry={studioPreviewRegistry}
+      viewer="paytable-tie"
+    />,
   );
   await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
   await user.click(screen.getByRole("button", { name: "Paytable" }));
@@ -214,9 +212,7 @@ it("previews an exact moved bound, rejects tier conflicts and identifies an unse
     <StudioPreviewHost
       registry={studioPreviewRegistry}
       viewer="paytable-bounds"
-    >
-      <StudioPreviewEntry />
-    </StudioPreviewHost>,
+    />,
   );
   await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
   await user.click(screen.getByRole("button", { name: "Paytable" }));
@@ -272,9 +268,7 @@ it("portals the paytable inspector without duplicating labels and supports unloc
     <StudioPreviewHost
       registry={studioPreviewRegistry}
       viewer="paytable-portal"
-    >
-      <StudioPreviewEntry />
-    </StudioPreviewHost>,
+    />,
   );
   await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
   await user.click(screen.getByRole("button", { name: "Paytable" }));

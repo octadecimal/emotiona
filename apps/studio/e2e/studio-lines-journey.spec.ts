@@ -4,7 +4,6 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import reels from "../src/legacy-conversion/fixtures/reels.json" with { type: "json" };
 import {
   closeDraftMenu,
   closePhonePanelSheet,
@@ -522,7 +521,7 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
   }
 });
 
-test("reopens an Orchard draft and keeps an existing public game on its original reader", async ({
+test("reopens an Orchard draft and keeps another member's old game link unavailable", async ({
   page,
   browser,
 }, info) => {
@@ -532,59 +531,28 @@ test("reopens an Orchard draft and keeps an existing public game on its original
   await expect(welcome(page)).toBeVisible();
   const title = "Public Shell " + info.project.name;
   const publicLink = await page.evaluate(
-    async ({ title, createId, runId, selectId, spec }) => {
+    async ({ title, createId }) => {
       const { context } = (await (await fetch("/api/games")).json()) as {
         context: string;
       };
-      const post = (operation: object) =>
-        fetch("/api/games", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ version: 1, context, operation }),
-        }).then((r) => r.json());
-      const created = (await post({
-        type: "create",
-        title,
-        visibility: "public",
-        operationId: createId,
-      })) as {
-        gameId: string;
-        contentRevision: number;
-        visibilityRevision: number;
-      };
-      const appended = (await post({
-        type: "appendRun",
-        gameId: created.gameId,
-        runId,
-        model: "reels",
-        origin: "generated",
-        spec,
-        operationId: runId,
-        expectedContentRevision: created.contentRevision,
-        expectedAudience: {
-          visibility: "public",
-          visibilityRevision: created.visibilityRevision,
-        },
-      })) as { contentRevision: number };
-      await post({
-        type: "setSelection",
-        gameId: created.gameId,
-        operationId: selectId,
-        expectedContentRevision: appended.contentRevision,
-        reelDraftVersion: 1,
-        activeModel: "reels",
-        view: "run",
-        selectedRunId: runId,
+      const response = await fetch("/api/games", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          version: 1,
+          context,
+          operation: {
+            type: "create",
+            title,
+            visibility: "public",
+            operationId: createId,
+          },
+        }),
       });
+      const created = (await response.json()) as { gameId: string };
       return `${window.location.origin}/games/${created.gameId}`;
     },
-    {
-      title,
-      createId: randomUUID(),
-      runId: randomUUID(),
-      selectId: randomUUID(),
-      spec: reels.bundle.spec,
-    },
+    { title, createId: randomUUID() },
   );
 
   await button(page, "Start 5×3 Lines").click();
@@ -598,6 +566,12 @@ test("reopens an Orchard draft and keeps an existing public game on its original
   await closePhonePanelSheet(page);
   await saveDraft(page, "Orchard preview " + info.project.name);
   await page.reload();
+  await button(page, "Symbols").click();
+  await expect(button(page, "Sapphire")).toBeVisible();
+  // An old link to a game with a Studio draft opens that draft.
+  const draftId = new URL(page.url()).searchParams.get("studio-draft");
+  await page.goto(`/games/${draftId}`);
+  await expect(page).toHaveURL(new RegExp(`studio-draft=${draftId}`, "u"));
   await button(page, "Symbols").click();
   await expect(button(page, "Sapphire")).toBeVisible();
   await openStage(page, "Export");
@@ -616,14 +590,13 @@ test("reopens an Orchard draft and keeps an existing public game on its original
     const reader = await guest.newPage();
     await reader.goto(publicLink);
     await signIn(reader, "studio-guest");
-    await expect(reader).toHaveURL(publicLink);
-    await expect(reader.getByRole("heading", { name: title })).toBeVisible({
-      timeout: 15_000,
-    });
-    await expect(reader.getByText(/View only/u)).toBeVisible();
-    await expect(
-      reader.getByRole("navigation", { name: "Studio stages" }),
-    ).toHaveCount(0);
+    await expect(reader.getByRole("alert")).toHaveText(
+      "This Lines draft is unavailable for the current account.",
+      { timeout: 15_000 },
+    );
+    await expect(reader).toHaveURL(/\/studio\/1$/u);
+    await expect(welcome(reader)).toBeVisible();
+    await expect(reader.getByText(title)).toHaveCount(0);
     await expectFitsViewport(reader);
   } finally {
     await guest.close();

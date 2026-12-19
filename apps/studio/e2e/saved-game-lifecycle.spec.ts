@@ -1,7 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-import reels from "../src/legacy-conversion/fixtures/reels.json" with { type: "json" };
 import {
   closeDraftMenu,
   closePhonePanelSheet,
@@ -116,20 +115,6 @@ async function deleteGameBestEffort(page: Page, gameId: string | null) {
     gameId,
     operationId: randomUUID(),
   }).catch(() => undefined);
-}
-
-async function readScopeCount(
-  filterGroup: Locator,
-  label: "My games" | "Archived",
-) {
-  const button = filterGroup.getByRole("button", {
-    name: new RegExp(`^${label}\\s+\\d+$`, "u"),
-  });
-  await expect(button).toBeVisible();
-  const text = (await button.innerText()).trim();
-  const match = /(\d+)\s*$/u.exec(text);
-  if (!match) throw new Error(`Could not read count from "${text}"`);
-  return Number(match[1]);
 }
 
 test("completes full Studio 1.x saved-game lifecycle with bookmark reclamation and share revocation", async ({
@@ -472,310 +457,139 @@ test("completes full Studio 1.x saved-game lifecycle with bookmark reclamation a
   }
 });
 
-test("manages legacy 0.x games in GameSettings and GameBrowser across desktop and phone", async ({
+test("manages a game without a Studio draft from Welcome across desktop and phone", async ({
   page,
-  browser,
 }, testInfo) => {
-  test.setTimeout(90_000);
   await page.setViewportSize(viewportForProject(testInfo.project.name));
   const owner =
     testInfo.project.name === "desktop" ? "saved-desktop" : "saved-phone";
-  const guestName =
-    testInfo.project.name === "desktop" ? "reader-desktop" : "reader-phone";
   const suffix = randomUUID().slice(0, 8);
-  const alphaTitle = `Legacy Alpha ${suffix}`;
-  const alphaRenamed = `Legacy Renamed ${suffix}`;
-  const publicTitle = `Legacy Public ${suffix}`;
+  const title = `No Draft ${suffix}`;
+  const renamed = `No Draft Renamed ${suffix}`;
+  const copyTitle = `${renamed} (Copy)`;
+  const noDraft =
+    "This game has no Studio draft, so it can't be opened. Its saved data is kept. You can rename, archive or delete it under Saved games.";
   const createdIds = new Set<string>();
 
-  const guestContext = await browser.newContext({
-    viewport: viewportForProject(testInfo.project.name),
-    storageState: { cookies: [], origins: [] },
+  const saved = page.getByRole("region", { name: "Saved games", exact: true });
+  const row = (name: string) =>
+    saved.getByRole("listitem").filter({ hasText: name });
+  const scope = (name: "Active" | "Archived") =>
+    saved.getByRole("button", { name: new RegExp(`^${name}\\s*\\d+$`, "u") });
+
+  // Following an old link must only read the game.
+  const operations: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() !== "POST") return;
+    if (new URL(request.url()).pathname !== "/api/games") return;
+    const body = request.postDataJSON() as { operation: { type: string } };
+    operations.push(body.operation.type);
   });
-  const guestPage = await guestContext.newPage();
+  const reads = ["list", "listStudioTemplates", "detail", "versionedDraft"];
 
   try {
     await signInUi(page, owner);
-    await signInUi(guestPage, guestName);
-
-    const alphaRes = await gamesOp(page, {
+    const created = await gamesOp(page, {
       type: "create",
       operationId: randomUUID(),
-      title: alphaTitle,
+      title,
       visibility: "private",
     });
-    expect(alphaRes.status).toBe(200);
-    const alphaId = String(alphaRes.data.gameId);
-    createdIds.add(alphaId);
+    expect(created.status).toBe(200);
+    const gameId = String(created.data.gameId);
+    createdIds.add(gameId);
 
-    const pubRes = await gamesOp(page, {
-      type: "create",
-      operationId: randomUUID(),
-      title: publicTitle,
-      visibility: "public",
-    });
-    expect(pubRes.status).toBe(200);
-    const publicId = String(pubRes.data.gameId);
-    createdIds.add(publicId);
+    operations.length = 0;
+    await page.goto(`/games/${gameId}`);
+    await expect(page.getByRole("alert")).toHaveText(noDraft);
+    await expect(page).toHaveURL(/\/studio\/1$/u);
+    await expect(row(title)).toContainText("No Studio draft");
+    expect(operations.filter((type) => !reads.includes(type))).toEqual([]);
 
-    // Append a completed run so the public 0.x game is readable by signed-in guests
-    const pubRun = await gamesOp(page, {
-      type: "appendRun",
-      gameId: publicId,
-      runId: randomUUID(),
-      model: "reels",
-      origin: "generated",
-      spec: reels.bundle.spec,
-      operationId: randomUUID(),
-      expectedContentRevision: pubRes.data.contentRevision,
-      expectedAudience: {
-        visibility: "public",
-        visibilityRevision: pubRes.data.visibilityRevision,
-      },
-    });
-    expect(pubRun.status).toBe(200);
-    expect(
-      (await gamesOp(guestPage, { type: "detail", gameId: publicId })).status,
-    ).toBe(200);
-
-    // Open Legacy 0.x workspace directly via /games/<alphaId>
-    await page.goto(`/games/${alphaId}`);
-    await expect(
-      page.getByRole("heading", { name: alphaTitle, exact: true }),
-    ).toBeVisible();
-
-    // Open Game settings
+    // Returning to Welcome does not retry the link.
     await page
-      .getByRole("button", { name: `Game settings for ${alphaTitle}` })
+      .getByRole("button", { name: "Start 5×3 Lines", exact: true })
       .click();
-    const settingsDialog = page.getByRole("dialog", { name: "Game settings" });
-    await expect(settingsDialog).toBeVisible();
-    const manageSection = settingsDialog.getByRole("region", {
-      name: "Manage game",
-    });
-    await expect(manageSection).toBeVisible();
+    await page
+      .getByRole("button", { name: "Studio home", exact: true })
+      .click();
+    await expect(row(title)).toContainText("No Studio draft");
+    await expect(page.getByText(noDraft)).toHaveCount(0);
 
-    if (isPhoneViewport(page)) {
-      await assertPhoneTouchTargets(manageSection);
-      await assertNoHorizontalOverflow(page);
-    }
-
-    // Rename from Game settings Manage game
-    await manageSection.getByRole("button", { name: "Rename" }).click();
+    await expect(
+      row(title).getByRole("button", { name: `Open ${title}` }),
+    ).toHaveCount(0);
+    await row(title)
+      .getByRole("button", { name: `Rename ${title}` })
+      .click();
     const renameDialog = page.getByRole("dialog", { name: "Rename game" });
-    await expect(renameDialog).toBeVisible();
-    if (isPhoneViewport(page)) {
-      await assertPhoneTouchTargets(renameDialog);
-    }
-    await renameDialog.getByLabel("Game name").fill(alphaRenamed);
+    if (isPhoneViewport(page)) await assertPhoneTouchTargets(renameDialog);
+    await renameDialog.getByLabel("Game name").fill(renamed);
     await renameDialog.getByRole("button", { name: "Save name" }).click();
     await expect(renameDialog).toBeHidden();
-    await expect(
-      settingsDialog.getByText(alphaRenamed, { exact: true }),
-    ).toBeVisible();
+    await expect(row(renamed)).toContainText("No Studio draft");
 
-    // Archive private game -> shows Archived game read-only notice with one-click Restore
-    await manageSection.getByRole("button", { name: "Archive" }).click();
-    const archivedNotice = settingsDialog.getByRole("region", {
-      name: "Archived game",
-    });
-    await expect(archivedNotice).toBeVisible();
-    await expect(
-      settingsDialog.getByRole("button", { name: "Make public" }),
-    ).toBeDisabled();
-
-    // One-click Restore re-enables editing in place
-    await archivedNotice.getByRole("button", { name: "Restore game" }).click();
-    await expect(archivedNotice).toBeHidden();
-    await expect(
-      settingsDialog.getByRole("button", { name: "Make public" }),
-    ).toBeEnabled();
-
-    // Duplicate from Game settings opens the new independent private copy
-    await manageSection.getByRole("button", { name: "Duplicate" }).click();
-    await expect(page).not.toHaveURL(new RegExp(`/games/${alphaId}$`, "u"));
-    const copyId = new URL(page.url()).pathname.slice("/games/".length);
-    createdIds.add(copyId);
-    const copyTitle = `${alphaRenamed} (Copy)`;
-    await expect(
-      page.getByRole("heading", { name: copyTitle, exact: true }),
-    ).toBeVisible();
-
-    // Delete permanently from Game settings returns cleanly to Legacy 0.x Welcome
-    await page
-      .getByRole("button", { name: `Game settings for ${copyTitle}` })
+    await row(renamed)
+      .getByRole("button", { name: `Duplicate ${renamed}` })
       .click();
-    const copySettings = page.getByRole("dialog", { name: "Game settings" });
-    await copySettings
-      .getByRole("region", { name: "Manage game" })
+    await expect(saved.getByText(`Duplicated “${copyTitle}”.`)).toBeVisible();
+    await expect(row(copyTitle)).toContainText("No Studio draft");
+
+    await saved
+      .getByRole("button", { name: `Archive ${renamed}`, exact: true })
+      .click();
+    await expect(saved.getByText(`Archived “${renamed}”.`)).toBeVisible();
+    await scope("Archived").click();
+    await expect(row(renamed)).toContainText("No Studio draft");
+    await expect(
+      row(renamed).getByRole("button", { name: /and open/u }),
+    ).toHaveCount(0);
+    await assertNoHorizontalOverflow(page);
+
+    operations.length = 0;
+    await page.goto(`/games/${gameId}`);
+    const card = page.getByRole("region", { name: "Archived saved game" });
+    await expect(card).toContainText("No Studio draft");
+    await expect(card).toContainText(
+      "This saved game is archived and has no Studio draft, so it can't be opened.",
+    );
+    await expect(
+      card.getByRole("button", { name: "Restore & Open" }),
+    ).toHaveCount(0);
+    expect(operations.filter((type) => !reads.includes(type))).toEqual([]);
+    await assertNoHorizontalOverflow(page);
+    await card.getByRole("button", { name: "Restore", exact: true }).click();
+    await expect(
+      saved.getByText(`Restored “${renamed}” to Active.`),
+    ).toBeVisible();
+    await expect(card).toHaveCount(0);
+    await expect(page).not.toHaveURL(/studio-draft/u);
+    expect(
+      (await gamesOp(page, { type: "detail", gameId })).data,
+    ).toMatchObject({ archivedAt: null, hasStudioDraft: false });
+
+    await saved
+      .getByRole("button", { name: `Delete ${renamed}`, exact: true })
+      .click();
+    const deleteDialog = page.getByRole("alertdialog", {
+      name: `Delete “${renamed}” permanently?`,
+    });
+    await deleteDialog
       .getByRole("button", { name: "Delete permanently" })
       .click();
-    const deleteCopyDialog = page.getByRole("alertdialog", {
-      name: new RegExp(
-        `Delete “${copyTitle.replace(/[()]/g, "\\$&")}” permanently\\?`,
-        "u",
-      ),
-    });
-    await expect(deleteCopyDialog).toContainText(
-      "permanently removes the saved draft, its named revisions, and generation runs or exports linked to this saved game",
-    );
-    await deleteCopyDialog
-      .getByRole("button", { name: "Delete permanently" })
-      .click();
-    await expect(deleteCopyDialog).toBeHidden();
-    await expect(page).not.toHaveURL(/\/games\//u);
-    createdIds.delete(copyId);
-
-    // Now on Legacy 0.x Welcome -> open GameBrowser
-    await page.getByRole("button", { name: "Open game" }).click();
-    const browserDialog = page.getByRole("dialog", { name: "Open game" });
-    await expect(browserDialog).toBeVisible();
-
-    const filterGroup = browserDialog.getByRole("group", {
-      name: "Game list filter",
-    });
-    const initialActive = await readScopeCount(filterGroup, "My games");
-    const initialArchived = await readScopeCount(filterGroup, "Archived");
-    expect(initialActive).toBeGreaterThanOrEqual(2);
-
-    // Search for our public game and archive it (confirming AlertDialog)
-    await browserDialog.getByLabel("Search saved games").fill(publicTitle);
-    await expect(
-      browserDialog.getByRole("button", {
-        name: `Open ${publicTitle}`,
-        exact: true,
-      }),
-    ).toBeVisible();
-    await expect(
-      browserDialog.getByRole("button", {
-        name: `Delete ${publicTitle}`,
-        exact: true,
-      }),
-    ).toHaveText("Delete permanently");
-
-    if (isPhoneViewport(page)) {
-      await assertPhoneTouchTargets(browserDialog);
-      await assertNoHorizontalOverflow(page);
-    }
-
-    await browserDialog
-      .getByRole("button", { name: `Archive ${publicTitle}`, exact: true })
-      .click();
-    const archivePubDialog = page.getByRole("alertdialog", {
-      name: new RegExp(`Archive “${publicTitle}”\\?`, "u"),
-    });
-    await expect(archivePubDialog).toContainText(
-      "switches its visibility to private, and revokes access to public and shared revision links",
-    );
-    await archivePubDialog
-      .getByRole("button", { name: "Archive game" })
-      .click();
-    await expect(archivePubDialog).toBeHidden();
-
-    // Numeric counts update accurately and guest access is revoked (404)
-    await expect(
-      filterGroup.getByRole("button", {
-        name: new RegExp(`^My games\\s+${initialActive - 1}$`, "u"),
-      }),
-    ).toBeVisible();
-    await expect(
-      filterGroup.getByRole("button", {
-        name: new RegExp(`^Archived\\s+${initialArchived + 1}$`, "u"),
-      }),
-    ).toBeVisible();
-    expect(
-      (await gamesOp(guestPage, { type: "detail", gameId: publicId })).status,
-    ).toBe(404);
-
-    // Switch to Archived tab and verify Restore updates counts and keeps visibility private
-    await filterGroup
-      .getByRole("button", {
-        name: new RegExp(`^Archived\\s+${initialArchived + 1}$`, "u"),
-      })
-      .click();
-    await expect(
-      browserDialog.getByRole("button", {
-        name: `Restore ${publicTitle}`,
-        exact: true,
-      }),
-    ).toBeVisible();
-    await browserDialog
-      .getByRole("button", { name: `Restore ${publicTitle}`, exact: true })
-      .click();
-    await expect(
-      browserDialog.getByRole("button", {
-        name: `Restore ${publicTitle}`,
-        exact: true,
-      }),
-    ).toHaveCount(0);
-    await expect(
-      filterGroup.getByRole("button", {
-        name: new RegExp(`^My games\\s+${initialActive}$`, "u"),
-      }),
-    ).toBeVisible();
-    await expect(
-      filterGroup.getByRole("button", {
-        name: new RegExp(`^Archived\\s+${initialArchived}$`, "u"),
-      }),
-    ).toBeVisible();
-
-    // Post-restore privacy invariants for 0.x: stays private and guest still gets 404
-    const restoredPubDetail = await gamesOp(page, {
-      type: "detail",
-      gameId: publicId,
-    });
-    expect(restoredPubDetail.status).toBe(200);
-    expect(restoredPubDetail.data).toMatchObject({
-      visibility: "private",
-      archivedAt: null,
-    });
-    expect(
-      (await gamesOp(guestPage, { type: "detail", gameId: publicId })).status,
-    ).toBe(404);
-
-    // Public games tab stays view-only
-    await filterGroup.getByRole("button", { name: "Public games" }).click();
-    await expect(
-      browserDialog.getByRole("button", { name: /^Rename /u }),
-    ).toHaveCount(0);
-    await expect(
-      browserDialog.getByRole("button", { name: /^Delete /u }),
-    ).toHaveCount(0);
-
-    // Delete both remaining games from GameBrowser My games tab and verify counts decrement
-    await filterGroup
-      .getByRole("button", {
-        name: new RegExp(`^My games\\s+${initialActive}$`, "u"),
-      })
-      .click();
-    let expectedActive = initialActive;
-    for (const [id, title] of [
-      [publicId, publicTitle],
-      [alphaId, alphaRenamed],
-    ] as const) {
-      await browserDialog.getByLabel("Search saved games").fill(title);
-      await browserDialog
-        .getByRole("button", { name: `Delete ${title}`, exact: true })
-        .click();
-      const delDialog = page.getByRole("alertdialog", {
-        name: new RegExp(`Delete “${title}” permanently\\?`, "u"),
-      });
-      await delDialog
-        .getByRole("button", { name: "Delete permanently" })
-        .click();
-      await expect(delDialog).toBeHidden();
-      expectedActive -= 1;
-      await expect(
-        filterGroup.getByRole("button", {
-          name: new RegExp(`^My games\\s+${expectedActive}$`, "u"),
-        }),
-      ).toBeVisible();
-      createdIds.delete(id);
-    }
-
+    await expect(deleteDialog).toBeHidden();
+    await expect(saved.getByText(`Deleted “${renamed}”.`)).toBeVisible();
+    expect((await gamesOp(page, { type: "detail", gameId })).status).toBe(404);
+    createdIds.delete(gameId);
     await assertNoHorizontalOverflow(page);
   } finally {
-    await guestContext.close();
+    const list = await gamesOp(page, {
+      type: "list",
+      scope: "owned",
+      search: suffix,
+    }).catch(() => undefined);
+    for (const game of (list?.data.games ?? []) as { gameId: string }[])
+      createdIds.add(game.gameId);
     for (const id of createdIds) {
       await deleteGameBestEffort(page, id);
     }

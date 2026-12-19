@@ -726,9 +726,7 @@ describe("SavedChooser lifecycle management", () => {
         registry={studioPreviewRegistry}
         viewer={OWNER}
         persistence={persistence}
-      >
-        <div />
-      </StudioPreviewHost>,
+      />,
     );
 
     const card = await screen.findByRole("region", {
@@ -827,6 +825,189 @@ describe("SavedChooser lifecycle management", () => {
     expect(
       screen.queryByRole("button", { name: "More games" }),
     ).not.toBeInTheDocument();
+  });
+});
+
+const NO_DRAFT_MESSAGE =
+  "This game has no Studio draft, so it can't be opened. Its saved data is kept. You can rename, archive or delete it under Saved games.";
+
+function withoutStudioDraft(
+  gameId: string,
+  title: string,
+  overrides: Partial<GameRecord> = {},
+) {
+  return makeGame(gameId, title, {
+    hasStudioDraft: false,
+    draftVersion: 0,
+    definition: "",
+    editor: "",
+    ...overrides,
+  });
+}
+
+function renderHost() {
+  const persistence = createPreviewPersistence(OWNER, () => null);
+  render(
+    <StudioPreviewHost
+      registry={studioPreviewRegistry}
+      viewer={OWNER}
+      persistence={persistence}
+    />,
+  );
+}
+
+const draftParam = () =>
+  new URLSearchParams(window.location.search).get("studio-draft");
+
+describe("saved games without a Studio draft", () => {
+  it("labels their rows and offers no way to open them", async () => {
+    const user = userEvent.setup();
+    createMockGamesServer([
+      withoutStudioDraft(GAME_1, "Old Reels"),
+      withoutStudioDraft(GAME_2, "Old Archive", {
+        archivedAt: 1_700_000_500,
+      }),
+    ]);
+    const persistence = createPreviewPersistence(OWNER, () => null);
+    render(<persistence.Chooser open={vi.fn()} />);
+
+    const active = await screen.findByRole("list", {
+      name: "Active saved games",
+    });
+    expect(within(active).getByText("No Studio draft")).toBeVisible();
+    expect(
+      within(active).queryByRole("button", { name: "Open Old Reels" }),
+    ).toBeNull();
+    for (const action of ["Rename", "Duplicate", "Archive", "Delete"])
+      expect(
+        within(active).getByRole("button", { name: `${action} Old Reels` }),
+      ).toBeEnabled();
+
+    await user.click(screen.getByRole("button", { name: /^Archived/u }));
+    const archived = await screen.findByRole("list", {
+      name: "Archived saved games",
+    });
+    expect(within(archived).getByText("No Studio draft")).toBeVisible();
+    expect(
+      within(archived).queryByRole("button", {
+        name: /(?:Restore|Duplicate) and open/u,
+      }),
+    ).toBeNull();
+    for (const action of ["Restore", "Delete"])
+      expect(
+        within(archived).getByRole("button", {
+          name: `${action} Old Archive`,
+        }),
+      ).toBeEnabled();
+  });
+
+  it("removes a failed link from the URL after explaining why", async () => {
+    const server = createMockGamesServer([
+      withoutStudioDraft(GAME_1, "Old Reels"),
+    ]);
+    window.history.replaceState(null, "", `/?studio-draft=${GAME_1}`);
+    renderHost();
+
+    expect(await screen.findByText(NO_DRAFT_MESSAGE)).toHaveAttribute(
+      "role",
+      "alert",
+    );
+    expect(draftParam()).toBeNull();
+    expect(
+      screen.getByRole("heading", { name: "Emotiona Studio" }),
+    ).toBeVisible();
+    // Only reads, and one load: the game is left as it was.
+    expect(
+      server.operations
+        .map(({ type }) => type)
+        .filter((type) => !["list", "listStudioTemplates"].includes(type)),
+    ).toEqual(["detail", "versionedDraft"]);
+  });
+
+  it("keeps a link whose load failed for another reason", async () => {
+    const server = createMockGamesServer([makeGame(GAME_1, "Alpha")]);
+    server.setIntercept((operation) =>
+      operation.type === "detail"
+        ? Response.json(
+            {
+              error: {
+                code: "internal_error",
+                message: "Draft read interrupted.",
+                path: null,
+              },
+            },
+            { status: 500 },
+          )
+        : undefined,
+    );
+    window.history.replaceState(null, "", `/?studio-draft=${GAME_1}`);
+    renderHost();
+
+    expect(await screen.findByText("Draft read interrupted.")).toBeVisible();
+    expect(draftParam()).toBe(GAME_1);
+  });
+
+  it("restores one from an archived link and stays on Welcome", async () => {
+    const user = userEvent.setup();
+    const server = createMockGamesServer([
+      withoutStudioDraft(GAME_3, "Old Archive", {
+        archivedAt: 1_700_000_500,
+      }),
+    ]);
+    window.history.replaceState(null, "", `/?studio-draft=${GAME_3}`);
+    renderHost();
+
+    const card = await screen.findByRole("region", {
+      name: "Archived saved game",
+    });
+    expect(within(card).getByText("No Studio draft")).toBeVisible();
+    expect(card).toHaveTextContent(
+      "This saved game is archived and has no Studio draft, so it can't be opened. You can restore it, duplicate it or delete it permanently.",
+    );
+    expect(
+      within(card).queryByRole("button", { name: "Restore & Open" }),
+    ).toBeNull();
+
+    await user.click(within(card).getByRole("button", { name: "Restore" }));
+
+    expect(
+      await screen.findByText("Restored “Old Archive” to Active."),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("region", { name: "Archived saved game" }),
+    ).toBeNull();
+    expect(
+      await screen.findByRole("button", { name: /^Active\s*1$/u }),
+    ).toBeVisible();
+    expect(draftParam()).toBeNull();
+    expect(server.games.get(GAME_3)?.archivedAt).toBeNull();
+  });
+
+  it("duplicates one from an archived link and stays on Welcome", async () => {
+    const user = userEvent.setup();
+    createMockGamesServer([
+      withoutStudioDraft(GAME_3, "Old Archive", {
+        archivedAt: 1_700_000_500,
+      }),
+    ]);
+    window.history.replaceState(null, "", `/?studio-draft=${GAME_3}`);
+    renderHost();
+
+    const card = await screen.findByRole("region", {
+      name: "Archived saved game",
+    });
+    await user.click(within(card).getByRole("button", { name: "Duplicate" }));
+
+    expect(
+      await screen.findByText("Duplicated “Old Archive (Copy)”."),
+    ).toBeVisible();
+    const active = await screen.findByRole("list", {
+      name: "Active saved games",
+    });
+    expect(within(active).getByText("Old Archive (Copy)")).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "Emotiona Studio" }),
+    ).toBeVisible();
   });
 });
 

@@ -118,28 +118,17 @@ Slices 1 to 3 run in order. After Slice 3, Slices 4 to 11 can run in parallel be
 
 ### Slice 1: Retire the 0.x entry points
 
-- **Status:** in progress
+- **Status:** merged in #464
 - **Merge:** on green
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/462 (79026bef6a8b33891b5a1b1c0cb46e0efed22862) on Dec 19, 2026.
+No route or control reaches 0.x: the signed-in page no longer mounts it, an old `/games/<id>` link opens in Studio 1.x, and a game without a Studio draft says so while keeping its other actions. Stored data is unchanged, and the unmounted 0.x source stays until Slice 2.
 
-**Outcome** No route or control reaches 0.x, and every old link ends somewhere useful in 1.x.
+Rules:
 
-**Changes for members** The original Studio and its conversion flow are gone. A game saved only in the original Studio stays under **Saved games**. Members can rename, duplicate, archive, restore and delete it, and Studio explains why it can't be opened.
-
-The slice covers:
-
-- **Auth gate (`src/auth/gate.tsx`, `src/studio-preview/entry.ts`):** Stop rendering `<Studio>`. Add the `/games/<id>` rewrite. Remove `registerRecovery`, the `recovering` state, and the `onRecovery`, `recoveryFailed` and `onAbandon` props of `SignIn`. Delete the recovery-card test in `sign-in.test.tsx`. In `entry.ts`, drop `legacyStudioPath` and `linesEntry`, and add a `linkedGame` function.
-- **Host (`src/studio-preview/host.tsx`):** Remove the `legacy` surface, `directEntry`, `legacyHref`, the `:active` preference, `children`, and the "Return to existing Studio" controls. Also remove `StudioPreviewEntry`, and drop it from `e2e/studio-shell-fixture.tsx` and the seven test files that pass it as a child. It is already hidden there.
-- **Kept until Slice 2:** Unmounted 0.x files still compile and run their tests, so leave `studioDraftUrl` in `entry.ts`, the `useStudioPreviewActivity` hook with its default context value, and the copy of `linkedGame` in `games/use-saved-games.ts`.
-- **Saved games (`src/studio-preview/saved-history.tsx`, `revision-client.ts`):** Remove both redirects to `/games/<id>` and use the alert text above for `LegacyGame`. A row without a Studio draft shows the badge "No Studio draft" and hides **Open**, **Restore & Open** and **Duplicate & Open**. Its other actions stay.
-- **Archived links:** For a game without a Studio draft, the recovery card shows the same badge, replaces **Restore & Open** with **Restore**, and says: "This saved game is archived and has no Studio draft, so it can't be opened. You can restore it, duplicate it or delete it permanently." **Restore** and **Duplicate** stay on Welcome, refresh the list and report the result. Games with a Studio draft keep today's card.
-- **Failed links:** When a link's game has no Studio draft, the host shows the alert and removes `studio-draft` from the URL, as it already does when access is denied. Otherwise each return to Welcome would repeat the failed load. Network errors keep the parameter so a reload can retry.
-- **Browser specs:** Delete the five conversion tests in `studio-migration.spec.ts` and move its route test into `studio-welcome.spec.ts`, adding `/workspace` and the `/games/<id>` cases. In `saved-game-lifecycle.spec.ts`, replace the 0.x test with one that creates a game without a Studio draft through the API, then renames, archives, restores and deletes it on desktop and phone. Include an archived link and a return to Welcome. In `studio-lines-journey.spec.ts`, keep the Orchard reopen and replace the original-reader half with the alert. Neither needs a saved 0.x run, so both drop their import of `legacy-conversion/fixtures/reels.json`.
-- **Unit tests:** In `gate.test.tsx`, remove the router mock and the failed-legacy-save test. Keep the redirect tests and cover the URL rewrite with and without parameters.
-- **README:** Replace the paragraphs about `/studio/0`, conversion and `VITE_STUDIO_DEFAULT`. No code reads that variable today.
-
-**Verify** `corepack pnpm check`, then `corepack pnpm exec nx run studio:e2e -- studio-welcome.spec.ts saved-game-lifecycle.spec.ts studio-lines-journey.spec.ts auth.spec.ts studio-shell.spec.ts studio-saved-history.spec.ts release-history.spec.ts admin.spec.ts`. In a preview, open each kind of old link and confirm that no request deletes or rewrites a game without a Studio draft.
+- The auth gate alone moves every valid `/games/<id>` URL to `/studio/1` and keeps its parameters. It adds `studio-draft=<id>` only when neither `studio-draft` nor `studio-share` has a value.
+- A linked game that a retry can't open, because access is denied or it has no Studio draft, loses `studio-draft` from the URL. Other failures keep it.
+- Opening a link to a game without a Studio draft only reads it.
+- `studioDraftUrl`, `useStudioPreviewActivity` with its default context value, and the `linkedGame` copy in `games/use-saved-games.ts` serve only unmounted 0.x code.
 
 ### Slice 2: Delete 0.x code
 

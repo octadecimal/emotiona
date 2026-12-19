@@ -9,7 +9,6 @@ import {
 } from "../showcase/handoff";
 import type { ShowcasePlaybackSnapshot } from "../showcase/handoff";
 import { fetchAccount, safeNext, signIn } from "./client";
-import type { Account } from "./client";
 
 type Notice = "expired" | "signed-out";
 type Problem = "invalid" | "limited" | "failed" | "unreachable" | "cookies";
@@ -42,15 +41,7 @@ function noticeFromLocation(): Notice | undefined {
   return undefined;
 }
 
-export function SignIn({
-  onRecovery,
-  onAbandon,
-  recoveryFailed = false,
-}: {
-  onRecovery?: (account: Account) => Promise<void>;
-  onAbandon?: () => void;
-  recoveryFailed?: boolean;
-} = {}) {
+export function SignIn() {
   // Standalone /sign-in has no AuthGate above it, so it syncs the motion
   // attribute itself.
   useSyncMotionAttribute();
@@ -61,9 +52,7 @@ export function SignIn({
     null,
   );
   const errorId = useId();
-  const [notice] = useState(() =>
-    onRecovery ? "expired" : noticeFromLocation(),
-  );
+  const [notice] = useState(noticeFromLocation);
   const [submitting, setSubmitting] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [retryAfter, setRetryAfter] = useState(60);
@@ -73,7 +62,6 @@ export function SignIn({
   }, [notice]);
 
   useEffect(() => {
-    if (onRecovery) return;
     const controller = new AbortController();
     fetchAccount(controller.signal).then(
       (account) => {
@@ -86,7 +74,7 @@ export function SignIn({
       },
     );
     return () => controller.abort();
-  }, [onRecovery]);
+  }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -100,11 +88,6 @@ export function SignIn({
       // Navigate only when the browser really keeps the session cookie.
       const confirmed = await fetchAccount().catch(() => null);
       if (confirmed) {
-        if (onRecovery) {
-          await onRecovery(confirmed);
-          setSubmitting(false);
-          return;
-        }
         const dest = destination();
         if (isWelcomeHandoffDestination(dest)) {
           saveShowcaseHandoff(showcaseSnapshotRef.current?.());
@@ -154,18 +137,6 @@ export function SignIn({
           {notices[notice]}
         </p>
       )}
-      {onRecovery && (
-        <p>
-          Pending work is locked in this tab. Sign in to the same account to
-          recover it.
-        </p>
-      )}
-      {recoveryFailed && (
-        <p role="alert">
-          Pending work could not be recovered. Check the connection and try
-          again.
-        </p>
-      )}
       <form className="sign-in-form" onSubmit={(e) => void submit(e)}>
         <div className="name-field">
           <label htmlFor="sign-in-username">Username</label>
@@ -204,23 +175,12 @@ export function SignIn({
         >
           {submitting ? "Signing in…" : "Sign in"}
         </button>
-        {onAbandon && (
-          <button
-            type="button"
-            className="button button-secondary"
-            onClick={onAbandon}
-          >
-            Discard pending work
-          </button>
-        )}
       </form>
-      {!onRecovery && (
-        <div className="sign-in-verify-footer">
-          <a className="sign-in-verify-link" href="/verify">
-            Verify an archive offline →
-          </a>
-        </div>
-      )}
+      <div className="sign-in-verify-footer">
+        <a className="sign-in-verify-link" href="/verify">
+          Verify an archive offline →
+        </a>
+      </div>
     </>
   );
 
@@ -231,20 +191,14 @@ export function SignIn({
           <Brand />
         </div>
       </header>
-      {onRecovery ? (
-        <main className="sign-in">
-          <section className="sign-in-card">{formContent}</section>
-        </main>
-      ) : (
-        <main className="sign-in sign-in-showcase">
-          <FeatureShowcaseHero
-            surface="sign-in"
-            snapshotRef={showcaseSnapshotRef}
-          >
-            <div className="sign-in-panel">{formContent}</div>
-          </FeatureShowcaseHero>
-        </main>
-      )}
+      <main className="sign-in sign-in-showcase">
+        <FeatureShowcaseHero
+          surface="sign-in"
+          snapshotRef={showcaseSnapshotRef}
+        >
+          <div className="sign-in-panel">{formContent}</div>
+        </FeatureShowcaseHero>
+      </main>
     </>
   );
 }

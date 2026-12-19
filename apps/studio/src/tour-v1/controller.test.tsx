@@ -2,7 +2,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetPreferences, updatePreferences } from "../preferences/store";
-import { StudioPreviewEntry, StudioPreviewHost } from "../studio-preview/host";
+import { StudioPreviewHost } from "../studio-preview/host";
 import { studioPreviewRegistry } from "../studio-preview/production";
 import * as playtestClient from "../playtest/client";
 import * as catalog from "./catalog";
@@ -31,11 +31,7 @@ const bootstrappedRun = {
 } as Awaited<ReturnType<typeof ensureTourSandboxRun>>;
 
 function renderHost(viewer: string, registry = studioPreviewRegistry) {
-  render(
-    <StudioPreviewHost registry={registry} viewer={viewer}>
-      <StudioPreviewEntry />
-    </StudioPreviewHost>,
-  );
+  render(<StudioPreviewHost registry={registry} viewer={viewer} />);
 }
 
 function playtestCabinet() {
@@ -81,9 +77,7 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
       <StudioPreviewHost
         registry={studioPreviewRegistry}
         viewer="tour-welcome-copy"
-      >
-        <StudioPreviewEntry />
-      </StudioPreviewHost>,
+      />,
     );
 
     const liveTour = screen.getByRole("button", { name: "Start live tour" });
@@ -109,9 +103,7 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
       <StudioPreviewHost
         registry={studioPreviewRegistry}
         viewer="tour-isolation-test"
-      >
-        <StudioPreviewEntry />
-      </StudioPreviewHost>,
+      />,
     );
 
     await clickWelcomeStageTour(user);
@@ -407,9 +399,7 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
       <StudioPreviewHost
         registry={studioPreviewRegistry}
         viewer="tour-draft-preserve"
-      >
-        <StudioPreviewEntry />
-      </StudioPreviewHost>,
+      />,
     );
 
     await user.click(
@@ -502,9 +492,7 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
       <StudioPreviewHost
         registry={studioPreviewRegistry}
         viewer="tour-motion-reduced"
-      >
-        <StudioPreviewEntry />
-      </StudioPreviewHost>,
+      />,
     );
     await clickWelcomeLiveTour(user);
     const reducedStep = await screen.findByRole("dialog", {
@@ -530,9 +518,7 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
       <StudioPreviewHost
         registry={studioPreviewRegistry}
         viewer="tour-motion-full"
-      >
-        <StudioPreviewEntry />
-      </StudioPreviewHost>,
+      />,
     );
     await clickWelcomeLiveTour(user);
     const fullStep = await screen.findByRole("dialog", {

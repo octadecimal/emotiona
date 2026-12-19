@@ -2,7 +2,7 @@ import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { flushSync } from "react-dom";
 import { expect, it } from "vitest";
-import { StudioPreviewEntry, StudioPreviewHost } from "../studio-preview/host";
+import { StudioPreviewHost } from "../studio-preview/host";
 import { studioPreviewRegistry } from "../studio-preview/production";
 import { decodeLinesDraft } from "../studio-preview/lines-draft";
 import { orchardLines } from "../studio-preview/lines-starter";
@@ -15,9 +15,10 @@ import { buildVolatilityMix } from "./volatility-profiles";
 it("opens discovery directly from the unchanged production Targets draft", async () => {
   const user = userEvent.setup();
   render(
-    <StudioPreviewHost registry={studioPreviewRegistry} viewer="direct-search">
-      <StudioPreviewEntry />
-    </StudioPreviewHost>,
+    <StudioPreviewHost
+      registry={studioPreviewRegistry}
+      viewer="direct-search"
+    />,
   );
   await user.click(screen.getByRole("button", { name: "Quick start" }));
   await user.click(
@@ -58,9 +59,7 @@ it("requires fresh payout-only approval after a round target edit while preservi
     })),
   };
   render(
-    <StudioPreviewHost registry={registry} viewer="payout-only-approval">
-      <StudioPreviewEntry />
-    </StudioPreviewHost>,
+    <StudioPreviewHost registry={registry} viewer="payout-only-approval" />,
   );
   await user.click(screen.getByRole("button", { name: "Quick start" }));
   await user.click(
@@ -108,9 +107,7 @@ it("offers feasibility on the production Targets draft without clearing invalid 
     <StudioPreviewHost
       registry={studioPreviewRegistry}
       viewer="targets-feasibility-test"
-    >
-      <StudioPreviewEntry />
-    </StudioPreviewHost>,
+    />,
   );
   await user.click(screen.getByRole("button", { name: "Quick start" }));
   await user.click(screen.getByRole("button", { name: "2× payout" }));
@@ -140,9 +137,7 @@ it("holds invalid Targets text and the last valid mix when Targets is withdrawn"
           ),
         };
     return (
-      <StudioPreviewHost registry={registry} viewer="targets-rollback-test">
-        <StudioPreviewEntry />
-      </StudioPreviewHost>
+      <StudioPreviewHost registry={registry} viewer="targets-rollback-test" />
     );
   }
 
@@ -206,9 +201,7 @@ it("discards just the invalid Targets text while Targets is unavailable", async 
           : new Set(["lines-symbols"]),
       }}
       viewer="targets-discard-test"
-    >
-      <StudioPreviewEntry />
-    </StudioPreviewHost>
+    />
   );
   const { rerender } = render(host(true));
   await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
@@ -257,9 +250,7 @@ it("restores a zero-chance range using its known RTP points and highlights seed 
     <StudioPreviewHost
       registry={studioPreviewRegistry}
       viewer="targets-zero-test"
-    >
-      <StudioPreviewEntry />
-    </StudioPreviewHost>,
+    />,
   );
   await user.click(screen.getByRole("button", { name: "Quick start" }));
   const range = screen.getByRole("button", { name: "1× to <5×" });
@@ -295,9 +286,7 @@ it("keeps locked inspector controls mounted, highlights chance edits only, and s
     <StudioPreviewHost
       registry={studioPreviewRegistry}
       viewer="targets-locked-and-undo-test"
-    >
-      <StudioPreviewEntry />
-    </StudioPreviewHost>,
+    />,
   );
   await user.click(screen.getByRole("button", { name: "Quick start" }));
   expect(screen.getByText("Whole round")).toBeVisible();
@@ -354,9 +343,7 @@ it("switches to Feature contributions and applies a Free Spins target", async ()
     <StudioPreviewHost
       registry={studioPreviewRegistry}
       viewer="targets-feature-tab-test"
-    >
-      <StudioPreviewEntry />
-    </StudioPreviewHost>,
+    />,
   );
   await user.click(screen.getByRole("button", { name: "Quick start" }));
   await user.click(
@@ -463,9 +450,7 @@ it("formats Targets KPI and payout labels with display preferences while editabl
       <StudioPreviewHost
         registry={studioPreviewRegistry}
         viewer="targets-display-preferences-test"
-      >
-        <StudioPreviewEntry />
-      </StudioPreviewHost>,
+      />,
     );
     await user.click(screen.getByRole("button", { name: "Quick start" }));
     expect(screen.getByText("Balanced · 96% RTP and 35% hits")).toBeVisible();

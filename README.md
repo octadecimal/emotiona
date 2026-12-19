@@ -105,17 +105,10 @@ up to 16, on larger machines. Results are identical at every setting.
 Open the local URL printed by Vite and sign in with the account you created.
 Chromium and Firefox accept the secure session cookie on `http://127.0.0.1` and
 `localhost`. For Safari, use an HTTPS URL.
-Studio opens the Lines workspace by default. **Return to existing Studio**
-opens Studio 0.x at `/studio/0` for the original editors, examples, tour and help.
-Existing `/games/<id>` links use the original reader. From a legacy workspace,
-preview the saved draft or a saved result to review what carries over before
-confirming a new private Lines copy. The copy uses starter payout targets and
-has its own save history.
-
-To roll back the default entry, build Studio with `VITE_STUDIO_DEFAULT=0`.
-Restore the Lines default by rebuilding with that variable unset. Both builds
-serve Studio 0.x at `/studio/0`, Studio 1.x at `/studio/1`, and existing game
-and draft links. Use the same API and data directory throughout.
+Studio opens the Lines workspace. An old `/games/<id>` link opens that game's
+Studio draft. A game saved only in the original Studio has none: it stays under
+**Saved games**, where you can rename, duplicate, archive, restore or delete it.
+Its stored data is kept and stays readable through the API.
 
 To try the editable game-to-package workflow in Studio 1.x, choose **Start
 Pocket Lines** or **Start Pocket Free Spins**. These are synthetic games. Save

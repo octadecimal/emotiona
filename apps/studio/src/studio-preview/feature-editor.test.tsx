@@ -8,7 +8,7 @@ import { classicWinRules } from "../round-contract/win-rules";
 import { createStudioDraft } from "./draft";
 import { FeatureEditor, WagerModesPanel } from "./feature-editor";
 import { WAGER_MODES_UI_ENABLED } from "./wager-modes";
-import { StudioPreviewEntry, StudioPreviewHost } from "./host";
+import { StudioPreviewHost } from "./host";
 import {
   StageInspectorHostProvider,
   StageInspectorPortalHosts,
@@ -67,9 +67,10 @@ function stubPhoneViewport(isPhone: boolean) {
 it("portals Properties into the right rail, edits via option pills and custom values with undo/redo, and syncs numbered Rules", async () => {
   const user = userEvent.setup();
   render(
-    <StudioPreviewHost registry={studioPreviewRegistry} viewer="features-unit">
-      <StudioPreviewEntry />
-    </StudioPreviewHost>,
+    <StudioPreviewHost
+      registry={studioPreviewRegistry}
+      viewer="features-unit"
+    />,
   );
 
   await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
@@ -140,9 +141,10 @@ it("opens immediate 5×3 Test replay and steps without opening the phone modal s
   stubPhoneViewport(true);
   const user = userEvent.setup();
   render(
-    <StudioPreviewHost registry={studioPreviewRegistry} viewer="features-phone">
-      <StudioPreviewEntry />
-    </StudioPreviewHost>,
+    <StudioPreviewHost
+      registry={studioPreviewRegistry}
+      viewer="features-phone"
+    />,
   );
 
   await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
@@ -408,9 +410,7 @@ it("composes Grid Effects with Free Spins in UI, exposes v8 timing/multiplier co
     <StudioPreviewHost
       registry={studioPreviewRegistry}
       viewer="features-composable-ui"
-    >
-      <StudioPreviewEntry />
-    </StudioPreviewHost>,
+    />,
   );
 
   await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
@@ -670,9 +670,7 @@ it("authors Hold & Spin alongside Free Spins in UI with sibling priority orderin
     <StudioPreviewHost
       registry={studioPreviewRegistry}
       viewer="features-hold-spin-ui"
-    >
-      <StudioPreviewEntry />
-    </StudioPreviewHost>,
+    />,
   );
 
   await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));

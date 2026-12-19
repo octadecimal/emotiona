@@ -1,4 +1,50 @@
+import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
+
+test("lands on Studio from the root and every retired path", async ({
+  page,
+}) => {
+  const welcome = page.getByRole("heading", {
+    name: "Emotiona Studio",
+    exact: true,
+  });
+  for (const path of [
+    "/",
+    "/studio/1",
+    "/studio/0",
+    "/workspace",
+    "/?studio-preview=game",
+  ]) {
+    await page.goto(path);
+    await expect(welcome).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Return to existing Studio" }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Try Studio preview" }),
+    ).toHaveCount(0);
+  }
+  // A link to a deleted game, or to one that never existed.
+  await page.goto(`/games/${randomUUID()}`);
+  await expect(page.getByRole("alert")).toHaveText(
+    "This Lines draft is unavailable for the current account.",
+  );
+  await expect(welcome).toBeVisible();
+  await expect(page).toHaveURL(/\/studio\/1$/u);
+
+  const overview = page.getByRole("heading", {
+    name: "Game overview",
+    exact: true,
+  });
+  await page
+    .getByRole("button", { name: "Start Pocket Lines", exact: true })
+    .click();
+  await expect(overview).toBeVisible();
+  await page.reload();
+  await expect(overview).toBeVisible();
+  await page.goBack();
+  await expect(welcome).toBeVisible({ timeout: 3_000 });
+});
 
 test("keeps Welcome actions usable on phones and wide desktops", async ({
   page,
