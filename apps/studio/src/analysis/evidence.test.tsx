@@ -575,6 +575,10 @@ describe("analysis evidence", () => {
       expect(
         screen.getByText("400%", { exact: true, selector: ".analysis-kpis *" }),
       ).toBeVisible();
+      const stdDev = () =>
+        screen.getByText("Std. deviation").nextElementSibling?.textContent;
+      const standardStdDev = stdDev();
+      expect(standardStdDev).toMatch(/×$/u);
       act(() => {
         updatePreferences({ display: { precision: "high" } });
       });
@@ -584,12 +588,18 @@ describe("analysis evidence", () => {
           selector: ".analysis-kpis *",
         }),
       ).toBeVisible();
+      expect(stdDev()).toMatch(/^\d+\.\d{4}×$/u);
+      expect(Number(stdDev()?.slice(0, -1))).toBeCloseTo(
+        Number(standardStdDev?.replace(/[×,]/gu, "")),
+        3,
+      );
       act(() => {
         resetPreferences();
       });
       expect(
         screen.getByText("400%", { exact: true, selector: ".analysis-kpis *" }),
       ).toBeVisible();
+      expect(stdDev()).toBe(standardStdDev);
     } finally {
       window.localStorage.clear();
       resetPreferences();

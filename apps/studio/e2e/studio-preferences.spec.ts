@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { closePhonePanelSheet } from "./studio-panels";
 import { launchWelcomeLiveTour, welcomeLiveTourButton } from "./tour-steps";
 
 test.use({ storageState: { cookies: [], origins: [] } });
@@ -436,6 +437,9 @@ test("formats Playtest and stage readouts in currency and high precision live wh
   await expect(
     playtest.getByRole("button", { name: /^SPIN · €2\.00/u }),
   ).toBeVisible();
+  const capReadout = playtest.locator(".pt-hud-meta");
+  await expect(capReadout).toHaveText(/^Cap €[\d,]+\.\d{2}$/u);
+  await expect(capReadout).not.toContainText("×");
   const euroBands = await bandLabels();
   expect(euroBands[0]).toBe("€0.00");
   expect(euroBands.at(-1)).toMatch(/^€[\d,]+\.\d{2}\+$/u);
@@ -461,39 +465,70 @@ test("formats Playtest and stage readouts in currency and high precision live wh
     /^\d+\.\d{4}%$/u,
   );
   expect((await bandLabels())[0]).toBe("€0.0000");
-  await expect(cabinet).not.toContainText(/\d×\s*$/u);
+  const outcomeAmount = cabinet.locator(".pt-outcome-amount");
+  await expect(outcomeAmount).toHaveText(/^\+?€[\d,]+\.\d{4}$/u);
+  await expect(outcomeAmount).not.toContainText("×");
 
-  // Reset restores byte-identical default readouts and clears storage.
-  dialog = await openPreferences(page);
-  await dialog.getByRole("button", { name: "Reset to defaults" }).click();
-  await closePreferences(page);
-  expect(await readStoredPreferences(page)).toBeNull();
-  await expect(playtest.getByText(/Spin #1 settled · Cost 1×/u)).toBeVisible();
-  expect((await bandLabels())[0]).toBe("0×");
-
-  // Targets KPI labels follow High precision while editable inputs stay exact.
-  dialog = await openPreferences(page);
-  await radio(dialog, "Metric precision", "High (4 dec.)").click();
-  await closePreferences(page);
+  // With Currency (EUR) and High both active, Targets readouts follow the
+  // display while its editable inputs keep their exact values.
   await page.getByRole("button", { name: /^← Back to/u }).click();
   await page
     .getByRole("navigation", { name: "Studio stages" })
     .getByRole("button", { name: "Targets", exact: true })
     .click();
-  await expect(
-    page
-      .locator("main")
-      .getByText(/\d+\.\d{4}%/u)
-      .first(),
-  ).toBeVisible();
-  const inputValues = await page
-    .locator("main input:not([type=range]):not([type=checkbox])")
-    .evaluateAll((inputs) =>
-      inputs.map((input) => (input as HTMLInputElement).value),
-    );
-  for (const value of inputValues) {
-    expect(value).not.toMatch(/[€$£¥]|\.\d{4}$/u);
+  const main = page.locator("main");
+  await expect(main.getByText(/\d+\.\d{4}%/u).first()).toBeVisible();
+  const payoutRows = main.getByRole("button", { name: / payout$/u });
+  if ((await payoutRows.count()) === 0) {
+    await main
+      .locator('.studio-mix-row[aria-expanded="false"]')
+      .first()
+      .click();
   }
+  await expect(payoutRows.first()).toHaveAccessibleName(
+    /^€[\d,]+\.\d{4} payout$/u,
+  );
+  await payoutRows.first().click();
+  const chance = page.getByRole("textbox", {
+    name: "Chance (% of paid rounds)",
+  });
+  await expect(chance).toBeVisible();
+  const readInputs = () =>
+    page
+      .getByRole("textbox")
+      .evaluateAll((inputs) =>
+        inputs.map((input) => (input as HTMLInputElement).value),
+      );
+  const displayedInputs = await readInputs();
+  expect(displayedInputs.length).toBeGreaterThan(0);
+  for (const value of displayedInputs) {
+    expect(value).not.toMatch(/[€$£¥×]/u);
+  }
+
+  // Reset restores defaults, clears storage, and leaves inputs untouched.
+  await closePhonePanelSheet(page);
+  dialog = await openPreferences(page);
+  await dialog.getByRole("button", { name: "Reset to defaults" }).click();
+  await closePreferences(page);
+  expect(await readStoredPreferences(page)).toBeNull();
+  await expect(main.getByText(/\d+\.\d{4}%/u)).toHaveCount(0);
+  await expect(payoutRows.first()).toHaveAccessibleName(/^[\d.,]+× payout$/u);
+  if (!(await chance.isVisible())) await payoutRows.first().click();
+  await expect(chance).toBeVisible();
+  expect(await readInputs()).toEqual(displayedInputs);
+  await closePhonePanelSheet(page);
+
+  // A fresh Playtest session shows byte-identical default readouts.
+  await openPlaytest(page);
+  await expect(
+    playtest.getByText(
+      /^(Ready · 1× wager per paid round|Spin #1 settled · Cost 1×)$/u,
+    ),
+  ).toBeVisible();
+  await expect(
+    playtest.getByRole("button", { name: /^SPIN · 1×/u }),
+  ).toBeVisible();
+  expect((await bandLabels())[0]).toBe("0×");
 });
 
 test("isolates Live Tour preference changes from localStorage and restores persisted preferences", async ({

@@ -383,7 +383,17 @@ function DisplaySection() {
                 onChange={(event) => {
                   const next = event.currentTarget.value as CurrencyCode;
                   if (CURRENCY_CODES.includes(next)) {
-                    updatePreferences({ display: { currency: next } });
+                    // Raise a sub-yen stake so JPY never displays ¥0.
+                    const nextStake = Math.max(
+                      baseStake,
+                      minBaseStakeFor(next),
+                    );
+                    updatePreferences({
+                      display: { currency: next, baseStake: nextStake },
+                    });
+                    if (nextStake !== baseStake) {
+                      setStakeDraft(String(nextStake));
+                    }
                   }
                 }}
               >

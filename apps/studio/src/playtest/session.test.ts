@@ -532,5 +532,9 @@ describe("Playtest display-aware convergence labels", () => {
     expect(formatSessionPercent(0.35, { ...usd, precision: "high" })).toBe(
       "35.0000%",
     );
+    // Rare tail probabilities keep scientific notation under High.
+    expect(formatSessionPercent(1e-7, { ...usd, precision: "high" })).toBe(
+      "1e-5%",
+    );
   });
 });

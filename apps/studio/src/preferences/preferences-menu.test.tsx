@@ -313,10 +313,45 @@ describe("PreferencesMenu", () => {
       "JPY",
     );
     expect(stakeInput).toHaveAttribute("min", "1");
+    expect(getPreferences().display.baseStake).toBe(1);
     fireEvent.change(stakeInput, { target: { value: "0.5" } });
-    expect(getPreferences().display.baseStake).toBe(0.01);
+    expect(getPreferences().display.baseStake).toBe(1);
     fireEvent.blur(stakeInput);
     expect(stakeInput).toHaveValue(1);
+    expect(getPreferences().display.baseStake).toBe(1);
+  });
+
+  it("raises a sub-yen base stake to ¥1 when switching currency to JPY", async () => {
+    const user = userEvent.setup();
+    render(<PreferencesMenu phone={false} />);
+
+    await user.click(screen.getByRole("button", { name: "Preferences" }));
+    const dialog = screen.getByRole("dialog", { name: "Studio preferences" });
+    await user.click(
+      within(
+        within(dialog).getByRole("radiogroup", { name: "Payout units" }),
+      ).getByRole("radio", { name: "Currency" }),
+    );
+    await user.click(within(dialog).getByRole("button", { name: "$0.20" }));
+    expect(getPreferences().display.baseStake).toBe(0.2);
+
+    await user.selectOptions(
+      within(dialog).getByRole("combobox", { name: "Currency" }),
+      "JPY",
+    );
+    expect(getPreferences().display).toMatchObject({
+      currency: "JPY",
+      baseStake: 1,
+    });
+    expect(
+      within(dialog).getByRole("spinbutton", { name: "Base stake" }),
+    ).toHaveValue(1);
+
+    // Switching back keeps the raised stake rather than restoring 0.2.
+    await user.selectOptions(
+      within(dialog).getByRole("combobox", { name: "Currency" }),
+      "USD",
+    );
     expect(getPreferences().display.baseStake).toBe(1);
   });
 

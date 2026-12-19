@@ -23,7 +23,6 @@ export function kpiPercents(display: DisplayPreferences): KpiPercents {
     formatPercentPoints(pct, display, {
       standardDigits,
       standardScientific: false,
-      preserveScientificBelow: 0,
     });
   return { rtp: fixed(2), hit: fixed(1), oneDecimal: fixed(1) };
 }

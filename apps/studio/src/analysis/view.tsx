@@ -523,6 +523,8 @@ function CompactHeader({
 
 function OverviewKpis({ final }: { final: ReturnSummary }) {
   const kpiRatio = useKpiRatio();
+  const { display: preferences, formatMultiplierMetric } =
+    useDisplayFormatters();
   return (
     <dl className="analysis-kpis" data-tour="analyze-overview">
       <Definition name={final.mean ? "Final RTP" : "Assigned RTP"}>
@@ -534,7 +536,12 @@ function OverviewKpis({ final }: { final: ReturnSummary }) {
       <Definition name="Std. deviation">
         {final.standardDeviation === null
           ? "—"
-          : `${display(final.standardDeviation)}×`}
+          : preferences.precision === "high"
+            ? formatMultiplierMetric(
+                final.standardDeviation.coefficient *
+                  10 ** final.standardDeviation.exponent,
+              )
+            : `${display(final.standardDeviation)}×`}
       </Definition>
     </dl>
   );
@@ -670,6 +677,7 @@ function NaturalToFinalCard({
   sources: readonly Source[];
   wagerCost: bigint;
 }) {
+  const payout = usePayoutText();
   const rows: readonly {
     label: string;
     render: (summary: ReturnSummary | null) => ReactNode;

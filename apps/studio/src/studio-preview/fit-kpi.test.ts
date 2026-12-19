@@ -21,6 +21,7 @@ describe("Optimize KPI percentages", () => {
     expect(high.rtp(95.987654)).toBe("95.9877%");
     expect(high.hit(35.25)).toBe("35.2500%");
     expect(high.oneDecimal(96)).toBe("96.0000%");
+    expect(high.hit(0.00004)).toBe("4e-5%");
   });
 
   it("ignores payout units because RTP and hit are dimensionless", () => {

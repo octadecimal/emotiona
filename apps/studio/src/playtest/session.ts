@@ -160,7 +160,6 @@ export function formatSessionPercent(
   return formatRatioPercent(ratio, display, {
     standardDigits: 1,
     standardScientific: false,
-    preserveScientificBelow: 0,
   });
 }
 
