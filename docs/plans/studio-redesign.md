@@ -179,8 +179,11 @@ The slice covers:
 
 ### Slice 2: One token set and shared components
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 1, retire-studio-0x/3 and retire-studio-0x/8
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
 
 Mockup: [Tokens and components](mockups/studio-redesign/2.html)
 
@@ -200,8 +203,11 @@ The slice covers:
 
 ### Slice 3: Navigation shell
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 2, retire-studio-0x/4, retire-studio-0x/11, retire-studio-0x/12 and saved-game-lifecycle/4
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
 
 Mockup: [Navigation shell](mockups/studio-redesign/3.html)
 
@@ -226,8 +232,11 @@ The slice covers:
 
 ### Slice 4: Action slot, dock and inspector host
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 3
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
 
 Mockup: [Action slot, dock and inspector](mockups/studio-redesign/4.html)
 
@@ -246,8 +255,11 @@ The slice covers:
 
 ### Slice 5: Shared states
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 2, retire-studio-0x/4, retire-studio-0x/11 and saved-game-lifecycle/4
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
 
 Mockup: [Shared states](mockups/studio-redesign/5.html)
 
@@ -265,8 +277,11 @@ The slice covers:
 
 ### Slice 6: Jump to palette and shortcuts
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 4 and Slice 5
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
 
 Mockup: [Jump to palette](mockups/studio-redesign/6.html)
 
@@ -283,8 +298,11 @@ The slice covers:
 
 ### Slice 7: Game › Symbols
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 4 and Slice 5
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
 
 Mockup: [Game › Symbols](mockups/studio-redesign/7.html)
 
@@ -302,8 +320,11 @@ The slice covers:
 
 ### Slice 8: Game › Reels
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 4 and Slice 5
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
 
 Mockup: [Game › Reels](mockups/studio-redesign/8.html)
 
@@ -321,8 +342,11 @@ The slice covers:
 
 ### Slice 9: Game › Paytable
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 4 and Slice 5
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
 
 Mockup: [Game › Paytable](mockups/studio-redesign/9.html)
 
@@ -351,8 +375,11 @@ The slice covers:
 
 ### Slice 11: Targets › Payout mix
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 4 and Slice 5
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
 
 Mockup: [Targets › Payout mix](mockups/studio-redesign/11.html)
 
@@ -382,8 +409,11 @@ The slice covers:
 
 ### Slice 13: Optimize
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 4, Slice 5 and retire-studio-0x/6
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
 
 Mockup: [Optimize](mockups/studio-redesign/13.html)
 
@@ -401,8 +431,11 @@ The slice covers:
 
 ### Slice 13a: Live kept seeds in generation progress
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** retire-studio-0x/3
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
 
 **Outcome** While a search runs, its progress reports each bucket's latest kept seeds with their base and feature split, a listed seed can be replayed at once, and the split is still there when the run finishes or is reopened. No screen changes.
 
@@ -420,8 +453,11 @@ The slice covers:
 
 ### Slice 14: Generate
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 4, Slice 5, Slice 13a, retire-studio-0x/8 and retire-studio-0x/9
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
 
 Mockup: [Generate](mockups/studio-redesign/14.html)
 
@@ -440,8 +476,11 @@ The slice covers:
 
 ### Slice 15: Analyze › Overview and Distribution
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 4 and Slice 5
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
 
 Mockup: [Analyze › Overview and Distribution](mockups/studio-redesign/15.html)
 
@@ -460,8 +499,11 @@ The slice covers:
 
 ### Slice 16: Analyze › Parameter sweep
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 15
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
 
 Mockup: [Analyze › Parameter sweep](mockups/studio-redesign/16.html)
 
@@ -503,8 +545,11 @@ The slice covers:
 
 ### Slice 19: Export › Readiness
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 4 and Slice 5
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
 
 Mockup: [Export › Readiness](mockups/studio-redesign/19.html)
 
@@ -534,8 +579,11 @@ The slice covers:
 
 ### Slice 21: Playtest in the shell
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 4 and Slice 5
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
 
 Mockup: [Playtest](mockups/studio-redesign/21.html)
 
@@ -554,8 +602,11 @@ The slice covers:
 
 ### Slice 22: Sign-in and the carousel
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 2
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
 
 Mockup: [Sign-in and the carousel](mockups/studio-redesign/22.html)
 
@@ -574,8 +625,11 @@ The slice covers:
 
 ### Slice 23: Home
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 3, Slice 5, Slice 22 and retire-studio-0x/11
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
 
 Mockup: [Home](mockups/studio-redesign/23.html)
 
@@ -596,8 +650,11 @@ The slice covers:
 
 ### Slice 24: Offline verifier: frame and Checks
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 2 and retire-studio-0x/13
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
 
 Mockup: [Offline verifier](mockups/studio-redesign/24.html)
 
@@ -628,8 +685,11 @@ The slice covers:
 
 ### Slice 26: Live tour
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 4
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
 
 Mockup: [Live tour](mockups/studio-redesign/26.html)
 
