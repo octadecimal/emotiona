@@ -13,7 +13,7 @@ The tunnel that carries `emotiona.app` to the API is described under [Cloudflare
 | `deploy-command.sh`        | `/usr/local/lib/emotiona/deploy-command`    | SSH forced command for `emotiona-deploy`.                        |
 | `emotiona.service`         | `/etc/systemd/system/emotiona.service`      | Hardened systemd unit for `emotiona-api`.                        |
 | `emotiona-dev.service`     | `/etc/systemd/system/emotiona-dev.service`  | Dev unit with its own user, paths and resource caps.             |
-| `cloudflared.yml`          | `/etc/cloudflared/config.yml`               | Credential-free Cloudflare Tunnel config for `emotiona.app`.     |
+| `cloudflared.yml`          | `/etc/cloudflared/config.yml`               | Credential-free Cloudflare Tunnel config for every hostname.    |
 | (written by `install.sh`)  | `/usr/local/lib/emotiona/installed.sha256`  | Manifest of the four installed files that CI compares against.   |
 | `test-activate-release.sh` | not installed                               | Tests production and dev activation with a stub service.        |
 | `test-dev-instance.sh`      | not installed                               | Tests installed helper isolation and unit parity.               |
