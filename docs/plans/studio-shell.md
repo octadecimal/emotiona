@@ -37,7 +37,7 @@ Until revision storage is available, label changes as session-only and warn befo
 - **Depends on:** studio-foundation/1
 - **Merge:** on green
 
-Added the [Studio preview shell](../../apps/studio/src/studio-preview/shell.tsx) with capability-aware navigation, five utility panels, shared selection and grouped draft history. An isolated test registry exercises the #165 Lines vectors. The existing Studio remains the default while the production registry awaits a validated editor.
+Added the [Studio preview shell](../../apps/studio/src/studio/shell.tsx) with capability-aware navigation, five utility panels, shared selection and grouped draft history. An isolated test registry exercises the #165 Lines vectors. The existing Studio remains the default while the production registry awaits a validated editor.
 
 Rules:
 
@@ -76,7 +76,7 @@ is a Studio playback input outside the seeded round envelope.
 - **Depends on:** studio-game/3, studio-game/5, studio-generation/4, studio-analysis/1, studio-export/3, studio-experiments/1
 - **Merge:** on green
 
-The opt-in preview offers [Pocket Lines](../../apps/studio/src/studio-preview/pocket-lines.ts), a small editable 5×3 game with range and exact targets. Members can save a draft, generate from its frozen game and targets, open the selected result in Analyze, and download and replay a Verified package. The [browser journey](../../apps/studio/e2e/studio-lines-journey.spec.ts) reopens the download with the Rust consumer and checks the original public reader on desktop and at 320px.
+The opt-in preview offers [Pocket Lines](../../apps/studio/src/model/pocket-lines.ts), a small editable 5×3 game with range and exact targets. Members can save a draft, generate from its frozen game and targets, open the selected result in Analyze, and download and replay a Verified package. The [browser journey](../../apps/studio/e2e/studio-lines-journey.spec.ts) reopens the download with the Rust consumer and checks the original public reader on desktop and at 320px.
 
 Rules:
 
@@ -104,7 +104,7 @@ Rules:
 - **Depends on:** Slice 4, studio-optimize/4, studio-analysis/3, studio-experiments/3, studio-export/4, studio-features/4
 - **Merge:** on green
 
-Added stage-specific [help](../../apps/studio/src/studio-preview/workflow-help.tsx), workflow commands and the synthetic Pocket Free Spins starter. The [full browser journey](../../apps/studio/e2e/studio-full-workflow.spec.ts) fits and undoes a candidate, resumes a saved search, inspects a recorded feature entry, adopts an award on a saved fork, and reopens the original Verified archive with the Rust consumer. The [feature export journey](../../apps/studio/e2e/studio-feature-export.spec.ts) checks ordered grid actions, credited awards and parity with the retained trace. The [future guided tour](../studio-design/guided-tour.md) has its own design.
+Added stage-specific [help](../../apps/studio/src/studio/workflow-help.tsx), workflow commands and the synthetic Pocket Free Spins starter. The [full browser journey](../../apps/studio/e2e/studio-full-workflow.spec.ts) fits and undoes a candidate, resumes a saved search, inspects a recorded feature entry, adopts an award on a saved fork, and reopens the original Verified archive with the Rust consumer. The [feature export journey](../../apps/studio/e2e/studio-feature-export.spec.ts) checks ordered grid actions, credited awards and parity with the retained trace. The [future guided tour](../studio-design/guided-tour.md) has its own design.
 
 Rules:
 

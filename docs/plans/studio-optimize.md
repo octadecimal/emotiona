@@ -43,7 +43,7 @@ Rules:
 - **Depends on:** Slice 1, studio-targets/2
 - **Merge:** on green
 
-The opt-in [Optimize editor](../../apps/studio/src/studio-preview/fit-view.tsx) runs bounded cyclic Lines comparisons from the stage, a paytable row or the reel-stop Inspector. It displays current, planned and proposed odds, sample limits, convergence, and the selected candidate's award and reel changes. Applying the fit creates one undoable draft revision.
+The opt-in [Optimize editor](../../apps/studio/src/optimize/fit-view.tsx) runs bounded cyclic Lines comparisons from the stage, a paytable row or the reel-stop Inspector. It displays current, planned and proposed odds, sample limits, convergence, and the selected candidate's award and reel changes. Applying the fit creates one undoable draft revision.
 
 Rules:
 
@@ -81,7 +81,7 @@ Rules:
 - **Depends on:** Slice 3, studio-game/7, studio-features/3
 - **Merge:** on green
 
-The [Optimize editor](../../apps/studio/src/studio-preview/fit-view.tsx)
+The [Optimize editor](../../apps/studio/src/optimize/fit-view.tsx)
 fits bounded length changes, order and clustering on one reel or one
 eligible independent cell weight in the base game or an explicit Free Spins
 override. It previews changes before applying one undoable revision.
