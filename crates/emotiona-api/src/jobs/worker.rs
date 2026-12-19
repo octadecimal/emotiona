@@ -4,6 +4,7 @@ use std::{
     time::Duration,
 };
 
+use emotiona_contract::compute::ComputePool;
 use rusqlite::{OptionalExtension as _, Transaction, TransactionBehavior};
 use serde::Serialize;
 use tokio::sync::Semaphore;
@@ -48,12 +49,34 @@ struct CheckpointCache {
     heartbeats: VecDeque<(String, i64)>,
 }
 
-#[derive(Default)]
-pub(crate) struct Checkpoints(Mutex<CheckpointCache>);
+/// Verified checkpoints, plus the process-wide pool that restores and extends
+/// them. The pool sits outside the cache lock: reaching it never waits on the
+/// cache, and engine work never runs while the cache is locked.
+pub(crate) struct Checkpoints {
+    cache: Mutex<CheckpointCache>,
+    compute_pool: Arc<ComputePool>,
+}
+
+impl Default for Checkpoints {
+    fn default() -> Self {
+        Self::new(Arc::new(ComputePool::single_threaded()))
+    }
+}
 
 impl Checkpoints {
+    pub(crate) fn new(compute_pool: Arc<ComputePool>) -> Self {
+        Self {
+            cache: Mutex::default(),
+            compute_pool,
+        }
+    }
+
+    pub(crate) fn compute_pool(&self) -> &Arc<ComputePool> {
+        &self.compute_pool
+    }
+
     pub(crate) fn telemetry_snapshot(&self) -> CheckpointsSnapshot {
-        let cache = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
         CheckpointsSnapshot {
             warm_checkpoints: cache.entries.len(),
             rates: cache.rates.iter().cloned().collect(),
@@ -63,12 +86,12 @@ impl Checkpoints {
 
     #[cfg(test)]
     pub(crate) fn with_lock<R>(&self, f: impl FnOnce() -> R) -> R {
-        let _cache = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let _cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
         f()
     }
     #[cfg(test)]
     pub(super) fn is_warm(&self, digest: &str) -> bool {
-        self.0
+        self.cache
             .lock()
             .unwrap()
             .entries
@@ -81,7 +104,7 @@ impl Checkpoints {
     }
 
     pub(super) fn get_progress(&self, digest: &str) -> Option<Arc<[u8]>> {
-        let mut cache = self.0.lock().unwrap();
+        let mut cache = self.cache.lock().unwrap();
         let index = cache.progress.iter().position(|(key, _)| key == digest)?;
         let entry = cache.progress.remove(index)?;
         let bytes = entry.1.clone();
@@ -90,12 +113,12 @@ impl Checkpoints {
     }
 
     pub(super) fn remember_progress(&self, digest: String, bytes: Vec<u8>) {
-        let mut cache = self.0.lock().unwrap();
+        let mut cache = self.cache.lock().unwrap();
         Self::insert_progress(&mut cache.progress, (digest, Arc::from(bytes)));
     }
 
     pub(super) fn rounds_per_second(&self, job_id: &str) -> Option<u64> {
-        self.0
+        self.cache
             .lock()
             .unwrap()
             .rates
@@ -104,14 +127,14 @@ impl Checkpoints {
     }
 
     pub(super) fn touch_heartbeat(&self, job_id: &str, now: i64) {
-        let mut cache = self.0.lock().unwrap();
+        let mut cache = self.cache.lock().unwrap();
         cache.heartbeats.retain(|(id, _)| id != job_id);
         cache.heartbeats.push_front((job_id.to_owned(), now));
         cache.heartbeats.truncate(128);
     }
 
     pub(super) fn last_heartbeat(&self, job_id: &str) -> Option<i64> {
-        self.0
+        self.cache
             .lock()
             .unwrap()
             .heartbeats
@@ -120,7 +143,7 @@ impl Checkpoints {
     }
 
     pub(super) fn forget_heartbeat(&self, job_id: &str) {
-        self.0
+        self.cache
             .lock()
             .unwrap()
             .heartbeats
@@ -128,7 +151,7 @@ impl Checkpoints {
     }
 
     fn get(&self, digest: &str) -> Option<Arc<generation::VerifiedProgress>> {
-        let mut cache = self.0.lock().unwrap();
+        let mut cache = self.cache.lock().unwrap();
         let index = cache.entries.iter().position(|(key, _)| key == digest)?;
         let entry = cache.entries.remove(index)?;
         let checkpoint = entry.1.clone();
@@ -170,7 +193,7 @@ impl Checkpoints {
             .verified_ref(auth, account, &evidence)?
             .evidence(ordinal)?;
         if ordinal.is_none() {
-            let mut cache = self.0.lock().unwrap();
+            let mut cache = self.cache.lock().unwrap();
             if evidence_is_current(auth, account, &evidence)? {
                 Self::insert_progress(
                     &mut cache.progress,
@@ -200,15 +223,16 @@ impl Checkpoints {
         let verified = if let Some(verified) = self.get(&evidence.checkpoint_digest) {
             verified
         } else {
-            let verified = Arc::new(generation::VerifiedProgress::restore(
+            let verified = Arc::new(generation::VerifiedProgress::restore_with_pool(
                 &evidence.input,
                 &evidence.job.snapshot_hash,
                 evidence.job.cursor,
                 &evidence.checkpoint,
+                self.compute_pool(),
             )?);
             // A reader can finish restoring an old snapshot after a publish.
             // Check the persisted digest under the same lock used to publish.
-            let mut cache = self.0.lock().unwrap();
+            let mut cache = self.cache.lock().unwrap();
             if evidence_is_current(auth, account, evidence)? {
                 Self::remember(
                     &mut cache.entries,
@@ -456,7 +480,7 @@ pub(super) fn tick_with_cache(
                 checkpoints.forget_heartbeat(&lease.id);
             }
             if let Some(rate) = rate {
-                let mut cache = checkpoints.0.lock().unwrap();
+                let mut cache = checkpoints.cache.lock().unwrap();
                 Checkpoints::remember_rate(&mut cache.rates, lease.id.clone(), rate);
             }
         }
@@ -521,6 +545,7 @@ fn evaluate_with_rate(
             lease.cursor,
             &lease.ids,
             verified,
+            checkpoints.compute_pool(),
         ) else {
             return (None, None, None);
         };
@@ -543,6 +568,7 @@ fn evaluate_with_rate(
             elapsed,
             lease.stop_requested,
             heartbeat_expired,
+            checkpoints.compute_pool(),
         ) {
             Some((progress, rate)) => (Some(progress), None, rate),
             None => (None, None, None),
@@ -700,7 +726,7 @@ pub(super) fn publish_cached(
         return publish(auth, lease, progress);
     };
     let progress_bytes = checkpoint.progress().ok();
-    let mut cache = checkpoints.0.lock().unwrap();
+    let mut cache = checkpoints.cache.lock().unwrap();
     let published = publish(auth, lease, progress)?;
     if published {
         if let Some(rate) = checkpoint.rounds_per_second() {

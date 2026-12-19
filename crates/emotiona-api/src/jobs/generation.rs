@@ -2,6 +2,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use emotiona_contract::{
     Amount,
+    compute::ComputePool,
     feasibility::{DiversityMinima, FrozenAllocation, PayoutStatus, PlanInput, Share},
     generation::{
         Comparison, Discovery, DiversityFits, DiversityShortfall, Error as EngineError,
@@ -196,15 +197,16 @@ pub(super) struct VerifiedProgress {
 }
 
 impl VerifiedProgress {
-    pub(super) fn restore(
+    pub(super) fn restore_with_pool(
         bytes: &[u8],
         snapshot_hash: &str,
         cursor: u32,
         checkpoint: &[u8],
+        pool: &ComputePool,
     ) -> Result<Self> {
         let (input, snapshot) = Input::reopen(bytes, snapshot_hash)?;
         let run = input.run(&snapshot)?;
-        let discovery = restore(&run, cursor, checkpoint)?;
+        let discovery = restore(&run, cursor, checkpoint, pool)?;
         let allocation = run.into_allocation();
         Ok(Self {
             input: Arc::new(input),
@@ -387,8 +389,9 @@ impl VerifiedProgress {
         origin: &emotiona_export::Origin,
         supplements: emotiona_export::Supplements,
         visual_kit: Option<&VisualKitBundle>,
+        pool: &ComputePool,
     ) -> Result<()> {
-        let package = emotiona_export::read_run_package(bytes, None)
+        let package = emotiona_export::read_run_package_with_pool(bytes, None, pool)
             .map_err(|error| Error::ExportBlocked(error.to_string()))?;
         let run = self.frozen_run()?;
         if package.kind != kind
@@ -847,8 +850,15 @@ impl Input {
     }
 }
 
-fn restore(run: &Generation<'_>, cursor: u32, checkpoint: &[u8]) -> Result<Discovery> {
-    let discovery = run.restore(checkpoint).map_err(|_| Error::Corrupt)?;
+fn restore(
+    run: &Generation<'_>,
+    cursor: u32,
+    checkpoint: &[u8],
+    pool: &ComputePool,
+) -> Result<Discovery> {
+    let discovery = run
+        .restore_with_pool(checkpoint, pool)
+        .map_err(|_| Error::Corrupt)?;
     let ranges = discovery.scanned_ranges();
     if discovery.searched() != cursor
         || (cursor > 0 && (ranges.len() != 1 || ranges[0] != (0..cursor)))
@@ -866,6 +876,7 @@ pub(super) fn evaluate(
     cursor: u32,
     checkpoint: &[u8],
     verified: Option<VerifiedProgress>,
+    pool: &ComputePool,
 ) -> Result<(Progress, VerifiedProgress)> {
     let VerifiedProgress {
         input,
@@ -876,7 +887,9 @@ pub(super) fn evaluate(
         scan_micros,
     } = match verified {
         Some(verified) => verified,
-        None => VerifiedProgress::restore(bytes, snapshot_hash, cursor, checkpoint)?,
+        None => {
+            VerifiedProgress::restore_with_pool(bytes, snapshot_hash, cursor, checkpoint, pool)?
+        }
     };
     if input.seed_budget != seed_count || cursor >= seed_count || discovery.is_saturated() {
         return Err(Error::Corrupt);
@@ -885,7 +898,11 @@ pub(super) fn evaluate(
         .map_err(|_| Error::Corrupt)?;
     let batch = batch_size(input.initial_settings.retention_policy);
     let started = std::time::Instant::now();
-    let failure = match run.scan(&mut discovery, cursor..(cursor + batch).min(seed_count)) {
+    let failure = match run.scan_with_pool(
+        &mut discovery,
+        cursor..(cursor + batch).min(seed_count),
+        pool,
+    ) {
         Ok(()) => None,
         Err(EngineError::RetentionLimit) => Some("retention_limit"),
         Err(_) => Some("replay_failed"),
@@ -913,6 +930,7 @@ pub(super) fn follow(
     evidence: &super::store::Evidence,
     action: Action,
     verified: Option<&VerifiedProgress>,
+    pool: &ComputePool,
 ) -> Result<PreparedRun> {
     let source_id = evidence.job.id.clone();
     let bytes = &evidence.input;
@@ -942,7 +960,7 @@ pub(super) fn follow(
                     }
                     input.prepared(&snapshot, &run, &verified.discovery)
                 } else if cursor <= GENERATION_BATCH {
-                    let discovery = restore(&run, cursor, checkpoint)?;
+                    let discovery = restore(&run, cursor, checkpoint, pool)?;
                     if discovery.is_saturated() {
                         return Err(Error::Conflict);
                     }
@@ -982,16 +1000,21 @@ pub(super) fn follow(
                 }
                 if let Some(verified) = verified {
                     let (extended, discovery) = run
-                        .extend(verified.discovery.clone(), seed_budget, max_retained)
+                        .extend_with_pool(
+                            verified.discovery.clone(),
+                            seed_budget,
+                            max_retained,
+                            pool,
+                        )
                         .map_err(|_| Error::Invalid)?;
                     input.seed_budget = seed_budget;
                     input.max_retained = max_retained;
                     input.run_hash = extended.run_hash().to_owned();
                     input.prepared(&snapshot, &extended, &discovery)
                 } else if cursor <= GENERATION_BATCH {
-                    let discovery = restore(&run, cursor, checkpoint)?;
+                    let discovery = restore(&run, cursor, checkpoint, pool)?;
                     let (extended, discovery) = run
-                        .extend(discovery, seed_budget, max_retained)
+                        .extend_with_pool(discovery, seed_budget, max_retained, pool)
                         .map_err(|_| Error::Invalid)?;
                     input.seed_budget = seed_budget;
                     input.max_retained = max_retained;
@@ -1026,7 +1049,7 @@ pub(super) fn follow(
             }
         };
     }
-    let discovery = restore(&run, cursor, checkpoint)?;
+    let discovery = restore(&run, cursor, checkpoint, pool)?;
     match action {
         Action::Retry if cursor < input.seed_budget => input.prepared(&snapshot, &run, &discovery),
         Action::Retry => Err(Error::Conflict),
@@ -1046,7 +1069,7 @@ pub(super) fn follow(
                 return Err(Error::Invalid);
             }
             let (run, discovery) = run
-                .extend(discovery, seed_budget, max_retained)
+                .extend_with_pool(discovery, seed_budget, max_retained, pool)
                 .map_err(|_| Error::Invalid)?;
             input.seed_budget = seed_budget;
             input.max_retained = max_retained;
@@ -1062,7 +1085,7 @@ pub(super) fn follow(
             let run = freeze(&snapshot, &plan, settings)?;
             let mut reclassified = run.start();
             for range in discovery.scanned_ranges() {
-                run.scan(&mut reclassified, range.clone())
+                run.scan_with_pool(&mut reclassified, range.clone(), pool)
                     .map_err(|error| match error {
                         EngineError::RetentionLimit => Error::Limit("retained_outcomes"),
                         _ => Error::Corrupt,
@@ -1082,11 +1105,12 @@ pub(super) fn refine(
     source_result: &[u8],
     payout: Amount,
     pins: BTreeMap<String, u16>,
+    pool: &ComputePool,
 ) -> Result<PreparedRun> {
     let job = &evidence.job;
     let (mut input, snapshot) = Input::reopen(&evidence.input, &job.snapshot_hash)?;
     let run = input.run(&snapshot)?;
-    let discovery = restore(&run, job.cursor, &evidence.checkpoint)?;
+    let discovery = restore(&run, job.cursor, &evidence.checkpoint, pool)?;
     let mut run = input.refinements(run);
     verify_result(&input, &run, &discovery, source_result)?;
     let mut weights = input.weight_pins.take().unwrap_or_default();
@@ -1131,11 +1155,12 @@ pub(super) fn fit(
     source_result: &[u8],
     payout: Amount,
     action: FitAction,
+    pool: &ComputePool,
 ) -> Result<FitResult> {
     let job = &evidence.job;
     let (mut input, snapshot) = Input::reopen(&evidence.input, &job.snapshot_hash)?;
     let run = input.refinements(input.run(&snapshot)?);
-    let discovery = restore(&run, job.cursor, &evidence.checkpoint)?;
+    let discovery = restore(&run, job.cursor, &evidence.checkpoint, pool)?;
     verify_result(&input, &run, &discovery, source_result)?;
     match action {
         FitAction::Compare(preferences) => {

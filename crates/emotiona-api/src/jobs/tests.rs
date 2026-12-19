@@ -11,6 +11,7 @@ use std::{
     time::{Duration, Instant, UNIX_EPOCH},
 };
 
+use emotiona_contract::compute::ComputePool;
 use serde_json::{Value, json};
 use tokio::sync::{Semaphore, oneshot};
 
@@ -472,7 +473,13 @@ fn sweep_migrates_the_old_view_and_archives_cancelled_provenance_without_copying
     store::cancel(&auth, &account, &id(2), false).unwrap();
     let evidence = store::evidence(&auth, &account, &id(2)).unwrap();
     let _ = source;
-    let follow = generation::follow(&evidence, generation::Action::Retry, None).unwrap();
+    let follow = generation::follow(
+        &evidence,
+        generation::Action::Retry,
+        None,
+        &ComputePool::single_threaded(),
+    )
+    .unwrap();
     store::enqueue_run(&auth, &account, &id(3), follow, Some(&evidence)).unwrap();
     let history = |auth: &Auth, account: &crate::auth::CurrentAccount, job| {
         let value = serde_json::to_value(super::history::list(auth, account).unwrap()).unwrap();
@@ -842,7 +849,13 @@ fn real_pause_and_cancel_fence_concurrent_writes_and_retry_keeps_evidence() {
     assert!(!publish(&other, &lease, evaluate(&lease)).unwrap());
     let evidence = store::evidence(auth, &account, &id(1)).unwrap();
     assert_eq!(evidence.checkpoint, before.1);
-    let prepared = generation::follow(&evidence, generation::Action::Retry, None).unwrap();
+    let prepared = generation::follow(
+        &evidence,
+        generation::Action::Retry,
+        None,
+        &ComputePool::single_threaded(),
+    )
+    .unwrap();
     let retried = store::enqueue_run(auth, &account, &id(2), prepared, Some(&evidence)).unwrap();
     assert_eq!(retried.cursor, 64);
     worker::tick(&other, false, || true).unwrap();
@@ -991,23 +1004,27 @@ fn wide_generation_recovery_timing() {
     let prepared = generation::prepare(Some(&draft), None, plan, settings, None).unwrap();
     let bytes = &prepared.job.bytes;
     let hash = &prepared.job.snapshot_hash;
+    let pool = ComputePool::single_threaded();
     let mut checkpoint = prepared.checkpoint;
     let mut warm = None;
     for cursor in (0..4032).step_by(64) {
         let (progress, verified) =
-            generation::evaluate(bytes, hash, 4096, cursor, &checkpoint, warm).unwrap();
+            generation::evaluate(bytes, hash, 4096, cursor, &checkpoint, warm, &pool).unwrap();
         assert_eq!(progress.cursor, cursor + 64);
         checkpoint = progress.ids;
         warm = Some(verified);
     }
     let started = Instant::now();
-    let (cold, _) = generation::evaluate(bytes, hash, 4096, 4032, &checkpoint, None).unwrap();
+    let (cold, _) =
+        generation::evaluate(bytes, hash, 4096, 4032, &checkpoint, None, &pool).unwrap();
     let cold_time = started.elapsed();
     let (completed, _) =
-        generation::evaluate(bytes, hash, 4096, 4032, &checkpoint, warm.clone()).unwrap();
+        generation::evaluate(bytes, hash, 4096, 4032, &checkpoint, warm.clone(), &pool).unwrap();
     assert_eq!(cold.result, completed.result);
     let started = Instant::now();
-    let restored = generation::VerifiedProgress::restore(bytes, hash, 4032, &checkpoint).unwrap();
+    let restored =
+        generation::VerifiedProgress::restore_with_pool(bytes, hash, 4032, &checkpoint, &pool)
+            .unwrap();
     let progress = restored.evidence(None).unwrap();
     let cold_progress = started.elapsed();
     let warm = warm.unwrap();
@@ -1021,10 +1038,11 @@ fn wide_generation_recovery_timing() {
         .unwrap();
     let ordinal = retained[0]["ordinal"].as_u64().unwrap() as u32;
     let started = Instant::now();
-    let cold_trace = generation::VerifiedProgress::restore(bytes, hash, 4032, &checkpoint)
-        .unwrap()
-        .evidence(Some(ordinal))
-        .unwrap();
+    let cold_trace =
+        generation::VerifiedProgress::restore_with_pool(bytes, hash, 4032, &checkpoint, &pool)
+            .unwrap()
+            .evidence(Some(ordinal))
+            .unwrap();
     let cold_trace_time = started.elapsed();
     let started = Instant::now();
     let warm_trace = warm.evidence(Some(ordinal)).unwrap();
@@ -1078,6 +1096,7 @@ fn real_quota_refuses_growth_and_reclaims_only_expired_evidence() {
             max_retained: Some(10_000),
         },
         None,
+        &ComputePool::single_threaded(),
     )
     .unwrap();
     assert!(matches!(
@@ -1159,6 +1178,7 @@ fn reclassifying_completed_positions_can_retain_a_previously_unweighted_seed() {
             math_hash: source.snapshot_hash.clone(),
         },
         None,
+        &ComputePool::single_threaded(),
     )
     .unwrap();
     let reclassified =
@@ -2161,7 +2181,12 @@ fn per_bucket_runs_use_4096_batches_early_saturate_and_warm_cache_holds_eight_en
     // Retry on an already-saturated job is rejected with Conflict.
     let evidence = store::evidence(auth, &account, &id(1)).unwrap();
     assert!(matches!(
-        generation::follow(&evidence, generation::Action::Retry, None),
+        generation::follow(
+            &evidence,
+            generation::Action::Retry,
+            None,
+            &ComputePool::single_threaded()
+        ),
         Err(Error::Conflict)
     ));
 
@@ -2402,6 +2427,7 @@ fn saturated_shortfall_fails_with_retained_outcomes_and_extends_to_succeed() {
             max_retained: Some(32),
         },
         None,
+        &ComputePool::single_threaded(),
     )
     .unwrap();
     assert_eq!(extended.cursor, 0);
@@ -2445,6 +2471,7 @@ fn per_bucket_rescan_for_extend_and_reclassify_queues_in_batches_and_shares_work
             max_retained: Some(9_000),
         },
         None,
+        &ComputePool::single_threaded(),
     )
     .unwrap();
     assert_eq!(ext.cursor, 0);
@@ -2503,6 +2530,7 @@ fn per_bucket_rescan_for_extend_and_reclassify_queues_in_batches_and_shares_work
             math_hash: ev2.job.snapshot_hash.clone(),
         },
         None,
+        &ComputePool::single_threaded(),
     )
     .unwrap();
     assert_eq!(reclass.cursor, 0);
@@ -3741,6 +3769,7 @@ async fn optimizer_v2_preserves_pre_slice2_input_bytes_and_rejects_oversized_eph
         0,
         false,
         false,
+        &ComputePool::single_threaded(),
     );
     assert!(
         evaluated.is_some(),
@@ -3917,6 +3946,7 @@ async fn optimizer_v2_preserves_pre_slice2_input_bytes_and_rejects_oversized_eph
             0,
             false,
             false,
+            &ComputePool::single_threaded(),
         )
         .expect("step evaluates");
         cursor = prog.cursor;
@@ -3932,6 +3962,7 @@ async fn optimizer_v2_preserves_pre_slice2_input_bytes_and_rejects_oversized_eph
         120,
         false,
         false,
+        &ComputePool::single_threaded(),
     )
     .expect("timeout produces report");
     assert_eq!(timed_out_prog.failure, Some("time_limit"));
