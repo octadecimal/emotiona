@@ -250,7 +250,7 @@ function GameOverview({
               return (
                 <span
                   key={`${col}:${row}`}
-                  className="studio-overview-tile studio-overview-tile-inactive"
+                  className="studio-overview-tile-inactive"
                   role="img"
                   aria-label={`Inactive reel ${col + 1}, row ${row + 1}`}
                 />
@@ -525,7 +525,7 @@ export function LinesPreview({ draft, inspect }: EditorProps<LinesDraft>) {
               return (
                 <span
                   key={`${column}:${row}`}
-                  className="studio-overview-tile-inactive"
+                  className="studio-symbol-window-inactive"
                   aria-hidden="true"
                 />
               );

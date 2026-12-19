@@ -8,6 +8,7 @@ import * as scenarioClient from "./lines-scenario-client";
 import { orchardLines } from "./lines-starter";
 import { studioPreviewRegistry } from "./production";
 import { StudioShell } from "./shell";
+import { LinesPreview } from "./symbols-library";
 
 async function openSymbolsInspector(
   user: ReturnType<typeof userEvent.setup>,
@@ -135,9 +136,12 @@ it("renders dynamic grid badges, staggered inactive overview tiles, quick link t
   const grid = screen.getByRole("group", { name: "Game overview grid" });
   expect(grid.style.getPropertyValue("--grid-reels")).toBe("6");
   expect(grid).toHaveAttribute("data-dense", "true");
-  expect(
-    within(grid).getByRole("img", { name: "Inactive reel 3, row 3" }),
-  ).toBeVisible();
+  const inactiveTile = within(grid).getByRole("img", {
+    name: "Inactive reel 3, row 3",
+  });
+  expect(inactiveTile).toBeVisible();
+  expect(inactiveTile).toHaveClass("studio-overview-tile-inactive");
+  expect(inactiveTile).not.toHaveClass("studio-overview-tile");
   expect(screen.getByText(/6×5 cyclic Lines · 6 reels/)).toBeVisible();
 
   const quickLink = screen.getByRole("button", {
@@ -166,4 +170,31 @@ it("renders dynamic grid badges, staggered inactive overview tiles, quick link t
   );
   expect(screen.getByRole("region", { name: "Grid dimensions" })).toBeVisible();
   vi.restoreAllMocks();
+});
+
+it("isolates LinesPreview inactive cells from overview tile classes", () => {
+  const staggered = resizeDraftDimensions(
+    decodeLinesDraft(orchardLines),
+    { reels: 5, rows: 4 },
+    { heights: [3, 4, 4, 4, 3], inactive: [[2, 2]] },
+  );
+  const draft = createStudioDraft(staggered, decodeLinesDraft, "base");
+  const { container } = render(
+    <LinesPreview
+      draft={draft}
+      stage="game"
+      available={["game"]}
+      inspect={() => undefined}
+      openStage={() => undefined}
+    />,
+  );
+  const windowEl = container.querySelector(".studio-symbol-window");
+  expect(windowEl).not.toBeNull();
+  const inactiveSlots = windowEl!.querySelectorAll(
+    ".studio-symbol-window-inactive",
+  );
+  expect(inactiveSlots).toHaveLength(3);
+  expect(
+    windowEl!.querySelectorAll(".studio-overview-tile-inactive"),
+  ).toHaveLength(0);
 });

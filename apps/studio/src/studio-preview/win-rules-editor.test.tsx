@@ -6,6 +6,7 @@ import {
   decodeLinesDraft,
   draftDimensions,
   linesAuthoringJson,
+  resizeDraftDimensions,
 } from "./lines-draft";
 import * as scenarioClient from "./lines-scenario-client";
 import { orchardLines } from "./lines-starter";
@@ -273,5 +274,73 @@ describe("WinRulesEditor Grid Dimensions and buffer synchronization", () => {
     expect(
       within(panel).getByRole("button", { name: "Increase reels" }),
     ).toBeDisabled();
+  });
+
+  it("updates the active-cell badge immediately when clearing custom layout in pending winRulesBuffer", async () => {
+    const staggered = resizeDraftDimensions(
+      decodeLinesDraft(orchardLines),
+      { reels: 6, rows: 5 },
+      { heights: [3, 4, 5, 5, 4, 3], inactive: [[2, 2]] },
+    );
+    const { user } = await renderWinRules(staggered);
+    const panel = screen.getByRole("region", { name: "Grid dimensions" });
+
+    expect(
+      within(panel).getByText("23 / 64 cells · custom layout"),
+    ).toBeVisible();
+
+    await user.click(screen.getByText("Configure win rules"));
+    await user.click(
+      screen.getByRole("button", { name: "Use full 6×5 layout" }),
+    );
+
+    // Badge updates immediately before Apply win rules is clicked.
+    expect(within(panel).getByText("30 / 64 cells")).toBeVisible();
+    expect(within(panel).queryByText(/custom layout/i)).toBeNull();
+
+    // Discarding pending edits restores committed badge.
+    await user.click(
+      screen.getByRole("button", { name: "Discard rule edits" }),
+    );
+    expect(
+      within(panel).getByText("23 / 64 cells · custom layout"),
+    ).toBeVisible();
+  });
+
+  it("allows clearing the Reels input with Backspace and typing 6 without clamping 56 to 8", async () => {
+    const { user, draft } = await renderWinRules();
+    const panel = screen.getByRole("region", { name: "Grid dimensions" });
+    const reelsInput = within(panel).getByLabelText("Reels");
+
+    expect(reelsInput).toHaveValue(5);
+    await user.click(reelsInput);
+    await user.keyboard("{Backspace}");
+    expect(reelsInput).toHaveValue(null);
+    expect(draftDimensions(draft.revision.get().value)).toEqual({
+      reels: 5,
+      rows: 3,
+    });
+
+    await user.keyboard("6");
+    expect(reelsInput).toHaveValue(6);
+    expect(draftDimensions(draft.revision.get().value)).toEqual({
+      reels: 6,
+      rows: 3,
+    });
+
+    // Clearing and blurring restores current dimension value without mutating.
+    await user.keyboard("{Backspace}");
+    expect(reelsInput).toHaveValue(null);
+    await user.tab();
+    expect(reelsInput).toHaveValue(6);
+
+    // Out-of-range input commits clamped to 8 on Enter.
+    await user.click(reelsInput);
+    await user.keyboard("{Backspace}99{Enter}");
+    expect(reelsInput).toHaveValue(8);
+    expect(draftDimensions(draft.revision.get().value)).toEqual({
+      reels: 8,
+      rows: 3,
+    });
   });
 });

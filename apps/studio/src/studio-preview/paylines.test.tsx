@@ -100,4 +100,34 @@ describe("Paylines variable dimensions and staggered layouts", () => {
     const mirrored = draft.revision.get().value.lines[1]?.rows;
     expect(mirrored).toEqual([2, 3, 4, 3, 2]);
   });
+
+  it("surfaces an inline alert instead of throwing when generated lines exceed the candidate limit", async () => {
+    const initial = resizeDraftDimensions(decodeLinesDraft(orchardLines), {
+      reels: 6,
+      rows: 4,
+    });
+    const { user, draft } = await renderPaylines(initial);
+    const inspector = screen.getByRole("complementary", { name: "Inspector" });
+    const countInput = within(inspector).getByLabelText("Unique lines");
+    const linesBefore = draft.revision.get().value.lines.length;
+
+    await user.clear(countInput);
+    await user.type(countInput, "300");
+    await user.click(
+      within(inspector).getByRole("button", { name: "Generate lines" }),
+    );
+
+    expect(within(inspector).getByRole("alert")).toHaveTextContent(
+      /4000 candidate limit/i,
+    );
+    expect(draft.revision.get().value.lines).toHaveLength(linesBefore);
+
+    await user.clear(countInput);
+    await user.type(countInput, "10");
+    expect(within(inspector).queryByRole("alert")).toBeNull();
+    await user.click(
+      within(inspector).getByRole("button", { name: "Generate lines" }),
+    );
+    expect(draft.revision.get().value.lines).toHaveLength(10);
+  });
 });

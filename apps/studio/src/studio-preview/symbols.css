@@ -412,6 +412,15 @@
   padding-inline: 0;
 }
 
+.studio-symbol-window-inactive {
+  display: block;
+  min-height: 26px;
+  border: 1px dashed #243346;
+  border-radius: 6px;
+  background: #0d1420;
+  opacity: 0.65;
+}
+
 /* Game Overview variable symbol grid */
 
 .studio-overview-meta {
@@ -464,7 +473,8 @@
   background: linear-gradient(140deg, #223247, #17212e);
 }
 
-.studio-overview-tile-inactive {
+.studio-overview-grid .studio-overview-tile-inactive {
+  box-sizing: border-box;
   display: block;
   width: 100%;
   aspect-ratio: 1.23;
@@ -482,7 +492,7 @@
 
 @media (min-width: 900px) {
   .studio-preview .studio-overview-tile,
-  .studio-overview-tile-inactive {
+  .studio-overview-grid .studio-overview-tile-inactive {
     height: 90px;
     aspect-ratio: auto;
   }

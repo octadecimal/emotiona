@@ -100,6 +100,7 @@ function PaylinesStageInspector({
   const layout = value.winRules?.layout;
   const maxGeneratable = maxLineSetCount(dimensions, layout);
   const [count, setCount] = useState("20");
+  const [generateError, setGenerateError] = useState("");
   const coverage = pathCoverage(value.lines, dimensions);
   const activeCoverage = layout
     ? coverage.filter((_, index) =>
@@ -167,12 +168,21 @@ function PaylinesStageInspector({
               requested > maxGeneratable
             )
               return;
-            replacePaths(
-              draft,
-              activeResolved.modeId,
-              "Generate distinct lines",
-              generatePaths(requested, dimensions, layout),
-            );
+            try {
+              replacePaths(
+                draft,
+                activeResolved.modeId,
+                "Generate distinct lines",
+                generatePaths(requested, dimensions, layout),
+              );
+              setGenerateError("");
+            } catch (error) {
+              setGenerateError(
+                error instanceof Error
+                  ? error.message
+                  : "Could not generate the requested lines.",
+              );
+            }
           }}
         >
           <h3>Generate a set</h3>
@@ -186,7 +196,10 @@ function PaylinesStageInspector({
               required
               disabled={readOnly}
               value={count}
-              onChange={(event) => setCount(event.currentTarget.value)}
+              onChange={(event) => {
+                setCount(event.currentTarget.value);
+                setGenerateError("");
+              }}
             />
           </label>
           <button
@@ -196,6 +209,11 @@ function PaylinesStageInspector({
           >
             Generate lines
           </button>
+          {generateError && (
+            <p role="alert" className="studio-path-warning">
+              {generateError}
+            </p>
+          )}
           <p>
             {readOnly
               ? `Inherited from Base game. Override ${activeResolved.modeLabel} paylines to edit.`

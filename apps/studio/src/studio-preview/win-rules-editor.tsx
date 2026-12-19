@@ -645,29 +645,39 @@ function SymbolEffects({
 
 function GridDimensionsPanel({
   draft,
-  value,
   dimensions,
   activeCellCount,
+  hasCustomLayout,
   isChild,
   hasPendingWinRules,
   draftPending,
 }: {
   draft: StudioDraft<LinesDraft>;
-  value: LinesDraft;
   dimensions: GridDimensions;
   activeCellCount: number;
+  hasCustomLayout: boolean;
   isChild: boolean;
   hasPendingWinRules: boolean;
   draftPending: boolean;
 }) {
   const [resizeError, setResizeError] = useState("");
+  const [reelsText, setReelsText] = useState(String(dimensions.reels));
+  const [rowsText, setRowsText] = useState(String(dimensions.rows));
+  const [syncedReels, setSyncedReels] = useState(dimensions.reels);
+  const [syncedRows, setSyncedRows] = useState(dimensions.rows);
+  if (syncedReels !== dimensions.reels) {
+    setSyncedReels(dimensions.reels);
+    setReelsText(String(dimensions.reels));
+  }
+  if (syncedRows !== dimensions.rows) {
+    setSyncedRows(dimensions.rows);
+    setRowsText(String(dimensions.rows));
+  }
   const controlsDisabled = isChild || hasPendingWinRules || draftPending;
-  const hasCustomLayout =
-    value.winRules?.layout !== undefined &&
-    !isFullLayout(value.winRules.layout, dimensions);
 
-  function commitResize(nextDimensions: GridDimensions) {
-    if (controlsDisabled || sameDimensions(dimensions, nextDimensions)) return;
+  function commitResize(nextDimensions: GridDimensions): boolean {
+    if (controlsDisabled || sameDimensions(dimensions, nextDimensions))
+      return false;
     const clamped: GridDimensions = {
       reels: Math.max(
         1,
@@ -678,18 +688,41 @@ function GridDimensionsPanel({
         Math.min(maxComposedRows, Math.trunc(nextDimensions.rows)),
       ),
     };
-    if (sameDimensions(dimensions, clamped)) return;
+    if (sameDimensions(dimensions, clamped)) return false;
     try {
       draft.edit(`Resize grid to ${clamped.reels}×${clamped.rows}`, (current) =>
         resizeDraftDimensions(current, clamped),
       );
       setResizeError("");
+      return true;
     } catch (error) {
       setResizeError(
         error instanceof Error
           ? error.message
           : "Could not resize grid dimensions.",
       );
+      return false;
+    }
+  }
+
+  function commitDimensionText(axis: "reels" | "rows", raw: string) {
+    const trimmed = raw.trim();
+    const max = axis === "reels" ? maxComposedReels : maxComposedRows;
+    const current = dimensions[axis];
+    const setText = axis === "reels" ? setReelsText : setRowsText;
+    if (!/^-?\d+$/u.test(trimmed)) {
+      setText(String(current));
+      return;
+    }
+    const clamped = Math.max(1, Math.min(max, Number(trimmed)));
+    setText(String(clamped));
+    if (clamped !== current) {
+      const ok = commitResize(
+        axis === "reels"
+          ? { ...dimensions, reels: clamped }
+          : { ...dimensions, rows: clamped },
+      );
+      if (!ok) setText(String(current));
     }
   }
 
@@ -765,12 +798,23 @@ function GridDimensionsPanel({
               min={1}
               max={maxComposedReels}
               step={1}
-              value={dimensions.reels}
+              value={reelsText}
               disabled={controlsDisabled}
               onChange={(event) => {
-                const next = event.currentTarget.valueAsNumber;
-                if (Number.isInteger(next)) {
-                  commitResize({ ...dimensions, reels: next });
+                const raw = event.currentTarget.value;
+                setReelsText(raw);
+                if (/^\d+$/u.test(raw)) {
+                  const parsed = Number(raw);
+                  if (parsed >= 1 && parsed <= maxComposedReels) {
+                    commitResize({ ...dimensions, reels: parsed });
+                  }
+                }
+              }}
+              onBlur={() => commitDimensionText("reels", reelsText)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  commitDimensionText("reels", reelsText);
                 }
               }}
             />
@@ -809,12 +853,23 @@ function GridDimensionsPanel({
               min={1}
               max={maxComposedRows}
               step={1}
-              value={dimensions.rows}
+              value={rowsText}
               disabled={controlsDisabled}
               onChange={(event) => {
-                const next = event.currentTarget.valueAsNumber;
-                if (Number.isInteger(next)) {
-                  commitResize({ ...dimensions, rows: next });
+                const raw = event.currentTarget.value;
+                setRowsText(raw);
+                if (/^\d+$/u.test(raw)) {
+                  const parsed = Number(raw);
+                  if (parsed >= 1 && parsed <= maxComposedRows) {
+                    commitResize({ ...dimensions, rows: parsed });
+                  }
+                }
+              }}
+              onBlur={() => commitDimensionText("rows", rowsText)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  commitDimensionText("rows", rowsText);
                 }
               }}
             />
@@ -861,10 +916,17 @@ export function WinRulesEditor({
   const settings = editableWinRules(committed, readOnly ? undefined : pending);
   const [error, setError] = useState("");
   const symbols = value.symbols.filter(({ enabled }) => enabled);
-  const activeCellCount =
-    !isChild && settings.layout
+  const hasPendingWinRules = !isChild && pending !== undefined;
+  const activeCellCount = hasPendingWinRules
+    ? settings.layout
       ? activeCells(settings.layout).length
-      : draftActiveCellCount(value);
+      : dimensions.reels * dimensions.rows
+    : draftActiveCellCount(value);
+  const hasCustomLayout = hasPendingWinRules
+    ? settings.layout !== undefined &&
+      !isFullLayout(settings.layout, dimensions)
+    : value.winRules?.layout !== undefined &&
+      !isFullLayout(value.winRules.layout, dimensions);
   const isClassic5x3 = isDefaultDimensions(dimensions);
   const allowTopologyRules =
     !isClassic5x3 ||
@@ -907,11 +969,11 @@ export function WinRulesEditor({
     <>
       <GridDimensionsPanel
         draft={draft}
-        value={value}
         dimensions={dimensions}
         activeCellCount={activeCellCount}
+        hasCustomLayout={hasCustomLayout}
         isChild={isChild}
-        hasPendingWinRules={pending !== undefined}
+        hasPendingWinRules={hasPendingWinRules}
         draftPending={draftPending}
       />
       <details className="studio-win-editor">
