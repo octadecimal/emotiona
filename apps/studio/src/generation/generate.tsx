@@ -1462,7 +1462,9 @@ function LiveJob({
       terminal && !statusInfo.hasGap && saved && onAnalyze
         ? onAnalyze
         : undefined,
-    onOpenBudget: terminal ? () => openRunRail(false) : undefined,
+    // A search whose updates stopped can be replaced as well as reconnected.
+    onOpenBudget:
+      terminal || canReconnect ? () => openRunRail(false) : undefined,
     failureMessage: job && run.ownerVerified ? failureMessage : undefined,
     recoveryActions:
       job && run.ownerVerified ? recovery.commandActions : undefined,

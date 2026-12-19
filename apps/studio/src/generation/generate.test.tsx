@@ -5,6 +5,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { useState } from "react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -17,8 +18,9 @@ import type { EditorProps } from "../studio-preview/registry";
 import type { LinesDraft } from "../studio-preview/lines-draft";
 import { orchardFreeSpins } from "../studio-preview/orchard-free-spins";
 import * as resolution from "../round-contract/resolution";
+import { quickTourEntries } from "../tour-v1/quick-tour";
 import { subscribeTourEvent } from "../tour-v1/signals";
-import type { TourEvent } from "../tour-v1/signals";
+import type { TourEvent, TourStepContext } from "../tour-v1/signals";
 import { starterMix, wagerUnits } from "../targets/live-mix-starter";
 import * as generationClient from "./client";
 import type { GenerationJob, RetentionPolicy } from "./client";
@@ -145,10 +147,12 @@ const noopOpen = () => undefined;
 function InspectorShell({
   openInspector = noopOpen,
   closeInspector = noopOpen,
+  available = true,
   children,
 }: {
   openInspector?: () => void;
   closeInspector?: () => void;
+  available?: boolean;
   children: ReactNode;
 }) {
   const { store, metadataByStage, setStageHost } = useStageInspectorHost(
@@ -170,7 +174,7 @@ function InspectorShell({
           <StageInspectorPortalHosts
             stages={["generate"]}
             activeStage="generate"
-            available={true}
+            available={available}
             setStageHost={setStageHost}
           />
         </aside>
@@ -916,6 +920,106 @@ describe("Generate extension bounds and defaults", () => {
       unsubscribe();
     }
   });
+
+  it.each(["stopped", "unavailable"] as const)(
+    "lets the Live Tour search again on a phone after updates become %s",
+    async (connection) => {
+      vi.stubGlobal("matchMedia", (media: string) => ({
+        media,
+        matches: media === "(max-width: 640px)",
+        addEventListener() {},
+        removeEventListener() {},
+      }));
+      mockTerminalJob({
+        seedCount: 10_000,
+        maxRetained: 2_048,
+        retentionPolicy: "per-bucket",
+      });
+      const ended = vi.mocked(useLiveGeneration)(
+        { id: "", seconds: 0, inputDigest: hash },
+        "",
+        vi.fn(),
+      );
+      const lostId = "1".repeat(32);
+      vi.mocked(useLiveGeneration).mockImplementation((live) => ({
+        ...ended,
+        job: null,
+        frames: [],
+        ownerVerified: false,
+        settled: false,
+        connection: live.id === lostId ? connection : "connected",
+      }));
+      const submitSpy = vi
+        .spyOn(generationClient, "submitGeneration")
+        .mockImplementation(({ id }) =>
+          Promise.resolve({
+            id,
+            state: "queued",
+            cursor: 0,
+            seedCount: 10_000,
+            inputDigest: hash,
+            snapshotHash: hash,
+            expiresAt: null,
+            failure: null,
+          }),
+        );
+      const draft = {
+        revision: { get: () => ({ id: 1, value: orchardFreeSpins }) },
+      } as unknown as EditorProps<LinesDraft>["draft"];
+      // The Inspector is a closed sheet, as it is once a phone starts a search.
+      function Phone() {
+        const [open, setOpen] = useState(false);
+        return (
+          <InspectorShell
+            available={open}
+            openInspector={() => setOpen(true)}
+            closeInspector={() => setOpen(false)}
+          >
+            <Generate
+              draft={draft}
+              stage="generate"
+              available={["generate", "targets"]}
+              openStage={vi.fn()}
+              inspect={vi.fn()}
+            />
+          </InspectorShell>
+        );
+      }
+      const retry = new AbortController();
+      const ctx = {
+        draft,
+        closeSheet: () => Promise.resolve(),
+        resolveTarget: (selector: string) =>
+          [...document.querySelectorAll<HTMLElement>(selector)].find(
+            (element) => element.closest("[hidden]") === null,
+          ) ?? null,
+      } as unknown as TourStepContext;
+      const discovery = quickTourEntries.find(
+        ({ step }) => step.id === "quick-generate-discovery",
+      )?.step;
+
+      try {
+        render(<Phone />);
+        expect(ctx.resolveTarget('[data-tour="generate-start"]')).toBeNull();
+
+        const entering = Promise.resolve(
+          discovery?.before?.(ctx, retry.signal),
+        );
+        await waitFor(() => expect(submitSpy).toHaveBeenCalledTimes(1));
+        expect(submitSpy.mock.calls[0]?.[0].settings.seedBudget).toBe(10_000);
+        // The new search replaces the lost one and closes the sheet again.
+        await waitFor(() =>
+          expect(ctx.resolveTarget('[data-tour="generate-start"]')).toBeNull(),
+        );
+        retry.abort();
+        await entering;
+      } finally {
+        retry.abort();
+        submitSpy.mockRestore();
+        vi.mocked(useLiveGeneration).mockReset();
+      }
+    },
+  );
 
   it("supports one-click extend on live and saved seed_budget runs", async () => {
     mockTerminalJob({
