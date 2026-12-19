@@ -833,35 +833,27 @@ fn normalize_root_dimensions(
 ) -> Result<(u16, u16, String), AssetValidationError> {
     let max_dim = f64::from(MAX_ASSET_DIMENSION);
 
+    let explicit_w = match width {
+        Some(RootLength::Pixels(w)) => Some(w),
+        Some(RootLength::FullPercent) | None => None,
+    };
+    let explicit_h = match height {
+        Some(RootLength::Pixels(h)) => Some(h),
+        Some(RootLength::FullPercent) | None => None,
+    };
+
+    if explicit_w.is_some_and(|w| !(1.0..=max_dim).contains(&w))
+        || explicit_h.is_some_and(|h| !(1.0..=max_dim).contains(&h))
+    {
+        return Err(AssetValidationError::InvalidDimensions {
+            width: explicit_w.map_or(0, dim_to_u32),
+            height: explicit_h.map_or(0, dim_to_u32),
+            max: MAX_ASSET_DIMENSION,
+        });
+    }
+
     match view_box {
         Some((vx, vy, vw, vh)) => {
-            let explicit_w = match width {
-                Some(RootLength::Pixels(w)) => {
-                    if w > max_dim {
-                        return Err(AssetValidationError::InvalidDimensions {
-                            width: w.ceil().min(f64::from(u32::MAX)) as u32,
-                            height: vh.ceil().min(f64::from(u32::MAX)) as u32,
-                            max: MAX_ASSET_DIMENSION,
-                        });
-                    }
-                    Some(w)
-                }
-                Some(RootLength::FullPercent) | None => None,
-            };
-            let explicit_h = match height {
-                Some(RootLength::Pixels(h)) => {
-                    if h > max_dim {
-                        return Err(AssetValidationError::InvalidDimensions {
-                            width: vw.ceil().min(f64::from(u32::MAX)) as u32,
-                            height: h.ceil().min(f64::from(u32::MAX)) as u32,
-                            max: MAX_ASSET_DIMENSION,
-                        });
-                    }
-                    Some(h)
-                }
-                Some(RootLength::FullPercent) | None => None,
-            };
-
             let (out_w, out_h) = match (explicit_w, explicit_h) {
                 (Some(w), Some(h)) => (round_clamped_dim(w), round_clamped_dim(h)),
                 (Some(w), None) => {
@@ -869,7 +861,7 @@ fn normalize_root_dimensions(
                     if derived_h > max_dim {
                         return Err(AssetValidationError::InvalidDimensions {
                             width: round_clamped_dim(w) as u32,
-                            height: derived_h.ceil().min(f64::from(u32::MAX)) as u32,
+                            height: dim_to_u32(derived_h),
                             max: MAX_ASSET_DIMENSION,
                         });
                     }
@@ -879,7 +871,7 @@ fn normalize_root_dimensions(
                     let derived_w = h * (vw / vh);
                     if derived_w > max_dim {
                         return Err(AssetValidationError::InvalidDimensions {
-                            width: derived_w.ceil().min(f64::from(u32::MAX)) as u32,
+                            width: dim_to_u32(derived_w),
                             height: round_clamped_dim(h) as u32,
                             max: MAX_ASSET_DIMENSION,
                         });
@@ -906,23 +898,24 @@ fn normalize_root_dimensions(
             Ok((out_w, out_h, vb))
         }
         None => {
-            let (Some(RootLength::Pixels(w)), Some(RootLength::Pixels(h))) = (width, height) else {
+            let (Some(w), Some(h)) = (explicit_w, explicit_h) else {
                 return Err(invalid_svg(
                     "root <svg> requires explicit viewBox or positive numeric width and height",
                 ));
             };
-            if w > max_dim || h > max_dim {
-                return Err(AssetValidationError::InvalidDimensions {
-                    width: w.ceil().min(f64::from(u32::MAX)) as u32,
-                    height: h.ceil().min(f64::from(u32::MAX)) as u32,
-                    max: MAX_ASSET_DIMENSION,
-                });
-            }
             let out_w = round_clamped_dim(w);
             let out_h = round_clamped_dim(h);
             let vb = format!("0 0 {} {}", format_svg_number(w), format_svg_number(h));
             Ok((out_w, out_h, vb))
         }
+    }
+}
+
+fn dim_to_u32(v: f64) -> u32 {
+    if v < 1.0 {
+        0
+    } else {
+        v.ceil().min(f64::from(u32::MAX)) as u32
     }
 }
 
@@ -933,9 +926,13 @@ fn round_clamped_dim(v: f64) -> u16 {
 fn format_svg_number(v: f64) -> String {
     let v = if v == 0.0 { 0.0 } else { v };
     if v.fract() == 0.0 && v.abs() <= 1e12 {
-        format!("{}", v as i64)
+        return format!("{}", v as i64);
+    }
+    let fixed = v.to_string();
+    if fixed.len() <= 32 {
+        fixed
     } else {
-        v.to_string()
+        format!("{v:e}")
     }
 }
 

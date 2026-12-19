@@ -987,3 +987,111 @@ fn svg_color_table_is_strictly_sorted_and_manifest_rejects_tampering() {
     assert_eq!(err.code(), "asset_unsupported_mime_type");
     assert!(err.to_string().contains("image/gif"));
 }
+
+#[test]
+fn svg_scientific_notation_viewbox_is_strictly_idempotent() {
+    let cases: &[&[u8]] = &[
+        br#"<svg viewBox="1e-31 0 100 100"/>"#,
+        br#"<svg viewBox="-1e-30 1e-31 100 100"/>"#,
+        br#"<svg viewBox="5e-324 0 100 100"/>"#,
+        br#"<svg viewBox="0 -5e-324 1e-308 100"/>"#,
+    ];
+    for raw in cases {
+        let (canonical, w, h) = sanitize_svg(raw).expect("valid scientific-notation viewBox");
+        let (second, w2, h2) =
+            sanitize_svg(&canonical).expect("re-sanitizing canonical output must succeed");
+        assert_eq!((second, w2, h2), (canonical, w, h));
+    }
+}
+
+#[test]
+fn svg_rejects_explicit_subpixel_root_dimensions_below_one() {
+    let subpixel_cases: &[&[u8]] = &[
+        br#"<svg width="0.1" height="0.1"/>"#,
+        br#"<svg viewBox="0 0 100 100" width="0.1" height="0.1"/>"#,
+        br#"<svg viewBox="0 0 100 100" width="0.99" height="10"/>"#,
+        br#"<svg viewBox="0 0 100 100" width="10" height="0.5px"/>"#,
+    ];
+    for raw in subpixel_cases {
+        assert!(
+            matches!(
+                sanitize_svg(raw),
+                Err(AssetValidationError::InvalidDimensions { .. })
+            ),
+            "expected InvalidDimensions for {}",
+            std::str::from_utf8(raw).unwrap()
+        );
+    }
+
+    // Exact 1x1 lower boundary remains accepted
+    let (canon, w, h) =
+        sanitize_svg(br#"<svg viewBox="0 0 100 100" width="1" height="1"/>"#).expect("1x1 valid");
+    assert_eq!((w, h), (1, 1));
+    assert_eq!(sanitize_svg(&canon), Ok((canon, 1, 1)));
+}
+
+#[test]
+fn manifest_from_canonical_json_rejects_explicit_null_optional_fields() {
+    let png = validate_asset(AssetMimeType::Png, &sample_valid_png(32, 32)).expect("png");
+    let base_manifest = VisualKitManifest {
+        version: VISUAL_KIT_MANIFEST_VERSION,
+        theme_kit: VisualThemeKit::default(),
+        symbols: vec![VisualKitSymbol {
+            id: "crown".to_owned(),
+            name: "Crown".to_owned(),
+            color: None,
+            icon: None,
+            artwork: Some(png.to_asset_ref(None)),
+        }],
+        logo: None,
+    };
+
+    let canonical_bytes = |mut value: serde_json::Value| -> Vec<u8> {
+        value.sort_all_objects();
+        let mut out = serde_json::to_vec(&value).expect("serialize");
+        out.push(b'\n');
+        out
+    };
+
+    let base_val = serde_json::to_value(&base_manifest).expect("to_value");
+
+    // 1. "logo": null
+    let mut with_null_logo = base_val.clone();
+    with_null_logo["logo"] = serde_json::Value::Null;
+    assert!(
+        VisualKitManifest::from_canonical_json(&canonical_bytes(with_null_logo)).is_err(),
+        "logo: null must be rejected"
+    );
+
+    // 2. "symbols[0].color": null
+    let mut with_null_color = base_val.clone();
+    with_null_color["symbols"][0]["color"] = serde_json::Value::Null;
+    assert!(
+        VisualKitManifest::from_canonical_json(&canonical_bytes(with_null_color)).is_err(),
+        "color: null must be rejected"
+    );
+
+    // 3. "symbols[0].icon": null
+    let mut with_null_icon = base_val.clone();
+    with_null_icon["symbols"][0]["icon"] = serde_json::Value::Null;
+    assert!(
+        VisualKitManifest::from_canonical_json(&canonical_bytes(with_null_icon)).is_err(),
+        "icon: null must be rejected"
+    );
+
+    // 4. "symbols[0].artwork": null
+    let mut with_null_artwork = base_val.clone();
+    with_null_artwork["symbols"][0]["artwork"] = serde_json::Value::Null;
+    assert!(
+        VisualKitManifest::from_canonical_json(&canonical_bytes(with_null_artwork)).is_err(),
+        "artwork: null must be rejected"
+    );
+
+    // 5. "symbols[0].artwork.fit": null
+    let mut with_null_fit = base_val;
+    with_null_fit["symbols"][0]["artwork"]["fit"] = serde_json::Value::Null;
+    assert!(
+        VisualKitManifest::from_canonical_json(&canonical_bytes(with_null_fit)).is_err(),
+        "fit: null must be rejected"
+    );
+}

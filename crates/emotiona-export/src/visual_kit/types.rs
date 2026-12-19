@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use base64::Engine as _;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 use crate::wire::{self, Record, valid_id};
@@ -432,7 +432,11 @@ pub struct VisualKitAssetRef {
     pub mime_type: AssetMimeType,
     pub width: u16,
     pub height: u16,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
     pub fit: Option<SymbolArtworkFit>,
 }
 
@@ -472,11 +476,23 @@ impl VisualKitAssetRef {
 pub struct VisualKitSymbol {
     pub id: String,
     pub name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
     pub color: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
     pub icon: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
     pub artwork: Option<VisualKitAssetRef>,
 }
 
@@ -529,7 +545,11 @@ pub struct VisualKitManifest {
     pub version: u32,
     pub theme_kit: VisualThemeKit,
     pub symbols: Vec<VisualKitSymbol>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
     pub logo: Option<VisualKitAssetRef>,
 }
 
@@ -648,6 +668,11 @@ impl VisualKitManifest {
                 reason: err.to_string(),
             })?;
         manifest.validate()?;
+        if manifest.to_canonical_json()? != bytes {
+            return Err(AssetValidationError::InvalidManifest {
+                reason: "noncanonical visual-kit.json".to_owned(),
+            });
+        }
         Ok(manifest)
     }
 }
@@ -892,6 +917,12 @@ pub fn is_valid_asset_id(value: &str) -> bool {
         && value
             .bytes()
             .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+fn present<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(deserializer).map(Some)
 }
 
 fn is_disallowed_control(ch: char) -> bool {
