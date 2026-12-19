@@ -142,21 +142,29 @@ export function PlaytestView({
     () => linesAuthoringJson(draftValue),
     [draftValue],
   );
-  const [draftMathHash, setDraftMathHash] = useState<string | null>(null);
+  const [resolvedDraftMath, setResolvedDraftMath] = useState<{
+    readonly authoringJson: string;
+    readonly mathHash: string;
+  } | null>(null);
 
   useEffect(() => {
     let active = true;
     void resolveLines(authoringJson)
       .then(({ mathHash }) => {
-        if (active) setDraftMathHash(mathHash);
+        if (active) setResolvedDraftMath({ authoringJson, mathHash });
       })
       .catch(() => {
-        if (active) setDraftMathHash(null);
+        if (active) setResolvedDraftMath(null);
       });
     return () => {
       active = false;
     };
   }, [authoringJson]);
+
+  const draftMathHash =
+    resolvedDraftMath?.authoringJson === authoringJson
+      ? resolvedDraftMath.mathHash
+      : null;
 
   const sourceResolution = useMemo(
     () =>
@@ -453,13 +461,17 @@ export function PlaytestView({
       if (source === "natural-draft") {
         let mathHash = draftMathHashRef.current;
         if (!mathHash) {
-          const resolved = await resolveLines(authoringJsonRef.current);
+          const targetAuthoringJson = authoringJsonRef.current;
+          const resolved = await resolveLines(targetAuthoringJson);
           if (epoch !== sessionEpochRef.current || controller.signal.aborted) {
             return null;
           }
           mathHash = resolved.mathHash;
           draftMathHashRef.current = mathHash;
-          setDraftMathHash(mathHash);
+          setResolvedDraftMath({
+            authoringJson: targetAuthoringJson,
+            mathHash,
+          });
         }
         const parsedDraftObj = JSON.parse(authoringJsonRef.current) as Readonly<
           Record<string, unknown>
@@ -939,6 +951,15 @@ export function PlaytestView({
     ],
   );
 
+  const draftMatchesRun =
+    draftMathHash !== null &&
+    runReport !== null &&
+    draftMathHash === runReport.snapshotHash;
+  const cabinetLayout =
+    activeSource === "natural-draft" || draftMatchesRun
+      ? draftValue.winRules?.layout
+      : undefined;
+
   return (
     <div
       className="studio-playtest"
@@ -1085,7 +1106,7 @@ export function PlaytestView({
         <LiveMathCabinet
           frame={frame}
           symbols={draftValue.symbols}
-          layout={draftValue.winRules?.layout}
+          layout={cabinetLayout}
           speed={speed}
           spinDisabled={spinDisabled}
           autoDisabled={spinDisabled}

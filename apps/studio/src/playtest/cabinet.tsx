@@ -117,6 +117,12 @@ const ReelGridStage = memo(function ReelGridStage({
     grid.reduce((max, column) => Math.max(max, column.length), 0),
   );
   const dense = reels >= 6 || rows >= 5;
+  const applicableLayout =
+    layout !== undefined &&
+    layout.heights.length === reels &&
+    layout.heights.every((height) => height >= 1 && height <= rows)
+      ? layout
+      : undefined;
 
   return (
     <div
@@ -147,8 +153,24 @@ const ReelGridStage = memo(function ReelGridStage({
             >
               {Array.from({ length: rows }, (_, row) => {
                 const cellKey = `${col},${row}`;
+                const symbolId = column?.[row] ?? null;
+                const isWin = winCells.has(cellKey);
+                const lockedCoin = lockedValues.get(cellKey);
+                const isFeatureHeld =
+                  featureHeldCells.has(cellKey) || lockedCoin !== undefined;
+                const isHeld = heldCells.has(cellKey) || isFeatureHeld;
+                const isSpinHeld = isHeld && !isFeatureHeld;
+                const isChanged = changedCells.has(cellKey);
+                const hasCellState =
+                  symbolId !== null ||
+                  isWin ||
+                  lockedCoin !== undefined ||
+                  isHeld ||
+                  isChanged;
                 const inactive =
-                  layout !== undefined && !isActive(layout, [col, row]);
+                  !hasCellState &&
+                  applicableLayout !== undefined &&
+                  !isActive(applicableLayout, [col, row]);
                 if (inactive) {
                   return (
                     <div
@@ -161,16 +183,8 @@ const ReelGridStage = memo(function ReelGridStage({
                   );
                 }
 
-                const symbolId = column?.[row] ?? null;
                 const symbol =
                   symbolId !== null ? symbolById.get(symbolId) : undefined;
-                const isWin = winCells.has(cellKey);
-                const lockedCoin = lockedValues.get(cellKey);
-                const isFeatureHeld =
-                  featureHeldCells.has(cellKey) || lockedCoin !== undefined;
-                const isHeld = heldCells.has(cellKey) || isFeatureHeld;
-                const isSpinHeld = isHeld && !isFeatureHeld;
-                const isChanged = changedCells.has(cellKey);
                 const lockedCoinText =
                   lockedCoin !== undefined
                     ? formatMicrosX(lockedCoin)
