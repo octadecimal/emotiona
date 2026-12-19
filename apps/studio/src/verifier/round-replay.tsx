@@ -18,6 +18,7 @@ import {
   verifierPrefersReducedMotion,
 } from "./reduced-motion";
 import { frameMotion } from "./round-motion";
+import { KitLogo, useVisualKitStage } from "./visual-kit";
 
 export interface RoundReplayProps {
   readonly archive: VerifiedArchive;
@@ -110,6 +111,7 @@ export function RoundReplay({
   const [speed, setSpeed] = useState<number>(1);
   const controllerRef = useRef<RoundPlayerController | null>(null);
   const reducedMotion = useVerifierReducedMotion();
+  const stage = useVisualKitStage();
 
   const allOptions = useMemo<readonly RoundOption[]>(() => {
     if (archive.kind === "v1-illustrative") {
@@ -413,7 +415,7 @@ export function RoundReplay({
         <span className="verifier-scrubber-seq">seq #{frame.sequence}</span>
       </div>
 
-      <div className="verifier-replay-stage">
+      <div className="verifier-replay-stage" {...stage}>
         <div className="verifier-frame-banner">
           <div className="verifier-frame-headline">
             <span className="verifier-pill is-accent">{frame.kind}</span>
@@ -446,6 +448,7 @@ export function RoundReplay({
           </div>
         </div>
 
+        <KitLogo />
         <div className="verifier-replay-grid-area">
           {frame.transformation ? (
             <div className="verifier-transform-compare">

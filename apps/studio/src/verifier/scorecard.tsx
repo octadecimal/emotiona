@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import type {
-  CheckStatus,
-  VerificationResult,
-  VerifiedArchive,
+import {
+  VISUAL_KIT_ARCHIVE_VERSION,
+  type CheckStatus,
+  type VerificationReport,
+  type VerificationResult,
+  type VerifiedArchive,
 } from "@emotiona/consumer";
 import { STAGE_LABELS, STAGE_ORDER, formatBytes } from "./format";
 
@@ -104,6 +106,32 @@ function statusSymbol(status: CheckStatus): string {
   }
 }
 
+/** Every stage, plus the visual kit for the archive version that carries one. */
+function listChecks({ archiveVersion, checks }: VerificationReport) {
+  const rows: {
+    readonly id: string;
+    readonly label: string;
+    readonly status: CheckStatus;
+    readonly message: string;
+  }[] = STAGE_ORDER.map((stage) => ({
+    id: stage,
+    label: STAGE_LABELS[stage],
+    ...checks[stage],
+  }));
+  const kit = checks["visual-kit"];
+  if (kit || archiveVersion === VISUAL_KIT_ARCHIVE_VERSION)
+    rows.push({
+      id: "visual-kit",
+      label: "Visual Kit",
+      status: kit?.status ?? "skipped",
+      message:
+        kit?.status === "pass"
+          ? `${kit.message}. Artwork bytes match their SHA-256 IDs.`
+          : (kit?.message ?? "not reached"),
+    });
+  return rows;
+}
+
 export function Scorecard({ filename, byteLength, result }: ScorecardProps) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
@@ -176,28 +204,23 @@ export function Scorecard({ filename, byteLength, result }: ScorecardProps) {
       </div>
 
       <div className="verifier-checks-grid" aria-label="Verification stages">
-        {STAGE_ORDER.map((stage) => {
-          const check = result.report.checks[stage];
-          return (
-            <div
-              key={stage}
-              className={`verifier-check-badge verifier-check-${check.status}`}
-              data-stage={stage}
-              data-status={check.status}
-            >
-              <div className="verifier-check-header">
-                <span className="verifier-check-icon" aria-hidden="true">
-                  {statusSymbol(check.status)}
-                </span>
-                <span className="verifier-check-name">
-                  {STAGE_LABELS[stage]}
-                </span>
-                <span className="verifier-check-status">{check.status}</span>
-              </div>
-              <p className="verifier-check-message">{check.message}</p>
+        {listChecks(result.report).map(({ id, label, status, message }) => (
+          <div
+            key={id}
+            className={`verifier-check-badge verifier-check-${status}`}
+            data-stage={id}
+            data-status={status}
+          >
+            <div className="verifier-check-header">
+              <span className="verifier-check-icon" aria-hidden="true">
+                {statusSymbol(status)}
+              </span>
+              <span className="verifier-check-name">{label}</span>
+              <span className="verifier-check-status">{status}</span>
             </div>
-          );
-        })}
+            <p className="verifier-check-message">{message}</p>
+          </div>
+        ))}
       </div>
 
       {hashes.length > 0 && (

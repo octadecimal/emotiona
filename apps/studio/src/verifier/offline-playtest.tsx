@@ -14,6 +14,7 @@ import { formatSharePercentExact, formatWagerMultiplier } from "./format";
 import { GridCabinet } from "./grid-cabinet";
 import { useVerifierReducedMotion } from "./reduced-motion";
 import { playtestBeats, type MotionBeat } from "./round-motion";
+import { KitLogo, useVisualKitStage } from "./visual-kit";
 
 export interface OfflinePlaytestProps {
   readonly archive: VerifiedArchive;
@@ -139,6 +140,7 @@ export function OfflinePlaytest({
   const [speed, setSpeed] = useState<PlaybackSpeed>(1);
   const [playback, setPlayback] = useState<PlaybackFrame | null>(null);
   const prefersReducedMotion = useVerifierReducedMotion();
+  const stage = useVisualKitStage();
   const activeSpin = useRef<ActiveSpin | null>(null);
 
   const seedBytes = useMemo(
@@ -476,7 +478,7 @@ export function OfflinePlaytest({
         </div>
       </div>
 
-      <div className="verifier-playtest-stage">
+      <div className="verifier-playtest-stage" {...stage}>
         <div className="verifier-stage-header">
           <div className="verifier-stage-title-group">
             <h3>
@@ -518,6 +520,7 @@ export function OfflinePlaytest({
           )}
         </div>
 
+        <KitLogo />
         <GridCabinet
           dimensions={displayFrame?.dimensions ?? dimensions}
           layout={displayFrame?.layout ?? layout}
