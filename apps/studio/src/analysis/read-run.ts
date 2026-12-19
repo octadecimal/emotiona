@@ -6,8 +6,8 @@ import {
   readGenerationJob,
   readGenerationResult,
   requireGenerationOwner,
-} from "../generation/client";
-import type { SavedGenerationRun } from "../generation/selection";
+} from "../runs/client";
+import type { SavedGenerationRun } from "../runs/selection";
 import { decodeAnalysis } from "./evidence";
 
 export async function readNaturalEvidence(id: string, signal: AbortSignal) {

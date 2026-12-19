@@ -7,7 +7,7 @@ import {
   reportAtDraw,
   sampleDiscoveryCurve,
 } from "./discovery-timeline";
-import type { GenerationReport, SeedDecision } from "./report";
+import type { GenerationReport, SeedDecision } from "../runs/report";
 
 function makeReport(
   overrides: Partial<GenerationReport> = {},

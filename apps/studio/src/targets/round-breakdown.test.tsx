@@ -3,8 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
 import { RoundBreakdown } from "./round-breakdown";
 import { RoundTargetControls } from "./round-target-controls";
-import { equalRoundWeights, partitionRounds } from "./round-partitions";
-import type { TargetRound } from "./round-partitions";
+import { equalRoundWeights, partitionRounds } from "../model/round-partitions";
+import type { TargetRound } from "../model/round-partitions";
 
 test("tag filtering keeps the original pattern number used in target selection", async () => {
   const user = userEvent.setup();

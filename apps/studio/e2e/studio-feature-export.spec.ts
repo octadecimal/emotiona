@@ -2,7 +2,7 @@ import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import study from "../../../crates/emotiona-contract/tests/fixtures/free-spins-export-v7.json" with { type: "json" };
-import { generationRecord } from "../src/generation/client";
+import { generationRecord } from "../src/runs/client";
 import { readSeededRound } from "../src/round-contract/seeded";
 import {
   closeDraftMenu,

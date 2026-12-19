@@ -1,6 +1,6 @@
-import type { GenerationReport } from "../generation/report";
-import type { LinesDraft } from "../studio-preview/lines-draft";
-import type { AllocationFraction } from "../targets/allocation-fraction";
+import type { GenerationReport } from "../runs/report";
+import type { LinesDraft } from "../model/lines-draft";
+import type { AllocationFraction } from "../round-contract/allocation-fraction";
 import type { DisplayPreferences } from "../preferences/types";
 import { formatRatioPercent } from "../preferences/format";
 import {

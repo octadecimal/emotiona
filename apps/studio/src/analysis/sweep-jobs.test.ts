@@ -1,15 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createStudioDraft } from "../studio-preview/draft";
-import { decodeLinesDraft } from "../studio-preview/lines-draft";
-import { orchardLines } from "../studio-preview/lines-starter";
+import { createStudioDraft } from "../model/draft";
+import { decodeLinesDraft } from "../model/lines-draft";
+import { orchardLines } from "../model/lines-starter";
 import type { Analysis } from "./evidence";
 import { seedPattern, type Draw } from "./sampling";
 import { prepareSweep, sweepParameters } from "./sweep";
 
-vi.mock("../generation/client", async () => {
-  const actual = await vi.importActual<typeof import("../generation/client")>(
-    "../generation/client",
-  );
+vi.mock("../runs/client", async () => {
+  const actual =
+    await vi.importActual<typeof import("../runs/client")>("../runs/client");
   return {
     ...actual,
     submitGeneration: vi.fn(),
@@ -22,7 +21,7 @@ vi.mock("../generation/client", async () => {
   };
 });
 
-vi.mock("../generation/report", () => ({
+vi.mock("../runs/report", () => ({
   generationRunHash: vi.fn(() => "1".repeat(64)),
   jobReport: vi.fn(),
 }));
@@ -63,8 +62,8 @@ import {
   requireGenerationOwner,
   submitGeneration,
   type GenerationJob,
-} from "../generation/client";
-import { jobReport } from "../generation/report";
+} from "../runs/client";
+import { jobReport } from "../runs/report";
 import { loadBreakdown } from "./breakdown";
 import { decodeAnalysis } from "./evidence";
 import { readNaturalEvidence } from "./read-run";

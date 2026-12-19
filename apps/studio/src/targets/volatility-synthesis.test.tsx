@@ -1,22 +1,22 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
-import { createStudioDraft } from "../studio-preview/draft";
-import { fitSession } from "../studio-preview/fit-session";
-import { decodeLinesDraft } from "../studio-preview/lines-draft";
-import type { LinesDraft } from "../studio-preview/lines-draft";
-import { orchardLines } from "../studio-preview/lines-starter";
-import { orchardFreeSpins } from "../studio-preview/orchard-free-spins";
-import type { PlaytestLaunchOptions, Stage } from "../studio-preview/registry";
-import { fraction } from "./allocation-fraction";
-import { buildAllocationLedger } from "./lines-allocation";
-import { mixHitRate } from "./live-mix";
-import { share, wagerUnits } from "./live-mix-starter";
+import { createStudioDraft } from "../model/draft";
+import { fitSession } from "../fit/fit-session";
+import { decodeLinesDraft } from "../model/lines-draft";
+import type { LinesDraft } from "../model/lines-draft";
+import { orchardLines } from "../model/lines-starter";
+import { orchardFreeSpins } from "../model/orchard-free-spins";
+import type { PlaytestLaunchOptions, Stage } from "../model/registry";
+import { fraction } from "../round-contract/allocation-fraction";
+import { buildAllocationLedger } from "../model/lines-allocation";
+import { mixHitRate } from "../model/live-mix";
+import { share, wagerUnits } from "../model/live-mix-starter";
 import { LiveMix } from "./live-mix-view";
 import {
   buildVolatilityMix,
   detectVolatilityProfile,
-} from "./volatility-profiles";
+} from "../model/volatility-profiles";
 
 function renderLiveMix(
   initialDraft: LinesDraft = decodeLinesDraft(orchardLines),

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { decodeLinesDraft } from "../studio-preview/lines-draft";
-import { orchardLines } from "../studio-preview/lines-starter";
-import { themePresets, withThemeKit } from "../studio-preview/theme-kit";
+import { decodeLinesDraft } from "../model/lines-draft";
+import { orchardLines } from "../model/lines-starter";
+import { themePresets, withThemeKit } from "../model/theme-kit";
 import {
   PAR_SHEET_ABSENT,
   ParSheetIntegrityError,

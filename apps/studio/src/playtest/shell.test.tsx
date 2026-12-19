@@ -1,24 +1,24 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { useRef, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createStudioDraft } from "../studio-preview/draft";
+import { createStudioDraft } from "../model/draft";
 import {
   decodeLinesDraft,
   linesMode,
   resizeDraftDimensions,
   type LinesDraft,
-} from "../studio-preview/lines-draft";
-import { orchardLines } from "../studio-preview/lines-starter";
+} from "../model/lines-draft";
+import { orchardLines } from "../model/lines-starter";
 import type {
   EditorProps,
   PlaytestWorkspaceProps,
   Stage,
   StudioRegistry,
   StudioSource,
-} from "../studio-preview/registry";
-import { StudioShell } from "../studio-preview/shell";
-import type { StudioShellHandle } from "../studio-preview/shell";
-import { phoneMediaQuery } from "../studio-preview/sticky-chrome";
+} from "../model/registry";
+import { StudioShell } from "../studio/shell";
+import type { StudioShellHandle } from "../studio/shell";
+import { phoneMediaQuery } from "../stage-kit/sticky-chrome";
 
 const originalMatchMedia = Object.getOwnPropertyDescriptor(
   window,

@@ -1,7 +1,4 @@
-import type {
-  GenerationSettings,
-  SweepParameterKind,
-} from "../generation/client";
+import type { GenerationSettings, SweepParameterKind } from "../runs/client";
 import {
   baseWager,
   defaultDimensions,
@@ -17,12 +14,12 @@ import { maxCellWeight } from "../round-contract/independent";
 import { awardUnits } from "../round-contract/resolution-exact";
 import { activeCells } from "../round-contract/topology";
 import type { WinRules } from "../round-contract/win-rules";
-import type { StudioDraft } from "../studio-preview/draft";
+import type { StudioDraft } from "../model/draft";
 import {
   decodeLinesDraft,
   linesAuthoringJson,
   type LinesDraft,
-} from "../studio-preview/lines-draft";
+} from "../model/lines-draft";
 import {
   editModeSection,
   effectiveModeId,
@@ -31,27 +28,23 @@ import {
   overrideSection,
   resolveModeDraft,
   type ModeOverrideSection,
-} from "../studio-preview/mode-overrides";
-import {
-  applyPayRow,
-  multiplier,
-  readPayCell,
-} from "../studio-preview/paytable-model";
+} from "../model/mode-overrides";
+import { applyPayRow, multiplier, readPayCell } from "../model/paytable-model";
 import {
   assertReelConstraints,
   countStops,
   reelConstraints,
   type ReelConstraints,
-} from "../studio-preview/reel-constraints";
-import { cellWeightRows } from "../studio-preview/reel-source";
+} from "../model/reel-constraints";
+import { cellWeightRows } from "../model/reel-source";
 import {
   regenerateReel,
   reelWeightRows,
   type ReelWeight,
-} from "../studio-preview/reel-weighting";
-import { feasibilityPlan } from "../targets/feasibility-client";
-import { resolveActiveTargets } from "../targets/active-targets";
-import { buildAllocationLedger } from "../targets/lines-allocation";
+} from "../model/reel-weighting";
+import { feasibilityPlan } from "../runs/feasibility-client";
+import { resolveActiveTargets } from "../model/active-targets";
+import { buildAllocationLedger } from "../model/lines-allocation";
 
 type Draft = StudioDraft<LinesDraft>;
 type Revision = ReturnType<Draft["revision"]["get"]>;

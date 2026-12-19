@@ -8,7 +8,7 @@ import { readSeededRound } from "../round-contract/seeded";
 import type { ExpectedRoundExecution } from "../round-contract/seeded";
 import { array, ensure, object } from "../round-contract/wire";
 import { reportUnauthenticated } from "../auth/client";
-import type { TargetRound } from "./round-partitions";
+import type { TargetRound } from "../model/round-partitions";
 
 const maxSeeds = 32;
 const defaultMaxSteps = 4096;

@@ -1,9 +1,6 @@
 import identity from "../../../../crates/emotiona-contract/tests/fixtures/free-spins-v5-identity.json";
-import {
-  decodeLinesDraft,
-  linesAuthoringJson,
-} from "../studio-preview/lines-draft";
-import { orchardLines } from "../studio-preview/lines-starter";
+import { decodeLinesDraft, linesAuthoringJson } from "../model/lines-draft";
+import { orchardLines } from "../model/lines-starter";
 import { fullLayout } from "./topology";
 import { classicWinRules } from "./win-rules";
 import { webcrypto } from "node:crypto";

@@ -1,15 +1,15 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SavedGenerationRun } from "../generation/selection";
-import { createStudioDraft } from "../studio-preview/draft";
-import { decodeLinesDraft } from "../studio-preview/lines-draft";
-import type { LinesDraft } from "../studio-preview/lines-draft";
-import { orchardLines } from "../studio-preview/lines-starter";
-import type { StudioRegistry, StudioSource } from "../studio-preview/registry";
-import { StudioSavedGameIdProvider } from "../studio-preview/saved-game-id";
-import { StudioShell } from "../studio-preview/shell";
-import { themePresets, withThemeKit } from "../studio-preview/theme-kit";
+import type { SavedGenerationRun } from "../runs/selection";
+import { createStudioDraft } from "../model/draft";
+import { decodeLinesDraft } from "../model/lines-draft";
+import type { LinesDraft } from "../model/lines-draft";
+import { orchardLines } from "../model/lines-starter";
+import type { StudioRegistry, StudioSource } from "../model/registry";
+import { StudioSavedGameIdProvider } from "../stage-kit/saved-game-id";
+import { StudioShell } from "../studio/shell";
+import { themePresets, withThemeKit } from "../model/theme-kit";
 import {
   PAR_SHEET_ABSENT,
   ParSheetRequestError,

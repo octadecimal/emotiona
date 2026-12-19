@@ -5,8 +5,8 @@ import {
   requireId,
   requireText,
   revisionDefinition,
-} from "../studio-preview/revision-client";
-import type { LinesDraft } from "../studio-preview/lines-draft";
+} from "../games/revision-client";
+import type { LinesDraft } from "../model/lines-draft";
 
 export type ImportFormat = "definition" | "reelTable" | "paytable";
 export type LibraryRevision = {

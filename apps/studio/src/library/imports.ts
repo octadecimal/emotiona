@@ -11,23 +11,20 @@ import {
   linesAuthoringJson,
   reelHeightFor,
   sameDimensions,
-} from "../studio-preview/lines-draft";
+} from "../model/lines-draft";
 import type {
   DraftFreeSpinsConfig,
   DraftHoldSpinConfig,
   LinesDraft,
   LinesSymbol,
   ModeOverride,
-} from "../studio-preview/lines-draft";
-import { orchardLines } from "../studio-preview/lines-starter";
-import { multiplier } from "../studio-preview/paytable-model";
-import {
-  decodeEditorJson,
-  encodeEditor,
-} from "../studio-preview/revision-client";
-import { withoutArtwork } from "../studio-preview/theme-kit";
-import { defaultBuyBonusMode } from "../studio-preview/wager-modes";
-import type { DraftWagerMode } from "../studio-preview/wager-modes";
+} from "../model/lines-draft";
+import { orchardLines } from "../model/lines-starter";
+import { multiplier } from "../model/paytable-model";
+import { decodeEditorJson, encodeEditor } from "../games/revision-client";
+import { withoutArtwork } from "../model/theme-kit";
+import { defaultBuyBonusMode } from "../model/wager-modes";
+import type { DraftWagerMode } from "../model/wager-modes";
 import { readImportJson, readTable, requireBoundedImport } from "./input";
 import type { TableKind } from "./input";
 import { preserveFeatureTrigger } from "./feature-trigger";

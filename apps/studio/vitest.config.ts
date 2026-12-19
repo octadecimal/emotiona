@@ -3,17 +3,17 @@ import viteConfig from "./vite.config.ts";
 
 // `.test.ts` suites that touch DOM, Web Storage, or Web Audio globals and need jsdom.
 const jsdomTsTests = [
-  "src/generation/live-state.test.ts",
+  "src/generation/success-chime.test.ts",
   "src/install-manifest.test.ts",
-  "src/playback/success-chime.test.ts",
+  "src/model/reel-weighting.test.ts",
+  "src/optimize/evolution-timeline.test.ts",
   "src/preferences/motion.test.ts",
   "src/preferences/sound-engine.test.ts",
   "src/preferences/store.test.ts",
   "src/release-history/snapshot.test.ts",
+  "src/runs/live-state.test.ts",
   "src/showcase/handoff.test.ts",
-  "src/studio-preview/evolution-timeline.test.ts",
-  "src/studio-preview/reel-weighting.test.ts",
-  "src/tour-v1/catalog.test.ts",
+  "src/tour/catalog.test.ts",
 ];
 
 export default mergeConfig(

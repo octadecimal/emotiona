@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { buildAllocationLedger } from "../targets/lines-allocation";
-import { sameValue } from "../targets/live-mix";
+import { buildAllocationLedger } from "../model/lines-allocation";
+import { sameValue } from "../model/live-mix";
 import {
   noWin,
   starterMix,
   targetRtp,
   wagerUnits,
-} from "../targets/live-mix-starter";
-import type { GenerationReport } from "./report";
+} from "../model/live-mix-starter";
+import type { GenerationReport } from "../runs/report";
 import {
   describeGenerationFailure,
   dropMissingPayoutsAndRebalance,

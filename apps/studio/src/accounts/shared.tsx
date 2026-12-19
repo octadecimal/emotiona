@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { PageHeading } from "../views";
+import { PageHeading } from "./views";
 
 export function minutes(seconds: number): string {
   const count = Math.max(1, Math.ceil(seconds / 60));

@@ -1,16 +1,16 @@
 import { useEffect, useState } from "react";
 import type { CSSProperties } from "react";
-import { generationMessage, isCount } from "../generation/client";
-import type { SavedGenerationRun } from "../generation/selection";
-import { useStudioValue } from "../studio-preview/draft";
-import type { LinesDraft, LinesSymbol } from "../studio-preview/lines-draft";
-import type { EditorProps } from "../studio-preview/registry";
-import { SymbolGlyph } from "../studio-preview/symbol-glyph";
-import { themeKitStage } from "../studio-preview/theme-kit";
-import "../studio-preview/theme-kit.css";
+import { generationMessage, isCount } from "../runs/client";
+import type { SavedGenerationRun } from "../runs/selection";
+import { useStudioValue } from "../model/draft";
+import type { LinesDraft, LinesSymbol } from "../model/lines-draft";
+import type { EditorProps } from "../model/registry";
+import { SymbolGlyph } from "../stage-kit/symbol-glyph";
+import { themeKitStage } from "../model/theme-kit";
+import "../stage-kit/theme-kit.css";
 import { useDisplayFormatters } from "../preferences/format";
-import { formatWagerModeName } from "../studio-preview/wager-modes";
-import { emitTourEvent } from "../tour-v1/signals";
+import { formatWagerModeName } from "../model/wager-modes";
+import { emitTourEvent } from "../stage-kit/signals";
 import { readReplay } from "./client";
 import type { Readiness, Replay } from "./client";
 

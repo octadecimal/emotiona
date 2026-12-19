@@ -1,9 +1,9 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { GenerationJob } from "./client";
+import type { GenerationJob } from "../runs/client";
 import { buildSeedTimeline, hasOutcomeTimeline } from "./discovery-timeline";
 import { useLiveGeneration } from "./live-run";
-import type { LiveGeneration } from "./live-state";
+import type { LiveGeneration } from "../runs/live-state";
 
 const clientMocks = vi.hoisted(() => ({
   requireGenerationOwner: vi.fn(),
@@ -14,8 +14,8 @@ const clientMocks = vi.hoisted(() => ({
   changeGenerationJob: vi.fn(),
 }));
 
-vi.mock("./client", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("./client")>();
+vi.mock("../runs/client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../runs/client")>();
   return {
     ...actual,
     requireGenerationOwner: clientMocks.requireGenerationOwner,

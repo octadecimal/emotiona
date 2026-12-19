@@ -1,11 +1,11 @@
-import { maxRetainedSeeds, maxSeedBudget } from "../generation/client";
-import { readDiversityFits, verifyFittedMix } from "../generation/diversity";
-import { readWeightPins, verifyPatternMix } from "../generation/weights";
+import { maxRetainedSeeds, maxSeedBudget } from "../runs/client";
+import { readDiversityFits, verifyFittedMix } from "../runs/diversity";
+import { readWeightPins, verifyPatternMix } from "../runs/weights";
 import {
   fraction,
   product,
   type AllocationFraction,
-} from "../targets/allocation-fraction";
+} from "../round-contract/allocation-fraction";
 import { combineDenominators, summarize, type WeightedReturn } from "./report";
 import {
   composedMathTag,

@@ -3,20 +3,20 @@ import {
   generationMessage,
   newGenerationId,
   requireGenerationOwner,
-} from "../generation/client";
-import { useGenerationSelection } from "../generation/selection";
+} from "../runs/client";
+import { useGenerationSelection } from "../runs/selection";
 import { resolveLines } from "../round-contract/resolution";
-import { useStudioValue, type StudioDraft } from "../studio-preview/draft";
-import { useStudioSavedGameId } from "../studio-preview/host";
-import { useStageInspector } from "../studio-preview/inspector-slot";
-import type { LinesDraft } from "../studio-preview/lines-draft";
+import { useStudioValue, type StudioDraft } from "../model/draft";
+import { useStudioSavedGameId } from "../stage-kit/saved-game-id";
+import { useStageInspector } from "../stage-kit/inspector-slot";
+import type { LinesDraft } from "../model/lines-draft";
 import {
   effectiveModeId,
   enabledModes,
   linesMode,
   modeLabel,
-} from "../studio-preview/mode-overrides";
-import { SymbolGlyph } from "../studio-preview/symbol-glyph";
+} from "../model/mode-overrides";
+import { SymbolGlyph } from "../stage-kit/symbol-glyph";
 import { CheckpointLinePlot } from "./sampling-view";
 import {
   adoptSweepPoint,

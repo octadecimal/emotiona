@@ -3,13 +3,13 @@ import {
   GameLogo,
   SymbolAssetResolverContext,
   SymbolGlyph,
-} from "../studio-preview/symbol-glyph";
+} from "../stage-kit/symbol-glyph";
 import {
   paletteKeys,
   themeKitStage,
   themePresetLabels,
-} from "../studio-preview/theme-kit";
-import { paletteLabels } from "../studio-preview/theme-kit-panel";
+} from "../model/theme-kit";
+import { paletteLabels } from "../editor/theme-kit-panel";
 import { parSheetAssetUri } from "./par-sheet-visuals";
 import type {
   ParSheetSymbolVisual,

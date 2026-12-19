@@ -11,7 +11,7 @@ import {
   invalidGeneration,
   isCount,
   maxSeedBudget,
-} from "../generation/client";
+} from "../runs/client";
 import type { Analysis } from "./evidence";
 
 function positiveVersion(input: unknown): input is number {

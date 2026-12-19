@@ -1,14 +1,14 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
-import { decodeLinesDraft } from "../src/studio-preview/lines-draft";
-import { orchardLines } from "../src/studio-preview/lines-starter";
+import { decodeLinesDraft } from "../src/model/lines-draft";
+import { orchardLines } from "../src/model/lines-starter";
 import {
   encodeEditor,
   operationId,
   revisionDefinition,
-} from "../src/studio-preview/revision-client";
-import { fraction } from "../src/targets/allocation-fraction";
-import { share } from "../src/targets/live-mix-starter";
+} from "../src/games/revision-client";
+import { fraction } from "../src/round-contract/allocation-fraction";
+import { share } from "../src/model/live-mix-starter";
 import {
   closePhonePanelSheet,
   openStage,

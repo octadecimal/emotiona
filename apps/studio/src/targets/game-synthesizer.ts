@@ -7,47 +7,43 @@ import { maxCellWeight } from "../round-contract/independent";
 import { awardUnits } from "../round-contract/resolution-exact";
 import { activeCells } from "../round-contract/topology";
 import type { WinRules } from "../round-contract/win-rules";
-import {
-  activeLines,
-  decodeLinesDraft,
-  tiers,
-} from "../studio-preview/lines-draft";
+import { activeLines, decodeLinesDraft, tiers } from "../model/lines-draft";
 import type {
   DraftFreeSpinsConfig,
   DraftHoldSpinConfig,
   LinesAward,
   LinesDraft,
   LinesSymbol,
-} from "../studio-preview/lines-draft";
-import type { ModeWinRules } from "../studio-preview/mode-overrides";
+} from "../model/lines-draft";
+import type { ModeWinRules } from "../model/mode-overrides";
 import {
   decodePaytable,
   multiplier,
   payKey,
   readPayCell,
-} from "../studio-preview/paytable-model";
+} from "../model/paytable-model";
 import {
   assertReelConstraints,
   countStops,
   reelConstraints,
-} from "../studio-preview/reel-constraints";
-import type { ReelConstraints } from "../studio-preview/reel-constraints";
-import { cellWeightRows } from "../studio-preview/reel-source";
-import type { CellWeights } from "../studio-preview/reel-source";
+} from "../model/reel-constraints";
+import type { ReelConstraints } from "../model/reel-constraints";
+import { cellWeightRows } from "../model/reel-source";
+import type { CellWeights } from "../model/reel-source";
 import {
   hasArrangementLimits,
   reelWeightRows,
   regenerateReel,
-} from "../studio-preview/reel-weighting";
-import type { ReelWeight } from "../studio-preview/reel-weighting";
-import type { AllocationFraction } from "./allocation-fraction";
-import { buildAllocationLedger } from "./lines-allocation";
-import { mixHitRate } from "./live-mix";
+} from "../model/reel-weighting";
+import type { ReelWeight } from "../model/reel-weighting";
+import type { AllocationFraction } from "../round-contract/allocation-fraction";
+import { buildAllocationLedger } from "../model/lines-allocation";
+import { mixHitRate } from "../model/live-mix";
 import {
   detectVolatilityProfile,
   mixVolatilitySigma,
-} from "./volatility-profiles";
-import type { VolatilityProfileId } from "./volatility-profiles";
+} from "../model/volatility-profiles";
+import type { VolatilityProfileId } from "../model/volatility-profiles";
 
 export type SynthesisEstimateKind = "exact-base-lines" | "base-lines-estimate";
 

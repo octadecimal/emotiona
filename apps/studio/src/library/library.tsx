@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { isGameNotFoundError } from "../games/client";
-import { useStudioValue } from "../studio-preview/draft";
-import type { StudioDraft } from "../studio-preview/draft";
-import type { LinesDraft } from "../studio-preview/lines-draft";
-import { orchardLines } from "../studio-preview/lines-starter";
-import { encodeEditor, operationId } from "../studio-preview/revision-client";
+import { useStudioValue } from "../model/draft";
+import type { StudioDraft } from "../model/draft";
+import type { LinesDraft } from "../model/lines-draft";
+import { orchardLines } from "../model/lines-starter";
+import { encodeEditor, operationId } from "../games/revision-client";
 import { maxImportBytes, tableHeaders } from "./input";
 import {
   adoptLibraryParts,

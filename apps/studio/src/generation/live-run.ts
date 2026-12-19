@@ -12,19 +12,23 @@ import {
   readGenerationProgress,
   readGenerationResult,
   requireGenerationOwner,
-} from "./client";
-import type { GenerationJob } from "./client";
+} from "../runs/client";
+import type { GenerationJob } from "../runs/client";
 import {
   generationDeadline,
   observeDiscovery,
   renewGenerationDeadline,
   withGenerationControl,
-} from "./live-state";
-import type { DiscoveryClock, LiveGeneration } from "./live-state";
-import { generationRunHash, jobProgressReport, jobReport } from "./report";
-import type { GenerationReport } from "./report";
-import { useGenerationSelection } from "./selection";
-import type { SavedGenerationRun } from "./selection";
+} from "../runs/live-state";
+import type { DiscoveryClock, LiveGeneration } from "../runs/live-state";
+import {
+  generationRunHash,
+  jobProgressReport,
+  jobReport,
+} from "../runs/report";
+import type { GenerationReport } from "../runs/report";
+import { useGenerationSelection } from "../runs/selection";
+import type { SavedGenerationRun } from "../runs/selection";
 
 export type Frame = { time: number; segment: number; report: GenerationReport };
 type Connection =

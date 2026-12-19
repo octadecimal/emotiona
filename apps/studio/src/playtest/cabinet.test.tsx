@@ -7,8 +7,8 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { GenerationReport } from "../generation/report";
-import type { SavedGenerationRun } from "../generation/selection";
+import type { GenerationReport } from "../runs/report";
+import type { SavedGenerationRun } from "../runs/selection";
 import {
   getPreferences,
   resetPreferences,
@@ -17,7 +17,7 @@ import {
 import { STUDIO_PREFERENCES_STORAGE_KEY } from "../preferences/types";
 import { resolveLines } from "../round-contract/resolution";
 import { readPlayback } from "../round-player/source";
-import { createStudioDraft } from "../studio-preview/draft";
+import { createStudioDraft } from "../model/draft";
 import {
   decodeLinesDraft,
   defaultHoldSpinGridEffects,
@@ -25,13 +25,10 @@ import {
   linesMode,
   resizeDraftDimensions,
   type LinesDraft,
-} from "../studio-preview/lines-draft";
-import { orchardFreeSpins } from "../studio-preview/orchard-free-spins";
-import type { StudioSource } from "../studio-preview/registry";
-import {
-  defaultAnteBetMode,
-  defaultBuyBonusMode,
-} from "../studio-preview/wager-modes";
+} from "../model/lines-draft";
+import { orchardFreeSpins } from "../model/orchard-free-spins";
+import type { StudioSource } from "../model/registry";
+import { defaultAnteBetMode, defaultBuyBonusMode } from "../model/wager-modes";
 import { LiveMathCabinet, type CabinetFrameState } from "./cabinet";
 import * as playtestClient from "./client";
 import type { PlaytestRound } from "./client";
@@ -48,7 +45,7 @@ const mockSelection = {
   remember: vi.fn(),
 };
 
-vi.mock("../generation/selection", () => ({
+vi.mock("../runs/selection", () => ({
   useGenerationSelection: () => mockSelection,
 }));
 

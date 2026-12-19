@@ -8,7 +8,7 @@ import {
   projectFrame,
 } from "../round-player/frame";
 import type { PlaybackEvent } from "../round-player/source";
-import { formatWagerModeName } from "../studio-preview/wager-modes";
+import { formatWagerModeName } from "../model/wager-modes";
 import {
   formatWagerModeTitleWith,
   wagerMicros,

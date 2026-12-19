@@ -297,7 +297,7 @@ test.describe("release server", () => {
 
     expect(publicFiles.has(studioEntry!)).toBe(false);
     const forbiddenKeyPattern =
-      /(?:^|\/)(?:studio-preview|tour-v1|generation|analysis|export|games|accounts)(?:\/|$)/u;
+      /(?:^|\/)src\/(?:accounts|analysis|editor|export|fit|games|generation|model|optimize|runs|stage-kit|studio|tour)(?:\/|$)/u;
     for (const key of visitedKeys) {
       expect(key).not.toMatch(forbiddenKeyPattern);
     }

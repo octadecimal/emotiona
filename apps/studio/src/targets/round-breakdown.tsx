@@ -1,19 +1,19 @@
 import { useState } from "react";
-import { fraction } from "./allocation-fraction";
-import type { AllocationFraction } from "./allocation-fraction";
+import { fraction } from "../round-contract/allocation-fraction";
+import type { AllocationFraction } from "../round-contract/allocation-fraction";
 import {
   decimalText,
   multiplier,
   percent,
   rangeLabel,
-} from "./live-mix-display";
-import type { LinesAllocationLedger } from "./lines-allocation";
+} from "../model/live-mix-display";
+import type { LinesAllocationLedger } from "../model/lines-allocation";
 import {
   compositions,
   matchesRound,
   partitionRounds,
-} from "./round-partitions";
-import type { TargetRound } from "./round-partitions";
+} from "../model/round-partitions";
+import type { TargetRound } from "../model/round-partitions";
 
 type Breakdown = ReturnType<typeof partitionRounds>;
 type Payout = Breakdown["payouts"][number];

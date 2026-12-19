@@ -1,17 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
 import { classicWinRules } from "../round-contract/win-rules";
-import { createStudioDraft } from "../studio-preview/draft";
+import { createStudioDraft } from "../model/draft";
 import {
   decodeLinesDraft,
   defaultHoldSpinGridEffects,
   linesAuthoringJson,
   type LinesDraft,
-} from "../studio-preview/lines-draft";
-import { orchardLines } from "../studio-preview/lines-starter";
-import { resolveModeDraft } from "../studio-preview/mode-overrides";
-import { editPay } from "../studio-preview/paytable-model";
-import { countStops } from "../studio-preview/reel-constraints";
-import { cellWeightRows } from "../studio-preview/reel-source";
+} from "../model/lines-draft";
+import { orchardLines } from "../model/lines-starter";
+import { resolveModeDraft } from "../model/mode-overrides";
+import { editPay } from "../model/paytable-model";
+import { countStops } from "../model/reel-constraints";
+import { cellWeightRows } from "../model/reel-source";
 import {
   adoptSweepPoint,
   maxSweepPoints,

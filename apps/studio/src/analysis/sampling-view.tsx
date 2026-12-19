@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { emitTourEvent } from "../tour-v1/signals";
+import { emitTourEvent } from "../stage-kit/signals";
 import type { Analysis } from "./evidence";
 import { approximate, wager } from "./report";
 import {

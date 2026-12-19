@@ -1,16 +1,22 @@
 import { useId, useMemo, useState } from "react";
-import { useStudioValue } from "../studio-preview/draft";
-import type { StudioDraft } from "../studio-preview/draft";
-import type { LinesDraft } from "../studio-preview/lines-draft";
-import { resolveActiveTargets, withActiveTargets } from "./active-targets";
-import { fraction, lessThan } from "./allocation-fraction";
+import { useStudioValue } from "../model/draft";
+import type { StudioDraft } from "../model/draft";
+import type { LinesDraft } from "../model/lines-draft";
+import {
+  resolveActiveTargets,
+  withActiveTargets,
+} from "../model/active-targets";
+import {
+  fraction,
+  lessThan,
+  type AllocationFraction,
+} from "../round-contract/allocation-fraction";
 import type {
-  AllocationFraction,
   LinesAllocationInput,
   LinesAllocationLedger,
-} from "./lines-allocation";
-import { sameValue } from "./live-mix";
-import { decimalText, percent } from "./live-mix-display";
+} from "../model/lines-allocation";
+import { sameValue } from "../model/live-mix";
+import { decimalText, percent } from "../model/live-mix-display";
 import {
   MAX_TARGET_RTP,
   MIN_TARGET_RTP,
@@ -22,8 +28,8 @@ import {
   mixVolatilitySigma,
   parseTargetRtpPercent,
   rescaleMixRtp,
-} from "./volatility-profiles";
-import type { VolatilityProfileId } from "./volatility-profiles";
+} from "../model/volatility-profiles";
+import type { VolatilityProfileId } from "../model/volatility-profiles";
 
 const DEFAULT_PROFILE_RTP = fraction(96n, 100n);
 

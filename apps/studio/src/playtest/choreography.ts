@@ -5,15 +5,12 @@ import { DEFAULT_STUDIO_PREFERENCES } from "../preferences/types";
 import { formatPayout } from "../preferences/format";
 import { formatReturnOnCost } from "../round-player/frame";
 import type { PlaybackEvent } from "../round-player/source";
-import { pluralizeSymbol } from "../studio-preview/feature-test";
-import {
-  draftDimensions,
-  draftLayout,
-} from "../studio-preview/grid-dimensions";
-import { activeLines } from "../studio-preview/lines-draft";
-import type { LinesDraft, LinesSymbol } from "../studio-preview/lines-draft";
-import { cellWeightRows } from "../studio-preview/reel-source";
-import { formatWagerModeName } from "../studio-preview/wager-modes";
+import { pluralizeSymbol } from "../editor/feature-test";
+import { draftDimensions, draftLayout } from "../model/grid-dimensions";
+import { activeLines } from "../model/lines-draft";
+import type { LinesDraft, LinesSymbol } from "../model/lines-draft";
+import { cellWeightRows } from "../model/reel-source";
+import { formatWagerModeName } from "../model/wager-modes";
 import { roundWagerMicros, roundWagerMode, type PlaytestRound } from "./client";
 
 export type CabinetGrid = readonly (readonly (string | null)[])[];

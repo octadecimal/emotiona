@@ -1,6 +1,6 @@
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { spawnSync } from "node:child_process";
-import { decodeGenerationReport } from "../src/generation/report";
+import { decodeGenerationReport } from "../src/runs/report";
 import {
   closeDraftMenu,
   closePhonePanelSheet,

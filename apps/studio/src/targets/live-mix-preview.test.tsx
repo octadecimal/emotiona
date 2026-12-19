@@ -2,24 +2,19 @@ import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { flushSync } from "react-dom";
 import { expect, it } from "vitest";
-import { StudioPreviewHost } from "../studio-preview/host";
-import { studioPreviewRegistry } from "../studio-preview/production";
-import { decodeLinesDraft } from "../studio-preview/lines-draft";
-import { orchardLines } from "../studio-preview/lines-starter";
-import { createStudioDraft } from "../studio-preview/draft";
-import { fraction } from "./allocation-fraction";
-import { targetSelection } from "./live-mix-display";
+import { StudioHost } from "../studio/host";
+import { studioRegistry } from "../studio/production";
+import { decodeLinesDraft } from "../model/lines-draft";
+import { orchardLines } from "../model/lines-starter";
+import { createStudioDraft } from "../model/draft";
+import { fraction } from "../round-contract/allocation-fraction";
+import { targetSelection } from "../model/live-mix-display";
 import { TargetInspector } from "./live-mix-inspector";
-import { buildVolatilityMix } from "./volatility-profiles";
+import { buildVolatilityMix } from "../model/volatility-profiles";
 
 it("opens discovery directly from the unchanged production Targets draft", async () => {
   const user = userEvent.setup();
-  render(
-    <StudioPreviewHost
-      registry={studioPreviewRegistry}
-      viewer="direct-search"
-    />,
-  );
+  render(<StudioHost registry={studioRegistry} viewer="direct-search" />);
   await user.click(screen.getByRole("button", { name: "Quick start" }));
   await user.click(
     screen.getByRole("button", { name: "Continue to Generate" }),
@@ -33,8 +28,8 @@ it("requires fresh payout-only approval after a round target edit while preservi
   const user = userEvent.setup();
   const initial = decodeLinesDraft(orchardLines);
   const registry = {
-    ...studioPreviewRegistry,
-    sources: studioPreviewRegistry.sources.map((source) => ({
+    ...studioRegistry,
+    sources: studioRegistry.sources.map((source) => ({
       ...source,
       input: () => ({
         ...initial,
@@ -58,9 +53,7 @@ it("requires fresh payout-only approval after a round target edit while preservi
       }),
     })),
   };
-  render(
-    <StudioPreviewHost registry={registry} viewer="payout-only-approval" />,
-  );
+  render(<StudioHost registry={registry} viewer="payout-only-approval" />);
   await user.click(screen.getByRole("button", { name: "Quick start" }));
   await user.click(
     screen.getByRole("button", { name: "Continue to Generate" }),
@@ -104,10 +97,7 @@ it("requires fresh payout-only approval after a round target edit while preservi
 it("offers feasibility on the production Targets draft without clearing invalid input", async () => {
   const user = userEvent.setup();
   render(
-    <StudioPreviewHost
-      registry={studioPreviewRegistry}
-      viewer="targets-feasibility-test"
-    />,
+    <StudioHost registry={studioRegistry} viewer="targets-feasibility-test" />,
   );
   await user.click(screen.getByRole("button", { name: "Quick start" }));
   await user.click(screen.getByRole("button", { name: "2× payout" }));
@@ -127,18 +117,16 @@ it("holds invalid Targets text and the last valid mix when Targets is withdrawn"
   const user = userEvent.setup();
   function host(targetsEnabled: boolean) {
     const registry = targetsEnabled
-      ? studioPreviewRegistry
+      ? studioRegistry
       : {
-          ...studioPreviewRegistry,
+          ...studioRegistry,
           capabilities: new Set(
-            [...studioPreviewRegistry.capabilities].filter(
+            [...studioRegistry.capabilities].filter(
               (capability) => capability !== "lines-targets",
             ),
           ),
         };
-    return (
-      <StudioPreviewHost registry={registry} viewer="targets-rollback-test" />
-    );
+    return <StudioHost registry={registry} viewer="targets-rollback-test" />;
   }
 
   const { rerender } = render(host(true));
@@ -193,11 +181,11 @@ it("holds invalid Targets text and the last valid mix when Targets is withdrawn"
 it("discards just the invalid Targets text while Targets is unavailable", async () => {
   const user = userEvent.setup();
   const host = (available: boolean) => (
-    <StudioPreviewHost
+    <StudioHost
       registry={{
-        ...studioPreviewRegistry,
+        ...studioRegistry,
         capabilities: available
-          ? studioPreviewRegistry.capabilities
+          ? studioRegistry.capabilities
           : new Set(["lines-symbols"]),
       }}
       viewer="targets-discard-test"
@@ -246,12 +234,7 @@ it("discards just the invalid Targets text while Targets is unavailable", async 
 
 it("restores a zero-chance range using its known RTP points and highlights seed edits", async () => {
   const user = userEvent.setup();
-  render(
-    <StudioPreviewHost
-      registry={studioPreviewRegistry}
-      viewer="targets-zero-test"
-    />,
-  );
+  render(<StudioHost registry={studioRegistry} viewer="targets-zero-test" />);
   await user.click(screen.getByRole("button", { name: "Quick start" }));
   const range = screen.getByRole("button", { name: "1× to <5×" });
   await user.click(range);
@@ -283,8 +266,8 @@ it("restores a zero-chance range using its known RTP points and highlights seed 
 it("keeps locked inspector controls mounted, highlights chance edits only, and separates card undo from header undo", async () => {
   const user = userEvent.setup();
   render(
-    <StudioPreviewHost
-      registry={studioPreviewRegistry}
+    <StudioHost
+      registry={studioRegistry}
       viewer="targets-locked-and-undo-test"
     />,
   );
@@ -340,10 +323,7 @@ it("keeps locked inspector controls mounted, highlights chance edits only, and s
 it("switches to Feature contributions and applies a Free Spins target", async () => {
   const user = userEvent.setup();
   render(
-    <StudioPreviewHost
-      registry={studioPreviewRegistry}
-      viewer="targets-feature-tab-test"
-    />,
+    <StudioHost registry={studioRegistry} viewer="targets-feature-tab-test" />,
   );
   await user.click(screen.getByRole("button", { name: "Quick start" }));
   await user.click(
@@ -447,8 +427,8 @@ it("formats Targets KPI and payout labels with display preferences while editabl
   resetPreferences();
   try {
     render(
-      <StudioPreviewHost
-        registry={studioPreviewRegistry}
+      <StudioHost
+        registry={studioRegistry}
         viewer="targets-display-preferences-test"
       />,
     );

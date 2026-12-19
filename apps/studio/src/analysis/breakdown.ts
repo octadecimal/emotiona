@@ -7,8 +7,8 @@ import {
   readGenerationJson,
   requestGeneration,
   requireGenerationOwner,
-} from "../generation/client";
-import { readDiversityComparison } from "../generation/diversity";
+} from "../runs/client";
+import { readDiversityComparison } from "../runs/diversity";
 import { maxComposedSteps } from "../round-contract/composed";
 import { readSeededRound } from "../round-contract/seeded";
 import {
@@ -16,7 +16,7 @@ import {
   product,
   sum,
   type AllocationFraction,
-} from "../targets/allocation-fraction";
+} from "../round-contract/allocation-fraction";
 import type { Analysis } from "./evidence";
 import type { SampleSelection } from "./sampling";
 

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { checkFeasibility, feasibilityPlan } from "./feasibility-client";
-import type { LinesAllocationLedger } from "./lines-allocation";
+import { checkFeasibility, feasibilityPlan } from "../runs/feasibility-client";
+import type { LinesAllocationLedger } from "../model/lines-allocation";
 
 type Report = Awaited<ReturnType<typeof checkFeasibility>>;
 type Result =

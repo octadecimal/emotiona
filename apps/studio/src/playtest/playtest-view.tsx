@@ -8,12 +8,12 @@ import {
   type ReactNode,
 } from "react";
 import { readNaturalEvidence } from "../analysis/read-run";
-import { readGenerationInput } from "../generation/client";
-import type { GenerationReport } from "../generation/report";
+import { readGenerationInput } from "../runs/client";
+import type { GenerationReport } from "../runs/report";
 import {
   useGenerationSelection,
   type SavedGenerationRun,
-} from "../generation/selection";
+} from "../runs/selection";
 import { scaledMotionMs } from "../grid-motion";
 import { useDisplayFormatters } from "../preferences/format";
 import { useReducedMotion } from "../preferences/motion";
@@ -26,16 +26,13 @@ import {
   type WagerMode,
 } from "../round-contract/composed";
 import { resolveLines } from "../round-contract/resolution";
-import { useStudioValue } from "../studio-preview/draft";
-import {
-  linesAuthoringJson,
-  type LinesDraft,
-} from "../studio-preview/lines-draft";
-import { linesMode } from "../studio-preview/mode-overrides";
-import type { PlaytestWorkspaceProps } from "../studio-preview/registry";
-import { inkOn, themeKitStage } from "../studio-preview/theme-kit";
-import type { VisualThemeKit } from "../studio-preview/theme-kit";
-import "../studio-preview/theme-kit.css";
+import { useStudioValue } from "../model/draft";
+import { linesAuthoringJson, type LinesDraft } from "../model/lines-draft";
+import { linesMode } from "../model/mode-overrides";
+import type { PlaytestWorkspaceProps } from "../model/registry";
+import { inkOn, themeKitStage } from "../model/theme-kit";
+import type { VisualThemeKit } from "../model/theme-kit";
+import "../stage-kit/theme-kit.css";
 import {
   activeWagerMicros,
   activeWagerMode,
@@ -43,7 +40,7 @@ import {
   formatWagerModeName,
   type DraftAnteBetMode,
   type DraftBuyBonusMode,
-} from "../studio-preview/wager-modes";
+} from "../model/wager-modes";
 import {
   playAudioEnabledChime,
   playFeatureEntryChime,

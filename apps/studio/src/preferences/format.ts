@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import type { AllocationFraction } from "../targets/lines-allocation";
+import type { AllocationFraction } from "../round-contract/allocation-fraction";
 import { usePreference } from "./store";
 import {
   MAX_BASE_STAKE,

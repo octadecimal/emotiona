@@ -3,9 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { onUnauthenticated } from "../auth/client";
-import { AuthGate } from "../auth/gate";
-import { StudioPreviewHost } from "../studio-preview/host";
-import type { StudioRegistry } from "../studio-preview/registry";
+import { AuthGate } from "../studio/gate";
+import { StudioHost } from "../studio/host";
+import type { StudioRegistry } from "../model/registry";
 import { ReleaseUpdate } from "./release-update";
 import { ReleaseVersion } from "./release-version";
 
@@ -37,8 +37,8 @@ vi.mock("./running-release", () => ({
 }));
 
 // The account-page tests render the gate, which only needs a draft to hide.
-vi.mock("../studio-preview/production", () => ({
-  studioPreviewRegistry: {
+vi.mock("../studio/production", () => ({
+  studioRegistry: {
     capabilities: new Set(),
     decode: Number,
     modes: () => [],
@@ -108,7 +108,7 @@ const previewRegistry: StudioRegistry<number> = {
 function PreviewWithRelease() {
   const [changelogOpen, setChangelogOpen] = useState(false);
   return (
-    <StudioPreviewHost
+    <StudioHost
       registry={previewRegistry}
       viewer="test"
       releaseVersion={<ReleaseVersion onOpenChange={setChangelogOpen} />}

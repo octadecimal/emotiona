@@ -6,20 +6,17 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import {
-  readRunDraft,
-  type RunDraftIdentity,
-} from "../generation/draft-identity";
-import { DraftNotice } from "../generation/draft-notice";
+import { readRunDraft, type RunDraftIdentity } from "../runs/draft-identity";
+import { DraftNotice } from "../runs/draft-notice";
 import {
   useGenerationSelection,
   type SavedGenerationRun,
-} from "../generation/selection";
-import { useStudioValue } from "../studio-preview/draft";
-import { StageInspector } from "../studio-preview/inspector-slot";
-import type { LinesDraft } from "../studio-preview/lines-draft";
-import type { EditorProps } from "../studio-preview/registry";
-import { useTourHost } from "../tour-v1/signals";
+} from "../runs/selection";
+import { useStudioValue } from "../model/draft";
+import { StageInspector } from "../stage-kit/inspector-slot";
+import type { LinesDraft } from "../model/lines-draft";
+import type { EditorProps } from "../model/registry";
+import { useTourHost } from "../stage-kit/signals";
 import { CompareRuns, type CompareRunsInspectorState } from "./compare-runs";
 import type { Analysis } from "./evidence";
 import {

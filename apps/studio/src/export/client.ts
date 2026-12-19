@@ -10,9 +10,9 @@ import {
   readGenerationJson,
   requestGeneration,
   requireGenerationOwner,
-} from "../generation/client";
-import type { RetentionPolicy } from "../generation/client";
-import type { SavedGenerationRun } from "../generation/selection";
+} from "../runs/client";
+import type { RetentionPolicy } from "../runs/client";
+import type { SavedGenerationRun } from "../runs/selection";
 import {
   baseWager,
   composedEvaluatorVersion,

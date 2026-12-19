@@ -3,10 +3,10 @@ import {
   maximumReturnLabels,
   readMaximumReturnPolicy,
 } from "../round-contract/maximum-return";
-import { useStudioValue, type StudioDraft } from "../studio-preview/draft";
-import type { LinesDraft } from "../studio-preview/lines-draft";
-import { resolveActiveTargets } from "./active-targets";
-import { multiplier } from "./live-mix-display";
+import { useStudioValue, type StudioDraft } from "../model/draft";
+import type { LinesDraft } from "../model/lines-draft";
+import { resolveActiveTargets } from "../model/active-targets";
+import { multiplier } from "../model/live-mix-display";
 
 const descriptions = {
   "hard-stop": "Credit up to the threshold and end the round immediately.",

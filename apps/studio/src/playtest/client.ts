@@ -8,7 +8,7 @@ import {
   readGenerationJson,
   requestGeneration,
   requireGenerationOwner,
-} from "../generation/client";
+} from "../runs/client";
 import {
   baseWager,
   composedEvaluatorVersion,
@@ -26,8 +26,8 @@ import {
   version,
 } from "../round-contract/wire";
 import { readPlayback, type RoundPlayback } from "../round-player/source";
-import { sendStudioRequest } from "../service-transport";
-import type { AllocationFraction } from "../targets/allocation-fraction";
+import { sendStudioRequest } from "../auth/service-transport";
+import type { AllocationFraction } from "../round-contract/allocation-fraction";
 
 export const maxPlaytestBatch = 25;
 export const maxPlaytestSteps = 4096;

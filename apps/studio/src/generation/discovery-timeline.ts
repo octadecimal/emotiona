@@ -1,9 +1,9 @@
-import { multiplier } from "../targets/live-mix-display";
+import { multiplier } from "../model/live-mix-display";
 import type {
   GenerationReport,
   SeedDecision,
   SeedDecisionReason,
-} from "./report";
+} from "../runs/report";
 
 export type SeedActivityKind = "kept" | "sat" | "other";
 

@@ -6,25 +6,19 @@ import type { WinRules } from "../round-contract/win-rules";
 import {
   decodeLinesDraft,
   defaultHoldSpinGridEffects,
-} from "../studio-preview/lines-draft";
-import type { LinesDraft } from "../studio-preview/lines-draft";
-import { orchardLines } from "../studio-preview/lines-starter";
-import { orchardFreeSpins } from "../studio-preview/orchard-free-spins";
-import { decodePaytable, payKey } from "../studio-preview/paytable-model";
-import { pocketLines } from "../studio-preview/pocket-lines";
-import {
-  assertReelConstraints,
-  countStops,
-} from "../studio-preview/reel-constraints";
-import { cellWeightRows } from "../studio-preview/reel-source";
-import {
-  decodeReelWeights,
-  reelWeightRows,
-} from "../studio-preview/reel-weighting";
-import { fraction } from "./allocation-fraction";
-import { share, wagerUnits } from "./live-mix-starter";
-import { buildVolatilityMix } from "./volatility-profiles";
-import type { VolatilityProfileId } from "./volatility-profiles";
+} from "../model/lines-draft";
+import type { LinesDraft } from "../model/lines-draft";
+import { orchardLines } from "../model/lines-starter";
+import { orchardFreeSpins } from "../model/orchard-free-spins";
+import { decodePaytable, payKey } from "../model/paytable-model";
+import { pocketLines } from "../model/pocket-lines";
+import { assertReelConstraints, countStops } from "../model/reel-constraints";
+import { cellWeightRows } from "../model/reel-source";
+import { decodeReelWeights, reelWeightRows } from "../model/reel-weighting";
+import { fraction } from "../round-contract/allocation-fraction";
+import { share, wagerUnits } from "../model/live-mix-starter";
+import { buildVolatilityMix } from "../model/volatility-profiles";
+import type { VolatilityProfileId } from "../model/volatility-profiles";
 import {
   collectNewPaytableViolations,
   evaluateNaturalBaseLines,

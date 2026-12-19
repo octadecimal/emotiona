@@ -8,14 +8,14 @@ import {
 } from "../grid-motion";
 import { isActive } from "../round-contract/topology";
 import type { Layout } from "../round-contract/topology";
-import type { LinesSymbol } from "../studio-preview/lines-draft";
-import { GameLogo, SymbolGlyph } from "../studio-preview/symbol-glyph";
-import type { VisualThemeKit } from "../studio-preview/theme-kit";
+import type { LinesSymbol } from "../model/lines-draft";
+import { GameLogo, SymbolGlyph } from "../stage-kit/symbol-glyph";
+import type { VisualThemeKit } from "../model/theme-kit";
 import { useDisplayFormatters } from "../preferences/format";
 import {
   type DraftAnteBetMode,
   type DraftBuyBonusMode,
-} from "../studio-preview/wager-modes";
+} from "../model/wager-modes";
 import {
   wagerMicros,
   type AmountTone,

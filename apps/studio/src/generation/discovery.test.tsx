@@ -1,10 +1,7 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  activateSuccessChime,
-  playBucketChime,
-} from "../playback/success-chime";
+import { activateSuccessChime, playBucketChime } from "./success-chime";
 import {
   getPreferences,
   resetPreferences,
@@ -16,13 +13,13 @@ import {
   StageInspectorPortalHosts,
   StageInspectorScopeProvider,
   useStageInspectorHost,
-} from "../studio-preview/inspector-slot";
-import { emitTourEvent } from "../tour-v1/signals";
+} from "../stage-kit/inspector-slot";
+import { emitTourEvent } from "../stage-kit/signals";
 import { Discovery } from "./discovery";
 import type { Frame } from "./live-run";
-import type { GenerationReport } from "./report";
+import type { GenerationReport } from "../runs/report";
 
-vi.mock("../playback/success-chime", () => ({
+vi.mock("./success-chime", () => ({
   activateSuccessChime: vi.fn(),
   playBucketChime: vi.fn(),
 }));

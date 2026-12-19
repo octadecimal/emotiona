@@ -5,13 +5,13 @@ import {
   linesAuthoringJson,
   resizeDraftDimensions,
   withoutFreeSpins,
-} from "../src/studio-preview/lines-draft";
-import { orchardFreeSpins } from "../src/studio-preview/orchard-free-spins";
+} from "../src/model/lines-draft";
+import { orchardFreeSpins } from "../src/model/orchard-free-spins";
 import {
   encodeEditor,
   operationId,
   revisionDefinition,
-} from "../src/studio-preview/revision-client";
+} from "../src/games/revision-client";
 import {
   closeDraftMenu,
   closePhonePanelSheet,

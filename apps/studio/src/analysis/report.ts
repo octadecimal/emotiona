@@ -1,7 +1,7 @@
 import {
   fraction,
   type AllocationFraction,
-} from "../targets/allocation-fraction";
+} from "../round-contract/allocation-fraction";
 
 export const wager = 1_000_000n;
 

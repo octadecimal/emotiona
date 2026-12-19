@@ -1,14 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { SavedGenerationRun } from "../generation/selection";
-import { useStudioValue, type StudioDraft } from "../studio-preview/draft";
-import {
-  StageInspector,
-  useStageInspector,
-} from "../studio-preview/inspector-slot";
-import type { LinesDraft } from "../studio-preview/lines-draft";
-import type { Stage } from "../studio-preview/registry";
-import { useStudioSavedGameId } from "../studio-preview/saved-game-id";
-import { formatWagerModeBadge } from "../studio-preview/wager-modes";
+import type { SavedGenerationRun } from "../runs/selection";
+import { useStudioValue, type StudioDraft } from "../model/draft";
+import { StageInspector, useStageInspector } from "../stage-kit/inspector-slot";
+import type { LinesDraft } from "../model/lines-draft";
+import type { Stage } from "../model/registry";
+import { useStudioSavedGameId } from "../stage-kit/saved-game-id";
+import { formatWagerModeBadge } from "../model/wager-modes";
 import {
   PAR_SHEET_ABSENT,
   copyParSheetMarkdown,
