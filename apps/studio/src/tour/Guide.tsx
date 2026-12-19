@@ -13,6 +13,7 @@ import {
 import type { CSSProperties, ReactNode, RefObject } from "react";
 import { EVENTS, Joyride } from "react-joyride";
 import type { Step, TooltipRenderProps } from "react-joyride";
+import { useReducedMotion } from "../preferences/motion";
 import { useStudioNavigation } from "../studio-navigation";
 import type { TourLaunch } from "./catalog";
 import type { ExerciseControls } from "./PlannedMixExercise";
@@ -278,9 +279,7 @@ export function Guide<Id extends string>({
   const [phone, setPhone] = useState(
     () => matchMedia("(max-width: 640px)").matches,
   );
-  const [reduce] = useState(
-    () => matchMedia("(prefers-reduced-motion: reduce)").matches,
-  );
+  const reduce = useReducedMotion();
   const pending = useRef<AbortController | null>(null);
   const controls = useRef<ExerciseControls>(null);
   const card = useRef<HTMLDivElement>(null);

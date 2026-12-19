@@ -8,6 +8,7 @@ import type {
   RefObject,
 } from "react";
 import { Landscape } from "../landscape";
+import { useReducedMotion } from "../preferences/motion";
 import { clampShowcaseSnapshot, DEFAULT_SHOWCASE_CYCLE_MS } from "./handoff";
 import type { ShowcasePlaybackSnapshot } from "./handoff";
 import { symbolVectors } from "./symbol-vectors";
@@ -238,43 +239,6 @@ function LockIcon() {
 const MemoLandscape = memo(function ShowcaseLandscape() {
   return <Landscape animated />;
 });
-
-function readReducedMotion(): boolean {
-  if (
-    typeof window === "undefined" ||
-    typeof window.matchMedia !== "function"
-  ) {
-    return false;
-  }
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
-
-function useReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(readReducedMotion);
-
-  useEffect(() => {
-    if (
-      typeof window === "undefined" ||
-      typeof window.matchMedia !== "function"
-    ) {
-      return;
-    }
-    const query = window.matchMedia("(prefers-reduced-motion: reduce)");
-    setReduced(query.matches);
-    const onChange = (event: MediaQueryListEvent) => {
-      setReduced(event.matches);
-    };
-    if (typeof query.addEventListener === "function") {
-      query.addEventListener("change", onChange);
-      return () => {
-        query.removeEventListener("change", onChange);
-      };
-    }
-    return undefined;
-  }, []);
-
-  return reduced;
-}
 
 function isFocusVisibleTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;

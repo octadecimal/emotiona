@@ -8,6 +8,7 @@ import {
   useState,
 } from "react";
 import type { Ref } from "react";
+import { useReducedMotion } from "../preferences/motion";
 import {
   createServiceClient,
   PAYOUTS,
@@ -220,10 +221,7 @@ function SearchResults({
   const fitnessTitle = useId();
   const oddsTitle = useId();
   const lastGeneration = search.selected.generation;
-  const [reduced] = useState(
-    () =>
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false,
-  );
+  const reduced = useReducedMotion();
   const [index, setIndex] = useState(reduced || guided ? lastGeneration : 0);
   const [playing, setPlaying] = useState(!reduced);
   const [generationError, setGenerationError] = useState<string | null>(null);
@@ -248,7 +246,10 @@ function SearchResults({
   }, [advancing, lastGeneration]);
 
   useEffect(() => {
-    if (guided || reduced) setIndex(lastGeneration);
+    if (guided || reduced) {
+      setPlaying(false);
+      setIndex(lastGeneration);
+    }
   }, [guided, lastGeneration, reduced]);
 
   useLayoutEffect(() => () => request.current?.abort(), []);

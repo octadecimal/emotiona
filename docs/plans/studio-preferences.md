@@ -102,27 +102,16 @@ Rules:
 
 ### Slice 3: Stage Audio Cues & Reduced Motion Wiring across Playtest, Generate, Optimize, Playback, Showcase & Live Tour
 
-- **Status:** in progress
+- **Status:** merged in #435
 - **Merge:** on green
-- **Depends on:** Slice 1
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/423 (80fada0) on Dec 18, 2026.
+Routed Playtest, Generate, Optimize, and Playback audio chimes through the unified `apps/studio/src/preferences/sound-engine.ts` and `store.ts` APIs (removing duplicate `AudioContext` state and legacy `"emotiona:generation-chimes"` / `"emotiona.optimize.chimes"` keys) and added distinct `Until target` confirmation chimes for both sampled holdout-verified and exact-enumeration runs. Replaced all direct `window.matchMedia("(prefers-reduced-motion: reduce)")` calls across Studio stages, Showcase, and Tours with reactive `useReducedMotion()` / `isReducedMotion()` hooks, registered `src/studio-preview/evolution-timeline.test.ts` in `jsdomTsTests`, and expanded unit test coverage across `playback`, `generation`, `studio-preview`, `playtest`, `showcase`, and `tour-v1`.
 
-**Outcome** All stage audio chimes and reduced-motion checks across Studio route through the unified preferences engine and hooks, inline stage chime toggles stay synced with global preferences, legacy scattered chime keys are removed, and Optimize plays a distinct confirmation chime when an `Until target` run confirms on target (both sampled holdout-verified and exact-enumeration games).
+Rules:
 
-**Changes for members** Playtest, Generate, and Optimize chimes now persist globally, respond immediately to Master Sound, Master Volume, and category settings, and keep their inline bell buttons synchronized with Preferences. Clicking a stage bell while Master Sound is muted cleanly unmutes audio for that stage, `Until target` optimization plays a distinct celebratory chime when the target is reached, and the global Reduced Motion setting governs playback animations, reels, evolution swarm interpolation, Feature Showcase cycling, and Live Tour auto-play.
-
-The slice covers:
-
-- Route audio modules through `apps/studio/src/preferences/sound-engine.ts`:
-  - Delegate `apps/studio/src/playback/success-chime.ts` (`activateSuccessChime`, `playSuccessChime`, `playBucketChime`) to the unified engine (`"generation"` category), keeping `apps/studio/src/playback/usePlayback.ts` calling the `./success-chime` facade so `Playback.test.tsx` module mocks remain intact while `success-chime.test.ts` tests full unified engine gating.
-  - Delegate `apps/studio/src/playtest/audio.ts` to the unified engine (`"playtest"` category) and wire `apps/studio/src/playtest/playtest-view.tsx` to replace local `useState(true)` with `usePreference` + the shared inline bell toggle rule (turning ON while master muted unmutes master and enables `"playtest"`; turning OFF disables `"playtest"` only).
-  - Remove `chimesStorageKey = "emotiona:generation-chimes"` from `apps/studio/src/generation/discovery.tsx`, wire its VCR `🔔` button and `apps/studio/src/generation/generate.tsx` audio unlock calls to the unified preferences store (`"generation"` category).
-  - Remove `CHIME_STORAGE_KEY = "emotiona.optimize.chimes"` and legacy storage helpers from `apps/studio/src/studio-preview/evolution-timeline.ts`, route `playBreakthroughChime`, `playHoldoutVerifiedChime`, and the new `playTargetReachedChime` through `"optimization"`, and wire `apps/studio/src/studio-preview/fit-view.tsx` to sync its Command Strip `🔔` toggle and fire `playTargetReachedChime` whenever `report.stopReason === "target-reached" && (report.holdoutVerified || report.method === "exact")` (falling back to `playHoldoutVerifiedChime` for other `report.holdoutVerified` completions).
-- Replace all scattered `window.matchMedia("(prefers-reduced-motion: reduce)")` calls with `useReducedMotion()` / `isReducedMotion()` across `apps/studio/src/playback/usePlayback.ts`, `apps/studio/src/playtest/playtest-view.tsx`, `apps/studio/src/generation/discovery.tsx`, `apps/studio/src/studio-preview/evolution-timeline.ts`, `apps/studio/src/studio-preview/fit-view.tsx`, `apps/studio/src/showcase/feature-showcase.tsx`, `apps/studio/src/tour-v1/controller.tsx`, `apps/studio/src/optimize/optimize.tsx`, `apps/studio/src/symbols/search/symbol-search.tsx`, `apps/studio/src/tour/Guide.tsx`, and `apps/studio/src/tour/Sample.tsx`.
-- Register `src/studio-preview/evolution-timeline.test.ts` in `jsdomTsTests` in `apps/studio/vitest.config.ts` and update affected unit tests (`apps/studio/src/playback/success-chime.test.ts`, `apps/studio/src/generation/discovery.test.tsx`, `apps/studio/src/studio-preview/evolution-timeline.test.ts`, `apps/studio/src/studio-preview/fit-view.test.tsx`, `apps/studio/src/playtest/cabinet.test.tsx`, `apps/studio/src/showcase/feature-showcase.test.tsx`, and `apps/studio/src/tour-v1/controller.test.tsx`) to verify unified store persistence, inline-bell unmute semantics, sampled + exact `target-reached` chimes, and `Reduced`/`Full` overrides.
-
-**Verify** Updated Vitest suites across `playback`, `playtest`, `generation`, `studio-preview`, `showcase`, and `tour-v1` plus `corepack pnpm check` pass.
+- Route all stage audio cues through `apps/studio/src/preferences/sound-engine.ts` (preserving the `playback/success-chime.ts` facade for `usePlayback.ts` and `Playback.test.tsx`) and synchronize inline stage bells via `usePreference` and `toggleStageSoundCategory` so toggling ON unmutes master sound and enables that category while toggling OFF disables only that category.
+- Fire `playTargetReachedChime` on GA report completion whenever `report.stopReason === "target-reached" && (report.holdoutVerified || report.method === "exact")`, falling back to `playHoldoutVerifiedChime` for other `report.holdoutVerified` completions.
+- Read reduced-motion state exclusively through `useReducedMotion()` or `isReducedMotion()` from `apps/studio/src/preferences/motion.ts` so `System`, `Reduced`, and `Full` overrides apply globally without writing to `localStorage` during Live Tours.
 
 ### Slice 4: Display Formatting Integration & Desktop/Phone Playwright E2E Suite
 

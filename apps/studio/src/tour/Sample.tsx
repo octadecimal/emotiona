@@ -13,6 +13,7 @@ import type {
   GuidedPlaybackTask,
   PlaybackMilestone,
 } from "../playback/Playback";
+import { isReducedMotion } from "../preferences/motion";
 import { createSessionGame } from "../session";
 import { StudioNavigationContext } from "../studio-navigation";
 import type { PayoutDraft } from "../targets/payout-draft";
@@ -263,7 +264,7 @@ export function Sample({
       to < 0 ||
       from === to ||
       !document.startViewTransition ||
-      matchMedia("(prefers-reduced-motion: reduce)").matches
+      isReducedMotion()
     ) {
       update();
       return Promise.resolve();

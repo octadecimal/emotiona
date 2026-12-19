@@ -7,6 +7,7 @@ import {
   useState,
 } from "react";
 import type { Ref } from "react";
+import { useReducedMotion } from "../../preferences/motion";
 import type { SymbolClient, SubmittedSymbolRun } from "../client";
 import type { SymbolPlan, SymbolRunSpec } from "../types";
 import { payoutLabel } from "../editor/forecast-panel";
@@ -158,10 +159,7 @@ function SearchSteps({
 }) {
   const supply = useId();
   const weights = useId();
-  const [reducedMotion] = useState(
-    () =>
-      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false,
-  );
+  const reducedMotion = useReducedMotion();
   const steps = useMemo(
     () => [
       { index: 0, estimate: result.source },
@@ -184,6 +182,12 @@ function SearchSteps({
   const { estimate } = selected;
   const sourceDraws = BigInt(result.source.estimatedDraws);
   const difference = sourceDraws - BigInt(estimate.estimatedDraws);
+
+  useEffect(() => {
+    if (!reducedMotion) return;
+    setPlaying(false);
+    setIndex(result.selected.index);
+  }, [reducedMotion, result.selected.index]);
 
   useEffect(() => {
     if (!playing || !active) return;

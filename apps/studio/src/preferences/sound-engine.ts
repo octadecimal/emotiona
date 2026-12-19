@@ -85,21 +85,23 @@ function scheduleNotes(
     if (audio.state !== "running" || !canPlayNow()) return;
     const { volume } = getPreferences().sound;
     if (volume <= 0) return;
-    try {
-      const baseTime = audio.currentTime;
-      for (const note of notes) {
-        if (!Number.isFinite(note.frequency) || note.frequency <= 0) continue;
-        const offset = Math.max(0, note.offsetSeconds ?? 0);
-        const duration = Math.max(
-          0.02,
-          note.duration ?? DEFAULT_BUCKET_DURATION,
-        );
-        const attack = Math.min(0.012, Math.max(0.001, duration * 0.25));
-        const effectivePeak = scaleGainForVolume(
-          note.gain ?? DEFAULT_BUCKET_GAIN,
-          volume,
-        );
-        const start = baseTime + offset;
+    const baseTime = audio.currentTime;
+    if (!Number.isFinite(baseTime)) return;
+    for (const note of notes) {
+      if (!Number.isFinite(note.frequency) || note.frequency <= 0) continue;
+      const rawOffset = note.offsetSeconds ?? 0;
+      const offset = Number.isFinite(rawOffset) ? Math.max(0, rawOffset) : 0;
+      const rawDuration = note.duration ?? DEFAULT_BUCKET_DURATION;
+      const duration = Number.isFinite(rawDuration)
+        ? Math.max(0.02, rawDuration)
+        : DEFAULT_BUCKET_DURATION;
+      const attack = Math.min(0.012, Math.max(0.001, duration * 0.25));
+      const effectivePeak = scaleGainForVolume(
+        note.gain ?? DEFAULT_BUCKET_GAIN,
+        volume,
+      );
+      const start = baseTime + offset;
+      try {
         const oscillator = audio.createOscillator();
         const gain = audio.createGain();
         oscillator.type = note.type ?? "sine";
@@ -111,9 +113,9 @@ function scheduleNotes(
         gain.connect(audio.destination);
         oscillator.start(start);
         oscillator.stop(start + duration + 0.01);
+      } catch {
+        // Audio is optional; ignore unavailable or interrupted output devices.
       }
-    } catch {
-      // Audio is optional; ignore unavailable or interrupted output devices.
     }
   };
 

@@ -1,25 +1,8 @@
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useReducedMotion } from "../preferences/motion";
 import type { PlaybackHistory } from "./history";
 import type { PlaybackMilestone } from "./Playback";
 import { activateSuccessChime, playSuccessChime } from "./success-chime";
-
-const motionPreference = "(prefers-reduced-motion: reduce)";
-
-function subscribeMotion(update: () => void) {
-  const query = window.matchMedia?.(motionPreference);
-  query?.addEventListener("change", update);
-  return () => query?.removeEventListener("change", update);
-}
-
-function reducedMotion() {
-  return window.matchMedia?.(motionPreference).matches ?? false;
-}
 
 export function usePlayback(
   history: PlaybackHistory,
@@ -27,11 +10,7 @@ export function usePlayback(
   visible: boolean,
   guidedMilestone?: PlaybackMilestone,
 ) {
-  const reduce = useSyncExternalStore(
-    subscribeMotion,
-    reducedMotion,
-    () => true,
-  );
+  const reduce = useReducedMotion();
   const [cursor, setCursor] = useState(initialDraw ?? 0);
   const [playing, setPlaying] = useState(
     () => initialDraw === undefined && !reduce && history.budget > 0,

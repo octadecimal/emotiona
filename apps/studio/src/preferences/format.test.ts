@@ -176,6 +176,28 @@ describe("display formatters", () => {
         }),
       ).toBe("$0.00");
     });
+
+    it("clamps sub-micro and extreme baseStake values safely without collapsing to $0.00 or throwing RangeError", () => {
+      // Sub-micro stake (1e-7) clamps to MIN_BASE_STAKE (1e-6) so 1,000,000x still formats as $1.00.
+      expect(
+        formatPayout(1_000_000_000_000n, {
+          unitMode: "currency",
+          currency: "USD",
+          baseStake: 1e-7,
+          precision: "standard",
+        }),
+      ).toBe("$1.00");
+
+      // Extreme direct baseStake (1e305) clamps to MAX_BASE_STAKE (10,000) without throwing RangeError.
+      expect(
+        formatPayout(1_000_000n, {
+          unitMode: "currency",
+          currency: "USD",
+          baseStake: 1e305,
+          precision: "standard",
+        }),
+      ).toBe("$10,000.00");
+    });
   });
 
   describe("percentage and metric formatters", () => {

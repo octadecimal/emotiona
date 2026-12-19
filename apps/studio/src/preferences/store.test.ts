@@ -15,6 +15,8 @@ import {
 } from "./store";
 import {
   DEFAULT_STUDIO_PREFERENCES,
+  MAX_BASE_STAKE,
+  MIN_BASE_STAKE,
   STUDIO_PREFERENCES_STORAGE_KEY,
   STUDIO_PREFERENCES_VERSION,
 } from "./types";
@@ -145,6 +147,18 @@ describe("preferences store", () => {
         display: { baseStake: -25 },
       });
       expect(negativeStake.display.baseStake).toBe(1);
+
+      const subMicroStake = parseStudioPreferences({
+        version: STUDIO_PREFERENCES_VERSION,
+        display: { baseStake: 1e-7 },
+      });
+      expect(subMicroStake.display.baseStake).toBe(MIN_BASE_STAKE);
+
+      const hugeStake = parseStudioPreferences({
+        version: STUDIO_PREFERENCES_VERSION,
+        display: { baseStake: 1e305 },
+      });
+      expect(hugeStake.display.baseStake).toBe(MAX_BASE_STAKE);
     });
   });
 
@@ -243,6 +257,40 @@ describe("preferences store", () => {
       window.dispatchEvent(new StorageEvent("storage", { key: null }));
       expect(getPreferences()).toEqual(DEFAULT_STUDIO_PREFERENCES);
       expect(listener).toHaveBeenCalledTimes(2);
+
+      // Events from sessionStorage are ignored.
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: STUDIO_PREFERENCES_STORAGE_KEY,
+          newValue: raw,
+          storageArea: window.sessionStorage,
+        }),
+      );
+      expect(getPreferences()).toEqual(DEFAULT_STUDIO_PREFERENCES);
+      expect(listener).toHaveBeenCalledTimes(2);
+
+      // A StorageEvent followed by localStorage.clear() always reconciles back to defaults.
+      window.localStorage.setItem(STUDIO_PREFERENCES_STORAGE_KEY, raw);
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: STUDIO_PREFERENCES_STORAGE_KEY,
+          newValue: raw,
+          storageArea: window.localStorage,
+        }),
+      );
+      expect(getPreferences()).toEqual(incoming);
+      window.localStorage.clear();
+      expect(getPreferences()).toEqual(DEFAULT_STUDIO_PREFERENCES);
+
+      // Synthetic StorageEvent without a matching localStorage write never leaves stale cached state.
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: STUDIO_PREFERENCES_STORAGE_KEY,
+          newValue: raw,
+        }),
+      );
+      window.localStorage.clear();
+      expect(getPreferences()).toEqual(DEFAULT_STUDIO_PREFERENCES);
 
       unsubscribe();
     });
@@ -363,6 +411,17 @@ describe("preferences store", () => {
       expect(getPreferences().sound.enabled).toBe(true);
       expect(getPreferences().sound.volume).toBe(0.35);
       expect(getPreferences().sound.categories.generation).toBe(true);
+
+      // When master is enabled and category is true, volume=0 is treated as silent; one toggle restores 0.7 volume.
+      updatePreferences({
+        sound: { enabled: true, volume: 0, categories: { playtest: true } },
+      });
+      expect(toggleStageSoundCategory("playtest")).toBe(true);
+      expect(getPreferences().sound.enabled).toBe(true);
+      expect(getPreferences().sound.volume).toBe(
+        DEFAULT_STUDIO_PREFERENCES.sound.volume,
+      );
+      expect(getPreferences().sound.categories.playtest).toBe(true);
     });
   });
 

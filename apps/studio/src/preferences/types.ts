@@ -1,5 +1,6 @@
 export const STUDIO_PREFERENCES_STORAGE_KEY = "emotiona:studio-preferences";
 export const STUDIO_PREFERENCES_VERSION = 1 as const;
+export const MIN_BASE_STAKE = 0.000_001;
 export const MAX_BASE_STAKE = 10_000;
 
 export const SOUND_CATEGORIES = [

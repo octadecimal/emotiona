@@ -237,4 +237,71 @@ describe("sound-engine", () => {
     playCue("playtest", []);
     expect(mock.oscillators).toHaveLength(0);
   });
+
+  it("sanitizes non-finite offsets/durations and isolates per-note scheduling failures", () => {
+    const startedFrequencies: number[] = [];
+    const startedTimes: number[] = [];
+    const stoppedTimes: number[] = [];
+    let callCount = 0;
+
+    class FlakyAudioContext {
+      state: AudioContextState = "running";
+      currentTime = 5;
+      destination = {};
+      createOscillator() {
+        callCount += 1;
+        const shouldFail = callCount === 2;
+        return {
+          type: "sine" as OscillatorType,
+          frequency: {
+            setValueAtTime(value: number) {
+              if (shouldFail) {
+                throw new Error("simulated Web Audio param error");
+              }
+              startedFrequencies.push(value);
+            },
+          },
+          connect: vi.fn(),
+          start(time: number) {
+            startedTimes.push(time);
+          },
+          stop(time: number) {
+            stoppedTimes.push(time);
+          },
+        };
+      }
+      createGain() {
+        return {
+          gain: {
+            setValueAtTime: vi.fn(),
+            exponentialRampToValueAtTime: vi.fn(),
+          },
+          connect: vi.fn(),
+        };
+      }
+      resume() {
+        return Promise.resolve();
+      }
+    }
+
+    vi.stubGlobal("AudioContext", FlakyAudioContext);
+    updatePreferences({
+      sound: { enabled: true, volume: 0.7, categories: { playtest: true } },
+    });
+
+    playCue("playtest", [
+      {
+        frequency: 440,
+        offsetSeconds: Number.NaN,
+        duration: Number.POSITIVE_INFINITY,
+      },
+      { frequency: 554.37, offsetSeconds: 0.05, duration: 0.2 }, // throws
+      { frequency: 659.25, offsetSeconds: 0.1, duration: Number.NaN }, // still plays
+    ]);
+
+    expect(startedFrequencies).toEqual([440, 659.25]);
+    expect(startedTimes).toEqual([5, 5.1]);
+    expect(stoppedTimes[0]).toBeCloseTo(5.56, 6);
+    expect(stoppedTimes[1]).toBeCloseTo(5.66, 6);
+  });
 });

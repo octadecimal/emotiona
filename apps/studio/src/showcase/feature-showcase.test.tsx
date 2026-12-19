@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { createRef } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { resetPreferences, updatePreferences } from "../preferences/store";
 import { FeatureShowcaseHero, SHOWCASE_SLIDES } from "./feature-showcase";
 import type {
   ShowcasePlaybackSnapshot,
@@ -47,6 +48,8 @@ function dispatchPointer(
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+  resetPreferences();
+  localStorage.clear();
   if (originalMatchMedia) {
     Object.defineProperty(window, "matchMedia", originalMatchMedia);
   } else {
@@ -667,5 +670,46 @@ describe("FeatureShowcaseHero", () => {
     expect(container.querySelectorAll(".showcase-chk-mark")).toHaveLength(3);
     expect(container.querySelectorAll(".showcase-rp-step")).toHaveLength(4);
     expect(container.querySelectorAll(".showcase-rp-arr")).toHaveLength(3);
+  });
+
+  it("honors global motion: reduced and motion: full preference overrides over OS matchMedia", () => {
+    vi.useFakeTimers();
+
+    // OS is normal (not reduced), but preference is "reduced" -> stays static on Slide 01.
+    setReducedMotion(false);
+    updatePreferences({ motion: "reduced" });
+    const first = render(
+      <FeatureShowcaseHero surface="welcome">
+        <h1>Emotiona Studio</h1>
+      </FeatureShowcaseHero>,
+    );
+    expect(screen.getByRole("tabpanel")).toHaveTextContent(
+      SHOWCASE_SLIDES[0]!.title,
+    );
+    act(() => {
+      vi.advanceTimersByTime(15_000);
+    });
+    expect(screen.getByRole("tabpanel")).toHaveTextContent(
+      SHOWCASE_SLIDES[0]!.title,
+    );
+    first.unmount();
+
+    // OS is reduced, but preference is "full" -> auto-advances normally.
+    setReducedMotion(true);
+    updatePreferences({ motion: "full" });
+    render(
+      <FeatureShowcaseHero surface="welcome">
+        <h1>Emotiona Studio</h1>
+      </FeatureShowcaseHero>,
+    );
+    expect(screen.getByRole("tabpanel")).toHaveTextContent(
+      SHOWCASE_SLIDES[0]!.title,
+    );
+    act(() => {
+      vi.advanceTimersByTime(6_100);
+    });
+    expect(screen.getByRole("tabpanel")).toHaveTextContent(
+      SHOWCASE_SLIDES[1]!.title,
+    );
   });
 });

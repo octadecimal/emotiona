@@ -1,4 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as soundEngine from "../preferences/sound-engine";
+import { resetPreferences, updatePreferences } from "../preferences/store";
 import {
   buildEvolutionTimeline,
   EVOLUTION_SPEEDS,
@@ -6,9 +8,9 @@ import {
   interpolateSwarmPoints,
   playBreakthroughChime,
   playHoldoutVerifiedChime,
+  playTargetReachedChime,
   stepDurationMs,
 } from "./evolution-timeline";
-import * as chime from "../playback/success-chime";
 import type { GeneticGenerationSnapshot } from "./fit-service";
 
 function makeGen(
@@ -62,6 +64,20 @@ function makeGen(
 }
 
 describe("evolution-timeline", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    resetPreferences();
+    soundEngine.resetAudioEngineForTests();
+  });
+
+  afterEach(() => {
+    soundEngine.resetAudioEngineForTests();
+    resetPreferences();
+    localStorage.clear();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
   it("builds frames, breakthrough diamonds, operator counts, and gene mutation flashes", () => {
     const timeline = buildEvolutionTimeline(
       [
@@ -99,29 +115,77 @@ describe("evolution-timeline", () => {
     expect(reduced?.rtpPct).toBeCloseTo(94.3, 4);
   });
 
-  it("respects opt-in chime flag and plays ascending breakthrough / holdout fifth chimes", () => {
-    const spy = vi
-      .spyOn(chime, "playBucketChime")
-      .mockImplementation(() => undefined);
-    try {
-      playBreakthroughChime(2, false);
-      playHoldoutVerifiedChime(false);
-      expect(spy).not.toHaveBeenCalled();
+  it("routes breakthrough, holdout-verified, and target-reached chimes through the unified optimization audio engine", () => {
+    const setFreq = vi.fn<(frequency: number, startTime: number) => void>();
+    const setGain = vi.fn();
+    const rampGain = vi.fn();
+    const start = vi.fn();
+    const stop = vi.fn();
+    const connect = vi.fn();
+    const createOscillator = vi.fn(() => ({
+      type: "sine",
+      frequency: { setValueAtTime: setFreq },
+      connect,
+      start,
+      stop,
+    }));
 
-      playBreakthroughChime(0, true);
-      expect(spy).toHaveBeenCalledWith(523.25, 0, {
-        gain: 0.06,
-        duration: 0.42,
-      });
-
-      spy.mockClear();
-      playHoldoutVerifiedChime(true);
-      expect(spy).toHaveBeenCalledTimes(2);
-      expect(spy.mock.calls[0]?.[0]).toBe(523.25);
-      expect(spy.mock.calls[1]?.[0]).toBe(783.99);
-    } finally {
-      spy.mockRestore();
+    class FakeAudioContext {
+      state: AudioContextState = "running";
+      currentTime = 4;
+      destination = {};
+      createOscillator = createOscillator;
+      createGain() {
+        return {
+          gain: {
+            setValueAtTime: setGain,
+            exponentialRampToValueAtTime: rampGain,
+          },
+          connect,
+        };
+      }
+      resume() {
+        return Promise.resolve();
+      }
     }
+
+    vi.stubGlobal("AudioContext", FakeAudioContext);
+
+    // Optimization defaults to off in unified store -> zero oscillators even if enabled=true.
+    playBreakthroughChime(0, true);
+    playHoldoutVerifiedChime(true);
+    playTargetReachedChime(true);
+    expect(createOscillator).not.toHaveBeenCalled();
+
+    // Enable optimization category; enabled=false still short-circuits.
+    updatePreferences({
+      sound: { enabled: true, categories: { optimization: true } },
+    });
+    playBreakthroughChime(2, false);
+    playHoldoutVerifiedChime(false);
+    playTargetReachedChime(false);
+    expect(createOscillator).not.toHaveBeenCalled();
+
+    // Breakthrough chime plays pentatonic note.
+    playBreakthroughChime(0, true);
+    expect(createOscillator).toHaveBeenCalledTimes(1);
+    expect(setFreq).toHaveBeenCalledWith(523.25, 4);
+
+    // Holdout verified plays ascending fifth (C5 -> G5).
+    createOscillator.mockClear();
+    setFreq.mockClear();
+    playHoldoutVerifiedChime(true);
+    expect(createOscillator).toHaveBeenCalledTimes(2);
+    expect(setFreq.mock.calls.map(([freq]) => freq)).toEqual([523.25, 783.99]);
+
+    // Target reached plays distinct 4-note ascending triad + octave (C5 -> E5 -> G5 -> C6).
+    createOscillator.mockClear();
+    setFreq.mockClear();
+    playTargetReachedChime(true);
+    expect(createOscillator).toHaveBeenCalledTimes(4);
+    expect(setFreq.mock.calls.map(([freq]) => freq)).toEqual([
+      523.25, 659.25, 783.99, 1046.5,
+    ]);
   });
 
   it("formats speed labels and computes instant duration for Max", () => {

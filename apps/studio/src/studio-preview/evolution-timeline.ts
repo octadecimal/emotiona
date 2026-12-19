@@ -1,10 +1,17 @@
-import { playBucketChime } from "../playback/success-chime";
+import {
+  PENTATONIC_BREAKTHROUGH_HZ,
+  playOptimizeBreakthroughCue,
+  playOptimizeHoldoutVerifiedCue,
+  playOptimizeTargetReachedCue,
+} from "../preferences/sound-engine";
 import type { GeneticCandidateEdits } from "./fit-candidate";
 import type {
   FitMetrics,
   GeneticGenerationSnapshot,
   GeneticPopulationPoint,
 } from "./fit-service";
+
+export { PENTATONIC_BREAKTHROUGH_HZ };
 
 export const EVOLUTION_SPEEDS = [
   0.5,
@@ -15,45 +22,8 @@ export const EVOLUTION_SPEEDS = [
 ] as const;
 export type EvolutionSpeed = (typeof EVOLUTION_SPEEDS)[number];
 
-export const PENTATONIC_BREAKTHROUGH_HZ = [
-  523.25, 587.33, 659.25, 783.99, 880.0, 987.77, 1046.5,
-] as const;
-
-const CHIME_STORAGE_KEY = "emotiona.optimize.chimes";
-
 export function formatSpeedLabel(speed: EvolutionSpeed): string {
   return Number.isFinite(speed) ? `${speed}×` : "Max";
-}
-
-export function loadChimePreference(): boolean {
-  try {
-    if (typeof window === "undefined" || !window.localStorage) return false;
-    return window.localStorage.getItem(CHIME_STORAGE_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-
-export function saveChimePreference(enabled: boolean): void {
-  try {
-    if (typeof window === "undefined" || !window.localStorage) return;
-    window.localStorage.setItem(CHIME_STORAGE_KEY, enabled ? "1" : "0");
-  } catch {
-    // Storage may be unavailable in restricted contexts.
-  }
-}
-
-export function prefersReducedMotion(): boolean {
-  try {
-    if (
-      typeof window === "undefined" ||
-      typeof window.matchMedia !== "function"
-    )
-      return false;
-    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  } catch {
-    return false;
-  }
 }
 
 export function playBreakthroughChime(
@@ -61,19 +31,17 @@ export function playBreakthroughChime(
   enabled: boolean,
 ): void {
   if (!enabled) return;
-  const idx = Math.max(
-    0,
-    Math.min(PENTATONIC_BREAKTHROUGH_HZ.length - 1, breakthroughIndex),
-  );
-  const frequency = PENTATONIC_BREAKTHROUGH_HZ[idx] ?? 523.25;
-  playBucketChime(frequency, 0, { gain: 0.06, duration: 0.42 });
+  playOptimizeBreakthroughCue(breakthroughIndex);
 }
 
 export function playHoldoutVerifiedChime(enabled: boolean): void {
   if (!enabled) return;
-  // Warm ascending fifth (C5 + G5) confirming independent holdout verification.
-  playBucketChime(523.25, 0, { gain: 0.065, duration: 0.48 });
-  playBucketChime(783.99, 0.09, { gain: 0.075, duration: 0.56 });
+  playOptimizeHoldoutVerifiedCue();
+}
+
+export function playTargetReachedChime(enabled: boolean): void {
+  if (!enabled) return;
+  playOptimizeTargetReachedCue();
 }
 
 export interface OperatorCounts {

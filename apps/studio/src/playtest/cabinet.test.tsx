@@ -9,6 +9,12 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GenerationReport } from "../generation/report";
 import type { SavedGenerationRun } from "../generation/selection";
+import {
+  getPreferences,
+  resetPreferences,
+  updatePreferences,
+} from "../preferences/store";
+import { STUDIO_PREFERENCES_STORAGE_KEY } from "../preferences/types";
 import { resolveLines } from "../round-contract/resolution";
 import { readPlayback } from "../round-player/source";
 import { createStudioDraft } from "../studio-preview/draft";
@@ -704,6 +710,8 @@ afterEach(() => {
   currentResolvedHash = MOCK_HASH;
   vi.useRealTimers();
   vi.restoreAllMocks();
+  resetPreferences();
+  localStorage.clear();
   if (originalMatchMedia) {
     Object.defineProperty(window, "matchMedia", originalMatchMedia);
   } else {
@@ -2993,5 +3001,143 @@ describe("LiveMathCabinet variable dimensions and staggered layouts", () => {
     expect(screen.getByTestId("playtest-ante-toggle")).toBeDisabled();
     expect(screen.getByTestId(`playtest-buy-${buyFs.id}`)).toBeDisabled();
     expect(screen.getByText(/Run locked/u)).toBeInTheDocument();
+  });
+
+  it("persists Playtest audio toggle in unified preferences and unmutes master when toggled on while muted", () => {
+    const draft = createStudioDraft(
+      makeDraft(),
+      decodeLinesDraft,
+      linesMode.id,
+    );
+
+    render(
+      <PlaytestView
+        draft={draft}
+        source={orchardSource}
+        returnStage="game"
+        launchOptions={{ fromStage: "game" }}
+        onClose={vi.fn()}
+        openStage={vi.fn()}
+      />,
+    );
+
+    const audioBtn = screen.getByRole("button", { name: /🔔 On/i });
+    expect(audioBtn).toHaveAttribute("aria-pressed", "true");
+
+    // Turning OFF disables playtest category only and persists under unified key.
+    fireEvent.click(audioBtn);
+    expect(screen.getByRole("button", { name: /🔔 Off/i })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    expect(getPreferences().sound.enabled).toBe(true);
+    expect(getPreferences().sound.categories.playtest).toBe(false);
+    expect(
+      JSON.parse(
+        localStorage.getItem(STUDIO_PREFERENCES_STORAGE_KEY) ?? "{}",
+      ) as {
+        sound?: { enabled?: boolean; categories?: { playtest?: boolean } };
+      },
+    ).toMatchObject({
+      sound: { enabled: true, categories: { playtest: false } },
+    });
+
+    // When master sound is muted (and volume 0), clicking inline Playtest bell ON unmutes master + enables playtest.
+    act(() => {
+      updatePreferences({ sound: { enabled: false, volume: 0 } });
+    });
+    fireEvent.click(screen.getByRole("button", { name: /🔔 Off/i }));
+    expect(screen.getByRole("button", { name: /🔔 On/i })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(getPreferences().sound.enabled).toBe(true);
+    expect(getPreferences().sound.volume).toBeGreaterThan(0);
+    expect(getPreferences().sound.categories.playtest).toBe(true);
+
+    // When master is enabled with volume 0 and playtest true, bell renders off and one click restores default volume.
+    act(() => {
+      updatePreferences({
+        sound: { enabled: true, volume: 0, categories: { playtest: true } },
+      });
+    });
+    expect(screen.getByRole("button", { name: /🔔 Off/i })).toHaveAttribute(
+      "aria-pressed",
+      "false",
+    );
+    fireEvent.click(screen.getByRole("button", { name: /🔔 Off/i }));
+    expect(screen.getByRole("button", { name: /🔔 On/i })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(getPreferences().sound.enabled).toBe(true);
+    expect(getPreferences().sound.volume).toBe(0.7);
+    expect(getPreferences().sound.categories.playtest).toBe(true);
+  });
+
+  it("honors global motion: reduced and motion: full preference overrides regardless of OS matchMedia", async () => {
+    // 1. OS is NOT reduced, but preference is "reduced" -> settles immediately without animation timers.
+    mockReducedMotion(false);
+    updatePreferences({ motion: "reduced" });
+    const draft = createStudioDraft(
+      makeDraft(),
+      decodeLinesDraft,
+      linesMode.id,
+    );
+
+    vi.spyOn(playtestClient, "fetchNaturalPlaytest").mockResolvedValue({
+      version: 1,
+      source: "natural-draft",
+      snapshotId: MOCK_HASH,
+      sessionSeed: "2".repeat(64),
+      startIndex: 0,
+      rounds: [makeFreeSpinsRound(0)],
+    });
+
+    const reducedView = render(
+      <PlaytestView
+        draft={draft}
+        source={orchardSource}
+        returnStage="game"
+        launchOptions={{ fromStage: "game" }}
+        onClose={vi.fn()}
+        openStage={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /SPIN · 1×/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Spin #1 settled/i)).toBeInTheDocument();
+    });
+    expect(
+      screen.getByRole("img", { name: "5 by 3 reel grid" }),
+    ).toHaveAttribute("data-dropping", "false");
+    reducedView.unmount();
+
+    // 2. OS IS reduced, but preference is "full" -> plays full reveal drop and feature step timers.
+    vi.useFakeTimers();
+    mockReducedMotion(true);
+    updatePreferences({ motion: "full" });
+
+    render(
+      <PlaytestView
+        draft={draft}
+        source={orchardSource}
+        returnStage="game"
+        launchOptions={{ fromStage: "game" }}
+        onClose={vi.fn()}
+        openStage={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /SPIN · 1×/i }));
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(
+      screen.getByRole("img", { name: "5 by 3 reel grid" }),
+    ).toHaveAttribute("data-dropping", "true");
+    expect(screen.queryByText(/Spin #1 settled/i)).toBeNull();
   });
 });

@@ -1,7 +1,12 @@
 import { useMemo } from "react";
 import type { AllocationFraction } from "../targets/lines-allocation";
 import { usePreference } from "./store";
-import type { CurrencyCode, DisplayPreferences } from "./types";
+import {
+  MAX_BASE_STAKE,
+  MIN_BASE_STAKE,
+  type CurrencyCode,
+  type DisplayPreferences,
+} from "./types";
 
 const MINUS_SIGN = "\u2212";
 const MICROS_PER_UNIT = 1_000_000n;
@@ -94,7 +99,7 @@ export function formatPayout(
     display.precision === "high" ? spec.highDecimals : spec.standardDecimals;
   const safeStake =
     Number.isFinite(display.baseStake) && display.baseStake > 0
-      ? display.baseStake
+      ? Math.min(MAX_BASE_STAKE, Math.max(MIN_BASE_STAKE, display.baseStake))
       : 1;
   const baseStakeMicros = BigInt(Math.round(safeStake * 1_000_000));
   const scale = 10n ** BigInt(decimals);
