@@ -44,6 +44,24 @@ export async function launchWorkspaceTour(page: Page) {
     .press("Enter");
 }
 
+export function welcomeLiveTourButton(page: Page) {
+  return page.locator('button[data-tour="welcome-live-tour"]');
+}
+
+export function welcomeStageTourButton(page: Page, stage?: string) {
+  return stage === undefined
+    ? page.locator("button[data-tour-stage]")
+    : page.locator(`button[data-tour-stage="${stage}"]`);
+}
+
+export async function launchWelcomeLiveTour(page: Page) {
+  await welcomeLiveTourButton(page).click();
+}
+
+export async function launchWelcomeStageTour(page: Page, stage?: string) {
+  await welcomeStageTourButton(page, stage).click();
+}
+
 export async function reach(page: Page, id: string, targetIndex = 0) {
   const seen = new Set<string>();
   const dialog = card(page).and(page.locator(":visible"));
