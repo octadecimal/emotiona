@@ -16,14 +16,14 @@ use axum::{
     response::Response,
     routing::{get, post},
 };
-use emotiona_export::{Kind, Origin, Supplements};
+use emotiona_export::{Kind, Origin, Supplements, visual_kit::VisualKitBundle};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{
     Error, Result, blocking, body, check_owner, generation::VerifiedProgress, slot, store, valid_id,
 };
-use crate::{AppState, auth::CurrentAccount};
+use crate::{AppState, Auth, auth::CurrentAccount};
 
 pub(crate) use staging::migrate;
 
@@ -101,7 +101,15 @@ async fn readiness(
             )
         };
         let source = inspect()?;
-        let proof = verify_source(&source)?.package_readiness()?;
+        let trusted = verify_source(&source)?;
+        let mut proof = trusted.package_readiness()?;
+        let kit = match load_kit(&state.auth, &account, &source, &trusted) {
+            // An invalid kit only blocks packages that ask for one.
+            Err(Error::ExportBlocked(_)) => None,
+            kit => kit?,
+        };
+        proof["visualKitAvailable"] = kit.is_some().into();
+        proof["visualKitAssetCount"] = kit.map_or(0, |kit| kit.assets.len()).into();
         // The review can outlive the session or the retained evidence.
         inspect()?;
         Ok(proof)
@@ -133,6 +141,21 @@ fn verify_source(source: &staging::Source) -> Result<VerifiedProgress> {
     Ok(trusted)
 }
 
+fn load_kit(
+    auth: &Auth,
+    account: &CurrentAccount,
+    source: &staging::Source,
+    trusted: &VerifiedProgress,
+) -> Result<Option<VisualKitBundle>> {
+    store::load_visual_kit(
+        auth,
+        account,
+        source.game_id.as_deref(),
+        trusted.revision_id(),
+        &trusted.symbol_ids(),
+    )
+}
+
 async fn create(
     State(state): State<AppState>,
     Extension(account): Extension<CurrentAccount>,
@@ -155,6 +178,17 @@ async fn create(
         let result = (|| {
             stage.check_live(&cancelled)?;
             let trusted = verify_source(&stage.source)?;
+            // Read the kit once. The reopened package must hold exactly this one.
+            let kit = if selection.supplements.visual_kit {
+                let kit = load_kit(&state.auth, &account, &stage.source, &trusted)?;
+                Some(kit.ok_or_else(|| {
+                    Error::ExportBlocked(
+                        "This run has no linked saved game with a visual kit.".into(),
+                    )
+                })?)
+            } else {
+                None
+            };
             let origin = Origin {
                 run_id,
                 revision_id: None,
@@ -165,6 +199,7 @@ async fn create(
                 selection.kind,
                 origin,
                 selection.supplements,
+                kit.as_ref(),
                 stage.max_bytes,
             )?;
             stage.check_live(&cancelled)?;
@@ -172,7 +207,13 @@ async fn create(
             drop(candidate);
 
             let staged = stage.reopen()?;
-            trusted.check_package(&staged, selection.kind, &origin, selection.supplements)?;
+            trusted.check_package(
+                &staged,
+                selection.kind,
+                &origin,
+                selection.supplements,
+                kit.as_ref(),
+            )?;
             stage.check_live(&cancelled)?;
             stage.publish(&staged, &cancelled)
         })();

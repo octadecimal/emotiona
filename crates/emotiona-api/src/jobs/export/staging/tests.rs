@@ -4,6 +4,9 @@ use crate::jobs::{
     store,
 };
 use emotiona_contract::{generation::Generation, resolution::resolve_lines};
+use emotiona_export::visual_kit::{
+    VISUAL_KIT_MANIFEST_VERSION, VisualKitBundle, VisualKitManifest,
+};
 use serde_json::{json, value::RawValue};
 
 const RUN: &str = "00000000000000000000000000000001";
@@ -113,6 +116,7 @@ fn verified_stage_is_fenced_if_cancelled_or_replaced_before_publish() {
                     result_digest: selection.result_digest.clone(),
                 },
                 selection.supplements,
+                None,
                 stage.max_bytes,
             )
             .unwrap();
@@ -132,8 +136,35 @@ fn verified_stage_is_fenced_if_cancelled_or_replaced_before_publish() {
         ));
         let verified = stage.reopen().unwrap();
         progress
-            .check_package(&verified, selection.kind, &origin, selection.supplements)
+            .check_package(
+                &verified,
+                selection.kind,
+                &origin,
+                selection.supplements,
+                None,
+            )
             .unwrap();
+        // A package must hold exactly the visual kit that was authorized for it.
+        let kit = VisualKitBundle::new(
+            VisualKitManifest {
+                version: VISUAL_KIT_MANIFEST_VERSION,
+                theme_kit: Default::default(),
+                symbols: vec![],
+                logo: None,
+            },
+            Default::default(),
+        )
+        .unwrap();
+        assert!(matches!(
+            progress.check_package(
+                &verified,
+                selection.kind,
+                &origin,
+                selection.supplements,
+                Some(&kit),
+            ),
+            Err(Error::ExportBlocked(_))
+        ));
         if cancelled {
             let substituted = resolve_lines(&draft.get().replace("\"A\"", "\"B\"")).unwrap();
             let foreign = Generation::prepare(
@@ -170,7 +201,8 @@ fn verified_stage_is_fenced_if_cancelled_or_replaced_before_publish() {
                     &foreign_archive,
                     selection.kind,
                     &origin,
-                    selection.supplements
+                    selection.supplements,
+                    None,
                 ),
                 Err(Error::ExportBlocked(_))
             ));

@@ -24,6 +24,7 @@ pub(super) fn analysis_input(
         input.initial_settings.enumeration_limit,
     ))
 }
+use emotiona_export::visual_kit::VisualKitBundle;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json, value::RawValue};
 
@@ -337,26 +338,36 @@ impl VerifiedProgress {
         }))
     }
 
+    /// Every symbol the frozen math draws, in any mode.
+    pub(super) fn symbol_ids(&self) -> std::collections::BTreeSet<String> {
+        emotiona_export::visual_kit::snapshot_symbol_ids(&self.snapshot)
+    }
+
+    pub(super) fn revision_id(&self) -> Option<&str> {
+        self.input
+            .revision
+            .as_ref()
+            .map(|revision| revision.revision_id.as_str())
+    }
+
     pub(super) fn stage_package(
         &self,
         kind: emotiona_export::Kind,
         mut origin: emotiona_export::Origin,
         supplements: emotiona_export::Supplements,
+        visual_kit: Option<&VisualKitBundle>,
         max_bytes: usize,
     ) -> Result<(emotiona_export::Origin, Vec<u8>)> {
-        origin.revision_id = self
-            .input
-            .revision
-            .as_ref()
-            .map(|revision| revision.revision_id.clone());
+        origin.revision_id = self.revision_id().map(str::to_owned);
         let run = self.frozen_run()?;
-        let bytes = emotiona_export::encode_run_package_with_supplements(
+        let bytes = emotiona_export::encode_run_package_with_visual_kit(
             kind,
             origin.clone(),
             &run,
             &self.snapshot,
             &self.discovery,
             supplements,
+            visual_kit,
             max_bytes,
         )
         .map_err(|error| {
@@ -375,12 +386,14 @@ impl VerifiedProgress {
         kind: emotiona_export::Kind,
         origin: &emotiona_export::Origin,
         supplements: emotiona_export::Supplements,
+        visual_kit: Option<&VisualKitBundle>,
     ) -> Result<()> {
         let package = emotiona_export::read_run_package(bytes, None)
             .map_err(|error| Error::ExportBlocked(error.to_string()))?;
         let run = self.frozen_run()?;
         if package.kind != kind
             || package.supplements != supplements
+            || package.visual_kit.as_ref() != visual_kit
             || &package.origin != origin
             || package.math_hash != self.snapshot.math_hash()
             || package.wager != self.snapshot.wager()
@@ -423,11 +436,7 @@ impl VerifiedProgress {
         let run = self.frozen_run()?;
         let provenance = emotiona_export::par_sheet::ParSheetProvenance {
             run_id: Some(run_id.to_owned()),
-            revision_id: self
-                .input
-                .revision
-                .as_ref()
-                .map(|revision| revision.revision_id.clone()),
+            revision_id: self.revision_id().map(str::to_owned),
             input_digest: Some(input_digest.to_owned()),
             result_digest: Some(result_digest.to_owned()),
         };

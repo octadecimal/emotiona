@@ -4,6 +4,7 @@
 use std::io;
 
 use axum::{
+    Extension,
     extract::{Request, State},
     http::{
         HeaderMap, HeaderValue, StatusCode,
@@ -14,23 +15,34 @@ use axum::{
     },
     response::{IntoResponse, Response},
 };
-use emotiona_contract::{Amount, resolution::resolve_lines};
-use emotiona_export::par_sheet::{
-    DEFAULT_ENUMERATION_LIMIT, ParSheet, ParSheetError, ParSheetOptions, write_csv, write_html,
-    write_markdown,
+use emotiona_contract::{
+    Amount,
+    resolution::{ResolvedSnapshot, resolve_lines},
+};
+use emotiona_export::{
+    par_sheet::{
+        DEFAULT_ENUMERATION_LIMIT, ParSheet, ParSheetError, ParSheetOptions, write_csv, write_html,
+        write_markdown,
+    },
+    visual_kit::{VisualKitBundle, snapshot_symbol_ids},
 };
 use serde::Deserialize;
-use serde_json::value::RawValue;
+use serde_json::{Value, value::RawValue};
 use sha2::{Digest, Sha256};
 
 use crate::{
-    ApiError, AppState, MAX_RESPONSE_BYTES, MAX_V8_REQUEST_BYTES, handle_with_limit,
-    request::json_body,
+    ApiError, AppState, Auth, MAX_RESPONSE_BYTES, MAX_V8_REQUEST_BYTES,
+    auth::CurrentAccount,
+    games::{VisualKitError, build_draft_visual_kit, load_visual_kit_for_game, owns_game},
+    handle_with_limit,
+    request::{json_body, valid_game_id},
 };
 
 pub(crate) const MAX_TITLE_CHARS: usize = 160;
 pub(crate) const MAX_ENUMERATION_LIMIT: u64 = DEFAULT_ENUMERATION_LIMIT;
 pub(crate) const HTML_HTTP_CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; img-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
+/// [`HTML_HTTP_CSP`] for a sheet that embeds artwork as `data:` URIs.
+pub(crate) const HTML_HTTP_CSP_WITH_IMAGES: &str = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
 pub(crate) const PAR_SHEET_TOO_LARGE_MESSAGE: &str = "The rendered PAR sheet exceeds the 8 MiB response limit. Disable full reel strips or the exact payout ledger and try again.";
 
 const MAX_FILENAME_SLUG_BYTES: usize = 64;
@@ -304,11 +316,19 @@ pub(crate) fn render_response(
     if format == ParSheetFormat::Html {
         headers.insert(
             CONTENT_SECURITY_POLICY,
-            HeaderValue::from_static(HTML_HTTP_CSP),
+            HeaderValue::from_static(if sheet.visuals.is_some() {
+                HTML_HTTP_CSP_WITH_IMAGES
+            } else {
+                HTML_HTTP_CSP
+            }),
         );
     }
     Ok((headers, bytes).into_response())
 }
+
+/// Unsaved `themeKit` and `symbols`, shaped like the saved editor. Other members are
+/// ignored, so inline artwork bytes never reach a sheet.
+type DraftVisualMetadata = serde_json::Map<String, Value>;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -327,11 +347,18 @@ struct DraftInput<'a> {
     #[serde(default)]
     include_payout_ledger: bool,
     #[serde(default)]
+    include_visual_kit: bool,
+    #[serde(default)]
+    game_id: Option<String>,
+    #[serde(default)]
+    visual_draft: Option<DraftVisualMetadata>,
+    #[serde(default)]
     disposition: Option<ParSheetDisposition>,
 }
 
 pub(super) async fn draft(
     State(state): State<AppState>,
+    Extension(account): Extension<CurrentAccount>,
     request: Request,
 ) -> Result<Response, ApiError> {
     handle_with_limit(
@@ -339,12 +366,17 @@ pub(super) async fn draft(
         Some(state.run_limit),
         state.run_gate,
         MAX_V8_REQUEST_BYTES,
-        |body| calculate_draft(body, MAX_RESPONSE_BYTES),
+        move |body| calculate_draft(body, &state.auth, &account, MAX_RESPONSE_BYTES),
     )
     .await
 }
 
-fn calculate_draft(body: &[u8], max_response_bytes: usize) -> Result<Response, ApiError> {
+fn calculate_draft(
+    body: &[u8],
+    auth: &Auth,
+    account: &CurrentAccount,
+    max_response_bytes: usize,
+) -> Result<Response, ApiError> {
     let input: DraftInput<'_> = serde_json::from_str(json_body(body)?.get()).map_err(|_| {
         ApiError::new(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -378,6 +410,18 @@ fn calculate_draft(body: &[u8], max_response_bytes: usize) -> Result<Response, A
             Some("/enumerationLimit"),
         ));
     }
+    if input
+        .game_id
+        .as_deref()
+        .is_some_and(|id| !valid_game_id(id))
+    {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid_par_sheet_game",
+            "Send a valid saved game ID.",
+            Some("/gameId"),
+        ));
+    }
     let snapshot = resolve_lines(input.draft.get()).map_err(|error| {
         ApiError::new(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -389,9 +433,9 @@ fn calculate_draft(body: &[u8], max_response_bytes: usize) -> Result<Response, A
     let options = ParSheetOptions {
         include_reel_strips: input.include_reel_strips,
         include_payout_ledger: input.include_payout_ledger,
-        include_visual_kit: false,
+        include_visual_kit: input.include_visual_kit,
     };
-    let sheet = ParSheet::from_snapshot(
+    let mut sheet = ParSheet::from_snapshot(
         &snapshot,
         title.as_deref(),
         input.cap,
@@ -399,8 +443,57 @@ fn calculate_draft(body: &[u8], max_response_bytes: usize) -> Result<Response, A
         options,
     )
     .map_err(par_sheet_error)?;
+    if input.include_visual_kit
+        && let Some(kit) = draft_visual_kit(
+            auth,
+            account,
+            input.game_id.as_deref(),
+            input.visual_draft.as_ref(),
+            &snapshot,
+        )?
+    {
+        sheet = sheet.with_visuals(kit.to_par_sheet_visuals());
+    }
     render_response(&sheet, input.format, input.disposition, max_response_bytes)
         .map_err(render_api_error)
+}
+
+/// The kit for a draft sheet: the unsaved `visual_draft` when sent, otherwise the saved
+/// draft of a game that `account` owns. Artwork bytes always come from storage.
+fn draft_visual_kit(
+    auth: &Auth,
+    account: &CurrentAccount,
+    game_id: Option<&str>,
+    visual_draft: Option<&DraftVisualMetadata>,
+    snapshot: &ResolvedSnapshot,
+) -> Result<Option<VisualKitBundle>, ApiError> {
+    let symbol_ids = snapshot_symbol_ids(snapshot);
+    let load = || -> Result<_, VisualKitError> {
+        let mut db = auth.db();
+        let tx = db.transaction()?;
+        let member = account.account_id;
+        match (visual_draft, game_id) {
+            (Some(draft), _) => {
+                build_draft_visual_kit(&tx, member, game_id, draft, &symbol_ids).map(Some)
+            }
+            (None, Some(game_id)) if owns_game(&tx, member, game_id)? => {
+                load_visual_kit_for_game(&tx, game_id, None, &symbol_ids)
+            }
+            _ => Ok(None),
+        }
+    };
+    load().map_err(|error| match error {
+        VisualKitError::Invalid(reason) => ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid_par_sheet_visuals",
+            reason,
+            Some("/visualDraft"),
+        ),
+        VisualKitError::Storage(error) => {
+            eprintln!("load PAR sheet visual kit: {error}");
+            ApiError::internal()
+        }
+    })
 }
 
 fn par_sheet_error(error: ParSheetError) -> ApiError {
@@ -448,7 +541,7 @@ fn render_api_error(error: RenderError) -> ApiError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use emotiona_export::par_sheet::HTML_META_CSP;
+    use emotiona_export::par_sheet::{HTML_META_CSP, HTML_META_CSP_WITH_IMAGES};
     use serde_json::json;
 
     fn sample_v1_draft() -> serde_json::Value {
@@ -473,6 +566,10 @@ mod tests {
         assert_eq!(
             HTML_HTTP_CSP,
             format!("{HTML_META_CSP}; frame-ancestors 'self'")
+        );
+        assert_eq!(
+            HTML_HTTP_CSP_WITH_IMAGES,
+            format!("{HTML_META_CSP_WITH_IMAGES}; frame-ancestors 'self'")
         );
     }
 
@@ -570,13 +667,18 @@ mod tests {
 
     #[test]
     fn calculate_draft_returns_422_par_sheet_too_large_when_cap_exceeded() {
+        let dir = tempfile::tempdir().unwrap();
+        let auth = Auth::open(dir.path()).unwrap();
+        auth.create_member("test", "test").unwrap();
+        let session = auth.sign_in("test", "test", "local").unwrap();
+        let account = auth.authenticate(&session.token).unwrap().unwrap();
         for format in ["json", "markdown", "csv", "html"] {
             let body = json!({
                 "draft": sample_v1_draft(),
                 "format": format,
             })
             .to_string();
-            let err = calculate_draft(body.as_bytes(), 64).unwrap_err();
+            let err = calculate_draft(body.as_bytes(), &auth, &account, 64).unwrap_err();
             assert_eq!(err.status, StatusCode::UNPROCESSABLE_ENTITY);
             assert_eq!(err.body.code, "par_sheet_too_large");
         }

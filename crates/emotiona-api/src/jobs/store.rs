@@ -1,7 +1,14 @@
+use std::collections::BTreeSet;
+
+use emotiona_export::visual_kit::VisualKitBundle;
 use rusqlite::{OptionalExtension as _, Row, Transaction, TransactionBehavior};
 use serde::Serialize;
 
-use crate::{Auth, auth::CurrentAccount};
+use crate::{
+    Auth,
+    auth::CurrentAccount,
+    games::{VisualKitError, load_visual_kit_for_game},
+};
 
 use super::{
     Error, Result,
@@ -108,7 +115,8 @@ fn require_owned_active_game(tx: &Transaction<'_>, owner: i64, game_id: &str) ->
     Ok(())
 }
 
-fn source_game_id(
+/// The saved game a run belongs to: the job's own link, else its frozen revision's.
+pub(super) fn source_game_id(
     tx: &Transaction<'_>,
     owner: i64,
     job_id: &str,
@@ -849,6 +857,7 @@ pub(super) struct ParSheetContext {
     pub(super) result: Vec<u8>,
     pub(super) saved_game_title: Option<String>,
     pub(super) checkpoint_digest: String,
+    pub(super) game_id: Option<String>,
 }
 
 struct ParSheetRow {
@@ -941,9 +950,10 @@ pub(super) fn load_par_sheet_context(
                 "The frozen run evidence is corrupt.".into(),
             ));
         }
-        let saved_game_title = match source_game_id(tx, owner, run, direct_game_id)? {
+        let game_id = source_game_id(tx, owner, run, direct_game_id)?;
+        let saved_game_title = match &game_id {
             Some(game_id) => {
-                crate::games::accessible_game_title(tx, owner, &game_id).map_err(Error::Storage)?
+                crate::games::accessible_game_title(tx, owner, game_id).map_err(Error::Storage)?
             }
             None => None,
         };
@@ -951,7 +961,37 @@ pub(super) fn load_par_sheet_context(
             result: result_bytes,
             saved_game_title,
             checkpoint_digest: saved_checkpoint_digest,
+            game_id,
         })
+    })
+}
+
+/// Loads the saved visual kit behind a run, limited to `symbol_ids`. Reads the frozen
+/// revision's editor when the run has one, otherwise the current draft's. Returns
+/// `None` without a linked game that `account` owns, or without a saved editor.
+pub(super) fn load_visual_kit(
+    auth: &Auth,
+    account: &CurrentAccount,
+    game_id: Option<&str>,
+    revision_id: Option<&str>,
+    symbol_ids: &BTreeSet<String>,
+) -> Result<Option<VisualKitBundle>> {
+    let Some(game_id) = game_id else {
+        return Ok(None);
+    };
+    read(auth, |tx, now| {
+        authorize(tx, account, now)?;
+        if !crate::games::owns_game(tx, account.account_id, game_id)? {
+            return Ok(None);
+        }
+        load_visual_kit_for_game(tx, game_id, revision_id, symbol_ids).map_err(
+            |error| match error {
+                VisualKitError::Invalid(reason) => Error::ExportBlocked(format!(
+                    "The saved game's visual kit is invalid: {reason}"
+                )),
+                VisualKitError::Storage(error) => Error::Storage(error),
+            },
+        )
     })
 }
 
