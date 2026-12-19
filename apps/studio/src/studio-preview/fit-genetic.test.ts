@@ -14,6 +14,7 @@ import {
   defaultWagerCostBounds,
   fitBlockReason,
   fitGeneticSettings,
+  fitTargets,
   geneticBlockReason,
   geneticGeneSupport,
   geneticGeneSupportForResolved,
@@ -2358,4 +2359,60 @@ it("blocks v1 Lattice BFS on alternate wager modes and wires wager-aware RTP, du
   const scoring = geneticScoring(buyDraft, decoded);
   const losses = fitLosses(decoded.ranked[0]!.holdoutMetrics!, 1, scoring);
   expect(weightedFitLoss(losses, priceDiscoveryWeights)).not.toBeNull();
+});
+
+it("normalizes fitTargets and fitGeneticSettings targetRtp by wager when wagerTargets is present", () => {
+  const buy = defaultBuyBonusMode("free-spins", "Buy Free Spins");
+  const cap = 5_000_000_000n;
+  const buyDraft = decodeLinesDraft({
+    ...orchardFreeSpins,
+    wagerModes: [buy],
+    activeWagerModeId: buy.id,
+    wagerTargets: {
+      [buy.id]: {
+        cap,
+        zero: {
+          share: { kind: "locked", value: { numerator: 0n, denominator: 1n } },
+        },
+        ranges: [
+          {
+            lower: 1n,
+            upper: cap,
+            share: {
+              kind: "flexible",
+              value: { numerator: 1n, denominator: 1n },
+            },
+            exacts: [
+              {
+                payout: 96_000_000n,
+                share: {
+                  kind: "locked",
+                  value: { numerator: 1n, denominator: 1n },
+                },
+              },
+            ],
+            remainder: {
+              share: {
+                kind: "flexible",
+                value: { numerator: 0n, denominator: 1n },
+              },
+            },
+          },
+        ],
+      },
+    },
+  });
+
+  const targets = fitTargets(buyDraft);
+  expect(targets.wager).toBe(100_000_000n);
+  expect(targets.rtp).toEqual({ numerator: 24n, denominator: 25n });
+
+  const settings = fitGeneticSettings(
+    buyDraft,
+    priceDiscoveryGeneticScope(buyDraft),
+    geneticPresets.quick,
+    priceDiscoveryWeights,
+    Array<number>(32).fill(4),
+  );
+  expect(settings.targetRtp).toBe("960000");
 });

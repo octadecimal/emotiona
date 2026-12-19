@@ -1,7 +1,11 @@
 import { baseWager, maxWagerCost } from "../round-contract/composed";
 import { awardUnits } from "../round-contract/resolution-exact";
 import type { resolveLinesMath } from "../round-contract/resolution";
-import type { AllocationFraction } from "../targets/allocation-fraction";
+import {
+  fraction,
+  quotient,
+  type AllocationFraction,
+} from "../targets/allocation-fraction";
 import { buildAllocationLedger } from "../targets/lines-allocation";
 import { mixHitRate } from "../targets/live-mix";
 import {
@@ -167,13 +171,21 @@ function awardSettings(draft: LinesDraft, scope: FitScope) {
 
 export function fitTargets(draft: LinesDraft) {
   const active = activeWagerMode(draft);
-  const mix = (active && draft.wagerTargets?.[active.id]) ?? draft.targets;
+  const customMix = active ? draft.wagerTargets?.[active.id] : undefined;
+  const mix = customMix ?? draft.targets;
+  const wager = activeWagerMicros(draft);
   const ledger = buildAllocationLedger(mix);
+  const rtp =
+    customMix !== undefined &&
+    ledger.contribution !== null &&
+    wager !== baseWager
+      ? quotient(ledger.contribution, fraction(wager, baseWager))
+      : ledger.contribution;
   return {
     cap: ledger.cap,
-    rtp: ledger.contribution,
+    rtp,
     hit: mixHitRate(ledger),
-    wager: activeWagerMicros(draft),
+    wager,
   };
 }
 

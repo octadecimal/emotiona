@@ -1381,9 +1381,7 @@ function adopt(
     ...(choices.includes("lines") && { lines: adopted.lines }),
     ...(choices.includes("targets") && {
       targets: adopted.targets.targets,
-      ...(adopted.targets.wagerTargets !== undefined
-        ? { wagerTargets: adopted.targets.wagerTargets }
-        : {}),
+      wagerTargets: adopted.targets.wagerTargets,
     }),
   };
   return decodeLinesDraft(

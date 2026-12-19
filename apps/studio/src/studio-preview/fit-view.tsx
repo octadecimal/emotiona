@@ -421,6 +421,11 @@ function buildGenomeTiles(
   readonly weightLabel: string;
 } {
   const support = geneticGeneSupport(draft);
+  const activeWager = activeWagerMode(draft);
+  const baseView =
+    activeWager?.kind === "ante-bet"
+      ? resolveModeDraft(draft, activeWager.id).draft
+      : draft;
   const awardTiles: GenomeTile[] = [];
   const reelTiles: GenomeTile[] = [];
   const weightTiles: GenomeTile[] = [];
@@ -462,10 +467,10 @@ function buildGenomeTiles(
 
   // 1. Awards
   if (scope.awards && support.awards) {
-    for (const award of draft.awards) {
+    for (const award of baseView.awards) {
       if (scope.paytableSymbolId && award.symbolId !== scope.paytableSymbolId)
         continue;
-      const { rule, increment, policy } = readPayCell(draft, {
+      const { rule, increment, policy } = readPayCell(baseView, {
         symbolId: award.symbolId,
         count: award.count,
       });
@@ -486,7 +491,7 @@ function buildGenomeTiles(
         key: flashKey,
         kind: "aw",
         kindLabel: "Award",
-        name: `${symbolName(draft, award.symbolId)} ${award.count}×`,
+        name: `${symbolName(baseView, award.symbolId)} ${award.count}×`,
         baseVal,
         currentVal,
         minVal,
@@ -500,7 +505,7 @@ function buildGenomeTiles(
 
   // 1b. Non-line Win Rules awards
   if (scope.ruleAwards && support.ruleAwards) {
-    for (const rule of draft.winRules?.rules ?? []) {
+    for (const rule of baseView.winRules?.rules ?? []) {
       if (rule.kind === "line") continue;
       for (const award of rule.awards) {
         const baseVal = Number(BigInt(award.amount)) / 1_000_000;
@@ -532,12 +537,12 @@ function buildGenomeTiles(
       scope.reel !== undefined
         ? { kind: "reel", reel: scope.reel }
         : { kind: "all", awards: false, reels: true };
-    const { included } = fitCountScope(draft, countScope);
+    const { included } = fitCountScope(baseView, countScope);
     for (const reel of included) {
-      const strip = draft.strips[reel] ?? [];
-      const fixedCounts = reelConstraints(draft, reel).counts;
-      const locks = (draft.lockedStops ?? []).filter((l) => l.reel === reel);
-      for (const sym of draft.symbols) {
+      const strip = baseView.strips[reel] ?? [];
+      const fixedCounts = reelConstraints(baseView, reel).counts;
+      const locks = (baseView.lockedStops ?? []).filter((l) => l.reel === reel);
+      for (const sym of baseView.symbols) {
         if (
           !sym.enabled ||
           sym.weight.policy === "Locked" ||
@@ -567,9 +572,11 @@ function buildGenomeTiles(
     }
   } else if (scope.stripArrangement && support.stripArrangement) {
     const targetReels =
-      scope.reel !== undefined ? [scope.reel] : draft.strips.map((_, i) => i);
+      scope.reel !== undefined
+        ? [scope.reel]
+        : baseView.strips.map((_, i) => i);
     for (const reel of targetReels) {
-      const baseLen = draft.strips[reel]?.length ?? 12;
+      const baseLen = baseView.strips[reel]?.length ?? 12;
       const patch = edits.stripArrangements.find(
         (entry) => entry.reel === reel,
       )?.patch;
@@ -640,9 +647,9 @@ function buildGenomeTiles(
       });
     }
   } else if (useBaseWeights) {
-    const rows = cellWeightRows(draft) ?? [];
+    const rows = cellWeightRows(baseView) ?? [];
     for (const [id, baseVal] of rows) {
-      const sym = draft.symbols.find((s) => s.id === id);
+      const sym = baseView.symbols.find((s) => s.id === id);
       if (!sym?.enabled || sym.weight.policy === "Locked") continue;
       const currentVal = baseWeightEditMap.get(id) ?? baseVal;
       const minVal =
@@ -669,8 +676,8 @@ function buildGenomeTiles(
   }
 
   if (useGridRefill) {
-    for (const [id, baseVal] of draft.gridEffects?.refill ?? []) {
-      const sym = draft.symbols.find((s) => s.id === id);
+    for (const [id, baseVal] of baseView.gridEffects?.refill ?? []) {
+      const sym = baseView.symbols.find((s) => s.id === id);
       if (sym?.weight.policy === "Locked") continue;
       const currentVal = gridRefillEditMap.get(id) ?? baseVal;
       const minVal =
@@ -697,7 +704,7 @@ function buildGenomeTiles(
   }
 
   if (useGridCollect) {
-    for (const action of draft.gridEffects?.actions ?? []) {
+    for (const action of baseView.gridEffects?.actions ?? []) {
       if (action.kind !== "collect" || !action.values) continue;
       for (const [amount, baseVal] of action.values) {
         const currentVal =
