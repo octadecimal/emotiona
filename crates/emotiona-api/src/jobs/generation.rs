@@ -181,6 +181,7 @@ pub(super) struct PreparedRun {
     pub(super) revision: Option<Revision>,
     pub(super) finished: Option<Progress>,
     pub(super) sweep: Option<Sweep>,
+    pub(super) initial_progress: Option<Vec<u8>>,
 }
 
 #[derive(Clone)]
@@ -233,21 +234,7 @@ impl VerifiedProgress {
 
     pub(super) fn progress(&self) -> Result<Vec<u8>> {
         let run = self.frozen_run()?;
-        if self.input.initial_settings.retention_policy == RetentionPolicy::PerBucket {
-            let pool = run.build_pool(&self.discovery).map_err(weight_error)?;
-            let recent_seeds = run
-                .recent_seed_decisions(&self.discovery, RECENT_SEED_LIMIT)
-                .map_err(|_| Error::Corrupt)?;
-            return Ok(serde_json::to_vec(&self.input.progress_report(
-                &run,
-                &self.discovery,
-                &pool,
-                recent_seeds,
-            ))?);
-        }
-        Ok(serde_json::to_vec(
-            &self.input.report(&run, &self.discovery)?,
-        )?)
+        self.input.progress_bytes(&run, &self.discovery)
     }
 
     pub(super) fn result_report(&self) -> Result<Vec<u8>> {
@@ -687,7 +674,7 @@ impl Input {
         // Full ledgers are replayed on demand and do not consume disk.
         let cursor = discovery.searched();
         let checkpoint = discovery.checkpoint().map_err(|_| Error::Corrupt)?;
-        let (finished, reservation) =
+        let (finished, reservation, initial_progress) =
             if self.weight_pins.is_some() || !self.diversity_fits.is_empty() {
                 let report = self.report(run, discovery)?;
                 let failure = (!report.pool.is_complete()).then(|| incomplete_failure(discovery));
@@ -701,6 +688,7 @@ impl Input {
                         failure,
                     }),
                     reservation,
+                    None,
                 )
             } else {
                 let empty = serde_json::to_vec(&self.report(run, &run.start())?)?;
@@ -711,7 +699,8 @@ impl Input {
                 } else {
                     None
                 };
-                (finished, reservation)
+                let initial_progress = Some(self.progress_bytes(run, discovery)?);
+                (finished, reservation, initial_progress)
             };
         let execution_key = digest(&serde_json::to_vec(&(
             ROUND_VERSION,
@@ -735,7 +724,24 @@ impl Input {
             revision: self.revision.take(),
             finished,
             sweep: None,
+            initial_progress,
         })
+    }
+
+    fn progress_bytes(&self, run: &Generation<'_>, discovery: &Discovery) -> Result<Vec<u8>> {
+        if self.initial_settings.retention_policy == RetentionPolicy::PerBucket {
+            let pool = run.build_pool(discovery).map_err(weight_error)?;
+            let recent_seeds = run
+                .recent_seed_decisions(discovery, RECENT_SEED_LIMIT)
+                .map_err(|_| Error::Corrupt)?;
+            return Ok(serde_json::to_vec(&self.progress_report(
+                run,
+                discovery,
+                &pool,
+                recent_seeds,
+            ))?);
+        }
+        Ok(serde_json::to_vec(&self.report(run, discovery)?)?)
     }
 
     fn report<'a>(&'a self, run: &'a Generation<'_>, discovery: &Discovery) -> Result<Report<'a>> {

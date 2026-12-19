@@ -35,9 +35,9 @@ type Connection =
   | "wrong-owner"
   | "unavailable";
 
-const maxFrames = 48;
-const statusInterval = 400;
-const progressInterval = 750;
+const maxFrames = 128;
+const statusInterval = 250;
+const progressInterval = 250;
 const pausedInterval = 2500;
 const retryInterval = 3000;
 

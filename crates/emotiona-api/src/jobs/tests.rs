@@ -5491,3 +5491,154 @@ async fn lines_optimizer_v2_evolves_v8_per_mode_hold_spin_and_overridden_free_sp
             .is_some_and(|h| !h.is_empty())
     );
 }
+
+#[tokio::test]
+async fn lines_generation_serves_warm_progress_without_worker_slot_and_gates_cold_misses() {
+    let store = Store::new();
+    let auth = &store.auth;
+    auth.create_member("b", "test").unwrap();
+    let session_a = auth.sign_in("a", "test", "127.0.0.1").unwrap();
+    let cookie_a = format!("__Host-emotiona_session={}", session_a.token);
+    let session_b = auth.sign_in("b", "test", "127.0.0.1").unwrap();
+    let cookie_b = format!("__Host-emotiona_session={}", session_b.token);
+
+    let checkpoints = std::sync::Arc::new(super::Checkpoints::default());
+    let run_limit = std::sync::Arc::new(tokio::sync::Semaphore::new(1));
+    let mut config = crate::Config::new(auth.clone());
+    config.run_limit = run_limit.clone();
+    let router = crate::app_with_checkpoints(config, checkpoints.clone()).unwrap();
+
+    let job_id = id(951);
+    let submission = json!({
+        "version": 1,
+        "driver": "lines-generation-v1",
+        "id": job_id,
+        "owner": "a",
+        "draft": input(1, "A", 1)["draft"],
+        "plan": {
+            "cap": "5000000",
+            "exacts": [{"payout": "2000000", "probability": {"numerator": "1", "denominator": "1"}}],
+            "ranges": []
+        },
+        "settings": {
+            "seedPrefix": vec![0u8; 24],
+            "seedBudget": 10_000,
+            "evidenceSeeds": 0,
+            "enumerationLimit": 1,
+            "maxRetained": 5_000,
+            "retentionPolicy": "per-bucket"
+        }
+    });
+
+    let (status, created) = api_call(
+        &router,
+        &cookie_a,
+        "POST",
+        "/api/generation/jobs",
+        Some(submission),
+    )
+    .await;
+    assert_eq!(status, 202, "{created}");
+    assert_eq!(created["cursor"], 0);
+
+    // Exhaust the sole `run_limit` permit to simulate a busy 1-slot worker.
+    let held_permit = run_limit.clone().acquire_owned().await.unwrap();
+
+    // Queued cursor=0 `/progress` is seeded at enqueue and serves permit-free.
+    let (status, p0) = api_call(
+        &router,
+        &cookie_a,
+        "GET",
+        &format!("/api/generation/jobs/{job_id}/progress"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "queued warm progress failed: {p0}");
+    assert_eq!(p0["pool"]["searched"], 0);
+    assert_eq!(p0["pool"]["buckets"][0]["diversity"]["distinctSeeds"], 0);
+
+    // Owner isolation still holds on the permit-free warm path.
+    let (status, _) = api_call(
+        &router,
+        &cookie_b,
+        "GET",
+        &format!("/api/generation/jobs/{job_id}/progress"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 404);
+
+    // Batch 1 advances cursor 0 -> 4096 and publishes warm progress bytes.
+    worker::tick_with_cache(auth, false, &checkpoints, || true).unwrap();
+    let (status, p1) = api_call(
+        &router,
+        &cookie_a,
+        "GET",
+        &format!("/api/generation/jobs/{job_id}/progress"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "mid-run warm progress failed: {p1}");
+    assert_eq!(p1["pool"]["searched"], 4096);
+    assert_eq!(p1["pool"]["buckets"][0]["diversity"]["distinctSeeds"], 4096);
+    assert_eq!(p1["pool"]["recentSeeds"].as_array().unwrap().len(), 48);
+
+    // Batch 2 saturates early at 5000 and stays warm for permit-free `/progress`.
+    worker::tick_with_cache(auth, false, &checkpoints, || true).unwrap();
+    let (status, p2) = api_call(
+        &router,
+        &cookie_a,
+        "GET",
+        &format!("/api/generation/jobs/{job_id}/progress"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "terminal warm progress failed: {p2}");
+    assert_eq!(p2["pool"]["searched"], 5_000);
+    assert_eq!(p2["pool"]["saturated"], true);
+
+    // A cold cache (e.g., after restart) still gates `0..cursor` replay behind `run_limit`.
+    let cold_checkpoints = std::sync::Arc::new(super::Checkpoints::default());
+    let mut cold_config = crate::Config::new(auth.clone());
+    cold_config.run_limit = run_limit.clone();
+    let cold_router = crate::app_with_checkpoints(cold_config, cold_checkpoints).unwrap();
+    let (status, cold_busy) = api_call(
+        &cold_router,
+        &cookie_a,
+        "GET",
+        &format!("/api/generation/jobs/{job_id}/progress"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 429, "cold miss should require a slot: {cold_busy}");
+    assert_eq!(cold_busy["error"]["path"], "worker_slots");
+
+    // Releasing the slot lets the cold miss restore and warm the progress cache.
+    drop(held_permit);
+    let (status, warmed) = api_call(
+        &cold_router,
+        &cookie_a,
+        "GET",
+        &format!("/api/generation/jobs/{job_id}/progress"),
+        None,
+    )
+    .await;
+    assert_eq!(status, 200, "cold restore failed: {warmed}");
+    assert_eq!(warmed["pool"]["searched"], 5_000);
+
+    // Subsequent reads on the now-warm checkpoint succeed permit-free again.
+    let _held_again = run_limit.clone().acquire_owned().await.unwrap();
+    let (status, cached_again) = api_call(
+        &cold_router,
+        &cookie_a,
+        "GET",
+        &format!("/api/generation/jobs/{job_id}/progress"),
+        None,
+    )
+    .await;
+    assert_eq!(
+        status, 200,
+        "re-warmed progress should be permit-free: {cached_again}"
+    );
+    assert_eq!(cached_again["pool"]["searched"], 5_000);
+}

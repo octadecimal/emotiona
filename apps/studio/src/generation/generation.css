@@ -1161,6 +1161,16 @@
       );
 }
 
+.generation-live-streaming .generation-sat-fill,
+.generation-live-streaming .generation-quota-fill {
+  transition: height 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.generation-reduced .generation-sat-fill,
+.generation-reduced .generation-quota-fill {
+  transition: none;
+}
+
 .generation-vessel em {
   position: absolute;
   top: 14%;
