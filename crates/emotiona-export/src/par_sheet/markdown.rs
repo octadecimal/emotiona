@@ -9,12 +9,12 @@ use super::{
         coverage_scope_label, direction_label, eligibility_label, event_capability_label,
         format_amount_multiple, format_award_multiple, format_decimal_share, format_inactive_cells,
         format_multiplier_config, format_natural_status_note, format_one_in, format_opt_f64,
-        format_opt_percent, format_opt_share_multiple, format_patterns_summary, format_percent,
-        format_rows_tuple, format_share_multiple, format_share_ratio, hold_scope_label,
-        inheritance_label, mult_scope_label, payout_status_label, paytable_counts,
-        policy_kind_label, repeat_label, retention_policy_label, rule_kind_label, scope_code,
-        scope_label, selection_label, stack_label, symbol_role_label, trigger_timing_label,
-        within_label,
+        format_opt_percent, format_opt_share_multiple_with_unit, format_patterns_summary,
+        format_percent, format_rows_tuple, format_share_multiple, format_share_ratio,
+        format_wager_mode_display, has_alternate_cost, hold_scope_label, inheritance_label,
+        mult_scope_label, payout_status_label, paytable_counts, policy_kind_label, repeat_label,
+        retention_policy_label, rule_kind_label, scope_code, scope_label, selection_label,
+        stack_label, symbol_role_label, trigger_timing_label, with_base_unit, within_label,
     },
 };
 
@@ -258,11 +258,26 @@ fn write_metadata_section(sheet: &ParSheet, writer: &mut impl Write) -> io::Resu
         ]);
     }
 
+    let alt_cost = has_alternate_cost(sheet);
+    if let Some(wager_mode) = &m.wager_mode {
+        rows.push(vec![
+            "Wager Mode".into(),
+            escape_markdown(&format_wager_mode_display(wager_mode)),
+        ]);
+        rows.push(vec![
+            "Round Cost".into(),
+            m.wager_multiple
+                .as_deref()
+                .map(|mult| format!("{mult} base"))
+                .unwrap_or_else(|| ABSENT.to_owned()),
+        ]);
+    }
+
     rows.push(vec![
         "Maximum Return Cap".into(),
         m.cap_multiple
             .as_deref()
-            .map(str::to_owned)
+            .map(|c| with_base_unit(c, alt_cost))
             .unwrap_or_else(|| ABSENT.to_owned()),
     ]);
     rows.push(vec![
@@ -375,7 +390,8 @@ fn write_distributions_section(sheet: &ParSheet, writer: &mut impl Write) -> io:
         aligns.push(Align::Right);
     }
 
-    let build_row = |name: &str, f: fn(&DistributionSummary) -> String| -> Vec<String> {
+    let alt_cost = has_alternate_cost(sheet);
+    let build_row = |name: &str, f: &dyn Fn(&DistributionSummary) -> String| -> Vec<String> {
         let mut row = Vec::with_capacity(1 + dists.len());
         row.push(name.to_owned());
         for &(_, _, summary) in &dists {
@@ -385,53 +401,100 @@ fn write_distributions_section(sheet: &ParSheet, writer: &mut impl Write) -> io:
     };
 
     let rows = vec![
-        build_row("Coverage", |s| format_percent(&s.coverage)),
-        build_row("Missing Mass", |s| format_percent(&s.missing)),
-        build_row("RTP", |s| format_percent(&s.rtp)),
-        build_row("Exact RTP Ratio", |s| format_share_ratio(&s.rtp)),
-        build_row("Mean Return", |s| {
-            format_opt_share_multiple(s.mean.as_ref())
-        }),
-        build_row("Hit Rate (>0×)", |s| format_percent(&s.hit_rate)),
-        build_row("Profit Rate (>1×)", |s| format_percent(&s.profit_rate)),
-        build_row("Break-Even Rate (1×)", |s| {
-            format_percent(&s.break_even_rate)
-        }),
-        build_row("Partial Return Rate (<1×)", |s| {
-            format_percent(&s.partial_return_rate)
-        }),
-        build_row("Zero-Win Rate (0×)", |s| format_percent(&s.zero_win_rate)),
-        build_row("Standard Deviation (SD)", |s| {
-            format_opt_f64(s.standard_deviation, 4)
-        }),
-        build_row("Volatility Index (VI = 1.96 × SD)", |s| {
-            format_opt_f64(s.volatility_index, 4)
-        }),
-        build_row("Coefficient of Variation (CV)", |s| {
+        build_row("Coverage", &|s| format_percent(&s.coverage)),
+        build_row("Missing Mass", &|s| format_percent(&s.missing)),
+        build_row("RTP", &|s| format_percent(&s.rtp)),
+        build_row("Exact RTP Ratio", &|s| format_share_ratio(&s.rtp)),
+        build_row(
+            if alt_cost {
+                "Mean Return (× cost)"
+            } else {
+                "Mean Return"
+            },
+            &|s| format_opt_share_multiple_with_unit(s.mean.as_ref(), alt_cost),
+        ),
+        build_row("Hit Rate (>0×)", &|s| format_percent(&s.hit_rate)),
+        build_row(
+            if alt_cost {
+                "Profit Rate (>1× cost)"
+            } else {
+                "Profit Rate (>1×)"
+            },
+            &|s| format_percent(&s.profit_rate),
+        ),
+        build_row(
+            if alt_cost {
+                "Break-Even Rate (1× cost)"
+            } else {
+                "Break-Even Rate (1×)"
+            },
+            &|s| format_percent(&s.break_even_rate),
+        ),
+        build_row(
+            if alt_cost {
+                "Partial Return Rate (<1× cost)"
+            } else {
+                "Partial Return Rate (<1×)"
+            },
+            &|s| format_percent(&s.partial_return_rate),
+        ),
+        build_row("Zero-Win Rate (0×)", &|s| format_percent(&s.zero_win_rate)),
+        build_row(
+            if alt_cost {
+                "Standard Deviation (SD, × cost)"
+            } else {
+                "Standard Deviation (SD)"
+            },
+            &|s| format_opt_f64(s.standard_deviation, 4),
+        ),
+        build_row(
+            if alt_cost {
+                "Volatility Index (VI = 1.96 × SD, × cost)"
+            } else {
+                "Volatility Index (VI = 1.96 × SD)"
+            },
+            &|s| format_opt_f64(s.volatility_index, 4),
+        ),
+        build_row("Coefficient of Variation (CV)", &|s| {
             format_opt_f64(s.coefficient_of_variation, 4)
         }),
-        build_row("Skewness", |s| format_opt_f64(s.skewness, 4)),
-        build_row("Median (P50)", |s| {
+        build_row("Skewness", &|s| format_opt_f64(s.skewness, 4)),
+        build_row(
+            if alt_cost {
+                "Median (P50, × base)"
+            } else {
+                "Median (P50)"
+            },
+            &|s| {
+                s.quantiles
+                    .map(|q| with_base_unit(&format_award_multiple(q.p50), alt_cost))
+                    .unwrap_or_else(|| ABSENT.to_owned())
+            },
+        ),
+        build_row(if alt_cost { "P95 (× base)" } else { "P95" }, &|s| {
             s.quantiles
-                .map(|q| format_award_multiple(q.p50))
+                .map(|q| with_base_unit(&format_award_multiple(q.p95), alt_cost))
                 .unwrap_or_else(|| ABSENT.to_owned())
         }),
-        build_row("P95", |s| {
+        build_row(if alt_cost { "P99 (× base)" } else { "P99" }, &|s| {
             s.quantiles
-                .map(|q| format_award_multiple(q.p95))
+                .map(|q| with_base_unit(&format_award_multiple(q.p99), alt_cost))
                 .unwrap_or_else(|| ABSENT.to_owned())
         }),
-        build_row("P99", |s| {
-            s.quantiles
-                .map(|q| format_award_multiple(q.p99))
-                .unwrap_or_else(|| ABSENT.to_owned())
-        }),
-        build_row("Max Observed Payout", |s| {
-            s.max_observed_multiple
-                .clone()
-                .unwrap_or_else(|| ABSENT.to_owned())
-        }),
-        build_row("Cap Frequency", |s| {
+        build_row(
+            if alt_cost {
+                "Max Observed Payout (× base)"
+            } else {
+                "Max Observed Payout"
+            },
+            &|s| {
+                s.max_observed_multiple
+                    .as_deref()
+                    .map(|m| with_base_unit(m, alt_cost))
+                    .unwrap_or_else(|| ABSENT.to_owned())
+            },
+        ),
+        build_row("Cap Frequency", &|s| {
             format_opt_percent(s.cap_frequency.as_ref())
         }),
     ];
@@ -482,12 +545,18 @@ fn write_payout_bands_section(sheet: &ParSheet, writer: &mut impl Write) -> io::
     }
     writeln!(writer, "## Payout Bands\n")?;
 
+    let alt_cost = has_alternate_cost(sheet);
     let headers = vec![
         "Band".to_owned(),
         "Outcomes".to_owned(),
         "Probability".to_owned(),
         "RTP Contribution".to_owned(),
-        "Conditional Mean".to_owned(),
+        if alt_cost {
+            "Conditional Mean (× cost)"
+        } else {
+            "Conditional Mean"
+        }
+        .to_owned(),
         "Variance Share".to_owned(),
     ];
     let aligns = [
@@ -510,7 +579,7 @@ fn write_payout_bands_section(sheet: &ParSheet, writer: &mut impl Write) -> io::
                     band.outcome_count.to_string(),
                     format_percent(&band.probability),
                     format_percent(&band.rtp),
-                    format_opt_share_multiple(band.mean.as_ref()),
+                    format_opt_share_multiple_with_unit(band.mean.as_ref(), alt_cost),
                     format_opt_percent(band.variance_share.as_ref()),
                 ]
             })
@@ -591,6 +660,7 @@ fn write_breakdown_section(sheet: &ParSheet, writer: &mut impl Write) -> io::Res
     }
 
     if !bd.feature_performance.is_empty() {
+        let alt_cost = has_alternate_cost(sheet);
         writeln!(writer, "### Feature Performance\n")?;
         let rows: Vec<Vec<String>> = bd
             .feature_performance
@@ -604,7 +674,7 @@ fn write_breakdown_section(sheet: &ParSheet, writer: &mut impl Write) -> io::Res
                     format_decimal_share(&fp.retriggers_per_round, 4),
                     format_decimal_share(&fp.resets_per_round, 4),
                     format_percent(&fp.rtp),
-                    format_opt_share_multiple(fp.avg_win_per_entry.as_ref()),
+                    format_opt_share_multiple_with_unit(fp.avg_win_per_entry.as_ref(), alt_cost),
                 ]
             })
             .collect();
@@ -618,7 +688,12 @@ fn write_breakdown_section(sheet: &ParSheet, writer: &mut impl Write) -> io::Res
                 "Retriggers/Round".into(),
                 "Resets/Round".into(),
                 "RTP".into(),
-                "Avg Win/Entry".into(),
+                if alt_cost {
+                    "Avg Win/Entry (× cost)"
+                } else {
+                    "Avg Win/Entry"
+                }
+                .into(),
             ],
             &[
                 Align::Left,
@@ -906,11 +981,16 @@ fn write_verification_section(sheet: &ParSheet, writer: &mut impl Write) -> io::
     }
 
     if !v.buckets.is_empty() {
+        let alt_cost = has_alternate_cost(sheet);
         writeln!(writer, "### Bucket Coverage\n")?;
         write_streaming_header(
             writer,
             &[
-                "Payout",
+                if alt_cost {
+                    "Payout (× base)"
+                } else {
+                    "Payout"
+                },
                 "Probability",
                 "Retained Seeds",
                 "Minima (S/G/P/E)",
@@ -932,7 +1012,7 @@ fn write_verification_section(sheet: &ParSheet, writer: &mut impl Write) -> io::
             writeln!(
                 writer,
                 "| {} | {} | {} | {}/{}/{}/{} | {} | {} | {} |",
-                escape_markdown(&b.multiple),
+                escape_markdown(&with_base_unit(&b.multiple, alt_cost)),
                 format_percent(&b.probability),
                 b.retained_seeds,
                 b.diversity.distinct_seeds,
@@ -1042,6 +1122,12 @@ fn write_features_section(sheet: &ParSheet, writer: &mut impl Write) -> io::Resu
 
 fn write_modes_section(sheet: &ParSheet, writer: &mut impl Write) -> io::Result<()> {
     writeln!(writer, "## Mode Configurations\n")?;
+    if has_alternate_cost(sheet) {
+        writeln!(
+            writer,
+            "_All paytable awards, rule awards, coin values, and full-grid bonuses are denominated in 1× base wager multiples (× base)._\n"
+        )?;
+    }
     for mode in &sheet.modes {
         write_single_mode(mode, writer)?;
     }
@@ -1482,6 +1568,7 @@ fn write_payout_ledger_appendix(sheet: &ParSheet, writer: &mut impl Write) -> io
         return Ok(());
     }
 
+    let alt_cost = has_alternate_cost(sheet);
     writeln!(writer, "## Appendix: Exact Payout Ledger\n")?;
     for (label, summary) in ledgers {
         let Some(entries) = &summary.payout_ledger else {
@@ -1491,7 +1578,11 @@ fn write_payout_ledger_appendix(sheet: &ParSheet, writer: &mut impl Write) -> io
         write_streaming_header(
             writer,
             &[
-                "Payout",
+                if alt_cost {
+                    "Payout (× base)"
+                } else {
+                    "Payout"
+                },
                 "Amount (10^-6)",
                 "Probability",
                 "Exact Ratio",
@@ -1513,7 +1604,7 @@ fn write_payout_ledger_appendix(sheet: &ParSheet, writer: &mut impl Write) -> io
             writeln!(
                 writer,
                 "| {} | {} | {} | {} | {} | {} | {} |",
-                entry.multiple,
+                with_base_unit(&entry.multiple, alt_cost),
                 entry.payout.0,
                 format_percent(&entry.probability),
                 format_share_ratio(&entry.probability),

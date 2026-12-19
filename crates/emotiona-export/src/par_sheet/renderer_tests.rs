@@ -817,3 +817,218 @@ fn streaming_writers_enforce_byte_caps_incrementally() {
         assert!(generous.written > 128);
     }
 }
+
+#[test]
+fn alternate_wager_par_renderers_label_base_vs_cost_and_escape_wager_ids() {
+    let win_rules = json!({
+        "between": "sum",
+        "stack": "highest",
+        "wilds": [],
+        "multipliers": [],
+        "rules": [{
+            "id": "paylines",
+            "kind": "line",
+            "direction": "left-to-right",
+            "minimum": 1,
+            "priority": 10,
+            "exclusive": false,
+            "overlap": true,
+            "within": "highest-per-path",
+            "symbols": [],
+            "awards": []
+        }]
+    });
+
+    // 100x Buy Bonus Free Spins with leading-minus valid_id (`-buy-fs`) to test CSV formula neutralization
+    // alongside unambiguous `× base` vs `× cost` unit labeling across Markdown, CSV, and HTML.
+    let buy_draft = json!({
+        "version": 1,
+        "evaluatorVersion": 8,
+        "streamVersion": 1,
+        "id": "render-buy-100x",
+        "modeId": "base",
+        "dimensions": { "reels": 5, "rows": 3 },
+        "wagerMode": {
+            "kind": "buy-bonus",
+            "id": "-buy-fs",
+            "cost": "100000000",
+            "featureModeId": "-free-spins"
+        },
+        "modes": [
+            {
+                "id": "base",
+                "symbols": ["L", "M", "H", "S"],
+                "strips": [["L", "S"], ["L"], ["L"], ["L"], ["L"]],
+                "lines": [{ "id": "mid", "rows": [1, 1, 1, 1, 1] }],
+                "awards": [
+                    { "symbolId": "L", "count": 1, "amount": ["25"], "quantize": "exact" },
+                    { "symbolId": "M", "count": 1, "amount": ["50"], "quantize": "exact" },
+                    { "symbolId": "H", "count": 1, "amount": ["100"], "quantize": "exact" }
+                ],
+                "winRules": win_rules
+            },
+            {
+                "id": "-free-spins",
+                "parent": "base",
+                "independentWeights": [["L", 35], ["M", 35], ["H", 20], ["S", 10]]
+            }
+        ],
+        "features": [{
+            "modeId": "-free-spins",
+            "priority": 10,
+            "trigger": {
+                "symbolId": "S",
+                "from": ["base"],
+                "entryThreshold": 3,
+                "timing": "initial"
+            },
+            "behavior": {
+                "kind": "additive",
+                "initialSpins": 2,
+                "retriggerThreshold": 15,
+                "retriggerSpins": 1,
+                "multiplier": {
+                    "initial": 1,
+                    "increment": 0,
+                    "stepOn": "spin",
+                    "resetPerSpin": false,
+                    "multiplyCoins": false
+                }
+            }
+        }]
+    });
+    let snap = resolve_lines(&buy_draft.to_string()).unwrap();
+    let cap = Amount(200_000_000);
+    // 50x (1/4), 100x (1/2), 150x (1/4) -> exact RTP = (50/4 + 100/2 + 150/4) / 100 = 100/100 = 100%
+    let plan = PlanInput {
+        cap,
+        hit_rate: Some(share(1, 1)),
+        rtp: Some(share(1, 1)),
+        exacts: vec![
+            ExactTarget {
+                payout: Amount(50_000_000),
+                probability: share(1, 4),
+                minima: DiversityMinima::default(),
+            },
+            ExactTarget {
+                payout: Amount(100_000_000),
+                probability: share(1, 2),
+                minima: DiversityMinima::default(),
+            },
+            ExactTarget {
+                payout: Amount(150_000_000),
+                probability: share(1, 4),
+                minima: DiversityMinima::default(),
+            },
+        ],
+        ranges: vec![],
+    };
+    let settings = Settings {
+        seed_prefix: [0x77; 24],
+        seed_budget: 256,
+        evidence_seeds: 128,
+        enumeration_limit: 100,
+        max_retained: 256,
+        retention_policy: RetentionPolicy::GlobalLimit,
+    };
+    let run = Generation::prepare(&snap, &plan, settings).unwrap();
+    let mut disc = run.start();
+    run.scan(&mut disc, 0..256).unwrap();
+    let sheet = ParSheet::from_run(
+        &snap,
+        &run,
+        &disc,
+        Some("Buy Bonus 100x Run"),
+        None,
+        ParSheetOptions {
+            include_reel_strips: false,
+            include_payout_ledger: true,
+        },
+    )
+    .unwrap();
+
+    // 1. Markdown checks
+    let md = render_markdown(&sheet);
+    assert_eq!(md, render_markdown(&sheet));
+    assert_markdown_tables_well_formed(&md);
+    assert!(md.contains("| Wager Mode"));
+    assert!(md.contains("Buy Bonus (-buy-fs, 100× base → -free-spins)"));
+    assert!(md.contains("| Round Cost"));
+    assert!(md.contains("100× base"));
+    assert!(md.contains("200× base")); // cap
+    assert!(md.contains("Mean Return (× cost)"));
+    assert!(md.contains("1.0000× cost"));
+    assert!(md.contains("Profit Rate (>1× cost)"));
+    assert!(md.contains("Break-Even Rate (1× cost)"));
+    assert!(md.contains("Partial Return Rate (<1× cost)"));
+    assert!(md.contains("Standard Deviation (SD, × cost)"));
+    assert!(md.contains("Volatility Index (VI = 1.96 × SD, × cost)"));
+    assert!(md.contains("Median (P50, × base)"));
+    assert!(md.contains("Max Observed Payout (× base)"));
+    assert!(md.contains(">=1× cost"));
+    assert!(md.contains("<1× cost"));
+    assert!(md.contains("Conditional Mean (× cost)"));
+    assert!(md.contains("Avg Win/Entry (× cost)"));
+    assert!(md.contains("Payout (× base)"));
+    assert!(md.contains("alternate-wager"));
+
+    // 2. HTML checks (zero-script CSP + explicit × base / × cost labeling)
+    let html = render_html(&sheet);
+    assert_eq!(html, render_html(&sheet));
+    assert!(html.contains(HTML_META_CSP));
+    assert!(!html.to_ascii_lowercase().contains("<script"));
+    assert!(html.contains("Buy Bonus (-buy-fs, 100× base → -free-spins)"));
+    assert!(html.contains("Mean Return (× cost)"));
+    assert!(html.contains("1.0000× cost"));
+    assert!(html.contains("200× base"));
+    assert!(html.contains("Conditional Mean (× cost)"));
+    assert!(html.contains("Avg Win/Entry (× cost)"));
+    assert!(html.contains("Payout (× base)"));
+    assert!(html.contains("alternate-wager"));
+
+    // 3. CSV checks (RFC-4180 + formula-safe escaping of leading `-` wager mode IDs)
+    let csv = render_csv(&sheet);
+    assert_eq!(csv, render_csv(&sheet));
+    let rows = parse_rfc4180_csv(&csv);
+    let (_, meta) = find_csv_section(&rows, "[METADATA]");
+    let meta_val = |k: &str| {
+        meta.iter()
+            .find(|r| r[0] == k)
+            .map(|r| r[1].as_str())
+            .unwrap_or_else(|| panic!("missing metadata key {k}"))
+    };
+    assert_eq!(meta_val("wager_mode_kind"), "buy-bonus");
+    assert_eq!(meta_val("wager_mode_id"), "'-buy-fs");
+    assert_eq!(meta_val("wager_feature_mode_id"), "'-free-spins");
+    assert_eq!(meta_val("wager_amount"), "100000000");
+    assert_eq!(meta_val("wager_multiple"), "100× base");
+    assert_eq!(meta_val("cap_multiple"), "200× base");
+    assert!(meta_val("required_event_capabilities").contains("alternate-wager"));
+
+    let (_, tail_rows) = find_csv_section(&rows, "[TAIL_ODDS]");
+    assert!(tail_rows.iter().any(|r| r[1] == ">=1× cost"));
+    let (_, band_rows) = find_csv_section(&rows, "[PAYOUT_BANDS]");
+    assert!(band_rows.iter().any(|r| r[1] == "<1× cost"));
+    let (_, ledger_rows) = find_csv_section(&rows, "[PAYOUT_LEDGER]");
+    assert!(ledger_rows.iter().any(|r| r[2] == "100× base"));
+
+    // 4. Standard 1x Markdown, CSV, and HTML omit wager-mode rows and cost unit suffixes completely!
+    let base_v1 = build_v1_sheet(ParSheetOptions::default(), Some(Amount(4_000_000)));
+    let base_md = render_markdown(&base_v1);
+    let base_html = render_html(&base_v1);
+    let base_csv = render_csv(&base_v1);
+    for doc in [&base_md, &base_html] {
+        assert!(!doc.contains("Wager Mode"));
+        assert!(!doc.contains("Round Cost"));
+        assert!(!doc.contains("× cost"));
+        assert!(!doc.contains("× base"));
+    }
+    assert!(base_md.contains("Profit Rate (>1×)"));
+    assert!(base_md.contains(">=1×"));
+    assert!(base_html.contains("Profit Rate (&gt;1×)"));
+    assert!(base_html.contains("&gt;=1×"));
+    let base_csv_rows = parse_rfc4180_csv(&base_csv);
+    let (_, base_meta) = find_csv_section(&base_csv_rows, "[METADATA]");
+    assert!(!base_meta.iter().any(|r| r[0].starts_with("wager_")));
+    assert!(!base_meta.iter().any(|r| r[0] == "multiple_units"));
+}

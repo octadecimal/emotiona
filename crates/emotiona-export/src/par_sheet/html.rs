@@ -10,12 +10,13 @@ use super::{
         coverage_scope_label, direction_label, eligibility_label, event_capability_label,
         format_amount_multiple, format_award_multiple, format_decimal_share, format_inactive_cells,
         format_mode_path, format_multiplier_config, format_natural_status_note, format_one_in,
-        format_opt_f64, format_opt_percent, format_opt_share_multiple, format_patterns_summary,
-        format_percent, format_rows_tuple, format_share_multiple, format_share_ratio,
-        hold_scope_label, inheritance_label, mult_scope_label, payout_status_label,
-        paytable_counts, policy_kind_label, repeat_label, retention_policy_label, rule_kind_label,
-        scope_code, scope_label, selection_label, stack_label, symbol_role_label,
-        trigger_timing_label, within_label,
+        format_opt_f64, format_opt_percent, format_opt_share_multiple_with_unit,
+        format_patterns_summary, format_percent, format_rows_tuple, format_share_multiple,
+        format_share_ratio, format_wager_mode_display, has_alternate_cost, hold_scope_label,
+        inheritance_label, mult_scope_label, payout_status_label, paytable_counts,
+        policy_kind_label, repeat_label, retention_policy_label, rule_kind_label, scope_code,
+        scope_label, selection_label, stack_label, symbol_role_label, trigger_timing_label,
+        with_base_unit, within_label,
     },
 };
 
@@ -435,9 +436,15 @@ fn write_masthead(sheet: &ParSheet, writer: &mut impl Write) -> io::Result<()> {
         "<span><strong>Grid:</strong> {}×{}</span>",
         m.dimensions.reels, m.dimensions.rows
     )?;
+    let alt_cost = has_alternate_cost(sheet);
+    if let Some(wager_mode) = &m.wager_mode {
+        writer.write_all(b"<span><strong>Wager:</strong> ")?;
+        write_html_text(writer, &format_wager_mode_display(wager_mode))?;
+        writer.write_all(b"</span>")?;
+    }
     writer.write_all(b"<span><strong>Cap:</strong> ")?;
     match m.cap_multiple.as_deref() {
-        Some(cap) => write_html_text(writer, cap)?,
+        Some(cap) => write_html_text(writer, &with_base_unit(cap, alt_cost))?,
         None => writer.write_all(ABSENT.as_bytes())?,
     }
     writer.write_all(b"</span>")?;
@@ -456,6 +463,7 @@ fn write_kpi_strip(sheet: &ParSheet, writer: &mut impl Write) -> io::Result<()> 
     let dists = active_distributions(sheet);
     let primary = dists.last().copied();
 
+    let alt_cost = has_alternate_cost(sheet);
     writer
         .write_all(b"<section class=\"kpi-grid\" aria-label=\"Key performance indicators\">\n")?;
     if let Some((_, label, s)) = primary {
@@ -475,12 +483,19 @@ fn write_kpi_strip(sheet: &ParSheet, writer: &mut impl Write) -> io::Result<()> 
             writer,
             "Volatility Index",
             &format_opt_f64(s.volatility_index, 4),
-            &format!("SD {}", format_opt_f64(s.standard_deviation, 4)),
+            &if alt_cost {
+                format!("SD {} (× cost)", format_opt_f64(s.standard_deviation, 4))
+            } else {
+                format!("SD {}", format_opt_f64(s.standard_deviation, 4))
+            },
         )?;
         write_kpi_card(
             writer,
             "Max Observed",
-            s.max_observed_multiple.as_deref().unwrap_or(ABSENT),
+            &s.max_observed_multiple
+                .as_deref()
+                .map(|m| with_base_unit(m, alt_cost))
+                .unwrap_or_else(|| ABSENT.to_owned()),
             &format!("Cap freq {}", format_opt_percent(s.cap_frequency.as_ref())),
         )?;
     } else {
@@ -490,7 +505,12 @@ fn write_kpi_strip(sheet: &ParSheet, writer: &mut impl Write) -> io::Result<()> 
         write_kpi_card(
             writer,
             "Cap",
-            sheet.metadata.cap_multiple.as_deref().unwrap_or(ABSENT),
+            &sheet
+                .metadata
+                .cap_multiple
+                .as_deref()
+                .map(|c| with_base_unit(c, alt_cost))
+                .unwrap_or_else(|| ABSENT.to_owned()),
             "Draft specification",
         )?;
     }
@@ -567,10 +587,31 @@ fn write_identity_section(sheet: &ParSheet, writer: &mut impl Write) -> io::Resu
             false,
         )?;
     }
+    let alt_cost = has_alternate_cost(sheet);
+    if let Some(wager_mode) = &m.wager_mode {
+        write_kv_row(
+            writer,
+            "Wager Mode",
+            &format_wager_mode_display(wager_mode),
+            false,
+        )?;
+        write_kv_row(
+            writer,
+            "Round Cost",
+            &m.wager_multiple
+                .as_deref()
+                .map(|mult| format!("{mult} base"))
+                .unwrap_or_else(|| ABSENT.to_owned()),
+            false,
+        )?;
+    }
     write_kv_row(
         writer,
         "Maximum Return Cap",
-        m.cap_multiple.as_deref().unwrap_or(ABSENT),
+        &m.cap_multiple
+            .as_deref()
+            .map(|c| with_base_unit(c, alt_cost))
+            .unwrap_or_else(|| ABSENT.to_owned()),
         false,
     )?;
     write_kv_row(
@@ -664,66 +705,116 @@ fn write_distributions_section(sheet: &ParSheet, writer: &mut impl Write) -> io:
     }
     writer.write_all(b"</tr></thead>\n<tbody>\n")?;
 
-    type DistributionMetric = (&'static str, fn(&DistributionSummary) -> String);
-    let metrics: &[DistributionMetric] = &[
-        ("Coverage", |s| format_percent(&s.coverage)),
-        ("Missing Mass", |s| format_percent(&s.missing)),
-        ("RTP", |s| format_percent(&s.rtp)),
-        ("Exact RTP Ratio", |s| format_share_ratio(&s.rtp)),
-        ("Mean Return", |s| {
-            format_opt_share_multiple(s.mean.as_ref())
+    type DistributionMetric = (&'static str, fn(&DistributionSummary, bool) -> String);
+    let alt_cost = has_alternate_cost(sheet);
+    let rows: &[DistributionMetric] = &[
+        ("Coverage", |s, _| format_percent(&s.coverage)),
+        ("Missing Mass", |s, _| format_percent(&s.missing)),
+        ("RTP", |s, _| format_percent(&s.rtp)),
+        ("Exact RTP Ratio", |s, _| format_share_ratio(&s.rtp)),
+        (
+            if alt_cost {
+                "Mean Return (× cost)"
+            } else {
+                "Mean Return"
+            },
+            |s, alt| format_opt_share_multiple_with_unit(s.mean.as_ref(), alt),
+        ),
+        ("Hit Rate (>0×)", |s, _| format_percent(&s.hit_rate)),
+        (
+            if alt_cost {
+                "Profit Rate (>1× cost)"
+            } else {
+                "Profit Rate (>1×)"
+            },
+            |s, _| format_percent(&s.profit_rate),
+        ),
+        (
+            if alt_cost {
+                "Break-Even Rate (1× cost)"
+            } else {
+                "Break-Even Rate (1×)"
+            },
+            |s, _| format_percent(&s.break_even_rate),
+        ),
+        (
+            if alt_cost {
+                "Partial Return Rate (<1× cost)"
+            } else {
+                "Partial Return Rate (<1×)"
+            },
+            |s, _| format_percent(&s.partial_return_rate),
+        ),
+        ("Zero-Win Rate (0×)", |s, _| {
+            format_percent(&s.zero_win_rate)
         }),
-        ("Hit Rate (>0×)", |s| format_percent(&s.hit_rate)),
-        ("Profit Rate (>1×)", |s| format_percent(&s.profit_rate)),
-        ("Break-Even Rate (1×)", |s| {
-            format_percent(&s.break_even_rate)
-        }),
-        ("Partial Return Rate (<1×)", |s| {
-            format_percent(&s.partial_return_rate)
-        }),
-        ("Zero-Win Rate (0×)", |s| format_percent(&s.zero_win_rate)),
-        ("Standard Deviation (SD)", |s| {
-            format_opt_f64(s.standard_deviation, 4)
-        }),
-        ("Volatility Index (VI = 1.96 × SD)", |s| {
-            format_opt_f64(s.volatility_index, 4)
-        }),
-        ("Coefficient of Variation (CV)", |s| {
+        (
+            if alt_cost {
+                "Standard Deviation (SD, × cost)"
+            } else {
+                "Standard Deviation (SD)"
+            },
+            |s, _| format_opt_f64(s.standard_deviation, 4),
+        ),
+        (
+            if alt_cost {
+                "Volatility Index (VI = 1.96 × SD, × cost)"
+            } else {
+                "Volatility Index (VI = 1.96 × SD)"
+            },
+            |s, _| format_opt_f64(s.volatility_index, 4),
+        ),
+        ("Coefficient of Variation (CV)", |s, _| {
             format_opt_f64(s.coefficient_of_variation, 4)
         }),
-        ("Skewness", |s| format_opt_f64(s.skewness, 4)),
-        ("Median (P50)", |s| {
+        ("Skewness", |s, _| format_opt_f64(s.skewness, 4)),
+        (
+            if alt_cost {
+                "Median (P50, × base)"
+            } else {
+                "Median (P50)"
+            },
+            |s, alt| {
+                s.quantiles
+                    .map(|q| with_base_unit(&format_award_multiple(q.p50), alt))
+                    .unwrap_or_else(|| ABSENT.to_owned())
+            },
+        ),
+        (if alt_cost { "P95 (× base)" } else { "P95" }, |s, alt| {
             s.quantiles
-                .map(|q| format_award_multiple(q.p50))
+                .map(|q| with_base_unit(&format_award_multiple(q.p95), alt))
                 .unwrap_or_else(|| ABSENT.to_owned())
         }),
-        ("P95", |s| {
+        (if alt_cost { "P99 (× base)" } else { "P99" }, |s, alt| {
             s.quantiles
-                .map(|q| format_award_multiple(q.p95))
+                .map(|q| with_base_unit(&format_award_multiple(q.p99), alt))
                 .unwrap_or_else(|| ABSENT.to_owned())
         }),
-        ("P99", |s| {
-            s.quantiles
-                .map(|q| format_award_multiple(q.p99))
-                .unwrap_or_else(|| ABSENT.to_owned())
-        }),
-        ("Max Observed Payout", |s| {
-            s.max_observed_multiple
-                .clone()
-                .unwrap_or_else(|| ABSENT.to_owned())
-        }),
-        ("Cap Frequency", |s| {
+        (
+            if alt_cost {
+                "Max Observed Payout (× base)"
+            } else {
+                "Max Observed Payout"
+            },
+            |s, alt| {
+                s.max_observed_multiple
+                    .as_deref()
+                    .map(|m| with_base_unit(m, alt))
+                    .unwrap_or_else(|| ABSENT.to_owned())
+            },
+        ),
+        ("Cap Frequency", |s, _| {
             format_opt_percent(s.cap_frequency.as_ref())
         }),
     ];
 
-    for &(name, extract) in metrics {
+    for &(name, extract) in rows {
         writer.write_all(b"<tr><td>")?;
         write_html_text(writer, name)?;
         writer.write_all(b"</td>")?;
         for &(_, _, summary) in &dists {
             writer.write_all(b"<td class=\"num\">")?;
-            write_html_text(writer, &extract(summary))?;
+            write_html_text(writer, &extract(summary, alt_cost))?;
             writer.write_all(b"</td>")?;
         }
         writer.write_all(b"</tr>\n")?;
@@ -777,11 +868,20 @@ fn write_payout_bands_section(sheet: &ParSheet, writer: &mut impl Write) -> io::
     if dists.is_empty() {
         return Ok(());
     }
+    let alt_cost = has_alternate_cost(sheet);
+    let mean_header = if alt_cost {
+        "Conditional Mean (× cost)"
+    } else {
+        "Conditional Mean"
+    };
     writer.write_all(b"<section>\n<h2>Payout Bands</h2>\n")?;
     for &(_, label, summary) in &dists {
         writer.write_all(b"<h3>")?;
         write_html_text(writer, label)?;
-        writer.write_all(b"</h3>\n<div class=\"table-wrap\"><table>\n<thead><tr><th>Band</th><th class=\"num\">Outcomes</th><th class=\"num\">Probability</th><th class=\"num\">RTP Contribution</th><th class=\"num\">Conditional Mean</th><th class=\"num\">Variance Share</th></tr></thead>\n<tbody>\n")?;
+        writeln!(
+            writer,
+            "</h3>\n<div class=\"table-wrap\"><table>\n<thead><tr><th>Band</th><th class=\"num\">Outcomes</th><th class=\"num\">Probability</th><th class=\"num\">RTP Contribution</th><th class=\"num\">{mean_header}</th><th class=\"num\">Variance Share</th></tr></thead>\n<tbody>"
+        )?;
         for band in &summary.payout_bands {
             writer.write_all(b"<tr><td>")?;
             write_html_text(writer, &band.label)?;
@@ -792,7 +892,10 @@ fn write_payout_bands_section(sheet: &ParSheet, writer: &mut impl Write) -> io::
             writer.write_all(b"</td><td class=\"num\">")?;
             write_html_text(writer, &format_percent(&band.rtp))?;
             writer.write_all(b"</td><td class=\"num\">")?;
-            write_html_text(writer, &format_opt_share_multiple(band.mean.as_ref()))?;
+            write_html_text(
+                writer,
+                &format_opt_share_multiple_with_unit(band.mean.as_ref(), alt_cost),
+            )?;
             writer.write_all(b"</td><td class=\"num\">")?;
             write_html_text(writer, &format_opt_percent(band.variance_share.as_ref()))?;
             writer.write_all(b"</td></tr>\n")?;
@@ -862,7 +965,16 @@ fn write_breakdown_section(sheet: &ParSheet, writer: &mut impl Write) -> io::Res
     }
 
     if !bd.feature_performance.is_empty() {
-        writer.write_all(b"<h3>Feature Performance</h3>\n<div class=\"table-wrap\"><table>\n<thead><tr><th>Feature Path</th><th class=\"num\">Entry Prob</th><th class=\"num\">1 in N</th><th class=\"num\">Visits/Round</th><th class=\"num\">Retriggers/Round</th><th class=\"num\">Resets/Round</th><th class=\"num\">RTP</th><th class=\"num\">Avg Win/Entry</th></tr></thead>\n<tbody>\n")?;
+        let alt_cost = has_alternate_cost(sheet);
+        let avg_win_header = if alt_cost {
+            "Avg Win/Entry (× cost)"
+        } else {
+            "Avg Win/Entry"
+        };
+        writeln!(
+            writer,
+            "<h3>Feature Performance</h3>\n<div class=\"table-wrap\"><table>\n<thead><tr><th>Feature Path</th><th class=\"num\">Entry Prob</th><th class=\"num\">1 in N</th><th class=\"num\">Visits/Round</th><th class=\"num\">Retriggers/Round</th><th class=\"num\">Resets/Round</th><th class=\"num\">RTP</th><th class=\"num\">{avg_win_header}</th></tr></thead>\n<tbody>"
+        )?;
         for fp in &bd.feature_performance {
             writer.write_all(b"<tr><td class=\"mono\">")?;
             write_html_text(writer, &format_mode_path(&fp.mode_path))?;
@@ -881,7 +993,7 @@ fn write_breakdown_section(sheet: &ParSheet, writer: &mut impl Write) -> io::Res
             writer.write_all(b"</td><td class=\"num\">")?;
             write_html_text(
                 writer,
-                &format_opt_share_multiple(fp.avg_win_per_entry.as_ref()),
+                &format_opt_share_multiple_with_unit(fp.avg_win_per_entry.as_ref(), alt_cost),
             )?;
             writer.write_all(b"</td></tr>\n")?;
         }
@@ -1087,10 +1199,19 @@ fn write_verification_section(sheet: &ParSheet, writer: &mut impl Write) -> io::
     }
 
     if !v.buckets.is_empty() {
-        writer.write_all(b"<h3>Bucket Coverage</h3>\n<div class=\"table-wrap\"><table>\n<thead><tr><th class=\"num\">Payout</th><th class=\"num\">Probability</th><th class=\"num\">Retained Seeds</th><th class=\"num\">Minima (S/G/P/E)</th><th>Missing Status</th><th class=\"num\">Retention Cap</th><th>Saturated</th></tr></thead>\n<tbody>\n")?;
+        let alt_cost = has_alternate_cost(sheet);
+        let payout_header = if alt_cost {
+            "Payout (× base)"
+        } else {
+            "Payout"
+        };
+        writeln!(
+            writer,
+            "<h3>Bucket Coverage</h3>\n<div class=\"table-wrap\"><table>\n<thead><tr><th class=\"num\">{payout_header}</th><th class=\"num\">Probability</th><th class=\"num\">Retained Seeds</th><th class=\"num\">Minima (S/G/P/E)</th><th>Missing Status</th><th class=\"num\">Retention Cap</th><th>Saturated</th></tr></thead>\n<tbody>"
+        )?;
         for b in &v.buckets {
             writer.write_all(b"<tr><td class=\"num\">")?;
-            write_html_text(writer, &b.multiple)?;
+            write_html_text(writer, &with_base_unit(&b.multiple, alt_cost))?;
             writer.write_all(b"</td><td class=\"num\">")?;
             write_html_text(writer, &format_percent(&b.probability))?;
             writeln!(
@@ -1172,6 +1293,12 @@ fn write_features_section(sheet: &ParSheet, writer: &mut impl Write) -> io::Resu
 
 fn write_modes_section(sheet: &ParSheet, writer: &mut impl Write) -> io::Result<()> {
     writer.write_all(b"<section>\n<h2>Mode Configurations</h2>\n")?;
+    if has_alternate_cost(sheet) {
+        writer.write_all(
+            "<p class=\"meta-note\">All paytable awards, rule awards, coin values, and full-grid bonuses are denominated in 1× base wager multiples (× base).</p>\n"
+                .as_bytes(),
+        )?;
+    }
     for mode in &sheet.modes {
         write_single_mode(mode, writer)?;
     }
@@ -1511,6 +1638,12 @@ fn write_payout_ledger_appendix(sheet: &ParSheet, writer: &mut impl Write) -> io
     if ledgers.is_empty() {
         return Ok(());
     }
+    let alt_cost = has_alternate_cost(sheet);
+    let payout_header = if alt_cost {
+        "Payout (× base)"
+    } else {
+        "Payout"
+    };
     writer.write_all(b"<section>\n<h2>Appendix: Exact Payout Ledger</h2>\n")?;
     for (label, summary) in ledgers {
         let Some(entries) = &summary.payout_ledger else {
@@ -1519,10 +1652,13 @@ fn write_payout_ledger_appendix(sheet: &ParSheet, writer: &mut impl Write) -> io
         writer.write_all(b"<h3>")?;
         write_html_text(writer, label)?;
         writeln!(writer, " ({} distinct payouts)</h3>", entries.len())?;
-        writer.write_all(b"<div class=\"table-wrap\"><table>\n<thead><tr><th class=\"num\">Payout</th><th class=\"num\">Amount (10^-6)</th><th class=\"num\">Probability</th><th class=\"num\">Exact Ratio</th><th class=\"num\">1 in N</th><th class=\"num\">RTP</th><th class=\"num\">Variance Share</th></tr></thead>\n<tbody>\n")?;
+        writeln!(
+            writer,
+            "<div class=\"table-wrap\"><table>\n<thead><tr><th class=\"num\">{payout_header}</th><th class=\"num\">Amount (10^-6)</th><th class=\"num\">Probability</th><th class=\"num\">Exact Ratio</th><th class=\"num\">1 in N</th><th class=\"num\">RTP</th><th class=\"num\">Variance Share</th></tr></thead>\n<tbody>"
+        )?;
         for entry in entries {
             writer.write_all(b"<tr><td class=\"num\">")?;
-            write_html_text(writer, &entry.multiple)?;
+            write_html_text(writer, &with_base_unit(&entry.multiple, alt_cost))?;
             writeln!(
                 writer,
                 "</td><td class=\"num\">{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td><td class=\"num\">{}</td></tr>",

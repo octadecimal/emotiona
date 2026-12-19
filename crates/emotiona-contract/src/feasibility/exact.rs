@@ -44,13 +44,23 @@ impl Share {
     }
 
     pub(crate) fn wager(amount: Amount) -> Self {
-        Self(Ratio::new(amount.0.into(), 1_000_000u64.into()))
+        Self::wager_ratio(amount, crate::composed::BASE_WAGER)
+    }
+
+    pub fn wager_ratio(amount: Amount, wager: Amount) -> Self {
+        assert!(wager.0 > 0, "wager must be nonzero");
+        Self(Ratio::new(amount.0.into(), wager.0.into()))
     }
 
     pub(super) fn wager_mean(total: u128, count: u64) -> Self {
+        Self::wager_mean_for(total, count, crate::composed::BASE_WAGER)
+    }
+
+    pub(super) fn wager_mean_for(total: u128, count: u64, wager: Amount) -> Self {
+        assert!(count > 0 && wager.0 > 0, "count and wager must be nonzero");
         Self(Ratio::new(
             total.into(),
-            (u128::from(count) * 1_000_000).into(),
+            (u128::from(count) * u128::from(wager.0)).into(),
         ))
     }
 

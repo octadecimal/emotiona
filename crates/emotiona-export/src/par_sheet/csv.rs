@@ -12,10 +12,11 @@ use super::{
         coverage_scope_label, direction_label, eligibility_code, event_capability_label,
         format_amount_multiple, format_award_multiple, format_decimal_share, format_f64,
         format_inactive_cells, format_mode_path, format_multiplier_config, format_patterns_summary,
-        format_percent_number, format_rows_tuple, format_share_ratio, hold_scope_label,
-        inheritance_label, mult_scope_label, payout_status_label, policy_kind_label, repeat_label,
-        retention_policy_label, rule_kind_label, scope_code, selection_label, stack_label,
-        symbol_role_label, trigger_timing_label, within_label,
+        format_percent_number, format_rows_tuple, format_share_ratio, has_alternate_cost,
+        hold_scope_label, inheritance_label, mult_scope_label, payout_status_label,
+        policy_kind_label, repeat_label, retention_policy_label, rule_kind_label, scope_code,
+        selection_label, stack_label, symbol_role_label, trigger_timing_label,
+        wager_mode_kind_label, with_base_unit, within_label,
     },
 };
 
@@ -261,6 +262,57 @@ fn write_metadata_section(
             ],
         )?;
     }
+    let alt_cost = has_alternate_cost(sheet);
+    if let Some(wager_mode) = &m.wager_mode {
+        write_row(
+            writer,
+            &[
+                Cell::Label("wager_mode_kind"),
+                Cell::Label(wager_mode_kind_label(wager_mode)),
+            ],
+        )?;
+        write_row(
+            writer,
+            &[Cell::Label("wager_mode_id"), Cell::Text(wager_mode.id())],
+        )?;
+        if let Some(feature_mode_id) = wager_mode.feature_mode_id() {
+            write_row(
+                writer,
+                &[
+                    Cell::Label("wager_feature_mode_id"),
+                    Cell::Text(feature_mode_id),
+                ],
+            )?;
+        }
+        write_row(
+            writer,
+            &[
+                Cell::Label("wager_amount"),
+                Cell::Numeric(wager_mode.cost().0.to_string()),
+            ],
+        )?;
+        write_row(
+            writer,
+            &[
+                Cell::Label("wager_multiple"),
+                Cell::OwnedLabel(format!(
+                    "{} base",
+                    format_amount_multiple(wager_mode.cost())
+                )),
+            ],
+        )?;
+        if alt_cost {
+            write_row(
+                writer,
+                &[
+                    Cell::Label("multiple_units"),
+                    Cell::Label(
+                        "payouts and cap in base wager multiples (× base); return moments, bands, and tail odds in paid wager multiples (× cost)",
+                    ),
+                ],
+            )?;
+        }
+    }
     write_row(
         writer,
         &[
@@ -276,7 +328,13 @@ fn write_metadata_section(
             Cell::Label("cap_multiple"),
             m.cap_multiple
                 .as_deref()
-                .map(Cell::Label)
+                .map(|c| {
+                    if alt_cost {
+                        Cell::OwnedLabel(with_base_unit(c, true))
+                    } else {
+                        Cell::Label(c)
+                    }
+                })
                 .unwrap_or(Cell::Empty),
         ],
     )?;
@@ -402,6 +460,7 @@ fn write_distributions_section(
         ],
     )?;
 
+    let alt_cost = has_alternate_cost(sheet);
     match &sheet.natural {
         NaturalDistribution::Enumerated {
             combinations,
@@ -415,12 +474,22 @@ fn write_distributions_section(
                 "enumerated",
                 Some(combinations.as_str()),
                 Some(*clipped_at_cap),
-                uncapped_maximum.map(format_award_multiple),
+                uncapped_maximum.map(|u| with_base_unit(&format_award_multiple(u), alt_cost)),
                 Some(summary.as_ref()),
+                alt_cost,
             )?;
         }
         NaturalDistribution::MultiSpin { .. } => {
-            write_distribution_row(writer, "natural", "multi-spin", None, None, None, None)?;
+            write_distribution_row(
+                writer,
+                "natural",
+                "multi-spin",
+                None,
+                None,
+                None,
+                None,
+                alt_cost,
+            )?;
         }
         NaturalDistribution::CombinationLimitExceeded { combinations, .. } => {
             write_distribution_row(
@@ -431,6 +500,7 @@ fn write_distributions_section(
                 None,
                 None,
                 None,
+                alt_cost,
             )?;
         }
         NaturalDistribution::UnsupportedEvaluator { .. } => {
@@ -442,6 +512,7 @@ fn write_distributions_section(
                 None,
                 None,
                 None,
+                alt_cost,
             )?;
         }
     }
@@ -455,6 +526,7 @@ fn write_distributions_section(
             None,
             None,
             Some(planned),
+            alt_cost,
         )?;
     }
     if let Some(final_pool) = &sheet.final_pool {
@@ -466,12 +538,14 @@ fn write_distributions_section(
             None,
             None,
             Some(final_pool),
+            alt_cost,
         )?;
     }
 
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn write_distribution_row(
     writer: &mut impl Write,
     name: &str,
@@ -480,6 +554,7 @@ fn write_distribution_row(
     clipped_at_cap: Option<bool>,
     uncapped_max: Option<String>,
     summary: Option<&DistributionSummary>,
+    alt_cost: bool,
 ) -> io::Result<()> {
     let Some(s) = summary else {
         return write_row(
@@ -549,17 +624,23 @@ fn write_distribution_row(
             opt_numeric_f64(s.coefficient_of_variation, 6),
             opt_numeric_f64(s.skewness, 6),
             s.quantiles
-                .map(|q| Cell::OwnedLabel(format_award_multiple(q.p50)))
+                .map(|q| Cell::OwnedLabel(with_base_unit(&format_award_multiple(q.p50), alt_cost)))
                 .unwrap_or(Cell::Empty),
             s.quantiles
-                .map(|q| Cell::OwnedLabel(format_award_multiple(q.p95)))
+                .map(|q| Cell::OwnedLabel(with_base_unit(&format_award_multiple(q.p95), alt_cost)))
                 .unwrap_or(Cell::Empty),
             s.quantiles
-                .map(|q| Cell::OwnedLabel(format_award_multiple(q.p99)))
+                .map(|q| Cell::OwnedLabel(with_base_unit(&format_award_multiple(q.p99), alt_cost)))
                 .unwrap_or(Cell::Empty),
             s.max_observed_multiple
                 .as_deref()
-                .map(Cell::Label)
+                .map(|m| {
+                    if alt_cost {
+                        Cell::OwnedLabel(with_base_unit(m, true))
+                    } else {
+                        Cell::Label(m)
+                    }
+                })
                 .unwrap_or(Cell::Empty),
             opt_numeric_percent(s.cap_frequency.as_ref()),
         ],
@@ -1829,6 +1910,7 @@ fn write_payout_ledger_section(
             "variance_share_pct",
         ],
     )?;
+    let alt_cost = has_alternate_cost(sheet);
     for (code, summary) in ledgers {
         if let Some(entries) = &summary.payout_ledger {
             for entry in entries {
@@ -1837,7 +1919,11 @@ fn write_payout_ledger_section(
                     &[
                         Cell::Label(code),
                         Cell::Numeric(entry.payout.0.to_string()),
-                        Cell::Label(&entry.multiple),
+                        if alt_cost {
+                            Cell::OwnedLabel(with_base_unit(&entry.multiple, true))
+                        } else {
+                            Cell::Label(&entry.multiple)
+                        },
                         Cell::Numeric(format_percent_number(&entry.probability)),
                         Cell::Numeric(format_share_ratio(&entry.probability)),
                         Cell::Numeric(format_decimal_share(&entry.one_in, 4)),

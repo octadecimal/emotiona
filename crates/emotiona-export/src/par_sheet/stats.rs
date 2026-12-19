@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use emotiona_contract::{Amount, Share, maximum_return::RoundAward};
+use emotiona_contract::{Amount, Share, composed::BASE_WAGER, maximum_return::RoundAward};
 use num_bigint::{BigInt, BigUint, Sign};
 use num_rational::Ratio;
 use num_traits::{CheckedSub, One, ToPrimitive, Zero};
@@ -35,6 +35,40 @@ const PAYOUT_BANDS: [(&str, u128, Option<u128>); 6] = [
     ("20–100×", 20 * WAGER, Some(100 * WAGER)),
     ("100×+", 100 * WAGER, None),
 ];
+
+fn tail_thresholds_for_wager(wager: u128) -> [(&'static str, u128, bool); 10] {
+    if wager == WAGER {
+        TAIL_THRESHOLDS
+    } else {
+        [
+            (">0×", 0, false),
+            (">=1× cost", wager, true),
+            (">1× cost", wager, false),
+            (">=5× cost", 5 * wager, true),
+            (">=10× cost", 10 * wager, true),
+            (">=20× cost", 20 * wager, true),
+            (">=50× cost", 50 * wager, true),
+            (">=100× cost", 100 * wager, true),
+            (">=500× cost", 500 * wager, true),
+            (">=1000× cost", 1000 * wager, true),
+        ]
+    }
+}
+
+fn payout_bands_for_wager(wager: u128) -> [(&'static str, u128, Option<u128>); 6] {
+    if wager == WAGER {
+        PAYOUT_BANDS
+    } else {
+        [
+            ("0×", 0, Some(1)),
+            ("<1× cost", 1, Some(wager)),
+            ("1–5× cost", wager, Some(5 * wager)),
+            ("5–20× cost", 5 * wager, Some(20 * wager)),
+            ("20–100× cost", 20 * wager, Some(100 * wager)),
+            ("100×+ cost", 100 * wager, None),
+        ]
+    }
+}
 
 /// Exact weighted outcome used as input to [`summarize_distribution`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -255,12 +289,26 @@ fn compute_quantiles(rows: &[(u128, BigUint)], denominator: &BigUint) -> Option<
     })
 }
 
-/// Summarize an exact rational payout distribution over a single common denominator `D`.
+/// Summarize an exact rational payout distribution over a single common denominator `D`
+/// for a standard `1×` base wager (`BASE_WAGER`).
 pub fn summarize_distribution(
     weights: &[WeightedOutcome],
     cap: Option<Amount>,
     include_payout_ledger: bool,
 ) -> DistributionSummary {
+    summarize_distribution_for_wager(weights, cap, BASE_WAGER, include_payout_ledger)
+}
+
+/// Summarize an exact rational payout distribution over a single common denominator `D`,
+/// normalizing return-on-wager moments, profit/break-even/partial rates, tail thresholds,
+/// and payout bands against `round_wager`.
+pub fn summarize_distribution_for_wager(
+    weights: &[WeightedOutcome],
+    cap: Option<Amount>,
+    round_wager: Amount,
+    include_payout_ledger: bool,
+) -> DistributionSummary {
+    assert!(round_wager.0 > 0, "round wager must be nonzero");
     let mut denominator = BigUint::one();
     for item in weights {
         if !item.probability.is_zero() {
@@ -279,7 +327,8 @@ pub fn summarize_distribution(
     }
     let rows: Vec<(u128, BigUint)> = aggregated.into_iter().collect();
 
-    let wager = BigUint::from(WAGER);
+    let wager_u128 = u128::from(round_wager.0);
+    let wager = BigUint::from(wager_u128);
     let cap_u128 = cap.map(|c| u128::from(c.0));
 
     let mut mass = BigUint::zero();
@@ -302,9 +351,9 @@ pub fn summarize_distribution(
         second += weighted_square;
         third += weighted_cube;
 
-        if *payout > WAGER {
+        if *payout > wager_u128 {
             profit += tickets;
-        } else if *payout == WAGER {
+        } else if *payout == wager_u128 {
             break_even += tickets;
         } else if *payout > 0 {
             partial_return += tickets;
@@ -407,8 +456,9 @@ pub fn summarize_distribution(
 
     let cap_frequency = cap_u128.map(|_| ratio(cap_tickets, denominator.clone()));
 
-    let mut tail_odds = Vec::with_capacity(TAIL_THRESHOLDS.len() + usize::from(cap_u128.is_some()));
-    for (label, threshold, inclusive) in TAIL_THRESHOLDS {
+    let tail_thresholds = tail_thresholds_for_wager(wager_u128);
+    let mut tail_odds = Vec::with_capacity(tail_thresholds.len() + usize::from(cap_u128.is_some()));
+    for (label, threshold, inclusive) in tail_thresholds {
         let mut tail_tickets = BigUint::zero();
         for (payout, tickets) in &rows {
             let qualifies = if inclusive {
@@ -440,8 +490,9 @@ pub fn summarize_distribution(
         });
     }
 
-    let mut payout_bands = Vec::with_capacity(PAYOUT_BANDS.len());
-    for (label, lower, upper_exclusive) in PAYOUT_BANDS {
+    let payout_band_defs = payout_bands_for_wager(wager_u128);
+    let mut payout_bands = Vec::with_capacity(payout_band_defs.len());
+    for (label, lower, upper_exclusive) in payout_band_defs {
         let mut outcome_count = 0_usize;
         let mut range_mass = BigUint::zero();
         let mut range_total = BigUint::zero();
