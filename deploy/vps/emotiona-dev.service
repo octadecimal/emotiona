@@ -1,0 +1,45 @@
+[Unit]
+Description=Emotiona Studio and API
+After=network.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=exec
+User=emotiona-dev
+Group=emotiona-dev
+EnvironmentFile=/etc/emotiona-dev/env
+EnvironmentFile=/opt/emotiona-dev/current/release.env
+ExecStart=/opt/emotiona-dev/current/bin/emotiona-api
+Restart=on-failure
+RestartSec=2
+# Above EMOTIONA_DRAIN_SECONDS (10) so the drain can finish before SIGKILL.
+TimeoutStopSec=20
+UMask=0027
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/emotiona-dev
+PrivateTmp=yes
+ProtectHome=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CPUWeight=20
+CPUQuota=100%
+MemoryMax=768M
+MemorySwapMax=128M
+
+[Install]
+WantedBy=multi-user.target

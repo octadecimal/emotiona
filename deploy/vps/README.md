@@ -12,9 +12,11 @@ The tunnel that carries `emotiona.app` to the API is described under [Cloudflare
 | `activate-release.sh`      | `/usr/local/lib/emotiona/activate-release`  | Validates, installs, starts, and checks one release.             |
 | `deploy-command.sh`        | `/usr/local/lib/emotiona/deploy-command`    | SSH forced command for `emotiona-deploy`.                        |
 | `emotiona.service`         | `/etc/systemd/system/emotiona.service`      | Hardened systemd unit for `emotiona-api`.                        |
+| `emotiona-dev.service`     | `/etc/systemd/system/emotiona-dev.service`  | Dev unit with its own user, paths and resource caps.             |
 | `cloudflared.yml`          | `/etc/cloudflared/config.yml`               | Credential-free Cloudflare Tunnel config for `emotiona.app`.     |
 | (written by `install.sh`)  | `/usr/local/lib/emotiona/installed.sha256`  | Manifest of the four installed files that CI compares against.   |
-| `test-activate-release.sh` | not installed                               | Tests both scripts with a stub service.                          |
+| `test-activate-release.sh` | not installed                               | Tests production and dev activation with a stub service.        |
+| `test-dev-instance.sh`      | not installed                               | Tests installed helper isolation and unit parity.               |
 
 ## Install
 
@@ -32,6 +34,67 @@ d=$(ssh emotiona 'mktemp -d') && git archive HEAD deploy/vps | ssh emotiona "tar
 Each item prints `unchanged` or `updated`, so the installer can run again safely.
 It enables the service but never starts it, because activation does that.
 If the unit changed while the service runs, restart the service to apply it.
+
+### Dev instance
+
+Use the dev deploy public key for `install.sh --instance dev`. If sshd uses
+`AllowUsers` or `AllowGroups`, the allowlist must include `emotiona-dev-deploy`
+or its group. The installer creates the account and writes its own sshd
+`Match` drop-in and sudo rule. Use test data only in dev. Never copy
+production accounts or games to its data directory.
+
+Run this from the PR head. For the first install, check the dev key fingerprint
+before uploading its public half.
+
+```sh
+ssh-keygen -lf ~/.ssh/emotiona_dev_deploy_ed25519.pub
+d=$(ssh emotiona 'mktemp -d') && git archive HEAD deploy/vps | ssh emotiona "tar -x -C '$d'" &&
+  scp ~/.ssh/emotiona_dev_deploy_ed25519.pub "emotiona:$d/dev-deploy.pub" &&
+  ssh emotiona "cd '$d/deploy/vps' && sudo ./install.sh --instance dev '$d/dev-deploy.pub'; rc=\$?; rm -rf '$d'; exit \$rc"
+```
+
+Activate a known-good `main` archive with the dev deploy key. Use the successful
+CI run ID for a build with an unexpired release artifact.
+
+```bash
+set -euo pipefail
+read -r -p 'Successful main CI run ID: ' run_id
+repo=octadecimal/emotiona
+release=$(gh run view "$run_id" -R "$repo" --json headSha --jq .headSha)
+artifact=$(gh api "repos/$repo/actions/runs/$run_id/artifacts" \
+  --jq '[.artifacts[] | select(.expired == false and (.name | startswith("emotiona-release-")))] | max_by(.id)')
+artifact_name=$(jq -er .name <<<"$artifact")
+artifact_id=$(jq -er .id <<<"$artifact")
+git fetch origin main
+git merge-base --is-ancestor "$release" origin/main
+order=$(git rev-list --count "$release")
+archive_dir=$(mktemp -d)
+gh run download "$run_id" -R "$repo" --name "$artifact_name" --dir "$archive_dir"
+ssh -i ~/.ssh/emotiona_dev_deploy_ed25519 -o IdentitiesOnly=yes emotiona-dev-deploy@emotiona \
+  "activate $release-$artifact_id order=$order" < "$archive_dir/emotiona-release.tar.gz"
+ssh emotiona 'curl -fsS http://127.0.0.1:8090/api/health; printf "\n"'
+```
+
+The dev health response reports the activated commit. Pre-flight runs on
+`127.0.0.1:8091` and activation stops it before switching traffic. Create the
+dev root account once through an admin SSH session. Use `test` for dev accounts.
+
+```sh
+printf '%s\n' test | ssh emotiona \
+  'sudo -n -u emotiona-dev env EMOTIONA_DATA_DIR=/var/lib/emotiona-dev/data /opt/emotiona-dev/current/bin/emotiona-api create-root test'
+```
+
+Record production's health and ordering floor before running either installer,
+then compare them after the dev rehearsal.
+
+```sh
+ssh emotiona 'curl -fsS http://127.0.0.1:8080/api/health && printf "\n" && sudo cat /opt/emotiona/active-order'
+ssh emotiona 'systemctl show emotiona-dev.service -p CPUWeight -p CPUQuotaPerSecUSec -p MemoryMax -p MemorySwapMax'
+```
+
+The production output must match the baseline. Dev reports CPU weight 20, a
+quota of one second per second, 805306368 bytes of memory and 134217728 bytes
+of swap.
 
 ### Before enabling release updates
 
@@ -148,7 +211,10 @@ It accepts only:
 - `activate <40 lowercase hex>-<1 to 20 digit artifact id> order=<1 to 18 digit positive integer> force` (operator override, setting the ordering floor)
 
 and runs `sudo -n /usr/local/lib/emotiona/activate-release <args...>` with stdin passed through.
-There is no environment override, so the command and paths are fixed.
+The dev key accepts the same syntax and invokes only
+`/usr/local/lib/emotiona-dev/activate-release`.
+Each helper resolves its own directory with `readlink -f` and exits 64 outside
+the two installed directories. The directory selects the fixed instance paths.
 Anything else is refused with exit 126.
 The first line of stdout is the helper line, `helper deploy-vps sha256=<64 hex or missing>`.
 The last line of stdout on success is:
@@ -165,6 +231,8 @@ The activation has already checked `/api/health` and the signed-out `/` on the s
 ## Updating the server setup
 
 **Re-run install.sh from the PR head just before merging a PR that changes deploy/vps/.**
+For any change to a file in the dev manifest, also re-run
+`install.sh --instance dev` from the PR head. See [Dev instance](#dev-instance).
 
 The deploy job compares the server's setup hash with `deploy/vps/` at the deploying commit and fails with exit 3 until the server runs that setup.
 This agrees with "Before enabling release updates" above: that section names the first install, and this rule applies to every later change.
@@ -179,6 +247,8 @@ sha256sum activate-release.sh deploy-command.sh emotiona.service install.sh
 ```
 
 So the manifest covers `activate-release.sh`, `deploy-command.sh`, `emotiona.service`, and `install.sh`, in that order, without paths.
+The separate dev manifest at `/usr/local/lib/emotiona-dev/installed.sha256`
+uses the same order with `emotiona-dev.service` as the unit.
 The helper's first line carries the SHA-256 of the manifest file.
 `deploy.sh` builds the same manifest from the checkout and compares the two hashes.
 `.gitattributes` keeps every file in `deploy/vps/` on LF line endings, so a Windows checkout hashes the same as Linux.
@@ -253,14 +323,14 @@ Folkstead's own installer creates its users and units. Add or change Folkstead's
 
 ### Resource caps and memory budget
 
-| Unit | CPU weight | CPU quota | Memory limit |
-| --- | --- | --- | --- |
-| Emotiona production and its pre-flight | 100 | | 1 GiB |
-| Emotiona dev and its pre-flight (planned) | 20 | 100% (one core) | 768 MiB |
-| Folkstead production | 100 | | 512 MiB |
-| Each Litestream service | | | 256 MiB |
+| Unit | CPU weight | CPU quota | Memory limit | Swap limit |
+| --- | --- | --- | --- | --- |
+| Emotiona production and its pre-flight | 100 | | 1 GiB | |
+| Emotiona dev and its pre-flight | 20 | 100% (one core) | 768 MiB | 128 MiB |
+| Folkstead production | 100 | | 512 MiB | |
+| Each Litestream service | | | 256 MiB | |
 
-On 2026-12-19 the VPS used about 610 MB and had 3.2 GB available. Emotiona and Litestream peaked at 71 MB and 53 MB respectively, and CPU pressure was low (PSI `some avg300` 0.05). The memory limits are ceilings. Together with about 600 MB for the system they total about 3.6 GB on the 3.8 GB host. Overlapping production and dev pre-flights could briefly raise that ceiling to about 5.4 GB. The baseline projects about 1.1 GB of actual use and relies on swap for headroom. The dev plan calls for `MemorySwapMax=128M` to limit its share. If usage rises toward the ceilings, lower dev's cap first. The optional 4 vCPU, 8 GB VPS upgrade belongs to the owner and requires no changes to these files.
+On 2026-12-19 the VPS used about 610 MB and had 3.2 GB available. Emotiona and Litestream peaked at 71 MB and 53 MB respectively, and CPU pressure was low (PSI `some avg300` 0.05). The memory limits are ceilings. Together with about 600 MB for the system they total about 3.6 GB on the 3.8 GB host. Overlapping production and dev pre-flights could briefly raise that ceiling to about 5.4 GB. The baseline projects about 1.1 GB of actual use and relies on swap for headroom. `MemorySwapMax=128M` limits dev's share. If usage rises toward the ceilings, lower dev's cap first. The optional 4 vCPU, 8 GB VPS upgrade belongs to the owner and requires no changes to these files.
 
 ### Swap
 
@@ -299,6 +369,7 @@ The API compares `Origin` with the original `Host`, and cloudflared forwards tha
 
 ```sh
 deploy/vps/test-activate-release.sh
+bash deploy/vps/test-dev-instance.sh
 ```
 
 The tests need bash, python3, curl, flock, ss, and GNU tar.

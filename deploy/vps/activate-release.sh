@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Activate one Emotiona release.
 #
-# Installed as /usr/local/lib/emotiona/activate-release and run as root through
-# sudo by the deploy forced command.
+# Installed as activate-release under /usr/local/lib/emotiona or
+# /usr/local/lib/emotiona-dev and run as root through sudo.
 #
 # Usage: activate-release <sha>-<artifact id> (order=<n> [force] | force)   (gzip tar archive on stdin)
 #
@@ -26,30 +26,50 @@
 # ordering guard, 67 different commit at the same order refused by ordering
 # guard, 75 another activation holds the lock.
 #
-# The EMOTIONA_* variables below exist only for the test harness. In production
-# sudo resets the environment, so the defaults always apply.
 set -euo pipefail
 umask 027
 
-ROOT=${EMOTIONA_ROOT:-/opt/emotiona}
-SERVICE=${EMOTIONA_SERVICE:-emotiona.service}
-SERVICE_USER=${EMOTIONA_SERVICE_USER:-emotiona}
-SERVICE_GROUP=${EMOTIONA_SERVICE_GROUP:-emotiona}
-SYSTEMCTL=${EMOTIONA_SYSTEMCTL:-systemctl}
-SYSTEMD_RUN=${EMOTIONA_SYSTEMD_RUN:-systemd-run}
-ENV_FILE=${EMOTIONA_ENV_FILE:-/etc/emotiona/env}
-PREFLIGHT_PORT=${EMOTIONA_PREFLIGHT_PORT:-8081}
-PREFLIGHT_UNIT=${EMOTIONA_PREFLIGHT_UNIT:-emotiona-preflight.service}
-PREFLIGHT_TIMEOUT=${EMOTIONA_PREFLIGHT_TIMEOUT:-30}
-JOURNALCTL=${EMOTIONA_JOURNALCTL:-journalctl}
-SS=${EMOTIONA_SS:-ss}
-BASE_URL=${EMOTIONA_BASE_URL:-http://127.0.0.1:8080}
-HEALTH_TIMEOUT=${EMOTIONA_HEALTH_TIMEOUT:-30}
-HEALTH_INTERVAL=${EMOTIONA_HEALTH_INTERVAL:-1}
-LOCK_FILE=${EMOTIONA_LOCK_FILE:-/run/lock/emotiona-activate.lock}
-KEEP_RELEASES=${EMOTIONA_KEEP_RELEASES:-5}
-MAX_ARCHIVE_BYTES=${EMOTIONA_MAX_ARCHIVE_BYTES:-268435456}
-MANIFEST=${EMOTIONA_MANIFEST:-/usr/local/lib/emotiona/installed.sha256}
+# Keep the instance lookup in the installed script. Its directory is fixed by
+# install.sh and is root-owned. Resolve symlinks before checking that directory.
+helper_dir=$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")
+case "$helper_dir" in
+  /usr/local/lib/emotiona)
+    instance=emotiona
+    live_port=8080
+    PREFLIGHT_PORT=8081
+    resource_caps=(CPUWeight=100 MemoryMax=1G)
+    ;;
+  /usr/local/lib/emotiona-dev)
+    instance=emotiona-dev
+    live_port=8090
+    PREFLIGHT_PORT=8091
+    resource_caps=(CPUWeight=20 CPUQuota=100% MemoryMax=768M MemorySwapMax=128M)
+    ;;
+  *)
+    echo "activate-release: unsupported installation directory: $helper_dir" >&2
+    exit 64
+    ;;
+esac
+
+ROOT=/opt/$instance
+DATA_HOME=/var/lib/$instance
+SERVICE=$instance.service
+SERVICE_USER=$instance
+SERVICE_GROUP=$instance
+SYSTEMCTL=systemctl
+SYSTEMD_RUN=systemd-run
+ENV_FILE=/etc/$instance/env
+PREFLIGHT_UNIT=$instance-preflight.service
+PREFLIGHT_TIMEOUT=30
+JOURNALCTL=journalctl
+SS=ss
+BASE_URL=http://127.0.0.1:$live_port
+HEALTH_TIMEOUT=30
+HEALTH_INTERVAL=1
+LOCK_FILE=/run/lock/$instance-activate.lock
+KEEP_RELEASES=5
+MAX_ARCHIVE_BYTES=268435456
+MANIFEST=$helper_dir/installed.sha256
 
 ID_RE='^[0-9a-f]{40}-[0-9]{1,20}$'
 ORDER_ARG_RE='^order=([1-9][0-9]{0,17})$'
@@ -566,13 +586,13 @@ fi
 # DEPLOY_SSH_TIMEOUT (300 s).
 PREFLIGHT_RUNTIME_MAX=$((PREFLIGHT_TIMEOUT + PREFLIGHT_CLEANUP_BUDGET + 60))
 
-# The sandboxing of emotiona.service, line for line (a test compares them), so
+# The sandboxing of the instance's service, line for line (a test compares them), so
 # the pre-flight runs under the same restrictions as the live service.
 PREFLIGHT_SANDBOX=(
   UMask=0027
   NoNewPrivileges=yes
   ProtectSystem=strict
-  ReadWritePaths=/var/lib/emotiona
+  "ReadWritePaths=$DATA_HOME"
   PrivateTmp=yes
   ProtectHome=yes
   PrivateDevices=yes
@@ -590,8 +610,7 @@ PREFLIGHT_SANDBOX=(
   CapabilityBoundingSet=
   AmbientCapabilities=
   "RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX"
-  CPUWeight=100
-  MemoryMax=1G
+  "${resource_caps[@]}"
 )
 
 # preflight_fail <reason>: stop the unit if systemd-run started it, show the end
