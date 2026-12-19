@@ -5,7 +5,10 @@ use serde_json::value::RawValue;
 
 use crate::{
     Amount, Award,
-    composed::{self, FeatureBehavior, MAX_REELS, MAX_STEPS_V8, ModeSource, StepOn},
+    composed::{
+        self, BASE_WAGER, FeatureBehavior, MAX_REELS, MAX_STEPS_V8, MAX_WAGER_COST, ModeSource,
+        StepOn, WagerMode,
+    },
     free_spins, grid_effects, independent, lines,
     resolution::{ResolvedSnapshot, encode_composed_math, read_canonical_lines},
     round::MAX_STEPS,
@@ -124,6 +127,8 @@ pub struct GeneSupport {
     pub grid_collect_weights: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub free_spins_rules: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub wager_cost: bool,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub modes: BTreeMap<String, ModeGeneSupport>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -135,21 +140,6 @@ impl GeneSupport {
     /// All four Maximum Return policies (`HardStop`, `CappedContinuation`,
     /// `NaturalLimit`, and `PoolExclusion`) are supported in `lines-optimizer-v2`.
     pub fn for_snapshot(source: &ResolvedSnapshot) -> Self {
-        if source.wager_mode().is_some() {
-            return Self {
-                awards: false,
-                reel_counts: false,
-                base_weights: false,
-                feature_weights: false,
-                strip_arrangement: false,
-                rule_awards: false,
-                grid_refill_weights: false,
-                grid_collect_weights: false,
-                free_spins_rules: false,
-                modes: BTreeMap::new(),
-                blocked_reason: None,
-            };
-        }
         if let Some(comp) = source.composed() {
             let base_is_independent = matches!(comp.base.source, ModeSource::Independent(_));
             let first_additive = first_additive_feature(comp);
@@ -203,6 +193,7 @@ impl GeneSupport {
                 grid_refill_weights,
                 grid_collect_weights,
                 free_spins_rules,
+                wager_cost: comp.wager_mode.is_some(),
                 modes,
                 blocked_reason: None,
             };
@@ -228,6 +219,7 @@ impl GeneSupport {
                 grid_refill_weights: false,
                 grid_collect_weights: false,
                 free_spins_rules: false,
+                wager_cost: false,
                 modes: BTreeMap::new(),
                 blocked_reason: None,
             };
@@ -255,6 +247,7 @@ impl GeneSupport {
             grid_refill_weights,
             grid_collect_weights,
             free_spins_rules,
+            wager_cost: false,
             modes: BTreeMap::new(),
             blocked_reason: None,
         }
@@ -592,6 +585,8 @@ pub struct GeneticEdits {
     pub grid_collect_weights: Vec<GridCoinWeightEdit>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub free_spins_rules: Option<FreeSpinsRuleGenome>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wager_cost: Option<Amount>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub modes: BTreeMap<String, ModeGeneticEdits>,
 }
@@ -610,6 +605,7 @@ impl GeneticEdits {
                 .free_spins_rules
                 .as_ref()
                 .map_or(0, FreeSpinsRuleGenome::count)
+            + usize::from(self.wager_cost.is_some())
             + self
                 .modes
                 .values()
@@ -645,6 +641,8 @@ pub struct CompactGenome {
     pub grid_collect_weights: Vec<Vec<u32>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub free_spins_rules: Option<FreeSpinsRuleGenome>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wager_cost: Option<Amount>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub modes: BTreeMap<String, ModeCompactGenome>,
 }
@@ -823,6 +821,7 @@ struct MaterializePatch<'a> {
     grid_effects: Option<&'a grid_effects::Config>,
     free_spins_config: Option<&'a free_spins::Config>,
     composed_free_spins_rules: Option<FreeSpinsRuleGenome>,
+    wager_cost: Option<Amount>,
     mode_patches: &'a BTreeMap<String, ModeMaterializePatch>,
 }
 
@@ -1240,20 +1239,33 @@ impl<'a> InnerPatcher<'a> {
             )
             .map_err(|_| Rejection::InvalidSnapshot)?;
 
+            let mut wager_mode = comp.wager_mode.clone();
+            if let Some(new_cost) = patch.wager_cost {
+                let mode = wager_mode.as_mut().ok_or(Rejection::InvalidSnapshot)?;
+                match mode {
+                    WagerMode::AnteBet { cost, .. } | WagerMode::BuyBonus { cost, .. } => {
+                        *cost = new_cost;
+                    }
+                }
+            }
+
             let next_resolved = composed::Resolved {
                 dimensions: comp.dimensions,
                 layout: comp.layout.clone(),
                 base,
                 feature_modes,
                 features,
-                wager_mode: comp.wager_mode.clone(),
+                wager_mode,
                 fast: std::sync::OnceLock::new(),
             };
             return encode_composed_math(&next_resolved, source.stream_version())
                 .map_err(|_| Rejection::InvalidSnapshot);
         }
 
-        if patch.composed_free_spins_rules.is_some() || !patch.mode_patches.is_empty() {
+        if patch.composed_free_spins_rules.is_some()
+            || !patch.mode_patches.is_empty()
+            || patch.wager_cost.is_some()
+        {
             return Err(Rejection::InvalidSnapshot);
         }
         let base_def = &source.snapshot().definition;
@@ -1865,6 +1877,7 @@ pub struct GeneSpace<'a> {
     grid_refill_weights: Option<WeightGeneSpace>,
     grid_collect_weights: Vec<GridCollectGeneSpace>,
     free_spins_rules: Option<FreeSpinsRuleSpace>,
+    wager_cost: Option<AwardAxis>,
     mode_spaces: Vec<ModeGeneSpace>,
     eligible_edits: usize,
 }
@@ -2472,15 +2485,47 @@ fn build_free_spins_rule_space(
 
 impl<'a> GeneSpace<'a> {
     pub fn new(source: &'a ResolvedSnapshot, settings: &GeneticSettings) -> Option<Self> {
-        if source.wager_mode().is_some() {
-            return None;
-        }
-        let support = GeneSupport::for_snapshot(source);
+        let mut support = GeneSupport::for_snapshot(source);
         if support.blocked_reason.is_some() {
             return None;
         }
-        if (!support.awards && !settings.awards.is_empty())
-            || (!support.reel_counts && !settings.counts.is_empty())
+        let patcher = CanonicalPatcher::parse(
+            source,
+            settings.feature_weights.is_some(),
+            settings.mirror_feature_source,
+            &settings.inherited_from_base,
+        )?;
+        // On Buy Bonus snapshots, `comp.base` never executes directly: exclude base-level
+        // genes for any section where the bought feature overrides base, while still
+        // allowing base genes for sections the bought feature explicitly inherits.
+        if let Some(comp) = source.composed()
+            && comp.is_buy_bonus()
+        {
+            let inh = *patcher.composed_mode_inheritance()?.first()?;
+            if !inh.awards {
+                support.awards = false;
+            }
+            if !inh.source {
+                support.reel_counts = false;
+                support.base_weights = false;
+                support.strip_arrangement = false;
+            }
+            if !inh.win_rules {
+                support.rule_awards = false;
+            }
+            if !inh.grid_effects {
+                support.grid_refill_weights = false;
+                support.grid_collect_weights = false;
+            }
+        }
+        if (!support.awards
+            && (!settings.awards.is_empty()
+                || !settings.ties.is_empty()
+                || !settings.award_order.is_empty()))
+            || (!support.reel_counts
+                && (!settings.counts.is_empty()
+                    || !settings.stop_locks.is_empty()
+                    || !settings.count_locks.is_empty()))
             || (!support.base_weights && settings.base_weights.is_some())
             || (!support.feature_weights && settings.feature_weights.is_some())
             || (!support.strip_arrangement && !settings.strip_arrangements.is_empty())
@@ -2491,15 +2536,10 @@ impl<'a> GeneSpace<'a> {
             || (!support.grid_refill_weights && settings.grid_refill_weights.is_some())
             || (!support.grid_collect_weights && !settings.grid_collect_weights.is_empty())
             || (!support.free_spins_rules && settings.free_spins_rules.is_some())
+            || (!support.wager_cost && settings.wager_cost.is_some())
         {
             return None;
         }
-        let patcher = CanonicalPatcher::parse(
-            source,
-            settings.feature_weights.is_some(),
-            settings.mirror_feature_source,
-            &settings.inherited_from_base,
-        )?;
         if source.composed().is_none() && !settings.mode_genes.is_empty() {
             return None;
         }
@@ -2805,6 +2845,31 @@ impl<'a> GeneSpace<'a> {
             }
         }
 
+        // 10. Optional wager_cost gene (Evaluator 8 alternate wager modes)
+        let wager_cost = match settings.wager_cost {
+            Some(bounds) => {
+                let current = source.wager_mode()?.cost().0;
+                if bounds.min < BASE_WAGER
+                    || bounds.max > MAX_WAGER_COST
+                    || bounds.min > bounds.max
+                    || bounds.increment.0 == 0
+                    || !(bounds.min.0..=bounds.max.0).contains(&current)
+                    || !current.is_multiple_of(bounds.increment.0)
+                {
+                    return None;
+                }
+                let axis = AwardAxis {
+                    indices: vec![0],
+                    min: bounds.min.0,
+                    max: bounds.max.0,
+                    step: bounds.increment.0,
+                    baseline: current,
+                };
+                (axis.step_count() > 1).then_some(axis)
+            }
+            None => None,
+        };
+
         let eligible_edits = award_axes.iter().map(|a| a.indices.len()).sum::<usize>()
             + reel_counts.iter().map(|g| g.rules.len()).sum::<usize>()
             + base_weights.as_ref().map_or(0, |w| w.rules.len())
@@ -2822,6 +2887,7 @@ impl<'a> GeneSpace<'a> {
             + free_spins_rules
                 .as_ref()
                 .map_or(0, FreeSpinsRuleSpace::active_count)
+            + usize::from(wager_cost.is_some())
             + mode_spaces
                 .iter()
                 .map(ModeGeneSpace::eligible_edits)
@@ -2847,6 +2913,7 @@ impl<'a> GeneSpace<'a> {
             grid_refill_weights,
             grid_collect_weights,
             free_spins_rules,
+            wager_cost,
             mode_spaces,
             eligible_edits,
         })
@@ -2957,6 +3024,7 @@ impl<'a> GeneSpace<'a> {
                 .free_spins_rules
                 .as_ref()
                 .map(FreeSpinsRuleSpace::baseline),
+            wager_cost: self.wager_cost.as_ref().map(|a| Amount(a.baseline)),
             modes,
         }
     }
@@ -3074,6 +3142,11 @@ impl<'a> GeneSpace<'a> {
         // 6. Free Spins rule genes: clamp to [min, max] and avoid counter overflow.
         if let (Some(space), Some(rules)) = (&self.free_spins_rules, &mut genome.free_spins_rules) {
             repair_free_spins_rules(space, rules, free_spins_rule_baseline(self.source));
+        }
+
+        // 6b. Wager cost gene: snap to valid [min, max] step grid.
+        if let (Some(axis), Some(cost)) = (&self.wager_cost, &mut genome.wager_cost) {
+            *cost = Amount(axis.snap(cost.0));
         }
 
         // 7. Per-mode feature genes (Evaluator 8)
@@ -3341,6 +3414,10 @@ impl<'a> GeneSpace<'a> {
                     .multiplier_increment
                     .map(|a| a.min + rng.gen_u32(a.max - a.min + 1)),
             }),
+            wager_cost: self.wager_cost.as_ref().map(|axis| {
+                let pick = rng.gen_u64(axis.step_count());
+                Amount(axis.value_at_step(pick))
+            }),
             modes,
         };
         self.repair(&mut genome, rng);
@@ -3589,6 +3666,23 @@ impl<'a> GeneSpace<'a> {
             );
         }
 
+        let wager_cost = match (&self.wager_cost, a.wager_cost, b.wager_cost) {
+            (Some(axis), Some(va), Some(vb)) => {
+                let raw = match rng.gen_u32(4) {
+                    0 => va.0,
+                    1 => vb.0,
+                    2 => va.0.midpoint(vb.0),
+                    _ => {
+                        let lo = va.0.min(vb.0);
+                        let hi = va.0.max(vb.0);
+                        lo + rng.gen_u64(hi - lo + 1)
+                    }
+                };
+                Some(Amount(axis.snap(raw)))
+            }
+            _ => None,
+        };
+
         let mut child = CompactGenome {
             awards,
             reel_counts,
@@ -3599,6 +3693,7 @@ impl<'a> GeneSpace<'a> {
             grid_refill_weights,
             grid_collect_weights,
             free_spins_rules,
+            wager_cost,
             modes,
         };
         self.repair(&mut child, rng);
@@ -3638,6 +3733,7 @@ impl<'a> GeneSpace<'a> {
                 .free_spins_rules
                 .as_ref()
                 .map_or(0, FreeSpinsRuleSpace::active_count)
+            + usize::from(self.wager_cost.is_some())
             + self
                 .mode_spaces
                 .iter()
@@ -3912,6 +4008,14 @@ impl<'a> GeneSpace<'a> {
             }
         }
 
+        // 11. Wager cost gene
+        if let (Some(axis), Some(cost)) = (&self.wager_cost, &mut child.wager_cost)
+            && rng.gen_bool(eff_ppm)
+        {
+            *cost = Amount(mutate_wager_cost(axis, cost.0, strength, rng));
+            mutated = true;
+        }
+
         // Guarantee at least one gene mutates when requested so we don't waste evals on clones.
         if force_change && !mutated && self.has_adjustable_genes() {
             self.mutate_one_random_gene(&mut child, strength, rng);
@@ -3927,7 +4031,7 @@ impl<'a> GeneSpace<'a> {
         strength: f64,
         rng: &mut DeterministicRng,
     ) {
-        let mut active_layers: Vec<u8> = Vec::with_capacity(9);
+        let mut active_layers: Vec<u8> = Vec::with_capacity(11);
         if !self.award_axes.is_empty() {
             active_layers.push(0);
         }
@@ -3969,6 +4073,9 @@ impl<'a> GeneSpace<'a> {
         }
         if !self.mode_spaces.is_empty() {
             active_layers.push(9);
+        }
+        if self.wager_cost.is_some() {
+            active_layers.push(10);
         }
         if active_layers.is_empty() {
             return;
@@ -4066,7 +4173,7 @@ impl<'a> GeneSpace<'a> {
                     mutate_one_free_spins_field(space, rules, strength, rng);
                 }
             }
-            _ => {
+            9 => {
                 if let Some(comp) = self.source.composed()
                     && !self.mode_spaces.is_empty()
                 {
@@ -4075,6 +4182,11 @@ impl<'a> GeneSpace<'a> {
                         let mode = &comp.feature_modes[ms.mode_index];
                         mutate_one_mode_gene(ms, mg, mode, &self.reel_heights, strength, rng);
                     }
+                }
+            }
+            _ => {
+                if let (Some(axis), Some(cost)) = (&self.wager_cost, &mut genome.wager_cost) {
+                    *cost = Amount(mutate_wager_cost(axis, cost.0, strength, rng));
                 }
             }
         }
@@ -4100,6 +4212,7 @@ impl<'a> GeneSpace<'a> {
                     .map_or(0, |w| w.rules.len())
             || genome.grid_collect_weights.len() != self.grid_collect_weights.len()
             || genome.free_spins_rules.is_some() != self.free_spins_rules.is_some()
+            || genome.wager_cost.is_some() != self.wager_cost.is_some()
             || genome.modes.len() != self.mode_spaces.len()
         {
             return Err(Rejection::InvalidSnapshot);
@@ -4793,6 +4906,26 @@ impl<'a> GeneSpace<'a> {
             }
         }
 
+        // 9. Wager cost gene (Evaluator 8 alternate wager modes)
+        let patched_wager_cost =
+            if let (Some(axis), Some(cost)) = (&self.wager_cost, genome.wager_cost) {
+                if !(axis.min..=axis.max).contains(&cost.0)
+                    || !cost.0.is_multiple_of(axis.step)
+                    || cost < BASE_WAGER
+                    || cost > MAX_WAGER_COST
+                {
+                    return Err(Rejection::InvalidSnapshot);
+                }
+                if cost.0 != axis.baseline {
+                    edits.wager_cost = Some(cost);
+                    Some(cost)
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+
         let snapshot = self.patcher.materialize(
             self.source,
             &MaterializePatch {
@@ -4808,6 +4941,7 @@ impl<'a> GeneSpace<'a> {
                 grid_effects: patched_grid_effects.as_ref(),
                 free_spins_config: patched_free_spins.as_ref(),
                 composed_free_spins_rules: patched_composed_free_spins,
+                wager_cost: patched_wager_cost,
                 mode_patches: &mode_patches,
             },
         )?;
@@ -4995,6 +5129,40 @@ fn mutate_award(axis: &AwardAxis, current: u64, strength: f64, rng: &mut Determi
     let first = axis.ceil_grid(axis.min);
     let cur_idx = current.saturating_sub(first) / axis.step;
     let max_delta = (((steps - 1) as f64 * 0.20 * strength).ceil() as u64).clamp(1, 4);
+    let delta = 1 + rng.gen_u64(max_delta);
+    let go_up = if cur_idx == 0 {
+        true
+    } else if cur_idx + 1 >= steps {
+        false
+    } else {
+        rng.gen_bool(500_000)
+    };
+    let next_idx = if go_up {
+        (cur_idx + delta).min(steps - 1)
+    } else {
+        cur_idx.saturating_sub(delta)
+    };
+    axis.value_at_step(next_idx)
+}
+
+fn mutate_wager_cost(
+    axis: &AwardAxis,
+    current: u64,
+    strength: f64,
+    rng: &mut DeterministicRng,
+) -> u64 {
+    let steps = axis.step_count();
+    if steps <= 1 {
+        return current;
+    }
+    let first = axis.ceil_grid(axis.min);
+    let cur_idx = current.saturating_sub(first) / axis.step;
+    let broad_max = (((steps - 1) as f64 * 0.25 * strength).ceil() as u64).max(1);
+    let max_delta = if rng.gen_bool(500_000) {
+        broad_max.min(3)
+    } else {
+        broad_max
+    };
     let delta = 1 + rng.gen_u64(max_delta);
     let go_up = if cur_idx == 0 {
         true
@@ -5593,6 +5761,7 @@ mod tests {
             mirror_feature_source: None,
             inherited_from_base: BTreeMap::new(),
             mode_genes,
+            wager_cost: None,
             constraints: Constraints::default(),
         }
     }

@@ -10,10 +10,7 @@ use emotiona_contract::{
     generation::{Error as GenerationError, Generation, Settings as GenerationSettings},
     lines::EnumerationError,
     maximum_return::PolicyKind,
-    optimization::{
-        Constraints, GeneSpace, GeneSupport, GeneticConfig, GeneticSearch, GeneticSettings,
-        PriorityWeights, Search, Settings as LatticeSettings,
-    },
+    optimization::{Constraints, Search, Settings as LatticeSettings},
     resolution::{read_canonical_lines, resolve_lines},
     round::{Payload, RoundError, Rules, play_resolved_round},
     stream::Seed,
@@ -1092,34 +1089,6 @@ fn temporary_downstream_safety_guards_reject_alternate_wager_snapshots() {
         constraints: Constraints::default(),
         variants: None,
     };
-    let genetic_settings = GeneticSettings {
-        config: GeneticConfig::default(),
-        max_seconds: None,
-        sample_seed: seed_for(99),
-        cap: Amount(100_000_000),
-        target_rtp: Some(Amount(960_000)),
-        target_hit_ppm: None,
-        priority: PriorityWeights::default(),
-        constraints: Constraints::default(),
-        awards: Vec::new(),
-        counts: Vec::new(),
-        ties: Vec::new(),
-        award_order: Vec::new(),
-        stop_locks: Vec::new(),
-        count_locks: Vec::new(),
-        base_weights: None,
-        feature_weights: None,
-        mirror_feature_source: Some(false),
-        strip_arrangements: Vec::new(),
-        rule_awards: Vec::new(),
-        rule_award_ties: Vec::new(),
-        rule_award_order: Vec::new(),
-        grid_refill_weights: None,
-        grid_collect_weights: Vec::new(),
-        free_spins_rules: None,
-        mode_genes: Default::default(),
-        inherited_from_base: Default::default(),
-    };
 
     for (label, snap) in [("ante-bet", &ante), ("buy-bonus", &buy)] {
         assert_eq!(
@@ -1157,29 +1126,6 @@ fn temporary_downstream_safety_guards_reject_alternate_wager_snapshots() {
         assert!(
             Search::new(snap, &lattice_settings).is_none(),
             "{label}: legacy v1 Search::new must reject alternate wager"
-        );
-
-        let support = GeneSupport::for_snapshot(snap);
-        assert!(
-            !support.awards
-                && !support.reel_counts
-                && !support.base_weights
-                && !support.feature_weights
-                && !support.strip_arrangement
-                && !support.rule_awards
-                && !support.grid_refill_weights
-                && !support.grid_collect_weights
-                && !support.free_spins_rules
-                && support.modes.is_empty(),
-            "{label}: GeneSupport::for_snapshot must report no supported genes until Slice 3"
-        );
-        assert!(
-            GeneSpace::new(snap, &genetic_settings).is_none(),
-            "{label}: GeneSpace::new must reject alternate wager until Slice 3"
-        );
-        assert!(
-            GeneticSearch::new(snap, &genetic_settings).is_none(),
-            "{label}: GeneticSearch::new must reject alternate wager until Slice 3"
         );
     }
 

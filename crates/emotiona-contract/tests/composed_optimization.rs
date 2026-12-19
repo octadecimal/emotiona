@@ -492,6 +492,7 @@ fn empty_settings(seed_byte: u8, config: GeneticConfig) -> GeneticSettings {
         mirror_feature_source: None,
         inherited_from_base: BTreeMap::new(),
         mode_genes: BTreeMap::new(),
+        wager_cost: None,
         constraints: Constraints::default(),
     }
 }
@@ -512,6 +513,7 @@ fn v8_gene_support_matrix_and_repeat_none_omits_refill() {
             grid_refill_weights: false,
             grid_collect_weights: false,
             free_spins_rules: true,
+            wager_cost: false,
             modes: BTreeMap::from([(
                 "free-spins".into(),
                 ModeGeneSupport {
@@ -543,6 +545,7 @@ fn v8_gene_support_matrix_and_repeat_none_omits_refill() {
             grid_refill_weights: false,
             grid_collect_weights: false,
             free_spins_rules: true,
+            wager_cost: false,
             modes: BTreeMap::from([(
                 "free-spins".into(),
                 ModeGeneSupport {
@@ -575,6 +578,7 @@ fn v8_gene_support_matrix_and_repeat_none_omits_refill() {
             grid_refill_weights: true,
             grid_collect_weights: true,
             free_spins_rules: false,
+            wager_cost: false,
             modes: BTreeMap::new(),
             blocked_reason: None,
         }
@@ -619,6 +623,7 @@ fn v8_gene_support_matrix_and_repeat_none_omits_refill() {
             grid_refill_weights: false,
             grid_collect_weights: false,
             free_spins_rules: false,
+            wager_cost: false,
             modes: BTreeMap::new(),
             blocked_reason: None,
         }
@@ -638,6 +643,7 @@ fn v8_gene_support_matrix_and_repeat_none_omits_refill() {
             grid_refill_weights: false,
             grid_collect_weights: false,
             free_spins_rules: false,
+            wager_cost: false,
             modes: BTreeMap::from([(
                 "hold-spin".into(),
                 ModeGeneSupport {
@@ -1475,13 +1481,13 @@ fn v8_award_order_and_stale_checkpoint_compatibility_checks() {
     ]];
     let search = GeneticSearch::new(&source, &settings).unwrap();
     let mut state = search.initial_checkpoint();
-    assert_eq!(state.version, 3);
+    assert_eq!(state.version, 4);
     assert!(state.is_compatible(0, source.math_hash()));
-    for stale_version in [1_u8, 2_u8] {
+    for stale_version in [1_u8, 2_u8, 3_u8] {
         state.version = stale_version;
         assert!(
             !state.is_compatible(0, source.math_hash()),
-            "stale v{stale_version} checkpoints must be rejected under CHECKPOINT_VERSION = 3"
+            "stale v{stale_version} checkpoints must be rejected under CHECKPOINT_VERSION = 4"
         );
     }
 }

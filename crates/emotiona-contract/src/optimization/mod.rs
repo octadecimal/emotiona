@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     Amount,
+    composed::BASE_WAGER,
     lines::CyclicLines,
     maximum_return::RoundAward,
     resolution::ResolvedSnapshot,
@@ -123,6 +124,14 @@ fn is_zero_u32(value: &u32) -> bool {
     *value == 0
 }
 
+fn default_wager() -> Amount {
+    BASE_WAGER
+}
+
+fn is_base_wager(amount: &Amount) -> bool {
+    *amount == BASE_WAGER
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Metrics {
@@ -131,6 +140,8 @@ pub struct Metrics {
     #[serde(with = "units")]
     pub total_units: u128,
     pub distinct_payouts: usize,
+    #[serde(default = "default_wager", skip_serializing_if = "is_base_wager")]
+    pub wager: Amount,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub eligible_rounds: Option<u32>,
     #[serde(default, skip_serializing_if = "is_zero_u32")]
@@ -152,6 +163,7 @@ impl Metrics {
             hits,
             total_units,
             distinct_payouts,
+            wager: BASE_WAGER,
             eligible_rounds: None,
             clipped: 0,
             over_limit: 0,
@@ -159,6 +171,11 @@ impl Metrics {
             unclassified: 0,
             max_payout: None,
         }
+    }
+
+    pub fn with_wager(mut self, wager: Amount) -> Self {
+        self.wager = wager;
+        self
     }
 
     /// Denominator used for RTP, hit-rate, and variance scoring (`eligible_rounds`
@@ -442,7 +459,8 @@ impl<'a> Search<'a> {
             payouts.insert(payout);
         }
         Some((
-            Metrics::basic(classic.stops.len() as u32, hits, total_units, payouts.len()),
+            Metrics::basic(classic.stops.len() as u32, hits, total_units, payouts.len())
+                .with_wager(snapshot.wager()),
             payouts,
         ))
     }
