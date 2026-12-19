@@ -170,14 +170,28 @@ it("drops stale automatic provenance and reports incompatible feature adoption",
   expect(() => decodeLinesDraft(value)).toThrow(
     "also adopt Paytable and win rules",
   );
-  // Composable v8 allows Free Spins with custom topology layouts and drops autoFreeSpinsWinRules.
+  // Composable v8 allows Free Spins with custom topology layouts and drops autoFreeSpinsWinRules,
+  // while omitting full-rectangular layout so has_topology() is not triggered spuriously.
+  const customLayout = { heights: [2, 3, 3, 3, 2], inactive: [] };
+  const customFreeSpins = {
+    ...identity.draft.freeSpins,
+    entryThreshold: 3,
+    retriggerThreshold: 3,
+  };
   const withLayout = decodeLinesDraft({
+    ...value,
+    freeSpins: customFreeSpins,
+    lines: [{ id: "top", rows: [0, 0, 0, 0, 0] }],
+    winRules: { ...classicWinRules, layout: customLayout },
+  });
+  expect(withLayout.freeSpins).toEqual(customFreeSpins);
+  expect(withLayout.winRules?.layout).toEqual(customLayout);
+  expect(withLayout.autoFreeSpinsWinRules).toBeUndefined();
+  const withFullLayout = decodeLinesDraft({
     ...value,
     winRules: { ...classicWinRules, layout: fullLayout },
   });
-  expect(withLayout.freeSpins).toEqual(identity.draft.freeSpins);
-  expect(withLayout.winRules?.layout).toEqual(fullLayout);
-  expect(withLayout.autoFreeSpinsWinRules).toBeUndefined();
+  expect(withFullLayout.winRules?.layout).toBeUndefined();
   expect(() =>
     decodeLinesDraft({
       ...value,

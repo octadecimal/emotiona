@@ -1,7 +1,13 @@
 import { expect, test } from "vitest";
-import { decodeLinesDraft } from "./lines-draft";
+import { decodeLinesDraft, resizeDraftDimensions } from "./lines-draft";
 import { orchardLines } from "./lines-starter";
-import { regenerateReel, reelWeightRows } from "./reel-weighting";
+import {
+  clearArrangementLimits,
+  decodeReelWeights,
+  hasArrangementLimits,
+  regenerateReel,
+  reelWeightRows,
+} from "./reel-weighting";
 
 const alternating = ["cherry", "bell", "cherry", "bell", "cherry", "bell"];
 const draft = decodeLinesDraft({
@@ -101,4 +107,84 @@ test("bounds expensive separation scans and supports an easy long arrangement", 
   expect(() => regenerateReel(hard, 0, rows)).toThrow(
     /arrangement search.*feasibility is unresolved/i,
   );
+});
+
+test("evaluates per-reel maxVisible limits and windows on tall and staggered grids", () => {
+  const staggered = resizeDraftDimensions(
+    decodeLinesDraft(orchardLines),
+    { reels: 5, rows: 5 },
+    { heights: [2, 4, 5, 4, 2], inactive: [] },
+  );
+
+  // Reel 0 (height 2): maxVisible=2 is unrestricted; Reel 2 (height 5): maxVisible=3 IS restricted
+  const rowMax2 = {
+    symbolId: "cherry",
+    weight: 10,
+    minSeparation: 0,
+    maxStack: 4096,
+    maxVisible: 2,
+  };
+  const rowMax3 = { ...rowMax2, maxVisible: 3 };
+  const rowMax5 = { ...rowMax2, maxVisible: 5 };
+  expect(hasArrangementLimits(rowMax2, 2)).toBe(false);
+  expect(hasArrangementLimits(rowMax3, 3)).toBe(false);
+  expect(hasArrangementLimits(rowMax3, 5)).toBe(true);
+  expect(hasArrangementLimits(rowMax5, 5)).toBe(false);
+
+  // reelWeightRows defaults maxVisible to each reel's actual height
+  expect(reelWeightRows(staggered, 0)[0]?.maxVisible).toBe(2);
+  expect(reelWeightRows(staggered, 2)[0]?.maxVisible).toBe(5);
+
+  // decodeReelWeights rejects maxVisible > reelHeight on reel 0 (height 2) but accepts 5 on reel 2 (height 5)
+  expect(() =>
+    decodeReelWeights([{ reel: 0, rows: [rowMax3] }], staggered),
+  ).toThrow(/visible limits/iu);
+  expect(
+    decodeReelWeights([{ reel: 2, rows: [rowMax5] }], staggered)[0]?.rows[0]
+      ?.maxVisible,
+  ).toBe(5);
+
+  // regenerateReel enforces a 5-stop sliding window on reel 2 (height 5)
+  const tallDraft = decodeLinesDraft({
+    ...staggered,
+    lockedStops: [],
+    reelConstraints: [],
+    strips: staggered.strips.map((strip, idx) =>
+      idx === 2
+        ? [
+            "cherry",
+            "bell",
+            "bell",
+            "bell",
+            "bell",
+            "cherry",
+            "bell",
+            "bell",
+            "bell",
+            "bell",
+          ]
+        : strip,
+    ),
+  });
+  const tallRows = reelWeightRows(tallDraft, 2).map((row) => ({
+    ...row,
+    weight: row.symbolId === "cherry" ? 1 : row.symbolId === "bell" ? 4 : 0,
+    maxVisible: row.symbolId === "cherry" ? 1 : 5,
+  }));
+  const regenerated = regenerateReel(tallDraft, 2, tallRows);
+  const strip2 = regenerated.strips[2] ?? [];
+  const doubled = [...strip2, ...strip2];
+  for (let start = 0; start < strip2.length; start++) {
+    expect(
+      doubled.slice(start, start + 5).filter((id) => id === "cherry").length,
+    ).toBeLessThanOrEqual(1);
+  }
+
+  // clearArrangementLimits resets reel 2 back to maxVisible = 5
+  const cleared = clearArrangementLimits(regenerated, 2);
+  expect(
+    cleared.reelWeights
+      ?.find((entry) => entry.reel === 2)
+      ?.rows.some((row) => hasArrangementLimits(row, 5)),
+  ).toBe(false);
 });

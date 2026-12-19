@@ -1740,12 +1740,17 @@ impl ModeGeneSpace {
     }
 }
 
-fn source_dimensions(source: &ResolvedSnapshot) -> (usize, usize) {
+fn source_reel_heights(source: &ResolvedSnapshot) -> Vec<usize> {
     if let Some(comp) = source.composed() {
-        (comp.dimensions.reels, comp.dimensions.rows)
-    } else {
-        (5, 3)
+        if let Some(layout) = comp.layout.as_ref() {
+            return layout.heights.clone();
+        }
+        return vec![comp.dimensions.rows; comp.dimensions.reels];
     }
+    if let Some(layout) = source.win_rules().and_then(WinRules::layout) {
+        return layout.heights.clone();
+    }
+    vec![3; 5]
 }
 
 fn base_symbols(source: &ResolvedSnapshot) -> &[String] {
@@ -1827,7 +1832,7 @@ pub struct GeneSpace<'a> {
     source: &'a ResolvedSnapshot,
     support: GeneSupport,
     patcher: CanonicalPatcher<'a>,
-    num_rows: usize,
+    reel_heights: Vec<usize>,
     award_axes: Vec<AwardAxis>,
     /// Map from base `awards` index -> `award_axes` index (if adjustable).
     award_to_axis: Vec<Option<usize>>,
@@ -2241,7 +2246,7 @@ fn build_cyclic_strip_spaces(
     symbols: &[String],
     strips_opt: Option<&[Vec<String>]>,
     num_reels: usize,
-    num_rows: usize,
+    reel_heights: &[usize],
     allow_cyclic: bool,
     stop_locks_in: &[StopLock],
     count_locks_in: &[CountLock],
@@ -2283,6 +2288,7 @@ fn build_cyclic_strip_spaces(
         }
         let strips = strips_opt?;
         let strip = strips.get(arr.reel)?;
+        let reel_height = *reel_heights.get(arr.reel)?;
         if !(1..=4096).contains(&arr.min_length)
             || !(arr.min_length..=4096).contains(&arr.max_length)
             || !(arr.min_length..=arr.max_length).contains(&strip.len())
@@ -2291,9 +2297,9 @@ fn build_cyclic_strip_spaces(
                 symbols.contains(&limit.symbol_id)
                     && limit.min_separation < 4096
                     && (1..=4096).contains(&limit.max_stack)
-                    && limit.max_visible <= num_rows
+                    && limit.max_visible <= reel_height
             })
-            || !respects_limits_with_rows(strip, &arr.limits, num_rows)
+            || !respects_limits_with_rows(strip, &arr.limits, reel_height)
         {
             return None;
         }
@@ -2478,7 +2484,8 @@ impl<'a> GeneSpace<'a> {
         if source.composed().is_none() && !settings.mode_genes.is_empty() {
             return None;
         }
-        let (num_reels, num_rows) = source_dimensions(source);
+        let reel_heights = source_reel_heights(source);
+        let num_reels = reel_heights.len();
         let symbols = base_symbols(source);
         let awards_ref = base_awards(source);
         let strips_opt = base_strips(source);
@@ -2496,7 +2503,7 @@ impl<'a> GeneSpace<'a> {
             symbols,
             strips_opt,
             num_reels,
-            num_rows,
+            &reel_heights,
             support.reel_counts,
             &settings.stop_locks,
             &settings.count_locks,
@@ -2701,7 +2708,7 @@ impl<'a> GeneSpace<'a> {
                         &mode.symbols,
                         mode_strips_opt,
                         num_reels,
-                        num_rows,
+                        &reel_heights,
                         !inh.source && mode_support.reel_counts,
                         &mg.stop_locks,
                         &mg.count_locks,
@@ -2805,7 +2812,7 @@ impl<'a> GeneSpace<'a> {
             source,
             support,
             patcher,
-            num_rows,
+            reel_heights,
             award_axes,
             award_to_axis,
             award_order,
@@ -3154,8 +3161,12 @@ impl<'a> GeneSpace<'a> {
                                 let mut strip = original.clone();
                                 let swaps = 1 + rng.gen_usize(3);
                                 for _ in 0..swaps {
-                                    let _ =
-                                        try_mutate_arrangement(&mut strip, arr, self.num_rows, rng);
+                                    let _ = try_mutate_arrangement(
+                                        &mut strip,
+                                        arr,
+                                        &self.reel_heights,
+                                        rng,
+                                    );
                                 }
                                 strip_to_patch(original, &strip)
                             })
@@ -3262,7 +3273,7 @@ impl<'a> GeneSpace<'a> {
                     let mut strip = original.clone();
                     let swaps = 1 + rng.gen_usize(3);
                     for _ in 0..swaps {
-                        let _ = try_mutate_arrangement(&mut strip, arr, self.num_rows, rng);
+                        let _ = try_mutate_arrangement(&mut strip, arr, &self.reel_heights, rng);
                     }
                     strip_to_patch(original, &strip)
                 })
@@ -3670,7 +3681,7 @@ impl<'a> GeneSpace<'a> {
             if rng.gen_bool(eff_ppm) {
                 let original = &base_strips(self.source).expect("cyclic base strips")[arr.reel];
                 if let Ok(mut strip) = apply_strip_patch(original, &child.strip_arrangements[i])
-                    && try_mutate_arrangement(&mut strip, arr, self.num_rows, rng)
+                    && try_mutate_arrangement(&mut strip, arr, &self.reel_heights, rng)
                 {
                     child.strip_arrangements[i] = strip_to_patch(original, &strip);
                     mutated = true;
@@ -3786,7 +3797,7 @@ impl<'a> GeneSpace<'a> {
                         let original = &mode_strips.expect("cyclic feature strips")[arr.reel];
                         if let Ok(mut strip) =
                             apply_strip_patch(original, &mg.strip_arrangements[i])
-                            && try_mutate_arrangement(&mut strip, arr, self.num_rows, rng)
+                            && try_mutate_arrangement(&mut strip, arr, &self.reel_heights, rng)
                         {
                             mg.strip_arrangements[i] = strip_to_patch(original, &strip);
                             mutated = true;
@@ -3989,7 +4000,7 @@ impl<'a> GeneSpace<'a> {
                 let arr = &self.strip_arrangements[i];
                 let original = &base_strips(self.source).expect("cyclic base strips")[arr.reel];
                 if let Ok(mut strip) = apply_strip_patch(original, &genome.strip_arrangements[i])
-                    && try_mutate_arrangement(&mut strip, arr, self.num_rows, rng)
+                    && try_mutate_arrangement(&mut strip, arr, &self.reel_heights, rng)
                 {
                     genome.strip_arrangements[i] = strip_to_patch(original, &strip);
                 }
@@ -4043,7 +4054,7 @@ impl<'a> GeneSpace<'a> {
                     let ms = &self.mode_spaces[rng.gen_usize(self.mode_spaces.len())];
                     if let Some(mg) = genome.modes.get_mut(&ms.mode_id) {
                         let mode = &comp.feature_modes[ms.mode_index];
-                        mutate_one_mode_gene(ms, mg, mode, self.num_rows, strength, rng);
+                        mutate_one_mode_gene(ms, mg, mode, &self.reel_heights, strength, rng);
                     }
                 }
             }
@@ -4161,7 +4172,7 @@ impl<'a> GeneSpace<'a> {
                 return Err(Rejection::ReelCountBounds);
             }
             let candidate = apply_strip_patch(original, patch)?;
-            if !validate_arrangement(&candidate, original, arr, symbols, self.num_rows) {
+            if !validate_arrangement(&candidate, original, arr, symbols, &self.reel_heights) {
                 return Err(Rejection::ReelCountBounds);
             }
             if candidate != *original {
@@ -4555,7 +4566,7 @@ impl<'a> GeneSpace<'a> {
                             original,
                             arr,
                             &mode.symbols,
-                            self.num_rows,
+                            &self.reel_heights,
                         ) {
                             return Err(Rejection::ReelCountBounds);
                         }
@@ -5080,7 +5091,7 @@ fn validate_arrangement(
     original: &[String],
     arr: &ArrangementGeneSpace,
     symbols: &[String],
-    num_rows: usize,
+    reel_heights: &[usize],
 ) -> bool {
     (arr.min_length..=arr.max_length).contains(&candidate.len())
         && candidate.iter().all(|s| symbols.contains(s))
@@ -5092,15 +5103,23 @@ fn validate_arrangement(
             .count_locks
             .iter()
             .all(|(sym, count)| candidate.iter().filter(|s| *s == sym).count() == *count as usize)
-        && respects_limits_with_rows(candidate, &arr.limits, num_rows)
+        && reel_heights
+            .get(arr.reel)
+            .copied()
+            .is_some_and(|reel_height| {
+                respects_limits_with_rows(candidate, &arr.limits, reel_height)
+            })
 }
 
 fn try_mutate_arrangement(
     strip: &mut Vec<String>,
     arr: &ArrangementGeneSpace,
-    num_rows: usize,
+    reel_heights: &[usize],
     rng: &mut DeterministicRng,
 ) -> bool {
+    let Some(&reel_height) = reel_heights.get(arr.reel) else {
+        return false;
+    };
     let can_shrink = strip.len() > arr.min_length
         && !arr.locked_stops.contains(&(strip.len() - 1))
         && arr
@@ -5114,13 +5133,13 @@ fn try_mutate_arrangement(
         if can_grow && (!can_shrink || rng.gen_bool(500_000)) {
             let sym = arr.fill_symbols[rng.gen_usize(arr.fill_symbols.len())].clone();
             strip.push(sym);
-            if respects_limits_with_rows(strip, &arr.limits, num_rows) {
+            if respects_limits_with_rows(strip, &arr.limits, reel_height) {
                 return true;
             }
             strip.pop();
         } else if can_shrink {
             let removed = strip.pop().expect("non-empty strip");
-            if respects_limits_with_rows(strip, &arr.limits, num_rows) {
+            if respects_limits_with_rows(strip, &arr.limits, reel_height) {
                 return true;
             }
             strip.push(removed);
@@ -5140,7 +5159,7 @@ fn try_mutate_arrangement(
             continue;
         }
         strip.swap(a, b);
-        if respects_limits_with_rows(strip, &arr.limits, num_rows) {
+        if respects_limits_with_rows(strip, &arr.limits, reel_height) {
             return true;
         }
         strip.swap(a, b);
@@ -5363,7 +5382,7 @@ fn mutate_one_mode_gene(
     ms: &ModeGeneSpace,
     mg: &mut ModeCompactGenome,
     mode: &composed::ComposedModeDefinition,
-    num_rows: usize,
+    reel_heights: &[usize],
     strength: f64,
     rng: &mut DeterministicRng,
 ) {
@@ -5426,7 +5445,7 @@ fn mutate_one_mode_gene(
                 let arr = &ms.strip_arrangements[i];
                 let original = &strips[arr.reel];
                 if let Ok(mut strip) = apply_strip_patch(original, &mg.strip_arrangements[i])
-                    && try_mutate_arrangement(&mut strip, arr, num_rows, rng)
+                    && try_mutate_arrangement(&mut strip, arr, reel_heights, rng)
                 {
                     mg.strip_arrangements[i] = strip_to_patch(original, &strip);
                 }
@@ -5507,5 +5526,437 @@ fn mutate_one_mode_gene(
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use crate::{
+        Amount,
+        optimization::{
+            Constraints,
+            genetic::{GeneticConfig, PriorityWeights},
+        },
+        resolution::resolve_lines,
+    };
+
+    use super::*;
+
+    fn settings_with_arrangements(
+        strip_arrangements: Vec<StripArrangementBounds>,
+        mode_genes: BTreeMap<String, ModeGeneSettings>,
+    ) -> GeneticSettings {
+        GeneticSettings {
+            config: GeneticConfig::quick(),
+            max_seconds: None,
+            sample_seed: [1; 32],
+            cap: Amount(50_000_000),
+            target_rtp: Some(Amount(950_000)),
+            target_hit_ppm: Some(250_000),
+            priority: PriorityWeights::prioritize_rtp(),
+            awards: Vec::new(),
+            counts: Vec::new(),
+            ties: Vec::new(),
+            award_order: Vec::new(),
+            stop_locks: Vec::new(),
+            count_locks: Vec::new(),
+            base_weights: None,
+            feature_weights: None,
+            strip_arrangements,
+            rule_awards: Vec::new(),
+            rule_award_ties: Vec::new(),
+            rule_award_order: Vec::new(),
+            grid_refill_weights: None,
+            grid_collect_weights: Vec::new(),
+            free_spins_rules: None,
+            mirror_feature_source: None,
+            inherited_from_base: BTreeMap::new(),
+            mode_genes,
+            constraints: Constraints::default(),
+        }
+    }
+
+    fn staggered_v8_snapshot(
+        reel0_strip: &[&str],
+        reel2_strip: &[&str],
+        with_feature_mode: bool,
+    ) -> ResolvedSnapshot {
+        let filler = vec!["A", "B", "B", "B", "B", "B", "B", "B", "B", "B"];
+        let strips = json!([reel0_strip, filler, reel2_strip, filler, filler]);
+        let mut modes = vec![json!({
+            "id": "base",
+            "symbols": ["A", "B"],
+            "strips": strips,
+            "lines": [{ "id": "top", "rows": [0, 0, 0, 0, 0] }],
+            "awards": [
+                { "symbolId": "A", "count": 3, "amount": ["2"], "quantize": "exact" }
+            ]
+        })];
+        let mut features = Vec::new();
+        if with_feature_mode {
+            modes.push(json!({
+                "id": "free-spins",
+                "parent": "base",
+                "strips": strips
+            }));
+            features.push(json!({
+                "modeId": "free-spins",
+                "priority": 10,
+                "trigger": {
+                    "symbolId": "A",
+                    "from": ["base"],
+                    "entryThreshold": 3,
+                    "timing": "initial"
+                },
+                "behavior": {
+                    "kind": "additive",
+                    "initialSpins": 3,
+                    "retriggerThreshold": 3,
+                    "retriggerSpins": 2,
+                    "multiplier": {
+                        "initial": 1,
+                        "increment": 0,
+                        "stepOn": "spin",
+                        "resetPerSpin": false,
+                        "multiplyCoins": false
+                    }
+                }
+            }));
+        }
+        let draft = json!({
+            "version": 1,
+            "evaluatorVersion": 8,
+            "streamVersion": 1,
+            "id": "staggered-arrangement-test",
+            "modeId": "base",
+            "dimensions": { "reels": 5, "rows": 5 },
+            "layout": { "heights": [3, 4, 5, 4, 3], "inactive": [] },
+            "winRules": {
+                "between": "sum",
+                "stack": "highest",
+                "wilds": [],
+                "multipliers": [],
+                "rules": [{
+                    "id": "lines",
+                    "kind": "line",
+                    "direction": "left-to-right",
+                    "minimum": 3,
+                    "priority": 0,
+                    "exclusive": false,
+                    "overlap": true,
+                    "within": "highest-per-path",
+                    "symbols": [],
+                    "awards": []
+                }]
+            },
+            "features": features,
+            "modes": modes
+        });
+        resolve_lines(&draft.to_string()).expect("valid staggered v8 snapshot")
+    }
+
+    #[test]
+    fn staggered_v8_enforces_per_reel_max_visible_bounds_and_windows() {
+        // On reel 0 (height 3): ["A", "B", "B", "A", "B", "B"] has at most 1 "A" in every
+        // 3-stop sliding window, whereas any 5-stop window contains 2 "A"s.
+        let strip_period_3 = ["A", "B", "B", "A", "B", "B"];
+        // On reel 2 (height 5): ["A", "B", "B", "B", "B", "A", "B", "B", "B", "B"] has at
+        // most 1 "A" in every 5-stop sliding window.
+        let strip_period_5 = ["A", "B", "B", "B", "B", "A", "B", "B", "B", "B"];
+        let snapshot = staggered_v8_snapshot(&strip_period_3, &strip_period_5, false);
+
+        // 1. Reel 0 (height 3) rejects max_visible = 4 even though global rows == 5.
+        let too_high_reel0 = settings_with_arrangements(
+            vec![StripArrangementBounds {
+                reel: 0,
+                min_length: 6,
+                max_length: 6,
+                limits: vec![ArrangementLimit {
+                    symbol_id: "A".to_string(),
+                    min_separation: 0,
+                    max_stack: 4096,
+                    max_visible: 4,
+                }],
+                fill_symbols: vec!["A".to_string(), "B".to_string()],
+            }],
+            BTreeMap::new(),
+        );
+        assert!(
+            GeneSpace::new(&snapshot, &too_high_reel0).is_none(),
+            "reel 0 height is 3, so max_visible = 4 must be rejected"
+        );
+
+        // 2. Reel 0 accepts max_visible = 1 on period-3 strip (3-stop window),
+        //    while reel 2 accepts max_visible = 5 (5-stop height) and enforces 5-stop window.
+        let valid_staggered = settings_with_arrangements(
+            vec![
+                StripArrangementBounds {
+                    reel: 0,
+                    min_length: 6,
+                    max_length: 8,
+                    limits: vec![ArrangementLimit {
+                        symbol_id: "A".to_string(),
+                        min_separation: 0,
+                        max_stack: 4096,
+                        max_visible: 1,
+                    }],
+                    fill_symbols: vec!["A".to_string(), "B".to_string()],
+                },
+                StripArrangementBounds {
+                    reel: 2,
+                    min_length: 10,
+                    max_length: 12,
+                    limits: vec![ArrangementLimit {
+                        symbol_id: "A".to_string(),
+                        min_separation: 0,
+                        max_stack: 4096,
+                        max_visible: 1,
+                    }],
+                    fill_symbols: vec!["A".to_string(), "B".to_string()],
+                },
+            ],
+            BTreeMap::new(),
+        );
+        let space = GeneSpace::new(&snapshot, &valid_staggered)
+            .expect("staggered per-reel arrangement limits must be accepted");
+
+        // Mutate many times and ensure every generated candidate passes snapshot_for
+        // and strictly satisfies 3-stop window on reel 0 and 5-stop window on reel 2.
+        let mut rng = DeterministicRng::new([42; 32]);
+        let mut genome = space.baseline_genome();
+        for _ in 0..40 {
+            genome = space.mutate(&genome, &mut rng, 1.0, 1_000_000, true);
+            let (resolved, _) = space
+                .snapshot_for(&genome)
+                .expect("mutated staggered arrangement must remain valid");
+            let comp = resolved.composed().expect("composed snapshot");
+            let ModeSource::Cyclic(strips) = &comp.base.source else {
+                panic!("expected cyclic base strips");
+            };
+            assert!(respects_limits_with_rows(
+                &strips[0],
+                &valid_staggered.strip_arrangements[0].limits,
+                3
+            ));
+            assert!(respects_limits_with_rows(
+                &strips[2],
+                &valid_staggered.strip_arrangements[1].limits,
+                5
+            ));
+        }
+
+        // 3. validate_arrangement / snapshot_for rejects a reel 2 patch that satisfies
+        //    a 3-stop window (distance 3) but violates reel 2's 5-stop window.
+        let mut bad_genome = space.baseline_genome();
+        // Original reel 2 has A at stops 0 and 5; move stop 5 -> stop 3 (gap 3 < 5).
+        bad_genome.strip_arrangements[1] = StripPatch {
+            length: 10,
+            stops: vec![(3, "A".to_string()), (5, "B".to_string())],
+        };
+        assert_eq!(
+            space.snapshot_for(&bad_genome).unwrap_err(),
+            Rejection::ReelCountBounds,
+            "reel 2 must reject two A symbols within a 5-stop window"
+        );
+
+        // 4. Reel 2 accepts max_visible = 5 (height 5) and rejects max_visible = 6.
+        let reel2_max5 = settings_with_arrangements(
+            vec![StripArrangementBounds {
+                reel: 2,
+                min_length: 10,
+                max_length: 10,
+                limits: vec![ArrangementLimit {
+                    symbol_id: "A".to_string(),
+                    min_separation: 0,
+                    max_stack: 4096,
+                    max_visible: 5,
+                }],
+                fill_symbols: vec!["A".to_string(), "B".to_string()],
+            }],
+            BTreeMap::new(),
+        );
+        assert!(GeneSpace::new(&snapshot, &reel2_max5).is_some());
+
+        let reel2_max6 = settings_with_arrangements(
+            vec![StripArrangementBounds {
+                reel: 2,
+                min_length: 10,
+                max_length: 10,
+                limits: vec![ArrangementLimit {
+                    symbol_id: "A".to_string(),
+                    min_separation: 0,
+                    max_stack: 4096,
+                    max_visible: 6,
+                }],
+                fill_symbols: vec!["A".to_string(), "B".to_string()],
+            }],
+            BTreeMap::new(),
+        );
+        assert!(GeneSpace::new(&snapshot, &reel2_max6).is_none());
+
+        // 5. Same period-3 strip placed on reel 2 (height 5) is rejected for max_visible = 1.
+        let bad_reel2_snapshot = staggered_v8_snapshot(&strip_period_3, &strip_period_3, false);
+        let reel2_limit1 = settings_with_arrangements(
+            vec![StripArrangementBounds {
+                reel: 2,
+                min_length: 6,
+                max_length: 6,
+                limits: vec![ArrangementLimit {
+                    symbol_id: "A".to_string(),
+                    min_separation: 0,
+                    max_stack: 4096,
+                    max_visible: 1,
+                }],
+                fill_symbols: vec!["A".to_string(), "B".to_string()],
+            }],
+            BTreeMap::new(),
+        );
+        assert!(
+            GeneSpace::new(&bad_reel2_snapshot, &reel2_limit1).is_none(),
+            "reel 2 has height 5, so period-3 strip violates max_visible = 1"
+        );
+    }
+
+    #[test]
+    fn staggered_v8_feature_mode_and_v6_topology_respect_per_reel_heights() {
+        // Feature mode cyclic override with staggered [3, 4, 5, 4, 3]
+        let strip_period_3 = ["A", "B", "B", "A", "B", "B"];
+        let strip_period_5 = ["A", "B", "B", "B", "B", "A", "B", "B", "B", "B"];
+        let snapshot = staggered_v8_snapshot(&strip_period_3, &strip_period_5, true);
+
+        let mut mode_genes = BTreeMap::new();
+        mode_genes.insert(
+            "free-spins".to_string(),
+            ModeGeneSettings {
+                strip_arrangements: vec![
+                    StripArrangementBounds {
+                        reel: 0,
+                        min_length: 6,
+                        max_length: 6,
+                        limits: vec![ArrangementLimit {
+                            symbol_id: "A".to_string(),
+                            min_separation: 0,
+                            max_stack: 4096,
+                            max_visible: 1,
+                        }],
+                        fill_symbols: vec!["A".to_string(), "B".to_string()],
+                    },
+                    StripArrangementBounds {
+                        reel: 2,
+                        min_length: 10,
+                        max_length: 10,
+                        limits: vec![ArrangementLimit {
+                            symbol_id: "A".to_string(),
+                            min_separation: 0,
+                            max_stack: 4096,
+                            max_visible: 1,
+                        }],
+                        fill_symbols: vec!["A".to_string(), "B".to_string()],
+                    },
+                ],
+                ..ModeGeneSettings::default()
+            },
+        );
+        let mut settings = settings_with_arrangements(Vec::new(), mode_genes);
+        settings.inherited_from_base.insert(
+            "free-spins".to_string(),
+            ModeInheritanceFlags {
+                source: Some(false),
+                awards: Some(true),
+                lines: Some(true),
+                win_rules: Some(true),
+                grid_effects: Some(true),
+            },
+        );
+        let space = GeneSpace::new(&snapshot, &settings)
+            .expect("feature mode per-reel arrangement limits must be accepted");
+        let mut rng = DeterministicRng::new([9; 32]);
+        let mut genome = space.baseline_genome();
+        for _ in 0..25 {
+            genome = space.mutate(&genome, &mut rng, 1.0, 0, true);
+            space
+                .snapshot_for(&genome)
+                .expect("feature mode mutation must satisfy per-reel heights");
+        }
+
+        // Legacy v6 topology snapshot with staggered heights [2, 3, 3, 3, 2]
+        let v6_draft = json!({
+            "version": 1,
+            "evaluatorVersion": 6,
+            "streamVersion": 1,
+            "id": "v6-staggered",
+            "modeId": "base",
+            "winRules": {
+                "between": "sum",
+                "stack": "highest",
+                "layout": { "heights": [2, 3, 3, 3, 2], "inactive": [] },
+                "wilds": [],
+                "multipliers": [],
+                "rules": [{
+                    "id": "lines",
+                    "kind": "line",
+                    "direction": "left-to-right",
+                    "minimum": 3,
+                    "priority": 0,
+                    "exclusive": false,
+                    "overlap": true,
+                    "within": "highest-per-path",
+                    "symbols": [],
+                    "awards": []
+                }]
+            },
+            "modes": [{
+                "id": "base",
+                "symbols": ["A", "B"],
+                "strips": [
+                    ["A", "B", "A", "B"],
+                    ["A", "B", "B", "A", "B", "B"],
+                    ["A", "B", "B", "A", "B", "B"],
+                    ["A", "B", "B", "A", "B", "B"],
+                    ["A", "B", "A", "B"]
+                ],
+                "lines": [{ "id": "top", "rows": [0, 0, 0, 0, 0] }],
+                "awards": [
+                    { "symbolId": "A", "count": 3, "amount": ["2"], "quantize": "exact" }
+                ]
+            }]
+        });
+        let v6_snapshot = resolve_lines(&v6_draft.to_string()).expect("valid v6 topology");
+        // Reel 0 height is 2: max_visible = 3 must be rejected; max_visible = 1 on ["A","B","A","B"] must be accepted.
+        let v6_bad = settings_with_arrangements(
+            vec![StripArrangementBounds {
+                reel: 0,
+                min_length: 4,
+                max_length: 4,
+                limits: vec![ArrangementLimit {
+                    symbol_id: "A".to_string(),
+                    min_separation: 0,
+                    max_stack: 4096,
+                    max_visible: 3,
+                }],
+                fill_symbols: vec!["A".to_string(), "B".to_string()],
+            }],
+            BTreeMap::new(),
+        );
+        assert!(GeneSpace::new(&v6_snapshot, &v6_bad).is_none());
+
+        let v6_ok = settings_with_arrangements(
+            vec![StripArrangementBounds {
+                reel: 0,
+                min_length: 4,
+                max_length: 4,
+                limits: vec![ArrangementLimit {
+                    symbol_id: "A".to_string(),
+                    min_separation: 0,
+                    max_stack: 4096,
+                    max_visible: 1,
+                }],
+                fill_symbols: vec!["A".to_string(), "B".to_string()],
+            }],
+            BTreeMap::new(),
+        );
+        assert!(GeneSpace::new(&v6_snapshot, &v6_ok).is_some());
     }
 }

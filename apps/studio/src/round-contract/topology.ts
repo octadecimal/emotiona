@@ -13,6 +13,31 @@ export type Layout = {
 
 export const fullLayout: Layout = { heights: [3, 3, 3, 3, 3], inactive: [] };
 
+export function fullLayoutFor(dimensions: {
+  readonly reels: number;
+  readonly rows: number;
+}): Layout {
+  return {
+    heights: Array.from({ length: dimensions.reels }, () => dimensions.rows),
+    inactive: [],
+  };
+}
+
+export function isFullLayout(
+  layout: Layout | undefined,
+  dimensions: { readonly reels: number; readonly rows: number } = {
+    reels: 5,
+    rows: 3,
+  },
+): boolean {
+  if (layout === undefined) return true;
+  return (
+    layout.inactive.length === 0 &&
+    layout.heights.length === dimensions.reels &&
+    layout.heights.every((height) => height === dimensions.rows)
+  );
+}
+
 export function isActive(layout: Layout, [reel, row]: Cell) {
   return (
     row < (layout.heights[reel] ?? 0) &&

@@ -1,8 +1,14 @@
 import { readRecord } from "../games/client";
+import { composedEvaluatorVersion } from "../round-contract/composed";
 import { resolveLinesMath } from "../round-contract/resolution";
+import { isActive } from "../round-contract/topology";
 import {
+  activeLines,
   decodeLinesDraft,
+  draftDimensions,
   linesAuthoringJson,
+  reelHeightFor,
+  sameDimensions,
 } from "../studio-preview/lines-draft";
 import type { LinesDraft } from "../studio-preview/lines-draft";
 import { orchardLines } from "../studio-preview/lines-starter";
@@ -48,6 +54,7 @@ export function previewDefinition(text: string) {
   const hadLegacyFeatureWeights = input.featureWeights !== undefined;
   const draft = decodeLinesDraft(decodeEditorJson(JSON.stringify(input)));
   const knownKeys = new Set(Object.keys(draft));
+  knownKeys.add("dimensions");
   if (hadLegacyFeatureWeights && draft.freeSpins) {
     knownKeys.add("featureWeights");
   }
@@ -68,11 +75,55 @@ export function previewDefinition(text: string) {
 }
 
 function readAuthoringDefinition(text: string) {
+  const resolved = resolveLinesMath(text);
   const { definition, winRules, evaluatorVersion, maximumReturnPolicy } =
-    resolveLinesMath(text);
+    resolved;
   // The editable base mode has a fixed ID. Converting feature or independent
   // authoring without editor metadata would discard modes or dormant reels.
   const source = readRecord(readImportJson(text));
+  const template = orchardLines.symbols[0];
+  if (!template) throw new Error("The symbol starter is unavailable.");
+  if (evaluatorVersion === composedEvaluatorVersion) {
+    const comp = resolved.composed;
+    if (
+      !comp ||
+      comp.base.modeId !== "base" ||
+      !Array.isArray(source.modes) ||
+      source.modes.length !== 1 ||
+      comp.features.length > 0 ||
+      comp.featureModes.length > 0 ||
+      comp.base.independentWeights !== undefined ||
+      comp.base.strips === undefined ||
+      comp.base.gridEffects !== null
+    ) {
+      throw new Error(
+        "Use a Studio editor definition to preserve modes, features or independent reels.",
+      );
+    }
+    const composedWinRules =
+      comp.layout !== undefined
+        ? { ...comp.base.winRules, layout: comp.layout }
+        : comp.base.winRules;
+    return decodeLinesDraft({
+      dimensions: comp.dimensions,
+      symbols: comp.base.symbols.map((id) => ({
+        ...template,
+        id,
+        name: id.slice(0, 48),
+        icon: "◆",
+        groups: [],
+      })),
+      strips: comp.base.strips,
+      lines: comp.base.lines,
+      awards: comp.base.awards.map(({ symbolId, count, amount }) => ({
+        symbolId,
+        count,
+        multiplier: multiplier(BigInt(amount)),
+      })),
+      winRules: composedWinRules,
+      maximumReturnPolicy,
+    });
+  }
   if (
     definition.modeId !== "base" ||
     !Array.isArray(source.modes) ||
@@ -83,8 +134,6 @@ function readAuthoringDefinition(text: string) {
     throw new Error(
       "Use a Studio editor definition to preserve modes, features or independent reels.",
     );
-  const template = orchardLines.symbols[0];
-  if (!template) throw new Error("The symbol starter is unavailable.");
   return decodeLinesDraft({
     symbols: definition.symbols.map((id) => ({
       ...template,
@@ -107,6 +156,7 @@ function readAuthoringDefinition(text: string) {
 
 export function previewTable(text: string, draft: LinesDraft, kind: TableKind) {
   const rows = readTable(text, kind);
+  const { reels } = draftDimensions(draft);
   const enabled = new Set(
     draft.symbols.filter(({ enabled }) => enabled).map(({ id }) => id),
   );
@@ -121,15 +171,15 @@ export function previewTable(text: string, draft: LinesDraft, kind: TableKind) {
   if (kind === "paytable") {
     const awards = rows.map(([id = "", count = "", multiplier = ""]) => ({
       symbolId: symbol(id),
-      count: tableInteger(count, 5),
+      count: tableInteger(count, reels),
       multiplier,
     }));
     return decodeLinesDraft({ ...draft, awards, paytable: undefined });
   }
 
-  const strips = Array.from({ length: 5 }, () => new Map<number, string>());
+  const strips = Array.from({ length: reels }, () => new Map<number, string>());
   for (const [reel = "", stop = "", id = ""] of rows) {
-    const strip = strips[tableInteger(reel, 5) - 1];
+    const strip = strips[tableInteger(reel, reels) - 1];
     if (!strip) throw new Error("Choose an existing reel.");
     const position = tableInteger(stop, 4096);
     if (strip.has(position))
@@ -218,13 +268,61 @@ export function adoptLibraryParts(
   mapping: Readonly<Record<string, string>>,
 ) {
   if (!parts.length) throw new Error("Choose at least one component.");
-  const { evaluatorVersion } = resolveLinesMath(linesAuthoringJson(source));
-  if (![1, 3, 4, 6].some((version) => version === evaluatorVersion))
+  const resolvedSource = resolveLinesMath(linesAuthoringJson(source));
+  const { evaluatorVersion } = resolvedSource;
+  const isSingleModeV8 =
+    evaluatorVersion === composedEvaluatorVersion &&
+    !source.freeSpins &&
+    !source.holdSpin &&
+    !source.gridEffects &&
+    resolvedSource.composed !== undefined &&
+    resolvedSource.composed.features.length === 0 &&
+    resolvedSource.composed.featureModes.length === 0 &&
+    resolvedSource.composed.base.gridEffects === null;
+  if (
+    !isSingleModeV8 &&
+    ![1, 3, 4, 6].some((version) => version === evaluatorVersion)
+  )
     throw new Error("Fork the full template to preserve its feature settings.");
   if (parts.includes("pays") && source.winRules)
     throw new Error(
       "Fork the full template to carry its Win Rules with the paytable.",
     );
+  const currentDims = draftDimensions(current);
+  const sourceDims = draftDimensions(source);
+  const needsDimensionMatch =
+    parts.includes("lines") ||
+    parts.includes("reels") ||
+    parts.includes("pays");
+  if (needsDimensionMatch && !sameDimensions(currentDims, sourceDims)) {
+    throw new Error(
+      `This template uses a ${sourceDims.reels}×${sourceDims.rows} grid, while the current draft is ${currentDims.reels}×${currentDims.rows}. Resize this draft to ${sourceDims.reels}×${sourceDims.rows} first or fork the full template.`,
+    );
+  }
+  if (parts.includes("lines") && current.winRules?.layout) {
+    const currentLayout = current.winRules.layout;
+    if (
+      activeLines(source.lines).some(({ rows }) =>
+        rows.some((row, reel) => !isActive(currentLayout, [reel, row])),
+      )
+    ) {
+      throw new Error(
+        "Template paths use cells that are inactive in this draft’s layout. Adjust this draft’s layout first or fork the full template.",
+      );
+    }
+  }
+  if (parts.includes("reels") && source.reelWeights?.length) {
+    if (
+      source.reelWeights.some(({ reel, rows }) => {
+        const currentHeight = reelHeightFor(current, reel);
+        return rows.some((row) => row.maxVisible > currentHeight);
+      })
+    ) {
+      throw new Error(
+        "Template reel arrangement limits do not match this draft’s per-reel layout heights. Adjust this draft’s layout first or fork the full template.",
+      );
+    }
+  }
   const pairs = librarySymbolMappings(current, source, parts).map(
     ({ id, requiresEnabled, destinations }) => {
       const selected = Object.hasOwn(mapping, id) ? mapping[id] : id;

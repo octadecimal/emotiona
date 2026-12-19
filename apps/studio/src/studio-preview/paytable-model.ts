@@ -1,4 +1,6 @@
+import { maxComposedAwards } from "../round-contract/composed";
 import { awardUnits } from "../round-contract/resolution-exact";
+import { draftDimensions } from "./grid-dimensions";
 import { tiers } from "./lines-draft";
 import type { LinesDraft, LinesSymbol } from "./lines-draft";
 
@@ -151,10 +153,11 @@ function requireMultiple(amount: bigint, step: bigint, label: string) {
 export function decodePaytable(
   input: unknown,
   draft: LinesDraft,
+  reels = draftDimensions(draft).reels,
 ): PaytableSettings {
   const wire = object(input);
   const increment = multiplier(readUnits(wire.increment, "Default increment"));
-  if (!Array.isArray(wire.rules) || wire.rules.length > 640)
+  if (!Array.isArray(wire.rules) || wire.rules.length > maxComposedAwards)
     throw new Error("Invalid paytable rules.");
   const seen = new Set<string>();
   const amounts = new Map(
@@ -173,7 +176,7 @@ export function decodePaytable(
       typeof count !== "number" ||
       !Number.isInteger(count) ||
       count < 1 ||
-      count > 5 ||
+      count > reels ||
       !policy
     )
       throw new Error("Invalid paytable cell.");

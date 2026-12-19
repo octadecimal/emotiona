@@ -1,4 +1,8 @@
 import {
+  defaultDimensions,
+  type GridDimensions,
+} from "../round-contract/composed";
+import {
   amount,
   array,
   ensure,
@@ -10,19 +14,22 @@ import { readWinCandidates } from "../round-contract/win-rules";
 import { sendStudioRequest } from "../service-transport";
 import type { Position } from "./path-board";
 
-function readPosition(input: unknown): Position {
+function readPosition(input: unknown, dimensions: GridDimensions): Position {
   const [reel, row] = array(input, index, 2);
   ensure(
-    reel !== undefined && reel < 5 && row !== undefined && row < 3,
+    reel !== undefined &&
+      reel < dimensions.reels &&
+      row !== undefined &&
+      row < dimensions.rows,
     "invalid paying position",
   );
   return [reel, row];
 }
 
-function readMatch(input: unknown) {
+function readMatch(input: unknown, dimensions: GridDimensions) {
   const wire = object(input, "amount positions disposition symbolId count");
   const count = index(wire.count);
-  ensure(count >= 1 && count <= 5, "invalid match count");
+  ensure(count >= 1 && count <= dimensions.reels, "invalid match count");
   const disposition = wire.disposition;
   ensure(
     disposition === "accepted" ||
@@ -32,25 +39,35 @@ function readMatch(input: unknown) {
   );
   return {
     amount: amount(wire.amount),
-    positions: array(wire.positions, readPosition, count),
+    positions: array(
+      wire.positions,
+      (pos) => readPosition(pos, dimensions),
+      count,
+    ),
     disposition,
     symbolId: id(wire.symbolId),
     count,
   };
 }
 
-function readLine(input: unknown) {
+function readLine(input: unknown, dimensions: GridDimensions) {
   const wire = object(input, "lineId matchedPrefix matches");
   const matchedPrefix = index(wire.matchedPrefix);
-  ensure(matchedPrefix >= 1 && matchedPrefix <= 5, "invalid matched prefix");
+  ensure(
+    matchedPrefix >= 1 && matchedPrefix <= dimensions.reels,
+    "invalid matched prefix",
+  );
   return {
     lineId: id(wire.lineId),
     matchedPrefix,
-    matches: array(wire.matches, readMatch),
+    matches: array(wire.matches, (match) => readMatch(match, dimensions)),
   };
 }
 
-function readScenario(input: unknown) {
+function readScenario(
+  input: unknown,
+  dimensions: GridDimensions = defaultDimensions,
+) {
   const hasCandidates =
     typeof input === "object" && input !== null && "candidates" in input;
   const wire = object(
@@ -59,9 +76,9 @@ function readScenario(input: unknown) {
   );
   ensure(wire.kind === "manual-scenario", "invalid scenario result");
   const total = amount(wire.total);
-  const trace = array(wire.trace, readLine);
+  const trace = array(wire.trace, (line) => readLine(line, dimensions));
   const candidates = hasCandidates
-    ? readWinCandidates(wire.candidates)
+    ? readWinCandidates(wire.candidates, dimensions)
     : undefined;
   if (candidates)
     ensure(
@@ -76,7 +93,11 @@ function readScenario(input: unknown) {
 
 export type ScenarioResult = ReturnType<typeof readScenario>;
 
-export async function evaluateScenario(body: string, signal: AbortSignal) {
+export async function evaluateScenario(
+  body: string,
+  signal: AbortSignal,
+  dimensions: GridDimensions = defaultDimensions,
+) {
   const response = await sendStudioRequest(
     "/api/studio/lines-scenario",
     body,
@@ -95,5 +116,5 @@ export async function evaluateScenario(body: string, signal: AbortSignal) {
       throw new Error(error.message);
     throw new Error("The scenario could not be evaluated.");
   }
-  return readScenario(data);
+  return readScenario(data, dimensions);
 }

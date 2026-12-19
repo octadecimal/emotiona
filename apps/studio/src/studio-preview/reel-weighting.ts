@@ -1,4 +1,5 @@
 import { maxCellWeight } from "../round-contract/independent";
+import { reelHeightFor } from "./grid-dimensions";
 import type { LinesDraft } from "./lines-draft";
 import { maxReelLength, reelConstraints } from "./reel-constraints";
 
@@ -16,17 +17,20 @@ export interface ReelWeighting {
 }
 
 const maxSearchWork = 2_000_000;
-const unrestrictedArrangement = {
-  minSeparation: 0,
-  maxStack: maxReelLength,
-  maxVisible: 3,
-};
 
-export function hasArrangementLimits(row: ReelWeight) {
+function unrestrictedArrangementFor(reelHeight = 3) {
+  return {
+    minSeparation: 0,
+    maxStack: maxReelLength,
+    maxVisible: reelHeight,
+  };
+}
+
+export function hasArrangementLimits(row: ReelWeight, reelHeight = 3) {
   return (
-    row.minSeparation > unrestrictedArrangement.minSeparation ||
-    row.maxStack < unrestrictedArrangement.maxStack ||
-    row.maxVisible < unrestrictedArrangement.maxVisible
+    row.minSeparation > 0 ||
+    row.maxStack < maxReelLength ||
+    row.maxVisible < reelHeight
   );
 }
 
@@ -35,6 +39,7 @@ export function clearArrangementLimits(
   reel: number,
 ): LinesDraft {
   if (!value.reelWeights) return value;
+  const unrestricted = unrestrictedArrangementFor(reelHeightFor(value, reel));
   return {
     ...value,
     reelWeights: value.reelWeights.map((entry) =>
@@ -43,7 +48,7 @@ export function clearArrangementLimits(
             ...entry,
             rows: entry.rows.map((row) => ({
               ...row,
-              ...unrestrictedArrangement,
+              ...unrestricted,
             })),
           }
         : entry,
@@ -53,6 +58,7 @@ export function clearArrangementLimits(
 
 export function reelWeightRows(value: LinesDraft, reel: number): ReelWeight[] {
   const saved = value.reelWeights?.find((entry) => entry.reel === reel)?.rows;
+  const unrestricted = unrestrictedArrangementFor(reelHeightFor(value, reel));
   return value.symbols
     .filter(({ enabled }) => enabled)
     .map(
@@ -60,7 +66,7 @@ export function reelWeightRows(value: LinesDraft, reel: number): ReelWeight[] {
         saved?.find(({ symbolId }) => symbolId === symbol.id) ?? {
           symbolId: symbol.id,
           weight: symbol.weight.value,
-          ...unrestrictedArrangement,
+          ...unrestricted,
         },
     );
 }
@@ -80,7 +86,11 @@ function object(input: unknown): Record<string, unknown> {
   return input as Record<string, unknown>;
 }
 
-function readRows(input: unknown, value: Pick<LinesDraft, "symbols">) {
+function readRows(
+  input: unknown,
+  value: Pick<LinesDraft, "symbols">,
+  reelHeight: number,
+) {
   if (!Array.isArray(input) || input.length > value.symbols.length)
     throw new Error("Choose at most one frequency setting per symbol.");
   const seen = new Set<string>();
@@ -94,7 +104,7 @@ function readRows(input: unknown, value: Pick<LinesDraft, "symbols">) {
       !integer(weight, 0, maxCellWeight) ||
       !integer(minSeparation, 0, maxReelLength - 1) ||
       !integer(maxStack, 1, maxReelLength) ||
-      !integer(maxVisible, 0, 3)
+      !integer(maxVisible, 0, reelHeight)
     )
       throw new Error(
         "Enter valid weights, separation, stack and visible limits.",
@@ -106,7 +116,9 @@ function readRows(input: unknown, value: Pick<LinesDraft, "symbols">) {
 
 export function decodeReelWeights(
   input: unknown,
-  value: Pick<LinesDraft, "symbols" | "strips">,
+  value: Pick<LinesDraft, "symbols" | "strips"> &
+    Partial<Pick<LinesDraft, "dimensions" | "winRules">>,
+  reelHeights?: readonly number[],
 ) {
   if (input === undefined) return [];
   if (!Array.isArray(input) || input.length > value.strips.length)
@@ -119,15 +131,17 @@ export function decodeReelWeights(
         "Choose a unique existing reel for each set of frequencies.",
       );
     seen.add(reel);
-    return { reel, rows: readRows(rows, value) };
+    const reelHeight = reelHeights?.[reel] ?? reelHeightFor(value, reel);
+    return { reel, rows: readRows(rows, value, reelHeight) };
   });
   for (const { reel, rows } of rules) {
     const strip = value.strips[reel] ?? [];
+    const reelHeight = reelHeights?.[reel] ?? reelHeightFor(value, reel);
     const bySymbol = new Map(rows.map((row) => [row.symbolId, row]));
     if (
       strip.some((id, stop) => {
         const rule = bySymbol.get(id);
-        return rule && !fitsAt(strip, stop, rule);
+        return rule && !fitsAt(strip, stop, rule, reelHeight);
       })
     )
       throw new Error(
@@ -137,10 +151,21 @@ export function decodeReelWeights(
   return rules;
 }
 
+export function stripSatisfiesReelWeight(
+  strip: readonly string[],
+  rule: ReelWeight,
+  reelHeight = 3,
+): boolean {
+  return strip.every(
+    (id, stop) => id !== rule.symbolId || fitsAt(strip, stop, rule, reelHeight),
+  );
+}
+
 function fitsAt(
   strip: readonly (string | undefined)[],
   stop: number,
   { symbolId, minSeparation, maxStack, maxVisible }: ReelWeight,
+  reelHeight = 3,
   spend?: () => void,
 ) {
   const size = strip.length;
@@ -166,11 +191,14 @@ function fitsAt(
       }
     }
   }
-  if (maxVisible < 3) {
-    for (let first = stop - 2; first <= stop; first++) {
+  if (maxVisible < reelHeight) {
+    for (let first = stop - (reelHeight - 1); first <= stop; first++) {
       // A short strip can repeat a stop within the same visible window.
-      if ([first, first + 1, first + 2].filter(matches).length > maxVisible)
-        return false;
+      let visible = 0;
+      for (let offset = 0; offset < reelHeight; offset++) {
+        if (matches(first + offset)) visible++;
+      }
+      if (visible > maxVisible) return false;
     }
   }
   return true;
@@ -181,6 +209,7 @@ function allocate(
   rows: readonly ReelWeight[],
   locked: ReadonlyMap<string, number>,
   pinned: ReadonlyMap<string, number>,
+  reelHeight: number,
 ) {
   const totalWeight = rows.reduce((sum, row) => sum + row.weight, 0);
   if (!totalWeight)
@@ -190,7 +219,7 @@ function allocate(
     const minimum = pinned.get(symbolId) ?? 0;
     const exact = locked.get(symbolId);
     const maximum = Math.min(
-      Math.floor((length * maxVisible) / 3),
+      Math.floor((length * maxVisible) / reelHeight),
       Math.floor(length / (minSeparation + 1)),
       maxStack < length
         ? Math.floor((length * maxStack) / (maxStack + 1))
@@ -237,7 +266,8 @@ export function regenerateReel(
 ): LinesDraft {
   const previous = value.strips[reel];
   if (!previous) throw new Error("Choose an existing reel.");
-  const rows = readRows(input, value).sort((left, right) =>
+  const reelHeight = reelHeightFor(value, reel);
+  const rows = readRows(input, value, reelHeight).sort((left, right) =>
     left.symbolId < right.symbolId ? -1 : 1,
   );
   if (rows.length !== value.symbols.filter(({ enabled }) => enabled).length)
@@ -259,7 +289,7 @@ export function regenerateReel(
       count,
     ]),
   );
-  const shares = allocate(strip.length, rows, countLocks, pinned);
+  const shares = allocate(strip.length, rows, countLocks, pinned, reelHeight);
   const available = shares.map(({ rule, count }) => ({
     // A stack cannot exceed the total number of stops allocated to the symbol.
     rule: count <= rule.maxStack ? { ...rule, maxStack: maxReelLength } : rule,
@@ -268,7 +298,7 @@ export function regenerateReel(
   const impossible = `Reel ${reel + 1} has no cyclic arrangement for these counts, position locks and limits.`;
   for (const [stop, id] of strip.entries()) {
     const candidate = available.find(({ rule }) => rule.symbolId === id);
-    if (candidate && !fitsAt(strip, stop, candidate.rule))
+    if (candidate && !fitsAt(strip, stop, candidate.rule, reelHeight))
       throw new Error(impossible);
   }
   // Keep existing symbols where they fit. Search only unlocked positions
@@ -320,7 +350,7 @@ export function regenerateReel(
     }
     spend(16);
     strip[slot.stop] = candidate.rule.symbolId;
-    if (!fitsAt(strip, slot.stop, candidate.rule, spend)) {
+    if (!fitsAt(strip, slot.stop, candidate.rule, reelHeight, spend)) {
       strip[slot.stop] = undefined;
       continue;
     }

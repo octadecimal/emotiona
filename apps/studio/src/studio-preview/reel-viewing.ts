@@ -61,13 +61,19 @@ function createReelViewing(draft: Draft) {
     tool.set(null);
     const active = activeReelDraft(draft);
     const nextLengths = active.strips.map((strip) => strip.length);
-    if (nextLengths.some((length, index) => length !== lengths[index])) {
+    if (
+      nextLengths.length !== lengths.length ||
+      nextLengths.some((length, index) => length !== lengths[index])
+    ) {
       centers.set(
         nextLengths.map((length, index) =>
           wrap(centers.get()[index] ?? 1, length),
         ),
       );
       lengths = nextLengths;
+    }
+    if (activeReel.get() >= active.strips.length) {
+      activeReel.set(Math.max(0, active.strips.length - 1));
     }
     const selection = draft.selection.get();
     if (selection?.kind === "reel-stop" && !selectedStop(active, selection)) {

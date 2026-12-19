@@ -671,3 +671,227 @@ async fn v8_large_draft_above_256kib_saves_in_revisions_and_runs_studio_endpoint
         draft_text.len()
     );
 }
+
+fn variable_grid_v8_draft(id: &str, reels: usize, rows: usize, layout: Option<Value>) -> Value {
+    let strip = vec!["A", "B", "A", "B", "A", "B"];
+    let strips: Vec<Vec<&str>> = (0..reels).map(|_| strip.clone()).collect();
+    let line_rows: Vec<usize> = vec![0; reels];
+    let mut draft = json!({
+        "version": 1,
+        "evaluatorVersion": 8,
+        "streamVersion": 1,
+        "id": id,
+        "modeId": "base",
+        "dimensions": { "reels": reels, "rows": rows },
+        "winRules": {
+            "between": "sum",
+            "stack": "highest",
+            "wilds": [],
+            "multipliers": [],
+            "rules": [{
+                "id": "paylines",
+                "kind": "line",
+                "direction": "left-to-right",
+                "minimum": 3.min(reels),
+                "priority": 10,
+                "exclusive": false,
+                "overlap": true,
+                "within": "highest-per-path",
+                "symbols": [],
+                "awards": []
+            }]
+        },
+        "features": [],
+        "modes": [{
+            "id": "base",
+            "symbols": ["A", "B"],
+            "strips": strips,
+            "lines": [{ "id": "top", "rows": line_rows }],
+            "awards": [
+                { "symbolId": "A", "count": reels, "amount": ["4"], "quantize": "exact" }
+            ]
+        }]
+    });
+    if let Some(layout_val) = layout {
+        draft["layout"] = layout_val;
+    }
+    draft
+}
+
+#[tokio::test]
+async fn v8_non_5x3_and_staggered_layouts_work_across_studio_endpoints() {
+    let site = site();
+    let router = site.signed_in_router().await;
+
+    // Malformed lines-scenario payload produces a dimension-agnostic error message
+    let (status, bad_body) = json_reply(
+        call(
+            &router,
+            "POST",
+            "/api/studio/lines-scenario",
+            json!({ "unexpected": true }),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{bad_body}");
+    let message = bad_body["error"]["message"].as_str().unwrap_or("");
+    assert!(
+        !message.contains("five columns of three"),
+        "expected dimension-agnostic error message, got: {message}"
+    );
+
+    let cases: Vec<(&str, usize, usize, Option<Value>)> = vec![
+        ("grid-3x3", 3, 3, None),
+        ("grid-6x4", 6, 4, None),
+        ("grid-7x7", 7, 7, None),
+        (
+            "grid-staggered-34543",
+            5,
+            5,
+            Some(json!({ "heights": [3, 4, 5, 4, 3], "inactive": [[2, 4]] })),
+        ),
+    ];
+
+    for (id, reels, rows, layout) in cases {
+        let draft = variable_grid_v8_draft(id, reels, rows, layout.clone());
+        let heights: Vec<usize> = layout
+            .as_ref()
+            .and_then(|v| v["heights"].as_array())
+            .map(|arr| arr.iter().map(|h| h.as_u64().unwrap() as usize).collect())
+            .unwrap_or_else(|| vec![rows; reels]);
+        let inactive: BTreeSet<(usize, usize)> = layout
+            .as_ref()
+            .and_then(|v| v["inactive"].as_array())
+            .map(|arr| {
+                arr.iter()
+                    .map(|pair| {
+                        (
+                            pair[0].as_u64().unwrap() as usize,
+                            pair[1].as_u64().unwrap() as usize,
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+
+        // Build rectangular reels x rows columns with null in inactive cells and "A" on row 0
+        let columns: Vec<Vec<Value>> = (0..reels)
+            .map(|reel| {
+                (0..rows)
+                    .map(|row| {
+                        if row < heights[reel] && !inactive.contains(&(reel, row)) {
+                            json!(if row == 0 { "A" } else { "B" })
+                        } else {
+                            Value::Null
+                        }
+                    })
+                    .collect()
+            })
+            .collect();
+
+        // 1. /api/studio/lines-scenario
+        let (status, scenario) = json_reply(
+            call(
+                &router,
+                "POST",
+                "/api/studio/lines-scenario",
+                json!({ "draft": draft, "columns": columns }),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{id} scenario: {scenario}");
+        assert_eq!(
+            scenario["total"], "4000000",
+            "{id} expected 4x win on top line"
+        );
+
+        if layout.is_some() {
+            // Painting an inactive cell must be rejected
+            let mut painted_inactive = columns.clone();
+            painted_inactive[0][4] = json!("B");
+            let (bad_status, bad_res) = json_reply(
+                call(
+                    &router,
+                    "POST",
+                    "/api/studio/lines-scenario",
+                    json!({ "draft": draft, "columns": painted_inactive }),
+                )
+                .await,
+            )
+            .await;
+            assert_eq!(
+                bad_status,
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "{id} painted inactive should fail: {bad_res}"
+            );
+        }
+
+        // 2. /api/studio/seeded-round
+        let seed = vec![3u8; 32];
+        let (status, round) = json_reply(
+            call(
+                &router,
+                "POST",
+                "/api/studio/seeded-round",
+                json!({
+                    "draft": draft,
+                    "seed": seed,
+                    "rules": { "stepLimit": MAX_STEPS_V8, "cap": null }
+                }),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{id} seeded-round: {round}");
+        assert_eq!(round["evaluatorVersion"], 8);
+        assert_eq!(round["dimensions"], json!({ "reels": reels, "rows": rows }));
+
+        // 3. /api/studio/playtest/natural
+        let (status, batch) = json_reply(
+            call(
+                &router,
+                "POST",
+                "/api/studio/playtest/natural",
+                json!({
+                    "draft": draft,
+                    "sessionSeed": vec![5u8; 32],
+                    "startIndex": 0,
+                    "count": 2,
+                    "rules": { "stepLimit": MAX_STEPS_V8, "cap": null }
+                }),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{id} playtest: {batch}");
+        assert_eq!(batch["rounds"].as_array().unwrap().len(), 2);
+        assert_eq!(batch["rounds"][0]["round"]["evaluatorVersion"], 8);
+        assert_eq!(
+            batch["rounds"][0]["round"]["dimensions"],
+            json!({ "reels": reels, "rows": rows })
+        );
+
+        // 4. /api/studio/lines-feasibility
+        let (status, feasibility) = json_reply(
+            call(
+                &router,
+                "POST",
+                "/api/studio/lines-feasibility",
+                json!({
+                    "draft": draft,
+                    "plan": {
+                        "cap": "50000000",
+                        "exacts": [{ "payout": "0", "probability": { "numerator": "1", "denominator": "1" } }],
+                        "ranges": []
+                    }
+                }),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{id} feasibility: {feasibility}");
+        assert_eq!(feasibility["identity"]["evaluatorVersion"], 8);
+    }
+}

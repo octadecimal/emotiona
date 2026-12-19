@@ -95,6 +95,7 @@ import { orchardFreeSpinsTourSeedPrefix } from "./orchard-free-spins";
 import { readPayCell } from "./paytable-model";
 import { countStops, maxReelLength, reelConstraints } from "./reel-constraints";
 import { cellWeightRows } from "./reel-source";
+import { reelHeightFor } from "./grid-dimensions";
 import { hasArrangementLimits } from "./reel-weighting";
 import type { EditorProps } from "./registry";
 import "./fit.css";
@@ -365,7 +366,8 @@ function protectedValues(draft: LinesDraft): readonly string[] {
   }
 
   for (const entry of draft.reelWeights ?? []) {
-    if (entry.rows.some(hasArrangementLimits)) {
+    const reelHeight = reelHeightFor(draft, entry.reel);
+    if (entry.rows.some((row) => hasArrangementLimits(row, reelHeight))) {
       items.push(`Reel ${entry.reel + 1} · arrangement limits active`);
     }
   }
