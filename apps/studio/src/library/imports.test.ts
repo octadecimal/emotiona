@@ -389,4 +389,161 @@ describe("Studio library imports", () => {
       adoptLibraryParts(masked6x4, highLineSource, ["lines"], {}),
     ).toThrow(/inactive|layout/iu);
   });
+
+  it("omits full-rectangular layout when decoding single-mode Evaluator 8 imports while preserving non-full layouts", () => {
+    const allSymbolIds = source.symbols.map(({ id }) => id);
+    const collapsedWaysDraft = decodeLinesDraft({
+      ...source,
+      winRules: {
+        between: "sum",
+        stack: "highest",
+        wilds: [],
+        multipliers: [],
+        rules: [
+          {
+            id: "ways-both",
+            kind: "ways",
+            direction: "both",
+            minimum: 3,
+            priority: 10,
+            exclusive: false,
+            overlap: true,
+            within: "sum",
+            symbols: allSymbolIds,
+            awards: [
+              { count: 3, amount: "1000000" },
+              { count: 4, amount: "2000000" },
+              { count: 5, amount: "5000000" },
+            ],
+          },
+        ],
+      },
+    });
+    const baseV8Payload = JSON.parse(
+      linesAuthoringJson(collapsedWaysDraft),
+    ) as Record<string, unknown>;
+    expect(baseV8Payload.evaluatorVersion).toBe(8);
+    expect(baseV8Payload.layout).toBeUndefined();
+
+    // Inject an explicit full-rectangular 5×3 layout into the v8 JSON:
+    // under v6 uncollapsed ways this has 351 * 2 * 6 = 4,212 candidates (> 4,000 limit).
+    const v8CollapsedWaysWithFullLayout = JSON.stringify({
+      ...baseV8Payload,
+      layout: { heights: [3, 3, 3, 3, 3], inactive: [] },
+    });
+    const decodedCollapsedWays = previewDefinition(
+      v8CollapsedWaysWithFullLayout,
+    );
+    expect(draftDimensions(decodedCollapsedWays)).toEqual({
+      reels: 5,
+      rows: 3,
+    });
+    expect(decodedCollapsedWays.winRules?.layout).toBeUndefined();
+    const reserializedCollapsedWays = JSON.parse(
+      linesAuthoringJson(decodedCollapsedWays),
+    ) as Record<string, unknown>;
+    expect(reserializedCollapsedWays.evaluatorVersion).toBe(8);
+    expect(reserializedCollapsedWays.layout).toBeUndefined();
+
+    // Smaller 5×3 v8 ways JSON (under the v6 candidate limit) must also omit full layout
+    // rather than silently downgrading to Evaluator 6 on re-serialization.
+    const smallWaysWinRules = {
+      between: "sum",
+      stack: "highest",
+      wilds: [],
+      multipliers: [],
+      rules: [
+        {
+          id: "ways-single",
+          kind: "ways",
+          direction: "left-to-right",
+          minimum: 3,
+          priority: 10,
+          exclusive: false,
+          overlap: false,
+          within: "sum",
+          symbols: ["cherry"],
+          awards: [{ count: 3, amount: "1000000" }],
+        },
+      ],
+    } as const;
+    const smallWaysDraft = decodeLinesDraft({
+      ...source,
+      winRules: smallWaysWinRules,
+    });
+    const smallWaysV8Payload = JSON.parse(
+      linesAuthoringJson(smallWaysDraft),
+    ) as Record<string, unknown>;
+    const decodedSmallWays = previewDefinition(
+      JSON.stringify({
+        ...smallWaysV8Payload,
+        layout: { heights: [3, 3, 3, 3, 3], inactive: [] },
+      }),
+    );
+    expect(decodedSmallWays.winRules?.layout).toBeUndefined();
+    const reserializedSmallWays = JSON.parse(
+      linesAuthoringJson(decodedSmallWays),
+    ) as Record<string, unknown>;
+    expect(reserializedSmallWays.evaluatorVersion).toBe(8);
+    expect(reserializedSmallWays.layout).toBeUndefined();
+
+    // Non-5×3 v8 JSON with an explicit full-rectangular layout also omits layout on decode.
+    const grid6x4 = resizeDraftDimensions(source, { reels: 6, rows: 4 });
+    const grid6x4Payload = JSON.parse(linesAuthoringJson(grid6x4)) as Record<
+      string,
+      unknown
+    >;
+    const decoded6x4Full = previewDefinition(
+      JSON.stringify({
+        ...grid6x4Payload,
+        layout: { heights: [4, 4, 4, 4, 4, 4], inactive: [] },
+      }),
+    );
+    expect(draftDimensions(decoded6x4Full)).toEqual({ reels: 6, rows: 4 });
+    expect(decoded6x4Full.winRules?.layout).toBeUndefined();
+
+    // Non-full v8 layouts (staggered heights or inactive cells) are preserved on decode.
+    const staggeredLayout = { heights: [3, 3, 3, 3, 2], inactive: [] };
+    const decodedStaggered = previewDefinition(
+      JSON.stringify({
+        ...smallWaysV8Payload,
+        layout: staggeredLayout,
+      }),
+    );
+    expect(decodedStaggered.winRules?.layout).toEqual(staggeredLayout);
+
+    const inactiveLayout = {
+      heights: [3, 3, 3, 3, 3],
+      inactive: [[2, 2]],
+    };
+    const decodedInactive = previewDefinition(
+      JSON.stringify({
+        ...smallWaysV8Payload,
+        layout: inactiveLayout,
+      }),
+    );
+    expect(decodedInactive.winRules?.layout).toEqual(inactiveLayout);
+
+    // Explicit-layout 5×3 base-only Evaluator 6 imports remain on v6.
+    const v6ExplicitFullLayoutDraft = decodeLinesDraft({
+      ...smallWaysDraft,
+      winRules: {
+        ...smallWaysWinRules,
+        layout: { heights: [3, 3, 3, 3, 3], inactive: [] },
+      },
+    });
+    const v6Json = linesAuthoringJson(v6ExplicitFullLayoutDraft);
+    expect(
+      (JSON.parse(v6Json) as Record<string, unknown>).evaluatorVersion,
+    ).toBe(6);
+    const decodedV6 = previewDefinition(v6Json);
+    expect(decodedV6.winRules?.layout).toEqual({
+      heights: [3, 3, 3, 3, 3],
+      inactive: [],
+    });
+    expect(
+      (JSON.parse(linesAuthoringJson(decodedV6)) as Record<string, unknown>)
+        .evaluatorVersion,
+    ).toBe(6);
+  });
 });
