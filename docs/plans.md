@@ -14,7 +14,7 @@ Read the plan for the work and its explicit dependencies. Follow the repository'
 | [CI performance](plans/ci-performance.md) | Designing or implementing remote Nx caching or browser test sharding |
 | [Frontend and Rust build isolation](plans/frontend-rust-isolation.md) | Isolating frontend changes from unchanged Rust builds, checks, or tests locally (Windows GNU/MSVC, Nx, E2E binary cache) or in CI |
 | [CI and test reliability](plans/ci-reliability.md) | Splitting Vitest node/jsdom environments, tuning timeouts and act cleanup, prebundling Vite E2E dev dependencies, decoupling tour CTA test helpers, or burning down flaky browser specs |
-| [Hosting and deployment](plans/hosting.md) | Working on the VPS, release packaging, CI deployment, sign-in and accounts, or opening emotiona.app |
+| [Hosting and deployment](plans/hosting.md) | Working on the VPS, release packaging, CI deployment, sign-in and accounts, opening emotiona.app, running the dev instance, promoting releases from dev to production, or the shared-server contract with Folkstead |
 | [Release versions and Studio changelog](plans/release-history.md) | Deriving versions in CI, packaging release history, or showing changes and required updates in Studio |
 | [Emotiona help page](plans/studio-help.md) | Explaining how Emotiona builds a payout pool and searches for better odds |
 | [Guided tour introduction](plans/guided-tour.md) | Teaching the basics of Emotiona and walking through Midnight Valley from a payout plan to verified and shared results |
