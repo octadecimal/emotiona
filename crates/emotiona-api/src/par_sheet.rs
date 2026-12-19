@@ -468,21 +468,32 @@ fn draft_visual_kit(
     snapshot: &ResolvedSnapshot,
 ) -> Result<Option<VisualKitBundle>, ApiError> {
     let symbol_ids = snapshot_symbol_ids(snapshot);
-    let load = || -> Result<_, VisualKitError> {
-        let mut db = auth.db();
-        let tx = db.transaction()?;
-        let member = account.account_id;
-        match (visual_draft, game_id) {
-            (Some(draft), _) => {
-                build_draft_visual_kit(&tx, member, game_id, draft, &symbol_ids).map(Some)
-            }
-            (None, Some(game_id)) if owns_game(&tx, member, game_id)? => {
-                load_visual_kit_for_game(&tx, game_id, None, &symbol_ids)
-            }
-            _ => Ok(None),
+    let mut db = auth.db();
+    let tx = db
+        .transaction()
+        .map_err(|error| visual_kit_error(error.into()))?;
+    // The session can end while the request waits for its run.
+    let active = account
+        .is_active(&tx, auth.now_secs())
+        .map_err(|error| visual_kit_error(error.into()))?;
+    if !active {
+        return Err(ApiError::unauthenticated());
+    }
+    let member = account.account_id;
+    let load = || match (visual_draft, game_id) {
+        (Some(draft), _) => {
+            build_draft_visual_kit(&tx, member, game_id, draft, &symbol_ids).map(Some)
         }
+        (None, Some(game_id)) if owns_game(&tx, member, game_id)? => {
+            load_visual_kit_for_game(&tx, game_id, None, &symbol_ids)
+        }
+        _ => Ok(None),
     };
-    load().map_err(|error| match error {
+    load().map_err(visual_kit_error)
+}
+
+fn visual_kit_error(error: VisualKitError) -> ApiError {
+    match error {
         VisualKitError::Invalid(reason) => ApiError::new(
             StatusCode::UNPROCESSABLE_ENTITY,
             "invalid_par_sheet_visuals",
@@ -493,7 +504,7 @@ fn draft_visual_kit(
             eprintln!("load PAR sheet visual kit: {error}");
             ApiError::internal()
         }
-    })
+    }
 }
 
 fn par_sheet_error(error: ParSheetError) -> ApiError {

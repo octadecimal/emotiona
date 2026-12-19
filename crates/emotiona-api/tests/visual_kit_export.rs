@@ -2,7 +2,10 @@
 
 mod common;
 
-use std::time::Duration;
+use std::{
+    sync::{Mutex, mpsc},
+    time::Duration,
+};
 
 use axum::{
     Router,
@@ -14,10 +17,15 @@ use axum::{
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use common::{MEMBER, PASSWORD, TestSite, same_origin, sign_in, signed_in, site};
+use emotiona_api::RunGate;
 use emotiona_contract::{Amount, Share, resolution::resolve_lines, round::play_resolved_round};
 use emotiona_export::{RunPackage, read_run_package, visual_kit::png::crc32_ieee};
 use serde_json::{Value, json};
-use tokio::{net::TcpListener, sync::oneshot, task::JoinHandle};
+use tokio::{
+    net::TcpListener,
+    sync::{mpsc::unbounded_channel, oneshot},
+    task::JoinHandle,
+};
 use tower::ServiceExt as _;
 
 const JOBS: &str = "/api/generation/jobs";
@@ -638,6 +646,71 @@ async fn visual_kit_export_renders_unsaved_drafts_from_stored_assets_only() {
         let unused = json!({"gameId":game,"visualDraft":visual_draft,"includeVisualKit":false});
         let unused = ok(&owner, "POST", DRAFT_SHEET, draft_sheet(format, unused)).await;
         assert_eq!(plain, unused, "{format}");
+    }
+}
+
+/// A draft sheet authenticates before it waits for its run, so the session can end
+/// before the sheet reads the saved game.
+#[tokio::test]
+async fn visual_kit_export_rechecks_the_session_before_reading_a_draft_kit() {
+    let mut site = site();
+    let (entered, mut waiting) = unbounded_channel();
+    let (release, released) = mpsc::channel();
+    let released = Mutex::new(released);
+    site.gate = Some(RunGate::new(move || {
+        entered.send(()).unwrap();
+        let _ = released.lock().unwrap().recv();
+    }));
+    let app = site.router();
+    let owner = signed_in(app.clone(), &site.sign_in().await);
+    let games = Games::open(&owner).await;
+    let game = games.create("game").await;
+    let art = games.upload(&game, "image/png", &png(8)).await;
+    let editor = json!({
+        "themeKit":theme("crimson-royal", None),
+        "symbols":[symbol("A.B", "Private Ace", Some(&art))]
+    });
+    games.save(&game, 0, Some(&editor)).await;
+    let artwork = STANDARD.encode(png(8));
+
+    let requests = [
+        json!({"includeVisualKit":true,"gameId":game}),
+        json!({"includeVisualKit":true,"gameId":game,"visualDraft":editor}),
+    ];
+    for request in requests {
+        for end in ["none", "sign-out", "disabled", "expired"] {
+            let owner = signed_in(app.clone(), &site.sign_in().await);
+            let revoke = async {
+                waiting.recv().await.unwrap();
+                match end {
+                    "sign-out" => {
+                        ok(&owner, "POST", "/api/auth/logout", Value::Null).await;
+                    }
+                    "disabled" => {
+                        site.auth.set_disabled(MEMBER, true).unwrap();
+                    }
+                    "expired" => site.advance(43_200),
+                    _ => {}
+                }
+                release.send(()).unwrap();
+            };
+            let sheet = draft_sheet("html", request.clone());
+            let ((status, _, bytes), ()) =
+                tokio::join!(send(&owner, "POST", DRAFT_SHEET, sheet), revoke);
+            let text = String::from_utf8(bytes).unwrap();
+            if end == "none" {
+                assert_eq!(status, StatusCode::OK, "{text}");
+                assert!(text.contains("Private Ace") && text.contains(&artwork));
+                continue;
+            }
+            assert_eq!(status, StatusCode::UNAUTHORIZED, "{end}: {request}");
+            assert!(!text.contains("Private Ace") && !text.contains(&artwork));
+            let body: Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(body["error"]["code"], "unauthenticated", "{end}");
+            if end == "disabled" {
+                site.auth.set_disabled(MEMBER, false).unwrap();
+            }
+        }
     }
 }
 
