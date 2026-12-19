@@ -353,8 +353,11 @@ Main releases can deploy independently to dev and production. The dev job uses i
 
 ### Slice 17: Promote a dev build to production
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** after testing
 - **Depends on:** Slice 16
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/466 (d62af6b625a4f1fcc9212916e089c0a5871cd982) on 2026-12-19.
 
 **Outcome** The owner can ship the exact build live on dev to emotiona.app from a manual workflow, with production's existing forced command and checks.
 
