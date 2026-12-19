@@ -68,12 +68,16 @@ export function flakyTests(reportJson: string): FlakyTest[] {
   return found;
 }
 
+function clean(value: string): string {
+  return value.replace(/\s+/gu, " ").trim();
+}
+
 /** Markdown for the job summary, or "" when nothing was flaky. */
 export function flakySummary(tests: readonly FlakyTest[]): string {
   if (tests.length === 0) return "";
   const cell = (value: string) => value.replace(/[|\s]+/gu, " ").trim();
   const lines = [
-    "### Flaky browser tests",
+    `### Flaky browser tests (${tests.length})`,
     "",
     "These failed, then passed on a retry, so the job stayed green. Each one still needs a fix.",
     "",
@@ -86,4 +90,14 @@ export function flakySummary(tests: readonly FlakyTest[]): string {
     "",
   ];
   return lines.join("\n");
+}
+
+/** Single-line warning for CI logs, or "" when nothing was flaky. */
+export function flakyLogLine(tests: readonly FlakyTest[]): string {
+  if (tests.length === 0) return "";
+  const items = tests.map(
+    (test) =>
+      `[${clean(test.project)}] ${clean(test.file)}: ${clean(test.title)} (${test.attempts} attempts)`,
+  );
+  return `FLAKY_TESTS=${tests.length}: ${items.join("; ")}`;
 }

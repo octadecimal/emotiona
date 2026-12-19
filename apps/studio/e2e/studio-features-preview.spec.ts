@@ -724,6 +724,7 @@ test("composes Free Spins + Cascades + overridden Free Spins strips/paytable acr
   if ((await savedRun.getAttribute("aria-pressed")) !== "true") {
     await savedRun.click();
   }
+  await expect(savedRun).toHaveAttribute("aria-pressed", "true");
   await closePhonePanelSheet(page);
 
   await openStage(page, "Analyze");
@@ -1002,6 +1003,7 @@ test("authors Hold & Spin alongside Free Spins with priority ordering, forced/se
   if ((await savedRun.getAttribute("aria-pressed")) !== "true") {
     await savedRun.click();
   }
+  await expect(savedRun).toHaveAttribute("aria-pressed", "true");
   await closePhonePanelSheet(page);
 
   await openStage(page, "Analyze");

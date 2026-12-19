@@ -264,6 +264,7 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
     }
   }
   await run.result.click();
+  await expect(run.result).toHaveAttribute("aria-pressed", "true");
   await button(page, "Analyze selected result").click();
   await closePhonePanelSheet(page);
   const analyze = page.getByRole("region", { name: "Analyze", exact: true });
