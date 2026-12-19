@@ -16,8 +16,14 @@ test("Nx caches Studio checks, invalidates on source and fixture edits, resolves
   const workspace = join(sandbox, "workspace");
   const baseEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => systemEnv.test(name)));
   mkdirSync(join(workspace, "apps/studio"), { recursive: true });
+  mkdirSync(join(workspace, "packages/emotiona-consumer"), { recursive: true });
   symlinkSync(join(repo, "node_modules"), join(workspace, "node_modules"), "junction");
   symlinkSync(join(repo, "apps/studio/node_modules"), join(workspace, "apps/studio/node_modules"), "junction");
+  symlinkSync(
+    join(repo, "packages/emotiona-consumer/node_modules"),
+    join(workspace, "packages/emotiona-consumer/node_modules"),
+    "junction",
+  );
 
   function write(path, contents) {
     const file = join(workspace, path);
@@ -42,6 +48,15 @@ test("Nx caches Studio checks, invalidates on source and fixture edits, resolves
     "apps/studio/tsconfig.json",
     "apps/studio/vite.config.ts",
     "apps/studio/vitest.config.ts",
+    "packages/emotiona-consumer/project.json",
+    "packages/emotiona-consumer/package.json",
+    "packages/emotiona-consumer/.gitignore",
+    "packages/emotiona-consumer/.prettierignore",
+    "packages/emotiona-consumer/.prettierrc.json",
+    "packages/emotiona-consumer/eslint.config.mjs",
+    "packages/emotiona-consumer/tsconfig.json",
+    "packages/emotiona-consumer/tsconfig.build.json",
+    "packages/emotiona-consumer/vitest.config.ts",
   ]) {
     cpSync(join(repo, path), join(workspace, path), { recursive: true });
   }
@@ -64,15 +79,45 @@ test("Nx caches Studio checks, invalidates on source and fixture edits, resolves
   write("apps/studio/src/test-setup.ts", "export {};\n");
 
   const contractFixture = "crates/emotiona-contract/tests/fixtures/lines-v1.json";
+  const exportFixture = "crates/emotiona-export/tests/fixtures/probe.tar";
+  const exportV1Fixture = "crates/emotiona-export/examples/fixtures/lines-v1.tar";
   const solarReferenceFixture = "docs/solar-ridge/reference/runs.json";
   const solarServiceFixture = "docs/solar-ridge/service/examples.json";
   const symbolFixture = "docs/symbol-model/v2/examples.json";
   const reelFixture = "docs/reel-strips/v3/examples.json";
   write(contractFixture, '{"version":1}\n');
+  write(exportFixture, "probe\n");
+  write(exportV1Fixture, "probe-v1\n");
   write(solarReferenceFixture, '{"runs":[]}\n');
   write(solarServiceFixture, '{"examples":[]}\n');
   write(symbolFixture, '{"examples":[]}\n');
   write(reelFixture, '{"examples":[]}\n');
+
+  const consumerSource = "packages/emotiona-consumer/src/index.ts";
+  write(
+    consumerSource,
+    ["export function probeVersion(): number {", "  return 1;", "}", ""].join("\n"),
+  );
+  write(
+    "packages/emotiona-consumer/src/index.test.ts",
+    [
+      'import { readFileSync } from "node:fs";',
+      'import { describe, expect, it } from "vitest";',
+      'import { probeVersion } from "./index.js";',
+      "",
+      'describe("consumer probe", () => {',
+      '  it("reads export fixture", () => {',
+      "    const content = readFileSync(",
+      '      "../../crates/emotiona-export/tests/fixtures/probe.tar",',
+      '      "utf8",',
+      "    );",
+      "    expect(probeVersion()).toBe(1);",
+      '    expect(content).toContain("probe");',
+      "  });",
+      "});",
+      "",
+    ].join("\n"),
+  );
 
   const studioSource = "apps/studio/src/main.ts";
   write(
@@ -193,6 +238,36 @@ test("Nx caches Studio checks, invalidates on source and fixture edits, resolves
   }
 
   assert.deepEqual(affectedProjects([studioSource]), ["studio"]);
+  assert.deepEqual(affectedProjects([consumerSource]), ["emotiona-consumer"]);
+  assert.deepEqual(affectedProjects([exportFixture]), ["emotiona-consumer", "rust-workspace", "studio"]);
   assert.deepEqual(affectedProjects([reelFixture]), ["rust-workspace", "studio"]);
   assert.deepEqual(affectedProjects([contractFixture]), ["rust-workspace", "studio"]);
+
+  function runConsumer(target, expected, { args = [], env = {} } = {}) {
+    const result = execNx(["run", `emotiona-consumer:${target}`, "--outputStyle=static", ...args], { env });
+    const output = `${result.stdout}\n${result.stderr}`;
+    assert.equal(result.status, 0, output);
+    assert.equal(
+      output.includes("Nx read the output from the cache"),
+      expected === "hit",
+      `emotiona-consumer:${target} expected ${expected}\n${output}`,
+    );
+  }
+
+  for (const target of ["format", "lint", "typecheck", "test"]) {
+    runConsumer(target, "fresh");
+    runConsumer(target, "hit");
+  }
+  write(exportFixture, "probe-updated\n");
+  runConsumer("format", "hit");
+  runConsumer("typecheck", "hit");
+  runConsumer("test", "fresh");
+  runConsumer("test", "hit");
+
+  runConsumer("build", "fresh");
+  assert.equal(existsSync(join(workspace, "packages/emotiona-consumer/dist/index.js")), true);
+  assert.equal(existsSync(join(workspace, "packages/emotiona-consumer/dist/index.d.ts")), true);
+  runConsumer("build", "fresh");
+  runConsumer("format", "hit");
+  runConsumer("typecheck", "hit");
 });
