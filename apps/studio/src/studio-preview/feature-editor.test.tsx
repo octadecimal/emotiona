@@ -6,7 +6,8 @@ import { resolveLines } from "../round-contract/resolution";
 import { fullLayout } from "../round-contract/topology";
 import { classicWinRules } from "../round-contract/win-rules";
 import { createStudioDraft } from "./draft";
-import { FeatureEditor } from "./feature-editor";
+import { FeatureEditor, WagerModesPanel } from "./feature-editor";
+import { WAGER_MODES_UI_ENABLED } from "./wager-modes";
 import { StudioPreviewEntry, StudioPreviewHost } from "./host";
 import {
   StageInspectorHostProvider,
@@ -911,4 +912,140 @@ it("caps Free Spins thresholds to active cells on staggered layouts", async () =
     "max",
     "19",
   );
+});
+
+it("authors Ante Bet and Buy Bonus in WagerModesPanel with boost, deep link, and Max RTP cap warning while staying hidden in FeatureEditor under WAGER_MODES_UI_ENABLED=false", async () => {
+  expect(WAGER_MODES_UI_ENABLED).toBe(false);
+  const user = userEvent.setup();
+
+  // FeatureEditor hides WagerModesPanel while WAGER_MODES_UI_ENABLED is false
+  const initialBase = decodeLinesDraft(orchardLines);
+  const { unmount } = render(<FeatureEditorHarness initial={initialBase} />);
+  expect(screen.queryByRole("region", { name: "Wager Modes" })).toBeNull();
+  unmount();
+
+  // Direct test of WagerModesPanel with no features enabled shows Buy Bonus hint
+  const draftNoFeatures = createStudioDraft(
+    initialBase,
+    decodeLinesDraft,
+    linesMode.id,
+  );
+  function WagerHarness({
+    draft,
+    onEditAnteReels,
+  }: {
+    draft: ReturnType<typeof createStudioDraft<LinesDraft>>;
+    onEditAnteReels?: (id: string) => void;
+  }) {
+    const [, setTick] = useState(0);
+    return (
+      <WagerModesPanel
+        value={draft.revision.get().value}
+        edit={(label, change) => {
+          draft.edit(label, change);
+          setTick((t) => t + 1);
+        }}
+        {...(onEditAnteReels && { onEditAnteReels })}
+      />
+    );
+  }
+  const emptyView = render(<WagerHarness draft={draftNoFeatures} />);
+  expect(
+    screen.getByText(
+      /Enable Free Spins or Hold & Spin above to configure Buy Bonus modes/u,
+    ),
+  ).toBeVisible();
+  emptyView.unmount();
+
+  // Direct test of WagerModesPanel on a draft with Free Spins and 50× cap (so 100× Buy Bonus triggers Max RTP warning!)
+  const withFsLowCap = decodeLinesDraft({
+    ...orchardLines,
+    winRules: classicWinRules,
+    freeSpins: {
+      modeId: "free-spins",
+      symbolId: "star",
+      entryThreshold: 3,
+      retriggerThreshold: 3,
+      initialSpins: 5,
+      retriggerSpins: 3,
+      initialMultiplier: 1,
+      multiplierIncrement: 1,
+    },
+    targets: {
+      cap: 50_000_000n,
+      zero: {
+        share: { kind: "locked", value: { numerator: 3n, denominator: 4n } },
+        minima: { distinctSeeds: 10 },
+      },
+      ranges: [
+        {
+          lower: 1n,
+          upper: 50_000_000n,
+          share: {
+            kind: "flexible",
+            value: { numerator: 1n, denominator: 4n },
+          },
+          minima: { distinctSeeds: 10 },
+          exacts: [
+            {
+              payout: 3_840_000n,
+              share: {
+                kind: "flexible",
+                value: { numerator: 1n, denominator: 1n },
+              },
+            },
+          ],
+          remainder: {
+            share: {
+              kind: "flexible",
+              value: { numerator: 0n, denominator: 1n },
+            },
+          },
+        },
+      ],
+    },
+  });
+  const draft = createStudioDraft(withFsLowCap, decodeLinesDraft, linesMode.id);
+  const deepLinkCalls: string[] = [];
+
+  render(
+    <WagerHarness
+      draft={draft}
+      onEditAnteReels={(id) => deepLinkCalls.push(id)}
+    />,
+  );
+
+  // Enable Ante Bet, switch preset to 1.5×, set custom cost 1.75×, boost trigger symbol (single undoable), click deep link
+  await user.click(screen.getByLabelText("Enable Ante Bet"));
+  const antePresets = screen.getByRole("group", {
+    name: "Ante Bet cost presets",
+  });
+  await user.click(within(antePresets).getByRole("button", { name: "1.5×" }));
+  expect(draft.revision.get().value.wagerModes?.[0]?.cost).toBe("1500000");
+
+  const anteCustom = screen.getByLabelText("Ante Bet custom cost");
+  await user.clear(anteCustom);
+  await user.type(anteCustom, "1.75");
+  await user.click(screen.getByRole("button", { name: "Apply cost" }));
+  expect(draft.revision.get().value.wagerModes?.[0]?.cost).toBe("1750000");
+
+  const revBeforeBoost = draft.history.get().position;
+  await user.click(
+    screen.getByRole("button", { name: "Boost trigger symbol" }),
+  );
+  expect(draft.history.get().position).toBe(revBeforeBoost + 1);
+  expect(
+    draft.revision.get().value.modeOverrides?.["ante-bet"]?.reels,
+  ).toBeDefined();
+
+  await user.click(screen.getByRole("button", { name: "Edit Ante Reels ↗" }));
+  expect(deepLinkCalls).toEqual(["ante-bet"]);
+
+  // Enable Buy Free Spins (defaults to 100×) -> 50× cap / 100× cost = 50.0% Max RTP warning!
+  await user.click(screen.getByLabelText("Enable Buy Free Spins"));
+  const buyCard = screen
+    .getByText("Direct Free Spins · 5 spins")
+    .closest("[data-buy-feature]") as HTMLElement;
+  expect(buyCard).toHaveTextContent("Max RTP: 50.0%");
+  expect(buyCard.querySelector('[data-warning="true"]')).not.toBeNull();
 });

@@ -13,12 +13,18 @@ import {
   decodeLinesDraft,
   defaultHoldSpinGridEffects,
   draftDimensions,
+  holdSpinModeId,
   linesAuthoringJson,
+  linesMode,
   reelHeightFor,
   resizeDraftDimensions,
   symbolReferences,
+  withoutFreeSpins,
+  withoutHoldSpin,
 } from "./lines-draft";
 import { orchardLines } from "./lines-starter";
+import { orchardFreeSpins } from "./orchard-free-spins";
+import { defaultAnteBetMode, defaultBuyBonusMode } from "./wager-modes";
 import {
   detachAllSections,
   editModeSection,
@@ -607,4 +613,206 @@ it("rejects resize when expanded grid causes u64 payout overflow without mutatin
     /payout limit/iu,
   );
   expect(draftDimensions(waysDraft)).toEqual({ reels: 5, rows: 3 });
+});
+
+it("validates wagerModes, activeWagerModeId, and wagerTargets in decodeLinesDraft and emits canonical v8 JSON", () => {
+  const base = decodeLinesDraft(orchardFreeSpins);
+  const standardJson = linesAuthoringJson(base);
+
+  const ante = {
+    ...defaultAnteBetMode(),
+    triggerOverrides: { "free-spins": 2 },
+  };
+  const buyFs = defaultBuyBonusMode("free-spins");
+  const buyHs = defaultBuyBonusMode(holdSpinModeId);
+
+  const withDualFeatures = decodeLinesDraft({
+    ...base,
+    holdSpin: {
+      modeId: holdSpinModeId,
+      priority: 50,
+      symbolId: "bell",
+      entryThreshold: 3,
+      initialSpins: 3,
+      carryTriggerHolds: true,
+      initialMultiplier: 1,
+      multiplierIncrement: 0,
+    },
+    modeOverrides: {
+      ...base.modeOverrides,
+      [holdSpinModeId]: {
+        gridEffects: defaultHoldSpinGridEffects("bell"),
+      },
+    },
+    wagerModes: [ante, buyFs, buyHs],
+    activeWagerModeId: ante.id,
+    wagerTargets: {
+      [ante.id]: base.targets,
+      [buyFs.id]: base.targets,
+    },
+  });
+
+  // Standard 1× JSON (explicit "base") is 100% unchanged when no extra features are added
+  const singleFeatureWager = decodeLinesDraft({
+    ...base,
+    wagerModes: [ante, buyFs],
+    activeWagerModeId: buyFs.id,
+  });
+  expect(linesAuthoringJson(singleFeatureWager, linesMode.id)).toBe(
+    standardJson,
+  );
+
+  // Ante Bet emits Evaluator 8 with modeId = ante.id, parent = "base", trigger.from = [ante.id], triggerOverrides applied
+  const anteParsed = JSON.parse(
+    linesAuthoringJson(withDualFeatures, ante.id),
+  ) as {
+    evaluatorVersion: number;
+    modeId: string;
+    wagerMode: { kind: string; id: string; cost: string };
+    features: {
+      modeId: string;
+      trigger: { from: string[]; entryThreshold: number };
+    }[];
+    modes: { id: string; parent?: string }[];
+  };
+  expect(anteParsed.evaluatorVersion).toBe(8);
+  expect(anteParsed.modeId).toBe(ante.id);
+  expect(anteParsed.wagerMode).toEqual({
+    kind: "ante-bet",
+    id: ante.id,
+    cost: ante.cost,
+  });
+  expect(anteParsed.modes.map((m) => m.id)).toEqual([
+    "base",
+    ante.id,
+    "free-spins",
+    holdSpinModeId,
+  ]);
+  for (const child of anteParsed.modes.slice(1)) {
+    expect(child.parent).toBe("base");
+  }
+  const anteFs = anteParsed.features.find((f) => f.modeId === "free-spins")!;
+  expect(anteFs.trigger.from).toEqual([ante.id]);
+  expect(anteFs.trigger.entryThreshold).toBe(2);
+
+  // Buy Bonus enforces canonical single-feature hygiene (pruning sibling Hold & Spin)
+  const buyParsed = JSON.parse(
+    linesAuthoringJson(withDualFeatures, buyFs.id),
+  ) as {
+    evaluatorVersion: number;
+    modeId: string;
+    wagerMode: {
+      kind: string;
+      id: string;
+      cost: string;
+      featureModeId: string;
+    };
+    features: { modeId: string }[];
+    modes: { id: string }[];
+  };
+  expect(buyParsed.evaluatorVersion).toBe(8);
+  expect(buyParsed.modeId).toBe("base");
+  expect(buyParsed.wagerMode).toEqual({
+    kind: "buy-bonus",
+    id: buyFs.id,
+    cost: buyFs.cost,
+    featureModeId: "free-spins",
+  });
+  expect(buyParsed.features.map((f) => f.modeId)).toEqual(["free-spins"]);
+  expect(buyParsed.modes.map((m) => m.id)).toEqual(["base", "free-spins"]);
+
+  // Disabling Hold & Spin cleans up orphaned Buy Hold & Spin cleanly
+  const afterDisableHs = decodeLinesDraft(withoutHoldSpin(withDualFeatures));
+  expect(afterDisableHs.wagerModes?.map((m) => m.id)).toEqual([
+    ante.id,
+    buyFs.id,
+  ]);
+  // Disabling Free Spins cleans up orphaned Buy Free Spins & triggerOverrides
+  const afterDisableFs = decodeLinesDraft(withoutFreeSpins(afterDisableHs));
+  expect(afterDisableFs.wagerModes?.map((m) => m.id)).toEqual([ante.id]);
+  expect(
+    afterDisableFs.wagerModes?.[0]?.kind === "ante-bet"
+      ? afterDisableFs.wagerModes[0].triggerOverrides
+      : undefined,
+  ).toBeUndefined();
+
+  // Validation rejects invalid costs, duplicate IDs, "base" collision, disabled feature ref, bad activeWagerModeId
+  expect(() =>
+    decodeLinesDraft({
+      ...base,
+      wagerModes: [{ ...ante, cost: "500000" }],
+    }),
+  ).toThrow(/between 1× and 10,000×/u);
+  expect(() =>
+    decodeLinesDraft({
+      ...base,
+      wagerModes: [{ ...ante, id: "base" }],
+    }),
+  ).toThrow(/must differ from “base”/u);
+  expect(() =>
+    decodeLinesDraft({
+      ...base,
+      wagerModes: [ante, { ...ante }],
+    }),
+  ).toThrow(/Duplicate wager mode ID/u);
+  expect(() =>
+    decodeLinesDraft({
+      ...base,
+      wagerModes: [defaultBuyBonusMode(holdSpinModeId)],
+    }),
+  ).toThrow(/disabled feature mode/u);
+  expect(() =>
+    decodeLinesDraft({
+      ...base,
+      wagerModes: [{ ...ante, enabled: false }],
+      activeWagerModeId: ante.id,
+    }),
+  ).toThrow(/enabled wager mode/u);
+  expect(() =>
+    decodeLinesDraft({
+      ...base,
+      wagerModes: [{ ...ante, triggerOverrides: { "free-spins": 16 } }],
+    }),
+  ).toThrow(/whole number from 1 to 15/u);
+});
+
+it("clamps Ante Bet triggerOverrides on resizeDraftDimensions and remaps Ante Bet overrides on changeSymbolParticipation", () => {
+  const base = decodeLinesDraft(orchardFreeSpins);
+  const ante = {
+    ...defaultAnteBetMode(),
+    triggerOverrides: { "free-spins": 14 },
+  };
+  const withAnte = decodeLinesDraft({
+    ...base,
+    wagerModes: [ante],
+    activeWagerModeId: ante.id,
+    modeOverrides: {
+      ...base.modeOverrides,
+      [ante.id]: {
+        reels: {
+          source: "cyclic",
+          strips: base.strips.map((s) => [...s]),
+        },
+      },
+    },
+  });
+
+  // Resize 5×3 (15 cells) -> 3×3 (9 cells): triggerOverrides clamped to 9, modeOverrides[ante.id] resized to 3 reels
+  const resized = resizeDraftDimensions(withAnte, { reels: 3, rows: 3 });
+  const resizedAnte = resized.wagerModes?.find((m) => m.id === ante.id);
+  expect(
+    resizedAnte?.kind === "ante-bet" ? resizedAnte.triggerOverrides : undefined,
+  ).toEqual({ "free-spins": 9 });
+  expect(resized.modeOverrides?.[ante.id]?.reels?.strips).toHaveLength(3);
+
+  // changeSymbolParticipation remaps symbols inside modeOverrides[ante.id] and preserves wagerModes
+  const remapped = decodeLinesDraft(
+    changeSymbolParticipation(withAnte, "plum", "disable", "cherry"),
+  );
+  expect(remapped.wagerModes).toEqual(withAnte.wagerModes);
+  expect(
+    remapped.modeOverrides?.[ante.id]?.reels?.strips.every(
+      (strip) => !strip.includes("plum"),
+    ),
+  ).toBe(true);
 });

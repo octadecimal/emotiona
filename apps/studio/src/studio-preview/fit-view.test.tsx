@@ -20,6 +20,7 @@ import {
   withFeatureIndependentWeights,
 } from "./mode-overrides";
 import { orchardLines } from "./lines-starter";
+import { defaultBuyBonusMode } from "./wager-modes";
 import { orchardFreeSpins } from "./orchard-free-spins";
 import type { StudioRegistry, StudioSource } from "./registry";
 import { StudioShell } from "./shell";
@@ -1221,5 +1222,36 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
     expect(
       screen.queryByText(/Reel 1 · arrangement limits active/i),
     ).not.toBeInTheDocument();
+  });
+
+  it("renders Wager cost gene controls and Price discovery only preset on active Buy Bonus draft", async () => {
+    const user = userEvent.setup();
+    const buyFs = defaultBuyBonusMode("free-spins");
+    const buyDraft = decodeLinesDraft({
+      ...orchardFreeSpins,
+      wagerModes: [buyFs],
+      activeWagerModeId: buyFs.id,
+    });
+    const { draft } = renderOptimize(buyDraft);
+    const session = fitSession(draft);
+
+    const wagerCheckbox = screen.getByLabelText("Wager cost");
+    expect(wagerCheckbox).not.toBeChecked();
+
+    await user.click(
+      screen.getByRole("button", { name: "Price discovery only" }),
+    );
+    expect(wagerCheckbox).toBeChecked();
+    expect(screen.getByLabelText("Wager cost min")).toBeInTheDocument();
+    expect(screen.getByLabelText("Wager cost max")).toBeInTheDocument();
+    expect(screen.getByLabelText("Wager cost step")).toBeInTheDocument();
+    expect(session.priority.get().weights).toEqual({
+      rtp: 100,
+      hit: 0,
+      edits: 0,
+      diversity: 0,
+    });
+    expect(session.geneticScope.get().wagerCost).toBe(true);
+    expect(session.geneticScope.get().awards).toBe(false);
   });
 });

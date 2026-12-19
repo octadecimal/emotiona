@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { orchardLines } from "../studio-preview/lines-starter";
+import { orchardFreeSpins } from "../studio-preview/orchard-free-spins";
+import {
+  defaultAnteBetMode,
+  defaultBuyBonusMode,
+} from "../studio-preview/wager-modes";
 import { classicWinRules } from "../round-contract/win-rules";
 import {
   decodeLinesDraft,
@@ -545,5 +550,50 @@ describe("Studio library imports", () => {
       (JSON.parse(linesAuthoringJson(decodedV6)) as Record<string, unknown>)
         .evaluatorVersion,
     ).toBe(6);
+  });
+
+  it("round-trips wagerModes, activeWagerModeId, and wagerTargets in editor exports and imports v8 authoring JSON with wagerMode", () => {
+    const base = decodeLinesDraft(orchardFreeSpins);
+    const ante = {
+      ...defaultAnteBetMode(),
+      triggerOverrides: { "free-spins": 2 },
+    };
+    const buyFs = defaultBuyBonusMode("free-spins");
+    const withWager = decodeLinesDraft({
+      ...base,
+      wagerModes: [ante, buyFs],
+      activeWagerModeId: buyFs.id,
+      wagerTargets: {
+        [ante.id]: base.targets,
+        [buyFs.id]: base.targets,
+      },
+    });
+
+    const exported = exportDefinition(withWager);
+    const imported = previewDefinition(exported);
+    expect(imported.wagerModes).toEqual(withWager.wagerModes);
+    expect(imported.activeWagerModeId).toBe(buyFs.id);
+    expect(imported.wagerTargets).toEqual(withWager.wagerTargets);
+
+    // Import raw v8 Buy Bonus authoring JSON
+    const buyAuthoring = linesAuthoringJson(withWager, buyFs.id);
+    const importedBuy = previewDefinition(buyAuthoring);
+    expect(importedBuy.activeWagerModeId).toBe(buyFs.id);
+    expect(importedBuy.wagerModes?.[0]).toMatchObject({
+      kind: "buy-bonus",
+      id: buyFs.id,
+      cost: buyFs.cost,
+      featureModeId: "free-spins",
+    });
+
+    // Import raw v8 Ante Bet authoring JSON
+    const anteAuthoring = linesAuthoringJson(withWager, ante.id);
+    const importedAnte = previewDefinition(anteAuthoring);
+    expect(importedAnte.activeWagerModeId).toBe(ante.id);
+    expect(importedAnte.wagerModes?.[0]).toMatchObject({
+      kind: "ante-bet",
+      id: ante.id,
+      cost: ante.cost,
+    });
   });
 });

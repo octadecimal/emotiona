@@ -1,4 +1,5 @@
 import { reportUnauthenticated } from "../auth/client";
+import { baseWager, maxWagerCost } from "../round-contract/composed";
 import {
   readMaximumReturnPolicy,
   type MaximumReturnKind,
@@ -102,6 +103,13 @@ function units(value: unknown) {
   return BigInt(raw) <= maxU128 ? raw : invalid();
 }
 
+function wagerAmount(value: unknown) {
+  const raw = units(value);
+  const parsed = BigInt(raw);
+  if (parsed < baseWager || parsed > maxWagerCost) return invalid();
+  return raw;
+}
+
 function metrics(
   value: unknown,
   rounds: number,
@@ -119,6 +127,7 @@ function metrics(
   const totalUnits = units(wire.totalUnits);
   if (!allowUncapped && BigInt(totalUnits) > cap * BigInt(actualRounds))
     return invalid();
+  const wager = wire.wager === undefined ? undefined : wagerAmount(wire.wager);
   const eligibleRounds =
     wire.eligibleRounds === undefined
       ? actualRounds
@@ -152,6 +161,7 @@ function metrics(
     totalUnits,
     hits,
     distinctPayouts: integer(wire.distinctPayouts, minDistinct, eligibleRounds),
+    ...(wager !== undefined && { wager }),
     ...(wire.eligibleRounds !== undefined && { eligibleRounds }),
     ...(clipped !== undefined && { clipped }),
     ...(overLimit !== undefined && { overLimit }),
@@ -553,6 +563,10 @@ export function decodeGeneticEdits(value: unknown): GeneticCandidateEdits {
       wire.freeSpinsRules !== null && {
         freeSpinsRules: decodeFreeSpinsRules(wire.freeSpinsRules),
       }),
+    ...(wire.wagerCost !== undefined &&
+      wire.wagerCost !== null && {
+        wagerCost: wagerAmount(wire.wagerCost),
+      }),
     ...(wire.modes !== undefined &&
       wire.modes !== null && {
         modes: decodeModeGeneticEditsMap(wire.modes),
@@ -768,6 +782,10 @@ function decodeCompactGenome(value: unknown): CompactGenome {
     ...(wire.freeSpinsRules !== undefined &&
       wire.freeSpinsRules !== null && {
         freeSpinsRules: decodeFreeSpinsRules(wire.freeSpinsRules),
+      }),
+    ...(wire.wagerCost !== undefined &&
+      wire.wagerCost !== null && {
+        wagerCost: wagerAmount(wire.wagerCost),
       }),
     ...(wire.modes !== undefined &&
       wire.modes !== null && {

@@ -119,7 +119,9 @@ export interface EvolutionTimeline {
 export function metricsToRtpPct(metrics: FitMetrics): number {
   const scored = metrics.eligibleRounds ?? metrics.rounds;
   if (scored <= 0) return 0;
-  return Number(BigInt(metrics.totalUnits)) / (scored * 10_000);
+  const wagerMicros =
+    metrics.wager !== undefined ? Number(BigInt(metrics.wager)) : 1_000_000;
+  return (Number(BigInt(metrics.totalUnits)) / (scored * wagerMicros)) * 100;
 }
 
 export function metricsToHitPct(metrics: FitMetrics): number {
@@ -167,6 +169,9 @@ function editSignatureMap(edits: GeneticCandidateEdits): Map<string, string> {
       map.set("fs:initialMultiplier", String(fs.initialMultiplier));
     if (fs.multiplierIncrement !== undefined)
       map.set("fs:multiplierIncrement", String(fs.multiplierIncrement));
+  }
+  if (edits.wagerCost !== undefined) {
+    map.set("wc:cost", edits.wagerCost);
   }
   if (edits.modes) {
     for (const [modeId, me] of Object.entries(edits.modes)) {

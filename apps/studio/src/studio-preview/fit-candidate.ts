@@ -1,9 +1,12 @@
+import { baseWager, maxWagerCost } from "../round-contract/composed";
 import { awardUnits } from "../round-contract/resolution-exact";
 import { resolveLines } from "../round-contract/resolution";
 import { decodeLinesDraft, linesAuthoringJson } from "./lines-draft";
 import type { LinesDraft } from "./lines-draft";
 import {
+  editModeSection,
   featureIndependentWeights,
+  overrideSection,
   resolveModeDraft,
   withFeatureIndependentWeights,
 } from "./mode-overrides";
@@ -15,6 +18,7 @@ import { decodeReelWeights } from "./reel-weighting";
 import type { FitSettings, GeneticFitSettings } from "./fit-settings";
 import { applyStripPatch, variantDraft } from "./fit-variants";
 import type { StripPatch } from "./fit-variants";
+import { activeWagerMode, sharedFeatureNoticeModes } from "./wager-modes";
 
 export interface CandidateEdits {
   awards: readonly { symbolId: string; count: number; amount: string }[];
@@ -105,6 +109,7 @@ export interface GeneticCandidateEdits {
   readonly gridRefillWeights?: readonly WeightEdit[];
   readonly gridCollectWeights?: readonly GridCoinWeightEdit[];
   readonly freeSpinsRules?: FreeSpinsRuleEdit;
+  readonly wagerCost?: string;
   readonly modes?: Readonly<Record<string, ModeGeneticEdits>>;
 }
 
@@ -118,11 +123,55 @@ export interface CompactGenome {
   readonly gridRefillWeights?: readonly number[];
   readonly gridCollectWeights?: readonly (readonly number[])[];
   readonly freeSpinsRules?: FreeSpinsRuleEdit;
+  readonly wagerCost?: string;
   readonly modes?: Readonly<Record<string, ModeCompactGenome>>;
 }
 
+function hasModeEdits(modeEdits: ModeGeneticEdits): boolean {
+  return (
+    (modeEdits.awards?.length ?? 0) > 0 ||
+    (modeEdits.counts?.length ?? 0) > 0 ||
+    (modeEdits.weights?.length ?? 0) > 0 ||
+    (modeEdits.stripArrangements?.length ?? 0) > 0 ||
+    (modeEdits.gridRefillWeights?.length ?? 0) > 0 ||
+    (modeEdits.gridCoinWeights?.length ?? 0) > 0 ||
+    modeEdits.freeSpinsRules !== undefined ||
+    modeEdits.holdSpinRules !== undefined
+  );
+}
+
+/**
+ * When optimizing a Buy Bonus mode and a candidate modifies shared feature-mode
+ * mechanics (not `wagerCost`-only), returns the other game modes that share the
+ * bought feature (`Base (1×)`, enabled Ante Bet, etc.) so Optimize can warn
+ * the designer before Apply.
+ */
+export function buyBonusSharedFeatureNotice(
+  draft: LinesDraft,
+  edits: GeneticCandidateEdits,
+): readonly string[] | undefined {
+  const active = activeWagerMode(draft);
+  if (active?.kind !== "buy-bonus") return undefined;
+  const touchesMechanics =
+    edits.awards.length > 0 ||
+    edits.counts.length > 0 ||
+    edits.baseWeights.length > 0 ||
+    edits.featureWeights.length > 0 ||
+    edits.stripArrangements.length > 0 ||
+    (edits.ruleAwards?.length ?? 0) > 0 ||
+    (edits.gridRefillWeights?.length ?? 0) > 0 ||
+    (edits.gridCollectWeights?.length ?? 0) > 0 ||
+    edits.freeSpinsRules !== undefined ||
+    Object.values(edits.modes ?? {}).some(hasModeEdits);
+  if (!touchesMechanics) return undefined;
+  return sharedFeatureNoticeModes(draft, active);
+}
+
 export async function fitIdentity(draft: LinesDraft) {
-  const serialized = JSON.stringify(draft.targets, (_key, value: unknown) =>
+  const active = activeWagerMode(draft);
+  const activeTargets =
+    (active && draft.wagerTargets?.[active.id]) ?? draft.targets;
+  const serialized = JSON.stringify(activeTargets, (_key, value: unknown) =>
     typeof value === "bigint" ? value.toString() : value,
   );
   const digest = await crypto.subtle.digest(
@@ -301,22 +350,14 @@ function applyWeightEdits(
   return next;
 }
 
-export async function resolveGeneticCandidate(
-  draft: LinesDraft,
-  candidate: {
-    readonly snapshotHash: string;
-    readonly edits: GeneticCandidateEdits;
-  },
+function applyBaseAwardEdits(
+  baseDraft: LinesDraft,
+  awardEdits: GeneticCandidateEdits["awards"],
   settings: GeneticFitSettings,
-  options?: {
-    readonly authoringJson?: (next: LinesDraft) => string;
-  },
-): Promise<LinesDraft> {
-  const { edits, snapshotHash } = candidate;
-
-  // 1. Awards
+): LinesDraft {
+  if (awardEdits.length === 0) return baseDraft;
   const awardUpdates = new Map<string, string>();
-  for (const edit of edits.awards) {
+  for (const edit of awardEdits) {
     const key = payKey(edit);
     const bound = settings.awards.find((entry) => payKey(entry) === key);
     const amount = BigInt(edit.amount);
@@ -330,7 +371,7 @@ export async function resolveGeneticCandidate(
       throw new Error("The candidate changes a protected award.");
     awardUpdates.set(key, multiplier(amount));
   }
-  const awards = draft.awards.map((award) => {
+  const awards = baseDraft.awards.map((award) => {
     const next = awardUpdates.get(payKey(award));
     return next === undefined ? award : { ...award, multiplier: next };
   });
@@ -348,13 +389,24 @@ export async function resolveGeneticCandidate(
     if ((amounts.get(payKey(low)) ?? 0n) > (amounts.get(payKey(high)) ?? 0n))
       throw new Error("The candidate changes protected tier order.");
   }
+  return { ...baseDraft, awards };
+}
 
-  // 2. Strips (reel counts + strip arrangements)
-  let nextDraft: LinesDraft = {
-    ...draft,
-    awards,
-    strips: rebuildStrips(draft, edits.counts, settings),
-  };
+function applyBaseReelsEdits(
+  baseDraft: LinesDraft,
+  edits: Pick<
+    GeneticCandidateEdits,
+    "counts" | "stripArrangements" | "baseWeights"
+  >,
+  settings: GeneticFitSettings,
+): LinesDraft {
+  let next = baseDraft;
+  if (edits.counts.length > 0) {
+    next = {
+      ...next,
+      strips: rebuildStrips(next, edits.counts, settings),
+    };
+  }
   for (const arr of edits.stripArrangements) {
     const spec = settings.stripArrangements.find(
       (entry) => entry.reel === arr.reel,
@@ -365,22 +417,252 @@ export async function resolveGeneticCandidate(
       arr.patch.length > spec.maxLength
     )
       throw new Error("The candidate changes a protected reel arrangement.");
-    nextDraft = applyStripPatch(nextDraft, arr.reel, arr.patch);
+    next = applyStripPatch(next, arr.reel, arr.patch);
   }
   if (edits.stripArrangements.length > 0) {
-    decodeReelWeights(nextDraft.reelWeights, nextDraft);
-    assertReelConstraints(nextDraft);
+    decodeReelWeights(next.reelWeights, next);
+    assertReelConstraints(next);
   }
-
-  // 3. Base & Feature independent weights
   const nextBaseWeights = applyWeightEdits(
-    cellWeightRows(nextDraft),
+    cellWeightRows(next),
     edits.baseWeights,
     settings.baseWeights,
   );
   if (edits.baseWeights.length > 0 && nextBaseWeights) {
-    nextDraft = { ...nextDraft, cellWeights: nextBaseWeights };
+    next = { ...next, cellWeights: nextBaseWeights };
   }
+  return next;
+}
+
+function applyBaseRuleAwardEdits(
+  baseDraft: LinesDraft,
+  ruleAwardEdits: readonly RuleAwardEdit[],
+  settings: GeneticFitSettings,
+): LinesDraft {
+  if (ruleAwardEdits.length === 0) return baseDraft;
+  const winRules = baseDraft.winRules;
+  const ruleSpecs = settings.ruleAwards ?? [];
+  if (!winRules || ruleSpecs.length === 0)
+    throw new Error("The candidate changes a protected Win Rule award.");
+  const updates = new Map<string, string>();
+  for (const edit of ruleAwardEdits) {
+    const key = `${edit.ruleId}:${edit.count}`;
+    const bound = ruleSpecs.find(
+      (entry) => entry.ruleId === edit.ruleId && entry.count === edit.count,
+    );
+    const amount = BigInt(edit.amount);
+    if (
+      !bound ||
+      amount < BigInt(bound.min) ||
+      amount > BigInt(bound.max) ||
+      amount % BigInt(bound.increment) !== 0n ||
+      updates.has(key)
+    )
+      throw new Error("The candidate changes a protected Win Rule award.");
+    updates.set(key, edit.amount);
+  }
+  const nextRules = winRules.rules.map((rule) => {
+    if (rule.kind === "line") return rule;
+    const nextAwards = rule.awards.map((award) => {
+      const updated = updates.get(`${rule.id}:${award.count}`);
+      return updated === undefined ? award : { ...award, amount: updated };
+    });
+    for (let i = 0; i + 1 < rule.awards.length; i += 1) {
+      const origLo = rule.awards[i];
+      const origHi = rule.awards[i + 1];
+      const nextLo = nextAwards[i];
+      const nextHi = nextAwards[i + 1];
+      if (
+        origLo &&
+        origHi &&
+        nextLo &&
+        nextHi &&
+        BigInt(origLo.amount) <= BigInt(origHi.amount) &&
+        BigInt(nextLo.amount) > BigInt(nextHi.amount)
+      ) {
+        throw new Error(
+          "The candidate changes protected Win Rule award order.",
+        );
+      }
+    }
+    return { ...rule, awards: nextAwards };
+  });
+  return {
+    ...baseDraft,
+    winRules: {
+      ...winRules,
+      rules: nextRules,
+    },
+  };
+}
+
+function applyBaseGridEffectsEdits(
+  baseDraft: LinesDraft,
+  gridRefillEdits: readonly WeightEdit[],
+  gridCollectEdits: readonly GridCoinWeightEdit[],
+  settings: GeneticFitSettings,
+): LinesDraft {
+  if (gridRefillEdits.length === 0 && gridCollectEdits.length === 0) {
+    return baseDraft;
+  }
+  const gridEffects = baseDraft.gridEffects;
+  if (!gridEffects)
+    throw new Error("The candidate changes protected Grid Effects weights.");
+  let nextRefill = gridEffects.refill;
+  if (gridRefillEdits.length > 0) {
+    const spec = settings.gridRefillWeights;
+    if (!spec)
+      throw new Error("The candidate changes protected refill weights.");
+    const updates = new Map<string, number>();
+    for (const edit of gridRefillEdits) {
+      const bound = spec.bounds.find(
+        (entry) => entry.symbolId === edit.symbolId,
+      );
+      if (
+        !bound ||
+        !Number.isInteger(edit.weight) ||
+        edit.weight < bound.min ||
+        edit.weight > bound.max ||
+        updates.has(edit.symbolId)
+      )
+        throw new Error("The candidate changes a protected refill weight.");
+      updates.set(edit.symbolId, edit.weight);
+    }
+    nextRefill = spec.baseline.map(
+      ([id, weight]) => [id, updates.get(id) ?? weight] as [string, number],
+    );
+  }
+  let nextActions = gridEffects.actions;
+  if (gridCollectEdits.length > 0) {
+    const specs = settings.gridCollectWeights ?? [];
+    const byAction = new Map<string, Map<string, number>>();
+    for (const edit of gridCollectEdits) {
+      const spec = specs.find((entry) => entry.actionId === edit.actionId);
+      const bound = spec?.bounds.find((entry) => entry.amount === edit.amount);
+      let actionMap = byAction.get(edit.actionId);
+      if (!actionMap) {
+        actionMap = new Map();
+        byAction.set(edit.actionId, actionMap);
+      }
+      if (
+        !bound ||
+        !Number.isInteger(edit.weight) ||
+        edit.weight < bound.min ||
+        edit.weight > bound.max ||
+        actionMap.has(edit.amount)
+      )
+        throw new Error("The candidate changes a protected coin weight.");
+      actionMap.set(edit.amount, edit.weight);
+    }
+    nextActions = gridEffects.actions.map((action) => {
+      const updates = byAction.get(action.id);
+      const spec = specs.find((entry) => entry.actionId === action.id);
+      if (!updates || !spec || action.kind !== "collect") return action;
+      return {
+        ...action,
+        values: spec.baseline.map(
+          ([amount, weight]) =>
+            [amount, updates.get(amount) ?? weight] as [string, number],
+        ),
+      };
+    });
+  }
+  return {
+    ...baseDraft,
+    gridEffects: {
+      ...gridEffects,
+      ...(nextRefill !== undefined && { refill: nextRefill }),
+      actions: nextActions,
+    },
+  };
+}
+
+export async function resolveGeneticCandidate(
+  draft: LinesDraft,
+  candidate: {
+    readonly snapshotHash: string;
+    readonly edits: GeneticCandidateEdits;
+  },
+  settings: GeneticFitSettings,
+  options?: {
+    readonly authoringJson?: (next: LinesDraft) => string;
+  },
+): Promise<LinesDraft> {
+  const { edits, snapshotHash } = candidate;
+  const activeWager = activeWagerMode(draft);
+  const anteModeId =
+    activeWager?.kind === "ante-bet" ? activeWager.id : undefined;
+
+  let nextDraft: LinesDraft = draft;
+
+  if (anteModeId !== undefined) {
+    // On Ante Bet snapshots, base-level optimizer edits belong exclusively to
+    // `modeOverrides[anteModeId]`, detaching any edited section from `"base"`
+    // so Base (`1×`) and feature modes remain untouched.
+    if (edits.awards.length > 0) {
+      nextDraft = overrideSection(nextDraft, anteModeId, "paytable");
+      nextDraft = editModeSection(nextDraft, anteModeId, "paytable", (mode) =>
+        applyBaseAwardEdits(mode, edits.awards, settings),
+      );
+    }
+    if (
+      edits.counts.length > 0 ||
+      edits.stripArrangements.length > 0 ||
+      edits.baseWeights.length > 0
+    ) {
+      nextDraft = overrideSection(nextDraft, anteModeId, "reels");
+      nextDraft = editModeSection(nextDraft, anteModeId, "reels", (mode) =>
+        applyBaseReelsEdits(mode, edits, settings),
+      );
+    }
+    const ruleAwardEdits = edits.ruleAwards ?? [];
+    if (ruleAwardEdits.length > 0) {
+      nextDraft = overrideSection(nextDraft, anteModeId, "winRules");
+      nextDraft = editModeSection(nextDraft, anteModeId, "winRules", (mode) =>
+        applyBaseRuleAwardEdits(mode, ruleAwardEdits, settings),
+      );
+    }
+    const gridRefillEdits = edits.gridRefillWeights ?? [];
+    const gridCollectEdits = edits.gridCollectWeights ?? [];
+    if (gridRefillEdits.length > 0 || gridCollectEdits.length > 0) {
+      nextDraft = overrideSection(nextDraft, anteModeId, "gridEffects");
+      nextDraft = editModeSection(
+        nextDraft,
+        anteModeId,
+        "gridEffects",
+        (mode) =>
+          applyBaseGridEffectsEdits(
+            mode,
+            gridRefillEdits,
+            gridCollectEdits,
+            settings,
+          ),
+      );
+    }
+  } else {
+    // 1. Awards
+    nextDraft = applyBaseAwardEdits(nextDraft, edits.awards, settings);
+
+    // 2. Strips & base independent weights
+    nextDraft = applyBaseReelsEdits(nextDraft, edits, settings);
+
+    // 4. Non-line Win Rules awards
+    nextDraft = applyBaseRuleAwardEdits(
+      nextDraft,
+      edits.ruleAwards ?? [],
+      settings,
+    );
+
+    // 5. Grid Effects refill and Collect coin weights
+    nextDraft = applyBaseGridEffectsEdits(
+      nextDraft,
+      edits.gridRefillWeights ?? [],
+      edits.gridCollectWeights ?? [],
+      settings,
+    );
+  }
+
+  // 3. Free Spins independent feature weights
   const nextFeatureWeights = applyWeightEdits(
     featureIndependentWeights(nextDraft),
     edits.featureWeights,
@@ -390,140 +672,29 @@ export async function resolveGeneticCandidate(
     nextDraft = withFeatureIndependentWeights(nextDraft, nextFeatureWeights);
   }
 
-  // 4. Non-line Win Rules awards
-  const ruleAwardEdits = edits.ruleAwards ?? [];
-  if (ruleAwardEdits.length > 0) {
-    const winRules = nextDraft.winRules;
-    const ruleSpecs = settings.ruleAwards ?? [];
-    if (!winRules || ruleSpecs.length === 0)
-      throw new Error("The candidate changes a protected Win Rule award.");
-    const updates = new Map<string, string>();
-    for (const edit of ruleAwardEdits) {
-      const key = `${edit.ruleId}:${edit.count}`;
-      const bound = ruleSpecs.find(
-        (entry) => entry.ruleId === edit.ruleId && entry.count === edit.count,
-      );
-      const amount = BigInt(edit.amount);
-      if (
-        !bound ||
-        amount < BigInt(bound.min) ||
-        amount > BigInt(bound.max) ||
-        amount % BigInt(bound.increment) !== 0n ||
-        updates.has(key)
-      )
-        throw new Error("The candidate changes a protected Win Rule award.");
-      updates.set(key, edit.amount);
+  // 5b. Wager cost gene edit (Ante Bet / Buy Bonus)
+  if (edits.wagerCost !== undefined) {
+    const costBounds = settings.wagerCost;
+    if (!activeWager || !costBounds || !nextDraft.wagerModes) {
+      throw new Error("The candidate changes a protected wager mode cost.");
     }
-    const nextRules = winRules.rules.map((rule) => {
-      if (rule.kind === "line") return rule;
-      const nextAwards = rule.awards.map((award) => {
-        const updated = updates.get(`${rule.id}:${award.count}`);
-        return updated === undefined ? award : { ...award, amount: updated };
-      });
-      for (let i = 0; i + 1 < rule.awards.length; i += 1) {
-        const origLo = rule.awards[i];
-        const origHi = rule.awards[i + 1];
-        const nextLo = nextAwards[i];
-        const nextHi = nextAwards[i + 1];
-        if (
-          origLo &&
-          origHi &&
-          nextLo &&
-          nextHi &&
-          BigInt(origLo.amount) <= BigInt(origHi.amount) &&
-          BigInt(nextLo.amount) > BigInt(nextHi.amount)
-        ) {
-          throw new Error(
-            "The candidate changes protected Win Rule award order.",
-          );
-        }
-      }
-      return { ...rule, awards: nextAwards };
-    });
-    nextDraft = {
-      ...nextDraft,
-      winRules: {
-        ...winRules,
-        rules: nextRules,
-      },
-    };
-  }
-
-  // 5. Grid Effects refill and Collect coin weights
-  const gridRefillEdits = edits.gridRefillWeights ?? [];
-  const gridCollectEdits = edits.gridCollectWeights ?? [];
-  if (gridRefillEdits.length > 0 || gridCollectEdits.length > 0) {
-    const gridEffects = nextDraft.gridEffects;
-    if (!gridEffects)
-      throw new Error("The candidate changes protected Grid Effects weights.");
-    let nextRefill = gridEffects.refill;
-    if (gridRefillEdits.length > 0) {
-      const spec = settings.gridRefillWeights;
-      if (!spec)
-        throw new Error("The candidate changes protected refill weights.");
-      const updates = new Map<string, number>();
-      for (const edit of gridRefillEdits) {
-        const bound = spec.bounds.find(
-          (entry) => entry.symbolId === edit.symbolId,
-        );
-        if (
-          !bound ||
-          !Number.isInteger(edit.weight) ||
-          edit.weight < bound.min ||
-          edit.weight > bound.max ||
-          updates.has(edit.symbolId)
-        )
-          throw new Error("The candidate changes a protected refill weight.");
-        updates.set(edit.symbolId, edit.weight);
-      }
-      nextRefill = spec.baseline.map(
-        ([id, weight]) => [id, updates.get(id) ?? weight] as [string, number],
-      );
-    }
-    let nextActions = gridEffects.actions;
-    if (gridCollectEdits.length > 0) {
-      const specs = settings.gridCollectWeights ?? [];
-      const byAction = new Map<string, Map<string, number>>();
-      for (const edit of gridCollectEdits) {
-        const spec = specs.find((entry) => entry.actionId === edit.actionId);
-        const bound = spec?.bounds.find(
-          (entry) => entry.amount === edit.amount,
-        );
-        let actionMap = byAction.get(edit.actionId);
-        if (!actionMap) {
-          actionMap = new Map();
-          byAction.set(edit.actionId, actionMap);
-        }
-        if (
-          !bound ||
-          !Number.isInteger(edit.weight) ||
-          edit.weight < bound.min ||
-          edit.weight > bound.max ||
-          actionMap.has(edit.amount)
-        )
-          throw new Error("The candidate changes a protected coin weight.");
-        actionMap.set(edit.amount, edit.weight);
-      }
-      nextActions = gridEffects.actions.map((action) => {
-        const updates = byAction.get(action.id);
-        const spec = specs.find((entry) => entry.actionId === action.id);
-        if (!updates || !spec || action.kind !== "collect") return action;
-        return {
-          ...action,
-          values: spec.baseline.map(
-            ([amount, weight]) =>
-              [amount, updates.get(amount) ?? weight] as [string, number],
-          ),
-        };
-      });
+    const amount = BigInt(edits.wagerCost);
+    if (
+      amount < baseWager ||
+      amount > maxWagerCost ||
+      amount < BigInt(costBounds.min) ||
+      amount > BigInt(costBounds.max) ||
+      amount % BigInt(costBounds.increment) !== 0n
+    ) {
+      throw new Error("The candidate changes a protected wager mode cost.");
     }
     nextDraft = {
       ...nextDraft,
-      gridEffects: {
-        ...gridEffects,
-        ...(nextRefill !== undefined && { refill: nextRefill }),
-        actions: nextActions,
-      },
+      wagerModes: nextDraft.wagerModes.map((mode) =>
+        mode.id === activeWager.id
+          ? { ...mode, cost: amount.toString() }
+          : mode,
+      ),
     };
   }
 

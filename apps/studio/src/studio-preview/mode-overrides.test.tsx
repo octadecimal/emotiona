@@ -46,6 +46,7 @@ import { pocketFreeSpins } from "./pocket-lines";
 import { studioPreviewRegistry } from "./production";
 import { adoptRevisionParts } from "./saved-history";
 import { StudioShell } from "./shell";
+import { defaultAnteBetMode } from "./wager-modes";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -777,5 +778,49 @@ describe("Reactive ModeSelector, ModeInheritanceBar, and per-mode Game tabs", ()
       "lines",
     ]);
     expect(adoptedLinesOnly.modeOverrides).toEqual(withOverrides.modeOverrides);
+  });
+
+  it("exposes enabled Ante Bet modes in enabledModes, ModeSelector, and ModeInheritanceBar", async () => {
+    const user = userEvent.setup();
+    const ante = defaultAnteBetMode();
+    const initial = decodeLinesDraft({
+      ...structuredClone(pocketFreeSpins),
+      wagerModes: [ante],
+    });
+    expect(enabledModes(initial).map((m) => m.id)).toEqual([
+      "base",
+      ante.id,
+      "free-spins",
+    ]);
+
+    const { draft } = renderGameShell(initial);
+    const modeSelect = screen.getByLabelText("Game mode");
+    expect(within(modeSelect).getByText("Ante Bet")).toBeInTheDocument();
+
+    await user.selectOptions(modeSelect, ante.id);
+    expect(draft.mode.get()).toBe(ante.id);
+
+    await user.click(screen.getByRole("button", { name: "Paytable" }));
+    const bar = screen.getByRole("region", { name: "Ante Bet inheritance" });
+    expect(bar).toHaveTextContent("Inherited from Base game");
+
+    await user.click(within(bar).getByRole("button", { name: "Override" }));
+    expect(bar).toHaveTextContent("Overridden in Ante Bet");
+    expect(
+      draft.revision.get().value.modeOverrides?.[ante.id]?.paytable,
+    ).toBeDefined();
+
+    // Revision adoption preserves wagerModes & wagerTargets
+    const withWagerTargets = decodeLinesDraft({
+      ...draft.revision.get().value,
+      wagerTargets: { [ante.id]: initial.targets },
+    });
+    const plainPocket = decodeLinesDraft(structuredClone(pocketFreeSpins));
+    const adopted = adoptRevisionParts(plainPocket, withWagerTargets, [
+      "features",
+      "targets",
+    ]);
+    expect(adopted.wagerModes).toEqual(withWagerTargets.wagerModes);
+    expect(adopted.wagerTargets).toEqual(withWagerTargets.wagerTargets);
   });
 });

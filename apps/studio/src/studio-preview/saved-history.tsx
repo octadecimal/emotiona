@@ -41,6 +41,7 @@ import type { Revision } from "./revision-client";
 import { RunHistory } from "./run-history";
 import type { RunHistoryProps } from "./run-history";
 import { DraftHistorySlot, useReportDraftConflict } from "./shell";
+import { cleanupOrphanedWagerModes } from "./wager-modes";
 import "./saved-history.css";
 
 type Client = ReturnType<typeof createRevisionClient>;
@@ -1209,8 +1210,13 @@ function parts(draft: LinesDraft) {
       holdSpin: draft.holdSpin,
       gridEffects: draft.gridEffects,
       modeOverrides: draft.modeOverrides,
+      wagerModes: draft.wagerModes,
+      activeWagerModeId: draft.activeWagerModeId,
     },
-    targets: draft.targets,
+    targets: {
+      targets: draft.targets,
+      wagerTargets: draft.wagerTargets,
+    },
   };
 }
 
@@ -1270,12 +1276,23 @@ function adopt(
     const effectiveHoldSpin = adoptFeatures
       ? source.holdSpin
       : current.holdSpin;
+    const effectiveWagerModes = adoptFeatures
+      ? source.wagerModes
+      : current.wagerModes;
+    const anteOverrideTooHigh = (effectiveWagerModes ?? []).some(
+      (mode) =>
+        mode.kind === "ante-bet" &&
+        Object.values(mode.triggerOverrides ?? {}).some(
+          (threshold) => threshold > effectiveActiveCells,
+        ),
+    );
     if (
       (effectiveFreeSpins &&
         (effectiveFreeSpins.entryThreshold > effectiveActiveCells ||
           effectiveFreeSpins.retriggerThreshold > effectiveActiveCells)) ||
       (effectiveHoldSpin &&
-        effectiveHoldSpin.entryThreshold > effectiveActiveCells)
+        effectiveHoldSpin.entryThreshold > effectiveActiveCells) ||
+      anteOverrideTooHigh
     )
       throw new Error(
         "The selected revision’s feature thresholds exceed the active-cell count of this layout. Adjust the layout first or fork the revision.",
@@ -1340,7 +1357,7 @@ function adopt(
     adoptFeatures && !source.gridEffects
       ? withoutGridEffects(holdSpinBase)
       : holdSpinBase;
-  return decodeLinesDraft({
+  const candidate: Record<string, unknown> = {
     ...base,
     ...(adoptPayouts && {
       ...adopted.payouts,
@@ -1362,8 +1379,16 @@ function adopt(
       })),
     }),
     ...(choices.includes("lines") && { lines: adopted.lines }),
-    ...(choices.includes("targets") && { targets: adopted.targets }),
-  });
+    ...(choices.includes("targets") && {
+      targets: adopted.targets.targets,
+      ...(adopted.targets.wagerTargets !== undefined
+        ? { wagerTargets: adopted.targets.wagerTargets }
+        : {}),
+    }),
+  };
+  return decodeLinesDraft(
+    cleanupOrphanedWagerModes(candidate as unknown as LinesDraft),
+  );
 }
 
 function SavedHistory({
@@ -2197,11 +2222,15 @@ function SavedHistory({
                   (currentParts.features.holdSpin ||
                     compared.features.holdSpin ||
                     currentParts.features.gridEffects ||
-                    compared.features.gridEffects)
+                    compared.features.gridEffects ||
+                    currentParts.features.wagerModes?.length ||
+                    compared.features.wagerModes?.length)
                     ? currentParts.features.freeSpins ||
                       compared.features.freeSpins ||
                       currentParts.features.holdSpin ||
-                      compared.features.holdSpin
+                      compared.features.holdSpin ||
+                      currentParts.features.wagerModes?.length ||
+                      compared.features.wagerModes?.length
                       ? "Features"
                       : "Grid Effects"
                     : label;

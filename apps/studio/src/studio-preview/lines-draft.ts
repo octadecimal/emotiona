@@ -1,10 +1,12 @@
 import {
+  baseWager,
   composedEvaluatorVersion,
   defaultDimensions,
   maxComposedAwards,
   maxComposedLines,
   maxComposedSteps,
   maxFeatureMultiplier,
+  maxWagerCost,
   readDimensions,
   sortFeatures,
   stepOns,
@@ -15,10 +17,13 @@ import type {
   GridDimensions,
   StepOn,
   TriggerTiming,
+  WagerMode,
 } from "../round-contract/composed";
 import type { FreeSpinsConfig } from "../round-contract/free-spins";
 import {
   gridCascadeLimit,
+  hasFeatureScopedHold,
+  hasLockActions,
   readGridEffectsV8,
 } from "../round-contract/grid-effects";
 import type { GridEffectsConfigV8 } from "../round-contract/grid-effects";
@@ -47,6 +52,7 @@ import {
   winRulesVersion,
 } from "../round-contract/win-rules";
 import type { WinRules } from "../round-contract/win-rules";
+import type { LinesAllocationInput } from "../targets/lines-allocation";
 import { decodeMix } from "../targets/live-mix-draft";
 import type { TargetDraft } from "../targets/live-mix-display";
 import {
@@ -83,6 +89,12 @@ import {
 import type { CellWeights, ReelSource } from "./reel-source";
 import { decodeReelWeights, stripSatisfiesReelWeight } from "./reel-weighting";
 import type { ReelWeight, ReelWeighting } from "./reel-weighting";
+import { activeWagerMode, cleanupOrphanedWagerModes } from "./wager-modes";
+import type {
+  DraftAnteBetMode,
+  DraftBuyBonusMode,
+  DraftWagerMode,
+} from "./wager-modes";
 
 export { maxComposedLines } from "../round-contract/composed";
 export type { GridDimensions } from "../round-contract/composed";
@@ -217,6 +229,9 @@ export interface LinesDraft extends TargetDraft {
   readonly cellWeights?: CellWeights;
   readonly reelWeights?: readonly ReelWeighting[];
   readonly modeOverrides?: Readonly<Record<string, ModeOverride>>;
+  readonly wagerModes?: readonly DraftWagerMode[];
+  readonly activeWagerModeId?: string;
+  readonly wagerTargets?: Readonly<Record<string, LinesAllocationInput>>;
 }
 
 export function withoutFreeSpins(draft: LinesDraft): LinesDraft {
@@ -234,7 +249,7 @@ export function withoutFreeSpins(draft: LinesDraft): LinesDraft {
   }
   delete next.autoFreeSpinsWinRules;
   delete next.freeSpins;
-  return next;
+  return cleanupOrphanedWagerModes(next);
 }
 
 export function withoutHoldSpin(draft: LinesDraft): LinesDraft {
@@ -257,7 +272,7 @@ export function withoutHoldSpin(draft: LinesDraft): LinesDraft {
     delete nextFreeSpins.priority;
     next.freeSpins = nextFreeSpins;
   }
-  return next;
+  return cleanupOrphanedWagerModes(next);
 }
 
 export function withoutGridEffects(draft: LinesDraft): LinesDraft {
@@ -651,6 +666,8 @@ function decodeDraftHoldSpin(
 
 function freeSpinsFeatureConfig(
   freeSpins: DraftFreeSpinsConfig,
+  fromModeId: string = linesMode.id,
+  entryThresholdOverride?: number,
 ): FeatureConfig {
   const stepOn = freeSpins.stepOn ?? "spin";
   const resetPerSpin =
@@ -660,8 +677,8 @@ function freeSpinsFeatureConfig(
     priority: freeSpins.priority ?? 0,
     trigger: {
       symbolId: freeSpins.symbolId,
-      from: [linesMode.id],
-      entryThreshold: freeSpins.entryThreshold,
+      from: [fromModeId],
+      entryThreshold: entryThresholdOverride ?? freeSpins.entryThreshold,
       timing: freeSpins.timing ?? "initial",
     },
     behavior: {
@@ -680,7 +697,11 @@ function freeSpinsFeatureConfig(
   };
 }
 
-function holdSpinFeatureConfig(holdSpin: DraftHoldSpinConfig): FeatureConfig {
+function holdSpinFeatureConfig(
+  holdSpin: DraftHoldSpinConfig,
+  fromModeId: string = linesMode.id,
+  entryThresholdOverride?: number,
+): FeatureConfig {
   const stepOn = holdSpin.stepOn ?? "spin";
   const resetPerSpin =
     stepOn === "cascade" ? Boolean(holdSpin.resetPerSpin) : false;
@@ -689,8 +710,8 @@ function holdSpinFeatureConfig(holdSpin: DraftHoldSpinConfig): FeatureConfig {
     priority: holdSpin.priority,
     trigger: {
       symbolId: holdSpin.symbolId,
-      from: [linesMode.id],
-      entryThreshold: holdSpin.entryThreshold,
+      from: [fromModeId],
+      entryThreshold: entryThresholdOverride ?? holdSpin.entryThreshold,
       timing: holdSpin.timing ?? "initial",
     },
     behavior: {
@@ -755,10 +776,13 @@ function serializeFeatureMode(
   return mode;
 }
 
-export function linesAuthoringJson({
-  winRules,
-  ...draft
-}: Omit<LinesDraft, "winRules"> & { readonly winRules?: unknown }) {
+export function linesAuthoringJson(
+  {
+    winRules,
+    ...draft
+  }: Omit<LinesDraft, "winRules"> & { readonly winRules?: unknown },
+  wagerModeId?: string,
+) {
   const { freeSpins, holdSpin, gridEffects, modeOverrides } = draft;
   const independent = draft.source === "independent";
   const enabledSymbolIds = draft.symbols
@@ -783,14 +807,27 @@ export function linesAuthoringJson({
     })),
   };
 
+  let selectedWager: DraftWagerMode | undefined;
+  if (wagerModeId !== undefined) {
+    if (wagerModeId !== "" && wagerModeId !== linesMode.id) {
+      selectedWager = activeWagerMode(draft, wagerModeId);
+      if (!selectedWager) {
+        throw new Error(`Unknown or disabled wager mode “${wagerModeId}”.`);
+      }
+    }
+  } else {
+    selectedWager = activeWagerMode(draft);
+  }
+
   const dimensions = draftDimensions(draft);
   const nonDefaultDimensions = !isDefaultDimensions(dimensions);
 
-  // Cut over to Evaluator 8 for non-5×3 grids, active features or gridEffects,
-  // or base-only 5×3 topology rules (ways/pattern/cluster) with layout omitted.
-  // Untouched 5×3 classics and existing 5×3 v6 fixtures with explicit layout
-  // stay on fast single-spin evaluators (1, 3, 4, 6).
+  // Cut over to Evaluator 8 for alternate wager modes, non-5×3 grids, active
+  // features or gridEffects, or base-only 5×3 topology rules (ways/pattern/cluster)
+  // with layout omitted. Untouched 5×3 classics and existing 5×3 v6 fixtures
+  // with explicit layout stay on fast single-spin evaluators (1, 3, 4, 6).
   const useComposed =
+    selectedWager !== undefined ||
     nonDefaultDimensions ||
     freeSpins !== undefined ||
     holdSpin !== undefined ||
@@ -798,6 +835,124 @@ export function linesAuthoringJson({
     (hasTopologyRuleKinds(winRules) && !usesTopology(winRules));
   if (useComposed) {
     const split = splitWinRulesLayout(winRules, dimensions);
+    if (selectedWager?.kind === "buy-bonus") {
+      const targetFeatureId = selectedWager.featureModeId;
+      const boughtFeature: FeatureConfig | undefined =
+        freeSpins?.modeId === targetFeatureId
+          ? freeSpinsFeatureConfig(freeSpins)
+          : holdSpin?.modeId === targetFeatureId
+            ? holdSpinFeatureConfig(holdSpin)
+            : undefined;
+      if (!boughtFeature) {
+        throw new Error(
+          `Buy Bonus references disabled feature mode “${targetFeatureId}”.`,
+        );
+      }
+      const wagerModeWire: WagerMode = {
+        kind: "buy-bonus",
+        id: selectedWager.id,
+        cost: selectedWager.cost,
+        featureModeId: selectedWager.featureModeId,
+      };
+      return JSON.stringify({
+        version: 1,
+        evaluatorVersion: composedEvaluatorVersion,
+        streamVersion: 1,
+        id: "orchard-lines",
+        modeId: linesMode.id,
+        dimensions,
+        ...(split.layout !== undefined && { layout: split.layout }),
+        winRules: split.winRules ?? classicWinRules,
+        ...(gridEffects !== undefined && { gridEffects }),
+        features: [boughtFeature],
+        wagerMode: wagerModeWire,
+        ...(draft.maximumReturnPolicy !== undefined && {
+          maximumReturnPolicy: draft.maximumReturnPolicy,
+        }),
+        modes: [
+          baseMode,
+          serializeFeatureMode(
+            targetFeatureId,
+            draft.symbols,
+            modeOverrides?.[targetFeatureId],
+          ),
+        ],
+      });
+    }
+
+    if (selectedWager?.kind === "ante-bet") {
+      const triggerFrom = selectedWager.id;
+      const overrides = selectedWager.triggerOverrides;
+      const rawFeatures: FeatureConfig[] = [];
+      if (freeSpins) {
+        rawFeatures.push(
+          freeSpinsFeatureConfig(
+            freeSpins,
+            triggerFrom,
+            overrides?.[freeSpins.modeId],
+          ),
+        );
+      }
+      if (holdSpin) {
+        rawFeatures.push(
+          holdSpinFeatureConfig(
+            holdSpin,
+            triggerFrom,
+            overrides?.[holdSpin.modeId],
+          ),
+        );
+      }
+      const features = sortFeatures(rawFeatures);
+      const modes: Record<string, unknown>[] = [
+        baseMode,
+        serializeFeatureMode(
+          selectedWager.id,
+          draft.symbols,
+          modeOverrides?.[selectedWager.id],
+        ),
+      ];
+      if (freeSpins) {
+        modes.push(
+          serializeFeatureMode(
+            freeSpins.modeId,
+            draft.symbols,
+            modeOverrides?.[freeSpins.modeId],
+          ),
+        );
+      }
+      if (holdSpin) {
+        modes.push(
+          serializeFeatureMode(
+            holdSpin.modeId,
+            draft.symbols,
+            modeOverrides?.[holdSpin.modeId],
+          ),
+        );
+      }
+      const wagerModeWire: WagerMode = {
+        kind: "ante-bet",
+        id: selectedWager.id,
+        cost: selectedWager.cost,
+      };
+      return JSON.stringify({
+        version: 1,
+        evaluatorVersion: composedEvaluatorVersion,
+        streamVersion: 1,
+        id: "orchard-lines",
+        modeId: selectedWager.id,
+        dimensions,
+        ...(split.layout !== undefined && { layout: split.layout }),
+        winRules: split.winRules ?? classicWinRules,
+        ...(gridEffects !== undefined && { gridEffects }),
+        features,
+        wagerMode: wagerModeWire,
+        ...(draft.maximumReturnPolicy !== undefined && {
+          maximumReturnPolicy: draft.maximumReturnPolicy,
+        }),
+        modes,
+      });
+    }
+
     const rawFeatures: FeatureConfig[] = [];
     if (freeSpins) rawFeatures.push(freeSpinsFeatureConfig(freeSpins));
     if (holdSpin) rawFeatures.push(holdSpinFeatureConfig(holdSpin));
@@ -1075,6 +1230,155 @@ function decodeModeOverridesMap(
   return result;
 }
 
+const allowedAnteBetKeys = new Set([
+  "id",
+  "kind",
+  "label",
+  "enabled",
+  "cost",
+  "triggerOverrides",
+]);
+
+const allowedBuyBonusKeys = new Set([
+  "id",
+  "kind",
+  "label",
+  "enabled",
+  "cost",
+  "featureModeId",
+]);
+
+function decodeWagerCostString(input: unknown): string {
+  if (typeof input !== "string" || !/^[1-9][0-9]*$/u.test(input)) {
+    throw new Error("Wager mode cost must be a positive amount in millionths.");
+  }
+  const cost = BigInt(input);
+  if (cost < baseWager || cost > maxWagerCost) {
+    throw new Error(
+      "Wager mode cost must be between 1× and 10,000× base wager.",
+    );
+  }
+  return cost.toString();
+}
+
+function decodeWagerModes(
+  input: unknown,
+  freeSpins: DraftFreeSpinsConfig | undefined,
+  holdSpin: DraftHoldSpinConfig | undefined,
+  activeCellCount: number,
+): readonly DraftWagerMode[] | undefined {
+  if (input === undefined) return undefined;
+  const enabledFeatureIds = new Set<string>();
+  if (freeSpins) enabledFeatureIds.add(freeSpins.modeId);
+  if (holdSpin) enabledFeatureIds.add(holdSpin.modeId);
+
+  const seenIds = new Set<string>();
+  const modes = list(input, 16, (entry): DraftWagerMode => {
+    const wire = record(entry);
+    const kind = wire.kind;
+    if (kind !== "ante-bet" && kind !== "buy-bonus") {
+      throw new Error("Unsupported wager mode kind.");
+    }
+    const allowedKeys =
+      kind === "ante-bet" ? allowedAnteBetKeys : allowedBuyBonusKeys;
+    for (const key of Object.keys(wire)) {
+      if (!allowedKeys.has(key)) {
+        throw new Error(`Unsupported wager mode setting “${key}”.`);
+      }
+    }
+    const id = text(wire.id, 64);
+    if (!/^[A-Za-z0-9_.-]{1,64}$/u.test(id)) {
+      throw new Error("Invalid wager mode ID.");
+    }
+    if (id === linesMode.id || enabledFeatureIds.has(id)) {
+      throw new Error(
+        `Wager mode ID “${id}” must differ from “base” and feature mode IDs.`,
+      );
+    }
+    if (seenIds.has(id)) {
+      throw new Error(`Duplicate wager mode ID “${id}”.`);
+    }
+    seenIds.add(id);
+
+    const label = text(wire.label, 48);
+    if (typeof wire.enabled !== "boolean") {
+      throw new Error("Invalid wager mode enabled flag.");
+    }
+    const cost = decodeWagerCostString(wire.cost);
+
+    if (kind === "ante-bet") {
+      let triggerOverrides: Record<string, number> | undefined;
+      if (wire.triggerOverrides !== undefined) {
+        const rawOverrides = record(wire.triggerOverrides);
+        const entries = Object.entries(rawOverrides);
+        if (entries.length > 8) {
+          throw new Error("Too many Ante Bet trigger overrides.");
+        }
+        if (entries.length > 0) {
+          triggerOverrides = {};
+          for (const [featId, threshold] of entries) {
+            if (!enabledFeatureIds.has(featId)) {
+              throw new Error(
+                `Ante Bet trigger override references disabled feature “${featId}”.`,
+              );
+            }
+            triggerOverrides[featId] = integer(threshold, 1, activeCellCount);
+          }
+        }
+      }
+      const mode: DraftAnteBetMode = {
+        id,
+        kind: "ante-bet",
+        label,
+        enabled: wire.enabled,
+        cost,
+        ...(triggerOverrides !== undefined && { triggerOverrides }),
+      };
+      return mode;
+    }
+
+    const featureModeId = text(wire.featureModeId, 64);
+    if (!enabledFeatureIds.has(featureModeId)) {
+      throw new Error(
+        `Buy Bonus “${id}” references disabled feature mode “${featureModeId}”.`,
+      );
+    }
+    const mode: DraftBuyBonusMode = {
+      id,
+      kind: "buy-bonus",
+      label,
+      enabled: wire.enabled,
+      cost,
+      featureModeId,
+    };
+    return mode;
+  });
+
+  return modes.length > 0 ? modes : undefined;
+}
+
+function decodeWagerTargets(
+  input: unknown,
+  wagerModes: readonly DraftWagerMode[] | undefined,
+): Readonly<Record<string, LinesAllocationInput>> | undefined {
+  if (input === undefined) return undefined;
+  const wire = record(input);
+  const validIds = new Set((wagerModes ?? []).map((mode) => mode.id));
+  const entries = Object.entries(wire);
+  if (entries.length === 0) return undefined;
+  if (entries.length > 16) throw new Error("Too many wager target entries.");
+  const result: Record<string, LinesAllocationInput> = {};
+  for (const [modeId, rawMix] of entries) {
+    if (!validIds.has(modeId)) {
+      throw new Error(
+        `Wager target mix references unknown wager mode “${modeId}”.`,
+      );
+    }
+    result[modeId] = decodeMix(rawMix);
+  }
+  return result;
+}
+
 function validateResolvedChildModes(
   draft: LinesDraft,
   modeOverrides: Record<string, ModeOverride>,
@@ -1085,6 +1389,13 @@ function validateResolvedChildModes(
   const modeIds = new Set<string>(Object.keys(modeOverrides));
   if (draft.freeSpins) modeIds.add(draft.freeSpins.modeId);
   if (draft.holdSpin) modeIds.add(draft.holdSpin.modeId);
+  const anteModeIds = new Set<string>();
+  for (const wagerMode of draft.wagerModes ?? []) {
+    if (wagerMode.kind === "ante-bet" && wagerMode.enabled) {
+      anteModeIds.add(wagerMode.id);
+      modeIds.add(wagerMode.id);
+    }
+  }
   if (modeIds.size === 0) return modeOverrides;
 
   const enabledSymbolIds = draft.symbols
@@ -1187,6 +1498,16 @@ function validateResolvedChildModes(
           dimensions,
           layout,
         );
+        if (
+          anteModeIds.has(modeId) &&
+          resolved.draft.gridEffects &&
+          (hasLockActions(resolved.draft.gridEffects) ||
+            hasFeatureScopedHold(resolved.draft.gridEffects))
+        ) {
+          throw new Error(
+            "Ante Bet mode cannot use feature-scoped holds or lock actions.",
+          );
+        }
       });
     }
     if (draft.holdSpin?.modeId === modeId) {
@@ -1360,12 +1681,35 @@ export function decodeLinesDraft(input: unknown): LinesDraft {
           parsedLayout,
         );
 
+  const wagerModes = decodeWagerModes(
+    wire.wagerModes,
+    freeSpins,
+    holdSpin,
+    activeCellCount,
+  );
+  let activeWagerModeId: string | undefined;
+  if (
+    wire.activeWagerModeId !== undefined &&
+    wire.activeWagerModeId !== linesMode.id
+  ) {
+    const id = text(wire.activeWagerModeId, 64);
+    const match = wagerModes?.find((mode) => mode.id === id && mode.enabled);
+    if (!match) {
+      throw new Error(
+        `Active wager mode “${id}” must reference an enabled wager mode.`,
+      );
+    }
+    activeWagerModeId = id;
+  }
+  const wagerTargets = decodeWagerTargets(wire.wagerTargets, wagerModes);
+
   const validatedOverrides = validateResolvedChildModes(
     {
       ...baseDraft,
       ...(freeSpins && { freeSpins }),
       ...(holdSpin && { holdSpin }),
       ...(gridEffects !== undefined && { gridEffects }),
+      ...(wagerModes !== undefined && { wagerModes }),
       ...(Object.keys(decodedOverrides).length > 0 && {
         modeOverrides: decodedOverrides,
       }),
@@ -1377,16 +1721,24 @@ export function decodeLinesDraft(input: unknown): LinesDraft {
   );
 
   const hasOverrides = Object.keys(validatedOverrides).length > 0;
+  const authoringDraft = {
+    ...baseDraft,
+    ...(freeSpins && { freeSpins }),
+    ...(holdSpin && { holdSpin }),
+    ...(gridEffects !== undefined && { gridEffects }),
+    ...(hasOverrides && { modeOverrides: validatedOverrides }),
+    ...(wagerModes !== undefined && { wagerModes }),
+    ...(activeWagerModeId !== undefined && { activeWagerModeId }),
+    winRules: wire.winRules,
+  };
   const resolvedMath = resolveLinesMath(
-    linesAuthoringJson({
-      ...baseDraft,
-      ...(freeSpins && { freeSpins }),
-      ...(holdSpin && { holdSpin }),
-      ...(gridEffects !== undefined && { gridEffects }),
-      ...(hasOverrides && { modeOverrides: validatedOverrides }),
-      winRules: wire.winRules,
-    }),
+    linesAuthoringJson(authoringDraft, linesMode.id),
   );
+  for (const wagerMode of wagerModes ?? []) {
+    if (wagerMode.enabled) {
+      resolveLinesMath(linesAuthoringJson(authoringDraft, wagerMode.id));
+    }
+  }
   const resolvedWinRules: WinRules | undefined =
     wire.winRules === undefined
       ? undefined
@@ -1405,6 +1757,9 @@ export function decodeLinesDraft(input: unknown): LinesDraft {
     ...(holdSpin && { holdSpin }),
     ...(gridEffects !== undefined && { gridEffects }),
     ...(hasOverrides && { modeOverrides: validatedOverrides }),
+    ...(wagerModes !== undefined && { wagerModes }),
+    ...(activeWagerModeId !== undefined && { activeWagerModeId }),
+    ...(wagerTargets !== undefined && { wagerTargets }),
     ...(resolvedWinRules !== undefined && { winRules: resolvedWinRules }),
     ...(wire.autoFreeSpinsWinRules === true &&
       freeSpins &&
@@ -2223,6 +2578,20 @@ export function resizeDraftDimensions(
     }
   }
 
+  const wagerModes: readonly DraftWagerMode[] | undefined =
+    draft.wagerModes === undefined
+      ? undefined
+      : draft.wagerModes.map((mode) => {
+          if (mode.kind !== "ante-bet" || !mode.triggerOverrides) return mode;
+          const clamped: Record<string, number> = {};
+          for (const [featId, threshold] of Object.entries(
+            mode.triggerOverrides,
+          )) {
+            clamped[featId] = Math.max(1, Math.min(threshold, activeCount));
+          }
+          return { ...mode, triggerOverrides: clamped };
+        });
+
   const migrated: LinesDraft = {
     ...(!isDefaultDimensions(dimensions) && { dimensions }),
     ...(draft.maximumReturnPolicy !== undefined && {
@@ -2253,6 +2622,13 @@ export function resizeDraftDimensions(
     ...(reelWeights !== undefined && { reelWeights }),
     ...(modeOverrides !== undefined &&
       Object.keys(modeOverrides).length > 0 && { modeOverrides }),
+    ...(wagerModes !== undefined && { wagerModes }),
+    ...(draft.activeWagerModeId !== undefined && {
+      activeWagerModeId: draft.activeWagerModeId,
+    }),
+    ...(draft.wagerTargets !== undefined && {
+      wagerTargets: draft.wagerTargets,
+    }),
     targets: draft.targets,
   };
 

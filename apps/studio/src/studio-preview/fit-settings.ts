@@ -1,3 +1,4 @@
+import { baseWager, maxWagerCost } from "../round-contract/composed";
 import { awardUnits } from "../round-contract/resolution-exact";
 import type { resolveLinesMath } from "../round-contract/resolution";
 import type { AllocationFraction } from "../targets/allocation-fraction";
@@ -16,6 +17,7 @@ import {
   inheritedFromBaseForDraft,
   resolveModeDraft,
 } from "./mode-overrides";
+import { activeWagerMicros, activeWagerMode } from "./wager-modes";
 import {
   fitVariants,
   stripArrangementSpec,
@@ -164,12 +166,21 @@ function awardSettings(draft: LinesDraft, scope: FitScope) {
 }
 
 export function fitTargets(draft: LinesDraft) {
-  const ledger = buildAllocationLedger(draft.targets);
-  return { cap: ledger.cap, rtp: ledger.contribution, hit: mixHitRate(ledger) };
+  const active = activeWagerMode(draft);
+  const mix = (active && draft.wagerTargets?.[active.id]) ?? draft.targets;
+  const ledger = buildAllocationLedger(mix);
+  return {
+    cap: ledger.cap,
+    rtp: ledger.contribution,
+    hit: mixHitRate(ledger),
+    wager: activeWagerMicros(draft),
+  };
 }
 
 export function plannedExactPayouts(draft: LinesDraft) {
-  const { zero, ranges } = buildAllocationLedger(draft.targets);
+  const active = activeWagerMode(draft);
+  const mix = (active && draft.wagerTargets?.[active.id]) ?? draft.targets;
+  const { zero, ranges } = buildAllocationLedger(mix);
   const positive = ranges.flatMap(({ exacts }) =>
     exacts
       .filter(({ probability }) => probability.numerator > 0n)
@@ -273,6 +284,8 @@ export type FitSettings = ReturnType<typeof fitSettings>;
 
 // The optimizer accepts only cyclic strips with the classic v1 evaluator.
 export function fitBlockReason(draft: LinesDraft, scope?: FitScope) {
+  if (activeWagerMode(draft) !== undefined)
+    return "Lattice fitting supports standard 1× games only. Use Genetic optimization (lines-optimizer-v2) for Ante Bet and Buy Bonus modes.";
   if (!isDefaultDimensions(draftDimensions(draft)))
     return "Lattice fitting supports 5×3 grids only. Use Genetic optimization (lines-optimizer-v2) for custom grid dimensions.";
   if (draft.maximumReturnPolicy)
@@ -493,6 +506,12 @@ export interface ModeGeneSupport {
   readonly holdSpinRules: boolean;
 }
 
+export interface WagerCostBoundsInput {
+  readonly min: string;
+  readonly max: string;
+  readonly increment: string;
+}
+
 export interface GeneticGeneSupport {
   readonly awards: boolean;
   readonly reelCounts: boolean;
@@ -503,31 +522,89 @@ export interface GeneticGeneSupport {
   readonly gridRefillWeights: boolean;
   readonly gridCollectWeights: boolean;
   readonly freeSpinsRules: boolean;
+  readonly wagerCost?: boolean;
   readonly modes: Readonly<Record<string, ModeGeneSupport>>;
   readonly blockedReason?: string;
   readonly winRulesNonLineDisclosure: boolean;
   readonly gridEffectsDisclosure: boolean;
 }
 
+export function defaultWagerCostBounds(
+  draft: LinesDraft,
+): WagerCostBoundsInput | undefined {
+  const active = activeWagerMode(draft);
+  if (!active) return undefined;
+  const current = BigInt(active.cost);
+  const preferredStep = active.kind === "ante-bet" ? 50_000n : 1_000_000n;
+  const step =
+    current % preferredStep === 0n
+      ? preferredStep
+      : gcdBigInt(current, preferredStep) || 1n;
+
+  const rawMin =
+    active.kind === "ante-bet" ? baseWager : max(baseWager, current / 4n);
+  const flooredMin = rawMin - (rawMin % step);
+  const alignedMin =
+    flooredMin >= baseWager
+      ? flooredMin
+      : baseWager % step === 0n
+        ? baseWager
+        : baseWager + (step - (baseWager % step));
+  const minBound = alignedMin <= current ? alignedMin : current;
+
+  const targetMax =
+    active.kind === "ante-bet"
+      ? max(3_000_000n, current * 2n)
+      : max(200_000_000n, current * 2n);
+  const rawMax = min(maxWagerCost, targetMax);
+  const ceiledMax =
+    rawMax % step === 0n ? rawMax : rawMax + (step - (rawMax % step));
+  const clampedMax = min(maxWagerCost, ceiledMax);
+  const alignedMax = clampedMax - (clampedMax % step);
+  let maxBound = alignedMax >= current ? alignedMax : current;
+  if (maxBound <= minBound && current + step <= maxWagerCost) {
+    maxBound = current + step;
+  }
+
+  return {
+    min: minBound.toString(),
+    max: maxBound.toString(),
+    increment: step.toString(),
+  };
+}
+
 export function geneticGeneSupport(draft: LinesDraft): GeneticGeneSupport {
-  const isIndependent = draft.source === "independent";
+  const activeWager = activeWagerMode(draft);
+  const baseDraft =
+    activeWager?.kind === "ante-bet"
+      ? resolveModeDraft(draft, activeWager.id).draft
+      : draft;
+  const isIndependent = baseDraft.source === "independent";
   const hasFeatureWeights = Boolean(
     draft.freeSpins && featureIndependentWeights(draft),
   );
   const hasLineRule =
-    draft.winRules === undefined ||
-    draft.winRules.rules.some((rule) => rule.kind === "line");
+    baseDraft.winRules === undefined ||
+    baseDraft.winRules.rules.some((rule) => rule.kind === "line");
   const hasRuleAwards = Boolean(
-    draft.winRules?.rules.some(
+    baseDraft.winRules?.rules.some(
       (rule) => rule.kind !== "line" && rule.awards.length > 0,
     ),
   );
-  const hasGridRefill = gridEffectsUsesRefill(draft.gridEffects);
-  const hasGridCollect = gridEffectsHasCoinActions(draft.gridEffects, [
+  const hasGridRefill = gridEffectsUsesRefill(baseDraft.gridEffects);
+  const hasGridCollect = gridEffectsHasCoinActions(baseDraft.gridEffects, [
     "collect",
   ]);
+
+  const featureIds =
+    activeWager?.kind === "buy-bonus"
+      ? enabledFeatureModeIds(draft).filter(
+          (id) => id === activeWager.featureModeId,
+        )
+      : enabledFeatureModeIds(draft);
+
   const modes: Record<string, ModeGeneSupport> = {};
-  for (const modeId of enabledFeatureModeIds(draft)) {
+  for (const modeId of featureIds) {
     const resolved = resolveModeDraft(draft, modeId);
     const modeDraft = resolved.draft;
     const modeIndependent = modeDraft.source === "independent";
@@ -552,16 +629,47 @@ export function geneticGeneSupport(draft: LinesDraft): GeneticGeneSupport {
       holdSpinRules: draft.holdSpin?.modeId === modeId,
     };
   }
+
+  let awards = baseDraft.awards.length > 0 && hasLineRule;
+  let reelCounts = !isIndependent;
+  let baseWeights = isIndependent;
+  let stripArrangement = !isIndependent;
+  let ruleAwards = hasRuleAwards;
+  let gridRefillWeights = hasGridRefill;
+  let gridCollectWeights = hasGridCollect;
+  let featureWeights = hasFeatureWeights;
+  let freeSpinsRules = draft.freeSpins !== undefined;
+
+  if (activeWager?.kind === "buy-bonus") {
+    const buyResolved = resolveModeDraft(draft, activeWager.featureModeId);
+    if (!buyResolved.inherited.paytable) awards = false;
+    if (!buyResolved.inherited.reels) {
+      reelCounts = false;
+      baseWeights = false;
+      stripArrangement = false;
+    }
+    if (!buyResolved.inherited.winRules) ruleAwards = false;
+    if (!buyResolved.inherited.gridEffects) {
+      gridRefillWeights = false;
+      gridCollectWeights = false;
+    }
+    if (draft.freeSpins?.modeId !== activeWager.featureModeId) {
+      featureWeights = false;
+      freeSpinsRules = false;
+    }
+  }
+
   return {
-    awards: draft.awards.length > 0 && hasLineRule,
-    reelCounts: !isIndependent,
-    baseWeights: isIndependent,
-    featureWeights: hasFeatureWeights,
-    stripArrangement: !isIndependent,
-    ruleAwards: hasRuleAwards,
-    gridRefillWeights: hasGridRefill,
-    gridCollectWeights: hasGridCollect,
-    freeSpinsRules: draft.freeSpins !== undefined,
+    awards,
+    reelCounts,
+    baseWeights,
+    featureWeights,
+    stripArrangement,
+    ruleAwards,
+    gridRefillWeights,
+    gridCollectWeights,
+    freeSpinsRules,
+    ...(activeWager !== undefined && { wagerCost: true }),
     modes,
     winRulesNonLineDisclosure: false,
     gridEffectsDisclosure: false,
@@ -647,6 +755,7 @@ export function geneticGeneSupportForResolved(
       gridRefillWeights: hasGridRefill,
       gridCollectWeights: hasGridCollect,
       freeSpinsRules: firstAdditive !== undefined,
+      ...(resolved.composed.wagerMode !== undefined && { wagerCost: true }),
       modes,
       winRulesNonLineDisclosure: false,
       gridEffectsDisclosure: false,
@@ -704,10 +813,32 @@ export interface GeneticScope {
   readonly gridRefillWeights?: boolean;
   readonly gridCollectWeights?: boolean;
   readonly freeSpinsRules?: boolean;
+  readonly wagerCost?: boolean;
+  readonly wagerCostBounds?: WagerCostBoundsInput;
   readonly modeScopes?: Readonly<Record<string, ModeGeneticScope>>;
   readonly reel?: number;
   readonly paytableSymbolId?: string;
   readonly requiredPayout?: string;
+}
+
+export function priceDiscoveryGeneticScope(
+  draft: LinesDraft,
+  bounds?: WagerCostBoundsInput,
+): GeneticScope {
+  const costBounds = bounds ?? defaultWagerCostBounds(draft);
+  return {
+    awards: false,
+    reelCounts: false,
+    baseWeights: false,
+    featureWeights: false,
+    stripArrangement: false,
+    ruleAwards: false,
+    gridRefillWeights: false,
+    gridCollectWeights: false,
+    freeSpinsRules: false,
+    wagerCost: true,
+    ...(costBounds !== undefined && { wagerCostBounds: costBounds }),
+  };
 }
 
 export function defaultGeneticScope(draft: LinesDraft): GeneticScope {
@@ -731,6 +862,19 @@ export function defaultGeneticScope(draft: LinesDraft): GeneticScope {
       modeScopes[modeId] = entry;
     }
   }
+  const hasMechanicGene =
+    support.awards ||
+    support.reelCounts ||
+    support.baseWeights ||
+    support.featureWeights ||
+    support.ruleAwards ||
+    support.gridRefillWeights ||
+    Object.values(modeScopes).some((entry) =>
+      Object.values(entry).some(Boolean),
+    );
+  const defaultCostBounds = support.wagerCost
+    ? defaultWagerCostBounds(draft)
+    : undefined;
   return {
     awards: support.awards,
     reelCounts: support.reelCounts,
@@ -741,6 +885,12 @@ export function defaultGeneticScope(draft: LinesDraft): GeneticScope {
     gridRefillWeights: support.gridRefillWeights,
     gridCollectWeights: false,
     freeSpinsRules: false,
+    ...(support.wagerCost && {
+      wagerCost: !hasMechanicGene,
+      ...(defaultCostBounds !== undefined && {
+        wagerCostBounds: defaultCostBounds,
+      }),
+    }),
     ...(Object.keys(modeScopes).length > 0 && { modeScopes }),
   };
 }
@@ -752,11 +902,16 @@ export function geneticBlockReason(
   const support = geneticGeneSupport(draft);
   if (support.blockedReason) return support.blockedReason;
   if (!scope) return undefined;
+  const activeWager = activeWagerMode(draft);
+  const baseDraft =
+    activeWager?.kind === "ante-bet"
+      ? resolveModeDraft(draft, activeWager.id).draft
+      : draft;
   const awardsEnabled =
     scope.awards &&
     support.awards &&
     (!scope.paytableSymbolId ||
-      draft.awards.some((a) => a.symbolId === scope.paytableSymbolId));
+      baseDraft.awards.some((a) => a.symbolId === scope.paytableSymbolId));
   const anyModeEnabled = Object.entries(support.modes).some(
     ([modeId, modeSupport]) => {
       const ms = scope.modeScopes?.[modeId];
@@ -783,6 +938,7 @@ export function geneticBlockReason(
     (Boolean(scope.gridRefillWeights) && support.gridRefillWeights) ||
     (Boolean(scope.gridCollectWeights) && support.gridCollectWeights) ||
     (Boolean(scope.freeSpinsRules) && support.freeSpinsRules) ||
+    (Boolean(scope.wagerCost) && Boolean(support.wagerCost)) ||
     anyModeEnabled;
   if (!anyEnabled) {
     return "Select at least one supported parameter group to optimize.";
@@ -1174,6 +1330,55 @@ function buildCyclicStripControls(
   return { stopLocks, countLocks, stripArrangements, counts, excluded };
 }
 
+function resolveWagerCostBounds(
+  draft: LinesDraft,
+  input: WagerCostBoundsInput | undefined,
+): WagerCostBoundsInput {
+  const active = activeWagerMode(draft);
+  if (!active) {
+    throw new Error(
+      "Wager cost optimization requires an active Ante Bet or Buy Bonus mode.",
+    );
+  }
+  const bounds = input ?? defaultWagerCostBounds(draft);
+  if (!bounds) {
+    throw new Error("Configure Wager cost bounds before optimizing.");
+  }
+  const current = BigInt(active.cost);
+  const minVal = BigInt(bounds.min);
+  const maxVal = BigInt(bounds.max);
+  const step = BigInt(bounds.increment);
+  if (
+    minVal < baseWager ||
+    maxVal > maxWagerCost ||
+    minVal > maxVal ||
+    step <= 0n
+  ) {
+    throw new Error(
+      "Wager cost bounds must stay between 1× and 10,000× with a positive step.",
+    );
+  }
+  if (current < minVal || current > maxVal) {
+    throw new Error("Wager cost bounds must include the mode’s current cost.");
+  }
+  if (current % step !== 0n) {
+    throw new Error(
+      "Wager cost step must evenly divide the mode’s current cost.",
+    );
+  }
+  const firstGrid =
+    minVal % step === 0n ? minVal : minVal + (step - (minVal % step));
+  const lastGrid = maxVal - (maxVal % step);
+  if (lastGrid <= firstGrid) {
+    throw new Error("Wager cost bounds need at least two valid price steps.");
+  }
+  return {
+    min: minVal.toString(),
+    max: maxVal.toString(),
+    increment: step.toString(),
+  };
+}
+
 const geneticMaxSeconds = 120;
 
 export function fitGeneticSettings(
@@ -1188,6 +1393,11 @@ export function fitGeneticSettings(
 ) {
   const support = geneticGeneSupport(draft);
   if (support.blockedReason) throw new Error(support.blockedReason);
+  const activeWager = activeWagerMode(draft);
+  const baseDraft =
+    activeWager?.kind === "ante-bet"
+      ? resolveModeDraft(draft, activeWager.id).draft
+      : draft;
   const target = fitTargets(draft);
 
   const requiredPayout = scope.requiredPayout;
@@ -1202,21 +1412,32 @@ export function fitGeneticSettings(
         ? { kind: "paytable", symbolId: scope.paytableSymbolId }
         : { kind: "all", awards: true, reels: false }
       : { kind: "all", awards: false, reels: false };
-  const pay = awardSettings(draft, awardScope);
+  const pay = support.awards
+    ? awardSettings(baseDraft, awardScope)
+    : { awards: [], ties: [], awardOrder: [] };
 
   // 2 & 3. Base cyclic strip arrangements and reel counts (mutually exclusive per reel)
+  const cyclicControls = support.reelCounts
+    ? buildCyclicStripControls(
+        baseDraft,
+        scope.reelCounts && support.reelCounts,
+        scope.stripArrangement && support.stripArrangement,
+        scope.reel,
+      )
+    : {
+        stopLocks: [],
+        countLocks: [],
+        stripArrangements: [],
+        counts: [],
+        excluded: [],
+      };
   const { stopLocks, countLocks, stripArrangements, counts, excluded } =
-    buildCyclicStripControls(
-      draft,
-      scope.reelCounts && support.reelCounts,
-      scope.stripArrangement && support.stripArrangement,
-      scope.reel,
-    );
+    cyclicControls;
 
   // 4. Base independent weights & Free Spins feature weights
   const baseWeights =
     scope.baseWeights && support.baseWeights
-      ? weightGeneSpec(draft, false)
+      ? weightGeneSpec(baseDraft, false)
       : undefined;
   const featureWeights =
     scope.featureWeights && support.featureWeights
@@ -1226,19 +1447,25 @@ export function fitGeneticSettings(
   // 5. Non-line Win Rules awards, Grid Effects refill/collect weights, Free Spins rules
   const ruleAwards =
     scope.ruleAwards && support.ruleAwards
-      ? buildRuleAwardBounds(draft, target.cap)
+      ? buildRuleAwardBounds(baseDraft, target.cap)
       : [];
   const gridRefillWeights =
     scope.gridRefillWeights && support.gridRefillWeights
-      ? buildGridRefillWeightsSpec(draft)
+      ? buildGridRefillWeightsSpec(baseDraft)
       : undefined;
   const gridCollectWeights =
     scope.gridCollectWeights && support.gridCollectWeights
-      ? buildGridCoinWeightsSpecs(draft, ["collect"])
+      ? buildGridCoinWeightsSpecs(baseDraft, ["collect"])
       : [];
   const freeSpinsRules =
     scope.freeSpinsRules && support.freeSpinsRules
       ? buildFreeSpinsRuleBounds(draft)
+      : undefined;
+
+  // 5b. Optional Wager cost gene (Evaluator 8 Ante Bet / Buy Bonus)
+  const wagerCost =
+    scope.wagerCost && support.wagerCost
+      ? resolveWagerCostBounds(draft, scope.wagerCostBounds)
       : undefined;
 
   // 6. Per-mode feature genes keyed by modeId (for overridden sections & Hold & Spin rules)
@@ -1343,6 +1570,7 @@ export function fitGeneticSettings(
     (gridRefillWeights?.bounds.length ?? 0) +
     gridCollectWeights.reduce((sum, spec) => sum + spec.bounds.length, 0) +
     (freeSpinsRules ? 4 : 0) +
+    (wagerCost !== undefined ? 1 : 0) +
     modeAdjustableTotal;
 
   if (adjustableTotal === 0) {
@@ -1377,12 +1605,52 @@ export function fitGeneticSettings(
     );
   }
 
-  const inheritedFromBase:
-    Readonly<Record<string, ModeInheritanceFlags>> | undefined =
+  let inheritedFromBase:
+    Readonly<Record<string, ModeInheritanceFlags>> | undefined;
+  if (
     options?.inheritedFromBase &&
     Object.keys(options.inheritedFromBase).length > 0
-      ? options.inheritedFromBase
-      : inheritedFromBaseForDraft(draft);
+  ) {
+    inheritedFromBase = options.inheritedFromBase;
+  } else if (activeWager?.kind === "ante-bet") {
+    // On Ante Bet snapshots, features inherit from `"base"`, NOT from the
+    // Ante Bet base mode. Always send explicit `false` for every feature section
+    // so GeneSpace::new never refuses boosted Ante reels and never mutates
+    // feature modes alongside Ante Bet.
+    const activeFeatureIds = enabledFeatureModeIds(draft);
+    if (activeFeatureIds.length > 0) {
+      inheritedFromBase = Object.fromEntries(
+        activeFeatureIds.map((modeId): [string, ModeInheritanceFlags] => [
+          modeId,
+          {
+            source: false,
+            awards: false,
+            lines: false,
+            winRules: false,
+            gridEffects: false,
+          },
+        ]),
+      );
+    }
+  } else if (activeWager?.kind === "buy-bonus") {
+    const baseInheritance = inheritedFromBaseForDraft(draft);
+    const boughtFlags = baseInheritance?.[activeWager.featureModeId];
+    if (boughtFlags) {
+      inheritedFromBase = { [activeWager.featureModeId]: boughtFlags };
+    }
+  } else {
+    inheritedFromBase = inheritedFromBaseForDraft(draft);
+  }
+
+  const includeMirrorFeatureSource =
+    draft.freeSpins !== undefined &&
+    (activeWager?.kind !== "buy-bonus" ||
+      activeWager.featureModeId === draft.freeSpins.modeId);
+  const mirrorFeatureSourceValue =
+    activeWager?.kind === "ante-bet"
+      ? false
+      : draft.freeSpins !== undefined &&
+        draft.modeOverrides?.[draft.freeSpins.modeId]?.reels === undefined;
 
   return {
     config: {
@@ -1432,10 +1700,10 @@ export function fitGeneticSettings(
     ...(gridRefillWeights && { gridRefillWeights }),
     ...(gridCollectWeights.length > 0 && { gridCollectWeights }),
     ...(freeSpinsRules && { freeSpinsRules }),
+    ...(wagerCost !== undefined && { wagerCost }),
     ...(Object.keys(modeGenes).length > 0 && { modeGenes }),
-    ...(draft.freeSpins && {
-      mirrorFeatureSource:
-        draft.modeOverrides?.[draft.freeSpins.modeId]?.reels === undefined,
+    ...(includeMirrorFeatureSource && {
+      mirrorFeatureSource: mirrorFeatureSourceValue,
     }),
     ...(inheritedFromBase && { inheritedFromBase }),
     constraints: {
