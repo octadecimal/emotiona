@@ -4,6 +4,7 @@ mod generation;
 mod history;
 mod input;
 mod optimizer;
+mod par_sheet;
 mod playtest;
 pub(crate) mod retention;
 mod sampling;
@@ -50,6 +51,7 @@ pub(crate) enum Error {
     SampleUnavailable(&'static str),
     ExportBlocked(String),
     ExportSize,
+    ParSheetTooLarge,
     Limit(&'static str),
     IncompatibleCheckpoint,
     Corrupt,
@@ -144,6 +146,11 @@ impl IntoResponse for Error {
                 "package_too_large",
                 "The export exceeds its available staging allowance or the archive size limit.",
             ),
+            Self::ParSheetTooLarge => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "par_sheet_too_large",
+                crate::par_sheet::PAR_SHEET_TOO_LARGE_MESSAGE,
+            ),
             Self::Limit(reason) => {
                 let status = if reason == "input_bytes" {
                     StatusCode::PAYLOAD_TOO_LARGE
@@ -205,6 +212,7 @@ pub(crate) fn routes() -> Router<AppState> {
             "/api/generation/jobs/{id}/playtest",
             post(playtest::playtest),
         )
+        .route("/api/generation/jobs/{id}/par-sheet", post(par_sheet::run))
         .route("/api/generation/jobs/{id}/trace/{ordinal}", get(trace))
         .route("/api/generation/jobs/{id}/{kind}", get(artifact))
 }
