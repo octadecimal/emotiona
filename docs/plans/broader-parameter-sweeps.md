@@ -40,8 +40,10 @@ The work ships in three continuously deployable slices that keep Rust and TypeSc
 
 ### Slice 1: Generalized sweep provenance contract and multi-family sweep engine
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/360 (5715aa2c945c9e355b76fbdc36b3c9d6c5697886) on Dec 18, 2026.
 
 **Outcome** The Rust API, Studio generation client, Run History, and core sweep engine (`sweep.ts`, plus dynamic `centerIndex` wiring in `parameter-sweep.tsx`) cleanly support all five `Evaluator 8` parameter families, per-mode override isolation, boundary-safe quantized `2..=10` point grids, and single-undo atomic adoption with zero wire skew or legacy history regressions on deploy.
 
@@ -64,9 +66,11 @@ The slice covers:
 
 ### Slice 2: Sensitivity metrics pipeline, multi-parameter workbench UI, charts, tables and inspector
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/360 (5715aa2c945c9e355b76fbdc36b3c9d6c5697886) on Dec 18, 2026.
 
 **Outcome** `Analyze → Experiments → Parameter Sweep` delivers the full `Evaluator 8` sensitivity workbench: mode and multi-family parameter selection, `3/5/7/9` point grid & cost preview, exact + CRN-sampled sensitivity metrics, interactive chart + comparison table + point cards + right-rail `ParameterSweepInspector`, and phone-ready layout.
 
@@ -95,9 +99,11 @@ The slice covers:
 
 ### Slice 3: End-to-end verification across Evaluator 8 families, modes, multi-point sweeps and phone viewports
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 2
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/360 (5715aa2c945c9e355b76fbdc36b3c9d6c5697886) on Dec 18, 2026.
 
 **Outcome** Real Playwright browser tests verify the complete `Evaluator 8` Parameter Sweep workbench against the live Rust API across multi-point grids, non-award parameter families, child-mode override adoption with single-step undo, CRN natural + breakdown sensitivity metrics, cancellation/Run History provenance, and phone viewports.
 
