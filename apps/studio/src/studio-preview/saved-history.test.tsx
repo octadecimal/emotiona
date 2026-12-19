@@ -1324,17 +1324,15 @@ describe("component-level useStudioSavedGameId() propagation across Generate, Sw
     );
 
     await user.selectOptions(
-      screen.getByRole("combobox", { name: "Award" }),
+      screen.getByRole("combobox", { name: "Parameter" }),
       param.key,
     );
-    await user.type(
-      screen.getByRole("textbox", { name: /Lower award/i }),
-      String(centerAmount - step),
-    );
-    await user.type(
-      screen.getByRole("textbox", { name: /Upper award/i }),
-      String(centerAmount + step),
-    );
+    const lowerInput = screen.getByRole("textbox", { name: /Lower bound/i });
+    const upperInput = screen.getByRole("textbox", { name: /Upper bound/i });
+    await user.clear(lowerInput);
+    await user.type(lowerInput, String(centerAmount - step));
+    await user.clear(upperInput);
+    await user.type(upperInput, String(centerAmount + step));
     await user.click(screen.getByRole("button", { name: "Preview sweep" }));
     await user.click(
       await screen.findByRole("button", { name: "Start sweep" }),

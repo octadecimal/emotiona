@@ -296,13 +296,13 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   await analysis.getByRole("button", { name: "Parameter Sweep" }).click();
   const sweep = page.getByRole("region", { name: "Parameter Sweep" });
   await sweep
-    .getByRole("combobox", { name: "Award", exact: true })
+    .getByRole("combobox", { name: "Parameter", exact: true })
     .selectOption({ label: "Cherry · 3 matches" });
   await sweep
     .getByRole("combobox", { name: "Seeds per point" })
     .selectOption("256");
-  await sweep.getByLabel("Lower award").fill("0.5");
-  await sweep.getByLabel("Upper award").fill("1.5");
+  await sweep.getByLabel(/Lower bound/u).fill("0.5");
+  await sweep.getByLabel(/Upper bound/u).fill("1.5");
   await expect(button(page, "Preview sweep")).toBeDisabled();
   await sweep
     .getByLabel("Sweep payout targets only for this draft revision")
