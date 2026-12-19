@@ -1,8 +1,8 @@
 # Showcase starters for Ways, Clusters, Cascades & Hold & Spin
 
-**Status:** active
+**Status:** complete
 
-Authorized by the owner on Dec 18, 2026 for best-judgment design (no backwards-compatibility constraints), Gemini 4 Neon reviews (selected after Antigravity's third-party Claude quota limit), and merge on green across the plan and all slices.
+Authorized by the owner on Dec 18, 2026 for best-judgment design (no backwards-compatibility constraints), Gemini 4 Neon reviews (selected after Antigravity's third-party Claude quota limit), and merge on green across the plan and all slices. All three slices merged on Dec 18, 2026 (#367, #378, and #385).
 
 [Planning index](../plans.md) · [Per-mode overrides and composable Free Spins × Grid Effects](composable-modes-and-effects.md) · [Feature showcase on Welcome and Sign-in](feature-showcase.md) · [Studio 1.x visual fidelity](studio-visual-fidelity.md)
 
