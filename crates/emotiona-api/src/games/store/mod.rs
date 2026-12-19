@@ -1,4 +1,4 @@
-mod read;
+pub(super) mod read;
 mod revisions;
 mod runs;
 pub(super) use revisions::execute as execute_revision;
@@ -34,7 +34,7 @@ pub(crate) fn accessible_game_title(
     }
 }
 
-type Result<T> = std::result::Result<T, StoreError>;
+pub(super) type Result<T> = std::result::Result<T, StoreError>;
 
 #[derive(Debug)]
 pub(super) enum StoreError {
@@ -560,6 +560,7 @@ fn duplicate_game(
          SELECT ?2, model, draft FROM workspace_drafts WHERE game_id = ?1",
         (source_id, new_id),
     )?;
+    super::assets_store::copy_all_game_assets(tx, member, source_id, new_id, now)?;
 
     let mut new_game = read::owned_game(tx, member, new_id)?;
     if updated_working || copied_drafts > 0 {
@@ -615,6 +616,7 @@ fn delete_game(
         "DELETE FROM workspace_revision_math WHERE game_id = ?1",
         "DELETE FROM workspace_revision_operations WHERE game_id = ?1",
         "DELETE FROM workspace_draft_editor WHERE game_id = ?1",
+        "DELETE FROM workspace_game_assets WHERE game_id = ?1",
         "DELETE FROM workspace_studio_origins WHERE game_id = ?1",
         "DELETE FROM workspace_versioned_drafts WHERE game_id = ?1",
         "DELETE FROM workspace_drafts WHERE game_id = ?1",

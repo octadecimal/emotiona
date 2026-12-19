@@ -151,12 +151,25 @@ export interface OpsGameStorageCounts {
   readonly publicActive: number;
 }
 
+export interface OpsAssetStorageMetrics {
+  readonly totalAssets: number;
+  readonly totalBytes: number;
+  readonly templateAssets: number;
+  readonly templateBytes: number;
+  readonly perGameAssetCap: number;
+  readonly perGameByteCap: number;
+  readonly perAccountAssetCap: number;
+  readonly perAccountByteCap: number;
+}
+
 export interface OpsAccountStorageLedger {
   readonly username: string;
   readonly role: Role;
   readonly disabled: boolean;
   readonly activeGames: number;
   readonly archivedGames: number;
+  readonly assetCount: number;
+  readonly assetBytes: number;
   readonly liveJobs: number;
   readonly activeJobs: number;
   readonly bookmarkedJobs: number;
@@ -178,6 +191,7 @@ export interface OpsStorageSection {
   readonly protected: OpsProtectedStorage;
   readonly reclaimable: OpsReclaimableStorage;
   readonly games: OpsGameStorageCounts;
+  readonly assets: OpsAssetStorageMetrics;
   readonly accounts: readonly OpsAccountStorageLedger[];
 }
 
@@ -334,6 +348,7 @@ const JOB_KEYS = [
 ];
 const STORAGE_KEYS = [
   "accounts",
+  "assets",
   "ephemeralQuota",
   "games",
   "leases",
@@ -364,12 +379,24 @@ const RECLAIMABLE_KEYS = [
   "expiredReservations",
 ];
 const GAMES_KEYS = ["active", "archived", "publicActive"];
+const ASSETS_KEYS = [
+  "perAccountAssetCap",
+  "perAccountByteCap",
+  "perGameAssetCap",
+  "perGameByteCap",
+  "templateAssets",
+  "templateBytes",
+  "totalAssets",
+  "totalBytes",
+];
 const ACCOUNT_LEDGER_KEYS = [
   "activeGames",
   "activeJobs",
   "activeLeases",
   "actualArtifactBytes",
   "archivedGames",
+  "assetBytes",
+  "assetCount",
   "bookmarkedBytes",
   "bookmarkedJobs",
   "disabled",
@@ -756,6 +783,8 @@ function decodeAccountLedger(value: unknown): OpsAccountStorageLedger {
     disabled: expectBoolean(obj["disabled"], "ledger.disabled"),
     activeGames: expectCount(obj["activeGames"], "ledger.activeGames"),
     archivedGames: expectCount(obj["archivedGames"], "ledger.archivedGames"),
+    assetCount: expectCount(obj["assetCount"], "ledger.assetCount"),
+    assetBytes: expectCount(obj["assetBytes"], "ledger.assetBytes"),
     liveJobs: expectCount(obj["liveJobs"], "ledger.liveJobs"),
     activeJobs: expectCount(obj["activeJobs"], "ledger.activeJobs"),
     bookmarkedJobs: expectCount(obj["bookmarkedJobs"], "ledger.bookmarkedJobs"),
@@ -810,6 +839,7 @@ function decodeStorage(value: unknown): OpsStorageSection {
     "storage.reclaimable",
   );
   const gamesObj = expectObject(obj["games"], GAMES_KEYS, "storage.games");
+  const assetsObj = expectObject(obj["assets"], ASSETS_KEYS, "storage.assets");
   if (!Array.isArray(obj["accounts"])) {
     throw new Error("Invalid storage.accounts array.");
   }
@@ -902,6 +932,34 @@ function decodeStorage(value: unknown): OpsStorageSection {
       active: expectCount(gamesObj["active"], "games.active"),
       archived: expectCount(gamesObj["archived"], "games.archived"),
       publicActive: expectCount(gamesObj["publicActive"], "games.publicActive"),
+    },
+    assets: {
+      totalAssets: expectCount(assetsObj["totalAssets"], "assets.totalAssets"),
+      totalBytes: expectCount(assetsObj["totalBytes"], "assets.totalBytes"),
+      templateAssets: expectCount(
+        assetsObj["templateAssets"],
+        "assets.templateAssets",
+      ),
+      templateBytes: expectCount(
+        assetsObj["templateBytes"],
+        "assets.templateBytes",
+      ),
+      perGameAssetCap: expectCount(
+        assetsObj["perGameAssetCap"],
+        "assets.perGameAssetCap",
+      ),
+      perGameByteCap: expectCount(
+        assetsObj["perGameByteCap"],
+        "assets.perGameByteCap",
+      ),
+      perAccountAssetCap: expectCount(
+        assetsObj["perAccountAssetCap"],
+        "assets.perAccountAssetCap",
+      ),
+      perAccountByteCap: expectCount(
+        assetsObj["perAccountByteCap"],
+        "assets.perAccountByteCap",
+      ),
     },
     accounts: obj["accounts"].map(decodeAccountLedger),
   };

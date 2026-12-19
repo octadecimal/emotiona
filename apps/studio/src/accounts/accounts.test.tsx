@@ -108,6 +108,16 @@ const emptyOpsSnapshot: AdminOpsSnapshot = {
       deferredByLeaseJobs: 0,
     },
     games: { active: 0, archived: 0, publicActive: 0 },
+    assets: {
+      totalAssets: 0,
+      totalBytes: 0,
+      templateAssets: 0,
+      templateBytes: 0,
+      perGameAssetCap: 32,
+      perGameByteCap: 4194304,
+      perAccountAssetCap: 256,
+      perAccountByteCap: 33554432,
+    },
     accounts: [],
   },
   auth: {

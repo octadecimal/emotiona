@@ -306,36 +306,54 @@ pub(in crate::games) fn execute(
                 title,
                 definition,
                 editor,
-            } => save_template(tx, member, now, &template_id, &title, &digest, || {
-                Ok((
-                    Material {
-                        definition,
-                        editor,
-                        origin: template_draft_origin(tx, member, source_game_id.as_deref())?,
-                    },
-                    dependencies.ok_or(StoreError::InvalidDefinition)?,
-                ))
-            }),
+            } => save_template(
+                tx,
+                member,
+                now,
+                &template_id,
+                &title,
+                &digest,
+                source_game_id.as_deref(),
+                || {
+                    Ok((
+                        Material {
+                            definition,
+                            editor,
+                            origin: template_draft_origin(tx, member, source_game_id.as_deref())?,
+                        },
+                        dependencies.ok_or(StoreError::InvalidDefinition)?,
+                    ))
+                },
+            ),
             Action::SaveStudioRevisionTemplate {
                 template_id,
                 game_id,
                 revision_id,
                 title,
-            } => save_template(tx, member, now, &template_id, &title, &digest, || {
-                let (_, revision) = accessible_revision(tx, member, &game_id, &revision_id)?;
-                let editor = revision
-                    .editor(tx, &game_id)?
-                    .ok_or(StoreError::EditorUnavailable)?;
-                let (definition, _) = revision.material(tx, &game_id)?;
-                Ok((
-                    Material {
-                        editor,
-                        definition,
-                        origin: revision_origin(&game_id, &revision_id, &revision.name),
-                    },
-                    revision.dependencies,
-                ))
-            }),
+            } => save_template(
+                tx,
+                member,
+                now,
+                &template_id,
+                &title,
+                &digest,
+                Some(game_id.as_str()),
+                || {
+                    let (_, revision) = accessible_revision(tx, member, &game_id, &revision_id)?;
+                    let editor = revision
+                        .editor(tx, &game_id)?
+                        .ok_or(StoreError::EditorUnavailable)?;
+                    let (definition, _) = revision.material(tx, &game_id)?;
+                    Ok((
+                        Material {
+                            editor,
+                            definition,
+                            origin: revision_origin(&game_id, &revision_id, &revision.name),
+                        },
+                        revision.dependencies,
+                    ))
+                },
+            ),
             Action::ImportStudioDraft {
                 operation_id,
                 title,
@@ -392,7 +410,15 @@ pub(in crate::games) fn execute(
                     let (template_title, mut material, dependencies) =
                         template(tx, member, &template_id)?;
                     material.origin = json!({"kind":"template","templateId":template_id,"title":template_title,"source":material.origin});
-                    new_draft(tx, member, now, &title, material, &dependencies)
+                    let receipt = new_draft(tx, member, now, &title, material, &dependencies)?;
+                    crate::games::assets_store::copy_template_assets_to_game(
+                        tx,
+                        member,
+                        &template_id,
+                        &receipt.game_id,
+                        now,
+                    )?;
+                    Ok(receipt)
                 })?;
                 Ok(json!({"gameId": receipt.game_id}))
             }
@@ -420,6 +446,7 @@ fn template_draft_origin(tx: &Transaction<'_>, member: i64, id: Option<&str>) ->
     Ok(origin)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn save_template(
     tx: &Transaction<'_>,
     member: i64,
@@ -427,6 +454,7 @@ fn save_template(
     id: &str,
     title: &str,
     digest: &[u8; 32],
+    asset_source_game_id: Option<&str>,
     material: impl FnOnce() -> Result<(Material, String)>,
 ) -> Result<Value> {
     let prior: Option<Vec<u8>> = tx
@@ -460,12 +488,22 @@ fn save_template(
                 title,
                 now,
                 digest.as_slice(),
-                material.definition,
-                material.editor,
+                &material.definition,
+                &material.editor,
                 dependencies,
                 material.origin.to_string(),
             ),
         )?;
+        if let Some(source_game_id) = asset_source_game_id {
+            crate::games::assets_store::copy_referenced_assets_to_template(
+                tx,
+                member,
+                source_game_id,
+                id,
+                &material.editor,
+                now,
+            )?;
+        }
     }
     Ok(json!({"id": id}))
 }
