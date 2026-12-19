@@ -67,26 +67,17 @@ Rules:
 
 ### Slice 3: End-to-end verification across Evaluator 8 families, modes, multi-point sweeps and phone viewports
 
-- **Status:** in progress
+- **Status:** merged in #386
 - **Merge:** on green
 - **Depends on:** Slice 2
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/360 (5715aa2c945c9e355b76fbdc36b3c9d6c5697886) on Dec 18, 2026.
+Expanded `apps/studio/e2e/studio-sweep.spec.ts` against the live Studio + Rust API server across both `desktop` and `narrow-phone` Playwright projects, covering 5-point paytable sweeps with deduplication notices, chart/slider/table/inspector navigation with signed deltas, center reproduction, mid-sweep cancellation with Run History provenance verification, multi-family `Evaluator 8` sweeps (non-line scatter Win Rules, cyclic per-reel stop counts, boundary Free Spins `multiplierIncrement` at `0`, and child-mode Grid Effects override adoption with single-step undo), shared-seed CRN Natural + Breakdown sensitivity metrics, and `320px`/`390px` phone responsiveness. Verified `apps/studio/e2e/studio-full-workflow.spec.ts`, `corepack pnpm check`, and `npm run upshot -- plans check` pass cleanly without modifying any out-of-scope files.
 
-**Outcome** Real Playwright browser tests verify the complete `Evaluator 8` Parameter Sweep workbench against the live Rust API across multi-point grids, non-award parameter families, child-mode override adoption with single-step undo, CRN natural + breakdown sensitivity metrics, cancellation/Run History provenance, and phone viewports.
+Rules:
 
-The slice covers:
-
-- Expand `apps/studio/e2e/studio-sweep.spec.ts` (and verify `apps/studio/e2e/studio-full-workflow.spec.ts`) against the live Rust API to cover:
-  - **Multi-point paytable & boundary sweeps:** Run a 5-point sweep, inspect points via chart/slider/table/right-rail inspector, verify signed deltas vs. Center, verify byte-for-byte **Reproduce center**, adopt a non-center point, and verify Undo restores the exact source draft.
-  - **Evaluator 8 multi-family & CRN sensitivity metrics:** Exercise real sweeps on an `Evaluator 8` game with features/grid effects/win rules (e.g., sweeping a Free Spins parameter such as `multiplierIncrement` from boundary `0`, a cyclic per-reel stop count or independent cell weight, a Grid Effects `limit` or `refill` weight, and/or a Hold & Spin / Win Rule parameter), asserting:
-    - Natural (sampled) RTP, Hit Rate, Volatility (SD), Feature Entry Rate, and Final assigned RTP / Coverage populate and switch cleanly in the chart, comparison table, and `ParameterSweepInspector`.
-    - Child-mode sweep of an inherited section leaves Base untouched during sweep, adopts into a child-mode override in one atomic undoable edit, and restores cleanly to inherited state on a single Undo.
-  - **Cancellation & Run History provenance:** Verify mid-sweep cancellation stops before remaining points submit and that `/api/generation/history` and Run History UI display generalized sweep provenance (`parameterKind`, `parameterLabel`, `modeId`, `point + 1 / pointCount`, `valueLabel`, verified center hash).
-  - **Phone responsiveness (`320px`/`390px`):** Assert zero horizontal overflow (`document.documentElement.scrollWidth <= viewport.width`) and `>= 44px` touch targets across the Sweep form, metric switcher, comparison table, and point actions on phone viewports.
-- Fix any genuine runtime, accessibility, or responsive layout defects surfaced by end-to-end testing strictly within the allowed sweep scope (Decision 5).
-
-**Verify** `corepack pnpm exec nx run studio:e2e -- apps/studio/e2e/studio-sweep.spec.ts apps/studio/e2e/studio-full-workflow.spec.ts` and `corepack pnpm check` pass.
+- `apps/studio/e2e/studio-sweep.spec.ts` covers multi-point (`5`-point) paytable grids, deduplication notices, interactive chart/slider/table/inspector sync, byte-for-byte center reproduction, mid-sweep cancellation, and Run History UI generalized provenance (`studyId`, `parameterLabel`, mode label, `point + 1 / pointCount`, `valueLabel`, and verified center snapshot hash).
+- `Evaluator 8` sweep E2E verifies cyclic per-reel stop-count sweeps, boundary `centerIndex = 0` Free Spins sweeps with identical 64-hex CRN seeds and populated Natural/Final sensitivity metrics across all chart switches and inspector rows, and inherited child-mode Grid Effects override adoption restoring cleanly on a single Undo.
+- Phone E2E assertions verify zero horizontal overflow (`document.documentElement.scrollWidth <= viewport.width`), contained `.experiment-table-scroll` horizontal scrolling, and `>= 44px` touch targets across visible Parameter Sweep controls at both `320px` and `390px` widths.
 
 ## Considered and set aside
 
