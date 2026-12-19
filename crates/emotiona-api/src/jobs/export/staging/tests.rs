@@ -3,7 +3,7 @@ use crate::jobs::{
     generation::{self, VerifiedProgress},
     store,
 };
-use emotiona_contract::{generation::Generation, resolution::resolve_lines};
+use emotiona_contract::{compute::ComputePool, generation::Generation, resolution::resolve_lines};
 use emotiona_export::visual_kit::{
     VISUAL_KIT_MANIFEST_VERSION, VisualKitBundle, VisualKitManifest,
 };
@@ -98,12 +98,14 @@ fn verified_stage_is_fenced_if_cancelled_or_replaced_before_publish() {
             stage.write(&vec![0; stage.max_bytes + 1]),
             Err(Error::ExportSize)
         ));
+        let pool = ComputePool::new(2).unwrap();
         let source = &stage.source;
-        let progress = VerifiedProgress::restore(
+        let progress = VerifiedProgress::restore_with_pool(
             &source.input,
             &source.math_hash,
             source.cursor,
             &source.checkpoint,
+            &pool,
         )
         .unwrap();
         let (origin, candidate) = progress
@@ -142,6 +144,7 @@ fn verified_stage_is_fenced_if_cancelled_or_replaced_before_publish() {
                 &origin,
                 selection.supplements,
                 None,
+                &pool,
             )
             .unwrap();
         // A package must hold exactly the visual kit that was authorized for it.
@@ -162,6 +165,7 @@ fn verified_stage_is_fenced_if_cancelled_or_replaced_before_publish() {
                 &origin,
                 selection.supplements,
                 Some(&kit),
+                &pool,
             ),
             Err(Error::ExportBlocked(_))
         ));
@@ -203,6 +207,7 @@ fn verified_stage_is_fenced_if_cancelled_or_replaced_before_publish() {
                     &origin,
                     selection.supplements,
                     None,
+                    &pool,
                 ),
                 Err(Error::ExportBlocked(_))
             ));

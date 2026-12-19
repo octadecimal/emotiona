@@ -584,7 +584,13 @@ async fn refine_weights(
             &input.input_digest,
             &input.result_digest,
         )?;
-        let prepared = generation::refine(&evidence, &result, input.payout, input.pins)?;
+        let prepared = generation::refine(
+            &evidence,
+            &result,
+            input.payout,
+            input.pins,
+            state.generation_checkpoints.compute_pool(),
+        )?;
         let job = store::enqueue_run(&state.auth, &account, &input.id, prepared, Some(&evidence))?;
         Ok((StatusCode::ACCEPTED, Json(job)))
     })
@@ -637,7 +643,13 @@ async fn diversity(
             &input.input_digest,
             &input.result_digest,
         )?;
-        let fitted = generation::fit(&evidence, &result, input.payout, action)?;
+        let fitted = generation::fit(
+            &evidence,
+            &result,
+            input.payout,
+            action,
+            state.generation_checkpoints.compute_pool(),
+        )?;
         store::confirm_analysis_artifacts(
             &state.auth,
             &account,
@@ -695,7 +707,12 @@ async fn follow(
         let warm = state
             .generation_checkpoints
             .get_warm(&evidence.checkpoint_digest);
-        let mut prepared = generation::follow(&evidence, action, warm.as_deref())?;
+        let mut prepared = generation::follow(
+            &evidence,
+            action,
+            warm.as_deref(),
+            state.generation_checkpoints.compute_pool(),
+        )?;
         let initial_cursor = prepared.cursor;
         let initial_checkpoint = prepared.checkpoint.clone();
         let initial_progress = prepared.initial_progress.take();

@@ -4,6 +4,7 @@ use std::{
 };
 
 use emotiona_contract::{
+    compute::ComputePool,
     optimization::{
         Attempt, CHECKPOINT_VERSION, Candidate, ConfirmationStatus, DRIVER_V2, GenerationSnapshot,
         GeneticCheckpoint, GeneticSearch, GeneticSettings, Method, Metrics, Rejection, Search,
@@ -310,6 +311,7 @@ pub(super) fn evaluate_v2(
     elapsed_seconds: u64,
     stop_requested: bool,
     heartbeat_expired: bool,
+    pool: &ComputePool,
 ) -> Option<(Progress, Option<u64>)> {
     let started = Instant::now();
     if bytes.len() > MAX_INPUT || cursor >= step_count {
@@ -348,9 +350,9 @@ pub(super) fn evaluate_v2(
 
     if search.is_until_target() {
         if stop_requested || heartbeat_expired {
-            search.finalize_early(&mut state, StopReason::UserStopped);
+            search.finalize_early_with_pool(&mut state, StopReason::UserStopped, pool);
         } else if remaining.is_some_and(|duration| started.elapsed() >= duration) {
-            search.finalize_early(&mut state, StopReason::SafetyLimit);
+            search.finalize_early_with_pool(&mut state, StopReason::SafetyLimit, pool);
         } else {
             let slice = Duration::from_millis(OPTIMIZER_V2_UNTIL_TARGET_SLICE_MS);
             for step_idx in 0..OPTIMIZER_V2_UNTIL_TARGET_BATCH {
@@ -358,13 +360,13 @@ pub(super) fn evaluate_v2(
                     break;
                 }
                 if remaining.is_some_and(|duration| started.elapsed() >= duration) {
-                    search.finalize_early(&mut state, StopReason::SafetyLimit);
+                    search.finalize_early_with_pool(&mut state, StopReason::SafetyLimit, pool);
                     break;
                 }
                 if step_idx > 0 && started.elapsed() >= slice {
                     break;
                 }
-                if !search.step(&mut state) {
+                if !search.step_with_pool(&mut state, pool) {
                     break;
                 }
             }
@@ -404,7 +406,7 @@ pub(super) fn evaluate_v2(
             timed_out = true;
             break;
         }
-        if !search.step(&mut state) {
+        if !search.step_with_pool(&mut state, pool) {
             break;
         }
     }

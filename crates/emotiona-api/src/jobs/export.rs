@@ -16,6 +16,7 @@ use axum::{
     response::Response,
     routing::{get, post},
 };
+use emotiona_contract::compute::ComputePool;
 use emotiona_export::{Kind, Origin, Supplements, visual_kit::VisualKitBundle};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -101,7 +102,7 @@ async fn readiness(
             )
         };
         let source = inspect()?;
-        let trusted = verify_source(&source)?;
+        let trusted = verify_source(&source, state.generation_checkpoints.compute_pool())?;
         let mut proof = trusted.package_readiness()?;
         let kit = match load_kit(&state.auth, &account, &source, &trusted) {
             // An invalid kit only blocks packages that ask for one.
@@ -125,12 +126,13 @@ pub(super) fn validate_source(run: &str, input_digest: &str, result_digest: &str
     Ok(())
 }
 
-fn verify_source(source: &staging::Source) -> Result<VerifiedProgress> {
-    let trusted = VerifiedProgress::restore(
+fn verify_source(source: &staging::Source, pool: &ComputePool) -> Result<VerifiedProgress> {
+    let trusted = VerifiedProgress::restore_with_pool(
         &source.input,
         &source.math_hash,
         source.cursor,
         &source.checkpoint,
+        pool,
     )
     .map_err(|_| Error::ExportBlocked("Frozen run replay could not be verified.".into()))?;
     if trusted.result_report()? != source.result {
@@ -174,10 +176,11 @@ async fn create(
     let released = blocking(move || {
         let _permit = permit;
         store::debit_input(&state.auth, &account)?;
+        let pool = state.generation_checkpoints.compute_pool();
         let stage = staging::Stage::begin(&state.auth, &account, &run_id, &selection)?;
         let result = (|| {
             stage.check_live(&cancelled)?;
-            let trusted = verify_source(&stage.source)?;
+            let trusted = verify_source(&stage.source, pool)?;
             // Read the kit once. The reopened package must hold exactly this one.
             let kit = if selection.supplements.visual_kit {
                 let kit = load_kit(&state.auth, &account, &stage.source, &trusted)?;
@@ -213,6 +216,7 @@ async fn create(
                 &origin,
                 selection.supplements,
                 kit.as_ref(),
+                pool,
             )?;
             stage.check_live(&cancelled)?;
             stage.publish(&staged, &cancelled)

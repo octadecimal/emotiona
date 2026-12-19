@@ -97,6 +97,11 @@ ports for both processes. For example, in PowerShell set
 `$env:EMOTIONA_API_ORIGIN = "http://127.0.0.1:43132"` before starting Vite.
 Use the same API port in both settings and a different port for Studio.
 
+Generation, optimization, export checks, and sampling share one pool of compute
+threads. Set `EMOTIONA_COMPUTE_THREADS` to a number from 1 to 64 to size it. The
+default is 1 thread on one core, 2 on two cores, and one fewer than the core count,
+up to 16, on larger machines. Results are identical at every setting.
+
 Open the local URL printed by Vite and sign in with the account you created.
 Chromium and Firefox accept the secure session cookie on `http://127.0.0.1` and
 `localhost`. For Safari, use an HTTPS URL.

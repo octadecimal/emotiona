@@ -1,4 +1,5 @@
 use emotiona_api::{Auth, AuthError, Config, default_run_limit};
+use emotiona_contract::compute::{ComputePool, MAX_COMPUTE_THREADS, default_compute_threads};
 use std::{
     env,
     ffi::OsString,
@@ -126,6 +127,25 @@ fn configured_max_runs(value: Result<String, env::VarError>, default: u32) -> io
     positive_integer("EMOTIONA_MAX_RUNS", value, default)
 }
 
+fn configured_compute_threads(
+    value: Result<String, env::VarError>,
+    default: usize,
+) -> io::Result<usize> {
+    const NAME: &str = "EMOTIONA_COMPUTE_THREADS";
+    match value {
+        Ok(number) => match number.parse::<usize>() {
+            Ok(threads @ 1..=MAX_COMPUTE_THREADS) => Ok(threads),
+            Ok(_) => Err(invalid(
+                NAME,
+                format!("value must be between 1 and {MAX_COMPUTE_THREADS}"),
+            )),
+            Err(error) => Err(invalid(NAME, error)),
+        },
+        Err(env::VarError::NotPresent) => Ok(default),
+        Err(error) => Err(invalid(NAME, error)),
+    }
+}
+
 fn configured_drain(value: Result<String, env::VarError>) -> io::Result<Duration> {
     positive_integer("EMOTIONA_DRAIN_SECONDS", value, DEFAULT_DRAIN_SECONDS)
         .map(|seconds| Duration::from_secs(seconds.into()))
@@ -164,6 +184,12 @@ async fn run() -> io::Result<bool> {
     check_disjoint(&data_dir, static_dir.as_deref())?;
     let release = configured_release(env::var("EMOTIONA_RELEASE"))?;
     let max_runs = configured_max_runs(env::var("EMOTIONA_MAX_RUNS"), default_run_limit())?;
+    let compute_threads = configured_compute_threads(
+        env::var("EMOTIONA_COMPUTE_THREADS"),
+        default_compute_threads(),
+    )?;
+    let compute_pool = ComputePool::new(compute_threads)
+        .map_err(|error| invalid("EMOTIONA_COMPUTE_THREADS", error))?;
     let drain = configured_drain(env::var("EMOTIONA_DRAIN_SECONDS"))?;
     let generation_stub = match env::var("EMOTIONA_GENERATION_DRIVER") {
         Ok(driver) if driver == "seed-stub-v1" && address.ip().is_loopback() => true,
@@ -181,7 +207,7 @@ async fn run() -> io::Result<bool> {
     let listener = TcpListener::bind(address).await?;
     let signal = shutdown_signal()?;
     eprintln!(
-        "Emotiona API listening on {} (release {release}, static dir {}, data dir {}, run limit {max_runs})",
+        "Emotiona API listening on {} (release {release}, static dir {}, data dir {}, run limit {max_runs}, compute threads {compute_threads})",
         listener.local_addr()?,
         static_dir
             .as_deref()
@@ -193,6 +219,7 @@ async fn run() -> io::Result<bool> {
     config.release = release;
     config.run_limit = run_limit;
     config.generation_stub = generation_stub;
+    config.compute_pool = Some(Arc::new(compute_pool));
     emotiona_api::serve(listener, config, signal, drain).await
 }
 
@@ -463,6 +490,41 @@ mod tests {
         invalid(
             configured_max_runs(Err(env::VarError::NotUnicode(OsString::new())), 3).unwrap_err(),
             "EMOTIONA_MAX_RUNS",
+        );
+    }
+
+    #[test]
+    fn compute_threads_stay_within_the_pool_bounds_and_default_by_core_count() {
+        assert_eq!(
+            configured_compute_threads(Err(env::VarError::NotPresent), 2).unwrap(),
+            2
+        );
+        for threads in [1, 2, 16, 64] {
+            assert_eq!(
+                configured_compute_threads(Ok(threads.to_string()), 2).unwrap(),
+                threads
+            );
+        }
+        for value in [
+            "0",
+            "65",
+            "",
+            "-1",
+            "two",
+            "1.5",
+            " 2",
+            "2 ",
+            "18446744073709551616",
+        ] {
+            invalid(
+                configured_compute_threads(Ok(value.into()), 2).unwrap_err(),
+                "EMOTIONA_COMPUTE_THREADS",
+            );
+        }
+        invalid(
+            configured_compute_threads(Err(env::VarError::NotUnicode(OsString::new())), 2)
+                .unwrap_err(),
+            "EMOTIONA_COMPUTE_THREADS",
         );
     }
 

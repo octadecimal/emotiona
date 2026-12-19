@@ -10,6 +10,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{any, get, post},
 };
+use emotiona_contract::compute::ComputePool;
 use emotiona_core::{
     RunError,
     comparison::compare,
@@ -72,6 +73,10 @@ pub struct Config {
     pub auth: Auth,
     /// Enables synthetic generation only for a local test installation.
     pub generation_stub: bool,
+    /// The one bounded pool that heavy engine work runs on. With `None`,
+    /// [`serve`] builds a default pool and [`try_app`] stays single-threaded, so
+    /// a new `Config` never spawns a thread.
+    pub compute_pool: Option<Arc<ComputePool>>,
     /// Test hook, called on the blocking thread once a run holds its permit and
     /// before it computes. Production never sets it.
     #[doc(hidden)]
@@ -103,6 +108,7 @@ impl Config {
             run_limit: Arc::new(Semaphore::new(default_run_limit() as usize)),
             auth,
             generation_stub: false,
+            compute_pool: None,
             run_gate: None,
         }
     }
@@ -159,7 +165,7 @@ fn enter_run(gate: Option<&RunGate>) {
 /// drain finished within `drain` of the signal and `Ok(false)` when it did not.
 pub async fn serve(
     listener: TcpListener,
-    config: Config,
+    mut config: Config,
     shutdown: impl Future<Output = ()> + Send + 'static,
     drain: Duration,
 ) -> io::Result<bool> {
@@ -168,7 +174,11 @@ pub async fn serve(
     let generation_stub = config.generation_stub;
     let slots = u32::try_from(run_limit.available_permits()).unwrap_or(u32::MAX);
     let (stop_sent, stopped) = tokio::sync::oneshot::channel();
-    let checkpoints = Arc::new(jobs::Checkpoints::default());
+    let compute_pool = config
+        .compute_pool
+        .take()
+        .unwrap_or_else(|| Arc::new(ComputePool::default_bounded()));
+    let checkpoints = Arc::new(jobs::Checkpoints::new(compute_pool));
     let router = app_with_checkpoints(config, checkpoints.clone())?;
     let server = axum::serve(
         listener,
@@ -217,8 +227,12 @@ pub fn check_static_dir(dir: &Path) -> io::Result<()> {
 ///
 /// Pass `config.run_limit` with no pre-acquired permits so startup records the
 /// full semaphore capacity for ops telemetry.
-pub fn try_app(config: Config) -> io::Result<Router> {
-    app_with_checkpoints(config, Arc::default())
+pub fn try_app(mut config: Config) -> io::Result<Router> {
+    let compute_pool = config
+        .compute_pool
+        .take()
+        .unwrap_or_else(|| Arc::new(ComputePool::single_threaded()));
+    app_with_checkpoints(config, Arc::new(jobs::Checkpoints::new(compute_pool)))
 }
 
 pub(crate) fn app_with_checkpoints(

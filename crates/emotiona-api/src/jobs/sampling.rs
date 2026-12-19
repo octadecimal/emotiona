@@ -5,6 +5,7 @@ use axum::{
     extract::{Path, Request, State},
 };
 use emotiona_contract::{
+    compute::ComputePool,
     maximum_return::{RoundAward, RoundMaximumReturn},
     round::{GeneratedRound, Payload, RoundError, play_resolved_round_bounded},
     stream::Seed,
@@ -19,6 +20,9 @@ use crate::{AppState, auth::CurrentAccount};
 
 const MAX_ROUNDS: u32 = 10_000;
 const MAX_EVENTS: usize = 500_000;
+/// Natural rounds played between budget checks. Fixed, so the work a sample does
+/// never depends on the thread count.
+const SAMPLE_CHUNK_SIZE: u32 = 256;
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -85,19 +89,17 @@ pub(super) async fn sample(
         if digest(&evidence.input) != input.input_digest {
             return Err(Error::Missing);
         }
-        let seeds = (0..input.rounds).map(|index| round_seed(input.seed, index));
-        let mut events_left = MAX_EVENTS;
         let draws = match input.source {
             Source::Natural => {
                 let (snapshot, cap, _) =
                     generation::analysis_input(&evidence.input, &evidence.job.snapshot_hash)?;
                 let rules = snapshot.default_rules(Some(cap));
-                seeds.map(|seed| {
+                natural_draws(state.generation_checkpoints.compute_pool(), input.rounds, |index| {
                     let round = play_resolved_round_bounded(
-                        &snapshot, seed, rules, crate::MAX_RESPONSE_BYTES,
+                        &snapshot, round_seed(input.seed, index), rules, crate::MAX_RESPONSE_BYTES,
                     ).map_err(natural_error)?;
-                    summarize(&round, round.total(), &mut events_left)
-                }).collect::<Result<Vec<_>>>()
+                    Ok(summarize(&round, round.total()))
+                })
             }
             Source::Final => {
                 let verified = state.generation_checkpoints.verified(&state.auth, &account, evidence)?;
@@ -108,9 +110,10 @@ pub(super) async fn sample(
                         "Final sampling requires a replayable pool with complete probability coverage.",
                     ));
                 }
+                let mut events_left = MAX_EVENTS;
                 let mut cache = HashMap::new();
-                seeds.map(|seed| {
-                    let outcome = run.sample(&pool, seed).map_err(|_| Error::Corrupt)?;
+                (0..input.rounds).map(|index| {
+                    let outcome = run.sample(&pool, round_seed(input.seed, index)).map_err(|_| Error::Corrupt)?;
                     if let Some(draw) = cache.get(&outcome.ordinal) {
                         return Ok(*draw);
                     }
@@ -119,7 +122,8 @@ pub(super) async fn sample(
                             emotiona_contract::generation::Error::Replay(error) => natural_error(error),
                             _ => Error::Corrupt,
                         })?;
-                    let draw = summarize(&round, outcome.payout.into(), &mut events_left)?;
+                    let (draw, events) = summarize(&round, outcome.payout.into());
+                    spend(&mut events_left, events)?;
                     cache.insert(outcome.ordinal, draw);
                     Ok(draw)
                 }).collect()
@@ -146,14 +150,39 @@ fn round_seed(seed: Seed, index: u32) -> Seed {
         .into()
 }
 
-fn summarize(round: &GeneratedRound, payout: RoundAward, events_left: &mut usize) -> Result<Draw> {
-    *events_left =
-        events_left
-            .checked_sub(round.events().len())
-            .ok_or(Error::SampleUnavailable(
-                "This sample exceeded its work budget. Try fewer rounds.",
-            ))?;
-    Ok(Draw {
+/// Plays `rounds` in parallel chunks, then charges each round's events and takes
+/// its draw in ascending order. The first failure by index wins, whether the round
+/// itself failed or the event budget ran out, exactly as in a sequential sample.
+fn natural_draws(
+    pool: &ComputePool,
+    rounds: u32,
+    play: impl Fn(u32) -> Result<(Draw, usize)> + Sync,
+) -> Result<Vec<Draw>> {
+    let mut events_left = MAX_EVENTS;
+    let mut draws = Vec::with_capacity(rounds as usize);
+    for start in (0..rounds).step_by(SAMPLE_CHUNK_SIZE as usize) {
+        let end = start.saturating_add(SAMPLE_CHUNK_SIZE).min(rounds);
+        for played in pool.par_map_range(start..end, &play) {
+            let (draw, events) = played?;
+            spend(&mut events_left, events)?;
+            draws.push(draw);
+        }
+    }
+    Ok(draws)
+}
+
+fn spend(events_left: &mut usize, events: usize) -> Result<()> {
+    *events_left = events_left
+        .checked_sub(events)
+        .ok_or(Error::SampleUnavailable(
+            "This sample exceeded its work budget. Try fewer rounds.",
+        ))?;
+    Ok(())
+}
+
+/// The draw of `round` and the number of events it charges to the sample.
+fn summarize(round: &GeneratedRound, payout: RoundAward) -> (Draw, usize) {
+    let draw = Draw {
         payout,
         feature_entries: round
             .events()
@@ -161,7 +190,8 @@ fn summarize(round: &GeneratedRound, payout: RoundAward, events_left: &mut usize
             .filter(|event| matches!(event.payload, Payload::FeatureEntered))
             .count(),
         maximum_return: round.maximum_return(),
-    })
+    };
+    (draw, round.events().len())
 }
 
 fn natural_error(error: RoundError) -> Error {
@@ -186,5 +216,71 @@ mod tests {
             natural_error(RoundError::GridRepeatLimit),
             Error::SampleUnavailable(_)
         ));
+    }
+
+    /// The payouts a sample drew, or the error it stopped at.
+    fn outcome(
+        threads: usize,
+        rounds: u32,
+        play: impl Fn(u32) -> Result<usize> + Sync,
+    ) -> std::result::Result<Vec<u128>, String> {
+        let pool = ComputePool::new(threads).unwrap();
+        natural_draws(&pool, rounds, |index| {
+            let draw = Draw {
+                payout: RoundAward(index.into()),
+                feature_entries: 0,
+                maximum_return: None,
+            };
+            play(index).map(|events| (draw, events))
+        })
+        .map(|draws| draws.iter().map(|draw| draw.payout.0).collect())
+        .map_err(|error| format!("{error:?}"))
+    }
+
+    #[test]
+    fn natural_draws_stop_at_the_first_failing_round_on_every_thread_count() {
+        let over_budget = Err(format!(
+            "{:?}",
+            spend(&mut 0, 1).expect_err("nothing is left to spend")
+        ));
+        let unfinished = || natural_error(RoundError::Unfinished);
+        let failed = Err(format!("{:?}", unfinished()));
+        assert_ne!(over_budget, failed);
+
+        for threads in [1, 2, 4] {
+            // 500 rounds of 1,000 events spend the budget exactly.
+            let all = Ok((0..500).collect());
+            assert_eq!(outcome(threads, 500, |_| Ok(1000)), all, "{threads}");
+            assert_eq!(
+                outcome(threads, 501, |_| Ok(1000)),
+                over_budget,
+                "{threads}"
+            );
+            assert_eq!(outcome(threads, 1, |_| Ok(MAX_EVENTS + 1)), over_budget);
+
+            // Round 300 exhausts the budget in the second chunk. A failed round
+            // beats it only when that round comes first.
+            for (failing, expected) in [
+                (0, &failed),
+                (255, &failed),
+                (256, &failed),
+                (299, &failed),
+                (300, &failed),
+                (301, &over_budget),
+                (511, &over_budget),
+                (512, &over_budget),
+            ] {
+                let play = |index| match index {
+                    _ if index == failing => Err(unfinished()),
+                    300 => Ok(MAX_EVENTS),
+                    _ => Ok(1),
+                };
+                assert_eq!(
+                    &outcome(threads, 1000, play),
+                    expected,
+                    "round {failing} fails at {threads} threads"
+                );
+            }
+        }
     }
 }
