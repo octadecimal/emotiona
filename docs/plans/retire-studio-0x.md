@@ -51,7 +51,7 @@ Every folder may import from lower layers only. Folders in the same layer don't 
 
 | Layer | Folders and root modules | Holds |
 | --- | --- | --- |
-| 1 | `round-contract/`, `grid-motion/`, `brand.tsx`, `styles.css` | Round contracts, exact fractions, shared motion, brand |
+| 1 | `round-contract/`, `grid-motion/`, `brand.tsx`, `emotiona.svg`, `styles.css` | Round contracts, exact fractions, shared motion, brand |
 | 2 | `preferences/` | Preference store, formatting, sound, motion |
 | 3 | `showcase/`, `release-history/` | Public showcase and landscape, release notices |
 | 4 | `auth/` | Session client, authenticated requests, sign-in page |
@@ -89,7 +89,7 @@ Only 0.x registers the sign-in overlay that keeps work in memory. Studio 1.x alr
 
 Slices 5 to 12 share these rules:
 
-- Keep the original file as the entry. It keeps its path and exports, so importers and lazy boundaries don't change. New files go in a sibling folder named after it, and only the entry imports them from outside.
+- Keep the original file as the entry. It keeps its path and exports, so importers and lazy boundaries don't change. New files go in a sibling folder named after it, and only the entry imports them from outside. New files never import their entry, so the split adds no import loop.
 - Keep every created or remaining source file at or below 900 lines. The sizes in the slices are estimates.
 - Move code unchanged where possible. State stays in the component that owns it. A hook extracted from a component runs at the same position, with its effects in the same order.
 - An extracted JSX section takes props and holds no state or effects that weren't already in it. Don't add or remove `memo`, `useMemo`, `useCallback`, keys, class names, test hooks or DOM nodes.
@@ -98,8 +98,15 @@ Prove zero drift in each pull request:
 
 1. Existing tests pass with changes only to import and mock paths.
 2. `git diff --color-moved=dimmed-zebra --color-moved-ws=allow-indentation-change` against the base leaves only imports, exports, signatures and prop passing as unmoved lines. List anything else in the pull request.
-3. The HTML rendered by the module's existing test states is the same on base and head after normalizing React's generated IDs.
-4. The built CSS is the same on base and head.
+3. The HTML of the module's existing test states is the same on base and head. In each checkout, temporarily make `src/test-setup.ts` write `document.body.innerHTML` to a file named after the test before `cleanup` runs. Run the module's test file, replace React's generated IDs with a placeholder, and diff the two folders.
+4. The built CSS is the same on base and head. Run `vite build --outDir` to a temporary folder in each checkout and compare the hashes of `assets/*.css`.
+5. Rendering is the same. Run the slice's named interaction on base and head under React Profiler. The number of commits matches, and each component that existed before renders the same number of times. Focus, caret position and unapplied input survive the interaction. Dependency arrays don't change in the diff, so effects rerun as before.
+
+The scripts for these checks are throwaway and aren't committed. Put the results in the pull request.
+
+### Browser specs on one machine
+
+The slices are built on one Windows machine. Run only one slice's browser specs at a time. When a slice lists more than four specs, run the first four locally and leave the rest to CI, which runs every spec.
 
 ### API routes Studio no longer calls
 
@@ -120,14 +127,17 @@ Slices 1 to 3 run in order. After Slice 3, Slices 4 to 11 can run in parallel be
 
 The slice covers:
 
-- **Auth gate (`src/auth/gate.tsx`, `src/studio-preview/entry.ts`):** Stop rendering `<Studio>`. Add the `/games/<id>` rewrite. Remove `registerRecovery`, the `recovering` state, and the `onRecovery`, `recoveryFailed` and `onAbandon` props of `SignIn`. Drop `legacyStudioPath`, `studioDraftUrl` and `linesEntry`. Move `linkedGame` here from `games/use-saved-games.ts`.
-- **Host (`src/studio-preview/host.tsx`):** Remove the `legacy` surface, `directEntry`, `legacyHref`, the `:active` preference, `children`, and the "Return to existing Studio" controls. Leave the `StudioPreviewEntry` and `useStudioPreviewActivity` exports as inert stubs until Slice 2, because unmounted 0.x files still import them.
-- **Saved games (`src/studio-preview/saved-history.tsx`, `revision-client.ts`):** Remove both redirects to `/games/<id>` and use the alert text above for `LegacyGame`. A row without a Studio draft shows the badge "No Studio draft" and hides **Open**, **Restore & Open** and **Duplicate & Open**. Its other actions stay. If **Duplicate & Open** on the archived-link card returns a game without a Studio draft, stay on Welcome and report the copy.
-- **Browser specs:** Delete the five conversion tests in `studio-migration.spec.ts` and move its route test into `studio-welcome.spec.ts`, adding `/workspace` and the `/games/<id>` cases. In `saved-game-lifecycle.spec.ts`, replace the 0.x test with one that creates a game without a Studio draft through the API, then renames, archives, restores and deletes it on desktop and phone. In `studio-lines-journey.spec.ts`, keep the Orchard reopen and replace the original-reader half with the alert.
+- **Auth gate (`src/auth/gate.tsx`, `src/studio-preview/entry.ts`):** Stop rendering `<Studio>`. Add the `/games/<id>` rewrite. Remove `registerRecovery`, the `recovering` state, and the `onRecovery`, `recoveryFailed` and `onAbandon` props of `SignIn`. Delete the recovery-card test in `sign-in.test.tsx`. In `entry.ts`, drop `legacyStudioPath` and `linesEntry`, and add a `linkedGame` function.
+- **Host (`src/studio-preview/host.tsx`):** Remove the `legacy` surface, `directEntry`, `legacyHref`, the `:active` preference, `children`, and the "Return to existing Studio" controls. Also remove `StudioPreviewEntry`, and drop it from `e2e/studio-shell-fixture.tsx` and the seven test files that pass it as a child. It is already hidden there.
+- **Kept until Slice 2:** Unmounted 0.x files still compile and run their tests, so leave `studioDraftUrl` in `entry.ts`, the `useStudioPreviewActivity` hook with its default context value, and the copy of `linkedGame` in `games/use-saved-games.ts`.
+- **Saved games (`src/studio-preview/saved-history.tsx`, `revision-client.ts`):** Remove both redirects to `/games/<id>` and use the alert text above for `LegacyGame`. A row without a Studio draft shows the badge "No Studio draft" and hides **Open**, **Restore & Open** and **Duplicate & Open**. Its other actions stay.
+- **Archived links:** For a game without a Studio draft, the recovery card shows the same badge, replaces **Restore & Open** with **Restore**, and says: "This saved game is archived and has no Studio draft, so it can't be opened. You can restore it, duplicate it or delete it permanently." **Restore** and **Duplicate** stay on Welcome, refresh the list and report the result. Games with a Studio draft keep today's card.
+- **Failed links:** When a link's game has no Studio draft, the host shows the alert and removes `studio-draft` from the URL, as it already does when access is denied. Otherwise each return to Welcome would repeat the failed load. Network errors keep the parameter so a reload can retry.
+- **Browser specs:** Delete the five conversion tests in `studio-migration.spec.ts` and move its route test into `studio-welcome.spec.ts`, adding `/workspace` and the `/games/<id>` cases. In `saved-game-lifecycle.spec.ts`, replace the 0.x test with one that creates a game without a Studio draft through the API, then renames, archives, restores and deletes it on desktop and phone. Include an archived link and a return to Welcome. In `studio-lines-journey.spec.ts`, keep the Orchard reopen and replace the original-reader half with the alert. Neither needs a saved 0.x run, so both drop their import of `legacy-conversion/fixtures/reels.json`.
 - **Unit tests:** In `gate.test.tsx`, remove the router mock and the failed-legacy-save test. Keep the redirect tests and cover the URL rewrite with and without parameters.
 - **README:** Replace the paragraphs about `/studio/0`, conversion and `VITE_STUDIO_DEFAULT`. No code reads that variable today.
 
-**Verify** `corepack pnpm check`, then `corepack pnpm exec nx run studio:e2e -- studio-welcome.spec.ts saved-game-lifecycle.spec.ts studio-lines-journey.spec.ts studio-saved-history.spec.ts auth.spec.ts release-history.spec.ts admin.spec.ts`. In a preview, open each kind of old link and confirm that no request deletes or rewrites a game without a Studio draft.
+**Verify** `corepack pnpm check`, then `corepack pnpm exec nx run studio:e2e -- studio-welcome.spec.ts saved-game-lifecycle.spec.ts studio-lines-journey.spec.ts auth.spec.ts studio-shell.spec.ts studio-saved-history.spec.ts release-history.spec.ts admin.spec.ts`. In a preview, open each kind of old link and confirm that no request deletes or rewrites a game without a Studio draft.
 
 ### Slice 2: Delete 0.x code
 
@@ -142,7 +152,7 @@ The slice covers:
 - **Delete these folders under `src/`:** `buckets/`, `compare/`, `help/`, `legacy-conversion/`, `optimize/`, `overview/`, `preview/`, `reels/`, `replay/`, `symbols/`, `tour/`. `tour-v1/` stays.
 - **Delete these root modules:** `dialogs.tsx`, `session.ts`, `studio.tsx`, `studio-navigation.ts`, `workspace.tsx`, `workspace-header.tsx`, `workspace-run-dock.tsx`, `workspace-run-nav.css`.
 - **Delete from mixed folders:** everything in `games/` except `client.ts`; everything in `playback/` except `success-chime.ts`; and `payout-*`, `preview*`, `symbol-targets.tsx`, `targets-sheet.tsx`, `targets.css` and `use-targets-plan.ts` in `targets/`.
-- **Slim what stays:** `games/client.ts` keeps identity, list, lifecycle and versioned-draft calls and loses its run, bundle and original-draft decoders. `targets/service.ts` becomes `validGameId` and `validGameTitle` in `games/ids.ts`. `service-transport.ts` loses its 0.x path types. `views.tsx` keeps `PageHeading`, the three account buttons and `Icon`. `host.tsx` loses the two stubs, and tests that pass `<StudioPreviewEntry />` as a child drop it. Remove selectors used only by deleted components from `styles.css`.
+- **Slim what stays:** `games/client.ts` keeps identity, list, lifecycle and versioned-draft calls and loses its run, bundle and original-draft decoders. `targets/service.ts` becomes `validGameId` and `validGameTitle` in `games/ids.ts`, and `studio-full-workflow.spec.ts` imports from there. `service-transport.ts` loses its 0.x path types. `views.tsx` keeps `PageHeading`, the three account buttons and `Icon`. Remove `studioDraftUrl` and `useStudioPreviewActivity`. Remove selectors used only by deleted components from `styles.css`.
 - **Delete development pages and fixtures:** `overview.html`, `targets.html`, `tour-keeping.html`, `tour-symbols.html`, `e2e/playback/`, `e2e/payout-editor/`, and the `workspace-header`, `workspace-header-actions`, `symbol-workflow-study` and `symbol-workflow-wire` fixtures. Keep `e2e/landscape/`, `e2e/free-spins/` and `studio-shell.html`.
 - **Delete browser specs:** `legacy-conversion`, `paylines`, `payout-editor`, `reel-editor` and `symbol-editor`. They drive 0.x fixture pages. The 1.x editors are covered by `studio-paths-preview`, `studio-reels-preview`, `studio-symbols-preview` and `studio-targets-preview`.
 - **Dependencies:** Remove `ajv`, `@tanstack/react-router` and `@hookstate/core` from `package.json`, the lockfile and Vite's `optimizeDeps`. Only deleted code imports them. Keep their names in the verifier's blocked-package lists. They remain the preferred libraries in `AGENTS.md` if 1.x needs one.
@@ -157,6 +167,7 @@ Port this coverage before deleting its tests:
 - `saved-games.test.ts`: keep strict list and receipt decoding, account mismatch and response-size limits as `games/client.test.ts`.
 - `targets/service.test.ts`: keep the ID and title validation tests with `games/ids.ts`.
 - Keep `landscape.test.tsx`, `skyline-art.test.tsx` and `success-chime.test.ts`.
+- `auth.spec.ts`: the release-server test looks for private text in the sign-in files. Three of its markers exist only in 0.x, and minification removes `TourController`. Replace those four with text from 1.x Welcome, the editors and the tour. Assert that every marker appears in at least one private chunk, so a marker can't go stale unnoticed.
 
 `scripts/release/reproducibility.sh` appends a probe to `src/studio.test.tsx`. Leave it: the append creates the file in the temporary checkout, as it already does for the missing `e2e/studio.spec.ts`.
 
@@ -184,7 +195,7 @@ Move tests with their sources, and use these destinations:
 
 Rename `StudioPreview*` and `studioPreview*` identifiers by dropping `Preview`. If that collides with an existing name, use a specific one and list it in the pull request. Remove the host's re-export of the saved-game ID and the `AllocationFraction` re-export from `lines-allocation.ts`, and import both from the files that define them. Change nothing else inside moved files.
 
-Update the paths in `eslint.config.mjs`, `verify-build.test.ts`, `vitest.config.ts` and browser specs. The ESLint rules for `showcase/`, `verifier/` and `grid-motion/` must block every new folder they would have blocked under its old name. Anchor the `verify-build.test.ts` pattern to `src/`, because an unanchored `studio/` also matches `apps/studio/`. Leave the old path in a comment in `crates/emotiona-contract/src/optimization/genetic.rs`: correcting it would run the full Rust checks for this pull request.
+Update the paths in `eslint.config.mjs`, `verify-build.test.ts`, `vitest.config.ts` and browser specs. The ESLint rules for `showcase/`, `verifier/` and `grid-motion/` must block every new folder they would have blocked under its old name. Also update the forbidden-folder pattern in the release-server test in `auth.spec.ts`, which names only old folders. Anchor both patterns to `src/`, because an unanchored `studio/` also matches `apps/studio/`. Leave the old path in a comment in `crates/emotiona-contract/src/optimization/genetic.rs`: correcting it would run the full Rust checks for this pull request.
 
 **Verify** `corepack pnpm check` and the complete browser suite in CI. Git reports the files as renames, and the remaining diff contains only import paths and renamed identifiers. The built CSS content matches the base. A temporary `verifier/` import of each new private folder fails lint, and one bundled private module fails `verify-build.test.ts`.
 
@@ -202,14 +213,15 @@ The slice covers:
 
 - **Boundaries:** `studio/production.ts` supplies lazy views for Optimize, Generate, Analyze, Export and Playtest. In `shell.tsx`, each stage's Suspense boundary goes inside its `<section>`, so `Activity`, the inspector scope, the heading and its focus stay mounted. Playtest gets its own boundary. `gate.tsx` lazy-loads the Account page and the Accounts page, which includes Admin Ops. Fallbacks use the content area's height and announce loading politely.
 - **What keeps stages in the first load today:** The tour catalog, the tour controller and the Help menu import `analyzeView` and `exportView` as values from the stage views, so lazy stages alone leave Analyze and Export in the main chunk. Move those signals to `model/analyze-view.ts` and `model/export-view.ts`, beside `lines-game-view.ts`. Move the tour menu's IDs, labels and availability to `tour/menu.ts` for Help, and load the controller when a tour starts.
+- **Shared loader:** Every lazy view, preload and tour start uses one loader per chunk. It shares a load in progress but forgets a failed one, so a silent preload failure never breaks a later visit. **Try again** remounts the boundary with a new lazy component because React remembers a rejected one.
 - **Preloading:** Load a stage's chunk when its button gets pointer or keyboard focus. Once a draft is open and the browser is idle, load the remaining stage chunks one at a time. This also covers a tab that stays open across a deploy, which removes old chunks from the server.
-- **Tours:** Starting a tour waits for every stage chunk before the controller runs. Otherwise the controller's 2.5-second wait for a target could expire during a slow download.
-- **Failed loads:** A missing chunk, including one requested after the session expired, returns a 404. Wrap each boundary in an error boundary that keeps the shell, its Save control and the draft mounted and says: "This part of Studio couldn't load. Save your game, then reload." Offer **Try again** and **Reload**. Never reload automatically. Keep the existing warning about unsaved work. If a browser test shows that a failed import can't be retried in the same page, ship **Reload** alone.
+- **Tours:** The host loads every stage chunk and the controller before it leaves the current screen. Otherwise the draft would be hidden during a slow download, and the controller's 2.5-second wait for a target could expire. The tour control shows that it is loading. Opening or leaving a game cancels the start. Repeat the check for an unapplied inspector edit when loading ends. When the tour ends, focus and scroll return to where the member started it, as today. If loading fails, stay on the current screen and show an alert there. Today's `sourceError` alert renders only on Welcome, so an open draft needs its own.
+- **Failed loads:** A missing chunk, including one requested after the session expired, returns a 404. Wrap each boundary in an error boundary that keeps the shell, its Save control and the draft mounted and says: "This part of Studio couldn't load. Save your game, then reload." Offer **Try again** and **Reload**. Never reload automatically. While an account page is open, the gate hides the host, so its loading and error states also need a **Back** button that returns to the open game. Keep the existing warning about unsaved work. If a browser test shows that a failed import can't be retried in the same page, ship **Reload** alone.
 - **Styles:** Stage CSS now loads after the shell's, in visit order. No stage-only class, variable or animation is used by another stage today. Keep it that way, and compare computed styles after two opposite visit orders. Where a rule depends on load order, make its selector specific enough.
 - **`/verify`:** It is already a separate page that shares no Studio code. It satisfies the decision as it stands and must keep having no dynamic imports.
 - **Budget:** Extend the production build in `verify-build.test.ts`, without adding another build, to walk the static imports of `index.html`. Fail if its JavaScript exceeds 1,250,000 bytes, if its CSS exceeds 240,000 bytes, or if it contains a module from `optimize/`, `analysis/`, `export/`, `playtest/` or `accounts/`, the Generate view, or `react-joyride`. `accounts/views.tsx` is the exception. Use uncompressed sizes because they don't depend on the compressor.
 
-**Verify** `corepack pnpm check`, then `corepack pnpm exec nx run studio:e2e -- studio-shell.spec.ts studio-tour.spec.ts studio-playtest.spec.ts studio-full-workflow.spec.ts studio-analysis.spec.ts studio-par-sheet.spec.ts admin-ops.spec.ts admin.spec.ts consumer-verifier.spec.ts`. New tests in `studio-shell.spec.ts` cover a stage chunk that returns 404 with an unsaved draft open, recovery from it, focus after a delayed chunk, and a tour started while chunks are still loading. Record `vite build` sizes for base and head in the pull request.
+**Verify** `corepack pnpm check`, then `corepack pnpm exec nx run studio:e2e -- studio-loading.spec.ts studio-tour.spec.ts studio-shell.spec.ts studio-playtest.spec.ts studio-full-workflow.spec.ts studio-analysis.spec.ts studio-par-sheet.spec.ts admin-ops.spec.ts admin.spec.ts consumer-verifier.spec.ts`. A new `studio-loading.spec.ts` runs against the built release server, as the last test in `auth.spec.ts` does, because the Vite development server has no production chunks. It covers a stage chunk that returns 404 with an unsaved draft open, recovery from it, a failed preload followed by a successful visit, a failed account page, a tour that fails to load and one that is canceled, focus after a delayed chunk, and the two style visit orders. Record `vite build` sizes for base and head in the pull request.
 
 ### Slice 5: Split the Lines draft model
 
@@ -231,7 +243,7 @@ The slice covers:
 
 These are pure functions, so whole functions move. Several model files already import each other in loops. Keep constants that run during module loading in `types.ts`, which has no runtime imports from those files, and keep the order of validation checks because it decides which error appears first.
 
-**Verify** The shared extraction checks, `corepack pnpm check`, and `corepack pnpm exec nx run studio:e2e -- studio-lines-journey.spec.ts studio-grid-dimensions.spec.ts studio-full-workflow.spec.ts`. The set of exported names matches the base.
+**Verify** Extraction checks 1 and 2, `corepack pnpm check`, and `corepack pnpm exec nx run studio:e2e -- auth.spec.ts studio-lines-journey.spec.ts studio-grid-dimensions.spec.ts studio-full-workflow.spec.ts`. `auth.spec.ts` opens the built Studio after sign-in. That catches a constant read before it is initialized, which can happen in a bundle of looping modules even when unit tests pass. The set of exported names matches the base.
 
 ### Slice 6: Split the Optimize view
 
@@ -255,7 +267,7 @@ These are pure functions, so whole functions move. Several model files already i
 
 The panels are already separate components and move whole. `FitView` is not: about 1,000 lines of state, derived values and handlers feed 2,000 lines of JSX. Extract the three hooks first, in their current order, then the JSX sections as components that take props. Session state stays in `fit/fit-session.ts`. Playback state stays inside the playback hook, so its timer still re-renders the same component. Commit the moves, hooks and JSX sections separately.
 
-**Verify** The shared extraction checks, `corepack pnpm check`, and `corepack pnpm exec nx run studio:e2e -- studio-optimize-preview.spec.ts studio-genetic-optimization.spec.ts studio-diversity-fitting.spec.ts studio-optimize-real-games.spec.ts`. With React Profiler, a playback tick and a slider change commit the same component set as the base, apart from the new prop-only sections.
+**Verify** The shared extraction checks, `corepack pnpm check`, and `corepack pnpm exec nx run studio:e2e -- studio-optimize-preview.spec.ts studio-genetic-optimization.spec.ts studio-diversity-fitting.spec.ts studio-optimize-real-games.spec.ts`. Profile a playback tick and a slider drag.
 
 ### Slice 7: Split the feature editor
 
@@ -278,7 +290,7 @@ The panels are already separate components and move whole. `FitView` is not: abo
 
 These are existing components, so whole components move.
 
-**Verify** The shared extraction checks, `corepack pnpm check`, and `corepack pnpm exec nx run studio:e2e -- studio-features-preview.spec.ts studio-grid-effects.spec.ts studio-wager-modes.spec.ts studio-feature-export.spec.ts`.
+**Verify** The shared extraction checks, `corepack pnpm check`, and `corepack pnpm exec nx run studio:e2e -- studio-features-preview.spec.ts studio-grid-effects.spec.ts studio-wager-modes.spec.ts studio-feature-export.spec.ts`. Profile typing a custom value and switching the selected feature.
 
 ### Slice 8: Split Discovery
 
@@ -301,7 +313,7 @@ These are existing components, so whole components move.
 
 `Discovery` keeps its `memo` wrapper and props. Its playback moves into one hook with effect order intact. The existing names that Generate and the weight inspector import stay exported from the entry.
 
-**Verify** The shared extraction checks, `corepack pnpm check`, and `corepack pnpm exec nx run studio:e2e -- studio-live-generation.spec.ts studio-generation-service.spec.ts studio-round-targets-active.spec.ts`. A live progress update doesn't re-render memoized siblings that it skips on the base.
+**Verify** The shared extraction checks, `corepack pnpm check`, and `corepack pnpm exec nx run studio:e2e -- studio-live-generation.spec.ts studio-generation-service.spec.ts studio-round-targets-active.spec.ts`. Profile a live progress update and a bucket selection.
 
 ### Slice 9: Split Generate
 
@@ -321,7 +333,7 @@ These are existing components, so whole components move.
 
 `LiveJob` keeps its polling effects and key. Live run state stays in `generation/live-run.ts` and `runs/live-state.ts`.
 
-**Verify** The shared extraction checks, `corepack pnpm check`, and `corepack pnpm exec nx run studio:e2e -- studio-live-generation.spec.ts studio-generation-service.spec.ts studio-full-workflow.spec.ts`.
+**Verify** The shared extraction checks, `corepack pnpm check`, and `corepack pnpm exec nx run studio:e2e -- studio-live-generation.spec.ts studio-generation-service.spec.ts studio-full-workflow.spec.ts`. Profile typing a budget and a job progress poll.
 
 ### Slice 10: Split the Analyze breakdowns
 
@@ -341,7 +353,7 @@ These are existing components, so whole components move.
 | `event-inspector.tsx` | Event inspector | 240 |
 | `inspector.tsx` | Draft layout matching and breakdown inspector | 450 |
 
-**Verify** The shared extraction checks, `corepack pnpm check`, and `corepack pnpm exec nx run studio:e2e -- studio-analysis.spec.ts studio-sweep.spec.ts`.
+**Verify** The shared extraction checks, `corepack pnpm check`, and `corepack pnpm exec nx run studio:e2e -- studio-analysis.spec.ts studio-sweep.spec.ts`. Profile selecting a symbol and stepping through events.
 
 ### Slice 11: Split saved games and history
 
@@ -362,7 +374,7 @@ These are existing components, so whole components move.
 
 `SavedHistory` is about 970 lines, so it needs the save hook as well as file moves. Keep the 750 ms autosave delay, the operation IDs reused on retry, and the order of the busy, conflict and recovery checks. A mistake here can lose work.
 
-**Verify** The shared extraction checks, `corepack pnpm check`, and `corepack pnpm exec nx run studio:e2e -- studio-saved-history.spec.ts saved-game-lifecycle.spec.ts studio-library.spec.ts studio-visual-kit.spec.ts`. Existing tests for save conflicts, a lost response, and archiving or deleting an open game pass unchanged.
+**Verify** The shared extraction checks, `corepack pnpm check`, and `corepack pnpm exec nx run studio:e2e -- studio-saved-history.spec.ts saved-game-lifecycle.spec.ts studio-library.spec.ts studio-visual-kit.spec.ts`. Existing tests for save conflicts, a lost response, and archiving or deleting an open game pass unchanged. Profile an edit through its autosave, and typing in the rename dialog.
 
 ### Slice 12: Split the shell
 
@@ -383,7 +395,7 @@ These are existing components, so whole components move.
 
 Keep the single map over stages that mounts visited editors in `Activity`, the Suspense boundaries from Slice 4, the `BannerArt` memo, and the order of the focus, scroll and sticky-header effects.
 
-**Verify** The shared extraction checks, `corepack pnpm check`, and `corepack pnpm exec nx run studio:e2e -- studio-shell.spec.ts studio-welcome.spec.ts studio-preferences.spec.ts studio-playtest.spec.ts studio-tour.spec.ts`.
+**Verify** The shared extraction checks, `corepack pnpm check`, and `corepack pnpm exec nx run studio:e2e -- studio-shell.spec.ts studio-welcome.spec.ts studio-preferences.spec.ts studio-playtest.spec.ts studio-tour.spec.ts`. Profile a stage switch, opening and closing the phone panels, and a round trip to Playtest.
 
 ### Slice 13: Enforce one-way folder layers
 
@@ -406,16 +418,16 @@ Invert the last six imports by moving what they need down:
 
 The slice also covers:
 
-- **One table:** `apps/studio/module-layers.mjs`, with a `.d.mts` file for its types, lists each folder and root module with its layer. It records the narrower allow-lists for `verifier/`, `grid-motion/`, `showcase/`, `sign-in-main.tsx` and `verify-main.tsx`. `grid-motion/` may import nothing else in Studio, and `showcase/` only `preferences/`. The ESLint config, the new test and the private-folder pattern in `verify-build.test.ts` all read this table.
-- **ESLint:** Use the existing `no-restricted-imports` rule with no new dependency. The config generates one entry per folder. Each has a regular expression that matches relative imports of any folder the owner may not use, such as `^(?:\.\./)+(?:studio|tour)(?:/|$)`. The rule covers `import type`, re-exports and CSS imports. A folder inside a top-level folder must not reuse a top-level name, because the expression can't tell them apart.
+- **One table:** `apps/studio/module-layers.mjs`, with a `.d.mts` file for its types, lists each folder and root module with its layer. It records the narrower allow-lists for `verifier/`, `grid-motion/`, `showcase/`, `sign-in-main.tsx` and `verify-main.tsx`. `grid-motion/` may import nothing else in Studio, and `showcase/` only `preferences/`. The ESLint config, the new test and the private-folder patterns in `verify-build.test.ts` and `auth.spec.ts` all read this table. Add the `.mjs` file to the list of files that `scripts/ci/studio-cache.test.mjs` copies, because that test runs Studio's lint in a temporary workspace.
+- **ESLint:** Use the existing `no-restricted-imports` rule with no new dependency. The config generates one entry per folder. Each has a regular expression that matches relative imports of any folder the owner may not use, such as `^(?:\.\./)+(?:studio|tour)(?:/|$)`. Root modules import folders as `./studio`, so their entries match `^\./` instead. The rule covers `import type`, re-exports and CSS imports. A folder inside a top-level folder must not reuse a top-level name, because the expression can't tell them apart.
 - **Combining rules:** When several flat-config entries match a file, the last `no-restricted-imports` options replace earlier ones. Generate a single entry per folder that includes its layer limits, its blocked packages and its current explanation. This replaces the three hand-written blocks for `showcase/`, `verifier/` and `grid-motion/`. Keep the separate `grid-motion/` rule against dynamic imports.
-- **Tests and fixtures:** Unit tests may import any layer, since many render a stage inside the host. The stricter rules for `verifier/`, `grid-motion/` and `showcase/` still cover their tests.
-- **Graph check:** `src/module-layers.test.ts` reads every non-test source with TypeScript's `preProcessFile`, which also finds dynamic `import()` and `import("…")` types that the lint rule misses. It fails if a folder or root module isn't in the table, if a listed one no longer exists, or if an import points to the same or a higher layer. With those rules a folder cycle can't exist. Small in-memory cases prove that it rejects an upward import, a sibling import, a type-only import, a dynamic import and an unassigned folder.
+- **Tests and fixtures:** Unit tests may import any layer, since many render a stage inside the host. The table lists the support files that share this exemption: `test-setup.ts`, `auth/location-stub.ts` and `tour/test-helpers.ts`. The stricter rules for `verifier/`, `grid-motion/` and `showcase/` still cover their tests.
+- **Graph check:** `src/module-layers.test.ts` reads every source outside that exemption with TypeScript's `preProcessFile`, which also finds dynamic `import()` and `import("…")` types that the lint rule misses. It ignores imports that leave `src/`, such as contract fixtures. It fails if a folder or root module isn't in the table, if a listed one no longer exists, or if an import points to the same or a higher layer. With those rules a folder cycle can't exist. Small in-memory cases prove that it rejects an upward import, a sibling import, a type-only import, a dynamic import, an upward import from a root module and an unassigned folder.
 - **Contributor guidance:** Add one sentence to `AGENTS.md` that points to the table.
 
 Import loops between files inside one folder remain. They don't affect the layers.
 
-**Verify** `corepack pnpm check` and `corepack pnpm exec nx run studio:e2e -- studio-playtest.spec.ts studio-optimize-preview.spec.ts studio-par-sheet.spec.ts studio-preferences.spec.ts consumer-verifier.spec.ts`. ESLint's computed config for one file in each of `showcase/`, `verifier/` and `grid-motion/` still blocks everything it blocked before, including packages. A temporary upward import in a source file fails both lint and the test.
+**Verify** `corepack pnpm check`, `node --test scripts/ci/studio-cache.test.mjs`, and `corepack pnpm exec nx run studio:e2e -- auth.spec.ts consumer-verifier.spec.ts studio-playtest.spec.ts studio-optimize-preview.spec.ts studio-par-sheet.spec.ts studio-preferences.spec.ts`. ESLint's computed config for one file in each of `showcase/`, `verifier/` and `grid-motion/` still blocks everything it blocked before, including packages. A temporary upward import in a source file fails both lint and the test.
 
 ## Considered and set aside
 
@@ -434,5 +446,5 @@ Import loops between files inside one folder remain. They don't affect the layer
 - **Links to other members' public 0.x games stop working:** The member sees the unavailable alert. This follows from full retirement. Mention it in the Slice 1 pull request.
 - **Conflicts with proposed work:** [Artwork Slice 8](custom-symbol-artwork-theme-kit.md) and [Playtest Slice 4](playtest-cascade-animations.md) name files in `export/`, `verifier/` and `playtest/`. Those folders keep their names, but imports change in Slice 3. Merge them before Slice 3 or rebase them after it. Pause other Studio branches while Slice 3 is open.
 - **Lazy styles in a different order:** Slice 4 compares two visit orders. Later changes are covered by keeping each stage's classes in its own stylesheet.
-- **Subtle drift in large extractions:** Slices 6, 11 and 12 move hooks and effects, not only files. Separate commits, the HTML comparison and unchanged tests make a difference visible.
+- **Subtle drift in large extractions:** Slices 6, 11 and 12 move hooks and effects, not only files. Separate commits, the HTML and render comparisons, and unchanged tests make a difference visible.
 - **The budget fails on legitimate growth:** It leaves about 9% for JavaScript and 11% for CSS. Raise it deliberately in the pull request that needs it.
