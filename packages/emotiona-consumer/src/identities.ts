@@ -14,7 +14,7 @@ import {
   type JsonValue,
 } from "./canonical-json.js";
 import { isValidResolutionId, parseAmountU64 } from "./parse-helpers.js";
-import { gcd, type Share } from "./rational.js";
+import { MAX_WAGER_COST, WAGER_UNITS, gcd, type Share } from "./rational.js";
 import { sha256Hex } from "./sha256.js";
 import type {
   Checkpoint,
@@ -39,6 +39,7 @@ import type {
   RetentionPolicy,
   RunSupplements,
   SnapshotIdentity,
+  WagerMode,
 } from "./types.js";
 
 export const CORE_ARCHIVE_VERSION = 2;
@@ -648,6 +649,82 @@ function parseWinRulesMathInner(arr: JsonArray): {
   };
 }
 
+export function parseWagerMode(
+  raw: JsonValue | undefined,
+  label = "wagerMode",
+): WagerMode {
+  const obj = expectObject(raw, label);
+  const kind = expectString(obj["kind"], `${label}.kind`);
+  const id = expectString(obj["id"], `${label}.id`);
+  if (!isValidResolutionId(id)) {
+    throw new CanonicalJsonError("invalid wager mode ID");
+  }
+  let cost: bigint;
+  try {
+    cost = parseAmountU64(obj["cost"], `${label}.cost`);
+  } catch (err) {
+    throw new CanonicalJsonError(
+      err instanceof Error ? err.message : "invalid wager mode cost",
+    );
+  }
+  if (cost < WAGER_UNITS || cost > MAX_WAGER_COST) {
+    throw new CanonicalJsonError(
+      "wager mode cost must be between 1x and 10000x base wager",
+    );
+  }
+  const keys = Object.keys(obj);
+  if (kind === "ante-bet") {
+    if (
+      keys.length !== 3 ||
+      !Object.hasOwn(obj, "kind") ||
+      !Object.hasOwn(obj, "id") ||
+      !Object.hasOwn(obj, "cost")
+    ) {
+      throw new CanonicalJsonError("invalid ante-bet wagerMode fields");
+    }
+    return { kind: "ante-bet", id, cost };
+  }
+  if (kind === "buy-bonus") {
+    if (
+      keys.length !== 4 ||
+      !Object.hasOwn(obj, "kind") ||
+      !Object.hasOwn(obj, "id") ||
+      !Object.hasOwn(obj, "cost") ||
+      !Object.hasOwn(obj, "featureModeId")
+    ) {
+      throw new CanonicalJsonError("invalid buy-bonus wagerMode fields");
+    }
+    const featureModeId = expectString(
+      obj["featureModeId"],
+      `${label}.featureModeId`,
+    );
+    if (!isValidResolutionId(featureModeId)) {
+      throw new CanonicalJsonError("invalid Buy Bonus featureModeId");
+    }
+    return { kind: "buy-bonus", id, cost, featureModeId };
+  }
+  throw new CanonicalJsonError(`unsupported wager mode kind: ${kind}`);
+}
+
+export function wagerModesEqual(
+  a: WagerMode | undefined,
+  b: WagerMode | undefined,
+): boolean {
+  if (a === undefined && b === undefined) {
+    return true;
+  }
+  if (a === undefined || b === undefined) {
+    return false;
+  }
+  if (a.kind !== b.kind || a.id !== b.id || a.cost !== b.cost) {
+    return false;
+  }
+  if (a.kind === "buy-bonus" && b.kind === "buy-bonus") {
+    return a.featureModeId === b.featureModeId;
+  }
+  return true;
+}
+
 function parseComposedMathInner(arr: JsonArray): {
   readonly evaluatorVersion: 8;
   readonly streamVersion: number;
@@ -656,9 +733,11 @@ function parseComposedMathInner(arr: JsonArray): {
   readonly baseModeId: string;
   readonly modeIds: readonly string[];
   readonly symbols: readonly string[];
+  readonly wagerMode: WagerMode | undefined;
+  readonly wager: bigint;
   readonly requiredEventCapabilities: readonly EventCapability[];
 } {
-  if (arr.length !== 8) {
+  if (arr.length !== 8 && arr.length !== 9) {
     throw new CanonicalJsonError("invalid emotiona-composed-math tuple");
   }
   const tag = expectString(arr[0], "tag");
@@ -698,12 +777,15 @@ function parseComposedMathInner(arr: JsonArray): {
   }
   const baseWinRules = expectObject(baseTuple[5], "composed.base.winRules");
   const baseGridEffects = baseTuple[6];
+  const baseHasTopology = winRulesHasTopology(baseWinRules);
+  const baseHasGridEffects =
+    baseGridEffects !== null && baseGridEffects !== undefined;
 
   const featureOverrides = expectArray(arr[6], "composed.featureOverrides");
   const modeIds: string[] = [baseModeId];
-  let hasTopology = layout !== undefined || winRulesHasTopology(baseWinRules);
-  let hasGridEffects =
-    baseGridEffects !== null && baseGridEffects !== undefined;
+  const featureModeIds: string[] = [];
+  let featureHasTopology = false;
+  let featureHasGridEffects = false;
 
   let prevOverrideModeId: string | undefined;
   for (const item of featureOverrides) {
@@ -724,25 +806,31 @@ function parseComposedMathInner(arr: JsonArray): {
     prevOverrideModeId = modeId;
     const sparse = expectObject(pair[1], "featureOverride.sparse");
     modeIds.push(modeId);
-    if (Object.hasOwn(sparse, "winRules") && sparse["winRules"] !== undefined) {
-      if (winRulesHasTopology(expectObject(sparse["winRules"], "winRules"))) {
-        hasTopology = true;
-      }
+    featureModeIds.push(modeId);
+
+    const featWinRulesTopology =
+      Object.hasOwn(sparse, "winRules") && sparse["winRules"] !== undefined
+        ? winRulesHasTopology(expectObject(sparse["winRules"], "winRules"))
+        : baseHasTopology;
+    if (featWinRulesTopology) {
+      featureHasTopology = true;
     }
-    if (
-      Object.hasOwn(sparse, "gridEffects") &&
-      sparse["gridEffects"] !== null &&
-      sparse["gridEffects"] !== undefined
-    ) {
-      hasGridEffects = true;
+
+    const featHasGridEffects = Object.hasOwn(sparse, "gridEffects")
+      ? sparse["gridEffects"] !== null && sparse["gridEffects"] !== undefined
+      : baseHasGridEffects;
+    if (featHasGridEffects) {
+      featureHasGridEffects = true;
     }
   }
 
   const features = expectArray(arr[7], "composed.features");
   const hasFeatures = features.length > 0;
   let hasLockedCoins = false;
+  const featureConfigModeIds: string[] = [];
   for (const item of features) {
     const feat = expectObject(item, "feature");
+    featureConfigModeIds.push(expectString(feat["modeId"], "feature.modeId"));
     const behavior = expectObject(feat["behavior"], "feature.behavior");
     const kind = expectString(behavior["kind"], "feature.behavior.kind");
     if (kind === "reset") {
@@ -751,6 +839,37 @@ function parseComposedMathInner(arr: JsonArray): {
       throw new CanonicalJsonError("unsupported feature behavior kind");
     }
   }
+
+  const wagerMode =
+    arr.length === 9 ? parseWagerMode(arr[8], "composed.wagerMode") : undefined;
+  if (wagerMode !== undefined) {
+    if (wagerMode.kind === "ante-bet") {
+      if (wagerMode.id !== baseModeId) {
+        throw new CanonicalJsonError(
+          "Ante Bet wagerMode id must match base modeId",
+        );
+      }
+    } else {
+      if (
+        featureConfigModeIds.length !== 1 ||
+        featureConfigModeIds[0] !== wagerMode.featureModeId ||
+        featureModeIds.length !== 1 ||
+        featureModeIds[0] !== wagerMode.featureModeId
+      ) {
+        throw new CanonicalJsonError(
+          "Buy Bonus requires exactly one feature matching featureModeId",
+        );
+      }
+    }
+  }
+
+  const isBuyBonus = wagerMode?.kind === "buy-bonus";
+  const hasTopology =
+    layout !== undefined ||
+    (!isBuyBonus && baseHasTopology) ||
+    featureHasTopology;
+  const hasGridEffects =
+    (!isBuyBonus && baseHasGridEffects) || featureHasGridEffects;
 
   const capabilities: EventCapability[] = [];
   if (hasFeatures) {
@@ -765,6 +884,9 @@ function parseComposedMathInner(arr: JsonArray): {
   if (hasLockedCoins) {
     capabilities.push("locked-coins");
   }
+  if (wagerMode !== undefined) {
+    capabilities.push("alternate-wager");
+  }
 
   return {
     evaluatorVersion: 8,
@@ -774,6 +896,8 @@ function parseComposedMathInner(arr: JsonArray): {
     baseModeId,
     modeIds,
     symbols: baseSymbols,
+    wagerMode,
+    wager: wagerMode?.cost ?? WAGER_UNITS,
     requiredEventCapabilities: capabilities,
   };
 }
@@ -829,6 +953,8 @@ export function parseCanonicalRunMath(bytes: Uint8Array): ParsedMathSummary {
       dimensions: parsed.dimensions,
       layout: parsed.layout,
       maximumReturnPolicy,
+      wagerMode: parsed.wagerMode,
+      wager: parsed.wager,
       requiredEventCapabilities: parsed.requiredEventCapabilities,
       mathHash,
     };
@@ -857,6 +983,8 @@ export function parseCanonicalRunMath(bytes: Uint8Array): ParsedMathSummary {
       dimensions: { reels: 5, rows: 3 },
       layout: base.layout,
       maximumReturnPolicy,
+      wagerMode: undefined,
+      wager: WAGER_UNITS,
       requiredEventCapabilities: ["topology-win-rules", "grid-transformations"],
       mathHash,
     };
@@ -896,6 +1024,8 @@ export function parseCanonicalRunMath(bytes: Uint8Array): ParsedMathSummary {
       dimensions: { reels: 5, rows: 3 },
       layout: undefined,
       maximumReturnPolicy,
+      wagerMode: undefined,
+      wager: WAGER_UNITS,
       requiredEventCapabilities: ["feature-transitions", "scoped-variables"],
       mathHash,
     };
@@ -914,6 +1044,8 @@ export function parseCanonicalRunMath(bytes: Uint8Array): ParsedMathSummary {
       dimensions: { reels: 5, rows: 3 },
       layout: parsed.layout,
       maximumReturnPolicy,
+      wagerMode: undefined,
+      wager: WAGER_UNITS,
       requiredEventCapabilities:
         parsed.evaluatorVersion === 6 ? ["topology-win-rules"] : [],
       mathHash,
@@ -933,6 +1065,8 @@ export function parseCanonicalRunMath(bytes: Uint8Array): ParsedMathSummary {
       dimensions: { reels: 5, rows: 3 },
       layout: undefined,
       maximumReturnPolicy,
+      wagerMode: undefined,
+      wager: WAGER_UNITS,
       requiredEventCapabilities: [],
       mathHash,
     };

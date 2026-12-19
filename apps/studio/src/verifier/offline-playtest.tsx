@@ -5,6 +5,7 @@ import {
   deriveSeedFromString,
   getArchiveDimensions,
   getArchiveLayout,
+  getArchiveWager,
   projectRoundTimeline,
   type PoolStats,
   type RoundFrame,
@@ -106,6 +107,7 @@ export function OfflinePlaytest({
   }, [archive]);
   const dimensions = useMemo(() => getArchiveDimensions(archive), [archive]);
   const layout = useMemo(() => getArchiveLayout(archive), [archive]);
+  const wager = useMemo(() => getArchiveWager(archive), [archive]);
 
   const [bankroll, setBankroll] = useState<bigint>(STARTING_BANKROLL);
   const [spins, setSpins] = useState(0);
@@ -158,7 +160,7 @@ export function OfflinePlaytest({
           nextSeedCounter += 1;
         }
         nextSpins += 1;
-        nextBankroll = nextBankroll - WAGER_UNITS + sampled.payout;
+        nextBankroll = nextBankroll - wager + sampled.payout;
         nextReturned += sampled.payout;
         if (sampled.payout > 0n) {
           nextHits += 1;
@@ -214,7 +216,7 @@ export function OfflinePlaytest({
     setSpinError(null);
   }
 
-  const totalWagered = BigInt(spins) * WAGER_UNITS;
+  const totalWagered = BigInt(spins) * wager;
   const observedRtpText =
     totalWagered > 0n
       ? formatSharePercentExact(
@@ -246,7 +248,7 @@ export function OfflinePlaytest({
             className="button button-primary"
             onClick={() => executeSpins(1)}
           >
-            Spin (1.00×)
+            Spin ({formatWagerMultiplier(wager)})
           </button>
           <button
             type="button"

@@ -26,6 +26,8 @@ import {
   expectedArchiveVersion,
   parseCanonicalRunMath,
   parseMaximumReturnPolicy,
+  parseWagerMode,
+  wagerModesEqual,
 } from "./identities.js";
 import {
   asBoolean,
@@ -48,7 +50,6 @@ import {
 } from "./parse-helpers.js";
 import {
   ONE_SHARE,
-  WAGER_UNITS,
   ZERO_SHARE,
   addShare,
   bitLength,
@@ -58,7 +59,7 @@ import {
   mulShare,
   parseShare,
   shareEquals,
-  wagerShare,
+  wagerRatio,
   type Share,
 } from "./rational.js";
 import type {
@@ -115,6 +116,7 @@ const VALID_CAPABILITIES = new Set<EventCapability>([
   "topology-win-rules",
   "grid-transformations",
   "locked-coins",
+  "alternate-wager",
 ]);
 
 const VALID_FAMILIES = new Set<DiversityFamily>(FAMILY_DECLARATION_ORDER);
@@ -365,6 +367,7 @@ interface ParsedRunManifest {
   readonly seedShortfalls: readonly SeedShortfall[];
   readonly maximumReturn: MaximumReturnStats | undefined;
   readonly requiredEventCapabilities: readonly EventCapability[] | undefined;
+  readonly wager: bigint | undefined;
 }
 
 function parseMaximumReturnStats(
@@ -442,7 +445,7 @@ function parseRunManifest(obj: JsonObject): ParsedRunManifest {
       "odds",
       "seedShortfalls",
     ],
-    ["distributionHash", "maximumReturn", "requiredEventCapabilities"],
+    ["distributionHash", "maximumReturn", "requiredEventCapabilities", "wager"],
     "run manifest",
   );
 
@@ -614,6 +617,11 @@ function parseRunManifest(obj: JsonObject): ParsedRunManifest {
     });
   }
 
+  let wager: bigint | undefined;
+  if (Object.hasOwn(obj, "wager")) {
+    wager = parseAmountU64(obj["wager"], "manifest.wager");
+  }
+
   return {
     version,
     kind: rawKind,
@@ -628,6 +636,7 @@ function parseRunManifest(obj: JsonObject): ParsedRunManifest {
     seedShortfalls,
     maximumReturn,
     requiredEventCapabilities,
+    wager,
   };
 }
 
@@ -1218,7 +1227,7 @@ function validateRunRound(
     evaluatorVersion !== math.evaluatorVersion ||
     snapshotId !== math.mathHash ||
     !bytesArraysEqual(seed, row.seed) ||
-    wager !== WAGER_UNITS ||
+    wager !== math.wager ||
     total !== row.payout
   ) {
     throw new Error("delivered round header disagrees with pool or definition");
@@ -1426,7 +1435,12 @@ function validateRunRound(
 
     switch (kind) {
       case "round-started": {
-        assertExactKeys(payload, ["kind"], ["dimensions"], "round-started");
+        assertExactKeys(
+          payload,
+          ["kind"],
+          ["dimensions", "wagerMode"],
+          "round-started",
+        );
         if (math.isComposed) {
           const dim = asJsonObject(
             payload["dimensions"],
@@ -1446,6 +1460,22 @@ function validateRunRound(
           }
         } else if (Object.hasOwn(payload, "dimensions")) {
           throw new Error("unexpected dimensions in round-started");
+        }
+        if (Object.hasOwn(payload, "wagerMode")) {
+          if (!capabilities.has("alternate-wager")) {
+            throw new Error("event requires an undeclared capability");
+          }
+          const roundWagerMode = parseWagerMode(
+            payload["wagerMode"],
+            "round-started.wagerMode",
+          );
+          if (!wagerModesEqual(roundWagerMode, math.wagerMode)) {
+            throw new Error(
+              "round-started wagerMode disagrees with definition",
+            );
+          }
+        } else if (math.wagerMode !== undefined) {
+          throw new Error("missing wagerMode in round-started");
         }
         break;
       }
@@ -2158,6 +2188,11 @@ export function verifyRunArchive(
       }
     }
 
+    const expectedManifestWager = math.wagerMode?.cost;
+    if (manifest.wager !== expectedManifestWager) {
+      throw new Error("definition and manifest disagree on wager");
+    }
+
     const defPolicy = math.maximumReturnPolicy;
     const manPolicy = manifest.maximumReturn?.policy;
     const policiesMatch =
@@ -2541,7 +2576,7 @@ export function verifyRunArchive(
         computedHitRate = addShare(computedHitRate, weight);
         computedRtp = addShare(
           computedRtp,
-          mulShare(weight, wagerShare(payout)),
+          mulShare(weight, wagerRatio(payout, math.wager)),
         );
       }
     }
@@ -2768,6 +2803,8 @@ export function verifyRunArchive(
       maximumReturn: manifest.maximumReturn,
       payoutWeights,
       odds: manifest.odds,
+      wager: math.wager,
+      wagerMode: math.wagerMode,
       pool,
       rounds,
       files,

@@ -19,6 +19,7 @@ export const ONE_SHARE: Share = Object.freeze({
 });
 
 export const WAGER_UNITS = 1_000_000n;
+export const MAX_WAGER_COST = 10_000_000_000n;
 export const ARCHIVE_SHARE_MAX_DIGITS = 5000;
 export const DEFAULT_SHARE_MAX_DIGITS = 4096;
 
@@ -209,6 +210,10 @@ export function divShare(left: Share, right: Share): Share {
 
 export function wagerShare(amount: bigint): Share {
   return makeShare(amount, WAGER_UNITS);
+}
+
+export function wagerRatio(payout: bigint, wager: bigint): Share {
+  return makeShare(payout, wager);
 }
 
 export function bitLength(value: bigint): number {
