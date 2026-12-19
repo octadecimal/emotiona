@@ -76,27 +76,16 @@ Rules:
 
 ### Slice 2: Unbiased deterministic `PoolSampler`, framework-agnostic `RoundPlayerController`, and consumer integration docs
 
-- **Status:** in progress
+- **Status:** merged in #413
 - **Merge:** on green
-- **Depends on:** Slice 1
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/400 (7e4feeccf9dcbf4d8de2eab68a8ebacae2c26540) on Dec 18, 2026.
+Implemented exact `BigInt` single-stage weighted sampling (`PoolSampler`, `boundedRejectionSample`, `deriveSeedFromString`) and exact rational pool statistics (`computePoolStats`) matching `crates/emotiona-contract/src/generation/sampling.rs` alongside a pure, immutable `v1` + `v2`–`v8` round frame projector (`projectRoundTimeline`, `projectRoundFrame`, `projectRawRoundTimeline`) and framework-agnostic `RoundPlayerController` in `@emotiona/consumer`. Documented synchronous verification, CSPRNG/seeded Node.js & browser sampling, PixiJS/Canvas frame rendering, and the offline verification boundary in `packages/emotiona-consumer/README.md`, backed by determinism, boundary, chi-square goodness-of-fit, golden-fixture, and fake-scheduler controller tests.
 
-**Outcome** Integrators can sample outcomes from any verified `v1` or `v2`–`v8` archive with exact unbiased rational weights and step through any round's event timeline with a headless, framework-agnostic playback controller documented with ready-to-adapt PixiJS/Canvas and Node.js examples.
+Rules:
 
-The slice covers:
-
-- Implement `packages/emotiona-consumer/src/sampler.ts` (`PoolSampler`):
-  - Construct exact single-stage common-denominator `BigInt` cumulative weight tables over the verified flat `pool.ndjson` rational `Share` weights (and `v1` integer `totalWeight`), enforcing the bounded bit-length safety cap matching Rust `MAX_INTEGER_BITS = 16_384` and binary search lookup in `O(log N)`.
-  - Provide deterministic **bit-masked rejection sampling** (`sampleBySeed(seed32, counter?)`) matching `crates/emotiona-contract/src/generation/sampling.rs::bounded` (`MAX_INTEGER_BITS = 16_384`, `MAX_ATTEMPTS = 64`, `bits = bitLength(bound - 1n)`, mask top byte `bytes[0] &= 0xff >> ((8 - (bits % 8)) % 8)`, accept iff `candidate < bound`, driven by SHA-256 domain-separated stream `SHA256("emotiona-consumer-pool-v1\0" || seed32 || counter_u64_be || attempt_u32_be || block_u32_be)`), plus `sampleRandom(randomBytes?)` accepting a CSPRNG provider such as `crypto.getRandomValues` or Node `randomBytes`, returning `{ poolIndex, round, probability, drawAttempts }`.
-  - Provide exact pool summary helpers (`computePoolStats`: exact rational RTP, hit rate, payout table, payout distribution bands, variance/SD/CV/max payout, and cap/feature entry rates) for both SDK consumers and Slice 3's verifier UI.
-- Implement `packages/emotiona-consumer/src/player.ts` (`projectRoundTimeline`, `projectRoundFrame`, `RoundPlayerController`):
-  - Project both `v1` (`round-started`, `grid-revealed`, `wins-evaluated`, `award-applied`, `round-completed`) and `v2`–`v8` (`round-started`, `spin-started`, `drawn`, `grid-revealed`, `cells-revealed`, `grid-transformed`, `win-rules-evaluated`, `feature-entered`, `feature-exited`, `variable-set`, `award-applied`, `round-completed`) timelines into immutable `RoundFrame` snapshots containing grid dimensions (`1..=8 × 1..=8`), optional game-wide `layout` active/inactive mask, cell symbol matrix, `lockedValues` map, `heldCells`, `held`, `collected`, `modePath` stack, scoped `variables`, active winning cell highlights and rule metadata, transformation diff (`before` -> `after`, operation label), event `delta`, `runningTotal`, and `maximumReturn` cap/settlement metadata.
-  - Expose a lightweight, framework-agnostic `RoundPlayerController` (`play`, `pause`, `stepForward`, `stepBackward`, `seek`, `setSpeed`, `subscribe`, `getState`, `dispose`) with pluggable scheduler/timer injection so headless tests and PixiJS/Phaser/React hosts stay deterministic and free of memory leaks.
-- Export all public types and functions cleanly from `packages/emotiona-consumer/src/index.ts` and add concise consumer integration docs (`packages/emotiona-consumer/README.md` covering browser drop-in, PixiJS/Canvas frame rendering loop, Node.js server sampling, and offline verification boundary).
-- Add Vitest unit and statistical chi-square / determinism tests verifying exact bit-masked rejection sampling determinism, zero bias on non-power-of-two denominators, rejection-sampling boundary cases (`MAX_ATTEMPTS`, top-byte masking), and frame projection across `v1`, `v5` Free Spins, `v6` Topology/staggered layout, `v7` Grid Transformations, and `v8` Composed `7×7` + Locked Coins (`heldCells`/`held`/`collected`) + Maximum Return rounds.
-
-**Verify** `corepack pnpm exec nx run-many --projects=emotiona-consumer --targets=format,lint,typecheck,test,build` and `corepack pnpm check` pass.
+- `PoolSampler` constructs exact single-stage common-denominator `BigInt` cumulative weight tables enforcing `MAX_INTEGER_BITS = 16_384` and bit-masked rejection sampling (`MAX_ATTEMPTS = 64`) over SHA-256 domain-separated streams (`emotiona-consumer-pool-v1\0`) or CSPRNG bytes.
+- `computePoolStats(archive)` computes exact rational `rtp`, `hitRate`, `payoutTable`, standard `WAGER_UNITS`-normalized `payoutBands`, exact rational `varianceShare` (plus `standardDeviation`, `volatilityIndex = 1.96 * sd`, `coefficientOfVariation`), `capHitRate`, and `featureEntryRate`.
+- `projectRoundTimeline`, `projectRoundFrame`, and `RoundPlayerController` produce immutable per-event `RoundFrame` snapshots across `v1` and `v2`–`v8` archives (`1..=8 × 1..=8` grids, staggered/masked `layout`, spin/feature grid resets, `grid-transformed` diffs, `heldCells`/`lockedValues`/`collected`, win highlights, scoped `variables`, and `maximumReturn`/cap settlement) with pluggable timer scheduling for Slice 3's `/verify` UI and external JS/TS frontends.
 
 ### Slice 3: Standalone offline Drop-to-Verify & Interactive Replay Player at `/verify`
 

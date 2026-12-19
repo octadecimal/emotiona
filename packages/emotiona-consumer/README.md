@@ -1,0 +1,180 @@
+# `@emotiona/consumer`
+
+Zero-runtime-dependency TypeScript/JavaScript SDK for verifying, sampling, and replaying Emotiona `.tar` consumer export archives (`v1` illustrative and `v2`–`v8` seeded, feature, and composed per-bucket packages) completely offline in browsers, Node.js, Deno, Bun, and WebGL JS bridges.
+
+- **Zero runtime dependencies (`dependencies: {}`)**: pure synchronous FIPS 180-4 SHA-256, strict POSIX USTAR framing, canonical UTF-8 JSON/NDJSON validation, exact `BigInt` rational `Share` math, unbiased weighted sampling, and headless round playback.
+- **No async Web Crypto or Node-only imports**: runs identically in insecure HTTP LAN origins, strict CSP sandboxes, workers, and server runtimes.
+
+## Quick start: synchronous archive verification
+
+```ts
+import { readFileSync } from "node:fs";
+import { verifyArchive, formatSharePercent } from "@emotiona/consumer";
+
+const bytes = new Uint8Array(readFileSync("game-export.tar"));
+const result = verifyArchive(bytes);
+
+if (!result.ok) {
+  console.error(
+    `Verification failed at stage "${result.error.stage}": ${result.error.message}`,
+  );
+  process.exit(1);
+}
+
+const { archive, report } = result;
+console.log("Archive kind:", archive.kind, "version:", archive.version);
+console.log("Checks:", report.checks);
+
+if (archive.kind === "run-package") {
+  console.log("mathHash:", archive.mathHash);
+  console.log("planHash:", archive.planHash);
+  console.log("runHash:", archive.runHash);
+  console.log("RTP:", formatSharePercent(archive.odds.rtp, 2));
+}
+```
+
+In a browser `<input type="file">` or drag-and-drop handler:
+
+```ts
+import { verifyArchive } from "@emotiona/consumer";
+
+async function onDropTarFile(file: File) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const result = verifyArchive(bytes);
+  if (!result.ok) {
+    throw new Error(`${result.error.stage}: ${result.error.message}`);
+  }
+  return result.archive;
+}
+```
+
+## Unbiased weighted sampling (`PoolSampler` & `computePoolStats`)
+
+`PoolSampler` constructs exact single-stage common-denominator `BigInt` cumulative tables (enforcing Rust's `MAX_INTEGER_BITS = 16_384` cap) and uses bit-masked rejection sampling (`MAX_ATTEMPTS = 64`) matching `crates/emotiona-contract/src/generation/sampling.rs::bounded`—eliminating IEEE-754 floating-point drift and modulo bias.
+
+### Node.js RGS server (CSPRNG or deterministic audit seed)
+
+```ts
+import { randomBytes } from "node:crypto";
+import {
+  PoolSampler,
+  computePoolStats,
+  deriveSeedFromString,
+  formatSharePercent,
+  verifyArchive,
+} from "@emotiona/consumer";
+
+const verified = verifyArchive(tarBytes);
+if (!verified.ok) throw new Error(verified.error.message);
+
+const sampler = new PoolSampler(verified.archive);
+const stats = computePoolStats(verified.archive);
+
+console.log(
+  `RTP ${formatSharePercent(stats.rtp)} · Hit rate ${formatSharePercent(stats.hitRate)} · VI ${stats.volatilityIndex.toFixed(2)}`,
+);
+
+// Production CSPRNG spin (Node crypto.randomBytes):
+const liveSpin = sampler.sampleRandom(
+  (len) => new Uint8Array(randomBytes(len)),
+);
+console.log(
+  "Credited payout (1e6 = 1x):",
+  liveSpin.payout,
+  "poolIndex:",
+  liveSpin.poolIndex,
+);
+
+// Deterministic QA / compliance replay spin:
+const qaSeed = deriveSeedFromString("session-42-audit");
+const spin0 = sampler.sampleBySeed(qaSeed, 0n);
+const spin1 = sampler.sampleBySeed(qaSeed, 1n);
+```
+
+### Browser offline playtest (Web Crypto CSPRNG)
+
+```ts
+const sampler = new PoolSampler(archive);
+// Defaults to globalThis.crypto.getRandomValues when no provider is passed:
+const spin = sampler.sampleRandom();
+```
+
+## Headless round playback (`RoundPlayerController` & `projectRoundTimeline`)
+
+`projectRoundTimeline` and `RoundPlayerController` are framework-agnostic and emit immutable `RoundFrame` snapshots covering `1..=8 × 1..=8` grids, staggered/masked `layout`s, Free Spins (`feature-entered` / `feature-exited` / `modePath`), scoped `variables` (`round` / `feature` / `spin`), `grid-transformed` before/after diffs, Locked Coins (`heldCells`, `held`, `lockedValues`, `collected`), `win-rules-evaluated` / `wins-evaluated` highlights, and `maximumReturn` settlement metadata.
+
+### PixiJS / HTML5 Canvas integration example
+
+```ts
+import {
+  RoundPlayerController,
+  getArchiveLayout,
+  isCellActive,
+  type RoundFrame,
+} from "@emotiona/consumer";
+
+function renderFrameToCanvas(ctx: CanvasRenderingContext2D, frame: RoundFrame) {
+  const { reels, rows } = frame.dimensions;
+  const tile = 72;
+  ctx.clearRect(0, 0, reels * tile, rows * tile);
+
+  for (let reel = 0; reel < reels; reel += 1) {
+    for (let row = 0; row < rows; row += 1) {
+      if (!isCellActive(frame.layout, frame.dimensions, reel, row)) {
+        continue; // Staggered or masked-out cell
+      }
+      const key = `${reel},${row}`;
+      const symbolId = frame.grid?.[reel]?.[row] ?? null;
+      const isWin = frame.winningCellKeys.has(key);
+      const lockedCoin = frame.lockedValues.get(key);
+
+      ctx.strokeStyle = isWin ? "#4ade80" : "#334155";
+      ctx.strokeRect(reel * tile + 4, row * tile + 4, tile - 8, tile - 8);
+      if (symbolId !== null) {
+        ctx.fillStyle = "#f8fafc";
+        ctx.fillText(symbolId, reel * tile + 12, row * tile + 32);
+      }
+      if (lockedCoin !== undefined) {
+        ctx.fillStyle = "#facc15";
+        ctx.fillText(
+          `${Number(lockedCoin) / 1_000_000}x`,
+          reel * tile + 12,
+          row * tile + 54,
+        );
+      }
+    }
+  }
+}
+
+const controller = RoundPlayerController.fromArchive(archive, spin.poolIndex, {
+  baseStepMs: 400,
+  speed: 1,
+});
+
+const unsubscribe = controller.subscribe((state) => {
+  renderFrameToCanvas(canvasCtx, state.frame);
+});
+
+controller.play();
+
+// When unmounting or switching rounds, release timers and listeners:
+// unsubscribe();
+// controller.dispose();
+```
+
+For PixiJS or Phaser scenes, replace `renderFrameToCanvas` with sprite texture updates from `state.frame.grid`, highlight glow filters from `state.frame.winningCellKeys`, coin badges from `state.frame.lockedValues`, and reel/cell transition animations from `state.frame.transformation`. You can also pass a custom `scheduler` (`{ setTimeout, clearTimeout }`) for deterministic unit tests or game-loop-driven timers.
+
+## Offline verification boundary
+
+Every `verifyArchive` result includes `report.offlineBoundary` describing the exact cryptographic boundary:
+
+- **Verified offline in TypeScript (`@emotiona/consumer`):**
+  1. Strict POSIX USTAR framing, per-file byte limits, zero block padding, and 1024-byte zero trailer.
+  2. SHA-256 digests and exact byte lengths for every archive entry.
+  3. Canonical UTF-8 JSON/NDJSON syntax, sorted keys, `u32` numeric tokens, and evaluator-keyed record limits.
+  4. All cryptographic SHA-256 identities (`mathHash`, `planHash`, `runHash`, `distributionHash`) and `checkpointSha256`.
+  5. Exact `BigInt` rational distribution math (`totalMass = 1/1`), hit rate, RTP, conditional weights, and seed shortfall rules.
+  6. Byte-exact `math-report.json` and `replay-evidence.json` supplement verification.
+  7. Complete round event ledger invariants, running totals, capability bindings, and settlement consistency.
+- **Rust release gate only (`crates/emotiona-export::read_run_package`):**
+  - Deterministic producer RNG seed-to-event re-execution against the Rust evaluators remains the Rust release gate's responsibility.
