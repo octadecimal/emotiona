@@ -939,6 +939,11 @@ export function PlaytestView({
     ],
   );
 
+  const cabinetLayout =
+    activeSource === "natural-draft" || !sourceResolution.diverged
+      ? draftValue.winRules?.layout
+      : undefined;
+
   return (
     <div
       className="studio-playtest"
@@ -1085,7 +1090,7 @@ export function PlaytestView({
         <LiveMathCabinet
           frame={frame}
           symbols={draftValue.symbols}
-          layout={draftValue.winRules?.layout}
+          layout={cabinetLayout}
           speed={speed}
           spinDisabled={spinDisabled}
           autoDisabled={spinDisabled}

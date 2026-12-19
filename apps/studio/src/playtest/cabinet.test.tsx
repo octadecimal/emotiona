@@ -21,6 +21,7 @@ import {
 } from "../studio-preview/lines-draft";
 import { orchardFreeSpins } from "../studio-preview/orchard-free-spins";
 import type { StudioSource } from "../studio-preview/registry";
+import { LiveMathCabinet, type CabinetFrameState } from "./cabinet";
 import * as playtestClient from "./client";
 import type { PlaytestRound } from "./client";
 import { PlaytestView } from "./playtest-view";
@@ -2192,5 +2193,297 @@ describe("LiveMathCabinet variable dimensions and staggered layouts", () => {
     const grid = screen.getByRole("img", { name: "6 by 4 reel grid" });
     const nearMissCols = grid.querySelectorAll('[data-near-miss="true"]');
     expect(nearMissCols).toHaveLength(4);
+  });
+
+  it("never masks populated cells, win highlights, locked coins, or mismatched reel counts as inactive", () => {
+    const draft = makeDraft();
+    const baseFrame: CabinetFrameState = {
+      mode: "hold-spin",
+      grid: [
+        ["cherry", "lemon", "bell", null],
+        ["lemon", "bell", null, "diamond"],
+        [null, "bell", "cherry", "seven"],
+        ["diamond", "cherry", "lemon", "bell"],
+        ["seven", "lemon", "cherry", null],
+      ],
+      gridKey: 1,
+      winCells: new Set(["2,0"]),
+      winLines: [],
+      heldCells: new Set(),
+      featureHeldCells: new Set(["4,3"]),
+      lockedValues: new Map([["4,3", 5_000_000n]]),
+      changedCells: new Set(),
+      nearMissCols: [],
+      dropping: false,
+      isTrigger: false,
+      hudBadge: "Final Pool",
+      hudBadgeTone: "mint",
+      hudText: "Spin #1 settled",
+      hudMetaLabel: "Seed",
+      hudMetaValue: "abcd",
+      showSkipFeature: false,
+      amountText: "+5×",
+      amountTone: "big",
+      outcomeSub: "Settled",
+      chips: [],
+      canInspectLatest: true,
+    };
+
+    const stopRules = {
+      stopOnFeature: true,
+      stopOnBig: false,
+      stopOnZero: false,
+    };
+
+    // Matching reel count (5), but [0,2] has a symbol, [2,0] is a win cell,
+    // [4,3] has a locked coin; [0,3] is a genuine empty inactive cell and [1,2] is an active empty cell.
+    const { rerender } = render(
+      <LiveMathCabinet
+        frame={baseFrame}
+        symbols={draft.symbols}
+        layout={{ heights: [2, 4, 4, 4, 2], inactive: [[2, 0]] }}
+        speed={0}
+        spinDisabled={false}
+        autoDisabled={false}
+        spinning={false}
+        autoRemaining={0}
+        stopRules={stopRules}
+        onSpin={vi.fn()}
+        onSkipFeature={vi.fn()}
+        onStartAuto={vi.fn()}
+        onStopAuto={vi.fn()}
+        onToggleStopRule={vi.fn()}
+      />,
+    );
+
+    const grid = screen.getByRole("img", { name: "5 by 4 reel grid" });
+
+    // Populated symbol at [0, 2] must not be masked even though layout height[0] === 2
+    const populatedOverhang = grid.querySelector('[data-cell="0,2"]');
+    expect(populatedOverhang).not.toHaveAttribute("data-inactive");
+    expect(populatedOverhang).toHaveAttribute("data-symbol", "bell");
+
+    // Win cell at [2, 0] must not be masked even though symbolId is null and [2, 0] is in layout.inactive
+    const winHole = grid.querySelector('[data-cell="2,0"]');
+    expect(winHole).not.toHaveAttribute("data-inactive");
+    expect(winHole).toHaveClass("is-win");
+
+    // Locked coin at [4, 3] must not be masked even though symbolId is null and layout height[4] === 2
+    const lockedOverhang = grid.querySelector('[data-cell="4,3"]');
+    expect(lockedOverhang).not.toHaveAttribute("data-inactive");
+    expect(lockedOverhang).toHaveClass("is-locked-coin");
+    expect(lockedOverhang).toHaveAttribute("data-locked-value", "5×");
+
+    // Genuine empty inactive cell at [0, 3] stays inactive
+    const emptyInactive = grid.querySelector('[data-cell="0,3"]');
+    expect(emptyInactive).toHaveAttribute("data-inactive", "true");
+    expect(emptyInactive).toHaveClass("is-inactive");
+
+    // Active empty cell at [1, 2] stays distinct from inactive slots
+    const activeEmpty = grid.querySelector('[data-cell="1,2"]');
+    expect(activeEmpty).not.toHaveAttribute("data-inactive");
+    expect(activeEmpty).toHaveAttribute("data-empty", "true");
+    expect(activeEmpty).toHaveTextContent("Empty");
+
+    // Mismatched reel count (3-reel layout on a 5-reel grid): never mask any cell, including empty cells
+    rerender(
+      <LiveMathCabinet
+        frame={baseFrame}
+        symbols={draft.symbols}
+        layout={{ heights: [2, 3, 2], inactive: [[1, 2]] }}
+        speed={0}
+        spinDisabled={false}
+        autoDisabled={false}
+        spinning={false}
+        autoRemaining={0}
+        stopRules={stopRules}
+        onSpin={vi.fn()}
+        onSkipFeature={vi.fn()}
+        onStartAuto={vi.fn()}
+        onStopAuto={vi.fn()}
+        onToggleStopRule={vi.fn()}
+      />,
+    );
+
+    expect(grid.querySelectorAll('[data-inactive="true"]')).toHaveLength(0);
+    expect(grid.querySelector('[data-cell="0,3"]')).toHaveAttribute(
+      "data-empty",
+      "true",
+    );
+    expect(grid.querySelector('[data-cell="1,2"]')).toHaveAttribute(
+      "data-empty",
+      "true",
+    );
+  });
+
+  it("omits live draft layout masking when spinning a diverged retained run, while preserving it on natural-draft and matching runs", async () => {
+    mockReducedMotion(true);
+    mockSelection.current = makeRun();
+    mockSelection.report = makeReport({ snapshotHash: MOCK_HASH });
+    currentResolvedHash = OTHER_HASH;
+
+    const staggered = resizeDraftDimensions(
+      makeDraft(),
+      { reels: 5, rows: 5 },
+      { heights: [3, 4, 5, 4, 3], inactive: [[2, 0]] },
+    );
+    const draft = createStudioDraft(staggered, decodeLinesDraft, linesMode.id);
+
+    // Retained run predates the staggered layout: has symbols on overhang rows and a null cell at [0, 4]
+    const retainedRound = makeVariableDimensionRound({
+      reels: 5,
+      rows: 5,
+      columns: [
+        ["cherry", "lemon", "bell", "diamond", null],
+        ["lemon", "bell", "cherry", "diamond", "seven"],
+        ["seven", "bell", "cherry", "diamond", "lemon"],
+        ["diamond", "cherry", "lemon", "bell", "star"],
+        ["seven", "lemon", "cherry", "bell", "diamond"],
+      ],
+    });
+    const fetchJobSpy = vi
+      .spyOn(playtestClient, "fetchJobPlaytest")
+      .mockResolvedValue({
+        version: 1,
+        source: "final",
+        inputDigest: INPUT_DIGEST,
+        resultDigest: RESULT_DIGEST,
+        sessionSeed: "6".repeat(64),
+        startIndex: 0,
+        rounds: [retainedRound],
+      });
+
+    const liveDraftRound = makeVariableDimensionRound({
+      reels: 5,
+      rows: 5,
+      columns: [
+        ["cherry", "lemon", "bell", null, null],
+        ["lemon", "bell", "cherry", "diamond", null],
+        [null, "bell", null, "cherry", "seven"],
+        ["diamond", "cherry", "lemon", "bell", null],
+        ["seven", "lemon", "cherry", null, null],
+      ],
+    });
+    vi.spyOn(playtestClient, "fetchNaturalPlaytest").mockResolvedValue({
+      version: 1,
+      source: "natural-draft",
+      snapshotId: OTHER_HASH,
+      sessionSeed: "7".repeat(64),
+      startIndex: 0,
+      rounds: [liveDraftRound],
+    });
+
+    const { unmount } = render(
+      <PlaytestView
+        draft={draft}
+        source={orchardSource}
+        returnStage="analyze"
+        launchOptions={{ fromStage: "analyze" }}
+        onClose={vi.fn()}
+        openStage={vi.fn()}
+      />,
+    );
+
+    // Wait for divergence detection (draftMathHash resolves to OTHER_HASH !== MOCK_HASH)
+    const frozenBtn = await screen.findByRole("button", {
+      name: "Frozen Run · Natural",
+    });
+
+    // 1. Spin diverged Final Pool: live draft staggered layout must NOT mask any cell (not even null [0, 4])
+    fireEvent.click(screen.getByRole("button", { name: /SPIN · 1×/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Spin #1 settled/i)).toBeInTheDocument();
+    });
+    expect(fetchJobSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ source: "final" }),
+      expect.any(AbortSignal),
+    );
+    const grid = screen.getByRole("img", { name: "5 by 5 reel grid" });
+    expect(grid.querySelectorAll('[data-inactive="true"]')).toHaveLength(0);
+    expect(grid.querySelector('[data-cell="2,0"]')).toHaveAttribute(
+      "data-symbol",
+      "seven",
+    );
+    expect(grid.querySelector('[data-cell="0,3"]')).toHaveAttribute(
+      "data-symbol",
+      "diamond",
+    );
+    expect(grid.querySelector('[data-cell="0,4"]')).toHaveAttribute(
+      "data-empty",
+      "true",
+    );
+
+    // 2. Switch to Frozen Run · Natural on the diverged run: layout must still NOT mask any cell
+    fireEvent.click(frozenBtn);
+    fireEvent.click(screen.getByRole("button", { name: /SPIN · 1×/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Spin #1 settled/i)).toBeInTheDocument();
+    });
+    expect(grid.querySelectorAll('[data-inactive="true"]')).toHaveLength(0);
+    expect(grid.querySelector('[data-cell="0,4"]')).toHaveAttribute(
+      "data-empty",
+      "true",
+    );
+
+    // 3. Switch to Natural (live draft): live draft staggered layout IS applied
+    fireEvent.click(screen.getByRole("button", { name: "Natural" }));
+    fireEvent.click(screen.getByRole("button", { name: /SPIN · 1×/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Spin #1 settled/i)).toBeInTheDocument();
+    });
+    expect(grid.querySelectorAll('[data-inactive="true"]')).toHaveLength(7);
+    expect(grid.querySelector('[data-cell="2,0"]')).toHaveAttribute(
+      "data-inactive",
+      "true",
+    );
+    expect(grid.querySelector('[data-cell="2,2"]')).toHaveAttribute(
+      "data-empty",
+      "true",
+    );
+
+    unmount();
+
+    // 4. Matching (non-diverged) Final Pool still applies the draft's staggered layout
+    currentResolvedHash = MOCK_HASH;
+    fetchJobSpy.mockResolvedValue({
+      version: 1,
+      source: "final",
+      inputDigest: INPUT_DIGEST,
+      resultDigest: RESULT_DIGEST,
+      sessionSeed: "8".repeat(64),
+      startIndex: 0,
+      rounds: [liveDraftRound],
+    });
+
+    render(
+      <PlaytestView
+        draft={draft}
+        source={orchardSource}
+        returnStage="analyze"
+        launchOptions={{ fromStage: "analyze" }}
+        onClose={vi.fn()}
+        openStage={vi.fn()}
+      />,
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    fireEvent.click(screen.getByRole("button", { name: /SPIN · 1×/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Spin #1 settled/i)).toBeInTheDocument();
+    });
+    const matchingGrid = screen.getByRole("img", { name: "5 by 5 reel grid" });
+    expect(
+      matchingGrid.querySelectorAll('[data-inactive="true"]'),
+    ).toHaveLength(7);
+    expect(matchingGrid.querySelector('[data-cell="2,0"]')).toHaveAttribute(
+      "data-inactive",
+      "true",
+    );
+    expect(matchingGrid.querySelector('[data-cell="2,2"]')).toHaveAttribute(
+      "data-empty",
+      "true",
+    );
   });
 });
