@@ -1,6 +1,6 @@
 # CI and test reliability
 
-**Status:** proposed
+**Status:** complete
 
 Proposed on Dec 18, 2026 to make Studio Vitest and Playwright E2E suites faster, more deterministic, and less coupled to high-churn UI copy without introducing a branch-update rebase cascade on `main`.
 
@@ -28,6 +28,11 @@ Proposed on Dec 18, 2026 to make Studio Vitest and Playwright E2E suites faster,
 1. **Keep `strict: false` on `main` and skip custom merge-queue workflow automation (Option B):** `octadecimal/emotiona` is owned by a personal GitHub user account, so GitHub's native Merge Queue is unavailable without an organization transfer; enabling `strict: true` would trigger cascading manual rebases across parallel open PRs; and a custom Actions merge-queue workflow adds token/re-trigger and runner-minute complexity. Focus this plan on test speed, determinism, selector decoupling, and flake burn-down (user, Dec 18, 2026).
 2. **Do not touch `package.json`'s `scripts.upshot` pin:** A separate `upshot-release` thread manages bumping Upshot from `3.2.0` to `3.4.0+` (user, Dec 18, 2026).
 3. **Use independent cross-provider review and `- **Merge:** on green` for the plan and every slice** (user, Dec 18, 2026).
+4. **Default Studio `.test.ts` suites to Vitest's `node` project:** In `apps/studio/vitest.config.ts`, `src/**/*.test.ts` runs in `environment: "node"` without `jsdom` or `test-setup.ts`; add a `.test.ts` file to `jsdomTsTests` only when it touches DOM, Web Storage, or Web Audio globals (promoted from #362).
+5. **Audit Vitest warnings with `--reporter=default --silent=false`:** Disable Vitest 5's agent-shell console suppression when checking Studio tests so React `act(...)` or suspension warnings cannot be hidden on passing suites (promoted from #362).
+6. **Avoid `Promise.race` with Playwright `locator.click(...)` on auto-closing dialogs:** In helpers such as `closePhonePanelSheet` (`apps/studio/e2e/studio-panels.ts`), use a strictly awaited `ElementHandle` retry loop so an auto-closing phone sheet detaches and stops immediately without leaking a background click onto a later sheet (promoted from #372).
+7. **Await `aria-pressed="true"` on `RailSavedResults` selections before unmounting:** In Playwright E2E specs, wait for the clicked `Result <id>` button to report `aria-pressed="true"` before closing the phone sheet or switching stages so `RailSavedResults` unmount cleanup cannot abort `verifyGenerationSelection` (promoted from #372).
+8. **Keep `apps/studio/e2e/flaky.ts` pure and emit both CI flake log and summary:** Maintain zero I/O or side effects in `flaky.ts` with Node-project unit tests in `apps/studio/src/e2e-flaky.test.ts`, and emit both `flakyLogLine` (`FLAKY_TESTS=<N>: ...` via `console.warn`) and `flakySummary` (`### Flaky browser tests (N)`) from `apps/studio/e2e/run.ts` in CI (promoted from #372).
 
 ## Proposed design
 
