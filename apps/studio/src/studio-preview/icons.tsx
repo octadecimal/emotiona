@@ -140,6 +140,18 @@ export function PlaytestIcon({
   );
 }
 
+export function LayoutWidthIcon({
+  className,
+}: {
+  className?: string | undefined;
+}) {
+  return (
+    <StrokeIcon size={17} className={className}>
+      <path d="M3.5 5v14M20.5 5v14M7.5 12h9M10 9.2L7.2 12l2.8 2.8M14 9.2l2.8 2.8-2.8 2.8" />
+    </StrokeIcon>
+  );
+}
+
 export function StageIcon({
   stage,
   className,

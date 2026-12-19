@@ -27,6 +27,7 @@ import {
   ChevronDownIcon,
   CloseIcon,
   DraftIcon,
+  LayoutWidthIcon,
   PanelIcon,
   PanelsIcon,
   PlaytestIcon,
@@ -49,10 +50,35 @@ import type {
   StudioRegistry,
   StudioSource,
 } from "./registry";
-import { usePhoneLayout, useStickyChrome } from "./sticky-chrome";
+import {
+  usePhoneLayout,
+  useStickyChrome,
+  useWideToggleAvailable,
+} from "./sticky-chrome";
 import { useTourHost } from "../tour-v1/signals";
 import { WorkflowHelp } from "./workflow-help";
 import "./shell.css";
+
+const wideLayoutStorageKey = "emotiona:studio-layout-width";
+
+function readWideLayoutPreference(): boolean {
+  try {
+    return window.localStorage.getItem(wideLayoutStorageKey) !== "centered";
+  } catch {
+    return true;
+  }
+}
+
+function writeWideLayoutPreference(wide: boolean): void {
+  try {
+    window.localStorage.setItem(
+      wideLayoutStorageKey,
+      wide ? "wide" : "centered",
+    );
+  } catch {
+    // Storage may be unavailable in restricted contexts.
+  }
+}
 
 interface DraftMenuBridgeValue {
   readonly historyNode: ReactNode;
@@ -937,6 +963,8 @@ export function StudioShell<Draft>({
   );
   const [phoneSheetOpen, setPhoneSheetOpen] = useState(false);
   const [draftMenuOpen, setDraftMenuOpen] = useState(false);
+  const [wideLayout, setWideLayout] = useState(readWideLayoutPreference);
+  const wideToggleAvailable = useWideToggleAvailable();
   const [playtestState, setPlaytestState] =
     useState<PlaytestState>(closedPlaytest);
   const playtestOpen = Boolean(registry.playtest && playtestState.open);
@@ -1205,6 +1233,7 @@ export function StudioShell<Draft>({
         className="studio-preview"
         data-stage={stage ?? undefined}
         data-workspace={playtestOpen ? "playtest" : undefined}
+        data-wide={!playtestOpen && wideLayout ? "true" : undefined}
         inert={phone && (phoneSheetOpen || draftMenuOpen)}
       >
         <div className="studio-preview-chrome-slot" ref={sticky.slot}>
@@ -1388,6 +1417,28 @@ export function StudioShell<Draft>({
                         {panels[id]}
                       </button>
                     ))}
+                    {wideToggleAvailable && (
+                      <button
+                        type="button"
+                        className="studio-preview-icon-button studio-preview-width-toggle"
+                        aria-label="Full-width layout"
+                        aria-pressed={wideLayout}
+                        data-tooltip={
+                          wideLayout
+                            ? "Use centered width"
+                            : "Fit content to edges"
+                        }
+                        onClick={() => {
+                          setWideLayout((current) => {
+                            const next = !current;
+                            if (!sandbox) writeWideLayoutPreference(next);
+                            return next;
+                          });
+                        }}
+                      >
+                        <LayoutWidthIcon />
+                      </button>
+                    )}
                   </div>
                 )}
                 {!phone && PlaytestView && (

@@ -551,6 +551,26 @@
   font-size: 12px;
 }
 
+.studio-preview .studio-preview-panels-group .studio-preview-width-toggle {
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+  border-radius: 7px;
+  color: var(--preview-muted);
+}
+
+.studio-preview
+  .studio-preview-panels-group
+  .studio-preview-width-toggle[aria-pressed="true"] {
+  color: var(--preview-accent);
+}
+
+.studio-preview .studio-preview-panels-group .studio-preview-width-toggle svg {
+  width: 17px;
+  height: 17px;
+}
+
 .studio-preview-playtest-group {
   flex: none;
   flex-wrap: nowrap;
@@ -750,6 +770,10 @@
  * and the full-bleed stages bar.
  */
 @media (min-width: 900px) {
+  .studio-preview[data-wide="true"] {
+    --preview-gutter: clamp(22px, 2vw, 32px);
+  }
+
   .studio-preview-header {
     padding-inline: 0;
   }
@@ -812,7 +836,7 @@
   .studio-preview
     .studio-preview-chrome[data-condensed="true"]
     .studio-preview-panels-group
-    button {
+    button:not(.studio-preview-icon-button) {
     padding: 5px 7px;
     font-size: 12px;
   }

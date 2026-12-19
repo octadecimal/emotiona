@@ -13,7 +13,7 @@ import { orchardLines } from "./lines-starter";
 import { studioPreviewRegistry } from "./production";
 import type { EditorProps, StudioRegistry, StudioSource } from "./registry";
 import { StudioShell, useReportDraftConflict } from "./shell";
-import { phoneMediaQuery } from "./sticky-chrome";
+import { phoneMediaQuery, wideToggleMediaQuery } from "./sticky-chrome";
 
 const source: StudioSource = {
   id: "status-test",
@@ -94,6 +94,7 @@ afterEach(() => {
     configurable: true,
     writable: true,
   });
+  window.localStorage.removeItem("emotiona:studio-layout-width");
   vi.restoreAllMocks();
 });
 
@@ -1803,5 +1804,146 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
     expect(badge).toHaveAttribute("target", "_blank");
     expect(badge).toHaveAttribute("rel", "noopener noreferrer");
     expect(footer).toHaveTextContent("© 2026 Dylan Heyes");
+  });
+
+  it("defaults to full-width layout, toggles centered width, and persists preference", async () => {
+    const user = userEvent.setup();
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      writable: true,
+      value: (query: string) => ({
+        media: query,
+        matches: query === wideToggleMediaQuery,
+        onchange: null,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+        addListener: () => undefined,
+        removeListener: () => undefined,
+        dispatchEvent: () => true,
+      }),
+    });
+    const { container, unmount } = render(shell(true));
+    const main = container.querySelector("main.studio-preview");
+    const toggle = screen.getByRole("button", { name: "Full-width layout" });
+
+    expect(main).toHaveAttribute("data-wide", "true");
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(toggle).toHaveAttribute("data-tooltip", "Use centered width");
+    expect(window.localStorage.getItem("emotiona:studio-layout-width")).toBe(
+      null,
+    );
+
+    await user.click(toggle);
+    expect(main).not.toHaveAttribute("data-wide");
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(toggle).toHaveAttribute("data-tooltip", "Fit content to edges");
+    expect(window.localStorage.getItem("emotiona:studio-layout-width")).toBe(
+      "centered",
+    );
+
+    unmount();
+    const second = render(shell(true));
+    const secondMain = second.container.querySelector("main.studio-preview");
+    const secondToggle = screen.getByRole("button", {
+      name: "Full-width layout",
+    });
+    expect(secondMain).not.toHaveAttribute("data-wide");
+    expect(secondToggle).toHaveAttribute("aria-pressed", "false");
+
+    await user.click(secondToggle);
+    expect(secondMain).toHaveAttribute("data-wide", "true");
+    expect(secondToggle).toHaveAttribute("aria-pressed", "true");
+    expect(window.localStorage.getItem("emotiona:studio-layout-width")).toBe(
+      "wide",
+    );
+  });
+
+  it("does not write layout preference to localStorage in tour sandbox mode", async () => {
+    const user = userEvent.setup();
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      writable: true,
+      value: (query: string) => ({
+        media: query,
+        matches: query === wideToggleMediaQuery,
+        onchange: null,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+        addListener: () => undefined,
+        removeListener: () => undefined,
+        dispatchEvent: () => true,
+      }),
+    });
+    render(
+      <StudioShell
+        available={[]}
+        draft={createStudioDraft(1, Number, "base")}
+        registry={registry}
+        source={source}
+        modes={[]}
+        stage={undefined}
+        visible
+        onStage={() => undefined}
+        exitButton={null}
+        sandbox
+      />,
+    );
+    const toggle = screen.getByRole("button", { name: "Full-width layout" });
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(window.localStorage.getItem("emotiona:studio-layout-width")).toBe(
+      null,
+    );
+  });
+
+  it("hides the full-width layout toggle below the 1260px desktop threshold", () => {
+    let wideMatches = false;
+    const listeners = new Set<(event: MediaQueryListEvent) => void>();
+    Object.defineProperty(window, "matchMedia", {
+      configurable: true,
+      writable: true,
+      value: (query: string) => ({
+        media: query,
+        get matches() {
+          return query === wideToggleMediaQuery ? wideMatches : false;
+        },
+        onchange: null,
+        addEventListener: (
+          type: string,
+          listener: (event: MediaQueryListEvent) => void,
+        ) => {
+          if (type === "change" && query === wideToggleMediaQuery) {
+            listeners.add(listener);
+          }
+        },
+        removeEventListener: (
+          type: string,
+          listener: (event: MediaQueryListEvent) => void,
+        ) => {
+          if (type === "change") listeners.delete(listener);
+        },
+        addListener: () => undefined,
+        removeListener: () => undefined,
+        dispatchEvent: () => true,
+      }),
+    });
+
+    render(shell(true));
+    expect(
+      screen.queryByRole("button", { name: "Full-width layout" }),
+    ).toBeNull();
+
+    wideMatches = true;
+    act(() => {
+      for (const listener of listeners) {
+        listener({
+          matches: true,
+          media: wideToggleMediaQuery,
+        } as MediaQueryListEvent);
+      }
+    });
+    expect(
+      screen.getByRole("button", { name: "Full-width layout" }),
+    ).toBeVisible();
   });
 });
