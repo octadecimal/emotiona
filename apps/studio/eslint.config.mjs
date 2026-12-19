@@ -18,6 +18,7 @@ const STUDIO_PRIVATE_DIRS = [
   "overview",
   "playback",
   "playtest",
+  "preferences",
   "preview",
   "reels",
   "release-history",
@@ -75,6 +76,15 @@ const VERIFIER_BLOCKED_STUDIO_PATTERNS = [
   "react-joyride/*",
   "ajv",
   "ajv/*",
+];
+
+const GRID_MOTION_BLOCKED_PATTERNS = [
+  ...VERIFIER_BLOCKED_STUDIO_PATTERNS,
+  "./verifier*",
+  "./verifier/**",
+  "../verifier*",
+  "../verifier/**",
+  "**/verifier/**",
 ];
 
 export default defineConfig([
@@ -155,6 +165,31 @@ export default defineConfig([
                 "Public /verify code must stay strictly isolated from private Studio modules and Studio-only runtime packages so verify.html never leaks authenticated Studio code.",
             },
           ],
+        },
+      ],
+    },
+  },
+  {
+    files: ["src/grid-motion/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: GRID_MOTION_BLOCKED_PATTERNS,
+              message:
+                "src/grid-motion is shared by Studio Playtest and public /verify, so it must not import private Studio modules, /verify modules, or Studio-only runtime packages.",
+            },
+          ],
+        },
+      ],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "ImportExpression",
+          message:
+            "src/grid-motion must not use dynamic imports so /verify bundles it statically.",
         },
       ],
     },
