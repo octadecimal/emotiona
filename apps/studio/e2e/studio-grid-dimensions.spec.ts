@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Response } from "@playwright/test";
 import { randomBytes } from "node:crypto";
 import {
   linesAuthoringJson,
@@ -65,6 +65,76 @@ async function openGameTab(
   await page.locator(`[data-tour="game-tab-${gameTabSlug[name]}"]`).click();
 }
 
+const staggered5x5Heights = [3, 4, 5, 4, 3] as const;
+const staggered5x5Inactive = [2, 4] as const;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function readScenarioRequestPayload(
+  response: Response,
+): Record<string, unknown> | undefined {
+  if (
+    new URL(response.url()).pathname !== "/api/studio/lines-scenario" ||
+    response.request().method() !== "POST" ||
+    !response.ok()
+  ) {
+    return undefined;
+  }
+  try {
+    const payload: unknown = response.request().postDataJSON();
+    return isRecord(payload) ? payload : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function hasStaggered5x5Layout(payload: Record<string, unknown>): boolean {
+  const draft = payload["draft"];
+  if (!isRecord(draft)) return false;
+  const layout = draft["layout"];
+  if (!isRecord(layout)) return false;
+  const heights = layout["heights"];
+  if (
+    !Array.isArray(heights) ||
+    heights.length !== staggered5x5Heights.length
+  ) {
+    return false;
+  }
+  const heightValues: readonly unknown[] = heights;
+  if (
+    !staggered5x5Heights.every(
+      (expected, index) => heightValues[index] === expected,
+    )
+  ) {
+    return false;
+  }
+  const inactive = layout["inactive"];
+  if (!Array.isArray(inactive) || inactive.length !== 1) return false;
+  const maskedCell: unknown = inactive[0];
+  if (!Array.isArray(maskedCell) || maskedCell.length !== 2) return false;
+  const maskedCoords: readonly unknown[] = maskedCell;
+  return (
+    maskedCoords[0] === staggered5x5Inactive[0] &&
+    maskedCoords[1] === staggered5x5Inactive[1]
+  );
+}
+
+function hasPaintedCherryOnStaggered5x5(
+  payload: Record<string, unknown>,
+): boolean {
+  if (!hasStaggered5x5Layout(payload)) return false;
+  const columns = payload["columns"];
+  if (!Array.isArray(columns)) return false;
+  const reel0: unknown = columns[0];
+  const reel2: unknown = columns[2];
+  if (!Array.isArray(reel0) || !Array.isArray(reel2)) return false;
+  const reel0Cells: readonly unknown[] = reel0;
+  const reel2Cells: readonly unknown[] = reel2;
+  return reel0Cells[0] === "cherry" && reel2Cells[4] === null;
+}
+
 async function configureStaggered5x5Layout(
   page: Page,
   options?: { readonly verifyPendingLock?: boolean },
@@ -96,11 +166,10 @@ async function configureStaggered5x5Layout(
     ).toBeDisabled();
   }
 
-  const heights = [3, 4, 5, 4, 3] as const;
-  for (let reel = 0; reel < heights.length; reel += 1) {
+  for (let reel = 0; reel < staggered5x5Heights.length; reel += 1) {
     await page
       .getByLabel(`Reel ${reel + 1} rows`)
-      .selectOption(String(heights[reel]));
+      .selectOption(String(staggered5x5Heights[reel]));
   }
   const maskButton = page.getByRole("button", { name: "Layout reel 3, row 5" });
   if ((await maskButton.getAttribute("aria-pressed")) === "true") {
@@ -108,12 +177,10 @@ async function configureStaggered5x5Layout(
   }
   await expect(maskButton).toHaveAttribute("aria-pressed", "false");
 
-  const scenarioResponse = page.waitForResponse(
-    (response) =>
-      new URL(response.url()).pathname === "/api/studio/lines-scenario" &&
-      response.request().method() === "POST" &&
-      response.ok(),
-  );
+  const scenarioResponse = page.waitForResponse((response) => {
+    const payload = readScenarioRequestPayload(response);
+    return payload !== undefined && hasStaggered5x5Layout(payload);
+  });
   await page.getByRole("button", { name: "Apply win rules" }).click();
   const response = await scenarioResponse;
 
@@ -321,12 +388,10 @@ test("authors presets, custom steppers, staggered [3,4,5,4,3] layout, all Game v
     scenarioGrid.getByRole("img", { name: /^Inactive reel/u }),
   ).toHaveCount(7);
   await page.getByRole("button", { name: "Paint Cherry" }).click();
-  const paintEval = page.waitForResponse(
-    (response) =>
-      new URL(response.url()).pathname === "/api/studio/lines-scenario" &&
-      response.request().method() === "POST" &&
-      response.ok(),
-  );
+  const paintEval = page.waitForResponse((response) => {
+    const payload = readScenarioRequestPayload(response);
+    return payload !== undefined && hasPaintedCherryOnStaggered5x5(payload);
+  });
   await scenarioGrid.getByRole("button", { name: /^Reel 1, row 1,/u }).click();
   await paintEval;
   await expect(page.getByLabel("Scenario award")).toBeVisible();
