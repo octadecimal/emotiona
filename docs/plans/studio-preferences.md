@@ -76,22 +76,16 @@ Slice 1 establishes the standalone `apps/studio/src/preferences/` core with zero
 
 ### Slice 1: Studio Preferences store, Unified Web Audio engine, Reduced Motion & Display Formatting core
 
-- **Status:** in progress
+- **Status:** merged in #428
 - **Merge:** on green
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/423 (80fada0) on Dec 18, 2026.
+Created the standalone `apps/studio/src/preferences/` foundation (`types.ts`, `store.ts`, `sound-engine.ts`, `motion.ts`, `preferences.css`, `format.ts`, `index.ts`) with validated `localStorage` persistence (`emotiona:studio-preferences`), `lastRawStorageValue` cache reconciliation, cross-tab `storage` sync, ref-counted Live Tour sandbox isolation, perceptual Web Audio cue synthesis, reactive reduced-motion utilities and CSS overrides, and pure `BigInt`-safe presentation formatters, plus Vitest suites (`store.test.ts`, `sound-engine.test.ts`, `motion.test.ts`, `format.test.ts`) registered in `apps/studio/vitest.config.ts`.
 
-**Outcome** A tested, standalone `apps/studio/src/preferences/` foundation providing schema-validated `localStorage` persistence with ref-counted Live Tour sandbox isolation and test-safe storage reconciliation, a unified Web Audio engine with perceptual volume scaling and category gating, app-wide reactive reduced-motion utilities and CSS overrides, and pure `BigInt`-safe presentation-only payout/metric formatters—with zero overlap against in-flight Studio PRs.
+Rules:
 
-The slice covers:
-
-- Create `apps/studio/src/preferences/types.ts` and `apps/studio/src/preferences/store.ts` implementing `StudioPreferences`, `DEFAULT_STUDIO_PREFERENCES`, `STUDIO_PREFERENCES_STORAGE_KEY = "emotiona:studio-preferences"`, strict trust-boundary `parseStudioPreferences(raw: unknown)`, `lastRawStorageValue` cache reconciliation for out-of-band `localStorage.clear()` / `removeItem()`, scoped `usePreference` selector hook via `useSyncExternalStore`, `updatePreferences`, `resetPreferences`, cross-tab `storage` event sync, and ref-counted `acquirePreferencesSandbox(): () => void` isolation that guarantees zero `localStorage` writes while active.
-- Create `apps/studio/src/preferences/sound-engine.ts` implementing the single lazy `AudioContext` singleton, `unlockAudio()`, perceptual gain scaling (`volume ** 1.6`), master mute/volume and per-category (`playtest`, `generation`, `optimization`) gating, semantic cues (Playtest win/big-win/feature-entry/feature-step/enabled, Generation bucket-fill/success, Optimize breakthrough/holdout-verified/new `targetReached`), and `playTestChime()` preview.
-- Create `apps/studio/src/preferences/motion.ts` and `apps/studio/src/preferences/preferences.css` implementing `isReducedMotion()`, `useReducedMotion()`, `syncMotionAttribute()`, `ensureMotionAttributeSync()` (auto-wired singleton sync across store & `matchMedia` changes), `useSyncMotionAttribute()`, and `:root[data-reduced-motion="true"]` CSS overrides.
-- Create `apps/studio/src/preferences/format.ts` and `apps/studio/src/preferences/index.ts` implementing `CURRENCY_SPECS`, exact `BigInt` `formatPayout` (multiplier + currency), `formatPercentPoints` (`0..100`), `formatRatioPercent` (`0..1`), `formatFractionPercent` (`AllocationFraction`), `formatMultiplierMetric`, and `useDisplayFormatters()` with strict TypeScript (`strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`).
-- Add Vitest unit suites `apps/studio/src/preferences/store.test.ts`, `apps/studio/src/preferences/sound-engine.test.ts`, `apps/studio/src/preferences/motion.test.ts`, and `apps/studio/src/preferences/format.test.ts`, and register the DOM/Storage/Web Audio `.test.ts` suites (`src/preferences/store.test.ts`, `src/preferences/sound-engine.test.ts`, `src/preferences/motion.test.ts`) in `jsdomTsTests` in `apps/studio/vitest.config.ts`.
-
-**Verify** Vitest suites `apps/studio/src/preferences/{store,sound-engine,motion,format}.test.ts` (covering malformed JSON fallback, out-of-range volume/stake clamping, `localStorage.clear()` cache invalidation, cross-tab storage sync, ref-counted sandbox overlap/zero-write isolation and restore, perceptual gain & zero-oscillator mute behavior, `System`/`Reduced`/`Full` motion resolution + root attribute sync, and `BigInt` `u64::MAX` `USD`/`EUR`/`GBP`/`JPY` + `standard`/`high` + scientific-notation-preserving formatting) and `corepack pnpm check` pass.
+- Validate all `localStorage` reads at the trust boundary (`parseStudioPreferences`) without writing back on read, and block all `localStorage` writes (`setItem`/`removeItem`) and cross-tab overwrites while any ref-counted `acquirePreferencesSandbox()` lease is active.
+- Short-circuit Web Audio synthesis with zero oscillators created whenever `!sound.enabled`, `sound.volume <= 0`, or the target category is disabled, and clamp exponential gain ramps to `>= 0.0001`.
+- Perform all currency payout scaling in exact `BigInt` (`formatPayout`) and preserve `< 1e-4` scientific notation and stage standard defaults across all percentage/metric formatters without mutating canonical math or inputs.
 
 ### Slice 2: Global Studio Preferences UI (Desktop Popover & Phone Sheet), Header Integration & Layout Width Unification
 
