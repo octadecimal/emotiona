@@ -748,8 +748,11 @@ function buildCapAdaptiveProfileMix(
       exactPayouts.length > 0
         ? fraction(1n, BigInt(exactPayouts.length))
         : zero;
+    // A range with no probability has no reachable payouts to sample.
     const distinctSeeds =
-      seedDefaults[Math.min(index, seedDefaults.length - 1)] ?? 2;
+      rangeMass.numerator === 0n
+        ? 0
+        : (seedDefaults[Math.min(index, seedDefaults.length - 1)] ?? 2);
     return {
       lower,
       upper,

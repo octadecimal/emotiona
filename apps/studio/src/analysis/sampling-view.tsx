@@ -395,8 +395,9 @@ export function SessionReplayInspector({
       </div>
       <p className="analysis-hint">
         Drawdown measures the largest drop from a prior peak, starting at zero.
-        A loss returns less than 1× and a profit returns more than 1×. Each
-        round is drawn independently from the selected distribution.
+        A loss returns less than {units(roundWager)} and a profit returns more
+        than {units(roundWager)}. Each round is drawn independently from the
+        selected distribution.
       </p>
     </div>
   );
@@ -901,7 +902,10 @@ export function SamplingView({
               </button>
             </div>
           </div>
-          <p>{sessionCount} independent sessions · 1× per paid round</p>
+          <p>
+            {sessionCount} independent sessions · {units(analysis.wager)} per
+            paid round
+          </p>
           <form className="analysis-sampling-form" onSubmit={submit}>
             <div className="analysis-session-controls">
               <select
@@ -1042,7 +1046,10 @@ export function SamplingView({
             </button>
           </div>
         </div>
-        <p>One cumulative sample of independent rounds · 1× per paid round</p>
+        <p>
+          One cumulative sample of independent rounds · {units(analysis.wager)}{" "}
+          per paid round
+        </p>
         <form className="analysis-sampling-form" onSubmit={submit}>
           <div className="analysis-session-controls">
             <label className="analysis-sampling-seed-inline">

@@ -157,24 +157,17 @@ Rules:
 
 ### Slice 7: End-to-End Playwright verification (desktop & phone) for Buy Bonus & Ante Bet
 
-- **Status:** in progress
+- **Status:** merged in #442
 - **Merge:** on green
 - **Depends on:** Slice 6
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/403 (df85fbc) on Dec 18, 2026.
+Added `apps/studio/e2e/studio-wager-modes.spec.ts`, which runs the live Studio and Rust API on desktop (`1280×800`) and phone (`390×844`) with dedicated `wager-modes-desktop` and `wager-modes-phone` accounts in `apps/studio/e2e/run.ts`. It covers authoring with undo/redo and save/reopen, cost-scaled Targets with real feasibility, `wagerCost` price discovery and Apply, Preview Generate through Analyze, Export, and the PAR sheet, and Interactive Playtest with exact bankroll and mixed-session RTP. Fixed two Studio bugs the spec exposed: cost-scaled default targets required seeds from a zero-chance top range, which blocked feasibility and Generate (`apps/studio/src/targets/volatility-profiles.ts`), and Analyze described every paid round as costing `1×` (`apps/studio/src/analysis/{sampling-view.tsx,view.tsx}`).
 
-**Outcome** The full live Studio + Rust API stack for Ante Bet and Buy Bonus is verified end-to-end across authoring, optimization, generation, interactive playtest, analysis, export/PAR sheet, undo/redo, and save/reopen on both desktop and phone viewports.
+Rules:
 
-The slice covers:
-
-- Provision dedicated per-project member accounts (`wager-modes-desktop`, `wager-modes-phone`) in `apps/studio/e2e/run.ts` so concurrent Playwright projects never collide on drafts, generation jobs, or `localStorage`.
-- Add `apps/studio/e2e/studio-wager-modes.spec.ts` exercising the live stack on both desktop (`1280×800`) and phone (`390×844`):
-  - Author a game with Free Spins and Hold & Spin, enable **Ante Bet (`1.25×`)** (boost trigger symbol + edit Ante Reels via Mode Selector) and **Buy Bonus (`100×` Free Spins, `80×` Hold & Spin)** in **Features → Wager Modes**, verify Undo/Redo and Save & Reopen persistence.
-  - Switch between `Base (1×)`, `Ante Bet (1.25×)`, and `Buy Free Spins (100×)` using the **Wager Mode Switcher**: verify cost-scaled Targets + real `/api/studio/lines-feasibility`, run **Optimize** (`lines-optimizer-v2`) with the **Wager cost** gene enabled for price discovery and apply the candidate, run a real Preview **Generate** job on `Buy Free Spins (100×)`, inspect wager-normalized **Analyze** distribution/sessions, and verify **Export** readiness (`alternate-wager` capability) + **PAR sheet** wager metadata.
-  - Launch **Interactive Playtest** on desktop (`1280×800`) and phone (`390×844`): spin Standard (`1×`), toggle **Ante Bet (`1.25×`)**, trigger **Buy Free Spins (`100×`)** and **Buy Hold & Spin (`80×`)**, assert exact bankroll deductions (`-1×`, `-1.25×`, `-100×`, `-80×` + payouts), mixed-session realized RTP, Spin Inspector wager mode badge + net return-on-cost, zero horizontal overflow, and `>= 44px` phone touch targets.
-- Run regression checks on existing `studio-features-preview.spec.ts`, `studio-playtest.spec.ts`, and `studio-targets-preview.spec.ts` to confirm zero regression on standard `1×` games.
-
-**Verify** `corepack pnpm exec nx run studio:e2e -- apps/studio/e2e/studio-wager-modes.spec.ts`, regression E2E specs, and `corepack pnpm check` pass.
+- Require distinct seeds only from payout ranges that carry probability when building default or profile mixes, because the service rejects a seed minimum on a range with no reachable payouts.
+- Show the run's wager cost in Analyze wherever copy states the price of a paid round or the profit threshold, and keep `1×` copy unchanged for standard games.
+- Keep `wager-modes-desktop` and `wager-modes-phone` reserved for this spec, and assert discovered prices and sampled returns against ranges or the service's own draws, because UI-started jobs use random seeds.
 
 ## Considered and set aside
 

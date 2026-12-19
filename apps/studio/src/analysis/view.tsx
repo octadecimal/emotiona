@@ -631,7 +631,13 @@ function PayoutRangesChart({
   );
 }
 
-function NaturalToFinalCard({ sources }: { sources: readonly Source[] }) {
+function NaturalToFinalCard({
+  sources,
+  wagerCost,
+}: {
+  sources: readonly Source[];
+  wagerCost: bigint;
+}) {
   const rows: readonly {
     label: string;
     render: (summary: ReturnSummary | null) => ReactNode;
@@ -675,7 +681,7 @@ function NaturalToFinalCard({ sources }: { sources: readonly Source[] }) {
         ))}
       </div>
       <p className="analysis-hint">
-        A hit pays above zero. Profit requires more than 1×.
+        A hit pays above zero. Profit requires more than {payout(wagerCost)}.
       </p>
     </section>
   );
@@ -707,13 +713,15 @@ function RoundStatisticsDetails({
                 <Definition name="Hit (>0×)">
                   {ratio(summary.mean && summary.hit)}
                 </Definition>
-                <Definition name="Profit (>1×)">
+                <Definition name={`Profit (>${payout(summary.wager)})`}>
                   {ratio(summary.mean && summary.profit)}
                 </Definition>
-                <Definition name="Break-even (=1×)">
+                <Definition name={`Break-even (=${payout(summary.wager)})`}>
                   {ratio(summary.mean && summary.breakEven)}
                 </Definition>
-                <Definition name="Partial return (0–1×)">
+                <Definition
+                  name={`Partial return (0–${payout(summary.wager)})`}
+                >
                   {ratio(summary.mean && summary.partialReturn)}
                 </Definition>
                 <Definition name="Variance (wager²)">
@@ -1479,7 +1487,10 @@ export function AnalysisReport({
                     selected={selected}
                     chooseRange={chooseRange}
                   />
-                  <NaturalToFinalCard sources={sources} />
+                  <NaturalToFinalCard
+                    sources={sources}
+                    wagerCost={analysis.wager}
+                  />
                 </div>
                 <RoundStatisticsDetails analysis={analysis} sources={sources} />
               </>

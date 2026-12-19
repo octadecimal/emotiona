@@ -422,4 +422,26 @@ describe("volatility profiles", () => {
     expect(anteLedger.contribution).toEqual(rtp96);
     expect(mixVolatilitySigma(anteLedger)).not.toBeNull();
   });
+
+  it("asks for seeds only from payout ranges that carry probability", () => {
+    const rtp96 = fraction(96n, 100n);
+    for (const cost of [5n, 20n, 80n, 100n, 500n]) {
+      const wager = cost * wagerUnits;
+      const mixes = [
+        buildDefaultWagerMix(5000n * wagerUnits, wager, rtp96),
+        ...PROFILE_IDS.map((id) =>
+          buildVolatilityMix(id, rtp96, { cap: 5000n * wagerUnits, wager }),
+        ),
+      ];
+      for (const mix of mixes) {
+        for (const { probability, minima } of buildAllocationLedger(mix, wager)
+          .ranges) {
+          // The service rejects a seed minimum on an unreachable range.
+          expect((minima.distinctSeeds ?? 0) > 0).toBe(
+            probability.numerator > 0n,
+          );
+        }
+      }
+    }
+  });
 });
