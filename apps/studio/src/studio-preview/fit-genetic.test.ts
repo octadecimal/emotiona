@@ -11,16 +11,27 @@ import { fitSession } from "./fit-session";
 import {
   defaultGeneticScope,
   defaultTargetStopFor,
+  defaultWagerCostBounds,
   fitBlockReason,
   fitGeneticSettings,
+  fitTargets,
   geneticBlockReason,
   geneticGeneSupport,
   geneticGeneSupportForResolved,
   geneticPresets,
   gridEffectsUsesRefill,
+  priceDiscoveryGeneticScope,
   scopeCanChangeHitRate,
 } from "./fit-settings";
-import { fitHit, fitRtp } from "./fit-ranking";
+import {
+  fitHit,
+  fitLosses,
+  fitRtp,
+  geneticScoring,
+  priceDiscoveryWeights,
+  weightedFitLoss,
+} from "./fit-ranking";
+import { defaultAnteBetMode, defaultBuyBonusMode } from "./wager-modes";
 import { metricsToHitPct, metricsToRtpPct } from "./evolution-timeline";
 import {
   decodeLinesDraft,
@@ -2183,4 +2194,225 @@ it("emits modeId-keyed per-mode genes, applies Hold & Spin and overridden Free S
   expect(
     decoded.ranked[0]?.genome.modes?.[holdSpinModeId]?.gridCoinWeights,
   ).toEqual([[hsCoinSpec.bounds[0]!.max, 2, 1]]);
+});
+
+it("blocks v1 Lattice BFS on alternate wager modes and wires wager-aware RTP, dual-denominator loss, Price discovery preset, and wagerCost decoding", async () => {
+  const ante = defaultAnteBetMode();
+  const buyFs = defaultBuyBonusMode("free-spins");
+  const buyDraft = decodeLinesDraft({
+    ...orchardFreeSpins,
+    holdSpin: {
+      modeId: holdSpinModeId,
+      priority: 50,
+      symbolId: "bell",
+      entryThreshold: 3,
+      initialSpins: 3,
+      carryTriggerHolds: true,
+      initialMultiplier: 1,
+      multiplierIncrement: 0,
+    },
+    modeOverrides: {
+      ...orchardFreeSpins.modeOverrides,
+      [holdSpinModeId]: {
+        gridEffects: defaultHoldSpinGridEffects("bell"),
+      },
+    },
+    wagerModes: [ante, buyFs],
+    activeWagerModeId: buyFs.id,
+  });
+
+  // v1 Lattice BFS is blocked cleanly on alternate wager modes
+  expect(fitBlockReason(buyDraft)).toMatch(/lines-optimizer-v2/u);
+
+  // Gene support for Buy Free Spins scopes modes to ONLY "free-spins" (pruning Hold & Spin),
+  // excludes base reel counts because Free Spins overrides reels, and sets wagerCost: true.
+  const buySupport = geneticGeneSupport(buyDraft);
+  expect(buySupport.wagerCost).toBe(true);
+  expect(Object.keys(buySupport.modes)).toEqual(["free-spins"]);
+  expect(buySupport.reelCounts).toBe(false);
+  expect(buySupport.awards).toBe(true); // Free Spins inherits paytable
+
+  // Price discovery only preset locks all mechanic genes and uses { rtp: 100, hit: 0, edits: 0, diversity: 0 }
+  const studioDraft = createStudioDraft(buyDraft, decodeLinesDraft, "base");
+  const session = fitSession(studioDraft);
+  session.applyPriceDiscoveryPreset();
+  expect(session.priority.get().weights).toEqual(priceDiscoveryWeights);
+  expect(session.priority.get().weights).toEqual({
+    rtp: 100,
+    hit: 0,
+    edits: 0,
+    diversity: 0,
+  });
+  const priceScope = session.geneticScope.get();
+  expect(priceScope.wagerCost).toBe(true);
+  expect(priceScope.awards).toBe(false);
+  expect(priceScope.featureWeights).toBe(false);
+  expect(geneticBlockReason(buyDraft, priceScope)).toBeUndefined();
+
+  // Dual-denominator exact RTP & weightedFitLoss at 100× wager:
+  // 100 rounds at 100× wager (100_000_000), totalUnits = 9_100_000_000 -> RTP = 91% (not 9100%!)
+  // hits = 40 / 100 -> hit rate = 40% (independent of 100× wager!)
+  const m100x = {
+    rounds: 100,
+    hits: 40,
+    totalUnits: "9100000000",
+    distinctPayouts: 16,
+    wager: "100000000",
+  };
+  expect(fitRtp(m100x)).toEqual({ numerator: 91n, denominator: 100n });
+  expect(fitHit(m100x)).toEqual({ numerator: 2n, denominator: 5n });
+  expect(metricsToRtpPct(m100x)).toBeCloseTo(91.0, 6);
+
+  // Decode genetic report with wagerCost edits & metrics.wager
+  const bounds = defaultWagerCostBounds(buyDraft)!;
+  const settings = fitGeneticSettings(
+    buyDraft,
+    priceDiscoveryGeneticScope(buyDraft, bounds),
+    geneticPresets.quick,
+    priceDiscoveryWeights,
+    Array<number>(32).fill(4),
+  );
+  expect(settings.wagerCost).toEqual(bounds);
+  expect(Object.keys(settings.inheritedFromBase ?? {})).toEqual(["free-spins"]);
+
+  const identity = await fitIdentity(buyDraft);
+  const capPerRound = BigInt(settings.cap);
+  const sampleAvg = capPerRound > 10_000_000n ? capPerRound / 2n : capPerRound;
+  const decoded = decodeGeneticReport(
+    {
+      version: 2,
+      driver: "lines-optimizer-v2",
+      snapshotHash: identity.mathHash,
+      targetHash: identity.targetHash,
+      method: "sampled",
+      trainingRounds: 256,
+      holdoutRounds: 8_192,
+      totalGenerations: 16,
+      generationsCompleted: 16,
+      populationSize: 16,
+      eligibleEdits: 1,
+      priority: priceDiscoveryWeights,
+      totalEvaluated: 64,
+      uniqueEvaluated: 32,
+      holdoutVerified: true,
+      stopReason: "iteration-limit",
+      baselineMetrics: {
+        rounds: 8_192,
+        hits: 8_192,
+        totalUnits: String(8_192n * sampleAvg),
+        distinctPayouts: 16,
+        wager: "100000000",
+      },
+      ranked: [
+        {
+          snapshotHash: "b".repeat(64),
+          genome: {
+            awards: [],
+            reelCounts: [],
+            baseWeights: [],
+            featureWeights: [],
+            stripArrangements: [],
+            wagerCost: "95000000",
+          },
+          edits: {
+            awards: [],
+            counts: [],
+            baseWeights: [],
+            featureWeights: [],
+            stripArrangements: [],
+            wagerCost: "95000000",
+          },
+          editCount: 1,
+          firstGeneration: 1,
+          origin: "mutation",
+          trainingMetrics: {
+            rounds: 256,
+            hits: 256,
+            totalUnits: String(256n * sampleAvg),
+            distinctPayouts: 16,
+            wager: "95000000",
+          },
+          holdoutMetrics: {
+            rounds: 8_192,
+            hits: 8_192,
+            totalUnits: String(8_192n * sampleAvg),
+            distinctPayouts: 16,
+            wager: "95000000",
+          },
+          trainingLoss: { numerator: "0", denominator: "1" },
+          holdoutLoss: { numerator: "0", denominator: "1" },
+        },
+      ],
+      rejections: {},
+      generations: [],
+    },
+    {
+      mathHash: identity.mathHash,
+      targetHash: identity.targetHash,
+      settings,
+    },
+    { cursor: 17, seedCount: 17, failure: null },
+  );
+  expect(decoded.ranked[0]?.edits.wagerCost).toBe("95000000");
+  expect(decoded.ranked[0]?.genome.wagerCost).toBe("95000000");
+  expect(decoded.ranked[0]?.holdoutMetrics?.wager).toBe("95000000");
+  const scoring = geneticScoring(buyDraft, decoded);
+  const losses = fitLosses(decoded.ranked[0]!.holdoutMetrics!, 1, scoring);
+  expect(weightedFitLoss(losses, priceDiscoveryWeights)).not.toBeNull();
+});
+
+it("normalizes fitTargets and fitGeneticSettings targetRtp by wager when wagerTargets is present", () => {
+  const buy = defaultBuyBonusMode("free-spins", "Buy Free Spins");
+  const cap = 5_000_000_000n;
+  const buyDraft = decodeLinesDraft({
+    ...orchardFreeSpins,
+    wagerModes: [buy],
+    activeWagerModeId: buy.id,
+    wagerTargets: {
+      [buy.id]: {
+        cap,
+        zero: {
+          share: { kind: "locked", value: { numerator: 0n, denominator: 1n } },
+        },
+        ranges: [
+          {
+            lower: 1n,
+            upper: cap,
+            share: {
+              kind: "flexible",
+              value: { numerator: 1n, denominator: 1n },
+            },
+            exacts: [
+              {
+                payout: 96_000_000n,
+                share: {
+                  kind: "locked",
+                  value: { numerator: 1n, denominator: 1n },
+                },
+              },
+            ],
+            remainder: {
+              share: {
+                kind: "flexible",
+                value: { numerator: 0n, denominator: 1n },
+              },
+            },
+          },
+        ],
+      },
+    },
+  });
+
+  const targets = fitTargets(buyDraft);
+  expect(targets.wager).toBe(100_000_000n);
+  expect(targets.rtp).toEqual({ numerator: 24n, denominator: 25n });
+
+  const settings = fitGeneticSettings(
+    buyDraft,
+    priceDiscoveryGeneticScope(buyDraft),
+    geneticPresets.quick,
+    priceDiscoveryWeights,
+    Array<number>(32).fill(4),
+  );
+  expect(settings.targetRtp).toBe("960000");
 });

@@ -1,22 +1,32 @@
 import { readRecord } from "../games/client";
 import { composedEvaluatorVersion } from "../round-contract/composed";
+import type { FeatureConfig } from "../round-contract/composed";
 import { resolveLinesMath } from "../round-contract/resolution";
 import { isActive, isFullLayout } from "../round-contract/topology";
 import {
   activeLines,
   decodeLinesDraft,
   draftDimensions,
+  holdSpinModeId,
   linesAuthoringJson,
   reelHeightFor,
   sameDimensions,
 } from "../studio-preview/lines-draft";
-import type { LinesDraft } from "../studio-preview/lines-draft";
+import type {
+  DraftFreeSpinsConfig,
+  DraftHoldSpinConfig,
+  LinesDraft,
+  LinesSymbol,
+  ModeOverride,
+} from "../studio-preview/lines-draft";
 import { orchardLines } from "../studio-preview/lines-starter";
 import { multiplier } from "../studio-preview/paytable-model";
 import {
   decodeEditorJson,
   encodeEditor,
 } from "../studio-preview/revision-client";
+import { defaultBuyBonusMode } from "../studio-preview/wager-modes";
+import type { DraftWagerMode } from "../studio-preview/wager-modes";
 import { readImportJson, readTable, requireBoundedImport } from "./input";
 import type { TableKind } from "./input";
 import { preserveFeatureTrigger } from "./feature-trigger";
@@ -61,6 +71,15 @@ export function previewDefinition(text: string) {
   if (input.modeOverrides !== undefined) {
     knownKeys.add("modeOverrides");
   }
+  if (input.wagerModes !== undefined) {
+    knownKeys.add("wagerModes");
+  }
+  if (input.activeWagerModeId !== undefined) {
+    knownKeys.add("activeWagerModeId");
+  }
+  if (input.wagerTargets !== undefined) {
+    knownKeys.add("wagerTargets");
+  }
   const unknown = Object.keys(input).find((key) => !knownKeys.has(key));
   if (unknown) throw new Error(`Unsupported draft setting “${unknown}”.`);
   const targets = input.targets === undefined ? {} : readRecord(input.targets);
@@ -71,7 +90,312 @@ export function previewDefinition(text: string) {
   });
   if (unknownTarget)
     throw new Error(`Unsupported target setting “${unknownTarget[0]}”.`);
+  if (input.wagerTargets !== undefined) {
+    const rawWagerTargets = readRecord(input.wagerTargets);
+    for (const [modeId, rawMix] of Object.entries(rawWagerTargets)) {
+      const targetRecord = readRecord(rawMix);
+      const decodedTarget = draft.wagerTargets?.[modeId];
+      if (!decodedTarget) continue;
+      const badKey = Object.entries(targetRecord).find(([key, value]) => {
+        if (
+          key === "roundTargets" &&
+          Array.isArray(value) &&
+          value.length === 0
+        )
+          return false;
+        return !Object.hasOwn(decodedTarget, key);
+      });
+      if (badKey) {
+        throw new Error(`Unsupported target setting “${badKey[0]}”.`);
+      }
+    }
+  }
   return draft;
+}
+
+function featureConfigToDraftFreeSpins(
+  feature: FeatureConfig,
+): DraftFreeSpinsConfig {
+  if (feature.behavior.kind !== "additive") {
+    throw new Error("Expected an additive feature.");
+  }
+  const mult = feature.behavior.multiplier;
+  return {
+    modeId: feature.modeId,
+    ...(feature.priority !== 0 && { priority: feature.priority }),
+    symbolId: feature.trigger.symbolId,
+    entryThreshold: feature.trigger.entryThreshold,
+    retriggerThreshold: feature.behavior.retriggerThreshold,
+    initialSpins: feature.behavior.initialSpins,
+    retriggerSpins: feature.behavior.retriggerSpins,
+    initialMultiplier: mult.initial,
+    multiplierIncrement: mult.increment,
+    ...(feature.trigger.timing !== "initial" && {
+      timing: feature.trigger.timing,
+    }),
+    ...(mult.stepOn !== "spin" && { stepOn: mult.stepOn }),
+    ...(mult.resetPerSpin && { resetPerSpin: true }),
+    ...(mult.multiplyCoins && { multiplyCoins: true }),
+  };
+}
+
+function featureConfigToDraftHoldSpin(
+  feature: FeatureConfig,
+): DraftHoldSpinConfig {
+  if (feature.behavior.kind !== "reset") {
+    throw new Error("Expected a reset feature.");
+  }
+  const mult = feature.behavior.multiplier;
+  return {
+    modeId: feature.modeId,
+    priority: feature.priority,
+    symbolId: feature.trigger.symbolId,
+    entryThreshold: feature.trigger.entryThreshold,
+    ...(feature.trigger.timing !== "initial" && {
+      timing: feature.trigger.timing,
+    }),
+    initialSpins: feature.behavior.initialSpins,
+    carryTriggerHolds: feature.behavior.carryTriggerHolds,
+    ...(feature.behavior.fullGridBonus !== undefined && {
+      fullGridBonus: feature.behavior.fullGridBonus,
+    }),
+    initialMultiplier: mult.initial,
+    multiplierIncrement: mult.increment,
+    ...(mult.stepOn !== "spin" && { stepOn: mult.stepOn }),
+    ...(mult.resetPerSpin && { resetPerSpin: true }),
+    ...(mult.multiplyCoins && { multiplyCoins: true }),
+  };
+}
+
+function fallbackStripsForSymbols(
+  symbols: readonly string[],
+  reels: number,
+): string[][] {
+  const strip = symbols.length > 0 ? [...symbols] : ["A"];
+  return Array.from({ length: reels }, () => [...strip]);
+}
+
+function buildModeOverrideFromResolved(
+  baseMode: NonNullable<
+    ReturnType<typeof resolveLinesMath>["composed"]
+  >["base"],
+  childMode: NonNullable<
+    ReturnType<typeof resolveLinesMath>["composed"]
+  >["base"],
+  fallbackStrips: readonly (readonly string[])[],
+): ModeOverride | undefined {
+  const override: { -readonly [K in keyof ModeOverride]?: ModeOverride[K] } =
+    {};
+  if (
+    JSON.stringify(childMode.canonicalSource) !==
+    JSON.stringify(baseMode.canonicalSource)
+  ) {
+    if (childMode.independentWeights !== undefined) {
+      override.reels = {
+        source: "independent",
+        strips: fallbackStrips.map((strip) => [...strip]),
+        cellWeights: childMode.independentWeights.map(
+          ([id, weight]) => [id, weight] as const,
+        ),
+        reelWeights: [],
+        lockedStops: [],
+        reelConstraints: [],
+      };
+    } else if (childMode.strips !== undefined) {
+      override.reels = {
+        source: "cyclic",
+        strips: childMode.strips.map((strip) => [...strip]),
+        cellWeights: [],
+        reelWeights: [],
+        lockedStops: [],
+        reelConstraints: [],
+      };
+    }
+  }
+  if (
+    JSON.stringify(childMode.canonicalAwards) !==
+    JSON.stringify(baseMode.canonicalAwards)
+  ) {
+    override.paytable = {
+      awards: childMode.awards.map(({ symbolId, count, amount }) => ({
+        symbolId,
+        count,
+        multiplier: multiplier(BigInt(amount)),
+      })),
+    };
+  }
+  if (
+    JSON.stringify(childMode.canonicalLines) !==
+    JSON.stringify(baseMode.canonicalLines)
+  ) {
+    override.lines = childMode.lines;
+  }
+  if (
+    JSON.stringify(childMode.winRules) !== JSON.stringify(baseMode.winRules)
+  ) {
+    override.winRules = childMode.winRules;
+  }
+  if (
+    JSON.stringify(childMode.gridEffects) !==
+    JSON.stringify(baseMode.gridEffects)
+  ) {
+    override.gridEffects = childMode.gridEffects;
+  }
+  return Object.keys(override).length > 0 ? override : undefined;
+}
+
+function importComposedWagerModeDraft(
+  resolved: ReturnType<typeof resolveLinesMath>,
+  source: Record<string, unknown>,
+  template: LinesSymbol,
+): LinesDraft {
+  const comp = resolved.composed;
+  const wagerMode = comp?.wagerMode;
+  if (!comp || !wagerMode) {
+    throw new Error(
+      "Use a Studio editor definition to preserve modes, features or independent reels.",
+    );
+  }
+
+  let freeSpins: DraftFreeSpinsConfig | undefined;
+  let holdSpin: DraftHoldSpinConfig | undefined;
+  for (const feat of comp.features) {
+    if (feat.behavior.kind === "additive") {
+      if (freeSpins !== undefined || feat.modeId !== "free-spins") {
+        throw new Error(
+          "Use a Studio editor definition to preserve modes, features or independent reels.",
+        );
+      }
+      freeSpins = featureConfigToDraftFreeSpins(feat);
+    } else {
+      if (holdSpin !== undefined || feat.modeId !== holdSpinModeId) {
+        throw new Error(
+          "Use a Studio editor definition to preserve modes, features or independent reels.",
+        );
+      }
+      holdSpin = featureConfigToDraftHoldSpin(feat);
+    }
+  }
+
+  // For Ante Bet, resolve the explicit `"base"` mode from `source.modes` when
+  // present so base strips/paytable stay separate from `modeOverrides[ante.id]`.
+  let baseResolved = comp.base;
+  if (wagerMode.kind === "ante-bet" && Array.isArray(source.modes)) {
+    const rawBaseMode = source.modes.find(
+      (entry): entry is Record<string, unknown> =>
+        typeof entry === "object" &&
+        entry !== null &&
+        !Array.isArray(entry) &&
+        (entry as Record<string, unknown>).id === "base",
+    );
+    if (rawBaseMode) {
+      const baseOnlyAuthoring = JSON.stringify({
+        version: 1,
+        evaluatorVersion: composedEvaluatorVersion,
+        streamVersion: 1,
+        id: typeof source.id === "string" ? source.id : "orchard-lines",
+        modeId: "base",
+        dimensions: comp.dimensions,
+        ...(comp.layout !== undefined && { layout: comp.layout }),
+        winRules: source.winRules ?? comp.base.winRules,
+        ...(source.gridEffects !== undefined && {
+          gridEffects: source.gridEffects,
+        }),
+        features: [],
+        modes: [rawBaseMode],
+      });
+      const resolvedBaseOnly = resolveLinesMath(baseOnlyAuthoring);
+      if (resolvedBaseOnly.composed) {
+        baseResolved = resolvedBaseOnly.composed.base;
+      }
+    }
+  } else if (wagerMode.kind === "buy-bonus" && comp.base.modeId !== "base") {
+    throw new Error(
+      "Use a Studio editor definition to preserve modes, features or independent reels.",
+    );
+  }
+
+  const symbols: LinesSymbol[] = baseResolved.symbols.map((id) => ({
+    ...template,
+    id,
+    name: id.slice(0, 48),
+    icon: "◆",
+    groups: [],
+  }));
+  const baseStrips =
+    baseResolved.strips ??
+    fallbackStripsForSymbols(baseResolved.symbols, comp.dimensions.reels);
+  const composedWinRules =
+    comp.layout !== undefined && !isFullLayout(comp.layout, comp.dimensions)
+      ? { ...baseResolved.winRules, layout: comp.layout }
+      : baseResolved.winRules;
+
+  const modeOverrides: Record<string, ModeOverride> = {};
+  if (wagerMode.kind === "ante-bet") {
+    const anteOverride = buildModeOverrideFromResolved(
+      baseResolved,
+      comp.base,
+      baseStrips,
+    );
+    if (anteOverride) {
+      modeOverrides[wagerMode.id] = anteOverride;
+    }
+  }
+  for (const fm of comp.featureModes) {
+    const featOverride = buildModeOverrideFromResolved(
+      baseResolved,
+      fm,
+      baseStrips,
+    );
+    if (featOverride) {
+      modeOverrides[fm.modeId] = featOverride;
+    }
+  }
+
+  const draftWagerMode: DraftWagerMode =
+    wagerMode.kind === "ante-bet"
+      ? {
+          id: wagerMode.id,
+          kind: "ante-bet",
+          label: wagerMode.id === "ante-bet" ? "Ante Bet" : wagerMode.id,
+          enabled: true,
+          cost: wagerMode.cost,
+        }
+      : {
+          ...defaultBuyBonusMode(wagerMode.featureModeId),
+          id: wagerMode.id,
+          cost: wagerMode.cost,
+        };
+
+  return decodeLinesDraft({
+    dimensions: comp.dimensions,
+    symbols,
+    strips: baseStrips,
+    ...(baseResolved.independentWeights !== undefined && {
+      source: "independent" as const,
+      cellWeights: baseResolved.independentWeights.map(
+        ([id, weight]) => [id, weight] as const,
+      ),
+    }),
+    lines: baseResolved.lines,
+    awards: baseResolved.awards.map(({ symbolId, count, amount }) => ({
+      symbolId,
+      count,
+      multiplier: multiplier(BigInt(amount)),
+    })),
+    winRules: composedWinRules,
+    ...(baseResolved.gridEffects !== null && {
+      gridEffects: baseResolved.gridEffects,
+    }),
+    ...(freeSpins !== undefined && { freeSpins }),
+    ...(holdSpin !== undefined && { holdSpin }),
+    ...(Object.keys(modeOverrides).length > 0 && { modeOverrides }),
+    wagerModes: [draftWagerMode],
+    activeWagerModeId: draftWagerMode.id,
+    ...(resolved.maximumReturnPolicy !== undefined && {
+      maximumReturnPolicy: resolved.maximumReturnPolicy,
+    }),
+  });
 }
 
 function readAuthoringDefinition(text: string) {
@@ -85,6 +409,9 @@ function readAuthoringDefinition(text: string) {
   if (!template) throw new Error("The symbol starter is unavailable.");
   if (evaluatorVersion === composedEvaluatorVersion) {
     const comp = resolved.composed;
+    if (comp?.wagerMode !== undefined) {
+      return importComposedWagerModeDraft(resolved, source, template);
+    }
     if (
       !comp ||
       comp.base.modeId !== "base" ||
@@ -275,7 +602,9 @@ export function adoptLibraryParts(
     !source.freeSpins &&
     !source.holdSpin &&
     !source.gridEffects &&
+    !(source.wagerModes && source.wagerModes.length > 0) &&
     resolvedSource.composed !== undefined &&
+    resolvedSource.composed.wagerMode === undefined &&
     resolvedSource.composed.features.length === 0 &&
     resolvedSource.composed.featureModes.length === 0 &&
     resolvedSource.composed.base.gridEffects === null;

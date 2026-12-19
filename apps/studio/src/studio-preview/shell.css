@@ -2788,3 +2788,55 @@
     padding: 3px 10px;
   }
 }
+
+/* Scoped Wager Mode Switcher pill bar */
+
+.studio-wager-switcher {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px var(--preview-gutter);
+  border-bottom: 1px solid var(--preview-border);
+  background: var(--preview-raised);
+}
+
+.studio-wager-switcher-label {
+  color: var(--preview-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.studio-wager-switcher-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.studio-preview .studio-wager-pill {
+  min-height: 30px;
+  padding: 5px 11px;
+  border: 1px solid var(--preview-control);
+  border-radius: 999px;
+  background: var(--preview-input);
+  color: var(--preview-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.studio-preview .studio-wager-pill[aria-pressed="true"] {
+  border-color: var(--preview-accent);
+  background: var(--preview-accent-soft);
+  color: var(--preview-accent);
+}
+
+@media (max-width: 899px) {
+  .studio-preview .studio-wager-pill {
+    min-height: 44px;
+    padding: 8px 13px;
+  }
+}

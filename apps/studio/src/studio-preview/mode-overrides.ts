@@ -92,6 +92,16 @@ const modeListCache = new Map<string, readonly ModeInfo[]>([
  */
 export function enabledModes(draft: LinesDraft): readonly ModeInfo[] {
   const entries: ModeInfo[] = [linesMode];
+  if (draft.wagerModes) {
+    for (const wagerMode of draft.wagerModes) {
+      if (wagerMode.kind === "ante-bet" && wagerMode.enabled) {
+        entries.push({
+          id: wagerMode.id,
+          label: wagerMode.label,
+        });
+      }
+    }
+  }
   if (draft.freeSpins) {
     entries.push({
       id: draft.freeSpins.modeId,
@@ -143,6 +153,8 @@ export function effectiveModeId(
 export function modeLabel(draft: LinesDraft, modeId: string): string {
   const match = enabledModes(draft).find(({ id }) => id === modeId);
   if (match) return match.label;
+  const wagerMatch = draft.wagerModes?.find(({ id }) => id === modeId);
+  if (wagerMatch) return wagerMatch.label;
   if (modeId === linesMode.id) return linesMode.label;
   if (modeId === "free-spins") return "Free Spins";
   if (modeId === "hold-spin") return "Hold & Spin";

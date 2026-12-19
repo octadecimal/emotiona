@@ -13,6 +13,7 @@ import {
   fitWeightTotal,
   geneticEvidence,
   geneticScoring,
+  priceDiscoveryWeights,
   priorityDivergedFromEvolution,
   rankFits,
   rankGeneticFits,
@@ -40,6 +41,7 @@ import {
   fitTargets,
   geneticBlockReason,
   geneticPresets,
+  priceDiscoveryGeneticScope,
 } from "./fit-settings";
 import type {
   FitScope,
@@ -49,6 +51,7 @@ import type {
   GeneticScope,
 } from "./fit-settings";
 import type { LinesDraft } from "./lines-draft";
+import { activeWagerMode } from "./wager-modes";
 
 export type FitStrategy = "lattice" | "genetic";
 
@@ -147,8 +150,16 @@ function createFitSession(draft: Draft) {
     defaultGeneticScope(draft.revision.get().value),
   );
   let customGeneticScope = false;
+  let lastActiveWagerModeId = activeWagerMode(draft.revision.get().value)?.id;
   draft.revision.subscribe(() => {
     const value = draft.revision.get().value;
+    const nextWagerModeId = activeWagerMode(value)?.id;
+    if (nextWagerModeId !== lastActiveWagerModeId) {
+      lastActiveWagerModeId = nextWagerModeId;
+      customGeneticScope = false;
+      geneticScope.set(defaultGeneticScope(value));
+      return;
+    }
     if (!customGeneticScope) {
       geneticScope.set(defaultGeneticScope(value));
       return;
@@ -175,6 +186,12 @@ function createFitSession(draft: Draft) {
         }),
         ...(current.freeSpinsRules !== undefined && {
           freeSpinsRules: current.freeSpinsRules,
+        }),
+        ...(current.wagerCost !== undefined && {
+          wagerCost: current.wagerCost,
+        }),
+        ...(current.wagerCostBounds !== undefined && {
+          wagerCostBounds: current.wagerCostBounds,
         }),
         ...(current.modeScopes !== undefined && {
           modeScopes: current.modeScopes,
@@ -393,6 +410,29 @@ function createFitSession(draft: Draft) {
       reset("idle");
       geneticScope.set(next);
       syncDefaultTargetStop(next, priority.get().weights);
+    },
+    applyPriceDiscoveryPreset() {
+      if (
+        applying.get() ||
+        state.get().kind === "running" ||
+        geneticState.get().kind === "running"
+      )
+        return;
+      const currentDraft = draft.revision.get().value;
+      if (!activeWagerMode(currentDraft)) return;
+      const nextScope = priceDiscoveryGeneticScope(currentDraft);
+      customGeneticScope = true;
+      strategy.set("genetic");
+      reset("idle");
+      geneticScope.set(nextScope);
+      const currentPriority = priority.get();
+      updatePriority({
+        ...currentPriority,
+        preset: "custom",
+        weights: priceDiscoveryWeights,
+        custom: priceDiscoveryWeights,
+      });
+      syncDefaultTargetStop(nextScope, priceDiscoveryWeights);
     },
     setGeneticConfig(
       next: GeneticConfigInput,

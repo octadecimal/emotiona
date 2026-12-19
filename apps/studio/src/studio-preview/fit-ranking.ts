@@ -1,3 +1,4 @@
+import { baseWager } from "../round-contract/composed";
 import {
   fraction,
   lessThan,
@@ -48,6 +49,18 @@ export const fitPresets = {
 
 export type FitPreset = keyof typeof fitPresets | "custom";
 
+/**
+ * Priority weights for `"Price discovery only"` mode: zeroes edit-count,
+ * hit-rate, and diversity penalties so the optimizer never biases against
+ * moving away from the initial Buy Bonus / Ante Bet price.
+ */
+export const priceDiscoveryWeights: FitWeights = {
+  rtp: 100,
+  hit: 0,
+  edits: 0,
+  diversity: 0,
+};
+
 export function fitScoring(draft: LinesDraft, settings: FitSettings) {
   const { rtp, hit } = fitTargets(draft);
   return {
@@ -71,11 +84,17 @@ export function fitWeightTotal(weights: FitWeights, hasRtp: boolean) {
   );
 }
 
-export const fitRtp = ({ totalUnits, rounds, eligibleRounds }: FitMetrics) => {
+export const fitRtp = ({
+  totalUnits,
+  rounds,
+  eligibleRounds,
+  wager,
+}: FitMetrics) => {
   const scored = eligibleRounds ?? rounds;
+  const wagerMicros = wager !== undefined ? BigInt(wager) : baseWager;
   return scored <= 0
     ? fraction(0n)
-    : fraction(BigInt(totalUnits), BigInt(scored) * 1_000_000n);
+    : fraction(BigInt(totalUnits), BigInt(scored) * wagerMicros);
 };
 export const fitHit = ({ hits, rounds, eligibleRounds }: FitMetrics) => {
   const scored = eligibleRounds ?? rounds;

@@ -56,6 +56,8 @@ import {
   useWideToggleAvailable,
 } from "./sticky-chrome";
 import { useTourHost } from "../tour-v1/signals";
+import { WagerModeSwitcher } from "./wager-mode-switcher";
+import { WAGER_MODES_UI_ENABLED } from "./wager-modes";
 import { WorkflowHelp } from "./workflow-help";
 import "./shell.css";
 
@@ -1547,6 +1549,9 @@ export function StudioShell<Draft>({
               />
             )}
           </div>
+        )}
+        {!playtestOpen && WAGER_MODES_UI_ENABLED && (
+          <WagerModeSwitcher draft={draft} />
         )}
         {!playtestOpen && conflictState.conflict && !draftMenuOpen && (
           <div className="studio-preview-card studio-preview-notice studio-preview-conflict-notice">

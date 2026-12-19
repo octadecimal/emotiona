@@ -36,6 +36,7 @@ import type {
   EvolutionSpeed,
   EvolutionTimeline,
 } from "./evolution-timeline";
+import { buyBonusSharedFeatureNotice } from "./fit-candidate";
 import type { GeneticCandidateEdits } from "./fit-candidate";
 import {
   featureIndependentWeights,
@@ -70,6 +71,7 @@ import {
   DEFAULT_HIT_TOLERANCE_PPM,
   DEFAULT_RTP_TOLERANCE_PPM,
   DEFAULT_UNTIL_TARGET_MAX_SECONDS,
+  defaultWagerCostBounds,
   fitArrangementHelp,
   fitBlockReason,
   fitCountScope,
@@ -86,6 +88,7 @@ import type {
   GeneticConfigInput,
   GeneticScope,
   ModeGeneticScope,
+  WagerCostBoundsInput,
 } from "./fit-settings";
 import { distributionSymbols } from "./fit-variants";
 import { useStudioPreviewViewer, useStudioSavedGameId } from "./host";
@@ -98,6 +101,11 @@ import { cellWeightRows } from "./reel-source";
 import { reelHeightFor } from "./grid-dimensions";
 import { hasArrangementLimits } from "./reel-weighting";
 import type { EditorProps } from "./registry";
+import {
+  activeWagerMode,
+  formatWagerMultiple,
+  parseWagerMultipleToMicros,
+} from "./wager-modes";
 import "./fit.css";
 
 const tourFitSampleSeed: readonly number[] = [
@@ -259,6 +267,7 @@ function countGeneticEdits(edits: GeneticCandidateEdits): number {
     (edits.gridRefillWeights?.length ?? 0) +
     (edits.gridCollectWeights?.length ?? 0) +
     fsCount +
+    Number(edits.wagerCost !== undefined) +
     modeCount
   );
 }
@@ -412,6 +421,11 @@ function buildGenomeTiles(
   readonly weightLabel: string;
 } {
   const support = geneticGeneSupport(draft);
+  const activeWager = activeWagerMode(draft);
+  const baseView =
+    activeWager?.kind === "ante-bet"
+      ? resolveModeDraft(draft, activeWager.id).draft
+      : draft;
   const awardTiles: GenomeTile[] = [];
   const reelTiles: GenomeTile[] = [];
   const weightTiles: GenomeTile[] = [];
@@ -453,10 +467,10 @@ function buildGenomeTiles(
 
   // 1. Awards
   if (scope.awards && support.awards) {
-    for (const award of draft.awards) {
+    for (const award of baseView.awards) {
       if (scope.paytableSymbolId && award.symbolId !== scope.paytableSymbolId)
         continue;
-      const { rule, increment, policy } = readPayCell(draft, {
+      const { rule, increment, policy } = readPayCell(baseView, {
         symbolId: award.symbolId,
         count: award.count,
       });
@@ -477,7 +491,7 @@ function buildGenomeTiles(
         key: flashKey,
         kind: "aw",
         kindLabel: "Award",
-        name: `${symbolName(draft, award.symbolId)} ${award.count}×`,
+        name: `${symbolName(baseView, award.symbolId)} ${award.count}×`,
         baseVal,
         currentVal,
         minVal,
@@ -491,7 +505,7 @@ function buildGenomeTiles(
 
   // 1b. Non-line Win Rules awards
   if (scope.ruleAwards && support.ruleAwards) {
-    for (const rule of draft.winRules?.rules ?? []) {
+    for (const rule of baseView.winRules?.rules ?? []) {
       if (rule.kind === "line") continue;
       for (const award of rule.awards) {
         const baseVal = Number(BigInt(award.amount)) / 1_000_000;
@@ -523,12 +537,12 @@ function buildGenomeTiles(
       scope.reel !== undefined
         ? { kind: "reel", reel: scope.reel }
         : { kind: "all", awards: false, reels: true };
-    const { included } = fitCountScope(draft, countScope);
+    const { included } = fitCountScope(baseView, countScope);
     for (const reel of included) {
-      const strip = draft.strips[reel] ?? [];
-      const fixedCounts = reelConstraints(draft, reel).counts;
-      const locks = (draft.lockedStops ?? []).filter((l) => l.reel === reel);
-      for (const sym of draft.symbols) {
+      const strip = baseView.strips[reel] ?? [];
+      const fixedCounts = reelConstraints(baseView, reel).counts;
+      const locks = (baseView.lockedStops ?? []).filter((l) => l.reel === reel);
+      for (const sym of baseView.symbols) {
         if (
           !sym.enabled ||
           sym.weight.policy === "Locked" ||
@@ -558,9 +572,11 @@ function buildGenomeTiles(
     }
   } else if (scope.stripArrangement && support.stripArrangement) {
     const targetReels =
-      scope.reel !== undefined ? [scope.reel] : draft.strips.map((_, i) => i);
+      scope.reel !== undefined
+        ? [scope.reel]
+        : baseView.strips.map((_, i) => i);
     for (const reel of targetReels) {
-      const baseLen = draft.strips[reel]?.length ?? 12;
+      const baseLen = baseView.strips[reel]?.length ?? 12;
       const patch = edits.stripArrangements.find(
         (entry) => entry.reel === reel,
       )?.patch;
@@ -631,9 +647,9 @@ function buildGenomeTiles(
       });
     }
   } else if (useBaseWeights) {
-    const rows = cellWeightRows(draft) ?? [];
+    const rows = cellWeightRows(baseView) ?? [];
     for (const [id, baseVal] of rows) {
-      const sym = draft.symbols.find((s) => s.id === id);
+      const sym = baseView.symbols.find((s) => s.id === id);
       if (!sym?.enabled || sym.weight.policy === "Locked") continue;
       const currentVal = baseWeightEditMap.get(id) ?? baseVal;
       const minVal =
@@ -660,8 +676,8 @@ function buildGenomeTiles(
   }
 
   if (useGridRefill) {
-    for (const [id, baseVal] of draft.gridEffects?.refill ?? []) {
-      const sym = draft.symbols.find((s) => s.id === id);
+    for (const [id, baseVal] of baseView.gridEffects?.refill ?? []) {
+      const sym = baseView.symbols.find((s) => s.id === id);
       if (sym?.weight.policy === "Locked") continue;
       const currentVal = gridRefillEditMap.get(id) ?? baseVal;
       const minVal =
@@ -688,7 +704,7 @@ function buildGenomeTiles(
   }
 
   if (useGridCollect) {
-    for (const action of draft.gridEffects?.actions ?? []) {
+    for (const action of baseView.gridEffects?.actions ?? []) {
       if (action.kind !== "collect" || !action.values) continue;
       for (const [amount, baseVal] of action.values) {
         const currentVal =
@@ -785,6 +801,37 @@ function buildGenomeTiles(
         unit: f.unit,
         changed: f.currentVal !== f.baseVal,
         flash: flashedGenes?.get(f.key),
+      });
+    }
+  }
+
+  if (scope.wagerCost && support.wagerCost) {
+    const activeWager = activeWagerMode(draft);
+    if (activeWager) {
+      const bounds = scope.wagerCostBounds ?? defaultWagerCostBounds(draft);
+      const baseVal = Number(BigInt(activeWager.cost)) / 1_000_000;
+      const currentVal =
+        edits.wagerCost !== undefined
+          ? Number(BigInt(edits.wagerCost)) / 1_000_000
+          : baseVal;
+      const minVal = bounds
+        ? Number(BigInt(bounds.min)) / 1_000_000
+        : Math.max(1, baseVal * 0.25);
+      const maxVal = bounds
+        ? Number(BigInt(bounds.max)) / 1_000_000
+        : Math.max(baseVal * 2, currentVal);
+      weightTiles.push({
+        key: "wc:cost",
+        kind: "wt",
+        kindLabel: "Cost",
+        name: `${activeWager.label} cost`,
+        baseVal,
+        currentVal,
+        minVal,
+        maxVal: Math.max(maxVal, currentVal, baseVal + 0.05),
+        unit: "×",
+        changed: Math.abs(currentVal - baseVal) > 1e-6,
+        flash: flashedGenes?.get("wc:cost"),
       });
     }
   }
@@ -2624,9 +2671,24 @@ function CandidateDiffList({
   }[] = [];
 
   if (geneticEdits) {
+    const activeWager = activeWagerMode(original);
+    const baseView =
+      activeWager?.kind === "ante-bet"
+        ? resolveModeDraft(original, activeWager.id).draft
+        : original;
+    if (geneticEdits.wagerCost !== undefined && activeWager) {
+      rows.push({
+        key: "wc:cost",
+        kind: "wt",
+        kindLabel: "Cost",
+        label: `${activeWager.label} cost`,
+        before: formatWagerMultiple(activeWager.cost),
+        after: formatWagerMultiple(geneticEdits.wagerCost),
+      });
+    }
     for (const a of geneticEdits.awards) {
       const before =
-        original.awards.find(
+        baseView.awards.find(
           (entry) => entry.symbolId === a.symbolId && entry.count === a.count,
         )?.multiplier ?? "—";
       rows.push({
@@ -2644,12 +2706,12 @@ function CandidateDiffList({
         kind: "rl",
         kindLabel: "Reel",
         label: `R${c.reel + 1} ${symbolName(original, c.symbolId)}`,
-        before: `${countStops(original.strips[c.reel] ?? [], c.symbolId)} stops`,
+        before: `${countStops(baseView.strips[c.reel] ?? [], c.symbolId)} stops`,
         after: `${c.count} stops`,
       });
     }
     for (const w of geneticEdits.baseWeights) {
-      const before = cellWeightRows(original)?.find(
+      const before = cellWeightRows(baseView)?.find(
         ([id]) => id === w.symbolId,
       )?.[1];
       rows.push({
@@ -2675,7 +2737,7 @@ function CandidateDiffList({
       });
     }
     for (const s of geneticEdits.stripArrangements) {
-      const oldLen = original.strips[s.reel]?.length ?? 0;
+      const oldLen = baseView.strips[s.reel]?.length ?? 0;
       rows.push({
         key: `ar:${s.reel}`,
         kind: "rl",
@@ -2686,7 +2748,7 @@ function CandidateDiffList({
       });
     }
     for (const r of geneticEdits.ruleAwards ?? []) {
-      const beforeAmt = original.winRules?.rules
+      const beforeAmt = baseView.winRules?.rules
         .find((rule) => rule.id === r.ruleId)
         ?.awards.find((award) => award.count === r.count)?.amount;
       rows.push({
@@ -4022,20 +4084,58 @@ export function FitView({
       | "ruleAwards"
       | "gridRefillWeights"
       | "gridCollectWeights"
-      | "freeSpinsRules",
+      | "freeSpinsRules"
+      | "wagerCost",
     checked: boolean,
   ) => {
     const { paytableSymbolId, ...restScope } = geneticScope;
+    const defaultBounds =
+      field === "wagerCost" && checked && !geneticScope.wagerCostBounds
+        ? defaultWagerCostBounds(currentDraft)
+        : undefined;
     const next: GeneticScope = {
       ...restScope,
       ...(field !== "awards" &&
         paytableSymbolId !== undefined && { paytableSymbolId }),
       [field]: checked,
+      ...(defaultBounds !== undefined && { wagerCostBounds: defaultBounds }),
       // Enforce mutual exclusion between Base reel counts and Reel arrangement
       ...(field === "reelCounts" && checked ? { stripArrangement: false } : {}),
       ...(field === "stripArrangement" && checked ? { reelCounts: false } : {}),
     };
     actions.setGeneticScope(next);
+  };
+
+  const handleWagerCostBoundChange = (
+    field: keyof WagerCostBoundsInput,
+    rawText: string,
+  ) => {
+    const base =
+      geneticScope.wagerCostBounds ?? defaultWagerCostBounds(currentDraft);
+    if (!base) return;
+    let parsed: string | null = null;
+    if (field === "increment") {
+      const cleaned = rawText.trim().replace(/[×x]$/iu, "").trim();
+      if (/^(?:\d+(?:\.\d{1,6})?|\.\d{1,6})$/u.test(cleaned)) {
+        try {
+          const val = BigInt(awardUnits([cleaned], "exact"));
+          if (val > 0n) parsed = val.toString();
+        } catch {
+          parsed = null;
+        }
+      }
+    } else {
+      parsed = parseWagerMultipleToMicros(rawText);
+    }
+    if (!parsed) return;
+    actions.setGeneticScope({
+      ...geneticScope,
+      wagerCost: true,
+      wagerCostBounds: {
+        ...base,
+        [field]: parsed,
+      },
+    });
   };
 
   const handleModeGeneToggle = (
@@ -5327,6 +5427,108 @@ export function FitView({
                           <small>excl. w/ counts</small>
                         </div>
                       )}
+
+                      {support.wagerCost &&
+                        (() => {
+                          const costBounds =
+                            geneticScope.wagerCostBounds ??
+                            defaultWagerCostBounds(currentDraft);
+                          const formatBound = (val: string | undefined) =>
+                            val
+                              ? formatWagerMultiple(val).replace(/×$/u, "")
+                              : "";
+                          return (
+                            <div
+                              className="opt-mode-gene-group"
+                              data-wager-cost-gene="true"
+                            >
+                              <div className="opt-check-item">
+                                <label>
+                                  <input
+                                    type="checkbox"
+                                    aria-label="Wager cost"
+                                    checked={Boolean(geneticScope.wagerCost)}
+                                    disabled={activeRunning || applying}
+                                    onChange={(e) =>
+                                      handleGeneToggle(
+                                        "wagerCost",
+                                        e.currentTarget.checked,
+                                      )
+                                    }
+                                  />
+                                  Wager cost
+                                </label>
+                                <button
+                                  type="button"
+                                  className="studio-preview-soft"
+                                  disabled={activeRunning || applying}
+                                  onClick={() =>
+                                    actions.applyPriceDiscoveryPreset()
+                                  }
+                                >
+                                  Price discovery only
+                                </button>
+                              </div>
+                              {geneticScope.wagerCost && costBounds && (
+                                <div className="opt-inline-select-row">
+                                  <label className="opt-mini-field">
+                                    <span>Min (×)</span>
+                                    <input
+                                      type="text"
+                                      inputMode="decimal"
+                                      aria-label="Wager cost min"
+                                      disabled={activeRunning || applying}
+                                      defaultValue={formatBound(costBounds.min)}
+                                      key={`wc-min-${costBounds.min}`}
+                                      onBlur={(e) =>
+                                        handleWagerCostBoundChange(
+                                          "min",
+                                          e.currentTarget.value,
+                                        )
+                                      }
+                                    />
+                                  </label>
+                                  <label className="opt-mini-field">
+                                    <span>Max (×)</span>
+                                    <input
+                                      type="text"
+                                      inputMode="decimal"
+                                      aria-label="Wager cost max"
+                                      disabled={activeRunning || applying}
+                                      defaultValue={formatBound(costBounds.max)}
+                                      key={`wc-max-${costBounds.max}`}
+                                      onBlur={(e) =>
+                                        handleWagerCostBoundChange(
+                                          "max",
+                                          e.currentTarget.value,
+                                        )
+                                      }
+                                    />
+                                  </label>
+                                  <label className="opt-mini-field">
+                                    <span>Step (×)</span>
+                                    <input
+                                      type="text"
+                                      inputMode="decimal"
+                                      aria-label="Wager cost step"
+                                      disabled={activeRunning || applying}
+                                      defaultValue={formatBound(
+                                        costBounds.increment,
+                                      )}
+                                      key={`wc-step-${costBounds.increment}`}
+                                      onBlur={(e) =>
+                                        handleWagerCostBoundChange(
+                                          "increment",
+                                          e.currentTarget.value,
+                                        )
+                                      }
+                                    />
+                                  </label>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
                     </div>
 
                     {Object.entries(support.modes).map(([modeId, ms]) => {
@@ -5578,6 +5780,15 @@ export function FitView({
                                       freeSpinsRules:
                                         geneticScope.freeSpinsRules,
                                     }),
+                                    ...(geneticScope.wagerCost !==
+                                      undefined && {
+                                      wagerCost: geneticScope.wagerCost,
+                                    }),
+                                    ...(geneticScope.wagerCostBounds !==
+                                      undefined && {
+                                      wagerCostBounds:
+                                        geneticScope.wagerCostBounds,
+                                    }),
                                     ...(geneticScope.modeScopes !==
                                       undefined && {
                                       modeScopes: geneticScope.modeScopes,
@@ -5646,6 +5857,13 @@ export function FitView({
                               }),
                               ...(geneticScope.freeSpinsRules !== undefined && {
                                 freeSpinsRules: geneticScope.freeSpinsRules,
+                              }),
+                              ...(geneticScope.wagerCost !== undefined && {
+                                wagerCost: geneticScope.wagerCost,
+                              }),
+                              ...(geneticScope.wagerCostBounds !==
+                                undefined && {
+                                wagerCostBounds: geneticScope.wagerCostBounds,
                               }),
                               ...(geneticScope.modeScopes !== undefined && {
                                 modeScopes: geneticScope.modeScopes,
@@ -6349,6 +6567,23 @@ function GeneticCandidateInspector({
         </h3>
         <LossBreakdownBars losses={selectedRow.losses} weights={weights} />
       </div>
+
+      {(() => {
+        const sharedModes = buyBonusSharedFeatureNotice(draft, cand.edits);
+        const activeWager = activeWagerMode(draft);
+        if (!sharedModes || activeWager?.kind !== "buy-bonus") return null;
+        return (
+          <p
+            className="opt-disclosure-note"
+            role="note"
+            data-shared-feature-notice="true"
+          >
+            Shared feature mechanics: applying these edits also updates{" "}
+            {modeLabel(draft, activeWager.featureModeId)} used by{" "}
+            {sharedModes.join(", ")}.
+          </p>
+        );
+      })()}
 
       <div style={{ display: "grid", gap: "6px" }}>
         <button

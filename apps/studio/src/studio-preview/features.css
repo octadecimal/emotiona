@@ -1025,7 +1025,134 @@
   .studio-preview .studio-sibling-flow .studio-feature-token,
   .studio-preview .studio-sibling-flow .studio-feature-node.is-end,
   .studio-preview .studio-grid-mode-policy button,
-  .studio-preview .studio-feature-switch button {
+  .studio-preview .studio-feature-switch button,
+  .studio-preview .studio-wager-panel button,
+  .studio-preview .studio-wager-panel input:not([type="checkbox"]) {
+    min-height: 44px;
+  }
+}
+
+/* Wager Modes authoring panel (Ante Bet & Buy Bonus) */
+
+.studio-wager-panel {
+  display: grid;
+  gap: 12px;
+}
+
+.studio-wager-section {
+  display: grid;
+  gap: 10px;
+}
+
+.studio-wager-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.studio-wager-toggle {
+  margin: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--preview-border);
+  border-radius: 7px;
+  background: var(--preview-input);
+  min-height: 32px;
+}
+
+.studio-wager-body {
+  display: grid;
+  gap: 10px;
+}
+
+.studio-wager-cost {
+  display: grid;
+  gap: 8px;
+}
+
+.studio-wager-presets {
+  flex-wrap: wrap;
+  margin: 0;
+}
+
+.studio-wager-custom-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+}
+
+.studio-wager-custom-form label {
+  flex: 1 1 10rem;
+  min-width: 0;
+}
+
+.studio-wager-overrides {
+  display: grid;
+  gap: 6px;
+}
+
+.studio-wager-override-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr));
+  gap: 8px;
+}
+
+.studio-wager-override-field small {
+  color: var(--preview-muted);
+  font-weight: 400;
+}
+
+.studio-wager-actions {
+  margin-top: 2px;
+}
+
+.studio-wager-buy-list {
+  display: grid;
+  gap: 10px;
+}
+
+.studio-wager-buy-card {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--preview-border);
+  border-radius: 8px;
+  background: #101722;
+}
+
+.studio-wager-buy-card strong {
+  display: block;
+  font-size: 13px;
+  color: var(--preview-text);
+}
+
+.studio-wager-cap-indicator {
+  padding: 7px 9px;
+  border: 1px solid var(--preview-border);
+  border-radius: 6px;
+  background: #0c131e;
+  color: var(--preview-secondary);
+  font-size: 12px;
+}
+
+.studio-wager-cap-indicator[data-warning="true"] {
+  border-color: #6b4f26;
+  background: #271e12;
+  color: var(--preview-warning);
+}
+
+.studio-wager-empty {
+  padding: 8px 10px;
+  border: 1px dashed var(--preview-border);
+  border-radius: 7px;
+}
+
+@media (max-width: 899px) {
+  .studio-preview .studio-wager-panel button,
+  .studio-preview .studio-wager-panel input:not([type="checkbox"]),
+  .studio-wager-toggle {
     min-height: 44px;
   }
 }
