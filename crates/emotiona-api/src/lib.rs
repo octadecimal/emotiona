@@ -44,6 +44,7 @@ mod games;
 mod jobs;
 mod lines_feasibility;
 mod lines_scenario;
+mod ops;
 mod par_sheet;
 mod playtest;
 mod seeded_round;
@@ -213,6 +214,9 @@ pub fn check_static_dir(dir: &Path) -> io::Result<()> {
 }
 
 /// Builds the service, or says why the static dir cannot be served.
+///
+/// Pass `config.run_limit` with no pre-acquired permits so startup records the
+/// full semaphore capacity for ops telemetry.
 pub fn try_app(config: Config) -> io::Result<Router> {
     app_with_checkpoints(config, Arc::default())
 }
@@ -234,6 +238,9 @@ pub(crate) fn app_with_checkpoints(
     let guard = tower::ServiceBuilder::new()
         .layer(middleware::from_fn(games::cache_control))
         .layer(guard);
+    let started_at = config.auth.now_secs();
+    let run_limit_capacity =
+        u32::try_from(config.run_limit.available_permits()).unwrap_or(u32::MAX);
     let state = AppState {
         auth: config.auth,
         release: config.release.into(),
@@ -277,6 +284,7 @@ pub(crate) fn app_with_checkpoints(
             "/api/admin/accounts/{username}/sessions/revoke",
             post(auth::admin::revoke_sessions).fallback(auth::admin::post_only),
         )
+        .route(ops::PATH, ops::route(started_at, run_limit_capacity))
         .route("/api/v1/plan", post(plan_request))
         .route("/api/v1/runs", post(run_request))
         .route("/api/v1/search", post(search_request))

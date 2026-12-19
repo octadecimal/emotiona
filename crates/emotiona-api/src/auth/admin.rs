@@ -97,7 +97,7 @@ async fn read_body<T: DeserializeOwned>(request: Request) -> Result<T, ApiError>
 
 /// The root check that the guard already made, repeated so that these handlers
 /// stay safe if the guard changes.
-fn require_root(current: &CurrentAccount) -> Result<(), ApiError> {
+pub(crate) fn require_root(current: &CurrentAccount) -> Result<(), ApiError> {
     if current.role == Role::Root {
         Ok(())
     } else {
@@ -151,6 +151,11 @@ fn path_username(segment: Result<Path<String>, PathRejection>) -> Result<String,
         .map_err(|_| ApiError::account_not_found())
 }
 
+/// The answer to any other method on a route that only reads.
+pub(crate) async fn get_only() -> Response {
+    method_not_allowed("Send a GET request to this endpoint.", "GET, HEAD")
+}
+
 /// The answer to any other method on a route that only creates or changes.
 pub(crate) async fn post_only() -> Response {
     method_not_allowed("Send a POST request to this endpoint.", "POST")
@@ -178,7 +183,7 @@ fn method_not_allowed(message: &'static str, allow: &'static str) -> Response {
 }
 
 /// `no-store` for a success and the error response for a failure.
-fn finish(result: Result<Response, ApiError>) -> Response {
+pub(crate) fn finish(result: Result<Response, ApiError>) -> Response {
     match result {
         Ok(response) => no_store(response),
         Err(error) => rejection(error),

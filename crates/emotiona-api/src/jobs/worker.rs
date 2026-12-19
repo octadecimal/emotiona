@@ -1,6 +1,6 @@
 use std::{
-    collections::VecDeque,
-    sync::{Arc, Mutex},
+    collections::{HashMap, VecDeque},
+    sync::{Arc, Mutex, PoisonError},
     time::Duration,
 };
 
@@ -22,11 +22,21 @@ use super::{
 
 pub(super) const LEASE_SECONDS: i64 = 30;
 pub(super) const HEARTBEAT_TIMEOUT_SECONDS: i64 = 60;
-const INSTALLATION_SLOTS: i64 = 2;
+pub(crate) const INSTALLATION_SLOTS: i64 = 2;
 const INTERRUPTED_BATCHES: u32 = 4;
-const WARM_CHECKPOINTS: usize = 8;
+pub(crate) const WARM_CHECKPOINTS: usize = 8;
 
 type CachedProgress = (String, Arc<generation::VerifiedProgress>);
+
+/// Point-in-time read-only snapshot of warm checkpoints, worker rates, and
+/// client heartbeats. Always capture outside `Auth::db()` so lock ordering
+/// stays consistent with `publish_cached` (which locks `Checkpoints` first).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct CheckpointsSnapshot {
+    pub(crate) warm_checkpoints: usize,
+    pub(crate) rates: HashMap<String, u64>,
+    pub(crate) heartbeats: HashMap<String, i64>,
+}
 
 #[derive(Default)]
 struct CheckpointCache {
@@ -39,6 +49,20 @@ struct CheckpointCache {
 pub(crate) struct Checkpoints(Mutex<CheckpointCache>);
 
 impl Checkpoints {
+    pub(crate) fn telemetry_snapshot(&self) -> CheckpointsSnapshot {
+        let cache = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        CheckpointsSnapshot {
+            warm_checkpoints: cache.entries.len(),
+            rates: cache.rates.iter().cloned().collect(),
+            heartbeats: cache.heartbeats.iter().cloned().collect(),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_lock<R>(&self, f: impl FnOnce() -> R) -> R {
+        let _cache = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        f()
+    }
     #[cfg(test)]
     pub(super) fn is_warm(&self, digest: &str) -> bool {
         self.0

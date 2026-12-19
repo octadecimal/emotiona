@@ -2,7 +2,8 @@
 
 use super::{
     Auth, AuthError, Role,
-    limits::Key,
+    http::UNKNOWN_CLIENT,
+    limits::{AuthFailureOutcome, AuthFailureRecord, AuthFailureScope, Key},
     normalize_username,
     store::{hash_password, valid_password, verify_password},
 };
@@ -155,7 +156,7 @@ pub(super) struct Verified {
     client: String,
 }
 
-pub(super) fn parse_role(role: &str) -> Role {
+pub(crate) fn parse_role(role: &str) -> Role {
     if role == "root" {
         Role::Root
     } else {
@@ -294,8 +295,25 @@ impl Auth {
         password: &str,
         client: &str,
     ) -> Result<NewSession, SignInError> {
-        let verified = self.verify_sign_in(username, password, client)?;
-        self.commit_sign_in(verified)
+        let result = self
+            .verify_sign_in(username, password, client)
+            .and_then(|verified| self.commit_sign_in(verified));
+        if let Err(ref error) = result {
+            let outcome = match error {
+                SignInError::Limited(_) => Some(AuthFailureOutcome::RateLimited),
+                SignInError::InvalidCredentials => Some(AuthFailureOutcome::InvalidCredentials),
+                SignInError::Storage(_) => None,
+            };
+            if let Some(outcome) = outcome {
+                self.record_auth_failure(
+                    AuthFailureScope::Login,
+                    outcome,
+                    normalize_username(username),
+                    client,
+                );
+            }
+        }
+        result
     }
 
     /// The slow half of a sign-in: the attempt limit and the password check,
@@ -390,9 +408,55 @@ impl Auth {
         new_password: &str,
         client: &str,
     ) -> Result<(), ChangePasswordError> {
-        let version =
-            self.verify_current_password(current, current_password, new_password, client)?;
-        self.commit_password_change(current, new_password, version)
+        let result = self
+            .verify_current_password(current, current_password, new_password, client)
+            .and_then(|version| self.commit_password_change(current, new_password, version));
+        if let Err(ref error) = result {
+            let outcome = match error {
+                ChangePasswordError::Limited(_) => Some(AuthFailureOutcome::RateLimited),
+                ChangePasswordError::IncorrectPassword => {
+                    Some(AuthFailureOutcome::IncorrectPassword)
+                }
+                ChangePasswordError::InvalidPassword
+                | ChangePasswordError::CredentialsChanged
+                | ChangePasswordError::Storage(_) => None,
+            };
+            if let Some(outcome) = outcome {
+                self.record_auth_failure(
+                    AuthFailureScope::PasswordChange,
+                    outcome,
+                    normalize_username(&current.username),
+                    client,
+                );
+            }
+        }
+        result
+    }
+
+    fn record_auth_failure(
+        &self,
+        scope: AuthFailureScope,
+        outcome: AuthFailureOutcome,
+        normalized_username: Option<String>,
+        client: &str,
+    ) {
+        let record = AuthFailureRecord {
+            occurred_at: self.clock.now_secs(),
+            scope,
+            outcome,
+            normalized_username,
+            client: if client.is_empty() {
+                UNKNOWN_CLIENT.to_owned()
+            } else {
+                client.to_owned()
+            },
+        };
+        let mut limiter = self
+            .shared
+            .limiter
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        limiter.record_failure(record);
     }
 
     /// The slow half of a password change: validates the new password, applies

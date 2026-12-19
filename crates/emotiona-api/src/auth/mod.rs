@@ -10,8 +10,8 @@ use std::{
 
 pub(crate) mod admin;
 pub(crate) mod http;
-mod limits;
-mod sessions;
+pub(crate) mod limits;
+pub(crate) mod sessions;
 mod store;
 
 pub(crate) use sessions::CurrentAccount;
@@ -106,6 +106,16 @@ impl Auth {
 
     pub(crate) fn now_secs(&self) -> i64 {
         self.clock.now_secs()
+    }
+
+    /// Read-only snapshot of active rate-limit buckets and recent auth failures.
+    /// Must be called outside `self.db()` to avoid nesting locks.
+    pub(crate) fn rate_limit_snapshot(&self, now: u64) -> limits::RateLimitSnapshot {
+        self.shared
+            .limiter
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .snapshot(now)
     }
 
     /// Replaces the clock. Tests use this to move time.
