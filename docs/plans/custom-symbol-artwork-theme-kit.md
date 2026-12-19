@@ -101,8 +101,10 @@ Slices 1–3 deliver the complete backend Rust validation, SQLite storage, HTTP 
 
 ### Slice 1: Pure-Rust Asset Validation, SVG Sanitizer, & `VisualKit` Core (`crates/emotiona-export/src/visual_kit/`)
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/425 (c24d4e939800dfb9b532d9338f3f3e83829b1618) on Dec 18, 2026.
 
 **Outcome** `crates/emotiona-export` provides a zero-new-dependency, fail-closed pure-Rust validation and canonicalization engine for PNG, WebP, and SVG artwork plus the canonical `VisualThemeKit`, `VisualKitManifest`, `VisualKitBundle`, and deduplicated `ParSheetVisuals` types shared by the API, archive packager, and PAR sheet renderers.
 
@@ -133,9 +135,11 @@ The slice covers:
 
 ### Slice 2: Content-Addressed SQLite Asset Store, HTTP Asset Endpoints, Copy/Template Propagation, & Admin Ops Accounting (`crates/emotiona-api` + `apps/studio/src/accounts/`)
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/425 (c24d4e939800dfb9b532d9338f3f3e83829b1618) on Dec 18, 2026.
 
 **Outcome** Saved games have content-addressed per-game SQLite asset storage with authenticated upload/list/fetch/delete HTTP routes, strict quota, archive, and reference-in-use enforcement, atomic asset propagation across game duplication, revision copies, and template save/fork flows, and end-to-end Admin Ops storage telemetry (Rust + strict Studio client/dashboard).
 
@@ -168,9 +172,11 @@ The slice covers:
 
 ### Slice 3: Exported `.tar` Archive `v9` Visual Kit & PAR Sheet Visuals (`crates/emotiona-export` + `crates/emotiona-api`)
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 2
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/425 (c24d4e939800dfb9b532d9338f3f3e83829b1618) on Dec 18, 2026.
 
 **Outcome** Exported `.tar` archives support the optional `v9` Visual Kit supplement (`visual-kit.json` + content-addressed `assets/<sha256>.<ext>`) with full reopen verification, PAR sheets optionally embed deduplicated theme palettes and symbol/logo thumbnails across JSON/Markdown/CSV/HTML with strict CSP, and non-visual `v2..=v8` archives and PAR sheets remain 100% byte-identical.
 
@@ -213,9 +219,11 @@ The slice covers:
 
 ### Slice 4: `@emotiona/consumer` `v9` Visual Kit & `WagerMode` Verification, Pure-TS Asset Validation & Extraction (`packages/emotiona-consumer`)
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 3
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/425 (c24d4e939800dfb9b532d9338f3f3e83829b1618) on Dec 18, 2026.
 
 **Outcome** The zero-dependency `@emotiona/consumer` TypeScript SDK cryptographically verifies `v9` `.tar` archives with embedded `visual-kit.json` and `assets/<sha256>.<ext>` entries (including full `Evaluator 8` `WagerMode` and multi-mode feature-symbol parity with `crates/emotiona-export`), rejects tampered or unsafe assets, and provides safe `<img src>` URL/data-URI extraction helpers for external frontends and `/verify`.
 
