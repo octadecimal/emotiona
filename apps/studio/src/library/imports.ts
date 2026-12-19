@@ -1,7 +1,7 @@
 import { readRecord } from "../games/client";
 import { composedEvaluatorVersion } from "../round-contract/composed";
 import { resolveLinesMath } from "../round-contract/resolution";
-import { isActive } from "../round-contract/topology";
+import { isActive, isFullLayout } from "../round-contract/topology";
 import {
   activeLines,
   decodeLinesDraft,
@@ -101,7 +101,7 @@ function readAuthoringDefinition(text: string) {
       );
     }
     const composedWinRules =
-      comp.layout !== undefined
+      comp.layout !== undefined && !isFullLayout(comp.layout, comp.dimensions)
         ? { ...comp.base.winRules, layout: comp.layout }
         : comp.base.winRules;
     return decodeLinesDraft({

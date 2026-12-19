@@ -109,16 +109,14 @@ Rules:
 
 ### Slice 5: Omit full-rectangular layout when decoding single-mode Evaluator 8 imports
 
-- **Status:** in progress
+- **Status:** merged in #395
 - **Merge:** on green
 
-Picked for a build by the user on Dec 18, 2026.
+Gated attaching `comp.layout` onto `composedWinRules` in `readAuthoringDefinition` (`apps/studio/src/library/imports.ts`) on `comp.layout !== undefined && !isFullLayout(comp.layout, comp.dimensions)` so single-mode cyclic `Evaluator 8` authoring JSON imports with an explicit full-rectangular `layout` omit `winRules.layout` and re-serialize cleanly as `Evaluator 8` instead of downgrading to `Evaluator 6` or exceeding the `v6` 4,000-candidate limit on collapsed-ways drafts; added Vitest regressions in `apps/studio/src/library/imports.test.ts` covering `5×3` collapsed-ways, smaller `5×3` ways, `6×4` full-rectangular, non-full staggered/inactive `v8` layouts, and explicit-layout `5×3` `v6` preservation.
 
-**Outcome** Importing a single-mode cyclic `Evaluator 8` authoring JSON with an explicit full-rectangular `layout` on `5×3` omits `layout` instead of downgrading to `Evaluator 6` or failing the `v6` 4,000-candidate limit on collapsed-ways drafts.
+Rules:
 
-Follow-up from post-merge review of PR #371 (`flexible-grid-dimensions/1`), source `apps/studio/src/library/imports.ts:103-125`: in `readAuthoringDefinition`, the `evaluatorVersion === composedEvaluatorVersion` branch attaches `comp.layout` without checking `!isFullLayout(comp.layout, comp.dimensions)`. When importing a `5×3` `v8` JSON with `{ heights: [3, 3, 3, 3, 3], inactive: [] }`, `linesAuthoringJson` treats the retained `winRules.layout` as a `v6` topology draft and throws `"Win Rules exceed the 4000 candidate limit."` on valid collapsed-ways drafts (or silently downgrades re-serialization to `v6`). Gate attaching `layout` on `comp.layout !== undefined && !isFullLayout(comp.layout, comp.dimensions)` and add Vitest regressions in `apps/studio/src/library/imports.test.ts`.
-
-**Verify** `corepack pnpm exec nx run studio:test -- imports` and `corepack pnpm check:studio` pass.
+- Gate attaching `comp.layout` in `readAuthoringDefinition` (`apps/studio/src/library/imports.ts`) on `!isFullLayout(comp.layout, comp.dimensions)` so `Evaluator 8` imports omit full-rectangular layouts while preserving staggered or masked layouts and leaving `Evaluator 6` imports untouched.
 
 ### Slice 6: Guard live draft layout masking on diverged retained runs in Interactive Playtest
 
