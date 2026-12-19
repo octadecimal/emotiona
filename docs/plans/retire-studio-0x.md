@@ -263,28 +263,17 @@ These are existing components, so whole components move.
 
 ### Slice 8: Split Discovery
 
-- **Status:** in progress
+- **Status:** merged in #499
 - **Merge:** on green
 - **Depends on:** Slice 3
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/462 (79026bef6a8b33891b5a1b1c0cb46e0efed22862) on Dec 19, 2026.
+`generation/discovery.tsx` now holds `Discovery` and re-exports its former names, with the command strip, pool, bucket inspector, seed matrix, telemetry card, shortfall views, helpers and playback hook in `generation/discovery/`. Only file boundaries changed: markup, built CSS and render counts are the same.
 
-**Outcome** `generation/discovery.tsx` goes from 2,980 lines to about 750.
+Rules:
 
-| File in `generation/discovery/` | Responsibility | Lines |
-| --- | --- | --- |
-| `format.ts` | Helpers and view types | 200 |
-| `command-strip.tsx` | Run and playback controls | 370 |
-| `pool.tsx` | Pool summary, paging and exact outcomes | 260 |
-| `bucket-inspector.tsx` | Bucket inspector content | 200 |
-| `seed-matrix.tsx` | Shortfalls and the seed decision matrix | 330 |
-| `telemetry-card.tsx` | Telemetry card | 400 |
-| `shortfall-inspector.tsx` | Shortfall card and inspector | 340 |
-| `use-discovery-playback.ts` | Timeline playback state, timers and cues | 250 |
-
-`Discovery` keeps its `memo` wrapper and props. Its playback moves into one hook with effect order intact. The existing names that Generate and the weight inspector import stay exported from the entry.
-
-**Verify** The shared extraction checks, `corepack pnpm check`, and `corepack pnpm exec nx run studio:e2e -- studio-live-generation.spec.ts studio-generation-service.spec.ts studio-round-targets-active.spec.ts`. Profile a live progress update and a bucket selection.
+- Outside the folder, import from `generation/discovery.tsx`. Files in `generation/discovery/` never import it.
+- `use-discovery-playback.ts` owns the timeline and frame playback state, its effects in their original order, and the command strip's playback controls. Bucket selection, the vessel page and the scrub reset count stay in `Discovery`.
+- Helpers that more than one of these files uses live in `format.ts`.
 
 ### Slice 9: Split Generate
 
