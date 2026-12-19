@@ -64,6 +64,12 @@ The owner confirmed every decision on Dec 19, 2026. Decisions 1 to 16 approve th
 29. Convergence loses its checkpoint slider, because every checkpoint is a row. Sessions loses "Playtest interactively", because Playtest is always in the top bar. (Slice 17, Dec 19, 2026)
 30. A sweep starts in one step. The points and the cost show as it is set up, so "Preview sweep" goes away. (Slice 17, Dec 19, 2026)
 31. A finished sweep keeps the figures that Slice 16's mockup leaves out. Final RTP, volatility, feature entry and coverage go in a "More" menu on the chart, and "Reproduce" for the current value goes in the inspector's Sweep tab. (Slice 17, Dec 19, 2026)
+32. The account pages keep the open game's name and save state, Jump to, Help and the account menu in the top bar. Undo, Redo and Playtest are left out, because they act on a game that is not on screen. (Slice 27, Dec 19, 2026)
+33. On Accounts, selecting a row opens that account's actions and recent sessions in the inspector, or in a sheet on the phone. (Slice 27, Dec 19, 2026)
+34. "Add member" is the filled button on Accounts. It opens the form in the inspector or a sheet, so the list comes first. (Slice 27, Dec 19, 2026)
+35. Operations gets one overall status: amber for a full limit or a locked sign-in, red for a failed job. A search that runs out of seeds or retained outcomes shows amber in the lists and leaves the overall status alone. (Slice 27, Dec 19, 2026)
+36. Long Operations lists start at five rows with "Show all". Everything stays on one page, in today's order. (Slice 27, Dec 19, 2026)
+37. The phone's More sheet also has "Your account", and "Accounts" for a root account, above the account row. This adds to Slice 3's mockup. (Slice 27, Dec 19, 2026)
 
 ## Supersedes
 
@@ -712,7 +718,8 @@ The slice covers:
 
 - **Status:** proposed
 - **Depends on:** Slice 3 and Slice 5
-- **Gates:** the owner reviews a mockup of Account, Accounts and Operations at 1280px and 390px
+
+Mockup: [Account, Accounts and Operations](mockups/studio-redesign/27.html)
 
 **Outcome** The account pages sit under the shell's top bar and use the shared panels and rows.
 
@@ -721,7 +728,7 @@ The slice covers:
 - The gate, which is in `studio/`, renders Slice 3's top bar above each account page. Today it mounts them outside the shell.
 - `accounts/` sits below `stage-kit/` and `studio/` in the layer table and imports neither. Its panels, rows, confirms and status icons come from the shared classes in `styles.css`.
 
-**Changes for members** Accounts lists members as rows with one filled action. Operations shows its telemetry in shared panels with status icons.
+**Changes for members** Accounts lists members as rows, with "Add member" as the one filled action. Selecting a member opens their actions and sessions in the inspector or a sheet (Decisions 33 and 34). Operations opens with an overall status, then shows its telemetry in shared panels with status icons, and long lists start short (Decisions 35 and 36). The top bar follows Decision 32.
 
 **Verify** Standard checks, with `admin.spec.ts`, `admin-ops.spec.ts` and `auth.spec.ts`. Only a root account reaches Accounts and Operations. Back returns to the open game.
 
