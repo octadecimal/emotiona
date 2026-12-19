@@ -292,7 +292,10 @@ The caps are ceilings, not reservations. Production 1 GB, dev 768 MB, Folkstead 
 
 ### Slice 12: Shared-server baseline
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** after testing
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/466 (d62af6b625a4f1fcc9212916e089c0a5871cd982) on 2026-12-19.
 
 **Outcome** The server has its swap file, production's caps are explicit, and `deploy/vps/README.md` holds the shared-server contract that Folkstead and the dev instance build on.
 
