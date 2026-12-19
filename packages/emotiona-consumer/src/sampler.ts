@@ -20,6 +20,7 @@ import {
   shareToNumber,
   subShare,
   wagerRatio,
+  wagerShare,
   type Share,
 } from "./rational.js";
 import { bytesToHex, sha256Bytes } from "./sha256.js";
@@ -79,6 +80,7 @@ export type RandomBytesProvider = (length: number) => Uint8Array;
 export interface PayoutTableEntry {
   readonly payout: bigint;
   readonly multiplier: number;
+  readonly returnMultiple: number;
   readonly probability: Share;
   readonly probabilityNumber: number;
   readonly roundCount: number;
@@ -521,35 +523,36 @@ interface BandDefinition {
 }
 
 function buildStandardBands(wager: bigint): readonly BandDefinition[] {
+  const costSuffix = wager === WAGER_UNITS ? "" : " cost";
   return [
     { id: "zero", label: "0x", minPayout: 0n, maxPayoutExclusive: 1n },
     {
       id: "sub-1x",
-      label: "< 1x",
+      label: `< 1x${costSuffix}`,
       minPayout: 1n,
       maxPayoutExclusive: wager,
     },
     {
       id: "1x-2x",
-      label: "1x–<2x",
+      label: `1x–<2x${costSuffix}`,
       minPayout: wager,
       maxPayoutExclusive: 2n * wager,
     },
     {
       id: "2x-5x",
-      label: "2x–<5x",
+      label: `2x–<5x${costSuffix}`,
       minPayout: 2n * wager,
       maxPayoutExclusive: 5n * wager,
     },
     {
       id: "5x-20x",
-      label: "5x–<20x",
+      label: `5x–<20x${costSuffix}`,
       minPayout: 5n * wager,
       maxPayoutExclusive: 20n * wager,
     },
     {
       id: "20x-plus",
-      label: "20x+",
+      label: `20x+${costSuffix}`,
       minPayout: 20n * wager,
       maxPayoutExclusive: null,
     },
@@ -699,7 +702,8 @@ export function computePoolStats(archive: VerifiedArchive): PoolStats {
 
     payoutTable.push({
       payout,
-      multiplier: shareToNumber(x),
+      multiplier: shareToNumber(wagerShare(payout)),
+      returnMultiple: shareToNumber(x),
       probability: prob,
       probabilityNumber: shareToNumber(prob),
       roundCount: bucket.count,

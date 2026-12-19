@@ -577,6 +577,58 @@ describe("Offline Archive Verifier (/verify)", () => {
     }
   });
 
+  it("scales OfflinePlaytest starting virtual bankroll to 100× archive wager on AlternateWager archives", async () => {
+    const user = userEvent.setup();
+    const v2Bytes = BUNDLED_SAMPLES[0]!.getBytes();
+    const verified = verifyArchive(v2Bytes);
+    if (!verified.ok || verified.archive.kind !== "run-package") {
+      throw new Error("Expected verified v2 sample archive");
+    }
+    const altWager = 1_250_000n;
+    const altArchive: VerifiedRunArchive = {
+      ...verified.archive,
+      wager: altWager,
+      wagerMode: { kind: "ante-bet", id: "ante-bet", cost: altWager },
+    };
+    const altStats = computePoolStats(altArchive);
+
+    const sampleSpy = vi
+      .spyOn(PoolSampler.prototype, "sampleRandom")
+      .mockImplementationOnce(() => ({
+        poolIndex: 0,
+        round: altArchive.rounds[0]!,
+        probability: { numerator: 1n, denominator: 1n },
+        payout: 0n,
+        ordinal: altArchive.pool[0]!.ordinal,
+        roundId: undefined,
+        draw: 0n,
+        drawAttempts: 1,
+      }));
+    try {
+      render(
+        <OfflinePlaytest
+          archive={altArchive}
+          stats={altStats}
+          onInspectRound={vi.fn()}
+        />,
+      );
+
+      const metrics = screen.getByLabelText("Playtest session metrics");
+      expect(within(metrics).getByText("125.00×")).toBeVisible();
+      expect(within(metrics).getByText("Net +0.00×")).toBeVisible();
+
+      await user.click(screen.getByRole("button", { name: "Spin (1.25×)" }));
+      expect(within(metrics).getByText("123.75×")).toBeVisible();
+      expect(within(metrics).getByText("Net -1.25×")).toBeVisible();
+
+      await user.click(screen.getByRole("button", { name: "Reset session" }));
+      expect(within(metrics).getByText("125.00×")).toBeVisible();
+      expect(within(metrics).getByText("Net +0.00×")).toBeVisible();
+    } finally {
+      sampleSpy.mockRestore();
+    }
+  });
+
   it("displays the real size of oversized rejected files and ignores stale async file.arrayBuffer() completions", async () => {
     const user = userEvent.setup();
     render(<VerifierApp />);

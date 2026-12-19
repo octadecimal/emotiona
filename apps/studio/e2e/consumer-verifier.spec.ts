@@ -233,7 +233,9 @@ test("verifies uploaded valid v8 .tar and rejects tampered .tar with structured 
 
 test("maintains zero horizontal overflow and >= 44px touch targets at phone width (390x844)", async ({
   page,
+  isMobile,
 }) => {
+  test.skip(!isMobile, "phone-only viewport check");
   await page.setViewportSize(PHONE_VIEWPORT);
   await page.goto(verifyUrl(), { waitUntil: "networkidle" });
   await expectNoHorizontalOverflow(page);
@@ -322,7 +324,6 @@ test("navigates from signed-in Studio Export Open Offline Verifier handoff link 
     page.waitForEvent("popup"),
     verifierLink.click(),
   ]);
-  await popup.waitForLoadState("networkidle");
   await expect(popup).toHaveURL(/\/verify$/u);
   await expect(
     popup.getByRole("heading", { name: "Drop an Emotiona archive to verify" }),

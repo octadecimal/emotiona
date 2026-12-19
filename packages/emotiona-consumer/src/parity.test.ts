@@ -8,10 +8,12 @@ import {
   computePoolStats,
   encodeCanonicalJsonLine,
   encodeUtf8,
+  parseCanonicalRunMath,
   projectRoundTimeline,
   sha256Hex,
   verifyArchive,
   type EventCapability,
+  type JsonArray,
   type JsonObject,
   type VerificationStageName,
 } from "./index.js";
@@ -280,6 +282,179 @@ describe("Rust <-> TypeScript golden fixture parity manifest", () => {
       expect(timeline.length).toBeGreaterThanOrEqual(2);
     });
   }
+
+  it("aligns AlternateWager varianceShare, cost-suffixed payoutBands, and base-wager vs return multiples with Rust par_sheet/stats.rs", () => {
+    const altResult = verifyArchive(
+      loadRunFixture("run-v8-alternate-wager.tar"),
+    );
+    expect(altResult.ok).toBe(true);
+    if (!altResult.ok) throw new Error(altResult.error.message);
+
+    const wager = 1_250_000n;
+    const stats = computePoolStats(altResult.archive);
+    expect(stats.wager).toBe(wager);
+    expect(stats.varianceShare).toEqual({
+      numerator: 227n,
+      denominator: 400n,
+    });
+
+    expect(
+      stats.payoutBands.map((band) => ({
+        id: band.id,
+        label: band.label,
+        minPayout: band.minPayout,
+        maxPayoutExclusive: band.maxPayoutExclusive,
+        roundCount: band.roundCount,
+      })),
+    ).toEqual([
+      {
+        id: "zero",
+        label: "0x",
+        minPayout: 0n,
+        maxPayoutExclusive: 1n,
+        roundCount: 1,
+      },
+      {
+        id: "sub-1x",
+        label: "< 1x cost",
+        minPayout: 1n,
+        maxPayoutExclusive: wager,
+        roundCount: 1,
+      },
+      {
+        id: "1x-2x",
+        label: "1x–<2x cost",
+        minPayout: wager,
+        maxPayoutExclusive: 2n * wager,
+        roundCount: 1,
+      },
+      {
+        id: "2x-5x",
+        label: "2x–<5x cost",
+        minPayout: 2n * wager,
+        maxPayoutExclusive: 5n * wager,
+        roundCount: 1,
+      },
+      {
+        id: "5x-20x",
+        label: "5x–<20x cost",
+        minPayout: 5n * wager,
+        maxPayoutExclusive: 20n * wager,
+        roundCount: 0,
+      },
+      {
+        id: "20x-plus",
+        label: "20x+ cost",
+        minPayout: 20n * wager,
+        maxPayoutExclusive: null,
+        roundCount: 0,
+      },
+    ]);
+
+    expect(
+      stats.payoutTable.map((row) => ({
+        payout: row.payout,
+        multiplier: row.multiplier,
+        returnMultiple: row.returnMultiple,
+      })),
+    ).toEqual([
+      { payout: 0n, multiplier: 0, returnMultiple: 0 },
+      { payout: 500_000n, multiplier: 0.5, returnMultiple: 0.4 },
+      { payout: 1_250_000n, multiplier: 1.25, returnMultiple: 1 },
+      { payout: 2_500_000n, multiplier: 2.5, returnMultiple: 2 },
+    ]);
+
+    // Standard 1x wager archive keeps unsuffixed labels and identical multiplier/returnMultiple.
+    const coreResult = verifyArchive(loadRunFixture("run-v2-core.tar"));
+    expect(coreResult.ok).toBe(true);
+    if (!coreResult.ok) throw new Error(coreResult.error.message);
+    const coreStats = computePoolStats(coreResult.archive);
+    expect(coreStats.payoutBands.map((band) => band.label)).toEqual([
+      "0x",
+      "< 1x",
+      "1x–<2x",
+      "2x–<5x",
+      "5x–<20x",
+      "20x+",
+    ]);
+    for (const row of coreStats.payoutTable) {
+      expect(row.multiplier).toBe(row.returnMultiple);
+    }
+  });
+
+  it("parses BuyBonus composed math suppressing base-mode topology/gridEffects while preserving feature inheritance", () => {
+    const buildBuyBonusMath = (featureSparse: JsonObject): Uint8Array => {
+      const tuple: JsonArray = [
+        "emotiona-composed-math",
+        8,
+        1,
+        { reels: 5, rows: 3 },
+        null,
+        [
+          "base",
+          ["A"],
+          [["A"], ["A"], ["A"], ["A"], ["A"]],
+          [["mid", [1, 1, 1, 1, 1]]],
+          [["A", 1, "1000000"]],
+          {
+            rules: [{ id: "ways-base", kind: "ways" }],
+          },
+          { cascades: true },
+        ],
+        [["bonus", featureSparse]],
+        [
+          {
+            behavior: { kind: "additive" },
+            modeId: "bonus",
+          },
+        ],
+        {
+          cost: "50000000",
+          featureModeId: "bonus",
+          id: "buy-bonus",
+          kind: "buy-bonus",
+        },
+      ];
+      return encodeCanonicalJsonLine(tuple);
+    };
+
+    // Feature override explicitly clears topology and gridEffects -> base capabilities suppressed.
+    const suppressed = parseCanonicalRunMath(
+      buildBuyBonusMath({
+        gridEffects: null,
+        winRules: { rules: [{ id: "line-bonus", kind: "line" }] },
+      }),
+    );
+    expect(suppressed.wager).toBe(50_000_000n);
+    expect(suppressed.wagerMode).toEqual({
+      kind: "buy-bonus",
+      id: "buy-bonus",
+      cost: 50_000_000n,
+      featureModeId: "bonus",
+    });
+    expect(suppressed.requiredEventCapabilities).toEqual([
+      "feature-transitions",
+      "scoped-variables",
+      "alternate-wager",
+    ]);
+
+    // Feature override omits winRules and gridEffects -> inherits both from base.
+    const inherited = parseCanonicalRunMath(buildBuyBonusMath({}));
+    expect(inherited.wager).toBe(50_000_000n);
+    expect(inherited.wagerMode).toEqual({
+      kind: "buy-bonus",
+      id: "buy-bonus",
+      cost: 50_000_000n,
+      featureModeId: "bonus",
+    });
+    expect(inherited.requiredEventCapabilities).toEqual([
+      "feature-transitions",
+      "scoped-variables",
+      "topology-win-rules",
+      "grid-transformations",
+      "alternate-wager",
+    ]);
+  });
 });
 
 describe("Rust <-> TypeScript 21-vector adversarial mutation matrix", () => {
@@ -517,6 +692,32 @@ describe("Rust <-> TypeScript 21-vector adversarial mutation matrix", () => {
     const res2 = verifyArchive(strippedRoundWagerMode);
     expect(res2.ok).toBe(false);
     if (!res2.ok) expect(res2.error.stage).toBe("eventLedger");
+
+    const mismatchedRoundWagerMode = repackWithRecomputedDigests(
+      v8Alt,
+      (_m, parts) => {
+        const rounds = parseNdjson(parts[4]!.body);
+        const events = rounds[0]!["events"] as Array<{
+          payload: Record<string, unknown>;
+        }>;
+        const wagerMode = events[0]!.payload["wagerMode"] as Record<
+          string,
+          unknown
+        >;
+        wagerMode["cost"] = "1500000";
+        parts[4]!.body = encodeNdjson(rounds);
+        const replay = parts.find((p) => p.path === "replay-evidence.json")!;
+        const replayObj = JSON.parse(utf8Decoder.decode(replay.body)) as Record<
+          string,
+          unknown
+        >;
+        replayObj["eventsSha256"] = sha256Hex(parts[4]!.body);
+        replay.body = encodeCanonicalJsonLine(replayObj as JsonObject);
+      },
+    );
+    const res2b = verifyArchive(mismatchedRoundWagerMode);
+    expect(res2b.ok).toBe(false);
+    if (!res2b.ok) expect(res2b.error.stage).toBe("eventLedger");
 
     // Non-Evaluator-8 definition.json > 256 KiB cap (still < Evaluator 8's 1 MiB cap)
     const oversizedNonEval8Def = repackWithRecomputedDigests(v2, (m, parts) => {
