@@ -1,10 +1,14 @@
 //! Bounded readers for Studio consumer archives.
 
 mod archive;
+pub mod par_sheet;
 mod playback;
 mod run;
 mod wire;
 
+pub use par_sheet::{
+    ParSheet, ParSheetError, ParSheetMetadata, ParSheetOptions, ParSheetProvenance, ParSheetScope,
+};
 pub use run::{
     EventCapability, Kind, Origin, RunPackage, RunPoolRound, SeedShortfall, Supplements,
     check_run_eligibility, encode_run_package, encode_run_package_with_supplements,

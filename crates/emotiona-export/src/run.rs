@@ -228,6 +228,9 @@ pub struct RunPackage {
     pub required_event_capabilities: Vec<EventCapability>,
     pub kind: Kind,
     pub origin: Origin,
+    pub snapshot: ResolvedSnapshot,
+    pub allocation: FrozenAllocation,
+    pub settings: Settings,
     pub math_hash: String,
     pub plan_hash: String,
     pub run_hash: String,
@@ -673,18 +676,25 @@ pub fn read_run_package(mut archive: impl Read, selected: Option<u32>) -> io::Re
         )?;
     }
     archive::finish(archive)?;
+    let pattern_pins = run.pattern_pins().clone();
+    let diversity_fits = run.diversity_fits().clone();
+    let settings = run.settings();
+    let allocation = run.into_allocation();
     Ok(RunPackage {
         version: manifest.version,
         required_event_capabilities: event_capabilities,
         kind: manifest.kind,
         origin: manifest.origin,
+        snapshot,
+        allocation,
+        settings,
         math_hash: manifest.math_hash,
         plan_hash: manifest.plan_hash,
         run_hash: manifest.run_hash,
         distribution_hash: manifest.distribution_hash,
         checkpoint,
-        pattern_pins: run.pattern_pins().clone(),
-        diversity_fits: run.diversity_fits().clone(),
+        pattern_pins,
+        diversity_fits,
         seed_shortfalls,
         supplements,
         maximum_return: manifest.maximum_return,

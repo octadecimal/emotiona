@@ -128,7 +128,7 @@ pub(super) fn pin_shares(
     ))
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiversityShortfall {
     pub scope: CoverageScope,
@@ -159,6 +159,22 @@ pub struct Pool {
 }
 
 impl Pool {
+    pub fn run_hash(&self) -> &str {
+        &self.run_hash
+    }
+
+    pub fn plan_hash(&self) -> &str {
+        &self.plan_hash
+    }
+
+    pub fn searched(&self) -> u32 {
+        self.searched
+    }
+
+    pub fn seed_budget(&self) -> u32 {
+        self.seed_budget
+    }
+
     pub fn buckets(&self) -> &[Bucket] {
         &self.buckets
     }

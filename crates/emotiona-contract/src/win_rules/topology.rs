@@ -19,7 +19,7 @@ pub struct Layout {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
-pub(super) enum Adjacency {
+pub enum Adjacency {
     Orthogonal,
     Diagonal,
 }
@@ -45,6 +45,14 @@ impl Layout {
     pub fn is_active(&self, [reel, row]: Position) -> bool {
         self.heights.get(reel).is_some_and(|&height| row < height)
             && !self.inactive.contains(&[reel, row])
+    }
+
+    pub fn heights(&self) -> &[usize] {
+        &self.heights
+    }
+
+    pub fn inactive(&self) -> &[Position] {
+        &self.inactive
     }
 
     pub(crate) fn positions_for(

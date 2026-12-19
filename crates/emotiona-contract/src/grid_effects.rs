@@ -37,7 +37,7 @@ pub struct Config {
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
-pub(crate) enum Repeat {
+pub enum Repeat {
     None,
     Cascade,
     Respin,
@@ -45,22 +45,22 @@ pub(crate) enum Repeat {
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct Action {
-    pub(crate) id: String,
-    pub(crate) kind: ActionKind,
-    pub(crate) select: Selection,
+pub struct Action {
+    pub id: String,
+    pub kind: ActionKind,
+    pub select: Selection,
     #[serde(
         default,
         deserialize_with = "coin_values",
         skip_serializing_if = "Option::is_none"
     )]
-    pub(crate) values: Option<Vec<(Amount, u32)>>,
+    pub values: Option<Vec<(Amount, u32)>>,
     #[serde(
         default,
         deserialize_with = "present_scope",
         skip_serializing_if = "Option::is_none"
     )]
-    pub(crate) scope: Option<HoldScope>,
+    pub scope: Option<HoldScope>,
 }
 
 fn present_scope<'de, D: serde::Deserializer<'de>>(
@@ -77,7 +77,7 @@ fn coin_values<'de, D: serde::Deserializer<'de>>(
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
-pub(crate) enum ActionKind {
+pub enum ActionKind {
     Mystery,
     Expand,
     Hold,
@@ -89,7 +89,7 @@ pub(crate) enum ActionKind {
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
-pub(crate) enum Selection {
+pub enum Selection {
     All,
     Symbol { id: String },
     Position { column: usize, row: usize },
@@ -97,8 +97,20 @@ pub(crate) enum Selection {
 }
 
 impl Config {
-    pub(crate) fn refill(&self) -> &[(String, u32)] {
+    pub fn repeat(&self) -> Repeat {
+        self.repeat
+    }
+
+    pub fn limit(&self) -> u8 {
+        self.limit
+    }
+
+    pub fn refill(&self) -> &[(String, u32)] {
         &self.refill
+    }
+
+    pub fn actions(&self) -> &[Action] {
+        &self.actions
     }
 
     pub(crate) fn uses_refill(&self) -> bool {

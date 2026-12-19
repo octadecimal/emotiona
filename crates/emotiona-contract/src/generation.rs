@@ -1,5 +1,5 @@
 //! Bounded deterministic discovery for resolved Lines games.
-mod breakdown;
+pub mod breakdown;
 mod discovery;
 mod fit;
 mod pool;

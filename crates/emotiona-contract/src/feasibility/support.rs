@@ -42,6 +42,14 @@ impl SnapshotIdentity {
         self.stream_version
     }
 
+    pub fn evaluator_version(&self) -> u32 {
+        self.evaluator_version
+    }
+
+    pub fn cap(&self) -> Amount {
+        self.cap
+    }
+
     pub fn rules(&self) -> Rules {
         let step_limit = if self.evaluator_version == crate::composed::EVALUATOR_VERSION {
             crate::composed::MAX_STEPS_V8

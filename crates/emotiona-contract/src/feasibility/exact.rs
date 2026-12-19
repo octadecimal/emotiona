@@ -15,6 +15,18 @@ impl Share {
         (denominator != 0).then(|| Self(Ratio::new(numerator.into(), denominator.into())))
     }
 
+    pub fn from_biguint(numerator: BigUint, denominator: BigUint) -> Option<Self> {
+        (!denominator.is_zero()).then(|| Self(Ratio::new(numerator, denominator)))
+    }
+
+    pub fn from_ratio(ratio: Ratio<BigUint>) -> Self {
+        Self(ratio)
+    }
+
+    pub fn as_ratio(&self) -> &Ratio<BigUint> {
+        &self.0
+    }
+
     pub fn numerator(&self) -> &BigUint {
         self.0.numer()
     }
@@ -27,8 +39,12 @@ impl Share {
         self.0.is_zero()
     }
 
-    pub(crate) fn zero() -> Self {
+    pub fn zero() -> Self {
         Self(Ratio::zero())
+    }
+
+    pub fn checked_div(&self, other: &Self) -> Option<Self> {
+        (!other.is_zero()).then(|| Self(&self.0 / &other.0))
     }
 
     pub(crate) fn wager(amount: Amount) -> Self {

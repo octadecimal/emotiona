@@ -25,21 +25,21 @@ const NEXT: &str = "next-multiplier";
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(crate) struct Config {
-    pub(crate) mode_id: String,
-    symbol_id: String,
-    entry_threshold: usize,
-    retrigger_threshold: usize,
-    pub(crate) initial_spins: u32,
-    pub(crate) retrigger_spins: u32,
-    pub(crate) initial_multiplier: u32,
-    pub(crate) multiplier_increment: u32,
+pub struct Config {
+    pub mode_id: String,
+    pub symbol_id: String,
+    pub entry_threshold: usize,
+    pub retrigger_threshold: usize,
+    pub initial_spins: u32,
+    pub retrigger_spins: u32,
+    pub initial_multiplier: u32,
+    pub multiplier_increment: u32,
 }
 
 #[derive(Debug)]
-pub(crate) struct Resolved {
-    pub(crate) config: Config,
-    pub(crate) definition: Definition,
+pub struct Resolved {
+    pub config: Config,
+    pub definition: Definition,
 }
 
 impl Config {
