@@ -27,6 +27,7 @@ import type { StudioDraft, StudioSelection } from "./draft";
 import { LiveTourIcon, ReturnIcon, StrokeIcon } from "./icons";
 import { availableStages, landingStage, readStage } from "./registry";
 import type { Stage, StudioRegistry, StudioSource } from "./registry";
+import { StudioSavedGameIdProvider } from "./saved-game-id";
 import { StudioShell } from "./shell";
 import type { StudioShellHandle } from "./shell";
 
@@ -35,7 +36,11 @@ const historyKey = "emotionaStudioPreviewDraft";
 const PreviewEntry = createContext<ReactNode>(null);
 const PreviewActivity = createContext({ active: false, legacyVisible: true });
 const PreviewViewer = createContext("");
-const StudioSavedGameId = createContext<string | undefined>(undefined);
+
+export {
+  StudioSavedGameIdProvider,
+  useStudioSavedGameId,
+} from "./saved-game-id";
 
 export function StudioPreviewEntry() {
   return useContext(PreviewEntry);
@@ -47,24 +52,6 @@ export function useStudioPreviewActivity() {
 
 export function useStudioPreviewViewer() {
   return useContext(PreviewViewer);
-}
-
-export function useStudioSavedGameId() {
-  return useContext(StudioSavedGameId);
-}
-
-export function StudioSavedGameIdProvider({
-  gameId,
-  children,
-}: {
-  gameId: string | undefined;
-  children: ReactNode;
-}) {
-  return (
-    <StudioSavedGameId.Provider value={gameId}>
-      {children}
-    </StudioSavedGameId.Provider>
-  );
 }
 
 export function StudioPreviewViewerProvider({
@@ -764,7 +751,7 @@ export function StudioPreviewHost<Draft>({
         <div hidden={!showDraft} inert={!showDraft}>
           <GenerationSelectionProvider key={viewer} owner={viewer}>
             <PreviewViewer.Provider value={viewer}>
-              <StudioSavedGameId.Provider value={savedId}>
+              <StudioSavedGameIdProvider gameId={savedId}>
                 <StudioShell
                   key={opened.id}
                   available={available}
@@ -840,7 +827,7 @@ export function StudioPreviewHost<Draft>({
                   {...(releaseVersion !== undefined && { releaseVersion })}
                   saved={savedId !== undefined}
                 />
-              </StudioSavedGameId.Provider>
+              </StudioSavedGameIdProvider>
             </PreviewViewer.Provider>
           </GenerationSelectionProvider>
           <AlertDialog.Root

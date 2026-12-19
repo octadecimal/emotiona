@@ -4,7 +4,7 @@ import { uploadGameAsset } from "./asset-client";
 import type { GameAsset } from "./asset-client";
 import { useStudioValue } from "./draft";
 import type { StudioDraft } from "./draft";
-import { useStudioSavedGameId } from "./host";
+import { useStudioSavedGameId } from "./saved-game-id";
 import type { LinesDraft } from "./lines-draft";
 import { assetMimeTypes } from "./theme-kit";
 import "./theme-kit.css";

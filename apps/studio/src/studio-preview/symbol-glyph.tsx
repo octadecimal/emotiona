@@ -4,7 +4,7 @@ import { symbolVectors } from "../showcase/symbol-vectors";
 import { gameAssetUrl } from "./asset-client";
 import { useStudioSelector } from "./draft";
 import type { StudioDraft } from "./draft";
-import { useStudioSavedGameId } from "./host";
+import { useStudioSavedGameId } from "./saved-game-id";
 import type { LinesDraft, LinesSymbol } from "./lines-draft";
 import type {
   SymbolArtworkFit,

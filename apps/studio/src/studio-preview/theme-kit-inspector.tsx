@@ -3,7 +3,7 @@ import { deleteGameAsset, listGameAssets } from "./asset-client";
 import type { GameAssetList, StoredGameAsset } from "./asset-client";
 import { useStudioSelector, useStudioValue } from "./draft";
 import type { StudioDraft } from "./draft";
-import { useStudioSavedGameId } from "./host";
+import { useStudioSavedGameId } from "./saved-game-id";
 import type { LinesDraft } from "./lines-draft";
 import {
   assetFormatLabels,
