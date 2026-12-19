@@ -76,6 +76,11 @@ test("keeps Welcome actions usable on phones and wide desktops", async ({
         return { top, left, right, height };
       }),
     );
+    for (const box of tabletBoxes) {
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(box.left).toBeGreaterThanOrEqual(0);
+      expect(box.right).toBeLessThanOrEqual(900);
+    }
     const tabletRows = new Set(tabletBoxes.map((box) => Math.round(box.top)));
     expect(tabletRows.size).toBe(4);
     expect(
@@ -97,21 +102,25 @@ test("keeps Welcome actions usable on phones and wide desktops", async ({
   );
 });
 
-test("keeps Welcome zero-scroll at 1920×955 with populated Saved Games", async ({
+test("keeps Welcome usable with populated Saved Games on desktop and phones", async ({
   page,
   isMobile,
 }) => {
-  test.skip(isMobile, "Desktop 1920×955 zero-scroll check");
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.setViewportSize({ width: 1920, height: 955 });
+  const width = isMobile ? 320 : 1920;
+  const height = isMobile ? 640 : 955;
+  await page.setViewportSize({ width, height });
 
   await page.route("**/api/games", async (route) => {
     const request = route.request();
     if (request.method() === "POST") {
       const payload = request.postDataJSON() as {
-        operation?: { type?: string };
+        operation?: { type?: string; scope?: string };
       } | null;
-      if (payload?.operation?.type === "list") {
+      if (
+        payload?.operation?.type === "list" &&
+        payload?.operation?.scope === "owned"
+      ) {
         await route.fulfill({
           status: 200,
           contentType: "application/json",
@@ -119,7 +128,7 @@ test("keeps Welcome zero-scroll at 1920×955 with populated Saved Games", async 
             games: [
               {
                 gameId: "11111111-1111-4111-8111-111111111111",
-                owner: "test",
+                owner: "studio-member",
                 title: "Solar Prototype",
                 access: "owner",
                 visibility: "private",
@@ -132,7 +141,7 @@ test("keeps Welcome zero-scroll at 1920×955 with populated Saved Games", async 
               },
               {
                 gameId: "22222222-2222-4222-8222-222222222222",
-                owner: "test",
+                owner: "studio-member",
                 title: "Vault Draft",
                 access: "owner",
                 visibility: "private",
@@ -160,16 +169,41 @@ test("keeps Welcome zero-scroll at 1920×955 with populated Saved Games", async 
   await expect(savedSection.getByText("Vault Draft")).toBeVisible();
 
   const templates = page.getByRole("region", { name: "Templates" });
-  await expect(templates.getByRole("button")).toHaveCount(8);
+  const cards = templates.getByRole("button");
+  await expect(cards).toHaveCount(8);
 
-  const footer = page.locator("footer.studio-preview-start-footer");
-  expect(
-    await page.evaluate(() => document.documentElement.scrollHeight),
-  ).toBeLessThanOrEqual(955);
-  await expect(footer).toBeInViewport({ ratio: 1 });
-  expect(
-    await page.evaluate(() => document.documentElement.scrollWidth),
-  ).toBeLessThanOrEqual(1920);
+  if (isMobile) {
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(320);
+    const boxes = await cards.evaluateAll((buttons) =>
+      buttons.map((button) => {
+        const {
+          left,
+          right,
+          height: boxHeight,
+        } = button.getBoundingClientRect();
+        return { left, right, height: boxHeight };
+      }),
+    );
+    for (const box of boxes) {
+      expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(box.left).toBeGreaterThanOrEqual(0);
+      expect(box.right).toBeLessThanOrEqual(320);
+    }
+  } else {
+    for (let i = 0; i < 8; i += 1) {
+      await expect(cards.nth(i)).toBeVisible();
+    }
+    const footer = page.locator("footer.studio-preview-start-footer");
+    expect(
+      await page.evaluate(() => document.documentElement.scrollHeight),
+    ).toBeLessThanOrEqual(955);
+    await expect(footer).toBeInViewport({ ratio: 1 });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(1920);
+  }
 });
 
 test("renders all 5 Feature Showcase slides without clipping and supports auto-cycle + Pause", async ({

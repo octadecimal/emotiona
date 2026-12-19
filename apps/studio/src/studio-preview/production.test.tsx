@@ -117,22 +117,18 @@ it("renders all eight templates with hidden badges, exact accessible names, and 
   const showcaseCases = [
     {
       label: "Start 243 Ways",
-      badge: "243 Ways",
       modes: ["base", "free-spins"],
     },
     {
       label: "Start Cascade Free Spins",
-      badge: "Cascades + FS",
       modes: ["base", "free-spins"],
     },
     {
       label: "Start Cluster & Effects",
-      badge: "Clusters",
       modes: ["base"],
     },
     {
       label: "Start Hold & Spin",
-      badge: "Hold & Spin",
       modes: ["base", "hold-spin"],
     },
   ] as const;
