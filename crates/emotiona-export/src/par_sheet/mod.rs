@@ -1,9 +1,15 @@
 //! Canonical, deterministic PAR sheet IR and builders for `v1`, `v3`–`v8` games.
 
 pub mod analysis;
+pub mod csv;
+mod format;
+pub mod html;
+pub mod markdown;
 pub mod modes;
 pub mod stats;
 
+#[cfg(test)]
+mod renderer_tests;
 #[cfg(test)]
 mod tests;
 
@@ -25,6 +31,9 @@ pub use analysis::{
     NaturalDistribution, RuleRtpEntry, SymbolRtpEntry, TagContribution, UnexaminedBudget,
     VerificationEligibility, VerificationSummary,
 };
+pub use csv::{render_csv, write_csv};
+pub use html::{HTML_META_CSP, render_html, write_html};
+pub use markdown::{render_markdown, write_markdown};
 pub use modes::{
     CoinValueEntry, CoinValueTable, FeatureBehaviorSpec, FeatureSpec, GridActionSpec,
     GridEffectsSpec, IndependentWeightEntry, IndependentWeightsSpec, LayoutSpec, ModeInheritance,
