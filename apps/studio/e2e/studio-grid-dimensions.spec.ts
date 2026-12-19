@@ -1,11 +1,17 @@
 import { expect, test, type Page, type Response } from "@playwright/test";
 import { randomBytes } from "node:crypto";
 import {
+  decodeLinesDraft,
   linesAuthoringJson,
   resizeDraftDimensions,
   withoutFreeSpins,
 } from "../src/studio-preview/lines-draft";
 import { orchardFreeSpins } from "../src/studio-preview/orchard-free-spins";
+import {
+  encodeEditor,
+  operationId,
+  revisionDefinition,
+} from "../src/studio-preview/revision-client";
 import {
   closeDraftMenu,
   closePhonePanelSheet,
@@ -813,7 +819,7 @@ test("renders dynamic PaylineHeatmap and EventInspector in Analyze and reports e
     { reels: 5, rows: 5 },
     staggeredLayout,
   );
-  const deterministicStaggered = {
+  const deterministicStaggered = decodeLinesDraft({
     ...baseStaggered,
     strips: baseStaggered.strips.map(() => [
       "diamond",
@@ -826,7 +832,7 @@ test("renders dynamic PaylineHeatmap and EventInspector in Analyze and reports e
       { id: "middle", rows: [1, 1, 1, 1, 1], enabled: true },
       { id: "top", rows: [0, 0, 0, 0, 0], enabled: true },
     ],
-  };
+  });
   const serializedDraft = JSON.parse(
     linesAuthoringJson(deterministicStaggered),
   ) as Record<string, unknown>;
@@ -914,13 +920,34 @@ test("renders dynamic PaylineHeatmap and EventInspector in Analyze and reports e
     { owner, run: { id: jobId, inputDigest, resultDigest } },
   );
 
-  // Configure matching staggered [3, 4, 5, 4, 3] + inactive mask in Studio UI
-  await page.reload();
-  await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
-  await openGameTab(page, "Win Rules");
-  await page.getByRole("button", { name: "Increase rows" }).click();
-  await page.getByRole("button", { name: "Increase rows" }).click();
-  await configureStaggered5x5Layout(page);
+  // Save and open the exact deterministicStaggered draft so Studio's live mathHash matches analysis.mathHash.
+  const contextReply = await page.request.get("/api/games");
+  expect(contextReply.ok(), await contextReply.text()).toBe(true);
+  const { context } = (await contextReply.json()) as { context: string };
+  const sendGameOp = (operation: object) =>
+    page.request.post("/api/games", {
+      headers: { Origin: origin },
+      data: { version: 1, context, operation },
+    });
+  const createdGame = await sendGameOp({
+    type: "create",
+    operationId: operationId(),
+    title: `Staggered Analyze ${jobId.slice(0, 8)}`,
+    visibility: "private",
+  });
+  expect(createdGame.ok(), await createdGame.text()).toBe(true);
+  const { gameId } = (await createdGame.json()) as { gameId: string };
+  const savedGame = await sendGameOp({
+    type: "saveVersionedDraft",
+    operationId: operationId(),
+    gameId,
+    expectedDraftVersion: 0,
+    definition: await revisionDefinition(deterministicStaggered),
+    editor: encodeEditor(deterministicStaggered),
+  });
+  expect(savedGame.ok(), await savedGame.text()).toBe(true);
+
+  await page.goto(`/?studio-preview=game&studio-draft=${gameId}`);
 
   // 1. Analyze: dynamic PaylineHeatmap & EventInspector (.analysis-event-grid)
   await openStage(page, "Analyze");

@@ -1671,6 +1671,12 @@ function EventInspector({
           const rowCount =
             grid.reduce((max, column) => Math.max(max, column.length), 0) || 3;
           const dense = colCount >= 6 || rowCount >= 5;
+          const applicableLayout =
+            layout !== undefined &&
+            layout.heights.length === colCount &&
+            layout.heights.every((height) => height >= 1 && height <= rowCount)
+              ? layout
+              : undefined;
           return (
             <div className="analysis-event-grid-wrap">
               <table
@@ -1687,9 +1693,8 @@ function EventInspector({
                         const inactive =
                           raw === null &&
                           locked === undefined &&
-                          layout !== undefined &&
-                          layout.heights.length === colCount &&
-                          !isActive(layout, [col, row]);
+                          applicableLayout !== undefined &&
+                          !isActive(applicableLayout, [col, row]);
                         if (inactive) {
                           return (
                             <td

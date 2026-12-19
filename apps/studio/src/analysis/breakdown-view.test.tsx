@@ -645,4 +645,94 @@ describe("BreakdownView variable-dimension heatmap and EventInspector recorded g
     );
     expect(eventTable.querySelectorAll('[data-empty="true"]')).toHaveLength(8);
   });
+
+  it("does not apply layout masking when layout reel heights exceed the recorded grid row count", async () => {
+    const staggered = resizeDraftDimensions(
+      decodeLinesDraft(orchardLines),
+      { reels: 5, rows: 5 },
+      { heights: [3, 4, 5, 4, 3], inactive: [[2, 0]] },
+    );
+    const { mathHash } = await resolveLines(linesAuthoringJson(staggered));
+    const matchingAnalysis = makeAnalysis(mathHash);
+    const firstLine = activeLines(staggered.lines)[0]!;
+    const report = makeBreakdown(firstLine.id);
+
+    vi.spyOn(breakdownModule, "readRecordedRound").mockResolvedValue([
+      {
+        sequence: 0,
+        modePath: ["base"],
+        delta: 0n,
+        runningTotal: 0n,
+        payload: { kind: "round-started", dimensions: { reels: 5, rows: 3 } },
+      },
+      {
+        sequence: 1,
+        modePath: ["base"],
+        delta: 0n,
+        runningTotal: 0n,
+        payload: { kind: "spin-started" },
+      },
+      {
+        sequence: 2,
+        modePath: ["base"],
+        delta: 0n,
+        runningTotal: 0n,
+        payload: {
+          kind: "grid-revealed",
+          stops: [0, 0, 0, 0, 0],
+          columns: [
+            ["cherry", "lemon", "bell"],
+            ["lemon", "bell", "cherry"],
+            [null, "bell", "lemon"],
+            ["diamond", "cherry", "lemon"],
+            ["seven", "lemon", "cherry"],
+          ],
+        },
+      },
+    ]);
+
+    const breakdownSelection: BreakdownSelectionState = {
+      dimension: "paylines",
+      selectedSymbol: null,
+      selectedLine: firstLine.id,
+      selectedFeature: 0,
+      selectedPoolRange: 0,
+      reference: { ordinal: 2, sequence: 2 },
+    };
+
+    const resolveSpy = vi.spyOn(resolutionModule, "resolveLines");
+    render(
+      <BreakdownInspector
+        state={{
+          view: "Symbols & Lines",
+          payout: "",
+          report,
+          selection: breakdownSelection,
+        }}
+        analysis={matchingAnalysis}
+        selection={selection}
+        draft={staggered}
+        onDimensionChange={() => undefined}
+        onClearEvent={() => undefined}
+        onOpenCompare={() => undefined}
+        onInspectPayouts={() => undefined}
+      />,
+    );
+
+    const eventTable = await waitFor(() =>
+      screen.getByRole("table", { name: "Recorded grid" }),
+    );
+    // Wait for BreakdownInspector to forward the matching 5×5 staggered layout before asserting row-bounds guard.
+    await waitFor(() => expect(resolveSpy).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await resolveSpy.mock.results[0]?.value;
+    });
+    expect(eventTable.querySelectorAll('[data-inactive="true"]')).toHaveLength(
+      0,
+    );
+    const row0Cells = within(eventTable).getAllByRole("row")[0]!.children;
+    expect(row0Cells[2]).toHaveAttribute("data-empty", "true");
+    expect(row0Cells[2]).not.toHaveAttribute("data-inactive");
+    expect(eventTable.querySelectorAll('[data-empty="true"]')).toHaveLength(1);
+  });
 });
