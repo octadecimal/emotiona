@@ -13,6 +13,7 @@ import {
   useGenerationSelection,
   type SavedGenerationRun,
 } from "../generation/selection";
+import { scaledMotionMs } from "../grid-motion";
 import { useDisplayFormatters } from "../preferences/format";
 import { useReducedMotion } from "../preferences/motion";
 import { toggleStageSoundCategory, usePreference } from "../preferences/store";
@@ -70,6 +71,7 @@ import {
   type PlaytestRound,
   type PlaytestSource,
 } from "./client";
+import { initialDrop, stepMotion } from "./motion";
 import {
   decodeNaturalPlaytestReference,
   type NaturalPlaytestReference,
@@ -80,6 +82,7 @@ import {
   type PlaytestSourceResolution,
 } from "./source-model";
 import { PlaytestTelemetryRail, type PlaytestRailTab } from "./telemetry";
+import "../grid-motion/grid-motion.css";
 import "./playtest.css";
 
 const autoBatchSize = 10;
@@ -177,7 +180,7 @@ function idleFrame(
     lockedValues: new Map(),
     changedCells: new Set(),
     nearMissCols: [],
-    dropping: false,
+    motionLabel: "Ready",
     isTrigger: false,
     hudBadge: sourceHudLabel(source),
     hudBadgeTone: "mint",
@@ -442,6 +445,7 @@ export function PlaytestView({
   const requestAbortRef = useRef<AbortController | null>(null);
   const activeTimerRef = useRef<number | null>(null);
   const activeWaitResolveRef = useRef<(() => void) | null>(null);
+  const motionAudioRef = useRef<AbortController | null>(null);
   const autoTimerRef = useRef<number | null>(null);
   const spinningRef = useRef(false);
   const skipRequestedRef = useRef(false);
@@ -497,10 +501,31 @@ export function PlaytestView({
     resolve?.();
   }, []);
 
+  const snapPlayback = useCallback(() => {
+    skipRequestedRef.current = true;
+    motionAudioRef.current?.abort();
+    clearTimers();
+  }, [clearTimers]);
+
+  useEffect(() => {
+    if (reducedMotion && spinningRef.current) snapPlayback();
+  }, [reducedMotion, snapPlayback]);
+
+  const changeSpeed = useCallback(
+    (next: PlaytestSpeed) => {
+      speedRef.current = next;
+      setSpeed(next);
+      if (next === 0 && spinningRef.current) snapPlayback();
+    },
+    [snapPlayback],
+  );
+
   const cancelAllPendingWork = useCallback(() => {
     sessionEpochRef.current += 1;
     requestAbortRef.current?.abort();
     requestAbortRef.current = null;
+    motionAudioRef.current?.abort();
+    motionAudioRef.current = null;
     clearTimers();
     spinningRef.current = false;
     skipRequestedRef.current = false;
@@ -591,21 +616,17 @@ export function PlaytestView({
     return Math.round(ms / speedRef.current);
   }, []);
 
-  const waitDelay = useCallback(
-    (ms: number): Promise<void> => {
-      const actual = delayMs(ms);
-      if (actual <= 0) return Promise.resolve();
-      return new Promise((resolve) => {
-        activeWaitResolveRef.current = resolve;
-        activeTimerRef.current = window.setTimeout(() => {
-          activeTimerRef.current = null;
-          activeWaitResolveRef.current = null;
-          resolve();
-        }, actual);
-      });
-    },
-    [delayMs],
-  );
+  const waitDelay = useCallback((ms: number): Promise<void> => {
+    if (ms <= 0) return Promise.resolve();
+    return new Promise((resolve) => {
+      activeWaitResolveRef.current = resolve;
+      activeTimerRef.current = window.setTimeout(() => {
+        activeTimerRef.current = null;
+        activeWaitResolveRef.current = null;
+        resolve();
+      }, ms);
+    });
+  }, []);
 
   const stopAuto = useCallback((reason?: string) => {
     autoRemainingRef.current = 0;
@@ -765,8 +786,7 @@ export function PlaytestView({
 
       if (spinningRef.current) {
         if (overrideWagerModeId !== undefined) return;
-        skipRequestedRef.current = true;
-        clearTimers();
+        snapPlayback();
         return;
       }
 
@@ -817,71 +837,86 @@ export function PlaytestView({
       const choreography = choreographyFor(formatPayoutRef.current);
       const roundCost = roundWagerMicros(round);
       const bigWinThreshold = roundCost * 2n;
-      const instant =
-        speedRef.current === 0 ||
-        skipRequestedRef.current ||
-        reducedMotionRef.current;
+      const canAnimate = () =>
+        epoch === sessionEpochRef.current &&
+        speedRef.current > 0 &&
+        !skipRequestedRef.current &&
+        !reducedMotionRef.current;
+      motionAudioRef.current?.abort();
+      const motionAudio = new AbortController();
+      motionAudioRef.current = motionAudio;
+      const layout =
+        round.playback.layout ??
+        (source === "natural-draft" ||
+        round.snapshotId === draftMathHashRef.current
+          ? currentDraft.winRules?.layout
+          : undefined);
+      const baseCells = {
+        heldCells: choreography.baseHeldCells,
+        featureHeldCells: choreography.baseFeatureHeldCells,
+        lockedValues: choreography.baseLockedValues,
+      };
 
-      // Phase 1: Base grid reveal drop (skipped for direct-entry Buy Bonus rounds)
-      if (!instant && !choreography.isDirectBuyBonus) {
-        gridKeyRef.current += 1;
-        patchFrame((previous) => ({
+      if (canAnimate() && !choreography.isDirectBuyBonus) {
+        const drop = initialDrop(
+          choreography.baseGrid,
+          layout,
+          baseCells,
+          speedRef.current,
+        );
+        const gridKey = ++gridKeyRef.current;
+        patchFrame((previous, fmt) => ({
           ...previous,
+          ...baseCells,
+          ...drop.frame,
           mode: "base",
           grid: choreography.baseGrid,
-          gridKey: gridKeyRef.current,
+          gridKey,
+          layout,
           winCells: new Set(),
           winLines: [],
-          heldCells: new Set(),
-          featureHeldCells: new Set(),
           changedCells: new Set(),
           nearMissCols: choreography.nearMissCols,
-          dropping: true,
           isTrigger: false,
           hudBadge: sourceHudLabel(source),
           hudBadgeTone: "mint",
           hudText: `Spinning #${round.index + 1}…`,
           showSkipFeature: false,
+          amountText: fmt(0n),
+          amountTone: "none",
+          outcomeSub: "Dropping initial grid…",
+          chips: [],
           canInspectLatest: false,
         }));
-        await waitDelay(290);
+        if (audioEnabledRef.current) drop.cue?.(motionAudio.signal);
+        await waitDelay(drop.waitMs);
         if (epoch !== sessionEpochRef.current) return;
       }
 
-      // Phase 2: Highlight base wins / trigger or direct-entry feature choreography
-      const shouldAnimateSteps =
-        choreography.steps.length > 0 &&
-        !skipRequestedRef.current &&
-        speedRef.current !== 0 &&
-        !reducedMotionRef.current;
-
-      if (shouldAnimateSteps) {
-        for (const step of choreography.steps) {
-          if (skipRequestedRef.current || epoch !== sessionEpochRef.current) {
-            break;
-          }
+      if (choreography.steps.length > 0 && canAnimate()) {
+        for (const [stepIndex, step] of choreography.steps.entries()) {
+          if (!canAnimate()) break;
           const entryBanner = step.featureEntryBanner;
           if (entryBanner) {
             if (audioEnabledRef.current) playFeatureEntryChime();
-            const bannerGridKey = gridKeyRef.current;
-            const bannerIndex = choreography.steps.indexOf(step);
+            const gridKey = gridKeyRef.current;
             showFrame((fmt) => {
-              const view = choreographyFor(fmt);
               const banner =
-                view.steps[bannerIndex]?.featureEntryBanner ?? entryBanner;
+                choreographyFor(fmt).steps[stepIndex]?.featureEntryBanner ??
+                entryBanner;
               return {
                 mode: banner.tone,
-                grid: view.baseGrid,
-                gridKey: bannerGridKey,
-                winCells: view.baseWinCells,
-                winLines: view.baseWinLines,
+                grid: banner.grid,
+                gridKey,
+                layout,
+                winCells: banner.winCells,
+                winLines: banner.winLines,
                 heldCells: new Set(),
                 featureHeldCells: new Set(),
                 lockedValues: new Map(),
                 changedCells: new Set(),
                 nearMissCols: [],
-                dropping: false,
-                isTrigger: view.baseIsTrigger,
+                isTrigger: banner.isTrigger,
                 hudBadge: banner.badge,
                 hudBadgeTone: banner.tone,
                 hudText: banner.title,
@@ -895,10 +930,8 @@ export function PlaytestView({
                 canInspectLatest: false,
               };
             });
-            await waitDelay(520);
-            if (skipRequestedRef.current || epoch !== sessionEpochRef.current) {
-              break;
-            }
+            await waitDelay(scaledMotionMs(520, 1, speedRef.current));
+            if (!canAnimate()) break;
           }
 
           const stepMode = step.inFeature
@@ -906,44 +939,90 @@ export function PlaytestView({
               ? "hold-spin"
               : "feature"
             : "cascade";
-          gridKeyRef.current += 1;
-          const stepGridKey = gridKeyRef.current;
-          const stepIndex = choreography.steps.indexOf(step);
-          showFrame((fmt) => {
-            const view = choreographyFor(fmt).steps[stepIndex] ?? step;
-            return {
-              mode: stepMode,
-              grid: step.grid,
-              gridKey: stepGridKey,
-              winCells: step.winCells,
-              winLines: step.winLines,
-              heldCells: step.heldCells,
-              featureHeldCells: step.featureHeldCells,
-              lockedValues: step.lockedValues,
-              changedCells: step.changedCells,
-              nearMissCols: [],
-              dropping: step.isReveal,
-              isTrigger: false,
-              hudBadge: view.hudBadge,
-              hudBadgeTone: stepMode,
-              hudText: view.hudText,
-              hudMetaLabel: view.hudMetaLabel,
-              hudMetaValue: view.hudMetaValue,
-              showSkipFeature: true,
-              amountText: view.amountText,
-              amountTone: step.amountTone,
-              outcomeSub: view.outcomeSub,
-              chips: view.chips,
-              canInspectLatest: false,
-            };
-          });
-          if (audioEnabledRef.current && step.isWin) {
-            playFeatureStepChime();
+          const next = choreography.steps[stepIndex + 1];
+          const followedByCascade =
+            next?.motion?.cascade !== undefined && !next.featureEntryBanner;
+          const previous = choreography.steps[stepIndex - 1] ?? baseCells;
+          const speed = speedRef.current;
+          const beats = stepMotion(
+            step,
+            previous,
+            layout,
+            speed,
+            followedByCascade,
+          );
+          for (const beat of beats) {
+            if (!canAnimate()) break;
+            const gridKey = ++gridKeyRef.current;
+            showFrame((fmt) => {
+              const view = choreographyFor(fmt).steps[stepIndex] ?? step;
+              const cascade = view.motion?.cascade;
+              const beforeLanding = cascade && beat.frame.motionBeat !== "drop";
+              const amountText = cascade
+                ? fmt(cascade.runningTotal, { signed: true })
+                : view.amountText;
+              return {
+                mode: stepMode,
+                grid: view.grid,
+                gridKey,
+                layout,
+                winCells: view.winCells,
+                winLines: view.winLines,
+                heldCells: view.heldCells,
+                featureHeldCells: view.featureHeldCells,
+                lockedValues: view.lockedValues,
+                changedCells: view.changedCells,
+                nearMissCols: [],
+                isTrigger: false,
+                hudBadge: view.hudBadge,
+                hudBadgeTone: stepMode,
+                hudText:
+                  !cascade || beat.frame.motionBeat === "drop"
+                    ? view.hudText
+                    : beat.frame.motionBeat === "clear"
+                      ? `Cascade ${cascade.chainIndex} · Clearing winning cells`
+                      : `Cascade ${cascade.chainIndex} · Highlighting winning cells`,
+                hudMetaLabel: view.hudMetaLabel,
+                hudMetaValue:
+                  cascade && view.hudMetaLabel !== "Locked"
+                    ? amountText
+                    : view.hudMetaValue,
+                showSkipFeature: true,
+                amountText,
+                amountTone:
+                  cascade && cascade.runningTotal > 0n
+                    ? cascade.chainIndex >= 3
+                      ? "big"
+                      : "hit"
+                    : view.amountTone,
+                outcomeSub:
+                  beforeLanding && cascade.wins.totalAward > 0n
+                    ? `Cascade win ${fmt(cascade.wins.totalAward, { signed: true })}`
+                    : view.outcomeSub,
+                chips: cascade
+                  ? [
+                      ...cascade.wins.chips,
+                      ...(beforeLanding
+                        ? []
+                        : view.chips.filter((chip) => chip.tone !== "win")),
+                    ]
+                  : view.chips,
+                canInspectLatest: false,
+                ...beat.frame,
+              };
+            });
+            if (audioEnabledRef.current) {
+              if (beat.cue) beat.cue(motionAudio.signal);
+              else if (step.isWin) playFeatureStepChime();
+            }
+            await waitDelay(beat.waitMs);
           }
-          await waitDelay(620);
-          if (epoch !== sessionEpochRef.current) return;
         }
-      } else if (audioEnabledRef.current && round.payout > 0n) {
+      } else if (
+        audioEnabledRef.current &&
+        round.payout > 0n &&
+        !skipRequestedRef.current
+      ) {
         if (choreography.hasAnyFeature) {
           playFeatureEntryChime();
         } else {
@@ -1003,6 +1082,7 @@ export function PlaytestView({
           mode: "base",
           grid: view.settledGrid,
           gridKey: settledGridKey,
+          layout,
           winCells: choreography.settledWinCells,
           winLines: choreography.settledWinLines,
           heldCells: choreography.settledHeldCells,
@@ -1010,7 +1090,7 @@ export function PlaytestView({
           lockedValues: choreography.settledLockedValues,
           changedCells: choreography.settledChangedCells,
           nearMissCols: [],
-          dropping: false,
+          motionLabel: "Settled",
           isTrigger: choreography.settledIsTrigger,
           hudBadge: sourceHudLabel(source),
           hudBadgeTone: "mint",
@@ -1043,9 +1123,9 @@ export function PlaytestView({
       }
     },
     [
-      clearTimers,
       delayMs,
       fetchNextRound,
+      snapPlayback,
       sourceResolution.finalAvailable,
       stopAuto,
       waitDelay,
@@ -1112,11 +1192,6 @@ export function PlaytestView({
     },
     [sourceResolution.finalAvailable],
   );
-
-  const handleSkipFeature = useCallback(() => {
-    skipRequestedRef.current = true;
-    clearTimers();
-  }, [clearTimers]);
 
   const handleToggleStopRule = useCallback((key: keyof AutoSpinStopRules) => {
     setStopRules((previous) => ({ ...previous, [key]: !previous[key] }));
@@ -1379,7 +1454,7 @@ export function PlaytestView({
                 type="button"
                 className="pt-seg-btn"
                 aria-pressed={speed === value}
-                onClick={() => setSpeed(value)}
+                onClick={() => changeSpeed(value)}
               >
                 {label}
               </button>
@@ -1431,7 +1506,6 @@ export function PlaytestView({
           frame={frame}
           symbols={draftValue.symbols}
           layout={cabinetLayout}
-          speed={speed}
           spinDisabled={spinDisabled}
           autoDisabled={spinDisabled}
           spinning={spinning}
@@ -1439,7 +1513,7 @@ export function PlaytestView({
           stopRules={stopRules}
           wagerDeck={wagerDeck}
           onSpin={() => void executeSpin()}
-          onSkipFeature={handleSkipFeature}
+          onSkipFeature={snapPlayback}
           onStartAuto={handleStartAuto}
           onStopAuto={() => stopAuto("Auto-Spin stopped")}
           onToggleStopRule={handleToggleStopRule}

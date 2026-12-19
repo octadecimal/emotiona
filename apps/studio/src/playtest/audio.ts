@@ -6,6 +6,13 @@ import {
   unlockAudio,
 } from "../preferences/sound-engine";
 
+export {
+  playPlaytestCascadeClearCue,
+  playPlaytestCascadeWinCue,
+  playPlaytestGridEffectCue,
+  playPlaytestLandTicksCue,
+} from "../preferences/sound-engine";
+
 export function unlockPlaytestAudio(): void {
   unlockAudio();
 }

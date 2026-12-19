@@ -8,9 +8,13 @@ import {
   playOptimizeBreakthroughCue,
   playOptimizeHoldoutVerifiedCue,
   playOptimizeTargetReachedCue,
+  playPlaytestCascadeClearCue,
+  playPlaytestCascadeWinCue,
   playPlaytestEnabledCue,
   playPlaytestFeatureEntryCue,
   playPlaytestFeatureStepCue,
+  playPlaytestGridEffectCue,
+  playPlaytestLandTicksCue,
   playPlaytestWinCue,
   playTestChime,
   resetAudioEngineForTests,
@@ -22,6 +26,7 @@ import { updatePreferences } from "./store";
 interface RecordedOscillator {
   type: OscillatorType;
   frequencies: Array<{ value: number; time: number }>;
+  pitchRamps: Array<{ value: number; time: number }>;
   starts: number[];
   stops: number[];
 }
@@ -48,6 +53,7 @@ function installFakeAudioContext(initialState: AudioContextState = "running") {
       const record: RecordedOscillator = {
         type: "sine",
         frequencies: [],
+        pitchRamps: [],
         starts: [],
         stops: [],
       };
@@ -62,6 +68,9 @@ function installFakeAudioContext(initialState: AudioContextState = "running") {
         frequency: {
           setValueAtTime(value: number, time: number) {
             record.frequencies.push({ value, time });
+          },
+          exponentialRampToValueAtTime(value: number, time: number) {
+            record.pitchRamps.push({ value, time });
           },
         },
         connect: vi.fn(),
@@ -170,6 +179,56 @@ describe("sound-engine", () => {
       6,
     );
     expect(mock.gains[0]?.ramps[1]?.value).toBeGreaterThanOrEqual(0.0001);
+  });
+
+  it("sweeps pitch over the note duration only for positive finite targets", () => {
+    const { oscillators } = installFakeAudioContext();
+    updatePreferences({
+      sound: { enabled: true, volume: 0.5, categories: { playtest: true } },
+    });
+    const notes = [810, 0, Number.POSITIVE_INFINITY].map((endFrequency) => ({
+      frequency: 600,
+      endFrequency,
+      offsetSeconds: 0.125,
+      duration: 0.25,
+    }));
+    playCue("playtest", notes);
+    expect(oscillators.map((oscillator) => oscillator.pitchRamps)).toEqual([
+      [{ value: 810, time: 10.375 }],
+      [],
+      [],
+    ]);
+  });
+
+  it("raises cascade pitch, caps and staggers landing ticks, and mutes motion cues with Playtest sound", () => {
+    const audio = installFakeAudioContext();
+    updatePreferences({
+      sound: { enabled: true, volume: 0.5, categories: { playtest: true } },
+    });
+    playPlaytestCascadeWinCue(1);
+    playPlaytestCascadeWinCue(3);
+    expect(audio.oscillators[0]?.frequencies[0]?.value).toBeCloseTo(493.88, 2);
+    expect(audio.oscillators[2]?.frequencies[0]?.value).toBeCloseTo(622.25, 2);
+    expect(audio.oscillators[2]?.type).toBe("triangle");
+    playPlaytestCascadeClearCue(3);
+    expect(audio.oscillators[4]?.pitchRamps[0]?.value).toBeCloseTo(993.25, 2);
+
+    playPlaytestLandTicksCue(8, 32);
+    const landings = audio.oscillators.slice(5);
+    expect(landings).toHaveLength(6);
+    expect(landings[0]?.starts[0]).toBeCloseTo(10.14, 5);
+    expect(landings[5]?.starts[0]).toBeCloseTo(10.3, 5);
+    expect(landings[5]?.pitchRamps[0]?.value).toBe(82);
+    playPlaytestGridEffectCue("mystery");
+    expect(audio.oscillators[11]?.pitchRamps[0]?.value).toBe(587);
+
+    const played = audio.oscillators.length;
+    updatePreferences({ sound: { categories: { playtest: false } } });
+    playPlaytestCascadeWinCue(5);
+    playPlaytestCascadeClearCue(5);
+    playPlaytestLandTicksCue(5, 32);
+    playPlaytestGridEffectCue("collect");
+    expect(audio.oscillators).toHaveLength(played);
   });
 
   it("resumes a suspended AudioContext cleanly before scheduling notes", async () => {
