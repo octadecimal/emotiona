@@ -74,6 +74,11 @@ The owner confirmed every decision on Dec 19, 2026. Decisions 1 to 16 approve th
 39. In the verifier's Files section, a file's contents open in a wide panel under the list, with its size and digest in the inspector. The phone shows both in one sheet. (Slice 25, Dec 19, 2026)
 40. When a package has no artwork, the verifier shows each symbol by its name, once. It does not borrow Studio's icons. (Slice 25, Dec 19, 2026)
 41. Space starts a spin in the verifier's Playtest, as in Studio. It still skips to the result while a spin plays. (Slice 25, Dec 19, 2026)
+42. A win rule has one editor, in the inspector. Direction, minimum matches and awards apply at once. The other settings wait for "Apply win rules", which is the filled button while they wait, with Discard beside it. (Slice 10, Dec 19, 2026)
+43. In a game without paylines, Paylines stays and says how the game pays. Add line and Load preset stay. (Slice 10, Dec 19, 2026)
+44. Four duplicates go: Overview's Playtest button, the second link to Win rules on Paylines, "Between rules" on Win rules (the same setting as "Across rules"), and the inspector's colour list on Theme. (Slice 10, Dec 19, 2026)
+45. Deleting unused artwork asks first, with the standard confirm. (Slice 10, Dec 19, 2026)
+46. Slices 7, 8 and 9 keep two things their mockups leave out. The mode picker (Base game or Free Spins) stays on the phone, at the top of the page. Artwork upload, the Auto and lock controls and Symbol settings stay in the Symbols inspector. (Slice 10, Dec 19, 2026)
 
 ## Supersedes
 
@@ -371,11 +376,12 @@ The slice covers:
 
 - **Status:** proposed
 - **Depends on:** Slice 4 and Slice 5
-- **Gates:** the owner reviews a mockup of the four sections at 1280px and 390px
+
+Mockup: [Game › Overview, Paylines, Win rules and Theme](mockups/studio-redesign/10.html)
 
 **Outcome** The four remaining Game sections follow the list-and-inspector pattern. Features is unchanged (Decision 18).
 
-**Changes for members** Overview as a full page, the paylines board and editor, the win-rules grid and the theme-kit panel take the layout of Symbols, Reels and Paytable: one panel of content, with the selection in the inspector or a sheet.
+**Changes for members** Overview as a full page, the paylines board and editor, the win-rules grid and the theme-kit panel take the layout of Symbols, Reels and Paytable: one panel of content, with the selection in the inspector or a sheet. A win rule has one editor (Decision 42). Paylines says how the game pays when it has no lines (Decision 43). Four duplicate controls go (Decision 44), and deleting artwork asks first (Decision 45).
 
 **Verify** Standard checks, with `studio-paths-preview.spec.ts`, `studio-topology-preview.spec.ts`, `studio-visual-kit.spec.ts` and `studio-tour.spec.ts`. Disable a payline, change a win rule and a theme colour, then undo, redo, save and reopen.
 
