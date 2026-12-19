@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 export function card(page: Page) {
   return page.locator(".tour-card[data-tour-stop]");
@@ -42,6 +42,54 @@ export async function launchWorkspaceTour(page: Page) {
   await page
     .getByRole("menuitem", { name: "Take the full tour", exact: true })
     .press("Enter");
+}
+
+export function welcomeLiveTourButton(page: Page) {
+  return page.locator('button[data-tour="welcome-live-tour"]');
+}
+
+export function welcomeStageTourButton(page: Page, stage?: string) {
+  return stage === undefined
+    ? page.locator("button[data-tour-stage]")
+    : page.locator(`button[data-tour-stage="${stage}"]`);
+}
+
+export async function launchWelcomeLiveTour(page: Page) {
+  await welcomeLiveTourButton(page).click();
+}
+
+export async function launchWelcomeStageTour(page: Page, stage?: string) {
+  await welcomeStageTourButton(page, stage).click();
+}
+
+export async function openHelpTourPopover(page: Page) {
+  await page.getByRole("button", { name: "Help" }).click();
+  const popover = page.getByRole("dialog", { name: "Live tour" });
+  await expect(popover).toBeVisible();
+  return popover;
+}
+
+export async function selectHelpTourOption(
+  popover: Locator,
+  buttonName: string | RegExp,
+  options?: { readonly expand?: string },
+) {
+  if (options?.expand) {
+    const toggle = popover.getByRole("button", { name: options.expand });
+    if ((await toggle.getAttribute("aria-expanded")) !== "true") {
+      await toggle.click();
+    }
+  }
+  await popover.getByRole("button", { name: buttonName }).click();
+}
+
+export async function launchTourFromHelp(
+  page: Page,
+  buttonName: string | RegExp,
+  options?: { readonly expand?: string },
+) {
+  const popover = await openHelpTourPopover(page);
+  await selectHelpTourOption(popover, buttonName, options);
 }
 
 export async function reach(page: Page, id: string, targetIndex = 0) {

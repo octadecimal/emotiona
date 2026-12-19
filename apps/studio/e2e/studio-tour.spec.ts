@@ -1,5 +1,13 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import {
+  launchWelcomeLiveTour,
+  launchWelcomeStageTour,
+  openHelpTourPopover,
+  selectHelpTourOption,
+  welcomeLiveTourButton,
+  welcomeStageTourButton,
+} from "./tour-steps";
 
 test.use({
   storageState: { cookies: [], origins: [] },
@@ -12,12 +20,8 @@ async function signInTourMember(page: Page, isMobile: boolean) {
     .fill(isMobile ? "tour-phone" : "tour-desktop");
   await page.getByLabel("Password").fill("test");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(
-    page.getByRole("button", { name: /Start live tour/u }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: /Start tour here/i }),
-  ).toBeVisible();
+  await expect(welcomeLiveTourButton(page)).toBeVisible();
+  await expect(welcomeStageTourButton(page)).toBeVisible();
 }
 
 function readStorageEntries(page: Page) {
@@ -66,9 +70,7 @@ async function openTourFromHelp(
   buttonName: string | RegExp,
   options?: { readonly expand?: string },
 ) {
-  await page.getByRole("button", { name: "Help" }).click();
-  const popover = page.getByRole("dialog", { name: "Live tour" });
-  await expect(popover).toBeVisible();
+  const popover = await openHelpTourPopover(page);
   const popoverStyle = await popover.evaluate((element) => {
     const computed = getComputedStyle(element);
     const rect = element.getBoundingClientRect();
@@ -81,13 +83,7 @@ async function openTourFromHelp(
   expect(popoverStyle.backgroundColor).toBe("rgb(19, 25, 35)");
   expect(popoverStyle.height).toBeLessThanOrEqual(462);
   expect(popoverStyle.height).toBeLessThan(popoverStyle.viewportHeight);
-  if (options?.expand) {
-    const toggle = popover.getByRole("button", { name: options.expand });
-    if ((await toggle.getAttribute("aria-expanded")) !== "true") {
-      await toggle.click();
-    }
-  }
-  await popover.getByRole("button", { name: buttonName }).click();
+  await selectHelpTourOption(popover, buttonName, options);
 }
 
 test("walks the full Game tour across every sub-tab and runs standalone Paytable and Features tours", async ({
@@ -99,7 +95,7 @@ test("walks the full Game tour across every sub-tab and runs standalone Paytable
     await signInTourMember(page, isMobile);
     await assertNoHorizontalOverflow(page, 320);
 
-    await page.getByRole("button", { name: /Start tour here/i }).click();
+    await launchWelcomeStageTour(page);
     const sandbox = page.locator('[data-tour-sandbox="true"]');
     const card = page.locator('[data-tour-card="active"]');
     await expect(card).toBeVisible();
@@ -136,9 +132,7 @@ test("walks the full Game tour across every sub-tab and runs standalone Paytable
 
     await card.getByRole("button", { name: "End tour" }).click();
     await expect(sandbox).toHaveCount(0);
-    await expect(
-      page.getByRole("button", { name: /Start live tour/u }),
-    ).toBeVisible();
+    await expect(welcomeLiveTourButton(page)).toBeVisible();
     await assertNoHorizontalOverflow(page, 320);
 
     await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
@@ -197,14 +191,12 @@ test("walks the full Game tour across every sub-tab and runs standalone Paytable
   await page.setViewportSize({ width: 1280, height: 840 });
   await signInTourMember(page, isMobile);
 
-  const startStageTour = page.getByRole("button", {
-    name: /Start tour here/i,
-  });
+  const startStageTour = welcomeStageTourButton(page);
   await expect(startStageTour).toBeVisible();
   await assertNoHorizontalOverflow(page, 1280);
 
   const beforeWelcome = await readStorageEntries(page);
-  await startStageTour.click();
+  await launchWelcomeStageTour(page);
 
   const sandbox = page.locator('[data-tour-sandbox="true"]');
   const card = page.locator('[data-tour-card="active"]');
@@ -566,10 +558,8 @@ test("walks all 6 stage tours from Welcome via Continue to next stage with zero 
   const beforeWelcome = await readStorageEntries(page);
   const beforeHistory = await readGenerationHistoryIds(page);
 
-  const startStageTour = page.getByRole("button", {
-    name: /Start tour here/i,
-  });
-  await startStageTour.click();
+  const startStageTour = welcomeStageTourButton(page);
+  await launchWelcomeStageTour(page);
 
   const sandbox = page.locator('[data-tour-sandbox="true"]');
   const card = page.locator('[data-tour-card="active"]');
@@ -1016,11 +1006,12 @@ test("runs standalone Analyze › Breakdowns and Export › Round replay with ca
   await assertNoHorizontalOverflow(page, width);
 });
 
-test("walks the Guided Quick Tour (~50s) from Welcome through live Optimize, Generate, and Export replay to Full Tour handoff", async ({
+test("walks the 28-step (~3m) Live Tour from Welcome through live Optimize, Generate, and Export to Playtest handoff", async ({
   page,
   isMobile,
 }) => {
   test.setTimeout(120_000);
+  await page.emulateMedia({ reducedMotion: "reduce" });
   const width = isMobile ? 320 : 1280;
   await page.setViewportSize({ width, height: isMobile ? 640 : 840 });
   await signInTourMember(page, isMobile);
@@ -1029,21 +1020,20 @@ test("walks the Guided Quick Tour (~50s) from Welcome through live Optimize, Gen
   const beforeWelcome = await readStorageEntries(page);
   const beforeHistory = await readGenerationHistoryIds(page);
 
-  await page.getByRole("button", { name: /Start live tour/u }).click();
+  await launchWelcomeLiveTour(page);
 
   const sandbox = page.locator('[data-tour-sandbox="true"]');
   const card = page.locator('[data-tour-card="active"]');
 
-  // Step 1: Game Overview (pause autoplay so E2E asserts each step deterministically)
+  // Step 1: Game Overview (reducedMotion: "reduce" starts paused deterministically)
   await expect(card).toContainText("Quick tour · Step 1 of 28 · ~180s left");
   await expect(card).toContainText("Live 5×3 slot preview");
   await assertNoHorizontalOverflow(page, width);
-  const pauseAutoplay = card.getByRole("button", {
-    name: "Pause tour autoplay",
+  const resumeAutoplay = card.getByRole("button", {
+    name: "Resume tour autoplay",
   });
-  if (await pauseAutoplay.isVisible()) {
-    await pauseAutoplay.click();
-  }
+  await expect(resumeAutoplay).toBeVisible();
+  await expect(resumeAutoplay).toHaveAttribute("aria-pressed", "false");
   await card.getByRole("button", { name: "Next" }).click();
 
   // Step 2: Game Symbols
@@ -1231,6 +1221,68 @@ test("walks the Guided Quick Tour (~50s) from Welcome through live Optimize, Gen
   await assertNoHorizontalOverflow(page, width);
 });
 
+test("auto-advances Step 1 of the Live Tour on desktop with no-preference motion and starts paused on narrow-phone", async ({
+  page,
+  isMobile,
+}) => {
+  const sandbox = page.locator('[data-tour-sandbox="true"]');
+  const card = page.locator('[data-tour-card="active"]');
+
+  if (isMobile) {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await signInTourMember(page, isMobile);
+
+    const beforeWelcome = await readStorageEntries(page);
+    await launchWelcomeLiveTour(page);
+
+    await expect(card).toContainText("Quick tour · Step 1 of 28 · ~180s left");
+    await expect(card).toContainText("Live 5×3 slot preview");
+    const resumeAutoplay = card.getByRole("button", {
+      name: "Resume tour autoplay",
+    });
+    await expect(resumeAutoplay).toBeVisible();
+    await expect(resumeAutoplay).toHaveAttribute("aria-pressed", "false");
+
+    await card.getByRole("button", { name: "End tour" }).click();
+    await expect(sandbox).toHaveCount(0);
+    expect(await readStorageEntries(page)).toEqual(beforeWelcome);
+    return;
+  }
+
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.setViewportSize({ width: 1280, height: 840 });
+  await signInTourMember(page, isMobile);
+
+  const beforeWelcome = await readStorageEntries(page);
+  await launchWelcomeLiveTour(page);
+
+  await expect(card).toContainText("Quick tour · Step 1 of 28 · ~180s left");
+  await expect(card).toContainText("Live 5×3 slot preview");
+  const pauseAutoplay = card.getByRole("button", {
+    name: "Pause tour autoplay",
+  });
+  await expect(pauseAutoplay).toBeVisible();
+  await expect(pauseAutoplay).toHaveAttribute("aria-pressed", "true");
+
+  await expect(card).toContainText("Quick tour · Step 2 of 28 · ~175s left", {
+    timeout: 15_000,
+  });
+  await expect(card).toContainText("Symbol weights & live mix");
+  await expect(pauseAutoplay).toBeVisible();
+  await expect(pauseAutoplay).toHaveAttribute("aria-pressed", "true");
+  await pauseAutoplay.click();
+
+  const resumeAutoplay = card.getByRole("button", {
+    name: "Resume tour autoplay",
+  });
+  await expect(resumeAutoplay).toBeVisible();
+  await expect(resumeAutoplay).toHaveAttribute("aria-pressed", "false");
+
+  await card.getByRole("button", { name: "End tour" }).click();
+  await expect(sandbox).toHaveCount(0);
+  expect(await readStorageEntries(page)).toEqual(beforeWelcome);
+});
+
 test("launches each stage tour from Welcome Feature Showcase and returns to the same slide with zero storage drift", async ({
   page,
   isMobile,
@@ -1257,9 +1309,9 @@ test("launches each stage tour from Welcome Feature Showcase and returns to the 
     await tab.click();
     await expect(tab).toHaveAttribute("aria-selected", "true");
 
-    const tourBtn = page.getByRole("button", { name: /Start tour here/i });
+    const tourBtn = welcomeStageTourButton(page);
     await expect(tourBtn).toHaveAttribute("data-tour-stage", stage.tourId);
-    await tourBtn.click();
+    await launchWelcomeStageTour(page, stage.tourId);
 
     await expect(card).toBeVisible({ timeout: 35_000 });
     await expect(card).toContainText(stage.expectedHeading, {

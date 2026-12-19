@@ -3,6 +3,13 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { StudioPreviewEntry, StudioPreviewHost } from "../studio-preview/host";
 import { studioPreviewRegistry } from "../studio-preview/production";
+import {
+  clickWelcomeLiveTour,
+  clickWelcomeStageTour,
+  getWelcomeLiveTourButton,
+  getWelcomeStageTourButton,
+  launchTourFromHelp,
+} from "./test-helpers";
 
 function snapshotStorage(
   storage: Storage,
@@ -29,6 +36,27 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
     vi.restoreAllMocks();
   });
 
+  it("renders Welcome live-tour and stage-tour launchers with their exact accessible labels", () => {
+    render(
+      <StudioPreviewHost
+        registry={studioPreviewRegistry}
+        viewer="tour-welcome-copy"
+      >
+        <StudioPreviewEntry />
+      </StudioPreviewHost>,
+    );
+
+    const liveTour = screen.getByRole("button", { name: "Start live tour" });
+    expect(liveTour).toBeVisible();
+    expect(liveTour).toBe(getWelcomeLiveTourButton());
+
+    const stageTour = screen.getByRole("button", {
+      name: "Start tour here →",
+    });
+    expect(stageTour).toBeVisible();
+    expect(stageTour).toBe(getWelcomeStageTourButton(document, "game"));
+  });
+
   it("launches from Welcome, completes Game › Overview interactively with Back/Try again, and preserves storage & URL byte-identically", async () => {
     const user = userEvent.setup();
     localStorage.setItem("emotiona:sentinel", '{"keep":true}');
@@ -46,7 +74,7 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
       </StudioPreviewHost>,
     );
 
-    await user.click(screen.getByRole("button", { name: /Start tour here/i }));
+    await clickWelcomeStageTour(user);
 
     // Step 1: Overview explain — Next is primary, no "Your turn" badge
     const step1 = await screen.findByRole("dialog", {
@@ -142,12 +170,8 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
     });
 
     // Welcome screen restored and storage + URL are byte-identical
-    expect(
-      screen.getByRole("button", { name: /Start live tour/u }),
-    ).toBeVisible();
-    expect(
-      screen.getByRole("button", { name: /Start tour here/u }),
-    ).toBeVisible();
+    expect(getWelcomeLiveTourButton()).toBeVisible();
+    expect(getWelcomeStageTourButton()).toBeVisible();
     expect(snapshotStorage(localStorage)).toEqual(beforeLocal);
     expect(snapshotStorage(sessionStorage)).toEqual(beforeSession);
     expect(window.location.href).toBe(beforeHref);
@@ -167,7 +191,7 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
     const beforeLocal = snapshotStorage(localStorage);
     const beforeSession = snapshotStorage(sessionStorage);
 
-    await user.click(screen.getByRole("button", { name: /Start live tour/u }));
+    await clickWelcomeLiveTour(user);
 
     const step1 = await screen.findByRole("dialog", {
       name: /Live 5×3 slot preview/u,
@@ -228,12 +252,7 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
     const beforeHref = window.location.href;
 
     // Launch Game › Overview from the Help popover while in Targets
-    await user.click(screen.getByRole("button", { name: "Help" }));
-    const popover = screen.getByRole("dialog", { name: "Live tour" });
-    await user.click(
-      within(popover).getByRole("button", { name: "Game subsections" }),
-    );
-    await user.click(within(popover).getByRole("button", { name: "Overview" }));
+    await launchTourFromHelp(user, "Overview", { expand: "Game subsections" });
 
     const step1 = await screen.findByRole("dialog", {
       name: /Meet the live 5×3 Game overview/u,
@@ -272,9 +291,7 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
         </StudioPreviewHost>,
       );
 
-      await user.click(
-        screen.getByRole("button", { name: /Start live tour/u }),
-      );
+      await clickWelcomeLiveTour(user);
 
       const step1 = await screen.findByRole("dialog", {
         name: /Live 5×3 slot preview/u,

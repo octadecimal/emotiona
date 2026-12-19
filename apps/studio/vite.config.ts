@@ -34,8 +34,25 @@ function signInPage(): Plugin {
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), signInPage()],
-  // Prebundle the symbol editor's validator so its first visit cannot reload Studio.
-  optimizeDeps: { include: ["ajv/dist/2020"] },
+  // Prebundle Studio's JS runtime dependencies so Vite dev server does not trigger
+  // mid-test dependency optimization reloads during Playwright E2E shards.
+  // Note: @fontsource-variable/inter is CSS-only and cannot be prebundled by optimizeDeps.
+  optimizeDeps: {
+    include: [
+      "ajv/dist/2020.js",
+      "react",
+      "react/jsx-runtime",
+      "react/jsx-dev-runtime",
+      "react-dom",
+      "react-dom/client",
+      "@hookstate/core",
+      "@radix-ui/react-alert-dialog",
+      "@radix-ui/react-dialog",
+      "@radix-ui/react-popover",
+      "@tanstack/react-router",
+      "react-joyride",
+    ],
+  },
   server: { proxy, allowedHosts: [".ts.net"] },
   preview: { proxy },
   build: {

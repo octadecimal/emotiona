@@ -4,13 +4,22 @@ test("keeps Welcome actions usable on phones and wide desktops", async ({
   page,
   isMobile,
 }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
   const width = isMobile ? 320 : 1920;
   await page.setViewportSize({ width, height: isMobile ? 640 : 1080 });
   await page.goto("/");
   const liveTour = page.getByRole("button", {
-    name: /Start live tour/u,
+    name: "Start live tour",
+    exact: true,
   });
+  await expect(liveTour).toHaveAttribute("data-tour", "welcome-live-tour");
   await expect(liveTour).toBeInViewport({ ratio: 1 });
+  const stageTour = page.getByRole("button", {
+    name: "Start tour here →",
+    exact: true,
+  });
+  await expect(stageTour).toHaveAttribute("data-tour-stage", "game");
+  await expect(stageTour).toBeVisible();
   const quick = page.getByRole("button", { name: "Quick start", exact: true });
   await expect(quick).toBeInViewport({ ratio: 1 });
   const templates = page.getByRole("region", { name: "Templates" });

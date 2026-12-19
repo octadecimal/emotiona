@@ -60,24 +60,16 @@ Rules:
 
 ### Slice 2: Deterministic Vite dev prebundling, race-free tour E2E, and shared CTA helpers
 
-- **Status:** in progress
+- **Status:** merged in #364
 - **Merge:** on green
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/331 (d04d501ac5a82e9e4707e2eaae32576bc9765682) on Dec 18, 2026.
+Pre-declared Studio's JS runtime dependencies (`ajv/dist/2020.js`, `react`, `react/jsx-runtime`, `react/jsx-dev-runtime`, `react-dom`, `react-dom/client`, `@hookstate/core`, `@radix-ui/react-alert-dialog`, `@radix-ui/react-dialog`, `@radix-ui/react-popover`, `@tanstack/react-router`, and `react-joyride`) in `apps/studio/vite.config.ts` `optimizeDeps.include` while omitting CSS-only `@fontsource-variable/inter`. Added shared Welcome and Help-popover tour-launcher helpers in `apps/studio/src/tour-v1/test-helpers.ts` and `apps/studio/e2e/tour-steps.ts`, adopted them across `apps/studio/src/tour-v1/controller.test.tsx` and `apps/studio/e2e/studio-tour.spec.ts` while retaining exact `Start live tour` / `Start tour here →` accessible-name assertions in one unit test and `apps/studio/e2e/studio-welcome.spec.ts` (under `reducedMotion: "reduce"` to avoid showcase auto-cycle races), and split Live Tour E2E into a `reducedMotion: "reduce"` 28-step walkthrough plus a zero-skip autoplay test covering desktop `no-preference` auto-advance/pause and `narrow-phone` default reduced-motion pause.
 
-**Outcome** Vite's E2E dev server prebundles Studio's runtime dependencies up front (preventing mid-test optimization reloads while keeping all 8 dev-fixture E2E specs green), Quick Tour E2E separates deterministic step-by-step navigation from live autoplay verification across both `desktop` and `narrow-phone`, and high-churn Welcome/Tour launch controls are centralized in shared test helpers while retaining exact copy unit and E2E coverage.
+Rules:
 
-The slice covers:
-
-- Updating `apps/studio/vite.config.ts` `optimizeDeps.include` to prebundle Studio's runtime dependencies (`ajv/dist/2020`, `react`, `react-dom`, `react-dom/client`, `@hookstate/core`, `@radix-ui/react-alert-dialog`, `@radix-ui/react-dialog`, `@radix-ui/react-popover`, `@tanstack/react-router`, `react-joyride`, and `@fontsource-variable/inter`) so Vite dev server does not trigger lazy mid-test optimization reloads during Playwright shards, while keeping `build` output and all 8 dev-fixture E2E specs completely unchanged.
-- Centralizing Studio 1.x Welcome and Help tour-launch selectors into shared helpers without overlapping Slice 1's files:
-  - Unit tests: add `apps/studio/src/tour-v1/test-helpers.ts` (clicking Welcome's live tour launcher via `[data-tour="welcome-live-tour"]` and stage tour launcher) and adopt it in behavior tests inside `apps/studio/src/tour-v1/controller.test.tsx`, while keeping **one** dedicated Welcome CTA copy assertion test inside `apps/studio/src/tour-v1/controller.test.tsx` verifying the exact accessible labels (`Start live tour` and `Start tour here`) so Welcome copy retains unit coverage without touching `production.test.tsx` (owned by Slice 1).
-  - E2E tests: extend `apps/studio/e2e/tour-steps.ts` with shared Studio 1.x Welcome live-tour and stage-tour launch helpers, and adopt them in `apps/studio/e2e/studio-tour.spec.ts` while keeping exact Welcome CTA copy verification in `apps/studio/e2e/studio-welcome.spec.ts`.
-- Eliminating the real-time autoplay timer race and `reducedMotion` ambiguity in `apps/studio/e2e/studio-tour.spec.ts:1019-1048`:
-  - In the 28-step walkthrough test (also updating its stale `(~50s) ... to Full Tour handoff` title to match the current 28-step `~3m` Live Tour to Playtest handoff), explicitly emulate `reducedMotion: "reduce"` (`await page.emulateMedia({ reducedMotion: "reduce" })`) before launching the tour so **both** `desktop` and `narrow-phone` deterministically start paused, and unconditionally assert `Resume tour autoplay` (`aria-pressed="false"`) with zero timer race and no conditional `if (await pauseAutoplay.isVisible())`.
-  - Add a focused, short `desktop`-only (`!isMobile`) autoplay test with `reducedMotion: "no-preference"` that launches the Live Tour, asserts `Pause tour autoplay` (`aria-pressed="true"`) is visible, verifies Step 1 advances or pauses cleanly to `Resume tour autoplay`, and exits without touching storage.
-
-**Verify** Run `corepack pnpm check` and `corepack pnpm exec nx run studio:e2e -- auth.spec.ts studio-welcome.spec.ts studio-tour.spec.ts studio-shell.spec.ts legacy-conversion.spec.ts` across both `desktop` and `narrow-phone`, confirming zero Vite dependency-reload log messages, exact Welcome CTA copy coverage in unit + E2E tests, and deterministic pass across both `desktop` and `narrow-phone`.
+- Keep `apps/studio/vite.config.ts` `optimizeDeps.include` aligned with Studio's exact JS runtime import specifiers (including `ajv/dist/2020.js` rather than `ajv/dist/2020`, and excluding CSS-only packages such as `@fontsource-variable/inter`) so Vite's E2E dev server bundles everything up front with zero warnings or mid-test reloads.
+- Keep behavior tests in `apps/studio/src/tour-v1/controller.test.tsx` and `apps/studio/e2e/studio-tour.spec.ts` launching Welcome and Help-popover tours through `test-helpers.ts` / `tour-steps.ts` (`[data-tour="welcome-live-tour"]`, `[data-tour-stage]`, and `Help` -> `Live tour` helpers), while preserving exact Welcome CTA accessible-label coverage in one unit test (`controller.test.tsx`) and `apps/studio/e2e/studio-welcome.spec.ts` (with `reducedMotion: "reduce"` when asserting the initial `"game"` slide).
+- Keep the 28-step Live Tour E2E walkthrough explicitly emulating `reducedMotion: "reduce"` and unconditionally asserting `Resume tour autoplay` (`aria-pressed="false"`), and keep the Live Tour autoplay test free of `test.skip(...)` by verifying desktop `no-preference` auto-advance/pause and `narrow-phone` default `reduce` paused state directly.
 
 ### Slice 3: Burn down repeat CI browser flakes and sharpen flake reporting
 
