@@ -1,0 +1,24 @@
+{
+  "edits": {
+    "gridCollectWeights": [
+      {
+        "actionId": "collect-coins",
+        "amount": "2000000",
+        "weight": 1
+      }
+    ],
+    "ruleAwards": [
+      {
+        "amount": "16200000",
+        "count": 15,
+        "ruleId": "cluster-ruby"
+      },
+      {
+        "amount": "9700000",
+        "count": 9,
+        "ruleId": "cluster-sapphire"
+      }
+    ]
+  },
+  "snapshotHash": "6eb597286c2fd92c21573b891827652928669335254fa80ecc2f2e745672fa6b"
+}

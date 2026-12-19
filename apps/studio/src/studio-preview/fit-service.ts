@@ -465,7 +465,7 @@ function decodeStripPatch(value: unknown) {
   };
 }
 
-function decodeGeneticEdits(value: unknown): GeneticCandidateEdits {
+export function decodeGeneticEdits(value: unknown): GeneticCandidateEdits {
   const wire = record(value);
   return {
     awards:

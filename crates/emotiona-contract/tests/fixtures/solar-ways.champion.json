@@ -1,0 +1,50 @@
+{
+  "edits": {
+    "counts": [
+      {
+        "count": 2,
+        "reel": 0,
+        "symbolId": "ember"
+      },
+      {
+        "count": 2,
+        "reel": 0,
+        "symbolId": "sun"
+      }
+    ],
+    "modes": {
+      "free-spins": {
+        "counts": [
+          {
+            "count": 5,
+            "reel": 1,
+            "symbolId": "ember"
+          },
+          {
+            "count": 1,
+            "reel": 1,
+            "symbolId": "nova"
+          }
+        ]
+      }
+    },
+    "ruleAwards": [
+      {
+        "amount": "600000",
+        "count": 3,
+        "ruleId": "ways-high"
+      },
+      {
+        "amount": "175000",
+        "count": 3,
+        "ruleId": "ways-low"
+      },
+      {
+        "amount": "200000",
+        "count": 4,
+        "ruleId": "ways-low"
+      }
+    ]
+  },
+  "snapshotHash": "cd696566bfa34a8b1940bad24aa5913ce8cdb6db8325da48a7e3751987ae2e98"
+}

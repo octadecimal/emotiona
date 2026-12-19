@@ -5,12 +5,14 @@ import { retainedOutcomesFloor } from "../generation/generate";
 import { resolveLines, resolveLinesMath } from "../round-contract/resolution";
 import { symbolVectors } from "../showcase/symbol-vectors";
 import { buildAllocationLedger } from "../targets/lines-allocation";
+import { resolveGeneticCandidate } from "./fit-candidate";
+import { decodeGeneticEdits } from "./fit-service";
 import {
   defaultGeneticScope,
   fitGeneticSettings,
   geneticGeneSupport,
-  geneticPresets,
 } from "./fit-settings";
+import type { GeneticConfigInput } from "./fit-settings";
 import { decodeLinesDraft, linesAuthoringJson } from "./lines-draft";
 import { enabledModes, resolveModeDraft } from "./mode-overrides";
 import {
@@ -29,17 +31,25 @@ const fixturesDir = resolve(
 
 const pinnedMathHashes: Readonly<Record<ShowcaseStarterId, string>> = {
   "solar-ways":
-    "6071fe7ea4a751b4d72cd924ccc032b3982c1126dc28028ed69d686afa8c5367",
+    "4b487c78f1ebf523576d84cd48cf9dc2e02e1df9bded0f0a25efcefd60c60acc",
   "cascade-temple":
-    "47ed7cbd7b66f2280b8cd0c698fac13c68b007eb1fe6dab51e7ef78c81e6b55b",
+    "2f49705adbc0df842a3752785949e29033445f45d5878a0e9ca1611cdab6976c",
   "prism-clusters":
-    "df70f18f374fdd2cef81f5ffcee762543b159c32facd268c008a4314c632b95f",
+    "cb30cf7feb000ad0b27ed13f8f8a13171e3be7f60ee4fdcc29e58880d4225971",
   "vault-hold-spin":
     "dfd2bcbd934d9ed54399174399b892bc37d0a911e5d7270861fc1c19864e1db8",
 };
 
 const sampleSeed = Array.from({ length: 32 }, (_, index) => (index + 1) & 0xff);
 const defaultPriority = { rtp: 10, hit: 5, edits: 1, diversity: 2 };
+const smallGaConfig: GeneticConfigInput = {
+  preset: "quick",
+  generations: 2,
+  populationSize: 6,
+  trainingRounds: 32,
+  holdoutRounds: 256,
+  holdoutTopK: 3,
+};
 
 describe("Evaluator 8 Showcase Starters", () => {
   const entries = Object.entries(showcaseStarters) as [
@@ -166,10 +176,18 @@ describe("Evaluator 8 Showcase Starters", () => {
     expect(cascadeTemple.gridEffects?.limit).toBe(4);
     expect(cascadeTemple.freeSpins).toMatchObject({
       modeId: "free-spins",
+      symbolId: "orb",
       timing: "accumulated",
       initialMultiplier: 1,
       multiplierIncrement: 1,
       stepOn: "cascade",
+    });
+    expect(
+      cascadeTemple.symbols.find((symbol) => symbol.id === "orb"),
+    ).toMatchObject({
+      id: "orb",
+      name: "Relic Orb",
+      icon: "🔮",
     });
     expect(cascadeTemple.freeSpins?.resetPerSpin).toBeUndefined();
 
@@ -194,6 +212,20 @@ describe("Evaluator 8 Showcase Starters", () => {
           r.minimum === 4,
       ),
     ).toBe(true);
+    for (const rule of prismClusters.winRules?.rules ?? []) {
+      for (let i = 1; i < rule.awards.length; i += 1) {
+        const prev = rule.awards[i - 1];
+        const curr = rule.awards[i];
+        expect(prev).toBeDefined();
+        expect(curr).toBeDefined();
+        if (prev && curr) {
+          expect(
+            BigInt(curr.amount),
+            `${rule.id} count ${curr.count} strictly ascending`,
+          ).toBeGreaterThan(BigInt(prev.amount));
+        }
+      }
+    }
     expect(prismClusters.gridEffects?.repeat).toBe("cascade");
     expect(prismClusters.gridEffects?.limit).toBe(3);
     expect(prismClusters.gridEffects?.actions.map((a) => a.kind)).toEqual([
@@ -269,7 +301,7 @@ describe("Evaluator 8 Showcase Starters", () => {
     expect(hs.draft.gridEffects?.refill).toBeUndefined();
   });
 
-  it("produces valid geneticGeneSupport and fitGeneticSettings payloads for all four starters", () => {
+  it("emits exact golden fitGeneticSettings wire payloads and reproduces Rust mutated champion mathHash parity", async () => {
     for (const [id, starter] of entries) {
       const support = geneticGeneSupport(starter);
       expect(support.blockedReason, `${id} unblocked`).toBeUndefined();
@@ -297,12 +329,20 @@ describe("Evaluator 8 Showcase Starters", () => {
       const settings = fitGeneticSettings(
         starter,
         expandedScope,
-        geneticPresets.quick,
+        smallGaConfig,
         defaultPriority,
         sampleSeed,
       );
       expect(settings.targetRtp).toBe("960000");
       expect(settings.targetHitPpm).toBe(350_000);
+
+      const goldenOptimizerPath = resolve(fixturesDir, `${id}.optimizer.json`);
+      const goldenOptimizer = JSON.stringify(
+        JSON.parse(readFileSync(goldenOptimizerPath, "utf8")),
+      );
+      expect(JSON.stringify(settings), `${id} optimizer wire parity`).toBe(
+        goldenOptimizer,
+      );
 
       if (id === "solar-ways") {
         expect(settings.ruleAwards?.length).toBeGreaterThan(0);
@@ -332,6 +372,9 @@ describe("Evaluator 8 Showcase Starters", () => {
         expect(settings.countLocks).toHaveLength(5);
         expect(settings.modeGenes?.["hold-spin"]?.awards).toBeUndefined();
         expect(settings.modeGenes?.["hold-spin"]?.weights).toBeDefined();
+        expect(settings.modeGenes?.["hold-spin"]?.weights?.bounds).toHaveLength(
+          7,
+        );
         expect(settings.modeGenes?.["hold-spin"]?.gridCoinWeights?.length).toBe(
           1,
         );
@@ -348,6 +391,28 @@ describe("Evaluator 8 Showcase Starters", () => {
           settings.modeGenes?.["hold-spin"]?.holdSpinRules?.multiplierIncrement,
         ).toBeUndefined();
       }
+
+      // Apply Rust GeneticSearch's deterministic mutated champion edits in TypeScript
+      // and verify byte-identical mathHash === snapshotHash.
+      const championPath = resolve(fixturesDir, `${id}.champion.json`);
+      const rawChampion = JSON.parse(readFileSync(championPath, "utf8")) as {
+        snapshotHash: string;
+        edits: unknown;
+      };
+      const edits = decodeGeneticEdits(rawChampion.edits);
+      const mutatedDraft = await resolveGeneticCandidate(
+        starter,
+        { snapshotHash: rawChampion.snapshotHash, edits },
+        settings,
+      );
+      const mutatedResolved = await resolveLines(
+        linesAuthoringJson(mutatedDraft),
+      );
+      expect(
+        mutatedResolved.mathHash,
+        `${id} mutated champion TS<->Rust mathHash parity`,
+      ).toBe(rawChampion.snapshotHash);
+      expect(mutatedResolved.mathHash).not.toBe(pinnedMathHashes[id]);
     }
   });
 });

@@ -52,7 +52,7 @@ const templeSymbols = buildSymbols([
     clustering: 28,
   },
   {
-    id: "scarab",
+    id: "orb",
     name: "Relic Orb",
     icon: "🔮",
     color: "#be94ff",
@@ -80,7 +80,7 @@ const baseAwardSchedule: Readonly<
   scroll: ["1", "1.5", "2"],
   chalice: ["2", "2.5", "3"],
   trident: ["2", "3", "4"],
-  scarab: ["1", "1.5", "2"],
+  orb: ["1", "1.5", "2"],
   idol: ["2", "3.5", "5"],
 };
 
@@ -91,7 +91,7 @@ const freeSpinsAwardSchedule: Readonly<
   scroll: ["1", "2", "3.5"],
   chalice: ["2", "3.5", "5"],
   trident: ["3", "5", "8"],
-  scarab: ["2", "3", "5"],
+  orb: ["2", "3", "5"],
   idol: ["4", "6", "10"],
 };
 
@@ -103,7 +103,7 @@ const templeBaseStrips: readonly (readonly string[])[] = [
     "idol",
     "leaf",
     "scroll",
-    "scarab",
+    "orb",
     "chalice",
     "leaf",
     "trident",
@@ -118,7 +118,7 @@ const templeBaseStrips: readonly (readonly string[])[] = [
     "leaf",
     "scroll",
     "leaf",
-    "scarab",
+    "orb",
     "idol",
     "chalice",
     "leaf",
@@ -129,7 +129,7 @@ const templeBaseStrips: readonly (readonly string[])[] = [
     "chalice",
     "scroll",
     "chalice",
-    "scarab",
+    "orb",
     "trident",
     "leaf",
     "scroll",
@@ -147,7 +147,7 @@ const templeBaseStrips: readonly (readonly string[])[] = [
     "leaf",
     "chalice",
     "scroll",
-    "scarab",
+    "orb",
     "trident",
     "leaf",
     "chalice",
@@ -158,7 +158,7 @@ const templeBaseStrips: readonly (readonly string[])[] = [
     "scroll",
     "chalice",
     "leaf",
-    "scarab",
+    "orb",
     "scroll",
     "idol",
     "chalice",
@@ -181,7 +181,7 @@ const templeFreeSpinsStrips: readonly (readonly string[])[] = [
     "scroll",
     "idol",
     "chalice",
-    "scarab",
+    "orb",
     "trident",
     "leaf",
   ],
@@ -196,7 +196,7 @@ const templeFreeSpinsStrips: readonly (readonly string[])[] = [
     "leaf",
     "chalice",
     "trident",
-    "scarab",
+    "orb",
     "chalice",
   ],
   [
@@ -211,7 +211,7 @@ const templeFreeSpinsStrips: readonly (readonly string[])[] = [
     "chalice",
     "trident",
     "idol",
-    "scarab",
+    "orb",
   ],
   [
     "trident",
@@ -222,7 +222,7 @@ const templeFreeSpinsStrips: readonly (readonly string[])[] = [
     "chalice",
     "idol",
     "leaf",
-    "scarab",
+    "orb",
     "chalice",
     "trident",
     "idol",
@@ -235,7 +235,7 @@ const templeFreeSpinsStrips: readonly (readonly string[])[] = [
     "chalice",
     "trident",
     "idol",
-    "scarab",
+    "orb",
     "chalice",
     "scroll",
     "trident",
@@ -277,7 +277,7 @@ const cascadeTempleTargets: LinesAllocationInput = {
 
 /**
  * 5x3 Lines + Tumble Cascades showcase starter with accumulated-scatter Free
- * Spins (`scarab`), a progressive non-resetting cascade multiplier (`stepOn: "cascade"`,
+ * Spins (`orb`), a progressive non-resetting cascade multiplier (`stepOn: "cascade"`,
  * `resetPerSpin: false`), and per-mode overrides for richer cyclic strips and a
  * boosted Free Spins paytable.
  */
@@ -296,7 +296,7 @@ export const cascadeTemple: LinesDraft = {
       ["chalice", 4],
       ["idol", 2],
       ["leaf", 6],
-      ["scarab", 2],
+      ["orb", 2],
       ["scroll", 5],
       ["trident", 3],
     ],
@@ -304,7 +304,7 @@ export const cascadeTemple: LinesDraft = {
   },
   freeSpins: {
     modeId: "free-spins",
-    symbolId: "scarab",
+    symbolId: "orb",
     entryThreshold: 3,
     retriggerThreshold: 3,
     initialSpins: 5,

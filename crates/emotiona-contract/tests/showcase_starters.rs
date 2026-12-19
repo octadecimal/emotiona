@@ -19,12 +19,23 @@ const CASCADE_TEMPLE_JSON: &str = include_str!("fixtures/cascade-temple.json");
 const PRISM_CLUSTERS_JSON: &str = include_str!("fixtures/prism-clusters.json");
 const VAULT_HOLD_SPIN_JSON: &str = include_str!("fixtures/vault-hold-spin.json");
 
+const SOLAR_WAYS_OPTIMIZER_JSON: &str = include_str!("fixtures/solar-ways.optimizer.json");
+const CASCADE_TEMPLE_OPTIMIZER_JSON: &str = include_str!("fixtures/cascade-temple.optimizer.json");
+const PRISM_CLUSTERS_OPTIMIZER_JSON: &str = include_str!("fixtures/prism-clusters.optimizer.json");
+const VAULT_HOLD_SPIN_OPTIMIZER_JSON: &str =
+    include_str!("fixtures/vault-hold-spin.optimizer.json");
+
+const SOLAR_WAYS_CHAMPION_JSON: &str = include_str!("fixtures/solar-ways.champion.json");
+const CASCADE_TEMPLE_CHAMPION_JSON: &str = include_str!("fixtures/cascade-temple.champion.json");
+const PRISM_CLUSTERS_CHAMPION_JSON: &str = include_str!("fixtures/prism-clusters.champion.json");
+const VAULT_HOLD_SPIN_CHAMPION_JSON: &str = include_str!("fixtures/vault-hold-spin.champion.json");
+
 // Pinned canonical mathHash parity with TypeScript `resolveLines`.
-const SOLAR_WAYS_HASH: &str = "6071fe7ea4a751b4d72cd924ccc032b3982c1126dc28028ed69d686afa8c5367";
+const SOLAR_WAYS_HASH: &str = "4b487c78f1ebf523576d84cd48cf9dc2e02e1df9bded0f0a25efcefd60c60acc";
 const CASCADE_TEMPLE_HASH: &str =
-    "47ed7cbd7b66f2280b8cd0c698fac13c68b007eb1fe6dab51e7ef78c81e6b55b";
+    "2f49705adbc0df842a3752785949e29033445f45d5878a0e9ca1611cdab6976c";
 const PRISM_CLUSTERS_HASH: &str =
-    "df70f18f374fdd2cef81f5ffcee762543b159c32facd268c008a4314c632b95f";
+    "cb30cf7feb000ad0b27ed13f8f8a13171e3be7f60ee4fdcc29e58880d4225971";
 const VAULT_HOLD_SPIN_HASH: &str =
     "dfd2bcbd934d9ed54399174399b892bc37d0a911e5d7270861fc1c19864e1db8";
 
@@ -60,7 +71,7 @@ fn outcome_from_round(round: &GeneratedRound) -> (FastRoundOutcome, u64) {
     (outcome, draws)
 }
 
-fn assert_fast_matches_play(snapshot: &ResolvedSnapshot, seed: Seed, cap: Amount) {
+fn assert_fast_matches_play(name: &str, snapshot: &ResolvedSnapshot, seed: Seed, cap: Amount) {
     let rules = Rules {
         step_limit: MAX_STEPS_V8,
         cap: Some(cap),
@@ -68,10 +79,10 @@ fn assert_fast_matches_play(snapshot: &ResolvedSnapshot, seed: Seed, cap: Amount
     let round = play_resolved_round(snapshot, seed, rules).unwrap();
     let (fast, fast_draws) = composed::fast_outcome_with_draws(snapshot, seed, cap).unwrap();
     let (expected, play_draws) = outcome_from_round(&round);
-    assert_eq!(fast, expected, "outcome mismatch for seed {seed:?}");
+    assert_eq!(fast, expected, "{name} outcome mismatch for seed {seed:?}");
     assert_eq!(
         fast_draws, play_draws,
-        "RNG draw count mismatch for seed {seed:?}"
+        "{name} RNG draw count mismatch for seed {seed:?}"
     );
 }
 
@@ -243,21 +254,6 @@ fn eight_x_plan() -> PlanInput {
     }
 }
 
-fn sample_seed_array() -> Value {
-    json!((1_u8..=32_u8).collect::<Vec<u8>>())
-}
-
-fn small_ga_config_wire() -> Value {
-    json!({
-        "preset": "quick",
-        "generations": 2,
-        "populationSize": 6,
-        "trainingRounds": 32,
-        "holdoutRounds": 256,
-        "holdoutTopK": 3
-    })
-}
-
 #[test]
 fn canonical_math_hash_and_round_trip_parity() {
     let cases = [
@@ -309,14 +305,13 @@ fn fast_outcome_matches_play_resolved_round_bit_for_bit() {
         let prefix = [0x53_u8; 24];
         for ordinal in 0..64_u64 {
             let seed = seed_with_prefix(prefix, ordinal);
-            assert_fast_matches_play(&snapshot, seed, cap);
+            assert_fast_matches_play(name, &snapshot, seed, cap);
         }
         // Also verify with a generous cap so full uncapped multi-spin paths match bit-for-bit.
         for ordinal in 0..16_u64 {
             let seed = seed_with_prefix([0xA7_u8; 24], ordinal);
-            assert_fast_matches_play(&snapshot, seed, Amount(500_000_000));
+            assert_fast_matches_play(name, &snapshot, seed, Amount(500_000_000));
         }
-        let _ = name;
     }
 }
 
@@ -642,270 +637,36 @@ fn preview_512_feasibility_generation_pool_and_signature_mechanics() {
     }
 }
 
-fn all_reel_counts(reels: usize, symbols: &[&str], max_len: usize) -> Value {
-    let mut entries = Vec::new();
-    for reel in 0..reels {
-        for &sym in symbols {
-            entries.push(json!({
-                "reel": reel,
-                "symbolId": sym,
-                "min": 0,
-                "max": max_len
-            }));
-        }
-    }
-    Value::Array(entries)
-}
-
 #[test]
 fn genetic_optimizer_wire_shape_and_candidate_round_trip() {
-    let solar_syms = [
-        "ember", "moon", "nova", "comet", "aura", "crown", "eclipse", "sun",
-    ];
-    let temple_syms = ["leaf", "scroll", "chalice", "trident", "scarab", "idol"];
-    let prism_syms = ["ruby", "emerald", "sapphire", "prism", "coin", "mystery"];
-    let vault_base_syms = ["key", "shield", "vault", "diamond", "crown", "coin"];
-
-    // Wire JSON payloads matching exact TypeScript `fitGeneticSettings` output for each starter.
-    let solar_wire = json!({
-        "config": small_ga_config_wire(),
-        "maxSeconds": 120,
-        "sampleSeed": sample_seed_array(),
-        "cap": "10000000",
-        "targetRtp": "960000",
-        "targetHitPpm": 350000,
-        "priority": { "rtp": 10, "hit": 5, "edits": 1, "diversity": 2 },
-        "awards": [],
-        "ties": [],
-        "awardOrder": [],
-        "counts": all_reel_counts(5, &solar_syms, 16),
-        "stopLocks": [],
-        "countLocks": [],
-        "stripArrangements": [],
-        "ruleAwards": [
-            { "ruleId": "ways-low", "count": 3, "min": "100000", "max": "2000000", "increment": "100000" },
-            { "ruleId": "ways-mid", "count": 3, "min": "200000", "max": "4000000", "increment": "100000" },
-            { "ruleId": "ways-high", "count": 3, "min": "500000", "max": "8000000", "increment": "100000" }
-        ],
-        "freeSpinsRules": {
-            "initialSpins": { "min": 2, "max": 11 },
-            "retriggerSpins": { "min": 1, "max": 6 },
-            "initialMultiplier": { "min": 1, "max": 4 },
-            "multiplierIncrement": { "min": 0, "max": 2 }
-        },
-        "modeGenes": {
-            "free-spins": {
-                "counts": all_reel_counts(5, &solar_syms, 16)
-            }
-        },
-        "mirrorFeatureSource": false,
-        "inheritedFromBase": {
-            "free-spins": {
-                "source": false,
-                "awards": true,
-                "lines": true,
-                "winRules": true,
-                "gridEffects": false
-            }
-        },
-        "constraints": { "requiredPayouts": [] }
-    });
-
-    let cascade_wire = json!({
-        "config": small_ga_config_wire(),
-        "maxSeconds": 120,
-        "sampleSeed": sample_seed_array(),
-        "cap": "10000000",
-        "targetRtp": "960000",
-        "targetHitPpm": 350000,
-        "priority": { "rtp": 10, "hit": 5, "edits": 1, "diversity": 2 },
-        "awards": [
-            { "symbolId": "leaf", "count": 3, "min": "100000", "max": "10000000", "increment": "100000" },
-            { "symbolId": "chalice", "count": 3, "min": "100000", "max": "10000000", "increment": "100000" }
-        ],
-        "ties": [],
-        "awardOrder": [
-            [{ "symbolId": "leaf", "count": 3 }, { "symbolId": "chalice", "count": 3 }]
-        ],
-        "counts": all_reel_counts(5, &temple_syms, 12),
-        "stopLocks": [],
-        "countLocks": [],
-        "stripArrangements": [],
-        "gridRefillWeights": {
-            "baseline": [
-                ["chalice", 4],
-                ["idol", 2],
-                ["leaf", 6],
-                ["scarab", 2],
-                ["scroll", 5],
-                ["trident", 3]
-            ],
-            "bounds": [
-                { "symbolId": "chalice", "min": 1, "max": 60 },
-                { "symbolId": "leaf", "min": 1, "max": 60 }
-            ]
-        },
-        "freeSpinsRules": {
-            "initialSpins": { "min": 2, "max": 11 },
-            "retriggerSpins": { "min": 1, "max": 6 },
-            "initialMultiplier": { "min": 1, "max": 4 },
-            "multiplierIncrement": { "min": 0, "max": 3 }
-        },
-        "modeGenes": {
-            "free-spins": {
-                "awards": [
-                    { "symbolId": "leaf", "count": 3, "min": "100000", "max": "10000000", "increment": "100000" },
-                    { "symbolId": "idol", "count": 5, "min": "100000", "max": "10000000", "increment": "100000" }
-                ],
-                "counts": all_reel_counts(5, &temple_syms, 12)
-            }
-        },
-        "mirrorFeatureSource": false,
-        "inheritedFromBase": {
-            "free-spins": {
-                "source": false,
-                "awards": false,
-                "lines": true,
-                "winRules": true,
-                "gridEffects": true
-            }
-        },
-        "constraints": { "requiredPayouts": [] }
-    });
-
-    let prism_wire = json!({
-        "config": small_ga_config_wire(),
-        "maxSeconds": 120,
-        "sampleSeed": sample_seed_array(),
-        "cap": "8000000",
-        "targetRtp": "960000",
-        "targetHitPpm": 350000,
-        "priority": { "rtp": 10, "hit": 5, "edits": 1, "diversity": 2 },
-        "awards": [],
-        "ties": [],
-        "awardOrder": [],
-        "counts": all_reel_counts(5, &prism_syms, 16),
-        "stopLocks": [],
-        "countLocks": [],
-        "stripArrangements": [],
-        "ruleAwards": [
-            { "ruleId": "cluster-ruby", "count": 4, "min": "100000", "max": "2000000", "increment": "100000" },
-            { "ruleId": "cluster-emerald", "count": 4, "min": "200000", "max": "4000000", "increment": "100000" }
-        ],
-        "gridRefillWeights": {
-            "baseline": [
-                ["emerald", 4],
-                ["prism", 2],
-                ["ruby", 5],
-                ["sapphire", 3]
-            ],
-            "bounds": [
-                { "symbolId": "emerald", "min": 1, "max": 60 },
-                { "symbolId": "ruby", "min": 1, "max": 60 }
-            ]
-        },
-        "gridCollectWeights": [
-            {
-                "actionId": "collect-coins",
-                "baseline": [
-                    ["500000", 5],
-                    ["1000000", 3],
-                    ["2000000", 2]
-                ],
-                "bounds": [
-                    { "amount": "500000", "min": 1, "max": 20 },
-                    { "amount": "1000000", "min": 1, "max": 20 },
-                    { "amount": "2000000", "min": 1, "max": 20 }
-                ]
-            }
-        ],
-        "constraints": { "requiredPayouts": [] }
-    });
-
-    let vault_wire = json!({
-        "config": small_ga_config_wire(),
-        "maxSeconds": 120,
-        "sampleSeed": sample_seed_array(),
-        "cap": "10000000",
-        "targetRtp": "960000",
-        "targetHitPpm": 350000,
-        "priority": { "rtp": 10, "hit": 5, "edits": 1, "diversity": 2 },
-        "awards": [
-            { "symbolId": "key", "count": 3, "min": "100000", "max": "10000000", "increment": "100000" },
-            { "symbolId": "vault", "count": 3, "min": "100000", "max": "10000000", "increment": "100000" }
-        ],
-        "ties": [],
-        "awardOrder": [
-            [{ "symbolId": "key", "count": 3 }, { "symbolId": "vault", "count": 3 }]
-        ],
-        "counts": all_reel_counts(5, &vault_base_syms, 12),
-        "stopLocks": [],
-        "countLocks": [
-            { "reel": 0, "symbolId": "blank", "count": 0 },
-            { "reel": 1, "symbolId": "blank", "count": 0 },
-            { "reel": 2, "symbolId": "blank", "count": 0 },
-            { "reel": 3, "symbolId": "blank", "count": 0 },
-            { "reel": 4, "symbolId": "blank", "count": 0 }
-        ],
-        "stripArrangements": [],
-        "modeGenes": {
-            "hold-spin": {
-                "weights": {
-                    "baseline": [
-                        ["blank", 44],
-                        ["coin", 6],
-                        ["crown", 0],
-                        ["diamond", 0],
-                        ["key", 0],
-                        ["shield", 0],
-                        ["vault", 0]
-                    ],
-                    "bounds": [
-                        { "symbolId": "blank", "min": 0, "max": 60 },
-                        { "symbolId": "coin", "min": 0, "max": 60 }
-                    ]
-                },
-                "gridCoinWeights": [
-                    {
-                        "actionId": "lock-coins",
-                        "baseline": [
-                            ["1000000", 5],
-                            ["2000000", 3],
-                            ["5000000", 1]
-                        ],
-                        "bounds": [
-                            { "amount": "1000000", "min": 1, "max": 20 },
-                            { "amount": "2000000", "min": 1, "max": 20 },
-                            { "amount": "5000000", "min": 1, "max": 20 }
-                        ]
-                    }
-                ],
-                "holdSpinRules": {
-                    "initialSpins": { "min": 2, "max": 6 },
-                    "fullGridBonus": { "min": "2000000", "max": "10000000", "increment": "1000000" }
-                }
-            }
-        },
-        "inheritedFromBase": {
-            "hold-spin": {
-                "source": false,
-                "awards": false,
-                "lines": true,
-                "winRules": true,
-                "gridEffects": false
-            }
-        },
-        "constraints": { "requiredPayouts": [] }
-    });
-
     let cases = [
-        ("solar-ways", SOLAR_WAYS_JSON, solar_wire),
-        ("cascade-temple", CASCADE_TEMPLE_JSON, cascade_wire),
-        ("prism-clusters", PRISM_CLUSTERS_JSON, prism_wire),
-        ("vault-hold-spin", VAULT_HOLD_SPIN_JSON, vault_wire),
+        (
+            "solar-ways",
+            SOLAR_WAYS_JSON,
+            SOLAR_WAYS_OPTIMIZER_JSON,
+            SOLAR_WAYS_CHAMPION_JSON,
+        ),
+        (
+            "cascade-temple",
+            CASCADE_TEMPLE_JSON,
+            CASCADE_TEMPLE_OPTIMIZER_JSON,
+            CASCADE_TEMPLE_CHAMPION_JSON,
+        ),
+        (
+            "prism-clusters",
+            PRISM_CLUSTERS_JSON,
+            PRISM_CLUSTERS_OPTIMIZER_JSON,
+            PRISM_CLUSTERS_CHAMPION_JSON,
+        ),
+        (
+            "vault-hold-spin",
+            VAULT_HOLD_SPIN_JSON,
+            VAULT_HOLD_SPIN_OPTIMIZER_JSON,
+            VAULT_HOLD_SPIN_CHAMPION_JSON,
+        ),
     ];
 
-    for (name, fixture_json, wire) in cases {
+    for (name, fixture_json, wire_json, champion_json) in cases {
         let snapshot = resolve_lines(fixture_json).unwrap();
         let support = GeneSupport::for_snapshot(&snapshot);
         assert!(
@@ -947,7 +708,7 @@ fn genetic_optimizer_wire_shape_and_candidate_round_trip() {
         }
 
         let settings: GeneticSettings =
-            serde_json::from_value(wire).unwrap_or_else(|e| panic!("{name} wire decode: {e}"));
+            serde_json::from_str(wire_json).unwrap_or_else(|e| panic!("{name} wire decode: {e}"));
         let search = GeneticSearch::new(&snapshot, &settings)
             .unwrap_or_else(|| panic!("{name} GeneticSearch::new returned None"));
         let state = search.run_all();
@@ -960,12 +721,19 @@ fn genetic_optimizer_wire_shape_and_candidate_round_trip() {
             !report.ranked.is_empty(),
             "{name} GA report must rank at least one candidate"
         );
-        assert!(
-            report
-                .ranked
-                .iter()
-                .any(|cand| cand.snapshot_hash != snapshot.math_hash()),
-            "{name} GA search must produce at least one mutated candidate"
+        let top_mutated = report
+            .ranked
+            .iter()
+            .find(|cand| cand.snapshot_hash != snapshot.math_hash())
+            .unwrap_or_else(|| panic!("{name} GA search must produce a mutated candidate"));
+        let actual_champion = json!({
+            "snapshotHash": top_mutated.snapshot_hash,
+            "edits": top_mutated.edits,
+        });
+        let expected_champion: Value = serde_json::from_str(champion_json).unwrap();
+        assert_eq!(
+            actual_champion, expected_champion,
+            "{name} deterministic mutated champion must match pinned TS<->Rust parity fixture"
         );
         for cand in &report.ranked {
             let (rebuilt, _) = search.snapshot_for(&cand.genome).unwrap();
@@ -989,7 +757,65 @@ fn genetic_optimizer_wire_shape_and_candidate_round_trip() {
         }
         let (champ, _) = search.snapshot_for(&report.ranked[0].genome).unwrap();
         for seed in derive_seeds(b"showcase-ga-parity", [0x5A; 32], 8) {
-            assert_fast_matches_play(&champ, seed, settings.cap);
+            assert_fast_matches_play(name, &champ, seed, settings.cap);
         }
+    }
+}
+
+#[test]
+fn calibrated_natural_math_stays_balanced() {
+    let cases = [
+        (
+            "solar-ways",
+            SOLAR_WAYS_JSON,
+            Amount(10_000_000),
+            85.0,
+            130.0,
+        ),
+        (
+            "cascade-temple",
+            CASCADE_TEMPLE_JSON,
+            Amount(10_000_000),
+            85.0,
+            130.0,
+        ),
+        (
+            "prism-clusters",
+            PRISM_CLUSTERS_JSON,
+            Amount(8_000_000),
+            85.0,
+            130.0,
+        ),
+        (
+            "vault-hold-spin",
+            VAULT_HOLD_SPIN_JSON,
+            Amount(10_000_000),
+            85.0,
+            135.0,
+        ),
+    ];
+    let rounds = 4096_u64;
+    for (name, json_str, cap, min_rtp, max_rtp) in cases {
+        let snapshot = resolve_lines(json_str).unwrap();
+        let mut total_credited: u128 = 0;
+        let mut hits: u64 = 0;
+        for ordinal in 0..rounds {
+            let seed = seed_with_prefix([0x42; 24], ordinal);
+            let (fast, _) = composed::fast_outcome_with_draws(&snapshot, seed, cap).unwrap();
+            total_credited += fast.credited_award.0;
+            if fast.credited_award.0 > 0 {
+                hits += 1;
+            }
+        }
+        let rtp_pct = (total_credited as f64) / ((rounds as f64) * 1_000_000.0) * 100.0;
+        let hit_pct = (hits as f64) / (rounds as f64) * 100.0;
+        assert!(
+            (min_rtp..=max_rtp).contains(&rtp_pct),
+            "{name} natural RTP {rtp_pct:.2}% outside [{min_rtp:.1}%, {max_rtp:.1}%]"
+        );
+        assert!(
+            (28.0..=45.0).contains(&hit_pct),
+            "{name} natural hit rate {hit_pct:.2}% outside [28.0%, 45.0%]"
+        );
     }
 }

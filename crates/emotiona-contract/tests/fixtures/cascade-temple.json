@@ -45,7 +45,7 @@
         6
       ],
       [
-        "scarab",
+        "orb",
         2
       ],
       [
@@ -64,7 +64,7 @@
       "modeId": "free-spins",
       "priority": 0,
       "trigger": {
-        "symbolId": "scarab",
+        "symbolId": "orb",
         "from": [
           "base"
         ],
@@ -94,7 +94,7 @@
         "scroll",
         "chalice",
         "trident",
-        "scarab",
+        "orb",
         "idol"
       ],
       "strips": [
@@ -105,7 +105,7 @@
           "idol",
           "leaf",
           "scroll",
-          "scarab",
+          "orb",
           "chalice",
           "leaf",
           "trident",
@@ -120,7 +120,7 @@
           "leaf",
           "scroll",
           "leaf",
-          "scarab",
+          "orb",
           "idol",
           "chalice",
           "leaf",
@@ -131,7 +131,7 @@
           "chalice",
           "scroll",
           "chalice",
-          "scarab",
+          "orb",
           "trident",
           "leaf",
           "scroll",
@@ -149,7 +149,7 @@
           "leaf",
           "chalice",
           "scroll",
-          "scarab",
+          "orb",
           "trident",
           "leaf",
           "chalice"
@@ -160,7 +160,7 @@
           "scroll",
           "chalice",
           "leaf",
-          "scarab",
+          "orb",
           "scroll",
           "idol",
           "chalice",
@@ -319,7 +319,7 @@
           "quantize": "exact"
         },
         {
-          "symbolId": "scarab",
+          "symbolId": "orb",
           "count": 3,
           "amount": [
             "1"
@@ -327,7 +327,7 @@
           "quantize": "exact"
         },
         {
-          "symbolId": "scarab",
+          "symbolId": "orb",
           "count": 4,
           "amount": [
             "1.5"
@@ -335,7 +335,7 @@
           "quantize": "exact"
         },
         {
-          "symbolId": "scarab",
+          "symbolId": "orb",
           "count": 5,
           "amount": [
             "2"
@@ -382,7 +382,7 @@
           "scroll",
           "idol",
           "chalice",
-          "scarab",
+          "orb",
           "trident",
           "leaf"
         ],
@@ -397,7 +397,7 @@
           "leaf",
           "chalice",
           "trident",
-          "scarab",
+          "orb",
           "chalice"
         ],
         [
@@ -412,7 +412,7 @@
           "chalice",
           "trident",
           "idol",
-          "scarab"
+          "orb"
         ],
         [
           "trident",
@@ -423,7 +423,7 @@
           "chalice",
           "idol",
           "leaf",
-          "scarab",
+          "orb",
           "chalice",
           "trident",
           "idol"
@@ -436,7 +436,7 @@
           "chalice",
           "trident",
           "idol",
-          "scarab",
+          "orb",
           "chalice",
           "scroll",
           "trident",
@@ -541,7 +541,7 @@
           "quantize": "exact"
         },
         {
-          "symbolId": "scarab",
+          "symbolId": "orb",
           "count": 3,
           "amount": [
             "2"
@@ -549,7 +549,7 @@
           "quantize": "exact"
         },
         {
-          "symbolId": "scarab",
+          "symbolId": "orb",
           "count": 4,
           "amount": [
             "3"
@@ -557,7 +557,7 @@
           "quantize": "exact"
         },
         {
-          "symbolId": "scarab",
+          "symbolId": "orb",
           "count": 5,
           "amount": [
             "5"

@@ -1,0 +1,644 @@
+{
+  "config": {
+    "preset": "quick",
+    "generations": 2,
+    "populationSize": 6,
+    "trainingRounds": 32,
+    "holdoutRounds": 256,
+    "holdoutTopK": 3
+  },
+  "maxSeconds": 120,
+  "sampleSeed": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    29,
+    30,
+    31,
+    32
+  ],
+  "cap": "10000000",
+  "targetRtp": "960000",
+  "targetHitPpm": 350000,
+  "priority": {
+    "rtp": 10,
+    "hit": 5,
+    "edits": 1,
+    "diversity": 2
+  },
+  "awards": [],
+  "ties": [],
+  "awardOrder": [],
+  "counts": [
+    {
+      "reel": 0,
+      "symbolId": "ember",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 0,
+      "symbolId": "moon",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 0,
+      "symbolId": "nova",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 0,
+      "symbolId": "comet",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 0,
+      "symbolId": "aura",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 0,
+      "symbolId": "crown",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 0,
+      "symbolId": "eclipse",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 0,
+      "symbolId": "sun",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 1,
+      "symbolId": "ember",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 1,
+      "symbolId": "moon",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 1,
+      "symbolId": "nova",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 1,
+      "symbolId": "comet",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 1,
+      "symbolId": "aura",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 1,
+      "symbolId": "crown",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 1,
+      "symbolId": "eclipse",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 1,
+      "symbolId": "sun",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 2,
+      "symbolId": "ember",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 2,
+      "symbolId": "moon",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 2,
+      "symbolId": "nova",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 2,
+      "symbolId": "comet",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 2,
+      "symbolId": "aura",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 2,
+      "symbolId": "crown",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 2,
+      "symbolId": "eclipse",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 2,
+      "symbolId": "sun",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 3,
+      "symbolId": "ember",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 3,
+      "symbolId": "moon",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 3,
+      "symbolId": "nova",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 3,
+      "symbolId": "comet",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 3,
+      "symbolId": "aura",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 3,
+      "symbolId": "crown",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 3,
+      "symbolId": "eclipse",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 3,
+      "symbolId": "sun",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 4,
+      "symbolId": "ember",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 4,
+      "symbolId": "moon",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 4,
+      "symbolId": "nova",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 4,
+      "symbolId": "comet",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 4,
+      "symbolId": "aura",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 4,
+      "symbolId": "crown",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 4,
+      "symbolId": "eclipse",
+      "min": 0,
+      "max": 24
+    },
+    {
+      "reel": 4,
+      "symbolId": "sun",
+      "min": 0,
+      "max": 24
+    }
+  ],
+  "stopLocks": [],
+  "countLocks": [],
+  "stripArrangements": [],
+  "ruleAwards": [
+    {
+      "ruleId": "ways-high",
+      "count": 3,
+      "min": "100000",
+      "max": "2000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "ways-high",
+      "count": 4,
+      "min": "200000",
+      "max": "4000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "ways-high",
+      "count": 5,
+      "min": "500000",
+      "max": "8000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "ways-mid",
+      "count": 3,
+      "min": "50000",
+      "max": "1000000",
+      "increment": "50000"
+    },
+    {
+      "ruleId": "ways-mid",
+      "count": 4,
+      "min": "100000",
+      "max": "2000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "ways-mid",
+      "count": 5,
+      "min": "200000",
+      "max": "4000000",
+      "increment": "100000"
+    },
+    {
+      "ruleId": "ways-low",
+      "count": 3,
+      "min": "25000",
+      "max": "500000",
+      "increment": "25000"
+    },
+    {
+      "ruleId": "ways-low",
+      "count": 4,
+      "min": "50000",
+      "max": "1000000",
+      "increment": "50000"
+    },
+    {
+      "ruleId": "ways-low",
+      "count": 5,
+      "min": "100000",
+      "max": "2000000",
+      "increment": "100000"
+    }
+  ],
+  "freeSpinsRules": {
+    "initialSpins": {
+      "min": 2,
+      "max": 11
+    },
+    "retriggerSpins": {
+      "min": 1,
+      "max": 6
+    },
+    "initialMultiplier": {
+      "min": 1,
+      "max": 4
+    },
+    "multiplierIncrement": {
+      "min": 0,
+      "max": 2
+    }
+  },
+  "modeGenes": {
+    "free-spins": {
+      "counts": [
+        {
+          "reel": 0,
+          "symbolId": "ember",
+          "min": 0,
+          "max": 24
+        },
+        {
+          "reel": 0,
+          "symbolId": "moon",
+          "min": 0,
+          "max": 24
+        },
+        {
+          "reel": 0,
+          "symbolId": "nova",
+          "min": 0,
+          "max": 24
+        },
+        {
+          "reel": 0,
+          "symbolId": "comet",
+          "min": 0,
+          "max": 24
+        },
+        {
+          "reel": 0,
+          "symbolId": "aura",
+          "min": 0,
+          "max": 24
+        },
+        {
+          "reel": 0,
+          "symbolId": "crown",
+          "min": 0,
+          "max": 24
+        },
+        {
+          "reel": 0,
+          "symbolId": "eclipse",
+          "min": 0,
+          "max": 24
+        },
+        {
+          "reel": 0,
+          "symbolId": "sun",
+          "min": 0,
+          "max": 24
+        },
+        {
+          "reel": 1,
+          "symbolId": "ember",
+          "min": 0,
+          "max": 24
+        },
+        {
+          "reel": 1,
+          "symbolId": "moon",
+          "min": 0,
+          "max": 24
+        },
+        {
+          "reel": 1,
+          "symbolId": "nova",
+          "min": 0,
+          "max": 24
+        },
+        {
+          "reel": 1,
+          "symbolId": "comet",
+          "min": 0,
+          "max": 24
+        },
+        {
+          "reel": 1,
+          "symbolId": "aura",
+          "min": 0,
+          "max": 24
+        },
+        {
+          "reel": 1,
+          "symbolId": "crown",
+          "min": 0,
+          "max": 24
+        },
+        {
+          "reel": 1,
+          "symbolId": "eclipse",
+          "min": 0,
+          "max": 24
+        },
+        {
+          "reel": 1,
+          "symbolId": "sun",
+          "min": 0,
+          "max": 24
+        },
+        {
+          "reel": 2,
+          "symbolId": "ember",
+          "min": 0,
+          "max": 24
+        },
+        {
+          "reel": 2,
+          "symbolId": "moon",
+          "min": 0,
+          "max": 24
+        },
+        {
+          "reel": 2,
+          "symbolId": "nova",
+          "min": 0,
+          "max": 24
+        },
+        {
+          "reel": 2,
+          "symbolId": "comet",
+          "min": 0,
+          "max": 24
+        },
+        {
+          "reel": 2,
+          "symbolId": "aura",
+          "min": 0,
+          "max": 24
+        },
+        {
+          "reel": 2,
+          "symbolId": "crown",
+          "min": 0,
+          "max": 24
+        },
+        {
+          "reel": 2,
+          "symbolId": "eclipse",
+          "min": 0,
+          "max": 24
+        },
+        {
+          "reel": 2,
+          "symbolId": "sun",
+          "min": 0,
+          "max": 24
+        },
+        {
+          "reel": 3,
+          "symbolId": "ember",
+          "min": 0,
+          "max": 24
+        },
+        {
+          "reel": 3,
+          "symbolId": "moon",
+          "min": 0,
+          "max": 24
+        },
+        {
+          "reel": 3,
+          "symbolId": "nova",
+          "min": 0,
+          "max": 24
+        },
+        {
+          "reel": 3,
+          "symbolId": "comet",
+          "min": 0,
+          "max": 24
+        },
+        {
+          "reel": 3,
+          "symbolId": "aura",
+          "min": 0,
+          "max": 24
+        },
+        {
+          "reel": 3,
+          "symbolId": "crown",
+          "min": 0,
+          "max": 24
+        },
+        {
+          "reel": 3,
+          "symbolId": "eclipse",
+          "min": 0,
+          "max": 24
+        },
+        {
+          "reel": 3,
+          "symbolId": "sun",
+          "min": 0,
+          "max": 24
+        },
+        {
+          "reel": 4,
+          "symbolId": "ember",
+          "min": 0,
+          "max": 24
+        },
+        {
+          "reel": 4,
+          "symbolId": "moon",
+          "min": 0,
+          "max": 24
+        },
+        {
+          "reel": 4,
+          "symbolId": "nova",
+          "min": 0,
+          "max": 24
+        },
+        {
+          "reel": 4,
+          "symbolId": "comet",
+          "min": 0,
+          "max": 24
+        },
+        {
+          "reel": 4,
+          "symbolId": "aura",
+          "min": 0,
+          "max": 24
+        },
+        {
+          "reel": 4,
+          "symbolId": "crown",
+          "min": 0,
+          "max": 24
+        },
+        {
+          "reel": 4,
+          "symbolId": "eclipse",
+          "min": 0,
+          "max": 24
+        },
+        {
+          "reel": 4,
+          "symbolId": "sun",
+          "min": 0,
+          "max": 24
+        }
+      ]
+    }
+  },
+  "mirrorFeatureSource": false,
+  "inheritedFromBase": {
+    "free-spins": {
+      "source": false,
+      "awards": true,
+      "lines": true,
+      "winRules": true,
+      "gridEffects": false
+    }
+  },
+  "constraints": {
+    "requiredPayouts": []
+  }
+}

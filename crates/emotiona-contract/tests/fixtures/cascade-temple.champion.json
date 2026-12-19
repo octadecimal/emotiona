@@ -1,0 +1,374 @@
+{
+  "edits": {
+    "awards": [
+      {
+        "amount": "5000000",
+        "count": 3,
+        "symbolId": "chalice"
+      },
+      {
+        "amount": "5000000",
+        "count": 4,
+        "symbolId": "chalice"
+      },
+      {
+        "amount": "9000000",
+        "count": 5,
+        "symbolId": "chalice"
+      },
+      {
+        "amount": "5000000",
+        "count": 3,
+        "symbolId": "idol"
+      },
+      {
+        "amount": "6500000",
+        "count": 4,
+        "symbolId": "idol"
+      },
+      {
+        "amount": "9000000",
+        "count": 5,
+        "symbolId": "idol"
+      },
+      {
+        "amount": "1200000",
+        "count": 3,
+        "symbolId": "leaf"
+      },
+      {
+        "amount": "4200000",
+        "count": 4,
+        "symbolId": "leaf"
+      },
+      {
+        "amount": "5300000",
+        "count": 5,
+        "symbolId": "leaf"
+      },
+      {
+        "amount": "1900000",
+        "count": 3,
+        "symbolId": "orb"
+      },
+      {
+        "amount": "1900000",
+        "count": 4,
+        "symbolId": "orb"
+      },
+      {
+        "amount": "1900000",
+        "count": 5,
+        "symbolId": "orb"
+      },
+      {
+        "amount": "1900000",
+        "count": 3,
+        "symbolId": "scroll"
+      },
+      {
+        "amount": "1900000",
+        "count": 4,
+        "symbolId": "scroll"
+      },
+      {
+        "amount": "1900000",
+        "count": 5,
+        "symbolId": "scroll"
+      },
+      {
+        "amount": "5000000",
+        "count": 3,
+        "symbolId": "trident"
+      },
+      {
+        "amount": "5000000",
+        "count": 4,
+        "symbolId": "trident"
+      },
+      {
+        "amount": "9000000",
+        "count": 5,
+        "symbolId": "trident"
+      }
+    ],
+    "counts": [
+      {
+        "count": 0,
+        "reel": 0,
+        "symbolId": "chalice"
+      },
+      {
+        "count": 0,
+        "reel": 0,
+        "symbolId": "idol"
+      },
+      {
+        "count": 0,
+        "reel": 0,
+        "symbolId": "leaf"
+      },
+      {
+        "count": 3,
+        "reel": 0,
+        "symbolId": "orb"
+      },
+      {
+        "count": 1,
+        "reel": 0,
+        "symbolId": "scroll"
+      },
+      {
+        "count": 8,
+        "reel": 0,
+        "symbolId": "trident"
+      },
+      {
+        "count": 0,
+        "reel": 1,
+        "symbolId": "chalice"
+      },
+      {
+        "count": 0,
+        "reel": 1,
+        "symbolId": "idol"
+      },
+      {
+        "count": 2,
+        "reel": 1,
+        "symbolId": "leaf"
+      },
+      {
+        "count": 2,
+        "reel": 1,
+        "symbolId": "orb"
+      },
+      {
+        "count": 8,
+        "reel": 1,
+        "symbolId": "scroll"
+      },
+      {
+        "count": 0,
+        "reel": 1,
+        "symbolId": "trident"
+      },
+      {
+        "count": 4,
+        "reel": 2,
+        "symbolId": "chalice"
+      },
+      {
+        "count": 5,
+        "reel": 2,
+        "symbolId": "idol"
+      },
+      {
+        "count": 1,
+        "reel": 2,
+        "symbolId": "leaf"
+      },
+      {
+        "count": 1,
+        "reel": 2,
+        "symbolId": "scroll"
+      },
+      {
+        "count": 0,
+        "reel": 2,
+        "symbolId": "trident"
+      },
+      {
+        "count": 2,
+        "reel": 3,
+        "symbolId": "leaf"
+      },
+      {
+        "count": 2,
+        "reel": 3,
+        "symbolId": "trident"
+      },
+      {
+        "count": 1,
+        "reel": 4,
+        "symbolId": "leaf"
+      },
+      {
+        "count": 0,
+        "reel": 4,
+        "symbolId": "orb"
+      },
+      {
+        "count": 5,
+        "reel": 4,
+        "symbolId": "scroll"
+      },
+      {
+        "count": 2,
+        "reel": 4,
+        "symbolId": "trident"
+      }
+    ],
+    "gridRefillWeights": [
+      {
+        "symbolId": "chalice",
+        "weight": 16
+      },
+      {
+        "symbolId": "idol",
+        "weight": 1
+      },
+      {
+        "symbolId": "leaf",
+        "weight": 55
+      },
+      {
+        "symbolId": "orb",
+        "weight": 40
+      },
+      {
+        "symbolId": "scroll",
+        "weight": 34
+      }
+    ],
+    "modes": {
+      "free-spins": {
+        "awards": [
+          {
+            "amount": "5600000",
+            "count": 3,
+            "symbolId": "chalice"
+          },
+          {
+            "amount": "6300000",
+            "count": 4,
+            "symbolId": "chalice"
+          },
+          {
+            "amount": "7100000",
+            "count": 5,
+            "symbolId": "chalice"
+          },
+          {
+            "amount": "9900000",
+            "count": 3,
+            "symbolId": "idol"
+          },
+          {
+            "amount": "9900000",
+            "count": 4,
+            "symbolId": "idol"
+          },
+          {
+            "amount": "9900000",
+            "count": 5,
+            "symbolId": "idol"
+          },
+          {
+            "amount": "1300000",
+            "count": 3,
+            "symbolId": "leaf"
+          },
+          {
+            "amount": "2300000",
+            "count": 4,
+            "symbolId": "leaf"
+          },
+          {
+            "amount": "5600000",
+            "count": 3,
+            "symbolId": "orb"
+          },
+          {
+            "amount": "6100000",
+            "count": 4,
+            "symbolId": "orb"
+          },
+          {
+            "amount": "7100000",
+            "count": 5,
+            "symbolId": "orb"
+          },
+          {
+            "amount": "1300000",
+            "count": 3,
+            "symbolId": "scroll"
+          },
+          {
+            "amount": "2300000",
+            "count": 4,
+            "symbolId": "scroll"
+          },
+          {
+            "amount": "6100000",
+            "count": 3,
+            "symbolId": "trident"
+          },
+          {
+            "amount": "6300000",
+            "count": 4,
+            "symbolId": "trident"
+          },
+          {
+            "amount": "9300000",
+            "count": 5,
+            "symbolId": "trident"
+          }
+        ],
+        "counts": [
+          {
+            "count": 0,
+            "reel": 2,
+            "symbolId": "chalice"
+          },
+          {
+            "count": 4,
+            "reel": 2,
+            "symbolId": "leaf"
+          },
+          {
+            "count": 0,
+            "reel": 2,
+            "symbolId": "orb"
+          },
+          {
+            "count": 0,
+            "reel": 2,
+            "symbolId": "scroll"
+          },
+          {
+            "count": 5,
+            "reel": 2,
+            "symbolId": "trident"
+          },
+          {
+            "count": 4,
+            "reel": 3,
+            "symbolId": "chalice"
+          },
+          {
+            "count": 3,
+            "reel": 3,
+            "symbolId": "leaf"
+          },
+          {
+            "count": 0,
+            "reel": 3,
+            "symbolId": "orb"
+          },
+          {
+            "count": 0,
+            "reel": 3,
+            "symbolId": "scroll"
+          },
+          {
+            "count": 2,
+            "reel": 3,
+            "symbolId": "trident"
+          }
+        ]
+      }
+    }
+  },
+  "snapshotHash": "056de22be76c86093b0ae625d7b8850425e8f0f097aac0bcb1811dfef10cff51"
+}

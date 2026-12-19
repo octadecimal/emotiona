@@ -33,47 +33,47 @@
           },
           {
             "count": 5,
-            "amount": "3000000"
-          },
-          {
-            "count": 6,
             "amount": "4000000"
           },
           {
+            "count": 6,
+            "amount": "6500000"
+          },
+          {
             "count": 7,
-            "amount": "6000000"
+            "amount": "8000000"
           },
           {
             "count": 8,
-            "amount": "8000000"
+            "amount": "10000000"
           },
           {
             "count": 9,
-            "amount": "8000000"
+            "amount": "12000000"
           },
           {
             "count": 10,
-            "amount": "8000000"
+            "amount": "14000000"
           },
           {
             "count": 11,
-            "amount": "8000000"
+            "amount": "16000000"
           },
           {
             "count": 12,
-            "amount": "8000000"
+            "amount": "18000000"
           },
           {
             "count": 13,
-            "amount": "8000000"
+            "amount": "20000000"
           },
           {
             "count": 14,
-            "amount": "8000000"
+            "amount": "22500000"
           },
           {
             "count": 15,
-            "amount": "8000000"
+            "amount": "25000000"
           }
         ],
         "adjacency": "orthogonal"
@@ -97,47 +97,47 @@
           },
           {
             "count": 5,
-            "amount": "2000000"
-          },
-          {
-            "count": 6,
             "amount": "3000000"
           },
           {
+            "count": 6,
+            "amount": "5500000"
+          },
+          {
             "count": 7,
-            "amount": "5000000"
+            "amount": "7000000"
           },
           {
             "count": 8,
-            "amount": "8000000"
+            "amount": "8500000"
           },
           {
             "count": 9,
-            "amount": "8000000"
+            "amount": "10000000"
           },
           {
             "count": 10,
-            "amount": "8000000"
+            "amount": "12000000"
           },
           {
             "count": 11,
-            "amount": "8000000"
+            "amount": "14000000"
           },
           {
             "count": 12,
-            "amount": "8000000"
+            "amount": "16000000"
           },
           {
             "count": 13,
-            "amount": "8000000"
+            "amount": "18000000"
           },
           {
             "count": 14,
-            "amount": "8000000"
+            "amount": "20000000"
           },
           {
             "count": 15,
-            "amount": "8000000"
+            "amount": "22000000"
           }
         ],
         "adjacency": "orthogonal"
@@ -165,43 +165,43 @@
           },
           {
             "count": 6,
-            "amount": "3000000"
+            "amount": "4500000"
           },
           {
             "count": 7,
-            "amount": "4000000"
-          },
-          {
-            "count": 8,
             "amount": "6000000"
           },
           {
+            "count": 8,
+            "amount": "7500000"
+          },
+          {
             "count": 9,
-            "amount": "8000000"
+            "amount": "9000000"
           },
           {
             "count": 10,
-            "amount": "8000000"
+            "amount": "10500000"
           },
           {
             "count": 11,
-            "amount": "8000000"
+            "amount": "12000000"
           },
           {
             "count": 12,
-            "amount": "8000000"
+            "amount": "13500000"
           },
           {
             "count": 13,
-            "amount": "8000000"
+            "amount": "15000000"
           },
           {
             "count": 14,
-            "amount": "8000000"
+            "amount": "16500000"
           },
           {
             "count": 15,
-            "amount": "8000000"
+            "amount": "18000000"
           }
         ],
         "adjacency": "orthogonal"
@@ -229,43 +229,43 @@
           },
           {
             "count": 6,
-            "amount": "2000000"
-          },
-          {
-            "count": 7,
             "amount": "3000000"
           },
           {
+            "count": 7,
+            "amount": "4500000"
+          },
+          {
             "count": 8,
-            "amount": "5000000"
+            "amount": "6000000"
           },
           {
             "count": 9,
-            "amount": "8000000"
+            "amount": "7500000"
           },
           {
             "count": 10,
-            "amount": "8000000"
+            "amount": "9000000"
           },
           {
             "count": 11,
-            "amount": "8000000"
+            "amount": "10500000"
           },
           {
             "count": 12,
-            "amount": "8000000"
+            "amount": "12000000"
           },
           {
             "count": 13,
-            "amount": "8000000"
+            "amount": "13500000"
           },
           {
             "count": 14,
-            "amount": "8000000"
+            "amount": "15000000"
           },
           {
             "count": 15,
-            "amount": "8000000"
+            "amount": "16500000"
           }
         ],
         "adjacency": "orthogonal"
@@ -282,7 +282,7 @@
       ],
       [
         "prism",
-        2
+        3
       ],
       [
         "ruby",
@@ -351,85 +351,125 @@
           "ruby",
           "emerald",
           "sapphire",
+          "prism",
+          "ruby",
+          "sapphire",
+          "emerald",
+          "ruby",
           "mystery",
-          "emerald",
+          "prism",
+          "sapphire",
+          "sapphire",
+          "ruby",
           "emerald",
           "prism",
           "ruby",
-          "sapphire",
-          "sapphire",
           "emerald",
-          "prism",
+          "sapphire",
           "prism",
           "ruby",
-          "sapphire"
+          "emerald",
+          "sapphire",
+          "prism"
         ],
         [
           "emerald",
+          "sapphire",
           "ruby",
+          "ruby",
+          "emerald",
+          "prism",
           "ruby",
           "sapphire",
           "emerald",
-          "emerald",
-          "coin",
+          "ruby",
           "sapphire",
+          "prism",
+          "prism",
+          "emerald",
+          "sapphire",
+          "ruby",
+          "emerald",
           "sapphire",
           "prism",
           "ruby",
           "emerald",
-          "prism",
-          "prism",
           "sapphire",
-          "ruby"
+          "ruby",
+          "emerald"
         ],
         [
           "sapphire",
-          "sapphire",
-          "coin",
-          "ruby",
           "ruby",
           "emerald",
+          "emerald",
           "prism",
+          "coin",
+          "ruby",
+          "sapphire",
+          "emerald",
+          "ruby",
+          "prism",
+          "emerald",
           "mystery",
+          "ruby",
           "emerald",
-          "emerald",
-          "prism",
+          "sapphire",
+          "sapphire",
           "prism",
           "ruby",
-          "sapphire",
           "emerald",
-          "ruby"
+          "sapphire",
+          "ruby",
+          "prism",
+          "emerald"
         ],
         [
+          "prism",
+          "ruby",
+          "sapphire",
+          "emerald",
+          "ruby",
           "ruby",
           "emerald",
+          "prism",
+          "sapphire",
+          "emerald",
+          "ruby",
+          "sapphire",
+          "prism",
+          "prism",
+          "sapphire",
+          "ruby",
           "emerald",
           "sapphire",
           "ruby",
-          "sapphire",
-          "sapphire",
-          "prism",
-          "coin",
-          "ruby",
-          "ruby",
-          "prism",
-          "prism",
           "emerald",
+          "prism",
+          "ruby",
           "sapphire",
           "emerald"
         ],
         [
+          "ruby",
+          "sapphire",
           "emerald",
           "emerald",
           "ruby",
-          "sapphire",
-          "ruby",
-          "ruby",
-          "sapphire",
-          "sapphire",
           "prism",
+          "sapphire",
+          "emerald",
+          "ruby",
+          "sapphire",
           "mystery",
+          "sapphire",
+          "sapphire",
+          "emerald",
+          "ruby",
           "prism",
+          "emerald",
+          "sapphire",
+          "ruby",
           "prism",
           "emerald",
           "ruby",
