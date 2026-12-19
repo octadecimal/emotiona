@@ -4,6 +4,10 @@ import { describe, expect, it } from "vitest";
 import {
   ONE_SHARE,
   USTAR_BLOCK_SIZE,
+  computeCheckpointSha256,
+  computeDistributionHash,
+  computePlanHash,
+  computeRunHash,
   encodeCanonicalJsonLine,
   encodeUtf8,
   makeShare,
@@ -11,7 +15,14 @@ import {
   sha256Hex,
   shareEquals,
   verifyArchive,
+  type Checkpoint,
+  type DiversityFamily,
+  type DiversityFits,
+  type FrozenAllocation,
+  type GenerationSettings,
   type JsonObject,
+  type MaximumReturnPolicyKind,
+  type PatternPins,
 } from "./index.js";
 
 const REPO_ROOT = resolve(import.meta.dirname, "../../..");
@@ -578,7 +589,7 @@ describe("Adversarial mutation rejection across v1 and v2-v8", () => {
     }
   });
 
-  it("rejects v1 event ledger and stop/grid tampering", () => {
+  it("rejects v1 event ledger and stop/grid tampering and preserves skipped supplements on failure", () => {
     const v1 = loadFixture(V1_FIXTURE);
     const badStop = repackWithRecomputedDigests(v1, (_m, parts) => {
       const rounds = parseNdjson(parts[4]!.body);
@@ -592,6 +603,926 @@ describe("Adversarial mutation rejection across v1 and v2-v8", () => {
     expect(res.ok).toBe(false);
     if (!res.ok) {
       expect(res.error.stage).toBe("eventLedger");
+      expect(res.report.checks.distributionMath.status).toBe("pass");
+      expect(res.report.checks.supplements.status).toBe("skipped");
+      expect(res.report.checks.eventLedger.status).toBe("fail");
+    }
+  });
+});
+
+/**
+ * Helper to rebuild targets-derived cryptographic identities (`planHash`, `runHash`,
+ * `distributionHash`, `checkpoint.runHash`, `replay-evidence.json`, and file digests)
+ * after mutating a valid fixture so adversarial tests reach the intended verification check.
+ */
+function rebuildIdentities(
+  manifest: Record<string, unknown>,
+  parts: TarPart[],
+): void {
+  const targets = JSON.parse(
+    new TextDecoder("utf-8").decode(parts[2]!.body),
+  ) as {
+    allocation: {
+      version: number;
+      identity: {
+        mathHash: string;
+        roundVersion: number;
+        evaluatorVersion: number;
+        streamVersion: number;
+        cap: string;
+      };
+      exacts: Array<{
+        payout: string;
+        probability: { numerator: string; denominator: string };
+        minima: {
+          distinctSeeds: number;
+          grids: number;
+          patterns: number;
+          experiences: number;
+        };
+      }>;
+      ranges: Array<{
+        target: {
+          lower: string;
+          upper: string;
+          probability: { numerator: string; denominator: string };
+          mean: { numerator: string; denominator: string } | null;
+          minima: {
+            distinctSeeds: number;
+            grids: number;
+            patterns: number;
+            experiences: number;
+          };
+          rangeMinima: {
+            distinctSeeds: number;
+            grids: number;
+            patterns: number;
+            experiences: number;
+          };
+        };
+        allocatedKeys: string[];
+      }>;
+      hitRate: { numerator: string; denominator: string };
+      rtp: { numerator: string; denominator: string };
+    };
+    settings: {
+      seedPrefix: number[];
+      seedBudget: number;
+      evidenceSeeds: number;
+      enumerationLimit: number;
+      maxRetained: number;
+      retentionPolicy?: "global-limit" | "per-bucket";
+    };
+    checkpoint: {
+      runHash: string;
+      ranges: Array<{ start: number; end: number }>;
+      retainedOrdinals: number[];
+      unclassifiedAttempts?: number;
+      maximumReturn?: {
+        policy: { version: 1; kind: MaximumReturnPolicyKind };
+        atOrAboveLimit: number;
+        overLimit: number;
+        clipped: number;
+        excluded: number;
+        rawMaximum: string | null;
+        creditedMaximum: string | null;
+      };
+    };
+    patternPins?: Record<string, Record<string, number>>;
+    diversityFits?: Record<
+      string,
+      {
+        preferences: {
+          priorities: Record<string, number>;
+          experienceMinima: Record<string, number>;
+        };
+        units: Record<string, number>;
+      }
+    >;
+  };
+
+  const toShare = (s: { numerator: string; denominator: string }) => ({
+    numerator: BigInt(s.numerator),
+    denominator: BigInt(s.denominator),
+  });
+  const alloc: FrozenAllocation = {
+    version: targets.allocation.version,
+    identity: {
+      ...targets.allocation.identity,
+      cap: BigInt(targets.allocation.identity.cap),
+    },
+    exacts: targets.allocation.exacts.map((e) => ({
+      payout: BigInt(e.payout),
+      probability: toShare(e.probability),
+      minima: e.minima,
+    })),
+    ranges: targets.allocation.ranges.map((r) => ({
+      target: {
+        lower: BigInt(r.target.lower),
+        upper: BigInt(r.target.upper),
+        probability: toShare(r.target.probability),
+        mean: r.target.mean === null ? null : toShare(r.target.mean),
+        minima: r.target.minima,
+        rangeMinima: r.target.rangeMinima,
+      },
+      allocatedKeys: r.allocatedKeys.map((k) => BigInt(k)),
+    })),
+    hitRate: toShare(targets.allocation.hitRate),
+    rtp: toShare(targets.allocation.rtp),
+  };
+  const settings: GenerationSettings = {
+    ...targets.settings,
+    retentionPolicy: targets.settings.retentionPolicy ?? "global-limit",
+  };
+  const planHash = computePlanHash(alloc);
+  const runHash = computeRunHash(planHash, settings);
+  targets.checkpoint.runHash = runHash;
+  manifest["planHash"] = planHash;
+  manifest["runHash"] = runHash;
+
+  const pins: PatternPins = new Map(
+    Object.entries(targets.patternPins ?? {}).map(([k, inner]) => [
+      BigInt(k),
+      new Map(Object.entries(inner)),
+    ]),
+  );
+  const fits: DiversityFits = new Map(
+    Object.entries(targets.diversityFits ?? {}).map(([k, fit]) => [
+      BigInt(k),
+      {
+        preferences: {
+          priorities: new Map(
+            Object.entries(fit.preferences.priorities) as [
+              DiversityFamily,
+              number,
+            ][],
+          ),
+          experienceMinima: new Map(
+            Object.entries(fit.preferences.experienceMinima),
+          ),
+        },
+        units: new Map(
+          Object.entries(fit.units).map(([ord, u]) => [Number(ord), u]),
+        ),
+      },
+    ]),
+  );
+  const distHash = computeDistributionHash(runHash, pins, fits);
+  if (distHash !== undefined) {
+    manifest["distributionHash"] = distHash;
+  } else {
+    delete manifest["distributionHash"];
+  }
+
+  parts[2]!.body = encodeCanonicalJsonLine(targets);
+
+  const replayPart = parts.find((p) => p.path === "replay-evidence.json");
+  if (replayPart !== undefined) {
+    const ckpt: Checkpoint = {
+      runHash,
+      ranges: targets.checkpoint.ranges,
+      retainedOrdinals: targets.checkpoint.retainedOrdinals,
+      unclassifiedAttempts: targets.checkpoint.unclassifiedAttempts ?? 0,
+      maximumReturn:
+        targets.checkpoint.maximumReturn === undefined
+          ? undefined
+          : {
+              ...targets.checkpoint.maximumReturn,
+              rawMaximum:
+                targets.checkpoint.maximumReturn.rawMaximum === null
+                  ? null
+                  : BigInt(targets.checkpoint.maximumReturn.rawMaximum),
+              creditedMaximum:
+                targets.checkpoint.maximumReturn.creditedMaximum === null
+                  ? null
+                  : BigInt(targets.checkpoint.maximumReturn.creditedMaximum),
+            },
+    };
+    const replayObj = JSON.parse(
+      new TextDecoder("utf-8").decode(replayPart.body),
+    ) as Record<string, unknown>;
+    replayObj["checkpointSha256"] = computeCheckpointSha256(ckpt);
+    replayObj["eventsSha256"] = sha256Hex(parts[4]!.body);
+    replayObj["roundCount"] = (
+      manifest["odds"] as { roundCount: number }
+    ).roundCount;
+    replayObj["eventCount"] = (
+      manifest["odds"] as { eventCount: number }
+    ).eventCount;
+    replayPart.body = encodeCanonicalJsonLine(replayObj as JsonObject);
+  }
+}
+
+describe("Adversarial review-finding regression tests", () => {
+  it("Finding 1: rejects empty patternPins inner maps, unallocated pin/fit keys, and excess pin cardinality", () => {
+    const v5 = loadRunFixture("run-v5-pinned.tar");
+    const v6 = loadRunFixture("run-v6-fitted.tar");
+
+    // 1a. Empty inner map in patternPins
+    const emptyInner = repackWithRecomputedDigests(v5, (m, parts) => {
+      const targets = JSON.parse(
+        new TextDecoder("utf-8").decode(parts[2]!.body),
+      ) as { patternPins: Record<string, Record<string, number>> };
+      const firstKey = Object.keys(targets.patternPins)[0]!;
+      targets.patternPins[firstKey] = {};
+      parts[2]!.body = encodeCanonicalJsonLine(targets);
+      rebuildIdentities(m, parts);
+    });
+    const rEmptyInner = verifyArchive(emptyInner);
+    expect(rEmptyInner.ok).toBe(false);
+    if (!rEmptyInner.ok) {
+      expect(rEmptyInner.error.stage).toBe("canonicalJson");
+      expect(rEmptyInner.error.message).toMatch(
+        /pattern pins must be nonempty/,
+      );
+    }
+
+    // 1b. Unallocated payout key in patternPins (with valid distributionHash)
+    const unallocPin = repackWithRecomputedDigests(v5, (m, parts) => {
+      const targets = JSON.parse(
+        new TextDecoder("utf-8").decode(parts[2]!.body),
+      ) as { patternPins: Record<string, Record<string, number>> };
+      targets.patternPins["999999999"] = { deadbeef: 5000 };
+      parts[2]!.body = encodeCanonicalJsonLine(targets);
+      rebuildIdentities(m, parts);
+    });
+    const rUnallocPin = verifyArchive(unallocPin);
+    expect(rUnallocPin.ok).toBe(false);
+    if (!rUnallocPin.ok) {
+      expect(rUnallocPin.error.stage).toBe("distributionMath");
+      expect(rUnallocPin.error.message).toMatch(
+        /pattern pins reference unallocated/,
+      );
+    }
+
+    // 1c. Unallocated payout key in diversityFits (with valid distributionHash)
+    const unallocFit = repackWithRecomputedDigests(v6, (m, parts) => {
+      const targets = JSON.parse(
+        new TextDecoder("utf-8").decode(parts[2]!.body),
+      ) as {
+        diversityFits: Record<
+          string,
+          {
+            preferences: {
+              priorities: Record<string, number>;
+              experienceMinima: Record<string, number>;
+            };
+            units: Record<string, number>;
+          }
+        >;
+      };
+      targets.diversityFits["999999999"] = {
+        preferences: { priorities: { symbols: 1 }, experienceMinima: {} },
+        units: { "0": 1_000_000 },
+      };
+      parts[2]!.body = encodeCanonicalJsonLine(targets);
+      rebuildIdentities(m, parts);
+    });
+    const rUnallocFit = verifyArchive(unallocFit);
+    expect(rUnallocFit.ok).toBe(false);
+    if (!rUnallocFit.ok) {
+      expect(rUnallocFit.error.stage).toBe("distributionMath");
+      expect(rUnallocFit.error.message).toMatch(
+        /diversity fits reference unallocated/,
+      );
+    }
+
+    // 1d. Pinned-only bucket where pins.size > bucketRows.length
+    const tooManyPins = repackWithRecomputedDigests(v5, (m, parts) => {
+      const targets = JSON.parse(
+        new TextDecoder("utf-8").decode(parts[2]!.body),
+      ) as { patternPins: Record<string, Record<string, number>> };
+      const firstKey = Object.keys(targets.patternPins)[0]!;
+      const rows = parseNdjson(parts[3]!.body).filter(
+        (r) => r["payout"] === firstKey,
+      );
+      const many: Record<string, number> = {};
+      for (let i = 0; i <= rows.length; i += 1) {
+        many[`fp-${i}`] = 1;
+      }
+      targets.patternPins[firstKey] = many;
+      parts[2]!.body = encodeCanonicalJsonLine(targets);
+      rebuildIdentities(m, parts);
+    });
+    const rTooManyPins = verifyArchive(tooManyPins);
+    expect(rTooManyPins.ok).toBe(false);
+    if (!rTooManyPins.ok) {
+      expect(rTooManyPins.error.stage).toBe("distributionMath");
+      expect(rTooManyPins.error.message).toMatch(
+        /pinned patterns exceed retained seeds/,
+      );
+    }
+
+    // 1e. Pinned+fitted bucket where pins.size > bucketRows.length - fit.units.size
+    const tooManyFitPins = repackWithRecomputedDigests(v6, (m, parts) => {
+      const targets = JSON.parse(
+        new TextDecoder("utf-8").decode(parts[2]!.body),
+      ) as {
+        patternPins?: Record<string, Record<string, number>>;
+        diversityFits: Record<string, { units: Record<string, number> }>;
+      };
+      const fitKey = Object.keys(targets.diversityFits)[0]!;
+      const rows = parseNdjson(parts[3]!.body).filter(
+        (r) => r["payout"] === fitKey,
+      );
+      const fitUnitCount = Object.keys(
+        targets.diversityFits[fitKey]!.units,
+      ).length;
+      const pinnedSlots = rows.length - fitUnitCount;
+      const excessPins: Record<string, number> = {};
+      for (let i = 0; i <= pinnedSlots; i += 1) {
+        excessPins[`excess-${i}`] = 1;
+      }
+      targets.patternPins = targets.patternPins ?? {};
+      targets.patternPins[fitKey] = excessPins;
+      parts[2]!.body = encodeCanonicalJsonLine(targets);
+      rebuildIdentities(m, parts);
+    });
+    const rTooManyFitPins = verifyArchive(tooManyFitPins);
+    expect(rTooManyFitPins.ok).toBe(false);
+    if (!rTooManyFitPins.ok) {
+      expect(rTooManyFitPins.error.stage).toBe("distributionMath");
+      expect(rTooManyFitPins.error.message).toMatch(
+        /pinned patterns exceed pinned seeds/,
+      );
+    }
+  });
+
+  it("Finding 2: rejects scanned-range ordinal overrun and unsaturated/over-cap v8 per-bucket checkpoints", () => {
+    const v8 = loadRunFixture("run-v8-composed-per-bucket.tar");
+
+    // 2a. Retained ordinal >= checkpoint.ranges[0].end (even when < settings.seedBudget)
+    const ordinalPastRangeEnd = repackWithRecomputedDigests(v8, (m, parts) => {
+      const targets = JSON.parse(
+        new TextDecoder("utf-8").decode(parts[2]!.body),
+      ) as {
+        settings: { seedBudget: number };
+        checkpoint: {
+          ranges: Array<{ start: number; end: number }>;
+          retainedOrdinals: number[];
+        };
+      };
+      const maxOrd = Math.max(...targets.checkpoint.retainedOrdinals);
+      targets.settings.seedBudget = Math.max(
+        targets.settings.seedBudget,
+        maxOrd + 100,
+      );
+      targets.checkpoint.ranges = [{ start: 0, end: maxOrd }];
+      parts[2]!.body = encodeCanonicalJsonLine(targets);
+      rebuildIdentities(m, parts);
+    });
+    const rOrdPast = verifyArchive(ordinalPastRangeEnd);
+    expect(rOrdPast.ok).toBe(false);
+    if (!rOrdPast.ok) {
+      expect(rOrdPast.error.stage).toBe("identities");
+      expect(rOrdPast.error.message).toMatch(
+        /incomplete or noncanonical checkpoint/,
+      );
+    }
+
+    // 2b. Early-stopped v8 per-bucket checkpoint with retainedOrdinals.length < maxRetained
+    const unsaturatedCount = repackWithRecomputedDigests(v8, (m, parts) => {
+      const targets = JSON.parse(
+        new TextDecoder("utf-8").decode(parts[2]!.body),
+      ) as {
+        settings: { seedBudget: number; maxRetained: number };
+        checkpoint: {
+          ranges: Array<{ start: number; end: number }>;
+          retainedOrdinals: number[];
+        };
+      };
+      const maxOrd = Math.max(...targets.checkpoint.retainedOrdinals);
+      targets.settings.seedBudget = Math.max(
+        targets.settings.seedBudget,
+        maxOrd + 50,
+      );
+      targets.settings.maxRetained =
+        targets.checkpoint.retainedOrdinals.length + 5;
+      targets.checkpoint.ranges = [{ start: 0, end: maxOrd + 1 }];
+      parts[2]!.body = encodeCanonicalJsonLine(targets);
+      rebuildIdentities(m, parts);
+    });
+    const rUnsatCount = verifyArchive(unsaturatedCount);
+    expect(rUnsatCount.ok).toBe(false);
+    if (!rUnsatCount.ok) {
+      expect(rUnsatCount.error.stage).toBe("identities");
+      expect(rUnsatCount.error.message).toMatch(
+        /incomplete or noncanonical checkpoint/,
+      );
+    }
+
+    // 2c. Per-bucket cap violation: bucket "0" has 2 rows while its deterministic cap is 1 (caps = [1, 1, 2])
+    const overCap = repackWithRecomputedDigests(v8, (m, parts) => {
+      const targets = JSON.parse(
+        new TextDecoder("utf-8").decode(parts[2]!.body),
+      ) as {
+        allocation: {
+          exacts: Array<{
+            payout: string;
+            minima: { distinctSeeds: number };
+          }>;
+        };
+        settings: {
+          seedPrefix: number[];
+          seedBudget: number;
+          maxRetained: number;
+        };
+        checkpoint: {
+          ranges: Array<{ start: number; end: number }>;
+          retainedOrdinals: number[];
+        };
+      };
+      const rows = parseNdjson(parts[3]!.body);
+      const zeroRow = rows[0]!;
+      const extraSeed = [
+        ...targets.settings.seedPrefix,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        8,
+      ];
+      zeroRow["weight"] = { numerator: "1", denominator: "6" };
+      rows.splice(1, 0, {
+        ordinal: 8,
+        payout: "0",
+        seed: extraSeed,
+        weight: { numerator: "1", denominator: "6" },
+      });
+      parts[3]!.body = encodeNdjson(rows);
+
+      targets.settings.maxRetained = 4;
+      targets.checkpoint.ranges = [
+        { start: 0, end: targets.settings.seedBudget },
+      ];
+      targets.checkpoint.retainedOrdinals = [2, 7, 8, 9];
+      // Give bucket "29000000" a floor of 2 -> caps = [1, 1, 2], while bucket "0" has 2 rows!
+      targets.allocation.exacts[2]!.minima.distinctSeeds = 2;
+      m["kind"] = "development";
+      (m["odds"] as { roundCount: number }).roundCount = 4;
+      m["seedShortfalls"] = [
+        {
+          scope: "exact",
+          lower: "29000000",
+          upper: "29000000",
+          required: "2",
+          actual: "1",
+        },
+      ];
+      parts[2]!.body = encodeCanonicalJsonLine(targets);
+      rebuildIdentities(m, parts);
+    });
+    const rOverCap = verifyArchive(overCap);
+    expect(rOverCap.ok).toBe(false);
+    if (!rOverCap.ok) {
+      expect(rOverCap.error.stage).toBe("distributionMath");
+      expect(rOverCap.error.message).toMatch(
+        /exceeds per-bucket retention cap/,
+      );
+    }
+  });
+
+  it("Finding 3: enforces award-applied delta, hard-cap termination, and maximumReturn aggregate/observed invariants", () => {
+    const v2 = loadRunFixture("run-v2-core.tar");
+    const v4 = loadRunFixture("run-v4-max-return.tar");
+
+    // 3a. Legacy v2: award-applied with delta < requested even though prevTotal + requested < cap
+    const badDelta = repackWithRecomputedDigests(v2, (_m, parts) => {
+      const rounds = parseNdjson(parts[4]!.body);
+      const winRound = rounds.find((r) => BigInt(r["total"] as string) > 0n)!;
+      const events = winRound["events"] as Array<Record<string, unknown>>;
+      const awardEv = events.find(
+        (e) => (e["payload"] as { kind: string }).kind === "award-applied",
+      )!;
+      const payload = awardEv["payload"] as { requested: string };
+      payload.requested = (BigInt(payload.requested) + 1n).toString();
+      parts[4]!.body = encodeNdjson(rounds);
+    });
+    const rBadDelta = verifyArchive(badDelta);
+    expect(rBadDelta.ok).toBe(false);
+    if (!rBadDelta.ok) {
+      expect(rBadDelta.error.stage).toBe("eventLedger");
+      expect(rBadDelta.error.message).toMatch(
+        /delta disagrees with cap settlement/,
+      );
+    }
+
+    // 3b. Legacy v2: hard-cap reason when runningTotal < cap
+    const spuriousHardCap = repackWithRecomputedDigests(v2, (_m, parts) => {
+      const rounds = parseNdjson(parts[4]!.body);
+      const events = rounds[0]!["events"] as Array<{
+        payload: { kind: string; reason?: string };
+      }>;
+      events[events.length - 1]!.payload.reason = "hard-cap";
+      parts[4]!.body = encodeNdjson(rounds);
+    });
+    const rSpuriousCap = verifyArchive(spuriousHardCap);
+    expect(rSpuriousCap.ok).toBe(false);
+    if (!rSpuriousCap.ok) {
+      expect(rSpuriousCap.error.stage).toBe("eventLedger");
+      expect(rSpuriousCap.error.message).toMatch(/invalid hard-cap completion/);
+    }
+
+    // 3c. Legacy v2: reaching cap via award-applied must immediately end with hard-cap (not finished, and no extra event)
+    const mutateToCapRound = (
+      completionReason: "finished" | "hard-cap",
+      insertExtraEventAfterAward: boolean,
+    ) =>
+      repackWithRecomputedDigests(v2, (m, parts) => {
+        const targets = JSON.parse(
+          new TextDecoder("utf-8").decode(parts[2]!.body),
+        ) as { allocation: { identity: { cap: string } } };
+        const rounds = parseNdjson(parts[4]!.body);
+        const winRound = rounds.reduce((best, r) =>
+          BigInt(r["total"] as string) > BigInt(best["total"] as string)
+            ? r
+            : best,
+        );
+        const winTotal = winRound["total"] as string;
+        // Set allocation cap and all rounds' rules.cap to winTotal
+        targets.allocation.identity.cap = winTotal;
+        for (const r of rounds) {
+          (r["rules"] as { cap: string }).cap = winTotal;
+          const evs = r["events"] as Array<Record<string, unknown>>;
+          if (r["total"] === winTotal) {
+            if (insertExtraEventAfterAward) {
+              const last = evs.pop()!;
+              evs.push({
+                sequence: evs.length,
+                modePath: (last["modePath"] as string[]).slice(),
+                delta: "0",
+                runningTotal: winTotal,
+                payload: { kind: "spin-started" },
+              });
+              last["sequence"] = evs.length;
+              evs.push(last);
+              const odds = m["odds"] as { eventCount: number };
+              odds.eventCount += 1;
+            }
+            (evs[evs.length - 1]!["payload"] as { reason: string }).reason =
+              completionReason;
+          }
+        }
+        parts[2]!.body = encodeCanonicalJsonLine(targets);
+        parts[4]!.body = encodeNdjson(rounds);
+        rebuildIdentities(m, parts);
+      });
+
+    // Valid legacy hard-cap round passes!
+    const validHardCap = verifyArchive(mutateToCapRound("hard-cap", false));
+    expect(
+      validHardCap.ok,
+      validHardCap.ok ? "" : validHardCap.error.message,
+    ).toBe(true);
+
+    // Reaching cap and ending with "finished" fails!
+    const capWithFinished = verifyArchive(mutateToCapRound("finished", false));
+    expect(capWithFinished.ok).toBe(false);
+    if (!capWithFinished.ok) {
+      expect(capWithFinished.error.stage).toBe("eventLedger");
+      expect(capWithFinished.error.message).toMatch(/must end with hard-cap/);
+    }
+
+    // Reaching cap and emitting an extra event before round-completed fails!
+    const capWithExtraEvent = verifyArchive(mutateToCapRound("hard-cap", true));
+    expect(capWithExtraEvent.ok).toBe(false);
+    if (!capWithExtraEvent.ok) {
+      expect(capWithExtraEvent.error.stage).toBe("eventLedger");
+      expect(capWithExtraEvent.error.message).toMatch(
+        /must complete with hard-cap immediately/,
+      );
+    }
+
+    // 3d. v4 maximumReturn aggregate policy invariant violation: excluded > 0 on capped-continuation
+    const badMrPolicyStats = repackWithRecomputedDigests(v4, (m, parts) => {
+      const targets = JSON.parse(
+        new TextDecoder("utf-8").decode(parts[2]!.body),
+      ) as {
+        checkpoint: { maximumReturn: Record<string, unknown> };
+      };
+      const mr = m["maximumReturn"] as Record<string, unknown>;
+      mr["excluded"] = 1;
+      targets.checkpoint.maximumReturn["excluded"] = 1;
+      parts[2]!.body = encodeCanonicalJsonLine(
+        targets as unknown as JsonObject,
+      );
+      rebuildIdentities(m, parts);
+    });
+    const rBadMrPolicy = verifyArchive(badMrPolicyStats);
+    expect(rBadMrPolicy.ok).toBe(false);
+    if (!rBadMrPolicy.ok) {
+      expect(rBadMrPolicy.error.stage).toBe("distributionMath");
+      expect(rBadMrPolicy.error.message).toMatch(/maximumReturn statistics/);
+    }
+
+    // 3e. v4 maximumReturn observed pool lower-bound violation: rawMaximum < observed pool rawAward
+    const badMrObserved = repackWithRecomputedDigests(v4, (m, parts) => {
+      const targets = JSON.parse(
+        new TextDecoder("utf-8").decode(parts[2]!.body),
+      ) as {
+        checkpoint: { maximumReturn: Record<string, unknown> };
+      };
+      const mr = m["maximumReturn"] as Record<string, unknown>;
+      mr["rawMaximum"] = "0";
+      mr["creditedMaximum"] = "0";
+      targets.checkpoint.maximumReturn["rawMaximum"] = "0";
+      targets.checkpoint.maximumReturn["creditedMaximum"] = "0";
+      parts[2]!.body = encodeCanonicalJsonLine(
+        targets as unknown as JsonObject,
+      );
+      rebuildIdentities(m, parts);
+    });
+    const rBadMrObserved = verifyArchive(badMrObserved);
+    expect(rBadMrObserved.ok).toBe(false);
+    if (!rBadMrObserved.ok) {
+      expect(rBadMrObserved.error.stage).toBe("distributionMath");
+      expect(rBadMrObserved.error.message).toMatch(
+        /disagree with observed pool/,
+      );
+    }
+  });
+
+  it("Finding 5: validates event payload fields (heldCells, lockedValues, grid-transformed, win-rules-evaluated) and exact variable-set previous values", () => {
+    const v7 = loadRunFixture("run-v7-free-spins.tar");
+    const v8 = loadRunFixture("run-v8-composed-per-bucket.tar");
+
+    const mutateEventsAndReplay = (
+      fixture: Uint8Array,
+      mutateRounds: (rounds: Record<string, unknown>[]) => void,
+    ) =>
+      repackWithRecomputedDigests(fixture, (m, parts) => {
+        const rounds = parseNdjson(parts[4]!.body);
+        mutateRounds(rounds);
+        parts[4]!.body = encodeNdjson(rounds);
+        rebuildIdentities(m, parts);
+      });
+
+    // 5a. Empty heldCells array on reveal event
+    const isReveal = (kind: unknown) =>
+      kind === "grid-revealed" || kind === "cells-revealed";
+
+    const emptyHeld = mutateEventsAndReplay(v8, (rounds) => {
+      for (const r of rounds) {
+        const ev = (
+          r["events"] as Array<{ payload: Record<string, unknown> }>
+        ).find((e) => isReveal(e.payload["kind"]));
+        if (ev !== undefined) {
+          ev.payload["heldCells"] = [];
+          return;
+        }
+      }
+      throw new Error("expected a reveal event in v8 fixture");
+    });
+    const rEmptyHeld = verifyArchive(emptyHeld);
+    expect(rEmptyHeld.ok).toBe(false);
+    if (!rEmptyHeld.ok) {
+      expect(rEmptyHeld.error.stage).toBe("eventLedger");
+      expect(rEmptyHeld.error.message).toMatch(/must be nonempty/);
+    }
+
+    // 5b. Out-of-bounds heldCells position on reveal event
+    const oobHeld = mutateEventsAndReplay(v8, (rounds) => {
+      for (const r of rounds) {
+        const ev = (
+          r["events"] as Array<{ payload: Record<string, unknown> }>
+        ).find((e) => isReveal(e.payload["kind"]));
+        if (ev !== undefined) {
+          ev.payload["heldCells"] = [{ position: [99, 0], scope: "spin" }];
+          return;
+        }
+      }
+      throw new Error("expected a reveal event in v8 fixture");
+    });
+    const rOobHeld = verifyArchive(oobHeld);
+    expect(rOobHeld.ok).toBe(false);
+    if (!rOobHeld.ok) {
+      expect(rOobHeld.error.stage).toBe("eventLedger");
+      expect(rOobHeld.error.message).toMatch(/out of bounds/);
+    }
+
+    // 5c. Out-of-bounds lockedValues on reveal event
+    const oobLocked = mutateEventsAndReplay(v8, (rounds) => {
+      for (const r of rounds) {
+        const ev = (
+          r["events"] as Array<{ payload: Record<string, unknown> }>
+        ).find((e) => isReveal(e.payload["kind"]));
+        if (ev !== undefined) {
+          ev.payload["lockedValues"] = [[[0, 99], "1000000"]];
+          return;
+        }
+      }
+      throw new Error("expected a reveal event in v8 fixture");
+    });
+    const rOobLocked = verifyArchive(oobLocked);
+    expect(rOobLocked.ok).toBe(false);
+    if (!rOobLocked.ok) {
+      expect(rOobLocked.error.stage).toBe("eventLedger");
+      expect(rOobLocked.error.message).toMatch(/out of bounds/);
+    }
+
+    // 5d. Invalid disposition and invalid ways in win-rules-evaluated
+    const badDisposition = mutateEventsAndReplay(v7, (rounds) => {
+      for (const r of rounds) {
+        const ev = (
+          r["events"] as Array<{ payload: Record<string, unknown> }>
+        ).find(
+          (e) =>
+            e.payload["kind"] === "win-rules-evaluated" &&
+            (e.payload["candidates"] as unknown[]).length > 0,
+        );
+        if (ev !== undefined) {
+          (ev.payload["candidates"] as Array<Record<string, unknown>>)[0]![
+            "disposition"
+          ] = "bogus-disposition";
+          return;
+        }
+      }
+      throw new Error("expected a win-rules-evaluated candidate in v7 fixture");
+    });
+    const rBadDisp = verifyArchive(badDisposition);
+    expect(rBadDisp.ok).toBe(false);
+    if (!rBadDisp.ok) {
+      expect(rBadDisp.error.stage).toBe("eventLedger");
+      expect(rBadDisp.error.message).toMatch(/invalid candidate disposition/);
+    }
+
+    const badWays = mutateEventsAndReplay(v7, (rounds) => {
+      for (const r of rounds) {
+        const ev = (
+          r["events"] as Array<{ payload: Record<string, unknown> }>
+        ).find(
+          (e) =>
+            e.payload["kind"] === "win-rules-evaluated" &&
+            (e.payload["candidates"] as unknown[]).length > 0,
+        );
+        if (ev !== undefined) {
+          (ev.payload["candidates"] as Array<Record<string, unknown>>)[0]![
+            "ways"
+          ] = 0;
+          return;
+        }
+      }
+      throw new Error("expected a win-rules-evaluated candidate in v7 fixture");
+    });
+    const rBadWays = verifyArchive(badWays);
+    expect(rBadWays.ok).toBe(false);
+    if (!rBadWays.ok) {
+      expect(rBadWays.error.stage).toBe("eventLedger");
+      expect(rBadWays.error.message).toMatch(/ways must be positive/);
+    }
+
+    // 5e. Exact variable-set previous value mismatch (same type, wrong value)
+    const badPrevVar = mutateEventsAndReplay(v7, (rounds) => {
+      for (const r of rounds) {
+        const ev = (
+          r["events"] as Array<{ payload: Record<string, unknown> }>
+        ).find(
+          (e) =>
+            e.payload["kind"] === "variable-set" &&
+            e.payload["previous"] !== null,
+        );
+        if (ev !== undefined) {
+          const prev = ev.payload["previous"] as {
+            type: string;
+            value: unknown;
+          };
+          if (prev.type === "counter") {
+            prev.value = (prev.value as number) + 77;
+          } else if (prev.type === "flag") {
+            prev.value = !(prev.value as boolean);
+          } else if (prev.type === "amount") {
+            prev.value = (BigInt(prev.value as string) + 1n).toString();
+          } else {
+            prev.value = `${String(prev.value)}-tampered`;
+          }
+          return;
+        }
+      }
+      throw new Error(
+        "expected a variable-set with non-null previous in v7 fixture",
+      );
+    });
+    const rBadPrev = verifyArchive(badPrevVar);
+    expect(rBadPrev.ok).toBe(false);
+    if (!rBadPrev.ok) {
+      expect(rBadPrev.error.stage).toBe("eventLedger");
+      expect(rBadPrev.error.message).toMatch(
+        /variable-set previous disagrees with scope state/,
+      );
+    }
+
+    // 5f. Invalid drawSequences in grid-transformed (future/non-drawn sequence index)
+    const badDrawSeq = mutateEventsAndReplay(v8, (rounds) => {
+      for (const r of rounds) {
+        const ev = (
+          r["events"] as Array<{ payload: Record<string, unknown> }>
+        ).find((e) => e.payload["kind"] === "grid-transformed");
+        if (ev !== undefined) {
+          ev.payload["drawSequences"] = [9999];
+          return;
+        }
+      }
+      throw new Error("expected a grid-transformed event in v8 fixture");
+    });
+    const rBadDrawSeq = verifyArchive(badDrawSeq);
+    expect(rBadDrawSeq.ok).toBe(false);
+    if (!rBadDrawSeq.ok) {
+      expect(rBadDrawSeq.error.stage).toBe("eventLedger");
+      expect(rBadDrawSeq.error.message).toMatch(/invalid draw sequence/);
+    }
+  });
+
+  it("Finding 6: rejects impossible diversity minima (grids/patterns/experiences > actual) even on development archives", () => {
+    const v2 = loadRunFixture("run-v2-core.tar");
+
+    // 6a. Valid development archive with distinctSeeds > actual (but grids/patterns/experiences <= actual) passes
+    const validDev = repackWithRecomputedDigests(v2, (m, parts) => {
+      const targets = JSON.parse(
+        new TextDecoder("utf-8").decode(parts[2]!.body),
+      ) as {
+        allocation: {
+          exacts: Array<{
+            payout: string;
+            minima: {
+              distinctSeeds: number;
+              grids: number;
+              patterns: number;
+              experiences: number;
+            };
+          }>;
+        };
+      };
+      const rows = parseNdjson(parts[3]!.body);
+      const firstExact = targets.allocation.exacts[0]!;
+      const actual = rows.filter(
+        (r) => r["payout"] === firstExact.payout,
+      ).length;
+      firstExact.minima.distinctSeeds = actual + 5;
+      m["kind"] = "development";
+      m["seedShortfalls"] = [
+        {
+          scope: "exact",
+          lower: firstExact.payout,
+          upper: firstExact.payout,
+          required: String(actual + 5),
+          actual: String(actual),
+        },
+      ];
+      parts[2]!.body = encodeCanonicalJsonLine(targets);
+      rebuildIdentities(m, parts);
+    });
+    const rValidDev = verifyArchive(validDev);
+    expect(rValidDev.ok, rValidDev.ok ? "" : rValidDev.error.message).toBe(
+      true,
+    );
+
+    // 6b. Development archive where minima.grids > actual must be rejected
+    const impossibleGrids = repackWithRecomputedDigests(v2, (m, parts) => {
+      const targets = JSON.parse(
+        new TextDecoder("utf-8").decode(parts[2]!.body),
+      ) as {
+        allocation: {
+          exacts: Array<{
+            payout: string;
+            minima: {
+              distinctSeeds: number;
+              grids: number;
+              patterns: number;
+              experiences: number;
+            };
+          }>;
+        };
+      };
+      const rows = parseNdjson(parts[3]!.body);
+      const firstExact = targets.allocation.exacts[0]!;
+      const actual = rows.filter(
+        (r) => r["payout"] === firstExact.payout,
+      ).length;
+      firstExact.minima.distinctSeeds = actual + 5;
+      firstExact.minima.grids = actual + 1;
+      m["kind"] = "development";
+      m["seedShortfalls"] = [
+        {
+          scope: "exact",
+          lower: firstExact.payout,
+          upper: firstExact.payout,
+          required: String(actual + 5),
+          actual: String(actual),
+        },
+      ];
+      parts[2]!.body = encodeCanonicalJsonLine(targets);
+      rebuildIdentities(m, parts);
+    });
+    const rImpossibleGrids = verifyArchive(impossibleGrids);
+    expect(rImpossibleGrids.ok).toBe(false);
+    if (!rImpossibleGrids.ok) {
+      expect(rImpossibleGrids.error.stage).toBe("distributionMath");
+      expect(rImpossibleGrids.error.message).toMatch(
+        /mandatory outcome diversity shortfall/,
+      );
     }
   });
 });

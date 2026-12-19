@@ -41,7 +41,7 @@ function isAllZeros(bytes: Uint8Array, start: number, end: number): boolean {
 function parseChecksumField(block: Uint8Array): number {
   let start = 148;
   const end = 156;
-  while (start < end && (block[start] === 0x20 || block[start] === 0x00)) {
+  while (start < end && block[start] === 0x20) {
     start += 1;
   }
   let value = 0;

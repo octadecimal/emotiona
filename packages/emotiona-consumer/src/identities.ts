@@ -13,7 +13,8 @@ import {
   type JsonObject,
   type JsonValue,
 } from "./canonical-json.js";
-import type { Share } from "./rational.js";
+import { isValidResolutionId, parseAmountU64 } from "./parse-helpers.js";
+import { gcd, type Share } from "./rational.js";
 import { sha256Hex } from "./sha256.js";
 import type {
   Checkpoint,
@@ -332,7 +333,11 @@ export function parseMaximumReturnPolicy(
 ): MaximumReturnPolicy {
   const obj = expectObject(raw, "maximumReturnPolicy");
   const keys = Object.keys(obj);
-  if (keys.length !== 2 || !("version" in obj) || !("kind" in obj)) {
+  if (
+    keys.length !== 2 ||
+    !Object.hasOwn(obj, "version") ||
+    !Object.hasOwn(obj, "kind")
+  ) {
     throw new CanonicalJsonError("invalid maximumReturnPolicy fields");
   }
   const version = expectNumber(obj["version"], "maximumReturnPolicy.version");
@@ -349,7 +354,11 @@ export function parseMaximumReturnPolicy(
 function parseGridDimensions(raw: JsonValue | undefined): GridDimensions {
   const obj = expectObject(raw, "dimensions");
   const keys = Object.keys(obj);
-  if (keys.length !== 2 || !("reels" in obj) || !("rows" in obj)) {
+  if (
+    keys.length !== 2 ||
+    !Object.hasOwn(obj, "reels") ||
+    !Object.hasOwn(obj, "rows")
+  ) {
     throw new CanonicalJsonError("invalid grid dimensions");
   }
   const reels = expectNumber(obj["reels"], "dimensions.reels");
@@ -366,7 +375,11 @@ function parseLayout(
 ): GridLayout {
   const obj = expectObject(raw, "layout");
   const keys = Object.keys(obj);
-  if (keys.length !== 2 || !("heights" in obj) || !("inactive" in obj)) {
+  if (
+    keys.length !== 2 ||
+    !Object.hasOwn(obj, "heights") ||
+    !Object.hasOwn(obj, "inactive")
+  ) {
     throw new CanonicalJsonError("invalid layout fields");
   }
   const heightsArr = expectArray(obj["heights"], "layout.heights");
@@ -390,7 +403,12 @@ function parseLayout(
     }
     const reel = expectNumber(pair[0], "layout.inactive.reel");
     const row = expectNumber(pair[1], "layout.inactive.row");
-    if (reel >= dimensions.reels || row >= heights[reel]!) {
+    if (
+      reel < 0 ||
+      reel >= dimensions.reels ||
+      row < 0 ||
+      row >= heights[reel]!
+    ) {
       throw new CanonicalJsonError("inactive cell outside layout");
     }
     inactive.push([reel, row]);
@@ -409,6 +427,8 @@ function winRulesHasTopology(winRules: JsonObject): boolean {
   }
   return false;
 }
+
+const MAX_INDEPENDENT_WEIGHT = 60;
 
 function parseLinesMathInner(arr: JsonArray): {
   readonly evaluatorVersion: number;
@@ -435,10 +455,162 @@ function parseLinesMathInner(arr: JsonArray): {
   ) {
     throw new CanonicalJsonError("unsupported canonical math version");
   }
+  if (!isValidResolutionId(modeId)) {
+    throw new CanonicalJsonError("invalid math ID");
+  }
   const symbols = symbolsRaw.map((s) => expectString(s, "symbols[]"));
   if (symbols.length === 0) {
     throw new CanonicalJsonError("canonical math requires symbols");
   }
+  for (let i = 0; i < symbols.length; i += 1) {
+    const sym = symbols[i]!;
+    if (!isValidResolutionId(sym)) {
+      throw new CanonicalJsonError("invalid math ID");
+    }
+    if (i > 0 && compareUtf8Bytes(symbols[i - 1]!, sym) >= 0) {
+      throw new CanonicalJsonError("unordered or duplicate canonical symbols");
+    }
+  }
+  const symbolSet = new Set(symbols);
+
+  // arr[7]: cyclic strips (evaluatorVersion === 1) or { independentWeights } (evaluatorVersion === 3)
+  const source = arr[7];
+  if (isJsonArray(source)) {
+    if (evaluatorVersion !== 1) {
+      throw new CanonicalJsonError(
+        "evaluatorVersion disagrees with cyclic strip source",
+      );
+    }
+    if (source.length !== 5) {
+      throw new CanonicalJsonError("invalid cyclic strips count");
+    }
+    for (let r = 0; r < 5; r += 1) {
+      const strip = expectArray(source[r], `strips[${r}]`);
+      if (strip.length === 0) {
+        throw new CanonicalJsonError("invalid empty strip");
+      }
+      for (let s = 0; s < strip.length; s += 1) {
+        const sym = expectString(strip[s], `strips[${r}][${s}]`);
+        if (!symbolSet.has(sym)) {
+          throw new CanonicalJsonError("strip references unknown symbol");
+        }
+      }
+    }
+  } else if (isJsonObject(source)) {
+    if (evaluatorVersion !== 3) {
+      throw new CanonicalJsonError(
+        "evaluatorVersion disagrees with independentWeights source",
+      );
+    }
+    const sourceKeys = Object.keys(source);
+    if (
+      sourceKeys.length !== 1 ||
+      !Object.hasOwn(source, "independentWeights")
+    ) {
+      throw new CanonicalJsonError("invalid independent source object");
+    }
+    const weightsArr = expectArray(
+      source["independentWeights"],
+      "independentWeights",
+    );
+    if (weightsArr.length === 0) {
+      throw new CanonicalJsonError("invalid empty independentWeights");
+    }
+    let prevSym: string | undefined;
+    let divisor = 0n;
+    for (let i = 0; i < weightsArr.length; i += 1) {
+      const pair = expectArray(weightsArr[i], `independentWeights[${i}]`);
+      if (pair.length !== 2) {
+        throw new CanonicalJsonError("invalid independent weight tuple");
+      }
+      const sym = expectString(pair[0], `independentWeights[${i}][0]`);
+      const w = expectNumber(pair[1], `independentWeights[${i}][1]`);
+      if (
+        !symbolSet.has(sym) ||
+        w < 1 ||
+        w > MAX_INDEPENDENT_WEIGHT ||
+        (prevSym !== undefined && compareUtf8Bytes(prevSym, sym) >= 0)
+      ) {
+        throw new CanonicalJsonError("invalid independent weights");
+      }
+      prevSym = sym;
+      divisor = gcd(divisor, BigInt(w));
+    }
+    if (divisor !== 1n) {
+      throw new CanonicalJsonError("noncanonical independent weights");
+    }
+  } else {
+    throw new CanonicalJsonError("invalid canonical math source");
+  }
+
+  // arr[8]: lines [[lineId, [r0, r1, r2, r3, r4]], ...]
+  const linesArr = expectArray(arr[8], "lines");
+  const lineGeometries = new Set<string>();
+  let prevLineId: string | undefined;
+  for (let i = 0; i < linesArr.length; i += 1) {
+    const pair = expectArray(linesArr[i], `lines[${i}]`);
+    if (pair.length !== 2) {
+      throw new CanonicalJsonError("invalid line tuple");
+    }
+    const lineId = expectString(pair[0], `lines[${i}][0]`);
+    if (
+      !isValidResolutionId(lineId) ||
+      (prevLineId !== undefined && compareUtf8Bytes(prevLineId, lineId) >= 0)
+    ) {
+      throw new CanonicalJsonError("invalid or unordered line ID");
+    }
+    prevLineId = lineId;
+    const rowsArr = expectArray(pair[1], `lines[${i}][1]`);
+    if (rowsArr.length !== 5) {
+      throw new CanonicalJsonError("invalid line geometry");
+    }
+    const rows: number[] = [];
+    for (let r = 0; r < 5; r += 1) {
+      const row = expectNumber(rowsArr[r], `lines[${i}][1][${r}]`);
+      if (row < 0 || row >= 3) {
+        throw new CanonicalJsonError("invalid line row index");
+      }
+      rows.push(row);
+    }
+    const geomKey = rows.join(",");
+    if (lineGeometries.has(geomKey)) {
+      throw new CanonicalJsonError("duplicate line geometry");
+    }
+    lineGeometries.add(geomKey);
+  }
+
+  // arr[9]: awards [[symbolId, count, amount], ...]
+  const awardsArr = expectArray(arr[9], "awards");
+  let prevAwardSym: string | undefined;
+  let prevAwardCount: number | undefined;
+  for (let i = 0; i < awardsArr.length; i += 1) {
+    const tuple = expectArray(awardsArr[i], `awards[${i}]`);
+    if (tuple.length !== 3) {
+      throw new CanonicalJsonError("invalid award tuple");
+    }
+    const sym = expectString(tuple[0], `awards[${i}][0]`);
+    const count = expectNumber(tuple[1], `awards[${i}][1]`);
+    let amount: bigint;
+    try {
+      amount = parseAmountU64(tuple[2], `awards[${i}][2]`);
+    } catch (err) {
+      throw new CanonicalJsonError(
+        err instanceof Error ? err.message : "invalid award amount",
+      );
+    }
+    if (!symbolSet.has(sym) || count < 1 || count > 5 || amount <= 0n) {
+      throw new CanonicalJsonError("invalid award entry");
+    }
+    if (prevAwardSym !== undefined) {
+      const cmp = compareUtf8Bytes(prevAwardSym, sym);
+      if (cmp > 0 || (cmp === 0 && count <= prevAwardCount!)) {
+        throw new CanonicalJsonError("unordered or duplicate awards");
+      }
+    }
+    prevAwardSym = sym;
+    prevAwardCount = count;
+  }
+
   return { evaluatorVersion, streamVersion, modeId, symbols };
 }
 
@@ -460,11 +632,9 @@ function parseWinRulesMathInner(arr: JsonArray): {
     throw new CanonicalJsonError("invalid win-rules math tag");
   }
   const base = parseLinesMathInner(baseArr);
-  const rawLayout = winRulesObj["layout"];
-  const layout =
-    rawLayout !== undefined && rawLayout !== null
-      ? parseLayout(rawLayout, { reels: 5, rows: 3 })
-      : undefined;
+  const layout = Object.hasOwn(winRulesObj, "layout")
+    ? parseLayout(winRulesObj["layout"], { reels: 5, rows: 3 })
+    : undefined;
   const expectedEval = layout !== undefined ? 6 : 4;
   if (evaluatorVersion !== expectedEval) {
     throw new CanonicalJsonError("unsupported Win Rules math version");
@@ -508,9 +678,24 @@ function parseComposedMathInner(arr: JsonArray): {
     throw new CanonicalJsonError("invalid composed base tuple");
   }
   const baseModeId = expectString(baseTuple[0], "composed.base.modeId");
+  if (!isValidResolutionId(baseModeId)) {
+    throw new CanonicalJsonError("invalid composed base modeId");
+  }
   const baseSymbols = expectArray(baseTuple[1], "composed.base.symbols").map(
     (s) => expectString(s, "symbol"),
   );
+  if (baseSymbols.length === 0) {
+    throw new CanonicalJsonError("composed math requires symbols");
+  }
+  for (let i = 0; i < baseSymbols.length; i += 1) {
+    const sym = baseSymbols[i]!;
+    if (!isValidResolutionId(sym)) {
+      throw new CanonicalJsonError("invalid symbol ID");
+    }
+    if (i > 0 && compareUtf8Bytes(baseSymbols[i - 1]!, sym) >= 0) {
+      throw new CanonicalJsonError("unordered or duplicate base symbols");
+    }
+  }
   const baseWinRules = expectObject(baseTuple[5], "composed.base.winRules");
   const baseGridEffects = baseTuple[6];
 
@@ -520,21 +705,32 @@ function parseComposedMathInner(arr: JsonArray): {
   let hasGridEffects =
     baseGridEffects !== null && baseGridEffects !== undefined;
 
+  let prevOverrideModeId: string | undefined;
   for (const item of featureOverrides) {
     const pair = expectArray(item, "featureOverride");
     if (pair.length !== 2) {
       throw new CanonicalJsonError("invalid feature override tuple");
     }
     const modeId = expectString(pair[0], "featureOverride.modeId");
+    if (!isValidResolutionId(modeId) || modeId === baseModeId) {
+      throw new CanonicalJsonError("invalid feature mode ID");
+    }
+    if (
+      prevOverrideModeId !== undefined &&
+      compareUtf8Bytes(prevOverrideModeId, modeId) >= 0
+    ) {
+      throw new CanonicalJsonError("unordered or duplicate feature modes");
+    }
+    prevOverrideModeId = modeId;
     const sparse = expectObject(pair[1], "featureOverride.sparse");
     modeIds.push(modeId);
-    if ("winRules" in sparse && sparse["winRules"] !== undefined) {
+    if (Object.hasOwn(sparse, "winRules") && sparse["winRules"] !== undefined) {
       if (winRulesHasTopology(expectObject(sparse["winRules"], "winRules"))) {
         hasTopology = true;
       }
     }
     if (
-      "gridEffects" in sparse &&
+      Object.hasOwn(sparse, "gridEffects") &&
       sparse["gridEffects"] !== null &&
       sparse["gridEffects"] !== undefined
     ) {
@@ -683,6 +879,11 @@ export function parseCanonicalRunMath(bytes: Uint8Array): ParsedMathSummary {
     const feature = parseLinesMathInner(
       expectArray(innerArr[3], "free-spins feature"),
     );
+    if (feature.modeId === base.modeId) {
+      throw new CanonicalJsonError(
+        "Free Spins feature modeId must differ from base modeId",
+      );
+    }
     expectObject(innerArr[4], "free-spins config");
     return {
       tag: rootTag,

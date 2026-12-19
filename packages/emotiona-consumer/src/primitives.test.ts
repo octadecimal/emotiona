@@ -23,13 +23,17 @@ import {
   makeShare,
   mulShare,
   parseCanonicalJsonObject,
+  parseCanonicalRunMath,
   parseCompactJsonArrayLine,
   parseShare,
   sha256Hex,
   shareEquals,
   shareToNumber,
   subShare,
+  type FrozenAllocation,
 } from "./index.js";
+import { assertExactKeys } from "./parse-helpers.js";
+import { computePerBucketRetentionCaps } from "./verify-run.js";
 
 function buildUstar(
   entries: readonly {
@@ -167,6 +171,48 @@ describe("Exact BigInt Share rational arithmetic", () => {
     expect(shareToNumber(huge)).toBeCloseTo(0.75, 12);
     const tiny = makeShare(1n, hugeDen);
     expect(Number.isFinite(shareToNumber(tiny))).toBe(true);
+    expect(shareToNumber(tiny)).toBe(0);
+
+    // Extreme finite huge ratio (2^998) must not overflow to Infinity
+    const hugeFinite = makeShare(1n << 998n, 1n);
+    expect(shareToNumber(hugeFinite)).toBe(Math.pow(2, 998));
+    expect(Number.isFinite(shareToNumber(hugeFinite))).toBe(true);
+
+    // Huge numerator & denominator with finite large ratio (3 * 2^998)
+    const hugePair = makeShare(3n << 1200n, 1n << 202n);
+    expect(shareToNumber(hugePair)).toBe(3 * Math.pow(2, 998));
+
+    // Extreme subnormal ratio (2^-1050) must not prematurely underflow to 0
+    const tinySubnormal = makeShare(1n, 1n << 1050n);
+    expect(shareToNumber(tinySubnormal)).toBe(Math.pow(2, -1050));
+    expect(shareToNumber(tinySubnormal)).toBeGreaterThan(0);
+
+    // Huge numerator & denominator with subnormal ratio (3 * 2^-1052)
+    const tinySubnormalPair = makeShare(3n << 1000n, 1n << 2052n);
+    expect(shareToNumber(tinySubnormalPair)).toBe(3 * Math.pow(2, -1052));
+    expect(shareToNumber(tinySubnormalPair)).toBeGreaterThan(0);
+
+    // Above IEEE-754 max finite value overflows to Infinity
+    const overflow = makeShare(1n << 1025n, 1n);
+    expect(shareToNumber(overflow)).toBe(Number.POSITIVE_INFINITY);
+  });
+
+  it("uses own-property checks in parseShare and assertExactKeys (no prototype pollution bypass)", () => {
+    const inheritedShare = Object.create({
+      numerator: "1",
+      denominator: "2",
+    }) as Record<string, unknown>;
+    expect(() => parseShare(inheritedShare)).toThrow();
+
+    expect(() => assertExactKeys({}, ["toString"], [], "protoTest")).toThrow(
+      /missing field toString/,
+    );
+    expect(() =>
+      assertExactKeys({ a: 1 }, ["a", "constructor"], [], "protoTest"),
+    ).toThrow(/missing field constructor/);
+    expect(() =>
+      assertExactKeys({ a: 1 }, ["a"], [], "protoTest"),
+    ).not.toThrow();
   });
 
   it("enforces strict canonical archive Share parsing", () => {
@@ -207,6 +253,46 @@ describe("Strict POSIX USTAR reader", () => {
     expect(entry.size).toBe(body.length);
     expect(entry.sha256).toBe(sha256Hex(body));
     reader.finish();
+
+    // Leading NUL bytes in TAR checksum must be rejected (only leading ASCII space 0x20 allowed)
+    const leadingNulCksum = buildUstar([
+      {
+        path: "manifest.json",
+        body,
+        mutateHeader: (h) => {
+          let sum = 0;
+          for (let i = 0; i < USTAR_BLOCK_SIZE; i += 1) {
+            sum += i >= 148 && i < 156 ? 0x20 : h[i]!;
+          }
+          const oct = sum.toString(8).padStart(5, "0");
+          h.set(encodeUtf8(`\0${oct}\0 `), 148);
+        },
+      },
+    ]);
+    expect(() =>
+      new UstarReader(leadingNulCksum).readEntry("manifest.json", 1024),
+    ).toThrow(/invalid TAR checksum/);
+
+    // Leading ASCII space in TAR checksum is accepted
+    const leadingSpaceCksum = buildUstar([
+      {
+        path: "manifest.json",
+        body,
+        mutateHeader: (h) => {
+          let sum = 0;
+          for (let i = 0; i < USTAR_BLOCK_SIZE; i += 1) {
+            sum += i >= 148 && i < 156 ? 0x20 : h[i]!;
+          }
+          const oct = sum.toString(8).padStart(5, "0");
+          h.set(encodeUtf8(` ${oct}\0 `), 148);
+        },
+      },
+    ]);
+    expect(() => {
+      const r = new UstarReader(leadingSpaceCksum);
+      r.readEntry("manifest.json", 1024);
+      r.finish();
+    }).not.toThrow();
 
     // Bad checksum
     const badCksum = buildUstar([
@@ -352,5 +438,335 @@ describe("Canonical JSON & NDJSON decoder", () => {
     expect(() => parseCompactJsonArrayLine(encodeUtf8('[ {"a":1}]\n'))).toThrow(
       CanonicalJsonError,
     );
+  });
+});
+
+describe("Canonical executable math validation (v2-v8 definition.json)", () => {
+  const validCyclicLines = [
+    "emotiona-lines-math",
+    1,
+    1,
+    1,
+    1,
+    "base",
+    ["A", "B"],
+    [["A"], ["A"], ["A"], ["A"], ["A"]],
+    [["mid", [1, 1, 1, 1, 1]]],
+    [["A", 3, "2000000"]],
+  ];
+
+  const validIndependentLines = [
+    "emotiona-lines-math",
+    1,
+    1,
+    3,
+    1,
+    "base",
+    ["A", "B"],
+    {
+      independentWeights: [
+        ["A", 1],
+        ["B", 2],
+      ],
+    },
+    [["mid", [1, 1, 1, 1, 1]]],
+    [["A", 3, "2000000"]],
+  ];
+
+  it("accepts valid cyclic and independent lines definitions", () => {
+    const cyclic = parseCanonicalRunMath(
+      encodeUtf8(`${JSON.stringify(validCyclicLines)}\n`),
+    );
+    expect(cyclic.evaluatorVersion).toBe(1);
+    const indep = parseCanonicalRunMath(
+      encodeUtf8(`${JSON.stringify(validIndependentLines)}\n`),
+    );
+    expect(indep.evaluatorVersion).toBe(3);
+  });
+
+  it("rejects evaluatorVersion/source mismatches and malformed symbols/lines/awards", () => {
+    const cases: unknown[] = [
+      // evaluatorVersion 3 with cyclic strips
+      [...validCyclicLines.slice(0, 3), 3, ...validCyclicLines.slice(4)],
+      // evaluatorVersion 1 with independentWeights
+      [
+        ...validIndependentLines.slice(0, 3),
+        1,
+        ...validIndependentLines.slice(4),
+      ],
+      // invalid modeId
+      [
+        ...validCyclicLines.slice(0, 5),
+        "bad mode!",
+        ...validCyclicLines.slice(6),
+      ],
+      // unsorted symbols
+      [
+        ...validCyclicLines.slice(0, 6),
+        ["B", "A"],
+        ...validCyclicLines.slice(7),
+      ],
+      // duplicate symbols
+      [
+        ...validCyclicLines.slice(0, 6),
+        ["A", "A"],
+        ...validCyclicLines.slice(7),
+      ],
+      // unknown symbol in strip
+      [
+        ...validCyclicLines.slice(0, 7),
+        [["Z"], ["A"], ["A"], ["A"], ["A"]],
+        ...validCyclicLines.slice(8),
+      ],
+      // unnormalized independentWeights (gcd === 2)
+      [
+        ...validIndependentLines.slice(0, 7),
+        {
+          independentWeights: [
+            ["A", 2],
+            ["B", 4],
+          ],
+        },
+        ...validIndependentLines.slice(8),
+      ],
+      // duplicate line geometry
+      [
+        ...validCyclicLines.slice(0, 8),
+        [
+          ["l1", [1, 1, 1, 1, 1]],
+          ["l2", [1, 1, 1, 1, 1]],
+        ],
+        validCyclicLines[9],
+      ],
+      // unsorted awards
+      [
+        ...validCyclicLines.slice(0, 9),
+        [
+          ["B", 3, "1000000"],
+          ["A", 3, "2000000"],
+        ],
+      ],
+      // zero award amount
+      [...validCyclicLines.slice(0, 9), [["A", 3, "0"]]],
+    ];
+    for (const c of cases) {
+      expect(() =>
+        parseCanonicalRunMath(encodeUtf8(`${JSON.stringify(c)}\n`)),
+      ).toThrow(CanonicalJsonError);
+    }
+  });
+
+  it("rejects explicit null layout in win-rules, bad composed base/overrides, and duplicate free-spins modeId", () => {
+    const winRulesNullLayout = [
+      "emotiona-win-rules-math",
+      4,
+      validCyclicLines,
+      {
+        between: "sum",
+        stack: "highest",
+        wilds: [],
+        multipliers: [],
+        rules: [],
+        layout: null,
+      },
+    ];
+    expect(() =>
+      parseCanonicalRunMath(
+        encodeUtf8(`${JSON.stringify(winRulesNullLayout)}\n`),
+      ),
+    ).toThrow(CanonicalJsonError);
+
+    const freeSpinsSameMode = [
+      "emotiona-free-spins-math",
+      5,
+      [
+        "emotiona-win-rules-math",
+        4,
+        validCyclicLines,
+        {
+          between: "sum",
+          stack: "highest",
+          wilds: [],
+          multipliers: [],
+          rules: [],
+        },
+      ],
+      validCyclicLines,
+      {},
+    ];
+    expect(() =>
+      parseCanonicalRunMath(
+        encodeUtf8(`${JSON.stringify(freeSpinsSameMode)}\n`),
+      ),
+    ).toThrow(CanonicalJsonError);
+
+    const makeComposed = (
+      baseModeId: string,
+      baseSymbols: string[],
+      overrides: unknown[],
+    ) => [
+      "emotiona-composed-math",
+      8,
+      1,
+      { reels: 5, rows: 3 },
+      null,
+      [
+        baseModeId,
+        baseSymbols,
+        [["A"], ["A"], ["A"], ["A"], ["A"]],
+        [],
+        [],
+        { rules: [] },
+        null,
+      ],
+      overrides,
+      [],
+    ];
+    // Valid composed
+    expect(() =>
+      parseCanonicalRunMath(
+        encodeUtf8(
+          `${JSON.stringify(
+            makeComposed(
+              "base",
+              ["A", "B"],
+              [
+                ["bonus", {}],
+                ["super", {}],
+              ],
+            ),
+          )}\n`,
+        ),
+      ),
+    ).not.toThrow();
+    // Empty baseSymbols
+    expect(() =>
+      parseCanonicalRunMath(
+        encodeUtf8(`${JSON.stringify(makeComposed("base", [], []))}\n`),
+      ),
+    ).toThrow(CanonicalJsonError);
+    // Invalid baseModeId
+    expect(() =>
+      parseCanonicalRunMath(
+        encodeUtf8(`${JSON.stringify(makeComposed("bad mode", ["A"], []))}\n`),
+      ),
+    ).toThrow(CanonicalJsonError);
+    // Override equal to baseModeId
+    expect(() =>
+      parseCanonicalRunMath(
+        encodeUtf8(
+          `${JSON.stringify(makeComposed("base", ["A"], [["base", {}]]))}\n`,
+        ),
+      ),
+    ).toThrow(CanonicalJsonError);
+    // Unsorted / duplicate featureOverrides modeIds
+    expect(() =>
+      parseCanonicalRunMath(
+        encodeUtf8(
+          `${JSON.stringify(
+            makeComposed(
+              "base",
+              ["A"],
+              [
+                ["z", {}],
+                ["a", {}],
+              ],
+            ),
+          )}\n`,
+        ),
+      ),
+    ).toThrow(CanonicalJsonError);
+    expect(() =>
+      parseCanonicalRunMath(
+        encodeUtf8(
+          `${JSON.stringify(
+            makeComposed(
+              "base",
+              ["A"],
+              [
+                ["bonus", {}],
+                ["bonus", {}],
+              ],
+            ),
+          )}\n`,
+        ),
+      ),
+    ).toThrow(CanonicalJsonError);
+  });
+});
+
+describe("Per-bucket retention plan caps (Rust retention.rs parity)", () => {
+  const zeroMinima = {
+    distinctSeeds: 0,
+    grids: 0,
+    patterns: 0,
+    experiences: 0,
+  };
+
+  function makeAlloc(
+    exacts: readonly {
+      payout: bigint;
+      num: number;
+      den: number;
+      seeds?: number;
+    }[],
+  ): FrozenAllocation {
+    return {
+      version: 1,
+      identity: {
+        mathHash: "0".repeat(64),
+        roundVersion: 1,
+        evaluatorVersion: 8,
+        streamVersion: 1,
+        cap: 100_000_000n,
+      },
+      exacts: exacts.map((e) => ({
+        payout: e.payout,
+        probability: makeShare(e.num, e.den),
+        minima: { ...zeroMinima, distinctSeeds: e.seeds ?? 0 },
+      })),
+      ranges: [],
+      hitRate: makeShare(1, 2),
+      rtp: makeShare(1, 2),
+    };
+  }
+
+  it("matches Rust sqrt weighting so common payouts do not starve rare tiers", () => {
+    const alloc = makeAlloc([
+      { payout: 0n, num: 999, den: 1000 },
+      { payout: 10_000_000n, num: 1, den: 1000 },
+    ]);
+    const caps = computePerBucketRetentionCaps(alloc, 1000);
+    const commonCap = caps.get(0n)!;
+    const rareCap = caps.get(10_000_000n)!;
+    expect(commonCap + rareCap).toBe(1000);
+    expect(rareCap).toBeGreaterThanOrEqual(25);
+    expect(rareCap).toBeLessThanOrEqual(40);
+  });
+
+  it("is house-monotone across maxRetained and rejects infeasible floors", () => {
+    const alloc = makeAlloc([
+      { payout: 0n, num: 6500, den: 10_000, seeds: 1 },
+      { payout: 1_000_000n, num: 1500, den: 10_000, seeds: 2 },
+      { payout: 2_000_000n, num: 1700, den: 10_000, seeds: 1 },
+      { payout: 5_000_000n, num: 250, den: 10_000, seeds: 5 },
+      { payout: 20_000_000n, num: 45, den: 10_000, seeds: 3 },
+      { payout: 100_000_000n, num: 5, den: 10_000, seeds: 4 },
+    ]);
+    // Sum of floors = 1 + 2 + 1 + 5 + 3 + 4 = 16
+    expect(() => computePerBucketRetentionCaps(alloc, 15)).toThrow(
+      /retention limit exceeded/,
+    );
+    let prev = computePerBucketRetentionCaps(alloc, 16);
+    for (let maxRetained = 17; maxRetained <= 80; maxRetained += 1) {
+      const curr = computePerBucketRetentionCaps(alloc, maxRetained);
+      let sum = 0;
+      for (const [payout, cap] of curr.entries()) {
+        expect(cap).toBeGreaterThanOrEqual(prev.get(payout)!);
+        sum += cap;
+      }
+      expect(sum).toBe(maxRetained);
+      prev = curr;
+    }
   });
 });

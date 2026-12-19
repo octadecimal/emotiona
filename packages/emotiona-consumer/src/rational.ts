@@ -101,8 +101,8 @@ export function parseShare(
   const keys = Object.keys(record);
   if (
     keys.length !== 2 ||
-    !("numerator" in record) ||
-    !("denominator" in record)
+    !Object.hasOwn(record, "numerator") ||
+    !Object.hasOwn(record, "denominator")
   ) {
     throw new Error(
       "Share object must have exact numerator and denominator fields",
@@ -234,12 +234,24 @@ export function shareToNumber(share: Share): number {
   if (maxBits <= 900) {
     return Number(share.numerator) / Number(share.denominator);
   }
-  // Preserve 64 bits of quotient precision via scaled integer division.
-  const shift = 64n;
+  // Normalize quotient to ~64 bits so Number(scaled) never overflows or loses precision.
   const expDiff = numBits - denBits;
-  const scaleShift = expDiff < 0 ? BigInt(-expDiff) + shift : shift;
-  const scaled = (share.numerator << scaleShift) / share.denominator;
-  return Number(scaled) * Math.pow(2, -Number(scaleShift));
+  const shift = 64 - expDiff;
+  const exp = -shift; // expDiff - 64
+  if (exp < -1140) {
+    return 0;
+  }
+  if (exp > 1023) {
+    return Number.POSITIVE_INFINITY;
+  }
+  const scaled =
+    shift >= 0
+      ? (share.numerator << BigInt(shift)) / share.denominator
+      : share.numerator / (share.denominator << BigInt(-shift));
+  if (exp < -1022) {
+    return Number(scaled) * Math.pow(2, exp + 1022) * Math.pow(2, -1022);
+  }
+  return Number(scaled) * Math.pow(2, exp);
 }
 
 /**

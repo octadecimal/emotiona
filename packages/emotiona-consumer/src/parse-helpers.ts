@@ -56,7 +56,7 @@ export function assertExactKeys(
 ): void {
   const allowed = new Set<string>([...required, ...optional]);
   for (const key of required) {
-    if (!(key in obj)) {
+    if (!Object.hasOwn(obj, key)) {
       throw new Error(`missing field ${key} in ${label}`);
     }
   }

@@ -51,6 +51,7 @@ import {
   WAGER_UNITS,
   ZERO_SHARE,
   addShare,
+  bitLength,
   divShare,
   isZeroShare,
   makeShare,
@@ -122,6 +123,227 @@ const VALID_SCOPES = new Set<CoverageScope>([
   "remainder",
   "whole-range",
 ]);
+const VALID_DISPOSITIONS = new Set<string>([
+  "accepted",
+  "duplicate",
+  "stable-tie",
+  "lower-award",
+  "exclusive",
+  "overlap",
+  "other-rule",
+]);
+
+function bigintSqrt(n: bigint): bigint {
+  if (n < 0n) {
+    throw new RangeError("sqrt of negative bigint");
+  }
+  if (n < 2n) {
+    return n;
+  }
+  let x = 1n << BigInt((bitLength(n) + 1) >> 1);
+  for (;;) {
+    const next = (x + n / x) >> 1n;
+    if (next >= x) {
+      return x;
+    }
+    x = next;
+  }
+}
+
+function sqrtWeight(probability: Share): bigint {
+  const scaled = (probability.numerator << 128n) / probability.denominator;
+  const root = bigintSqrt(scaled);
+  return root > 1n ? root : 1n;
+}
+
+function requiredSeeds(minima: DiversityMinima): number {
+  return Math.max(
+    minima.distinctSeeds,
+    minima.grids,
+    minima.patterns,
+    minima.experiences,
+  );
+}
+
+interface SeatPriority {
+  readonly weight: bigint;
+  divisor: bigint;
+  readonly index: number;
+}
+
+function seatHigher(a: SeatPriority, b: SeatPriority): boolean {
+  const lhs = a.weight * b.divisor;
+  const rhs = b.weight * a.divisor;
+  if (lhs !== rhs) {
+    return lhs > rhs;
+  }
+  return a.index < b.index;
+}
+
+function siftUp(heap: SeatPriority[], index: number): void {
+  let idx = index;
+  while (idx > 0) {
+    const parent = (idx - 1) >> 1;
+    if (seatHigher(heap[idx]!, heap[parent]!)) {
+      const tmp = heap[idx]!;
+      heap[idx] = heap[parent]!;
+      heap[parent] = tmp;
+      idx = parent;
+    } else {
+      break;
+    }
+  }
+}
+
+function siftDown(heap: SeatPriority[], index: number): void {
+  let idx = index;
+  const len = heap.length;
+  for (;;) {
+    const left = idx * 2 + 1;
+    const right = left + 1;
+    let best = idx;
+    if (left < len && seatHigher(heap[left]!, heap[best]!)) {
+      best = left;
+    }
+    if (right < len && seatHigher(heap[right]!, heap[best]!)) {
+      best = right;
+    }
+    if (best === idx) {
+      break;
+    }
+    const tmp = heap[idx]!;
+    heap[idx] = heap[best]!;
+    heap[best] = tmp;
+    idx = best;
+  }
+}
+
+function apportionSainteLague(
+  weights: readonly bigint[],
+  seats: number,
+): number[] {
+  const allocated = new Array<number>(weights.length).fill(0);
+  if (seats === 0 || weights.length === 0) {
+    return allocated;
+  }
+  const heap: SeatPriority[] = [];
+  for (let index = 0; index < weights.length; index += 1) {
+    const weight = weights[index]!;
+    if (weight === 0n) {
+      continue;
+    }
+    heap.push({ weight, divisor: 1n, index });
+    siftUp(heap, heap.length - 1);
+  }
+  for (let s = 0; s < seats; s += 1) {
+    const best = heap[0];
+    if (best === undefined) {
+      break;
+    }
+    const nextCount = allocated[best.index]! + 1;
+    allocated[best.index] = nextCount;
+    best.divisor = 2n * BigInt(nextCount) + 1n;
+    siftDown(heap, 0);
+  }
+  return allocated;
+}
+
+function topUpFloors(
+  floors: number[],
+  totalFloors: number,
+  maxRetained: number,
+  weights: readonly bigint[],
+  indices: readonly number[],
+  required: number,
+): number {
+  if (indices.length === 0 || required === 0) {
+    return totalFloors;
+  }
+  let current = 0;
+  for (const idx of indices) {
+    current += floors[idx]!;
+  }
+  if (required <= current) {
+    return totalFloors;
+  }
+  const deficit = required - current;
+  const nextTotal = totalFloors + deficit;
+  if (nextTotal > maxRetained) {
+    throw new Error("retention limit exceeded");
+  }
+  const subsetWeights = indices.map((idx) => weights[idx]!);
+  const added = apportionSainteLague(subsetWeights, deficit);
+  for (let i = 0; i < indices.length; i += 1) {
+    floors[indices[i]!] = floors[indices[i]!]! + added[i]!;
+  }
+  return nextTotal;
+}
+
+export function computePerBucketRetentionCaps(
+  allocation: FrozenAllocation,
+  maxRetained: number,
+): Map<bigint, number> {
+  const positive = allocation.exacts.filter(
+    (exact) => !isZeroShare(exact.probability),
+  );
+  if (positive.length === 0 || maxRetained < positive.length) {
+    throw new Error("retention limit exceeded");
+  }
+  const weights = positive.map((exact) => sqrtWeight(exact.probability));
+  const rawFloors: number[] = [];
+  let totalFloors = 0;
+  for (const exact of positive) {
+    const floor = Math.max(requiredSeeds(exact.minima), 1);
+    totalFloors += floor;
+    if (totalFloors > maxRetained) {
+      throw new Error("retention limit exceeded");
+    }
+    rawFloors.push(floor);
+  }
+  for (const range of allocation.ranges) {
+    const allocatedSet = new Set<bigint>(range.allocatedKeys);
+    const remIndices: number[] = [];
+    const wholeIndices: number[] = [];
+    for (let bucketIdx = 0; bucketIdx < positive.length; bucketIdx += 1) {
+      const payout = positive[bucketIdx]!.payout;
+      if (allocatedSet.has(payout)) {
+        remIndices.push(bucketIdx);
+      }
+      if (range.target.lower <= payout && payout <= range.target.upper) {
+        wholeIndices.push(bucketIdx);
+      }
+    }
+    totalFloors = topUpFloors(
+      rawFloors,
+      totalFloors,
+      maxRetained,
+      weights,
+      remIndices,
+      requiredSeeds(range.target.minima),
+    );
+    totalFloors = topUpFloors(
+      rawFloors,
+      totalFloors,
+      maxRetained,
+      weights,
+      wholeIndices,
+      requiredSeeds(range.target.rangeMinima),
+    );
+  }
+  const caps = rawFloors.slice();
+  const remaining = Math.max(0, maxRetained - totalFloors);
+  if (remaining > 0) {
+    const surplus = apportionSainteLague(weights, remaining);
+    for (let i = 0; i < caps.length; i += 1) {
+      caps[i] = caps[i]! + surplus[i]!;
+    }
+  }
+  const result = new Map<bigint, number>();
+  for (let i = 0; i < positive.length; i += 1) {
+    result.set(positive[i]!.payout, caps[i]!);
+  }
+  return result;
+}
 
 interface ListedFile {
   readonly path: string;
@@ -272,7 +494,7 @@ function parseRunManifest(obj: JsonObject): ParsedRunManifest {
   }
 
   let distributionHash: string | undefined;
-  if ("distributionHash" in obj) {
+  if (Object.hasOwn(obj, "distributionHash")) {
     distributionHash = asString(
       obj["distributionHash"],
       "manifest.distributionHash",
@@ -370,7 +592,7 @@ function parseRunManifest(obj: JsonObject): ParsedRunManifest {
   });
 
   let maximumReturn: MaximumReturnStats | undefined;
-  if ("maximumReturn" in obj) {
+  if (Object.hasOwn(obj, "maximumReturn")) {
     maximumReturn = parseMaximumReturnStats(
       obj["maximumReturn"],
       "manifest.maximumReturn",
@@ -378,7 +600,7 @@ function parseRunManifest(obj: JsonObject): ParsedRunManifest {
   }
 
   let requiredEventCapabilities: EventCapability[] | undefined;
-  if ("requiredEventCapabilities" in obj) {
+  if (Object.hasOwn(obj, "requiredEventCapabilities")) {
     const capArr = asJsonArray(
       obj["requiredEventCapabilities"],
       "manifest.requiredEventCapabilities",
@@ -568,7 +790,7 @@ function parseGenerationSettings(
   );
   const maxRetained = asU32(obj["maxRetained"], "settings.maxRetained");
   let retentionPolicy: RetentionPolicy = "global-limit";
-  if ("retentionPolicy" in obj) {
+  if (Object.hasOwn(obj, "retentionPolicy")) {
     const rawPolicy = asString(
       obj["retentionPolicy"],
       "settings.retentionPolicy",
@@ -637,7 +859,7 @@ function parseCheckpoint(raw: JsonValue | undefined): Checkpoint {
     }
   }
   let unclassifiedAttempts = 0;
-  if ("unclassifiedAttempts" in obj) {
+  if (Object.hasOwn(obj, "unclassifiedAttempts")) {
     unclassifiedAttempts = asU32(
       obj["unclassifiedAttempts"],
       "checkpoint.unclassifiedAttempts",
@@ -647,7 +869,7 @@ function parseCheckpoint(raw: JsonValue | undefined): Checkpoint {
     }
   }
   let maximumReturn: MaximumReturnStats | undefined;
-  if ("maximumReturn" in obj) {
+  if (Object.hasOwn(obj, "maximumReturn")) {
     maximumReturn = parseMaximumReturnStats(
       obj["maximumReturn"],
       "checkpoint.maximumReturn",
@@ -679,6 +901,9 @@ function parsePatternPins(raw: JsonValue | undefined): PatternPins {
         throw new Error("invalid pattern pin share");
       }
       innerMap.set(patternKey, pts);
+    }
+    if (innerMap.size === 0) {
+      throw new Error("pattern pins must be nonempty");
     }
     map.set(amount, innerMap);
   }
@@ -857,28 +1082,97 @@ function checkGridMatrix(
   }
 }
 
-function parseVariableType(raw: JsonValue | undefined, label: string): string {
+interface TrackedVariable {
+  readonly type: "flag" | "counter" | "amount" | "text";
+  readonly canonicalValue: string;
+}
+
+function validatePosition(
+  raw: JsonValue | undefined,
+  reels: number,
+  rows: number,
+  label: string,
+): void {
+  const pair = asJsonArray(raw, label);
+  if (pair.length !== 2) {
+    throw new Error(`expected [reel, row] position for ${label}`);
+  }
+  const reel = asU32(pair[0], `${label}[0]`);
+  const row = asU32(pair[1], `${label}[1]`);
+  if (reel >= reels || row >= rows) {
+    throw new Error(`position out of bounds for ${label}`);
+  }
+}
+
+function validateHeldCells(
+  raw: JsonValue | undefined,
+  reels: number,
+  rows: number,
+  label: string,
+): void {
+  const arr = asJsonArray(raw, label);
+  if (arr.length === 0) {
+    throw new Error(`${label} must be nonempty when present`);
+  }
+  for (let i = 0; i < arr.length; i += 1) {
+    const obj = asJsonObject(arr[i], `${label}[${i}]`);
+    assertExactKeys(obj, ["position", "scope"], [], `${label}[${i}]`);
+    validatePosition(obj["position"], reels, rows, `${label}[${i}].position`);
+    const scope = asString(obj["scope"], `${label}[${i}].scope`);
+    if (scope !== "spin" && scope !== "feature") {
+      throw new Error(`invalid heldCells scope ${scope} in ${label}[${i}]`);
+    }
+  }
+}
+
+function validateLockedValues(
+  raw: JsonValue | undefined,
+  reels: number,
+  rows: number,
+  label: string,
+): void {
+  const arr = asJsonArray(raw, label);
+  if (arr.length === 0) {
+    throw new Error(`${label} must be nonempty when present`);
+  }
+  for (let i = 0; i < arr.length; i += 1) {
+    const pair = asJsonArray(arr[i], `${label}[${i}]`);
+    if (pair.length !== 2) {
+      throw new Error(`expected [position, amount] tuple in ${label}[${i}]`);
+    }
+    validatePosition(pair[0], reels, rows, `${label}[${i}][0]`);
+    parseAmountU64(pair[1], `${label}[${i}][1]`);
+  }
+}
+
+function parseVariable(
+  raw: JsonValue | undefined,
+  label: string,
+): TrackedVariable {
   const obj = asJsonObject(raw, label);
   assertExactKeys(obj, ["type", "value"], [], label);
   const type = asString(obj["type"], `${label}.type`);
   const val = obj["value"];
   switch (type) {
-    case "flag":
-      asBoolean(val, `${label}.value`);
-      break;
-    case "counter":
-      asU32(val, `${label}.value`);
-      break;
-    case "amount":
-      parseAmountU64(val, `${label}.value`);
-      break;
-    case "text":
-      asString(val, `${label}.value`);
-      break;
+    case "flag": {
+      const b = asBoolean(val, `${label}.value`);
+      return { type, canonicalValue: b ? "true" : "false" };
+    }
+    case "counter": {
+      const c = asU32(val, `${label}.value`);
+      return { type, canonicalValue: String(c) };
+    }
+    case "amount": {
+      const a = parseAmountU64(val, `${label}.value`);
+      return { type, canonicalValue: a.toString() };
+    }
+    case "text": {
+      const t = asString(val, `${label}.value`);
+      return { type, canonicalValue: t };
+    }
     default:
       throw new Error(`unknown variable type ${type}`);
   }
-  return type;
 }
 
 function validateRunRound(
@@ -940,7 +1234,7 @@ function validateRunRound(
     ) {
       throw new Error("round dimensions disagree with definition");
     }
-  } else if ("dimensions" in roundObj) {
+  } else if (Object.hasOwn(roundObj, "dimensions")) {
     throw new Error("unexpected dimensions on non-composed round");
   }
 
@@ -999,8 +1293,30 @@ function validateRunRound(
     ) {
       throw new Error("round maximumReturn evidence disagrees with pool");
     }
+    if (policy.kind === "capped-continuation") {
+      const expectedCredited =
+        rulesCap !== null && rawAward > rulesCap ? rulesCap : rawAward;
+      if (creditedAward !== expectedCredited) {
+        throw new Error(
+          "capped-continuation creditedAward disagrees with cap settlement",
+        );
+      }
+    } else if (policy.kind === "natural-limit") {
+      if (creditedAward !== rawAward) {
+        throw new Error("natural-limit creditedAward must equal rawAward");
+      }
+    } else if (policy.kind === "pool-exclusion") {
+      if (
+        creditedAward !== rawAward ||
+        (rulesCap !== null && rawAward > rulesCap)
+      ) {
+        throw new Error(
+          "pool-exclusion retained round violates cap or creditedAward invariant",
+        );
+      }
+    }
     roundMaxReturn = { policy, rawAward, creditedAward, poolEligible };
-  } else if ("maximumReturn" in roundObj) {
+  } else if (Object.hasOwn(roundObj, "maximumReturn")) {
     throw new Error("unexpected maximumReturn on round");
   }
 
@@ -1011,12 +1327,21 @@ function validateRunRound(
 
   const validModeIds = new Set(math.modeIds);
   const featureStack: string[] = [];
-  const roundVars = new Map<string, string>();
-  const featureVarsStack: Map<string, string>[] = [];
-  let spinVars: Map<string, string> | undefined;
+  const roundVars = new Map<string, TrackedVariable>();
+  const featureVarsStack: Map<string, TrackedVariable>[] = [];
+  let spinVars: Map<string, TrackedVariable> | undefined;
   const awardIds = new Set<string>();
+  const drawnSequences = new Set<number>();
   let runningTotal = 0n;
   let rawAwardTotal = 0n;
+  const creditCap =
+    manifestMaximumReturn === undefined ||
+    manifestMaximumReturn.policy.kind === "capped-continuation"
+      ? rulesCap
+      : null;
+  const stopAtCap = manifestMaximumReturn === undefined;
+  let mustCompleteHardCap = false;
+  let prevKind: string | undefined;
 
   for (let seq = 0; seq < eventsArr.length; seq += 1) {
     const evObj = asJsonObject(eventsArr[seq], `events[${seq}]`);
@@ -1057,10 +1382,16 @@ function validateRunRound(
     if (seq < eventsArr.length - 1 && kind === "round-completed") {
       throw new Error("premature round-completed event");
     }
+    if (mustCompleteHardCap && kind !== "round-completed") {
+      throw new Error(
+        "round must complete with hard-cap immediately after reaching cap",
+      );
+    }
 
     if (kind !== "award-applied" && delta !== 0n) {
       throw new Error("nonzero delta on non-award event");
     }
+    const prevTotal = runningTotal;
     runningTotal += delta;
     if (evRunningTotal !== runningTotal) {
       throw new Error("event runningTotal disagrees with cumulative delta");
@@ -1113,7 +1444,7 @@ function validateRunRound(
           ) {
             throw new Error("round-started dimensions mismatch");
           }
-        } else if ("dimensions" in payload) {
+        } else if (Object.hasOwn(payload, "dimensions")) {
           throw new Error("unexpected dimensions in round-started");
         }
         break;
@@ -1137,6 +1468,7 @@ function validateRunRound(
         if (!isValidResolutionId(drawId) || bound === 0 || value >= bound) {
           throw new Error("invalid drawn event");
         }
+        drawnSequences.add(seq);
         break;
       }
       case "grid-revealed": {
@@ -1161,12 +1493,22 @@ function validateRunRound(
           math.dimensions.rows,
           "grid-revealed.columns",
         );
-        if ("lockedValues" in payload) {
-          const locked = asJsonArray(
+        if (Object.hasOwn(payload, "heldCells")) {
+          validateHeldCells(
+            payload["heldCells"],
+            math.dimensions.reels,
+            math.dimensions.rows,
+            "grid-revealed.heldCells",
+          );
+        }
+        if (Object.hasOwn(payload, "lockedValues")) {
+          validateLockedValues(
             payload["lockedValues"],
+            math.dimensions.reels,
+            math.dimensions.rows,
             "grid-revealed.lockedValues",
           );
-          if (locked.length > 0 && !capabilities.has("locked-coins")) {
+          if (!capabilities.has("locked-coins")) {
             throw new Error("event requires an undeclared capability");
           }
         }
@@ -1185,12 +1527,22 @@ function validateRunRound(
           math.dimensions.rows,
           "cells-revealed.columns",
         );
-        if ("lockedValues" in payload) {
-          const locked = asJsonArray(
+        if (Object.hasOwn(payload, "heldCells")) {
+          validateHeldCells(
+            payload["heldCells"],
+            math.dimensions.reels,
+            math.dimensions.rows,
+            "cells-revealed.heldCells",
+          );
+        }
+        if (Object.hasOwn(payload, "lockedValues")) {
+          validateLockedValues(
             payload["lockedValues"],
+            math.dimensions.reels,
+            math.dimensions.rows,
             "cells-revealed.lockedValues",
           );
-          if (locked.length > 0 && !capabilities.has("locked-coins")) {
+          if (!capabilities.has("locked-coins")) {
             throw new Error("event requires an undeclared capability");
           }
         }
@@ -1233,14 +1585,58 @@ function validateRunRound(
           math.dimensions.rows,
           "grid-transformed.after",
         );
-        asJsonArray(payload["positions"], "grid-transformed.positions");
-        asJsonArray(payload["held"], "grid-transformed.held");
-        asJsonArray(payload["drawSequences"], "grid-transformed.drawSequences");
+        const positions = asJsonArray(
+          payload["positions"],
+          "grid-transformed.positions",
+        );
+        for (let pi = 0; pi < positions.length; pi += 1) {
+          validatePosition(
+            positions[pi],
+            math.dimensions.reels,
+            math.dimensions.rows,
+            `grid-transformed.positions[${pi}]`,
+          );
+        }
+        const held = asJsonArray(payload["held"], "grid-transformed.held");
+        for (let hi = 0; hi < held.length; hi += 1) {
+          validatePosition(
+            held[hi],
+            math.dimensions.reels,
+            math.dimensions.rows,
+            `grid-transformed.held[${hi}]`,
+          );
+        }
+        const drawSeqs = asJsonArray(
+          payload["drawSequences"],
+          "grid-transformed.drawSequences",
+        );
+        for (let di = 0; di < drawSeqs.length; di += 1) {
+          const drawSeq = asU32(
+            drawSeqs[di],
+            `grid-transformed.drawSequences[${di}]`,
+          );
+          if (drawSeq >= seq || !drawnSequences.has(drawSeq)) {
+            throw new Error("invalid draw sequence in grid-transformed");
+          }
+        }
         parseAmountU64(payload["collected"], "grid-transformed.collected");
-        const hasLockedValues =
-          "lockedValues" in payload &&
-          asJsonArray(payload["lockedValues"], "grid-transformed.lockedValues")
-            .length > 0;
+        if (Object.hasOwn(payload, "heldCells")) {
+          validateHeldCells(
+            payload["heldCells"],
+            math.dimensions.reels,
+            math.dimensions.rows,
+            "grid-transformed.heldCells",
+          );
+        }
+        const hasLockedValues = Object.hasOwn(payload, "lockedValues");
+        if (hasLockedValues) {
+          validateLockedValues(
+            payload["lockedValues"],
+            math.dimensions.reels,
+            math.dimensions.rows,
+            "grid-transformed.lockedValues",
+          );
+        }
         if (
           (hasLockedValues ||
             operation === "lock" ||
@@ -1287,12 +1683,67 @@ function validateRunRound(
             asString(cObj["lineId"], `candidates[${ci}].lineId`);
           }
           asString(cObj["symbolId"], `candidates[${ci}].symbolId`);
-          asJsonArray(cObj["positions"], `candidates[${ci}].positions`);
+          const positions = asJsonArray(
+            cObj["positions"],
+            `candidates[${ci}].positions`,
+          );
+          for (let pi = 0; pi < positions.length; pi += 1) {
+            validatePosition(
+              positions[pi],
+              math.dimensions.reels,
+              math.dimensions.rows,
+              `candidates[${ci}].positions[${pi}]`,
+            );
+          }
           parseAmountU64(cObj["base"], `candidates[${ci}].base`);
-          asJsonArray(cObj["bonuses"], `candidates[${ci}].bonuses`);
+          const bonuses = asJsonArray(
+            cObj["bonuses"],
+            `candidates[${ci}].bonuses`,
+          );
+          for (let bi = 0; bi < bonuses.length; bi += 1) {
+            const bObj = asJsonObject(
+              bonuses[bi],
+              `candidates[${ci}].bonuses[${bi}]`,
+            );
+            assertExactKeys(
+              bObj,
+              ["position", "factor"],
+              [],
+              `candidates[${ci}].bonuses[${bi}]`,
+            );
+            validatePosition(
+              bObj["position"],
+              math.dimensions.reels,
+              math.dimensions.rows,
+              `candidates[${ci}].bonuses[${bi}].position`,
+            );
+            const factor = asU32(
+              bObj["factor"],
+              `candidates[${ci}].bonuses[${bi}].factor`,
+            );
+            if (factor === 0) {
+              throw new Error(
+                `candidates[${ci}].bonuses[${bi}].factor must be positive`,
+              );
+            }
+          }
           parseAmountU64(cObj["multiplier"], `candidates[${ci}].multiplier`);
           parseAmountU64(cObj["amount"], `candidates[${ci}].amount`);
-          asString(cObj["disposition"], `candidates[${ci}].disposition`);
+          const disposition = asString(
+            cObj["disposition"],
+            `candidates[${ci}].disposition`,
+          );
+          if (!VALID_DISPOSITIONS.has(disposition)) {
+            throw new Error(
+              `invalid candidate disposition ${disposition} in candidates[${ci}]`,
+            );
+          }
+          if (Object.hasOwn(cObj, "ways")) {
+            const ways = asU32(cObj["ways"], `candidates[${ci}].ways`);
+            if (ways === 0) {
+              throw new Error(`candidates[${ci}].ways must be positive`);
+            }
+          }
         }
         break;
       }
@@ -1311,7 +1762,7 @@ function validateRunRound(
         if (!isValidResolutionId(varId)) {
           throw new Error("invalid variable ID");
         }
-        let targetScope: Map<string, string> | undefined;
+        let targetScope: Map<string, TrackedVariable> | undefined;
         if (scope === "round") {
           targetScope = roundVars;
         } else if (scope === "feature") {
@@ -1324,23 +1775,27 @@ function validateRunRound(
         if (targetScope === undefined) {
           throw new Error("variable-set on inactive scope");
         }
-        const valueType = parseVariableType(
-          payload["value"],
-          "variable-set.value",
-        );
+        const nextVar = parseVariable(payload["value"], "variable-set.value");
         const prevRaw = payload["previous"];
-        const existingType = targetScope.get(varId);
+        const existing = targetScope.get(varId);
         if (prevRaw === null) {
-          if (existingType !== undefined) {
+          if (existing !== undefined) {
             throw new Error("variable-set previous disagrees with scope state");
           }
         } else {
-          const prevType = parseVariableType(prevRaw, "variable-set.previous");
-          if (existingType !== prevType || prevType !== valueType) {
+          const prevVar = parseVariable(prevRaw, "variable-set.previous");
+          if (
+            existing === undefined ||
+            existing.type !== prevVar.type ||
+            prevVar.type !== nextVar.type
+          ) {
             throw new Error("variable-set type mismatch");
           }
+          if (existing.canonicalValue !== prevVar.canonicalValue) {
+            throw new Error("variable-set previous disagrees with scope state");
+          }
         }
-        targetScope.set(varId, valueType);
+        targetScope.set(varId, nextVar);
         break;
       }
       case "feature-entered":
@@ -1374,13 +1829,24 @@ function validateRunRound(
         if (
           !isValidResolutionId(awardId) ||
           requested <= 0n ||
-          awardIds.has(awardId) ||
-          delta > requested
+          awardIds.has(awardId)
         ) {
           throw new Error("invalid award-applied event");
         }
+        const expectedDelta =
+          creditCap === null
+            ? requested
+            : (prevTotal + requested > creditCap
+                ? creditCap
+                : prevTotal + requested) - prevTotal;
+        if (delta !== expectedDelta) {
+          throw new Error("award-applied delta disagrees with cap settlement");
+        }
         awardIds.add(awardId);
         rawAwardTotal += requested;
+        if (stopAtCap && creditCap !== null && runningTotal === creditCap) {
+          mustCompleteHardCap = true;
+        }
         break;
       }
       case "round-completed": {
@@ -1392,14 +1858,27 @@ function validateRunRound(
         if (reason === "finished" && featureStack.length !== 0) {
           throw new Error("round completed with unclosed feature");
         }
-        if (manifestMaximumReturn !== undefined && reason !== "finished") {
-          throw new Error("policy-governed rounds cannot end with hard-cap");
+        if (manifestMaximumReturn !== undefined) {
+          if (reason !== "finished") {
+            throw new Error("policy-governed rounds cannot end with hard-cap");
+          }
+        } else if (reason === "hard-cap") {
+          if (
+            rulesCap === null ||
+            runningTotal !== rulesCap ||
+            prevKind !== "award-applied"
+          ) {
+            throw new Error("invalid hard-cap completion");
+          }
+        } else if (rulesCap !== null && runningTotal >= rulesCap) {
+          throw new Error("capped legacy round must end with hard-cap");
         }
         break;
       }
       default:
         throw new Error(`unknown event payload kind: ${kind}`);
     }
+    prevKind = kind;
   }
 
   if (runningTotal !== total) {
@@ -1584,10 +2063,10 @@ export function verifyRunArchive(
     allocation = parseFrozenAllocation(targetsObj["allocation"]);
     settings = parseGenerationSettings(targetsObj["settings"]);
     checkpoint = parseCheckpoint(targetsObj["checkpoint"]);
-    if ("patternPins" in targetsObj) {
+    if (Object.hasOwn(targetsObj, "patternPins")) {
       patternPins = parsePatternPins(targetsObj["patternPins"]);
     }
-    if ("diversityFits" in targetsObj) {
+    if (Object.hasOwn(targetsObj, "diversityFits")) {
       diversityFits = parseDiversityFits(targetsObj["diversityFits"]);
     }
 
@@ -1599,12 +2078,12 @@ export function verifyRunArchive(
         ["rawAward"],
         "pool.ndjson record",
       );
-      if (hasMaxReturn && !("rawAward" in record)) {
+      if (hasMaxReturn && !Object.hasOwn(record, "rawAward")) {
         throw new Error(
           "missing rawAward in pool row under maximumReturn policy",
         );
       }
-      if (!hasMaxReturn && "rawAward" in record) {
+      if (!hasMaxReturn && Object.hasOwn(record, "rawAward")) {
         throw new Error(
           "unexpected rawAward in pool row without maximumReturn policy",
         );
@@ -1613,10 +2092,9 @@ export function verifyRunArchive(
         ordinal: asU32(record["ordinal"], "pool.ordinal"),
         seed: parseSeed32(record["seed"], "pool.seed"),
         payout: parseAmountU64(record["payout"], "pool.payout"),
-        rawAward:
-          "rawAward" in record
-            ? parseRoundAwardU128(record["rawAward"], "pool.rawAward")
-            : undefined,
+        rawAward: Object.hasOwn(record, "rawAward")
+          ? parseRoundAwardU128(record["rawAward"], "pool.rawAward")
+          : undefined,
         weight: parseShare(record["weight"]),
       });
     });
@@ -1745,9 +2223,16 @@ export function verifyRunArchive(
     if (!fullBudget && !saturatedPrefix) {
       throw new Error("incomplete or noncanonical checkpoint");
     }
+    const scannedEnd = checkpoint.ranges[0]!.end;
     if (
       checkpoint.retainedOrdinals.length > settings.maxRetained ||
-      checkpoint.retainedOrdinals.some((o) => o >= settings.seedBudget)
+      checkpoint.retainedOrdinals.some((o) => o >= scannedEnd)
+    ) {
+      throw new Error("incomplete or noncanonical checkpoint");
+    }
+    if (
+      !fullBudget &&
+      checkpoint.retainedOrdinals.length !== settings.maxRetained
     ) {
       throw new Error("incomplete or noncanonical checkpoint");
     }
@@ -1815,6 +2300,15 @@ export function verifyRunArchive(
       bucketRows.push(row);
     }
 
+    // Compute per-bucket retention caps when retentionPolicy === "per-bucket"
+    const retentionCaps =
+      settings.retentionPolicy === "per-bucket"
+        ? computePerBucketRetentionCaps(allocation, settings.maxRetained)
+        : undefined;
+    const earlyPerBucketStop =
+      settings.retentionPolicy === "per-bucket" &&
+      checkpoint.ranges[0]!.end < settings.seedBudget;
+
     // Verify every positive exact target is covered and conditional weights match
     const positivePayouts = new Set<bigint>();
     for (const exact of allocation.exacts) {
@@ -1828,6 +2322,17 @@ export function verifyRunArchive(
       positivePayouts.add(exact.payout);
       if (bucketRows.length === 0) {
         throw new Error("uncovered positive payout");
+      }
+      if (retentionCaps !== undefined) {
+        const cap = retentionCaps.get(exact.payout)!;
+        if (bucketRows.length > cap) {
+          throw new Error("pool bucket exceeds per-bucket retention cap");
+        }
+        if (earlyPerBucketStop && bucketRows.length !== cap) {
+          throw new Error(
+            "incomplete per-bucket checkpoint: positive bucket not saturated",
+          );
+        }
       }
 
       let bucketSum = ZERO_SHARE;
@@ -1879,7 +2384,16 @@ export function verifyRunArchive(
             throw new Error("fit unit references ordinal outside bucket");
           }
         }
-        if (pins === undefined && fit.units.size !== bucketRows.length) {
+        if (pins !== undefined) {
+          if (
+            pins.size === 0 ||
+            pins.size > bucketRows.length - fit.units.size
+          ) {
+            throw new Error(
+              "pinned patterns exceed pinned seeds in fitted bucket",
+            );
+          }
+        } else if (fit.units.size !== bucketRows.length) {
           throw new Error("fit units must cover every unpinned seed");
         }
         let pinnedWeightSum = ZERO_SHARE;
@@ -1906,6 +2420,9 @@ export function verifyRunArchive(
           throw new Error("pinned row weight sum disagrees with pattern pins");
         }
       } else if (pins !== undefined) {
+        if (pins.size > bucketRows.length) {
+          throw new Error("pinned patterns exceed retained seeds in bucket");
+        }
         let pinSum = 0;
         for (const pts of pins.values()) {
           pinSum += pts;
@@ -1913,12 +2430,106 @@ export function verifyRunArchive(
         if (pinSum > FULL_PIN_SHARE) {
           throw new Error("pinned shares exceed 100%");
         }
+        if (pins.size === bucketRows.length && pinSum < FULL_PIN_SHARE) {
+          throw new Error(
+            "pinned patterns cover all seeds in bucket without 100% share",
+          );
+        }
+      }
+    }
+
+    for (const payout of patternPins.keys()) {
+      if (!positivePayouts.has(payout)) {
+        throw new Error(
+          "pattern pins reference unallocated or zero-probability payout",
+        );
+      }
+    }
+    for (const payout of diversityFits.keys()) {
+      if (!positivePayouts.has(payout)) {
+        throw new Error(
+          "diversity fits reference unallocated or zero-probability payout",
+        );
       }
     }
 
     for (const payout of rowsByPayout.keys()) {
       if (!positivePayouts.has(payout)) {
         throw new Error("pool contains row for unallocated payout");
+      }
+    }
+
+    // Validate maximumReturn aggregate policy invariants and observed pool lower bounds
+    if (manifest.maximumReturn !== undefined) {
+      const mr = manifest.maximumReturn;
+      const cap = allocation.identity.cap;
+      if (mr.atOrAboveLimit < mr.overLimit) {
+        throw new Error(
+          "invalid maximumReturn statistics: atOrAboveLimit < overLimit",
+        );
+      }
+      if (mr.policy.kind === "capped-continuation") {
+        if (mr.excluded !== 0 || mr.clipped !== mr.overLimit) {
+          throw new Error(
+            "invalid maximumReturn statistics for capped-continuation",
+          );
+        }
+      } else if (mr.policy.kind === "natural-limit") {
+        if (mr.clipped !== 0 || mr.excluded !== 0) {
+          throw new Error("invalid maximumReturn statistics for natural-limit");
+        }
+      } else if (mr.policy.kind === "pool-exclusion") {
+        if (mr.clipped !== 0 || mr.excluded !== mr.overLimit) {
+          throw new Error(
+            "invalid maximumReturn statistics for pool-exclusion",
+          );
+        }
+      }
+      if (
+        mr.rawMaximum === null ||
+        mr.creditedMaximum === null ||
+        mr.rawMaximum < mr.creditedMaximum
+      ) {
+        throw new Error(
+          "invalid maximumReturn statistics: rawMaximum < creditedMaximum",
+        );
+      }
+      if (
+        mr.policy.kind === "capped-continuation" &&
+        mr.creditedMaximum > cap
+      ) {
+        throw new Error(
+          "invalid maximumReturn statistics: creditedMaximum exceeds cap",
+        );
+      }
+      let observedRawMax = 0n;
+      let observedCreditedMax = 0n;
+      let observedAtOrAboveLimit = 0;
+      let observedOverLimit = 0;
+      for (const row of pool) {
+        const rawAward = row.rawAward!;
+        if (rawAward > observedRawMax) {
+          observedRawMax = rawAward;
+        }
+        if (row.payout > observedCreditedMax) {
+          observedCreditedMax = row.payout;
+        }
+        if (rawAward >= cap) {
+          observedAtOrAboveLimit += 1;
+        }
+        if (rawAward > cap) {
+          observedOverLimit += 1;
+        }
+      }
+      if (
+        mr.rawMaximum < observedRawMax ||
+        mr.creditedMaximum < observedCreditedMax ||
+        mr.atOrAboveLimit < observedAtOrAboveLimit ||
+        mr.overLimit < observedOverLimit
+      ) {
+        throw new Error(
+          "maximumReturn statistics disagree with observed pool rounds",
+        );
       }
     }
 
@@ -1952,6 +2563,16 @@ export function verifyRunArchive(
     const expectedSeedShortfalls: SeedShortfall[] = [];
     for (const exact of allocation.exacts) {
       const actual = BigInt((rowsByPayout.get(exact.payout) ?? []).length);
+      const minDiversity = BigInt(
+        Math.max(
+          exact.minima.grids,
+          exact.minima.patterns,
+          exact.minima.experiences,
+        ),
+      );
+      if (actual < minDiversity) {
+        throw new Error("mandatory outcome diversity shortfall");
+      }
       const required = BigInt(exact.minima.distinctSeeds);
       if (actual < required) {
         if (manifest.kind !== "development") {
@@ -1970,6 +2591,16 @@ export function verifyRunArchive(
       let remActual = 0n;
       for (const k of range.allocatedKeys) {
         remActual += BigInt((rowsByPayout.get(k) ?? []).length);
+      }
+      const remMinDiversity = BigInt(
+        Math.max(
+          range.target.minima.grids,
+          range.target.minima.patterns,
+          range.target.minima.experiences,
+        ),
+      );
+      if (remActual < remMinDiversity) {
+        throw new Error("mandatory outcome diversity shortfall");
       }
       const remReq = BigInt(range.target.minima.distinctSeeds);
       if (remActual < remReq) {
@@ -1990,6 +2621,16 @@ export function verifyRunArchive(
         if (payout >= range.target.lower && payout <= range.target.upper) {
           wholeActual += BigInt(rows.length);
         }
+      }
+      const wholeMinDiversity = BigInt(
+        Math.max(
+          range.target.rangeMinima.grids,
+          range.target.rangeMinima.patterns,
+          range.target.rangeMinima.experiences,
+        ),
+      );
+      if (wholeActual < wholeMinDiversity) {
+        throw new Error("mandatory outcome diversity shortfall");
       }
       const wholeReq = BigInt(range.target.rangeMinima.distinctSeeds);
       if (wholeActual < wholeReq) {

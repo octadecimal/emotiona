@@ -252,7 +252,10 @@ function parseV1Snapshot(
     ["independentWeights"],
     "snapshot.definition",
   );
-  if ("independentWeights" in defObj && defObj["independentWeights"] !== null) {
+  if (
+    Object.hasOwn(defObj, "independentWeights") &&
+    defObj["independentWeights"] !== null
+  ) {
     throw new Error("unsupported version or Lines source");
   }
 
@@ -826,6 +829,11 @@ export function verifyV1Archive(
       );
     }
 
+    checks.distributionMath = {
+      status: "pass",
+      message: `Exact integer weights verified (totalWeight=${totalWeight.toString()}, ${sortedPayouts.length} payout buckets)`,
+    };
+
     // Event ledger validation
     let eventCount = 0;
     try {
@@ -836,20 +844,18 @@ export function verifyV1Archive(
         throw new Error("manifest evidence disagrees with delivered records");
       }
     } catch (err) {
-      throw new StageFailure(
-        "eventLedger",
-        err instanceof Error ? err.message : "invalid event ledger",
-      );
+      const message =
+        err instanceof Error ? err.message : "invalid event ledger";
+      throw new StageFailure("eventLedger", message, {
+        ...checks,
+        eventLedger: { status: "fail", message },
+      });
     }
 
     const sortedMap = new Map<bigint, bigint>(sortedPayouts);
     const hitRate = makeShare(hitWeight, totalWeight);
     const rtp = makeShare(weightedReturn, totalWeight * WAGER_UNITS);
 
-    checks.distributionMath = {
-      status: "pass",
-      message: `Exact integer weights verified (totalWeight=${totalWeight.toString()}, ${sortedPayouts.length} payout buckets)`,
-    };
     checks.eventLedger = {
       status: "pass",
       message: `All ${rounds.length} rounds (${eventCount} events) verified against cyclic stops, lines, awards, and running totals`,
