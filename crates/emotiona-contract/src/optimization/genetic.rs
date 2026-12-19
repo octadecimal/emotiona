@@ -13,13 +13,11 @@ use sha2::{Digest, Sha256};
 use crate::{
     Amount,
     composed::{self, BASE_WAGER, MAX_WAGER_COST},
-    free_spins, grid_effects, independent,
-    lines::{self, CyclicLines, MatchDisposition, cyclic_window, trace_grid},
+    lines::{self, CyclicLines},
     maximum_return::{FastRoundOutcome, MaximumReturnPolicy, PolicyKind, RoundAward},
     resolution::{ResolvedSnapshot, valid_id},
-    round::{RoundError, Rules, play_resolved_round},
+    round::{RoundError, fast_round_outcome},
     stream::{DrawStream, Seed},
-    win_rules,
 };
 
 use super::{
@@ -2577,119 +2575,6 @@ fn measure_classic_stops(
         Metrics::basic(rounds, hits, total_units, payouts.len()).with_wager(wager)
     };
     Some((metrics, payouts))
-}
-
-fn fast_round_outcome(
-    snapshot: &ResolvedSnapshot,
-    seed: Seed,
-    cap: Amount,
-) -> Result<FastRoundOutcome, RoundError> {
-    let version = snapshot.snapshot().evaluator_version;
-    let def = &snapshot.snapshot().definition;
-    let policy = snapshot.maximum_return_policy();
-    let stop_at_cap = policy.is_none();
-    let cap_u128 = u128::from(cap.0);
-    match version {
-        lines::LINES_EVALUATOR_VERSION => {
-            let lengths = def
-                .strips
-                .each_ref()
-                .map(|strip| NonZeroU32::new(strip.len() as u32).expect("validated strip lengths"));
-            let mut stream =
-                DrawStream::new(snapshot.stream_version(), seed).map_err(RoundError::Stream)?;
-            let mut stops = [0_u32; 5];
-            for (stop, length) in stops.iter_mut().zip(lengths) {
-                *stop = stream.draw(length).map_err(RoundError::Stream)?.value;
-            }
-            let raw = CyclicLines::new(def).raw_total_at(def, stops);
-            Ok(FastRoundOutcome::from_single_spin(raw, cap, policy))
-        }
-        independent::EVALUATOR_VERSION => {
-            let cells = independent::CellDraws::new(def)
-                .ok_or(RoundError::Evaluation("invalid independent weights"))?;
-            let mut stream =
-                DrawStream::new(snapshot.stream_version(), seed).map_err(RoundError::Stream)?;
-            let mut tickets = [0_u32; 15];
-            for ticket in &mut tickets {
-                *ticket = stream.draw(cells.bound).map_err(RoundError::Stream)?.value;
-            }
-            let grid = cells
-                .grid(tickets)
-                .ok_or(RoundError::Evaluation("invalid independent cell tickets"))?;
-            let mut raw = 0_u128;
-            for trace in trace_grid(def, &grid) {
-                for candidate in trace.matches {
-                    if candidate.disposition == MatchDisposition::Accepted {
-                        raw += u128::from(candidate.amount.0);
-                        if stop_at_cap && raw >= cap_u128 {
-                            return Ok(FastRoundOutcome::from_single_spin(cap_u128, cap, policy));
-                        }
-                    }
-                }
-            }
-            Ok(FastRoundOutcome::from_single_spin(raw, cap, policy))
-        }
-        win_rules::EVALUATOR_VERSION | win_rules::TOPOLOGY_EVALUATOR_VERSION => {
-            let rules = snapshot
-                .win_rules()
-                .ok_or(RoundError::UnsupportedEvaluatorVersion)?;
-            let mut stream =
-                DrawStream::new(snapshot.stream_version(), seed).map_err(RoundError::Stream)?;
-            let grid = if let Some(cells) = independent::CellDraws::new(def) {
-                let mut tickets = [0_u32; 15];
-                for ticket in &mut tickets {
-                    *ticket = stream.draw(cells.bound).map_err(RoundError::Stream)?.value;
-                }
-                cells
-                    .grid(tickets)
-                    .ok_or(RoundError::Evaluation("invalid independent cell tickets"))?
-            } else {
-                let lengths = def.strips.each_ref().map(|strip| {
-                    NonZeroU32::new(strip.len() as u32).expect("validated strip lengths")
-                });
-                let mut stops = [0_u32; 5];
-                for (stop, length) in stops.iter_mut().zip(lengths) {
-                    *stop = stream.draw(length).map_err(RoundError::Stream)?.value;
-                }
-                cyclic_window(def, stops)?
-            };
-            let mut raw = 0_u128;
-            for candidate in rules.evaluate(def, &grid) {
-                if candidate.accepted() {
-                    raw += u128::from(candidate.amount.0);
-                    if stop_at_cap && raw >= cap_u128 {
-                        return Ok(FastRoundOutcome::from_single_spin(cap_u128, cap, policy));
-                    }
-                }
-            }
-            Ok(FastRoundOutcome::from_single_spin(raw, cap, policy))
-        }
-        free_spins::EVALUATOR_VERSION => free_spins::fast_outcome(snapshot, seed, cap),
-        composed::EVALUATOR_VERSION => composed::fast_outcome(snapshot, seed, cap),
-        grid_effects::EVALUATOR_VERSION => {
-            let round = play_resolved_round(
-                snapshot,
-                seed,
-                Rules {
-                    cap: Some(cap),
-                    ..Rules::default()
-                },
-            )?;
-            Ok(match round.maximum_return() {
-                Some(mr) => FastRoundOutcome {
-                    raw_award: mr.raw_award,
-                    credited_award: mr.credited_award,
-                    pool_eligible: mr.pool_eligible,
-                },
-                None => FastRoundOutcome {
-                    raw_award: round.total(),
-                    credited_award: round.total(),
-                    pool_eligible: true,
-                },
-            })
-        }
-        _ => Err(RoundError::UnsupportedEvaluatorVersion),
-    }
 }
 
 /// Deterministically compact checkpoint history and eval cache for long `UntilTarget` runs,
