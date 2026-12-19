@@ -51,8 +51,10 @@ Slice 1 establishes the backend per-reel height fix, non-`5×3` API integration 
 
 ### Slice 1: Backend per-reel optimizer fix, non-5×3 API tests, and Studio dimension model & resize migration
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/363 (d33032a2585425b5dd536a6fd5be80f989d8f51d) on Dec 18, 2026.
 
 **Outcome** Rust `lines-optimizer-v2` validates and mutates cyclic `maxVisible` limits against per-reel visible heights, `emotiona-api` proves non-`5×3` and staggered-layout endpoints with dimension-agnostic diagnostics, and Studio's `LinesDraft` model layer cleanly represents, decodes, serializes (`Evaluator 8`), imports, and atomically resizes arbitrary `1..=8 × 1..=8` grids and staggered layouts across base and per-mode overrides without touching any parallel-work-restricted files.
 
@@ -85,9 +87,11 @@ The slice covers:
 
 ### Slice 2: Game authoring UI for Grid Dimensions, Per-Reel Layout, Overview, Reels, Paytable, Paylines & Painted Scenarios
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/363 (d33032a2585425b5dd536a6fd5be80f989d8f51d) on Dec 18, 2026.
 
 **Outcome** Authors can pick preset (`3×3`, `5×3`, `5×4`, `6×4`, `6×5`, `7×7`) or custom (`1..8 × 1..8`) grid dimensions and per-reel heights / active-cell masks directly in Game → Win Rules, and every Game authoring tab (Overview, Reels, Paytable, Paylines, Win Rules, and Painted Scenarios) adapts smoothly with undo/redo, non-blocking layout-aware payline generation, and responsive phone layout—with zero file overlap with Slice 3.
 
@@ -116,9 +120,11 @@ The slice covers:
 
 ### Slice 3: Features, Grid Effects, Playtest Cabinet, Round Player, Shell Header, and Analyze Heatmap for variable grids
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/363 (d33032a2585425b5dd536a6fd5be80f989d8f51d) on Dec 18, 2026.
 
 **Outcome** Features, Grid Effects, Interactive Playtest, Round Player, the Studio Playtest shell header, and Analyze's Payline Heatmap all adapt seamlessly to any `1..=8 × 1..=8` grid and staggered layout on both desktop and phone—executed in parallel with Slice 2 with zero shared files.
 
@@ -147,9 +153,11 @@ The slice covers:
 
 ### Slice 4: End-to-end Playwright verification across variable grids, staggered layouts, and viewports
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 2, Slice 3
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/363 (d33032a2585425b5dd536a6fd5be80f989d8f51d) on Dec 18, 2026.
 
 **Outcome** Real browser Playwright tests against the live Studio + Rust API stack verify end-to-end authoring, undo/redo, save/reopen, Features → Test `RoundPlayer`, optimization (`lines-optimizer-v2`), Preview generation, Interactive Playtest (desktop and `390×844` phone), Analyze heatmaps + `EventInspector` recorded grids, and Export readiness across `3×3`, `6×4`, `7×7`, and staggered `[3, 4, 5, 4, 3]` grids.
 
