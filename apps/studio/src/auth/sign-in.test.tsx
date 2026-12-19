@@ -58,6 +58,11 @@ describe("sign-in page", () => {
         "Emotiona Studio is private. Use the account you were given.",
       ),
     ).toBeVisible();
+    const verifyLink = screen.getByRole("link", {
+      name: "Verify an archive offline →",
+    });
+    expect(verifyLink).toBeVisible();
+    expect(verifyLink).toHaveAttribute("href", "/verify");
     expect(screen.queryByRole("status")).toBeNull();
   });
 
@@ -215,6 +220,9 @@ describe("sign-in page", () => {
     expect(container.querySelector(".sign-in-showcase")).toBeNull();
     expect(container.querySelector(".showcase-frame")).toBeNull();
     expect(container.querySelector(".landscape-art")).toBeNull();
+    expect(
+      screen.queryByRole("link", { name: /Verify an archive offline/i }),
+    ).toBeNull();
   });
 
   it("saves showcase handoff on explicit Welcome login only (not deep links or mount-time redirects)", async () => {

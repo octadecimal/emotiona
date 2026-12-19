@@ -195,6 +195,9 @@ importers:
 
   apps/studio:
     dependencies:
+      '@emotiona/consumer':
+        specifier: workspace:*
+        version: link:../../packages/emotiona-consumer
       '@fontsource-variable/inter':
         specifier: 5.3.2
         version: 5.3.2

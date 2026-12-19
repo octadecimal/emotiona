@@ -105,6 +105,15 @@ class Handler(BaseHTTPRequestHandler):
             with open(os.path.join(static, page), "rb") as f:
                 body = f.read()
             self.send(200, body, "text/html", cache, "Cookie")
+        elif self.path == "/verify":
+            status = cfg.get("verify_status", 200)
+            cache = cfg.get("verify_cache", "no-cache")
+            if "verify_body" in cfg:
+                self.send(status, cfg["verify_body"].encode(), "text/html", cache)
+                return
+            with open(os.path.join(static, "verify.html"), "rb") as f:
+                body = f.read()
+            self.send(status, body, "text/html", cache)
         else:
             self.send(404, b"{}", "application/json", "no-store")
 
@@ -173,8 +182,9 @@ make_release() {
   chmod 0750 "$dir/bin/emotiona-api"
   printf '<!doctype html><title>fake studio</title>\n' >"$dir/web/index.html"
   printf '<!doctype html><title>fake sign-in</title>\n' >"$dir/web/sign-in.html"
+  printf '<!doctype html><title>fake verify</title>\n' >"$dir/web/verify.html"
   mkdir -p "$dir/web/.vite"
-  printf '{"sign-in.html":{"file":"assets/sign-in.js","isEntry":true}}\n' >"$dir/web/.vite/manifest.json"
+  printf '{"sign-in.html":{"file":"assets/sign-in.js","isEntry":true},"verify.html":{"file":"assets/verify.js","isEntry":true}}\n' >"$dir/web/.vite/manifest.json"
   if [[ -n "${OMIT_FILE:-}" ]]; then rm -f "$dir/$OMIT_FILE"; fi
   printf 'body{}\n' >"$dir/web/assets/app.css"
   if [[ -n "${RAW_RELEASE_TXT+x}" ]]; then
@@ -231,7 +241,11 @@ run_case "signed-out / cacheable fails" fail '{"signed_out_cache":"no-cache"}'
 run_case "signed-in / differs from index.html fails" fail '{"signed_in_body":"<html>other</html>\n"}'
 run_case "signed-in / with Cache-Control no-store fails" fail '{"signed_in_cache":"no-store"}'
 OMIT_FILE=web/sign-in.html run_case "missing sign-in.html fails" fail '{}'
+OMIT_FILE=web/verify.html run_case "missing verify.html fails" fail '{}'
 OMIT_FILE=web/.vite/manifest.json run_case "missing .vite/manifest.json fails" fail '{}'
+run_case "signed-out /verify status 500 fails" fail '{"verify_status":500}'
+run_case "signed-out /verify bytes differ fails" fail '{"verify_body":"<html>other</html>\n"}'
+run_case "signed-out /verify with wrong Cache-Control fails" fail '{"verify_cache":"no-store"}'
 run_case "plan endpoint open without a session fails" fail '{"plan_open":true}'
 run_case "login failure fails" fail '{"login_fail":true}'
 run_case "create-root failure fails" fail '{"create_root_fail":true}'
@@ -251,6 +265,7 @@ printf '#!/bin/sh\necho hi\n' >"$pk/emotiona-api"
 chmod 0755 "$pk/emotiona-api"
 printf '<html><body>Studio</body></html>\n' >"$pk/web/index.html"
 printf '<html><body>Sign in</body></html>\n' >"$pk/web/sign-in.html"
+printf '<html><body>Verify</body></html>\n' >"$pk/web/verify.html"
 printf 'x\n' >"$pk/web/assets/a.js"
 chmod 0666 "$pk/web/assets/a.js"
 chmod 0777 "$pk/web/assets"
@@ -271,7 +286,7 @@ path, sha, license_path = sys.argv[1:4]
 with tarfile.open(path) as t:
     members = t.getmembers()
     names = sorted(m.name for m in members)
-    want = sorted(["bin", "bin/LICENSE", "bin/emotiona-api", "release.txt", "web", "web/.vite", "web/.vite/release-history.json", "web/assets", "web/assets/a.js", "web/index.html", "web/sign-in.html"])
+    want = sorted(["bin", "bin/LICENSE", "bin/emotiona-api", "release.txt", "web", "web/.vite", "web/.vite/release-history.json", "web/assets", "web/assets/a.js", "web/index.html", "web/sign-in.html", "web/verify.html"])
     assert names == want, names
     for m in members:
         assert m.uid == 0 and m.gid == 0, (m.name, m.uid, m.gid)
@@ -362,6 +377,7 @@ if [[ "$*" == "pnpm nx run studio:build --skip-nx-cache" && -n "${STUB_WRITE_DIS
     printf '<html><body>Studio</body></html>\n' >apps/studio/dist/index.html
   fi
   printf '<html><body>Sign in</body></html>\n' >apps/studio/dist/sign-in.html
+  printf '<html><body>Verify</body></html>\n' >apps/studio/dist/verify.html
 fi
 EOF
 chmod 0755 "$bdir/bin/corepack"
@@ -468,6 +484,7 @@ printf '#!/bin/sh\necho api\n' >"$repro/target/release/emotiona-api"
 chmod 0755 "$repro/target/release/emotiona-api"
 printf '<html><body>Studio</body></html>\n' >"$repro/apps/studio/dist/index.html"
 printf '<html><body>Sign in</body></html>\n' >"$repro/apps/studio/dist/sign-in.html"
+printf '<html><body>Verify</body></html>\n' >"$repro/apps/studio/dist/verify.html"
 
 : >"$bdir/repro-ok.log"
 if PATH="$bdir/bin:$PATH" STUB_FORBID_CARGO=1 STUB_WRITE_DIST=1 STUB_BUILD_LOG="$bdir/repro-ok.log" \

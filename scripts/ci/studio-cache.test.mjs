@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -18,7 +18,20 @@ test("Nx caches Studio checks, invalidates on source and fixture edits, resolves
   mkdirSync(join(workspace, "apps/studio"), { recursive: true });
   mkdirSync(join(workspace, "packages/emotiona-consumer"), { recursive: true });
   symlinkSync(join(repo, "node_modules"), join(workspace, "node_modules"), "junction");
-  symlinkSync(join(repo, "apps/studio/node_modules"), join(workspace, "apps/studio/node_modules"), "junction");
+  mkdirSync(join(workspace, "apps/studio/node_modules/@emotiona"), { recursive: true });
+  for (const entry of readdirSync(join(repo, "apps/studio/node_modules"))) {
+    if (entry === "@emotiona") continue;
+    symlinkSync(
+      join(repo, "apps/studio/node_modules", entry),
+      join(workspace, "apps/studio/node_modules", entry),
+      "junction",
+    );
+  }
+  symlinkSync(
+    join(workspace, "packages/emotiona-consumer"),
+    join(workspace, "apps/studio/node_modules/@emotiona/consumer"),
+    "junction",
+  );
   symlinkSync(
     join(repo, "packages/emotiona-consumer/node_modules"),
     join(workspace, "packages/emotiona-consumer/node_modules"),
@@ -76,6 +89,7 @@ test("Nx caches Studio checks, invalidates on source and fixture edits, resolves
   ].join("\n");
   write("apps/studio/index.html", probeHtml);
   write("apps/studio/sign-in.html", probeHtml);
+  write("apps/studio/verify.html", probeHtml);
   write("apps/studio/src/test-setup.ts", "export {};\n");
 
   const contractFixture = "crates/emotiona-contract/tests/fixtures/lines-v1.json";
@@ -123,6 +137,7 @@ test("Nx caches Studio checks, invalidates on source and fixture edits, resolves
   write(
     studioSource,
     [
+      'import { probeVersion } from "@emotiona/consumer";',
       'import lines from "../../../crates/emotiona-contract/tests/fixtures/lines-v1.json";',
       'import reelExamples from "../../../docs/reel-strips/v3/examples.json";',
       'import solarRuns from "../../../docs/solar-ridge/reference/runs.json";',
@@ -131,6 +146,7 @@ test("Nx caches Studio checks, invalidates on source and fixture edits, resolves
       "",
       "export function summarizeFixtures(): number {",
       "  return (",
+      "    probeVersion() +",
       "    lines.version +",
       "    reelExamples.examples.length +",
       "    solarRuns.runs.length +",
@@ -149,7 +165,7 @@ test("Nx caches Studio checks, invalidates on source and fixture edits, resolves
       "",
       'describe("probe fixtures", () => {',
       '  it("loads external fixtures", () => {',
-      "    expect(summarizeFixtures()).toBe(1);",
+      "    expect(summarizeFixtures()).toBe(2);",
       "  });",
       "});",
       "",
@@ -225,11 +241,12 @@ test("Nx caches Studio checks, invalidates on source and fixture edits, resolves
   // studio:build stays uncached and its dist output does not invalidate cached Studio checks.
   run("build", "fresh");
   assert.equal(existsSync(join(workspace, "apps/studio/dist/index.html")), true);
+  assert.equal(existsSync(join(workspace, "apps/studio/dist/verify.html")), true);
   run("build", "fresh");
   run("format", "hit");
   run("typecheck", "hit");
 
-  // Asymmetric affected graph: Studio edits affect only studio; Rust/fixture edits affect both.
+  // Asymmetric affected graph: Studio edits affect only studio; consumer edits affect consumer + studio; Rust/fixture edits affect all.
   function affectedProjects(files) {
     const result = execNx(["show", "projects", "--affected", `--files=${files.join(",")}`, "--json"]);
     const output = `${result.stdout}\n${result.stderr}`;
@@ -238,7 +255,7 @@ test("Nx caches Studio checks, invalidates on source and fixture edits, resolves
   }
 
   assert.deepEqual(affectedProjects([studioSource]), ["studio"]);
-  assert.deepEqual(affectedProjects([consumerSource]), ["emotiona-consumer"]);
+  assert.deepEqual(affectedProjects([consumerSource]), ["emotiona-consumer", "studio"]);
   assert.deepEqual(affectedProjects([exportFixture]), ["emotiona-consumer", "rust-workspace", "studio"]);
   assert.deepEqual(affectedProjects([reelFixture]), ["rust-workspace", "studio"]);
   assert.deepEqual(affectedProjects([contractFixture]), ["rust-workspace", "studio"]);

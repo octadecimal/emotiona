@@ -263,13 +263,13 @@ fn service_refuses_overlapping_data_and_static_dirs() {
     let site = root.path().join("site");
     let inside = site.join("data");
     std::fs::create_dir_all(&inside).unwrap();
-    for entry in ["index.html", "sign-in.html"] {
+    for entry in ["index.html", "sign-in.html", "verify.html"] {
         std::fs::write(site.join(entry), "<html>").unwrap();
     }
     std::fs::create_dir_all(site.join(".vite")).unwrap();
     std::fs::write(
         site.join(".vite/manifest.json"),
-        r#"{"sign-in.html": {"file": "assets/sign-in.js", "isEntry": true}}"#,
+        r#"{"sign-in.html": {"file": "assets/sign-in.js", "isEntry": true}, "verify.html": {"file": "assets/verify.js", "isEntry": true}}"#,
     )
     .unwrap();
     // Data inside static, and both the same directory.
@@ -291,12 +291,12 @@ fn service_refuses_a_static_dir_inside_the_data_dir() {
     let data = tempfile::tempdir().unwrap();
     let site = data.path().join("site");
     std::fs::create_dir_all(site.join(".vite")).unwrap();
-    for entry in ["index.html", "sign-in.html"] {
+    for entry in ["index.html", "sign-in.html", "verify.html"] {
         std::fs::write(site.join(entry), "<html>").unwrap();
     }
     std::fs::write(
         site.join(".vite/manifest.json"),
-        r#"{"sign-in.html": {"file": "assets/sign-in.js", "isEntry": true}}"#,
+        r#"{"sign-in.html": {"file": "assets/sign-in.js", "isEntry": true}, "verify.html": {"file": "assets/verify.js", "isEntry": true}}"#,
     )
     .unwrap();
     let result = run_with(

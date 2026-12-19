@@ -19,6 +19,7 @@
     ],
     "studioFixtures": [
       "{workspaceRoot}/crates/emotiona-contract/tests/fixtures/**/*",
+      "{workspaceRoot}/crates/emotiona-export/tests/fixtures/**/*",
       "{workspaceRoot}/docs/solar-ridge/reference/*.json",
       "{workspaceRoot}/docs/solar-ridge/service/*.json",
       "{workspaceRoot}/docs/symbol-model/v2/*.json",
@@ -26,7 +27,13 @@
       "{workspaceRoot}/scripts/ci/cargo-cache-input.mjs",
       "{workspaceRoot}/scripts/ci/cargo-cache-input.d.ts"
     ],
-    "studioCheck": ["studioWorkspace", "studioSources", "studioFixtures"]
+    "studioCheck": [
+      "studioWorkspace",
+      "studioSources",
+      "studioFixtures",
+      "{workspaceRoot}/packages/emotiona-consumer/src/**/*",
+      "{workspaceRoot}/packages/emotiona-consumer/package.json"
+    ]
   },
   "targets": {
     "format": {

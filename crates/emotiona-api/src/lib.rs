@@ -207,8 +207,8 @@ pub async fn serve(
 }
 
 /// Checks that the built Studio in `dir` can be served: it needs the Vite
-/// manifest and the `sign-in.html` entry that says what signed-out visitors may
-/// fetch. The error reads `invalid EMOTIONA_STATIC_DIR: ...`.
+/// manifest and the `sign-in.html` and `verify.html` entries that say what
+/// signed-out visitors may fetch. The error reads `invalid EMOTIONA_STATIC_DIR: ...`.
 pub fn check_static_dir(dir: &Path) -> io::Result<()> {
     Site::load(dir).map(drop)
 }
@@ -489,6 +489,24 @@ impl StaticFiles {
         response
     }
 
+    /// The public offline verifier page, for a GET or a HEAD.
+    fn verify_page(&self, method: &Method) -> Response {
+        let page = self.site.verify_page();
+        let mut response = if *method == Method::HEAD {
+            Response::new(Body::empty())
+        } else {
+            Response::new(Body::from(page.clone()))
+        };
+        let headers = response.headers_mut();
+        headers.insert(
+            CONTENT_TYPE,
+            HeaderValue::from_static("text/html; charset=utf-8"),
+        );
+        headers.insert(CONTENT_LENGTH, page.len().into());
+        headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+        response
+    }
+
     async fn serve(&self, request: Request) -> Response {
         if let Some(path) = api_path(request.uri().path()) {
             return unknown_api(&path).into_response();
@@ -503,6 +521,9 @@ impl StaticFiles {
         }
         let reads = matches!(*request.method(), Method::GET | Method::HEAD);
         if reads {
+            if Site::is_verify_page(&normalized) {
+                return self.verify_page(request.method());
+            }
             let signed_in = auth::http::has_session(&request);
             if !signed_in && !install_file && !self.site.is_public(&normalized) {
                 return if first == Some("assets") {

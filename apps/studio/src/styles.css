@@ -2,6 +2,7 @@
 @source "./";
 @source "../index.html";
 @source "../sign-in.html";
+@source "../verify.html";
 @source not "./**/*.test.ts";
 @source not "./**/*.test.tsx";
 @source not "./test-setup.ts";
@@ -854,6 +855,31 @@ h2[tabindex="-1"]:focus {
 .sign-in-form .button:disabled {
   cursor: progress;
   opacity: 0.7;
+}
+
+.sign-in-verify-footer {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid #2b3a4a99;
+  text-align: center;
+}
+
+.sign-in-verify-link {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 8px;
+  color: var(--color-secondary);
+  font-size: 13px;
+  font-weight: 560;
+  text-decoration: none;
+}
+
+.sign-in-verify-link:hover {
+  color: var(--color-action);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .auth-banner {

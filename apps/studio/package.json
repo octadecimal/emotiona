@@ -4,6 +4,7 @@
   "license": "PolyForm-Noncommercial-1.0.0",
   "type": "module",
   "dependencies": {
+    "@emotiona/consumer": "workspace:*",
     "@fontsource-variable/inter": "5.3.2",
     "@hookstate/core": "4.3.2",
     "@radix-ui/react-alert-dialog": "1.2.4",

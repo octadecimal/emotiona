@@ -15,6 +15,7 @@ const root = { sha: base, version: '0.0.0', date: '2026-01-02', summary: 'chore:
 const entry = { sha: target, version: '0.0.1', date: '2026-01-03', summary: sensitive, subjects: [sensitive], pr: 21 };
 const index = '<!doctype html>\r\n<html><body><main>Studio</main>\r\n</body></html>\r\n';
 const signIn = '<html><body>Sign in</body></html>\n';
+const verify = '<html><body>Verify</body></html>\n';
 const stampPattern = /<script id="emotiona-release-history" type="application\/json" data-build-kind="(preview|release)">([^<]*)<\/script>\n/;
 
 function run(...args: string[]) {
@@ -46,6 +47,7 @@ function fixture(t: TestContext, sha = target, entries = [entry, root]) {
   put('bin/emotiona-api', 'test binary\n');
   put('web/index.html', index);
   put('web/sign-in.html', signIn);
+  put('web/verify.html', verify);
   put('web/assets/app.js', 'console.log("studio");\n');
   put('web/.vite/manifest.json', '{"test":"metadata"}\n');
   put('release.txt', `${sha}\n`);
@@ -65,6 +67,7 @@ test('publishes one inert signed-in stamp, identical to the private JSON and bou
   assert.doesNotMatch(match[2]!, /[<>&\u2028\u2029]/);
   assert.equal(html.replace(stampPattern, ''), index);
   assert.equal(read('web/sign-in.html'), signIn);
+  assert.equal(read('web/verify.html'), verify);
   const snapshot = JSON.parse(match[2]!);
   assert.match(snapshot.runtimeDigest, /^[a-f0-9]{64}$/);
   assert.deepEqual(snapshot.entries, [entry, root]);
@@ -120,7 +123,7 @@ test('ignores revision and private build metadata and detects each changed runti
   assert.equal(a.runtimeDigest, expected);
   success('verify', ...second.args(), second.dir);
 
-  for (const name of ['web/assets/app.js', 'web/index.html', 'web/sign-in.html', 'bin/emotiona-api']) {
+  for (const name of ['web/assets/app.js', 'web/index.html', 'web/sign-in.html', 'web/verify.html', 'bin/emotiona-api']) {
     const original = second.read(name);
     second.put(name, name === 'web/index.html' ? original.replace('Studio', 'Changed') : original + 'different\n');
     rejected(/does not match the shipped files/, 'verify', ...second.args(), second.dir);
@@ -143,9 +146,12 @@ test('rejects tampering with either packaged history copy and the SHA marker', (
   rejected(/release.txt does not match/, 'verify', ...args(), dir);
 });
 
-test('rejects copying the signed-in history into the public sign-in page', (t) => {
+test('rejects copying the signed-in history into the public sign-in or verify pages', (t) => {
   const { dir, put, read, args } = fixture(t);
   success('stamp', ...args(), dir);
   put('web/sign-in.html', read('web/index.html'));
+  rejected(/already contains a release history stamp/, 'verify', ...args(), dir);
+  put('web/sign-in.html', signIn);
+  put('web/verify.html', read('web/index.html'));
   rejected(/already contains a release history stamp/, 'verify', ...args(), dir);
 });
