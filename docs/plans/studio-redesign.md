@@ -1,8 +1,8 @@
 # Studio redesign
 
-**Status:** proposed
+**Status:** active
 
-Proposed on Dec 19, 2026, from the approved design study `studio-redesign@4`. The owner asked for a plan only. No slice is authorized.
+Proposed on Dec 19, 2026, from the approved design study `studio-redesign@4`. The owner authorized every slice the same day, to merge on green.
 
 [Planning index](../plans.md) · [Studio design](../studio-design/README.md) · [Retire Studio 0.x](retire-studio-0x.md) · [Visual fidelity](studio-visual-fidelity.md) · [Guided tour](studio-tour.md)
 
@@ -387,8 +387,11 @@ The slice covers:
 
 ### Slice 10: Game › Overview, Paylines, Win rules and Theme
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 4 and Slice 5
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
 
 Mockup: [Game › Overview, Paylines, Win rules and Theme](mockups/studio-redesign/10.html)
 
@@ -422,8 +425,11 @@ The slice covers:
 
 ### Slice 12: Targets › Feature contributions
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 11
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
 
 Mockup: [Targets › Feature contributions](mockups/studio-redesign/12.html)
 
@@ -547,8 +553,11 @@ The slice covers:
 
 ### Slice 17: Analyze › Sessions, Convergence and Compare runs
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 15 and Slice 16
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
 
 Mockup: [Analyze › Sessions, Convergence and Compare runs](mockups/studio-redesign/17.html)
 
@@ -566,8 +575,11 @@ The slice covers:
 
 ### Slice 18: Analyze › Symbols & lines, Features and Pool diversity
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 15 and retire-studio-0x/10
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
 
 Mockup: [Analyze › Symbols & lines, Features and Pool diversity](mockups/studio-redesign/18.html)
 
@@ -601,8 +613,11 @@ The slice covers:
 
 ### Slice 20: Export › Package, PAR sheet and Round replay
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 19
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
 
 Mockup: [Export › Package, PAR sheet and Round replay](mockups/studio-redesign/20.html)
 
@@ -708,8 +723,11 @@ The slice covers:
 
 ### Slice 25: Offline verifier › Pool, Round replay, Playtest and Files
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 24
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
 
 Mockup: [Offline verifier › Pool, Round replay, Playtest and Files](mockups/studio-redesign/25.html)
 
@@ -743,8 +761,11 @@ The slice covers:
 
 ### Slice 27: Accounts and Operations
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 3 and Slice 5
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
 
 Mockup: [Account, Accounts and Operations](mockups/studio-redesign/27.html)
 
@@ -761,8 +782,11 @@ The slice covers:
 
 ### Slice 28: Retire the old look
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 - **Depends on:** Slice 6, Slice 7, Slice 8, Slice 9, Slice 10, Slice 11, Slice 12, Slice 13, Slice 14, Slice 16, Slice 17, Slice 18, Slice 19, Slice 20, Slice 21, Slice 22, Slice 23, Slice 25, Slice 26 and Slice 27
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
 
 **Outcome** No Studio stylesheet carries a colour, radius, text size or weight outside the token set, and a check keeps it that way.
 
