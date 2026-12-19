@@ -383,6 +383,7 @@ impl VerifiedProgress {
             || package.supplements != supplements
             || &package.origin != origin
             || package.math_hash != self.snapshot.math_hash()
+            || package.wager != self.snapshot.wager()
             || package.plan_hash != run.plan_hash()
             || package.run_hash != run.run_hash()
             || package.distribution_hash != run.distribution_hash().map_err(|_| Error::Corrupt)?
