@@ -590,6 +590,7 @@ PREFLIGHT_SANDBOX=(
   CapabilityBoundingSet=
   AmbientCapabilities=
   "RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX"
+  CPUWeight=100
   MemoryMax=1G
 )
 
