@@ -38,15 +38,15 @@
 
 @media (min-width: 761px) {
   .landscape-frame.showcase-frame[data-surface="welcome"] {
-    grid-template-rows: minmax(clamp(320px, 38dvh, 368px), auto) auto;
+    grid-template-rows: minmax(clamp(300px, 34dvh, 348px), auto) auto;
   }
 
   .showcase-frame[data-surface="welcome"] .showcase-left-slot {
-    padding: clamp(14px, 2.2dvh, 26px) 12px clamp(14px, 2.2dvh, 24px) 38px;
+    padding: clamp(12px, 1.6dvh, 22px) 12px clamp(12px, 1.6dvh, 20px) 36px;
   }
 
   .showcase-frame[data-surface="welcome"] .showcase-deck-column {
-    padding: clamp(12px, 1.8dvh, 20px) 40px clamp(16px, 2.2dvh, 26px) 14px;
+    padding: clamp(10px, 1.4dvh, 18px) 40px clamp(14px, 1.8dvh, 22px) 14px;
   }
 }
 
@@ -87,9 +87,9 @@
 }
 
 .showcase-frame[data-surface="welcome"] .welcome-copy h1 {
-  margin-bottom: 12px;
+  margin-bottom: clamp(8px, 1dvh, 12px);
   color: var(--showcase-text);
-  font-size: clamp(32px, 3.9vw, 52px);
+  font-size: clamp(30px, 3.4vw, 44px);
   font-weight: 690;
   letter-spacing: -0.06em;
   line-height: 0.98;

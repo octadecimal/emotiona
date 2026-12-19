@@ -15,6 +15,12 @@ import { enabledModes } from "./mode-overrides";
 import { orchardFreeSpins } from "./orchard-free-spins";
 import { pocketFreeSpins, pocketLines } from "./pocket-lines";
 import type { StudioEditor, StudioRegistry } from "./registry";
+import {
+  cascadeTemple,
+  prismClusters,
+  solarWays,
+  vaultHoldSpin,
+} from "./showcase-starters";
 import { LinesPreview, SymbolsLibrary } from "./symbols-library";
 
 const symbolsEditor = {
@@ -81,7 +87,9 @@ export const studioPreviewRegistry: StudioRegistry<LinesDraft> = {
       id: "orchard-lines",
       name: "Orchard Lines",
       label: "Start 5×3 Lines",
-      description: "Edit Orchard Lines with six symbols and five paylines.",
+      description: "5×3 Lines with six symbols and five paylines.",
+      badge: "Lines",
+      category: "classic",
       kind: "template",
       input: () => orchardLines,
     },
@@ -89,8 +97,9 @@ export const studioPreviewRegistry: StudioRegistry<LinesDraft> = {
       id: "orchard-free-spins",
       name: "Orchard Free Spins",
       label: "Start Orchard Free Spins",
-      description:
-        "Explore a 5×3 Lines game with Star Free Spins, retriggers, and Preview targets.",
+      description: "5×3 Lines with Star Free Spins and retriggers.",
+      badge: "Free Spins",
+      category: "classic",
       kind: "template",
       input: () => orchardFreeSpins,
     },
@@ -98,7 +107,9 @@ export const studioPreviewRegistry: StudioRegistry<LinesDraft> = {
       id: "pocket-lines",
       name: "Pocket Lines",
       label: "Start Pocket Lines",
-      description: "Generate a small two-symbol game with exact payouts.",
+      description: "Small two-symbol Lines game with exact payouts.",
+      badge: "Exact Lines",
+      category: "classic",
       kind: "template",
       input: () => pocketLines,
     },
@@ -106,10 +117,52 @@ export const studioPreviewRegistry: StudioRegistry<LinesDraft> = {
       id: "pocket-free-spins",
       name: "Pocket Free Spins",
       label: "Start Pocket Free Spins",
-      description:
-        "Follow a Free Spins round from generation to verified export.",
+      description: "Compact Free Spins round from generation to export.",
+      badge: "Exact FS",
+      category: "classic",
       kind: "template",
       input: () => pocketFreeSpins,
+    },
+    {
+      id: "solar-ways",
+      name: "Solar 243 Ways",
+      label: "Start 243 Ways",
+      description: "243 Ways with 2× wilds and Sticky-Wild Free Spins.",
+      badge: "243 Ways",
+      category: "showcase",
+      kind: "template",
+      input: () => solarWays,
+    },
+    {
+      id: "cascade-temple",
+      name: "Cascade Temple",
+      label: "Start Cascade Free Spins",
+      description:
+        "Tumble cascades, escalating FS multiplier & boosted strips.",
+      badge: "Cascades + FS",
+      category: "showcase",
+      kind: "template",
+      input: () => cascadeTemple,
+    },
+    {
+      id: "prism-clusters",
+      name: "Prism Clusters",
+      label: "Start Cluster & Effects",
+      description: "Orthogonal clusters with Mystery, Coin Collect & cascades.",
+      badge: "Clusters",
+      category: "showcase",
+      kind: "template",
+      input: () => prismClusters,
+    },
+    {
+      id: "vault-hold-spin",
+      name: "Vault Hold & Spin",
+      label: "Start Hold & Spin",
+      description: "Carried trigger coins, 3-spin resets & full-grid bonus.",
+      badge: "Hold & Spin",
+      category: "showcase",
+      kind: "template",
+      input: () => vaultHoldSpin,
     },
   ],
   editors: {

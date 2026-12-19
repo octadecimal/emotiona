@@ -1148,15 +1148,28 @@ export function StudioPreviewHost<Draft>({
                     <button
                       key={source.id}
                       type="button"
+                      data-category={source.category}
                       aria-label={source.label}
                       aria-description={source.description}
                       onClick={() => start(source)}
                     >
-                      <span>
-                        {source.label}
-                        <StrokeIcon>
-                          <path d="M4 12h16m-7-7 7 7-7 7" />
-                        </StrokeIcon>
+                      <span className="studio-preview-source-head">
+                        <span className="studio-preview-source-title">
+                          {source.label}
+                        </span>
+                        <span className="studio-preview-source-meta">
+                          {source.badge && (
+                            <span
+                              className="studio-preview-source-badge"
+                              aria-hidden="true"
+                            >
+                              {source.badge}
+                            </span>
+                          )}
+                          <StrokeIcon>
+                            <path d="M4 12h16m-7-7 7 7-7 7" />
+                          </StrokeIcon>
+                        </span>
                       </span>
                       {source.description && (
                         <small>{source.description}</small>
