@@ -88,6 +88,10 @@ The owner confirmed every decision on Dec 19, 2026. Decisions 1 to 16 approve th
 53. Package options keep today's names: Math report, Replay evidence and Visual kit. Slice 19's mockup shows items a package can't contain, and a size that is not known before the package is built. Slice 19 follows this decision instead. (Slice 20, Dec 19, 2026)
 54. In Package, a file's contents open in a wide panel under the list, with its facts in the inspector. The phone shows both in one sheet. (Slice 20, Dec 19, 2026)
 55. Round replay's round list gains a payout filter and a seed search. (Slice 20, Dec 19, 2026)
+56. The long breakdown lists get views of their own: Awards beside Symbols and Paylines, and Experiences and Natural play beside Ranges. (Slice 18, Dec 19, 2026)
+57. A recorded event opens in its own inspector tab. On the phone it takes over the sheet, with a way back. (Slice 18, Dec 19, 2026)
+58. Figures that repeat the rows or the inspector go, such as the feature blocks under the mode table. Their event buttons move to the inspector. (Slice 18, Dec 19, 2026)
+59. Breakdowns show names instead of ids, and two decimals. The exact fraction and the id stay in the tooltip. Experiences keep four decimals. (Slice 18, Dec 19, 2026)
 
 ## Supersedes
 
@@ -564,11 +568,12 @@ The slice covers:
 
 - **Status:** proposed
 - **Depends on:** Slice 15 and retire-studio-0x/10
-- **Gates:** the owner reviews a mockup of the three sections at 1280px and 390px
+
+Mockup: [Analyze › Symbols & lines, Features and Pool diversity](mockups/studio-redesign/18.html)
 
 **Outcome** The breakdown views follow the list-and-inspector pattern and Rule 4.
 
-**Changes for members** The three sections take rows, neutral numbers and the event inspector as a column or sheet. Symbols keep their art colours. Mode and feature series stop using mint.
+**Changes for members** The three sections take rows, neutral numbers and the event inspector as a column or sheet. Symbols keep their art colours. Mode and feature series take the colours of Decision 51 instead of mint. The long lists get views of their own (Decision 56), a recorded event opens in its own inspector tab (Decision 57), repeated figures go (Decision 58), and names replace ids (Decision 59).
 
 **Verify** Standard checks, with `studio-analysis.spec.ts`, `studio-feature-export.spec.ts` and `studio-tour.spec.ts`. Select a symbol and step through its events.
 
