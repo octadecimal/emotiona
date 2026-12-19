@@ -1,19 +1,19 @@
 import { memo, useMemo, useState } from "react";
 import { maximumReturnLabels } from "../round-contract/maximum-return";
 import { dispositionLabel } from "../round-contract/win-rules";
+import { useDisplayFormatters } from "../preferences/format";
 import {
   eventTitle,
-  formatAmount,
   formatReturnOnCost,
   projectFrame,
 } from "../round-player/frame";
 import type { PlaybackEvent } from "../round-player/source";
+import { formatWagerModeName } from "../studio-preview/wager-modes";
 import {
-  formatWagerModeName,
-  formatWagerModeTitle,
-  formatWagerMultiple,
-} from "../studio-preview/wager-modes";
-import { formatMicrosX, wagerMicros } from "./choreography";
+  formatWagerModeTitleWith,
+  wagerMicros,
+  type PayoutFormatter,
+} from "./choreography";
 import {
   roundWagerMicros,
   roundWagerMode,
@@ -29,7 +29,10 @@ export interface SpinInspectorProps {
   readonly onBackToSession: () => void;
 }
 
-function summarizeEventDetail(event: PlaybackEvent): string {
+function summarizeEventDetail(
+  event: PlaybackEvent,
+  fmt: PayoutFormatter,
+): string {
   const { payload } = event;
   switch (payload.kind) {
     case "round-started": {
@@ -39,8 +42,8 @@ function summarizeEventDetail(event: PlaybackEvent): string {
           : "";
       const wagerMode = "wagerMode" in payload ? payload.wagerMode : undefined;
       const wagerText = wagerMode
-        ? `${formatWagerMultiple(wagerMode.cost)} wager (${formatWagerModeName(wagerMode)})`
-        : "1× wager";
+        ? `${fmt(BigInt(wagerMode.cost))} wager (${formatWagerModeName(wagerMode)})`
+        : `${fmt(wagerMicros)} wager`;
       return `${dims}${wagerText} · seeded-v1 trace`;
     }
     case "spin-started":
@@ -96,8 +99,8 @@ function summarizeEventDetail(event: PlaybackEvent): string {
         );
         parts.push(
           payload.operation === "carry-lock"
-            ? `${payload.lockedValues.length} trigger ${payload.lockedValues.length === 1 ? "coin" : "coins"} carried (${formatAmount(sum)})`
-            : `${payload.lockedValues.length} locked ${payload.lockedValues.length === 1 ? "coin" : "coins"} (${formatAmount(sum)})`,
+            ? `${payload.lockedValues.length} trigger ${payload.lockedValues.length === 1 ? "coin" : "coins"} carried (${fmt(sum)})`
+            : `${payload.lockedValues.length} locked ${payload.lockedValues.length === 1 ? "coin" : "coins"} (${fmt(sum)})`,
         );
       } else {
         if (payload.positions.length > 0) {
@@ -115,14 +118,14 @@ function summarizeEventDetail(event: PlaybackEvent): string {
         }
       }
       if (payload.collected > 0n) {
-        parts.push(`+${formatAmount(payload.collected)} collected`);
+        parts.push(`+${fmt(payload.collected)} collected`);
       }
       return parts.join(" · ") || `Action ${payload.action}`;
     }
     case "variable-set": {
       const val =
         payload.value.type === "amount"
-          ? formatAmount(payload.value.value)
+          ? fmt(payload.value.value)
           : String(payload.value.value);
       return `${payload.scope} · ${payload.id} = ${val}`;
     }
@@ -148,9 +151,7 @@ function summarizeEventDetail(event: PlaybackEvent): string {
     case "wins-evaluated":
       return payload.wins.length === 0
         ? "0 accepted wins"
-        : payload.wins
-            .map((w) => `${w.lineId} ${formatAmount(w.amount)}`)
-            .join(", ");
+        : payload.wins.map((w) => `${w.lineId} ${fmt(w.amount)}`).join(", ");
     case "award-applied": {
       const awardId = "id" in payload ? payload.id : payload.lineId;
       const isCollection = awardId.endsWith(".collection");
@@ -164,7 +165,7 @@ function summarizeEventDetail(event: PlaybackEvent): string {
             ? "Collection"
             : null;
       if ("requested" in payload && payload.requested !== event.delta) {
-        return `${sourcePrefix ? `${sourcePrefix} · ` : ""}Requested ${formatAmount(payload.requested)} · clipped to ${formatAmount(event.delta)}`;
+        return `${sourcePrefix ? `${sourcePrefix} · ` : ""}Requested ${fmt(payload.requested)} · clipped to ${fmt(event.delta)}`;
       }
       return sourcePrefix
         ? `${sourcePrefix} credited`
@@ -179,7 +180,7 @@ function summarizeEventDetail(event: PlaybackEvent): string {
         "reason" in payload && payload.reason === "hard-cap"
           ? " · Hard cap"
           : "";
-      return `Total ${formatAmount(event.runningTotal)}${reason}`;
+      return `Total ${fmt(event.runningTotal)}${reason}`;
     }
   }
 }
@@ -203,10 +204,13 @@ function eventItemTone(event: PlaybackEvent): "credit" | "feat" | "base" {
   return "base";
 }
 
-function eventDeltaText(event: PlaybackEvent): string | null {
-  if (event.delta > 0n) return `+${formatAmount(event.delta)}`;
+function eventDeltaText(
+  event: PlaybackEvent,
+  fmt: PayoutFormatter,
+): string | null {
+  if (event.delta > 0n) return `+${fmt(event.delta)}`;
   if (event.payload.kind === "round-completed" && event.runningTotal > 0n) {
-    return formatAmount(event.runningTotal);
+    return fmt(event.runningTotal);
   }
   return null;
 }
@@ -216,6 +220,7 @@ export const SpinInspector = memo(function SpinInspector({
   source,
   onBackToSession,
 }: SpinInspectorProps) {
+  const { formatPayout: fmt } = useDisplayFormatters();
   const events = round.playback.events;
   const lastIndex = Math.max(0, events.length - 1);
 
@@ -241,7 +246,7 @@ export const SpinInspector = memo(function SpinInspector({
   );
 
   const provenanceBucket = round.poolOutcome
-    ? `Pool #${round.poolOutcome.ordinal} (${formatMicrosX(round.poolOutcome.payout)}, p=${formatAllocationPercent(round.poolOutcome.bucketProbability)})`
+    ? `Pool #${round.poolOutcome.ordinal} (${fmt(round.poolOutcome.payout)}, p=${formatAllocationPercent(round.poolOutcome.bucketProbability)})`
     : "Natural draw";
 
   const activeScopes = useMemo(() => {
@@ -272,7 +277,7 @@ export const SpinInspector = memo(function SpinInspector({
         <div className="pt-bk-stat">
           <small>Credited total</small>
           <strong className={round.payout > 0n ? "pos" : undefined}>
-            {formatMicrosX(round.payout)}
+            {fmt(round.payout)}
           </strong>
         </div>
       </div>
@@ -281,7 +286,7 @@ export const SpinInspector = memo(function SpinInspector({
         <div className="pt-bankroll-card pt-inspector-wager">
           <div className="pt-bk-stat">
             <small>{wagerMode ? formatWagerModeName(wagerMode) : "Cost"}</small>
-            <strong>{formatWagerMultiple(roundCost)}</strong>
+            <strong>{fmt(roundCost)}</strong>
           </div>
           <div className="pt-bk-stat">
             <small>Net delta</small>
@@ -290,7 +295,7 @@ export const SpinInspector = memo(function SpinInspector({
                 netDelta > 0n ? "pos" : netDelta < 0n ? "neg" : undefined
               }
             >
-              {formatMicrosX(netDelta, { signed: true })}
+              {fmt(netDelta, { signed: true })}
             </strong>
           </div>
           <div className="pt-bk-stat">
@@ -302,7 +307,7 @@ export const SpinInspector = memo(function SpinInspector({
 
       <div className="pt-meta-chip pt-inspector-meta">
         <span>
-          {wagerMode ? `${formatWagerModeTitle(wagerMode)} · ` : ""}
+          {wagerMode ? `${formatWagerModeTitleWith(wagerMode, fmt)} · ` : ""}
           {sourceHudLabel(source)} · Seed <code>{round.seedTag}</code> ·{" "}
           {provenanceBucket}
         </span>
@@ -315,8 +320,8 @@ export const SpinInspector = memo(function SpinInspector({
             {maximumReturnLabels[maxReturn.policy.kind]}
           </span>
           <span>
-            Raw {formatAmount(maxReturn.rawAward)} → Credited{" "}
-            {formatAmount(maxReturn.creditedAward)} ·{" "}
+            Raw {fmt(maxReturn.rawAward)} → Credited{" "}
+            {fmt(maxReturn.creditedAward)} ·{" "}
             {maxReturn.poolEligible ? "Pool eligible" : "Excluded"}
           </span>
         </div>
@@ -325,7 +330,7 @@ export const SpinInspector = memo(function SpinInspector({
       <ul className="pt-event-list" aria-label="Seeded round events">
         {events.map((event) => {
           const tone = eventItemTone(event);
-          const delta = eventDeltaText(event);
+          const delta = eventDeltaText(event, fmt);
           const isCurrent = event.sequence === cursor;
           return (
             <li key={event.sequence}>
@@ -340,7 +345,7 @@ export const SpinInspector = memo(function SpinInspector({
                     {event.sequence + 1}. {eventTitle(event.payload)}
                   </strong>
                   <div className="pt-event-detail">
-                    {summarizeEventDetail(event)}
+                    {summarizeEventDetail(event, fmt)}
                   </div>
                 </div>
                 {delta && <span className="pt-event-delta">{delta}</span>}
@@ -379,8 +384,7 @@ export const SpinInspector = memo(function SpinInspector({
 
           <div className="pt-inspector-stats">
             <span>
-              Running total:{" "}
-              <strong>{formatAmount(selectedEvent.runningTotal)}</strong>
+              Running total: <strong>{fmt(selectedEvent.runningTotal)}</strong>
             </span>
             {projected.grid && "stops" in projected.grid && (
               <span>
@@ -390,7 +394,7 @@ export const SpinInspector = memo(function SpinInspector({
             {projected.lockedValues.size > 0 && (
               <span>
                 Locked coins: <strong>{projected.lockedValues.size}</strong> (
-                {formatAmount(
+                {fmt(
                   [...projected.lockedValues.values()].reduce(
                     (sum, amt) => sum + amt,
                     0n,
@@ -430,7 +434,7 @@ export const SpinInspector = memo(function SpinInspector({
                     ]
                       .filter(Boolean)
                       .join(" · ")}{" "}
-                    {formatAmount(candidate.amount)} (
+                    {fmt(candidate.amount)} (
                     {candidate.disposition === "accepted"
                       ? "Accepted"
                       : dispositionLabel[candidate.disposition]}
@@ -454,7 +458,7 @@ export const SpinInspector = memo(function SpinInspector({
                           {id}:{" "}
                           <strong>
                             {variable.type === "amount"
-                              ? formatAmount(variable.value)
+                              ? fmt(variable.value)
                               : String(variable.value)}
                           </strong>
                         </span>

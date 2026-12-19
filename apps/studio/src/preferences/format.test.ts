@@ -285,3 +285,27 @@ describe("display formatters", () => {
     });
   });
 });
+
+describe("standardScientific option", () => {
+  const standard = {
+    unitMode: "multiplier",
+    currency: "USD",
+    baseStake: 1,
+    precision: "standard",
+  } as const;
+  it("keeps fixed digits under Standard and scientific notation under High", () => {
+    expect(
+      formatPercentPoints(0.00001, standard, {
+        standardDigits: 1,
+        standardScientific: false,
+      }),
+    ).toBe("0.0%");
+    expect(
+      formatPercentPoints(
+        0.00001,
+        { ...standard, precision: "high" },
+        { standardDigits: 1, standardScientific: false },
+      ),
+    ).toBe("1e-5%");
+  });
+});

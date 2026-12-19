@@ -451,3 +451,47 @@ it("falls back to defaultRange in TargetInspector when selection is stale and re
   });
   expect(screen.getByText("Fixed by the 44% hit target.")).toBeVisible();
 });
+
+it("formats Targets KPI and payout labels with display preferences while editable inputs stay exact", async () => {
+  const { resetPreferences, updatePreferences } =
+    await import("../preferences/store");
+  const user = userEvent.setup();
+  window.localStorage.clear();
+  resetPreferences();
+  try {
+    render(
+      <StudioPreviewHost
+        registry={studioPreviewRegistry}
+        viewer="targets-display-preferences-test"
+      >
+        <StudioPreviewEntry />
+      </StudioPreviewHost>,
+    );
+    await user.click(screen.getByRole("button", { name: "Quick start" }));
+    expect(screen.getByText("Balanced · 96% RTP and 35% hits")).toBeVisible();
+
+    act(() => {
+      updatePreferences({
+        display: { unitMode: "currency", currency: "EUR", precision: "high" },
+      });
+    });
+    expect(
+      screen.getByText("Balanced · 96.0000% RTP and 35.0000% hits"),
+    ).toBeVisible();
+    const exact = screen.getByRole("button", { name: "€2.0000 payout" });
+    await user.click(exact);
+    const chanceInput = screen.getByRole("textbox", {
+      name: "Chance (% of paid rounds)",
+    });
+    expect((chanceInput as HTMLInputElement).value).not.toMatch(/€|0000$/u);
+
+    act(() => {
+      resetPreferences();
+    });
+    expect(screen.getByText("Balanced · 96% RTP and 35% hits")).toBeVisible();
+    expect(screen.getByRole("button", { name: "2× payout" })).toBeVisible();
+  } finally {
+    window.localStorage.clear();
+    resetPreferences();
+  }
+});

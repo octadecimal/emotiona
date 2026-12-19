@@ -1,5 +1,6 @@
 import { useCallback, useId, useState } from "react";
 import type { ReactNode } from "react";
+import { useDisplayFormatters } from "../preferences/format";
 import { maximumReturnLabels } from "../round-contract/maximum-return";
 import {
   signal,
@@ -205,13 +206,43 @@ function ratioCompact(
   return value ? `${displayCompact(scientific(value), scale)}${suffix}` : "—";
 }
 
-function payout(value: bigint | null | undefined) {
+function exactPayout(value: bigint | null | undefined) {
   if (value == null) return "—";
   const decimals = (value % wager)
     .toString()
     .padStart(6, "0")
     .replace(/0+$/u, "");
   return `${(value / wager).toLocaleString()}${decimals ? `.${decimals}` : ""}×`;
+}
+
+/**
+ * Payout labels for presentation. Standard multiplier display keeps the exact
+ * grouped `1×` text; other display preferences use the shared formatter.
+ */
+function usePayoutText() {
+  const { display, formatPayout } = useDisplayFormatters();
+  return useCallback(
+    (value: bigint | null | undefined) =>
+      display.unitMode === "multiplier" && display.precision === "standard"
+        ? exactPayout(value)
+        : value == null
+          ? "—"
+          : formatPayout(value),
+    [display.precision, display.unitMode, formatPayout],
+  );
+}
+
+/** KPI ratio readout: exact scientific text under Standard, 4 decimals under High. */
+function useKpiRatio() {
+  const { display, formatFractionPercent } = useDisplayFormatters();
+  return (value: AllocationFraction | null | undefined) =>
+    display.precision === "high" && value ? (
+      <span title={`${value.numerator}/${value.denominator} × 100`}>
+        {formatFractionPercent(value)}
+      </span>
+    ) : (
+      ratio(value)
+    );
 }
 
 function valueText(
@@ -491,18 +522,26 @@ function CompactHeader({
 }
 
 function OverviewKpis({ final }: { final: ReturnSummary }) {
+  const kpiRatio = useKpiRatio();
+  const { display: preferences, formatMultiplierMetric } =
+    useDisplayFormatters();
   return (
     <dl className="analysis-kpis" data-tour="analyze-overview">
       <Definition name={final.mean ? "Final RTP" : "Assigned RTP"}>
-        {ratio(final.rtp)}
+        {kpiRatio(final.rtp)}
       </Definition>
       <Definition name={final.mean ? "Hit rate" : "Assigned hit probability"}>
-        {ratio(final.hit)}
+        {kpiRatio(final.hit)}
       </Definition>
       <Definition name="Std. deviation">
         {final.standardDeviation === null
           ? "—"
-          : `${display(final.standardDeviation)}×`}
+          : preferences.precision === "high"
+            ? formatMultiplierMetric(
+                final.standardDeviation.coefficient *
+                  10 ** final.standardDeviation.exponent,
+              )
+            : `${display(final.standardDeviation)}×`}
       </Definition>
     </dl>
   );
@@ -638,6 +677,7 @@ function NaturalToFinalCard({
   sources: readonly Source[];
   wagerCost: bigint;
 }) {
+  const payout = usePayoutText();
   const rows: readonly {
     label: string;
     render: (summary: ReturnSummary | null) => ReactNode;
@@ -694,6 +734,7 @@ function RoundStatisticsDetails({
   analysis: Analysis;
   sources: readonly Source[];
 }) {
+  const payout = usePayoutText();
   const { cap, natural, maximumReturn } = analysis;
   const uncapped =
     maximumReturn?.policy.kind === "natural-limit" ||
@@ -857,6 +898,7 @@ function ExactPayoutsTable({
   selectedPayout: bigint | null;
   choosePayout: (payout: bigint) => void;
 }) {
+  const payout = usePayoutText();
   const descriptionId = useId();
   const exacts = sources.map(
     ({ summary }) =>
@@ -1001,6 +1043,7 @@ function RangeInspectorBody({
   view: View;
   onToggleView: () => void;
 }) {
+  const payout = usePayoutText();
   const activeRanges = rangesForWager(final.wager);
   const rangeLabel = activeRanges[selected]?.label ?? "";
   const rangeTitle = rangeTitleFor(final.wager, selected);

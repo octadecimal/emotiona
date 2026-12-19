@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
+import { formatPayout } from "../preferences/format";
 import type { GenerationReport } from "../generation/report";
 import { readPlayback } from "../round-player/source";
 import { orchardLines } from "../studio-preview/lines-starter";
 import { orchardFreeSpins } from "../studio-preview/orchard-free-spins";
 import type { PlaytestRound } from "./client";
 import {
+  formatBandLabel,
+  formatSessionPercent,
   buildPayoutBands,
   classifyPlaytestPayout,
   computePlaytestSessionMetrics,
@@ -492,5 +495,46 @@ describe("Playtest exact bigint session telemetry & convergence", () => {
       250_000n,
       45_250_000n,
     ]);
+  });
+});
+
+describe("Playtest display-aware convergence labels", () => {
+  const usd = {
+    unitMode: "currency",
+    currency: "USD",
+    baseStake: 1,
+    precision: "standard",
+  } as const;
+  const eur2 = { ...usd, currency: "EUR", baseStake: 2 } as const;
+  const formatEur2 = (micros: bigint) => formatPayout(micros, eur2);
+
+  it("keeps the default multiplier band labels byte-identical", () => {
+    expect(formatBandLabel(0n, 1n)).toBe("0×");
+    expect(formatBandLabel(1n, 1_000_000n)).toBe("0–1×");
+    expect(formatBandLabel(2_000_000n, 5_000_000n)).toBe("2–5×");
+    expect(formatBandLabel(5_000_000n, null)).toBe("5×+");
+    expect(formatBandLabel(500_000n, 2_500_000n)).toBe("0.5–2.5×");
+  });
+
+  it("formats band bounds as currency with the base stake", () => {
+    expect(formatBandLabel(0n, 1n, formatEur2)).toBe("€0.00");
+    expect(formatBandLabel(1n, 1_000_000n, formatEur2)).toBe("€0.00–€2.00");
+    expect(formatBandLabel(5_000_000n, null, formatEur2)).toBe("€10.00+");
+    expect(formatBandLabel(2_000_000n, 5_000_000n, formatEur2)).toBe(
+      "€4.00–€10.00",
+    );
+  });
+
+  it("formats session percentages with one decimal by default and four under High", () => {
+    expect(formatSessionPercent(0.96, usd)).toBe("96.0%");
+    expect(formatSessionPercent(0.96, usd)).toBe(formatPercent(0.96));
+    expect(formatSessionPercent(0.00001, usd)).toBe(formatPercent(0.00001));
+    expect(formatSessionPercent(0.35, { ...usd, precision: "high" })).toBe(
+      "35.0000%",
+    );
+    // Rare tail probabilities keep scientific notation under High.
+    expect(formatSessionPercent(1e-7, { ...usd, precision: "high" })).toBe(
+      "1e-5%",
+    );
   });
 });

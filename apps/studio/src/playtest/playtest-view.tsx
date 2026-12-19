@@ -13,6 +13,7 @@ import {
   useGenerationSelection,
   type SavedGenerationRun,
 } from "../generation/selection";
+import { useDisplayFormatters } from "../preferences/format";
 import { useReducedMotion } from "../preferences/motion";
 import { toggleStageSoundCategory, usePreference } from "../preferences/store";
 import {
@@ -34,8 +35,7 @@ import {
   activeWagerMicros,
   activeWagerMode,
   enabledWagerModes,
-  formatWagerModeBadge,
-  formatWagerMultiple,
+  formatWagerModeName,
   type DraftAnteBetMode,
   type DraftBuyBonusMode,
 } from "../studio-preview/wager-modes";
@@ -55,9 +55,10 @@ import {
 } from "./cabinet";
 import {
   buildPlaytestChoreography,
-  formatMicrosX,
   initialPreviewGrid,
   wagerMicros,
+  type PayoutFormatter,
+  type PlaytestChoreography,
 } from "./choreography";
 import {
   fetchJobPlaytest,
@@ -123,11 +124,47 @@ export interface PlaytestViewProps extends PlaytestWorkspaceProps<LinesDraft> {
   readonly renderRightRail?: (snapshot: PlaytestSessionSnapshot) => ReactNode;
 }
 
+/**
+ * A cabinet frame described in terms of a payout formatter, so its amounts
+ * re-render when display preferences change without replaying the spin.
+ */
+type FrameBuilder = (fmt: PayoutFormatter) => CabinetFrameState;
+
+interface FrameSource {
+  readonly build: FrameBuilder;
+}
+
+/** Builds each round's choreography once per payout formatter. */
+function choreographyCache(
+  round: PlaytestRound,
+  draft: LinesDraft,
+): (fmt: PayoutFormatter) => PlaytestChoreography {
+  const cache = new Map<PayoutFormatter, PlaytestChoreography>();
+  return (fmt) => {
+    const cached = cache.get(fmt);
+    if (cached) return cached;
+    const built = buildPlaytestChoreography(round, draft, fmt);
+    cache.clear();
+    cache.set(fmt, built);
+    return built;
+  };
+}
+
 function makeIdleFrame(
   draft: LinesDraft,
   source: PlaytestSource,
   gridKey: number,
   subtitle = "Click Spin or press Space",
+): FrameSource {
+  return { build: (fmt) => idleFrame(draft, source, gridKey, subtitle, fmt) };
+}
+
+function idleFrame(
+  draft: LinesDraft,
+  source: PlaytestSource,
+  gridKey: number,
+  subtitle: string,
+  fmt: PayoutFormatter,
 ): CabinetFrameState {
   return {
     mode: "base",
@@ -144,11 +181,11 @@ function makeIdleFrame(
     isTrigger: false,
     hudBadge: sourceHudLabel(source),
     hudBadgeTone: "mint",
-    hudText: "Ready · 1× wager per paid round",
+    hudText: `Ready · ${fmt(wagerMicros)} wager per paid round`,
     hudMetaLabel: "Cap",
-    hudMetaValue: formatMicrosX(draft.targets.cap),
+    hudMetaValue: fmt(draft.targets.cap),
     showSkipFeature: false,
-    amountText: "0×",
+    amountText: fmt(0n),
     amountTone: "none",
     outcomeSub: subtitle,
     chips: [{ text: "Exploratory · outside pool evidence", tone: "muted" }],
@@ -374,8 +411,29 @@ export function PlaytestView({
       : null;
 
   const gridKeyRef = useRef(1);
-  const [frame, setFrame] = useState<CabinetFrameState>(() =>
+  const { formatPayout } = useDisplayFormatters();
+  const [frameSource, setFrameSource] = useState<FrameSource>(() =>
     makeIdleFrame(draftValue, activeSource, gridKeyRef.current),
+  );
+  const frame = useMemo(
+    () => frameSource.build(formatPayout),
+    [formatPayout, frameSource],
+  );
+  const showFrame = useCallback((build: FrameBuilder) => {
+    setFrameSource({ build });
+  }, []);
+  const patchFrame = useCallback(
+    (
+      patch: (
+        frame: CabinetFrameState,
+        fmt: PayoutFormatter,
+      ) => CabinetFrameState,
+    ) => {
+      setFrameSource((previous) => ({
+        build: (fmt) => patch(previous.build(fmt), fmt),
+      }));
+    },
+    [],
   );
 
   // Refs for race-free async spin & auto-spin execution
@@ -395,6 +453,7 @@ export function PlaytestView({
   const speedRef = useRef(speed);
   const audioEnabledRef = useRef(audioEnabled);
   const reducedMotionRef = useRef(reducedMotion);
+  const formatPayoutRef = useRef(formatPayout);
   const stopRulesRef = useRef(stopRules);
   const activeSourceRef = useRef(activeSource);
   const sessionSeedRef = useRef(sessionSeed);
@@ -411,6 +470,7 @@ export function PlaytestView({
   speedRef.current = speed;
   audioEnabledRef.current = audioEnabled;
   reducedMotionRef.current = reducedMotion;
+  formatPayoutRef.current = formatPayout;
   stopRulesRef.current = stopRules;
   activeSourceRef.current = activeSource;
   sessionSeedRef.current = sessionSeed;
@@ -484,7 +544,7 @@ export function PlaytestView({
       setInspectedIndex(null);
       setErrorMessage(null);
       gridKeyRef.current += 1;
-      setFrame(
+      setFrameSource(
         makeIdleFrame(
           draftValueRef.current,
           targetSource,
@@ -563,7 +623,7 @@ export function PlaytestView({
       requestAbortRef.current = null;
     }
     if (reason) {
-      setFrame((previous) => ({ ...previous, outcomeSub: reason }));
+      patchFrame((previous) => ({ ...previous, outcomeSub: reason }));
     }
   }, []);
 
@@ -717,7 +777,7 @@ export function PlaytestView({
       setErrorMessage(null);
 
       const spinNumber = committedCountRef.current + 1;
-      setFrame((previous) => ({
+      patchFrame((previous) => ({
         ...previous,
         hudText:
           overrideWagerModeId !== undefined
@@ -742,7 +802,7 @@ export function PlaytestView({
             ? error.message
             : "Could not complete playtest spin.";
         setErrorMessage(message);
-        setFrame((previous) => ({
+        patchFrame((previous) => ({
           ...previous,
           hudText: "Spin interrupted",
           outcomeSub: message,
@@ -753,7 +813,8 @@ export function PlaytestView({
       if (!round || epoch !== sessionEpochRef.current) return;
 
       const currentDraft = draftValueRef.current;
-      const choreography = buildPlaytestChoreography(round, currentDraft);
+      const choreographyFor = choreographyCache(round, currentDraft);
+      const choreography = choreographyFor(formatPayoutRef.current);
       const roundCost = roundWagerMicros(round);
       const bigWinThreshold = roundCost * 2n;
       const instant =
@@ -764,7 +825,7 @@ export function PlaytestView({
       // Phase 1: Base grid reveal drop (skipped for direct-entry Buy Bonus rounds)
       if (!instant && !choreography.isDirectBuyBonus) {
         gridKeyRef.current += 1;
-        setFrame((previous) => ({
+        patchFrame((previous) => ({
           ...previous,
           mode: "base",
           grid: choreography.baseGrid,
@@ -799,33 +860,40 @@ export function PlaytestView({
           if (skipRequestedRef.current || epoch !== sessionEpochRef.current) {
             break;
           }
-          if (step.featureEntryBanner) {
-            const banner = step.featureEntryBanner;
+          const entryBanner = step.featureEntryBanner;
+          if (entryBanner) {
             if (audioEnabledRef.current) playFeatureEntryChime();
-            setFrame({
-              mode: banner.tone,
-              grid: choreography.baseGrid,
-              gridKey: gridKeyRef.current,
-              winCells: choreography.baseWinCells,
-              winLines: choreography.baseWinLines,
-              heldCells: new Set(),
-              featureHeldCells: new Set(),
-              lockedValues: new Map(),
-              changedCells: new Set(),
-              nearMissCols: [],
-              dropping: false,
-              isTrigger: choreography.baseIsTrigger,
-              hudBadge: banner.badge,
-              hudBadgeTone: banner.tone,
-              hudText: banner.title,
-              hudMetaLabel: "Running",
-              hudMetaValue: round.payout > 0n ? `+${formatMicrosX(0n)}` : "0×",
-              showSkipFeature: true,
-              amountText: banner.amountText,
-              amountTone: "feature",
-              outcomeSub: banner.title,
-              chips: [{ text: banner.chip, tone: banner.tone }],
-              canInspectLatest: false,
+            const bannerGridKey = gridKeyRef.current;
+            const bannerIndex = choreography.steps.indexOf(step);
+            showFrame((fmt) => {
+              const view = choreographyFor(fmt);
+              const banner =
+                view.steps[bannerIndex]?.featureEntryBanner ?? entryBanner;
+              return {
+                mode: banner.tone,
+                grid: view.baseGrid,
+                gridKey: bannerGridKey,
+                winCells: view.baseWinCells,
+                winLines: view.baseWinLines,
+                heldCells: new Set(),
+                featureHeldCells: new Set(),
+                lockedValues: new Map(),
+                changedCells: new Set(),
+                nearMissCols: [],
+                dropping: false,
+                isTrigger: view.baseIsTrigger,
+                hudBadge: banner.badge,
+                hudBadgeTone: banner.tone,
+                hudText: banner.title,
+                hudMetaLabel: "Running",
+                hudMetaValue: round.payout > 0n ? `+${fmt(0n)}` : fmt(0n),
+                showSkipFeature: true,
+                amountText: banner.amountText,
+                amountTone: "feature",
+                outcomeSub: banner.title,
+                chips: [{ text: banner.chip, tone: banner.tone }],
+                canInspectLatest: false,
+              };
             });
             await waitDelay(520);
             if (skipRequestedRef.current || epoch !== sessionEpochRef.current) {
@@ -839,30 +907,35 @@ export function PlaytestView({
               : "feature"
             : "cascade";
           gridKeyRef.current += 1;
-          setFrame({
-            mode: stepMode,
-            grid: step.grid,
-            gridKey: gridKeyRef.current,
-            winCells: step.winCells,
-            winLines: step.winLines,
-            heldCells: step.heldCells,
-            featureHeldCells: step.featureHeldCells,
-            lockedValues: step.lockedValues,
-            changedCells: step.changedCells,
-            nearMissCols: [],
-            dropping: step.isReveal,
-            isTrigger: false,
-            hudBadge: step.hudBadge,
-            hudBadgeTone: stepMode,
-            hudText: step.hudText,
-            hudMetaLabel: step.hudMetaLabel,
-            hudMetaValue: step.hudMetaValue,
-            showSkipFeature: true,
-            amountText: step.amountText,
-            amountTone: step.amountTone,
-            outcomeSub: step.outcomeSub,
-            chips: step.chips,
-            canInspectLatest: false,
+          const stepGridKey = gridKeyRef.current;
+          const stepIndex = choreography.steps.indexOf(step);
+          showFrame((fmt) => {
+            const view = choreographyFor(fmt).steps[stepIndex] ?? step;
+            return {
+              mode: stepMode,
+              grid: step.grid,
+              gridKey: stepGridKey,
+              winCells: step.winCells,
+              winLines: step.winLines,
+              heldCells: step.heldCells,
+              featureHeldCells: step.featureHeldCells,
+              lockedValues: step.lockedValues,
+              changedCells: step.changedCells,
+              nearMissCols: [],
+              dropping: step.isReveal,
+              isTrigger: false,
+              hudBadge: view.hudBadge,
+              hudBadgeTone: stepMode,
+              hudText: view.hudText,
+              hudMetaLabel: view.hudMetaLabel,
+              hudMetaValue: view.hudMetaValue,
+              showSkipFeature: true,
+              amountText: view.amountText,
+              amountTone: step.amountTone,
+              outcomeSub: view.outcomeSub,
+              chips: view.chips,
+              canInspectLatest: false,
+            };
           });
           if (audioEnabledRef.current && step.isWin) {
             playFeatureStepChime();
@@ -923,31 +996,34 @@ export function PlaytestView({
         }
       }
 
-      setFrame({
-        mode: "base",
-        grid: choreography.settledGrid,
-        gridKey: gridKeyRef.current,
-        winCells: choreography.settledWinCells,
-        winLines: choreography.settledWinLines,
-        heldCells: choreography.settledHeldCells,
-        featureHeldCells: choreography.settledFeatureHeldCells,
-        lockedValues: choreography.settledLockedValues,
-        changedCells: choreography.settledChangedCells,
-        nearMissCols: [],
-        dropping: false,
-        isTrigger: choreography.settledIsTrigger,
-        hudBadge: sourceHudLabel(source),
-        hudBadgeTone: "mint",
-        hudText: `Spin #${round.index + 1} settled · Cost ${formatWagerMultiple(roundCost)}`,
-        hudMetaLabel: "Seed",
-        hudMetaValue: round.seedTag,
-        showSkipFeature: false,
-        amountText:
-          round.payout > 0n ? `+${formatMicrosX(round.payout)}` : "0×",
-        amountTone: settledAmountTone,
-        outcomeSub: autoStopReason ?? choreography.settledSub,
-        chips: choreography.settledChips,
-        canInspectLatest: true,
+      const settledGridKey = gridKeyRef.current;
+      showFrame((fmt) => {
+        const view = choreographyFor(fmt);
+        return {
+          mode: "base",
+          grid: view.settledGrid,
+          gridKey: settledGridKey,
+          winCells: choreography.settledWinCells,
+          winLines: choreography.settledWinLines,
+          heldCells: choreography.settledHeldCells,
+          featureHeldCells: choreography.settledFeatureHeldCells,
+          lockedValues: choreography.settledLockedValues,
+          changedCells: choreography.settledChangedCells,
+          nearMissCols: [],
+          dropping: false,
+          isTrigger: choreography.settledIsTrigger,
+          hudBadge: sourceHudLabel(source),
+          hudBadgeTone: "mint",
+          hudText: `Spin #${round.index + 1} settled · Cost ${fmt(roundCost)}`,
+          hudMetaLabel: "Seed",
+          hudMetaValue: round.seedTag,
+          showSkipFeature: false,
+          amountText: round.payout > 0n ? `+${fmt(round.payout)}` : fmt(0n),
+          amountTone: settledAmountTone,
+          outcomeSub: autoStopReason ?? view.settledSub,
+          chips: view.settledChips,
+          canInspectLatest: true,
+        };
       });
 
       spinningRef.current = false;
@@ -1079,12 +1155,14 @@ export function PlaytestView({
     nextFetchIndexRef.current =
       committedCountRef.current + (spinningRef.current ? 1 : 0);
     if (!spinningRef.current) {
-      const costText = next
-        ? `${formatWagerMultiple(anteModeRef.current.cost)} ${anteModeRef.current.label}`
-        : "1× wager";
-      setFrame((previous) => ({
+      const anteMode = anteModeRef.current;
+      patchFrame((previous, fmt) => ({
         ...previous,
-        hudText: `Ready · ${costText} per paid round`,
+        hudText: `Ready · ${
+          next
+            ? `${fmt(BigInt(anteMode.cost))} ${anteMode.label}`
+            : `${fmt(wagerMicros)} wager`
+        } per paid round`,
       }));
     }
   }, []);
@@ -1178,8 +1256,8 @@ export function PlaytestView({
       anteMode !== undefined ||
       buyModes.length > 0)
       ? lockedRunWagerMode
-        ? `Run locked · ${formatWagerModeBadge(lockedRunWagerMode)}`
-        : "Run locked · Base 1×"
+        ? `Run locked · ${formatPayout(BigInt(lockedRunWagerMode.cost))} ${formatWagerModeName(lockedRunWagerMode)}`
+        : `Run locked · Base ${formatPayout(wagerMicros)}`
       : undefined;
   const wagerDeck: CabinetWagerDeckProps | undefined = useMemo(() => {
     if (!anteMode && buyModes.length === 0 && !lockedLabel) return undefined;
@@ -1187,7 +1265,7 @@ export function PlaytestView({
       anteMode,
       anteActive: effectiveAnteActive,
       buyModes,
-      spinCostText: formatWagerMultiple(spinCostMicros),
+      spinCostText: formatPayout(spinCostMicros),
       lockedLabel,
       controlsDisabled: isRunLocked,
       disabledReason: isRunLocked ? lockedRunTooltip : undefined,
@@ -1198,6 +1276,7 @@ export function PlaytestView({
     anteMode,
     buyModes,
     effectiveAnteActive,
+    formatPayout,
     handleBuyBonus,
     handleToggleAnte,
     isRunLocked,

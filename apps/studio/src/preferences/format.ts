@@ -36,6 +36,11 @@ export interface PercentFormatOptions {
   readonly highDigits?: number | undefined;
   readonly trimStandardTrailingZeros?: boolean | undefined;
   readonly preserveScientificBelow?: number | undefined;
+  /**
+   * When false, Standard precision never switches to scientific notation so a
+   * stage keeps its existing fixed-digit default text; High still does.
+   */
+  readonly standardScientific?: boolean | undefined;
   readonly suffix?: string | undefined;
   readonly signed?: boolean | undefined;
 }
@@ -131,7 +136,9 @@ export function formatPercentPoints(
   if (!Number.isFinite(pct)) return "—";
   const suffix = options?.suffix ?? "%";
   const preserveScientificBelow =
-    options?.preserveScientificBelow ?? DEFAULT_SCIENTIFIC_BELOW;
+    options?.standardScientific === false && display.precision !== "high"
+      ? 0
+      : (options?.preserveScientificBelow ?? DEFAULT_SCIENTIFIC_BELOW);
   const abs = Math.abs(pct);
 
   if (abs > 0 && preserveScientificBelow > 0 && abs < preserveScientificBelow) {

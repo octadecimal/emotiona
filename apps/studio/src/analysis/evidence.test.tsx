@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -8,6 +8,7 @@ import {
   StageInspectorScopeProvider,
   useStageInspectorHost,
 } from "../studio-preview/inspector-slot";
+import { resetPreferences, updatePreferences } from "../preferences/store";
 import { readBreakdown } from "./breakdown";
 import { BreakdownView } from "./breakdown-view";
 import { decodeAnalysis } from "./evidence";
@@ -563,6 +564,46 @@ describe("analysis evidence", () => {
       screen.getByText(/complete-round enumeration is unavailable/iu),
     ).toBeVisible();
     expect(screen.queryByText(/exact enumeration of/iu)).toBeNull();
+  });
+
+  it("formats overview KPI cards with High precision and restores exact defaults", () => {
+    const analysis = decodeAnalysis(identity, input, result, natural);
+    window.localStorage.clear();
+    resetPreferences();
+    try {
+      render(<AnalysisReport analysis={analysis} runId="selected-id" />);
+      expect(
+        screen.getByText("400%", { exact: true, selector: ".analysis-kpis *" }),
+      ).toBeVisible();
+      const stdDev = () =>
+        screen.getByText("Std. deviation").nextElementSibling?.textContent;
+      const standardStdDev = stdDev();
+      expect(standardStdDev).toMatch(/×$/u);
+      act(() => {
+        updatePreferences({ display: { precision: "high" } });
+      });
+      expect(
+        screen.getByText("400.0000%", {
+          exact: true,
+          selector: ".analysis-kpis *",
+        }),
+      ).toBeVisible();
+      expect(stdDev()).toMatch(/^\d+\.\d{4}×$/u);
+      expect(Number(stdDev()?.slice(0, -1))).toBeCloseTo(
+        Number(standardStdDev?.replace(/[×,]/gu, "")),
+        3,
+      );
+      act(() => {
+        resetPreferences();
+      });
+      expect(
+        screen.getByText("400%", { exact: true, selector: ".analysis-kpis *" }),
+      ).toBeVisible();
+      expect(stdDev()).toBe(standardStdDev);
+    } finally {
+      window.localStorage.clear();
+      resetPreferences();
+    }
   });
 
   it("portals a single Range inspector, opens it on range/payout taps, and preserves selection across views", async () => {

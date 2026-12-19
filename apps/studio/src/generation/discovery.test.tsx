@@ -5,7 +5,11 @@ import {
   activateSuccessChime,
   playBucketChime,
 } from "../playback/success-chime";
-import { getPreferences, updatePreferences } from "../preferences/store";
+import {
+  getPreferences,
+  resetPreferences,
+  updatePreferences,
+} from "../preferences/store";
 import { STUDIO_PREFERENCES_STORAGE_KEY } from "../preferences/types";
 import {
   StageInspectorHostProvider,
@@ -623,6 +627,48 @@ describe("Discovery", () => {
     expect(container.querySelector(".generation-cap-phone")?.textContent).toBe(
       "SAT",
     );
+  });
+
+  it("formats idle KPI percentages and payout targets with display preferences", () => {
+    window.localStorage.clear();
+    resetPreferences();
+    try {
+      render(
+        <InspectorHarness openInspector={vi.fn()}>
+          <Discovery
+            frames={[]}
+            placeholderGroups={[
+              makeGroup(0, {
+                retained: 0,
+                minimum: 40,
+                retentionCap: 160,
+                name: "5×",
+                payout: 5_000_000n,
+              }),
+            ]}
+            placeholderMaxRetained={640}
+          />
+        </InspectorHarness>,
+      );
+      const telemetry = screen.getByRole("region", {
+        name: "Telemetry and discovery curve",
+      });
+      const kpi = (label: string) =>
+        within(telemetry).getByText(label).nextElementSibling?.textContent;
+      expect(kpi("Max target")).toBe("5×");
+      expect(kpi("Target RTP")).toMatch(/^\d+\.\d%$/u);
+      act(() => {
+        updatePreferences({
+          display: { unitMode: "currency", currency: "USD", precision: "high" },
+        });
+      });
+      expect(kpi("Max target")).toBe("$5.0000");
+      expect(kpi("Target RTP")).toMatch(/^\d+\.\d{4}%$/u);
+      expect(kpi("Hit rate")).toMatch(/^\d+\.\d{4}%$/u);
+    } finally {
+      window.localStorage.clear();
+      resetPreferences();
+    }
   });
 
   it("renders 48-cell Seed Decision Matrix with roving tabindex, arrow navigation, idle planned mix, and legacy fallback", () => {

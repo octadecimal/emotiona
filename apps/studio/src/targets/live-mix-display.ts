@@ -1,3 +1,5 @@
+import { formatFractionPercent, formatPayout } from "../preferences/format";
+import type { DisplayPreferences } from "../preferences/types";
 import type { MaximumReturnPolicy } from "../round-contract/maximum-return";
 import type { DraftWagerMode } from "../studio-preview/wager-modes";
 import { fraction, quotient } from "./allocation-fraction";
@@ -87,6 +89,42 @@ export function rangeLabel(ledger: LinesAllocationLedger, range: number) {
   return (
     multiplier(lower) + (includesUpper ? " to " : " to <") + multiplier(upper)
   );
+}
+
+/**
+ * Presentation-only formatters for Targets readouts. Standard multiplier
+ * display returns the exact `percent` / `multiplier` text; editable inputs
+ * never use these.
+ */
+export interface MixDisplay {
+  readonly percent: (value: AllocationFraction | null) => string;
+  readonly multiplier: (payout: bigint) => string;
+}
+
+export function mixDisplay(display: DisplayPreferences): MixDisplay {
+  return {
+    percent:
+      display.precision === "high"
+        ? (value) => formatFractionPercent(value, display)
+        : percent,
+    multiplier:
+      display.unitMode === "multiplier" && display.precision === "standard"
+        ? multiplier
+        : (payout) => formatPayout(payout, display),
+  };
+}
+
+export function displayRangeLabel(
+  ledger: LinesAllocationLedger,
+  range: number,
+  format: (payout: bigint) => string = multiplier,
+) {
+  if (range === -1) return "No win";
+  const bucket = ledger.ranges[range];
+  if (!bucket) return "";
+  const { lower, upper, includesUpper } = bucket.remainder;
+  if (lower === 1n) return "Below " + format(upper);
+  return format(lower) + (includesUpper ? " to " : " to <") + format(upper);
 }
 
 export function rangeColor(range: number) {

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Brand } from "../brand";
+import { useSyncMotionAttribute } from "../preferences";
 import { FeatureShowcaseHero } from "../showcase/feature-showcase";
 import {
   isWelcomeHandoffDestination,
@@ -50,6 +51,9 @@ export function SignIn({
   onAbandon?: () => void;
   recoveryFailed?: boolean;
 } = {}) {
+  // Standalone /sign-in has no AuthGate above it, so it syncs the motion
+  // attribute itself.
+  useSyncMotionAttribute();
   const heading = useRef<HTMLHeadingElement>(null);
   const username = useRef<HTMLInputElement>(null);
   const password = useRef<HTMLInputElement>(null);

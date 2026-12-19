@@ -1,5 +1,6 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import { resetPreferences, updatePreferences } from "../preferences/store";
 import seeded from "../../../../crates/emotiona-contract/tests/fixtures/seeded-cap-v1.json";
 import lines from "../../../../crates/emotiona-contract/tests/fixtures/lines-v1.json";
 import { RoundPlayer } from "./player";
@@ -11,7 +12,50 @@ function seek(value: number) {
   });
 }
 
+afterEach(() => {
+  window.localStorage.clear();
+  resetPreferences();
+});
+
 describe("RoundPlayer", () => {
+  it("formats award deltas, running totals, and event options with display preferences", () => {
+    render(
+      <RoundPlayer
+        playback={readPlayback({
+          kind: "selected",
+          protocol: "seeded-v1",
+          round: seeded,
+        })}
+      />,
+    );
+    seek(10);
+    expect(screen.getByLabelText("Award credited")).toHaveTextContent("200×");
+    act(() => {
+      updatePreferences({
+        display: { unitMode: "currency", currency: "GBP", baseStake: 0.5 },
+      });
+    });
+    expect(screen.getByLabelText("Award credited")).toHaveTextContent(
+      "£100.00",
+    );
+    expect(screen.getByLabelText("Award requested")).toHaveTextContent(
+      "£350.00",
+    );
+    expect(
+      screen
+        .getAllByRole("option")
+        .some((option) => option.textContent?.includes("(+£100.00)")),
+    ).toBe(true);
+    act(() => {
+      updatePreferences({
+        display: { unitMode: "multiplier", precision: "high" },
+      });
+    });
+    expect(screen.getByLabelText("Award credited")).toHaveTextContent(
+      "200.0000×",
+    );
+  });
+
   it("seeks both ways and restarts the recorded cap trace", () => {
     render(
       <RoundPlayer

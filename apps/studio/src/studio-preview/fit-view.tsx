@@ -65,6 +65,7 @@ import type {
   GeneticOrigin,
   GeneticTargetStop,
 } from "./fit-service";
+import { useKpiPercents } from "./fit-kpi";
 import { fitSession } from "./fit-session";
 import type { FitStrategy, GeneticState } from "./fit-session";
 import {
@@ -3406,6 +3407,7 @@ export function FitView({
   available,
   openStage,
 }: EditorProps<LinesDraft>) {
+  const kpi = useKpiPercents();
   const viewer = useStudioPreviewViewer();
   const savedGameId = useStudioSavedGameId();
   const tourHost = useTourHost();
@@ -4805,19 +4807,27 @@ export function FitView({
               <span>
                 {isLattice
                   ? activeReport?.comparison.report.baseline
-                    ? `${metricsToRtpPct(activeReport.comparison.report.baseline).toFixed(2)}%`
+                    ? kpi.rtp(
+                        metricsToRtpPct(
+                          activeReport.comparison.report.baseline,
+                        ),
+                      )
                     : "—"
                   : leaderboardBaseline
-                    ? `${metricsToRtpPct(leaderboardBaseline).toFixed(2)}%`
+                    ? kpi.rtp(metricsToRtpPct(leaderboardBaseline))
                     : "—"}
               </span>
               <span>
                 {isLattice
                   ? activeReport?.comparison.report.baseline
-                    ? `${metricsToHitPct(activeReport.comparison.report.baseline).toFixed(1)}%`
+                    ? kpi.hit(
+                        metricsToHitPct(
+                          activeReport.comparison.report.baseline,
+                        ),
+                      )
                     : "—"
                   : leaderboardBaseline
-                    ? `${metricsToHitPct(leaderboardBaseline).toFixed(1)}%`
+                    ? kpi.hit(metricsToHitPct(leaderboardBaseline))
                     : "—"}
               </span>
               <span className="opt-hide-sm">0</span>
@@ -4875,10 +4885,10 @@ export function FitView({
                         T{row.candidate.iteration}
                       </span>
                       <span className="opt-green">
-                        {metricsToRtpPct(row.candidate.metrics).toFixed(2)}%
+                        {kpi.rtp(metricsToRtpPct(row.candidate.metrics))}
                       </span>
                       <span>
-                        {metricsToHitPct(row.candidate.metrics).toFixed(1)}%
+                        {kpi.hit(metricsToHitPct(row.candidate.metrics))}
                       </span>
                       <span className="opt-hide-sm opt-muted">
                         {fitEditCount(
@@ -4959,9 +4969,9 @@ export function FitView({
                         G{row.candidate.firstGeneration}
                       </span>
                       <span className="opt-green">
-                        {metricsToRtpPct(metrics).toFixed(2)}%
+                        {kpi.rtp(metricsToRtpPct(metrics))}
                       </span>
-                      <span>{metricsToHitPct(metrics).toFixed(1)}%</span>
+                      <span>{kpi.hit(metricsToHitPct(metrics))}</span>
                       <span className="opt-hide-sm opt-muted">
                         {row.candidate.editCount}
                       </span>
@@ -5001,9 +5011,9 @@ export function FitView({
                     G{activeFrame.generation}
                   </span>
                   <span className="opt-green">
-                    {activeFrame.bestRtpPct.toFixed(2)}%
+                    {kpi.rtp(activeFrame.bestRtpPct)}
                   </span>
-                  <span>{activeFrame.bestHitPct.toFixed(1)}%</span>
+                  <span>{kpi.hit(activeFrame.bestHitPct)}</span>
                   <span className="opt-hide-sm opt-muted">
                     {countGeneticEdits(activeFrame.bestEdits)}
                   </span>
@@ -6444,6 +6454,7 @@ function GeneticCandidateInspector({
   onApply: () => void;
   onBack: () => void;
 }) {
+  const kpi = useKpiPercents();
   const cand = selectedRow.candidate;
   const metrics = geneticCandidateMetrics(cand);
   const baseMetrics =
@@ -6521,9 +6532,9 @@ function GeneticCandidateInspector({
             <span>{verified ? "Holdout RTP (95% CI)" : "Training RTP"}</span>
             <b className="opt-green">
               {baseMetrics
-                ? `${metricsToRtpPct(baseMetrics).toFixed(1)}% → `
+                ? `${kpi.oneDecimal(metricsToRtpPct(baseMetrics))} → `
                 : ""}
-              {metricsToRtpPct(metrics).toFixed(1)}%
+              {kpi.oneDecimal(metricsToRtpPct(metrics))}
             </b>
             <small>
               {rtpCi
@@ -6537,9 +6548,9 @@ function GeneticCandidateInspector({
             <span>{verified ? "Holdout Hit (95% CI)" : "Training Hit"}</span>
             <b className="opt-cyan">
               {baseMetrics
-                ? `${metricsToHitPct(baseMetrics).toFixed(1)}% → `
+                ? `${kpi.oneDecimal(metricsToHitPct(baseMetrics))} → `
                 : ""}
-              {metricsToHitPct(metrics).toFixed(1)}%
+              {kpi.oneDecimal(metricsToHitPct(metrics))}
             </b>
             <small>
               {hitCi.range} (±{hitCi.halfPp.toFixed(1)}pp)

@@ -319,6 +319,19 @@ function LayoutSection({
   );
 }
 
+/** Smallest base stake a member can enter: one whole yen, or one cent. */
+function minBaseStakeFor(currency: CurrencyCode): number {
+  return currency === "JPY" ? 1 : 0.01;
+}
+
+function isCommittableStake(value: number, minStake: number): boolean {
+  return Number.isFinite(value) && value >= minStake && value <= MAX_BASE_STAKE;
+}
+
+function clampStake(value: number, minStake: number): number {
+  return Math.min(MAX_BASE_STAKE, Math.max(minStake, value));
+}
+
 function DisplaySection() {
   const unitMode = usePreference((p) => p.display.unitMode);
   const currency = usePreference((p) => p.display.currency);
@@ -339,6 +352,7 @@ function DisplaySection() {
 
   const presets =
     currency === "JPY" ? JPY_STAKE_PRESETS : STANDARD_STAKE_PRESETS;
+  const minStake = minBaseStakeFor(currency);
 
   return (
     <section className="studio-prefs-section" aria-label="Display">
@@ -369,7 +383,17 @@ function DisplaySection() {
                 onChange={(event) => {
                   const next = event.currentTarget.value as CurrencyCode;
                   if (CURRENCY_CODES.includes(next)) {
-                    updatePreferences({ display: { currency: next } });
+                    // Raise a sub-yen stake so JPY never displays ¥0.
+                    const nextStake = Math.max(
+                      baseStake,
+                      minBaseStakeFor(next),
+                    );
+                    updatePreferences({
+                      display: { currency: next, baseStake: nextStake },
+                    });
+                    if (nextStake !== baseStake) {
+                      setStakeDraft(String(nextStake));
+                    }
                   }
                 }}
               >
@@ -392,7 +416,7 @@ function DisplaySection() {
                 id={baseStakeInputId}
                 type="number"
                 inputMode="decimal"
-                min={currency === "JPY" ? 1 : 0.01}
+                min={minStake}
                 max={MAX_BASE_STAKE}
                 step="any"
                 aria-label="Base stake"
@@ -401,15 +425,14 @@ function DisplaySection() {
                   const raw = event.currentTarget.value;
                   setStakeDraft(raw);
                   const parsed = Number(raw);
-                  if (Number.isFinite(parsed) && parsed > 0) {
-                    const clamped = Math.min(MAX_BASE_STAKE, parsed);
-                    updatePreferences({ display: { baseStake: clamped } });
+                  if (isCommittableStake(parsed, minStake)) {
+                    updatePreferences({ display: { baseStake: parsed } });
                   }
                 }}
                 onBlur={() => {
                   const parsed = Number(stakeDraft);
                   if (Number.isFinite(parsed) && parsed > 0) {
-                    const clamped = Math.min(MAX_BASE_STAKE, parsed);
+                    const clamped = clampStake(parsed, minStake);
                     updatePreferences({ display: { baseStake: clamped } });
                     setStakeDraft(String(clamped));
                   } else {
@@ -489,18 +512,20 @@ function PreferencesPanelContent({
   return (
     <div className="studio-prefs-body">
       <div className="studio-prefs-head">
-        {phone ? (
-          <Dialog.Title asChild>
+        <div className="studio-prefs-head-title">
+          {phone ? (
+            <Dialog.Title asChild>
+              <h2 className="studio-prefs-title">Preferences</h2>
+            </Dialog.Title>
+          ) : (
             <h2 className="studio-prefs-title">Preferences</h2>
-          </Dialog.Title>
-        ) : (
-          <h2 className="studio-prefs-title">Preferences</h2>
-        )}
-        {sandbox && (
-          <span className="studio-prefs-sandbox-badge">
-            Tour sandbox · session only
-          </span>
-        )}
+          )}
+          {sandbox && (
+            <span className="studio-prefs-sandbox-badge">
+              Tour sandbox · session only
+            </span>
+          )}
+        </div>
         {phone && (
           <button
             type="button"
