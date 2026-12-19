@@ -97,27 +97,18 @@ Rules:
 
 ### Slice 2: Fast-screened parallel 500k Discovery, Checkpoint Restore, and Export Replay
 
-- **Status:** in progress
+- **Status:** merged in #438
 - **Depends on:** Slice 1
 - **Merge:** on green
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/426 (572ae986fd8ab22993ce09b78448d97598efd8ee) on Dec 18, 2026.
+Added `Generation::{scan_with_pool, restore_with_pool, extend_with_pool}` and `read_run_package_with_pool`. Discovery settles seeds in 512-seed chunks and plays a full ledger only for the seeds it retains, while export verification replays `events.ndjson` in memory-bounded chunks. Results match the sequential engine exactly at 1, 2, 4 and 8 threads, as covered by `crates/emotiona-contract/tests/parallel_discovery.rs` and `crates/emotiona-export/tests/parallel_replay.rs`.
 
-Merge condition (owner, Dec 18, 2026, Decision 1): merge on green once the plan is settled and CI passes on the current PR head.
+Rules:
 
-**Outcome** Discovery (`scan_with_pool`, `restore_with_pool`, `extend_with_pool`) skips full event ledger allocation on ~98% discarded seeds and evaluates fixed 512-seed chunks in parallel via `ComputePool`, while Export verification (`read_run_package_with_pool`) restores checkpoints and verifies `events.ndjson` in memory-bounded parallel chunks—all bit-for-bit identical across thread counts.
-
-The slice covers:
-
-- Owned files: `crates/emotiona-contract/src/generation.rs`, `crates/emotiona-contract/src/generation/discovery.rs`, `crates/emotiona-export/src/{lib.rs,run.rs}`, `crates/emotiona-contract/tests/parallel_discovery.rs`, and `crates/emotiona-export/tests/parallel_replay.rs`.
-- Add `Generation::{scan_with_pool, restore_with_pool, extend_with_pool}` (with `scan`, `restore`, `extend` delegating to `&ComputePool::single_threaded()`).
-- Implement deterministic `SCAN_CHUNK_SIZE = 512` chunked parallel scan in `discovery.rs`:
-  - When `supports_fast_outcome(self.snapshot) && rules.step_limit == self.snapshot.default_step_limit()`, pre-screen each chunk in parallel via `fast_round_outcome`, commit sequentially in ascending ordinal order (preserving exact `unclassified_attempts`, `MaximumReturnStats`, `GlobalLimit` `Error::RetentionLimit`, first-error atomicity, and exact `PerBucket` saturation cutoff), and materialize full-ledger `play()` + `describe()` in parallel ONLY for retained ordinals in the chunk.
-  - Otherwise (e.g. `v7` Grid Effects or custom `step_limit`), execute `play()` in parallel per 512-seed chunk with exact sequential commit and `describe()`.
-- Add `read_run_package_with_pool(archive: impl Read, selected: Option<u32>, pool: &ComputePool)` in `crates/emotiona-export/src/run.rs` (re-exported in `crates/emotiona-export/src/lib.rs`, with `read_run_package` delegating to `&ComputePool::single_threaded()`), using `run.restore_with_pool(&checkpoint, pool)` and parallel `events.ndjson` verification bounded by **both** `REPLAY_CHUNK_SIZE = 256` records and `REPLAY_CHUNK_BYTES = 8 * 1024 * 1024` raw bytes (minimum 1 record), capturing per-row read errors (`Result<Vec<u8>, io::Error>`, stopping chunk reads on error and deferring the error until earlier rows verify), dropping non-`selected` parsed `Value`s inside the worker closure, and preserving exact sequential first-error parity, `event_count`, and `selected` round extraction.
-- Add exhaustive determinism tests in `crates/emotiona-contract/tests/parallel_discovery.rs` and `crates/emotiona-export/tests/parallel_replay.rs` asserting byte-identical `checkpoint()` JSON, `Outcome` hashes, `MaximumReturnStats`, `unclassified_attempts`, saturation cutoff, and `RunPackage` fields across `threads = 1, 2, 4, 8` and against an unscreened reference across evaluators `v1, v2, v4, v5, v6, v7, v8` (all 4 Showcase Starters, Buy Bonus / Ante Bet, all 4 `MaximumReturnPolicy` modes, Heavy 8×8 Cluster + Cascade + Free Spins, mid-chunk saturation, `GlobalLimit` `Error::RetentionLimit` rollback atomicity, `Unclassified` attempts, and tampered `events.ndjson` archives where an earlier row fails replay before a later truncated/malformed row in the same chunk).
-
-**Verify** `cargo test -p emotiona-contract --test parallel_discovery`, `cargo test -p emotiona-export --test parallel_replay`, and `corepack pnpm check` pass.
+- Workers only compute. Unclassified counts, `MaximumReturnStats`, retention, the saturation cutoff and the first error are committed in ordinal order, and a failed scan leaves its `Discovery` unchanged.
+- `scan`, `restore`, `extend` and `read_run_package` delegate to `ComputePool::single_threaded()`, so callers pass a pool to run in parallel.
+- A retained seed's full ledger is authoritative: if it contradicts the `fast_round_outcome` screen, the scan fails with `Error::InvalidTrace`. `v7` Grid Effects has no ledger-free path, so it plays every seed.
+- Replay chunks hold at most 256 records and 8 MiB of raw rows. A row's read error is reported only after the earlier rows in its chunk verify, and parsed values are dropped for every round except the selected one.
 
 ### Slice 3: Parallel `lines-optimizer-v2` GA evolution, CV training, holdout, and 256k chunked confirmation
 
