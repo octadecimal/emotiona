@@ -1,11 +1,12 @@
 import * as AlertDialog from "@radix-ui/react-alert-dialog";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, KeyboardEvent } from "react";
 import type { Account } from "../auth/client";
 import { createMember, listAccounts } from "./client";
 import type { AdminError, AdminResult, ManagedAccount } from "./client";
 import { resetPassword, revokeSessions, setAccountDisabled } from "./client";
+import { OpsDashboard } from "./ops-dashboard";
 import { AccountPageFrame } from "./shared";
 
 const FORBIDDEN_MESSAGE = "Only the root account can manage accounts.";
@@ -75,7 +76,13 @@ export function AccountsPage({
   return <RootAccounts onBack={onBack} />;
 }
 
+type AdminTab = "accounts" | "operations";
+
 function RootAccounts({ onBack }: { onBack: () => void }) {
+  const [activeTab, setActiveTab] = useState<AdminTab>("accounts");
+  const tabsId = useId();
+  const accountsTabRef = useRef<HTMLButtonElement>(null);
+  const operationsTabRef = useRef<HTMLButtonElement>(null);
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [forbidden, setForbidden] = useState(false);
   const [message, setMessage] = useState<Message | null>(null);
@@ -181,6 +188,40 @@ function RootAccounts({ onBack }: { onBack: () => void }) {
     return result.error;
   }
 
+  const selectTab = useCallback((next: AdminTab, focusTab = false) => {
+    setActiveTab(next);
+    if (focusTab) {
+      const target =
+        next === "accounts" ? accountsTabRef.current : operationsTabRef.current;
+      target?.focus();
+    }
+  }, []);
+
+  const handleTabKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLButtonElement>) => {
+      switch (event.key) {
+        case "ArrowRight":
+        case "ArrowLeft":
+          event.preventDefault();
+          selectTab(activeTab === "accounts" ? "operations" : "accounts", true);
+          break;
+        case "Home":
+          event.preventDefault();
+          selectTab("accounts", true);
+          break;
+        case "End":
+          event.preventDefault();
+          selectTab("operations", true);
+          break;
+        default:
+          break;
+      }
+    },
+    [activeTab, selectTab],
+  );
+
+  const handleForbidden = useCallback(() => setForbidden(true), []);
+
   if (forbidden) {
     return (
       <AccountPageFrame title="Accounts" onBack={onBack}>
@@ -191,114 +232,172 @@ function RootAccounts({ onBack }: { onBack: () => void }) {
     );
   }
 
+  const accountsTabId = `${tabsId}-tab-accounts`;
+  const accountsPanelId = `${tabsId}-panel-accounts`;
+  const operationsTabId = `${tabsId}-tab-operations`;
+  const operationsPanelId = `${tabsId}-panel-operations`;
+
   return (
-    <AccountPageFrame title="Accounts" onBack={onBack}>
-      <AddMember
-        onAdded={(added) => {
-          add(added);
-          setMessage({ kind: "status", text: `Added ${added.username}.` });
-        }}
-        onForbidden={() => setForbidden(true)}
-      />
-      {message && (
-        <p
-          className={
-            message.kind === "error" ? "account-error" : "account-status"
-          }
-          role={message.kind === "error" ? "alert" : "status"}
+    <AccountPageFrame
+      title="Accounts"
+      onBack={onBack}
+      {...(activeTab === "operations" ? { className: "account-page-ops" } : {})}
+    >
+      <div className="admin-tabs" role="tablist" aria-label="Admin sections">
+        <button
+          ref={accountsTabRef}
+          id={accountsTabId}
+          className="admin-tab"
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "accounts"}
+          aria-controls={accountsPanelId}
+          tabIndex={activeTab === "accounts" ? 0 : -1}
+          onClick={() => selectTab("accounts")}
+          onKeyDown={handleTabKeyDown}
         >
-          {message.text}
-        </p>
-      )}
-      <section className="account-section">
-        <h2>All accounts</h2>
-        {load.kind === "loading" && (
-          <p className="account-placeholder" aria-busy="true">
-            Loading accounts…
-          </p>
-        )}
-        {load.kind === "failed" && (
-          <div className="account-load-failed">
-            <p className="account-error" role="alert">
-              Accounts could not be loaded.
-            </p>
-            <button
-              className="button button-secondary"
-              type="button"
-              onClick={() => reload()}
+          Accounts
+        </button>
+        <button
+          ref={operationsTabRef}
+          id={operationsTabId}
+          className="admin-tab"
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "operations"}
+          aria-controls={operationsPanelId}
+          tabIndex={activeTab === "operations" ? 0 : -1}
+          onClick={() => selectTab("operations")}
+          onKeyDown={handleTabKeyDown}
+        >
+          Operations
+        </button>
+      </div>
+      {activeTab === "accounts" ? (
+        <div
+          id={accountsPanelId}
+          role="tabpanel"
+          aria-labelledby={accountsTabId}
+        >
+          <AddMember
+            onAdded={(added) => {
+              add(added);
+              setMessage({
+                kind: "status",
+                text: `Added ${added.username}.`,
+              });
+            }}
+            onForbidden={handleForbidden}
+          />
+          {message && (
+            <p
+              className={
+                message.kind === "error" ? "account-error" : "account-status"
+              }
+              role={message.kind === "error" ? "alert" : "status"}
             >
-              Retry
-            </button>
-          </div>
-        )}
-        {load.kind === "ready" && (
-          <ul className="account-list" aria-label="Accounts">
-            {load.accounts.map((row) => (
-              <AccountRow
-                key={row.username}
-                account={row}
-                busy={busy.has(row.username)}
-                onDisable={() =>
-                  setConfirm({ kind: "disable", username: row.username })
+              {message.text}
+            </p>
+          )}
+          <section className="account-section">
+            <h2>All accounts</h2>
+            {load.kind === "loading" && (
+              <p className="account-placeholder" aria-busy="true">
+                Loading accounts…
+              </p>
+            )}
+            {load.kind === "failed" && (
+              <div className="account-load-failed">
+                <p className="account-error" role="alert">
+                  Accounts could not be loaded.
+                </p>
+                <button
+                  className="button button-secondary"
+                  type="button"
+                  onClick={() => reload()}
+                >
+                  Retry
+                </button>
+              </div>
+            )}
+            {load.kind === "ready" && (
+              <ul className="account-list" aria-label="Accounts">
+                {load.accounts.map((row) => (
+                  <AccountRow
+                    key={row.username}
+                    account={row}
+                    busy={busy.has(row.username)}
+                    onDisable={() =>
+                      setConfirm({ kind: "disable", username: row.username })
+                    }
+                    onEnable={() =>
+                      void act(
+                        row.username,
+                        () => setAccountDisabled(row.username, false),
+                        `Enabled ${row.username}.`,
+                      )
+                    }
+                    onReset={() =>
+                      setConfirm({ kind: "reset", username: row.username })
+                    }
+                    onRevoke={() =>
+                      void act(
+                        row.username,
+                        () => revokeSessions(row.username),
+                        `Signed out ${row.username} everywhere.`,
+                      )
+                    }
+                  />
+                ))}
+              </ul>
+            )}
+          </section>
+          {confirm?.kind === "disable" && (
+            <DisableDialog
+              username={confirm.username}
+              onCancel={() => setConfirm(null)}
+              onConfirm={() => {
+                const { username } = confirm;
+                setConfirm(null);
+                void act(
+                  username,
+                  () => setAccountDisabled(username, true),
+                  `Disabled ${username}.`,
+                );
+              }}
+            />
+          )}
+          {confirm?.kind === "reset" && (
+            <ResetDialog
+              username={confirm.username}
+              onCancel={() => setConfirm(null)}
+              onReset={async (password) => {
+                const { username } = confirm;
+                const error = await act(
+                  username,
+                  () => resetPassword(username, password),
+                  `Reset the password for ${username}.`,
+                );
+                if (error !== "invalid_password") {
+                  setConfirm((open) =>
+                    open?.kind === "reset" && open.username === username
+                      ? null
+                      : open,
+                  );
                 }
-                onEnable={() =>
-                  void act(
-                    row.username,
-                    () => setAccountDisabled(row.username, false),
-                    `Enabled ${row.username}.`,
-                  )
-                }
-                onReset={() =>
-                  setConfirm({ kind: "reset", username: row.username })
-                }
-                onRevoke={() =>
-                  void act(
-                    row.username,
-                    () => revokeSessions(row.username),
-                    `Signed out ${row.username} everywhere.`,
-                  )
-                }
-              />
-            ))}
-          </ul>
-        )}
-      </section>
-      {confirm?.kind === "disable" && (
-        <DisableDialog
-          username={confirm.username}
-          onCancel={() => setConfirm(null)}
-          onConfirm={() => {
-            const { username } = confirm;
-            setConfirm(null);
-            void act(
-              username,
-              () => setAccountDisabled(username, true),
-              `Disabled ${username}.`,
-            );
-          }}
-        />
-      )}
-      {confirm?.kind === "reset" && (
-        <ResetDialog
-          username={confirm.username}
-          onCancel={() => setConfirm(null)}
-          onReset={async (password) => {
-            const { username } = confirm;
-            const error = await act(
-              username,
-              () => resetPassword(username, password),
-              `Reset the password for ${username}.`,
-            );
-            if (error !== "invalid_password") {
-              setConfirm((open) =>
-                open?.kind === "reset" && open.username === username
-                  ? null
-                  : open,
-              );
-            }
-            return error;
-          }}
-        />
+                return error;
+              }}
+            />
+          )}
+        </div>
+      ) : (
+        <div
+          id={operationsPanelId}
+          role="tabpanel"
+          aria-labelledby={operationsTabId}
+        >
+          <OpsDashboard onForbidden={handleForbidden} />
+        </div>
       )}
     </AccountPageFrame>
   );

@@ -4,6 +4,130 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AccountPage } from "./account-page";
 import { AccountsPage } from "./accounts-page";
 import type { ManagedAccount } from "./client";
+import type { AdminOpsSnapshot } from "./ops-client";
+
+const emptyOpsSnapshot: AdminOpsSnapshot = {
+  schemaVersion: 1,
+  server: {
+    release: "dev",
+    startedAt: 1700000000,
+    now: 1700000120,
+    uptimeSeconds: 120,
+    sqlite: {
+      pageCount: 16,
+      pageSize: 4096,
+      freelistCount: 0,
+      databaseBytes: 65536,
+      freelistBytes: 0,
+      walBytes: 0,
+    },
+  },
+  workers: {
+    runSlots: { inUse: 0, capacity: 2 },
+    workerSlots: { active: 0, cap: 2 },
+    budgets: {
+      workBatchesPerMinute: 0,
+      workBatchesCap: 1024,
+      inputSubmissionsPerMinute: 0,
+      inputSubmissionsCap: 128,
+    },
+    queue: {
+      realActive: 0,
+      realCap: 32,
+      realRetainedRows: 0,
+      realRowsCap: 512,
+      ephemeralActive: 0,
+      ephemeralCap: 16,
+      ephemeralRetainedRows: 0,
+      ephemeralRowsCap: 128,
+      warmCheckpoints: 0,
+      warmCheckpointsCap: 8,
+    },
+    countsByKind: {
+      generation: {
+        queued: 0,
+        running: 0,
+        paused: 0,
+        succeeded: 0,
+        failed: 0,
+        cancelled: 0,
+      },
+      optimizer: {
+        queued: 0,
+        running: 0,
+        paused: 0,
+        succeeded: 0,
+        failed: 0,
+        cancelled: 0,
+      },
+      sweep: {
+        queued: 0,
+        running: 0,
+        paused: 0,
+        succeeded: 0,
+        failed: 0,
+        cancelled: 0,
+      },
+      stub: {
+        queued: 0,
+        running: 0,
+        paused: 0,
+        succeeded: 0,
+        failed: 0,
+        cancelled: 0,
+      },
+    },
+    recentFailures: [],
+    jobs: [],
+  },
+  storage: {
+    realQuota: {
+      reservedBytes: 0,
+      actualArtifactBytes: 0,
+      capBytes: 536870912,
+      ownerCapBytes: 67108864,
+    },
+    ephemeralQuota: {
+      reservedBytes: 0,
+      capBytes: 67108864,
+      ownerCapBytes: 16777216,
+    },
+    leases: {
+      activeReadLeases: 0,
+      activeReservationLeases: 0,
+      activeExportReservations: 0,
+      stagedExports: 0,
+      stagedExportBytes: 0,
+    },
+    protected: { bookmarkedJobs: 0, bookmarkedBytes: 0 },
+    reclaimable: {
+      expiredJobs: 0,
+      expiredJobBytes: 0,
+      expiredReservations: 0,
+      expiredReservationBytes: 0,
+      deferredByLeaseJobs: 0,
+    },
+    games: { active: 0, archived: 0, publicActive: 0 },
+    accounts: [],
+  },
+  auth: {
+    activeSessions: 1,
+    staleSessions: 0,
+    idleTimeoutSeconds: 43200,
+    absoluteTimeoutSeconds: 604800,
+    sessions: [],
+    recentEvents: [],
+    rateLimits: {
+      windowSeconds: 900,
+      usernameLimit: 5,
+      addressLimit: 20,
+      activeBucketCount: 0,
+      lockedBucketCount: 0,
+      activeBuckets: [],
+      recentFailures: [],
+    },
+  },
+};
 
 const root: ManagedAccount = {
   username: "studio-root",
@@ -398,6 +522,123 @@ describe("AccountsPage", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "That change failed. Try again.",
     );
+  });
+
+  it("defaults to Accounts with zero ops fetches and loads Operations on tab switch", async () => {
+    const fetch = stubApi((path, init) =>
+      path === "/api/admin/ops" && init.method === "GET"
+        ? Response.json(emptyOpsSnapshot)
+        : undefined,
+    );
+    renderAccounts();
+    await screen.findByRole("list", { name: "Accounts" });
+
+    const tablist = screen.getByRole("tablist", { name: "Admin sections" });
+    const accountsTab = within(tablist).getByRole("tab", { name: "Accounts" });
+    const operationsTab = within(tablist).getByRole("tab", {
+      name: "Operations",
+    });
+
+    expect(accountsTab).toHaveAttribute("aria-selected", "true");
+    expect(operationsTab).toHaveAttribute("aria-selected", "false");
+    expect(
+      fetch.mock.calls.filter(([path]) => path === "/api/admin/ops"),
+    ).toHaveLength(0);
+    expect(screen.getByRole("main")).not.toHaveClass("account-page-ops");
+
+    await userEvent.click(operationsTab);
+    expect(operationsTab).toHaveAttribute("aria-selected", "true");
+    expect(accountsTab).toHaveAttribute("aria-selected", "false");
+    expect(screen.getByRole("main")).toHaveClass("account-page-ops");
+    expect(
+      await screen.findByRole("heading", { name: "Operations" }),
+    ).toBeVisible();
+    expect(await screen.findByText("dev")).toBeVisible();
+    expect(
+      fetch.mock.calls.filter(([path]) => path === "/api/admin/ops"),
+    ).toHaveLength(1);
+  });
+
+  it("supports keyboard navigation between Accounts and Operations tabs", async () => {
+    stubApi((path, init) =>
+      path === "/api/admin/ops" && init.method === "GET"
+        ? Response.json(emptyOpsSnapshot)
+        : undefined,
+    );
+    renderAccounts();
+    await screen.findByRole("list", { name: "Accounts" });
+
+    const accountsTab = screen.getByRole("tab", { name: "Accounts" });
+    const operationsTab = screen.getByRole("tab", { name: "Operations" });
+
+    accountsTab.focus();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(operationsTab).toHaveFocus();
+    expect(operationsTab).toHaveAttribute("aria-selected", "true");
+    expect(
+      await screen.findByRole("heading", { name: "Operations" }),
+    ).toBeVisible();
+
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(accountsTab).toHaveFocus();
+    expect(accountsTab).toHaveAttribute("aria-selected", "true");
+
+    await userEvent.keyboard("{End}");
+    expect(operationsTab).toHaveFocus();
+    expect(operationsTab).toHaveAttribute("aria-selected", "true");
+
+    await userEvent.keyboard("{Home}");
+    expect(accountsTab).toHaveFocus();
+    expect(accountsTab).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("aborts in-flight ops fetches when switching back to Accounts", async () => {
+    let opsSignal: AbortSignal | undefined;
+    const fetch = vi.fn((path: string, init: RequestInit = {}) => {
+      if (path === "/api/admin/accounts" && init.method === "GET") {
+        return Promise.resolve(Response.json({ accounts: [root, bob] }));
+      }
+      if (path === "/api/admin/ops" && init.method === "GET") {
+        opsSignal = init.signal ?? undefined;
+        return new Promise<Response>(() => {});
+      }
+      return Promise.resolve(new Response("", { status: 500 }));
+    });
+    vi.stubGlobal("fetch", fetch);
+
+    renderAccounts();
+    await screen.findByRole("list", { name: "Accounts" });
+
+    await userEvent.click(screen.getByRole("tab", { name: "Operations" }));
+    expect(opsSignal).toBeDefined();
+    expect(opsSignal?.aborted).toBe(false);
+
+    await userEvent.click(screen.getByRole("tab", { name: "Accounts" }));
+    expect(opsSignal?.aborted).toBe(true);
+    expect(screen.getByRole("main")).not.toHaveClass("account-page-ops");
+  });
+
+  it("shows no tabs and fetches nothing for non-root members", () => {
+    const fetch = stubApi(() => undefined);
+    renderAccounts("member");
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(screen.queryByRole("tab", { name: "Operations" })).toBeNull();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("shows the forbidden alert if Operations returns 403 forbidden", async () => {
+    stubApi((path, init) =>
+      path === "/api/admin/ops" && init.method === "GET"
+        ? apiError("forbidden", 403)
+        : undefined,
+    );
+    renderAccounts();
+    await screen.findByRole("list", { name: "Accounts" });
+    await userEvent.click(screen.getByRole("tab", { name: "Operations" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Only the root account can manage accounts.",
+    );
+    expect(screen.queryByRole("tablist")).toBeNull();
   });
 });
 
