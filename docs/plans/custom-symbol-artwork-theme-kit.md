@@ -151,31 +151,19 @@ Rules:
 
 ### Slice 4: `@emotiona/consumer` `v9` Visual Kit & `WagerMode` Verification, Pure-TS Asset Validation & Extraction (`packages/emotiona-consumer`)
 
-- **Status:** in progress
+- **Status:** merged in #453
 - **Merge:** on green
 - **Depends on:** Slice 3
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/425 (c24d4e939800dfb9b532d9338f3f3e83829b1618) on Dec 18, 2026.
+Implemented `v9` verification in `packages/emotiona-consumer/src/{verify-run,identities,types,verify}.ts` and the kit itself in `visual-kit.ts` (manifest, asset checks, and rendering helpers), `visual-kit-raster.ts` (CRC-32, PNG, WebP), `visual-kit-svg.ts`, and `visual-kit-bounds.ts`. `index.ts` exports every public type and helper, and the package README documents `<img src>` rendering. Added `run-v9-visual-kit` to `crates/emotiona-export/tests/fixtures/parity-manifest.json`, so Rust and TypeScript both verify it.
 
-**Outcome** The zero-dependency `@emotiona/consumer` TypeScript SDK cryptographically verifies `v9` `.tar` archives with embedded `visual-kit.json` and `assets/<sha256>.<ext>` entries (including full `Evaluator 8` `WagerMode` and multi-mode feature-symbol parity with `crates/emotiona-export`), rejects tampered or unsafe assets, and provides safe `<img src>` URL/data-URI extraction helpers for external frontends and `/verify`.
-
-**Changes for members** External SDK integrators and the offline `/verify` player can verify and render `v9` visual-kit archives (including alternate-wager and feature-symbol games) in pure TypeScript with zero runtime dependencies.
-
-The slice covers:
-
-- Add `packages/emotiona-consumer/src/visual-kit.ts` (zero runtime dependencies, strict TS):
-  - Pure-TS IEEE 802.3 CRC-32 + PNG chunk/IHDR/critical-chunk/APNG/PLTE/IDAT/IEND/zero-trailing validator, RFC 9649 WebP `RIFF WEBP` `VP8 `/`VP8L`/`VP8X` (non-animated, `ALPH` only with `VP8 `) validator, and strict fail-closed SVG allowlist validator mirroring `crates/emotiona-export/src/visual_kit/{png,webp,svg}.rs` (single root `<svg>`, rejecting BOM/comments/metadata/DTD/ENTITY/CDATA/PIs, disallowed elements/attributes, `on*`, `style`, external/script/data URIs, surrogate/control numeric refs, wrong-kind or cyclic `url(#id)`, and asserting canonical re-serialized equality).
-  - Canonical `visual-kit.json` parser/validator (`VisualKitManifest`, `VisualThemeKit`, `VisualKitSymbol`, `VisualKitAssetRef`, sorted unique symbol IDs matching the all-mode symbol union of `definition.json`, strict `#rrggbb` palette hex, strict `assets/<sha256>.<ext>` paths).
-  - Safe extraction helpers: `assetToDataUri(asset)` (base64 data URI from verified `mimeType` + `bytes`) and `createVisualKitObjectUrls(visualKit)` returning `{ urls: ReadonlyMap<string, string>, revoke: () => void }` for clean browser `<img>` rendering without memory leaks.
-- Update `packages/emotiona-consumer/src/{identities.ts,types.ts,verify-run.ts,index.ts}`:
-  - Collect the union of symbol IDs across **all modes** (base + feature modes/overrides, across both `emotiona-free-spins-math` and `emotiona-composed-math`) in `ParsedMathSummary.symbols` so feature-only symbols (e.g., Hold & Spin coins) validate cleanly in `visual-kit.json`.
-  - Add `WagerMode` verification parity (`9`-element `emotiona-composed-math` tuple, `"alternate-wager"` `EventCapability`, optional `manifest.wager`, `RoundStarted.wagerMode`, `wager`-divided RTP) so `v9` archives combining `WagerMode` + `VisualKit` verify identically to Rust.
-  - Add `VISUAL_KIT_ARCHIVE_VERSION = 9`, update `expectedArchiveVersion(...)` and `RunSupplements` (`visualKit: boolean`), and update `verify-run.ts` to validate `v9` archives (including `v9` combined with `EventCapabilities`, `PerBucket` saturated prefix, and `WagerMode`), checking exact SHA-256 == filename hash, zero orphan assets, zero missing references, `<= 32` assets, `<= 4 MiB` total, and per-asset structural/SVG validation.
-  - Attach `readonly visualKit?: VerifiedVisualKit` on `VerifiedRunArchive` and add a `"visual-kit"` check stage to `VerificationReport` when present.
-- Update `packages/emotiona-consumer/README.md` with `v9` visual-kit verification and `<img src>` rendering guidance.
-- Expand `packages/emotiona-consumer/src/verify.test.ts` (and parity tests) to verify `crates/emotiona-export/tests/fixtures/run-v9-visual-kit.tar` alongside an adversarial `v9` tamper matrix (orphan asset, missing referenced asset, SHA-256 mismatch, filename != SHA-256, non-canonical or `<script>`/`onload`/cyclic-`clipPath` SVG, PNG trailing polyglot/APNG, WebP animated/`VP8X`+`VP8L`+`ALPH`, wrong version `8` with `visual-kit.json`, `v9` missing `visual-kit.json`, feature-only symbol art, and `WagerMode` + `v9`) and confirm all existing `v1..=v8` fixtures remain 100% green.
-
-**Verify** `corepack pnpm exec nx run emotiona-consumer:format`, `corepack pnpm exec nx run emotiona-consumer:lint`, `corepack pnpm exec nx run emotiona-consumer:typecheck`, `corepack pnpm exec nx run emotiona-consumer:test`, and `corepack pnpm exec nx run emotiona-consumer:build` pass.
+Rules:
+- `VerifiedRunArchive.visualKit` is present exactly when the archive is `v9`. `visualKit.assets` and the `urls` from `createVisualKitObjectUrls` are keyed by `assetId`. Call the returned `revoke` when the kit leaves the page.
+- Render artwork only through `<img src>`, with `createVisualKitObjectUrls` or `assetToDataUri`. `themeKitCssVars` uses the same `--tk-*` names as Studio.
+- A kit failure reports `error.stage` as `supplements` and fails both `checks.supplements` and the optional `checks["visual-kit"]`. `VerificationStageName` keeps its seven stages.
+- `validateCanonicalSvg` accepts only the bytes that the Rust sanitizer writes. It never sanitizes. A change to `crates/emotiona-export/src/visual_kit/{png,webp,svg}.rs` needs the same change in the TypeScript validators.
+- `ParsedMathSummary.symbols` is the sorted union of the symbols in every mode. Kit symbols must be a subset of it.
+- `decodeUtf8Strict` keeps a byte order mark, so a JSON entry in any archive version that starts with one is rejected, as in Rust.
 
 ### Slice 5: Studio Asset Client, Visual Theme Kit Editor, `SymbolGlyph` Artwork Rendering, & Symbol Inspector Upload (`apps/studio/src/studio-preview/`)
 
