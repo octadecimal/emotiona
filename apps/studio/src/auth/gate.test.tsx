@@ -177,6 +177,7 @@ describe("AuthGate", () => {
   });
 
   const gameId = "2feb45a0-513c-412f-8e22-2f7f30c5eff2";
+  const otherId = "7c1f0f2a-9d55-4a6e-9c2b-1f3a5d8e4b10";
 
   it.each([
     [`/games/${gameId}`, `/studio/1?studio-draft=${gameId}`],
@@ -185,12 +186,17 @@ describe("AuthGate", () => {
       `/studio/1?studio-preview=targets&studio-draft=${gameId}`,
     ],
     [
-      `/games/${gameId}?studio-draft=${gameId}`,
-      `/games/${gameId}?studio-draft=${gameId}`,
+      `/games/${gameId}?studio-draft=${otherId}`,
+      `/studio/1?studio-draft=${otherId}`,
     ],
     [
-      `/games/${gameId}?studio-share=${gameId}&revision=${gameId}`,
-      `/games/${gameId}?studio-share=${gameId}&revision=${gameId}`,
+      `/games/${gameId}?studio-share=${otherId}&revision=${otherId}`,
+      `/studio/1?studio-share=${otherId}&revision=${otherId}`,
+    ],
+    [`/games/${gameId}?studio-draft=`, `/studio/1?studio-draft=${gameId}`],
+    [
+      `/games/${gameId}?studio-share=`,
+      `/studio/1?studio-share=&studio-draft=${gameId}`,
     ],
     ["/games/not-a-game", "/games/not-a-game"],
     ["/workspace", "/workspace"],
@@ -206,6 +212,98 @@ describe("AuthGate", () => {
       expect(window.location.pathname + window.location.search).toBe(to);
     } finally {
       gate.unmount();
+      window.history.replaceState(null, "", "/");
+      sessionStorage.clear();
+    }
+  });
+
+  const operations = (fetch: ReturnType<typeof stubApi>) =>
+    fetch.mock.calls.flatMap(([path, init]) =>
+      path === "/api/games" && typeof init?.body === "string"
+        ? [(JSON.parse(init.body) as { operation: { type: string } }).operation]
+        : [],
+    );
+
+  it("loads the shared revision of an old link", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      `/games/${gameId}?studio-share=${otherId}&revision=${otherId}`,
+    );
+    const fetch = stubApi(emptyWorkspace);
+    const gate = render(<AuthGate />);
+    try {
+      await waitFor(() =>
+        expect(operations(fetch)).toContainEqual({
+          type: "revision",
+          gameId: otherId,
+          revisionId: otherId,
+        }),
+      );
+    } finally {
+      gate.unmount();
+      window.history.replaceState(null, "", "/");
+      sessionStorage.clear();
+    }
+  });
+
+  it("does not retry a failed draft parameter after a remount", async () => {
+    window.history.replaceState(
+      null,
+      "",
+      `/games/${gameId}?studio-draft=${gameId}`,
+    );
+    const fetch = stubApi((path, init) => {
+      const body = typeof init?.body === "string" ? init.body : "";
+      if (body.includes('"type":"detail"'))
+        return Response.json({
+          access: "owner",
+          gameId,
+          title: "Old Reels",
+          owner: me.username,
+          createdAt: 1,
+          savedAt: 2,
+          contentRevision: 1,
+          visibility: "private",
+          visibilityRevision: 1,
+          archivedAt: null,
+          hasStudioDraft: false,
+          lastOpenedAt: null,
+          working: {
+            activeModel: "solar-ridge",
+            view: "targets",
+            selectedRunId: null,
+            drafts: {},
+          },
+        });
+      if (body.includes('"type":"versionedDraft"'))
+        return Response.json({
+          gameId,
+          draftVersion: 0,
+          definition: "",
+          editor: "",
+        });
+      return emptyWorkspace(path, init);
+    });
+    const count = (type: string) =>
+      operations(fetch).filter((operation) => operation.type === type).length;
+    const first = render(<AuthGate />);
+    let second: ReturnType<typeof render> | undefined;
+    try {
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "This game has no Studio draft",
+      );
+      expect(window.location.pathname + window.location.search).toBe(
+        "/studio/1",
+      );
+      first.unmount();
+      second = render(<AuthGate />);
+      // A retried load would be sent before Welcome asks for its list.
+      await waitFor(() => expect(count("list")).toBe(2));
+      expect(count("detail")).toBe(1);
+    } finally {
+      first.unmount();
+      second?.unmount();
       window.history.replaceState(null, "", "/");
       sessionStorage.clear();
     }

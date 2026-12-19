@@ -125,7 +125,7 @@ No route or control reaches 0.x: the signed-in page no longer mounts it, an old 
 
 Rules:
 
-- The auth gate alone turns `/games/<id>` into `/studio/1?studio-draft=<id>`, and leaves a URL that already has `studio-draft` or `studio-share`.
+- The auth gate alone moves every valid `/games/<id>` URL to `/studio/1` and keeps its parameters. It adds `studio-draft=<id>` only when neither `studio-draft` nor `studio-share` has a value.
 - A linked game that a retry can't open, because access is denied or it has no Studio draft, loses `studio-draft` from the URL. Other failures keep it.
 - Opening a link to a game without a Studio draft only reads it.
 - `studioDraftUrl`, `useStudioPreviewActivity` with its default context value, and the `linkedGame` copy in `games/use-saved-games.ts` serve only unmounted 0.x code.

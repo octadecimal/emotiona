@@ -32,15 +32,17 @@ function leaveForSignIn(expired: boolean) {
   );
 }
 
-// An old /games/<id> link opens that game's Studio draft. A draft or share
-// parameter already says what to open.
+// An old /games/<id> link opens that game's Studio draft, unless a draft or share
+// parameter already says what to open. The path always moves too, so a closed or
+// failed game can't come back on reload.
 function openLinkedGameInStudio() {
   const { pathname, search } = window.location;
   const id = linkedGame(pathname);
   if (!id) return;
   const params = new URLSearchParams(search);
-  if (params.has("studio-draft") || params.has("studio-share")) return;
-  params.set("studio-draft", id);
+  // Loaders ignore empty values, so those choose nothing.
+  if (!params.get("studio-draft") && !params.get("studio-share"))
+    params.set("studio-draft", id);
   window.history.replaceState(
     window.history.state,
     "",
