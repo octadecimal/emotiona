@@ -58,24 +58,16 @@ Rules:
 
 ### Slice 3: End-to-end full-workflow verification across all four Showcase Starters
 
-- **Status:** in progress
+- **Status:** merged in #385
 - **Merge:** on green
 - **Depends on:** Slice 2
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/353 (ddbd81ab15cc52e2422a589b4d62f00811e67e57) on Dec 18, 2026.
+Added `apps/studio/e2e/studio-showcase-starters.spec.ts` to verify all four Showcase Starters (`Start 243 Ways`, `Start Cascade Free Spins`, `Start Cluster & Effects`, and `Start Hold & Spin`) end-to-end against the live Studio + Rust API server across both `desktop` and `narrow-phone` Playwright projects with zero skipped tests. The suite verifies Welcome launches, Win Rules (`ways` + Wild/2× multiplier and orthogonal `cluster`), per-mode Grid Effects (`cascade`, `mystery`, `collect`, `refill`, sticky `hold`, and `lock`), reactive `ModeSelector` overrides with undo/redo safety, exact `96%` Planned RTP / `35%` Hit share targets, unblocked `lines-optimizer-v2` gene controls with live `Quick` GA runs (Champion A, Holdout verified, apply + undo fit) on Cascade Temple and Vault Hold & Spin, real 512-seed `Preview` generation (`evaluatorVersion: 8`, `missingProbability: 0`, exact `96%` fitted RTP, zero shortfalls), Interactive Playtest spins with `Final Pool` and Spin Inspector traces, Analyze breakdowns, Verified Export readiness and Rust consumer archive verification, plus `390×844` phone zero-overflow and `>= 44px` touch target compliance—without touching `crates/emotiona-export/` or `apps/studio/src/export/`.
 
-**Outcome** Playwright browser E2E tests prove every Showcase Starter operates smoothly across **Game** (including `ModeSelector` switching and per-mode overrides), **Targets**, **Optimize** (`lines-optimizer-v2`), **Generate** (real 512-seed Preview run), **Playtest** (live spins and mechanic overlays), **Analyze** (run breakdown and replay), and **Export** (Verified archive readiness and verification), on both desktop and phone viewports.
+Rules:
 
-The slice covers:
-
-- Add `apps/studio/e2e/studio-showcase-starters.spec.ts` exercising all four Showcase Starters against the live Studio + Rust API server:
-  - **Game & Mode Selector:** Launch each showcase starter from Welcome; verify symbols, Win Rules (`ways` / `cluster` / `line`), Grid Effects (`cascade` / `mystery` / `collect` / `hold` / `lock`), and `ModeSelector` switching between `Base game` and `Free Spins` / `Hold & Spin` with expected overridden/inherited sections and undo/redo safety.
-  - **Targets & Optimize:** Verify exact 96.00% Target RTP in Targets and verify `lines-optimizer-v2` loads with active gene toggles (including per-mode feature genes / Hold & Spin rules / rule awards / grid weights) and completes a quick evolution run cleanly.
-  - **Generate → Playtest → Analyze → Export:** Run real `Preview` (`512` seeds) generation for all four showcase starters, confirm bucket discovery and pool fitting complete cleanly with zero impossible-bucket failures, spin inside Interactive Playtest verifying live cabinet feedback (including feature banners / locked coins / cascade multipliers where applicable), inspect results in Analyze, and verify Export Readiness reports eligible/verified export without modifying `crates/emotiona-export/` or `apps/studio/src/export/` (Decision 3).
-  - **Phone responsiveness:** Verify launching and navigating a multi-mode showcase starter at phone width (`390×844`) with zero horizontal overflow and `>= 44px` touch targets.
-- Fix any genuine runtime or UI bug uncovered by the end-to-end browser verification strictly within Studio's non-export UI/preview scope (never touching `crates/emotiona-export/` or `apps/studio/src/export/`).
-
-**Verify** `corepack pnpm exec nx run studio:e2e -- apps/studio/e2e/studio-showcase-starters.spec.ts apps/studio/e2e/studio-welcome.spec.ts` and `corepack pnpm check` pass.
+- Keep `apps/studio/e2e/studio-showcase-starters.spec.ts` free of `test.skip(...)` across both `desktop` and `narrow-phone` Playwright projects so `scripts/ci/check.mjs` never fails with unexpected skips.
+- Verify real 512-seed `Preview` generation reports (`missingProbability: 0`, `assignedRtp: 96`, zero shortfalls, full bucket coverage) and retained-round Verified Export archive parity via the actual `Retained round` ordinal rather than hardcoding ordinal `0`.
 
 ## Considered and set aside
 
