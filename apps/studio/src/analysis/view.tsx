@@ -713,13 +713,15 @@ function RoundStatisticsDetails({
                 <Definition name="Hit (>0×)">
                   {ratio(summary.mean && summary.hit)}
                 </Definition>
-                <Definition name="Profit (>1×)">
+                <Definition name={`Profit (>${payout(summary.wager)})`}>
                   {ratio(summary.mean && summary.profit)}
                 </Definition>
-                <Definition name="Break-even (=1×)">
+                <Definition name={`Break-even (=${payout(summary.wager)})`}>
                   {ratio(summary.mean && summary.breakEven)}
                 </Definition>
-                <Definition name="Partial return (0–1×)">
+                <Definition
+                  name={`Partial return (0–${payout(summary.wager)})`}
+                >
                   {ratio(summary.mean && summary.partialReturn)}
                 </Definition>
                 <Definition name="Variance (wager²)">

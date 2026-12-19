@@ -242,7 +242,7 @@ test("authors Ante Bet and Buy Bonus, isolates Ante Bet reels, undoes and redoes
 
   const readHashes = async () => {
     const hashes: Record<string, string> = {};
-    let previous = "";
+    let previous = await readMathHash(page);
     for (const name of [
       "Ante Bet · 1.25×",
       "Buy Free Spins · 100×",
@@ -705,8 +705,11 @@ test("carries Buy Free Spins from Preview Generate through Analyze, Export, and 
   expect(draws).toHaveLength(1_000);
   const paid = draws.reduce((sum, { payout }) => sum + BigInt(payout), 0n);
   const realized = Number(paid) / (draws.length * 100 * Number(MICROS));
+  const realizedPercent = new Intl.NumberFormat(undefined, {
+    maximumFractionDigits: 4,
+  }).format(realized * 100);
   await expect(
-    sessions.getByText(`${Number((realized * 100).toFixed(4))}%`, {
+    sessions.getByText(`${realizedPercent}%`, {
       exact: true,
     }),
   ).toBeVisible();
