@@ -6,24 +6,6 @@ import { AuthGate } from "./gate";
 import { stubLocation } from "./location-stub";
 import type { StudioRegistry } from "../studio-preview/registry";
 
-const { navigateStudio } = vi.hoisted(() => ({
-  navigateStudio: vi.fn<(path: string) => void>(),
-}));
-
-vi.mock("@tanstack/react-router", async (load) => {
-  const router = await load<typeof import("@tanstack/react-router")>();
-  return {
-    ...router,
-    createMemoryHistory: (
-      ...args: Parameters<typeof router.createMemoryHistory>
-    ) => {
-      const history = router.createMemoryHistory(...args);
-      navigateStudio.mockImplementation((path) => history.push(path));
-      return history;
-    },
-  };
-});
-
 vi.mock("../studio-preview/production", () => ({
   studioPreviewRegistry: {
     capabilities: new Set(),
@@ -194,92 +176,56 @@ describe("AuthGate", () => {
     expect(assign).not.toHaveBeenCalled();
   });
 
-  it("keeps a failed legacy save recoverable across sign-in expiry", async () => {
-    const user = userEvent.setup();
-    const gameId = "2feb45a0-513c-412f-8e22-2f7f30c5eff2";
-    const receipt = {
-      gameId,
-      contentRevision: 1,
-      visibility: "private",
-      visibilityRevision: 1,
-    };
-    const game = {
-      ...receipt,
-      access: "owner",
-      title: "Pending work",
-      owner: me.username,
-      createdAt: 2,
-      savedAt: 2,
-      archivedAt: null,
-      hasStudioDraft: false,
-      lastOpenedAt: null,
-      working: {
-        activeModel: "solar-ridge",
-        view: "targets",
-        selectedRunId: null,
-        drafts: {},
-      },
-    };
-    const writes: string[] = [];
-    let failSave = true;
-    window.history.replaceState(null, "", `/games/${gameId}`);
-    stubApi((path, init) => {
-      if (path === "/api/auth/me" || path === "/api/auth/login")
-        return Response.json(me);
-      if (path !== "/api/games") return new Response(null, { status: 404 });
-      if (init?.method === "GET")
-        return Response.json({ version: 1, context: "a".repeat(43) });
-      if (typeof init?.body !== "string")
-        throw new Error("Missing game request");
-      const { operation } = JSON.parse(init.body) as {
-        operation: { type: string };
-      };
-      if (operation.type === "detail" || operation.type === "open")
-        return Response.json(game);
-      if (operation.type === "saveDraft") {
-        writes.push(init.body);
-        return failSave
-          ? Response.json(
-              {
-                error: {
-                  code: "internal_error",
-                  message: "Draft write interrupted.",
-                  path: null,
-                },
-              },
-              { status: 500 },
-            )
-          : Response.json({ ...receipt, contentRevision: 2 });
-      }
-      return new Response(null, { status: 404 });
-    });
+  const gameId = "2feb45a0-513c-412f-8e22-2f7f30c5eff2";
+
+  it.each([
+    [`/games/${gameId}`, `/studio/1?studio-draft=${gameId}`],
+    [
+      `/games/${gameId}?studio-preview=targets`,
+      `/studio/1?studio-preview=targets&studio-draft=${gameId}`,
+    ],
+    [
+      `/games/${gameId}?studio-draft=${gameId}`,
+      `/games/${gameId}?studio-draft=${gameId}`,
+    ],
+    [
+      `/games/${gameId}?studio-share=${gameId}&revision=${gameId}`,
+      `/games/${gameId}?studio-share=${gameId}&revision=${gameId}`,
+    ],
+    ["/games/not-a-game", "/games/not-a-game"],
+    ["/workspace", "/workspace"],
+    ["/studio/0", "/studio/0"],
+  ])("opens %s as %s", async (from, to) => {
+    window.history.replaceState(null, "", from);
+    stubApi(emptyWorkspace);
     const gate = render(<AuthGate />);
     try {
-      const seed = await screen.findByRole("spinbutton", {
-        name: "Starting seed",
-      });
-      await user.clear(seed);
-      await user.type(seed, "473");
-      await user.tab();
-      await screen.findByText(
-        "Draft write interrupted.",
-        {},
-        { timeout: 3500 },
-      );
-
-      act(() => reportUnauthenticated());
       expect(
-        await screen.findByText(/Pending work is locked in this tab/),
+        await screen.findByRole("heading", { name: /^Emotiona Studio$/u }),
       ).toBeVisible();
-      failSave = false;
-      await user.type(screen.getByLabelText("Username"), me.username);
-      await user.type(screen.getByLabelText("Password"), "test");
-      await user.click(screen.getByRole("button", { name: "Sign in" }));
-      await waitFor(() => expect(writes).toHaveLength(2));
-      expect(writes[1]).toBe(writes[0]);
-      expect(
-        await screen.findByRole("spinbutton", { name: "Starting seed" }),
-      ).toHaveValue(473);
+      expect(window.location.pathname + window.location.search).toBe(to);
+    } finally {
+      gate.unmount();
+      window.history.replaceState(null, "", "/");
+      sessionStorage.clear();
+    }
+  });
+
+  it("loads the linked game's Studio draft", async () => {
+    window.history.replaceState(null, "", `/games/${gameId}`);
+    const fetch = stubApi(emptyWorkspace);
+    const gate = render(<AuthGate />);
+    try {
+      await waitFor(() =>
+        expect(fetch).toHaveBeenCalledWith(
+          "/api/games",
+          expect.objectContaining({
+            body: expect.stringContaining(
+              `"type":"detail","gameId":"${gameId}"`,
+            ) as string,
+          }),
+        ),
+      );
     } finally {
       gate.unmount();
       window.history.replaceState(null, "", "/");

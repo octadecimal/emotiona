@@ -97,7 +97,13 @@ function readRevision(raw: unknown, gameId: string) {
 
 export type Revision = ReturnType<typeof readRevision>;
 
-export class LegacyGame extends Error {}
+export class LegacyGame extends Error {
+  constructor() {
+    super(
+      "This game has no Studio draft, so it can't be opened. Its saved data is kept. You can rename, archive or delete it under Saved games.",
+    );
+  }
+}
 
 export interface ArchivedGameInfo {
   readonly gameId: string;
@@ -256,10 +262,7 @@ export function createRevisionClient(owner: string) {
       );
       if (wire.gameId !== id) throw new Error("Invalid draft response.");
       const version = requireNumber(wire.draftVersion);
-      if (version === 0)
-        throw new LegacyGame(
-          "Open this game in Studio 0.x to view its draft or results.",
-        );
+      if (version === 0) throw new LegacyGame();
       if (wire.editor === undefined)
         throw new Error("This Lines draft has no Studio editor data.");
       return { id, title: game.title, version, value: await readEditor(wire) };

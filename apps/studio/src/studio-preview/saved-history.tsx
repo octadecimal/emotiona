@@ -307,7 +307,7 @@ function ArchiveConfirmDialog({
             {dirty
               ? "You have unsaved edits in this tab. Save them before archiving, or discard them and archive the last saved version."
               : isPublic
-                ? "Archiving hides this game from your active list, switches its visibility to private, and revokes access to public and shared revision links. Restoring later keeps it private until you publish again."
+                ? "Archiving hides this game from your active list, switches its visibility to private, and revokes access to public and shared revision links. Restoring later keeps it private."
                 : "Archiving hides this game from your active list. You can restore or duplicate it later from Archived."}
             {dirty && isPublic
               ? " Archiving also switches visibility to private and revokes public and shared revision links."
@@ -481,18 +481,10 @@ function SavedChooser({
     }
   }
 
-  async function openById(gameId: string, hasStudioDraft?: boolean) {
-    if (hasStudioDraft === false) {
-      window.location.assign(`/games/${gameId}`);
-      return;
-    }
+  async function openById(gameId: string) {
     try {
       open(await client.load(gameId));
     } catch (err) {
-      if (err instanceof LegacyGame) {
-        window.location.assign(`/games/${gameId}`);
-        return;
-      }
       if (err instanceof ArchivedGame) {
         setReloadToken((n) => n + 1);
       }
@@ -652,7 +644,7 @@ function SavedChooser({
               Archived
             </span>
             <span className="studio-saved-badge">
-              {archivedDeepLink.hasStudioDraft ? "Lines" : "Legacy 0.x"}
+              {archivedDeepLink.hasStudioDraft ? "Lines" : "No Studio draft"}
             </span>
             {deepLinkTimestamp && (
               <span className="studio-saved-time">
@@ -664,9 +656,9 @@ function SavedChooser({
             )}
           </div>
           <p className="studio-saved-recovery-copy">
-            This saved game is archived and cannot be edited until restored.
-            Restore it to open, duplicate it as a new active game, or delete it
-            permanently.
+            {archivedDeepLink.hasStudioDraft
+              ? "This saved game is archived and cannot be edited until restored. Restore it to open, duplicate it as a new active game, or delete it permanently."
+              : "This saved game is archived and has no Studio draft, so it can't be opened. You can restore it, duplicate it or delete it permanently."}
           </p>
           <div className="studio-saved-row-actions">
             <button
@@ -675,22 +667,18 @@ function SavedChooser({
               disabled={pending}
               onClick={() =>
                 void action(async () => {
-                  const sig = `restore-open:${archivedDeepLink.gameId}`;
-                  await client.setArchived(
-                    archivedDeepLink.gameId,
-                    false,
-                    stableOpId(sig),
-                  );
+                  const { gameId, title, hasStudioDraft } = archivedDeepLink;
+                  const sig = `${hasStudioDraft ? "restore-open" : "restore"}:${gameId}`;
+                  await client.setArchived(gameId, false, stableOpId(sig));
                   clearOpRetry(sig);
                   onClearArchivedDeepLink?.();
-                  await openById(
-                    archivedDeepLink.gameId,
-                    archivedDeepLink.hasStudioDraft,
-                  );
+                  if (hasStudioDraft) return openById(gameId);
+                  setReloadToken((n) => n + 1);
+                  setStatus(`Restored “${title}” to Active.`);
                 })
               }
             >
-              Restore &amp; Open
+              {archivedDeepLink.hasStudioDraft ? "Restore & Open" : "Restore"}
             </button>
             <button
               type="button"
@@ -705,7 +693,9 @@ function SavedChooser({
                   );
                   clearOpRetry(sig);
                   onClearArchivedDeepLink?.();
-                  await openById(receipt.gameId, receipt.hasStudioDraft);
+                  if (receipt.hasStudioDraft) return openById(receipt.gameId);
+                  setReloadToken((n) => n + 1);
+                  setStatus(`Duplicated “${receipt.title}”.`);
                 })
               }
             >
@@ -837,7 +827,7 @@ function SavedChooser({
                         </span>
                         <div className="studio-saved-row-badges">
                           <span className="studio-saved-badge">
-                            {game.hasStudioDraft ? "Lines" : "Legacy 0.x"}
+                            {game.hasStudioDraft ? "Lines" : "No Studio draft"}
                           </span>
                           {loadedScope === "archived" ? (
                             <span className="studio-saved-badge studio-saved-badge-archived">
@@ -863,19 +853,19 @@ function SavedChooser({
                       <div className="studio-saved-row-actions">
                         {loadedScope === "owned" ? (
                           <>
-                            <button
-                              type="button"
-                              className="studio-preview-soft"
-                              aria-label={`Open ${game.title}`}
-                              disabled={rowsBlocked}
-                              onClick={() =>
-                                void action(() =>
-                                  openById(game.gameId, game.hasStudioDraft),
-                                )
-                              }
-                            >
-                              Open
-                            </button>
+                            {game.hasStudioDraft && (
+                              <button
+                                type="button"
+                                className="studio-preview-soft"
+                                aria-label={`Open ${game.title}`}
+                                disabled={rowsBlocked}
+                                onClick={() =>
+                                  void action(() => openById(game.gameId))
+                                }
+                              >
+                                Open
+                              </button>
+                            )}
                             <button
                               type="button"
                               className="studio-preview-outline"
@@ -942,34 +932,33 @@ function SavedChooser({
                           </>
                         ) : (
                           <>
-                            <button
-                              type="button"
-                              className="studio-preview-soft"
-                              aria-label={`Restore and open ${game.title}`}
-                              disabled={rowsBlocked}
-                              onClick={() =>
-                                void action(async () => {
-                                  const sig = `restore-open:${game.gameId}`;
-                                  await client.setArchived(
-                                    game.gameId,
-                                    false,
-                                    stableOpId(sig),
-                                  );
-                                  clearOpRetry(sig);
-                                  if (
-                                    archivedDeepLink?.gameId === game.gameId
-                                  ) {
-                                    onClearArchivedDeepLink?.();
-                                  }
-                                  await openById(
-                                    game.gameId,
-                                    game.hasStudioDraft,
-                                  );
-                                })
-                              }
-                            >
-                              Restore &amp; Open
-                            </button>
+                            {game.hasStudioDraft && (
+                              <button
+                                type="button"
+                                className="studio-preview-soft"
+                                aria-label={`Restore and open ${game.title}`}
+                                disabled={rowsBlocked}
+                                onClick={() =>
+                                  void action(async () => {
+                                    const sig = `restore-open:${game.gameId}`;
+                                    await client.setArchived(
+                                      game.gameId,
+                                      false,
+                                      stableOpId(sig),
+                                    );
+                                    clearOpRetry(sig);
+                                    if (
+                                      archivedDeepLink?.gameId === game.gameId
+                                    ) {
+                                      onClearArchivedDeepLink?.();
+                                    }
+                                    await openById(game.gameId);
+                                  })
+                                }
+                              >
+                                Restore &amp; Open
+                              </button>
+                            )}
                             <button
                               type="button"
                               className="studio-preview-outline"
@@ -1013,28 +1002,27 @@ function SavedChooser({
                             >
                               Restore
                             </button>
-                            <button
-                              type="button"
-                              className="studio-preview-outline"
-                              aria-label={`Duplicate and open ${game.title}`}
-                              disabled={rowsBlocked}
-                              onClick={() =>
-                                void action(async () => {
-                                  const sig = `duplicate-open:${game.gameId}`;
-                                  const receipt = await client.duplicateGame(
-                                    game.gameId,
-                                    stableOpId(sig),
-                                  );
-                                  clearOpRetry(sig);
-                                  await openById(
-                                    receipt.gameId,
-                                    receipt.hasStudioDraft,
-                                  );
-                                })
-                              }
-                            >
-                              Duplicate &amp; Open
-                            </button>
+                            {game.hasStudioDraft && (
+                              <button
+                                type="button"
+                                className="studio-preview-outline"
+                                aria-label={`Duplicate and open ${game.title}`}
+                                disabled={rowsBlocked}
+                                onClick={() =>
+                                  void action(async () => {
+                                    const sig = `duplicate-open:${game.gameId}`;
+                                    const receipt = await client.duplicateGame(
+                                      game.gameId,
+                                      stableOpId(sig),
+                                    );
+                                    clearOpRetry(sig);
+                                    await openById(receipt.gameId);
+                                  })
+                                }
+                              >
+                                Duplicate &amp; Open
+                              </button>
+                            )}
                             <button
                               type="button"
                               className="studio-preview-outline studio-saved-danger-btn"
@@ -2223,7 +2211,7 @@ function SavedHistory({
                     const game = await client.game(gameId);
                     if (game.access !== "owner" || game.visibility !== "public")
                       throw new Error(
-                        "Make this game public in existing Studio settings before sharing its revision.",
+                        "Only a public game can share revisions, and Studio can't make a game public.",
                       );
                     setPublicVersion(game.visibilityRevision);
                     await client.share(gameId, active, game.visibilityRevision);
@@ -2379,6 +2367,7 @@ export function createPreviewPersistence(
       isSessionFailure(error) ||
       (error instanceof GamesError && error.status === 404),
     archived: (error) => (error instanceof ArchivedGame ? error.game : null),
+    noDraft: (error) => error instanceof LegacyGame,
     Chooser: ({ open, archivedDeepLink, onClearArchivedDeepLink }) => (
       <SavedChooser
         owner={owner}

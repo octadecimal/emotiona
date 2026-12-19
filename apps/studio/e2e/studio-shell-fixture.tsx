@@ -8,10 +8,7 @@ import { readRound, readSnapshot } from "../src/round-contract/consumer";
 import { RoundPlayer } from "../src/round-player/player";
 import { readPlayback } from "../src/round-player/source";
 import { useStudioValue } from "../src/studio-preview/draft";
-import {
-  StudioPreviewEntry,
-  StudioPreviewHost,
-} from "../src/studio-preview/host";
+import { StudioPreviewHost } from "../src/studio-preview/host";
 import type {
   EditorProps,
   StudioRegistry,
@@ -252,12 +249,7 @@ function Fixture() {
         registry={registry}
         viewer="lines-vector-test"
         entryPath="/e2e/studio-shell.html"
-      >
-        <main className="studio-preview studio-preview-start">
-          <h1>Studio shell test</h1>
-          <StudioPreviewEntry />
-        </main>
-      </StudioPreviewHost>
+      />
       <div
         className="studio-preview-actions"
         aria-label="Test capabilities"

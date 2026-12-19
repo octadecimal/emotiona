@@ -2570,12 +2570,6 @@
   margin-bottom: 10px;
 }
 
-.studio-preview .studio-preview-start-footer button {
-  font: inherit;
-  font-size: 12px;
-  font-weight: 550;
-}
-
 @media (max-width: 899px) {
   .studio-preview {
     --preview-gutter: 14px;

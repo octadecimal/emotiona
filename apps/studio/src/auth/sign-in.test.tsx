@@ -248,22 +248,6 @@ describe("sign-in page", () => {
     );
   });
 
-  it("keeps the plain recovery card unchanged without showcase or landscape when onRecovery is set", () => {
-    stubLocation("/workspace");
-    stubApi(() => unauthenticated());
-
-    const { container } = render(
-      <SignIn onRecovery={vi.fn(() => Promise.resolve())} />,
-    );
-    expect(container.querySelector(".sign-in-card")).not.toBeNull();
-    expect(container.querySelector(".sign-in-showcase")).toBeNull();
-    expect(container.querySelector(".showcase-frame")).toBeNull();
-    expect(container.querySelector(".landscape-art")).toBeNull();
-    expect(
-      screen.queryByRole("link", { name: /Verify an archive offline/i }),
-    ).toBeNull();
-  });
-
   it("saves showcase handoff on explicit Welcome login only (not deep links or mount-time redirects)", async () => {
     // 1. Mount-time already-signed-in redirect to "/" must NOT save handoff.
     const firstNav = stubLocation("/sign-in");

@@ -2,7 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import { createStudioDraft } from "./draft";
-import { StudioPreviewEntry, StudioPreviewHost } from "./host";
+import { StudioPreviewHost } from "./host";
 import { decodeLinesDraft, resizeDraftDimensions } from "./lines-draft";
 import * as scenarioClient from "./lines-scenario-client";
 import { orchardLines } from "./lines-starter";
@@ -15,9 +15,7 @@ async function openSymbolsInspector(
   viewer: string,
 ) {
   render(
-    <StudioPreviewHost registry={studioPreviewRegistry} viewer={viewer}>
-      <StudioPreviewEntry />
-    </StudioPreviewHost>,
+    <StudioPreviewHost registry={studioPreviewRegistry} viewer={viewer} />,
   );
   await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
   await user.click(screen.getByRole("button", { name: "Symbols" }));

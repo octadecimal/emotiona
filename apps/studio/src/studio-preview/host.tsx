@@ -33,7 +33,7 @@ import type { StudioShellHandle } from "./shell";
 
 const routeKey = "studio-preview";
 const historyKey = "emotionaStudioPreviewDraft";
-const PreviewEntry = createContext<ReactNode>(null);
+// Only unmounted 0.x code reads this; it keeps the default until that is deleted.
 const PreviewActivity = createContext({ active: false, legacyVisible: true });
 const PreviewViewer = createContext("");
 
@@ -41,10 +41,6 @@ export {
   StudioSavedGameIdProvider,
   useStudioSavedGameId,
 } from "./saved-game-id";
-
-export function StudioPreviewEntry() {
-  return useContext(PreviewEntry);
-}
 
 export function useStudioPreviewActivity() {
   return useContext(PreviewActivity);
@@ -101,6 +97,7 @@ export interface PreviewPersistence<Draft> {
   load: (id: string, signal: AbortSignal) => Promise<SavedDraft<Draft>>;
   accessDenied: (error: unknown) => boolean;
   archived?: (error: unknown) => ArchivedDraftInfo | null;
+  noDraft?: (error: unknown) => boolean;
   Chooser: ComponentType<{
     open: (saved: SavedDraft<Draft>) => void;
     archivedDeepLink?: ArchivedDraftInfo | null;
@@ -188,31 +185,24 @@ export function StudioPreviewHost<Draft>({
   registry,
   viewer,
   entryPath = "/",
-  directEntry = true,
   directPath,
-  legacyHref,
   chooserAccount,
   releaseVersion,
   renderReleaseUpdate,
   persistence,
-  children,
 }: {
   registry: StudioRegistry<Draft>;
   viewer: string;
   entryPath?: string;
-  directEntry?: boolean;
   directPath?: string;
-  legacyHref?: string;
   chooserAccount?: ReactNode;
   releaseVersion?: ReactNode;
   renderReleaseUpdate?: (safe: boolean) => ReactNode;
   persistence?: PreviewPersistence<Draft>;
-  children: ReactNode;
 }) {
   useSyncMotionAttribute();
   const key = `emotiona:studio-preview:${viewer}`;
   const sourceKey = `${key}:source`;
-  const optedInKey = `${key}:active`;
   const available = availableStages(registry);
   const canEnter = available.length > 0 && registry.sources.length > 0;
   const stageKey = (source: StudioSource) => `${key}:stage:${source.id}`;
@@ -221,8 +211,7 @@ export function StudioPreviewHost<Draft>({
     if (
       !canEnter ||
       window.location.pathname !== entryPath ||
-      !search.has(routeKey) ||
-      (!directEntry && preference(optedInKey) !== "1")
+      !search.has(routeKey)
     )
       return null;
     if (persistence && search.has(savedKey)) return null;
@@ -244,19 +233,8 @@ export function StudioPreviewHost<Draft>({
       return null;
     }
   });
-  const [surface, setSurface] = useState<
-    "legacy" | "chooser" | "draft" | "tour"
-  >(
-    opened
-      ? "draft"
-      : directEntry && canEnter
-        ? "chooser"
-        : persistence &&
-            preference(optedInKey) === "1" &&
-            window.location.pathname === entryPath &&
-            new URLSearchParams(window.location.search).has(savedKey)
-          ? "chooser"
-          : "legacy",
+  const [surface, setSurface] = useState<"chooser" | "draft" | "tour">(
+    opened ? "draft" : "chooser",
   );
   const [activeTour, setActiveTour] = useState<ActiveTour<Draft> | null>(null);
   const [sheetDock, setSheetDock] = useState<HTMLElement | null>(null);
@@ -273,10 +251,7 @@ export function StudioPreviewHost<Draft>({
   const [archivedLink, setArchivedLink] = useState<ArchivedDraftInfo | null>(
     null,
   );
-  const [leavingForLegacy, setLeavingForLegacy] = useState(false);
   const [loadingSaved, setLoadingSaved] = useState(false);
-  const entryButton = useRef<HTMLButtonElement>(null);
-  const returnFocus = useRef(false);
   const exitButton = useRef<HTMLButtonElement>(null);
   const choiceHeading = useRef<HTMLHeadingElement>(null);
   const initialHandoffRef = useRef<ShowcasePlaybackSnapshot | null | undefined>(
@@ -315,9 +290,6 @@ export function StudioPreviewHost<Draft>({
   const draftId = opened?.id;
   const lastStageKey = opened && stageKey(opened.source);
   const savedId = opened?.saved?.id;
-  useEffect(() => {
-    if (leavingForLegacy && legacyHref) window.location.assign(legacyHref);
-  }, [leavingForLegacy, legacyHref]);
 
   function routeSaved(id: string | undefined) {
     const url = new URL(window.location.href);
@@ -347,7 +319,6 @@ export function StudioPreviewHost<Draft>({
       const [kind, id] = stored.split("\n");
       if (kind && id) next.draft.select({ kind, id });
     }
-    remember(optedInKey, "1");
     routeSaved(saved.id);
     writeRoute(requested, next.id);
     setOpened({ ...next, saved });
@@ -361,7 +332,6 @@ export function StudioPreviewHost<Draft>({
     if (
       !persistence ||
       surface !== "chooser" ||
-      (!directEntry && preference(optedInKey) !== "1") ||
       window.location.pathname !== entryPath
     )
       return;
@@ -387,12 +357,16 @@ export function StudioPreviewHost<Draft>({
           setSourceError("");
           return;
         }
-        if (persistence.accessDenied(error)) {
+        // Retrying such a link can't succeed, so drop it from the URL.
+        const denied = persistence.accessDenied(error);
+        if (denied || persistence.noDraft?.(error)) {
           routeSaved(undefined);
           writeRoute();
           setArchivedLink(null);
           setSourceError(
-            "This Lines draft is unavailable for the current account.",
+            !denied && error instanceof Error
+              ? error.message
+              : "This Lines draft is unavailable for the current account.",
           );
           return;
         }
@@ -408,7 +382,7 @@ export function StudioPreviewHost<Draft>({
       abort.abort();
       setLoadingSaved(false);
     };
-  }, [persistence, entryPath, directEntry, optedInKey, surface]);
+  }, [persistence, entryPath, surface]);
 
   useEffect(() => {
     if (!savedId || !opened) return;
@@ -435,10 +409,6 @@ export function StudioPreviewHost<Draft>({
     }
     if (surface === "draft" && window.scrollY > 0) window.scrollTo(0, 0);
     if (surface === "chooser") choiceHeading.current?.focus();
-    if (surface === "legacy" && returnFocus.current) {
-      returnFocus.current = false;
-      entryButton.current?.focus();
-    }
   }, [surface]);
 
   useLayoutEffect(() => {
@@ -489,14 +459,12 @@ export function StudioPreviewHost<Draft>({
           setConfirmExit(true);
           return null;
         }
-        remember(optedInKey, null);
         writeRoute();
         routeSaved(undefined);
         setConfirmExit(false);
         setSourceError("");
         setOpened(null);
-        setSurface(directEntry ? "chooser" : "legacy");
-        returnFocus.current = true;
+        setSurface("chooser");
         return null;
       }
       pendingRestoreRef.current = {
@@ -506,7 +474,7 @@ export function StudioPreviewHost<Draft>({
       setSurface(current.priorSurface);
       return null;
     });
-  }, [directEntry, opened, optedInKey, viewer]);
+  }, [opened, viewer]);
 
   const startTour = useCallback(
     (launchId: TourLaunchId) => {
@@ -597,10 +565,7 @@ export function StudioPreviewHost<Draft>({
       (url.pathname === entryPath && url.searchParams.has(routeKey))
     )
       writeRoute();
-    if (surface !== "legacy") {
-      returnFocus.current = true;
-      setSurface(directEntry ? "chooser" : "legacy");
-    }
+    setSurface("chooser");
   });
 
   useEffect(() => {
@@ -620,15 +585,9 @@ export function StudioPreviewHost<Draft>({
     if (!requested) return;
     try {
       const next = openDraft(registry, source, requested);
-      remember(optedInKey, "1");
       remember(sourceKey, source.id);
       routeSaved(undefined);
-      writeRoute(
-        requested,
-        next.id,
-        "pushState",
-        directEntry ? directPath : undefined,
-      );
+      writeRoute(requested, next.id, "pushState", directPath);
       setSourceError("");
       setArchivedLink(null);
       setOpened(next);
@@ -638,36 +597,13 @@ export function StudioPreviewHost<Draft>({
     }
   }
 
-  function enter() {
-    if (opened) {
-      writeRoute(stage ?? opened.requested, opened.id, "pushState");
-      setSurface("draft");
-    } else {
-      if (
-        persistence &&
-        window.location.pathname === entryPath &&
-        new URLSearchParams(window.location.search).has(savedKey)
-      ) {
-        remember(optedInKey, "1");
-      }
-      setSurface("chooser");
-    }
-  }
-
   function exit() {
-    remember(optedInKey, null);
-    if (directEntry && legacyHref) {
-      setOpened(null);
-      setLeavingForLegacy(true);
-      return;
-    }
     writeRoute();
     routeSaved(undefined);
     setConfirmExit(false);
-    setSurface(directEntry ? "chooser" : "legacy");
+    setSurface("chooser");
     setSourceError("");
     setOpened(null);
-    returnFocus.current = true;
   }
 
   function requestExit() {
@@ -721,32 +657,7 @@ export function StudioPreviewHost<Draft>({
 
   return (
     <TourHostContext.Provider value={tourHostValue}>
-      {surface !== "legacy" && renderReleaseUpdate?.(previewRefreshSafe)}
-      <PreviewEntry.Provider
-        value={
-          (canEnter || opened) && (
-            <button
-              ref={entryButton}
-              type="button"
-              className="button button-secondary"
-              onClick={enter}
-            >
-              Try Studio preview
-            </button>
-          )
-        }
-      >
-        <div hidden={surface !== "legacy"} inert={surface !== "legacy"}>
-          <PreviewActivity.Provider
-            value={{
-              active: opened !== null || surface !== "legacy",
-              legacyVisible: surface === "legacy",
-            }}
-          >
-            {children}
-          </PreviewActivity.Provider>
-        </div>
-      </PreviewEntry.Provider>
+      {renderReleaseUpdate?.(previewRefreshSafe)}
       {opened && (
         <div hidden={!showDraft} inert={!showDraft}>
           <GenerationSelectionProvider key={viewer} owner={viewer}>
@@ -804,23 +715,13 @@ export function StudioPreviewHost<Draft>({
                       ref={exitButton}
                       type="button"
                       className="studio-preview-tool-button"
-                      aria-label={
-                        directEntry && !legacyHref
-                          ? "Studio home"
-                          : "Return to existing Studio"
-                      }
-                      data-tooltip={
-                        directEntry && !legacyHref
-                          ? "Studio home"
-                          : "Return to existing Studio"
-                      }
+                      aria-label="Studio home"
+                      data-tooltip="Studio home"
                       onClick={requestExit}
                     >
                       <ReturnIcon className="studio-preview-tool-icon" />
                       <span className="studio-preview-tool-label">
-                        {directEntry && !legacyHref
-                          ? "Studio home"
-                          : "Return to existing Studio"}
+                        Studio home
                       </span>
                     </button>
                   }
@@ -849,9 +750,7 @@ export function StudioPreviewHost<Draft>({
                     : "Discard session-only changes?"}
                 </AlertDialog.Title>
                 <AlertDialog.Description className="dialog-description">
-                  {directEntry && !legacyHref
-                    ? "Returning to Studio home clears unsaved changes in this tab."
-                    : "Returning to the existing Studio clears unsaved changes in this tab."}
+                  Returning to Studio home clears unsaved changes in this tab.
                 </AlertDialog.Description>
                 <div className="dialog-actions">
                   <AlertDialog.Cancel className="button button-secondary">
@@ -991,11 +890,9 @@ export function StudioPreviewHost<Draft>({
               onTourStage={registry.tourSource ? startTour : undefined}
             >
               <div className="welcome-copy">
-                {directEntry && (
-                  <p className="studio-welcome-lead">Welcome to</p>
-                )}
+                <p className="studio-welcome-lead">Welcome to</p>
                 <h1 ref={choiceHeading} tabIndex={-1}>
-                  {directEntry ? "Emotiona Studio" : "Studio preview"}
+                  Emotiona Studio
                 </h1>
                 <p className="welcome-purpose">
                   {persistence
@@ -1193,11 +1090,6 @@ export function StudioPreviewHost<Draft>({
             )}
             <footer className="studio-preview-start-footer">
               <div className="studio-welcome-footer-meta">
-                {(!directEntry || legacyHref) && (
-                  <button type="button" onClick={exit}>
-                    Return to existing Studio
-                  </button>
-                )}
                 <p className="studio-welcome-copyright">
                   © 2026{" "}
                   <a
