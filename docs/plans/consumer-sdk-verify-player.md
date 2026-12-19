@@ -1,8 +1,8 @@
 # TypeScript consumer SDK and offline drop-to-verify player
 
-**Status:** proposed
+**Status:** complete
 
-Proposed on Dec 18, 2026. Delivers a zero-runtime-dependency TypeScript Consumer SDK (`@emotiona/consumer` in `packages/emotiona-consumer`) and a public, zero-login Offline Drop-to-Verify & Replay Player at `/verify` for Emotiona's verified `.tar` export archives (`v1` illustrative and `v2`–`v8` seeded/feature/per-bucket archives). No slices are authorized yet.
+All four slices merged on Dec 18–19, 2026 (#408, #413, #419, and #430), following merged Plan PR #400 (`7e4feeccf9dcbf4d8de2eab68a8ebacae2c26540`). Delivered the zero-runtime-dependency TypeScript Consumer SDK (`@emotiona/consumer` in `packages/emotiona-consumer`), the public zero-login Offline Drop-to-Verify & Interactive Replay Player at `/verify`, full Rust ↔ TypeScript cross-verification parity across `v1`–`v8` (including `AlternateWager`) and 21 adversarial mutation vectors, the Studio Export handoff link, and desktop + phone Playwright E2E coverage.
 
 [Planning index](../plans.md) · [Studio export and verification](studio-export.md) · [Human-readable PAR sheet export](par-sheet-export.md) · [Flexible grid dimensions UI](flexible-grid-dimensions.md) · [Mathematics and execution](../studio-design/math.md)
 
