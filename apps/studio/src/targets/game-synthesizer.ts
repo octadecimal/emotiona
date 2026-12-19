@@ -224,6 +224,7 @@ function isClassicWinRules(winRules: WinRules | undefined): boolean {
     rule.direction === "left-to-right" &&
     rule.minimum === 1 &&
     rule.within === "highest-per-path" &&
+    rule.overlap === true &&
     rule.symbols.length === 0 &&
     rule.awards.length === 0
   );
@@ -1255,13 +1256,29 @@ function synthesizeReelsOrWeights(
     }
   }
 
-  if (best.failedReels.length > 0) {
-    const labels = best.failedReels.map((r) => `Reel ${r + 1}`).join(", ");
+  const triedCandidates = allEvaluated.slice(1);
+  const allReelsLocked =
+    best.untouchedReels.length === draft.strips.length ||
+    (triedCandidates.length > 0 &&
+      triedCandidates.every(
+        (candidate) => candidate.untouchedReels.length === draft.strips.length,
+      ));
+  const reportedFailedReels =
+    best.failedReels.length > 0
+      ? best.failedReels
+      : best.draft === draft &&
+          triedCandidates.length > 0 &&
+          triedCandidates.every((candidate) => candidate.failedReels.length > 0)
+        ? triedCandidates[0]!.failedReels
+        : [];
+
+  if (reportedFailedReels.length > 0) {
+    const labels = reportedFailedReels.map((r) => `Reel ${r + 1}`).join(", ");
     warnings.push(
       `${labels} could not be regenerated under its active locks or arrangement limits and was preserved intact.`,
     );
   }
-  if (best.untouchedReels.length === draft.strips.length) {
+  if (allReelsLocked) {
     warnings.push(
       "All reels are fully locked; reel strips were preserved intact.",
     );
@@ -1338,7 +1355,7 @@ function buildAwardCells(
       cellInfo.rule?.max
     ) {
       min = parseUnits(cellInfo.rule.min);
-      max = minBig(parseUnits(cellInfo.rule.max), safeCeiling);
+      max = minBig(parseUnits(cellInfo.rule.max), capCeiling);
     } else {
       min = step;
       max = capCeiling;

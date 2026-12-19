@@ -966,4 +966,88 @@ describe("game-synthesizer", () => {
     expect(input).toEqual(snapshot);
     expect(first).toEqual(second);
   });
+
+  it("classifies non-overlapping line rules as base-lines-estimate with a disclosure warning", () => {
+    const nonOverlapRules: WinRules = {
+      ...classicWinRules,
+      rules: [
+        {
+          ...classicWinRules.rules[0]!,
+          overlap: false,
+        },
+      ],
+    };
+    const input: LinesDraft = {
+      ...withProfileTargets(orchardLines, "medium", 96n),
+      winRules: nonOverlapRules,
+    };
+    expect(() => decodeLinesDraft(input)).not.toThrow();
+
+    const proposal = synthesizeMatchingGame(input);
+    expect(() => decodeLinesDraft(proposal.candidate)).not.toThrow();
+    expect(proposal.estimateKind).toBe("base-lines-estimate");
+    expect(
+      proposal.warnings.some((w) => /non-classic Win Rules/iu.test(w)),
+    ).toBe(true);
+  });
+
+  it("emits a fully-locked reels warning even when paytable awards remain unlocked", () => {
+    const lockedStops = orchardLines.strips.flatMap((strip, reel) =>
+      strip.map((_, stop) => ({ reel, stop })),
+    );
+    const input: LinesDraft = {
+      ...withProfileTargets(orchardLines, "high", 96n),
+      lockedStops,
+    };
+    expect(() => decodeLinesDraft(input)).not.toThrow();
+
+    const proposal = synthesizeMatchingGame(input);
+    expect(() => decodeLinesDraft(proposal.candidate)).not.toThrow();
+    expect(proposal.candidate.strips).toEqual(input.strips);
+    expect(
+      proposal.warnings.some((w) => /All reels are fully locked/iu.test(w)),
+    ).toBe(true);
+  });
+
+  it("clamps Bounded paytable awards to targets.cap on low-cap drafts", () => {
+    const cap = 10n * wagerUnits;
+    const input: LinesDraft = {
+      ...orchardLines,
+      targets: buildVolatilityMix("extreme", fraction(96n, 100n), { cap }),
+      awards: orchardLines.awards.map((award) => {
+        if (award.symbolId === "diamond" && award.count === 5) {
+          return { ...award, multiplier: "8" };
+        }
+        if (award.symbolId === "seven" && award.count === 4) {
+          return { ...award, multiplier: "8" };
+        }
+        if (award.symbolId === "seven" && award.count === 5) {
+          return { ...award, multiplier: "8" };
+        }
+        return award;
+      }),
+      paytable: {
+        increment: "0.1",
+        rules: [
+          {
+            symbolId: "seven",
+            count: 5,
+            policy: "Bounded",
+            min: "1",
+            max: "50",
+          },
+        ],
+      },
+    };
+    expect(() => decodeLinesDraft(input)).not.toThrow();
+
+    const proposal = synthesizeMatchingGame(input);
+    expect(() => decodeLinesDraft(proposal.candidate)).not.toThrow();
+    expect(collectNewPaytableViolations(proposal.candidate, input)).toEqual([]);
+    const seven5 = proposal.candidate.awards.find(
+      (a) => a.symbolId === "seven" && a.count === 5,
+    );
+    expect(seven5).toBeDefined();
+    expect(units(seven5!.multiplier)).toBeLessThanOrEqual(cap);
+  });
 });
