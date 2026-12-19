@@ -20,6 +20,21 @@ export const maxComposedFeatures = 8;
 export const maxComposedLines = 1024;
 export const maxComposedAwards = 128 * maxComposedReels;
 export const composedMathTag = "emotiona-composed-math";
+export const baseWager = 1_000_000n;
+export const maxWagerCost = 10_000_000_000n;
+
+export type WagerMode =
+  | {
+      readonly kind: "ante-bet";
+      readonly id: string;
+      readonly cost: string;
+    }
+  | {
+      readonly kind: "buy-bonus";
+      readonly id: string;
+      readonly cost: string;
+      readonly featureModeId: string;
+    };
 
 export interface GridDimensions {
   readonly reels: number;
@@ -432,6 +447,93 @@ export function validateComposedFeatures(
     featureModes.size === features.length,
     "Unused or missing feature mode definition",
   );
+}
+
+export function readWagerMode(input: unknown): WagerMode {
+  ensure(
+    typeof input === "object" &&
+      input !== null &&
+      !Array.isArray(input) &&
+      "kind" in input,
+    "Missing wager mode kind",
+  );
+  const { kind } = input;
+  if (kind === "ante-bet") {
+    const wire = object(input, "kind id cost");
+    const wagerId = id(wire.id);
+    const cost = amount(wire.cost);
+    ensure(
+      cost >= baseWager && cost <= maxWagerCost,
+      "wager mode cost must be between 1x and 10000x base wager",
+    );
+    return { kind: "ante-bet", id: wagerId, cost: cost.toString() };
+  }
+  if (kind === "buy-bonus") {
+    const wire = object(input, "kind id cost featureModeId");
+    const wagerId = id(wire.id);
+    const cost = amount(wire.cost);
+    ensure(
+      cost >= baseWager && cost <= maxWagerCost,
+      "wager mode cost must be between 1x and 10000x base wager",
+    );
+    const featureModeId = id(wire.featureModeId);
+    return {
+      kind: "buy-bonus",
+      id: wagerId,
+      cost: cost.toString(),
+      featureModeId,
+    };
+  }
+  throw new Error("Unknown wager mode kind");
+}
+
+export function wagerModeCost(wagerMode: WagerMode | undefined): bigint {
+  return wagerMode ? BigInt(wagerMode.cost) : baseWager;
+}
+
+export function validateWagerMode(
+  wagerMode: WagerMode | undefined,
+  baseModeId: string,
+  features: readonly FeatureConfig[],
+  featureModeIds: readonly string[],
+): void {
+  if (wagerMode === undefined) return;
+  if (wagerMode.kind === "ante-bet") {
+    ensure(
+      wagerMode.id === baseModeId,
+      "Ante Bet wagerMode id must match base modeId",
+    );
+    return;
+  }
+  ensure(
+    features.length === 1 &&
+      features[0]?.modeId === wagerMode.featureModeId &&
+      featureModeIds.length === 1 &&
+      featureModeIds[0] === wagerMode.featureModeId,
+    "Buy Bonus requires exactly one feature matching featureModeId",
+  );
+}
+
+export function readCanonicalComposedWagerMode(
+  snapshot: unknown,
+): WagerMode | undefined {
+  let tuple: unknown = snapshot;
+  if (Array.isArray(tuple) && tuple[0] === "emotiona-maximum-return-math") {
+    ensure(tuple.length === 3, "invalid maximum return math");
+    tuple = tuple[1];
+  }
+  ensure(
+    Array.isArray(tuple) &&
+      tuple[0] === composedMathTag &&
+      (tuple.length === 8 || tuple.length === 9),
+    "invalid composed canonical math tuple",
+  );
+  if (tuple.length === 8) return undefined;
+  ensure(
+    tuple[8] !== null && tuple[8] !== undefined,
+    "canonical composed math cannot contain null wagerMode",
+  );
+  return readWagerMode(tuple[8]);
 }
 
 export function activePositions(

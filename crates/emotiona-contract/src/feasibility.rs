@@ -536,6 +536,9 @@ pub fn assess(
     plan: &PlanInput,
     evidence: &SupportEvidence,
 ) -> Assessment {
+    if snapshot.wager_mode().is_some() {
+        return Assessment::blocked(vec![Blocker::StaleEvidence], Vec::new());
+    }
     let payout_limit = if snapshot
         .maximum_return_policy()
         .is_some_and(|policy| policy.kind == crate::maximum_return::PolicyKind::NaturalLimit)

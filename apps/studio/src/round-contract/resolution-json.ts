@@ -69,7 +69,7 @@ export function readDraftJson(text: string, maxBytes = MAX_BYTES_V8): unknown {
     const result = Object.create(null) as Record<string, unknown>;
     let token = next();
     if (token === "}") return result;
-    const max = depth === 1 ? 15 : field === "rule" ? 11 : 10;
+    const max = depth === 1 ? 16 : field === "rule" ? 11 : 10;
     for (let count = 0; count < max; count++) {
       const key = string(token);
       requireValue(!Object.hasOwn(result, key), "duplicate JSON key");

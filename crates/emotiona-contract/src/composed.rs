@@ -29,8 +29,60 @@ pub const MAX_FEATURES: usize = 8;
 pub const MAX_LINES_V8: usize = 1024;
 pub const MAX_AWARDS_V8: usize = 128 * MAX_REELS;
 pub const COMPOSED_MATH_TAG: &str = "emotiona-composed-math";
+pub const BASE_WAGER: Amount = Amount(1_000_000);
+pub const MAX_WAGER_COST: Amount = Amount(10_000_000_000);
 
 pub const DEFAULT_DIMENSIONS: GridDimensions = GridDimensions { reels: 5, rows: 3 };
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(
+    tag = "kind",
+    rename_all = "kebab-case",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum WagerMode {
+    AnteBet {
+        id: String,
+        cost: Amount,
+    },
+    BuyBonus {
+        id: String,
+        cost: Amount,
+        feature_mode_id: String,
+    },
+}
+
+impl WagerMode {
+    pub fn id(&self) -> &str {
+        match self {
+            Self::AnteBet { id, .. } | Self::BuyBonus { id, .. } => id,
+        }
+    }
+
+    pub fn cost(&self) -> Amount {
+        match self {
+            Self::AnteBet { cost, .. } | Self::BuyBonus { cost, .. } => *cost,
+        }
+    }
+
+    pub fn is_buy_bonus(&self) -> bool {
+        matches!(self, Self::BuyBonus { .. })
+    }
+
+    pub fn is_ante_bet(&self) -> bool {
+        matches!(self, Self::AnteBet { .. })
+    }
+
+    pub fn feature_mode_id(&self) -> Option<&str> {
+        match self {
+            Self::BuyBonus {
+                feature_mode_id, ..
+            } => Some(feature_mode_id),
+            Self::AnteBet { .. } => None,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -224,6 +276,7 @@ pub struct Resolved {
     pub base: ComposedModeDefinition,
     pub feature_modes: Vec<ComposedModeDefinition>,
     pub features: Vec<FeatureConfig>,
+    pub wager_mode: Option<WagerMode>,
     pub(crate) fast: OnceLock<fast::FastComposed>,
 }
 
@@ -231,8 +284,23 @@ impl Resolved {
     pub(crate) fn fast(&self) -> &fast::FastComposed {
         self.fast.get_or_init(|| fast::FastComposed::compile(self))
     }
+
+    pub fn wager(&self) -> Amount {
+        self.wager_mode.as_ref().map_or(BASE_WAGER, WagerMode::cost)
+    }
+
+    pub fn is_buy_bonus(&self) -> bool {
+        self.wager_mode
+            .as_ref()
+            .is_some_and(WagerMode::is_buy_bonus)
+    }
+
+    pub fn wager_mode(&self) -> Option<&WagerMode> {
+        self.wager_mode.as_ref()
+    }
+
     pub fn is_multi_spin(&self) -> bool {
-        !self.features.is_empty() || self.base.grid_effects.is_some()
+        !self.features.is_empty() || (!self.is_buy_bonus() && self.base.grid_effects.is_some())
     }
 
     pub fn mode(&self, mode_id: &str) -> Option<&ComposedModeDefinition> {
@@ -254,7 +322,7 @@ impl Resolved {
 
     pub fn has_topology(&self) -> bool {
         self.layout.is_some()
-            || self.base.win_rules.has_topology_rules()
+            || (!self.is_buy_bonus() && self.base.win_rules.has_topology_rules())
             || self
                 .feature_modes
                 .iter()
@@ -266,7 +334,7 @@ impl Resolved {
     }
 
     pub fn has_grid_effects(&self) -> bool {
-        self.base.grid_effects.is_some()
+        (!self.is_buy_bonus() && self.base.grid_effects.is_some())
             || self
                 .feature_modes
                 .iter()
@@ -278,6 +346,43 @@ impl Resolved {
             .iter()
             .any(|feature| feature.behavior.is_reset())
     }
+}
+
+pub(crate) fn validate_wager_mode(
+    wager_mode: Option<&WagerMode>,
+    base: &ComposedModeDefinition,
+    feature_modes: &[ComposedModeDefinition],
+    features: &[FeatureConfig],
+) -> Result<(), &'static str> {
+    let Some(wager_mode) = wager_mode else {
+        return Ok(());
+    };
+    require(valid_id(wager_mode.id()), "invalid wager mode ID")?;
+    require(
+        (BASE_WAGER.0..=MAX_WAGER_COST.0).contains(&wager_mode.cost().0),
+        "wager mode cost must be between 1x and 10000x base wager",
+    )?;
+    match wager_mode {
+        WagerMode::AnteBet { id, .. } => {
+            require(
+                id == &base.mode_id,
+                "Ante Bet wagerMode id must match base modeId",
+            )?;
+        }
+        WagerMode::BuyBonus {
+            feature_mode_id, ..
+        } => {
+            require(valid_id(feature_mode_id), "invalid Buy Bonus featureModeId")?;
+            require(
+                features.len() == 1
+                    && features[0].mode_id == *feature_mode_id
+                    && feature_modes.len() == 1
+                    && feature_modes[0].mode_id == *feature_mode_id,
+                "Buy Bonus requires exactly one feature matching featureModeId",
+            )?;
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn normalize_features(

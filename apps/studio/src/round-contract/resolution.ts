@@ -15,10 +15,12 @@ import {
   maxComposedLines,
   readDimensions,
   readFeatureConfig,
+  readWagerMode,
   sortFeatures,
   validateComposedFeatures,
+  validateWagerMode,
 } from "./composed";
-import type { FeatureConfig, GridDimensions } from "./composed";
+import type { FeatureConfig, GridDimensions, WagerMode } from "./composed";
 import { readDefinition } from "./consumer";
 import {
   independentEvaluatorVersion,
@@ -476,6 +478,14 @@ function resolveComposedDraft(
   const sortedFeatureModes = [...featureModeMap.values()].sort((a, b) =>
     byId(a.modeId, b.modeId),
   );
+  const wagerMode: WagerMode | undefined =
+    draft.wagerMode === undefined ? undefined : readWagerMode(draft.wagerMode);
+  validateWagerMode(
+    wagerMode,
+    base.modeId,
+    features,
+    sortedFeatureModes.map((fm) => fm.modeId),
+  );
   const featureOverrides = sortedFeatureModes.map((fm) => {
     const sparse: Record<string, unknown> = {};
     if (JSON.stringify(fm.symbols) !== baseSymbolsJson)
@@ -502,16 +512,29 @@ function resolveComposedDraft(
     base.winRules,
     base.gridEffects,
   ];
-  const executableMath = [
-    composedMathTag,
-    composedEvaluatorVersion,
-    streamVersion,
-    dimensions,
-    layout ?? null,
-    baseTuple,
-    featureOverrides,
-    features,
-  ];
+  const executableMath =
+    wagerMode === undefined
+      ? [
+          composedMathTag,
+          composedEvaluatorVersion,
+          streamVersion,
+          dimensions,
+          layout ?? null,
+          baseTuple,
+          featureOverrides,
+          features,
+        ]
+      : [
+          composedMathTag,
+          composedEvaluatorVersion,
+          streamVersion,
+          dimensions,
+          layout ?? null,
+          baseTuple,
+          featureOverrides,
+          features,
+          wagerMode,
+        ];
   const maximumReturnPolicy = readMaximumReturnPolicy(
     draft.maximumReturnPolicy,
   );
@@ -555,7 +578,9 @@ function resolveComposedDraft(
       base,
       featureModes: sortedFeatureModes,
       features,
+      ...(wagerMode && { wagerMode }),
     },
+    wagerMode,
     maximumReturnPolicy,
     presentation,
     targetHash,
@@ -586,7 +611,7 @@ export function resolveLinesMath(json: string) {
   }
   const draft = object(
     raw,
-    "version evaluatorVersion streamVersion id modeId modes presentation targetHash dimensions layout winRules freeSpins gridEffects features maximumReturnPolicy",
+    "version evaluatorVersion streamVersion id modeId modes presentation targetHash dimensions layout winRules freeSpins gridEffects features wagerMode maximumReturnPolicy",
   );
   const { version, evaluatorVersion, streamVersion } = draft;
   const definitionId = id(draft.id);
@@ -625,8 +650,9 @@ export function resolveLinesMath(json: string) {
   requireValue(
     draft.dimensions === undefined &&
       draft.layout === undefined &&
-      draft.features === undefined,
-    "dimensions, top-level layout, and features require Evaluator 8",
+      draft.features === undefined &&
+      draft.wagerMode === undefined,
+    "dimensions, top-level layout, features, and wagerMode require Evaluator 8",
   );
   requireValue(
     version === 1 &&
@@ -773,6 +799,7 @@ export function resolveLinesMath(json: string) {
     composed: undefined,
     dimensions: undefined,
     layout: undefined,
+    wagerMode: undefined,
     maximumReturnPolicy,
     presentation,
     targetHash,
@@ -793,6 +820,7 @@ export async function resolveLines(json: string) {
     composed,
     dimensions,
     layout,
+    wagerMode,
     maximumReturnPolicy,
     presentation,
     targetHash,
@@ -813,6 +841,7 @@ export async function resolveLines(json: string) {
     ...(composed && { composed }),
     ...(dimensions && { dimensions }),
     ...(layout && { layout }),
+    ...(wagerMode && { wagerMode }),
     ...(maximumReturnPolicy && { maximumReturnPolicy }),
     mathHash,
     presentation,

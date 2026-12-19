@@ -1,6 +1,13 @@
 import { webcrypto } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { composedEvaluatorVersion, maxComposedSteps } from "./composed";
+import {
+  baseWager,
+  composedEvaluatorVersion,
+  maxComposedSteps,
+  maxWagerCost,
+  readCanonicalComposedWagerMode,
+  wagerModeCost,
+} from "./composed";
 import { resolveLines } from "./resolution";
 import { readSeededRound } from "./seeded";
 
@@ -756,4 +763,407 @@ it("validates real Rust-emitted v8 Hold & Spin full and hard-cap JSON rounds", (
     kind: "round-completed",
     reason: "hard-cap",
   });
+});
+
+it("matches Rust Evaluator 8 mathHash vectors for standard 1x, Ante Bet, Buy Bonus, and policy-wrapped Buy Bonus", async () => {
+  const stdDraft = {
+    version: 1,
+    evaluatorVersion: composedEvaluatorVersion,
+    streamVersion: 1,
+    id: "wager-modes-demo",
+    modeId: "base",
+    dimensions: { reels: 5, rows: 3 },
+    modes: [
+      {
+        id: "base",
+        symbols: ["a", "b", "coin", "star"],
+        strips: [
+          ["a", "b", "coin", "star"],
+          ["a", "b", "coin", "star"],
+          ["a", "b", "coin", "star"],
+          ["a", "b", "coin", "star"],
+          ["a", "b", "coin", "star"],
+        ],
+        lines: [
+          { id: "mid", rows: [1, 1, 1, 1, 1] },
+          { id: "top", rows: [0, 0, 0, 0, 0] },
+        ],
+        awards: [
+          { symbolId: "a", count: 3, amount: ["1"], quantize: "exact" },
+          { symbolId: "b", count: 3, amount: ["2"], quantize: "exact" },
+        ],
+        winRules: baseWinRules(),
+        gridEffects: {
+          repeat: "cascade",
+          limit: 2,
+          refill: [
+            ["a", 4],
+            ["b", 3],
+            ["coin", 2],
+            ["star", 1],
+          ],
+          actions: [
+            {
+              id: "spin-hold",
+              kind: "hold",
+              select: { kind: "symbol", id: "star" },
+              scope: "spin",
+            },
+          ],
+        },
+      },
+      {
+        id: "free-spins",
+        parent: "base",
+        strips: [
+          ["a", "a", "star"],
+          ["a", "a", "star"],
+          ["a", "a", "star"],
+          ["a", "b", "star"],
+          ["a", "b", "star"],
+        ],
+        awards: [
+          { symbolId: "a", count: 3, amount: ["2"], quantize: "exact" },
+          { symbolId: "b", count: 3, amount: ["4"], quantize: "exact" },
+        ],
+        gridEffects: null,
+      },
+      {
+        id: "hold-spin",
+        parent: "base",
+        independentWeights: [
+          ["a", 7],
+          ["coin", 3],
+        ],
+        winRules: baseWinRules(),
+        gridEffects: {
+          repeat: "none",
+          limit: 0,
+          actions: [
+            {
+              id: "lock-coins",
+              kind: "lock",
+              select: { kind: "symbol", id: "coin" },
+              values: [
+                ["1000000", 3],
+                ["5000000", 1],
+              ],
+            },
+          ],
+        },
+      },
+    ],
+    features: [
+      {
+        modeId: "free-spins",
+        priority: 100,
+        trigger: {
+          symbolId: "star",
+          from: ["base"],
+          entryThreshold: 3,
+          timing: "settled",
+        },
+        behavior: {
+          kind: "additive",
+          initialSpins: 5,
+          retriggerThreshold: 3,
+          retriggerSpins: 2,
+          multiplier: {
+            initial: 1,
+            increment: 1,
+            stepOn: "spin",
+            resetPerSpin: false,
+            multiplyCoins: false,
+          },
+        },
+      },
+      {
+        modeId: "hold-spin",
+        priority: 50,
+        trigger: {
+          symbolId: "coin",
+          from: ["base"],
+          entryThreshold: 6,
+          timing: "settled",
+        },
+        behavior: {
+          kind: "reset",
+          initialSpins: 3,
+          carryTriggerHolds: true,
+          fullGridBonus: "50000000",
+          multiplier: {
+            initial: 1,
+            increment: 0,
+            stepOn: "spin",
+            resetPerSpin: false,
+            multiplyCoins: true,
+          },
+        },
+      },
+    ],
+  };
+
+  const anteDraft = {
+    version: 1,
+    evaluatorVersion: composedEvaluatorVersion,
+    streamVersion: 1,
+    id: "wager-modes-demo",
+    modeId: "ante-bet",
+    dimensions: { reels: 5, rows: 3 },
+    wagerMode: {
+      kind: "ante-bet",
+      id: "ante-bet",
+      cost: "1250000",
+    },
+    modes: [
+      stdDraft.modes[0],
+      {
+        id: "ante-bet",
+        parent: "base",
+        strips: [
+          ["a", "star", "coin", "star"],
+          ["a", "star", "coin", "star"],
+          ["a", "star", "coin", "star"],
+          ["a", "b", "coin", "star"],
+          ["a", "b", "coin", "star"],
+        ],
+      },
+      stdDraft.modes[1],
+    ],
+    features: [
+      {
+        ...stdDraft.features[0],
+        trigger: {
+          ...stdDraft.features[0]!.trigger,
+          from: ["ante-bet"],
+        },
+      },
+    ],
+  };
+
+  const buyFsDraft = {
+    version: 1,
+    evaluatorVersion: composedEvaluatorVersion,
+    streamVersion: 1,
+    id: "wager-modes-demo",
+    modeId: "base",
+    dimensions: { reels: 5, rows: 3 },
+    wagerMode: {
+      kind: "buy-bonus",
+      id: "buy-free-spins",
+      cost: "100000000",
+      featureModeId: "free-spins",
+    },
+    modes: [
+      {
+        id: "base",
+        symbols: ["a", "b", "star"],
+        strips: [
+          ["a", "b", "star"],
+          ["a", "b", "star"],
+          ["a", "b", "star"],
+          ["a", "b", "star"],
+          ["a", "b", "star"],
+        ],
+        lines: [
+          { id: "mid", rows: [1, 1, 1, 1, 1] },
+          { id: "top", rows: [0, 0, 0, 0, 0] },
+        ],
+        awards: [
+          { symbolId: "a", count: 3, amount: ["1"], quantize: "exact" },
+          { symbolId: "b", count: 3, amount: ["2"], quantize: "exact" },
+        ],
+        winRules: baseWinRules(),
+        gridEffects: {
+          repeat: "cascade",
+          limit: 2,
+          refill: [
+            ["a", 4],
+            ["b", 3],
+            ["star", 1],
+          ],
+          actions: [],
+        },
+      },
+      {
+        id: "free-spins",
+        parent: "base",
+        strips: [
+          ["a", "a", "b", "star"],
+          ["a", "a", "b", "star"],
+          ["a", "a", "b", "star"],
+          ["a", "b", "b", "star"],
+          ["a", "b", "b", "star"],
+        ],
+        awards: [
+          { symbolId: "a", count: 3, amount: ["2"], quantize: "exact" },
+          { symbolId: "b", count: 3, amount: ["4"], quantize: "exact" },
+        ],
+        gridEffects: null,
+      },
+    ],
+    features: [stdDraft.features[0]],
+  };
+
+  const buyHsDraft = {
+    version: 1,
+    evaluatorVersion: composedEvaluatorVersion,
+    streamVersion: 1,
+    id: "wager-modes-demo",
+    modeId: "base",
+    dimensions: { reels: 5, rows: 3 },
+    wagerMode: {
+      kind: "buy-bonus",
+      id: "buy-hold-spin",
+      cost: "80000000",
+      featureModeId: "hold-spin",
+    },
+    modes: [
+      {
+        id: "base",
+        symbols: ["a", "coin"],
+        strips: [
+          ["a", "coin"],
+          ["a", "coin"],
+          ["a", "coin"],
+          ["a", "coin"],
+          ["a", "coin"],
+        ],
+        lines: [{ id: "top", rows: [0, 0, 0, 0, 0] }],
+        awards: [{ symbolId: "a", count: 3, amount: ["1"], quantize: "exact" }],
+        winRules: baseWinRules(),
+      },
+      stdDraft.modes[2],
+    ],
+    features: [stdDraft.features[1]],
+  };
+
+  const buyPolDraft = {
+    ...buyFsDraft,
+    maximumReturnPolicy: { version: 1, kind: "capped-continuation" },
+  };
+
+  const stdResolved = await resolveLines(JSON.stringify(stdDraft));
+  const anteResolved = await resolveLines(JSON.stringify(anteDraft));
+  const buyFsResolved = await resolveLines(JSON.stringify(buyFsDraft));
+  const buyHsResolved = await resolveLines(JSON.stringify(buyHsDraft));
+  const buyPolResolved = await resolveLines(JSON.stringify(buyPolDraft));
+
+  expect(stdResolved.mathHash).toBe(
+    "fc15a4f65e97a967a5800efac182dab9a208c0a1c908ba326129691c717120ab",
+  );
+  expect(anteResolved.mathHash).toBe(
+    "b321c59eb2bc2d59648ec65ea408a64e3b27c405a5e1ca3fe3dfd29f0822d314",
+  );
+  expect(buyFsResolved.mathHash).toBe(
+    "5b07f21acb7642624968865fbb78be6ae5abb59066d62ca09d363b2628b42d26",
+  );
+  expect(buyHsResolved.mathHash).toBe(
+    "4ddee447e5093f01a1fe78bb5d0cd3f73fa4464ccc6e894a7cb7a04c36a57089",
+  );
+  expect(buyPolResolved.mathHash).toBe(
+    "3db4b4fa559bbece54abed9e9e3c5d9cc12e58aa25a6c6129b1a370aaa5434c4",
+  );
+
+  // 8-element vs 9-element canonical tuples and strict null-rejection on decode.
+  const stdTuple: unknown = JSON.parse(stdResolved.canonicalMath);
+  expect(Array.isArray(stdTuple) && stdTuple.length).toBe(8);
+  expect(readCanonicalComposedWagerMode(stdTuple)).toBeUndefined();
+  expect(wagerModeCost(undefined)).toBe(baseWager);
+
+  expect(() =>
+    readCanonicalComposedWagerMode([...(stdTuple as unknown[]), null]),
+  ).toThrow("null wagerMode");
+
+  const anteTuple: unknown = JSON.parse(anteResolved.canonicalMath);
+  expect(Array.isArray(anteTuple) && anteTuple.length).toBe(9);
+  expect(readCanonicalComposedWagerMode(anteTuple)).toEqual({
+    kind: "ante-bet",
+    id: "ante-bet",
+    cost: "1250000",
+  });
+  expect(wagerModeCost(readCanonicalComposedWagerMode(anteTuple))).toBe(
+    1_250_000n,
+  );
+
+  const buyPolTuple: unknown = JSON.parse(buyPolResolved.canonicalMath);
+  expect(readCanonicalComposedWagerMode(buyPolTuple)).toEqual({
+    kind: "buy-bonus",
+    id: "buy-free-spins",
+    cost: "100000000",
+    featureModeId: "free-spins",
+  });
+});
+
+it("enforces wagerMode validation rules on v1..=v8 drafts", async () => {
+  const v1WithWager = {
+    version: 1,
+    evaluatorVersion: 1,
+    streamVersion: 1,
+    id: "v1-wager",
+    modeId: "base",
+    wagerMode: { kind: "ante-bet", id: "base", cost: "1250000" },
+    modes: [
+      {
+        id: "base",
+        symbols: ["a"],
+        strips: [["a"], ["a"], ["a"], ["a"], ["a"]],
+        lines: [{ id: "mid", rows: [1, 1, 1, 1, 1] }],
+        awards: [{ symbolId: "a", count: 3, amount: ["1"], quantize: "exact" }],
+      },
+    ],
+  };
+  await expect(resolveLines(JSON.stringify(v1WithWager))).rejects.toThrow(
+    "wagerMode require Evaluator 8",
+  );
+
+  const base = composed5x3Draft();
+  // AnteBet id must match base modeId.
+  await expect(
+    resolveLines(
+      JSON.stringify({
+        ...base,
+        wagerMode: { kind: "ante-bet", id: "other", cost: "1250000" },
+      }),
+    ),
+  ).rejects.toThrow("Ante Bet wagerMode id must match base modeId");
+
+  // BuyBonus rejects multiple features (canonical single-feature hygiene).
+  await expect(
+    resolveLines(
+      JSON.stringify({
+        ...base,
+        wagerMode: {
+          kind: "buy-bonus",
+          id: "buy-free-spins",
+          cost: "100000000",
+          featureModeId: "free-spins",
+        },
+      }),
+    ),
+  ).rejects.toThrow("Buy Bonus requires exactly one feature");
+
+  // Cost bounds: < 1x and > 10000x rejected; boundary values accepted.
+  for (const badCost of [
+    (baseWager - 1n).toString(),
+    (maxWagerCost + 1n).toString(),
+  ]) {
+    await expect(
+      resolveLines(
+        JSON.stringify({
+          ...base,
+          wagerMode: { kind: "ante-bet", id: "base", cost: badCost },
+        }),
+      ),
+    ).rejects.toThrow("between 1x and 10000x");
+  }
+  for (const okCost of [baseWager.toString(), maxWagerCost.toString()]) {
+    const ok = await resolveLines(
+      JSON.stringify({
+        ...base,
+        wagerMode: { kind: "ante-bet", id: "base", cost: okCost },
+      }),
+    );
+    expect(ok.wagerMode?.cost).toBe(okCost);
+  }
 });

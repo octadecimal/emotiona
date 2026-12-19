@@ -24,6 +24,11 @@ pub fn required_event_capabilities(
 ) -> io::Result<Vec<EventCapability>> {
     use EventCapability::*;
     if let Some(composed) = snapshot.composed() {
+        if composed.wager_mode.is_some() {
+            return Err(invalid(
+                "alternate wager modes are not yet supported by export",
+            ));
+        }
         let mut capabilities = Vec::new();
         if composed.has_features() {
             capabilities.push(FeatureTransitions);

@@ -1,6 +1,6 @@
 use crate::{
     Amount, Definition,
-    composed::{GridDimensions, HeldCell, MAX_STEPS_V8},
+    composed::{GridDimensions, HeldCell, MAX_STEPS_V8, WagerMode},
     independent::{CELLS, CellDraws},
     lines::{LINES_EVALUATOR_VERSION, LinesEvaluator, cyclic_window},
     maximum_return::{PolicyKind, RoundAward, RoundMaximumReturn},
@@ -151,6 +151,8 @@ pub enum Payload {
     RoundStarted {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         dimensions: Option<GridDimensions>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        wager_mode: Option<WagerMode>,
     },
     SpinStarted,
     Drawn {
@@ -226,6 +228,10 @@ pub struct GeneratedRound {
 impl GeneratedRound {
     pub fn dimensions(&self) -> Option<GridDimensions> {
         self.dimensions
+    }
+
+    pub fn wager(&self) -> Amount {
+        self.wager
     }
     pub fn events(&self) -> &[Event] {
         &self.events
@@ -463,7 +469,14 @@ fn play_identified_round(
         event_budget: event_bytes.map(EventBudget),
     };
     let dimensions = resolved.composed().map(|composed| composed.dimensions);
-    state.record(Amount(0), Payload::RoundStarted { dimensions })?;
+    let wager_mode = resolved.wager_mode().cloned();
+    state.record(
+        Amount(0),
+        Payload::RoundStarted {
+            dimensions,
+            wager_mode,
+        },
+    )?;
     for _ in 0..rules.step_limit {
         let effect = evaluator
             .step(&Context { state: &state })
@@ -478,7 +491,7 @@ fn play_identified_round(
                 dimensions,
                 snapshot_id: snapshot_id.into(),
                 seed,
-                wager: Amount(1_000_000),
+                wager: resolved.wager(),
                 rules,
                 total: state.total,
                 events: state.events,

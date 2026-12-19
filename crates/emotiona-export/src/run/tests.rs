@@ -2478,3 +2478,133 @@ fn v8_allows_definition_and_records_above_256_kib_while_legacy_enforces_256_kib(
     .unwrap();
     assert!(v8_ok.is_some());
 }
+
+#[test]
+fn alternate_wager_modes_are_guarded_in_export_and_par_sheet() {
+    let win_rules = json!({
+        "between": "sum",
+        "stack": "highest",
+        "wilds": [],
+        "multipliers": [],
+        "rules": [{
+            "id": "paylines",
+            "kind": "line",
+            "direction": "left-to-right",
+            "minimum": 3,
+            "priority": 10,
+            "exclusive": false,
+            "overlap": true,
+            "within": "highest-per-path",
+            "symbols": [],
+            "awards": []
+        }]
+    });
+    let ante = resolve_lines(
+        &json!({
+            "version": 1,
+            "evaluatorVersion": 8,
+            "streamVersion": 1,
+            "id": "guard-ante",
+            "modeId": "ante-bet",
+            "dimensions": { "reels": 5, "rows": 3 },
+            "wagerMode": { "kind": "ante-bet", "id": "ante-bet", "cost": "1250000" },
+            "modes": [
+                {
+                    "id": "base",
+                    "symbols": ["a", "b"],
+                    "strips": [["a", "b"], ["a", "b"], ["a", "b"], ["a", "b"], ["a", "b"]],
+                    "lines": [{ "id": "mid", "rows": [1, 1, 1, 1, 1] }],
+                    "awards": [{ "symbolId": "a", "count": 3, "amount": ["1"], "quantize": "exact" }],
+                    "winRules": win_rules
+                },
+                {
+                    "id": "ante-bet",
+                    "parent": "base",
+                    "strips": [["a", "a"], ["a", "b"], ["a", "b"], ["a", "b"], ["a", "b"]]
+                }
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let buy = resolve_lines(
+        &json!({
+            "version": 1,
+            "evaluatorVersion": 8,
+            "streamVersion": 1,
+            "id": "guard-buy",
+            "modeId": "base",
+            "dimensions": { "reels": 5, "rows": 3 },
+            "wagerMode": {
+                "kind": "buy-bonus",
+                "id": "buy-fs",
+                "cost": "100000000",
+                "featureModeId": "free-spins"
+            },
+            "modes": [
+                {
+                    "id": "base",
+                    "symbols": ["a", "star"],
+                    "strips": [["a", "star"], ["a", "star"], ["a", "star"], ["a", "star"], ["a", "star"]],
+                    "lines": [{ "id": "mid", "rows": [1, 1, 1, 1, 1] }],
+                    "awards": [{ "symbolId": "a", "count": 3, "amount": ["1"], "quantize": "exact" }],
+                    "winRules": win_rules
+                },
+                {
+                    "id": "free-spins",
+                    "parent": "base"
+                }
+            ],
+            "features": [{
+                "modeId": "free-spins",
+                "priority": 100,
+                "trigger": {
+                    "symbolId": "star",
+                    "from": ["base"],
+                    "entryThreshold": 3,
+                    "timing": "settled"
+                },
+                "behavior": {
+                    "kind": "additive",
+                    "initialSpins": 5,
+                    "retriggerThreshold": 3,
+                    "retriggerSpins": 2,
+                    "multiplier": {
+                        "initial": 1,
+                        "increment": 0,
+                        "stepOn": "spin",
+                        "resetPerSpin": false,
+                        "multiplyCoins": false
+                    }
+                }
+            }]
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    for (label, snapshot) in [("ante-bet", &ante), ("buy-bonus", &buy)] {
+        let cap_err = required_event_capabilities(snapshot).unwrap_err();
+        assert!(
+            cap_err
+                .to_string()
+                .contains("alternate wager modes are not yet supported by export"),
+            "{label}: unexpected capabilities error: {cap_err}"
+        );
+        let par_err = crate::par_sheet::ParSheet::from_snapshot(
+            snapshot,
+            None,
+            None,
+            100,
+            crate::par_sheet::ParSheetOptions::default(),
+        )
+        .unwrap_err();
+        assert!(
+            matches!(
+                par_err,
+                crate::par_sheet::ParSheetError::UnsupportedEvaluator(_)
+            ),
+            "{label}: unexpected PAR sheet error: {par_err}"
+        );
+    }
+}

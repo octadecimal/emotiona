@@ -116,6 +116,9 @@ impl<'a> Generation<'a> {
         allocation: FrozenAllocation,
         settings: Settings,
     ) -> Result<Self, Error> {
+        if snapshot.wager_mode().is_some() {
+            return Err(Error::Replay(RoundError::UnsupportedEvaluatorVersion));
+        }
         settings.validate()?;
         let cap = allocation
             .identity()

@@ -1,10 +1,12 @@
 import { amount, array, ensure, id, index, object, version } from "./wire";
 import {
+  baseWager,
   composedEvaluatorVersion,
   defaultDimensions,
   holdScopes,
   maxComposedSteps,
   readDimensions,
+  readWagerMode,
 } from "./composed";
 import type { GridDimensions, HoldScope } from "./composed";
 import { independentEvaluatorVersion, maxCellWeight } from "./independent";
@@ -107,10 +109,16 @@ function readPayload(
     case "round-started": {
       const hasDimensions =
         "dimensions" in input && input.dimensions !== undefined;
-      const wire = object(input, hasDimensions ? "kind dimensions" : "kind");
+      const hasWagerMode =
+        "wagerMode" in input && input.wagerMode !== undefined;
+      const wire = object(
+        input,
+        `kind${hasDimensions ? " dimensions" : ""}${hasWagerMode ? " wagerMode" : ""}`,
+      );
       return {
         kind,
         ...(hasDimensions && { dimensions: readDimensions(wire.dimensions) }),
+        ...(hasWagerMode && { wagerMode: readWagerMode(wire.wagerMode) }),
       };
     }
     case "spin-started":
@@ -540,11 +548,17 @@ export function readForcedFeatureTest(
     firstPayload?.kind === "round-started"
       ? firstPayload.dimensions
       : undefined;
+  const wagerMode =
+    firstPayload?.kind === "round-started" ? firstPayload.wagerMode : undefined;
+  if (kind !== "forced-composed") {
+    ensure(wagerMode === undefined, "Unexpected wagerMode in round-started.");
+  }
   return {
     events: ledger.events,
     maximumReturn,
     forced,
     ...(dimensions && { dimensions }),
+    ...(wagerMode && { wagerMode }),
   };
 }
 
@@ -597,7 +611,7 @@ export function readSeededRound(
     array(wire.seed, u32, 32).every((byte) => byte <= 255),
     "invalid seed",
   );
-  ensure(amount(wire.wager) === 1_000_000n, "invalid total wager");
+  const wager = amount(wire.wager);
   const execution = readExecution(wire.rules, maximumReturn, expected, stepCap);
   const ledger = readSettledEvents(
     wire.events,
@@ -608,18 +622,32 @@ export function readSeededRound(
   );
   const { events, total, completion } = ledger;
   const first = events[0];
+  const wagerMode =
+    first?.payload.kind === "round-started"
+      ? first.payload.wagerMode
+      : undefined;
   if (composed) {
     ensure(
       first?.payload.kind === "round-started" &&
         first.payload.dimensions !== undefined,
       "Evaluator 8 rounds require dimensions in round-started.",
     );
+    const expectedWager = wagerMode ? BigInt(wagerMode.cost) : baseWager;
+    ensure(wager === expectedWager, "invalid total wager");
+    if (wagerMode?.kind === "ante-bet") {
+      ensure(
+        wagerMode.id === first.modePath[0],
+        "Ante Bet wagerMode id disagrees with round modePath.",
+      );
+    }
   } else {
     ensure(
       first?.payload.kind === "round-started" &&
         first.payload.dimensions === undefined,
       "Unexpected dimensions in round-started.",
     );
+    ensure(wagerMode === undefined, "Unexpected wagerMode in round-started.");
+    ensure(wager === baseWager, "invalid total wager");
   }
   const freeSpins = evaluator === freeSpinsVersion;
   const gridEffects = evaluator === gridEffectsVersion;
@@ -714,7 +742,13 @@ export function readSeededRound(
       "Unexpected Win Rules trace for this evaluator.",
     );
   }
-  return { events, maximumReturn, ...(dimensions && { dimensions }) };
+  return {
+    events,
+    wager,
+    maximumReturn,
+    ...(dimensions && { dimensions }),
+    ...(wagerMode && { wagerMode }),
+  };
 }
 
 function verifySettlement(

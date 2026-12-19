@@ -250,7 +250,10 @@ impl Settings {
 
 impl<'a> Search<'a> {
     pub fn new(source: &'a ResolvedSnapshot, settings: &'a Settings) -> Option<Self> {
-        if source.maximum_return_policy().is_some() || !settings.valid() {
+        if source.maximum_return_policy().is_some()
+            || source.wager_mode().is_some()
+            || !settings.valid()
+        {
             return None;
         }
         if let Some(variants) = &settings.variants {

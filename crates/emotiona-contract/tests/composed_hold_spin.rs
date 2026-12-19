@@ -101,7 +101,13 @@ fn reconstruct_hold_spin_from_events_only(round: &GeneratedRound) {
     assert!(events.len() >= 2, "round must have start and completion");
 
     match &events[0].payload {
-        Payload::RoundStarted { dimensions } => assert_eq!(*dimensions, Some(dims)),
+        Payload::RoundStarted {
+            dimensions,
+            wager_mode,
+        } => {
+            assert_eq!(*dimensions, Some(dims));
+            assert_eq!(*wager_mode, None);
+        }
         other => panic!("expected RoundStarted first, got {other:?}"),
     }
 
