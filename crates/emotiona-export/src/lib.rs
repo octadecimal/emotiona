@@ -4,6 +4,7 @@ mod archive;
 pub mod par_sheet;
 mod playback;
 mod run;
+pub mod visual_kit;
 mod wire;
 
 pub use par_sheet::{

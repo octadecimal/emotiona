@@ -259,6 +259,7 @@ dependencies = [
 name = "emotiona-export"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "emotiona-contract",
  "num-bigint",
  "num-rational",
