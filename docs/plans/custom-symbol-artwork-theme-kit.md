@@ -207,41 +207,19 @@ The slice covers:
 
 ### Slice 5: Studio Asset Client, Visual Theme Kit Editor, `SymbolGlyph` Artwork Rendering, & Symbol Inspector Upload (`apps/studio/src/studio-preview/`)
 
-- **Status:** in progress
+- **Status:** merged in #448
 - **Merge:** on green
 - **Depends on:** Slice 2, buy-bonus-ante-bet/5
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/425 (c24d4e939800dfb9b532d9338f3f3e83829b1618) on Dec 18, 2026.
+Implemented the Studio side of custom artwork and themes in `apps/studio/src/studio-preview/`: theme types, presets, strict decoders, and asset reference helpers (`theme-kit.ts`), a typed client for the Slice 2 asset API (`asset-client.ts`), one shared upload control (`asset-upload.tsx`), the **Game → Theme** tab and its inspector (`theme-kit-panel.tsx`, `theme-kit-inspector.tsx`, `theme-kit.css`), the **Custom Artwork** card in Symbol Inspector, artwork rendering in the shared `SymbolGlyph`, a themed Overview with the game logo, and artwork and theme support in saved-history compare, adopt, and "Save edits as new game". `library/imports.ts` keeps this game's own artwork when it adopts symbols from a template.
 
-**Outcome** Designers can upload custom PNG/WebP/SVG artwork per symbol directly inside Symbol Inspector (with fit controls and unsaved-game guidance), configure a Visual Theme Kit (7 presets, 8 palette colors, frame/badge/fit tokens, optional game logo) in a dedicated **Game → Theme** tab, see uploaded artwork immediately across Overview, Symbols, Reels, Paytable, Paylines, Win Rules, Features, Analyze Breakdown, and Parameter Sweep, with full Undo/Redo, Save/Reopen, revision presentation adopt/compare, safe `saveEditsAsNewGame` asset recovery, and zero `mathHash` change.
-
-**Changes for members** Adds **Custom Artwork** upload/removal/fit controls in Symbol Inspector, a new **Game → Theme** workspace tab + inspector for choosing theme presets, customizing cabinet/cell/accent/glow palette tokens, styling symbol frames/badges, uploading a game logo, and deleting unused assets, and renders custom artwork across all Studio symbol views.
-
-The slice covers:
-
-- Add `apps/studio/src/studio-preview/theme-kit.ts`:
-  - `SymbolArtworkRef`, `VisualThemeKit`, `ThemePresetId`, `ThemePalette`, `SymbolFrameStyle`, `BadgeStyle`, `SymbolArtworkFit`, the 7 curated built-in presets (`studio-slate` matching existing Studio tokens pixel-for-pixel, `obsidian-gold`, `emerald-velvet`, `neon-arcade`, `crimson-royal`, `arctic-crystal`, `custom`), strict runtime decoders (`decodeSymbolArtwork`, `decodeThemeKit`), `themeKitCssVars(themeKit)` returning scoped CSS custom properties (`--tk-cabinet-bg`, `--tk-cabinet-border`, `--tk-reel-bg`, `--tk-cell-bg`, `--tk-cell-border`, `--tk-accent`, `--tk-win-glow`, `--tk-feature-accent`), `extractDraftAssetIds(draft)`, and `stripMissingAssetRefs(draft, availableIds)`.
-- Add `apps/studio/src/studio-preview/asset-client.ts`:
-  - Typed client wrapping `POST /api/games/{gameId}/assets` (client-side pre-flight checks for `PNG`/`WebP`/`SVG` and `<= 256 KiB` + base64 JSON payload), `GET /api/games/{gameId}/assets`, `DELETE /api/games/{gameId}/assets/{assetId}` (explicitly sending `Content-Type: application/json` + `{}` body to satisfy `auth::http::guard`), `gameAssetUrl(gameId, assetId)` returning relative `/api/games/${encodeURIComponent(gameId)}/assets/${encodeURIComponent(assetId)}`, and `copyReferencedAssetsOrStrip(sourceGameId, targetGameId, draft)` for safe recovery in `saveEditsAsNewGame`.
-- Update `apps/studio/src/studio-preview/lines-draft.ts`:
-  - Add optional `readonly artwork?: SymbolArtworkRef` on `LinesSymbol` (validated in `decodeSymbol`, omitted when unset) and optional `readonly themeKit?: VisualThemeKit` on `LinesDraft` (validated in `decodeLinesDraft`, omitted when unset).
-  - Verify `linesAuthoringJson` ignores `symbol.artwork` and `draft.themeKit` completely (unit test asserting `resolveLines(linesAuthoringJson(draft)).mathHash` is identical before and after attaching symbol art and editing `themeKit`).
-- Update `apps/studio/src/studio-preview/symbol-glyph.tsx` & `symbols.css`:
-  - Add an optional `SymbolAssetResolverContext` (defaulting to `useStudioSavedGameId()` → `gameAssetUrl`, overridable for custom preview hosts).
-  - When `symbol.artwork` is present and an asset URL resolves, render `<img className="studio-symbol-art-img" src={url} alt="" loading="lazy" decoding="async" style={{ objectFit: fit }} />` inside `.studio-symbol-glyph-custom` (respecting `--tk-symbol-frame` / `data-symbol-frame`), falling back cleanly to the vector/text glyph on `onError` (never `dangerouslySetInnerHTML`, never inline `<svg>`).
-  - Because `SymbolGlyph` is already shared across Overview, Symbols, Reels, Paytable, Paylines, Win Rules, Features, Feature Test, Analyze Breakdown, Parameter Sweep, Playtest, and Round Replay, all 12 surfaces automatically render uploaded artwork with scoped re-renders.
-- Update `apps/studio/src/studio-preview/symbol-inspector.tsx`:
-  - Add a **Custom Artwork** card in `SymbolDetailsBody` (above collapsed Symbol settings): drag-and-drop / file picker (`image/png,image/webp,image/svg+xml`), upload progress + structured server error feedback (e.g. rejected malicious SVG or oversized image), `Contain` / `Cover` fit toggle, format + pixel dimensions readout, and Undo-safe `"Remove artwork"` button (pure `draft.edit(...)` detaching `symbol.artwork` without deleting the SQLite row so Undo and named revisions never break).
-  - When `useStudioSavedGameId()` is `undefined` (unsaved starter draft), disable upload cleanly with an inline callout (`"Save this game to upload custom symbol artwork."`) while keeping icon/color and Theme presets editable immediately.
-- Add `apps/studio/src/studio-preview/theme-kit-panel.tsx`, `theme-kit.css`, and wire `"Theme"` tab in `lines-game-view.ts`, `symbols-library.tsx`, `lines-inspector.tsx`, and `saved-history.tsx`:
-  - Add `"Theme"` as the last entry in `gameViews` (`gameTabSlugs.Theme = "theme"` → `data-tour="game-tab-theme"`), preserving all existing `game-tab-*` selectors and tour steps, and exclude `next !== "Theme"` in `symbols-library.tsx`'s `open()` selection-carry logic.
-  - `ThemeKitPanel`: preset selector cards with live color swatch strips, 8 hex color pickers with paired `#rrggbb` inputs (auto-switching `presetId` to `"custom"` on manual tweak), `Symbol frame` (`Rounded` / `Sharp` / `Pill` / `Borderless`), `Badge style` (`Solid` / `Outline` / `Glass`), `Default artwork fit` (`Contain` / `Cover`), **Game Logo** upload/remove (Undo-safe `draft.edit(...)` for remove; saved games only for upload, with unsaved-draft callout), live themed mini-reel preview using the draft's actual symbols, and `"Reset to Studio Slate"` action — every edit undoable via `draft.edit(...)`.
-  - In `lines-inspector.tsx`, check `view === "Theme"` **before** the `award ?` and `position ?` branches so `<ThemeKitInspector draft={draft} />` always renders on the Theme tab, showing active preset/token summary, saved-game asset storage usage meter (`N / 32 assets · X / 4 MiB`), an explicit `"Delete unused asset"` list/action for unreferenced assets (`inUse === false`), and a `"Math purity preserved — visual edits never change mathHash"` badge.
-  - Apply `themeKitCssVars(draftValue.themeKit)` and optional game logo masthead on `GameOverview` (`symbols-library.tsx`).
-  - Update `saved-history.tsx`: include `symbol.artwork` and `draft.themeKit` in `parts(draft).presentation` and `adopt(...)` (when `"presentation"` is selected), and update `saveEditsAsNewGame` to copy referenced assets from `saved?.id` into `newId` via `copyReferencedAssetsOrStrip` (preserving artwork on conflict/archived recovery and cleanly stripping unrecoverable refs if the source game was deleted in another tab).
-- Add Vitest suites (`theme-kit.test.ts`, `asset-client.test.ts`, `symbol-glyph.test.tsx`, `symbol-inspector.test.tsx`, `theme-kit-panel.test.tsx`, `saved-history.test.tsx` additions) verifying math-hash invariance, upload/delete (`Content-Type: application/json`)/error states, `<img src>` isolation (zero `<svg>` injection for uploaded SVGs), Undo/Redo, revision presentation adopt/compare, and `saveEditsAsNewGame` asset recovery.
-
-**Verify** `corepack pnpm exec nx run studio:format`, `corepack pnpm exec nx run studio:lint`, `corepack pnpm exec nx run studio:typecheck`, and `corepack pnpm exec nx run studio:test` pass.
+Rules:
+- Uploaded artwork (PNG, WebP, and sanitized SVG) renders only through `<img src>`, never through `dangerouslySetInnerHTML` or an inline `<svg>`. When an image is missing or fails to load, `SymbolGlyph` shows the built-in glyph.
+- `symbol.artwork` and `draft.themeKit` are optional presentation fields outside `linesAuthoringJson`, so they never change `mathHash`. Code that rebuilds a draft must carry both.
+- Theme presets in `theme-kit.ts` match `preset_defaults` in `crates/emotiona-export/src/visual_kit/types.rs`. Changing any color, frame, badge, or fit sets `presetId` to `custom`. Studio Slate without a logo is stored as no `themeKit`.
+- Artwork without its own `fit` uses the theme's `defaultArtworkFit`. Symbol views read it and the symbol frame from the registry's `DraftScope`, so every view under the Studio shell shares them.
+- `"Remove artwork"` and `"Remove logo"` only edit the draft. Stored files are deleted only through `"Delete unused asset"`, which never lists a file that the open draft uses.
+- "Save edits as new game" copies the referenced assets. It removes a reference only when a retry cannot help (missing file, full quota, or rejected bytes). Network, sign-in, and server errors stop the save so it can be retried.
 
 ### Slice 6: End-to-End Visual Kit Rendering Across Playtest, Export, PAR Sheet UI, Round Replay, and Offline `/verify` Player
 
