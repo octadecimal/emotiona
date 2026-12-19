@@ -388,7 +388,6 @@ Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/p
 
 - **Status:** proposed
 - **Depends on:** Slice 13, Slice 15
-- **Gates:** The owner creates the GitHub `dev` environment with its secrets and variables, a Tailscale OAuth client for it, and the repository variable `EMOTIONA_DEV_DEPLOY_ENABLED`.
 
 **Outcome** Every green `main` release deploys to dev as well as to production, and each build that dev verified can be found and fetched again by a later Promote.
 
