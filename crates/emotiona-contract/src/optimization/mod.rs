@@ -25,7 +25,8 @@ pub use genetic::{
     GeneticSearch, GeneticSettings, HoldoutConfidence, IndividualOrigin, MAX_CONFIRM_ROUNDS,
     MAX_TOLERANCE_PPM, MAX_UNTIL_TARGET_GENERATIONS, MAX_UNTIL_TARGET_SECONDS, MIN_CONFIRM_ROUNDS,
     MIN_HIT_TOLERANCE_PPM, MIN_RTP_TOLERANCE_PPM, PopulationPoint, PriorityWeights,
-    TargetStopConfig, derive_seeds, measure_composed_training_cv, measure_seeds_fast,
+    TargetStopConfig, derive_seeds, measure_composed_training_cv,
+    measure_composed_training_cv_with_pool, measure_seeds_fast, measure_seeds_fast_with_pool,
     metrics_hit_ppm, metrics_rtp_ppm,
 };
 pub use genome::{

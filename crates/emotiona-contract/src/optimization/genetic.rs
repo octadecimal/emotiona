@@ -13,6 +13,7 @@ use sha2::{Digest, Sha256};
 use crate::{
     Amount,
     composed::{self, BASE_WAGER, MAX_WAGER_COST},
+    compute::ComputePool,
     lines::{self, CyclicLines},
     maximum_return::{FastRoundOutcome, MaximumReturnPolicy, PolicyKind, RoundAward},
     resolution::{ResolvedSnapshot, valid_id},
@@ -66,6 +67,12 @@ const STAGNATION_RESTART_GENS: u32 = 16;
 const DIVERSITY_GOAL: usize = 16;
 const ODDS_GAP_DENOM: u128 = 50_000; // 5% of 1_000_000 ppm
 const Z_95: f64 = 1.959_963_984_540_054;
+
+// Fixed parallel chunk sizes bound in-flight outcomes. They never depend on the thread count, and
+// every chunk is committed in input order, so results are byte-identical on any pool.
+const SEED_CHUNK_SIZE: usize = 4_096;
+const CV_BASE_CHUNK_SIZE: usize = 512;
+const CV_FEATURE_CHUNK_SIZE: usize = 512;
 
 /// Counter-based SHA-256 deterministic PRNG whose entire state is `(seed, counter)`.
 #[derive(Clone, Debug)]
@@ -1244,6 +1251,11 @@ impl<'a> GeneticSearch<'a> {
     /// Advance the deterministic GA by exactly one step (one generation, or the final holdout pass).
     /// Returns `true` if a step was executed, `false` if already complete.
     pub fn step(&self, state: &mut GeneticCheckpoint) -> bool {
+        self.step_with_pool(state, &ComputePool::single_threaded())
+    }
+
+    /// Same as [`Self::step`], evaluating on `pool` with byte-identical results.
+    pub fn step_with_pool(&self, state: &mut GeneticCheckpoint, pool: &ComputePool) -> bool {
         if self.is_complete(state) {
             return false;
         }
@@ -1251,9 +1263,9 @@ impl<'a> GeneticSearch<'a> {
             let gen_steps = self.total_generations() + 1;
             if state.completed_steps < gen_steps {
                 let generation = state.completed_steps;
-                self.run_generation(state, generation);
+                self.run_generation(state, generation, pool);
             } else {
-                self.run_holdout(state);
+                self.run_holdout(state, pool);
                 state.holdout_completed = true;
             }
             state.completed_steps += 1;
@@ -1261,14 +1273,14 @@ impl<'a> GeneticSearch<'a> {
         }
 
         if !self.space.has_adjustable_genes() {
-            self.run_generation(state, 0);
+            self.run_generation(state, 0, pool);
             state.completed_steps += 1;
             state.holdout_completed = true;
             return true;
         }
 
         if state.target_reached {
-            self.run_holdout(state);
+            self.run_holdout(state, pool);
             state.holdout_completed = true;
             state.stop_reason_override = Some(StopReason::TargetReached);
             state.completed_steps = (state.completed_steps + 1).min(self.total_steps());
@@ -1278,8 +1290,8 @@ impl<'a> GeneticSearch<'a> {
         let gen_steps = self.total_generations() + 1;
         if state.completed_steps < gen_steps {
             let generation = state.completed_steps;
-            self.run_generation(state, generation);
-            self.evaluate_target_stop(state, generation);
+            self.run_generation(state, generation, pool);
+            self.evaluate_target_stop(state, generation, pool);
             compact_checkpoint(state);
             state.completed_steps += 1;
             if self.exact && !state.target_reached && state.completed_steps >= gen_steps {
@@ -1288,7 +1300,7 @@ impl<'a> GeneticSearch<'a> {
             }
             true
         } else {
-            self.run_holdout(state);
+            self.run_holdout(state, pool);
             state.holdout_completed = true;
             state.stop_reason_override = Some(StopReason::SafetyLimit);
             state.completed_steps = (state.completed_steps + 1).min(self.total_steps());
@@ -1299,15 +1311,25 @@ impl<'a> GeneticSearch<'a> {
     /// Gracefully finalize an `UntilTarget` run early (user `Stop & verify`, heartbeat timeout,
     /// or soft wall-clock safety cap), running final holdout verification on the current archive.
     pub fn finalize_early(&self, state: &mut GeneticCheckpoint, reason: StopReason) -> bool {
+        self.finalize_early_with_pool(state, reason, &ComputePool::single_threaded())
+    }
+
+    /// Same as [`Self::finalize_early`], evaluating on `pool` with byte-identical results.
+    pub fn finalize_early_with_pool(
+        &self,
+        state: &mut GeneticCheckpoint,
+        reason: StopReason,
+        pool: &ComputePool,
+    ) -> bool {
         if self.is_complete(state) {
             return false;
         }
         if state.completed_steps == 0 {
-            self.run_generation(state, 0);
+            self.run_generation(state, 0, pool);
             state.completed_steps += 1;
         }
         if !self.exact && self.space.has_adjustable_genes() && !state.holdout_completed {
-            self.run_holdout(state);
+            self.run_holdout(state, pool);
             state.completed_steps = (state.completed_steps + 1).min(self.total_steps());
         }
         state.holdout_completed = true;
@@ -1323,8 +1345,13 @@ impl<'a> GeneticSearch<'a> {
 
     /// Run all steps to completion without intermediate persistence.
     pub fn run_all(&self) -> GeneticCheckpoint {
+        self.run_all_with_pool(&ComputePool::single_threaded())
+    }
+
+    /// Same as [`Self::run_all`], evaluating on `pool` with byte-identical results.
+    pub fn run_all_with_pool(&self, pool: &ComputePool) -> GeneticCheckpoint {
         let mut state = self.initial_checkpoint();
-        while self.step(&mut state) {}
+        while self.step_with_pool(&mut state, pool) {}
         state
     }
 
@@ -1448,7 +1475,7 @@ impl<'a> GeneticSearch<'a> {
         }
     }
 
-    fn run_generation(&self, state: &mut GeneticCheckpoint, generation: u32) {
+    fn run_generation(&self, state: &mut GeneticCheckpoint, generation: u32, pool: &ComputePool) {
         let mut rng = DeterministicRng::from_counter(self.settings.sample_seed, state.rng_counter);
         let pop_size = if !self.space.has_adjustable_genes() {
             1
@@ -1472,9 +1499,12 @@ impl<'a> GeneticSearch<'a> {
                                 .composed()
                                 .is_some_and(|c| !c.features.is_empty() && !c.is_buy_bonus()) =>
                     {
-                        if let Some((metrics, payouts)) =
-                            measure_composed_training_cv(self.source, seeds, self.settings.cap)
-                        {
+                        if let Some((metrics, payouts)) = measure_composed_training_cv_with_pool(
+                            self.source,
+                            seeds,
+                            self.settings.cap,
+                            pool,
+                        ) {
                             let rejection = self.check_constraints(&metrics, &payouts);
                             state.eval_cache.insert(
                                 self.source.math_hash().to_owned(),
@@ -1514,9 +1544,33 @@ impl<'a> GeneticSearch<'a> {
         let mut gen_rejections: BTreeMap<Rejection, u32> = BTreeMap::new();
         let mut gen_rejected_count = 0_u32;
 
-        for (genome, origin, parent_rtp_ppm, parent_hit_ppm) in proposals {
+        // Resolve and evaluate ahead in parallel, then commit strictly in proposal order.
+        let resolved =
+            pool.par_map_ordered(&proposals, |(genome, ..)| self.space.snapshot_for(genome));
+        let mut queued: BTreeSet<&str> = BTreeSet::new();
+        let uncached: Vec<&ResolvedSnapshot> = resolved
+            .iter()
+            .flatten()
+            .map(|(snapshot, _)| snapshot)
+            .filter(|snapshot| {
+                let hash = snapshot.math_hash();
+                !state.eval_cache.contains_key(hash) && queued.insert(hash)
+            })
+            .collect();
+        let evaluated = map_candidates(pool, &uncached, |snapshot, seed_pool| {
+            self.evaluate_training(snapshot, eval_plan, use_cv, seed_pool)
+        });
+        let mut fresh: BTreeMap<String, CachedEval> = uncached
+            .iter()
+            .map(|snapshot| snapshot.math_hash().to_owned())
+            .zip(evaluated)
+            .collect();
+
+        for ((genome, origin, parent_rtp_ppm, parent_hit_ppm), resolution) in
+            proposals.into_iter().zip(resolved)
+        {
             state.total_evaluated += 1;
-            let (snapshot, edits) = match self.space.snapshot_for(&genome) {
+            let (snapshot, edits) = match resolution {
                 Ok(val) => val,
                 Err(reason) => {
                     *gen_rejections.entry(reason).or_default() += 1;
@@ -1527,7 +1581,7 @@ impl<'a> GeneticSearch<'a> {
                         && state.baseline_training_metrics.is_none()
                     {
                         state.baseline_training_metrics = self
-                            .measure_training_natural(self.source, eval_plan)
+                            .measure_training_natural(self.source, eval_plan, pool)
                             .map(|(metrics, _)| metrics);
                     }
                     continue;
@@ -1539,19 +1593,9 @@ impl<'a> GeneticSearch<'a> {
                 existing.clone()
             } else {
                 state.unique_evaluated += 1;
-                let result = match self.measure_training_with_plan(&snapshot, eval_plan, use_cv) {
-                    None => CachedEval {
-                        metrics: None,
-                        rejection: Some(Rejection::IncompleteNaturalEvidence),
-                    },
-                    Some((metrics, payouts)) => {
-                        let rejection = self.check_constraints(&metrics, &payouts);
-                        CachedEval {
-                            metrics: Some(metrics),
-                            rejection,
-                        }
-                    }
-                };
+                let result = fresh
+                    .remove(&hash)
+                    .expect("every uncached hash is evaluated before commit");
                 state.eval_cache.insert(hash.clone(), result.clone());
                 result
             };
@@ -1559,7 +1603,7 @@ impl<'a> GeneticSearch<'a> {
             if generation == 0 && origin == IndividualOrigin::Baseline {
                 // Report pre-holdout baseline strictly from unbiased natural rounds.
                 state.baseline_training_metrics = if use_cv {
-                    self.measure_training_natural(&snapshot, eval_plan)
+                    self.measure_training_natural(&snapshot, eval_plan, pool)
                         .map(|(metrics, _)| metrics)
                         .or_else(|| cached.metrics.clone())
                 } else {
@@ -1969,7 +2013,12 @@ impl<'a> GeneticSearch<'a> {
         true
     }
 
-    fn evaluate_target_stop(&self, state: &mut GeneticCheckpoint, generation: u32) {
+    fn evaluate_target_stop(
+        &self,
+        state: &mut GeneticCheckpoint,
+        generation: u32,
+        pool: &ComputePool,
+    ) {
         let Some(ts) = self.settings.config.target_stop else {
             return;
         };
@@ -2071,7 +2120,7 @@ impl<'a> GeneticSearch<'a> {
         let screen_seeds = derive_seeds(&screen_domain, self.settings.sample_seed, screen_rounds);
 
         let mut acc = SeedAccumulator::new(snapshot.wager());
-        if !acc.ingest(&snapshot, &screen_seeds, self.settings.cap) {
+        if !acc.ingest_with_pool(&snapshot, &screen_seeds, self.settings.cap, pool) {
             return;
         }
         let (mut metrics, mut confidence, _) = acc.snapshot(snapshot.maximum_return_policy());
@@ -2135,7 +2184,7 @@ impl<'a> GeneticSearch<'a> {
                 chunk_domain.extend_from_slice(&check_index.to_be_bytes());
                 chunk_domain.extend_from_slice(&chunk_idx.to_be_bytes());
                 let chunk_seeds = derive_seeds(&chunk_domain, self.settings.sample_seed, chunk_len);
-                if !acc.ingest(&snapshot, &chunk_seeds, self.settings.cap) {
+                if !acc.ingest_with_pool(&snapshot, &chunk_seeds, self.settings.cap, pool) {
                     aborted_futile = true;
                     break;
                 }
@@ -2210,7 +2259,7 @@ impl<'a> GeneticSearch<'a> {
         }
     }
 
-    fn run_holdout(&self, state: &mut GeneticCheckpoint) {
+    fn run_holdout(&self, state: &mut GeneticCheckpoint, pool: &ComputePool) {
         let holdout_count = self.settings.config.holdout_rounds;
         let holdout_seeds = derive_seeds(
             b"emotiona-ga-holdout-v2",
@@ -2219,7 +2268,9 @@ impl<'a> GeneticSearch<'a> {
         );
 
         // 1. Always score Baseline on the independent holdout bank.
-        if let Some((metrics, confidence, _)) = self.measure_holdout(self.source, &holdout_seeds) {
+        if let Some((metrics, confidence, _)) =
+            self.measure_holdout_with_pool(self.source, &holdout_seeds, pool)
+        {
             state.baseline_holdout_confidence = confidence;
             state.baseline_holdout_metrics = Some(metrics);
         }
@@ -2297,51 +2348,66 @@ impl<'a> GeneticSearch<'a> {
             selected.push(baseline_candidate.clone());
         }
 
+        // 3. Drop finalists that no longer resolve to their recorded hash, score the rest on the
+        //    holdout bank, and commit in selection order.
+        let resolved = pool.par_map_ordered(&selected, |candidate| {
+            self.space
+                .snapshot_for(&candidate.genome)
+                .ok()
+                .map(|(snapshot, _)| snapshot)
+                .filter(|snapshot| snapshot.math_hash() == candidate.snapshot_hash)
+        });
+        let verifiable: Vec<(GeneticCandidate, ResolvedSnapshot)> = selected
+            .into_iter()
+            .zip(resolved)
+            .filter_map(|(candidate, snapshot)| Some((candidate, snapshot?)))
+            .collect();
         let confirmed_hash = state
             .confirmed_winner
             .as_ref()
             .map(|c| c.snapshot_hash.as_str());
-        let mut verified = Vec::with_capacity(selected.len());
-        for mut candidate in selected {
-            let Ok((snapshot, _)) = self.space.snapshot_for(&candidate.genome) else {
-                continue;
-            };
-            if snapshot.math_hash() != candidate.snapshot_hash {
-                continue;
-            }
-            // Preserve the deep-confirmed winner's multi-chunk verification metrics verbatim.
-            if confirmed_hash == Some(candidate.snapshot_hash.as_str())
+        // The deep-confirmed winner keeps its multi-chunk verification metrics verbatim.
+        let is_confirmed = |candidate: &GeneticCandidate| {
+            confirmed_hash == Some(candidate.snapshot_hash.as_str())
                 && candidate.holdout_metrics.is_some()
                 && candidate.holdout_loss.is_some()
-            {
+        };
+        let baseline_evidence = state
+            .baseline_holdout_metrics
+            .as_ref()
+            .map(|metrics| (metrics, state.baseline_holdout_confidence));
+        let is_scored_baseline = |candidate: &GeneticCandidate| {
+            candidate.snapshot_hash == state.baseline_hash && baseline_evidence.is_some()
+        };
+        let pending: Vec<&ResolvedSnapshot> = verifiable
+            .iter()
+            .filter(|(candidate, _)| !is_confirmed(candidate) && !is_scored_baseline(candidate))
+            .map(|(_, snapshot)| snapshot)
+            .collect();
+        let mut scored = map_candidates(pool, &pending, |snapshot, seed_pool| {
+            self.measure_holdout_with_pool(snapshot, &holdout_seeds, seed_pool)
+        })
+        .into_iter();
+
+        let mut rejected = 0_u32;
+        let mut verified = Vec::with_capacity(verifiable.len());
+        for (mut candidate, _) in verifiable {
+            if is_confirmed(&candidate) {
                 verified.push(candidate);
                 continue;
             }
-            let (metrics, confidence) = if candidate.snapshot_hash == state.baseline_hash
-                && let Some(m) = state.baseline_holdout_metrics.clone()
-            {
-                if m.unclassified > 0 || m.scored_rounds() == 0 {
-                    *state
-                        .total_rejections
-                        .entry(Rejection::IncompleteNaturalEvidence)
-                        .or_default() += 1;
-                    continue;
-                }
-                (m, state.baseline_holdout_confidence)
-            } else if let Some((m, c, _)) = self.measure_holdout(&snapshot, &holdout_seeds) {
-                if m.unclassified > 0 || m.scored_rounds() == 0 {
-                    *state
-                        .total_rejections
-                        .entry(Rejection::IncompleteNaturalEvidence)
-                        .or_default() += 1;
-                    continue;
-                }
-                (m, c)
+            let evidence = if is_scored_baseline(&candidate) {
+                baseline_evidence.map(|(metrics, confidence)| (metrics.clone(), confidence))
             } else {
-                *state
-                    .total_rejections
-                    .entry(Rejection::IncompleteNaturalEvidence)
-                    .or_default() += 1;
+                scored
+                    .next()
+                    .expect("every pending finalist is scored")
+                    .map(|(metrics, confidence, _)| (metrics, confidence))
+            };
+            let Some((metrics, confidence)) =
+                evidence.filter(|(m, _)| m.unclassified == 0 && m.scored_rounds() > 0)
+            else {
+                rejected += 1;
                 continue;
             };
             let holdout_loss = self.loss_for(&metrics, candidate.edit_count as usize);
@@ -2356,6 +2422,12 @@ impl<'a> GeneticSearch<'a> {
                 .cmp(&b.effective_loss())
                 .then_with(|| a.snapshot_hash.cmp(&b.snapshot_hash))
         });
+        if rejected > 0 {
+            *state
+                .total_rejections
+                .entry(Rejection::IncompleteNaturalEvidence)
+                .or_default() += rejected;
+        }
         state.holdout_verified = verified;
     }
 
@@ -2374,13 +2446,15 @@ impl<'a> GeneticSearch<'a> {
         &self,
         snapshot: &ResolvedSnapshot,
         plan: &EvalPlan,
+        pool: &ComputePool,
     ) -> Option<(Metrics, BTreeSet<RoundAward>)> {
         match plan {
             EvalPlan::ExactClassic { stops } | EvalPlan::SampledClassicFixedStops { stops } => {
                 measure_classic_stops(snapshot, stops, self.settings.cap)
             }
             EvalPlan::SampledSeeds { seeds } => {
-                measure_seeds_fast(snapshot, seeds, self.settings.cap).map(|(m, _, p)| (m, p))
+                measure_seeds_fast_with_pool(snapshot, seeds, self.settings.cap, pool)
+                    .map(|(m, _, p)| (m, p))
             }
         }
     }
@@ -2390,35 +2464,49 @@ impl<'a> GeneticSearch<'a> {
         snapshot: &ResolvedSnapshot,
         plan: &EvalPlan,
         use_cv: bool,
+        pool: &ComputePool,
     ) -> Option<(Metrics, BTreeSet<RoundAward>)> {
-        match plan {
-            EvalPlan::ExactClassic { stops } | EvalPlan::SampledClassicFixedStops { stops } => {
-                measure_classic_stops(snapshot, stops, self.settings.cap)
-            }
-            EvalPlan::SampledSeeds { seeds } => {
-                // Training-only variance-reduced conditional-expectation estimator for
-                // v8 composed feature games (never used for holdout, screening, or confirmation).
-                if use_cv
-                    && let Some(est) = measure_composed_training_cv_inner(
-                        snapshot,
-                        seeds,
-                        self.settings.cap,
-                        false,
-                    )
-                {
-                    return Some(est);
+        // Training-only variance-reduced conditional-expectation estimator for
+        // v8 composed feature games (never used for holdout, screening, or confirmation).
+        if use_cv
+            && let EvalPlan::SampledSeeds { seeds } = plan
+            && let Some(est) =
+                measure_composed_training_cv_inner(snapshot, seeds, self.settings.cap, false, pool)
+        {
+            return Some(est);
+        }
+        self.measure_training_natural(snapshot, plan, pool)
+    }
+
+    fn evaluate_training(
+        &self,
+        snapshot: &ResolvedSnapshot,
+        plan: &EvalPlan,
+        use_cv: bool,
+        pool: &ComputePool,
+    ) -> CachedEval {
+        match self.measure_training_with_plan(snapshot, plan, use_cv, pool) {
+            None => CachedEval {
+                metrics: None,
+                rejection: Some(Rejection::IncompleteNaturalEvidence),
+            },
+            Some((metrics, payouts)) => {
+                let rejection = self.check_constraints(&metrics, &payouts);
+                CachedEval {
+                    metrics: Some(metrics),
+                    rejection,
                 }
-                measure_seeds_fast(snapshot, seeds, self.settings.cap).map(|(m, _, p)| (m, p))
             }
         }
     }
 
-    fn measure_holdout(
+    fn measure_holdout_with_pool(
         &self,
         snapshot: &ResolvedSnapshot,
         seeds: &[Seed],
+        pool: &ComputePool,
     ) -> Option<(Metrics, Option<HoldoutConfidence>, BTreeSet<RoundAward>)> {
-        measure_seeds_fast(snapshot, seeds, self.settings.cap)
+        measure_seeds_fast_with_pool(snapshot, seeds, self.settings.cap, pool)
     }
 
     fn check_constraints(
@@ -2471,6 +2559,23 @@ impl<'a> GeneticSearch<'a> {
         }
         None
     }
+}
+
+/// Measure `candidates` on `pool`, returning results in input order.
+///
+/// Several candidates run concurrently with sequential seeds, so in-flight outcome buffers stay
+/// bounded by the thread count instead of multiplying candidates by seeds. A lone candidate gets
+/// the whole pool for its seeds.
+fn map_candidates<U: Send>(
+    pool: &ComputePool,
+    candidates: &[&ResolvedSnapshot],
+    measure: impl Fn(&ResolvedSnapshot, &ComputePool) -> U + Sync,
+) -> Vec<U> {
+    if let [candidate] = candidates {
+        return vec![measure(candidate, pool)];
+    }
+    let sequential = ComputePool::single_threaded();
+    pool.par_map_ordered(candidates, |candidate| measure(candidate, &sequential))
 }
 
 fn tournament_select<'a>(
@@ -2668,7 +2773,15 @@ impl SeedAccumulator {
         }
     }
 
-    fn ingest(&mut self, snapshot: &ResolvedSnapshot, seeds: &[Seed], cap: Amount) -> bool {
+    /// Play `seeds` on `pool` in fixed chunks and fold every chunk in exact seed order, so the
+    /// order-sensitive `f64` moments are bit-identical on any thread count.
+    fn ingest_with_pool(
+        &mut self,
+        snapshot: &ResolvedSnapshot,
+        seeds: &[Seed],
+        cap: Amount,
+        pool: &ComputePool,
+    ) -> bool {
         debug_assert_eq!(self.wager, snapshot.wager());
         let policy = snapshot.maximum_return_policy();
         let cap_u128 = u128::from(cap.0);
@@ -2685,57 +2798,58 @@ impl SeedAccumulator {
                 .map(|strip| NonZeroU32::new(strip.len() as u32).expect("validated strip lengths"))
         });
 
-        for &seed in seeds {
-            let round_result = if let (Some(eval), Some(lengths)) = (&classic_eval, classic_lengths)
-            {
-                DrawStream::new(snapshot.stream_version(), seed)
-                    .map_err(RoundError::Stream)
-                    .and_then(|mut stream| {
-                        let mut stops = [0_u32; 5];
-                        for (stop, length) in stops.iter_mut().zip(lengths) {
-                            *stop = stream.draw(length).map_err(RoundError::Stream)?.value;
-                        }
-                        let raw = eval.raw_total_at(&snapshot.snapshot().definition, stops);
-                        Ok(FastRoundOutcome::from_single_spin(raw, cap, policy))
-                    })
-            } else {
-                fast_round_outcome(snapshot, seed, cap)
+        let play = |&seed: &Seed| -> Result<FastRoundOutcome, RoundError> {
+            let (Some(eval), Some(lengths)) = (&classic_eval, classic_lengths) else {
+                return fast_round_outcome(snapshot, seed, cap);
             };
+            let mut stream =
+                DrawStream::new(snapshot.stream_version(), seed).map_err(RoundError::Stream)?;
+            let mut stops = [0_u32; 5];
+            for (stop, length) in stops.iter_mut().zip(lengths) {
+                *stop = stream.draw(length).map_err(RoundError::Stream)?.value;
+            }
+            let raw = eval.raw_total_at(&snapshot.snapshot().definition, stops);
+            Ok(FastRoundOutcome::from_single_spin(raw, cap, policy))
+        };
 
-            let outcome = match round_result {
-                Ok(outcome) => outcome,
-                Err(err) if err.is_unclassified_attempt(snapshot) => {
-                    self.unclassified += 1;
+        for chunk in seeds.chunks(SEED_CHUNK_SIZE) {
+            for round_result in pool.par_map_ordered(chunk, play) {
+                let outcome = match round_result {
+                    Ok(outcome) => outcome,
+                    Err(err) if err.is_unclassified_attempt(snapshot) => {
+                        self.unclassified += 1;
+                        continue;
+                    }
+                    Err(_) => return false,
+                };
+
+                if policy.is_some() {
+                    self.over_limit += u32::from(outcome.raw_award.0 > cap_u128);
+                    self.clipped += u32::from(outcome.raw_award.0 > outcome.credited_award.0);
+                    self.excluded += u32::from(!outcome.pool_eligible);
+                    self.max_payout = self.max_payout.max(Some(outcome.raw_award));
+                }
+
+                if !outcome.pool_eligible {
                     continue;
                 }
-                Err(_) => return false,
-            };
 
-            if policy.is_some() {
-                self.over_limit += u32::from(outcome.raw_award.0 > cap_u128);
-                self.clipped += u32::from(outcome.raw_award.0 > outcome.credited_award.0);
-                self.excluded += u32::from(!outcome.pool_eligible);
-                self.max_payout = self.max_payout.max(Some(outcome.raw_award));
+                self.eligible_rounds += 1;
+                let Some(next_total) = self.total_units.checked_add(outcome.credited_award.0)
+                else {
+                    return false;
+                };
+                self.total_units = next_total;
+                self.hits += u32::from(outcome.credited_award.0 != 0);
+                self.payouts.insert(outcome.credited_award);
+
+                self.count += 1;
+                let x = (outcome.credited_award.0 as f64) / wager_f64;
+                let delta = x - self.mean;
+                self.mean += delta / (self.count as f64);
+                let delta2 = x - self.mean;
+                self.m2 += delta * delta2;
             }
-
-            if !outcome.pool_eligible {
-                continue;
-            }
-
-            self.eligible_rounds += 1;
-            let Some(next_total) = self.total_units.checked_add(outcome.credited_award.0) else {
-                return false;
-            };
-            self.total_units = next_total;
-            self.hits += u32::from(outcome.credited_award.0 != 0);
-            self.payouts.insert(outcome.credited_award);
-
-            self.count += 1;
-            let x = (outcome.credited_award.0 as f64) / wager_f64;
-            let delta = x - self.mean;
-            self.mean += delta / (self.count as f64);
-            let delta2 = x - self.mean;
-            self.m2 += delta * delta2;
         }
         self.rounds = self.rounds.saturating_add(seeds.len() as u32);
         true
@@ -2781,13 +2895,23 @@ impl SeedAccumulator {
 ///
 /// **Honesty invariant:** MUST ONLY be used for GA training fitness ranking. All `16k`
 /// screening, holdout, and `256k` deep confirmation evaluations MUST run strictly on unbiased
-/// natural rounds (`measure_seeds_fast` / `SeedAccumulator::ingest`).
+/// natural rounds (`measure_seeds_fast_with_pool` / `SeedAccumulator::ingest_with_pool`).
 pub fn measure_composed_training_cv(
     snapshot: &ResolvedSnapshot,
     seeds: &[Seed],
     cap: Amount,
 ) -> Option<(Metrics, BTreeSet<RoundAward>)> {
-    measure_composed_training_cv_inner(snapshot, seeds, cap, true)
+    measure_composed_training_cv_with_pool(snapshot, seeds, cap, &ComputePool::single_threaded())
+}
+
+/// Same as [`measure_composed_training_cv`], evaluating on `pool` with identical results.
+pub fn measure_composed_training_cv_with_pool(
+    snapshot: &ResolvedSnapshot,
+    seeds: &[Seed],
+    cap: Amount,
+    pool: &ComputePool,
+) -> Option<(Metrics, BTreeSet<RoundAward>)> {
+    measure_composed_training_cv_inner(snapshot, seeds, cap, true, pool)
 }
 
 #[inline]
@@ -2804,6 +2928,7 @@ fn measure_composed_training_cv_inner(
     seeds: &[Seed],
     cap: Amount,
     reject_cap_or_common: bool,
+    pool: &ComputePool,
 ) -> Option<(Metrics, BTreeSet<RoundAward>)> {
     let comp = snapshot.composed()?;
     if comp.features.is_empty() || comp.is_buy_bonus() || seeds.is_empty() || cap.0 == 0 {
@@ -2838,48 +2963,53 @@ fn measure_composed_training_cv_inner(
     let mut payouts: BTreeSet<RoundAward> = BTreeSet::new();
     let mut max_payout: Option<RoundAward> = None;
 
-    for &seed in &base_seeds {
-        let spin = composed::fast_base_spin(snapshot, seed, cap).ok()?;
-        let base_cap_hit = spin.hit_hard_cap
-            || spin.raw_award >= cap_u128
-            || (is_pool_exclusion && spin.credited_award > cap_u128);
-        if reject_cap_or_common && !is_natural_limit && base_cap_hit {
-            // Base spin collided with cap under HardStop / CappedContinuation / PoolExclusion:
-            // fall back cleanly to unbiased natural training.
-            return None;
-        }
-        if spin.trigger_mask == 0 {
-            let pool_eligible = !is_pool_exclusion || spin.credited_award <= cap_u128;
-            if pool_eligible {
-                non_trig_units = non_trig_units.checked_add(spin.credited_award)?;
-                non_trig_hits += u64::from(spin.credited_award > 0);
-                if is_capped_continuation && spin.raw_award > spin.credited_award {
-                    non_trig_clipped += 1;
-                }
-                if is_natural_limit && spin.raw_award > cap_u128 {
-                    non_trig_over_limit += 1;
-                }
-                payouts.insert(RoundAward(spin.credited_award));
-            } else {
-                non_trig_excluded += 1;
+    // Small chunks bound in-flight trigger states and let a cap hit end the Gen 0 probe early.
+    for chunk in base_seeds.chunks(CV_BASE_CHUNK_SIZE) {
+        let spins =
+            pool.par_map_ordered(chunk, |&seed| composed::fast_base_spin(snapshot, seed, cap));
+        for spin in spins {
+            let spin = spin.ok()?;
+            let base_cap_hit = spin.hit_hard_cap
+                || spin.raw_award >= cap_u128
+                || (is_pool_exclusion && spin.credited_award > cap_u128);
+            if reject_cap_or_common && !is_natural_limit && base_cap_hit {
+                // Base spin collided with cap under HardStop / CappedContinuation / PoolExclusion:
+                // fall back cleanly to unbiased natural training.
+                return None;
             }
-            max_payout = max_payout.max(Some(RoundAward(spin.raw_award)));
-        } else {
-            let bucket = combos
-                .entry(spin.trigger_mask)
-                .or_insert_with(|| ComboBucket {
-                    count: 0,
-                    states: Vec::new(),
-                });
-            bucket.count += 1;
-            if bucket.states.len() < MAX_STATES_PER_COMBO {
-                bucket.states.push(spin);
+            if spin.trigger_mask == 0 {
+                let pool_eligible = !is_pool_exclusion || spin.credited_award <= cap_u128;
+                if pool_eligible {
+                    non_trig_units = non_trig_units.checked_add(spin.credited_award)?;
+                    non_trig_hits += u64::from(spin.credited_award > 0);
+                    if is_capped_continuation && spin.raw_award > spin.credited_award {
+                        non_trig_clipped += 1;
+                    }
+                    if is_natural_limit && spin.raw_award > cap_u128 {
+                        non_trig_over_limit += 1;
+                    }
+                    payouts.insert(RoundAward(spin.credited_award));
+                } else {
+                    non_trig_excluded += 1;
+                }
+                max_payout = max_payout.max(Some(RoundAward(spin.raw_award)));
             } else {
-                // Reservoir sampling keeps stored trigger states an unbiased uniform sample
-                // across all `bucket.count` observed triggers.
-                let slot = (splitmix64(&mut reservoir_rng) % bucket.count) as usize;
-                if slot < MAX_STATES_PER_COMBO {
-                    bucket.states[slot] = spin;
+                let bucket = combos
+                    .entry(spin.trigger_mask)
+                    .or_insert_with(|| ComboBucket {
+                        count: 0,
+                        states: Vec::new(),
+                    });
+                bucket.count += 1;
+                if bucket.states.len() < MAX_STATES_PER_COMBO {
+                    bucket.states.push(spin);
+                } else {
+                    // Reservoir sampling keeps stored trigger states an unbiased uniform sample
+                    // across all `bucket.count` observed triggers.
+                    let slot = (splitmix64(&mut reservoir_rng) % bucket.count) as usize;
+                    if slot < MAX_STATES_PER_COMBO {
+                        bucket.states[slot] = spin;
+                    }
                 }
             }
         }
@@ -2922,34 +3052,42 @@ fn measure_composed_training_cv_inner(
             let mut combo_clipped = 0_u64;
             let mut combo_over_limit = 0_u64;
             let mut combo_excluded = 0_u64;
-            for (j, &fseed) in feat_seeds.iter().enumerate() {
-                let state = &bucket.states[j % used_states];
-                let outcome =
-                    composed::fast_forced_features(snapshot, fseed, cap, combo, state).ok()?;
-                if reject_cap_or_common
-                    && !is_natural_limit
-                    && (!outcome.pool_eligible
-                        || outcome.raw_award.0 >= cap_u128
-                        || outcome.raw_award.0 > outcome.credited_award.0)
-                {
-                    // Base+feature cap coupling detected under HardStop / CappedContinuation /
-                    // PoolExclusion: fall back cleanly to unbiased natural training.
-                    return None;
-                }
-                if outcome.pool_eligible {
-                    combo_units = combo_units.checked_add(outcome.credited_award.0)?;
-                    combo_hits += u64::from(outcome.credited_award.0 > 0);
-                    if is_capped_continuation && outcome.raw_award.0 > outcome.credited_award.0 {
-                        combo_clipped += 1;
+            let jobs: Vec<(&Seed, &composed::FastBaseSpin)> = feat_seeds
+                .iter()
+                .zip(bucket.states[..used_states].iter().cycle())
+                .collect();
+            for chunk in jobs.chunks(CV_FEATURE_CHUNK_SIZE) {
+                let outcomes = pool.par_map_ordered(chunk, |&(&seed, state)| {
+                    composed::fast_forced_features(snapshot, seed, cap, combo, state)
+                });
+                for outcome in outcomes {
+                    let outcome = outcome.ok()?;
+                    if reject_cap_or_common
+                        && !is_natural_limit
+                        && (!outcome.pool_eligible
+                            || outcome.raw_award.0 >= cap_u128
+                            || outcome.raw_award.0 > outcome.credited_award.0)
+                    {
+                        // Base+feature cap coupling detected under HardStop / CappedContinuation /
+                        // PoolExclusion: fall back cleanly to unbiased natural training.
+                        return None;
                     }
-                    if is_natural_limit && outcome.raw_award.0 > cap_u128 {
-                        combo_over_limit += 1;
+                    if outcome.pool_eligible {
+                        combo_units = combo_units.checked_add(outcome.credited_award.0)?;
+                        combo_hits += u64::from(outcome.credited_award.0 > 0);
+                        if is_capped_continuation && outcome.raw_award.0 > outcome.credited_award.0
+                        {
+                            combo_clipped += 1;
+                        }
+                        if is_natural_limit && outcome.raw_award.0 > cap_u128 {
+                            combo_over_limit += 1;
+                        }
+                        payouts.insert(outcome.credited_award);
+                    } else {
+                        combo_excluded += 1;
                     }
-                    payouts.insert(outcome.credited_award);
-                } else {
-                    combo_excluded += 1;
+                    max_payout = max_payout.max(Some(outcome.raw_award));
                 }
-                max_payout = max_payout.max(Some(outcome.raw_award));
             }
             let denom = BigUint::from(n_base) * BigUint::from(total_evals);
             let weight = BigUint::from(bucket.count);
@@ -3061,8 +3199,18 @@ pub fn measure_seeds_fast(
     seeds: &[Seed],
     cap: Amount,
 ) -> Option<(Metrics, Option<HoldoutConfidence>, BTreeSet<RoundAward>)> {
+    measure_seeds_fast_with_pool(snapshot, seeds, cap, &ComputePool::single_threaded())
+}
+
+/// Same as [`measure_seeds_fast`], evaluating on `pool` with bit-identical results.
+pub fn measure_seeds_fast_with_pool(
+    snapshot: &ResolvedSnapshot,
+    seeds: &[Seed],
+    cap: Amount,
+    pool: &ComputePool,
+) -> Option<(Metrics, Option<HoldoutConfidence>, BTreeSet<RoundAward>)> {
     let mut acc = SeedAccumulator::new(snapshot.wager());
-    if !acc.ingest(snapshot, seeds, cap) {
+    if !acc.ingest_with_pool(snapshot, seeds, cap, pool) {
         return None;
     }
     Some(acc.snapshot(snapshot.maximum_return_policy()))
@@ -3249,6 +3397,7 @@ mod tests {
             })
         };
 
+        let pool = ComputePool::single_threaded();
         let seeds_pe = derive_seeds(b"cv-relaxed-unit-pe", [33; 32], 12);
         let seeds = derive_seeds(b"cv-relaxed-unit", [33; 32], 32);
 
@@ -3258,7 +3407,7 @@ mod tests {
             resolve_lines(&make_doc("pool-exclusion", "3", "4000000").to_string()).unwrap();
         let pe_cap = Amount(5_000_000);
         let (pe_m, pe_payouts) =
-            measure_composed_training_cv_inner(&pe_snap, &seeds_pe, pe_cap, false).unwrap();
+            measure_composed_training_cv_inner(&pe_snap, &seeds_pe, pe_cap, false, &pool).unwrap();
         assert!(
             pe_m.excluded > 0,
             "must exercise excluded > 0 under pool-exclusion"
@@ -3333,7 +3482,8 @@ mod tests {
         let pe_zero_snap = resolve_lines(&pe_zero_doc.to_string()).unwrap();
         let tiny_cap = Amount(1_000_000);
         let (pe_zero_m, _) =
-            measure_composed_training_cv_inner(&pe_zero_snap, &seeds, tiny_cap, false).unwrap();
+            measure_composed_training_cv_inner(&pe_zero_snap, &seeds, tiny_cap, false, &pool)
+                .unwrap();
         assert_eq!(
             pe_zero_m.eligible_rounds,
             Some(0),
@@ -3345,7 +3495,7 @@ mod tests {
         let cc_snap =
             resolve_lines(&make_doc("capped-continuation", "3", "4000000").to_string()).unwrap();
         let (cc_m, _) =
-            measure_composed_training_cv_inner(&cc_snap, &seeds, pe_cap, false).unwrap();
+            measure_composed_training_cv_inner(&cc_snap, &seeds, pe_cap, false, &pool).unwrap();
         assert!(
             cc_m.clipped > 0,
             "must exercise clipped > 0 under capped-continuation"
@@ -3356,11 +3506,37 @@ mod tests {
         let nl_snap =
             resolve_lines(&make_doc("natural-limit", "3", "4000000").to_string()).unwrap();
         let (nl_m, _) =
-            measure_composed_training_cv_inner(&nl_snap, &seeds, pe_cap, false).unwrap();
+            measure_composed_training_cv_inner(&nl_snap, &seeds, pe_cap, false, &pool).unwrap();
         assert!(
             nl_m.over_limit > 0,
             "must exercise over_limit > 0 under natural-limit"
         );
         assert_studio_wire_invariants(&nl_m, pe_cap, "natural-limit");
+    }
+
+    #[test]
+    fn pooled_seed_folding_keeps_the_exact_welford_bits_of_one_seed_at_a_time() {
+        // Public confidence bounds round to whole ppm and would hide a few ULPs of drift, so
+        // compare the raw accumulator moments.
+        let snapshot =
+            resolve_lines(include_str!("../../tests/fixtures/orchard-free-spins.json")).unwrap();
+        let cap = Amount(10_000_000);
+        let seeds = derive_seeds(b"welford-bits", [17; 32], 9_000);
+        let bits =
+            |acc: &SeedAccumulator| (acc.rounds, acc.count, acc.mean.to_bits(), acc.m2.to_bits());
+
+        let mut reference = SeedAccumulator::new(snapshot.wager());
+        let single = ComputePool::single_threaded();
+        for seed in seeds.chunks(1) {
+            assert!(reference.ingest_with_pool(&snapshot, seed, cap, &single));
+        }
+        assert!(reference.m2 > 0.0);
+
+        for threads in [1, 2, 4, 8] {
+            let pool = ComputePool::new(threads).unwrap();
+            let mut acc = SeedAccumulator::new(snapshot.wager());
+            assert!(acc.ingest_with_pool(&snapshot, &seeds, cap, &pool));
+            assert_eq!(bits(&acc), bits(&reference), "{threads} threads");
+        }
     }
 }
