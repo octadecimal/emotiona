@@ -1,9 +1,18 @@
 import { expect, it } from "vitest";
 import { fraction } from "./allocation-fraction";
 import { buildAllocationLedger } from "./lines-allocation";
-import { addExact, editMix, lockMix } from "./live-mix";
+import {
+  addExact,
+  changeMixSeeds,
+  checkedMix,
+  editMix,
+  lockMix,
+  mixHitRate,
+} from "./live-mix";
+import { decodeMix } from "./live-mix-draft";
 import { orchardFreeSpins } from "../studio-preview/orchard-free-spins";
-import { starterMix } from "./live-mix-starter";
+import { starterMix, wagerUnits } from "./live-mix-starter";
+import { buildVolatilityMix } from "./volatility-profiles";
 
 it("holds the hit and RTP totals exactly when a 2× target moves to 8%", () => {
   const ledger = buildAllocationLedger(
@@ -213,4 +222,94 @@ it("balances large flexible range sweeps across three or more unlocked ranges wh
   expect(ledger.contribution).toEqual(fraction(96n, 100n));
   expect(ledger.unresolved).toEqual(fraction(0n));
   expect(ledger.ranges[3]?.contribution).toEqual(fraction(68n, 100n));
+});
+
+it("edits, locks, adds exacts, changes seeds, and decodes non-96% / non-35% mixes while conserving their active hit rate and RTP", () => {
+  const high94 = buildVolatilityMix("high", fraction(94n, 100n));
+  expect(() => decodeMix(high94)).not.toThrow();
+
+  const edited = editMix(
+    high94,
+    { range: 1, payout: 2n * wagerUnits },
+    "chance",
+    fraction(6n, 100n),
+  );
+  const editedLedger = buildAllocationLedger(edited);
+  expect(editedLedger.zero.probability).toEqual(fraction(75n, 100n));
+  expect(mixHitRate(editedLedger)).toEqual(fraction(25n, 100n));
+  expect(editedLedger.contribution).toEqual(fraction(94n, 100n));
+  expect(editedLedger.unresolved).toEqual(fraction(0n));
+
+  const locked = lockMix(edited, { range: 2 });
+  expect(buildAllocationLedger(locked).contribution).toEqual(
+    fraction(94n, 100n),
+  );
+  expect(mixHitRate(buildAllocationLedger(locked))).toEqual(
+    fraction(25n, 100n),
+  );
+
+  const reseeded = changeMixSeeds(locked, 1, 90);
+  expect(reseeded.ranges[1]?.minima?.distinctSeeds).toBe(90);
+
+  const expanded = addExact(reseeded, 1, 2_500_000n);
+  const withNewExact = editMix(
+    expanded,
+    { range: 1, payout: 2_500_000n },
+    "chance",
+    fraction(1n, 100n),
+  );
+  const finalLedger = buildAllocationLedger(withNewExact);
+  expect(finalLedger.contribution).toEqual(fraction(94n, 100n));
+  expect(mixHitRate(finalLedger)).toEqual(fraction(25n, 100n));
+  expect(finalLedger.unresolved).toEqual(fraction(0n));
+  expect(() => decodeMix(withNewExact)).not.toThrow();
+
+  // Dynamic conflict and hit-budget error formatting
+  expect(() =>
+    editMix(high94, { range: 1 }, "chance", fraction(30n, 100n)),
+  ).toThrow("A payout cannot exceed the 25% hit budget.");
+
+  const overLocked = [0, 2, 3].reduce(
+    (mix, range) => lockMix(mix, { range }),
+    high94,
+  );
+  expect(() =>
+    editMix(
+      overLocked,
+      { range: 1, payout: 2n * wagerUnits },
+      "chance",
+      fraction(6n, 100n),
+    ),
+  ).toThrow(
+    "This edit cannot keep 25% hits and 94% RTP. Try a smaller change or unlock another range.",
+  );
+
+  // Preserves exact historical error strings on 35% / 96% starterMix
+  expect(() =>
+    editMix(starterMix, { range: 1 }, "chance", fraction(40n, 100n)),
+  ).toThrow("A payout cannot exceed the 35% hit budget.");
+  const starterOverLocked = [0, 2, 3].reduce(
+    (mix, range) => lockMix(mix, { range }),
+    starterMix,
+  );
+  expect(() =>
+    editMix(
+      starterOverLocked,
+      { range: 1, payout: 2n * wagerUnits },
+      "chance",
+      fraction(8n, 100n),
+    ),
+  ).toThrow(
+    "This edit cannot keep 35% hits and 96% RTP. Try a smaller change or unlock another range.",
+  );
+
+  // checkedMix rejects mismatched expected hit rate / RTP when expectation is provided
+  expect(() =>
+    checkedMix(high94, {
+      zeroProbability: fraction(65n, 100n),
+      rtp: fraction(96n, 100n),
+    }),
+  ).toThrow(
+    "The mix must allocate 100% of probability with 35% hits and 96 RTP points.",
+  );
 });

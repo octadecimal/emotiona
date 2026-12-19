@@ -6,12 +6,17 @@ import { gameView } from "../studio-preview/lines-game-view";
 import type { EditorProps, Stage } from "../studio-preview/registry";
 import { fraction, lessThan, product, quotient } from "./allocation-fraction";
 import { buildAllocationLedger } from "./lines-allocation";
-import type { LinesAllocationInput } from "./lines-allocation";
+import type {
+  AllocationFraction,
+  LinesAllocationInput,
+  LinesAllocationLedger,
+} from "./lines-allocation";
 import {
   addExact,
   changeMixSeeds,
   editMix,
   lockMix,
+  mixHitRate,
   mixRangeMean,
   sameValue,
 } from "./live-mix";
@@ -34,6 +39,28 @@ import { decodeRoundTargets } from "./round-target-intent";
 type InputName = "allocation" | "seeds";
 type Invalid = { field: InputName; message: string };
 type RawInput = { field: InputName; text: string };
+
+function ceilingPercent(
+  value: AllocationFraction | null,
+  fallback: number,
+): number {
+  if (!value) return fallback;
+  const scaled = value.numerator * 100n;
+  const ceil = (scaled + value.denominator - 1n) / value.denominator;
+  return Math.max(1, Number(ceil));
+}
+
+function isTargetValid(
+  ledger: LinesAllocationLedger,
+  candidate: MixSelection,
+): boolean {
+  if (!Number.isInteger(candidate.range)) return false;
+  if (candidate.range === -1) return candidate.payout === undefined;
+  const range = ledger.ranges[candidate.range];
+  if (!range) return false;
+  if (candidate.payout === undefined) return true;
+  return range.exacts.some((leaf) => leaf.payout === candidate.payout);
+}
 
 function TargetControls<Draft extends TargetDraft>({
   draft,
@@ -190,6 +217,11 @@ function TargetControls<Draft extends TargetDraft>({
 
   const history = useStudioValue(draft.history);
   const canUndo = history.position > 0;
+  const hitRate = mixHitRate(ledger);
+  const sliderMax =
+    quantity === "chance"
+      ? ceilingPercent(hitRate, 100)
+      : ceilingPercent(ledger.contribution, 100);
   const exact = payout !== undefined;
   const numericLabel =
     quantity === "chance" ? "Chance (% of paid rounds)" : "RTP points";
@@ -288,7 +320,7 @@ function TargetControls<Draft extends TargetDraft>({
             "Adjust " + (quantity === "chance" ? "chance" : "RTP share")
           }
           min="0"
-          max={quantity === "chance" ? 35 : 96}
+          max={sliderMax}
           step="0.01"
           value={displayed.replace(/^</u, "")}
           disabled={invalid?.field === "seeds"}
@@ -316,7 +348,9 @@ function TargetControls<Draft extends TargetDraft>({
         />
       )}
       {range < 0 ? (
-        <p className="studio-mix-expl">Fixed by the 35% hit target.</p>
+        <p className="studio-mix-expl">
+          Fixed by the {percent(hitRate)} hit target.
+        </p>
       ) : (
         <button
           type="button"
@@ -359,7 +393,8 @@ function TargetControls<Draft extends TargetDraft>({
         </p>
       )}
       <p className="studio-mix-expl">
-        Auto-balance keeps 96% RTP and 35% hits.{" "}
+        Auto-balance keeps {percent(ledger.contribution)} RTP and{" "}
+        {percent(hitRate)} hits.{" "}
         {exact
           ? "Exact locks reserve a share within the range."
           : "Amber shows changed values."}
@@ -663,7 +698,14 @@ export function TargetInspector<Draft extends TargetDraft>({
   const ledger = buildAllocationLedger(revision.value.targets);
   const defaultRange =
     ledger.ranges.length > 1 ? 1 : ledger.ranges.length > 0 ? 0 : -1;
-  const target = selectedTarget(selection) ?? { range: defaultRange };
+  const candidate = selectedTarget(selection);
+  const validCandidate =
+    candidate !== undefined && isTargetValid(ledger, candidate);
+  const target = validCandidate ? candidate : { range: defaultRange };
+  const controlKey =
+    validCandidate && selection?.kind === "target"
+      ? selection.id
+      : `initial:${defaultRange}`;
   if (view === "features") {
     return (
       <FeatureTargetControls
@@ -675,11 +717,7 @@ export function TargetInspector<Draft extends TargetDraft>({
   }
   return (
     <div data-tour="targets-inspector-shell">
-      <TargetControls
-        key={selection?.kind === "target" ? selection.id : "initial"}
-        draft={draft}
-        selection={target}
-      />
+      <TargetControls key={controlKey} draft={draft} selection={target} />
     </div>
   );
 }
