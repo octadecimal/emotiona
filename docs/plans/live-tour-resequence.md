@@ -108,7 +108,10 @@ Step 1 (`quick-export-playtest`) literal copy:
 
 ### Slice 1: Playtest-first ~2m Live Tour, run handoff, wrap-up CTAs, and Welcome/Help alignment
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/370 (67ef996f1bfe742ce3b9464c4fc938aa474fb651) on Dec 18, 2026.
 
 **Outcome** Studio 1.x's hands-free Live Tour (`launchId: "quick"`) opens directly on live `Export · Playtest`, walks `Targets -> Optimize -> Generate -> Analyze -> Export -> Game` in 21 steps (`~2m`), hands off seamlessly from the cold-open 512-seed run to the 10,000-seed Standard run, offers both `Playtest this pool` and `Explore sandbox` on wrap-up, and shows accurate `~2m` labels and stage trail on Welcome and `?` Help.
 
