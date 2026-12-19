@@ -107,8 +107,11 @@ Rules:
 
 ### Slice 2: Studio Playtest 3-Beat Cascades, Column Drops, Grid Effects & Ascending Cascade Audio
 
-- **Status:** proposed
+- **Status:** in progress
 - **Depends on:** Slice 1, studio-preferences/3, studio-preferences/4, buy-bonus-ante-bet/6
+- **Merge:** on green
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/439 (f2f20923761f91c770fda4aef81eabb3997cd646) on Dec 19, 2026.
 
 Mockup: [Cascade & Grid Effects Motion Study (cascade-motion@1)](mockups/playtest-cascade-animations/2.html)
 
