@@ -1,12 +1,14 @@
 # Saved-game lifecycle management
 
-**Status:** complete
+**Status:** active
 
-Proposed on Dec 18, 2026 to give Studio members full lifecycle control over saved games—search, rename, duplicate, soft-archive/restore, and permanent delete with lease-safe storage quota reclamation—across both Studio 1.x and legacy Studio 0.x.
+Proposed on Dec 18, 2026 to give Studio members full lifecycle control over saved games—search, rename, duplicate, soft-archive/restore, and permanent delete with lease-safe storage quota reclamation—across both Studio 1.x and legacy Studio 0.x. Slices 1 to 3 merged that day.
 
-[Planning index](../plans.md) · [Studio saved games](saved-games.md) · [Studio revisions and experiments](studio-experiments.md)
+Reopened on Dec 19, 2026 to propose Slice 4, making a saved game public or private from Studio 1.x. Slice 4 is not authorized.
 
-**Goal** Let signed-in members search, filter (active vs. archived), rename, duplicate, archive/restore, and permanently delete their saved games from both Studio 1.x (Welcome and the Draft popover) and Studio 0.x (Open game browser and Game settings), with strict ownership checks, automatic revocation of public/shared-revision access on archive or delete, and lease-safe reclamation of generation-job and export-package storage quota on permanent delete.
+[Planning index](../plans.md) · [Studio saved games](saved-games.md) · [Studio revisions and experiments](studio-experiments.md) · [Retire Studio 0.x](retire-studio-0x.md)
+
+**Goal** Let signed-in members search, filter (active vs. archived), rename, duplicate, archive/restore, and permanently delete their saved games from both Studio 1.x (Welcome and the Draft popover) and Studio 0.x (Open game browser and Game settings), with strict ownership checks, automatic revocation of public/shared-revision access on archive or delete, and lease-safe reclamation of generation-job and export-package storage quota on permanent delete. Slice 4 proposes adding public and private control in Studio 1.x.
 
 ## Why
 
@@ -92,7 +94,7 @@ Proposed on Dec 18, 2026 to give Studio members full lifecycle control over save
 
 ### Parallel-work boundary
 
-All slices stay strictly inside `crates/emotiona-api/src/games/`, `crates/emotiona-api/src/jobs/` (`mod.rs`, `input.rs`, `retention.rs`, `history.sql`, `store.rs`, tests), `apps/studio/src/games/`, `apps/studio/src/generation/` (`client.ts`, `generate.tsx`), `apps/studio/src/analysis/` (`sweep-jobs.ts` and sweep caller passing saved-game context), `apps/studio/src/studio-preview/` (`host.tsx` for saved-game ID context and archived deep-link recovery, `revision-client.ts`, `saved-history.tsx`, `saved-history.css`, `fit-service.ts`, `fit-session.ts`, `fit-view.tsx`, tests), `apps/studio/src/studio.tsx`, and new E2E specs. No edits to `crates/emotiona-contract`, Studio Game tabs (`symbols-library`, `reels-editor`, `feature-editor`, `grid-effects-editor`, `paytable`, `win-rules-editor`), `shell.tsx`, `showcase/`, or `tour-v1/`.
+Slices 1 to 3 stay strictly inside `crates/emotiona-api/src/games/`, `crates/emotiona-api/src/jobs/` (`mod.rs`, `input.rs`, `retention.rs`, `history.sql`, `store.rs`, tests), `apps/studio/src/games/`, `apps/studio/src/generation/` (`client.ts`, `generate.tsx`), `apps/studio/src/analysis/` (`sweep-jobs.ts` and sweep caller passing saved-game context), `apps/studio/src/studio-preview/` (`host.tsx` for saved-game ID context and archived deep-link recovery, `revision-client.ts`, `saved-history.tsx`, `saved-history.css`, `fit-service.ts`, `fit-session.ts`, `fit-view.tsx`, tests), `apps/studio/src/studio.tsx`, and new E2E specs. No edits to `crates/emotiona-contract`, Studio Game tabs (`symbols-library`, `reels-editor`, `feature-editor`, `grid-effects-editor`, `paytable`, `win-rules-editor`), `shell.tsx`, `showcase/`, or `tour-v1/`.
 
 ## Slices
 
@@ -140,11 +142,55 @@ Rules:
 - `GameBrowser` guards list and pagination requests with a monotonic sequence ref and `loadedScope` check so stale pagination replies never append across scope/search changes, and deduplicates appended pagination rows by `gameId`.
 - Lifecycle confirmation dialogs opened over `GameBrowser`, `GameSettings`, or the Studio 1.x mobile Draft & Save sheet stack at `z-index: 40/41` (above `.game-settings-panel` at `31` and `.studio-preview-sheet` at `21`).
 
+### Slice 4: Make a saved game public or private from Studio 1.x
+
+- **Status:** proposed
+- **Depends on:** retire-studio-0x/11
+
+The owner asked for this proposal on Dec 19, 2026. The design below is the plan's choice, not an owner decision.
+
+Studio 1.x creates and duplicates every game as private, and **Share revision** works only on a public game. The only control that makes a game public is in the 0.x Game settings, which [retire-studio-0x](retire-studio-0x.md) Slice 1 takes away. From that merge until this slice ships, members can't share a revision of a private game.
+
+This slice waits for that plan's Slice 11, which splits the saved-history file and must prove that nothing changed. New sharing behavior in the same file would break that proof. Slice 11 already follows the 0.x deletion and the folder move, so the paths below are the ones it leaves, under `apps/studio/src/`.
+
+**Outcome** A member can share a revision of a private game in one confirmed step, see whether the open game is public, and make it private again.
+
+**Changes for members** **Share revision** works on a private game. It explains who gets access, then makes the game public and shares the revision. **Saved history** shows whether the game is public or private. **Make private** turns off every shared link.
+
+What "public" means depends on the game, and the copy must say so:
+
+- For a game made in Studio 1.x, other signed-in members can open only the revisions its owner shares. The game isn't listed anywhere. The draft, other revisions and generated runs stay private.
+- A game that also holds completed 0.x runs becomes listed and readable through the API, with those results, even though Studio no longer shows them. This is rare, but a 1.x game could be opened and run in 0.x. `game.detail` doesn't reveal it. The owner's `runs` read does, so ask for one run with the game's current `contentRevision`. Publishing with that same revision makes the API reject the change if a run was added after the check.
+
+The slice covers:
+
+- **Client (`games/revision-client.ts`, `games/client.ts`):** Add one read that returns visibility, both revision numbers and whether the game has 0.x runs, and one call for the existing `setVisibility` operation. Restore its request type in `games/client.ts` if the 0.x deletion removed it, but not the run decoders. Check that the receipt names the same game and the requested visibility. `share` takes its operation ID from the caller instead of creating a new one each time. The API doesn't change.
+- **Visibility line (`studio/saved-history/history.tsx`):** At the top of **Saved history**, show "Private. Only you can open this game." or "Public. Signed-in members with a link can copy the revisions you share." with a **Make private** button. If a public game has 0.x runs, add "Other members can also find this game and read its original Studio results through the API." Read the state when the panel opens and again before each sharing action. If the read fails, show "Couldn't check who can open this game." with **Try again**, and never assume the game is private.
+- **Share on a private game (`studio/saved-history/dialogs.tsx`):** Open "Share “Baseline”?" with the text "This makes “Game name” public. Any signed-in member with the link can see and copy this revision, including its artwork. Your draft, other revisions and generated runs stay private." For a game with 0.x runs, add "This game also has results from the original Studio. While it is public, other members can find the game and read and copy those results through the API, even without the link." The buttons are **Cancel** and **Make public and share**.
+- **Share on a public game:** Share at once, as today. **Stop sharing revision** also stays as it is and leaves the game public.
+- **Make private:** Open "Make “Game name” private?" with the text "Every shared link to this game stops working. Making the game public again doesn't bring them back. You would need to share each revision again. Copies that other members already made stay theirs." The buttons are **Cancel** and **Make private**.
+- **Public, but not shared:** If the game becomes public and the refreshed revision still isn't shared, close the dialog, show the game as public, and say "This game is now public, but the revision isn't shared. Select Share revision to try again." Don't make it private automatically, because that change could fail too.
+- **Lost responses:** Until the server gives a definite answer, keep the exact request and operation ID for each step and resend them on retry. While the visibility change is uncertain, keep the dialog open with the error. After canceling, or when the sharing answer is lost, read the visibility and revisions again, because the change may have gone through.
+- **Changed elsewhere:** A `game_audience_changed` or `game_revision_conflict` reply closes the dialog, refreshes the panel and says "This game changed in another tab. Check who can open it, then try again." Never resend with new revision numbers without another confirmation. Don't use the saved-history message for `game_revision_conflict`, which talks about a newer draft. An archived or deleted game uses the existing recovery cards.
+- **Unsaved work:** Sharing acts on the named revision, so it stays available with unsaved edits and never saves or changes the draft. Autosave continues. Unsaved drafts and tours have no saved history, so they get none of these controls.
+- **Focus and announcements:** Announce results in one status region that stays mounted: "Revision shared", "Sharing stopped" and "Game is private". Canceling returns focus to the button that opened the dialog. After sharing from the dialog, focus moves to **Shared revision link**, so a second Enter can't stop sharing. After **Make private**, focus moves to the visibility line because the button is gone.
+- **Layout:** Reuse the lifecycle dialog and button styles, including their stacking above the phone sheet and 44-pixel targets. Long names wrap, and nothing scrolls sideways at 320 or 390 pixels.
+- **Existing copy:** Remove the error "Only a public game can share revisions, and Studio can't make a game public." In the archive dialog, replace "Restoring later keeps it private." with "Restoring keeps it private until you share a revision again."
+
+**Verify** `corepack pnpm check`, then `corepack pnpm exec nx run studio:e2e -- saved-game-lifecycle.spec.ts studio-saved-history.spec.ts`.
+
+- Unit tests cover both dialogs, a game with 0.x runs, a failed visibility read, a public game whose share fails, a lost response at each step with the same operation ID on retry, both conflicts, a game archived or deleted elsewhere, unsaved edits, and focus.
+- `saved-game-lifecycle.spec.ts` shares through the dialog instead of publishing with an API call, on desktop and phone. A second account opens the link and copies the revision. After **Make private**, its revision request returns 404 and its copy still opens. Making the game public by sharing a different revision leaves the first link at 404. `studio-saved-history.spec.ts` keeps its API call and covers sharing on a game that is already public.
+- In a preview, repeat the two-account check and look at both dialogs at 320 and 390 pixels.
+
 ## Considered and set aside
 
 - **Automatic scheduled purge of archived games (e.g. 30-day trash auto-delete):** Adds surprise data loss and background purge edge cases when owners archive experiments to declutter their active list. Explicit soft-archive + explicit permanent delete is predictable and immediate.
 - **Preserving `public` visibility across archive → restore:** Silently re-publishing an old game upon restore could expose stale work unintentionally. Flipping to `private` on archive (and bumping `visibility_revision`) reuses existing share-invalidation invariants and forces an explicit opt-in to re-share.
 - **Copying full `workspace_runs` and `workspace_named_revisions` history on `duplicateGame`:** Slow, storage-heavy, and muddies run provenance. Copying the latest draft + editor state creates a fast, clean, independent fork; individual historical runs and named revisions already have dedicated `copyRun` and `copyRevision` operations.
+- **A catalog of public games in Studio 1.x (Slice 4):** The API lists only games with 0.x runs, so a useful catalog needs new rules for what to list. Shared links cover the need.
+- **Choosing visibility when creating a game (Slice 4):** A new game has no named revision, so making it public would share nothing.
+- **Making a game without a Studio draft private in one step (Slice 4):** Studio can't open it, so **Saved history** never appears for it. Archiving and restoring it from Welcome already makes it private.
 
 ## Risks
 
