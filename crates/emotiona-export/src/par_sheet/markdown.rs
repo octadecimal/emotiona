@@ -907,41 +907,16 @@ fn write_verification_section(sheet: &ParSheet, writer: &mut impl Write) -> io::
 
     if !v.buckets.is_empty() {
         writeln!(writer, "### Bucket Coverage\n")?;
-        let rows: Vec<Vec<String>> = v
-            .buckets
-            .iter()
-            .map(|b| {
-                vec![
-                    escape_markdown(&b.multiple),
-                    format_percent(&b.probability),
-                    b.retained_seeds.to_string(),
-                    format!(
-                        "{}/{}/{}/{}",
-                        b.diversity.distinct_seeds,
-                        b.diversity.grids,
-                        b.diversity.patterns,
-                        b.diversity.experiences
-                    ),
-                    b.missing_status
-                        .map(|s| payout_status_label(s).to_owned())
-                        .unwrap_or_else(|| ABSENT.to_owned()),
-                    b.retention_cap
-                        .map(|c| c.to_string())
-                        .unwrap_or_else(|| ABSENT.to_owned()),
-                    if b.saturated { "yes" } else { "no" }.to_owned(),
-                ]
-            })
-            .collect();
-        write_aligned_table(
+        write_streaming_header(
             writer,
             &[
-                "Payout".into(),
-                "Probability".into(),
-                "Retained Seeds".into(),
-                "Minima (S/G/P/E)".into(),
-                "Missing Status".into(),
-                "Retention Cap".into(),
-                "Saturated".into(),
+                "Payout",
+                "Probability",
+                "Retained Seeds",
+                "Minima (S/G/P/E)",
+                "Missing Status",
+                "Retention Cap",
+                "Saturated",
             ],
             &[
                 Align::Right,
@@ -952,8 +927,26 @@ fn write_verification_section(sheet: &ParSheet, writer: &mut impl Write) -> io::
                 Align::Right,
                 Align::Left,
             ],
-            &rows,
         )?;
+        for b in &v.buckets {
+            writeln!(
+                writer,
+                "| {} | {} | {} | {}/{}/{}/{} | {} | {} | {} |",
+                escape_markdown(&b.multiple),
+                format_percent(&b.probability),
+                b.retained_seeds,
+                b.diversity.distinct_seeds,
+                b.diversity.grids,
+                b.diversity.patterns,
+                b.diversity.experiences,
+                b.missing_status.map(payout_status_label).unwrap_or(ABSENT),
+                b.retention_cap
+                    .map(|c| c.to_string())
+                    .unwrap_or_else(|| ABSENT.to_owned()),
+                if b.saturated { "yes" } else { "no" },
+            )?;
+        }
+        writer.write_all(b"\n")?;
     }
 
     Ok(())

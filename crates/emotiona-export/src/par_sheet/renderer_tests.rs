@@ -465,6 +465,7 @@ fn html_escapes_xss_payloads_and_embeds_exact_csp_meta() {
         r#"<script>alert("xss")</script> & 'onload'="alert(1)" <img src=x onerror=alert(2)>"#;
     sheet.metadata.title = xss_title.to_owned();
     sheet.metadata.definition_id = "<svg/onload=alert(3)>".to_owned();
+    sheet.metadata.cap_multiple = Some("<script>alert(1)</script>".to_owned());
     sheet.modes[0].mode_id = "base\" onclick=\"alert(4)".to_owned();
     sheet.modes[0].paytable[0].symbol_id = "<script>S</script>".to_owned();
     if let Some(bd) = &mut sheet.breakdown {
@@ -519,6 +520,7 @@ fn html_escapes_xss_payloads_and_embeds_exact_csp_meta() {
     assert!(html.contains("&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;"));
     assert!(html.contains("&lt;img src=x onerror=alert(2)&gt;"));
     assert!(html.contains("&#39;onload&#39;=&quot;alert(1)&quot;"));
+    assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
     assert!(html.contains("&lt;b&gt;tag&#39;&amp;&quot;&lt;/b&gt;"));
 
     // Print CSS & typography essentials
@@ -527,6 +529,7 @@ fn html_escapes_xss_payloads_and_embeds_exact_csp_meta() {
     assert!(html.contains("thead { display: table-header-group; }"));
     assert!(html.contains("break-inside: avoid;"));
     assert!(html.contains("font-variant-numeric: tabular-nums;"));
+    assert!(!html.contains("position: running("));
     assert!(html.contains("mathHash:"));
     assert!(html.contains("runHash:"));
 }
@@ -568,13 +571,15 @@ fn csv_neutralizes_formulas_and_preserves_signed_numeric_cells() {
     // leading spaces + tab + formula char.
     sheet.metadata.title = "   \t=CMD|' /C calc'!A0".to_owned();
 
-    // Also test a comma + quote + newline + leading-formula payload in metadata provenance
+    // Also test comma + quote + newline + Unicode whitespace + control/formula payloads
     sheet.metadata.provenance = Some(super::ParSheetProvenance {
-        run_id: Some("=SUM(A1:A5)".to_owned()),
-        revision_id: Some(" \n+1+1".to_owned()),
+        run_id: Some("\u{00A0}\x00=1+1".to_owned()),
+        revision_id: Some("\u{00A0}\tfoo".to_owned()),
         input_digest: Some("@IMPORT(\"http://evil\")".to_owned()),
         result_digest: Some("Title, \"Quoted\"".to_owned()),
     });
+    sheet.metadata.plan_hash = Some("=SUM(A1:A5)".to_owned());
+    sheet.metadata.run_hash = Some(" \n+1+1".to_owned());
 
     let csv = render_csv(&sheet);
     let rows = parse_rfc4180_csv(&csv);
@@ -590,8 +595,10 @@ fn csv_neutralizes_formulas_and_preserves_signed_numeric_cells() {
     assert_eq!(meta_val("title"), "'   \t=CMD|' /C calc'!A0");
     assert_eq!(meta_val("definition_id"), "'-neg-skew-game");
     assert_eq!(meta_val("base_mode_id"), "'-base-mode");
-    assert_eq!(meta_val("run_id"), "'=SUM(A1:A5)");
-    assert_eq!(meta_val("revision_id"), "' \n+1+1");
+    assert_eq!(meta_val("plan_hash"), "'=SUM(A1:A5)");
+    assert_eq!(meta_val("run_hash"), "' \n+1+1");
+    assert_eq!(meta_val("run_id"), "'\u{00A0}\x00=1+1");
+    assert_eq!(meta_val("revision_id"), "'\u{00A0}\tfoo");
     assert_eq!(meta_val("input_digest"), "'@IMPORT(\"http://evil\")");
     assert_eq!(meta_val("result_digest"), "Title, \"Quoted\"");
 

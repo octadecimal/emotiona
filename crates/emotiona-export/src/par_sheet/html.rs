@@ -299,7 +299,6 @@ ul.reasons {
     page-break-after: avoid;
   }
   .running-footer {
-    position: running(footer);
     margin-top: 18pt;
   }
 }
@@ -436,11 +435,12 @@ fn write_masthead(sheet: &ParSheet, writer: &mut impl Write) -> io::Result<()> {
         "<span><strong>Grid:</strong> {}×{}</span>",
         m.dimensions.reels, m.dimensions.rows
     )?;
-    write!(
-        writer,
-        "<span><strong>Cap:</strong> {}</span>",
-        m.cap_multiple.as_deref().unwrap_or(ABSENT)
-    )?;
+    writer.write_all(b"<span><strong>Cap:</strong> ")?;
+    match m.cap_multiple.as_deref() {
+        Some(cap) => write_html_text(writer, cap)?,
+        None => writer.write_all(ABSENT.as_bytes())?,
+    }
+    writer.write_all(b"</span>")?;
     writer.write_all(b"<span><strong>mathHash:</strong> <span class=\"mono\">")?;
     write_html_text(writer, &m.math_hash)?;
     writer.write_all(b"</span></span>")?;

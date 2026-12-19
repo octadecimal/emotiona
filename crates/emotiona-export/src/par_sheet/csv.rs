@@ -41,21 +41,13 @@ fn is_formula_trigger(ch: char) -> bool {
 /// Returns `true` when `value` could be interpreted as a spreadsheet formula or leading control
 /// sequence by Excel, LibreOffice Calc, or Google Sheets.
 pub(crate) fn needs_formula_neutralization(value: &str) -> bool {
-    let Some(first) = value.chars().next() else {
-        return false;
-    };
-    if is_formula_trigger(first) || first.is_control() {
-        return true;
-    }
-    if let Some(ch) = value.chars().find(|&c| c != ' ')
-        && (is_formula_trigger(ch) || ch.is_control())
-    {
-        return true;
-    }
-    if let Some(ch) = value.chars().find(|c| !c.is_whitespace())
-        && is_formula_trigger(ch)
-    {
-        return true;
+    for ch in value.chars() {
+        if is_formula_trigger(ch) || ch.is_control() {
+            return true;
+        }
+        if !ch.is_whitespace() {
+            return false;
+        }
     }
     false
 }
@@ -1922,6 +1914,8 @@ mod unit_tests {
             "  \tfoo",
             " \n+1",
             "\u{00A0}=1+1",
+            "\u{00A0}\x00=1+1",
+            "\u{00A0}\tfoo",
             "\x00=1+1",
         ] {
             assert!(
