@@ -363,9 +363,11 @@ The manual Promote workflow reuses the release artifact from a verified dev acti
 
 ### Slice 18: Stop deploying main to production
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** after testing
 - **Depends on:** Slice 17
-- **Gates:** Slice 17's two Promote runs passed on production.
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/466 (d62af6b625a4f1fcc9212916e089c0a5871cd982) on 2026-12-19.
 
 **Outcome** A merge to `main` deploys only dev. Production changes only through Promote.
 
