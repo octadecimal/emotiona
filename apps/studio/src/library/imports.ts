@@ -25,6 +25,7 @@ import {
   decodeEditorJson,
   encodeEditor,
 } from "../studio-preview/revision-client";
+import { withoutArtwork } from "../studio-preview/theme-kit";
 import { defaultBuyBonusMode } from "../studio-preview/wager-modes";
 import type { DraftWagerMode } from "../studio-preview/wager-modes";
 import { readImportJson, readTable, requireBoundedImport } from "./input";
@@ -689,7 +690,14 @@ export function adoptLibraryParts(
           ({ id }) => symbols.get(id) === symbol.id,
         );
         return settings
-          ? { ...settings, id: symbol.id, enabled: symbol.enabled }
+          ? {
+              // Artwork is stored per game, so a template's files are not
+              // available here. Keep this draft's own artwork.
+              ...withoutArtwork(settings),
+              id: symbol.id,
+              enabled: symbol.enabled,
+              artwork: symbol.artwork,
+            }
           : symbol;
       }),
     }),

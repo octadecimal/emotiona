@@ -9,6 +9,7 @@ import { PaytableInspector } from "./paytable-inspector";
 import { ReelInspector, useSelectedStop } from "./reel-inspector";
 import type { EditorProps } from "./registry";
 import { SymbolDetails } from "./symbol-inspector";
+import { ThemeKitInspector } from "./theme-kit-inspector";
 
 export function LinesInspector(props: EditorProps<LinesDraft>) {
   const { draft, stage, available } = props;
@@ -38,7 +39,9 @@ export function LinesInspector(props: EditorProps<LinesDraft>) {
       )}
       {(gameAvailable || gamePending) && (isGame || gamePending) && (
         <div hidden={!gameAvailable || !isGame || targetPending}>
-          {view === "Paylines" ? (
+          {view === "Theme" ? (
+            <ThemeKitInspector draft={draft} />
+          ) : view === "Paylines" ? (
             <PathInspector draft={draft} />
           ) : view === "Win Rules" ? (
             <ScenarioInspector draft={draft} />

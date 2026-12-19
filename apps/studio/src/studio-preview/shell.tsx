@@ -1241,7 +1241,7 @@ export function StudioShell<Draft>({
     ? stages[playtestReturnStage]
     : "Studio";
 
-  return (
+  const workspace = (
     <StageInspectorHostProvider store={inspectorHostStore}>
       <main
         className="studio-preview"
@@ -1837,5 +1837,11 @@ export function StudioShell<Draft>({
         />
       )}
     </StageInspectorHostProvider>
+  );
+  const { DraftScope } = registry;
+  return DraftScope ? (
+    <DraftScope draft={draft}>{workspace}</DraftScope>
+  ) : (
+    workspace
   );
 }

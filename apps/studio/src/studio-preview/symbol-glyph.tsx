@@ -1,8 +1,56 @@
-import type { CSSProperties } from "react";
+import { createContext, useContext, useMemo, useState } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { symbolVectors } from "../showcase/symbol-vectors";
-import type { LinesSymbol } from "./lines-draft";
+import { gameAssetUrl } from "./asset-client";
+import { useStudioSelector } from "./draft";
+import type { StudioDraft } from "./draft";
+import { useStudioSavedGameId } from "./host";
+import type { LinesDraft, LinesSymbol } from "./lines-draft";
+import type {
+  SymbolArtworkFit,
+  SymbolArtworkRef,
+  SymbolFrameStyle,
+} from "./theme-kit";
 
-export function SymbolGlyph({ symbol }: { symbol: LinesSymbol }) {
+export type SymbolAssetResolver = (assetId: string) => string | undefined;
+
+/** Overrides where artwork loads from. By default it is the open saved game. */
+export const SymbolAssetResolverContext =
+  createContext<SymbolAssetResolver | null>(null);
+
+const SymbolThemeContext = createContext<{
+  readonly frame: SymbolFrameStyle | undefined;
+  readonly fit: SymbolArtworkFit;
+}>({ frame: undefined, fit: "contain" });
+
+/** Gives every symbol below it the draft's frame and default artwork fit. */
+export function SymbolThemeScope({
+  draft,
+  children,
+}: {
+  draft: StudioDraft<LinesDraft>;
+  children: ReactNode;
+}) {
+  const frame = useStudioSelector(
+    draft.revision,
+    ({ value }) => value.themeKit?.symbolFrame,
+  );
+  const fit = useStudioSelector(
+    draft.revision,
+    ({ value }) => value.themeKit?.defaultArtworkFit ?? "contain",
+  );
+  const theme = useMemo(() => ({ frame, fit }), [frame, fit]);
+  return <SymbolThemeContext value={theme}>{children}</SymbolThemeContext>;
+}
+
+export function useSymbolAssetUrl(assetId: string): string | undefined {
+  const resolve = useContext(SymbolAssetResolverContext);
+  const gameId = useStudioSavedGameId();
+  if (resolve) return resolve(assetId);
+  return gameId === undefined ? undefined : gameAssetUrl(gameId, assetId);
+}
+
+function BuiltInGlyph({ symbol }: { symbol: LinesSymbol }) {
   const vector = symbolVectors[symbol.icon];
   if (vector) {
     return (
@@ -24,4 +72,78 @@ export function SymbolGlyph({ symbol }: { symbol: LinesSymbol }) {
       {symbol.icon}
     </span>
   );
+}
+
+// Uploaded artwork, SVG included, only ever renders through <img>, so the
+// browser isolates it from the page.
+function CustomGlyph({
+  symbol,
+  artwork,
+  url,
+}: {
+  symbol: LinesSymbol;
+  artwork: SymbolArtworkRef;
+  url: string;
+}) {
+  const theme = useContext(SymbolThemeContext);
+  const [failed, setFailed] = useState(false);
+  if (failed) return <BuiltInGlyph symbol={symbol} />;
+  return (
+    <span
+      className="studio-symbol-glyph studio-symbol-glyph-custom"
+      style={{ "--symbol-ink": symbol.color } as CSSProperties}
+      data-symbol-frame={theme.frame}
+      aria-hidden="true"
+    >
+      <img
+        className="studio-symbol-art-img"
+        src={url}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        style={{ objectFit: artwork.fit ?? theme.fit }}
+        onError={() => setFailed(true)}
+      />
+    </span>
+  );
+}
+
+function ArtworkGlyph({
+  symbol,
+  artwork,
+}: {
+  symbol: LinesSymbol;
+  artwork: SymbolArtworkRef;
+}) {
+  const url = useSymbolAssetUrl(artwork.assetId);
+  if (!url) return <BuiltInGlyph symbol={symbol} />;
+  // The key clears a load failure when the artwork changes.
+  return <CustomGlyph key={url} symbol={symbol} artwork={artwork} url={url} />;
+}
+
+export function SymbolGlyph({ symbol }: { symbol: LinesSymbol }) {
+  return symbol.artwork ? (
+    <ArtworkGlyph symbol={symbol} artwork={symbol.artwork} />
+  ) : (
+    <BuiltInGlyph symbol={symbol} />
+  );
+}
+
+function LogoImage({ url }: { url: string }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return null;
+  return (
+    <img
+      className="studio-game-logo"
+      src={url}
+      alt=""
+      decoding="async"
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
+export function GameLogo({ assetId }: { assetId: string }) {
+  const url = useSymbolAssetUrl(assetId);
+  return url ? <LogoImage key={url} url={url} /> : null;
 }
