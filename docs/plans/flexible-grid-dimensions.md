@@ -1,6 +1,6 @@
 # Flexible grid dimensions UI
 
-**Status:** complete
+**Status:** active
 
 Authorized by the owner on Dec 18, 2026 for best-judgment design (no backwards-compatibility constraints), Claude Opus (`claude-opus-5-5` via `antigravity`, `thought_level: "high"`) reviews when quota is available with fresh-context Gemini 4 Neon (`gemini-4-neon`) fallback if Antigravity Claude quota is exhausted, and merge on green across the plan and all slices.
 
@@ -109,7 +109,10 @@ Rules:
 
 ### Slice 5: Omit full-rectangular layout when decoding single-mode Evaluator 8 imports
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
+
+Picked for a build by the user on Dec 18, 2026.
 
 **Outcome** Importing a single-mode cyclic `Evaluator 8` authoring JSON with an explicit full-rectangular `layout` on `5×3` omits `layout` instead of downgrading to `Evaluator 6` or failing the `v6` 4,000-candidate limit on collapsed-ways drafts.
 
@@ -119,7 +122,10 @@ Follow-up from post-merge review of PR #371 (`flexible-grid-dimensions/1`), sour
 
 ### Slice 6: Guard live draft layout masking on diverged retained runs in Interactive Playtest
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
+
+Picked for a build by the user on Dec 18, 2026.
 
 **Outcome** Spinning a retained generation run in Interactive Playtest never hides real non-null symbols, win highlights, or locked coins when the live draft has diverged to a smaller or staggered layout.
 
@@ -129,7 +135,10 @@ Follow-up from post-merge review of PR #380 (`flexible-grid-dimensions/3`), sour
 
 ### Slice 7: Guard live draft layout masking on diverged runs in Analyze EventInspector
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
+
+Picked for a build by the user on Dec 18, 2026.
 
 **Outcome** Inspecting a recorded event in Analyze `EventInspector` never hides recorded non-null symbols or locked values when the live draft's staggered layout differs from the inspected run.
 
@@ -139,7 +148,10 @@ Follow-up from post-merge review of PR #380 (`flexible-grid-dimensions/3`), sour
 
 ### Slice 8: Filter lines-scenario response predicates by request payload in grid-dimensions E2E
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
+
+Picked for a build by the user on Dec 18, 2026.
 
 **Outcome** `studio-grid-dimensions.spec.ts` deterministically matches the intended `/api/studio/lines-scenario` evaluation responses under CI load without racing against in-flight pre-layout `5×5` requests.
 
