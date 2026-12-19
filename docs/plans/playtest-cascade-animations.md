@@ -92,33 +92,18 @@ Slice 1 delivers the standalone, zero-overlap shared motion engine and CSS keyfr
 
 ### Slice 1: Shared Grid Motion Engine, Gravity Reconstruction & Keyframe Stylesheet
 
-- **Status:** in progress
+- **Status:** merged in #444
 - **Merge:** after testing
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/439 (f2f20923761f91c770fda4aef81eabb3997cd646) on Dec 19, 2026.
+Added the pure, zero-Studio-dependency `apps/studio/src/grid-motion/` module: `types.ts` (`MotionGrid`, `CellMotion`, `GridMotionPlan`, `CascadeTiming`, `cellKey`, `cellStyleVars`, `cellMotionClasses`), `timing.ts` (chain acceleration, speed scaling, and `maxDurationMs` clamping), `reconstruct.ts` (`reconstructCascadeMotion` mirroring Rust `drop_symbols` with subsequence recovery and a safe `exactMatch: false` fallback, `reconstructInitialDropMotion`, `reconstructGridEffectMotion`), and `grid-motion.css` (`gm*` keyframes from `cascade-motion@1`, `gm-layer-*` z-index hooks, preferences-aware reduced motion). Node Vitest suites pin hand-derived `drop_symbols` outcomes plus an independent oracle across every 1..8 × 1..8 grid. `eslint.config.mjs` and `verify-build.test.ts` now block `preferences/` from `/verify`, and private Studio modules, `verifier/`, Studio-only packages, and dynamic imports from `src/grid-motion/`.
 
-**Outcome** A pure, zero-Studio-dependency `apps/studio/src/grid-motion/` module implements exact Rust-parity `drop_symbols` cascade reconstruction (with safe fallback), non-cascade grid-effect motion planners, chain-accelerating 3-beat timing math, and shared CSS keyframes, fully verified by Vitest node unit tests.
+Rules:
 
-The slice covers:
-
-- Create `apps/studio/src/grid-motion/types.ts` defining `MotionGrid`, `CellKey`, `MotionSpeed = number` (`0` = instant; positive finite multiplier `> 0`, supporting `0.5× / 1× / 2× / 4×`), `CellMotionKind`, `CellMotion`, `GridMotionPlan`, `CascadeTiming`, and helpers `cellStyleVars(motion)` and `cellMotionClasses(motion)`.
-- Create `apps/studio/src/grid-motion/timing.ts` implementing `cascadeChainFactor`, `scaledMotionMs` (with optional `maxDurationMs` clamping), `computeCascadeTiming`, `cellDropDurationMs`, `initialDropDurationMs`, `initialDropWaitMs`, and `effectStepWaitMs` (Decision 2).
-- Create `apps/studio/src/grid-motion/reconstruct.ts` implementing:
-  - `reconstructCascadeMotion` matching Rust `drop_symbols` bottom-up barrier compaction (`held` / `heldCells` + inactive `layout` cells) across `1..=8 × 1..=8` rectangular and staggered layouts, computing exact survivor `fromRow -> toRow` travel, top-segment coherent-stack refill offsets (`dropRows = emptyCount`, `startOpacity = 1`), sub-barrier refill offsets (`dropRows = row - barrierAbove`, `startOpacity = 0.25`), pre-existing `null` cells from prior `remove`/`collect` steps, exact survivor verification against `after`, optional `maxDurationMs` clamping, and bottom-up subsequence + safe changed-cell fallback (`exactMatch: false`).
-  - `reconstructInitialDropMotion` assigning full-column drops (`dropRows = rows`) to unblocked cells while pinning carried sticky/locked barriers (`kind: "barrier"`), with optional `maxDurationMs` clamping.
-  - `reconstructGridEffectMotion` covering `mystery`, `expand`, `collect`, `lock`, `carry-lock`, `hold`, `remove`, `refill`, `respin`, and safe fallback for `forced-grid`/unknown operations, with optional `maxDurationMs` clamping (Decision 1).
-- Create `apps/studio/src/grid-motion/grid-motion.css` containing the shared `@keyframes` (`gmCascadeClear`, `gmBurstRing`, `gmGravityDrop`, `gmLandGlint`, `gmMysteryFlip`, `gmExpandSweep`, `gmCoinPulse`, `gmLockSnap`), `.gm-anim-*` cell classes targeting cell containers only (artwork-agnostic), barrier `z-index` layering hooks, and preferences-aware reduced-motion suppression (`:root[data-reduced-motion="true"]` plus `@media (prefers-reduced-motion: reduce)` scoped with `:root:not([data-reduced-motion="false"])`) (Decisions 3, 4).
-- Create `apps/studio/src/grid-motion/index.ts` exporting the public API (importing zero private Studio directories, `verifier/`, or Studio-only packages).
-- Harden isolation guards in `apps/studio/eslint.config.mjs` (add `"preferences"` to `STUDIO_PRIVATE_DIRS` and add a `no-restricted-imports` rule for `src/grid-motion/**/*.{ts,tsx}` blocking `VERIFIER_BLOCKED_STUDIO_PATTERNS` + `verifier/`) and `apps/studio/src/verifier/verify-build.test.ts` (add `preferences` to `STUDIO_PRIVATE_SOURCE_PATTERN`) so neither `grid-motion/` nor `/verify` can accidentally import Studio preferences or private modules.
-- Add comprehensive pure-node Vitest suites (`apps/studio/src/grid-motion/reconstruct.test.ts` and `apps/studio/src/grid-motion/timing.test.ts` — pure TS with zero DOM/Web Audio globals, running directly in the `node` Vitest project with zero edits to `apps/studio/vitest.config.ts`) testing:
-  - Standard 5×3, dense 6×5/7×7/8×8, and staggered/masked inactive-cell grids.
-  - Sticky/locked barriers at top, middle, bottom, and consecutive rows (including sub-barrier refill `dropRows = row - barrierAbove` & `startOpacity = 0.25` vs. top-segment `emptyCount` & `startOpacity = 1`).
-  - Multi-hit cascades with pre-existing `null` slots from prior `remove`/`collect`.
-  - Mismatched or missing `clearedKeys` exercising subsequence recovery and the guaranteed-safe fallback (`exactMatch: false`).
-  - Every non-cascade operation (`mystery`, `expand`, `collect`, `lock`, `carry-lock`, `hold`, `remove`, `refill`, `respin`, `forced-grid`) and `reconstructInitialDropMotion` with carried barriers.
-  - Chain acceleration factor (`1.0` for chains 1–2, decaying by `0.84` to `0.56` floor), arbitrary positive speeds (`0.5×`, `1×`, `2×`, `4×`), `maxDurationMs` clamping, and `0`/non-positive instant zeroing.
-
-**Verify** `corepack pnpm exec nx run studio:test -- src/grid-motion`, `apps/studio/src/verifier/verify-build.test.ts`, `corepack pnpm exec nx run studio:lint`, `corepack pnpm exec nx run studio:typecheck`, and `corepack pnpm check` pass.
+- Import grid motion only through `apps/studio/src/grid-motion/index.ts` and `grid-motion/grid-motion.css`. Keep the module free of private Studio, `verifier/`, Studio-only package, and dynamic imports; lint enforces this.
+- Grids are column-major (`grid[col][row]`, row 0 at the top), and cell keys are `"${col},${row}"`, matching `data-pos`.
+- Apply `cellMotionClasses` and `cellStyleVars` to the cell container (`.pt-cell` / `.verifier-grid-cell`), never to artwork. Set `--gm-gap` on each surface to its reel track's row gap.
+- An instant speed (`0`, non-positive, or non-finite) gives zero durations and no animation classes, so cells render settled. Barriers always carry `gm-layer-barrier` (z-index 4).
+- `initialDropWaitMs` waits until the last staggered column lands, never less than `290 + reels * 24` ms at `1x`.
 
 ### Slice 2: Studio Playtest 3-Beat Cascades, Column Drops, Grid Effects & Ascending Cascade Audio
 
