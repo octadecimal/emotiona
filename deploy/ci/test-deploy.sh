@@ -130,6 +130,10 @@ case $endpoint in
     id=${endpoint#"$r/actions/runs/"}
     id=${id%%/*}
     page=${endpoint##*page=}
+    case $4 in
+      *".name == \"$STUB_JOB\""*) ;;
+      *) bad ;;
+    esac
     if [ "$page" = 1 ]; then var=STUB_MARKERS_$id; else var=STUB_MARKERS_${id}_P$page; fi
     paged "$var" "STUB_JOBCOUNT_${id}_$page" 1
     ;;
@@ -138,6 +142,10 @@ case $endpoint in
     id=${endpoint#"$r/actions/runs/"}
     id=${id%%/*}
     page=${endpoint##*page=}
+    case $4 in
+      *".name == \"$STUB_JOB\""*) ;;
+      *) bad ;;
+    esac
     if [ "$page" = 1 ]; then var=STUB_JOBS_$id; else var=STUB_JOBS_${id}_P$page; fi
     paged "$var" "STUB_JOBCOUNT_${id}_$page" 0
     ;;
@@ -296,14 +304,19 @@ GOOD_LINE=$(result_line "$SHA-$ARTIFACT" "$SHA" "$SIGNIN_HASH")
 # The stub ssh prints this helper line first, like the real helper does. It is
 # the hash of the manifest install.sh writes for the real files in deploy/vps,
 # which deploy.sh recomputes from the checkout.
-HELPER_HASH=$(cd "$HERE/../vps" && sha256sum activate-release.sh deploy-command.sh emotiona.service install.sh | sha256sum | cut -d' ' -f1)
+INSTANCE=${1:-production}
+case $INSTANCE in
+  production) job=deploy; user=emotiona-deploy; unit=emotiona.service; PUBLIC_URL=https://emotiona.app ;;
+  dev) job=deploy_dev; user=emotiona-dev-deploy; unit=emotiona-dev.service; PUBLIC_URL=https://dev.emotiona.app ;;
+  *) exit 64 ;;
+esac
+HELPER_HASH=$(cd "$HERE/../vps" && sha256sum activate-release.sh deploy-command.sh "$unit" install.sh | sha256sum | cut -d' ' -f1)
 GOOD_HELPER_LINE="helper deploy-vps sha256=$HELPER_HASH"
 WRONG_HELPER_LINE="helper deploy-vps sha256=$(printf '%064d' 7)"
 
 # The page the stub public site serves: the archive's sign-in page, byte for byte.
 tar -xOzf "$ARCHIVE" web/sign-in.html >"$TMP/served-page"
 tar -xOzf "$ARCHIVE" web/index.html >"$TMP/served-index-page"
-PUBLIC_URL=https://emotiona.example
 
 # ---- helpers ----------------------------------------------------------------
 
@@ -405,7 +418,8 @@ run_deploy() {
     STUB_HELPER_LINE="$GOOD_HELPER_LINE" \
     STUB_PAGE_FILE="$TMP/served-page" \
     STUB_OLD_SHA="$OTHER_SHA" \
-    PUBLIC_URL="$PUBLIC_URL" \
+    DEPLOY_INSTANCE="$INSTANCE" \
+    STUB_JOB="$job" \
     PUBLIC_CHECK_TIMEOUT=2 \
     PUBLIC_CHECK_INTERVAL=1 \
     "${overrides[@]}" \
@@ -579,7 +593,7 @@ run_deploy TMPDIR="$TD" GITHUB_STEP_SUMMARY="$TMP/summary" -- activate "$ARCHIVE
 expect_status 0
 expect_tmpdir_empty
 expect_out "Activated $SHA (artifact $ARTIFACT, index-sha256 $SIGNIN_HASH)."
-expect "ssh target" log_has "emotiona-deploy@$HOST"
+expect "ssh target" log_has "$user@$HOST"
 expect "ssh command" log_has "activate $SHA-$ARTIFACT order=100"
 expect "strict host keys" log_has "StrictHostKeyChecking=yes"
 expect "batch mode" log_has "BatchMode=yes"
@@ -1235,19 +1249,11 @@ start_case "public: usage without an archive"
 run_deploy -- public
 expect_status 64
 
-for bad in "http://emotiona.example" "https://emotiona.example/" "" "https://emotiona.example/app" \
-  "https://emotiona.example:8443" "https://-bad.example" "https://emotiona.example?x=1" "emotiona.example"; do
-  invalid "PUBLIC_URL '$bad'" "$ARCHIVE" "PUBLIC_URL=$bad"
-  expect_no_curl
-  start_case "invalid input: PUBLIC_URL '$bad' (current)"
-  run_deploy "PUBLIC_URL=$bad" -- current
-  expect_nonzero
-  expect_no_ok
-  start_case "invalid input: PUBLIC_URL '$bad' (public)"
-  run_public "PUBLIC_URL=$bad"
-  expect_nonzero
-  expect_no_curl
-done
+start_case "invalid deployment instance"
+run_deploy DEPLOY_INSTANCE=unknown -- current
+expect_status 64
+expect_no_ok
+expect_no_curl
 
 # No octal: leading zeros and non-numbers are refused before any API call, ssh or activation.
 for var in DEPLOY_SSH_TIMEOUT PUBLIC_CHECK_TIMEOUT PUBLIC_CHECK_INTERVAL; do
@@ -1530,8 +1536,8 @@ glob_case "a glob_regex that prints nothing is exit 5" 'glob_regex() { :; }'
 # ---- the workflow contract ---------------------------------------------------------------------
 
 # One "<name>|<id>|<if>" line for each step of the deploy job in ci.yml, in order.
-workflow_steps=$(tr -d '\r' <"$HERE/../../.github/workflows/ci.yml" | awk '
-  /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { injob = ($1 == "deploy:"); next }
+workflow_steps=$(tr -d '\r' <"$HERE/../../.github/workflows/ci.yml" | awk -v job="$job:" '
+  /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { if (injob) exit; injob = ($1 == job); next }
   !injob { next }
   /^      - name:/ { if (name != "") print name "|" id "|" cond; name = $0; sub(/^      - name:[[:space:]]*/, "", name); id = ""; cond = ""; next }
   /^        id:/ && name != "" { id = $0; sub(/^        id:[[:space:]]*/, "", id); next }
@@ -1557,18 +1563,30 @@ expect "the marker runs even after a failed step, unless cancelled" \
   test "$(step_at $((activate_line + 1)) | cut -d'|' -f3)" = "$want_if"
 
 start_case "workflow: Check emotiona.app comes after the marker with the same condition"
-expect "next step is the public check" test "$(step_at $((activate_line + 2)) | cut -d'|' -f1)" = "Check emotiona.app"
+expect "next step is the public check" test "$(step_at $((activate_line + 2)) | cut -d'|' -f1)" = "Check ${PUBLIC_URL#https://}"
 expect "same condition" test "$(step_at $((activate_line + 2)) | cut -d'|' -f3)" = "$want_if"
 
 start_case "workflow: deploy checkout fetches full history for release order"
-deploy_checkout=$(tr -d '\r' <"$HERE/../../.github/workflows/ci.yml" | awk '
-  /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { injob = ($1 == "deploy:"); next }
+deploy_checkout=$(tr -d '\r' <"$HERE/../../.github/workflows/ci.yml" | awk -v job="$job:" '
+  /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { if (injob) exit; injob = ($1 == job); next }
   !injob { next }
   /^      - uses: actions\/checkout@/ { incheckout = 1; next }
   incheckout && /^      - / { exit }
   incheckout { print }
 ')
 expect "deploy checkout sets fetch-depth: 0" bash -c 'grep -Eq "^[[:space:]]+fetch-depth:[[:space:]]*0[[:space:]]*$" <<<"$1"' _ "$deploy_checkout"
+
+start_case "workflow: main release retention and verified dev provenance"
+workflow="$HERE/../../.github/workflows/ci.yml"
+expect "main release is retained for 90 days, other releases for 7" \
+  grep -qF "retention-days: \${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 90 || 7 }}" "$workflow"
+if [[ $INSTANCE == dev ]]; then
+  provenance_if="steps.activate.outcome == 'success' && steps.public.outcome == 'success'"
+  expect "write and upload both require verified activation" \
+    test "$(printf '%s\n' "$workflow_steps" | grep -cF "|$provenance_if")" = 2
+  expect "provenance has a stable name" grep -qFx '          name: emotiona-dev-provenance' "$workflow"
+  expect "provenance is retained for 90 days" bash -c 'grep -A4 -F "          name: emotiona-dev-provenance" "$1" | grep -qF "retention-days: 90"' _ "$workflow"
+fi
 
 # ---- the re-run workflow contract --------------------------------------------------------------
 

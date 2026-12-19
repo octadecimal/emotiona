@@ -345,32 +345,11 @@ Rules:
 
 ### Slice 16: Deploy main to dev
 
-- **Status:** in progress
+- **Status:** merged in #484
 - **Merge:** after testing
 - **Depends on:** Slice 13, Slice 15
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/466 (d62af6b625a4f1fcc9212916e089c0a5871cd982) on 2026-12-19.
-
-**Outcome** Every green `main` release deploys to dev as well as to production, and each build that dev verified can be found and fetched again by a later Promote.
-
-A `deploy_dev` job in `.github/workflows/ci.yml` follows the `deploy` job's shape. It runs on pushes to `main` after `release`, only when the repository variable `EMOTIONA_DEV_DEPLOY_ENABLED` is `true`. That must be a repository variable, because the job's `if:` is evaluated before the environment loads. The job uses the `dev` environment, which accepts `main` alone, and the `emotiona-dev` concurrency group with `queue: max`. It streams the same artifact to `emotiona-dev-deploy` with `order=<n>` and checks `https://dev.emotiona.app`. The production `deploy` job is untouched in this slice.
-
-`deploy/ci/deploy.sh` takes its instance from the job. The instance sets the job name rules A and B look for (`deploy` or `deploy_dev`), the manifest file list, the SSH user (`emotiona-deploy` or `emotiona-dev-deploy`, fixed today) and the public URL. Dev's live release is the run whose `deploy_dev` job has a successful `Record the activation` step that finished last. Production keeps its own markers.
-
-Builds that Promote can ship:
-
-- The proposal is to keep using the `release` job's artifact. Its `retention-days` rises from 7 to 90 on pushes to `main`, which is GitHub's maximum for a public repository.
-- Job outputs and step summaries cannot be read back through the API. So once `deploy_dev` has activated, it uploads a small provenance artifact, `emotiona-dev-provenance`, kept 90 days. It is JSON with the SHA, the artifact ID and name, the digest the API reports for that artifact, and the archive's SHA-256. A run whose activation did not verify uploads none.
-- A rerun can leave several release artifacts in one run. The provenance names the one dev activated.
-- A build older than 90 days cannot be promoted, because its artifact is gone. The remedy is to deploy a newer `main` to dev and promote that.
-
-Rules:
-
-- Dev credentials live only in the `dev` environment: `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_SECRET` and `EMOTIONA_DEV_DEPLOY_SSH_KEY`, with variables `EMOTIONA_DEV_DEPLOY_HOST` and `EMOTIONA_DEV_DEPLOY_KNOWN_HOSTS`. The OAuth client is separate from production's, still tagged `tag:ci`.
-- A failed dev deploy never blocks the production deploy, and the reverse.
-- Keep the `Record the activation` name in both jobs.
-
-**Verify** `bash deploy/ci/test-deploy.sh` with both instances, `actionlint` as in slice 4, and the contract test extended to `deploy_dev`, the provenance artifact and the 90-day retention. After merging, one `main` push activates on both production and dev, and its run holds a provenance artifact whose hashes match the release artifact.
+Main releases can deploy independently to dev and production. The dev job uses its own queue and activation history and runs when the repository variable `EMOTIONA_DEV_DEPLOY_ENABLED` is true. Main release artifacts and the provenance for verified dev activations are retained for 90 days so Promote can identify and verify the exact build.
 
 ### Slice 17: Promote a dev build to production
 

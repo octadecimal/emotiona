@@ -15,7 +15,7 @@
 #           stream of merges cannot starve deploys. The live release is the
 #           head_sha of the run whose marker step finished last, by that step's
 #           completed_at and not by when the run was created: a successful step
-#           named "Record the activation" in a job named deploy, over all
+#           named "Record the activation" in the selected deploy job, over all
 #           attempts (a marker step that only runs once activation reported the
 #           release). The Deployments API cannot say this:
 #           every deploy job, skipped ones too, ends as a successful deployment.
@@ -25,7 +25,7 @@
 #           unreadable one is only a warning. Any GitHub API failure or odd value
 #           is exit 5, never a skip and never a deploy.
 #           Needs GITHUB_SHA, GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_OUTPUT,
-#           GH_TOKEN and PUBLIC_URL (https://host, no trailing slash).
+#           GH_TOKEN and DEPLOY_INSTANCE (production or dev).
 #
 # activate  Applies rules A and B again, computes the monotonic ordering key
 #           (reachable commit count of GITHUB_SHA on a full git checkout),
@@ -45,7 +45,7 @@
 #
 # public    Polls PUBLIC_URL until /api/health reports GITHUB_SHA and a
 #           signed-out / matches the archive's EMOTIONA_INDEX_PAGE (exit 4 when
-#           it does not). Needs GITHUB_SHA, PUBLIC_URL and EMOTIONA_INDEX_PAGE,
+#           it does not). Needs GITHUB_SHA, DEPLOY_INSTANCE and EMOTIONA_INDEX_PAGE,
 #           and optionally PUBLIC_CHECK_TIMEOUT (default 90) and
 #           PUBLIC_CHECK_INTERVAL (default 5), both in seconds.
 set -euo pipefail
@@ -73,11 +73,22 @@ require_sha() {
   [[ ${GITHUB_SHA:-} =~ $SHA_PATTERN ]] || die "GITHUB_SHA must be 40 lowercase hex characters."
 }
 
-require_public_url() {
-  PUBLIC_URL=${PUBLIC_URL:-}
-  [[ $PUBLIC_URL =~ ^https://[A-Za-z0-9][A-Za-z0-9.-]*$ ]] ||
-    die "PUBLIC_URL must look like https://emotiona.app, without a trailing slash."
-}
+# Keep the ordering history, host identity and manifest tied to one instance.
+case ${DEPLOY_INSTANCE:-production} in
+  production)
+    DEPLOY_JOB=deploy
+    DEPLOY_USER=emotiona-deploy
+    DEPLOY_UNIT=emotiona.service
+    PUBLIC_URL=https://emotiona.app
+    ;;
+  dev)
+    DEPLOY_JOB=deploy_dev
+    DEPLOY_USER=emotiona-dev-deploy
+    DEPLOY_UNIT=emotiona-dev.service
+    PUBLIC_URL=https://dev.emotiona.app
+    ;;
+  *) die "DEPLOY_INSTANCE must be production or dev." 64 ;;
+esac
 
 # Inputs both `current` and `activate` need for the ordering rules.
 validate_ordering_inputs() {
@@ -87,7 +98,6 @@ validate_ordering_inputs() {
   GITHUB_RUN_ATTEMPT=${GITHUB_RUN_ATTEMPT:-1}
   [[ $GITHUB_RUN_ATTEMPT =~ ^[1-9][0-9]*$ ]] || die "GITHUB_RUN_ATTEMPT must be a number."
   [[ -n ${GITHUB_OUTPUT:-} ]] || die "GITHUB_OUTPUT is not set."
-  require_public_url
 }
 
 TIMESTAMP_PATTERN='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
@@ -287,7 +297,7 @@ newer_deploy_is_pending() {
     state=$(compare_status "$GITHUB_SHA" "$head") || exit $?
     [[ $state == ahead ]] || continue
     jobs=$(paged "the jobs of run $id" "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" \
-      '(.jobs | length | tostring), (.jobs[] | select(.name == "deploy") | "\(.status // "null") \(.conclusion // "null")")') || exit $?
+      "(.jobs | length | tostring), (.jobs[] | select(.name == \"$DEPLOY_JOB\") | \"\(.status // \"null\") \(.conclusion // \"null\")\")") || exit $?
     while IFS= read -r line; do
       [[ -n $line ]] || continue
       read -r job_status job_conclusion extra <<<"$line"
@@ -308,7 +318,7 @@ newer_deploy_is_pending() {
 }
 
 # run_marker_time <run id> <attempt to leave out, or 0>: sets MARKER_TIME to the
-# latest completed_at of a successful marker step in a job named "deploy", over
+# latest completed_at of a successful marker step in the selected deploy job, over
 # all attempts of the run (filter=all) except the one left out; "" when none.
 # Job and step status and conclusion are all read, never guessed. A marker step
 # is ignored only when it is provably unfinished: its status is not completed, or
@@ -319,7 +329,7 @@ run_marker_time() {
   local lines line jstatus jconclusion sstatus sconclusion completed extra
   MARKER_TIME=""
   lines=$(paged "the jobs of run $1" "repos/$GITHUB_REPOSITORY/actions/runs/$1/jobs?filter=all&per_page=100" \
-    "(.jobs | length | tostring), (.jobs[] | select(.name == \"deploy\" and .run_attempt != $2) as \$j | \$j.steps[]? | select(.name == \"$MARKER_STEP\") | \"\\(\$j.status // \"null\") \\(\$j.conclusion // \"null\") \\(.status // \"null\") \\(.conclusion // \"null\") \\(.completed_at // \"null\")\")") || exit $?
+    "(.jobs | length | tostring), (.jobs[] | select(.name == \"$DEPLOY_JOB\" and .run_attempt != $2) as \$j | \$j.steps[]? | select(.name == \"$MARKER_STEP\") | \"\\(\$j.status // \"null\") \\(\$j.conclusion // \"null\") \\(.status // \"null\") \\(.conclusion // \"null\") \\(.completed_at // \"null\")\")") || exit $?
   while IFS= read -r line; do
     [[ -n $line ]] || continue
     read -r jstatus jconclusion sstatus sconclusion completed extra <<<"$line"
@@ -345,8 +355,7 @@ run_marker_time() {
 
 # Sets ACTIVE to the head_sha of the run whose marker step completed last (by
 # completed_at, not by when the run was created), or to "" when none was found.
-# The marker is a successful step named "Record the activation" in a job named
-# "deploy"; it runs once `activate` has seen the server report this release, so
+# The marker is a successful step named "Record the activation" in the selected deploy job; it runs once `activate` has seen the server report this release, so
 # it is the one signal of what is live. The Deployments API cannot give it: every
 # deploy job, a skipped one too, ends as a successful deployment for production.
 # All attempts count (filter=all), each with its own completed_at, so a rerun
@@ -555,7 +564,6 @@ archive_index_hash() {
 cmd_public() {
   local archive=$1 check_timeout check_interval dir
   require_sha
-  require_public_url
   check_timeout=$(require_seconds PUBLIC_CHECK_TIMEOUT 90) || exit $?
   check_interval=$(require_seconds PUBLIC_CHECK_INTERVAL 5) || exit $?
   archive_index_hash "$archive" "${EMOTIONA_INDEX_PAGE:-}"
@@ -617,7 +625,7 @@ cmd_activate() {
   local vps_dir helper_expected
   vps_dir=$(dirname "${BASH_SOURCE[0]}")/../vps
   [[ -d $vps_dir ]] || die "Cannot find deploy/vps next to this script."
-  helper_expected=$(cd "$vps_dir" && sha256sum activate-release.sh deploy-command.sh emotiona.service install.sh | sha256sum) ||
+  helper_expected=$(cd "$vps_dir" && sha256sum activate-release.sh deploy-command.sh "$DEPLOY_UNIT" install.sh | sha256sum) ||
     die "Cannot hash the files in deploy/vps."
   helper_expected=${helper_expected%% *}
 
@@ -647,7 +655,7 @@ cmd_activate() {
     -o StrictHostKeyChecking=yes -o UpdateHostKeys=no \
     -o "UserKnownHostsFile=$dir/known_hosts" -o GlobalKnownHostsFile=/dev/null \
     -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
-    -i "$dir/key" "emotiona-deploy@$host" "activate $sha-$artifact order=$order" \
+    -i "$dir/key" "$DEPLOY_USER@$host" "activate $sha-$artifact order=$order" \
     <"$archive" >"$dir/out" || status=$?
   cat "$dir/out"
 
@@ -688,7 +696,7 @@ cmd_activate() {
     detail=""
   fi
   if [[ -n $detail ]]; then
-    helper_problem="The VPS activation helper set differs from the files in deploy/vps/ at this commit (activate-release.sh, deploy-command.sh, emotiona.service, install.sh): $detail. This check runs after activation, so a release that activated stays active. Re-run deploy/vps/install.sh from the PR head just before merging a PR that changes deploy/vps/ (see deploy/vps/README.md, Updating the server setup), then re-run this deploy job."
+    helper_problem="The VPS activation helper set differs from the files in deploy/vps/ at this commit (activate-release.sh, deploy-command.sh, $DEPLOY_UNIT, install.sh): $detail. This check runs after activation, so a release that activated stays active. Re-run deploy/vps/install.sh from the PR head just before merging a PR that changes deploy/vps/ (see deploy/vps/README.md, Updating the server setup), then re-run this deploy job."
     case $status in
       0) die "$helper_problem" 3 ;;
       # An older commit refused by the server may naturally predate the server's setup.
