@@ -65,49 +65,18 @@ Rules:
 
 ### Slice 4: Skip Rust checks on `main` when Rust is unchanged
 
-- **Status:** in progress
+- **Status:** merged in #472
 - **Merge:** on green
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/467 (50282f321b09a064d29b9b0bef02f253bf24985e) on Dec 19, 2026.
+A push to `main` skips the Rust checks when only paths that can't affect Rust differ from the live release and that release passed CI. `scripts/ci/changes.sh` makes the comparison and `scripts/ci/passing-run.mjs` confirms the passing run through the GitHub API. The [CI deploy README](../../deploy/ci/README.md#ordering-rules) describes the conditions.
 
-**Outcome** A push to `main` whose Rust inputs match the live release's skips the Rust checks and still deploys a release built from source.
+Rules:
 
-This replaces part of an earlier decision. [Frontend and Rust build isolation](frontend-rust-isolation.md), Decision 2 (user, Dec 18, 2026), says: "On `push` to `main`, keep full Rust checks, full `deploy_checks`, and full from-source `release` builds whenever `docs_only` is `false` as defense-in-depth." Decision 5 replaces only "full Rust checks", there and where that plan repeats it. `deploy_checks` and the clean double build in `release` still run on every push to `main` that isn't docs-only.
-
-Pull requests don't have to be up to date, so `main` is the first place merged changes are tested together. Comparing a push only with its previous commit would be unsafe: a Rust commit could fail on `main`, and the next Studio commit would skip Rust and deploy it. The comparison has to start from a commit that already passed.
-
-The slice covers:
-
-- **Reference:** In `scripts/ci/changes.sh`, compare `HEAD` with the live release that `/api/health` reports, as docs-only pushes already do. A deployment requires `check` and `release` to pass. So the live release either passed the Rust checks or had the same Rust inputs as an earlier release that did.
-- **Proof that it passed:** An operator can activate a release by hand, and `release` uploads its archive even when `check` fails. So confirm the live commit through the GitHub API before trusting it. Look up the current run's workflow ID, as `deploy.sh` does, and find that workflow's push run on `main` for the live commit. Read every page of its jobs. The latest attempt of both `check` and `release` must have succeeded. An earlier success doesn't count, because a full rerun can take the docs-only path and pass `check` without running Rust. If several runs match, at least one must meet the whole rule by itself. The `hygiene` job needs `actions: read`, and the step that runs `changes.sh` needs the token.
-- **When Rust is unchanged:** Reuse the path list in `classify_pr_changes`. Set `rust_changed=false` only if something differs from the live release and all of it is in that list. An empty difference still runs everything, as it does today. Keep `deploy_changed` and `release_changed` true on `main`.
-- **When in doubt, run everything:** This applies when deployment is disabled, the live release can't be read, it isn't an ancestor of `HEAD`, its run can't be confirmed, or any other path differs.
-- **Workflow:** Run `check:studio` whenever `rust_changed` is false, on `workspace` and `workspace_trusted` alike. The other Rust steps in those jobs already use the flag. `release` is gated by event, so it doesn't change.
-- **Required check:** `checkJobs` sees only the flags today, so it would accept a wrong `rust_changed=false`. When `hygiene` skips Rust on a push, it also outputs the commit it compared with. The `check` job fetches full history and confirms for itself that this is a push to `main` with deployment enabled, that the commit is an ancestor with a passing run, and that only listed paths differ. It requires the other two flags to be true, and still rejects every other false flag outside pull requests.
-- **Docs:** Update the description of `changes.sh` in `deploy/ci/README.md`.
-
-These cases need no extra handling:
-
-- **Merges close together:** While a Rust change waits to deploy, later pushes also run the Rust checks.
-- **Reverts:** Reverting an undeployed Rust commit leaves nothing different from the live release, so that push runs everything. The next Studio-only push can skip Rust. Reverting a deployed Rust commit runs the checks.
-- **Reruns:** Rerunning failed jobs keeps the first attempt's flags, which stay valid because they compare two fixed commits. A full rerun compares again, and runs everything if a newer release is live.
-- **Shared fixtures:** Files under `crates/` and JSON under `docs/` aren't in the path list, so changing them runs the Rust checks.
-
-Two gaps remain. The Rust version is pinned in the repository, but a new runner image isn't, so a test that it breaks would surface at the next Rust change. An intermittent Rust failure also gets fewer chances to appear. `release` still compiles the service and smoke-tests it on every deployment.
-
-In a replay of 54 recent full runs on `main`, 37 pushes changed no Rust. Of those, 23 would have skipped the checks, and the other 14 followed a Rust change that wasn't live yet. Projected from those 23 runs, the median time to finish deployment falls from 13m 50s to about 7m 20s. For [#459](https://github.com/octadecimal/emotiona/actions/runs/50489290180), where the workspace job took 1,196 seconds and the slowest browser shard 406, it falls from 21m 19s to about 8m 30s. These are projections that assume a 280-second workspace job.
-
-**Verify** `corepack pnpm check`, `node --test scripts/ci/changes.test.mjs scripts/ci/check.test.mjs`, and `bash deploy/ci/test-deploy.sh`. Push-event tests cover:
-
-- A Rust commit that failed on `main`, then a Studio-only commit: Rust runs.
-- A Studio-only commit on top of a confirmed live release: Rust is skipped, and the deploy and release flags stay true.
-- A live release that can't be read, isn't an ancestor, or has no passing run, and disabled deployment: everything runs.
-- A live commit whose first attempt passed `release` and whose full rerun passed only `check`: everything runs.
-- A wrong `rust_changed=false` with a changed Rust file, a commit that isn't an ancestor, or no reference commit: `check` fails.
-- Reverts of an undeployed and a deployed Rust commit, each followed by a Studio commit.
-- A changed fixture under `crates/` or `docs/`, and a path outside the list: Rust runs.
-
-This slice's own merge changes CI files, so it runs everything. After the next Studio-only merge, confirm that the Rust steps were skipped, `deploy_checks` and `release` ran in full, and the site serves the new commit. Record the time to finish deployment for three such merges and compare it with the figures above.
+- Run everything whenever a skip can't be proven, including when the live release or the GitHub API can't be read. Never fail `hygiene` for it.
+- Compare with a commit that passed, not with the previous push. Being live isn't proof: one push run on `main` must have passed both `check` and `release` in its latest attempt.
+- Have `check` confirm the skip for itself, with the same deployment switch as `hygiene`. Reject every other false flag outside pull requests that isn't docs-only.
+- Keep `deploy_checks` and the clean double build in `release` on every push to `main` that isn't docs-only.
+- Add a path to the list in `classify_changes` only when no Rust source, test or build reads it.
 
 ### Slice 5: Run only the affected browser specs on pull requests
 
