@@ -6,9 +6,14 @@ import {
   defaultDimensions,
   type GridDimensions,
 } from "../round-contract/composed";
+import { resolveLines } from "../round-contract/resolution";
 import { isActive, type Layout } from "../round-contract/topology";
 import { draftDimensions } from "../studio-preview/grid-dimensions";
-import type { LinesDraft, LinesSymbol } from "../studio-preview/lines-draft";
+import {
+  linesAuthoringJson,
+  type LinesDraft,
+  type LinesSymbol,
+} from "../studio-preview/lines-draft";
 import { useStageInspector } from "../studio-preview/inspector-slot";
 import { SymbolGlyph } from "../studio-preview/symbol-glyph";
 import {
@@ -1677,8 +1682,14 @@ function EventInspector({
                   {Array.from({ length: rowCount }, (_, row) => (
                     <tr key={row}>
                       {grid.map((column, col) => {
+                        const raw = column[row] ?? null;
+                        const locked = lockedValues.get(`${col},${row}`);
                         const inactive =
-                          layout !== undefined && !isActive(layout, [col, row]);
+                          raw === null &&
+                          locked === undefined &&
+                          layout !== undefined &&
+                          layout.heights.length === colCount &&
+                          !isActive(layout, [col, row]);
                         if (inactive) {
                           return (
                             <td
@@ -1689,8 +1700,6 @@ function EventInspector({
                             />
                           );
                         }
-                        const raw = column[row] ?? null;
-                        const locked = lockedValues.get(`${col},${row}`);
                         return (
                           <td
                             key={col}
@@ -1781,6 +1790,45 @@ function EventInspector({
   );
 }
 
+function useMatchingDraftLayout(
+  draft: LinesDraft | undefined,
+  mathHash: string,
+  enabled: boolean,
+): Layout | undefined {
+  const draftLayout = draft?.winRules?.layout;
+  const [resolved, setResolved] = useState<{
+    draft: LinesDraft;
+    mathHash: string | null;
+  } | null>(null);
+  useEffect(() => {
+    if (!enabled || !draft || draftLayout === undefined) return;
+    let active = true;
+    void Promise.resolve()
+      .then(() => resolveLines(linesAuthoringJson(draft)))
+      .then(
+        ({ mathHash: nextMathHash }) => {
+          if (active) setResolved({ draft, mathHash: nextMathHash });
+        },
+        () => {
+          if (active) setResolved({ draft, mathHash: null });
+        },
+      );
+    return () => {
+      active = false;
+    };
+  }, [enabled, draft, draftLayout]);
+  if (
+    !enabled ||
+    !draft ||
+    draftLayout === undefined ||
+    resolved?.draft !== draft ||
+    resolved.mathHash !== mathHash
+  ) {
+    return undefined;
+  }
+  return draftLayout;
+}
+
 export function BreakdownInspector({
   state,
   analysis,
@@ -1800,6 +1848,11 @@ export function BreakdownInspector({
   onOpenCompare: () => void;
   onInspectPayouts: (rangeIndex: number) => void;
 }) {
+  const eventLayout = useMatchingDraftLayout(
+    draft,
+    analysis.mathHash,
+    Boolean(state?.report && state.selection.reference),
+  );
   if (!state || !state.report) {
     return (
       <div className="analysis-inspector-body">
@@ -1817,8 +1870,8 @@ export function BreakdownInspector({
         selection={selection}
         analysis={analysis}
         reference={sel.reference}
-        {...(draft?.winRules?.layout !== undefined && {
-          layout: draft.winRules.layout,
+        {...(eventLayout !== undefined && {
+          layout: eventLayout,
         })}
         onClose={onClearEvent}
       />
