@@ -305,8 +305,11 @@ Rules:
 
 ### Slice 13: Run a dev instance on the server
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** after testing
 - **Depends on:** Slice 12
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/466 (d62af6b625a4f1fcc9212916e089c0a5871cd982) on 2026-12-19.
 
 **Outcome** A second, isolated Emotiona instance can be activated on the server through its own forced command, while production's paths, users and forced-command protocol stay exactly as they are.
 
@@ -342,8 +345,11 @@ Rules:
 
 ### Slice 14: Back up dev to its own bucket
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** after testing
 - **Depends on:** Slice 13
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/466 (d62af6b625a4f1fcc9212916e089c0a5871cd982) on 2026-12-19.
 
 **Outcome** Dev's accounts database replicates to `emotiona-dev-backups` with its own Litestream service, user and credentials, and dev can never write to production's bucket.
 
@@ -366,8 +372,11 @@ Rules:
 
 ### Slice 15: Route dev.emotiona.app
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** after testing
 - **Depends on:** Slice 12
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/466 (d62af6b625a4f1fcc9212916e089c0a5871cd982) on 2026-12-19.
 
 **Outcome** dev.emotiona.app reaches `127.0.0.1:8090` through the existing tunnel, behind dev's own sign-in.
 
