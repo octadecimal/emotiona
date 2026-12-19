@@ -1654,6 +1654,7 @@
 
 .verifier-file-item {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 5px;
   min-height: 54px;
   border: 1px solid var(--color-line, #252d39);
@@ -1680,6 +1681,11 @@
   justify-content: space-between;
   gap: 8px;
   font-size: 13.5px;
+}
+
+.verifier-file-item-top strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .verifier-file-item-top span {
@@ -1714,6 +1720,7 @@
 }
 
 .verifier-file-viewer-head h3 {
+  overflow-wrap: anywhere;
   font-size: 16px;
   font-weight: 660;
 }
