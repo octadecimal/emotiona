@@ -90,23 +90,16 @@ Rules:
 
 ### Slice 4: End-to-end Playwright verification across variable grids, staggered layouts, and viewports
 
-- **Status:** in progress
+- **Status:** merged in #389
 - **Merge:** on green
-- **Depends on:** Slice 2, Slice 3
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/363 (d33032a2585425b5dd536a6fd5be80f989d8f51d) on Dec 18, 2026.
+Added `apps/studio/e2e/studio-grid-dimensions.spec.ts` and dedicated desktop/phone test accounts (`grid-dimensions-desktop`, `grid-dimensions-phone`) in `apps/studio/e2e/run.ts` exercising the live Studio + Rust API stack across `3×3`, `6×4`, `7×7`, custom steppers, and staggered `[3, 4, 5, 4, 3]` masked (`[2, 4]` inactive) grids: verified preset and stepper resizing, `winRulesBuffer` pending-edit resize locking, **Overview** active/inactive tiles, **Reels** per-reel visible heights and per-reel `maxVisible` limits/regeneration, **Paytable** dynamic `1..reels` columns, non-blocking layout-aware **Paylines** generation, **Painted Scenarios** real `/api/studio/lines-scenario` evaluation with `null` inactive cells, **Features** `Entry threshold > 15` (`20`) on `7×7`, **Features → Test** `RoundPlayer` forced composed replay with distinct inactive vs. active cells, single-step **Undo/Redo**, and **Save & Reopen** persistence; verified legacy v1 Lattice (`Lattice (BFS)`) is blocked on non-`5×3` while Genetic v2 (`lines-optimizer-v2`) executes with `evaluatorVersion: 8` and omitted `layout` on rectangular `6×4`, plus real `Preview` generation on both rectangular `6×4` and staggered `[3, 4, 5, 4, 3]` grids; verified Interactive **Playtest** spins on desktop (`1280×800`) and `390×844` phone viewports with dynamic shell header tags, dense cell geometry, `>= 44px` touch targets, and zero horizontal overflow across `7×7` and staggered grids; verified **Analyze** dynamic `PaylineHeatmap` and `EventInspector` (`.analysis-event-grid`) on desktop and `390×844` phone; and confirmed **Export** readiness reports `Verified` / `Mandatory checks passed.` / `100% covered` without modifying `apps/studio/src/export/` or `crates/emotiona-export/`. No runtime or UI defects were uncovered during end-to-end verification.
 
-**Outcome** Real browser Playwright tests against the live Studio + Rust API stack verify end-to-end authoring, undo/redo, save/reopen, Features → Test `RoundPlayer`, optimization (`lines-optimizer-v2`), Preview generation, Interactive Playtest (desktop and `390×844` phone), Analyze heatmaps + `EventInspector` recorded grids, and Export readiness across `3×3`, `6×4`, `7×7`, and staggered `[3, 4, 5, 4, 3]` grids.
+Rules:
 
-The slice covers:
-
-- Add `apps/studio/e2e/studio-grid-dimensions.spec.ts` exercising live Studio + Rust API workflows:
-  - **Game authoring & resizing:** Change grid dimensions via presets (`3×3`, `6×4`, `7×7`) and custom steppers, configure a staggered `[3, 4, 5, 4, 3]` layout with an inactive cell mask, verify **Overview**, **Reels** (per-reel visible heights and `maxVisible` limits), **Paytable** (`1..reels` columns), **Paylines** (layout-aware generation without browser stalls), **Painted Scenarios** (real `/api/studio/lines-scenario` evaluation with `null` inactive cells), **Features** (thresholds `> 15` on `7×7`), and **Features → Test** (`RoundPlayer` stepping through a forced test round with distinct inactive vs. active cells), plus single-step **Undo/Redo** and **Save & Reopen** round-trip persistence.
-  - **Optimize & Generate:** Verify legacy v1 lattice fitting is cleanly blocked on non-`5×3` while Genetic v2 (`lines-optimizer-v2`) loads and runs cleanly, and execute a real `Preview` generation run on non-`5×3` and staggered grids.
-  - **Playtest, Analyze & Export readiness:** Spin in Interactive Playtest on desktop and `390×844` phone viewports asserting zero horizontal page overflow, `>= 44px` touch targets, dynamic shell header tag, and crisp rendering on `7×7` and staggered grids; inspect the dynamic `PaylineHeatmap` and `EventInspector` (`.analysis-event-grid`) in **Analyze** on desktop and `390×844` phone; confirm **Export** readiness reports eligible verification (without modifying `apps/studio/src/export/` or `crates/emotiona-export/`).
-- Fix any genuine runtime or UI defect uncovered during end-to-end browser verification strictly within the allowed non-restricted files (Decision 5).
-
-**Verify** `corepack pnpm exec nx run studio:e2e -- apps/studio/e2e/studio-grid-dimensions.spec.ts` and `corepack pnpm check` pass.
+- Provision dedicated per-project member accounts (`*-desktop`, `*-phone`) in `apps/studio/e2e/run.ts` for multi-stage Playwright specs so concurrent browser projects never collide on saved drafts, generation jobs, or `localStorage` state.
+- Assert top-level `layout` omission on rectangular non-`5×3` `Evaluator 8` requests and explicit top-level `layout` + `null` inactive scenario cells on staggered/masked grids in live E2E specs.
+- Verify dense (`7×7`) and staggered (`[3, 4, 5, 4, 3]`) Studio surfaces at both desktop (`1280×800`) and `390×844` phone viewports for zero horizontal page overflow, contained cell bounds, and `>= 44px` phone touch targets.
 
 ## Considered and set aside
 
