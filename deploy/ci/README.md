@@ -1,13 +1,21 @@
 # CI deploy
 
-The `deploy` job in [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)
-sends each green `main` release to the VPS and activates it there.
-It joins the tailnet as an ephemeral node tagged `tag:ci` and streams
-`emotiona-release.tar.gz` over SSH to the `emotiona-deploy` forced command
-described in [`deploy/vps/README.md`](../vps/README.md).
+The `deploy_dev` job in [.github/workflows/ci.yml](../../.github/workflows/ci.yml)
+activates green `main` releases on [dev.emotiona.app](https://dev.emotiona.app).
+It joins the tailnet as an ephemeral node tagged `tag:ci` and streams the
+release archive over SSH to the dev forced command.
 
-The job is skipped until the repository variable `EMOTIONA_DEPLOY_ENABLED` is
-`true`. Leave it unset until hosting/8 authorizes the first deploy.
+Production releases go through [Promote](../../.github/workflows/promote.yml).
+In GitHub Actions, run **Promote** from `main`. Leave `sha` blank to promote the
+release live on dev, or enter the full SHA of a verified dev release. The
+workflow checks dev's provenance and deploys the same archive to production,
+then verifies the SHA and sign-in page at emotiona.app. The archive and dev
+provenance expire after 90 days, which limits builds available for promotion.
+
+To roll production back, run **Promote** from `main` with the full SHA of the
+older verified dev release and enable `allow_older`. The archive and provenance
+must still be available. Verify the SHA at `https://emotiona.app/api/health`
+after the run succeeds.
 
 ## Owner setup
 
@@ -80,7 +88,7 @@ In the repository's **Settings → Environments**, create `production`:
 
 - **Deployment branches and tags:** "Selected branches and tags", with the
   single rule `main`. Pull request runs then cannot read its secrets.
-- **Required reviewers and wait timer:** none, so merges deploy unattended.
+- **Required reviewers and wait timer:** none. Promote is the only workflow that uses this environment.
 
 Environment secrets:
 
@@ -119,17 +127,24 @@ gh variable set EMOTIONA_DEPLOY_KNOWN_HOSTS --env production < emotiona-known-ho
 
 SSH runs with strict host key checking against that line only.
 
-### 5. The switch
+### 5. GitHub `dev` environment
 
-`EMOTIONA_DEPLOY_ENABLED` is a **repository** variable, not an environment
+Allow only `main` and leave reviewers and wait timers unset for automatic dev
+deploys. Set `TS_OAUTH_CLIENT_ID` and `TS_OAUTH_SECRET` in the environment, and
+set `EMOTIONA_DEV_DEPLOY_SSH_KEY` to the dev deploy account's private key.
+Set `EMOTIONA_DEV_DEPLOY_HOST` and `EMOTIONA_DEV_DEPLOY_KNOWN_HOSTS` for the VPS,
+using the same host and host key verification described above.
+
+### 6. The dev switch
+
+`EMOTIONA_DEV_DEPLOY_ENABLED` is a **repository** variable, not an environment
 variable, because the job's `if` is evaluated before the environment loads.
-It stays unset until hosting/8. Setting it to `true` makes the next push to
-`main` deploy.
+Set it to `true` to enable automatic dev deploys.
 
 ## How the job runs
 
 The job runs only on pushes to `main`, after `release` succeeds, when
-`EMOTIONA_DEPLOY_ENABLED` is `true`. Runs share the `emotiona-production`
+`EMOTIONA_DEV_DEPLOY_ENABLED` is `true`. Runs share the `emotiona-dev`
 concurrency group with `queue: max`, so they wait in order instead of
 cancelling each other. [`deploy.sh`](deploy.sh) does the work. The steps are:
 
@@ -164,8 +179,8 @@ cancelling each other. [`deploy.sh`](deploy.sh) does the work. The steps are:
 5. **Record the activation** runs when `activated` is `true`, even if the
    activate step failed afterwards (`if: !cancelled() && ...`). It does nothing
    but succeed; its name is a contract (see rule B).
-6. **Check emotiona.app** (`deploy.sh public`) polls `$PUBLIC_URL`
-   (`https://emotiona.app`) from the runner until the site serves this release,
+6. **Check dev.emotiona.app** (`deploy.sh public`) polls `$PUBLIC_URL`
+   (`https://dev.emotiona.app`) from the runner until the site serves this release,
    for up to 90 seconds with a 5-second pause (`PUBLIC_CHECK_TIMEOUT` and
    `PUBLIC_CHECK_INTERVAL` change both; whole seconds without a leading zero).
    Each attempt needs `GET /api/health` to return exactly
@@ -188,7 +203,7 @@ with the activation that follows it.
 
 **Rule A: a newer pending deploy.** Among the other recent push runs of this
 workflow on `main`, a run counts when its commit is ahead of ours (GitHub
-compare API says `ahead`) and its `deploy` job exists and has not completed
+compare API says `ahead`) and its `deploy_dev` job exists and has not completed
 (`queued`, `waiting`, `pending`, `requested`, `in_progress`). A newer run that is
 still in check or release has no deploy job yet and does not count. That is what
 guarantees progress: its deploy job would queue behind ours in the
@@ -209,7 +224,7 @@ the API lists) counts as a runtime change, so the normal rule applies. A failed
 compare call, a missing or malformed file list, or a glob that cannot be turned
 into a pattern is exit 5, never a skip and never a guess.
 
-CI skips release and deploy for a docs-only push when `EMOTIONA_DEPLOY_ENABLED`
+CI skips release and deploy for a docs-only push when `EMOTIONA_DEV_DEPLOY_ENABLED`
 is not `true`, or when `$PUBLIC_URL/api/health` reports a live release with only
 documentation changes between it and `HEAD` (or ahead of `HEAD`). When
 undeployed runtime changes exist since the live release—or when the live release
@@ -224,7 +239,7 @@ Any other push to `main` skips only the Rust checks in the workspace job, and on
 when Rust is known to match the live release. `changes.sh` sets
 `rust_changed=false` when all of these hold:
 
-- `EMOTIONA_DEPLOY_ENABLED` is `true`, and `$PUBLIC_URL/api/health` reports a live
+- `EMOTIONA_DEV_DEPLOY_ENABLED` is `true`, and `$PUBLIC_URL/api/health` reports a live
   release that is an ancestor of `HEAD`.
 - Something differs from that release, and every changed path is one that
   `classify_changes` lists as not affecting Rust. A new kind of path counts as Rust.
@@ -241,7 +256,7 @@ on these pushes.
 **Rule B: never replace a newer active release.** The active release is the
 `head_sha` of the run whose marker step finished last (by the step's
 `completed_at`, not by when the run was created). The marker is a successful
-step named `Record the activation` in the job `deploy`, in any attempt of any
+step named `Record the activation` in the job `deploy_dev`, in any attempt of any
 run (`jobs?filter=all`, every page of 100 jobs; a run whose pages never end, 100 full pages, is exit 5), including earlier attempts of
 the current run. It only runs once `activate` saw the server report the
 release. The runs of this workflow on `main` (`actions/workflows/<id>/runs`)
@@ -261,8 +276,8 @@ If the active commit is ahead of ours, the job skips with
 A commit that is diverged from ours, or unknown to the repository (compare
 answers 404), is not treated as newer: deploy with a `::warning::`.
 
-Why not the Deployments API? Every `deploy` job, including a skipped one, ends
-as a successful GitHub Deployment for `production`, so it cannot say which
+Why not the Deployments API? Every `deploy_dev` job, including a skipped one, ends
+as a successful GitHub Deployment for `dev`, so it cannot say which
 commit is actually live. The marker step can: it exists only when an activation
 verified. Activations move forward in commit order because of this very rule, so
 the marker with the latest time is the live release.
@@ -277,7 +292,7 @@ mismatch. A compare failure here is an API failure.
 **Server-side ordering guard.** Even if the SSH connection drops after the server
 activated a release but before the result line arrives (so no GitHub marker is
 written) and `$PUBLIC_URL/api/health` is also unreadable, the server records
-`<order> <sha>` in `/opt/emotiona/active-order` after verification and refuses
+`<order> <sha>` in `/opt/emotiona-dev/active-order` after verification and refuses
 older releases (or retries of a manually rolled-back commit) with exit 66 and
 different commits at the same order with exit 67. `deploy.sh` emits a
 `::warning::` and treats exit 66 as a clean skip (exit 0, no `activated=true`),
@@ -358,7 +373,7 @@ and reports its hash as `index-sha256`.
 ## Flaky failures on main
 
 A push to `main` deploys only if the whole `check` job passes, so one flaky
-test can leave the site on an older release until the next merge. Two things
+test can leave dev on an older release until the next merge. Two things
 limit that:
 
 - **One automatic re-run.** [`rerun-main.yml`](../../.github/workflows/rerun-main.yml)
@@ -378,21 +393,23 @@ warning annotation on the run, and `apps/studio/e2e/run.ts` adds a "Flaky
 browser tests" list to the job summary. Fix the test; the retries only keep a
 flake from blocking a release.
 
-A re-run is safe for deploys. The `deploy` job waits for both `check` and
+A re-run is safe for deploys. The `deploy_dev` job waits for both `check` and
 `release` to succeed. It downloads by the artifact ID that the successful
 `release` job returned, which can come from the previous attempt. If `release`
 runs again, it uploads a new artifact with a new activation ID
 `<sha>-<artifact id>`.
 Rules A and B above look at every attempt of every run, so a successful attempt 2
 counts as the activation, and an older commit that is re-run after newer ones
-deployed skips instead of replacing them. If only the `deploy` job is re-run
+deployed skips instead of replacing them. If only the `deploy_dev` job is re-run
 (for example after a failed public check), it reuses the first attempt's
 artifact and activation id, which the server accepts as "already current".
 
 ## Tests
 
 ```sh
-bash deploy/ci/test-deploy.sh
+bash deploy/ci/test-deploy.sh production
+bash deploy/ci/test-deploy.sh dev
+bash deploy/ci/test-promote.sh
 ```
 
 The tests run `deploy.sh` against stub `gh`, `ssh`, `curl`, and `git` programs (plus a real temporary Git repository for the reachable commit count and shallow-clone check) and need
@@ -411,7 +428,7 @@ failing requests, the deadline in milliseconds), input validation including
 marker and public check steps, their `if:` and the `activate` id) and one for
 `rerun-main.yml` (trigger, one-attempt guard, permissions, no secrets), and that the
 key is never printed. CI runs them and `shellcheck deploy/ci/*.sh` in
-the `check` job.
+the `deploy_checks` job.
 
 `actionlint` 1.7.12 does not know the `queue` concurrency key yet, so lint the
 workflow with `-ignore 'unexpected key "queue" for "concurrency" section'`.

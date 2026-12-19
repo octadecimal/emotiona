@@ -201,7 +201,9 @@ test('ci.yml workflow contract keeps release clean from source and isolates rele
   assert.match(check, /RELEASE_STUDIO_PREVIEW:\s*\$\{\{\s*needs\.release_studio_preview\.result\s*\}\}/);
   assert.match(check, /"\$RELEASE"\s+"\$RELEASE_STUDIO_PREVIEW"/);
 
-  const deploy = jobBlock('deploy');
+  const deploy = jobBlock('deploy_dev');
+  assert.doesNotMatch(workflow, /^  deploy:$/m);
+  assert.deepEqual(workflow.match(/^    environment:.*$/gm), ['    environment: dev']);
   assert.match(deploy, /^    needs:\s*\[check,\s*release\]$/m);
   assert.doesNotMatch(deploy, /\brelease_studio_preview\b/);
 });
@@ -219,7 +221,8 @@ test('ci.yml gives hygiene and check the same deployment switch and the read acc
     assert.match(job, /^          GH_TOKEN: \$\{\{ github\.token \}\}$/m);
   }
   // One value for both jobs, so pointing hygiene at another instance moves check too.
-  assert.match(hygiene, /^          DEPLOY_ENABLED: &deploy-enabled \$\{\{ vars\.\w+ \}\}$/m);
+  assert.match(hygiene, /^          DEPLOY_ENABLED: &deploy-enabled \$\{\{ vars\.EMOTIONA_DEV_DEPLOY_ENABLED \}\}$/m);
+  assert.match(hygiene, /^          PUBLIC_URL: https:\/\/dev\.emotiona\.app$/m);
   assert.match(check, /^          DEPLOY_ENABLED: \*deploy-enabled$/m);
   assert.match(hygiene, /^      rust_reference: \$\{\{ steps\.changes\.outputs\.rust_reference \}\}$/m);
   assert.match(check, /^          RUST_REFERENCE: \$\{\{ needs\.hygiene\.outputs\.rust_reference \}\}$/m);
