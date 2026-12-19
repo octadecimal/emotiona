@@ -1,46 +1,28 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { useReducedMotion } from "../preferences/motion";
-import { unlockAudio } from "../preferences/sound-engine";
-import { toggleStageSoundCategory, usePreference } from "../preferences/store";
-import { awardUnits } from "../round-contract/resolution-exact";
+import { usePreference } from "../preferences/store";
 import { maximumReturnLabels } from "../round-contract/maximum-return";
 import { multiplier } from "../model/live-mix-display";
-import {
-  emitTourEvent,
-  subscribeTourEvent,
-  useTourHost,
-} from "../stage-kit/signals";
+import { emitTourEvent, useTourHost } from "../stage-kit/signals";
 import { useStudioValue } from "../model/draft";
 import {
   buildEvolutionTimeline,
-  EVOLUTION_SPEEDS,
   formatSpeedLabel,
   metricsToHitPct,
   metricsToRtpPct,
-  playBreakthroughChime,
-  playHoldoutVerifiedChime,
-  playTargetReachedChime,
-  stepDurationMs,
 } from "./evolution-timeline";
-import type { EvolutionSpeed } from "./evolution-timeline";
-import type { GeneticCandidateEdits } from "../fit/fit-candidate";
 import { featureIndependentWeights, modeLabel } from "../model/mode-overrides";
 import {
   fitEditCount,
   fitGoals,
-  fitLosses,
   fitPresets,
-  fitWeightTotal,
   geneticCandidateMetrics,
   priorityLossBar,
-  weightedFitLoss,
 } from "../fit/fit-ranking";
 import type { FitPreset } from "../fit/fit-ranking";
-import type { GeneticTargetStop } from "../fit/fit-service";
 import { useKpiPercents } from "./fit-kpi";
 import { fitSession } from "../fit/fit-session";
-import type { FitStrategy, GeneticState } from "../fit/fit-session";
 import {
   DEFAULT_CONFIRM_ROUNDS,
   DEFAULT_HIT_TOLERANCE_PPM,
@@ -48,31 +30,26 @@ import {
   DEFAULT_UNTIL_TARGET_MAX_SECONDS,
   defaultWagerCostBounds,
   fitArrangementHelp,
-  fitBlockReason,
   fitCountScope,
   fitTargets,
-  geneticBlockReason,
   geneticGeneSupport,
-  geneticPresets,
   plannedExactPayouts,
   scopeCanChangeHitRate,
 } from "../fit/fit-settings";
-import type {
-  GeneticConfigInput,
-  GeneticScope,
-  ModeGeneticScope,
-  WagerCostBoundsInput,
-} from "../fit/fit-settings";
+import type { GeneticScope } from "../fit/fit-settings";
 import { useStudioViewer } from "../studio/host";
 import { useStudioSavedGameId } from "../stage-kit/saved-game-id";
 import { StageInspector, useStageInspector } from "../stage-kit/inspector-slot";
 import type { LinesDraft } from "../model/lines-draft";
-import { orchardFreeSpinsTourSeedPrefix } from "../model/orchard-free-spins";
 import type { EditorProps } from "../model/registry";
+import { formatWagerMultiple } from "../model/wager-modes";
 import {
-  formatWagerMultiple,
-  parseWagerMultipleToMicros,
-} from "../model/wager-modes";
+  GeneticCandidateInspector,
+  LatticeCandidateInspector,
+} from "./fit-view/candidate-inspector";
+import { GenomePanel } from "./fit-view/genome-panel";
+import { emptyGeneticEdits, buildGenomeTiles } from "./fit-view/genome-tiles";
+import { LatticeScopeControls } from "./fit-view/lattice-scope";
 import {
   rankBadgeColors,
   goalPalette,
@@ -87,33 +64,13 @@ import {
   scopeSummaryLabel,
   latticeScopeSummary,
 } from "./fit-view/policy";
-import type {
-  GeneticReportState,
-  RibbonMetric,
-  InspectorMode,
-} from "./fit-view/policy";
-import { emptyGeneticEdits, buildGenomeTiles } from "./fit-view/genome-tiles";
-import { SwarmPanel } from "./fit-view/swarm-panel";
+import type { RibbonMetric, InspectorMode } from "./fit-view/policy";
 import { RibbonPanel } from "./fit-view/ribbon-panel";
-import { GenomePanel } from "./fit-view/genome-panel";
-import { LatticeScopeControls } from "./fit-view/lattice-scope";
-import {
-  GeneticCandidateInspector,
-  LatticeCandidateInspector,
-} from "./fit-view/candidate-inspector";
+import { SwarmPanel } from "./fit-view/swarm-panel";
+import { useEvolutionPlayback } from "./fit-view/use-evolution-playback";
+import { useRunView } from "./fit-view/use-run-view";
+import { useScopeActions } from "./fit-view/use-scope-actions";
 import "./fit.css";
-
-const tourFitSampleSeed: readonly number[] = [
-  ...orchardFreeSpinsTourSeedPrefix,
-  0x4f,
-  0x70,
-  0x74,
-  0x69,
-  0x6d,
-  0x69,
-  0x7a,
-  0x65,
-];
 
 export function FitView({
   draft,
@@ -141,17 +98,12 @@ export function FitView({
 
   const [inspectorMode, setInspectorMode] = useState<InspectorMode>("tuning");
   const [ribbonMetric, setRibbonMetric] = useState<RibbonMetric>("loss");
-  const [playing, setPlaying] = useState(false);
-  const [speedIndex, setSpeedIndex] = useState(1); // default 1×
-  const [playCursor, setPlayCursor] = useState(0);
-  const [blend, setBlend] = useState(1);
   const chimesEnabled = usePreference(
     (p) =>
       p.sound.enabled && p.sound.volume > 0 && p.sound.categories.optimization,
   );
 
   const reducedMotion = useReducedMotion();
-  const speed: EvolutionSpeed = EVOLUTION_SPEEDS[speedIndex] ?? 1;
   const isLattice = strategy === "lattice";
   const currentDraft = revision.value;
   const targets = useMemo(() => fitTargets(currentDraft), [currentDraft]);
@@ -215,128 +167,25 @@ export function FitView({
   const maxAvailableGen =
     timeline.frames[timeline.frames.length - 1]?.generation ?? 0;
 
-  // Auto-start playback when a GA run begins; chime once when holdout verifies
-  const prevGeneticKindRef = useRef<GeneticState["kind"]>(geneticState.kind);
-  const lastReportRef = useRef<GeneticReportState["comparison"] | null>(null);
-  const lastChimingGenRef = useRef<number>(-1);
-
-  useEffect(() => {
-    const prev = prevGeneticKindRef.current;
-    prevGeneticKindRef.current = geneticState.kind;
-    if (geneticState.kind === "running" && prev !== "running") {
-      setPlayCursor(0);
-      setBlend(1);
-      lastChimingGenRef.current = -1;
-      if (reducedMotion || !Number.isFinite(speed)) {
-        setPlaying(false);
-      } else {
-        setPlaying(true);
-      }
-    } else if (
-      geneticState.kind === "report" &&
-      geneticState.comparison !== lastReportRef.current
-    ) {
-      lastReportRef.current = geneticState.comparison;
-      if (reducedMotion || !Number.isFinite(speed)) {
-        setPlayCursor(maxAvailableGen);
-        setBlend(1);
-        setPlaying(false);
-      }
-      const report = geneticState.comparison.report;
-      if (
-        report.stopReason === "target-reached" &&
-        (report.holdoutVerified || report.method === "exact")
-      ) {
-        playTargetReachedChime(chimesEnabled);
-      } else if (report.holdoutVerified) {
-        playHoldoutVerifiedChime(chimesEnabled);
-      }
-    } else if (
-      geneticState.kind === "idle" ||
-      geneticState.kind === "cancelled" ||
-      geneticState.kind === "stale"
-    ) {
-      setPlaying(false);
-      setPlayCursor(0);
-      setBlend(1);
-    }
-  }, [chimesEnabled, geneticState, maxAvailableGen, reducedMotion, speed]);
-
-  // If reduced motion or Max speed, snap cursor to newest generation as it streams in
-  useEffect(() => {
-    if (
-      (reducedMotion || !Number.isFinite(speed)) &&
-      (geneticState.kind === "running" || geneticState.kind === "report") &&
-      maxAvailableGen > playCursor
-    ) {
-      setPlayCursor(maxAvailableGen);
-      setBlend(1);
-    }
-  }, [geneticState.kind, maxAvailableGen, playCursor, reducedMotion, speed]);
-
-  // Replay evolution playback from generation 0 when requested by guided tours
-  useEffect(() => {
-    if (isLattice || reducedMotion || maxAvailableGen <= 0) return;
-    return subscribeTourEvent((event) => {
-      if (event.type !== "optimize:replay") return;
-      lastChimingGenRef.current = -1;
-      if (!Number.isFinite(speed)) {
-        setSpeedIndex(1);
-      }
-      setPlayCursor(0);
-      setBlend(0);
-      setPlaying(true);
-    });
-  }, [isLattice, maxAvailableGen, reducedMotion, speed]);
-
-  // RAF playback loop advancing through streamed generations smoothly
-  useEffect(() => {
-    if (!playing || isLattice) return;
-    if (reducedMotion || !Number.isFinite(speed)) {
-      setPlayCursor(maxAvailableGen);
-      setBlend(1);
-      if (geneticState.kind === "report") setPlaying(false);
-      return;
-    }
-    if (playCursor >= maxAvailableGen) {
-      setBlend(1);
-      if (geneticState.kind === "report") setPlaying(false);
-      return;
-    }
-    const duration = stepDurationMs(speed);
-    let rafId = 0;
-    let startedAt: number | null = null;
-    const step = (now: number) => {
-      if (startedAt === null) startedAt = now;
-      const elapsed = now - startedAt;
-      const progress = Math.min(1, elapsed / Math.max(1, duration));
-      setBlend(progress);
-      if (progress >= 1) {
-        const nextGen = Math.min(maxAvailableGen, playCursor + 1);
-        const frame = timeline.frames.find((f) => f.generation === nextGen);
-        if (frame?.isBreakthrough && nextGen !== lastChimingGenRef.current) {
-          lastChimingGenRef.current = nextGen;
-          playBreakthroughChime(frame.breakthroughIndex, chimesEnabled);
-        }
-        setPlayCursor(nextGen);
-        setBlend(0);
-        return;
-      }
-      rafId = requestAnimationFrame(step);
-    };
-    rafId = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(rafId);
-  }, [
-    chimesEnabled,
-    geneticState.kind,
-    isLattice,
-    maxAvailableGen,
-    playCursor,
+  const {
     playing,
-    reducedMotion,
+    setPlaying,
+    playCursor,
+    setPlayCursor,
+    blend,
+    setBlend,
     speed,
-    timeline.frames,
-  ]);
+    handleToggleChimes,
+    handlePlayToggle,
+    handleCycleSpeed,
+  } = useEvolutionPlayback({
+    geneticState,
+    timeline,
+    maxAvailableGen,
+    isLattice,
+    reducedMotion,
+    chimesEnabled,
+  });
 
   // Auto-open candidate inspector when a Lattice report completes (matching existing workflow)
   const prevLatticeKindRef = useRef(latticeState.kind);
@@ -350,658 +199,93 @@ export function FitView({
     }
   }, [isLattice, latticeState.kind]);
 
-  const activeFrame = useMemo(() => {
-    if (timeline.frames.length === 0) return undefined;
-    const exact = timeline.frames.find((f) => f.generation === playCursor);
-    if (exact) return exact;
-    // Compacted Until-target timelines may omit intermediate generations; pick the latest frame <= playCursor.
-    for (let i = timeline.frames.length - 1; i >= 0; i -= 1) {
-      const frame = timeline.frames[i];
-      if (frame && frame.generation <= playCursor) return frame;
-    }
-    return timeline.frames[0];
-  }, [playCursor, timeline.frames]);
-
-  // Active states for current strategy
-  const activeRunning = isLattice
-    ? latticeState.kind === "running"
-    : geneticState.kind === "running";
-  const activeReport = isLattice
-    ? latticeState.kind === "report"
-      ? latticeState
-      : undefined
-    : undefined;
-  const activeGeneticReport = !isLattice
-    ? geneticState.kind === "report"
-      ? geneticState
-      : undefined
-    : undefined;
-
-  const latticeCountScope = useMemo(
-    () => fitCountScope(currentDraft, scope),
-    [currentDraft, scope],
-  );
-  const geneticCountScope = useMemo(
-    () =>
-      geneticScope.reelCounts &&
-      support.reelCounts &&
-      !geneticScope.stripArrangement
-        ? fitCountScope(
-            currentDraft,
-            geneticScope.reel !== undefined
-              ? { kind: "reel", reel: geneticScope.reel }
-              : { kind: "all", awards: false, reels: true },
-          )
-        : { included: [], excluded: [] },
-    [currentDraft, geneticScope, support.reelCounts],
-  );
-  const latticeMayFitAwards =
-    scope.kind === "paytable" || (scope.kind === "all" && scope.awards);
-  const latticeExcludedBlocked =
-    isLattice &&
-    !latticeMayFitAwards &&
-    (scope.kind === "all" || scope.kind === "reel") &&
-    latticeCountScope.included.length === 0 &&
-    latticeCountScope.excluded.length > 0;
-  const geneticModeGenesEnabled = Object.entries(support.modes).some(
-    ([modeId, modeSupport]) => {
-      const ms = geneticScope.modeScopes?.[modeId];
-      if (!ms) return false;
-      return (
-        (Boolean(ms.awards) && modeSupport.awards) ||
-        (Boolean(ms.reelCounts) && modeSupport.reelCounts) ||
-        (Boolean(ms.weights) && modeSupport.weights) ||
-        (Boolean(ms.stripArrangement) && modeSupport.stripArrangement) ||
-        (Boolean(ms.gridRefillWeights) && modeSupport.gridRefillWeights) ||
-        (Boolean(ms.gridCoinWeights) && modeSupport.gridCoinWeights) ||
-        (Boolean(ms.freeSpinsRules) && modeSupport.freeSpinsRules) ||
-        (Boolean(ms.holdSpinRules) && modeSupport.holdSpinRules)
-      );
-    },
-  );
-  const geneticOtherGenesEnabled =
-    (geneticScope.awards && support.awards) ||
-    (geneticScope.baseWeights && support.baseWeights) ||
-    (geneticScope.featureWeights && support.featureWeights) ||
-    (geneticScope.stripArrangement && support.stripArrangement) ||
-    (Boolean(geneticScope.ruleAwards) && support.ruleAwards) ||
-    (Boolean(geneticScope.gridRefillWeights) && support.gridRefillWeights) ||
-    (Boolean(geneticScope.gridCollectWeights) && support.gridCollectWeights) ||
-    (Boolean(geneticScope.freeSpinsRules) && support.freeSpinsRules) ||
-    geneticModeGenesEnabled;
-  const geneticExcludedBlocked =
-    !isLattice &&
-    geneticScope.reelCounts &&
-    support.reelCounts &&
-    !geneticScope.stripArrangement &&
-    !geneticOtherGenesEnabled &&
-    geneticCountScope.included.length === 0 &&
-    geneticCountScope.excluded.length > 0;
-  const excludedReels = isLattice
-    ? latticeCountScope.excluded
-    : geneticCountScope.excluded;
-  const latticeExcludedNote =
-    excludedReels.length > 0
-      ? `Applied arrangement limits exclude ${
-          excludedReels.length === 1 ? "reel" : "reels"
-        } ${excludedReels.map((r) => r + 1).join(", ")} from count changes. ${fitArrangementHelp}`
-      : undefined;
-
-  const activeBlockReason = isLattice
-    ? fitBlockReason(currentDraft, scope)
-    : geneticBlockReason(currentDraft, geneticScope);
-  const weightTotal = fitWeightTotal(priority.weights, targets.rtp !== null);
-  const isApplied = appliedRevision === revision && !activeRunning;
-  const canStart =
-    Boolean(viewer) &&
-    !activeRunning &&
-    !applying &&
-    !pending &&
-    weightTotal > 0 &&
-    !activeBlockReason &&
-    !latticeExcludedBlocked &&
-    !geneticExcludedBlocked;
-
-  const isVerifiedGenetic = Boolean(
-    activeGeneticReport?.comparison.report.holdoutVerified,
-  );
-  const isStale = isLattice
-    ? latticeState.kind === "stale"
-    : geneticState.kind === "stale";
-  const isCancelled = isLattice
-    ? latticeState.kind === "cancelled"
-    : geneticState.kind === "cancelled";
-  const activeError = isLattice
-    ? latticeState.kind === "error"
-      ? latticeState.message
-      : undefined
-    : geneticState.kind === "error"
-      ? geneticState.message
-      : undefined;
-  const isIdle =
-    !activeRunning &&
-    !activeReport &&
-    !activeGeneticReport &&
-    !isApplied &&
-    !isStale &&
-    !activeError;
-
-  // Reachable frontier detection: Awards-only / Base-strips-locked scope with >1.5pp hit gap
-  const topGeneticCandidate = activeGeneticReport?.ranking[0]?.candidate;
-  const topGeneticMetrics = topGeneticCandidate
-    ? geneticCandidateMetrics(topGeneticCandidate)
-    : undefined;
-  const reachableGap =
-    !isLattice &&
-    activeGeneticReport &&
-    support.reelCounts &&
-    !geneticScope.reelCounts &&
-    !geneticScope.stripArrangement &&
-    topGeneticMetrics &&
-    Math.abs(metricsToHitPct(topGeneticMetrics) - targetHitPct) > 1.5;
-  const reachableCeilingHitPct =
-    reachableGap && topGeneticMetrics
-      ? metricsToHitPct(topGeneticMetrics)
-      : null;
-
-  // Selected candidate resolution for Inspector & Apply
-  const selectedGeneticIndex = activeGeneticReport?.selected
-    ? activeGeneticReport.ranking.findIndex(
-        (row) => row.candidate === activeGeneticReport.selected,
-      )
-    : -1;
-  const selectedGeneticRow =
-    selectedGeneticIndex >= 0
-      ? activeGeneticReport?.ranking[selectedGeneticIndex]
-      : activeGeneticReport?.ranking[0];
-
-  const selectedLatticeIndex = activeReport?.selected
-    ? activeReport.ranking.findIndex(
-        (row) => row.candidate === activeReport.selected,
-      )
-    : -1;
-  const selectedLatticeRow =
-    selectedLatticeIndex >= 0
-      ? activeReport?.ranking[selectedLatticeIndex]
-      : activeReport?.ranking[0];
-
-  const selectedRankCode = isLattice
-    ? selectedLatticeIndex >= 0
-      ? rankCode(selectedLatticeIndex)
-      : "A"
-    : selectedGeneticIndex >= 0
-      ? rankCode(selectedGeneticIndex)
-      : "A";
-
-  const hasSelectedCandidate = isLattice
-    ? Boolean(selectedLatticeRow)
-    : Boolean(selectedGeneticRow);
-
-  const canApplySelected = isLattice
-    ? Boolean(
-        activeReport &&
-        activeReport.preview &&
-        activeReport.selected &&
-        !applying &&
-        !pending,
-      )
-    : Boolean(
-        activeGeneticReport &&
-        activeGeneticReport.preview &&
-        activeGeneticReport.selected &&
-        !applying &&
-        !pending,
-      );
-
-  // Baseline loss calculation for Lattice mode
-  const latticeBaselineLoss = useMemo(() => {
-    if (!activeReport?.comparison.report.baseline) return 0;
-    const losses = fitLosses(
-      activeReport.comparison.report.baseline,
-      0,
-      activeReport.comparison.scoring,
-    );
-    return fractionNumber(weightedFitLoss(losses, priority.weights));
-  }, [activeReport, priority.weights]);
-
-  // Baseline loss calculation for Genetic mode
-  const geneticBaselineLoss = useMemo(() => {
-    if (!activeGeneticReport?.comparison.report.baseline) {
-      return timeline.baselineLoss;
-    }
-    const losses = fitLosses(
-      activeGeneticReport.comparison.report.baseline,
-      0,
-      activeGeneticReport.comparison.scoring,
-    );
-    return fractionNumber(weightedFitLoss(losses, priority.weights));
-  }, [activeGeneticReport, priority.weights, timeline.baselineLoss]);
-
-  // Genome strip edits: show selected candidate edits when inspecting report, or live frame bestEdits while scrubbing/evolving
-  const displayedGenomeEdits: GeneticCandidateEdits = useMemo(() => {
-    if (isLattice) {
-      if (!selectedLatticeRow) return emptyGeneticEdits;
-      return {
-        awards: selectedLatticeRow.candidate.edits.awards,
-        counts: selectedLatticeRow.candidate.edits.counts,
-        baseWeights: [],
-        featureWeights: [],
-        stripArrangements: [],
-      };
-    }
-    if (
-      activeGeneticReport &&
-      playCursor >= maxAvailableGen &&
-      selectedGeneticRow
-    ) {
-      return selectedGeneticRow.candidate.edits;
-    }
-    if (activeFrame) return activeFrame.bestEdits;
-    return emptyGeneticEdits;
-  }, [
+  const {
     activeFrame,
+    activeRunning,
+    activeReport,
     activeGeneticReport,
-    isLattice,
-    maxAvailableGen,
-    playCursor,
+    latticeExcludedBlocked,
+    geneticExcludedBlocked,
+    latticeExcludedNote,
+    activeBlockReason,
+    weightTotal,
+    isApplied,
+    canStart,
+    isVerifiedGenetic,
+    isStale,
+    isCancelled,
+    activeError,
+    isIdle,
+    reachableGap,
+    reachableCeilingHitPct,
     selectedGeneticRow,
     selectedLatticeRow,
-  ]);
-
-  const displayedGenomeHash = isLattice
-    ? (selectedLatticeRow?.candidate.snapshotHash ??
-      activeReport?.comparison.identity.mathHash)
-    : activeGeneticReport && playCursor >= maxAvailableGen && selectedGeneticRow
-      ? selectedGeneticRow.candidate.snapshotHash
-      : (activeFrame?.bestSnapshotHash ??
-        activeGeneticReport?.comparison.identity.mathHash);
-
-  const totalRejections = useMemo(() => {
-    if (geneticState.kind === "running") {
-      return geneticState.rejections.reduce((sum, r) => sum + r.count, 0);
-    }
-    if (geneticState.kind === "report") {
-      return geneticState.comparison.report.rejections.reduce(
-        (sum, r) => sum + r.count,
-        0,
-      );
-    }
-    return 0;
-  }, [geneticState]);
-
-  const startRun = useCallback(() => {
-    if (!viewer) return;
-    if (chimesEnabled) unlockAudio();
-    void actions.start(
-      viewer,
-      tourHost?.active
-        ? { ephemeral: true, sampleSeed: tourFitSampleSeed }
-        : savedGameId !== undefined
-          ? { gameId: savedGameId }
-          : undefined,
-    );
-  }, [actions, chimesEnabled, savedGameId, tourHost?.active, viewer]);
-
-  // Command bar status & progress
-  const phaseInfo = useMemo(() => {
-    if (activeError) return { label: "Error", beacon: "err" };
-    if (isStale) return { label: "Stale comparison", beacon: "err" };
-    if (isApplied)
-      return {
-        label: isLattice
-          ? "Applied candidate"
-          : `Applied Champion ${selectedRankCode}`,
-        beacon: "",
-      };
-    if (activeRunning) {
-      if (isLattice) return { label: "Comparing trials", beacon: "live" };
-      if (geneticState.kind === "running") {
-        if (geneticState.stopping)
-          return { label: "Verifying best", beacon: "live" };
-        if (geneticState.phase === "queued")
-          return { label: "Queued", beacon: "live" };
-        if (geneticState.phase === "holdout")
-          return { label: "Verifying holdout", beacon: "live" };
-        if (geneticState.untilTarget)
-          return {
-            label: playing || reducedMotion ? "Until target" : "Paused",
-            beacon: playing ? "live" : "",
-          };
-      }
-      return {
-        label: playing || reducedMotion ? "Evolving" : "Paused",
-        beacon: playing ? "live" : "",
-      };
-    }
-    if (activeGeneticReport) {
-      const stopReason = activeGeneticReport.comparison.report.stopReason;
-      if (stopReason === "target-reached")
-        return { label: "Target reached", beacon: "" };
-      if (stopReason === "user-stopped")
-        return { label: "Stopped · verified", beacon: "" };
-      if (stopReason === "safety-limit")
-        return { label: "Safety cap · verified", beacon: "warn" };
-      if (reachableGap) return { label: "Best in scope", beacon: "warn" };
-      return {
-        label: isVerifiedGenetic ? "Verified" : "Complete",
-        beacon: "",
-      };
-    }
-    if (activeReport) return { label: "Complete · Lattice", beacon: "" };
-    if (isCancelled) return { label: "Cancelled", beacon: "idle" };
-    if (activeBlockReason) return { label: "Scope blocked", beacon: "warn" };
-    return {
-      label: isLattice ? "Ready to compare" : "Ready to evolve",
-      beacon: "idle",
-    };
-  }, [
-    activeBlockReason,
-    activeError,
-    activeGeneticReport,
-    activeReport,
-    activeRunning,
-    geneticState,
-    isApplied,
-    isCancelled,
-    isLattice,
-    isStale,
-    isVerifiedGenetic,
-    playing,
-    reachableGap,
-    reducedMotion,
     selectedRankCode,
-  ]);
-
-  const progressPct = useMemo(() => {
-    if (isLattice) {
-      if (latticeState.kind === "running") {
-        return latticeState.seedCount
-          ? Math.min(100, (latticeState.cursor / latticeState.seedCount) * 100)
-          : 15;
-      }
-      if (activeReport) return 100;
-      return 0;
-    }
-    if (geneticState.kind === "running") {
-      if (geneticState.phase === "holdout") return 96;
-      const denom = Math.max(1, geneticState.totalGenerations);
-      return Math.min(92, (geneticState.generationsCompleted / denom) * 92);
-    }
-    if (activeGeneticReport) {
-      return maxAvailableGen > 0
-        ? Math.min(100, (playCursor / maxAvailableGen) * 100)
-        : 100;
-    }
-    return 0;
-  }, [
-    activeGeneticReport,
-    activeReport,
-    geneticState,
-    isLattice,
+    hasSelectedCandidate,
+    canApplySelected,
+    latticeBaselineLoss,
+    geneticBaselineLoss,
+    displayedGenomeEdits,
+    displayedGenomeHash,
+    totalRejections,
+    startRun,
+    phaseInfo,
+    progressPct,
+    activeTargetStop,
+    isUntilTargetRunning,
+    strategyPillText,
+    strategyPillClass,
+    evalsPerSecond,
+    inspectorTitle,
+    activePresetLabel,
+  } = useRunView({
+    actions,
+    viewer,
+    savedGameId,
+    tourHost,
+    revision,
+    pending,
+    scope,
+    geneticScope,
+    geneticConfig,
     latticeState,
+    geneticState,
+    appliedRevision,
+    applying,
+    priority,
+    inspectorMode,
+    chimesEnabled,
+    reducedMotion,
+    isLattice,
+    currentDraft,
+    targets,
+    targetHitPct,
+    support,
+    timeline,
     maxAvailableGen,
+    playing,
     playCursor,
-  ]);
+  });
 
-  const activeTargetStop: GeneticTargetStop | undefined =
-    !isLattice && geneticState.kind === "running"
-      ? geneticState.targetStop
-      : !isLattice && activeGeneticReport
-        ? activeGeneticReport.comparison.report.targetStop
-        : !isLattice
-          ? geneticConfig.targetStop
-          : undefined;
-
-  const isUntilTargetRunning =
-    !isLattice &&
-    geneticState.kind === "running" &&
-    Boolean(geneticState.untilTarget);
-
-  const strategyPillText = isLattice
-    ? `Lattice · ${activeReport?.comparison.report.pointsInBudget ?? 64} trials`
-    : isVerifiedGenetic
-      ? `Holdout · ${(activeGeneticReport?.comparison.report.holdoutRounds ?? geneticConfig.holdoutRounds).toLocaleString("en-US")}r ✓`
-      : isUntilTargetRunning &&
-          geneticState.bestScreenedRtpPpm !== undefined &&
-          geneticState.bestScreenedHitPpm !== undefined
-        ? `Best ${(geneticState.bestScreenedRtpPpm / 10_000).toFixed(2)}% / ${(geneticState.bestScreenedHitPpm / 10_000).toFixed(1)}%${geneticState.lastConfirmation ? ` · #${geneticState.lastConfirmation.checks}` : ""}`
-        : isUntilTargetRunning && geneticState.lastConfirmation
-          ? `Screen #${geneticState.lastConfirmation.checks} · ${Math.round(geneticState.lastConfirmation.roundsChecked / 1_000)}kr${geneticState.activeTrainingRounds ? ` · ${geneticState.activeTrainingRounds}r train` : ""}`
-          : activeTargetStop
-            ? `Until target · ${activeTargetStop.rtpTolerancePpm !== undefined ? `±${(activeTargetStop.rtpTolerancePpm / 10_000).toFixed(2)}pp` : ""}${activeTargetStop.rtpTolerancePpm !== undefined && activeTargetStop.hitTolerancePpm !== undefined ? " / " : ""}${activeTargetStop.hitTolerancePpm !== undefined ? `±${(activeTargetStop.hitTolerancePpm / 10_000).toFixed(2)}pp hit` : ""}`
-            : `Genetic · ${geneticConfig.populationSize} pop · ${geneticConfig.trainingRounds}r`;
-
-  const strategyPillClass = isLattice
-    ? "bfs"
-    : isVerifiedGenetic
-      ? "holdout"
-      : "ga";
-
-  const evalsPerSecond =
-    !isLattice && geneticState.kind === "running"
-      ? geneticState.evalsPerSecond
-      : undefined;
-
-  const inspectorTitle =
-    inspectorMode === "candidate" && hasSelectedCandidate
-      ? `Candidate ${selectedRankCode}`
-      : "Optimize tuning";
-
-  const activePresetLabel =
-    priority.preset === "custom"
-      ? "Custom weights"
-      : fitPresets[priority.preset].label;
-
-  const handleStrategySwitch = (next: FitStrategy) => {
-    if (activeRunning || applying) return;
-    actions.setStrategy(next);
-    setInspectorMode("tuning");
-  };
-
-  const handleGeneToggle = (
-    field:
-      | "awards"
-      | "reelCounts"
-      | "baseWeights"
-      | "featureWeights"
-      | "stripArrangement"
-      | "ruleAwards"
-      | "gridRefillWeights"
-      | "gridCollectWeights"
-      | "freeSpinsRules"
-      | "wagerCost",
-    checked: boolean,
-  ) => {
-    const { paytableSymbolId, ...restScope } = geneticScope;
-    const defaultBounds =
-      field === "wagerCost" && checked && !geneticScope.wagerCostBounds
-        ? defaultWagerCostBounds(currentDraft)
-        : undefined;
-    const next: GeneticScope = {
-      ...restScope,
-      ...(field !== "awards" &&
-        paytableSymbolId !== undefined && { paytableSymbolId }),
-      [field]: checked,
-      ...(defaultBounds !== undefined && { wagerCostBounds: defaultBounds }),
-      // Enforce mutual exclusion between Base reel counts and Reel arrangement
-      ...(field === "reelCounts" && checked ? { stripArrangement: false } : {}),
-      ...(field === "stripArrangement" && checked ? { reelCounts: false } : {}),
-    };
-    actions.setGeneticScope(next);
-  };
-
-  const handleWagerCostBoundChange = (
-    field: keyof WagerCostBoundsInput,
-    rawText: string,
-  ) => {
-    const base =
-      geneticScope.wagerCostBounds ?? defaultWagerCostBounds(currentDraft);
-    if (!base) return;
-    let parsed: string | null = null;
-    if (field === "increment") {
-      const cleaned = rawText.trim().replace(/[×x]$/iu, "").trim();
-      if (/^(?:\d+(?:\.\d{1,6})?|\.\d{1,6})$/u.test(cleaned)) {
-        try {
-          const val = BigInt(awardUnits([cleaned], "exact"));
-          if (val > 0n) parsed = val.toString();
-        } catch {
-          parsed = null;
-        }
-      }
-    } else {
-      parsed = parseWagerMultipleToMicros(rawText);
-    }
-    if (!parsed) return;
-    actions.setGeneticScope({
-      ...geneticScope,
-      wagerCost: true,
-      wagerCostBounds: {
-        ...base,
-        [field]: parsed,
-      },
-    });
-  };
-
-  const handleModeGeneToggle = (
-    modeId: string,
-    field: keyof ModeGeneticScope,
-    checked: boolean,
-  ) => {
-    const existingMode = geneticScope.modeScopes?.[modeId] ?? {};
-    const nextMode: ModeGeneticScope = {
-      ...existingMode,
-      [field]: checked,
-      ...(field === "reelCounts" && checked ? { stripArrangement: false } : {}),
-      ...(field === "stripArrangement" && checked ? { reelCounts: false } : {}),
-    };
-    actions.setGeneticScope({
-      ...geneticScope,
-      modeScopes: {
-        ...(geneticScope.modeScopes ?? {}),
-        [modeId]: nextMode,
-      },
-    });
-  };
-
-  const handlePresetPick = (key: keyof typeof geneticPresets) => {
-    actions.setGeneticConfig(geneticPresets[key], { customTargetStop: false });
-  };
-
-  const handleKnobChange = (
-    field: keyof GeneticConfigInput,
-    raw: number,
-    min: number,
-    max: number,
-  ) => {
-    if (!Number.isFinite(raw)) return;
-    const clamped = Math.max(min, Math.min(max, Math.round(raw)));
-    actions.setGeneticConfig({
-      ...geneticConfig,
-      preset: geneticConfig.targetStop ? "until-target" : "custom",
-      [field]: clamped,
-    });
-  };
-
-  const handleTargetStopToggle = (metric: "rtp" | "hit", enabled: boolean) => {
-    const current = geneticConfig.targetStop;
-    if (!current) return;
-    const next = {
-      ...(metric === "rtp"
-        ? enabled
-          ? {
-              rtpTolerancePpm:
-                current.rtpTolerancePpm ?? DEFAULT_RTP_TOLERANCE_PPM,
-            }
-          : {}
-        : current.rtpTolerancePpm !== undefined
-          ? { rtpTolerancePpm: current.rtpTolerancePpm }
-          : {}),
-      ...(metric === "hit"
-        ? enabled
-          ? {
-              hitTolerancePpm:
-                current.hitTolerancePpm ?? DEFAULT_HIT_TOLERANCE_PPM,
-            }
-          : {}
-        : current.hitTolerancePpm !== undefined
-          ? { hitTolerancePpm: current.hitTolerancePpm }
-          : {}),
-      confirmRounds: current.confirmRounds ?? DEFAULT_CONFIRM_ROUNDS,
-    };
-    if (
-      next.rtpTolerancePpm === undefined &&
-      next.hitTolerancePpm === undefined
-    ) {
-      return;
-    }
-    actions.setGeneticConfig(
-      { ...geneticConfig, targetStop: next },
-      { customTargetStop: true },
-    );
-  };
-
-  const handleTargetToleranceChange = (
-    metric: "rtp" | "hit",
-    ppValue: number,
-  ) => {
-    const current = geneticConfig.targetStop;
-    if (!current || !Number.isFinite(ppValue)) return;
-    const minPpm = metric === "rtp" ? 100 : 500;
-    const ppm = Math.max(
-      minPpm,
-      Math.min(50_000, Math.round(ppValue * 10_000)),
-    );
-    actions.setGeneticConfig(
-      {
-        ...geneticConfig,
-        targetStop: {
-          ...current,
-          ...(metric === "rtp"
-            ? { rtpTolerancePpm: ppm }
-            : { hitTolerancePpm: ppm }),
-        },
-      },
-      { customTargetStop: true },
-    );
-  };
-
-  const handleConfirmRoundsChange = (raw: number) => {
-    const current = geneticConfig.targetStop;
-    if (!current || !Number.isFinite(raw)) return;
-    const clamped = Math.max(32_000, Math.min(512_000, Math.round(raw)));
-    actions.setGeneticConfig(
-      {
-        ...geneticConfig,
-        targetStop: { ...current, confirmRounds: clamped },
-      },
-      { customTargetStop: true },
-    );
-  };
-
-  const handleToggleChimes = () => {
-    const next = toggleStageSoundCategory("optimization");
-    if (next) {
-      unlockAudio();
-      playBreakthroughChime(3, true);
-    }
-  };
-
-  const handlePlayToggle = () => {
-    if (maxAvailableGen === 0) return;
-    if (playCursor >= maxAvailableGen && !playing) {
-      if (chimesEnabled) unlockAudio();
-      setPlayCursor(0);
-      setBlend(0);
-      setPlaying(true);
-      return;
-    }
-    if (!playing && chimesEnabled) unlockAudio();
-    setPlaying((prev) => !prev);
-  };
-
-  const handleCycleSpeed = () => {
-    setSpeedIndex((prev) => (prev + 1) % EVOLUTION_SPEEDS.length);
-  };
+  const {
+    handleStrategySwitch,
+    handleGeneToggle,
+    handleWagerCostBoundChange,
+    handleModeGeneToggle,
+    handlePresetPick,
+    handleKnobChange,
+    handleTargetStopToggle,
+    handleTargetToleranceChange,
+    handleConfirmRoundsChange,
+  } = useScopeActions({
+    actions,
+    currentDraft,
+    geneticScope,
+    geneticConfig,
+    activeRunning,
+    applying,
+    setInspectorMode,
+  });
 
   const scopePillCount = useMemo(
     () =>
@@ -1149,7 +433,7 @@ export function FitView({
                     ? (latticeState.seedCount ?? 64)
                     : (activeReport?.comparison.report.pointsInBudget ?? 64)}
                 </>
-              ) : isUntilTargetRunning ? (
+              ) : isUntilTargetRunning && geneticState.kind === "running" ? (
                 <>
                   Gen <strong>{geneticState.generationsCompleted}</strong>
                 </>
@@ -1238,7 +522,7 @@ export function FitView({
               </div>
             )}
 
-            {isUntilTargetRunning && (
+            {isUntilTargetRunning && geneticState.kind === "running" && (
               <button
                 type="button"
                 className="studio-preview-outline opt-cmd-btn opt-stop-verify-btn"

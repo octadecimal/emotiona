@@ -44,7 +44,10 @@ export const symbolName = (draft: LinesDraft, id: string) =>
 export const fractionNumber = (value: ReturnType<typeof fraction> | null) =>
   value === null ? 0 : Number(value.numerator) / Number(value.denominator);
 
-type FitSession = ReturnType<typeof fitSession>;
+export type FitSession = ReturnType<typeof fitSession>;
+export type FitSessionValue<
+  Key extends "state" | "priority" | "appliedRevision",
+> = ReturnType<FitSession[Key]["get"]>;
 export type LatticeReportState = Extract<
   ReturnType<FitSession["state"]["get"]>,
   { kind: "report" }
