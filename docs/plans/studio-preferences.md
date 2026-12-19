@@ -89,30 +89,16 @@ Rules:
 
 ### Slice 2: Global Studio Preferences UI (Desktop Popover & Phone Sheet), Header Integration & Layout Width Unification
 
-- **Status:** in progress
+- **Status:** merged in #434
 - **Merge:** on green
-- **Depends on:** Slice 1
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/423 (80fada0) on Dec 18, 2026.
+Added the global `PreferencesMenu` surface (`apps/studio/src/preferences/preferences-menu.tsx`, `preferences-menu.css`) with a desktop `@radix-ui/react-popover` and phone `@radix-ui/react-dialog` bottom sheet covering Master Sound, Volume slider + Test preview, per-stage sound categories, Motion, Desktop Layout Width, Payout Units / Currency / Base Stake, Metric Precision, Reset to defaults, and the Tour sandbox badge. Integrated `PreferencesMenu` into both `.studio-preview-tools` and `.studio-playtest-header-actions` in `shell.tsx` with `PreferencesIcon`, unified desktop layout width persistence under `emotiona:studio-preferences`, wired `useSyncMotionAttribute()` across `AuthGate`, `StudioPreviewHost`, and `StudioShell`, acquired ref-counted `acquirePreferencesSandbox()` strictly on `sandbox === true` shells, fixed reduced-motion CSS in `preferences.css` to disable transitions without phantom `0.01ms` delays, and tuned narrow-phone (`390px`/`320px`) header fit in `shell.css`.
 
-**Outcome** Members can open the global **Studio Preferences** popover on desktop or modal bottom sheet on phone from both the Studio header and Playtest header, configure Audio, Motion, Layout Width, and Display preferences with instant live updates, toggle desktop full-width layout in sync between the header button and Preferences, and keep `320px`/`390px` phone headers overflow-free with `.release-version` visible.
+Rules:
 
-**Changes for members** Adds a **Preferences** button (with a subtle muted indicator when sound is off) beside Help in the Studio header and in the Playtest header. Opens a compact popover on desktop and a touch-friendly bottom sheet on phone containing Master Sound, Volume slider with Test preview, per-stage sound toggles, Reduced Motion (`System` / `Reduced` / `Full`), Layout Width (`Full width` / `Centered`), Payout Units (`Multipliers (×)` / `Currency` with currency and base stake), Metric Precision (`Standard` / `High`), and Reset to defaults.
-
-The slice covers:
-
-- Build `apps/studio/src/preferences/preferences-menu.tsx` and `apps/studio/src/preferences/preferences-menu.css` rendering:
-  - Trigger button (`aria-label="Preferences"`, muted indicator when `!sound.enabled`, `PreferencesIcon` in `apps/studio/src/studio-preview/icons.tsx`).
-  - Desktop `@radix-ui/react-popover` panel (`> 640px`) and phone `@radix-ui/react-dialog` bottom sheet (`<= 640px`, reusing `studio-preview-sheet` / `studio-preview-sheet-scrim`, `>= 44px` touch targets, focus restoration, Escape/scrim dismissal, and zero horizontal overflow at `390×844` and `320×568`).
-  - Accessible controls for Master Sound switch, Master Volume range slider (`0%–100%`, `step={5}`) + `"Test"` preview button, Playtest/Generate/Optimize category switches, Motion radiogroup (`System` / `Reduced` / `Full`), Layout Width radiogroup (`Full width` / `Centered`, noting `≥ 1260px` on narrower viewports), Payout Units radiogroup (`Multipliers (×)` / `Currency`), Currency selector (`USD`/`EUR`/`GBP`/`JPY`) + Base Stake presets & validated numeric input + `"Display only"` note, Metric Precision radiogroup (`Standard` / `High`), `"Reset to defaults"`, and `"Tour sandbox · session only"` badge when `sandbox` is true.
-- Integrate into `apps/studio/src/studio-preview/shell.tsx`, `apps/studio/src/studio-preview/shell.css`, and `apps/studio/src/studio-preview/host.tsx` (plus `apps/studio/src/auth/gate.tsx` for top-level motion attribute sync across Welcome, Sign-in, and Legacy Studio):
-  - Acquire `acquirePreferencesSandbox()` inside `useLayoutEffect` in `StudioShell` **only when `sandbox === true`** and release on cleanup, so co-mounted `sandbox={false}` personal drafts never clear tour sandbox isolation.
-  - Replace local `wideLayoutStorageKey` (`"emotiona:studio-layout-width"`) state in `shell.tsx` with `usePreference((p) => p.layoutWidth === "wide")` and `updatePreferences(...)`, keeping the desktop `LayoutWidthIcon` quick toggle and Preferences Layout Width control bidirectionally synced.
-  - Mount `<PreferencesMenu />` inside `.studio-preview-tools` (beside `WorkflowHelp`) and inside a grouped `.studio-playtest-header-actions` container beside the Back button in `.studio-playtest-shell-header`, including `preferencesOpen` in `<main inert={phone && (phoneSheetOpen || draftMenuOpen || preferencesOpen)}>`.
-  - Update narrow-phone header CSS in `shell.css` (`@media (max-width: 420px)` hiding the redundant `aria-hidden` `.studio-preview-game` stub, keeping `44×44px` buttons at `390px`, and `@media (max-width: 360px)` compacting to `38×44px` icon buttons + `40..54px` `.release-version`) so all 7 tools including `.release-version` fit with `>= 44px` height and zero overflow at `320px` and `390px`.
-- Add `apps/studio/src/preferences/preferences-menu.test.tsx` and update `apps/studio/src/studio-preview/shell.test.tsx` (updating layout-width persistence assertions from `"emotiona:studio-layout-width"` to `"emotiona:studio-preferences"` and adding co-mounted tour sandbox zero-write + bidirectional sync tests).
-
-**Verify** Vitest suites `apps/studio/src/preferences/preferences-menu.test.tsx`, `apps/studio/src/studio-preview/shell.test.tsx`, `apps/studio/src/tour-v1/controller.test.tsx`, and `corepack pnpm check` pass.
+- Acquire `acquirePreferencesSandbox()` inside `useLayoutEffect` in `StudioShell` strictly when `sandbox === true` and never clear sandbox mode from `sandbox === false` shells, preserving zero `localStorage` drift when personal drafts stay co-mounted alongside Live Tour sandboxes.
+- Keep desktop full-width layout state sourced from `usePreference((p) => p.layoutWidth === "wide")` and `updatePreferences(...)` so the header `LayoutWidthIcon` button and Preferences radiogroup stay bidirectionally synced without separate storage keys.
+- Preserve `>= 44px` phone touch targets, `<main inert>` background isolation, focus restoration, `.release-version` viewport visibility, and zero horizontal overflow at `390px` and `320px`, and suppress reduced-motion transitions with `animation: none !important; transition: none !important;` so non-transitioning properties never stall mid-frame.
 
 ### Slice 3: Stage Audio Cues & Reduced Motion Wiring across Playtest, Generate, Optimize, Playback, Showcase & Live Tour
 
