@@ -3,7 +3,7 @@
 # with Litestream.
 #
 # Run as root from a copy of deploy/vps/, after install.sh:
-#   sudo ./install-backup.sh [--credentials <file> --endpoint <url>]
+#   sudo ./install-backup.sh [--instance dev] [--credentials <file> --endpoint <url>]
 #
 # The credentials file holds exactly two lines, in either order:
 #   LITESTREAM_ACCESS_KEY_ID=<32 lowercase hex>
@@ -56,7 +56,7 @@ INSTALL_TMP=""
 CREDENTIALS_ID=""
 
 usage() {
-  echo "usage: install-backup.sh [--credentials <file> --endpoint <url>]" >&2
+  echo "usage: install-backup.sh [--instance dev] [--credentials <file> --endpoint <url>]" >&2
 }
 
 cleanup() {
@@ -309,15 +309,15 @@ install_litestream() {
 
 # ensure_backup_user: Litestream runs as its own system user. Sets CHANGED.
 ensure_backup_user() {
-  if getent passwd emotiona-backup >/dev/null; then
+  if getent passwd "$backup_user" >/dev/null; then
     CHANGED=0
-    echo "user emotiona-backup: unchanged"
+    echo "user $backup_user: unchanged"
     return 0
   fi
-  useradd --system --user-group --no-create-home --home-dir /var/lib/emotiona-backup \
-    --shell /usr/sbin/nologin emotiona-backup || die "could not create user emotiona-backup"
+  useradd --system --user-group --no-create-home --home-dir "$state_home" \
+    --shell /usr/sbin/nologin "$backup_user" || die "could not create user $backup_user"
   CHANGED=1
-  echo "user emotiona-backup: updated"
+  echo "user $backup_user: updated"
 }
 
 # ensure_sqlite3: restore-backup needs the sqlite3 command-line tool.
@@ -338,7 +338,7 @@ ensure_sqlite3() {
 # loaded yet, for example after an earlier run failed at daemon-reload.
 units_need_reload() {
   local out
-  out=$(systemctl show -p NeedDaemonReload --value litestream.service litestream.path) ||
+  out=$(systemctl show -p NeedDaemonReload --value "$backup_service" "$backup_path") ||
     die "could not read NeedDaemonReload for the litestream units"
   grep -qx yes <<<"$out"
 }
@@ -360,16 +360,16 @@ enable_unit() {
 # already restarted it and reported that.
 ensure_path_active() {
   local restarted=$1
-  if systemctl is-active --quiet litestream.path; then
+  if systemctl is-active --quiet "$backup_path"; then
     if [ "$restarted" -ne 1 ]; then
-      echo "litestream.path: unchanged"
+      echo "$backup_path: unchanged"
     fi
   else
-    systemctl start litestream.path ||
-      die "could not start litestream.path; any pending credentials file was kept"
-    echo "litestream.path: started"
+    systemctl start "$backup_path" ||
+      die "could not start $backup_path; any pending credentials file was kept"
+    echo "$backup_path: started"
   fi
-  systemctl is-active --quiet litestream.path || die "litestream.path is not active"
+  systemctl is-active --quiet "$backup_path" || die "$backup_path is not active"
 }
 
 # env_newer_than_service <env file>: true when the env file changed after the
@@ -377,8 +377,8 @@ ensure_path_active() {
 # new credentials but failed to restart.
 env_newer_than_service() {
   local env_file=$1 started env_mtime
-  started=$(systemctl show litestream.service -p ExecMainStartTimestamp --timestamp=unix --value) ||
-    die "could not read the start time of litestream.service"
+  started=$(systemctl show "$backup_service" -p ExecMainStartTimestamp --timestamp=unix --value) ||
+    die "could not read the start time of $backup_service"
   started=${started#@}
   [[ $started =~ ^[0-9]+$ ]] || return 1
   env_mtime=$(stat -c %Y -- "$env_file") || die "could not stat $env_file"
@@ -387,17 +387,20 @@ env_newer_than_service() {
 
 main() {
   local credentials="" endpoint="" any_changed=0 units_changed=0 needs_restart=0 f
-  local etc=$DESTDIR/etc/emotiona
-  local env_file=$DESTDIR/etc/emotiona/litestream.env
-  local libdir=$DESTDIR/usr/local/lib/emotiona
-  local units=$DESTDIR/etc/systemd/system
-  local data=$DESTDIR/var/lib/emotiona/data
-  local state=$DESTDIR/var/lib/emotiona-backup
-  local reload=0
-  local db=$DESTDIR/var/lib/emotiona/data/accounts.sqlite3
+  local instance=prod app_user=emotiona stream=litestream
+  local etc env_file libdir data state db backup_user state_home backup_service backup_path
+  local units=$DESTDIR/etc/systemd/system reload=0
 
   while [ "$#" -gt 0 ]; do
     case "$1" in
+      --instance)
+        if [ "$#" -lt 2 ] || [ "$2" != dev ]; then
+          usage
+          exit 2
+        fi
+        instance=dev
+        shift 2
+        ;;
       --credentials)
         [ "$#" -ge 2 ] || {
           usage
@@ -424,13 +427,35 @@ main() {
     die "--credentials and --endpoint must be given together"
   fi
 
+  if [ "$instance" = dev ]; then
+    app_user=emotiona-dev
+    stream=litestream-dev
+    BACKUP_OWNER=emotiona-dev-backup:emotiona-dev-backup
+  fi
+  backup_user=$app_user-backup
+  state_home=/var/lib/$backup_user
+  etc=$DESTDIR/etc/$app_user
+  env_file=$etc/litestream.env
+  libdir=$DESTDIR/usr/local/lib/$app_user
+  data=$DESTDIR/var/lib/$app_user/data
+  db=$data/accounts.sqlite3
+  state=$DESTDIR$state_home
+  backup_service=$stream.service
+  backup_path=$stream.path
+
   [ "$(id -u)" = 0 ] || die "run as root"
   [ "$(uname -m)" = "x86_64" ] || die "this installer pins the x86_64 Litestream build"
-  getent passwd emotiona >/dev/null || die "user emotiona is missing; run install.sh first"
+  getent passwd "$app_user" >/dev/null || die "user $app_user is missing; run install.sh first"
   [ -d "$data" ] || die "$data is missing; run install.sh first"
-  for f in litestream.yml litestream.service litestream.path backup-prepare.sh restore-backup.sh; do
+  for f in "$stream.yml" "$backup_service" "$backup_path" backup-prepare.sh restore-backup.sh; do
     [ -f "$here/$f" ] || die "missing $here/$f"
   done
+
+  if [ "$instance" = dev ]; then
+    local config_text
+    config_text=$(cat -- "$here/$stream.yml") || die "could not read $stream.yml"
+    [[ $config_text != *emotiona-backups* ]] || die "dev config must never name emotiona-backups"
+  fi
 
   # Before anything that removes pending credentials, so a failed run can be repeated.
   ensure_sqlite3
@@ -476,10 +501,10 @@ main() {
   install_file "$here/restore-backup.sh" "$libdir/restore-backup" 0755 "$ROOT_OWNER"
   if [ "$CHANGED" -eq 1 ]; then any_changed=1; fi
 
-  install_file "$here/litestream.yml" "$etc/litestream.yml" 0644 "$ROOT_OWNER"
+  install_file "$here/$stream.yml" "$etc/litestream.yml" 0644 "$ROOT_OWNER"
   if [ "$CHANGED" -eq 1 ]; then any_changed=1; fi
 
-  for f in litestream.service litestream.path; do
+  for f in "$backup_service" "$backup_path"; do
     install_file "$here/$f" "$units/$f" 0644 "$ROOT_OWNER"
     if [ "$CHANGED" -eq 1 ]; then units_changed=1; fi
   done
@@ -498,12 +523,12 @@ main() {
     needs_restart=1
     systemctl daemon-reload || die "systemctl daemon-reload failed"
     # A running path unit keeps its old watch until it is restarted.
-    systemctl restart litestream.path ||
-      die "could not restart litestream.path; any pending credentials file was kept"
-    echo "litestream.path: restarted"
+    systemctl restart "$backup_path" ||
+      die "could not restart $backup_path; any pending credentials file was kept"
+    echo "$backup_path: restarted"
   fi
-  enable_unit litestream.path
-  enable_unit litestream.service
+  enable_unit "$backup_path"
+  enable_unit "$backup_service"
 
   # Restart for new credentials or files, and also when the env file is newer
   # than the running service: an earlier run may have written it and then
@@ -514,23 +539,23 @@ main() {
 
   if [ -e "$db" ]; then
     if [ "$needs_restart" -eq 1 ]; then
-      systemctl restart litestream.service ||
-        die "could not restart litestream.service; any pending credentials file was kept"
-      echo "litestream.service: restarted"
-    elif ! systemctl is-active --quiet litestream.service; then
-      systemctl start litestream.service ||
-        die "could not start litestream.service; any pending credentials file was kept"
-      echo "litestream.service: started"
+      systemctl restart "$backup_service" ||
+        die "could not restart $backup_service; any pending credentials file was kept"
+      echo "$backup_service: restarted"
+    elif ! systemctl is-active --quiet "$backup_service"; then
+      systemctl start "$backup_service" ||
+        die "could not start $backup_service; any pending credentials file was kept"
+      echo "$backup_service: started"
     else
-      echo "litestream.service: unchanged"
+      echo "$backup_service: unchanged"
     fi
-    systemctl is-active --quiet litestream.service ||
-      die "litestream.service is not active; see journalctl -u litestream.service"
+    systemctl is-active --quiet "$backup_service" ||
+      die "$backup_service is not active; see journalctl -u $backup_service"
     ensure_path_active "$reload"
   else
     # litestream.path starts the service once emotiona-api creates the database.
     ensure_path_active "$reload"
-    echo "litestream.service: waiting for $db"
+    echo "$backup_service: waiting for $db"
   fi
 
   # Only after the service is verified, so a failed run can be repeated.

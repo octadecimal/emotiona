@@ -8,9 +8,16 @@
 set -uo pipefail
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-RESTORE=$HERE/restore-backup.sh
+RESTORE_SOURCE=$HERE/restore-backup.sh
 
 TMP=$(mktemp -d)
+mkdir "$TMP/prod" "$TMP/dev"
+RESTORE=$TMP/prod/restore-backup
+# Substitute fixture directories only in the two instance selectors.
+sed -e "s|^  /usr/local/lib/emotiona)|  $TMP/prod)|" \
+  -e "s|^  /usr/local/lib/emotiona-dev)|  $TMP/dev)|" \
+  "$RESTORE_SOURCE" >"$RESTORE"
+cp "$RESTORE" "$TMP/dev/restore-backup"
 FAILED_CASES=0
 CASE_FAILS=0
 
@@ -1418,6 +1425,26 @@ shutil.move(data_dir + "/.snap.shm", db_path + "-shm")
 PY
 }
 
+case_dev_drill() {
+  setup dev-drill
+  local RESTORE=$TMP/dev/restore-backup
+  make_db "$EMOTIONA_DATA_DIR/accounts.sqlite3" new
+  # Leave production units present as sentinels.
+  touch "$STUB_STATE/units/"{litestream-dev.service,litestream-dev.path,emotiona-dev.service}
+  export STUB_LOG_SLEEP=1 STUB_FAST_SLEEP=1 STUB_LITESTREAM_LOG_CALL=1
+  EMOTIONA_DRILL_FLUSH_SECONDS='' run_restore drill
+  check "dev drill succeeded: $ERR" eq "$RC" 0
+  check "dev drill reports success" grep -qx 'drill: ok' <<<"$OUT"
+  check "dev flush covers both 60-second intervals" grep -qx 'sleep 125' "$STUB_STATE/calls"
+  check "dev drill has its own systemd unit" grep -qx 'unit=emotiona-dev-restore-drill.service' "$STUB_STATE/systemd-run"
+  check "dev stopped and started only dev units" eq "$(grep -E '^(stop|start) ' "$STUB_STATE/calls" | paste -sd ';')" \
+    'stop emotiona-dev.service;stop litestream-dev.path;stop litestream-dev.service;start litestream-dev.service;start litestream-dev.path;start emotiona-dev.service'
+
+  RESTORE=$RESTORE_SOURCE
+  run_restore drill
+  check "unknown installation directory rejected" eq "$RC" 64
+}
+
 case_drill_happy_path() {
   setup drill-ok
   make_db "$EMOTIONA_DATA_DIR/accounts.sqlite3" new
@@ -1877,6 +1904,7 @@ CASES=(
   case_apply_signal_after_install
   case_apply_signal_undo_fails
   case_apply_signal_with_closed_pipe
+  case_dev_drill
   case_drill_happy_path
   case_drill_type_fidelity_and_edge_cases
   case_drill_wal_uncheckpointed_rows

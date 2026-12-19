@@ -61,23 +61,47 @@
 set -euo pipefail
 umask 077
 
-DATA=${EMOTIONA_DATA_DIR:-/var/lib/emotiona/data}
-STATE=${EMOTIONA_BACKUP_STATE:-/var/lib/emotiona-backup}
-RESTORE_ROOT=${EMOTIONA_RESTORE_ROOT:-/var/lib/emotiona-restore}
-LOCK_FILE=${EMOTIONA_LOCK_FILE:-/run/lock/emotiona-activate.lock}
+# Instance defaults, selected by the resolved installed helper directory.
+case $(dirname "$(readlink -f "$0")") in
+  /usr/local/lib/emotiona)
+    APP=emotiona
+    STREAM=litestream
+    DEFAULT_RESTORE_ROOT=/var/lib/emotiona-restore
+    DEFAULT_FLUSH_SECONDS=25
+    ;;
+  /usr/local/lib/emotiona-dev)
+    APP=emotiona-dev
+    STREAM=litestream-dev
+    DEFAULT_RESTORE_ROOT=/var/lib/emotiona-restore-dev
+    DEFAULT_FLUSH_SECONDS=125
+    ;;
+  *)
+    printf 'restore-backup: unknown installation directory\n' >&2
+    exit 64
+    ;;
+esac
+
+HELPER=/usr/local/lib/$APP/restore-backup
+APP_SERVICE=$APP.service
+BACKUP_SERVICE=$STREAM.service
+BACKUP_PATH=$STREAM.path
+DATA=${EMOTIONA_DATA_DIR:-/var/lib/$APP/data}
+STATE=${EMOTIONA_BACKUP_STATE:-/var/lib/$APP-backup}
+RESTORE_ROOT=${EMOTIONA_RESTORE_ROOT:-$DEFAULT_RESTORE_ROOT}
+LOCK_FILE=${EMOTIONA_LOCK_FILE:-/run/lock/$APP-activate.lock}
 PROC_ROOT=${EMOTIONA_PROC_ROOT:-/proc}
-CONFIG=${LITESTREAM_CONFIG:-/etc/emotiona/litestream.yml}
-CREDENTIALS=${LITESTREAM_ENV:-/etc/emotiona/litestream.env}
+CONFIG=${LITESTREAM_CONFIG:-/etc/$APP/litestream.yml}
+CREDENTIALS=${LITESTREAM_ENV:-/etc/$APP/litestream.env}
 LITESTREAM=${LITESTREAM_BIN:-/usr/local/bin/litestream}
-APP_USER=${EMOTIONA_USER:-emotiona}
-DRILL_FLUSH_SECONDS=${EMOTIONA_DRILL_FLUSH_SECONDS:-25}
+APP_USER=${EMOTIONA_USER:-$APP}
+DRILL_FLUSH_SECONDS=${EMOTIONA_DRILL_FLUSH_SECONDS:-$DEFAULT_FLUSH_SECONDS}
 DRILL_RESTORE_TIMEOUT=${EMOTIONA_DRILL_RESTORE_TIMEOUT:-120}
-DRILL_RESTORE_UNIT=${EMOTIONA_DRILL_RESTORE_UNIT:-emotiona-restore-drill.service}
+DRILL_RESTORE_UNIT=${EMOTIONA_DRILL_RESTORE_UNIT:-$APP-restore-drill.service}
 
 DB=$DATA/accounts.sqlite3
 META=$STATE/accounts.sqlite3-litestream # apply moves it aside
-UNITS=(litestream.service litestream.path emotiona.service)      # start order
-STOP_ORDER=(emotiona.service litestream.path litestream.service) # stop order
+UNITS=("$BACKUP_SERVICE" "$BACKUP_PATH" "$APP_SERVICE")      # start order
+STOP_ORDER=("$APP_SERVICE" "$BACKUP_PATH" "$BACKUP_SERVICE") # stop order
 
 TIMESTAMP_RE='^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
 TXID_RE='^[0-9a-f]{16}$'
@@ -210,7 +234,7 @@ preview() {
   printf 'restored: %s\n' "$out"
   printf 'sha256: %s\n' "$sha"
   printf '%s\n' "$accounts"
-  printf 'apply with: sudo /usr/local/lib/emotiona/restore-backup apply %s %s\n' "$out" "$sha"
+  printf 'apply with: sudo %s apply %s %s\n' "$HELPER" "$out" "$sha"
 }
 
 # ---- apply --------------------------------------------------------------------
@@ -263,7 +287,7 @@ start_previous() {
 start_final() {
   local unit failed=0
   for unit in "${UNITS[@]}"; do
-    if [ "$unit" != emotiona.service ] || [ "${WAS_ACTIVE[$unit]}" = 1 ]; then
+    if [ "$unit" != "$APP_SERVICE" ] || [ "${WAS_ACTIVE[$unit]}" = 1 ]; then
       sctl start "$unit" || {
         log "could not start $unit"
         journal "start-failed $unit"
@@ -603,8 +627,8 @@ apply() {
 
   local failed=0
   start_final || failed=1
-  local -a want=(litestream.service litestream.path)
-  if [ "${WAS_ACTIVE[emotiona.service]}" = 1 ]; then want+=(emotiona.service); fi
+  local -a want=("$BACKUP_SERVICE" "$BACKUP_PATH")
+  if [ "${WAS_ACTIVE[$APP_SERVICE]}" = 1 ]; then want+=("$APP_SERVICE"); fi
   for unit in "${want[@]}"; do
     if [ "$(unit_state "$unit")" != active ]; then
       log "restore-backup: $unit is not active"
@@ -989,8 +1013,8 @@ drill() {
     esac
   done
 
-  if [ "${WAS_ACTIVE[litestream.service]}" != 1 ]; then
-    die "litestream.service is not active; refusing to run a backup drill while backups are stopped"
+  if [ "${WAS_ACTIVE[$BACKUP_SERVICE]}" != 1 ]; then
+    die "$BACKUP_SERVICE is not active; refusing to run a backup drill while backups are stopped"
   fi
 
   state=$(unit_state "$DRILL_RESTORE_UNIT")
@@ -1019,11 +1043,11 @@ drill() {
   # touching live files.
   drill_enter_critical
 
-  sctl stop emotiona.service || drill_abort 1 "could not stop emotiona.service"
-  state=$(unit_state emotiona.service)
+  sctl stop "$APP_SERVICE" || drill_abort 1 "could not stop $APP_SERVICE"
+  state=$(unit_state "$APP_SERVICE")
   case "$state" in
     inactive | failed) ;;
-    *) drill_abort 1 "emotiona.service is ${state:-in an unknown state} after stop" ;;
+    *) drill_abort 1 "$APP_SERVICE is ${state:-in an unknown state} after stop" ;;
   esac
 
   if [ "$flush_seconds" -gt 0 ]; then
@@ -1034,7 +1058,7 @@ drill() {
     DRILL_SLEEP_PID=""
   fi
 
-  for unit in litestream.path litestream.service; do
+  for unit in "$BACKUP_PATH" "$BACKUP_SERVICE"; do
     sctl stop "$unit" || drill_abort 1 "could not stop $unit"
   done
   for unit in "${STOP_ORDER[@]}"; do

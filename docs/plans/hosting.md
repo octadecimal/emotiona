@@ -238,7 +238,7 @@ Slices 12 to 18 were proposed on 2026-12-19. Each is one pull request. Slice 12 
 
 Until Slice 18 merges, every green `main` release still deploys to production as it does today.
 
-Decision 10 still applies to every slice that changes `deploy/vps/`: re-run production's `install.sh` from the pull request head just before merging. Slice 13 adds the dev instance's own installer run and manifest. Slice 14 also re-runs `install-backup.sh`, whose files the manifest does not cover, and Slice 15 applies the tunnel config with the runbook steps.
+Decision 10 still applies to every slice that changes `deploy/vps/`: re-run production's `install.sh` from the pull request head just before merging. Before merging a change to any file in dev's manifest, also re-run `install.sh --instance dev` from the pull request head. Slice 14 also re-runs `install-backup.sh`, whose files the manifest does not cover, and Slice 15 applies the tunnel config with the runbook steps.
 
 Owner actions are never approved by merging this plan. Each one happens at build time, when the owner approves it: creating R2 buckets and tokens, adding DNS routes, creating GitHub environments, secrets, repository variables and Tailscale OAuth clients, creating the dev root account, and upgrading the VPS.
 
@@ -272,7 +272,7 @@ R2 buckets, each with a token scoped to that bucket alone: `emotiona-backups` (p
 Resource caps, set in each unit:
 
 - Emotiona production: `CPUWeight=100` (explicit) and `MemoryMax=1G`.
-- Emotiona dev: `CPUWeight=20`, `CPUQuota=100%` and `MemoryMax=768M`. Slice 13 proposes adding `MemorySwapMax=128M`.
+- Emotiona dev: `CPUWeight=20`, `CPUQuota=100%`, `MemoryMax=768M` and `MemorySwapMax=128M`.
 - Folkstead production: `CPUWeight=100` and `MemoryMax=512M`.
 - Each Litestream service: `MemoryMax=256M`.
 
@@ -321,30 +321,14 @@ Rules:
 
 ### Slice 14: Back up dev to its own bucket
 
-- **Status:** in progress
+- **Status:** merged in #483
 - **Merge:** after testing
-- **Depends on:** Slice 13
-
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/466 (d62af6b625a4f1fcc9212916e089c0a5871cd982) on 2026-12-19.
-
-**Outcome** Dev's accounts database replicates to `emotiona-dev-backups` with its own Litestream service, user and credentials, and dev can never write to production's bucket.
-
-`install-backup.sh --instance dev` installs, for dev:
-
-- `litestream-dev.service` and `litestream-dev.path`, running as `emotiona-dev-backup` with the supplementary group `emotiona-dev` and `MemoryMax=256M`;
-- `/etc/emotiona-dev/litestream.env` and `litestream.yml`, with state in `/var/lib/emotiona-dev-backup`;
-- `backup-prepare` and `restore-backup` under `/usr/local/lib/emotiona-dev/`.
-
-`restore-backup` resolves its instance from its own directory, as Slice 13's helpers do. For dev it uses `/var/lib/emotiona-restore-dev`, the drill unit `emotiona-dev-restore-drill.service`, dev's lock, and the units `emotiona-dev.service`, `litestream-dev.path` and `litestream-dev.service`. Today the production names are fixed in the script, so every unit name and path moves into the instance table.
-
-R2 Class A operations are counted per Cloudflare account. `deploy/vps/BACKUP.md` puts one idle instance at 10 s intervals at about 326,000 a month, so three instances on the same account would use nearly all of the free million. The proposal is that dev uses `monitor-interval` and `sync-interval` of 60 s and keeps snapshots for 7 days (168 h). That puts dev at well under a third of production's operations. A lost dev server can lose about two minutes of changes, which is fine for test data. If Folkstead's bucket is on the same account, Folkstead's plan counts its own operations against the same allowance.
 
 Rules:
 
-- The dev token reaches only `emotiona-dev-backups`, and production's token only `emotiona-backups`. The installer refuses a dev config that names `emotiona-backups`.
-- Without the option, `install-backup.sh` and production's `restore-backup` behave exactly as today.
-
-**Verify** `bash deploy/vps/test-install-backup.sh` and `bash deploy/vps/test-restore-backup.sh` for both instances, and ShellCheck. On the server, re-run production's `install-backup.sh` from the pull request head, then install dev's. Sign in to dev and change a password, then run `/usr/local/lib/emotiona-dev/restore-backup drill`. Confirm with the dev token that it cannot list `emotiona-backups`. Update `deploy/vps/BACKUP.md`, including the operations count.
+- Install dev backup with `install-backup.sh --instance dev` and a credentials file for a token scoped to `emotiona-dev-backups`. The installer rejects a dev configuration that names the production bucket. Production's token stays scoped to `emotiona-backups`.
+- Dev has its own Litestream user, units, configuration and state. It uses 60-second monitor and sync intervals, seven-day snapshot retention and a 256 MiB memory cap.
+- The restore helper selects the instance from its installation directory. Dev uses its own restore directory, drill unit and activation lock. The installer defaults to production.
 
 ### Slice 15: Route dev.emotiona.app
 
