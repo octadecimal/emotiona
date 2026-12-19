@@ -16,8 +16,11 @@ import type { CSSProperties, ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Brand } from "../brand";
 import { useGenerationSelection } from "../generation/selection";
+import { defaultDimensions } from "../round-contract/composed";
+import { activeCells, isFullLayout } from "../round-contract/topology";
 import { useStudioSelector, useStudioValue } from "./draft";
 import type { StudioDraft, StudioSelection } from "./draft";
+import type { DraftDimensionShape } from "./grid-dimensions";
 import {
   BackIcon,
   ChevronDownIcon,
@@ -461,6 +464,42 @@ function SelectedRun() {
   const selection = useGenerationSelection();
   if (!selection?.report || !selection.current) return null;
   return <p>Selected run {selection.current.id.slice(0, 8)}</p>;
+}
+
+function describeDraftGrid(value: unknown): string {
+  if (typeof value !== "object" || value === null) return "5×3";
+  const shape = value as DraftDimensionShape;
+  const dims =
+    shape.dimensions &&
+    typeof shape.dimensions.reels === "number" &&
+    typeof shape.dimensions.rows === "number"
+      ? shape.dimensions
+      : defaultDimensions;
+  const base = `${dims.reels}×${dims.rows}`;
+  const layout = shape.winRules?.layout;
+  if (!layout || isFullLayout(layout, dims)) {
+    return base;
+  }
+  const active = activeCells(layout).length;
+  const total = dims.reels * dims.rows;
+  return `${base} · ${active}/${total} active`;
+}
+
+function PlaytestGameTag<Draft>({
+  draft,
+  name,
+}: {
+  draft: StudioDraft<Draft>;
+  name: string;
+}) {
+  const gridTag = useStudioSelector(draft.revision, ({ value }) =>
+    describeDraftGrid(value),
+  );
+  return (
+    <span className="studio-playtest-game-tag">
+      {name} · {gridTag}
+    </span>
+  );
 }
 
 function ModeSelector<Draft>({
@@ -1150,9 +1189,7 @@ export function StudioShell<Draft>({
               <header className="studio-preview-header studio-playtest-shell-header">
                 <div className="studio-playtest-brand-row">
                   <Brand />
-                  <span className="studio-playtest-game-tag">
-                    {source.name} · 5×3
-                  </span>
+                  <PlaytestGameTag draft={draft} name={source.name} />
                 </div>
                 {!phone && (
                   <nav

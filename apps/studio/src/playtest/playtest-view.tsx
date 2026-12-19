@@ -1085,6 +1085,7 @@ export function PlaytestView({
         <LiveMathCabinet
           frame={frame}
           symbols={draftValue.symbols}
+          layout={draftValue.winRules?.layout}
           speed={speed}
           spinDisabled={spinDisabled}
           autoDisabled={spinDisabled}

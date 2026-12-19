@@ -16,6 +16,7 @@ import {
   defaultHoldSpinGridEffects,
   holdSpinModeId,
   linesMode,
+  resizeDraftDimensions,
   type LinesDraft,
 } from "../studio-preview/lines-draft";
 import { orchardFreeSpins } from "../studio-preview/orchard-free-spins";
@@ -1964,5 +1965,232 @@ describe("Live Math Cabinet playback, Auto-Spin, choreography, and reduced motio
     ).toBeInTheDocument();
     expect(screen.getByText(/Full-grid bonus · \+50×/i)).toBeInTheDocument();
     expect(screen.getByText(/4 locked coins · \+11×/i)).toBeInTheDocument();
+  });
+});
+
+function makeVariableDimensionRound(options: {
+  readonly reels: number;
+  readonly rows: number;
+  readonly columns: readonly (readonly (string | null)[])[];
+  readonly payout?: bigint;
+}): PlaytestRound {
+  const { reels, rows, columns, payout = 0n } = options;
+  const seed = makeSeedBytes(0x90);
+  const seedTag = seed
+    .slice(0, 4)
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+  const events: Record<string, unknown>[] = [
+    {
+      sequence: 0,
+      modePath: ["base"],
+      delta: "0",
+      runningTotal: "0",
+      payload: { kind: "round-started", dimensions: { reels, rows } },
+    },
+    {
+      sequence: 1,
+      modePath: ["base"],
+      delta: "0",
+      runningTotal: "0",
+      payload: { kind: "spin-started" },
+    },
+    {
+      sequence: 2,
+      modePath: ["base"],
+      delta: "0",
+      runningTotal: "0",
+      payload: {
+        kind: "grid-revealed",
+        stops: Array.from({ length: reels }, () => 0),
+        columns,
+      },
+    },
+    {
+      sequence: 3,
+      modePath: ["base"],
+      delta: "0",
+      runningTotal: payout.toString(),
+      payload: { kind: "round-completed", reason: "finished" },
+    },
+  ];
+  const roundWire = {
+    version: 1,
+    streamVersion: 1,
+    evaluatorVersion: 8,
+    dimensions: { reels, rows },
+    snapshotId: MOCK_HASH,
+    seed,
+    wager: "1000000",
+    rules: { stepLimit: 16_384, cap: "10000000" },
+    total: payout.toString(),
+    events,
+  };
+  const playback = readPlayback({
+    kind: "natural",
+    protocol: "seeded-v1",
+    round: roundWire,
+  });
+  return {
+    index: 0,
+    seedTag,
+    payout,
+    featureEntries: 0,
+    snapshotId: MOCK_HASH,
+    seed,
+    playback,
+  };
+}
+
+describe("LiveMathCabinet variable dimensions and staggered layouts", () => {
+  it.each([
+    [3, 3, false],
+    [6, 4, true],
+    [7, 7, true],
+  ] as const)(
+    "renders %dx%d cabinet grid with matching SVG viewBox and dense=%s",
+    (reels, rows, expectedDense) => {
+      const resized = resizeDraftDimensions(makeDraft(), { reels, rows });
+      const draft = createStudioDraft(resized, decodeLinesDraft, linesMode.id);
+      render(
+        <PlaytestView
+          draft={draft}
+          source={orchardSource}
+          returnStage="game"
+          launchOptions={{ fromStage: "game" }}
+          onClose={vi.fn()}
+          openStage={vi.fn()}
+        />,
+      );
+
+      const grid = screen.getByRole("img", {
+        name: `${reels} by ${rows} reel grid`,
+      });
+      expect(grid.querySelectorAll(".pt-cell")).toHaveLength(reels * rows);
+      const stage = grid.closest(".pt-reel-stage") as HTMLElement;
+      expect(stage.style.getPropertyValue("--pt-reels")).toBe(String(reels));
+      expect(stage.style.getPropertyValue("--pt-rows")).toBe(String(rows));
+      if (expectedDense) {
+        expect(stage).toHaveAttribute("data-dense", "true");
+      } else {
+        expect(stage).not.toHaveAttribute("data-dense");
+      }
+      const svg = stage.querySelector("svg.pt-payline-svg");
+      expect(svg).toHaveAttribute(
+        "viewBox",
+        `0 0 ${reels * 100} ${rows * 100}`,
+      );
+    },
+  );
+
+  it("distinguishes inactive staggered layout cells from active empty cells", async () => {
+    mockReducedMotion(true);
+    const staggered = resizeDraftDimensions(
+      makeDraft(),
+      { reels: 5, rows: 5 },
+      { heights: [3, 4, 5, 4, 3], inactive: [[2, 0]] },
+    );
+    const draft = createStudioDraft(staggered, decodeLinesDraft, linesMode.id);
+
+    // Column 2 row 2 is active and null (e.g. removed cascade cell); [2,0] and overhang rows are inactive.
+    const round = makeVariableDimensionRound({
+      reels: 5,
+      rows: 5,
+      columns: [
+        ["cherry", "lemon", "bell", null, null],
+        ["lemon", "bell", "cherry", "diamond", null],
+        [null, "bell", null, "cherry", "seven"],
+        ["diamond", "cherry", "lemon", "bell", null],
+        ["seven", "lemon", "cherry", null, null],
+      ],
+    });
+    vi.spyOn(playtestClient, "fetchNaturalPlaytest").mockResolvedValue({
+      version: 1,
+      source: "natural-draft",
+      snapshotId: MOCK_HASH,
+      sessionSeed: "4".repeat(64),
+      startIndex: 0,
+      rounds: [round],
+    });
+
+    render(
+      <PlaytestView
+        draft={draft}
+        source={orchardSource}
+        returnStage="game"
+        launchOptions={{ fromStage: "game" }}
+        onClose={vi.fn()}
+        openStage={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /SPIN · 1×/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Spin #1 settled/i)).toBeInTheDocument();
+    });
+
+    const grid = screen.getByRole("img", { name: "5 by 5 reel grid" });
+    // 25 total - 18 active ([3,4,5,4,3] minus hole [2,0]) = 7 inactive masked slots
+    const inactiveCells = grid.querySelectorAll('[data-inactive="true"]');
+    expect(inactiveCells).toHaveLength(7);
+    const hole = grid.querySelector('[data-cell="2,0"]');
+    expect(hole).toHaveAttribute("data-inactive", "true");
+    expect(hole).toHaveClass("is-inactive");
+    expect(hole).not.toHaveTextContent("Empty");
+
+    // Active empty cell [2, 2] is NOT inactive and renders the Empty indicator
+    const activeEmpty = grid.querySelector('[data-cell="2,2"]');
+    expect(activeEmpty).not.toHaveAttribute("data-inactive");
+    expect(activeEmpty).toHaveAttribute("data-empty", "true");
+    expect(activeEmpty).toHaveTextContent("Empty");
+  });
+
+  it("highlights near-miss columns beyond reel 5 on 6×4 grids", async () => {
+    vi.useFakeTimers();
+    mockReducedMotion(false);
+    const grid6x4 = resizeDraftDimensions(makeDraft(), { reels: 6, rows: 4 });
+    const draft = createStudioDraft(grid6x4, decodeLinesDraft, linesMode.id);
+    // 2 stars (cols 0 and 1) on a 3-star trigger -> reels 2, 3, 4, 5 get near-miss halo
+    const round = makeVariableDimensionRound({
+      reels: 6,
+      rows: 4,
+      columns: [
+        ["star", "cherry", "lemon", "bell"],
+        ["lemon", "star", "cherry", "diamond"],
+        ["cherry", "lemon", "bell", "diamond"],
+        ["bell", "cherry", "lemon", "seven"],
+        ["diamond", "bell", "cherry", "lemon"],
+        ["seven", "diamond", "bell", "cherry"],
+      ],
+    });
+    vi.spyOn(playtestClient, "fetchNaturalPlaytest").mockResolvedValue({
+      version: 1,
+      source: "natural-draft",
+      snapshotId: MOCK_HASH,
+      sessionSeed: "5".repeat(64),
+      startIndex: 0,
+      rounds: [round],
+    });
+
+    render(
+      <PlaytestView
+        draft={draft}
+        source={orchardSource}
+        returnStage="game"
+        launchOptions={{ fromStage: "game" }}
+        onClose={vi.fn()}
+        openStage={vi.fn()}
+      />,
+    );
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /SPIN · 1×/i }));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    const grid = screen.getByRole("img", { name: "6 by 4 reel grid" });
+    const nearMissCols = grid.querySelectorAll('[data-near-miss="true"]');
+    expect(nearMissCols).toHaveLength(4);
   });
 });

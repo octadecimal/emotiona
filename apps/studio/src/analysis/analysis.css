@@ -864,9 +864,9 @@
 .analysis-linegrid {
   position: relative;
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  grid-template-rows: repeat(3, minmax(0, 1fr));
-  height: 184px;
+  grid-template-columns: repeat(var(--grid-reels, 5), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--grid-rows, 3), minmax(0, 1fr));
+  min-height: 184px;
   gap: 3px;
   padding: 6px;
   margin: 8px 0 4px;
@@ -874,9 +874,15 @@
   background: #0b111c;
 }
 
+.analysis-linegrid[data-dense="true"] {
+  gap: 2px;
+  padding: 4px;
+}
+
 .analysis-linegrid-cell {
   display: grid;
   place-items: center;
+  min-height: 54px;
   border: 1px solid #253244;
   border-radius: 6px;
   background: #1a2736;
@@ -884,6 +890,19 @@
   font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+
+.analysis-linegrid[data-dense="true"] .analysis-linegrid-cell {
+  min-height: 32px;
+  border-radius: 4px;
+  font-size: 10px;
+}
+
+.analysis-linegrid-cell.is-inactive {
+  border-style: dashed;
+  border-color: #1c2635;
+  background: #0c121d;
+  opacity: 0.45;
 }
 
 .analysis-linegrid-cell.on {
@@ -902,12 +921,28 @@
   height: 28px;
 }
 
+.analysis-linegrid[data-dense="true"]
+  .analysis-linegrid-sym
+  .studio-symbol-glyph,
+.analysis-linegrid[data-dense="true"]
+  .analysis-linegrid-sym
+  .studio-symbol-glyph
+  svg {
+  width: 18px;
+  height: 18px;
+}
+
 .analysis-heat-val {
   position: relative;
   z-index: 2;
   padding: 2px 6px;
   border-radius: 5px;
   background: #0b111cc2;
+}
+
+.analysis-linegrid[data-dense="true"] .analysis-heat-val {
+  padding: 1px 3px;
+  font-size: 10px;
 }
 
 .analysis-heat-zero {
@@ -1040,12 +1075,23 @@
   color: var(--preview-text);
 }
 
+.analysis-event-grid-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
 .analysis-event-grid {
   width: 100%;
   table-layout: fixed;
   border-collapse: collapse;
   margin-top: 4px;
   font-size: 11px;
+}
+
+.analysis-event-grid[data-dense="true"] {
+  table-layout: auto;
+  min-width: 100%;
+  font-size: 10px;
 }
 
 .analysis-event-grid caption {
@@ -1060,6 +1106,22 @@
   border: 1px solid var(--preview-border);
   text-align: center;
   overflow-wrap: anywhere;
+}
+
+.analysis-event-grid[data-dense="true"] td {
+  padding: 3px 2px;
+  min-width: 2.2rem;
+}
+
+.analysis-event-grid td.is-inactive {
+  border-style: dashed;
+  border-color: #1f2b3c;
+  background: #0a1019;
+  opacity: 0.45;
+}
+
+.analysis-event-grid td[data-empty="true"] {
+  color: var(--preview-muted);
 }
 
 /* Sessions & Convergence */
@@ -1342,7 +1404,22 @@
   }
 
   .analysis-linegrid {
-    height: 150px;
+    min-height: 150px;
+  }
+
+  .analysis-linegrid-cell {
+    min-height: 44px;
+  }
+
+  .analysis-linegrid[data-dense="true"] .analysis-linegrid-cell {
+    min-height: 28px;
+    font-size: 9px;
+  }
+
+  .analysis-event-grid[data-dense="true"] td {
+    padding: 2px;
+    min-width: 2rem;
+    font-size: 9.5px;
   }
 
   .studio-preview .analysis-metric-switch button {

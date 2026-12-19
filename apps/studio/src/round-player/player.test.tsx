@@ -175,4 +175,128 @@ describe("RoundPlayer", () => {
     expect(screen.queryByText("Forced grid")).not.toBeInTheDocument();
     expect(screen.queryByText("round-count")).not.toBeInTheDocument();
   });
+
+  it("renders inactive layout masks distinctly from active empty cells and marks dense 7×7 grids", () => {
+    const staggeredEvents = [
+      {
+        sequence: 0,
+        modePath: ["base"],
+        delta: "0",
+        runningTotal: "0",
+        payload: {
+          kind: "round-started",
+          dimensions: { reels: 3, rows: 3 },
+        },
+      },
+      {
+        sequence: 1,
+        modePath: ["base"],
+        delta: "0",
+        runningTotal: "0",
+        payload: { kind: "spin-started" },
+      },
+      {
+        sequence: 2,
+        modePath: ["base"],
+        delta: "0",
+        runningTotal: "0",
+        payload: {
+          kind: "grid-revealed",
+          stops: [0, 0, 0],
+          columns: [
+            ["cherry", null, null],
+            ["lemon", null, "bell"],
+            ["diamond", "star", null],
+          ],
+        },
+      },
+      {
+        sequence: 3,
+        modePath: ["base"],
+        delta: "0",
+        runningTotal: "0",
+        payload: { kind: "round-completed", reason: "finished" },
+      },
+    ];
+    const staggeredPlayback = readPlayback({
+      kind: "scenario",
+      events: staggeredEvents,
+      forcedGridSequences: [],
+      layout: { heights: [2, 3, 2], inactive: [[1, 1]] },
+    });
+
+    const { rerender } = render(<RoundPlayer playback={staggeredPlayback} />);
+    seek(2);
+    const table = screen.getByRole("table", { name: "Visible grid" });
+    expect(table).not.toHaveAttribute("data-dense");
+    // [0,2], [1,1], [2,2] are inactive masked slots
+    const inactive = within(table).getAllByRole("cell", {
+      name: "Inactive cell",
+    });
+    expect(inactive).toHaveLength(3);
+    for (const cell of inactive) {
+      expect(cell).toHaveAttribute("data-inactive", "true");
+      expect(cell).toHaveTextContent("");
+    }
+    // [0,1] is active but null -> rendered as active empty slot ("—")
+    const empty = within(table).getAllByRole("cell", { name: "Empty cell" });
+    expect(empty).toHaveLength(1);
+    expect(empty[0]).toHaveAttribute("data-empty", "true");
+    expect(empty[0]).toHaveTextContent("—");
+
+    // Dense 7×7 grid wraps in scrollable container and sets data-dense
+    const dense7x7Events = [
+      {
+        sequence: 0,
+        modePath: ["base"],
+        delta: "0",
+        runningTotal: "0",
+        payload: {
+          kind: "round-started",
+          dimensions: { reels: 7, rows: 7 },
+        },
+      },
+      {
+        sequence: 1,
+        modePath: ["base"],
+        delta: "0",
+        runningTotal: "0",
+        payload: { kind: "spin-started" },
+      },
+      {
+        sequence: 2,
+        modePath: ["base"],
+        delta: "0",
+        runningTotal: "0",
+        payload: {
+          kind: "grid-revealed",
+          stops: [0, 0, 0, 0, 0, 0, 0],
+          columns: Array.from({ length: 7 }, () =>
+            Array.from({ length: 7 }, () => "cherry"),
+          ),
+        },
+      },
+      {
+        sequence: 3,
+        modePath: ["base"],
+        delta: "0",
+        runningTotal: "0",
+        payload: { kind: "round-completed", reason: "finished" },
+      },
+    ];
+    rerender(
+      <RoundPlayer
+        playback={readPlayback({
+          kind: "scenario",
+          events: dense7x7Events,
+          forcedGridSequences: [],
+        })}
+      />,
+    );
+    seek(2);
+    const denseTable = screen.getByRole("table", { name: "Visible grid" });
+    expect(denseTable).toHaveAttribute("data-dense", "true");
+    expect(denseTable.closest(".round-player-grid-wrap")).not.toBeNull();
+    expect(within(denseTable).getAllByRole("cell")).toHaveLength(49);
+  });
 });

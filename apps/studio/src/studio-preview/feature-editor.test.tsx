@@ -1,20 +1,32 @@
+import { useState } from "react";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it } from "vitest";
 import { resolveLines } from "../round-contract/resolution";
 import { fullLayout } from "../round-contract/topology";
 import { classicWinRules } from "../round-contract/win-rules";
+import { createStudioDraft } from "./draft";
+import { FeatureEditor } from "./feature-editor";
 import { StudioPreviewEntry, StudioPreviewHost } from "./host";
+import {
+  StageInspectorHostProvider,
+  StageInspectorPortalHosts,
+  StageInspectorScopeProvider,
+  useStageInspectorHost,
+} from "./inspector-slot";
 import {
   changeSymbolParticipation,
   decodeLinesDraft,
   defaultHoldSpinGridEffects,
   holdSpinModeId,
   linesAuthoringJson,
+  linesMode,
+  resizeDraftDimensions,
   withoutFreeSpins,
   withoutGridEffects,
   withoutHoldSpin,
 } from "./lines-draft";
+import type { LinesDraft } from "./lines-draft";
 import { enabledModes } from "./mode-overrides";
 import { preserveFeatureTrigger } from "../library/feature-trigger";
 import { orchardLines } from "./lines-starter";
@@ -791,4 +803,112 @@ it("restores the exact Free Spins-only mathHash after enabling and disabling Hol
   expect(restored.freeSpins?.priority).toBeUndefined();
   const afterHash = (await resolveLines(linesAuthoringJson(restored))).mathHash;
   expect(afterHash).toBe(beforeHash);
+});
+
+const noop = () => undefined;
+
+function FeatureEditorHarness({ initial }: { initial: LinesDraft }) {
+  const [draft] = useState(() =>
+    createStudioDraft(initial, decodeLinesDraft, linesMode.id),
+  );
+  const { store, setStageHost } = useStageInspectorHost(noop, noop);
+  return (
+    <StageInspectorHostProvider store={store}>
+      <StageInspectorScopeProvider
+        stageId="game"
+        active
+        openInspector={noop}
+        closeInspector={noop}
+      >
+        <FeatureEditor draft={draft} />
+      </StageInspectorScopeProvider>
+      <aside aria-label="Inspector">
+        <StageInspectorPortalHosts
+          stages={["game"]}
+          activeStage="game"
+          available
+          setStageHost={setStageHost}
+        />
+      </aside>
+    </StageInspectorHostProvider>
+  );
+}
+
+it("allows Free Spins and Hold & Spin thresholds above 15 on 7×7 grids and scales sample replay", async () => {
+  const user = userEvent.setup();
+  const base7x7 = resizeDraftDimensions(decodeLinesDraft(orchardLines), {
+    reels: 7,
+    rows: 7,
+  });
+
+  render(<FeatureEditorHarness initial={base7x7} />);
+  await user.click(screen.getByRole("button", { name: "Enable Free Spins" }));
+
+  const inspector = within(
+    screen.getByRole("complementary", { name: "Inspector" }),
+  );
+  await user.click(inspector.getByText("Custom values"));
+  const entryInput = inspector.getByLabelText("Entry threshold");
+  expect(entryInput).toHaveAttribute("max", "49");
+  await user.clear(entryInput);
+  await user.type(entryInput, "20");
+  await user.click(
+    inspector.getByRole("button", { name: "Apply custom values" }),
+  );
+  expect(screen.getByRole("group", { name: "Feature flow" })).toHaveTextContent(
+    "20+ Stars",
+  );
+
+  // Switch to Test tab: 20 is available in paid trigger pills and renders a dense 7×7 sample grid.
+  await user.click(screen.getByRole("button", { name: "Test" }));
+  const triggerPills = inspector.getByRole("group", {
+    name: "Stars on paid spin presets",
+  });
+  await user.click(within(triggerPills).getByRole("button", { name: "20" }));
+  const sampleGrid = screen.getByRole("img", {
+    name: "7 by 7 sample grid, 20 Stars",
+  });
+  expect(sampleGrid).toHaveAttribute("data-dense", "true");
+  expect(sampleGrid.style.getPropertyValue("--grid-reels")).toBe("7");
+  expect(sampleGrid.querySelectorAll(".studio-feature-tile")).toHaveLength(49);
+
+  // Enable Hold & Spin on the same 7×7 draft and confirm custom entry threshold up to 49.
+  await user.click(screen.getByRole("button", { name: "Flow" }));
+  await user.click(screen.getByRole("button", { name: "Enable Hold & Spin" }));
+  const hsEntryNode = within(
+    screen.getByRole("group", { name: "Feature flow" }),
+  ).getByRole("button", { name: /Bells/i });
+  await user.click(hsEntryNode);
+  await user.click(inspector.getByText("Custom values"));
+  const hsEntryInput = inspector.getByLabelText("Entry threshold");
+  expect(hsEntryInput).toHaveAttribute("max", "49");
+  await user.clear(hsEntryInput);
+  await user.type(hsEntryInput, "24");
+  await user.click(
+    inspector.getByRole("button", { name: "Apply custom values" }),
+  );
+  expect(screen.getByRole("group", { name: "Feature flow" })).toHaveTextContent(
+    "24+ Bells",
+  );
+});
+
+it("caps Free Spins thresholds to active cells on staggered layouts", async () => {
+  const user = userEvent.setup();
+  const staggered = resizeDraftDimensions(
+    decodeLinesDraft(orchardLines),
+    { reels: 5, rows: 5 },
+    { heights: [3, 4, 5, 4, 3], inactive: [] },
+  );
+
+  render(<FeatureEditorHarness initial={staggered} />);
+  await user.click(screen.getByRole("button", { name: "Enable Free Spins" }));
+
+  const inspector = within(
+    screen.getByRole("complementary", { name: "Inspector" }),
+  );
+  await user.click(inspector.getByText("Custom values"));
+  expect(inspector.getByLabelText("Entry threshold")).toHaveAttribute(
+    "max",
+    "19",
+  );
 });

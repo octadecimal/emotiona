@@ -1,4 +1,7 @@
 import { memo, useMemo } from "react";
+import type { CSSProperties } from "react";
+import { isActive } from "../round-contract/topology";
+import type { Layout } from "../round-contract/topology";
 import type { LinesSymbol } from "../studio-preview/lines-draft";
 import { SymbolGlyph } from "../studio-preview/symbol-glyph";
 import {
@@ -47,6 +50,7 @@ export interface AutoSpinStopRules {
 export interface LiveMathCabinetProps {
   readonly frame: CabinetFrameState;
   readonly symbols: readonly LinesSymbol[];
+  readonly layout?: Layout | undefined;
   readonly speed: PlaytestSpeed;
   readonly spinDisabled: boolean;
   readonly autoDisabled: boolean;
@@ -76,6 +80,7 @@ function buildPaylinePath(line: CabinetPayline): string {
 const ReelGridStage = memo(function ReelGridStage({
   grid,
   gridKey,
+  layout,
   symbolById,
   winCells,
   winLines,
@@ -90,6 +95,7 @@ const ReelGridStage = memo(function ReelGridStage({
 }: {
   readonly grid: CabinetGrid;
   readonly gridKey: number;
+  readonly layout?: Layout | undefined;
   readonly symbolById: ReadonlyMap<string, LinesSymbol>;
   readonly winCells: ReadonlySet<string>;
   readonly winLines: readonly CabinetPayline[];
@@ -105,16 +111,32 @@ const ReelGridStage = memo(function ReelGridStage({
   const hasWin = winCells.size > 0;
   const nearMissSet = useMemo(() => new Set(nearMissCols), [nearMissCols]);
   const staggerMs = speed === 2 ? 18 : 42;
+  const reels = Math.max(1, grid.length);
+  const rows = Math.max(
+    1,
+    grid.reduce((max, column) => Math.max(max, column.length), 0),
+  );
+  const dense = reels >= 6 || rows >= 5;
 
   return (
-    <div className="pt-reel-stage">
+    <div
+      className="pt-reel-stage"
+      data-dense={dense ? "true" : undefined}
+      style={
+        {
+          "--pt-reels": reels,
+          "--pt-rows": rows,
+        } as CSSProperties
+      }
+    >
       <div
         className="pt-reel-grid"
         role="img"
-        aria-label="5 by 3 reel grid"
+        aria-label={`${reels} by ${rows} reel grid`}
+        data-dense={dense ? "true" : undefined}
         data-dropping={dropping ? "true" : "false"}
       >
-        {[0, 1, 2, 3, 4].map((col) => {
+        {Array.from({ length: reels }, (_, col) => {
           const column = grid[col];
           const isNearMiss = nearMissSet.has(col);
           return (
@@ -123,11 +145,25 @@ const ReelGridStage = memo(function ReelGridStage({
               className={`pt-reel-col${isNearMiss ? " is-near-miss" : ""}`}
               data-near-miss={isNearMiss ? "true" : undefined}
             >
-              {[0, 1, 2].map((row) => {
+              {Array.from({ length: rows }, (_, row) => {
+                const cellKey = `${col},${row}`;
+                const inactive =
+                  layout !== undefined && !isActive(layout, [col, row]);
+                if (inactive) {
+                  return (
+                    <div
+                      key={`${gridKey}-${col}-${row}`}
+                      className="pt-cell is-inactive"
+                      data-cell={cellKey}
+                      data-inactive="true"
+                      aria-hidden="true"
+                    />
+                  );
+                }
+
                 const symbolId = column?.[row] ?? null;
                 const symbol =
                   symbolId !== null ? symbolById.get(symbolId) : undefined;
-                const cellKey = `${col},${row}`;
                 const isWin = winCells.has(cellKey);
                 const lockedCoin = lockedValues.get(cellKey);
                 const isFeatureHeld =
@@ -160,6 +196,7 @@ const ReelGridStage = memo(function ReelGridStage({
                     }
                     data-cell={cellKey}
                     data-symbol={symbolId ?? ""}
+                    data-empty={symbolId === null ? "true" : undefined}
                     data-held={isHeld ? "true" : undefined}
                     data-hold-scope={
                       isFeatureHeld
@@ -201,7 +238,7 @@ const ReelGridStage = memo(function ReelGridStage({
       </div>
       <svg
         className="pt-payline-svg"
-        viewBox="0 0 500 300"
+        viewBox={`0 0 ${reels * 100} ${rows * 100}`}
         preserveAspectRatio="none"
         aria-hidden="true"
       >
@@ -209,6 +246,7 @@ const ReelGridStage = memo(function ReelGridStage({
           <path
             key={`${gridKey}-${line.id}-${index}`}
             d={buildPaylinePath(line)}
+            pathLength={1}
             className="pt-payline-path"
           />
         ))}
@@ -220,6 +258,7 @@ const ReelGridStage = memo(function ReelGridStage({
 export const LiveMathCabinet = memo(function LiveMathCabinet({
   frame,
   symbols,
+  layout,
   speed,
   spinDisabled,
   autoDisabled,
@@ -290,6 +329,7 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
       <ReelGridStage
         grid={frame.grid}
         gridKey={frame.gridKey}
+        layout={layout}
         symbolById={symbolById}
         winCells={frame.winCells}
         winLines={frame.winLines}

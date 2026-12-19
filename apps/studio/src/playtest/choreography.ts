@@ -1,6 +1,13 @@
+import { defaultDimensions } from "../round-contract/composed";
+import type { GridDimensions } from "../round-contract/composed";
+import { isActive } from "../round-contract/topology";
 import { formatAmount } from "../round-player/frame";
 import type { PlaybackEvent } from "../round-player/source";
 import { pluralizeSymbol } from "../studio-preview/feature-test";
+import {
+  draftDimensions,
+  draftLayout,
+} from "../studio-preview/grid-dimensions";
 import { activeLines } from "../studio-preview/lines-draft";
 import type { LinesDraft, LinesSymbol } from "../studio-preview/lines-draft";
 import { cellWeightRows } from "../studio-preview/reel-source";
@@ -109,11 +116,17 @@ export function formatMicrosX(
   return base;
 }
 
-function emptyGrid(): CabinetGrid {
-  return Array.from({ length: 5 }, () => [null, null, null]);
+function emptyGrid(
+  dimensions: GridDimensions = defaultDimensions,
+): CabinetGrid {
+  return Array.from({ length: dimensions.reels }, () =>
+    Array.from({ length: dimensions.rows }, () => null),
+  );
 }
 
 export function initialPreviewGrid(draft: LinesDraft): CabinetGrid {
+  const dimensions = draftDimensions(draft);
+  const layout = draftLayout(draft);
   const enabled = draft.symbols.filter((symbol) => symbol.enabled);
   const fallbackId = enabled[0]?.id ?? draft.symbols[0]?.id ?? null;
   if (draft.source === "independent") {
@@ -122,21 +135,22 @@ export function initialPreviewGrid(draft: LinesDraft): CabinetGrid {
       .map(([id]) => id);
     const pool =
       weighted.length > 0 ? weighted : enabled.map((symbol) => symbol.id);
-    if (pool.length === 0) return emptyGrid();
-    return Array.from({ length: 5 }, (_, col) =>
-      Array.from({ length: 3 }, (_, row) => {
+    if (pool.length === 0) return emptyGrid(dimensions);
+    return Array.from({ length: dimensions.reels }, (_, col) =>
+      Array.from({ length: dimensions.rows }, (_, row) => {
+        if (!isActive(layout, [col, row])) return null;
         const pick = (col * 2 + row * 3 + 1) % pool.length;
         return pool[pick] ?? fallbackId;
       }),
     );
   }
-  return Array.from({ length: 5 }, (_, col) => {
+  return Array.from({ length: dimensions.reels }, (_, col) => {
     const strip = draft.strips[col];
-    if (!strip || strip.length === 0)
-      return [fallbackId, fallbackId, fallbackId];
-    return [0, 1, 2].map(
-      (row) => strip[(col + row) % strip.length] ?? fallbackId,
-    );
+    return Array.from({ length: dimensions.rows }, (_, row) => {
+      if (!isActive(layout, [col, row])) return null;
+      if (!strip || strip.length === 0) return fallbackId;
+      return strip[(col + row) % strip.length] ?? fallbackId;
+    });
   });
 }
 
@@ -817,9 +831,10 @@ export function buildPlaytestChoreography(
       nearMissCount = positions.length;
       nearMissFeatureName = "Free Spins";
       nearMissSymbolId = triggerId;
-      const secondCol = cols[1] ?? cols[0] ?? 1;
+      const reelCount = baseTriggerGrid.length || draftDimensions(draft).reels;
+      const lastTriggerCol = cols.at(-1) ?? 1;
       nearMissCols = [];
-      for (let c = secondCol + 1; c < 5; c++) {
+      for (let c = lastTriggerCol + 1; c < reelCount; c++) {
         nearMissCols.push(c);
       }
     }
@@ -858,9 +873,11 @@ export function buildPlaytestChoreography(
       nearMissCount = positions.length;
       nearMissFeatureName = "Hold & Spin";
       nearMissSymbolId = triggerId;
-      const secondCol = cols[1] ?? cols[0] ?? 1;
+      const reelCount =
+        holdSpinTriggerGrid.length || draftDimensions(draft).reels;
+      const lastTriggerCol = cols.at(-1) ?? 1;
       nearMissCols = [];
-      for (let c = secondCol + 1; c < 5; c++) {
+      for (let c = lastTriggerCol + 1; c < reelCount; c++) {
         nearMissCols.push(c);
       }
     }

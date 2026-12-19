@@ -2,6 +2,13 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createStudioDraft } from "../studio-preview/draft";
+import {
+  decodeLinesDraft,
+  linesMode,
+  resizeDraftDimensions,
+  type LinesDraft,
+} from "../studio-preview/lines-draft";
+import { orchardLines } from "../studio-preview/lines-starter";
 import type {
   EditorProps,
   PlaytestWorkspaceProps,
@@ -240,5 +247,78 @@ describe("StudioShell Playtest workspace integration", () => {
     expect(
       screen.queryByRole("region", { name: "Playtest stub workspace" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("displays dynamic grid dimensions and staggered active-cell indicator in the Playtest shell header", () => {
+    mockPhone(false);
+    const initial = resizeDraftDimensions(decodeLinesDraft(orchardLines), {
+      reels: 6,
+      rows: 4,
+    });
+    const draft = createStudioDraft(initial, decodeLinesDraft, linesMode.id);
+
+    const linesRegistry: StudioRegistry<LinesDraft> = {
+      capabilities: new Set(["test"]),
+      decode: decodeLinesDraft,
+      modes: () => [],
+      sources: [testSource],
+      editors: {
+        game: { requires: ["test"], View: () => <div>Game view</div> },
+        targets: { requires: ["test"], View: () => <div>Targets view</div> },
+        optimize: { requires: ["test"], View: () => <div>Optimize view</div> },
+        generate: { requires: ["test"], View: () => <div>Generate view</div> },
+        analyze: { requires: ["test"], View: () => <div>Analyze view</div> },
+        export: { requires: ["test"], View: () => <div>Export view</div> },
+      },
+      panels: {},
+      playtest: () => (
+        <section aria-label="Playtest stub workspace">Playtest</section>
+      ),
+    };
+
+    render(
+      <StudioShell
+        available={[
+          "game",
+          "targets",
+          "optimize",
+          "generate",
+          "analyze",
+          "export",
+        ]}
+        draft={draft}
+        registry={linesRegistry}
+        source={testSource}
+        modes={[]}
+        stage="game"
+        visible={true}
+        onStage={vi.fn()}
+        exitButton={<button type="button">Home</button>}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Playtest" }));
+    const tag = document.querySelector(".studio-playtest-game-tag");
+    expect(tag).toHaveTextContent("Orchard Free Spins · 6×4");
+
+    // Staggered [3, 4, 5, 4, 3] layout adds active-cell count
+    act(() => {
+      draft.edit("Resize to staggered 5×5", (current) =>
+        resizeDraftDimensions(
+          current,
+          { reels: 5, rows: 5 },
+          { heights: [3, 4, 5, 4, 3], inactive: [] },
+        ),
+      );
+    });
+    expect(tag).toHaveTextContent("Orchard Free Spins · 5×5 · 19/25 active");
+
+    // Returning to full rectangular 7×7 omits active-cell suffix
+    act(() => {
+      draft.edit("Resize to 7×7", (current) =>
+        resizeDraftDimensions(current, { reels: 7, rows: 7 }),
+      );
+    });
+    expect(tag).toHaveTextContent("Orchard Free Spins · 7×7");
   });
 });

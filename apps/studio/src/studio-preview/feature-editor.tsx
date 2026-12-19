@@ -6,7 +6,6 @@ import type { GridEffectsConfigV8 } from "../round-contract/grid-effects";
 import { maxCellWeight } from "../round-contract/independent";
 import { resolveLines } from "../round-contract/resolution";
 import { awardUnits } from "../round-contract/resolution-exact";
-import { activeCells } from "../round-contract/topology";
 import { classicWinRules } from "../round-contract/win-rules";
 import { formatAmount } from "../round-player/frame";
 import { useStudioValue } from "./draft";
@@ -19,6 +18,7 @@ import {
   pluralizeSymbol,
 } from "./feature-test";
 import type { SampleFeatureFrame } from "./feature-test";
+import { draftActiveCellCount, draftDimensions } from "./grid-dimensions";
 import {
   defaultFeatureGridEffects,
   enableGridEffects,
@@ -264,6 +264,7 @@ function OptionPills({
   suffix?: string;
   onSelect: (next: number) => void;
 }) {
+  if (presets.length === 0) return null;
   return (
     <div className="studio-feature-field">
       <span className="studio-feature-field-label">{label}</span>
@@ -357,7 +358,7 @@ function CustomValuesDisclosure({
           const fieldMax =
             maxThreshold !== undefined &&
             (key === "entryThreshold" || key === "retriggerThreshold")
-              ? Math.min(max, maxThreshold)
+              ? Math.min(64, maxThreshold)
               : max;
           return (
             <label key={key}>
@@ -1119,9 +1120,7 @@ function FeaturePartInspector({
     triggerName,
     config.retriggerThreshold,
   );
-  const activeCount = value.winRules?.layout
-    ? activeCells(value.winRules.layout).length
-    : 15;
+  const activeCount = draftActiveCellCount(value);
   const timing: TriggerTiming = config.timing ?? "initial";
   const stepOn: StepOn = config.stepOn ?? "spin";
   const fsResolved = resolveModeDraft(value, config.modeId);
@@ -1170,7 +1169,7 @@ function FeaturePartInspector({
           <OptionPills
             label={`Minimum ${triggerPlural}`}
             value={config.entryThreshold}
-            presets={entryThresholdPresets}
+            presets={entryThresholdPresets.filter((n) => n <= activeCount)}
             onSelect={(entryThreshold) =>
               onPatchConfig("Edit entry threshold", { entryThreshold })
             }
@@ -1344,7 +1343,7 @@ function FeaturePartInspector({
           <OptionPills
             label="Retrigger threshold"
             value={config.retriggerThreshold}
-            presets={retriggerThresholdPresets}
+            presets={retriggerThresholdPresets.filter((n) => n <= activeCount)}
             onSelect={(retriggerThreshold) =>
               onPatchConfig("Edit retrigger threshold", { retriggerThreshold })
             }
@@ -1618,17 +1617,18 @@ function FeatureTestInspector({
     triggerName,
     config.entryThreshold,
   );
+  const maxTriggers = draftActiveCellCount(value);
   const triggerCounts = useMemo(() => {
-    const base = [2, 3, 4, 5];
+    const base = [2, 3, 4, 5].filter((n) => n <= maxTriggers);
     if (
-      config.entryThreshold > 5 &&
-      config.entryThreshold <= 15 &&
+      config.entryThreshold >= 1 &&
+      config.entryThreshold <= maxTriggers &&
       !base.includes(config.entryThreshold)
     ) {
-      return [...base, config.entryThreshold];
+      return [...base, config.entryThreshold].sort((a, b) => a - b);
     }
-    return base;
-  }, [config.entryThreshold]);
+    return base.length > 0 ? base : [Math.max(1, maxTriggers)];
+  }, [config.entryThreshold, maxTriggers]);
 
   return (
     <div className="studio-feature-inspector" data-tour="features-inspector">
@@ -1710,9 +1710,7 @@ function HoldSpinPartInspector({
 }) {
   const triggerName = triggerSymbol?.name ?? holdSpin.symbolId;
   const triggerPlural = pluralizeSymbol(triggerName, 2);
-  const activeCount = value.winRules?.layout
-    ? activeCells(value.winRules.layout).length
-    : 15;
+  const activeCount = draftActiveCellCount(value);
   const timing: TriggerTiming = holdSpin.timing ?? "initial";
   const stepOn: StepOn = holdSpin.stepOn ?? "spin";
   const hsResolved = resolveModeDraft(value, holdSpin.modeId);
@@ -2287,6 +2285,7 @@ function PerModeGridEffectsCard({
     ? value.modeOverrides?.[hsModeId]?.gridEffects
     : undefined;
 
+  const dimensions = draftDimensions(value);
   return (
     <section
       className="studio-preview-card studio-features studio-grid-mode-card"
@@ -2342,6 +2341,7 @@ function PerModeGridEffectsCard({
             <GridEffectsConfigForm
               config={value.gridEffects}
               symbols={symbols}
+              dimensions={dimensions}
               allowFeatureScope={false}
               onSave={(label, next) =>
                 edit(label, (current) =>
@@ -2454,6 +2454,7 @@ function PerModeGridEffectsCard({
             <GridEffectsConfigForm
               config={fsOverride}
               symbols={symbols}
+              dimensions={dimensions}
               allowFeatureScope
               onSave={(label, next) =>
                 edit(`Free Spins: ${label}`, (current) =>
@@ -2473,6 +2474,7 @@ function PerModeGridEffectsCard({
             <GridEffectsConfigForm
               config={hsOverride}
               symbols={symbols}
+              dimensions={dimensions}
               allowFeatureScope
               allowLock
               requiredLockSymbolId={holdSpin.symbolId}
@@ -2629,9 +2631,7 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
   function enableFreeSpins() {
     const symbol = symbols.find(({ id }) => id === "star") ?? symbols[0];
     if (!symbol) return;
-    const maxCells = value.winRules?.layout
-      ? activeCells(value.winRules.layout).length
-      : 15;
+    const maxCells = draftActiveCellCount(value);
     const threshold = Math.min(3, Math.max(1, maxCells));
     setView("Flow");
     setSelected("entry");
@@ -2665,9 +2665,7 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
       symbols.find(({ id }) => id !== value.freeSpins?.symbolId) ??
       symbols[0];
     if (!preferred) return;
-    const maxCells = value.winRules?.layout
-      ? activeCells(value.winRules.layout).length
-      : 15;
+    const maxCells = draftActiveCellCount(value);
     const threshold = Math.min(3, Math.max(1, maxCells));
     setView("Flow");
     setSelected("hs-entry");
@@ -3049,6 +3047,10 @@ export function FeatureEditor({ draft }: { draft: StudioDraft<LinesDraft> }) {
               <FeatureSampleReplay
                 config={config}
                 triggerSymbol={triggerSymbol}
+                dimensions={draftDimensions(value)}
+                {...(value.winRules?.layout !== undefined && {
+                  layout: value.winRules.layout,
+                })}
                 frames={sampleFrames}
                 step={clampedStep}
                 playing={playing}
