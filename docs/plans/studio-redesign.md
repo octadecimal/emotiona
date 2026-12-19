@@ -24,7 +24,7 @@ The dark navy and mint identity, the flower mark, the symbol art, tabular numera
 
 ## Decisions
 
-The owner confirmed every decision on Dec 19, 2026. Decisions 1 to 16 approve the study's four revisions. Decisions 17 and 18 were confirmed in the planning thread.
+The owner confirmed every decision on Dec 19, 2026. Decisions 1 to 16 approve the study's four revisions. Decisions 17, 18 and 20 to 23 were confirmed in the planning thread.
 
 1. Desktop navigation moves to a 216px left rail that collapses to 56px, with stage state and nested sections. The phone gets a bottom stage bar and a scrolling section strip.
 2. The landscape band leaves the stages. The art stays at the product's edges: sign-in, Home's tour card and the verifier.
@@ -52,6 +52,10 @@ The owner confirmed every decision on Dec 19, 2026. Decisions 1 to 16 approve th
     - **Rule 5:** One place for the next step: the right end of the stage header on desktop, the dock on the phone. **Rule 5a:** Playtest's only mint is Spin.
     - **Rule 6:** Lists are rows, and one item opens in the inspector: a 320px column on desktop, a bottom sheet on the phone.
     - **Rule 7:** The workflow is the navigation.
+20. The Jump to palette and the shortcut set are part of this plan.
+21. The Math, Issues and Jobs panels stay reachable as further inspector tabs beside Inspector and Preview.
+22. Preferences and Help are restyled in the shell slice on the drawn menu and sheet patterns, with unchanged content and no mockup of their own. That slice's pull request shows before-and-after captures of both.
+23. Home keeps the columns as drawn. Where the saved-games response already carries the data, the list derives the column. Where it does not, the Home slice may add a small read-only field to that response. Anything that needs a migration or new stored state goes to the owner before the pull request opens.
 
 ## Supersedes
 
@@ -68,7 +72,7 @@ The redesign deliberately replaces parts of completed plans. Merging this plan i
 - **[Studio analysis](studio-analysis.md) and [experiments](studio-experiments.md):** Series colours change (Decision 8). The grouped section list stays and moves into the rail.
 - **[Studio export](studio-export.md):** Export still opens on Readiness. The download and its options move there from Package (Decision 9).
 - **[Verify player](consumer-sdk-verify-player.md):** The one-scroll result becomes five sections (Decision 15).
-- **[Studio preferences](studio-preferences.md):** Preferences, layout width and Help open from the game menu and the phone's More sheet.
+- **[Studio preferences](studio-preferences.md) and [release history](release-history.md):** Preferences, layout width and Help open from the game menu and the phone's More sheet (Decision 22). The version button moves from the header to the account menu. It still opens the changelog, and required-update prompts behave as today.
 
 ## Proposed design
 
@@ -116,32 +120,23 @@ Tours find their targets by `data-tour` name. Those names are the contract:
 - A slice that replaces an element moves its `data-tour` name to the replacement in the same pull request, at both widths. Slice 3 does this for `stage-*`, `game-tab-*`, `analyze-nav-*`, `export-tab-*`, `targets-feature-tab` and `draft-undo`.
 - When a target has no replacement, the slice re-points the step in the tour catalog and updates `docs/studio-design/guided-tour.md` if the step's instruction changes.
 - Every slice that changes a screen a tour visits runs `studio-tour.spec.ts` and plays the live tour in its preview. Slice 26 restyles the tour itself and changes no anchors.
+- A step that clicks a control must still find it visible. When a slice puts a clicked control inside a menu or sheet, it adds the step that opens it.
 
 ### Stage state
 
 The rail and the stage bar show one state per stage, derived from the draft and its runs. The study names the states but not every rule, so these are proposed:
 
-- **Locked:** Analyze and Export while the game has no generation result to select (Decision 6).
+- **Locked:** Analyze and Export while this game has no retained generation result (Decision 6). The test is the game's own runs, not the account's other games and not only the selected run.
+- **Never locked while unknown:** The run selection restores and verifies a saved run after the page opens. Until that settles, a stage is neither locked nor redirected, so a link or a restored position to Analyze or Export waits for the answer. A tour sandbox is exempt from locking, because the live tour opens on Export before its sandbox run exists.
 - **Optional:** Optimize.
 - **Done:** Game and Targets once the member has moved past them with no blocking issue, Optimize once a candidate is applied, Generate once a result matches the current draft, and Export once an archive is verified.
-- A saved position or a link that points at a locked stage opens Generate and shows the tooltip's sentence as a notice.
+- Once the selection has settled, a saved position or a link that points at a locked stage opens Generate and shows the tooltip's sentence as a notice.
 
-### Standard checks
-
-Each slice's Verify adds to these:
-
-- `corepack pnpm check`, and the named specs with `corepack pnpm exec nx run studio:e2e -- <spec>`. CI runs the full suite.
-- **Capture pairs:** For each frame in the slice's mockup, capture the implementation in the same state at 1280×800 and 390×844 and put the pairs in the pull request. Fix every difference or list it for the owner.
-- **Preview:** Start Studio from the slice's worktree with demo data, share it on the tailnet, and check the changed screens on a phone.
-- **Editing:** Where the slice touches an editor, check undo and redo, and save and reopen.
-- **Budget:** Stay inside the JavaScript and CSS limits that `retire-studio-0x/4` adds to `verify-build.test.ts`, or raise them deliberately in the pull request.
-- **Style guide:** Update `style-guide.md` when the slice adds a pattern.
-
-Studio has no screenshot baselines. Its specs assert computed colours and sizes in places. Slice 2 owns updating every assertion that a token or bucket colour changes, and each later slice updates the assertions for the screens it changes.
+**Open question, which gates Slice 3:** Two shipped flows work without a result: Analyze › Parameter sweep, and the Draft PAR sheet on Export. Decision 6 as worded would hide both behind Generate. Slice 3 must not remove either. The plan recommends that the stage shows its lock mark but stays enterable, with only the sections that need a result locked, so the sweep and the Draft PAR sheet open as today. The alternatives are to move the two flows elsewhere or to retire them.
 
 ## Slices
 
-Slice 1 can start at merge. Slices 2 to 4 run in order, and Slice 5 can run beside 3 and 4. After Slice 2, Slices 22 and 24 can start. After Slice 3, Slices 6 and 23 can start once their other dependencies merge. After Slices 4 and 5, the stage slices (7 to 9, 11, 13 to 15, 19, 21) and Slice 26 are independent of each other and can run together. Slices 10, 12, 17, 18, 20, 25 and 27 cover pages the study did not draw, so each waits for its own mockup review. Slice 28 closes the plan.
+Slice 1 can start at merge. Slices 2 to 4 run in order, and Slice 5 can run beside 3 and 4. Slice 3 waits for the owner's answer on the two draft-only flows. After Slice 2, Slice 22 can start, and Slice 24 once the layer table has merged. Slice 23 follows Slices 3, 5 and 22. After Slices 4 and 5, Slice 6, the stage slices (7 to 9, 11, 13 to 15, 19, 21) and Slice 26 are independent of each other and can run together. Slice 14 also waits for a decision on its live seed list. Slices 10, 12, 17, 18, 20, 25 and 27 cover pages the study did not draw, so each waits for its own mockup review. Slice 28 closes the plan.
 
 ### Slice 1: Style guide
 
@@ -186,26 +181,29 @@ The slice covers:
 ### Slice 3: Navigation shell
 
 - **Status:** proposed
-- **Depends on:** Slice 2, retire-studio-0x/4 and retire-studio-0x/12
+- **Depends on:** Slice 2, retire-studio-0x/4, retire-studio-0x/11 and retire-studio-0x/12
+- **Gates:** the owner decides how Parameter sweep and the Draft PAR sheet are reached while Analyze and Export are locked
 
 Mockup: [Navigation shell](mockups/studio-redesign/3.html)
 
 **Outcome** The workflow is the navigation at both widths, and content starts 48px from the top on desktop.
 
-**Changes for members** The top stage tabs, the landscape band, the section tab rows and the bottom status bar are gone. Desktop has a left rail with numbered stages, the current stage's sections and target RTP and hit rate at its foot. The phone has a top bar with two icons, one scrolling section strip, and the stage bar. Save, history, layout width, preferences and Studio home are in the game menu. The environment label, Accounts and sign out are in the account menu. Analyze and Export are locked until a result exists.
+**Changes for members** The top stage tabs, the landscape band, the section tab rows and the bottom status bar are gone. Desktop has a left rail with numbered stages, the current stage's sections and target RTP and hit rate at its foot. The phone has a top bar with two icons, one scrolling section strip, and the stage bar. Save, history, layout width, preferences and Studio home are in the game menu. The version button, Accounts and sign out are in the account menu. Analyze and Export are locked until a result exists.
 
 The slice covers:
 
 - The rail, its collapsed 56px form with tooltips, and a remembered preference (Decision 1, Rule 7). Game's eight sections, Targets' two and Analyze's grouped list render from the stage registry.
-- The top bar, game switcher, save-state chip, game menu and account menu. Preferences and Help keep their content and take the menu and sheet patterns.
+- The top bar, game switcher, save-state chip, game menu and account menu. Save, history, rename and duplicate are rendered by `studio/saved-history/`, which is why this slice waits for its split.
+- Preferences and Help on the menu and sheet patterns, with unchanged content and before-and-after captures of both in the pull request (Decision 22).
+- The version button in the account menu and the phone's More sheet. It stays the `ReleaseVersion` control: a changelog button in release and preview builds, with its open state still reported to the gate so required-update prompts wait as today.
 - The phone top bar, section strip, stage bar and More sheet (Decision 5).
 - The stage header with title, one-line context and mode select. Its action slot is Slice 4's.
-- Stage state as proposed above, with the locked tooltip (Decision 6).
+- Stage state as proposed above, with the locked tooltip, the wait while the run selection settles, and the tour-sandbox exemption (Decision 6).
 - Playtest as a rail tool and a top-bar button that open today's Playtest (Decision 7). Slice 21 moves Playtest itself into the shell.
 - Removing the landscape band from the stages (Decision 2).
 - Every `data-tour` name on the elements this slice replaces.
 
-**Verify** Standard checks, with `studio-shell.spec.ts`, `studio-welcome.spec.ts`, `studio-preferences.spec.ts`, `studio-tour.spec.ts`, `studio-playtest.spec.ts` and `studio-full-workflow.spec.ts`. Keyboard: every rail item, menu and sheet is reachable and shows focus. A locked stage is announced as unavailable with its reason. Check the preview in Firefox and on a physical phone, and with a screen reader on the rail and the stage bar. Record what was not checked. The study did not check Safari, Firefox, screen readers or a physical phone.
+**Verify** Standard checks, with `studio-shell.spec.ts`, `studio-welcome.spec.ts`, `studio-preferences.spec.ts`, `studio-tour.spec.ts`, `studio-playtest.spec.ts`, `studio-full-workflow.spec.ts`, `release-history.spec.ts`, `studio-saved-history.spec.ts`, `studio-sweep.spec.ts`, `studio-analysis.spec.ts` and `studio-par-sheet.spec.ts`. A link and a restored position to Analyze and to Export open correctly for a game with a saved run, on a slow connection too. The live tour's cold open reaches Export. Keyboard: every rail item, menu and sheet is reachable and shows focus. A locked stage is announced as unavailable with its reason. Check the preview in Firefox and on a physical phone, and with a screen reader on the rail and the stage bar. Record what was not checked. The study did not check Safari, Firefox, screen readers or a physical phone.
 
 ### Slice 4: Action slot, dock and inspector host
 
@@ -222,7 +220,7 @@ The slice covers:
 
 - A registry where a stage declares one primary and up to two secondary actions. The shell renders them in the header or the dock, with a running state where nothing is filled (Rule 5).
 - The shell's own Continue actions in the slot. A stage's own main button stays in its page until that stage's slice moves it.
-- One inspector host with two presentations (Rule 6). Preview becomes a tab. The registry's Math, Issues and Jobs panels stay reachable as further tabs, which the study does not draw.
+- One inspector host with two presentations (Rule 6). Preview becomes a tab. The registry's Math, Issues and Jobs panels stay reachable as further tabs (Decision 21).
 - The dock's height as a token, so Slice 5's toasts sit above it.
 
 **Verify** Standard checks, with `studio-shell.spec.ts`, `studio-symbols-preview.spec.ts`, `studio-targets-preview.spec.ts`, `studio-full-workflow.spec.ts` and `studio-tour.spec.ts`. On the phone, the dock never covers the last row of content, and a sheet returns focus to the row that opened it. An unapplied inspector edit survives switching tabs.
@@ -230,7 +228,7 @@ The slice covers:
 ### Slice 5: Shared states
 
 - **Status:** proposed
-- **Depends on:** Slice 2 and retire-studio-0x/4
+- **Depends on:** Slice 2, retire-studio-0x/4 and retire-studio-0x/11
 
 Mockup: [Shared states](mockups/studio-redesign/5.html)
 
@@ -241,7 +239,7 @@ Mockup: [Shared states](mockups/studio-redesign/5.html)
 The slice covers:
 
 - Components for empty, skeleton, error, field error, confirm, toast and the connection strip, in `stage-kit/`. Their look comes from shared classes in `styles.css`, so the account pages, sign-in and the verifier, which sit below `stage-kit/`, can match them.
-- Existing dialogs, alerts and the loading and failed-load states from `retire-studio-0x/4`, moved onto them. Their wording and behaviour stay.
+- Existing dialogs, alerts and the loading and failed-load states from `retire-studio-0x/4`, moved onto them. This includes the rename, archive and delete dialogs in `studio/saved-history/dialogs.tsx`. Their wording and behaviour stay.
 - Status rows with the four values (Rule 3a, Decision 16).
 
 **Verify** Standard checks, with `studio-saved-history.spec.ts`, `saved-game-lifecycle.spec.ts`, `studio-loading.spec.ts` and `studio-shell.spec.ts`. Each state is reached in the preview at both widths. Confirm and toast are announced to assistive technology, and Escape closes a confirm.
@@ -249,7 +247,7 @@ The slice covers:
 ### Slice 6: Jump to palette and shortcuts
 
 - **Status:** proposed
-- **Depends on:** Slice 3
+- **Depends on:** Slice 4 and Slice 5
 
 Mockup: [Jump to palette](mockups/studio-redesign/6.html)
 
@@ -259,10 +257,10 @@ Mockup: [Jump to palette](mockups/studio-redesign/6.html)
 
 The slice covers:
 
-- The palette, with stages, sections, symbols and actions. A locked stage is listed with its reason.
+- The palette, with stages, sections, symbols and actions (Decision 20). A symbol opens in Slice 4's inspector, actions come from its action registry, and a locked stage is listed with its reason.
 - The shortcut set from the mockup. Shortcuts don't fire while a field has focus, and they don't replace existing ones (`P` for Playtest, Space for Spin).
 
-**Verify** Standard checks, with a new browser spec for the palette and each shortcut, and `studio-shell.spec.ts`. No shortcut fires while typing in an input or with a dialog open.
+**Verify** Standard checks, with a new browser spec for the palette and each shortcut, and `studio-shell.spec.ts`. No shortcut fires while typing in an input or with a dialog, sheet or menu open.
 
 ### Slice 7: Game › Symbols
 
@@ -386,6 +384,7 @@ The slice covers:
 
 - **Status:** proposed
 - **Depends on:** Slice 4, Slice 5, retire-studio-0x/8 and retire-studio-0x/9
+- **Gates:** the owner decides whether the Bucket tab's kept-seed list is live, which needs a change to the progress contract, or appears when the run finishes
 
 Mockup: [Generate](mockups/studio-redesign/14.html)
 
@@ -395,7 +394,8 @@ Mockup: [Generate](mockups/studio-redesign/14.html)
 
 The slice covers:
 
-- The progress headline, which needs seeds per second and a time estimate, and the latest kept seeds per bucket.
+- The progress headline, with seeds per second and a time estimate.
+- The Bucket tab. The mockup lists each bucket's latest kept seeds with a base and feature split and "Replay seed" during a search. Live progress carries only one ring of the last 48 draws (ordinal, payout, kept, reason) and rejects per-bucket outcomes until the run ends. Without a contract change, the tab shows the bucket's fill, cap and its draws from that ring during a run, and its kept seeds with replay once the run finishes. The gate settles which is built.
 - The vessels, the seed matrix and the pool panel in shared panels (Rule 4).
 - The run settings, saved results and conditional weights as inspector tabs. Playback, pause and resume keep their behaviour.
 
@@ -511,6 +511,7 @@ The slice covers:
 - Rendering inside the shell, with the session panel as inspector content (Decision 7, Rule 5a).
 - Spin at 48px on desktop with Space, and 52px in the phone dock.
 - Cascade, grid-effect and free-spin playback, sound cues and the theme kit keep their behaviour.
+- The two tour steps this breaks. The step that clicks `playtest-back` is re-pointed to the rail or stage bar item for the stage it returns to. On the phone, Auto 10, 25 and 50 fold into one Auto menu, so the 50 item keeps `data-tour="playtest-auto-50"` and the quick tour opens the menu before it clicks.
 
 **Verify** Standard checks, with `studio-playtest.spec.ts`, `studio-grid-effects.spec.ts`, `studio-visual-kit.spec.ts`, `studio-preferences.spec.ts` and `studio-tour.spec.ts`. Spin, auto-spin and stop on natural and final pools. Leaving and returning to Playtest keeps the session and returns to the stage the member came from. Reduced motion still shows each result.
 
@@ -530,14 +531,14 @@ The slice covers:
 - The carousel in `showcase/` with five CSS-animated scenes that restart when their slide becomes active (Decision 3, Rule 2a). Its only mint is the progress line. The scenes are drawn in `showcase/` itself, because that folder may not import Studio code.
 - Tab roles, the pause control, and a finished resting state for every scene under reduced motion, including the Studio motion preference.
 - The form in `auth/sign-in.tsx`. Sign-in behaviour, the expired-session notice and error handling are unchanged.
-- The carousel no longer writes a handoff to Welcome. `showcase/handoff.ts` is removed by whichever of Slices 22 and 23 merges second.
+- A new carousel component for sign-in. Today's `FeatureShowcaseHero` stays untouched for Welcome until Slice 23. Sign-in no longer writes a handoff, so this slice removes the two handoff tests in `auth.spec.ts` and the handoff assertions in `studio-welcome.spec.ts`. Welcome's showcase then starts on its first slide.
 
 **Verify** Standard checks, with `auth.spec.ts`, `landscape.spec.ts` and `studio-welcome.spec.ts`. The release-server test still finds no private Studio code in the sign-in files. The carousel advances, a tab jumps to its slide, and pause stops it. Under reduced motion it rests on slide 1 and each scene, when selected, shows its finished state with nothing moving. The study captured this but did not check it with the system setting. Tabs and pause work from the keyboard and are announced.
 
 ### Slice 23: Home
 
 - **Status:** proposed
-- **Depends on:** Slice 3, Slice 5 and retire-studio-0x/11
+- **Depends on:** Slice 3, Slice 5, Slice 22, retire-studio-0x/11 and saved-game-lifecycle/4
 
 Mockup: [Home](mockups/studio-redesign/23.html)
 
@@ -549,15 +550,18 @@ The slice covers:
 
 - The saved-games list in `studio/saved-history/saved-chooser.tsx`, keeping search, rename, duplicate, archive, restore and delete.
 - The tour card with `data-tour="welcome-live-tour"`, the templates, and the first-run empty state (Decision 3).
-- Removing the showcase and its handoff from `studio/host.tsx`.
-- The list's fields. The saved-games response has no field for furthest stage, target RTP or status today. Derive each from the saved draft and its runs where the response already carries them. A column that can't be derived without an API change goes to the owner before the pull request opens.
+- Removing the showcase from `studio/host.tsx`, then deleting `FeatureShowcaseHero`, its styles and tests, and `showcase/handoff.ts`, which nothing uses after Slice 22.
+- The version button on Home, which keeps opening the changelog.
+- The public or private control from `saved-game-lifecycle/4`, kept in each row's actions. The mockup does not draw it, so its capture pair is listed for the owner.
+- The list's fields (Decision 23). The list response carries only identity, title, dates, revision, visibility, archive state and `hasStudioDraft`, so kind, progress, target RTP and status all need an addition. The expected addition is one read-only summary per entry, computed when the list is read: kind (grid and win model) and target RTP from the stored Studio draft, and status (draft, generated or verified) from the game's retained runs and exports. Progress is shown from the same facts. The summary is absent for a game with no Studio draft, and the list's page size bounds the extra reads.
+- The line to the owner: a stored "furthest stage", any backfill or migration, or a new write path.
 
-**Verify** Standard checks, with `studio-welcome.spec.ts`, `saved-game-lifecycle.spec.ts`, `studio-saved-history.spec.ts`, `studio-library.spec.ts`, `studio-showcase-starters.spec.ts` and `studio-tour.spec.ts`. Open, rename, archive and restore a game on both widths. An empty account shows the first-run state. A game with no Studio draft still shows its badge and its allowed actions.
+**Verify** Standard checks, with `studio-welcome.spec.ts`, `saved-game-lifecycle.spec.ts`, `studio-saved-history.spec.ts`, `studio-library.spec.ts`, `studio-showcase-starters.spec.ts`, `release-history.spec.ts` and `studio-tour.spec.ts`. The API's own tests cover the summary, including a game with no draft and one with a verified export, and the list is no slower for a full page of games. Open, rename, archive and restore a game on both widths. An empty account shows the first-run state. A game with no Studio draft still shows its badge and its allowed actions.
 
 ### Slice 24: Offline verifier: frame and Checks
 
 - **Status:** proposed
-- **Depends on:** Slice 2
+- **Depends on:** Slice 2 and retire-studio-0x/13
 
 Mockup: [Offline verifier](mockups/studio-redesign/24.html)
 
@@ -569,9 +573,10 @@ The slice covers:
 
 - The top bar, stage header, panels and inspector without the rail (Decision 15), built in `verifier/` from the shared classes. `verifier/` keeps importing no Studio code and no dynamic imports.
 - The Checks section and the empty state. The other four sections keep today's content inside the new frame until Slice 25.
+- The landscape behind "Choose file". `verifier/` may import only `brand.tsx` and `grid-motion/`, and the art sits in `showcase/` after the retirement move. This slice moves `skyline-art.tsx`, which imports only React, to the root beside `brand.tsx`. It adds that one module to the verifier's allow-list in the layer table, which the ESLint rule and `verify-build.test.ts` read. `showcase/landscape.tsx` imports it from there.
 - The four status values (Decision 16).
 
-**Verify** Standard checks, with `consumer-verifier.spec.ts` and `auth.spec.ts`. `verify-build.test.ts` still passes with no private module bundled. Verify the bundled sample and a tampered archive at both widths, offline, and confirm that no request leaves the page.
+**Verify** Standard checks, with `consumer-verifier.spec.ts` and `auth.spec.ts`. `verify-build.test.ts` still passes with no private module bundled, and a temporary import of `showcase/` from `verifier/` still fails lint. Verify the bundled sample and a tampered archive at both widths, offline, and confirm that no request leaves the page.
 
 ### Slice 25: Offline verifier › Pool, Round replay, Playtest and Files
 
@@ -610,7 +615,12 @@ The slice covers:
 - **Depends on:** Slice 3 and Slice 5
 - **Gates:** the owner reviews a mockup of Account, Accounts and Operations at 1280px and 390px
 
-**Outcome** The account pages use the shell's top bar, panels and rows.
+**Outcome** The account pages sit under the shell's top bar and use the shared panels and rows.
+
+The slice covers:
+
+- The gate, which is in `studio/`, renders Slice 3's top bar above each account page. Today it mounts them outside the shell.
+- `accounts/` sits below `stage-kit/` and `studio/` in the layer table and imports neither. Its panels, rows, confirms and status icons come from the shared classes in `styles.css`.
 
 **Changes for members** Accounts lists members as rows with one filled action. Operations shows its telemetry in shared panels with status icons.
 
@@ -645,11 +655,10 @@ The slice covers:
 ## Risks
 
 - **Collision with the retirement build:** Every code slice waits for the retirement slices that own its files, as listed above. If that plan changes a destination path, the slice follows the merged layout.
-- **Other open and proposed work:** #465 proposes a public or private control for saved games, which would add to Home's list. Slice 23 draws no such control, so whichever lands second asks the owner where it goes. [Playtest animations Slice 4](playtest-cascade-animations.md) and [Artwork Slice 8](custom-symbol-artwork-theme-kit.md) touch `playtest/`, `verifier/` and `export/`. They rebase over Slices 20, 21, 24 and 25, or those slices rebase over them.
+- **Other work in flight:** `saved-game-lifecycle/4` adds a public or private control to the saved-games list and is in progress, so Slice 23 waits for it. [Playtest animations Slice 4](playtest-cascade-animations.md) and [Artwork Slice 8](custom-symbol-artwork-theme-kit.md) touch `playtest/`, `verifier/` and `export/`. They rebase over Slices 20, 21, 24 and 25, or those slices rebase over them.
 - **A mixed look for weeks:** Old stage bodies sit in the new shell until their slices land. Slice 2 converges colours first, and the stage slices can run in parallel to shorten the period.
 - **Longer phone pages:** The 12px floor and 44px controls add height. The dock and sheets keep the main action and editing in reach, and each slice checks scroll length on a phone.
 - **Tours break quietly:** A renamed or removed anchor makes a step wait and time out. The `data-tour` contract and `studio-tour.spec.ts` in every affected slice catch it.
-- **Members lose their bearings:** Navigation, the range colours and the place of every main action change. Each slice's pull request states its member-visible changes, and Slice 3 is the one to announce in the changelog.
 - **Unchecked platforms:** The study checked Chromium only. Slices 3 and 28 check Firefox, a physical phone and a screen reader. iOS Safari is covered only by the owner's phone test.
 - **Pages without a mockup:** Seven slices are gated on a mockup review. Until each passes, its pages keep today's layout on the new shell and tokens.
-- **Sample data in mockups:** The frames' numbers are illustrative. Composition on Reels, the growth line on Paytable and the log scale on Distribution are the study's additions and are built as drawn.
+- **Rust in a styling plan:** Slice 23 adds a read-only field to the saved-games list, and Slice 14 may change the progress contract. Each runs the Rust checks and stays inside its stated limit.
