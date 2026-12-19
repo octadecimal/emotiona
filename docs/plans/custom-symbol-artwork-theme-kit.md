@@ -101,37 +101,18 @@ Slices 1–3 deliver the complete backend Rust validation, SQLite storage, HTTP 
 
 ### Slice 1: Pure-Rust Asset Validation, SVG Sanitizer, & `VisualKit` Core (`crates/emotiona-export/src/visual_kit/`)
 
-- **Status:** in progress
+- **Status:** merged in #429
 - **Merge:** on green
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/425 (c24d4e939800dfb9b532d9338f3f3e83829b1618) on Dec 18, 2026.
+Implemented `crates/emotiona-export/src/visual_kit/` (`types.rs`, `png.rs`, `webp.rs`, `svg.rs`, `mod.rs`, `tests.rs`) with `base64 = "0.22"` (already pinned in `Cargo.lock`) and zero new third-party Rust dependencies. Provides shared bounds/error types, `AssetMimeType`, `ThemePresetId`, `ThemePalette`, `VisualThemeKit` (`preset_defaults`), `VisualKitManifest` (canonical JSON `wire::Record`), `ValidatedAsset`, `VisualKitBundle`, deduplicated `ParSheetVisuals`, pure-Rust IEEE 802.3 CRC-32 PNG validation, RFC 9649 static WebP validation (`VP8 `, `VP8L`, `VP8X` + lossy `ALPH`), fail-closed SVG allowlist parsing/normalization/canonical UTF-8 re-serialization with target-kind & DFS cycle detection, and an exhaustive unit and adversarial test suite.
 
-**Outcome** `crates/emotiona-export` provides a zero-new-dependency, fail-closed pure-Rust validation and canonicalization engine for PNG, WebP, and SVG artwork plus the canonical `VisualThemeKit`, `VisualKitManifest`, `VisualKitBundle`, and deduplicated `ParSheetVisuals` types shared by the API, archive packager, and PAR sheet renderers.
-
-**Changes for members** Internal Rust crate foundation with no user-facing UI changes yet.
-
-The slice covers:
-
-- Add `base64 = "0.22"` (already pinned in `Cargo.lock`) to `crates/emotiona-export/Cargo.toml` and expose `pub mod visual_kit;` from `crates/emotiona-export/src/lib.rs`.
-- Implement `crates/emotiona-export/src/visual_kit/types.rs`:
-  - `AssetMimeType` (`Png`, `Webp`, `Svg`), `SymbolArtworkFit` (`Contain`, `Cover`), `SymbolFrameStyle` (`Rounded`, `Sharp`, `Pill`, `Borderless`), `BadgeStyle` (`Solid`, `Outline`, `Glass`), `ThemePresetId` (`StudioSlate`, `ObsidianGold`, `EmeraldVelvet`, `NeonArcade`, `CrimsonRoyal`, `ArcticCrystal`, `Custom`), `ThemePalette` (strict `#rrggbb` lowercase hex validation for all 8 tokens), `VisualThemeKit` (with `preset_defaults(ThemePresetId)` matching Studio's current slate defaults for `StudioSlate`), `VisualKitAssetRef`, `VisualKitSymbol`, `VisualKitManifest` (canonical JSON `Record`), `ValidatedAsset`, `VisualKitBundle` (enforcing `<= 32` assets, `<= 4 MiB` total, sorted symbols, zero orphan/dangling asset refs), and deduplicated `ParSheetVisuals` (`theme_kit`, `logo_asset_id: Option<String>`, `symbols: Vec<ParSheetSymbolVisual>`, `assets: BTreeMap<String, ParSheetAsset>`).
-  - Export shared hard-bound constants (`MAX_ASSET_BYTES`, `MAX_ASSET_DIMENSION`, `MAX_GAME_ASSETS`, `MAX_GAME_ASSET_BYTES`, `MAX_ACCOUNT_ASSETS`, `MAX_ACCOUNT_ASSET_BYTES`, `MAX_VISUAL_KIT_MANIFEST_BYTES`) and structured `AssetValidationError`.
-- Implement `crates/emotiona-export/src/visual_kit/png.rs`:
-  - Pure-Rust IEEE 802.3 CRC-32 table + validator; exact 8-byte PNG signature check; sequential chunk walker enforcing `chunk_length <= 0x7FFF_FFFF` and verifying CRC on every chunk; reject unknown critical chunks (`chunk_type[0] & 0x20 == 0` outside `IHDR`/`PLTE`/`IDAT`/`IEND`), animated PNG chunks (`acTL`, `fcTL`, `fdAT`), and duplicate `IHDR`/`PLTE`; strict `IHDR` validation (`length == 13`, `width`/`height` in `1..=1024`, valid color-type/bit-depth pairs, `compression == 0`, `filter == 0`, `interlace in 0..=1`); strict `PLTE` validation (`length % 3 == 0`, `3..=768`, forbidden on color types `0`/`4`, required before `IDAT` on indexed color type `3`); contiguous non-empty `IDAT`; mandatory `IEND` (`length == 0`) at exact EOF with zero trailing bytes.
-- Implement `crates/emotiona-export/src/visual_kit/webp.rs`:
-  - Exact `RIFF` + `riff_size + 8 == len` + `WEBP` header check; chunk walker checking even-aligned zero padding and exact EOF; static `VP8 ` (keyframe + `0x9d 0x01 0x2a`), `VP8L` (`0x2f` + version `0`), and RFC 9649 `VP8X` (rejects animated flag `0x02` / `ANIM` / `ANMF`, checks reserved bits, verifies embedded `VP8 `/`VP8L` dimensions match `VP8X` canvas dimensions, requires `ALPH` **only** when `VP8X` alpha flag `0x10` is set with lossy `VP8 `, and forbids `ALPH` with lossless `VP8L`), enforcing `1..=1024 × 1..=1024`.
-- Implement `crates/emotiona-export/src/visual_kit/svg.rs`:
-  - Strict pure-Rust fail-closed XML tokenizer + recursive-descent parser + allowlist validator + canonical UTF-8 XML re-serializer:
-    - Strips optional leading UTF-8 BOM, optional leading `<?xml ...?>`, harmless XML comments (`<!-- ... -->`), and benign `<title>`/`<desc>`/`<metadata>` subtrees during upload canonicalization, while rejecting `<!DOCTYPE`, `<!ENTITY`, `<!ELEMENT`, `<!ATTLIST`, `<![CDATA[`, and any other `<?...?>` PI.
-    - Enforces single root `<svg>` only (rejects nested `<svg>`), max nesting depth `16`, max elements `512`, max attributes per element `32`, no duplicate attributes, no prefixed namespaces, no non-whitespace text nodes inside allowed elements.
-    - Decodes predefined XML entities and numeric character references (rejecting surrogates `0xD800..=0xDFFF`, `> 0x10FFFF`, and C0/C1/NUL controls) before attribute validation; enforces strict element allowlist (`svg`, `g`, `defs`, `clipPath`, `mask`, `path`, `circle`, `ellipse`, `rect`, `line`, `polyline`, `polygon`, `linearGradient`, `radialGradient`, `stop`) and strict per-element attribute allowlist with grammar validation for `viewBox` (`min-x`/`min-y` in `[-4096, 4096]`, `0 < w, h <= 4096`), `id`, target-element-kind + acyclic DFS-checked local `url(#id)` references (`fill`/`stroke` → gradients, `clip-path` → `clipPath`, `mask` → `mask`), colors, finite lengths/percentages, path `d`, `points`, `transform`/`gradientTransform`, and enums.
-    - Rejects `<script>`, `<foreignObject>`, `<iframe>`, `<embed>`, `<object>`, `<image>`, `<a>`, `<style>`, `<animate*>`, `<set>`, `<use>`, all `on*`, all `style`, and all `http://`/`https://`/`data:`/`javascript:`/`vbscript:`/`//` URIs.
-    - Normalizes `viewBox` and integer bounding `width`/`height` in `1..=1024` (with aspect-ratio-preserving downscale when `viewBox > 1024` or lacking explicit `width`/`height`), re-serializes canonically with `xmlns="http://www.w3.org/2000/svg"` and sorted attributes, and verifies canonical output `<= 262_144` bytes.
-- Implement `crates/emotiona-export/src/visual_kit/mod.rs` and `tests.rs`:
-  - Unified `validate_asset(mime_type, raw)` computing lowercase hex SHA-256 over canonical validated bytes.
-  - Comprehensive unit & adversarial security tests covering valid PNG/WebP (`VP8 `, `VP8L`, `VP8X` lossy+`ALPH`, `VP8X` lossless transparent without `ALPH`)/SVG (including real-world BOM/comment/`<title>` stripping + canonical idempotency), XXE/DTD/CDATA/PI rejections, `<script>`/`<foreignObject>`/`<use>`/`<style>`/`<a>`/`<image>`/nested-`<svg>` rejections, `<clipPath>`/`<mask>` cycle & wrong-target-kind `url(#id)` rejections, entity-encoded `&#x6a;avascript:` / surrogate ref / `url(&#x68;ttp://...)` / `viewBox="1e300 ..."` rejections, PNG CRC/trailing-polyglot/APNG/unknown-critical/invalid-`PLTE`/1025px rejections, WebP animated/`VP8X`+`VP8L`+`ALPH`/truncated/trailing-polyglot rejections, and `VisualKitBundle` orphan/quota checks.
-
-**Verify** `cargo test -p emotiona-export visual_kit` and `cargo clippy -p emotiona-export --all-targets -- -D warnings` pass.
+Rules:
+- All asset validation, SVG canonicalization, and Visual Theme Kit types live strictly in `crates/emotiona-export/src/visual_kit/` and never enter `crates/emotiona-contract`.
+- Every validated asset is content-addressed by lowercase hex SHA-256 of its canonical validated bytes (`<= 256 KiB`, `1..=1024 × 1..=1024`).
+- PNG validation verifies IEEE 802.3 CRC-32 on every chunk, rejects unknown critical chunks, APNG chunks, invalid `IHDR`/`PLTE`/non-contiguous `IDAT`, and forbids trailing bytes after `IEND`.
+- WebP validation enforces exact `RIFF WEBP` EOF, rejects animated WebP (`VP8X` flag `0x02`, `ANIM`, `ANMF`), requires `ALPH` only when `VP8X` alpha flag `0x10` is set with lossy `VP8 `, and forbids `ALPH` with lossless `VP8L`.
+- SVG sanitization strips optional BOM, leading `<?xml?>`, comments, and benign `<title>`/`<desc>`/`<metadata>` subtrees, decodes entities strictly before validation (rejecting surrogates and C0/C1/NUL numeric refs), enforces the 15-element allowlist, target-kind and DFS-acyclic `url(#id)` checks, normalized integer `width`/`height` in `1..=1024`, and idempotent canonical UTF-8 XML output (`sanitize(sanitize(x)) == sanitize(x)`).
+- `VisualKitBundle` enforces `<= 32` assets, `<= 4 MiB` total, sorted unique symbols, canonical `visual-kit.json`, and zero orphan or dangling asset references.
 
 ### Slice 2: Content-Addressed SQLite Asset Store, HTTP Asset Endpoints, Copy/Template Propagation, & Admin Ops Accounting (`crates/emotiona-api` + `apps/studio/src/accounts/`)
 
