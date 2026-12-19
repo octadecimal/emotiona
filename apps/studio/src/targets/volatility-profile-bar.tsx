@@ -2,6 +2,7 @@ import { useId, useMemo, useState } from "react";
 import { useStudioValue } from "../studio-preview/draft";
 import type { StudioDraft } from "../studio-preview/draft";
 import type { LinesDraft } from "../studio-preview/lines-draft";
+import { resolveActiveTargets, withActiveTargets } from "./active-targets";
 import { fraction, lessThan } from "./allocation-fraction";
 import type {
   AllocationFraction,
@@ -104,15 +105,25 @@ export function VolatilityProfileBar({
   pending: boolean;
 }) {
   const revision = useStudioValue(draft.revision);
-  const targets = revision.value.targets;
+  const activeTarget = useMemo(
+    () => resolveActiveTargets(revision.value),
+    [revision.value],
+  );
+  const targets = activeTarget.mix;
+  const wager = activeTarget.wager;
+  const naturalLimit =
+    revision.value.maximumReturnPolicy?.kind === "natural-limit";
   const headingId = useId();
   const rtpInputId = useId();
 
   const activeProfile = useMemo(
-    () => detectVolatilityProfile(targets),
-    [targets],
+    () => detectVolatilityProfile(targets, wager),
+    [targets, wager],
   );
-  const sigma = useMemo(() => mixVolatilitySigma(ledger), [ledger]);
+  const sigma = useMemo(
+    () => mixVolatilitySigma(ledger, wager),
+    [ledger, wager],
+  );
 
   const [prevRevision, setPrevRevision] = useState(revision);
   const [customRtpText, setCustomRtpText] = useState<string | null>(null);
@@ -151,16 +162,15 @@ export function VolatilityProfileBar({
     try {
       const nextTargets = buildVolatilityMix(profileId, nextRtp, {
         cap: targets.cap,
+        wager,
+        naturalLimit,
         ...(targets.roundTargets ? { roundTargets: targets.roundTargets } : {}),
       });
       setVisibleError(null);
       setCustomRtpText(null);
       draft.edit(
         `Apply ${profile.label} volatility (${percent(nextRtp)} RTP)`,
-        (value) => ({
-          ...value,
-          targets: nextTargets,
-        }),
+        (value) => withActiveTargets(value, nextTargets),
       );
     } catch (error) {
       if (!(error instanceof RangeError)) throw error;
@@ -179,6 +189,8 @@ export function VolatilityProfileBar({
             ledger.contribution,
             {
               cap: targets.cap,
+              wager,
+              naturalLimit,
               ...(targets.roundTargets
                 ? { roundTargets: targets.roundTargets }
                 : {}),
@@ -196,11 +208,13 @@ export function VolatilityProfileBar({
         useCanonicalProfile && activeProfile !== null
           ? buildVolatilityMix(activeProfile, nextRtp, {
               cap: targets.cap,
+              wager,
+              naturalLimit,
               ...(targets.roundTargets
                 ? { roundTargets: targets.roundTargets }
                 : {}),
             })
-          : rescaleMixRtp(targets, nextRtp);
+          : rescaleMixRtp(targets, nextRtp, wager, naturalLimit);
       setVisibleError(null);
       setCustomRtpText(null);
       if (
@@ -209,10 +223,9 @@ export function VolatilityProfileBar({
       ) {
         return;
       }
-      draft.edit(`Set Target RTP to ${percent(nextRtp)}`, (value) => ({
-        ...value,
-        targets: nextTargets,
-      }));
+      draft.edit(`Set Target RTP to ${percent(nextRtp)}`, (value) =>
+        withActiveTargets(value, nextTargets),
+      );
     } catch (error) {
       if (!(error instanceof RangeError)) throw error;
       setVisibleError(error.message);

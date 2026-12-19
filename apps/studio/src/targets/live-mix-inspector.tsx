@@ -4,6 +4,7 @@ import type { StudioDraft } from "../studio-preview/draft";
 import type { LinesDraft } from "../studio-preview/lines-draft";
 import { gameView } from "../studio-preview/lines-game-view";
 import type { EditorProps, Stage } from "../studio-preview/registry";
+import { resolveActiveTargets, withActiveTargets } from "./active-targets";
 import { fraction, lessThan, product, quotient } from "./allocation-fraction";
 import { buildAllocationLedger } from "./lines-allocation";
 import type {
@@ -70,9 +71,12 @@ function TargetControls<Draft extends TargetDraft>({
   selection: MixSelection;
 }) {
   const revision = useStudioValue(draft.revision);
-  const input = revision.value.targets;
-  const ledger = buildAllocationLedger(input);
-  const previous = buildAllocationLedger(revision.before.targets);
+  const currentTarget = resolveActiveTargets(revision.value);
+  const beforeTarget = resolveActiveTargets(revision.before);
+  const input = currentTarget.mix;
+  const wager = currentTarget.wager;
+  const ledger = buildAllocationLedger(input, wager);
+  const previous = buildAllocationLedger(beforeTarget.mix, beforeTarget.wager);
   const { range, payout } = selection;
   const parent = ledger.ranges[range];
   const bucket =
@@ -181,19 +185,22 @@ function TargetControls<Draft extends TargetDraft>({
     );
     setRaw({ field, text });
     try {
+      const baseTarget = resolveActiveTargets(gesture.base);
       const next =
         field === "allocation"
           ? editMix(
-              gesture.base.targets,
+              baseTarget.mix,
               selection,
               quantity,
               quotient(decimalInput(text), fraction(100n)),
+              baseTarget.wager,
             )
-          : updateSeeds(gesture.base.targets, text);
+          : updateSeeds(baseTarget.mix, text, baseTarget.wager);
       gesture.transaction.update((value) => {
-        if (next === value.targets) return value;
-        if (next === gesture.base.targets) return gesture.base;
-        return { ...value, targets: next };
+        const currentMix = resolveActiveTargets(value).mix;
+        if (next === currentMix) return value;
+        if (next === baseTarget.mix) return gesture.base;
+        return withActiveTargets(value, next);
       });
       setInvalid(undefined);
       draft.setPending(false);
@@ -204,10 +211,14 @@ function TargetControls<Draft extends TargetDraft>({
     }
   }
 
-  function updateSeeds(base: LinesAllocationInput, text: string) {
+  function updateSeeds(
+    base: LinesAllocationInput,
+    text: string,
+    targetWager: bigint,
+  ) {
     if (!/^\d{1,9}$/u.test(text.trim()))
       throw new RangeError("Enter a whole seed minimum from 0 to 999,999,999.");
-    return changeMixSeeds(base, range, Number(text));
+    return changeMixSeeds(base, range, Number(text), targetWager);
   }
 
   function blur() {
@@ -228,7 +239,9 @@ function TargetControls<Draft extends TargetDraft>({
   const controlsLocked = range < 0 || locked;
   const showSlider = range >= 0 && !locked;
   const editableMean =
-    showSlider && !exact && parent ? mixRangeMean(input, parent, range) : null;
+    showSlider && !exact && parent
+      ? mixRangeMean(input, parent, range, wager)
+      : null;
   const unavailableContribution = !exact && !editableMean?.numerator;
   const subtitle = exact
     ? `${
@@ -360,10 +373,13 @@ function TargetControls<Draft extends TargetDraft>({
           aria-pressed={locked}
           onClick={() => {
             restore();
-            draft.edit((locked ? "Unlock " : "Lock ") + name, (value) => ({
-              ...value,
-              targets: lockMix(value.targets, selection),
-            }));
+            draft.edit((locked ? "Unlock " : "Lock ") + name, (value) => {
+              const resolved = resolveActiveTargets(value);
+              return withActiveTargets(
+                value,
+                lockMix(resolved.mix, selection, resolved.wager),
+              );
+            });
           }}
         >
           {locked && <span aria-hidden="true">◆ </span>}
@@ -455,10 +471,13 @@ function TargetControls<Draft extends TargetDraft>({
                 const amount = decimalInput(newPayout);
                 const key =
                   (amount.numerator * wagerUnits) / amount.denominator;
-                draft.edit("Add " + multiplier(key) + " payout", (value) => ({
-                  ...value,
-                  targets: addExact(value.targets, range, key),
-                }));
+                draft.edit("Add " + multiplier(key) + " payout", (value) => {
+                  const resolved = resolveActiveTargets(value);
+                  return withActiveTargets(
+                    value,
+                    addExact(resolved.mix, range, key, resolved.wager),
+                  );
+                });
                 setNewPayout("");
                 setAddError("");
               } catch (error) {
@@ -519,9 +538,10 @@ function FeatureTargetControls<Draft extends TargetDraft>({
   openStage: (stage: Stage) => void;
 }) {
   const revision = useStudioValue(draft.revision);
-  const ledger = buildAllocationLedger(revision.value.targets);
+  const currentTarget = resolveActiveTargets(revision.value);
+  const ledger = buildAllocationLedger(currentTarget.mix, currentTarget.wager);
   const summary = featureContributionSummary(
-    revision.value.targets,
+    currentTarget.mix,
     ledger.contribution,
   );
   const [frequencyText, setFrequencyText] = useState(() =>
@@ -586,34 +606,30 @@ function FeatureTargetControls<Draft extends TargetDraft>({
     ]);
     if (!request) return;
     draft.edit("Set Free Spins contribution", (value) => {
-      const remaining = (value.targets.roundTargets ?? []).filter(
+      const currentMix = resolveActiveTargets(value).mix;
+      const remaining = (currentMix.roundTargets ?? []).filter(
         (entry) => !isFeatureMixRequest(entry),
       );
-      return {
-        ...value,
-        targets: {
-          ...value.targets,
-          roundTargets: [...remaining, request],
-        },
-      };
+      return withActiveTargets(value, {
+        ...currentMix,
+        roundTargets: [...remaining, request],
+      });
     });
   }
 
   function clearFeatureTarget() {
     draft.edit("Clear Free Spins contribution", (value) => {
-      const remaining = (value.targets.roundTargets ?? []).filter(
+      const currentMix = resolveActiveTargets(value).mix;
+      const remaining = (currentMix.roundTargets ?? []).filter(
         (entry) => !isFeatureMixRequest(entry),
       );
-      const { cap, zero, ranges } = value.targets;
-      return {
-        ...value,
-        targets: {
-          cap,
-          zero,
-          ranges,
-          ...(remaining.length ? { roundTargets: remaining } : {}),
-        },
-      };
+      const { cap, zero, ranges } = currentMix;
+      return withActiveTargets(value, {
+        cap,
+        zero,
+        ranges,
+        ...(remaining.length ? { roundTargets: remaining } : {}),
+      });
     });
   }
 
@@ -695,17 +711,19 @@ export function TargetInspector<Draft extends TargetDraft>({
   const view = useStudioValue(targetView(draft));
   const selection = useStudioValue(draft.selection);
   const revision = useStudioValue(draft.revision);
-  const ledger = buildAllocationLedger(revision.value.targets);
+  const currentTarget = resolveActiveTargets(revision.value);
+  const ledger = buildAllocationLedger(currentTarget.mix, currentTarget.wager);
   const defaultRange =
     ledger.ranges.length > 1 ? 1 : ledger.ranges.length > 0 ? 0 : -1;
   const candidate = selectedTarget(selection);
   const validCandidate =
     candidate !== undefined && isTargetValid(ledger, candidate);
   const target = validCandidate ? candidate : { range: defaultRange };
+  const modeScope = currentTarget.active?.id ?? "base";
   const controlKey =
     validCandidate && selection?.kind === "target"
-      ? selection.id
-      : `initial:${defaultRange}`;
+      ? `${modeScope}:${selection.id}`
+      : `${modeScope}:initial:${defaultRange}`;
   if (view === "features") {
     return (
       <FeatureTargetControls

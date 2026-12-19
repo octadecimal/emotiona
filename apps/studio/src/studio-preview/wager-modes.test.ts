@@ -25,8 +25,8 @@ import {
 } from "./wager-modes";
 
 describe("wager-modes helpers and UI gate", () => {
-  it("holds WAGER_MODES_UI_ENABLED at false in Slice 5", () => {
-    expect(WAGER_MODES_UI_ENABLED).toBe(false);
+  it("enables WAGER_MODES_UI_ENABLED in Slice 6", () => {
+    expect(WAGER_MODES_UI_ENABLED).toBe(true);
   });
 
   it("returns referentially stable enabledWagerModes and resolves active wager mode & micros", () => {

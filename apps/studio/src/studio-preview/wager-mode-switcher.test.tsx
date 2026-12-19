@@ -64,8 +64,8 @@ describe("<WagerModeSwitcher>", () => {
     expect(draft.revision.get().value.activeWagerModeId).toBe(buyFs.id);
   });
 
-  it("remains hidden inside StudioShell while WAGER_MODES_UI_ENABLED is false", () => {
-    expect(WAGER_MODES_UI_ENABLED).toBe(false);
+  it("mounts inside StudioShell when WAGER_MODES_UI_ENABLED is true", () => {
+    expect(WAGER_MODES_UI_ENABLED).toBe(true);
     const initial = decodeLinesDraft({
       ...orchardFreeSpins,
       wagerModes: [defaultAnteBetMode(), defaultBuyBonusMode("free-spins")],
@@ -92,7 +92,7 @@ describe("<WagerModeSwitcher>", () => {
     );
 
     expect(
-      screen.queryByRole("group", { name: "Active wager mode" }),
-    ).toBeNull();
+      screen.getByRole("group", { name: "Active wager mode" }),
+    ).toBeVisible();
   });
 });

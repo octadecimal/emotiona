@@ -1,10 +1,25 @@
 import { memo, useMemo, useState } from "react";
 import { maximumReturnLabels } from "../round-contract/maximum-return";
 import { dispositionLabel } from "../round-contract/win-rules";
-import { eventTitle, formatAmount, projectFrame } from "../round-player/frame";
+import {
+  eventTitle,
+  formatAmount,
+  formatReturnOnCost,
+  projectFrame,
+} from "../round-player/frame";
 import type { PlaybackEvent } from "../round-player/source";
-import { formatMicrosX } from "./choreography";
-import type { PlaytestRound, PlaytestSource } from "./client";
+import {
+  formatWagerModeName,
+  formatWagerModeTitle,
+  formatWagerMultiple,
+} from "../studio-preview/wager-modes";
+import { formatMicrosX, wagerMicros } from "./choreography";
+import {
+  roundWagerMicros,
+  roundWagerMode,
+  type PlaytestRound,
+  type PlaytestSource,
+} from "./client";
 import { formatAllocationPercent } from "./session";
 import { sourceHudLabel } from "./source-model";
 
@@ -22,7 +37,11 @@ function summarizeEventDetail(event: PlaybackEvent): string {
         "dimensions" in payload && payload.dimensions
           ? `${payload.dimensions.reels}×${payload.dimensions.rows} · `
           : "";
-      return `${dims}1× wager · seeded-v1 trace`;
+      const wagerMode = "wagerMode" in payload ? payload.wagerMode : undefined;
+      const wagerText = wagerMode
+        ? `${formatWagerMultiple(wagerMode.cost)} wager (${formatWagerModeName(wagerMode)})`
+        : "1× wager";
+      return `${dims}${wagerText} · seeded-v1 trace`;
     }
     case "spin-started":
       return `Mode ${event.modePath.join(" › ")}`;
@@ -233,6 +252,11 @@ export const SpinInspector = memo(function SpinInspector({
   }, [projected]);
 
   const maxReturn = round.playback.maximumReturn;
+  const roundCost = roundWagerMicros(round);
+  const wagerMode = roundWagerMode(round);
+  const netDelta = round.payout - roundCost;
+  const showWagerBreakdown =
+    wagerMode !== undefined || roundCost !== wagerMicros;
 
   return (
     <div
@@ -253,8 +277,32 @@ export const SpinInspector = memo(function SpinInspector({
         </div>
       </div>
 
+      {showWagerBreakdown && (
+        <div className="pt-bankroll-card pt-inspector-wager">
+          <div className="pt-bk-stat">
+            <small>{wagerMode ? formatWagerModeName(wagerMode) : "Cost"}</small>
+            <strong>{formatWagerMultiple(roundCost)}</strong>
+          </div>
+          <div className="pt-bk-stat">
+            <small>Net delta</small>
+            <strong
+              className={
+                netDelta > 0n ? "pos" : netDelta < 0n ? "neg" : undefined
+              }
+            >
+              {formatMicrosX(netDelta, { signed: true })}
+            </strong>
+          </div>
+          <div className="pt-bk-stat">
+            <small>Return on cost</small>
+            <strong>{formatReturnOnCost(round.payout, roundCost)}</strong>
+          </div>
+        </div>
+      )}
+
       <div className="pt-meta-chip pt-inspector-meta">
         <span>
+          {wagerMode ? `${formatWagerModeTitle(wagerMode)} · ` : ""}
           {sourceHudLabel(source)} · Seed <code>{round.seedTag}</code> ·{" "}
           {provenanceBucket}
         </span>

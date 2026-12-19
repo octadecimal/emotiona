@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { readReadiness } from "./client";
+import {
+  readReadiness,
+  requiredEventCapabilitiesForDefinition,
+} from "./client";
 
 const digest = "a".repeat(64);
 const zero = { numerator: "0", denominator: "1" };
@@ -262,5 +265,126 @@ describe("export readiness event capabilities", () => {
         }),
       ).toThrow("invalid generation evidence");
     }
+  });
+
+  it("derives alternate-wager and resolves Buy Bonus sparse feature inheritance against base identically to Rust", () => {
+    const waysWinRules = {
+      between: "sum",
+      stack: "highest",
+      wilds: [],
+      multipliers: [],
+      rules: [{ id: "ways", kind: "ways", awards: [] }],
+    };
+    const classicWinRules = {
+      between: "sum",
+      stack: "highest",
+      wilds: [],
+      multipliers: [],
+      rules: [{ id: "lines", kind: "line", awards: [] }],
+    };
+    const cascadeGridEffects = {
+      repeat: "cascade",
+      limit: 5,
+      refill: [["A", 1]],
+      actions: [],
+    };
+    const baseTuple = [
+      "base",
+      ["A"],
+      [["A"]],
+      [],
+      [],
+      waysWinRules,
+      cascadeGridEffects,
+    ];
+    const featureConfig = [
+      {
+        modeId: "free-spins",
+        priority: 1,
+        trigger: {
+          symbolId: "A",
+          from: ["base"],
+          entryThreshold: 3,
+          timing: "initial",
+        },
+        behavior: { kind: "additive", initialSpins: 8 },
+      },
+    ];
+    const buyBonusWager = {
+      kind: "buy-bonus",
+      id: "buy-free-spins",
+      cost: "100000000",
+      featureModeId: "free-spins",
+    };
+
+    // 1. Buy Bonus where feature mode omits winRules and gridEffects (inherits both from base!)
+    const inheritingBuyTuple = [
+      "emotiona-composed-math",
+      8,
+      1,
+      { reels: 5, rows: 3 },
+      null,
+      baseTuple,
+      [["free-spins", {}]],
+      featureConfig,
+      buyBonusWager,
+    ];
+    expect(
+      requiredEventCapabilitiesForDefinition(8, inheritingBuyTuple),
+    ).toEqual([
+      "feature-transitions",
+      "scoped-variables",
+      "topology-win-rules",
+      "grid-transformations",
+      "alternate-wager",
+    ]);
+
+    // 2. Buy Bonus where feature mode overrides winRules to classic line-only and explicitly disables gridEffects (null)
+    const disabledBuyTuple = [
+      "emotiona-composed-math",
+      8,
+      1,
+      { reels: 5, rows: 3 },
+      null,
+      baseTuple,
+      [["free-spins", { winRules: classicWinRules, gridEffects: null }]],
+      featureConfig,
+      buyBonusWager,
+    ];
+    expect(requiredEventCapabilitiesForDefinition(8, disabledBuyTuple)).toEqual(
+      ["feature-transitions", "scoped-variables", "alternate-wager"],
+    );
+
+    // 3. Reject null 9th tuple element strictly
+    const nullWagerTuple = [
+      "emotiona-composed-math",
+      8,
+      1,
+      { reels: 5, rows: 3 },
+      null,
+      baseTuple,
+      [],
+      featureConfig,
+      null,
+    ];
+    expect(
+      requiredEventCapabilitiesForDefinition(8, nullWagerTuple),
+    ).toBeUndefined();
+
+    // 4. Readiness extracts wager & wagerMode and validates alternate-wager capability
+    const buyReadiness = readReadiness({
+      ...readiness,
+      evaluatorVersion: 8,
+      definition: inheritingBuyTuple,
+      requiredEventCapabilities: [
+        "feature-transitions",
+        "scoped-variables",
+        "topology-win-rules",
+        "grid-transformations",
+        "alternate-wager",
+      ],
+    });
+    expect(buyReadiness.wager).toBe(100_000_000n);
+    expect(buyReadiness.wagerMode).toEqual(buyBonusWager);
   });
 });

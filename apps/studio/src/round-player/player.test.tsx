@@ -299,4 +299,72 @@ describe("RoundPlayer", () => {
     expect(denseTable.closest(".round-player-grid-wrap")).not.toBeNull();
     expect(within(denseTable).getAllByRole("cell")).toHaveLength(49);
   });
+
+  it("displays alternate wager mode badge and return-on-cost for Buy Bonus rounds", () => {
+    const buyBonusEvents = [
+      {
+        sequence: 0,
+        modePath: ["base"],
+        delta: "0",
+        runningTotal: "0",
+        payload: {
+          kind: "round-started",
+          dimensions: { reels: 5, rows: 3 },
+          wagerMode: {
+            kind: "buy-bonus",
+            id: "buy-free-spins",
+            cost: "100000000",
+            featureModeId: "free-spins",
+          },
+        },
+      },
+      {
+        sequence: 1,
+        modePath: ["base", "free-spins"],
+        delta: "0",
+        runningTotal: "0",
+        payload: { kind: "feature-entered" },
+      },
+      {
+        sequence: 2,
+        modePath: ["base", "free-spins"],
+        delta: "145000000",
+        runningTotal: "145000000",
+        payload: {
+          kind: "award-applied",
+          id: "fs-win",
+          requested: "145000000",
+        },
+      },
+      {
+        sequence: 3,
+        modePath: ["base", "free-spins"],
+        delta: "0",
+        runningTotal: "145000000",
+        payload: { kind: "feature-exited" },
+      },
+      {
+        sequence: 4,
+        modePath: ["base"],
+        delta: "0",
+        runningTotal: "145000000",
+        payload: { kind: "round-completed", reason: "finished" },
+      },
+    ];
+    render(
+      <RoundPlayer
+        playback={readPlayback({
+          kind: "scenario",
+          events: buyBonusEvents,
+          forcedGridSequences: [],
+        })}
+      />,
+    );
+    expect(
+      screen.getAllByText(/Buy Free Spins · 100×/u).length,
+    ).toBeGreaterThan(0);
+    const slider = screen.getByRole("slider", { name: "Round event" });
+    fireEvent.change(slider, { target: { value: "4" } });
+    expect(screen.getByText("1.45× cost")).toBeVisible();
+  });
 });

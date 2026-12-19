@@ -136,4 +136,34 @@ describe("weighted complete rounds", () => {
     expect(summary.quantiles).toBeNull();
     expect(summary.ranges[2]?.mean).toEqual(fraction(1n));
   });
+
+  it("normalizes RTP, variance, profit/break-even/partial rates, and ranges for a 100× Buy Bonus", () => {
+    const buyWager = 100_000_000n;
+    // 25% at 0×, 25% at 40× (partial), 25% at 100× (break-even), 25% at 244× (profit)
+    // E[payout] = (0 + 40 + 100 + 244) / 4 = 96× base => exact 96% RTP!
+    const summary = summarize(
+      [
+        row(0n, 1n, 4n),
+        row(40_000_000n, 1n, 4n),
+        row(100_000_000n, 1n, 4n),
+        row(244_000_000n, 1n, 4n),
+      ],
+      5_000_000_000n,
+      4n,
+      buyWager,
+    );
+    expect(summary.wager).toBe(buyWager);
+    expect(summary.rtp).toEqual(fraction(24n, 25n)); // 96% RTP
+    expect(summary.mean).toEqual(fraction(24n, 25n));
+    expect(summary.hit).toEqual(fraction(3n, 4n));
+    expect(summary.partialReturn).toEqual(fraction(1n, 4n));
+    expect(summary.breakEven).toEqual(fraction(1n, 4n));
+    expect(summary.profit).toEqual(fraction(1n, 4n));
+    // Return-on-cost values: 0, 0.4, 1.0, 2.44 -> E[R^2] = (0 + 0.16 + 1 + 5.9536)/4 = 1.7784
+    // Var(R) = 1.7784 - 0.9216 = 0.8568 = 1071/1250
+    expect(summary.variance).toEqual(fraction(1071n, 1250n));
+    expect(summary.ranges[0]?.probability).toEqual(fraction(1n, 4n)); // 0×
+    expect(summary.ranges[1]?.probability).toEqual(fraction(1n, 4n)); // <1× cost (40×)
+    expect(summary.ranges[2]?.probability).toEqual(fraction(1n, 2n)); // 1–5× cost (100×, 244×)
+  });
 });

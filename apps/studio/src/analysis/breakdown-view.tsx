@@ -30,7 +30,7 @@ import {
   type RecordedEvent,
 } from "./breakdown";
 import type { Analysis } from "./evidence";
-import { approximate, ranges, scientific } from "./report";
+import { approximate, ranges, rangesForWager, scientific } from "./report";
 import type { SampleSelection } from "./sampling";
 
 export const breakdownViews = [
@@ -2179,7 +2179,11 @@ export function BreakdownInspector({
 
   return (
     <div className="analysis-inspector-body">
-      <h2>{rangeTitles[rangeIndex] ?? ranges[rangeIndex]?.label ?? "Pool"}</h2>
+      <h2>
+        {analysis.wager === 1_000_000n
+          ? (rangeTitles[rangeIndex] ?? ranges[rangeIndex]?.label ?? "Pool")
+          : (rangesForWager(analysis.wager)[rangeIndex]?.label ?? "Pool")}
+      </h2>
       <p>Retained seeds</p>
       <div className="analysis-kv-list">
         <div className="analysis-kv-row">

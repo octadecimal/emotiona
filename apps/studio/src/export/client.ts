@@ -14,8 +14,12 @@ import {
 import type { RetentionPolicy } from "../generation/client";
 import type { SavedGenerationRun } from "../generation/selection";
 import {
+  baseWager,
   composedEvaluatorVersion,
   composedMathTag,
+  readWagerMode,
+  wagerModeCost,
+  type WagerMode,
 } from "../round-contract/composed";
 import { freeSpinsVersion } from "../round-contract/free-spins";
 import { gridEffectsVersion } from "../round-contract/grid-effects";
@@ -123,18 +127,45 @@ function hasTopologyRules(winRules: unknown): boolean {
   );
 }
 
+function parseComposedWagerMode(
+  baseDefinition: readonly unknown[],
+):
+  | { readonly ok: true; readonly wagerMode: WagerMode | undefined }
+  | { readonly ok: false } {
+  if (baseDefinition.length === 8) {
+    return { ok: true, wagerMode: undefined };
+  }
+  if (baseDefinition.length !== 9) {
+    return { ok: false };
+  }
+  const raw = baseDefinition[8];
+  if (raw === null || raw === undefined) {
+    return { ok: false };
+  }
+  try {
+    return { ok: true, wagerMode: readWagerMode(raw) };
+  } catch {
+    return { ok: false };
+  }
+}
+
 export function requiredEventCapabilitiesForDefinition(
   evaluatorVersion: number,
   baseDefinition: readonly unknown[],
 ): readonly string[] | undefined {
   if (evaluatorVersion === composedEvaluatorVersion) {
     if (
-      baseDefinition.length !== 8 ||
+      (baseDefinition.length !== 8 && baseDefinition.length !== 9) ||
       baseDefinition[0] !== composedMathTag ||
       baseDefinition[1] !== composedEvaluatorVersion
     ) {
       return undefined;
     }
+    const parsedWager = parseComposedWagerMode(baseDefinition);
+    if (!parsedWager.ok) {
+      return undefined;
+    }
+    const { wagerMode } = parsedWager;
     const layout = baseDefinition[4];
     const baseTuple = baseDefinition[5];
     const featureOverrides = baseDefinition[6];
@@ -146,6 +177,21 @@ export function requiredEventCapabilitiesForDefinition(
       !Array.isArray(features)
     ) {
       return undefined;
+    }
+    const overrideMap = new Map<string, Record<string, unknown>>();
+    for (const entry of featureOverrides) {
+      if (!Array.isArray(entry) || entry.length !== 2) return undefined;
+      const modeId: unknown = entry[0];
+      const sparse: unknown = entry[1];
+      if (
+        typeof modeId !== "string" ||
+        typeof sparse !== "object" ||
+        sparse === null ||
+        Array.isArray(sparse)
+      ) {
+        return undefined;
+      }
+      overrideMap.set(modeId, sparse as Record<string, unknown>);
     }
     const hasFeatures = features.length > 0;
     const hasLockedCoins = features.some((feature) => {
@@ -160,23 +206,48 @@ export function requiredEventCapabilitiesForDefinition(
     });
     const baseWinRules: unknown = baseTuple[5];
     const baseGridEffects: unknown = baseTuple[6];
-    let hasTopology = layout !== null || hasTopologyRules(baseWinRules);
-    let hasGridEffects = baseGridEffects !== null;
-    for (const entry of featureOverrides) {
-      if (!Array.isArray(entry) || entry.length !== 2) return undefined;
-      const sparse: unknown = entry[1];
-      if (
-        typeof sparse !== "object" ||
-        sparse === null ||
-        Array.isArray(sparse)
-      )
-        return undefined;
-      const record = sparse as Record<string, unknown>;
-      if (record.winRules !== undefined && hasTopologyRules(record.winRules)) {
-        hasTopology = true;
+    const isBuyBonus = wagerMode?.kind === "buy-bonus";
+    let hasTopology =
+      layout !== null || (!isBuyBonus && hasTopologyRules(baseWinRules));
+    let hasGridEffects = !isBuyBonus && baseGridEffects !== null;
+    if (isBuyBonus) {
+      for (const feature of features) {
+        if (typeof feature !== "object" || feature === null) return undefined;
+        const modeId: unknown = (feature as Record<string, unknown>).modeId;
+        if (typeof modeId !== "string") return undefined;
+        const record = overrideMap.get(modeId);
+        const hasWinRulesOverride =
+          record !== undefined &&
+          Object.prototype.hasOwnProperty.call(record, "winRules") &&
+          record.winRules !== undefined;
+        const effectiveWinRules = hasWinRulesOverride
+          ? record.winRules
+          : baseWinRules;
+        if (hasTopologyRules(effectiveWinRules)) {
+          hasTopology = true;
+        }
+        const hasGridEffectsOverride =
+          record !== undefined &&
+          Object.prototype.hasOwnProperty.call(record, "gridEffects") &&
+          record.gridEffects !== undefined;
+        const effectiveGridEffects = hasGridEffectsOverride
+          ? record.gridEffects
+          : baseGridEffects;
+        if (effectiveGridEffects !== null) {
+          hasGridEffects = true;
+        }
       }
-      if (record.gridEffects !== undefined && record.gridEffects !== null) {
-        hasGridEffects = true;
+    } else {
+      for (const record of overrideMap.values()) {
+        if (
+          record.winRules !== undefined &&
+          hasTopologyRules(record.winRules)
+        ) {
+          hasTopology = true;
+        }
+        if (record.gridEffects !== undefined && record.gridEffects !== null) {
+          hasGridEffects = true;
+        }
       }
     }
     const capabilities: string[] = [];
@@ -191,6 +262,9 @@ export function requiredEventCapabilitiesForDefinition(
     }
     if (hasLockedCoins) {
       capabilities.push("locked-coins");
+    }
+    if (wagerMode !== undefined) {
+      capabilities.push("alternate-wager");
     }
     return capabilities;
   }
@@ -238,6 +312,12 @@ export function readReadiness(value: unknown) {
     evaluatorVersion,
     baseDefinition,
   );
+  const parsedWager =
+    evaluatorVersion === composedEvaluatorVersion
+      ? parseComposedWagerMode(baseDefinition)
+      : { ok: true as const, wagerMode: undefined };
+  const wagerMode = parsedWager.ok ? parsedWager.wagerMode : undefined;
+  const wager = wagerMode ? wagerModeCost(wagerMode) : baseWager;
   const delivered = data.requiredEventCapabilities;
   const blocked = {
     verified: nullableText(data.verifiedBlock),
@@ -265,6 +345,8 @@ export function readReadiness(value: unknown) {
       data.distributionHash == null ? null : digest(data.distributionHash),
     planHash: digest(data.planHash),
     evaluatorVersion,
+    wager,
+    ...(wagerMode !== undefined ? { wagerMode } : {}),
     requiredEventCapabilities: expected ?? null,
     streamVersion: count(data.streamVersion),
     rounds,

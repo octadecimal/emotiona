@@ -1,7 +1,7 @@
 import { defaultDimensions } from "../round-contract/composed";
-import type { GridDimensions } from "../round-contract/composed";
+import type { GridDimensions, WagerMode } from "../round-contract/composed";
 import { isActive } from "../round-contract/topology";
-import { formatAmount } from "../round-player/frame";
+import { formatAmount, formatReturnOnCost } from "../round-player/frame";
 import type { PlaybackEvent } from "../round-player/source";
 import { pluralizeSymbol } from "../studio-preview/feature-test";
 import {
@@ -11,7 +11,11 @@ import {
 import { activeLines } from "../studio-preview/lines-draft";
 import type { LinesDraft, LinesSymbol } from "../studio-preview/lines-draft";
 import { cellWeightRows } from "../studio-preview/reel-source";
-import type { PlaytestRound } from "./client";
+import {
+  formatWagerModeTitle,
+  formatWagerMultiple,
+} from "../studio-preview/wager-modes";
+import { roundWagerMicros, roundWagerMode, type PlaytestRound } from "./client";
 
 export type CabinetGrid = readonly (readonly (string | null)[])[];
 
@@ -67,6 +71,9 @@ export interface ChoreographyStep {
 }
 
 export interface PlaytestChoreography {
+  readonly isDirectBuyBonus: boolean;
+  readonly wagerMicros: bigint;
+  readonly wagerMode?: WagerMode;
   readonly baseGrid: CabinetGrid;
   readonly baseWinCells: ReadonlySet<string>;
   readonly baseWinLines: readonly CabinetPayline[];
@@ -451,6 +458,7 @@ function buildGridTransformStep(options: {
   readonly multiplierBeforeStep: number;
   readonly retriggeredSpins?: number;
   readonly resetToSpins?: number;
+  readonly bigWinThreshold?: bigint;
 }): ChoreographyStep {
   const {
     transformEvent,
@@ -471,6 +479,7 @@ function buildGridTransformStep(options: {
     multiplierBeforeStep,
     retriggeredSpins = 0,
     resetToSpins = 0,
+    bigWinThreshold = bigWinMicros,
   } = options;
 
   const isResetFeature = inFeature && featureKind === "reset";
@@ -709,7 +718,7 @@ function buildGridTransformStep(options: {
     amountText:
       stepRunningTotal > 0n ? `+${formatMicrosX(stepRunningTotal)}` : "0×",
     amountTone:
-      stepRunningTotal >= bigWinMicros
+      stepRunningTotal >= bigWinThreshold
         ? "big"
         : stepRunningTotal > 0n
           ? "hit"
@@ -728,25 +737,15 @@ export function buildPlaytestChoreography(
 ): PlaytestChoreography {
   const symbols = symbolNameMap(draft);
   const events = round.playback.events;
+  const roundCost = roundWagerMicros(round);
+  const wagerMode = roundWagerMode(round);
+  const isDirectBuyBonus = wagerMode?.kind === "buy-bonus";
+  const bigWinThreshold = roundCost * 2n;
   const lastEvent = events.at(-1);
   const hardCapReached =
     lastEvent?.payload.kind === "round-completed" &&
     "reason" in lastEvent.payload &&
     lastEvent.payload.reason === "hard-cap";
-
-  const firstRevealIndex = events.findIndex(
-    (event) =>
-      event.payload.kind === "grid-revealed" ||
-      event.payload.kind === "cells-revealed",
-  );
-  const firstRevealPayload =
-    firstRevealIndex >= 0 ? events[firstRevealIndex]?.payload : undefined;
-  const baseGrid: CabinetGrid =
-    firstRevealPayload &&
-    (firstRevealPayload.kind === "grid-revealed" ||
-      firstRevealPayload.kind === "cells-revealed")
-      ? firstRevealPayload.columns
-      : initialPreviewGrid(draft);
 
   const featureEnteredIndex = events.findIndex(
     (event) => event.payload.kind === "feature-entered",
@@ -756,22 +755,49 @@ export function buildPlaytestChoreography(
     (event) => event.payload.kind === "grid-transformed",
   );
 
-  // 1. Base reveal events (before first grid-transformed or feature-entered)
+  const firstRevealIndex = events.findIndex(
+    (event) =>
+      event.payload.kind === "grid-revealed" ||
+      event.payload.kind === "cells-revealed",
+  );
+  const firstRevealPayload =
+    firstRevealIndex >= 0 ? events[firstRevealIndex]?.payload : undefined;
+  const firstCarryLockEvent = events.find(
+    (event) =>
+      event.payload.kind === "grid-transformed" &&
+      event.payload.operation === "carry-lock",
+  );
+  const baseGrid: CabinetGrid =
+    isDirectBuyBonus && firstCarryLockEvent?.payload.kind === "grid-transformed"
+      ? firstCarryLockEvent.payload.after
+      : firstRevealPayload &&
+          (firstRevealPayload.kind === "grid-revealed" ||
+            firstRevealPayload.kind === "cells-revealed")
+        ? firstRevealPayload.columns
+        : initialPreviewGrid(draft);
+
+  // 1. Base reveal events (skipped completely for direct-entry Buy Bonus rounds)
   const baseLimitIndex = hasAnyFeature ? featureEnteredIndex : events.length;
   const baseTransformIndices: number[] = [];
-  for (let i = Math.max(0, firstRevealIndex + 1); i < baseLimitIndex; i++) {
-    if (events[i]?.payload.kind === "grid-transformed") {
-      baseTransformIndices.push(i);
+  if (!isDirectBuyBonus) {
+    for (let i = Math.max(0, firstRevealIndex + 1); i < baseLimitIndex; i++) {
+      if (events[i]?.payload.kind === "grid-transformed") {
+        baseTransformIndices.push(i);
+      }
     }
   }
   const firstBaseTransform = baseTransformIndices[0];
   const baseSliceEnd =
     firstBaseTransform !== undefined ? firstBaseTransform : baseLimitIndex;
   const baseSlice =
-    firstRevealIndex >= 0
+    !isDirectBuyBonus &&
+    firstRevealIndex >= 0 &&
+    firstRevealIndex < baseLimitIndex
       ? events.slice(firstRevealIndex + 1, baseSliceEnd)
       : [];
-  const baseWins = extractWinsFromEvents(baseSlice, baseGrid, draft, symbols);
+  const baseWins: ExtractedWins = isDirectBuyBonus
+    ? { winCells: new Set<string>(), winLines: [], chips: [], totalAward: 0n }
+    : extractWinsFromEvents(baseSlice, baseGrid, draft, symbols);
 
   // Determine the final base grid for trigger count display (initial or settled)
   const lastBaseTransformIdx = baseTransformIndices.at(-1);
@@ -797,10 +823,16 @@ export function buildPlaytestChoreography(
   let nearMissCount = 0;
   let nearMissFeatureName = "Free Spins";
   let nearMissSymbolId = draft.freeSpins?.symbolId ?? "";
-  let featureEntryTitle = "Feature triggered";
-  let featureEntryChip = "Entering bonus · Playing sub-spins…";
+  let featureEntryTitle =
+    isDirectBuyBonus && wagerMode
+      ? `${formatWagerModeTitle(wagerMode)} · Direct entry`
+      : "Feature triggered";
+  let featureEntryChip =
+    isDirectBuyBonus && wagerMode
+      ? `Direct bonus entry · ${formatWagerMultiple(wagerMode.cost)} cost`
+      : "Entering bonus · Playing sub-spins…";
 
-  if (draft.freeSpins) {
+  if (!isDirectBuyBonus && draft.freeSpins) {
     const triggerId = draft.freeSpins.symbolId;
     const triggerName = displaySymbolName(triggerId, symbols);
     const { positions, cols } = countTriggerPositions(
@@ -839,7 +871,7 @@ export function buildPlaytestChoreography(
       }
     }
   }
-  if (draft.holdSpin) {
+  if (!isDirectBuyBonus && draft.holdSpin) {
     const triggerId = draft.holdSpin.symbolId;
     const triggerName = displaySymbolName(triggerId, symbols);
     const { positions, cols } = countTriggerPositions(
@@ -925,6 +957,7 @@ export function buildPlaytestChoreography(
       totalBaseSteps: totalBaseTransforms,
       activeMultiplier: 1,
       multiplierBeforeStep: 1,
+      bigWinThreshold,
     });
     steps.push(step);
     gridEffectStepCount += 1;
@@ -989,25 +1022,42 @@ export function buildPlaytestChoreography(
       if (isResetFeature) hasHoldSpin = true;
       else hasFreeSpins = true;
 
-      const blockBanner: FeatureEntryBanner = isResetFeature
-        ? {
-            badge: "🔒 Hold & Spin",
-            tone: "hold-spin",
-            title: draft.holdSpin
-              ? `${countTriggerPositions(holdSpinTriggerGrid, draft.holdSpin.symbolId).positions.length || draft.holdSpin.entryThreshold} ${pluralizeSymbol(displaySymbolName(draft.holdSpin.symbolId, symbols), draft.holdSpin.entryThreshold)} · Entering Hold & Spin`
-              : "Hold & Spin triggered",
-            amountText: "HOLD & SPIN!",
-            chip: draft.holdSpin
-              ? `Resetting ${draft.holdSpin.initialSpins}-respin bonus · Locking coins…`
-              : "Resetting respin bonus · Locking coins…",
-          }
-        : {
-            badge: "★ Free Spins",
-            tone: "feature",
-            title: featureEntryTitle,
-            amountText: "FREE SPINS!",
-            chip: featureEntryChip,
-          };
+      const blockBanner: FeatureEntryBanner =
+        isDirectBuyBonus && wagerMode
+          ? isResetFeature
+            ? {
+                badge: `🔒 ${formatWagerModeTitle(wagerMode)}`,
+                tone: "hold-spin",
+                title: `${formatWagerModeTitle(wagerMode)} · Direct entry`,
+                amountText: "BUY BONUS!",
+                chip: `Direct Hold & Spin entry · ${formatWagerMultiple(wagerMode.cost)} cost`,
+              }
+            : {
+                badge: `★ ${formatWagerModeTitle(wagerMode)}`,
+                tone: "feature",
+                title: `${formatWagerModeTitle(wagerMode)} · Direct entry`,
+                amountText: "BUY BONUS!",
+                chip: `Direct Free Spins entry · ${formatWagerMultiple(wagerMode.cost)} cost`,
+              }
+          : isResetFeature
+            ? {
+                badge: "🔒 Hold & Spin",
+                tone: "hold-spin",
+                title: draft.holdSpin
+                  ? `${countTriggerPositions(holdSpinTriggerGrid, draft.holdSpin.symbolId).positions.length || draft.holdSpin.entryThreshold} ${pluralizeSymbol(displaySymbolName(draft.holdSpin.symbolId, symbols), draft.holdSpin.entryThreshold)} · Entering Hold & Spin`
+                  : "Hold & Spin triggered",
+                amountText: "HOLD & SPIN!",
+                chip: draft.holdSpin
+                  ? `Resetting ${draft.holdSpin.initialSpins}-respin bonus · Locking coins…`
+                  : "Resetting respin bonus · Locking coins…",
+              }
+            : {
+                badge: "★ Free Spins",
+                tone: "feature",
+                title: featureEntryTitle,
+                amountText: "FREE SPINS!",
+                chip: featureEntryChip,
+              };
 
       const attachBanner = (step: ChoreographyStep): ChoreographyStep => {
         if (!featureBannerPending) return step;
@@ -1431,6 +1481,7 @@ export function buildPlaytestChoreography(
               multiplierBeforeStep: multBefore,
               retriggeredSpins: isLastInner ? retriggeredSpins : 0,
               resetToSpins: isLastInner ? resetToSpins : 0,
+              bigWinThreshold,
             });
             steps.push(innerStep);
             if (!isResetFeature || tEvent.payload.operation !== "lock") {
@@ -1533,18 +1584,31 @@ export function buildPlaytestChoreography(
 
   // 3. Settled summary & chips
   const settledChips: OutcomeChip[] = [];
-  if (hasFreeSpins) {
-    const triggerName = draft.freeSpins
-      ? displaySymbolName(draft.freeSpins.symbolId, symbols)
-      : "Scatter";
-    const triggerCount = draft.freeSpins
-      ? countTriggerPositions(baseTriggerGrid, draft.freeSpins.symbolId)
-          .positions.length || draft.freeSpins.entryThreshold
-      : 3;
+  if (wagerMode?.kind === "ante-bet") {
     settledChips.push({
-      text: `Scatter · ${triggerCount}× ${triggerName} · Free Spins (${freeSpinCount} ${freeSpinCount === 1 ? "spin" : "spins"})`,
-      tone: "feature",
+      text: formatWagerModeTitle(wagerMode),
+      tone: "muted",
     });
+  }
+  if (hasFreeSpins) {
+    if (isDirectBuyBonus && wagerMode) {
+      settledChips.push({
+        text: `${formatWagerModeTitle(wagerMode)} · ${freeSpinCount} ${freeSpinCount === 1 ? "spin" : "spins"}`,
+        tone: "feature",
+      });
+    } else {
+      const triggerName = draft.freeSpins
+        ? displaySymbolName(draft.freeSpins.symbolId, symbols)
+        : "Scatter";
+      const triggerCount = draft.freeSpins
+        ? countTriggerPositions(baseTriggerGrid, draft.freeSpins.symbolId)
+            .positions.length || draft.freeSpins.entryThreshold
+        : 3;
+      settledChips.push({
+        text: `Scatter · ${triggerCount}× ${triggerName} · Free Spins (${freeSpinCount} ${freeSpinCount === 1 ? "spin" : "spins"})`,
+        tone: "feature",
+      });
+    }
     const retriggerSteps = steps.filter((s) => s.isRetrigger).length;
     if (retriggerSteps > 0) {
       settledChips.push({
@@ -1554,8 +1618,14 @@ export function buildPlaytestChoreography(
     }
   }
   if (hasHoldSpin) {
+    const holdSpinLabel =
+      isDirectBuyBonus && wagerMode
+        ? holdSpinCount === 0
+          ? `${formatWagerModeTitle(wagerMode)} · Full-grid instant settle`
+          : `${formatWagerModeTitle(wagerMode)} (${holdSpinCount} ${holdSpinCount === 1 ? "respin" : "respins"}${holdSpinResetCount > 0 ? ` · ${holdSpinResetCount} ${holdSpinResetCount === 1 ? "reset" : "resets"}` : ""})`
+        : `Hold & Spin (${holdSpinCount} ${holdSpinCount === 1 ? "respin" : "respins"}${holdSpinResetCount > 0 ? ` · ${holdSpinResetCount} ${holdSpinResetCount === 1 ? "reset" : "resets"}` : ""})`;
     settledChips.push({
-      text: `Hold & Spin (${holdSpinCount} ${holdSpinCount === 1 ? "respin" : "respins"}${holdSpinResetCount > 0 ? ` · ${holdSpinResetCount} ${holdSpinResetCount === 1 ? "reset" : "resets"}` : ""})`,
+      text: holdSpinLabel,
       tone: "hold-spin",
     });
     if (fullGridBonusAmount > 0n) {
@@ -1612,36 +1682,49 @@ export function buildPlaytestChoreography(
     }
   }
 
+  const returnNote =
+    wagerMode !== undefined
+      ? ` · ${formatReturnOnCost(round.payout, roundCost)}`
+      : "";
   const settledSub =
-    hasFreeSpins && hasHoldSpin
+    isDirectBuyBonus && wagerMode
       ? hardCapReached
-        ? "Free Spins + Hold & Spin complete · Hard cap"
-        : "Free Spins + Hold & Spin complete"
-      : hasHoldSpin
+        ? `${formatWagerModeTitle(wagerMode)} complete · Hard cap${returnNote}`
+        : fullGridBonusAmount > 0n
+          ? `${formatWagerModeTitle(wagerMode)} · Full-grid bonus!${returnNote}`
+          : `${formatWagerModeTitle(wagerMode)} complete${returnNote}`
+      : hasFreeSpins && hasHoldSpin
         ? hardCapReached
-          ? "Hold & Spin complete · Hard cap"
-          : fullGridBonusAmount > 0n
-            ? "Hold & Spin · Full-grid bonus!"
-            : "Hold & Spin complete"
-        : hasFreeSpins
+          ? "Free Spins + Hold & Spin complete · Hard cap"
+          : "Free Spins + Hold & Spin complete"
+        : hasHoldSpin
           ? hardCapReached
-            ? "Free Spins complete · Hard cap"
-            : gridEffectStepCount > 0
-              ? "Free Spins + Grid Effects complete"
-              : "Free Spins complete"
-          : hasGridEffects
+            ? "Hold & Spin complete · Hard cap"
+            : fullGridBonusAmount > 0n
+              ? "Hold & Spin · Full-grid bonus!"
+              : "Hold & Spin complete"
+          : hasFreeSpins
             ? hardCapReached
-              ? "Grid Effects complete · Hard cap"
-              : `Grid Effects complete (${steps.length} ${steps.length === 1 ? "step" : "steps"})`
-            : round.payout > wagerMicros
-              ? "Profitable round"
-              : round.payout === wagerMicros
-                ? "Break-even"
-                : round.payout > 0n
-                  ? "Partial return"
-                  : "No win";
+              ? "Free Spins complete · Hard cap"
+              : gridEffectStepCount > 0
+                ? "Free Spins + Grid Effects complete"
+                : "Free Spins complete"
+            : hasGridEffects
+              ? hardCapReached
+                ? "Grid Effects complete · Hard cap"
+                : `Grid Effects complete (${steps.length} ${steps.length === 1 ? "step" : "steps"})`
+              : round.payout > roundCost
+                ? `Profitable round${returnNote}`
+                : round.payout === roundCost
+                  ? `Break-even${returnNote}`
+                  : round.payout > 0n
+                    ? `Partial return${returnNote}`
+                    : "No win";
 
   return {
+    isDirectBuyBonus,
+    wagerMicros: roundCost,
+    ...(wagerMode !== undefined ? { wagerMode } : {}),
     baseGrid,
     baseWinCells,
     baseWinLines: baseWins.winLines,

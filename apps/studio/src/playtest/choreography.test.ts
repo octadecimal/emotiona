@@ -1,0 +1,467 @@
+import { describe, expect, it } from "vitest";
+import { readPlayback } from "../round-player/source";
+import { decodeLinesDraft } from "../studio-preview/lines-draft";
+import { orchardFreeSpins } from "../studio-preview/orchard-free-spins";
+import { buildPlaytestChoreography } from "./choreography";
+import type { PlaytestRound } from "./client";
+
+const SNAPSHOT_ID = "a".repeat(64);
+const SEED_BYTES = Array.from({ length: 32 }, (_, idx) => (idx + 7) & 0xff);
+const SEED_TAG = SEED_BYTES.slice(0, 4)
+  .map((b) => b.toString(16).padStart(2, "0"))
+  .join("");
+
+function makeComposedRound(
+  wager: bigint,
+  total: bigint,
+  events: readonly Record<string, unknown>[],
+  featureEntries: number,
+): PlaytestRound {
+  const playback = readPlayback({
+    kind: "natural",
+    protocol: "seeded-v1",
+    round: {
+      version: 1,
+      streamVersion: 1,
+      evaluatorVersion: 8,
+      dimensions: { reels: 5, rows: 3 },
+      snapshotId: SNAPSHOT_ID,
+      seed: SEED_BYTES,
+      wager: wager.toString(),
+      rules: { cap: "5000000000", stepLimit: 16384 },
+      total: total.toString(),
+      events,
+    },
+  });
+  return {
+    index: 0,
+    seedTag: SEED_TAG,
+    payout: total,
+    wagerMicros: playback.wager,
+    ...(playback.wagerMode !== undefined
+      ? { wagerMode: playback.wagerMode }
+      : {}),
+    featureEntries,
+    snapshotId: SNAPSHOT_ID,
+    seed: SEED_BYTES,
+    playback,
+  };
+}
+
+describe("buildPlaytestChoreography alternate wager modes", () => {
+  const draft = decodeLinesDraft(orchardFreeSpins);
+
+  it("builds direct-entry Free Spins choreography for BuyBonus without invented scatter triggers", () => {
+    const buyWager = 100_000_000n;
+    const total = 145_000_000n;
+    const grid = [
+      ["cherry", "lemon", "plum"],
+      ["cherry", "bell", "plum"],
+      ["cherry", "lemon", "star"],
+      ["lemon", "plum", "bell"],
+      ["bell", "cherry", "lemon"],
+    ];
+    const round = makeComposedRound(
+      buyWager,
+      total,
+      [
+        {
+          sequence: 0,
+          modePath: ["base"],
+          delta: "0",
+          runningTotal: "0",
+          payload: {
+            kind: "round-started",
+            dimensions: { reels: 5, rows: 3 },
+            wagerMode: {
+              kind: "buy-bonus",
+              id: "buy-free-spins",
+              cost: buyWager.toString(),
+              featureModeId: "free-spins",
+            },
+          },
+        },
+        {
+          sequence: 1,
+          modePath: ["base", "free-spins"],
+          delta: "0",
+          runningTotal: "0",
+          payload: { kind: "feature-entered" },
+        },
+        {
+          sequence: 2,
+          modePath: ["base", "free-spins"],
+          delta: "0",
+          runningTotal: "0",
+          payload: {
+            kind: "variable-set",
+            scope: "feature",
+            id: "spins-remaining",
+            previous: null,
+            value: { type: "counter", value: 1 },
+          },
+        },
+        {
+          sequence: 3,
+          modePath: ["base", "free-spins"],
+          delta: "0",
+          runningTotal: "0",
+          payload: { kind: "spin-started" },
+        },
+        {
+          sequence: 4,
+          modePath: ["base", "free-spins"],
+          delta: "0",
+          runningTotal: "0",
+          payload: {
+            kind: "grid-revealed",
+            stops: [0, 1, 2, 3, 4],
+            columns: grid,
+          },
+        },
+        {
+          sequence: 5,
+          modePath: ["base", "free-spins"],
+          delta: total.toString(),
+          runningTotal: total.toString(),
+          payload: {
+            kind: "award-applied",
+            id: "middle",
+            requested: total.toString(),
+          },
+        },
+        {
+          sequence: 6,
+          modePath: ["base", "free-spins"],
+          delta: "0",
+          runningTotal: total.toString(),
+          payload: { kind: "feature-exited" },
+        },
+        {
+          sequence: 7,
+          modePath: ["base"],
+          delta: "0",
+          runningTotal: total.toString(),
+          payload: { kind: "round-completed", reason: "finished" },
+        },
+      ],
+      1,
+    );
+
+    const choreo = buildPlaytestChoreography(round, draft);
+    expect(choreo.isDirectBuyBonus).toBe(true);
+    expect(choreo.baseIsTrigger).toBe(false);
+    expect(choreo.nearMiss).toBe(false);
+    expect(choreo.steps.length).toBe(1);
+    expect(choreo.steps[0]?.featureEntryBanner?.badge).toContain(
+      "Buy Free Spins · 100×",
+    );
+    expect(choreo.steps[0]?.featureEntryBanner?.title).toContain(
+      "Direct entry",
+    );
+    expect(choreo.settledSub).toContain("Buy Free Spins · 100×");
+    expect(choreo.settledSub).toContain("1.45× cost");
+    expect(choreo.settledChips.some((c) => /Scatter/u.test(c.text))).toBe(
+      false,
+    );
+  });
+
+  it("handles zero-reveal carry-lock ResetEarlyExit BuyBonus Hold & Spin rounds by rendering the carry-lock grid", () => {
+    const buyWager = 80_000_000n;
+    const coinVal = 20_000_000n;
+    const fullGridBonus = 50_000_000n;
+    const total = coinVal * 4n + fullGridBonus; // 130× base
+    const carryGrid = [
+      ["star", "star"],
+      ["star", "star"],
+    ];
+    const empty2x2 = [
+      [null, null],
+      [null, null],
+    ];
+    const lockedValues: [[number, number], string][] = [
+      [[0, 0], coinVal.toString()],
+      [[0, 1], coinVal.toString()],
+      [[1, 0], coinVal.toString()],
+      [[1, 1], coinVal.toString()],
+    ];
+    const playback = readPlayback({
+      kind: "natural",
+      protocol: "seeded-v1",
+      round: {
+        version: 1,
+        streamVersion: 1,
+        evaluatorVersion: 8,
+        dimensions: { reels: 2, rows: 2 },
+        snapshotId: SNAPSHOT_ID,
+        seed: SEED_BYTES,
+        wager: buyWager.toString(),
+        rules: { cap: "5000000000", stepLimit: 16384 },
+        total: total.toString(),
+        events: [
+          {
+            sequence: 0,
+            modePath: ["base"],
+            delta: "0",
+            runningTotal: "0",
+            payload: {
+              kind: "round-started",
+              dimensions: { reels: 2, rows: 2 },
+              wagerMode: {
+                kind: "buy-bonus",
+                id: "buy-hold-spin",
+                cost: buyWager.toString(),
+                featureModeId: "hold-spin",
+              },
+            },
+          },
+          {
+            sequence: 1,
+            modePath: ["base", "hold-spin"],
+            delta: "0",
+            runningTotal: "0",
+            payload: { kind: "feature-entered" },
+          },
+          {
+            sequence: 2,
+            modePath: ["base", "hold-spin"],
+            delta: "0",
+            runningTotal: "0",
+            payload: {
+              kind: "variable-set",
+              scope: "feature",
+              id: "counter-mode",
+              previous: null,
+              value: { type: "text", value: "reset" },
+            },
+          },
+          {
+            sequence: 3,
+            modePath: ["base", "hold-spin"],
+            delta: "0",
+            runningTotal: "0",
+            payload: {
+              kind: "variable-set",
+              scope: "feature",
+              id: "spins-remaining",
+              previous: null,
+              value: { type: "counter", value: 3 },
+            },
+          },
+          {
+            sequence: 4,
+            modePath: ["base", "hold-spin"],
+            delta: "0",
+            runningTotal: "0",
+            payload: {
+              kind: "grid-transformed",
+              action: "carry-lock",
+              operation: "carry-lock",
+              positions: [
+                [0, 0],
+                [0, 1],
+                [1, 0],
+                [1, 1],
+              ],
+              before: empty2x2,
+              after: carryGrid,
+              held: [
+                [0, 0],
+                [0, 1],
+                [1, 0],
+                [1, 1],
+              ],
+              heldCells: [
+                { position: [0, 0], scope: "feature" },
+                { position: [0, 1], scope: "feature" },
+                { position: [1, 0], scope: "feature" },
+                { position: [1, 1], scope: "feature" },
+              ],
+              lockedValues,
+              collected: "0",
+              drawSequences: [],
+            },
+          },
+          {
+            sequence: 5,
+            modePath: ["base", "hold-spin"],
+            delta: fullGridBonus.toString(),
+            runningTotal: fullGridBonus.toString(),
+            payload: {
+              kind: "award-applied",
+              id: "feat-1-full-grid",
+              requested: fullGridBonus.toString(),
+            },
+          },
+          {
+            sequence: 6,
+            modePath: ["base", "hold-spin"],
+            delta: coinVal.toString(),
+            runningTotal: (fullGridBonus + coinVal).toString(),
+            payload: {
+              kind: "award-applied",
+              id: "feat-1-lock-0-0",
+              requested: coinVal.toString(),
+            },
+          },
+          {
+            sequence: 7,
+            modePath: ["base", "hold-spin"],
+            delta: coinVal.toString(),
+            runningTotal: (fullGridBonus + coinVal * 2n).toString(),
+            payload: {
+              kind: "award-applied",
+              id: "feat-1-lock-0-1",
+              requested: coinVal.toString(),
+            },
+          },
+          {
+            sequence: 8,
+            modePath: ["base", "hold-spin"],
+            delta: coinVal.toString(),
+            runningTotal: (fullGridBonus + coinVal * 3n).toString(),
+            payload: {
+              kind: "award-applied",
+              id: "feat-1-lock-1-0",
+              requested: coinVal.toString(),
+            },
+          },
+          {
+            sequence: 9,
+            modePath: ["base", "hold-spin"],
+            delta: coinVal.toString(),
+            runningTotal: total.toString(),
+            payload: {
+              kind: "award-applied",
+              id: "feat-1-lock-1-1",
+              requested: coinVal.toString(),
+            },
+          },
+          {
+            sequence: 10,
+            modePath: ["base", "hold-spin"],
+            delta: "0",
+            runningTotal: total.toString(),
+            payload: { kind: "feature-exited" },
+          },
+          {
+            sequence: 11,
+            modePath: ["base"],
+            delta: "0",
+            runningTotal: total.toString(),
+            payload: { kind: "round-completed", reason: "finished" },
+          },
+        ],
+      },
+    });
+    const round: PlaytestRound = {
+      index: 0,
+      seedTag: SEED_TAG,
+      payout: total,
+      wagerMicros: playback.wager,
+      ...(playback.wagerMode !== undefined
+        ? { wagerMode: playback.wagerMode }
+        : {}),
+      featureEntries: 1,
+      snapshotId: SNAPSHOT_ID,
+      seed: SEED_BYTES,
+      playback,
+    };
+
+    const choreo = buildPlaytestChoreography(round, draft);
+    expect(choreo.isDirectBuyBonus).toBe(true);
+    expect(choreo.hasHoldSpin).toBe(true);
+    expect(choreo.holdSpinCount).toBe(0);
+    // Must render the carry-lock grid, NOT the 5×3 preview grid!
+    expect(choreo.baseGrid).toEqual(carryGrid);
+    expect(choreo.settledGrid).toEqual(carryGrid);
+    expect(choreo.steps.length).toBe(2); // carry-lock step + settlement step
+    expect(choreo.steps[0]?.featureEntryBanner?.badge).toContain(
+      "Buy Hold & Spin · 80×",
+    );
+    expect(choreo.fullGridBonusAmount).toBe(fullGridBonus);
+    expect(choreo.deferredCoinsCount).toBe(4);
+    expect(choreo.settledSub).toContain("Buy Hold & Spin · 80×");
+    expect(choreo.settledSub).toContain("Full-grid bonus!");
+    expect(
+      choreo.settledChips.some((c) => /Full-grid instant settle/u.test(c.text)),
+    ).toBe(true);
+  });
+
+  it("classifies Ante Bet base-spin payouts against the 1.25× wager cost", () => {
+    const anteWager = 1_250_000n;
+    const partialPayout = 1_000_000n; // 1× payout on 1.25× Ante Bet => partial return!
+    const grid = [
+      ["cherry", "lemon", "plum"],
+      ["cherry", "bell", "plum"],
+      ["cherry", "lemon", "bell"],
+      ["lemon", "plum", "bell"],
+      ["bell", "cherry", "lemon"],
+    ];
+    const round = makeComposedRound(
+      anteWager,
+      partialPayout,
+      [
+        {
+          sequence: 0,
+          modePath: ["ante-bet"],
+          delta: "0",
+          runningTotal: "0",
+          payload: {
+            kind: "round-started",
+            dimensions: { reels: 5, rows: 3 },
+            wagerMode: {
+              kind: "ante-bet",
+              id: "ante-bet",
+              cost: anteWager.toString(),
+            },
+          },
+        },
+        {
+          sequence: 1,
+          modePath: ["ante-bet"],
+          delta: "0",
+          runningTotal: "0",
+          payload: { kind: "spin-started" },
+        },
+        {
+          sequence: 2,
+          modePath: ["ante-bet"],
+          delta: "0",
+          runningTotal: "0",
+          payload: {
+            kind: "grid-revealed",
+            stops: [0, 0, 0, 0, 0],
+            columns: grid,
+          },
+        },
+        {
+          sequence: 3,
+          modePath: ["ante-bet"],
+          delta: partialPayout.toString(),
+          runningTotal: partialPayout.toString(),
+          payload: {
+            kind: "award-applied",
+            id: "middle",
+            requested: partialPayout.toString(),
+          },
+        },
+        {
+          sequence: 4,
+          modePath: ["ante-bet"],
+          delta: "0",
+          runningTotal: partialPayout.toString(),
+          payload: { kind: "round-completed", reason: "finished" },
+        },
+      ],
+      0,
+    );
+
+    const choreo = buildPlaytestChoreography(round, draft);
+    expect(choreo.isDirectBuyBonus).toBe(false);
+    expect(choreo.settledSub).toBe("Partial return · 0.8× cost");
+    expect(choreo.settledChips.some((c) => c.text === "Ante Bet · 1.25×")).toBe(
+      true,
+    );
+  });
+});

@@ -6,6 +6,7 @@ import { useStudioValue } from "../studio-preview/draft";
 import type { LinesDraft, LinesSymbol } from "../studio-preview/lines-draft";
 import type { EditorProps } from "../studio-preview/registry";
 import { SymbolGlyph } from "../studio-preview/symbol-glyph";
+import { formatWagerModeTitle } from "../studio-preview/wager-modes";
 import { multiplier } from "../targets/live-mix-display";
 import { emitTourEvent } from "../tour-v1/signals";
 import { readReplay } from "./client";
@@ -571,6 +572,10 @@ export function EventInspector({
     );
   }
   const { events, raw } = replayState.replay;
+  const firstPayload = events[0]?.payload;
+  const wagerMode =
+    firstPayload?.kind === "round-started" ? firstPayload.wagerMode : undefined;
+  const wagerCost = wagerMode ? BigInt(wagerMode.cost) : 1_000_000n;
   const safeIndex = Math.min(
     Math.max(0, index),
     Math.max(0, events.length - 1),
@@ -580,8 +585,18 @@ export function EventInspector({
   const wire: unknown = Array.isArray(rawEvents)
     ? rawEvents[safeIndex]
     : undefined;
+  const returnOnCost =
+    wagerMode && event
+      ? `${(Number(event.runningTotal) / Number(wagerCost)).toFixed(2)}× cost`
+      : null;
   return (
     <div className="studio-export-inspector">
+      {wagerMode && (
+        <p className="studio-export-hint">
+          <strong>{formatWagerModeTitle(wagerMode)}</strong>
+          {returnOnCost ? ` · Running ${returnOnCost}` : ""}
+        </p>
+      )}
       {event && (
         <>
           <h3>{eventName(event)}</h3>

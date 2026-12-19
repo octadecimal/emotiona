@@ -79,7 +79,10 @@ export async function deriveSweepNaturalSeed(studyId: string): Promise<string> {
   );
 }
 
-export function summarizeNaturalSample(draws: readonly Draw[]): {
+export function summarizeNaturalSample(
+  draws: readonly Draw[],
+  wagerCost: bigint = wager,
+): {
   readonly naturalSource: "sampled";
   readonly naturalSampleRounds: number;
   readonly naturalRtp: number;
@@ -108,7 +111,7 @@ export function summarizeNaturalSample(draws: readonly Draw[]): {
     if (draw.payout > 0n) hits += 1;
     if (draw.featureEntries > 0) featureRounds += 1;
   }
-  const wagerUnits = Number(wager);
+  const wagerUnits = Number(wagerCost > 0n ? wagerCost : wager);
   const naturalRtp = (100 * Number(total)) / count / wagerUnits;
   const naturalHitRate = (100 * hits) / count;
   const naturalFeatureEntryRate = (100 * featureRounds) / count;
@@ -355,7 +358,7 @@ export async function runSweepPoint({
                 { cap: analysis.cap, policy: analysis.maximumReturn?.policy },
               );
               sampledNatural = {
-                ...summarizeNaturalSample(draws),
+                ...summarizeNaturalSample(draws, analysis.wager),
                 naturalSeed: seed,
               };
             } catch (error) {

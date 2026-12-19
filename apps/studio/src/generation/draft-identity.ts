@@ -3,6 +3,7 @@ import {
   linesAuthoringJson,
   type LinesDraft,
 } from "../studio-preview/lines-draft";
+import { resolveActiveTargets } from "../targets/active-targets";
 import { feasibilityPlan } from "../targets/feasibility-client";
 import { buildAllocationLedger } from "../targets/lines-allocation";
 import {
@@ -100,10 +101,11 @@ export async function currentRunDraft(
   value: LinesDraft,
 ): Promise<RunDraftIdentity> {
   const { mathHash } = await resolveLines(linesAuthoringJson(value));
+  const active = resolveActiveTargets(value);
   return {
     mathHash,
     payoutPlan: payoutPlanKey(
-      feasibilityPlan(buildAllocationLedger(value.targets)),
+      feasibilityPlan(buildAllocationLedger(active.mix, active.wager)),
     ),
   };
 }

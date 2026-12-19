@@ -95,14 +95,19 @@ function evaluate(
   });
   if (missing.length)
     return { requests, status: "missing", weights, basis, missing };
-  const result = reconcileRoundTargets(rounds, [
-    ...payoutConstraints,
-    ...requests.flatMap(({ constraints }) => constraints),
-  ]);
+  const wagerCost = ledger?.wager;
+  const result = reconcileRoundTargets(
+    rounds,
+    [
+      ...payoutConstraints,
+      ...requests.flatMap(({ constraints }) => constraints),
+    ],
+    wagerCost,
+  );
   const payoutStatus =
     result.kind === "infeasible" && ledger
       ? requests.length
-        ? reconcileRoundTargets(rounds, payoutConstraints).kind
+        ? reconcileRoundTargets(rounds, payoutConstraints, wagerCost).kind
         : "infeasible"
       : "feasible";
   return result.kind === "feasible"
@@ -235,7 +240,7 @@ function RoundTargets({
 }) {
   const optionalLedger = ledger ? { ledger } : {};
   const full = trial.requests.length >= maxRoundTargets;
-  const { payouts } = partitionRounds(rounds, trial.weights);
+  const { payouts } = partitionRounds(rounds, trial.weights, ledger?.wager);
   const aboveCap = ledger
     ? rounds.filter(({ base, bonus }) => base + bonus > ledger.cap).length
     : 0;

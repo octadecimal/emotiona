@@ -21,6 +21,7 @@ function makeRound(
   index: number,
   payout: bigint,
   featureEntries = 0,
+  cap = "10000000",
 ): PlaytestRound {
   const seed = Array.from({ length: 32 }, (_, i) => (index + i) & 0xff);
   const seedTag = seed
@@ -90,7 +91,7 @@ function makeRound(
       snapshotId: MOCK_HASH,
       seed,
       wager: "1000000",
-      rules: { stepLimit: 4096, cap: "10000000" },
+      rules: { stepLimit: 4096, cap },
       total: payout.toString(),
       events,
     },
@@ -413,5 +414,83 @@ describe("Playtest exact bigint session telemetry & convergence", () => {
     expect(
       formatAllocationPercent({ numerator: 1n, denominator: 10_000n }),
     ).toBe("0.01%");
+  });
+
+  it("tracks mixed-wager sessions (1× + 1.25× Ante + 100× Buy Bonus) with exact bankroll, totalWageredMicros, realizedRtp, and wager-normalized classification", () => {
+    const anteMode = {
+      kind: "ante-bet" as const,
+      id: "ante-bet",
+      cost: "1250000",
+    };
+    const buyMode = {
+      kind: "buy-bonus" as const,
+      id: "buy-free-spins",
+      cost: "100000000",
+      featureModeId: "free-spins",
+    };
+
+    // Per-round classification against wager cost
+    expect(classifyPlaytestPayout(1_000_000n, 1_250_000n)).toMatchObject({
+      category: "partial",
+      isPartial: true,
+      isProfit: false,
+      isDry: true,
+    });
+    expect(classifyPlaytestPayout(1_250_000n, 1_250_000n)).toMatchObject({
+      category: "break-even",
+      isBreakEven: true,
+      isDry: false,
+    });
+    expect(classifyPlaytestPayout(145_000_000n, 100_000_000n)).toMatchObject({
+      category: "profit",
+      isProfit: true,
+      isBigWin: false,
+    });
+    expect(classifyPlaytestPayout(200_000_000n, 100_000_000n)).toMatchObject({
+      category: "profit",
+      isProfit: true,
+      isBigWin: true,
+    });
+
+    const history: PlaytestRound[] = [
+      makeRound(0, 0n), // cost 1×, payout 0× => net -1×
+      {
+        ...makeRound(1, 2_500_000n),
+        wagerMicros: 1_250_000n,
+        wagerMode: anteMode,
+      }, // cost 1.25×, payout 2.5× => net +1.25× (profit)
+      {
+        ...makeRound(2, 145_000_000n, 1, "5000000000"),
+        wagerMicros: 100_000_000n,
+        wagerMode: buyMode,
+      }, // cost 100×, payout 145× => net +45× (profit)
+    ];
+
+    const metrics = computePlaytestSessionMetrics({
+      source: "natural-draft",
+      startBankrollMicros: 200_000_000n,
+      history,
+      draft: orchardFreeSpins,
+      runReport: null,
+      naturalReference: null,
+    });
+
+    // Total staked = 1 + 1.25 + 100 = 102.25× = 102_250_000n
+    // Total won = 0 + 2.5 + 145 = 147.5× = 147_500_000n
+    // Net = +45.25× = +45_250_000n
+    // Balance = 245.25× = 245_250_000n
+    expect(metrics.totalWageredMicros).toBe(102_250_000n);
+    expect(metrics.totalPayoutMicros).toBe(147_500_000n);
+    expect(metrics.netMicros).toBe(45_250_000n);
+    expect(metrics.balanceMicros).toBe(245_250_000n);
+    expect(metrics.realizedRtp).toBeCloseTo(147.5 / 102.25, 6);
+    expect(metrics.profitCount).toBe(2);
+    expect(metrics.dryCount).toBe(1);
+    expect(metrics.curvePoints).toEqual([
+      0n,
+      -1_000_000n,
+      250_000n,
+      45_250_000n,
+    ]);
   });
 });

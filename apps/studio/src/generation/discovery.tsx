@@ -4,6 +4,7 @@ import {
   activateSuccessChime,
   playBucketChime,
 } from "../playback/success-chime";
+import { baseWager } from "../round-contract/composed";
 import { maximumReturnLabels } from "../round-contract/maximum-return";
 import {
   StageInspector,
@@ -91,11 +92,12 @@ function fractionPercent(numerator: bigint, denominator: bigint): number {
 export function buildPlaceholderGroups(
   targets: LinesDraft["targets"] | undefined,
   maxRetained: number,
+  wager: bigint = baseWager,
 ): GenerationReport["groups"] {
   if (!targets || typeof targets !== "object" || !("ranges" in targets)) {
     return [];
   }
-  const ledger = buildAllocationLedger(targets);
+  const ledger = buildAllocationLedger(targets, wager);
   const rawGroups: {
     id: string;
     name: string;
@@ -227,11 +229,13 @@ function shortVesselLabel(name: string, isLastGroup: boolean): string {
   return name;
 }
 
-function groupRtpContribution(
+export function groupRtpContribution(
   group: GenerationReport["groups"][number],
+  wager: bigint = baseWager,
 ): number {
+  const divisor = Number(wager > 0n ? wager : baseWager);
   return group.buckets.reduce(
-    (sum, item) => sum + (Number(item.payout) / 1_000_000) * item.probability,
+    (sum, item) => sum + (Number(item.payout) / divisor) * item.probability,
     0,
   );
 }
@@ -264,6 +268,7 @@ export type CommandStripProps = {
   beaconState: "idle" | "live" | "warn" | "done";
   cursor: { searched: number; budget: number } | null;
   idleSummary?: string | undefined;
+  wagerBadge?: string | undefined;
   jobIdShort?: string | undefined;
   roundsPerSecond?: number | null | undefined;
   progressPct: number;
@@ -294,6 +299,7 @@ export function CommandStrip({
   beaconState,
   cursor,
   idleSummary,
+  wagerBadge,
   jobIdShort,
   roundsPerSecond,
   progressPct,
@@ -363,6 +369,14 @@ export function CommandStrip({
           ) : idleSummary ? (
             <span className="generation-cmd-cursor">{idleSummary}</span>
           ) : null}
+          {wagerBadge && (
+            <span
+              className="generation-cmd-pill"
+              title={`Wager mode: ${wagerBadge}`}
+            >
+              <b>{wagerBadge}</b>
+            </span>
+          )}
           {jobIdShort && (
             <span className="generation-cmd-pill" title={`Job ${jobIdShort}`}>
               <code>{jobIdShort}</code>
@@ -846,6 +860,7 @@ export function BucketInspectorContent({
   dirtyPayout,
   onInspectPayout,
   onViewTarget,
+  wager = baseWager,
 }: {
   group?: GenerationReport["groups"][number] | undefined;
   shade?: string | undefined;
@@ -856,6 +871,7 @@ export function BucketInspectorContent({
   onInspectPayout?: ((groupId: string, payout: bigint) => void) | undefined;
   onViewTarget?:
     ((group: GenerationReport["groups"][number]) => void) | undefined;
+  wager?: bigint | undefined;
 }) {
   if (!group) {
     return (
@@ -868,7 +884,7 @@ export function BucketInspectorContent({
       </div>
     );
   }
-  const rtpContribution = groupRtpContribution(group);
+  const rtpContribution = groupRtpContribution(group, wager);
   const quotaMet =
     !isIdle &&
     (group.minimum === 0
@@ -1365,6 +1381,7 @@ function TelemetryBentoCard({
   groups,
   workerRate,
   milestoneTicks,
+  wager = baseWager,
 }: {
   isIdle: boolean;
   displayReport: GenerationReport | undefined;
@@ -1376,13 +1393,18 @@ function TelemetryBentoCard({
   groups: GenerationReport["groups"];
   workerRate: number | null | undefined;
   milestoneTicks: readonly { draw: number; color: string }[];
+  wager?: bigint | undefined;
 }) {
   const [metric, setMetric] = useState<DiscoveryCurveMetric>("retained");
   const washId = useId();
 
   const targetRtp = useMemo(
-    () => groups.reduce((sum, group) => sum + groupRtpContribution(group), 0),
-    [groups],
+    () =>
+      groups.reduce(
+        (sum, group) => sum + groupRtpContribution(group, wager),
+        0,
+      ),
+    [groups, wager],
   );
   const hitRate = useMemo(
     () =>
@@ -1620,7 +1642,7 @@ function TelemetryBentoCard({
               {groups
                 .map((item, index) => ({
                   id: item.id,
-                  rtp: groupRtpContribution(item),
+                  rtp: groupRtpContribution(item, wager),
                   color: vesselShade(index),
                 }))
                 .filter((item) => item.rtp > 0)
@@ -1751,6 +1773,7 @@ export const Discovery = memo(function Discovery({
   onInspectPayout,
   inspectorOverride,
   renderInspector,
+  wager = baseWager,
 }: {
   frames: readonly Frame[];
   placeholderGroups?: GenerationReport["groups"] | undefined;
@@ -1769,6 +1792,7 @@ export const Discovery = memo(function Discovery({
   inspectorOverride?: { title: string; content: ReactNode } | undefined;
   renderInspector?:
     ((context: DiscoveryInspectorContext) => ReactNode) | undefined;
+  wager?: bigint | undefined;
 }) {
   const { openInspector } = useStageInspector();
   const first = frames[0];
@@ -2329,6 +2353,7 @@ export const Discovery = memo(function Discovery({
               dirtyPayout={dirtyPayout}
               onInspectPayout={onInspectPayout}
               onViewTarget={onViewTarget}
+              wager={wager}
             />
           )}
         </StageInspector>
@@ -2635,6 +2660,7 @@ export const Discovery = memo(function Discovery({
             groups={groups}
             workerRate={commandBar?.roundsPerSecond}
             milestoneTicks={milestoneTicks}
+            wager={wager}
           />
         </div>
       </div>

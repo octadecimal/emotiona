@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { baseWager } from "../round-contract/composed";
 import { resolveLines } from "../round-contract/resolution";
 import { activateSuccessChime } from "../playback/success-chime";
 import { useStudioSelector } from "../studio-preview/draft";
@@ -12,6 +13,11 @@ import { linesAuthoringJson } from "../studio-preview/lines-draft";
 import type { LinesDraft } from "../studio-preview/lines-draft";
 import { orchardFreeSpinsTourSeedPrefix } from "../studio-preview/orchard-free-spins";
 import type { EditorProps } from "../studio-preview/registry";
+import { formatWagerMultiple } from "../studio-preview/wager-modes";
+import {
+  resolveActiveTargets,
+  withActiveTargets,
+} from "../targets/active-targets";
 import { feasibilityPlan } from "../targets/feasibility-client";
 import { buildAllocationLedger } from "../targets/lines-allocation";
 import type { LinesAllocationInput } from "../targets/lines-allocation";
@@ -143,8 +149,11 @@ const percentFormat = new Intl.NumberFormat(undefined, {
   maximumFractionDigits: 4,
 });
 
-export function retainedOutcomesFloor(targets: LinesDraft["targets"]): number {
-  const ledger = buildAllocationLedger(targets);
+export function retainedOutcomesFloor(
+  targets: LinesDraft["targets"],
+  wager: bigint = baseWager,
+): number {
+  const ledger = buildAllocationLedger(targets, wager);
   const zeroFloor =
     ledger.zero.probability.numerator > 0n
       ? Math.max(1, ledger.zero.minima.distinctSeeds ?? 0)
@@ -249,6 +258,7 @@ function buildRecoveryModel({
   source,
   report,
   targets,
+  wager = baseWager,
   canEditDraft,
   retainedFloor,
   busy,
@@ -262,6 +272,7 @@ function buildRecoveryModel({
   source: Extension | null;
   report: GenerationReport | null;
   targets: LinesDraft["targets"] | undefined;
+  wager?: bigint | undefined;
   canEditDraft: boolean;
   retainedFloor: number;
   busy: boolean;
@@ -310,7 +321,7 @@ function buildRecoveryModel({
     !payoutOnly &&
     report.missingKeys === 0 &&
     report.shortfalls.length > 0
-      ? lowerMinimaToFoundCounts(targets, report)
+      ? lowerMinimaToFoundCounts(targets, report, wager)
       : null;
   const lowerMinima = lowerPlan
     ? {
@@ -329,7 +340,7 @@ function buildRecoveryModel({
 
   const dropPlan =
     canEditDraft && targets && !payoutOnly && report.missingKeys > 0
-      ? dropMissingPayoutsAndRebalance(targets, report)
+      ? dropMissingPayoutsAndRebalance(targets, report, wager)
       : null;
   const dropMissing = dropPlan
     ? {
@@ -1238,6 +1249,8 @@ function LiveJob({
   extend,
   reclassify,
   targets,
+  wager,
+  wagerBadge,
   canEditDraft,
   busy,
   roundTargetsRevision,
@@ -1276,6 +1289,8 @@ function LiveJob({
     editLabel: string,
   ) => void;
   targets: LinesDraft["targets"] | undefined;
+  wager: bigint;
+  wagerBadge?: string | undefined;
   canEditDraft: boolean;
   busy: boolean;
   roundTargetsRevision?: number | undefined;
@@ -1422,6 +1437,7 @@ function LiveJob({
         ? (last?.report ?? null)
         : null,
     targets,
+    wager,
     canEditDraft,
     retainedFloor,
     busy: busy || run.busy,
@@ -1441,6 +1457,7 @@ function LiveJob({
         ? { searched: job.cursor, budget: job.seedCount }
         : null,
     jobIdShort: job && run.ownerVerified ? job.id.slice(0, 8) : undefined,
+    wagerBadge,
     roundsPerSecond: job && run.ownerVerified ? workerRate : undefined,
     warnProgress:
       beaconState === "warn" || Boolean(job?.failure) || statusInfo.hasGap,
@@ -1513,6 +1530,7 @@ function LiveJob({
                 canInspectWeights ? onOpenWeightPayout : undefined
               }
               onViewTarget={onViewTarget}
+              wager={wager}
             />
           ) : railMode === "run" ? (
             <RunConsoleContent
@@ -1615,6 +1633,7 @@ function LiveJob({
           dirtyPayout={weightSnapshot?.dirtyPayout}
           onInspectPayout={canInspectWeights ? onOpenWeightPayout : undefined}
           renderInspector={renderRail}
+          wager={wager}
         />
       ) : (
         <>
@@ -1674,16 +1693,22 @@ function GenerateWorkspace({
   } = useStageInspector();
   const isTablet = useIsTabletViewport();
   const isPhone = useIsPhoneViewport();
-  const targets = useStudioSelector(
-    draft.revision,
-    ({ value }) => value.targets,
+  const revisionValue = useStudioSelector(draft.revision, ({ value }) => value);
+  const activeTarget = useMemo(
+    () => (revisionValue ? resolveActiveTargets(revisionValue) : null),
+    [revisionValue],
   );
-  const roundTargetsRevision = useStudioSelector(
-    draft.revision,
-    ({ value, id }) => (value.targets?.roundTargets?.length ? id : undefined),
+  const targets = activeTarget?.mix;
+  const wager = activeTarget?.wager ?? baseWager;
+  const wagerBadge = activeTarget?.active
+    ? `${formatWagerMultiple(activeTarget.wager)} ${activeTarget.active.label}`
+    : undefined;
+  const roundTargetsRevision = useStudioSelector(draft.revision, ({ id }) =>
+    activeTarget?.mix.roundTargets?.length ? id : undefined,
   );
-  const retainedFloor = useStudioSelector(draft.revision, ({ value }) =>
-    value.targets ? retainedOutcomesFloor(value.targets) : 0,
+  const retainedFloor = useMemo(
+    () => (targets ? retainedOutcomesFloor(targets, wager) : 0),
+    [targets, wager],
   );
   const defaultPreset: PresetName = "Standard";
   const [selectedPreset, setSelectedPreset] =
@@ -1704,8 +1729,13 @@ function GenerateWorkspace({
     setApprovedRevision,
   };
   const placeholderGroups = useMemo(
-    () => buildPlaceholderGroups(targets, presets[selectedPreset].maxRetained),
-    [selectedPreset, targets],
+    () =>
+      buildPlaceholderGroups(
+        targets,
+        presets[selectedPreset].maxRetained,
+        wager,
+      ),
+    [selectedPreset, targets, wager],
   );
   const [live, setLive] = useState(() =>
     storage === "memory"
@@ -1851,10 +1881,8 @@ function GenerateWorkspace({
 
   function canSearch(approvedRevision?: number) {
     const { id: revisionId, value: current } = draft.revision.get();
-    if (
-      current.targets.roundTargets?.length &&
-      revisionId !== approvedRevision
-    ) {
+    const resolved = resolveActiveTargets(current);
+    if (resolved.mix.roundTargets?.length && revisionId !== approvedRevision) {
       setIssue(
         "Choose payout-only search to proceed with complete-round targets applied.",
       );
@@ -1866,9 +1894,12 @@ function GenerateWorkspace({
   function start(budget: Budget, approvedRevision?: number) {
     if (!canSearch(approvedRevision)) return;
     const current = draft.revision.get().value;
+    const resolved = resolveActiveTargets(current);
     const id = newGenerationId();
     const authoring: unknown = JSON.parse(linesAuthoringJson(current));
-    const plan = feasibilityPlan(buildAllocationLedger(current.targets));
+    const plan = feasibilityPlan(
+      buildAllocationLedger(resolved.mix, resolved.wager),
+    );
     const { seedBudget, maxRetained } = budget;
     const ephemeral = Boolean(tourHost?.active);
     const settings: GenerationSettings = {
@@ -1937,8 +1968,11 @@ function GenerateWorkspace({
   ) {
     if (!canSearch(approvedRevision)) return;
     const current = draft.revision.get().value;
+    const resolved = resolveActiveTargets(current);
     const id = newGenerationId();
-    const plan = feasibilityPlan(buildAllocationLedger(nextTargets));
+    const plan = feasibilityPlan(
+      buildAllocationLedger(nextTargets, resolved.wager),
+    );
     const budget: Budget = {
       seedBudget: report.seedBudget,
       maxRetained: report.maxRetained,
@@ -1965,10 +1999,9 @@ function GenerateWorkspace({
       },
       () => {
         if (typeof draft.edit === "function") {
-          draft.edit(editLabel, (value) => ({
-            ...value,
-            targets: nextTargets,
-          }));
+          draft.edit(editLabel, (value) =>
+            withActiveTargets(value, nextTargets),
+          );
         }
       },
     );
@@ -2009,6 +2042,7 @@ function GenerateWorkspace({
     source: savedSource,
     report: savedStatus.hasGap ? savedReport : null,
     targets,
+    wager,
     canEditDraft,
     retainedFloor,
     busy,
@@ -2052,6 +2086,7 @@ function GenerateWorkspace({
     jobIdShort: selection?.current
       ? selection.current.id.slice(0, 8)
       : undefined,
+    wagerBadge,
     warnProgress: Boolean(savedReport && savedStatus.hasGap),
     shortfallBadge: savedGapCount > 0 ? savedGapCount : undefined,
     onReviewShortfall: savedGapCount > 0 ? openRunRail : undefined,
@@ -2111,6 +2146,7 @@ function GenerateWorkspace({
                 canInspectWeights ? handleOpenWeightPayout : undefined
               }
               onViewTarget={onViewTarget}
+              wager={wager}
             />
           ) : railMode === "run" ? (
             <RunConsoleContent
@@ -2231,6 +2267,8 @@ function GenerateWorkspace({
           extend={extend}
           reclassify={reclassify}
           targets={targets}
+          wager={wager}
+          wagerBadge={wagerBadge}
           canEditDraft={canEditDraft}
           busy={busy}
           roundTargetsRevision={roundTargetsRevision}
@@ -2289,6 +2327,7 @@ function GenerateWorkspace({
               canInspectWeights ? handleOpenWeightPayout : undefined
             }
             renderInspector={renderIdleRail}
+            wager={wager}
           />
           {isTablet &&
             railMode === "weights" &&
@@ -2323,7 +2362,7 @@ export function Generate({
   const selection = useGenerationSelection();
   const onViewTarget = available.includes("targets")
     ? (group: GenerationReport["groups"][number]) => {
-        const { targets } = draft.revision.get().value;
+        const targets = resolveActiveTargets(draft.revision.get().value).mix;
         const firstPayout = group.buckets[0]?.payout;
         if (group.id === "0" || firstPayout === 0n) {
           draft.select(targetSelection({ range: -1 }));

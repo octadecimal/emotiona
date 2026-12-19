@@ -1,6 +1,8 @@
 import { memo, useMemo } from "react";
-import { bigWinMicros, formatMicrosX, wagerMicros } from "./choreography";
-import type { PlaytestRound } from "./client";
+import { formatReturnOnCost } from "../round-player/frame";
+import { formatWagerModeTitle } from "../studio-preview/wager-modes";
+import { formatMicrosX, wagerMicros } from "./choreography";
+import { roundWagerMicros, roundWagerMode, type PlaytestRound } from "./client";
 import { SpinInspector } from "./inspector";
 import type { PlaytestSessionSnapshot } from "./playtest-view";
 import {
@@ -68,8 +70,9 @@ const CumulativeNetChart = memo(function CumulativeNetChart({
     for (let idx = 0; idx < history.length; idx++) {
       const round = history[idx];
       if (!round) continue;
+      const roundCost = roundWagerMicros(round);
       const isFeature = round.featureEntries > 0;
-      const isBig = round.payout >= bigWinMicros;
+      const isBig = round.payout >= roundCost * 2n;
       if (!isFeature && !isBig) continue;
       const point = pts[idx + 1] ?? 0;
       markers.push({
@@ -298,8 +301,10 @@ const RecentSpinsRibbon = memo(function RecentSpinsRibbon({
         ) : (
           recent.map((round, i) => {
             const absIdx = offset + i;
+            const roundCost = roundWagerMicros(round);
+            const wagerMode = roundWagerMode(round);
             const isFeature = round.featureEntries > 0;
-            const isBig = round.payout >= bigWinMicros;
+            const isBig = round.payout >= roundCost * 2n;
             const isHit = round.payout > 0n;
             const toneClass = isFeature
               ? " feat"
@@ -309,19 +314,26 @@ const RecentSpinsRibbon = memo(function RecentSpinsRibbon({
                   ? " hit"
                   : "";
             const payoutText = formatMicrosX(round.payout);
-            const pillLabel = isFeature
-              ? `★${payoutText}`
-              : isHit
-                ? payoutText
-                : "0";
+            const prefix =
+              wagerMode?.kind === "buy-bonus"
+                ? "B·"
+                : wagerMode?.kind === "ante-bet"
+                  ? "A·"
+                  : isFeature
+                    ? "★"
+                    : "";
+            const pillLabel = prefix || isHit ? `${prefix}${payoutText}` : "0";
+            const modeDetails = wagerMode
+              ? ` · ${formatWagerModeTitle(wagerMode)} (${formatReturnOnCost(round.payout, roundCost)})`
+              : "";
             return (
               <button
                 key={round.index}
                 type="button"
                 className={`pt-spin-pill${toneClass}`}
                 aria-current={inspectedIndex === absIdx ? "true" : undefined}
-                title={`Spin #${round.index + 1} · ${payoutText} · Click to inspect`}
-                aria-label={`Inspect spin #${round.index + 1}, ${payoutText}${isFeature ? ", feature" : ""}`}
+                title={`Spin #${round.index + 1}${modeDetails} · ${payoutText} · Click to inspect`}
+                aria-label={`Inspect spin #${round.index + 1}${modeDetails}, ${payoutText}${isFeature ? ", feature" : ""}`}
                 onClick={() => onInspectSpin(absIdx)}
               >
                 {pillLabel}
@@ -375,8 +387,14 @@ export const PlaytestTelemetryRail = memo(function PlaytestTelemetryRail({
   const showingInspector =
     activeTab === "inspect" && inspectedRound !== undefined;
 
-  const expectedRtpSub =
-    metrics.expected.available && metrics.expected.rtp !== null
+  const hasAlternateWager = snapshot.history.some(
+    (round) =>
+      roundWagerMode(round) !== undefined ||
+      roundWagerMicros(round) !== wagerMicros,
+  );
+  const expectedRtpSub = hasAlternateWager
+    ? `Staked ${formatMicrosX(metrics.totalWageredMicros)}`
+    : metrics.expected.available && metrics.expected.rtp !== null
       ? `Expected ${formatPercent(metrics.expected.rtp)}`
       : "Natural expected unavailable";
 
@@ -515,7 +533,11 @@ export const PlaytestTelemetryRail = memo(function PlaytestTelemetryRail({
               <span className="pt-kpi-sub">{expectedRtpSub}</span>
             </div>
             <div className="pt-kpi">
-              <small>Hit (&gt;0×) · Profit (&gt;1×)</small>
+              <small>
+                {hasAlternateWager
+                  ? "Hit (>0×) · Profit (>cost)"
+                  : "Hit (>0×) · Profit (>1×)"}
+              </small>
               <strong>
                 {metrics.hitRate !== null && metrics.profitRate !== null
                   ? `${formatPercent(metrics.hitRate)} · ${formatPercent(metrics.profitRate)}`
@@ -524,7 +546,9 @@ export const PlaytestTelemetryRail = memo(function PlaytestTelemetryRail({
               <span className="pt-kpi-sub">{expectedHitSub}</span>
             </div>
             <div className="pt-kpi">
-              <small>Dry spell (&lt;1×)</small>
+              <small>
+                {hasAlternateWager ? "Dry spell (<cost)" : "Dry spell (<1×)"}
+              </small>
               <strong>
                 {metrics.currentDrySpell} now · {metrics.maxDrySpell} max
               </strong>

@@ -1,4 +1,8 @@
-import type { GridDimensions } from "../round-contract/composed";
+import {
+  baseWager,
+  type GridDimensions,
+  type WagerMode,
+} from "../round-contract/composed";
 import { readLinesLedger } from "../round-contract/consumer";
 import {
   readForcedFeatureTest,
@@ -52,6 +56,8 @@ type LinesEvent = ReturnType<typeof readLinesLedger>["events"][number];
 export interface RoundPlayback {
   readonly kind: RoundSource["kind"];
   readonly label: string;
+  readonly wager: bigint;
+  readonly wagerMode?: WagerMode;
   readonly dimensions?: GridDimensions;
   readonly layout?: Layout;
   readonly events: readonly (SeededEvent | LinesEvent)[];
@@ -134,9 +140,16 @@ export function readPlayback(source: RoundSource): RoundPlayback {
       firstPayload?.kind === "round-started"
         ? firstPayload.dimensions
         : undefined;
+    const wagerMode =
+      firstPayload?.kind === "round-started"
+        ? firstPayload.wagerMode
+        : undefined;
+    const wager = wagerMode ? BigInt(wagerMode.cost) : baseWager;
     return {
       kind: source.kind,
       label,
+      wager,
+      ...(wagerMode !== undefined && { wagerMode }),
       ...(dimensions && { dimensions }),
       ...(source.layout !== undefined && { layout: source.layout }),
       events,
@@ -149,12 +162,12 @@ export function readPlayback(source: RoundSource): RoundPlayback {
   let events;
   let maximumReturn;
   let dimensions: GridDimensions | undefined;
+  let wager: bigint = baseWager;
+  let wagerMode: WagerMode | undefined;
   switch (source.protocol) {
     case "seeded-v1":
-      ({ events, maximumReturn, dimensions } = readSeededRound(
-        source.round,
-        source.expectedExecution,
-      ));
+      ({ events, wager, wagerMode, maximumReturn, dimensions } =
+        readSeededRound(source.round, source.expectedExecution));
       if (source.recordedAwards !== undefined) {
         awards = readRecordedAwards(source.recordedAwards, events);
       }
@@ -168,6 +181,8 @@ export function readPlayback(source: RoundSource): RoundPlayback {
   return {
     kind: source.kind,
     label,
+    wager,
+    ...(wagerMode !== undefined && { wagerMode }),
     ...(dimensions && { dimensions }),
     ...(source.layout !== undefined && { layout: source.layout }),
     events,
@@ -188,9 +203,15 @@ export function readFeatureTestPlayback(
     expected,
     kind,
   );
+  const firstPayload = events[0]?.payload;
+  const wagerMode =
+    firstPayload?.kind === "round-started" ? firstPayload.wagerMode : undefined;
+  const wager = wagerMode ? BigInt(wagerMode.cost) : baseWager;
   return {
     kind: "scenario",
     label: sourceLabels.scenario,
+    wager,
+    ...(wagerMode !== undefined && { wagerMode }),
     ...(dimensions && { dimensions }),
     ...(layout !== undefined && { layout }),
     events,

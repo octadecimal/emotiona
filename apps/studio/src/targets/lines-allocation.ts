@@ -92,6 +92,7 @@ interface PayoutRange extends Bucket {
 
 export interface LinesAllocationLedger extends Metrics {
   readonly cap: bigint;
+  readonly wager: bigint;
   readonly zero: ZeroBucket;
   readonly ranges: readonly PayoutRange[];
   /** Mass with no basis at the root. */
@@ -141,6 +142,7 @@ function leaf(
   conditionalShare: AllocationFraction,
   parentProbability: AllocationFraction,
   mean: AllocationFraction | null,
+  wager: bigint,
 ): Bucket {
   const probability = product(parentProbability, conditionalShare);
   const minima = copyMinima(input.minima);
@@ -153,12 +155,19 @@ function leaf(
       contribution: ZERO,
     };
   }
+  const baseContribution = mean === null ? null : product(probability, mean);
+  const contribution =
+    baseContribution === null
+      ? null
+      : wager === UNITS_PER_WAGER
+        ? baseContribution
+        : product(baseContribution, fraction(UNITS_PER_WAGER, wager));
   return {
     probability,
     conditionalShare,
     minima,
     mean,
-    contribution: mean === null ? null : product(probability, mean),
+    contribution,
   };
 }
 
@@ -166,6 +175,7 @@ function aggregate(
   probability: AllocationFraction,
   unresolved: AllocationFraction,
   children: readonly Metrics[],
+  wager: bigint,
 ): Metrics {
   if (probability.numerator === 0n)
     return { probability, mean: null, contribution: ZERO };
@@ -177,9 +187,13 @@ function aggregate(
       return { probability, mean: null, contribution: null };
     contribution = sum(contribution, child.contribution);
   }
+  const baseContribution =
+    wager === UNITS_PER_WAGER
+      ? contribution
+      : product(contribution, fraction(wager, UNITS_PER_WAGER));
   return {
     probability,
-    mean: quotient(contribution, probability),
+    mean: quotient(baseContribution, probability),
     contribution,
   };
 }
@@ -210,6 +224,7 @@ function addRange(
   range: PayoutRangeInput,
   conditionalShare: AllocationFraction,
   includesUpper: boolean,
+  wager: bigint,
 ): PayoutRange {
   const { lower, upper, exacts, remainder } = range;
   const scope = `Range ${lower}`;
@@ -271,6 +286,7 @@ function addRange(
       allocation.shareOf(exact.share),
       probability,
       fraction(exact.payout, UNITS_PER_WAGER),
+      wager,
     ),
   }));
   const remainderBucket: RemainderBucket = {
@@ -283,10 +299,16 @@ function addRange(
       allocation.shareOf(effectiveRemainderShare),
       probability,
       mean,
+      wager,
     ),
   };
   return {
-    ...aggregate(probability, unallocated, [...exactBuckets, remainderBucket]),
+    ...aggregate(
+      probability,
+      unallocated,
+      [...exactBuckets, remainderBucket],
+      wager,
+    ),
     conditionalShare,
     minima: copyMinima(range.minima),
     unallocated,
@@ -306,7 +328,11 @@ function freezeLedger<T>(value: T): T {
 /** Resolve conditional shares without using natural outcome frequencies. */
 export function buildAllocationLedger(
   input: LinesAllocationInput,
+  wager: bigint = UNITS_PER_WAGER,
 ): LinesAllocationLedger {
+  if (wager <= 0n) {
+    throw new RangeError("Wager must be positive.");
+  }
   validatePartition(input);
   const allocation = budget(
     [input.zero.share, ...input.ranges.map((range) => range.share)],
@@ -314,13 +340,14 @@ export function buildAllocationLedger(
   );
   const zero: ZeroBucket = {
     kind: "zero",
-    ...leaf(input.zero, allocation.shareOf(input.zero.share), ONE, ZERO),
+    ...leaf(input.zero, allocation.shareOf(input.zero.share), ONE, ZERO, wager),
   };
   const ranges = input.ranges.map((range, index) =>
     addRange(
       range,
       allocation.shareOf(range.share),
       index === input.ranges.length - 1,
+      wager,
     ),
   );
   const unallocated = allocation.unallocated;
@@ -329,8 +356,9 @@ export function buildAllocationLedger(
     unallocated,
   );
   return freezeLedger({
-    ...aggregate(ONE, unresolved, [zero, ...ranges]),
+    ...aggregate(ONE, unresolved, [zero, ...ranges], wager),
     cap: input.cap,
+    wager,
     zero,
     ranges,
     unallocated,

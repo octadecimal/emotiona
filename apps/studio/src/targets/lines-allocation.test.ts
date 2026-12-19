@@ -4,6 +4,7 @@ import {
   classifyPayout,
   diversityShortfalls,
   type AllocationShare,
+  type LinesAllocationInput,
 } from "./lines-allocation";
 
 const x = 1_000_000n;
@@ -368,5 +369,67 @@ describe("Lines allocation ledger", () => {
         ranges: [range(1n, x)],
       }),
     ).toThrow(RangeError);
+  });
+
+  it("normalizes exact and remainder RTP contributions by alternate wager cost while keeping payouts and means in 1× base multiples", () => {
+    const buyWager = 100n * x;
+    const anteWager = 1_250_000n;
+
+    // 100× Buy Bonus: 50% at 40× base + 50% at 152× base => E[payout] = 96× base => 96% RTP!
+    const buyInput: LinesAllocationInput = {
+      cap: 500n * x,
+      zero: { share: locked(0n) },
+      ranges: [
+        {
+          lower: 1n,
+          upper: 100n * x,
+          share: flexible(1n, 2n),
+          exacts: [{ payout: 40n * x, share: flexible(1n) }],
+          remainder: { share: flexible(0n) },
+        },
+        {
+          lower: 100n * x,
+          upper: 500n * x,
+          share: flexible(1n, 2n),
+          exacts: [{ payout: 152n * x, share: flexible(1n) }],
+          remainder: { share: flexible(0n) },
+        },
+      ],
+    };
+    const buyLedger = buildAllocationLedger(buyInput, buyWager);
+    expect(buyLedger.wager).toBe(buyWager);
+    expect(buyLedger.contribution).toEqual(fraction(24n, 25n)); // exact 96% RTP
+    expect(buyLedger.mean).toEqual(fraction(96n, 1n)); // 96× base-wager multiple
+    expect(buyLedger.ranges[0]?.exacts[0]?.payout).toBe(40n * x);
+    expect(buyLedger.ranges[0]?.exacts[0]?.mean).toEqual(fraction(40n, 1n));
+    expect(buyLedger.ranges[0]?.exacts[0]?.contribution).toEqual(
+      fraction(1n, 5n),
+    ); // 0.5 * 40 / 100 = 20%
+    expect(buyLedger.ranges[1]?.exacts[0]?.contribution).toEqual(
+      fraction(19n, 25n),
+    ); // 0.5 * 152 / 100 = 76%
+
+    // 1.25× Ante Bet with remainder mean in 1× base-wager multiples:
+    // 50% at 0×, 50% in [1×, 5×] with remainder mean 2.4× base => E[payout]/1.25 = (0.5 * 2.4) / 1.25 = 96% RTP!
+    const anteLedger = buildAllocationLedger(
+      {
+        cap: 5n * x,
+        zero: { share: locked(1n, 2n) },
+        ranges: [
+          {
+            lower: 1n,
+            upper: 5n * x,
+            share: flexible(1n),
+            exacts: [],
+            remainder: { share: flexible(1n), mean: fraction(12n, 5n) },
+          },
+        ],
+      },
+      anteWager,
+    );
+    expect(anteLedger.wager).toBe(anteWager);
+    expect(anteLedger.contribution).toEqual(fraction(24n, 25n));
+    expect(anteLedger.ranges[0]?.remainder.mean).toEqual(fraction(12n, 5n));
+    expect(() => buildAllocationLedger(buyInput, 0n)).toThrow(RangeError);
   });
 });

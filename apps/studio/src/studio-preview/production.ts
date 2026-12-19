@@ -2,6 +2,7 @@ import { Analyze } from "../analysis/analyze";
 import { Export } from "../export/export";
 import { Generate } from "../generation/generate";
 import { PlaytestView } from "../playtest/playtest-view";
+import { resolveActiveTargets } from "../targets/active-targets";
 import { buildAllocationLedger } from "../targets/lines-allocation";
 import { mixHitRate } from "../targets/live-mix";
 import { percent } from "../targets/live-mix-display";
@@ -179,7 +180,8 @@ export const studioPreviewRegistry: StudioRegistry<LinesDraft> = {
   },
   playtest: PlaytestView,
   footerSummary(draft) {
-    const ledger = buildAllocationLedger(draft.revision.get().value.targets);
+    const active = resolveActiveTargets(draft.revision.get().value);
+    const ledger = buildAllocationLedger(active.mix, active.wager);
     return {
       targetRtp: percent(ledger.contribution),
       hitRate: percent(mixHitRate(ledger)),

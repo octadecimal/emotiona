@@ -1,3 +1,4 @@
+import { baseWager } from "../round-contract/composed";
 import type {
   DiversityCounts,
   DiversityMinima,
@@ -205,6 +206,7 @@ export type MinimaAdjustmentPlan = {
 export function lowerMinimaToFoundCounts(
   targets: LinesAllocationInput,
   report: GenerationReport,
+  wager: bigint = baseWager,
 ): MinimaAdjustmentPlan | null {
   if (report.shortfalls.length === 0) return null;
 
@@ -290,11 +292,15 @@ export function lowerMinimaToFoundCounts(
   if (adjustedCount === 0) return null;
 
   try {
-    const nextTargets = checkedMix({
-      ...targets,
-      zero: nextZero,
-      ranges: nextRanges,
-    });
+    const nextTargets = checkedMix(
+      {
+        ...targets,
+        zero: nextZero,
+        ranges: nextRanges,
+      },
+      undefined,
+      wager,
+    );
     return { targets: nextTargets, adjustedCount };
   } catch {
     return null;
@@ -332,6 +338,7 @@ export type DropMissingPlan = {
 export function dropMissingPayoutsAndRebalance(
   targets: LinesAllocationInput,
   report: GenerationReport,
+  wager: bigint = baseWager,
 ): DropMissingPlan | null {
   const missing = missingPayoutsFromReport(report);
   if (missing.length === 0 || missing.includes(0n)) return null;
@@ -339,7 +346,7 @@ export function dropMissingPayoutsAndRebalance(
   const missingSet = new Set(missing);
   let ledger;
   try {
-    ledger = buildAllocationLedger(targets);
+    ledger = buildAllocationLedger(targets, wager);
   } catch {
     return null;
   }
@@ -361,7 +368,9 @@ export function dropMissingPayoutsAndRebalance(
 
   try {
     for (const [rangeIndex, range] of working.ranges.entries()) {
-      const rangeLedger = buildAllocationLedger(working).ranges[rangeIndex];
+      const rangeLedger = buildAllocationLedger(working, wager).ranges[
+        rangeIndex
+      ];
       if (!rangeLedger) return null;
 
       const missingInRange = range.exacts
@@ -382,7 +391,7 @@ export function dropMissingPayoutsAndRebalance(
 
       if (!hasSurvivingPositiveChild) {
         // Every positive allocation in this range is missing: zero the whole range.
-        const currentLedger = buildAllocationLedger(working);
+        const currentLedger = buildAllocationLedger(working, wager);
         working = {
           ...working,
           ranges: working.ranges.map((item, idx) => {
@@ -400,7 +409,13 @@ export function dropMissingPayoutsAndRebalance(
             };
           }),
         };
-        working = editMix(working, { range: rangeIndex }, "chance", zero);
+        working = editMix(
+          working,
+          { range: rangeIndex },
+          "chance",
+          zero,
+          wager,
+        );
         // Temporarily lock this zeroed range so subsequent drops cannot push mass back onto it.
         working = {
           ...working,
@@ -414,7 +429,7 @@ export function dropMissingPayoutsAndRebalance(
       } else {
         for (const payout of missingInRange) {
           // Ensure this exact payout (and its range if locked) can be zeroed without shifting current probabilities.
-          const currentLedger = buildAllocationLedger(working);
+          const currentLedger = buildAllocationLedger(working, wager);
           const currentRangeLedger = currentLedger.ranges[rangeIndex];
           working = {
             ...working,
@@ -450,6 +465,7 @@ export function dropMissingPayoutsAndRebalance(
             { range: rangeIndex, payout },
             "chance",
             zero,
+            wager,
           );
           // Lock the zeroed exact during remaining drops.
           working = {
@@ -486,9 +502,13 @@ export function dropMissingPayoutsAndRebalance(
       })),
     };
 
-    const lowered = lowerMinimaToFoundCounts(working, report);
-    const finalTargets = checkedMix(lowered ? lowered.targets : working);
-    const finalLedger = buildAllocationLedger(finalTargets);
+    const lowered = lowerMinimaToFoundCounts(working, report, wager);
+    const finalTargets = checkedMix(
+      lowered ? lowered.targets : working,
+      undefined,
+      wager,
+    );
+    const finalLedger = buildAllocationLedger(finalTargets, wager);
 
     // Confirm every missing payout now carries exact zero probability.
     for (const range of finalLedger.ranges) {

@@ -3,6 +3,7 @@ import type {
   SweepParameterKind,
 } from "../generation/client";
 import {
+  baseWager,
   defaultDimensions,
   maxComposedSteps,
 } from "../round-contract/composed";
@@ -49,6 +50,7 @@ import {
   type ReelWeight,
 } from "../studio-preview/reel-weighting";
 import { feasibilityPlan } from "../targets/feasibility-client";
+import { resolveActiveTargets } from "../targets/active-targets";
 import { buildAllocationLedger } from "../targets/lines-allocation";
 
 type Draft = StudioDraft<LinesDraft>;
@@ -1309,6 +1311,12 @@ export function prepareSweep(
     enumerationLimit: 10_000,
   };
 
+  const activeTargets = resolveActiveTargets(source.value);
+  const planLedger = buildAllocationLedger(
+    activeTargets.mix,
+    activeTargets.capWarning !== undefined ? baseWager : activeTargets.wager,
+  );
+
   return {
     source,
     parameter: live,
@@ -1317,7 +1325,7 @@ export function prepareSweep(
     centerIndex,
     requestedPointCount: pointCount,
     deduplicated: points.length < pointCount,
-    plan: feasibilityPlan(buildAllocationLedger(source.value.targets)),
+    plan: feasibilityPlan(planLedger),
     settings,
     payoutOnly,
     seedCost: points.length * seedBudget,

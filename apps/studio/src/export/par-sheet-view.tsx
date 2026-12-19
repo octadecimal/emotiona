@@ -7,6 +7,7 @@ import {
 } from "../studio-preview/inspector-slot";
 import type { LinesDraft } from "../studio-preview/lines-draft";
 import type { Stage } from "../studio-preview/registry";
+import { formatWagerModeBadge } from "../studio-preview/wager-modes";
 import {
   PAR_SHEET_ABSENT,
   copyParSheetMarkdown,
@@ -517,6 +518,11 @@ function ParSheetViewBody({
                 >
                   {formatParScopeLabel(loadState.sheet.scope)}
                 </span>
+                {loadState.sheet.metadata.wagerMode && (
+                  <span className="studio-par-badge draft">
+                    {formatWagerModeBadge(loadState.sheet.metadata.wagerMode)}
+                  </span>
+                )}
               </div>
               <small className="studio-par-submeta">
                 Evaluator v{loadState.sheet.metadata.evaluatorVersion} ·{" "}
@@ -525,6 +531,9 @@ function ParSheetViewBody({
                 {loadState.sheet.metadata.layout
                   ? ` (${loadState.sheet.metadata.layout.activeCells}/${loadState.sheet.metadata.layout.totalCells} active)`
                   : ""}{" "}
+                {loadState.sheet.metadata.wagerMultiple
+                  ? `· Wager ${loadState.sheet.metadata.wagerMultiple} `
+                  : ""}
                 · Cap {loadState.sheet.metadata.capMultiple ?? "Uncapped"} ·{" "}
                 {loadState.sheet.modes.length}{" "}
                 {loadState.sheet.modes.length === 1 ? "mode" : "modes"}

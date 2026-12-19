@@ -18,7 +18,6 @@ import {
   type AllocationFraction,
 } from "../targets/allocation-fraction";
 import type { Analysis } from "./evidence";
-import { wager } from "./report";
 import type { SampleSelection } from "./sampling";
 
 const zero = { numerator: 0n, denominator: 1n };
@@ -211,7 +210,7 @@ export function readBreakdown(
           unexaminedReturn,
           product(outcome.probability, {
             numerator: outcome.payout,
-            denominator: wager,
+            denominator: analysis.wager,
           }),
         );
       }

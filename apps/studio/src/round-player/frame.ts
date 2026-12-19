@@ -193,6 +193,13 @@ export function formatAmount(amount: bigint) {
   return fraction ? `${whole}.${fraction}×` : `${whole}×`;
 }
 
+export function formatReturnOnCost(payout: bigint, wager: bigint): string {
+  const divisor = wager > 0n ? wager : 1_000_000n;
+  const ratio = Number(payout) / Number(divisor);
+  const rounded = ratio.toFixed(2).replace(/\.?0+$/u, "");
+  return `${rounded || "0"}× cost`;
+}
+
 export function eventTitle(payload: PlaybackPayload) {
   switch (payload.kind) {
     case "round-started":
