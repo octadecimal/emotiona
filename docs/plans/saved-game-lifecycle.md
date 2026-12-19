@@ -4,7 +4,7 @@
 
 Proposed on Dec 18, 2026 to give Studio members full lifecycle control over saved games—search, rename, duplicate, soft-archive/restore, and permanent delete with lease-safe storage quota reclamation—across both Studio 1.x and legacy Studio 0.x. Slices 1 to 3 merged that day.
 
-Reopened on Dec 19, 2026 to propose Slice 4, making a saved game public or private from Studio 1.x. Slice 4 is not authorized.
+Reopened on Dec 19, 2026 to propose Slice 4, making a saved game public or private from Studio 1.x. The owner approved building it the same day.
 
 [Planning index](../plans.md) · [Studio saved games](saved-games.md) · [Studio revisions and experiments](studio-experiments.md) · [Retire Studio 0.x](retire-studio-0x.md)
 
@@ -23,6 +23,7 @@ Reopened on Dec 19, 2026 to propose Slice 4, making a saved game public or priva
 3. **Claude Opus (`claude-opus-5-5`) for independent reviews and `on green` merge policy:** Review the plan draft and slices with `claude-opus-5-5`, and merge the plan and slices on green. (Owner directive, Dec 18, 2026)
 4. **Archived games hidden from owner `recent()` while preserving restore history:** Archiving deletes non-owner `workspace_recent` rows while keeping the owner's row, and `recent()` filters `g.archived_at IS NULL` so archived games are hidden from both non-owner and owner recent lists and reappear for the owner upon restore. (Promoted from Slice 1, PR #320, Dec 18, 2026)
 5. **Sharing is a single step:** **Share revision** on a private game makes the game public and shares the revision after one confirmation. There is no separate control to make a game public. (Owner, Dec 19, 2026)
+6. **Build Slice 4 and merge it on green:** It joins the [Studio 0.x retirement](retire-studio-0x.md) build after that plan's Slice 11. (Owner, Dec 19, 2026)
 
 ## Proposed design
 
@@ -146,6 +147,7 @@ Rules:
 ### Slice 4: Make a saved game public or private from Studio 1.x
 
 - **Status:** proposed
+- **Merge:** on green
 - **Depends on:** retire-studio-0x/11
 
 The owner asked for this proposal and chose the single sharing step on Dec 19, 2026 (Decision 5). The rest of the design below is the plan's choice, not an owner decision.
