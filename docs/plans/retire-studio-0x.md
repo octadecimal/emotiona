@@ -1,6 +1,6 @@
 # Retire Studio 0.x and modularize Studio 1.x
 
-**Status:** proposed
+**Status:** active
 
 Studio 1.x is the only Studio members need. This plan removes the 0.x interface, gives the 1.x source a clear folder structure, loads the heavier stages on demand, splits eight oversized modules, and enforces one-way imports between folders. Apart from the retired 0.x screens, Studio looks and behaves as it does today.
 
@@ -118,8 +118,10 @@ Slices 1 to 3 run in order. After Slice 3, Slices 4 to 11 can run in parallel be
 
 ### Slice 1: Retire the 0.x entry points
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/462 (79026bef6a8b33891b5a1b1c0cb46e0efed22862) on Dec 19, 2026.
 
 **Outcome** No route or control reaches 0.x, and every old link ends somewhere useful in 1.x.
 
@@ -141,9 +143,11 @@ The slice covers:
 
 ### Slice 2: Delete 0.x code
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/462 (79026bef6a8b33891b5a1b1c0cb46e0efed22862) on Dec 19, 2026.
 
 **Outcome** The repository contains no 0.x Studio source, tests, fixtures or dependencies, and all 1.x behavior that 0.x tests happened to cover is still tested.
 
@@ -175,9 +179,11 @@ Port this coverage before deleting its tests:
 
 ### Slice 3: Move Studio into its layered folders
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 2
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/462 (79026bef6a8b33891b5a1b1c0cb46e0efed22862) on Dec 19, 2026.
 
 **Outcome** `studio-preview/` and `tour-v1/` no longer exist, each file sits in its final folder, and the application is unchanged.
 
@@ -201,9 +207,11 @@ Update the paths in `eslint.config.mjs`, `verify-build.test.ts`, `vitest.config.
 
 ### Slice 4: Load stages and account pages on demand
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 3
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/462 (79026bef6a8b33891b5a1b1c0cb46e0efed22862) on Dec 19, 2026.
 
 **Outcome** Opening Studio downloads Welcome, the shell, Game and Targets. Optimize, Generate, Analyze, Export, Playtest, the tour player, and the account pages load separately.
 
@@ -225,9 +233,11 @@ The slice covers:
 
 ### Slice 5: Split the Lines draft model
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 3
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/462 (79026bef6a8b33891b5a1b1c0cb46e0efed22862) on Dec 19, 2026.
 
 **Outcome** `model/lines-draft.ts` (2,652 lines, 144 importers) becomes an explicit list of exports over focused files.
 
@@ -247,9 +257,11 @@ These are pure functions, so whole functions move. Several model files already i
 
 ### Slice 6: Split the Optimize view
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 3
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/462 (79026bef6a8b33891b5a1b1c0cb46e0efed22862) on Dec 19, 2026.
 
 **Outcome** `optimize/fit-view.tsx` goes from 6,808 lines to at most 900.
 
@@ -271,9 +283,11 @@ The panels are already separate components and move whole. `FitView` is not: abo
 
 ### Slice 7: Split the feature editor
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 3
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/462 (79026bef6a8b33891b5a1b1c0cb46e0efed22862) on Dec 19, 2026.
 
 **Outcome** `editor/feature-editor.tsx` goes from 3,810 lines to about 700, which is the `FeatureEditor` component itself.
 
@@ -294,9 +308,11 @@ These are existing components, so whole components move.
 
 ### Slice 8: Split Discovery
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 3
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/462 (79026bef6a8b33891b5a1b1c0cb46e0efed22862) on Dec 19, 2026.
 
 **Outcome** `generation/discovery.tsx` goes from 2,980 lines to about 750.
 
@@ -317,9 +333,11 @@ These are existing components, so whole components move.
 
 ### Slice 9: Split Generate
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 3
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/462 (79026bef6a8b33891b5a1b1c0cb46e0efed22862) on Dec 19, 2026.
 
 **Outcome** `generation/generate.tsx` goes from 2,406 lines to about 800, holding `GenerateWorkspace` and `Generate`.
 
@@ -337,9 +355,11 @@ These are existing components, so whole components move.
 
 ### Slice 10: Split the Analyze breakdowns
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 3
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/462 (79026bef6a8b33891b5a1b1c0cb46e0efed22862) on Dec 19, 2026.
 
 **Outcome** `analysis/breakdown-view.tsx` goes from 2,448 lines to about 250, holding `BreakdownView`.
 
@@ -357,9 +377,11 @@ These are existing components, so whole components move.
 
 ### Slice 11: Split saved games and history
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 3
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/462 (79026bef6a8b33891b5a1b1c0cb46e0efed22862) on Dec 19, 2026.
 
 **Outcome** `studio/saved-history.tsx` goes from 2,402 lines to about 100, holding `createPreviewPersistence` under its Slice 3 name.
 
@@ -378,9 +400,11 @@ These are existing components, so whole components move.
 
 ### Slice 12: Split the shell
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 4
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/462 (79026bef6a8b33891b5a1b1c0cb46e0efed22862) on Dec 19, 2026.
 
 **Outcome** `studio/shell.tsx` goes from 1,847 lines to at most 750.
 
@@ -399,9 +423,11 @@ Keep the single map over stages that mounts visited editors in `Activity`, the S
 
 ### Slice 13: Enforce one-way folder layers
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 4
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/462 (79026bef6a8b33891b5a1b1c0cb46e0efed22862) on Dec 19, 2026.
 
 **Outcome** Studio's folders form no import cycle, and lint and tests fail when a change adds one or adds an unassigned folder. Behavior doesn't change.
 
