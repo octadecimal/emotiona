@@ -13,6 +13,11 @@ import {
   formatWagerMultiplier,
 } from "./format";
 import { GridCabinet } from "./grid-cabinet";
+import {
+  useVerifierReducedMotion,
+  verifierPrefersReducedMotion,
+} from "./reduced-motion";
+import { frameMotion } from "./round-motion";
 
 export interface RoundReplayProps {
   readonly archive: VerifiedArchive;
@@ -104,6 +109,7 @@ export function RoundReplay({
   const [filter, setFilter] = useState<PayoutFilter>("all");
   const [speed, setSpeed] = useState<number>(1);
   const controllerRef = useRef<RoundPlayerController | null>(null);
+  const reducedMotion = useVerifierReducedMotion();
 
   const allOptions = useMemo<readonly RoundOption[]>(() => {
     if (archive.kind === "v1-illustrative") {
@@ -138,13 +144,16 @@ export function RoundReplay({
     [archive, safePoolIndex],
   );
 
-  const [playerState, setPlayerState] = useState<RoundPlayerState>(() => {
+  const [transport, setTransport] = useState<{
+    readonly playerState: RoundPlayerState;
+    readonly forward: boolean;
+  }>(() => {
     const initial = new RoundPlayerController(frames, {
       speed: speedRef.current,
     });
     const state = initial.getState();
     initial.dispose();
-    return state;
+    return { playerState: state, forward: false };
   });
 
   useEffect(() => {
@@ -152,9 +161,17 @@ export function RoundReplay({
       speed: speedRef.current,
     });
     controllerRef.current = controller;
-    setPlayerState(controller.getState());
+    setTransport({ playerState: controller.getState(), forward: false });
     const unsubscribe = controller.subscribe((next) => {
-      setPlayerState(next);
+      const canAnimate = !verifierPrefersReducedMotion();
+      setTransport((prev) => ({
+        playerState: next,
+        forward:
+          canAnimate &&
+          (next.index === prev.playerState.index
+            ? prev.forward
+            : next.index === prev.playerState.index + 1),
+      }));
     });
     return () => {
       unsubscribe();
@@ -164,6 +181,15 @@ export function RoundReplay({
       }
     };
   }, [frames]);
+
+  function seek(index: number) {
+    controllerRef.current?.seek(index);
+    setTransport((prev) => ({ ...prev, forward: false }));
+  }
+
+  useEffect(() => {
+    if (reducedMotion) setTransport((prev) => ({ ...prev, forward: false }));
+  }, [reducedMotion]);
 
   function handleSpeedChange(nextSpeed: number): void {
     setSpeed(nextSpeed);
@@ -208,7 +234,25 @@ export function RoundReplay({
       ? filteredOptions[positionInFiltered + 1]
       : undefined;
 
-  const frame = playerState.frame;
+  const { playerState, forward } = transport;
+  const { frame, index } = playerState;
+  const motion = useMemo(() => {
+    if (!forward || reducedMotion || frame !== frames[index]) return {};
+    const maxDurationMs = Math.max(
+      80,
+      Math.floor((450 / playerState.speed) * 0.85),
+    );
+    const beats = frameMotion(frames, index, playerState.speed, maxDurationMs);
+    return {
+      before: beats.find(
+        (beat) =>
+          beat.kind === "clear" ||
+          (beat.kind === "effect" && beat.frame !== frame),
+      ),
+      after: beats.find((beat) => beat.frame === frame),
+    };
+  }, [forward, reducedMotion, frames, frame, index, playerState.speed]);
+  const previousFrame = playerState.frames[index - 1];
   const hasVariables =
     frame.variables.round.size > 0 ||
     (frame.variables.feature?.size ?? 0) > 0 ||
@@ -322,7 +366,7 @@ export function RoundReplay({
             className="button button-secondary"
             onClick={() => {
               controllerRef.current?.pause();
-              controllerRef.current?.seek(0);
+              seek(0);
             }}
             disabled={playerState.atStart && !playerState.playing}
           >
@@ -362,9 +406,7 @@ export function RoundReplay({
           min={0}
           max={Math.max(0, playerState.totalFrames - 1)}
           value={playerState.index}
-          onChange={(event) =>
-            controllerRef.current?.seek(Number(event.target.value))
-          }
+          onChange={(event) => seek(Number(event.target.value))}
           className="verifier-scrubber"
           aria-label="Event timeline scrubber"
         />
@@ -413,7 +455,13 @@ export function RoundReplay({
                   dimensions={frame.dimensions}
                   layout={frame.layout}
                   grid={frame.transformation.before}
+                  winningCellKeys={motion.before?.frame.winningCellKeys}
+                  spinHeld={previousFrame?.spinHeld}
+                  featureHeld={previousFrame?.featureHeld}
+                  lockedValues={previousFrame?.lockedValues}
                   changedPositions={frame.transformation.positions}
+                  cellMotions={motion.before?.cells}
+                  motionKey={index}
                   compact
                   ariaLabel="Grid before transformation"
                 />
@@ -433,6 +481,8 @@ export function RoundReplay({
                   featureHeld={frame.featureHeld}
                   lockedValues={frame.lockedValues}
                   changedPositions={frame.transformation.positions}
+                  cellMotions={motion.after?.cells}
+                  motionKey={index}
                   compact
                   ariaLabel="Grid after transformation"
                 />
@@ -447,6 +497,8 @@ export function RoundReplay({
               spinHeld={frame.spinHeld}
               featureHeld={frame.featureHeld}
               lockedValues={frame.lockedValues}
+              cellMotions={motion.after?.cells}
+              motionKey={index}
               ariaLabel="Replay frame grid"
             />
           )}

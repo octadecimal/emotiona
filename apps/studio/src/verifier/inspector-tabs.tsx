@@ -601,6 +601,7 @@ export function InspectorTabs({ archive }: InspectorTabsProps) {
               archive={archive}
               stats={stats}
               onInspectRound={jumpToReplay}
+              visible={activeTab === "playtest"}
             />
           </div>
           {activeTab === "replay" && (

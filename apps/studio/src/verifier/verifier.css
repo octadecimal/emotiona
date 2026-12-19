@@ -850,6 +850,7 @@
 /* ---- Grid Cabinet ---- */
 
 .verifier-grid-cabinet {
+  --gm-gap: 6px;
   border: 1px solid #293848;
   border-radius: 12px;
   background: #0b111b;
@@ -858,14 +859,86 @@
 }
 
 .verifier-grid-cabinet.is-compact {
+  --gm-gap: 4px;
   padding: 10px;
 }
 
 .verifier-grid-matrix {
   display: grid;
-  gap: 6px;
+  gap: var(--gm-gap);
   max-width: 680px;
   margin-inline: auto;
+}
+
+.verifier-grid-col {
+  position: relative;
+  display: grid;
+  min-width: 0;
+}
+
+.verifier-grid-track {
+  display: grid;
+  gap: var(--gm-gap);
+  overflow: hidden;
+  border-radius: 8px;
+  isolation: isolate;
+}
+
+.verifier-playtest-speed {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid #253449;
+  border-radius: 9px;
+  background: #0b111b;
+}
+
+.verifier-playtest-speed button {
+  min-width: 44px;
+  min-height: 44px;
+  padding-inline: 8px;
+  color: #bcc7d8;
+  border-radius: 6px;
+}
+
+.verifier-playtest-speed button[aria-pressed="true"] {
+  background: #14363c;
+  color: #68e5ca;
+}
+
+.verifier-beat {
+  display: inline-flex;
+  justify-self: start;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: #0b111b;
+  border: 1px solid #253449;
+  font-size: 11px;
+  color: #bcc7d8;
+}
+
+.verifier-beat::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #68e5ca;
+}
+
+.verifier-beat[data-motion-beat="idle"]::before {
+  background: #687b93;
+}
+.verifier-beat[data-motion-beat="clear"]::before {
+  background: #f3768a;
+}
+.verifier-beat:is(
+    [data-motion-beat="initial"],
+    [data-motion-beat="drop"],
+    [data-motion-beat="effect"]
+  )::before {
+  background: #ffcb82;
 }
 
 .verifier-grid-cell {
@@ -899,6 +972,15 @@
   border-color: var(--color-action, #68e5ca);
   background: #14363c;
   box-shadow: 0 0 14px #68e5ca36;
+}
+
+.verifier-grid-cabinet[data-highlight]
+  .verifier-grid-cell:not(.is-win, .gm-layer-barrier) {
+  opacity: 0.44;
+}
+
+.verifier-grid-cabinet[data-highlight] .is-win .verifier-cell-symbol {
+  transform: scale(1.1);
 }
 
 .verifier-grid-cell.is-changed {

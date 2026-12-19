@@ -1,6 +1,17 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { randomUUID } from "node:crypto";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import {
+  PoolSampler,
+  deriveSeedFromString,
+  projectRoundTimeline,
+  verifyArchive,
+} from "../../../packages/emotiona-consumer/src/index";
+import { linesAuthoringJson } from "../src/studio-preview/lines-draft";
+import { prismClusters } from "../src/studio-preview/starters/prism-clusters";
+import { feasibilityPlan } from "../src/targets/feasibility-client";
+import { buildAllocationLedger } from "../src/targets/lines-allocation";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -21,6 +32,189 @@ function verifyUrl(): string {
   const origin = releaseOrigin();
   return origin ? `${origin}/verify` : "/verify";
 }
+
+async function exportPrismArchive(page: Page, owner: string): Promise<Buffer> {
+  await page.goto("/");
+  await page.getByLabel("Username").fill(owner);
+  await page.getByLabel("Password").fill("test");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+  ).toBeVisible();
+  const origin = new URL(page.url()).origin;
+  const jobs = "/api/generation/jobs";
+  const id = randomUUID().replaceAll("-", "");
+  const headers = { Origin: origin };
+  const admission = await page.request.post(jobs, {
+    headers,
+    data: {
+      version: 1,
+      driver: "lines-generation-v1",
+      owner,
+      id,
+      draft: JSON.parse(linesAuthoringJson(prismClusters)) as unknown,
+      plan: feasibilityPlan(buildAllocationLedger(prismClusters.targets)),
+      settings: {
+        seedPrefix: Array<number>(24).fill(0),
+        seedBudget: 512,
+        evidenceSeeds: 64,
+        enumerationLimit: 10_000,
+        maxRetained: 512,
+        retentionPolicy: "per-bucket",
+      },
+    },
+  });
+  expect(admission.status(), await admission.text()).toBe(202);
+  const path = `${jobs}/${id}`;
+  await expect
+    .poll(async () => (await page.request.get(`${path}/result`)).status(), {
+      timeout: 30_000,
+    })
+    .toBe(200);
+  const [input, result] = await Promise.all([
+    page.request.get(`${path}/input`),
+    page.request.get(`${path}/result`),
+  ]);
+  const packageId = randomUUID().replaceAll("-", "");
+  const released = await page.request.post(`${path}/packages`, {
+    headers,
+    data: {
+      owner,
+      id: packageId,
+      kind: "verified",
+      inputDigest: input.headers()["etag"]?.slice(1, -1),
+      resultDigest: result.headers()["etag"]?.slice(1, -1),
+    },
+  });
+  expect(released.status(), await released.text()).toBe(201);
+  const download = await page.request.get(`${path}/packages/${packageId}`);
+  expect(download.ok()).toBe(true);
+  return download.body();
+}
+
+test("plays Prism Clusters effects and cascade beats in the signed-out verifier", async ({
+  browser,
+  page,
+  isMobile,
+  baseURL,
+}) => {
+  test.setTimeout(75_000);
+  const studio = await browser.newContext(baseURL ? { baseURL } : {});
+  let bytes: Buffer;
+  try {
+    bytes = await exportPrismArchive(
+      await studio.newPage(),
+      isMobile ? "verifier-phone" : "verifier-desktop",
+    );
+  } finally {
+    await studio.close();
+  }
+
+  const checked = verifyArchive(bytes);
+  if (!checked.ok) throw new Error(checked.error.message);
+  const { archive } = checked;
+  const timelines = archive.pool.map((_, index) =>
+    projectRoundTimeline(archive, index),
+  );
+  const sampler = new PoolSampler(archive);
+  function seedFor(...operations: string[]) {
+    for (let index = 0; index < 4096; index += 1) {
+      const label = `prism-${index}`;
+      const { poolIndex } = sampler.sampleBySeed(
+        deriveSeedFromString(label),
+        0,
+      );
+      const timeline = timelines[poolIndex]!;
+      const actual = timeline.flatMap(
+        (frame) => frame.transformation?.operation ?? [],
+      );
+      if (operations.every((operation, i) => actual[i] === operation))
+        return { label, timeline };
+    }
+    throw new Error(`No deterministic draw for ${operations.join(", ")}`);
+  }
+  const mysteryRound = seedFor("mystery");
+  const cascadeRound = seedFor("collect", "refill", "cascade");
+
+  await page.setViewportSize(viewportForProject(isMobile));
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto(verifyUrl(), { waitUntil: "networkidle" });
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    if (request.resourceType() !== "font") requests.push(request.url());
+  });
+  await page.getByLabel("Choose an Emotiona .tar archive").setInputFiles({
+    name: "prism-clusters.tar",
+    mimeType: "application/x-tar",
+    buffer: bytes,
+  });
+  await page.getByRole("tab", { name: "Offline Playtest" }).click();
+  const speed = page.getByRole("group", { name: "Playback speed" });
+  const spin = page.getByRole("button", { name: "Spin (1.00×)" });
+  const cabinet = page.getByLabel("Playtest cabinet grid");
+  const beat = page.locator(".verifier-beat");
+  await expect(speed.getByRole("button", { name: "1×" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.getByLabel("Deterministic seed", { exact: true }).check();
+  const seedInput = page.getByLabel("Deterministic seed value");
+  await seedInput.fill(mysteryRound.label);
+  const clockStart = new Date("2026-12-19T08:00:00Z");
+  await page.clock.install({ time: clockStart });
+  await page.clock.pauseAt(new Date(clockStart.getTime() + 10_000));
+  await spin.click();
+  await expect(beat).toHaveText("Initial Drop");
+  await expect(
+    cabinet.locator(".verifier-grid-track > .gm-anim-drop").first(),
+  ).toBeAttached();
+  await expect(
+    page.getByLabel("Playtest session metrics").getByText("0", { exact: true }),
+  ).toBeVisible();
+  await page.clock.runFor(425);
+  await expect(beat).toHaveText("Effect · Mystery Flip");
+  await expect(cabinet.locator(".gm-anim-mystery").first()).toBeAttached();
+  await page.keyboard.press("Space");
+  await expect(beat).toHaveText("Settled");
+  await seedInput.fill(cascadeRound.label);
+  await spin.click();
+  for (const [duration, label, selector] of [
+    [425, "Effect · Coin Collect", ".gm-anim-collect"],
+    [520, "Effect · Refill", ".gm-anim-refill-glint"],
+    [520, "Chain 1 · 1/3 Highlight", ".is-win"],
+    [320, "Chain 1 · 2/3 Clear", ".gm-anim-clear"],
+    [185, "Chain 1 · 3/3 Gravity Drop", ".gm-anim-drop"],
+  ] as const) {
+    await page.clock.runFor(duration);
+    await expect(beat).toHaveText(label);
+    await expect(cabinet.locator(selector).first()).toBeAttached();
+  }
+  await page.keyboard.press("Space");
+  await expect(beat).toHaveText("Settled");
+  await page.getByRole("button", { name: "Inspect in Replay →" }).click();
+  const cascade = cascadeRound.timeline.findIndex(
+    (frame) => frame.transformation?.operation === "cascade",
+  );
+  const scrubber = page.getByLabel("Event timeline scrubber");
+  await scrubber.fill(String(cascade - 1));
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await page.clock.runFor(450);
+  await expect(scrubber).toHaveValue(String(cascade));
+  await expect(
+    page
+      .getByLabel("Grid after transformation")
+      .locator(".gm-anim-drop")
+      .first(),
+  ).toBeAttached();
+  await page.getByRole("tab", { name: "Offline Playtest" }).click();
+  await speed.getByRole("button", { name: "2×" }).click();
+  await spin.click();
+  await expect(beat).toHaveText("Initial Drop");
+  await speed.getByRole("button", { name: "Instant" }).click();
+  await expect(beat).toHaveText("Settled");
+  await expectNoHorizontalOverflow(page);
+  expect(requests).toEqual([]);
+});
 
 function viewportForProject(isMobile: boolean) {
   return isMobile ? PHONE_VIEWPORT : DESKTOP_VIEWPORT;
@@ -130,6 +324,7 @@ test("runs offline verification, Playtest, Round Replay, and Archive Files with 
 
   // Offline Playtest: run spins and verify metrics + cabinet render.
   await page.getByRole("tab", { name: "Offline Playtest" }).click();
+  await page.getByRole("button", { name: "Instant", exact: true }).click();
   const spinButton = page.getByRole("button", { name: "Spin (1.00×)" });
   await spinButton.click();
   await spinButton.click();
@@ -170,6 +365,32 @@ test("runs offline verification, Playtest, Round Replay, and Archive Files with 
   await expect(
     page.getByText(`seq #${maxStep}`, { exact: true }),
   ).toBeVisible();
+
+  const sample = verifyArchive(readFileSync(V8_FIXTURE_PATH));
+  if (!sample.ok) throw new Error(sample.error.message);
+  const timelines = sample.archive.pool.map((_, index) =>
+    projectRoundTimeline(sample.archive, index),
+  );
+  const featureRound = timelines.findIndex((frames) =>
+    frames.some((frame) => frame.transformation?.operation === "carry-lock"),
+  );
+  expect(featureRound).toBeGreaterThanOrEqual(0);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.getByLabel(/^Round \(/u).selectOption(String(featureRound));
+  for (const operation of ["carry-lock", "lock"]) {
+    const index = timelines[featureRound]!.findIndex(
+      (frame) => frame.transformation?.operation === operation,
+    );
+    expect(index).toBeGreaterThan(0);
+    await scrubber.fill(String(index - 1));
+    await page.getByRole("button", { name: "Step Forward" }).click();
+    const held = page
+      .getByLabel("Grid after transformation")
+      .locator(".gm-anim-lock.gm-layer-barrier")
+      .first();
+    await expect(held).toBeVisible();
+    await expect(held).toContainText("HOLD");
+  }
 
   // Switch to Archive Files tab and inspect paginated pool.ndjson.
   await page.getByRole("tab", { name: "Archive Files" }).click();
@@ -266,6 +487,12 @@ test("maintains zero horizontal overflow and >= 44px touch targets across viewpo
   await expectNoHorizontalOverflow(page);
   const spinButton = page.getByRole("button", { name: "Spin (1.00×)" });
   await expectTouchTargetHeight(spinButton, "Spin button");
+  for (const speed of ["1×", "2×", "Instant"]) {
+    await expectTouchTargetHeight(
+      page.getByRole("button", { name: speed, exact: true }),
+      speed,
+    );
+  }
   await spinButton.click();
   await expectNoHorizontalOverflow(page);
 

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   PoolSampler,
   deriveSeedFromString,
@@ -12,11 +12,14 @@ import {
 } from "@emotiona/consumer";
 import { formatSharePercentExact, formatWagerMultiplier } from "./format";
 import { GridCabinet } from "./grid-cabinet";
+import { useVerifierReducedMotion } from "./reduced-motion";
+import { playtestBeats, type MotionBeat } from "./round-motion";
 
 export interface OfflinePlaytestProps {
   readonly archive: VerifiedArchive;
   readonly stats: PoolStats;
   readonly onInspectRound: (poolIndex: number) => void;
+  readonly visible?: boolean;
 }
 
 interface SpinRecord {
@@ -36,6 +39,19 @@ interface LastSpinDisplay {
 
 const STARTING_BANKROLL_SPINS = 100n;
 const MAX_HISTORY = 12;
+const SPEEDS = [1, 2, 0] as const;
+type PlaybackSpeed = (typeof SPEEDS)[number];
+
+interface ActiveSpin {
+  readonly display: LastSpinDisplay;
+  timer: ReturnType<typeof setTimeout> | undefined;
+}
+
+interface PlaybackFrame {
+  readonly beat: MotionBeat;
+  readonly key: number;
+  readonly record: SpinRecord;
+}
 
 function roundLabel(
   poolIndex: number,
@@ -48,10 +64,9 @@ function roundLabel(
 }
 
 function buildSpinDisplay(
-  archive: VerifiedArchive,
+  timeline: readonly RoundFrame[],
   record: SpinRecord,
 ): LastSpinDisplay {
-  const timeline = projectRoundTimeline(archive, record.poolIndex);
   const finalFrame = timeline[timeline.length - 1]!;
   let displayGridFrame = finalFrame;
   if (displayGridFrame.grid === undefined) {
@@ -87,6 +102,7 @@ export function OfflinePlaytest({
   archive,
   stats,
   onInspectRound,
+  visible = true,
 }: OfflinePlaytestProps) {
   const samplerResult = useMemo<
     | { readonly sampler: PoolSampler; readonly error: null }
@@ -120,11 +136,92 @@ export function OfflinePlaytest({
   const [lastSpin, setLastSpin] = useState<LastSpinDisplay | null>(null);
   const [history, setHistory] = useState<readonly SpinRecord[]>([]);
   const [spinError, setSpinError] = useState<string | null>(null);
+  const [speed, setSpeed] = useState<PlaybackSpeed>(1);
+  const [playback, setPlayback] = useState<PlaybackFrame | null>(null);
+  const prefersReducedMotion = useVerifierReducedMotion();
+  const activeSpin = useRef<ActiveSpin | null>(null);
 
   const seedBytes = useMemo(
     () => (deterministic ? deriveSeedFromString(seedText) : null),
     [deterministic, seedText],
   );
+
+  const commitSpins = useCallback(
+    (recent: readonly SpinRecord[], display: LastSpinDisplay) => {
+      let returned = 0n;
+      let countHits = 0;
+      let best = 0n;
+      for (const { payout } of recent) {
+        returned += payout;
+        if (payout > 0n) countHits += 1;
+        if (payout > best) best = payout;
+      }
+      setBankroll((value) => value - wager * BigInt(recent.length) + returned);
+      setSpins((value) => value + recent.length);
+      setHits((value) => value + countHits);
+      setTotalReturned((value) => value + returned);
+      setBestWin((value) => (value > best ? value : best));
+      setLastSpin(display);
+      const newestFirst = [...recent].reverse();
+      setHistory((value) => [...newestFirst, ...value].slice(0, MAX_HISTORY));
+    },
+    [wager],
+  );
+
+  const cancelSpin = useCallback(() => {
+    const active = activeSpin.current;
+    if (active !== null) {
+      clearTimeout(active.timer);
+      activeSpin.current = null;
+    }
+    return active?.display;
+  }, []);
+
+  const snap = useCallback(() => {
+    const display = cancelSpin();
+    if (!display) return false;
+    setPlayback(null);
+    commitSpins([display.record], display);
+    return true;
+  }, [cancelSpin, commitSpins]);
+
+  useEffect(() => {
+    setPlayback(null);
+    return () => {
+      cancelSpin();
+    };
+  }, [archive, cancelSpin]);
+
+  useEffect(() => {
+    if (!visible || prefersReducedMotion) snap();
+  }, [visible, prefersReducedMotion, snap]);
+
+  const isPlaying = playback !== null;
+  useEffect(() => {
+    if (!visible || !isPlaying) return;
+    function onVisibilityChange() {
+      if (document.hidden) snap();
+    }
+    function onSpace(event: KeyboardEvent) {
+      if (event.code !== "Space" && event.key !== " ") return;
+      if (event.defaultPrevented || event.repeat || document.hidden) return;
+      const target = event.target;
+      if (
+        target instanceof Element &&
+        target.closest(
+          'input, textarea, select, [contenteditable]:not([contenteditable="false"]), button:not([data-verifier-snap])',
+        )
+      )
+        return;
+      if (snap()) event.preventDefault();
+    }
+    window.addEventListener("keydown", onSpace);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      window.removeEventListener("keydown", onSpace);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [visible, isPlaying, snap]);
 
   if (samplerResult.sampler === null) {
     return (
@@ -141,11 +238,9 @@ export function OfflinePlaytest({
 
   function executeSpins(count: number): void {
     setSpinError(null);
-    let nextBankroll = bankroll;
-    let nextSpins = spins;
-    let nextHits = hits;
-    let nextReturned = totalReturned;
-    let nextBest = bestWin;
+    const snapped = snap();
+    if (snapped && count === 1) return;
+    let nextSpins = spins + Number(snapped);
     let nextSeedCounter = seedCounter;
     const recent: SpinRecord[] = [];
 
@@ -160,14 +255,6 @@ export function OfflinePlaytest({
           nextSeedCounter += 1;
         }
         nextSpins += 1;
-        nextBankroll = nextBankroll - wager + sampled.payout;
-        nextReturned += sampled.payout;
-        if (sampled.payout > 0n) {
-          nextHits += 1;
-        }
-        if (sampled.payout > nextBest) {
-          nextBest = sampled.payout;
-        }
         recent.push({
           spinNumber: nextSpins,
           poolIndex: sampled.poolIndex,
@@ -180,31 +267,47 @@ export function OfflinePlaytest({
           seedCounter: counterUsed,
         });
       }
+      const latest = recent[recent.length - 1]!;
+      const timeline = projectRoundTimeline(archive, latest.poolIndex);
+      const display = buildSpinDisplay(timeline, latest);
+      setSeedCounter(nextSeedCounter);
+      if (
+        count === 1 &&
+        speed > 0 &&
+        !prefersReducedMotion &&
+        visible &&
+        !document.hidden
+      ) {
+        const beats = playtestBeats(timeline, speed);
+        const active: ActiveSpin = { display, timer: undefined };
+        activeSpin.current = active;
+        let key = 0;
+        function advance() {
+          if (activeSpin.current !== active) return;
+          const next = beats.next();
+          if (next.done) {
+            snap();
+            return;
+          }
+          setPlayback({ beat: next.value, key: key++, record: latest });
+          active.timer = setTimeout(advance, next.value.waitMs);
+        }
+        advance();
+      } else {
+        commitSpins(recent, display);
+      }
     } catch (error) {
       setSpinError(
         error instanceof Error
           ? error.message
           : "Offline sampling failed while drawing from the pool.",
       );
-      return;
-    }
-
-    const latest = recent[recent.length - 1];
-    setBankroll(nextBankroll);
-    setSpins(nextSpins);
-    setHits(nextHits);
-    setTotalReturned(nextReturned);
-    setBestWin(nextBest);
-    setSeedCounter(nextSeedCounter);
-    if (latest !== undefined) {
-      setLastSpin(buildSpinDisplay(archive, latest));
-      setHistory((prev) =>
-        [...recent.reverse(), ...prev].slice(0, MAX_HISTORY),
-      );
     }
   }
 
   function handleReset(): void {
+    cancelSpin();
+    setPlayback(null);
     setBankroll(startingBankroll);
     setSpins(0);
     setHits(0);
@@ -232,6 +335,10 @@ export function OfflinePlaytest({
         )
       : "—";
   const netDelta = bankroll - startingBankroll;
+  const activeBeat = playback?.beat;
+  const displayFrame = activeBeat?.frame ?? lastSpin?.displayGridFrame;
+  const settledSpin = playback === null ? lastSpin : null;
+  const displayedRecord = playback?.record ?? lastSpin?.record;
 
   return (
     <div className="verifier-playtest">
@@ -246,9 +353,12 @@ export function OfflinePlaytest({
           <button
             type="button"
             className="button button-primary"
+            data-verifier-snap={isPlaying ? "" : undefined}
             onClick={() => executeSpins(1)}
           >
-            Spin ({formatWagerMultiplier(wager)})
+            {isPlaying
+              ? "Snap (Space)"
+              : `Spin (${formatWagerMultiplier(wager)})`}
           </button>
           <button
             type="button"
@@ -261,10 +371,30 @@ export function OfflinePlaytest({
             type="button"
             className="button button-secondary"
             onClick={handleReset}
-            disabled={spins === 0}
+            disabled={spins === 0 && !isPlaying}
           >
             Reset session
           </button>
+        </div>
+
+        <div
+          className="verifier-playtest-speed"
+          role="group"
+          aria-label="Playback speed"
+        >
+          {SPEEDS.map((option) => (
+            <button
+              key={option}
+              type="button"
+              aria-pressed={option === speed}
+              onClick={() => {
+                setSpeed(option);
+                if (option === 0) snap();
+              }}
+            >
+              {option === 0 ? "Instant" : `${option}×`}
+            </button>
+          ))}
         </div>
 
         <div className="verifier-seed-controls">
@@ -350,38 +480,38 @@ export function OfflinePlaytest({
         <div className="verifier-stage-header">
           <div className="verifier-stage-title-group">
             <h3>
-              {lastSpin
-                ? `Spin #${lastSpin.record.spinNumber} · ${lastSpin.record.label}`
+              {displayedRecord
+                ? `Spin #${displayedRecord.spinNumber} · ${displayedRecord.label}`
                 : "Ready to playtest offline"}
             </h3>
-            {lastSpin && (
+            {settledSpin && (
               <div className="verifier-stage-badges">
                 <span className="verifier-pill">
-                  Mode: {lastSpin.finalFrame.modePath.join(" → ")}
+                  Mode: {settledSpin.finalFrame.modePath.join(" → ")}
                 </span>
                 <span
-                  className={`verifier-pill${lastSpin.record.payout > 0n ? " is-mint" : ""}`}
+                  className={`verifier-pill${settledSpin.record.payout > 0n ? " is-mint" : ""}`}
                 >
-                  Payout: {formatWagerMultiplier(lastSpin.record.payout)}
+                  Payout: {formatWagerMultiplier(settledSpin.record.payout)}
                 </span>
-                {lastSpin.finalFrame.settlement.isCapped && (
+                {settledSpin.finalFrame.settlement.isCapped && (
                   <span className="verifier-pill is-warning">
                     Max Return Capped
                   </span>
                 )}
-                {lastSpin.record.seedCounter !== null && (
+                {settledSpin.record.seedCounter !== null && (
                   <span className="verifier-pill">
-                    Seed draw #{lastSpin.record.seedCounter}
+                    Seed draw #{settledSpin.record.seedCounter}
                   </span>
                 )}
               </div>
             )}
           </div>
-          {lastSpin && (
+          {settledSpin && (
             <button
               type="button"
               className="button button-secondary"
-              onClick={() => onInspectRound(lastSpin.record.poolIndex)}
+              onClick={() => onInspectRound(settledSpin.record.poolIndex)}
             >
               Inspect in Replay →
             </button>
@@ -389,17 +519,29 @@ export function OfflinePlaytest({
         </div>
 
         <GridCabinet
-          dimensions={lastSpin?.displayGridFrame.dimensions ?? dimensions}
-          layout={lastSpin?.displayGridFrame.layout ?? layout}
-          grid={lastSpin?.displayGridFrame.grid}
-          winningCellKeys={lastSpin?.highlightKeys}
-          spinHeld={lastSpin?.displayGridFrame.spinHeld}
-          featureHeld={lastSpin?.displayGridFrame.featureHeld}
-          lockedValues={lastSpin?.displayGridFrame.lockedValues}
+          dimensions={displayFrame?.dimensions ?? dimensions}
+          layout={displayFrame?.layout ?? layout}
+          grid={displayFrame?.grid}
+          winningCellKeys={
+            activeBeat?.frame.winningCellKeys ?? settledSpin?.highlightKeys
+          }
+          spinHeld={displayFrame?.spinHeld}
+          featureHeld={displayFrame?.featureHeld}
+          lockedValues={displayFrame?.lockedValues}
+          cellMotions={activeBeat?.cells}
+          motionKey={playback?.key}
+          highlight={activeBeat?.kind === "highlight"}
           ariaLabel="Playtest cabinet grid"
         />
+        <span
+          className="verifier-beat"
+          role="status"
+          data-motion-beat={activeBeat?.kind ?? "idle"}
+        >
+          {activeBeat?.label ?? (settledSpin ? "Settled" : "Ready")}
+        </span>
 
-        {!lastSpin && (
+        {!displayedRecord && (
           <p className="verifier-stage-empty-note">
             Draws use exact BigInt bit-masked rejection sampling over all{" "}
             {sampler.poolSize} verified pool rounds (theoretical max{" "}

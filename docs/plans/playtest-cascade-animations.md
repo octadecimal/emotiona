@@ -149,43 +149,18 @@ The slice covers:
 
 ### Slice 3: Offline /verify Cabinet Column Tracks, Animated Single Spins & Replay Playback
 
-- **Status:** in progress
+- **Status:** merged in #449
 - **Depends on:** Slice 1, consumer-sdk-verify-player/4
 - **Merge:** after testing
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/439 (f2f20923761f91c770fda4aef81eabb3997cd646) on Dec 19, 2026.
+The standalone `/verify` player uses clipped column tracks and shared grid motion for single spins and forward replay. Offline Playtest adds playback speed and Space-to-snap while keeping pool sampling and archive verification offline. Replay keeps its existing transport cadence.
 
-Mockup: [Cascade & Grid Effects Motion Study (cascade-motion@1)](mockups/playtest-cascade-animations/3.html)
+Rules:
 
-**Outcome** The standalone public `/verify` player uses column-tracked clipped drop physics in `GridCabinet`, animates single spins in `OfflinePlaytest` with `1× / 2× / Instant` speed controls and Space-snap (keeping `Auto 100 spins` instant), and plays smooth gravity drops and grid-effect animations during forward playback and `Step Forward` in `RoundReplay`—all 100% offline with zero Studio private-module leakage.
-
-**Changes for members** On `/verify`, Offline Playtest single spins now animate column drops, 3-beat cascades, and bespoke grid effects with a new `1× / 2× / Instant` speed selector and Space-to-snap shortcut while `Auto 100 spins` remains instant; Round Replay animates column drops and grid transformations smoothly when playing or stepping forward and stays instant when scrubbing or stepping backward.
-
-The slice covers:
-
-- **Column-tracked `GridCabinet` (`apps/studio/src/verifier/grid-cabinet.tsx`, `apps/studio/src/verifier/verifier.css`):**
-  - Import `../grid-motion/grid-motion.css` (zero private Studio imports).
-  - Refactor `.verifier-grid-matrix` into column containers (`.verifier-grid-col` → `.verifier-grid-track` with `overflow: hidden` and `--gm-gap: 6px`, `4px` when compact) while preserving `data-pos="${reel},${row}"`, `data-active`, `data-reels`, `data-rows`, `title`, and all existing symbol/coin/hold markup and styles.
-  - Accept optional `cellMotions?: ReadonlyMap<string, CellMotion>` and `motionKey?: number` props on `GridCabinet`, applying `cellMotionClasses` / `cellStyleVars` and barrier `z-index` layering (`is-feature-held`, `is-spin-held`, `is-inactive` above falling cells) while keeping animations strictly cell-container scoped (compatible with future `v9` custom `<img>` artwork).
-- **Animated `OfflinePlaytest` (`apps/studio/src/verifier/offline-playtest.tsx`):**
-  - Add a `1× / 2× / Instant` (`1 | 2 | 0`, **defaulting to `1×`**) segmented speed control (`aria-label="Playback speed"`, `>= 44px` touch targets on phone) and a subtle live beat status badge (matching `cascade-motion@1`'s beat indicator) alongside existing Spin, Auto 100 spins, Reset session, and Deterministic seed controls (Decision 1).
-  - Build a lightweight round-playback runner over `projectRoundTimeline(archive, poolIndex)` that replays single spins at `1×` / `2×` (unless `Instant` or `prefers-reduced-motion: reduce`), **committing bankroll, spin count, hits, observed RTP, and recent-spin history upon settlement** (matching Studio Playtest so payouts are not spoiled mid-cascade; `seedCounter` reserves cleanly per sampled draw, and `Instant`, `Snap`, `Auto 100 spins`, or tab-hide settle and commit immediately with zero lost draws):
-    - Initial & feature sub-spin reveals play clipped full-column drops (`reconstructInitialDropMotion`, pinning carried `featureHeld` barriers).
-    - `grid-transformed` cascade steps play the 3-beat rhythm (Beat 1 highlight using the preceding frame's `winningCellKeys`, Beat 2 clear non-barrier winners, Beat 3 `reconstructCascadeMotion` gravity drop + refill glint with chain acceleration).
-    - Non-cascade `grid-transformed` operations play their bespoke `reconstructGridEffectMotion` animation (`collect`/`remove` pulse/clear on `before` then settle to `after`; `mystery`/`expand`/`lock`/`carry-lock`/`hold`/`refill`/`respin` on `after`).
-  - Support Spacebar and mid-spin button click (`Spin (1.00×)` → `Snap (Space)`) to snap immediately to the settled frame and commit spin metrics cleanly (gating the Spacebar listener so it fires only when the Offline Playtest tab is visible, never while hidden behind `Overview & Pool`, `Round Replay`, or `Archive Files`, and snapping/committing active timers if the user navigates away); keep `Auto 100 spins` completely instant (snapping and committing any active single-spin animation first before running the 100 draws). Cancel timers cleanly on Reset, archive swap, or unmount.
-- **Forward-animated `RoundReplay` (`apps/studio/src/verifier/round-replay.tsx`):**
-  - Track previous `playerState.index` and trigger **single-beat** motion ONLY when advancing forward by exactly 1 frame (`nextIndex === prevIndex + 1`) and `prefers-reduced-motion` is false; keep `Step Back`, `Restart`, and arbitrary scrubber jumps completely static. Keep `RoundPlayerController`'s predictable `450ms / speed` transport cadence unchanged (do not override `stepDelayMs`), and pass `maxDurationMs = Math.max(80, Math.floor((450 / speed) * 0.85))` into Slice 1's `reconstruct*` helpers so animations complete cleanly within each step at `0.5× / 1× / 2× / 4×`:
-    - On forward `grid-revealed` / `cells-revealed`: play `reconstructInitialDropMotion` (pinning carried `featureHeld` barriers) scaled by `speed` and clamped to `maxDurationMs`.
-    - On forward `grid-transformed` (`cascade`): because `win-rules-evaluated` is already its own preceding frame in `RoundReplay`, play **Beat 3 (gravity drop + refill glint) only** on the `After` cabinet via `reconstructCascadeMotion` (deriving `clearedKeys` from the latest prior `win-rules-evaluated` frame in the current spin) plus a simultaneous `gm-anim-clear` cue on the `Before` cabinet, clamped to `maxDurationMs`.
-    - On forward non-cascade `grid-transformed` (`mystery`, `expand`, `collect`, `lock`/`carry-lock`/`hold`, `remove`, `refill`, `respin`): play that single operation's bespoke animation via `reconstructGridEffectMotion` (on `Before` for `remove`/`collect` where `after` clears cells to `null`, and on `After` for all other operations), clamped to `maxDurationMs`.
-- **Isolation, Tests & Mockup Verification:**
-  - Verify `apps/studio/src/verifier/verify-build.test.ts` passes with zero Studio private chunks (including zero `preferences/*`), zero dynamic imports, and zero network requests during offline verification/playtest/replay.
-  - Update `apps/studio/src/verifier/verifier.test.tsx`: switch existing synchronous multi-click deterministic and huge-`BigInt` tests to `Instant` mode, construct deterministic verified `v8` cascade + non-cascade grid-effect (`mystery`, `expand`, `collect`, `remove`, `refill`, `respin`, sticky barrier) test archives in `verifier.test.tsx` (using its existing `packTar` helper without touching `crates/emotiona-export/tests/fixtures/`), and add fake-timer tests verifying `1×` default speed + commit-on-settlement, `2×` halving, 3-beat cascade transitions, Space-snap / button-snap (including hidden-tab Space guard), `Auto 100 spins` instant settlement, reduced-motion bypass, `GridCabinet` column track structure + `data-pos` preservation, and `RoundReplay` single-beat forward-step animation vs. static backward/scrubbing behavior across `0.5× / 1× / 2× / 4×`.
-  - Update and extend `apps/studio/e2e/consumer-verifier.spec.ts` (landed by `consumer-sdk-verify-player/4`) at desktop (`1440×800`) and phone (`390×844`) viewports: update existing Offline Playtest spin assertions for the `1×` default / commit-on-settlement contract (using `Instant` or waiting for settlement), exercise the bundled `v8` sample (`lock`/`carry-lock` + column drops), and generate/export a real Rust-verified `prismClusters` or `cascadeTemple` `.tar` archive via the E2E server and upload it into signed-out `/verify` to verify 3-beat cascades, `mystery`/`collect`/`refill`, `1× / 2× / Instant` single-spin playback, Space-snap, `RoundReplay` forward play, zero network requests on `/verify`, zero horizontal overflow, and `>= 44px` phone touch targets.
-  - Before opening the PR, capture implementation vs. `mockups/playtest-cascade-animations/3.html` at desktop and phone (`390px`) widths to verify motion, column-track clipping, gravity physics, and beat indicator parity while preserving `/verify`'s existing `verifier.css` palette, `HOLD`/`SPIN` badges, and `Spin (1.00×)` copy (Decision 5).
-
-**Verify** Vitest suites (`apps/studio/src/verifier/verifier.test.tsx`, `apps/studio/src/verifier/verify-build.test.ts`), `corepack pnpm exec nx run studio:e2e -- apps/studio/e2e/consumer-verifier.spec.ts`, and `corepack pnpm check` pass.
+- Keep the column wrapper unclipped and clip the track at its inner edge. Match `--gm-gap` to the track's row gap and apply shared motion classes to cell containers. Held, locked and inactive cells keep the barrier layer.
+- Reserve each deterministic draw once and commit playtest metrics and history on settlement. Snap, Instant, hiding the tab and Auto 100 settle any active draw first. Reset and archive changes cancel pending playback.
+- Animate replay only on a forward step. Scrubbing, restarting and stepping backward render settled frames. Clamp stagger and cell animation to the existing transport cadence.
+- Keep `/verify` offline and silent, with the verifier palette, HOLD/SPIN badges and wager copy. Respect the operating system's reduced-motion setting.
 
 ## Considered and set aside
 
