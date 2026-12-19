@@ -63,8 +63,10 @@ Proposed on Dec 18, 2026. Delivers a zero-runtime-dependency TypeScript Consumer
 
 ### Slice 1: `@emotiona/consumer` workspace package, strict USTAR/canonical-JSON/SHA-256 core, and `v1` + `v2`–`v8` archive verifier
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/400 (7e4feeccf9dcbf4d8de2eab68a8ebacae2c26540) on Dec 18, 2026.
 
 **Outcome** A zero-runtime-dependency workspace package `@emotiona/consumer` (`packages/emotiona-consumer`) verifies Emotiona `v1` and `v2`–`v8` `.tar` archives synchronously in strict TypeScript—checking USTAR framing, per-file and evaluator-keyed byte caps, SHA-256 digests, canonical JSON/NDJSON, all four cryptographic identities plus `checkpointSha256`, exact `BigInt` rational math/distribution invariants, optional supplements, and complete round event ledgers—proved upfront against real Rust-generated golden fixtures with full Nx and CI fast-path integration.
 
@@ -85,9 +87,11 @@ The slice covers:
 
 ### Slice 2: Unbiased deterministic `PoolSampler`, framework-agnostic `RoundPlayerController`, and consumer integration docs
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/400 (7e4feeccf9dcbf4d8de2eab68a8ebacae2c26540) on Dec 18, 2026.
 
 **Outcome** Integrators can sample outcomes from any verified `v1` or `v2`–`v8` archive with exact unbiased rational weights and step through any round's event timeline with a headless, framework-agnostic playback controller documented with ready-to-adapt PixiJS/Canvas and Node.js examples.
 
@@ -107,9 +111,11 @@ The slice covers:
 
 ### Slice 3: Standalone offline Drop-to-Verify & Interactive Replay Player at `/verify`
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 2
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/400 (7e4feeccf9dcbf4d8de2eab68a8ebacae2c26540) on Dec 18, 2026.
 
 **Outcome** Anyone—signed in or signed out—can open `/verify` in desktop or mobile browsers, drag-and-drop any Emotiona `.tar` archive (or load a bundled verified sample archive), view a detailed cryptographic verification scorecard, inspect game/pool metadata and raw archive files, run offline weighted Playtest spins, and step through any round's event timeline interactively—100% locally in the browser with zero network uploads.
 
@@ -143,9 +149,11 @@ The slice covers:
 
 ### Slice 4: Rust ↔ TypeScript cross-verification parity suite, Studio Export handoff link, and Playwright desktop + phone E2E
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 3
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/400 (7e4feeccf9dcbf4d8de2eab68a8ebacae2c26540) on Dec 18, 2026.
 
 **Outcome** Automated parity tests prove 100% agreement between `crates/emotiona-export` and `@emotiona/consumer` across `v1`–`v8` golden and tampered adversarial archives; Studio Export offers a clean `"Open Offline Verifier"` link to `/verify`; and Playwright E2E tests verify the complete `/verify` journey on desktop and phone viewports.
 
