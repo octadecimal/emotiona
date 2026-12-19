@@ -7,11 +7,11 @@ import {
   screen,
 } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import { linesAuthoringJson } from "../studio-preview/lines-draft";
-import { orchardLines } from "../studio-preview/lines-starter";
-import { fraction } from "./allocation-fraction";
+import { linesAuthoringJson } from "../model/lines-draft";
+import { orchardLines } from "../model/lines-starter";
+import { fraction } from "../round-contract/allocation-fraction";
 import { LinesFeasibility } from "./feasibility-check";
-import { buildAllocationLedger } from "./lines-allocation";
+import { buildAllocationLedger } from "../model/lines-allocation";
 
 const plan = buildAllocationLedger({
   cap: 7_000_000n,

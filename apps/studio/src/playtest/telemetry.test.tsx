@@ -8,19 +8,19 @@ import {
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as readRun from "../analysis/read-run";
-import type { GenerationReport } from "../generation/report";
+import type { GenerationReport } from "../runs/report";
 import { resetPreferences, updatePreferences } from "../preferences/store";
-import type { SavedGenerationRun } from "../generation/selection";
+import type { SavedGenerationRun } from "../runs/selection";
 import { readPlayback } from "../round-player/source";
-import { createStudioDraft } from "../studio-preview/draft";
+import { createStudioDraft } from "../model/draft";
 import {
   decodeLinesDraft,
   linesAuthoringJson,
   linesMode,
   type LinesDraft,
-} from "../studio-preview/lines-draft";
-import { orchardFreeSpins } from "../studio-preview/orchard-free-spins";
-import type { StudioSource } from "../studio-preview/registry";
+} from "../model/lines-draft";
+import { orchardFreeSpins } from "../model/orchard-free-spins";
+import type { StudioSource } from "../model/registry";
 import * as playtestClient from "./client";
 import type { PlaytestRound } from "./client";
 import { PlaytestView } from "./playtest-view";
@@ -35,7 +35,7 @@ const mockSelection = {
   remember: vi.fn(),
 };
 
-vi.mock("../generation/selection", () => ({
+vi.mock("../runs/selection", () => ({
   useGenerationSelection: () => mockSelection,
 }));
 

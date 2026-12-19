@@ -147,31 +147,18 @@ Rules:
 
 ### Slice 3: Move Studio into its layered folders
 
-- **Status:** in progress
+- **Status:** merged in #488
 - **Merge:** on green
 - **Depends on:** Slice 2
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/462 (79026bef6a8b33891b5a1b1c0cb46e0efed22862) on Dec 19, 2026.
+Studio's source sits in the folders of [Folder layers](#folder-layers), with tests beside their sources: `studio-preview/`, `tour-v1/` and `playback/` are gone. Only paths and the `StudioPreview` identifiers changed, so the built CSS is identical and each JavaScript chunk keeps its size.
 
-**Outcome** `studio-preview/` and `tour-v1/` no longer exist, each file sits in its final folder, and the application is unchanged.
+Rules:
 
-Move tests with their sources, and use these destinations:
-
-- **`model/`** from `studio-preview/`: `draft`, `registry`, `lines-draft`, `lines-game-view`, `lines-starter`, `pocket-lines`, `orchard-free-spins`, `showcase-starters`, `starters/`, `grid-dimensions`, `mode-overrides`, `wager-modes`, `paytable-model`, `path-set`, `theme-kit.ts`, `reel-constraints`, `reel-edits`, `reel-source`, `reel-viewing`, `reel-weighting`. From `targets/`: `active-targets`, `allocation-diversity`, `lines-allocation`, `live-mix.ts`, `live-mix-display`, `live-mix-draft`, `live-mix-starter`, `round-partitions`, `round-target-intent`, `round-weight-solver`, `volatility-profiles`.
-- **`runs/`** from `generation/`: `client`, `report`, `selection`, `live-state`, `weights`, `diversity`, `draft-identity`, `draft-notice`. Also `targets/feasibility-client` and `tour-v1/ephemeral-jobs`.
-- **`stage-kit/`** from `studio-preview/`: `asset-client`, `icons`, `inspector-slot`, `mode-inheritance-bar`, `saved-game-id`, `sticky-chrome`, `symbol-glyph`, `theme-kit.css`, `wager-mode-switcher`. Also `preferences/preferences-menu` and `tour-v1/signals`.
-- **`fit/`**: `fit-candidate`, `fit-ranking`, `fit-service`, `fit-session`, `fit-settings`, `fit-variants`.
-- **`optimize/`**: `fit-view`, `fit.css`, `fit-kpi`, `evolution-timeline`.
-- **`editor/`**: the remaining symbol, reel, paytable, path, win-rule, feature, scenario, topology, artwork and theme-kit editors, with their styles.
-- **`studio/`**: `host`, `shell`, `entry`, `production`, `lines-inspector`, `saved-history`, `run-history`, `workflow-help`, and `auth/gate.tsx`.
-- **`tour/`**: the rest of `tour-v1/`.
-- **Single moves:** `revision-client` to `games/`, `allocation-fraction` to `round-contract/`, `success-chime` to `generation/`, `landscape` and `skyline-art` to `showcase/`, `views` to `accounts/`, and `service-transport` to `auth/`. `playback/` disappears.
-
-Rename `StudioPreview*` and `studioPreview*` identifiers by dropping `Preview`. If that collides with an existing name, use a specific one and list it in the pull request. Remove the host's re-export of the saved-game ID and the `AllocationFraction` re-export from `lines-allocation.ts`, and import both from the files that define them. Change nothing else inside moved files.
-
-Update the paths in `eslint.config.mjs`, `verify-build.test.ts`, `vitest.config.ts` and browser specs. The ESLint rules for `showcase/`, `verifier/` and `grid-motion/` must block every new folder they would have blocked under its old name. Also update the forbidden-folder pattern in the release-server test in `auth.spec.ts`, which names only old folders. Anchor both patterns to `src/`, because an unanchored `studio/` also matches `apps/studio/`. Leave the old path in a comment in `crates/emotiona-contract/src/optimization/genetic.rs`: correcting it would run the full Rust checks for this pull request.
-
-**Verify** `corepack pnpm check` and the complete browser suite in CI. Git reports the files as renames, and the remaining diff contains only import paths and renamed identifiers. The built CSS content matches the base. A temporary `verifier/` import of each new private folder fails lint, and one bundled private module fails `verify-build.test.ts`.
+- Import a name from the file that defines it. The host no longer re-exports the saved-game ID (`stage-kit/saved-game-id.tsx`), and `model/lines-allocation.ts` no longer re-exports `AllocationFraction` (`round-contract/allocation-fraction.ts`).
+- The renamed identifiers are `StudioHost`, `StudioViewerProvider`, `useStudioViewer` and `studioRegistry`. `createPreviewPersistence` keeps its name.
+- A new private folder joins the blocked lists in `eslint.config.mjs` and the `src/` pattern in `verify-build.test.ts`, and, when it holds Studio-only code, the `showcase/` list and the pattern in `auth.spec.ts`.
+- `preferences/index.ts` still re-exports `stage-kit/preferences-menu` until Slice 13.
 
 ### Slice 4: Load stages and account pages on demand
 

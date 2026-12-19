@@ -1,6 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { AuthGate } from "./auth/gate";
+import { AuthGate } from "./studio/gate";
 import { ReleaseList } from "./release-history/release-list";
 
 afterEach(() => vi.unstubAllGlobals());

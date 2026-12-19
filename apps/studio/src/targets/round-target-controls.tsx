@@ -1,15 +1,24 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
-import { fraction, product, quotient, sum } from "./allocation-fraction";
-import { decimalInput, multiplier, rangeLabel } from "./live-mix-display";
-import type { LinesAllocationLedger } from "./lines-allocation";
-import { decodeRoundTargets } from "./round-target-intent";
-import type { TargetRequest } from "./round-target-intent";
-import { compositions } from "./round-partitions";
+import {
+  fraction,
+  product,
+  quotient,
+  sum,
+} from "../round-contract/allocation-fraction";
+import {
+  decimalInput,
+  multiplier,
+  rangeLabel,
+} from "../model/live-mix-display";
+import type { LinesAllocationLedger } from "../model/lines-allocation";
+import { decodeRoundTargets } from "../model/round-target-intent";
+import type { TargetRequest } from "../model/round-target-intent";
+import { compositions } from "../model/round-partitions";
 import type {
   partitionRounds,
   RoundTargetConstraint,
-} from "./round-partitions";
+} from "../model/round-partitions";
 
 type Scope = RoundTargetConstraint["scope"];
 type Payouts = ReturnType<typeof partitionRounds>["payouts"];

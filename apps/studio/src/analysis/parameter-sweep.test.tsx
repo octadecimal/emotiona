@@ -1,25 +1,25 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { GenerationSelectionProvider } from "../generation/selection";
+import { GenerationSelectionProvider } from "../runs/selection";
 import { classicWinRules } from "../round-contract/win-rules";
-import { createStudioDraft } from "../studio-preview/draft";
+import { createStudioDraft } from "../model/draft";
 import {
   StageInspectorHostProvider,
   StageInspectorPortalHosts,
   StageInspectorScopeProvider,
   useStageInspectorHost,
-} from "../studio-preview/inspector-slot";
+} from "../stage-kit/inspector-slot";
 import {
   decodeLinesDraft,
   defaultHoldSpinGridEffects,
   type LinesDraft,
-} from "../studio-preview/lines-draft";
-import { orchardLines } from "../studio-preview/lines-starter";
-import { resolveModeDraft } from "../studio-preview/mode-overrides";
+} from "../model/lines-draft";
+import { orchardLines } from "../model/lines-starter";
+import { resolveModeDraft } from "../model/mode-overrides";
 
-vi.mock("../generation/client", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../generation/client")>();
+vi.mock("../runs/client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../runs/client")>();
   return {
     ...actual,
     requireGenerationOwner: vi.fn(() => Promise.resolve(undefined)),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fraction } from "../targets/allocation-fraction";
+import { fraction } from "../round-contract/allocation-fraction";
 import {
   CURRENCY_SPECS,
   formatCount,

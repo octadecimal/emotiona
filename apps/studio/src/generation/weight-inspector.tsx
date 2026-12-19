@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { multiplier } from "../targets/live-mix-display";
+import { multiplier } from "../model/live-mix-display";
 import {
   generationMessage,
   generationRecord,
@@ -9,15 +9,15 @@ import {
   refineGenerationWeights,
   requireGenerationOwner,
   saveGenerationDiversity,
-} from "./client";
+} from "../runs/client";
 import { vesselShade } from "./discovery";
 import { DiversityPanel } from "./diversity-panel";
-import { readDiversityFits, verifyFittedMix } from "./diversity";
-import type { FitPreferences } from "./diversity";
-import { generationRunHash, jobReport } from "./report";
-import type { GenerationReport } from "./report";
-import { verifyGenerationArtifacts } from "./selection";
-import type { SavedGenerationRun } from "./selection";
+import { readDiversityFits, verifyFittedMix } from "../runs/diversity";
+import type { FitPreferences } from "../runs/diversity";
+import { generationRunHash, jobReport } from "../runs/report";
+import type { GenerationReport } from "../runs/report";
+import { verifyGenerationArtifacts } from "../runs/selection";
+import type { SavedGenerationRun } from "../runs/selection";
 import {
   conditionalMix,
   exactPercent,
@@ -25,8 +25,8 @@ import {
   readWeightPins,
   verifyPatternMix,
   weightPatterns,
-} from "./weights";
-import type { Pins } from "./weights";
+} from "../runs/weights";
+import type { Pins } from "../runs/weights";
 
 const pageSize = 12;
 const patternSwatches = [

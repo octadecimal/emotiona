@@ -1,22 +1,16 @@
 import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
-import {
-  activateSuccessChime,
-  playBucketChime,
-} from "../playback/success-chime";
+import { activateSuccessChime, playBucketChime } from "./success-chime";
 import { useDisplayFormatters } from "../preferences/format";
 import { useReducedMotion } from "../preferences/motion";
 import { toggleStageSoundCategory, usePreference } from "../preferences/store";
 import { baseWager } from "../round-contract/composed";
 import { maximumReturnLabels } from "../round-contract/maximum-return";
-import {
-  StageInspector,
-  useStageInspector,
-} from "../studio-preview/inspector-slot";
-import type { LinesDraft } from "../studio-preview/lines-draft";
-import { buildAllocationLedger } from "../targets/lines-allocation";
-import { multiplier } from "../targets/live-mix-display";
-import { emitTourEvent, subscribeTourEvent } from "../tour-v1/signals";
+import { StageInspector, useStageInspector } from "../stage-kit/inspector-slot";
+import type { LinesDraft } from "../model/lines-draft";
+import { buildAllocationLedger } from "../model/lines-allocation";
+import { multiplier } from "../model/live-mix-display";
+import { emitTourEvent, subscribeTourEvent } from "../stage-kit/signals";
 import {
   buildSeedTimeline,
   recentSeedActivity,
@@ -30,8 +24,8 @@ import type {
   SeedTimeline,
 } from "./discovery-timeline";
 import type { Frame } from "./live-run";
-import { payoutRange } from "./report";
-import type { GenerationReport } from "./report";
+import { payoutRange } from "../runs/report";
+import type { GenerationReport } from "../runs/report";
 
 const pageSize = 12;
 const vesselShades = [

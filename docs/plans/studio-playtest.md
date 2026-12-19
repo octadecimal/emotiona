@@ -10,7 +10,7 @@ Proposed on Dec 17, 2026 from brainstorming and visual design review (`playtest@
 
 ## Why
 
-Studio 1.x already lets designers paint manual test grids, step through single-seed traces in [FeatureTest](../../apps/studio/src/studio-preview/feature-test.tsx) and [RoundPlayer](../../apps/studio/src/round-player/player.tsx), and inspect simulated bankroll curves in [Analyze → Sessions](../../apps/studio/src/analysis/sampling-view.tsx). However, designers cannot sit down and interactively spin their own game before exporting to feel cadence, variance, dry spells, near-miss tension, and bonus frequency—nor compare how their **Natural** rules feel versus a fitted **Final Weighted Pool**.
+Studio 1.x already lets designers paint manual test grids, step through single-seed traces in [FeatureTest](../../apps/studio/src/editor/feature-test.tsx) and [RoundPlayer](../../apps/studio/src/round-player/player.tsx), and inspect simulated bankroll curves in [Analyze → Sessions](../../apps/studio/src/analysis/sampling-view.tsx). However, designers cannot sit down and interactively spin their own game before exporting to feel cadence, variance, dry spells, near-miss tension, and bonus frequency—nor compare how their **Natural** rules feel versus a fitted **Final Weighted Pool**.
 
 Meanwhile, Studio's live-demo showcase standard (established by Optimize convergence and the [Generate live demo cockpit](generation-demo-dashboard.md)) demonstrates real Rust math with immediate visual craft, crisp dark/mint/gold/lavender aesthetics, and strict mathematical honesty.
 
@@ -41,7 +41,7 @@ Meanwhile, Studio's live-demo showcase standard (established by Optimize converg
   - Enforce aggregate event/response byte caps per batch (returning clear `422` errors if a round exceeds step, grid-repeat, or ledger limits).
 - **Frontend Studio integration (Slices 2 & 3):**
   - Add an `apps/studio/src/playtest/` module (`client.ts`, `session.ts`, `cabinet.tsx`, `telemetry.tsx`, `inspector.tsx`, `playtest-view.tsx`, `playtest.css`).
-  - Extend [StudioShell](../../apps/studio/src/studio-preview/shell.tsx) and [EditorProps](../../apps/studio/src/studio-preview/registry.ts) with an optional Playtest workspace toggle (`▶ Playtest` in the header bar; `openPlaytest(options)` passed to stage editors) that hides the active stage inside `<Activity mode="hidden">` while Playtest is open so editor state and scroll position survive round-trips cleanly.
+  - Extend [StudioShell](../../apps/studio/src/studio/shell.tsx) and [EditorProps](../../apps/studio/src/model/registry.ts) with an optional Playtest workspace toggle (`▶ Playtest` in the header bar; `openPlaytest(options)` passed to stage editors) that hides the active stage inside `<Activity mode="hidden">` while Playtest is open so editor state and scroll position survive round-trips cleanly.
   - Decode every returned round through existing `readPlayback` / `readSeededRound` boundary validators in [apps/studio/src/round-player/source.ts](../../apps/studio/src/round-player/source.ts), checking `snapshotId === mathHash` for live drafts and `inputDigest` / `resultDigest` for retained runs.
   - Support small lookahead batching (e.g. fetching 1 round for manual Spin or up to 10 rounds at a time during Auto-Spin) with `AbortController` cancellation on Stop, Reset, Source switch, or Exit so in-flight responses from a superseded session can never commit.
 

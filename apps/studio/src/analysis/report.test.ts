@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import * as fractions from "../targets/allocation-fraction";
-import { fraction } from "../targets/allocation-fraction";
+import * as fractions from "../round-contract/allocation-fraction";
+import { fraction } from "../round-contract/allocation-fraction";
 import { summarize, type ScientificNumber } from "./report";
 
 const row = (payout: bigint, numerator: bigint, denominator: bigint) => ({

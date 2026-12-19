@@ -7,7 +7,7 @@ import {
   StageInspectorPortalHosts,
   StageInspectorScopeProvider,
   useStageInspectorHost,
-} from "../studio-preview/inspector-slot";
+} from "../stage-kit/inspector-slot";
 import { resetPreferences, updatePreferences } from "../preferences/store";
 import { readBreakdown } from "./breakdown";
 import { BreakdownView } from "./breakdown-view";

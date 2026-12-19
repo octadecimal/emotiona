@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
-import { generationMessage } from "../generation/client";
+import { generationMessage } from "../runs/client";
 import {
   useGenerationSelection,
   type SavedGenerationRun,
-} from "../generation/selection";
-import type { AllocationFraction } from "../targets/allocation-fraction";
-import { decimalText, multiplier, percent } from "../targets/live-mix-display";
+} from "../runs/selection";
+import type { AllocationFraction } from "../round-contract/allocation-fraction";
+import { decimalText, multiplier, percent } from "../model/live-mix-display";
 import { compatibility, comparisonIdentity } from "./comparison";
 import { readAnalysisRun } from "./read-run";
 import { approximate, ranges } from "./report";

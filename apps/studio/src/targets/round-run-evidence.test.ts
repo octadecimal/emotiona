@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
-import { buildAllocationLedger } from "./lines-allocation";
-import { fraction } from "./allocation-fraction";
-import { share, starterMix } from "./live-mix-starter";
+import { buildAllocationLedger } from "../model/lines-allocation";
+import { fraction } from "../round-contract/allocation-fraction";
+import { share, starterMix } from "../model/live-mix-starter";
 import { maxAssistedSeeds, selectRetainedSeeds } from "./round-run-evidence";
 
 function bucket(payout: string, ordinals: number[]) {

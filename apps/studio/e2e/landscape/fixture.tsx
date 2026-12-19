@@ -1,5 +1,5 @@
 import { createRoot } from "react-dom/client";
-import { Landscape } from "../../src/landscape";
+import { Landscape } from "../../src/showcase/landscape";
 import "../../src/styles.css";
 
 createRoot(document.getElementById("root")!).render(

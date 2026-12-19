@@ -2,9 +2,9 @@ import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { exportDefinition } from "../src/library/imports";
-import { decodeLinesDraft } from "../src/studio-preview/lines-draft";
-import { orchardLines } from "../src/studio-preview/lines-starter";
-import { decodeEditorJson } from "../src/studio-preview/revision-client";
+import { decodeLinesDraft } from "../src/model/lines-draft";
+import { orchardLines } from "../src/model/lines-starter";
+import { decodeEditorJson } from "../src/games/revision-client";
 import {
   closeDraftMenu,
   openDraftMenu,

@@ -1,12 +1,12 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
-import { decodeGenerationReport } from "./report";
-import { verifyGenerationArtifacts } from "./selection";
+import { decodeGenerationReport } from "../runs/report";
+import { verifyGenerationArtifacts } from "../runs/selection";
 import { WeightInspector } from "./weight-inspector";
 import type { WeightInspectorSnapshot } from "./weight-inspector";
 
-vi.mock("./selection", () => ({ verifyGenerationArtifacts: vi.fn() }));
+vi.mock("../runs/selection", () => ({ verifyGenerationArtifacts: vi.fn() }));
 
 it("returns to the selected payout on page two of the chosen range and supports inline payout select", async () => {
   const snapshotHash = "a".repeat(64);

@@ -3,30 +3,27 @@ import type { FormEvent } from "react";
 import { baseWager } from "../round-contract/composed";
 import { resolveLines } from "../round-contract/resolution";
 import { isCategoryAudible, unlockAudio } from "../preferences/sound-engine";
-import { useStudioSelector } from "../studio-preview/draft";
-import { useStudioSavedGameId } from "../studio-preview/host";
-import {
-  StageInspector,
-  useStageInspector,
-} from "../studio-preview/inspector-slot";
-import { linesAuthoringJson } from "../studio-preview/lines-draft";
-import type { LinesDraft } from "../studio-preview/lines-draft";
-import { orchardFreeSpinsTourSeedPrefix } from "../studio-preview/orchard-free-spins";
-import type { EditorProps } from "../studio-preview/registry";
-import { formatWagerMultiple } from "../studio-preview/wager-modes";
+import { useStudioSelector } from "../model/draft";
+import { useStudioSavedGameId } from "../stage-kit/saved-game-id";
+import { StageInspector, useStageInspector } from "../stage-kit/inspector-slot";
+import { linesAuthoringJson } from "../model/lines-draft";
+import type { LinesDraft } from "../model/lines-draft";
+import { orchardFreeSpinsTourSeedPrefix } from "../model/orchard-free-spins";
+import type { EditorProps } from "../model/registry";
+import { formatWagerMultiple } from "../model/wager-modes";
 import {
   resolveActiveTargets,
   withActiveTargets,
-} from "../targets/active-targets";
-import { feasibilityPlan } from "../targets/feasibility-client";
-import { buildAllocationLedger } from "../targets/lines-allocation";
-import type { LinesAllocationInput } from "../targets/lines-allocation";
-import { multiplier, targetSelection } from "../targets/live-mix-display";
+} from "../model/active-targets";
+import { feasibilityPlan } from "../runs/feasibility-client";
+import { buildAllocationLedger } from "../model/lines-allocation";
+import type { LinesAllocationInput } from "../model/lines-allocation";
+import { multiplier, targetSelection } from "../model/live-mix-display";
 import {
   registerTourEphemeralJob,
   unregisterTourEphemeralJob,
-} from "../tour-v1/ephemeral-jobs";
-import { emitTourEvent, useTourHost } from "../tour-v1/signals";
+} from "../runs/ephemeral-jobs";
+import { emitTourEvent, useTourHost } from "../stage-kit/signals";
 import {
   changeGenerationJob,
   extendGenerationJob,
@@ -42,8 +39,8 @@ import {
   reclassifyGenerationJob,
   requireGenerationOwner,
   submitGeneration,
-} from "./client";
-import type { GenerationJob, GenerationSettings } from "./client";
+} from "../runs/client";
+import type { GenerationJob, GenerationSettings } from "../runs/client";
 import {
   BucketInspectorContent,
   buildPlaceholderGroups,
@@ -64,8 +61,8 @@ import {
   readLiveGeneration,
   renewGenerationDeadline,
   writeLiveGeneration,
-} from "./live-state";
-import type { LiveGeneration } from "./live-state";
+} from "../runs/live-state";
+import type { LiveGeneration } from "../runs/live-state";
 import {
   canExtendSource,
   defaultExtensionBudget,
@@ -78,10 +75,13 @@ import {
   quickExtendPlan,
 } from "./recovery";
 import type { BudgetLimits, ExtensionSource } from "./recovery";
-import { payoutRange } from "./report";
-import type { GenerationReport } from "./report";
-import { useGenerationSelection, verifyGenerationSelection } from "./selection";
-import type { SavedGenerationRun } from "./selection";
+import { payoutRange } from "../runs/report";
+import type { GenerationReport } from "../runs/report";
+import {
+  useGenerationSelection,
+  verifyGenerationSelection,
+} from "../runs/selection";
+import type { SavedGenerationRun } from "../runs/selection";
 import { PoolImpactContent, WeightInspector } from "./weight-inspector";
 import type {
   WeightInspectorSnapshot,

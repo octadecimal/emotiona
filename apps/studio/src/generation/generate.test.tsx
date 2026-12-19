@@ -13,21 +13,21 @@ import {
   StageInspectorPortalHosts,
   StageInspectorScopeProvider,
   useStageInspectorHost,
-} from "../studio-preview/inspector-slot";
-import type { EditorProps } from "../studio-preview/registry";
-import type { LinesDraft } from "../studio-preview/lines-draft";
-import { orchardFreeSpins } from "../studio-preview/orchard-free-spins";
+} from "../stage-kit/inspector-slot";
+import type { EditorProps } from "../model/registry";
+import type { LinesDraft } from "../model/lines-draft";
+import { orchardFreeSpins } from "../model/orchard-free-spins";
 import * as resolution from "../round-contract/resolution";
-import { quickTourEntries } from "../tour-v1/quick-tour";
-import { subscribeTourEvent } from "../tour-v1/signals";
-import type { TourEvent, TourStepContext } from "../tour-v1/signals";
-import { starterMix, wagerUnits } from "../targets/live-mix-starter";
-import * as generationClient from "./client";
-import type { GenerationJob, RetentionPolicy } from "./client";
+import { quickTourEntries } from "../tour/quick-tour";
+import { subscribeTourEvent } from "../stage-kit/signals";
+import type { TourEvent, TourStepContext } from "../stage-kit/signals";
+import { starterMix, wagerUnits } from "../model/live-mix-starter";
+import * as generationClient from "../runs/client";
+import type { GenerationJob, RetentionPolicy } from "../runs/client";
 import { Generate } from "./generate";
-import { readLiveGeneration } from "./live-state";
+import { readLiveGeneration } from "../runs/live-state";
 import { useLiveGeneration } from "./live-run";
-import type { GenerationReport } from "./report";
+import type { GenerationReport } from "../runs/report";
 
 const mockState = vi.hoisted(() => ({
   targets: undefined as LinesDraft["targets"] | undefined,
@@ -50,7 +50,7 @@ const mockState = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("../studio-preview/draft", () => ({
+vi.mock("../model/draft", () => ({
   useStudioSelector: (
     _revision: unknown,
     select: (state: {
@@ -63,13 +63,13 @@ vi.mock("../studio-preview/draft", () => ({
       : mockState.roundTargetsRevision,
 }));
 
-vi.mock("./selection", () => ({
+vi.mock("../runs/selection", () => ({
   useGenerationSelection: () => mockState.selection,
   verifyGenerationSelection: vi.fn(),
   verifyGenerationArtifacts: vi.fn().mockRejectedValue(new Error("unloaded")),
 }));
 
-vi.mock("./live-state", () => ({
+vi.mock("../runs/live-state", () => ({
   readLiveGeneration: vi.fn(),
   renewGenerationDeadline: vi.fn(),
   writeLiveGeneration: vi.fn(),

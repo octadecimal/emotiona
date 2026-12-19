@@ -1,17 +1,25 @@
 import { useRef, useState } from "react";
-import { useStudioValue } from "../studio-preview/draft";
-import type { StudioDraft } from "../studio-preview/draft";
-import type { LinesDraft } from "../studio-preview/lines-draft";
-import { gameView } from "../studio-preview/lines-game-view";
-import type { EditorProps, Stage } from "../studio-preview/registry";
-import { resolveActiveTargets, withActiveTargets } from "./active-targets";
-import { fraction, lessThan, product, quotient } from "./allocation-fraction";
-import { buildAllocationLedger } from "./lines-allocation";
+import { useStudioValue } from "../model/draft";
+import type { StudioDraft } from "../model/draft";
+import type { LinesDraft } from "../model/lines-draft";
+import { gameView } from "../model/lines-game-view";
+import type { EditorProps, Stage } from "../model/registry";
+import {
+  resolveActiveTargets,
+  withActiveTargets,
+} from "../model/active-targets";
+import {
+  fraction,
+  lessThan,
+  product,
+  quotient,
+  type AllocationFraction,
+} from "../round-contract/allocation-fraction";
+import { buildAllocationLedger } from "../model/lines-allocation";
 import type {
-  AllocationFraction,
   LinesAllocationInput,
   LinesAllocationLedger,
-} from "./lines-allocation";
+} from "../model/lines-allocation";
 import {
   addExact,
   changeMixSeeds,
@@ -20,8 +28,8 @@ import {
   mixHitRate,
   mixRangeMean,
   sameValue,
-} from "./live-mix";
-import type { MixQuantity, MixSelection } from "./live-mix";
+} from "../model/live-mix";
+import type { MixQuantity, MixSelection } from "../model/live-mix";
 import {
   decimalInput,
   decimalText,
@@ -32,10 +40,10 @@ import {
   rangeLabel,
   selectedTarget,
   targetView,
-} from "./live-mix-display";
-import type { TargetDraft } from "./live-mix-display";
-import { wagerUnits } from "./live-mix-starter";
-import { decodeRoundTargets } from "./round-target-intent";
+} from "../model/live-mix-display";
+import type { TargetDraft } from "../model/live-mix-display";
+import { wagerUnits } from "../model/live-mix-starter";
+import { decodeRoundTargets } from "../model/round-target-intent";
 
 type InputName = "allocation" | "seeds";
 type Invalid = { field: InputName; message: string };

@@ -2,18 +2,18 @@ import {
   generationRecord,
   invalidGeneration,
   maxRetainedSeeds,
-} from "../generation/client";
-import { verifyGenerationArtifacts } from "../generation/selection";
-import type { SavedGenerationRun } from "../generation/selection";
+} from "../runs/client";
+import { verifyGenerationArtifacts } from "../runs/selection";
+import type { SavedGenerationRun } from "../runs/selection";
 import { resolveLines } from "../round-contract/resolution";
 import { amount, array } from "../round-contract/wire";
-import type { LinesAllocationLedger } from "./lines-allocation";
+import type { LinesAllocationLedger } from "../model/lines-allocation";
 import { seedHex } from "./round-evidence";
 import {
   matchesPayout,
   mixConstraints,
   payoutScopeLabel,
-} from "./round-partitions";
+} from "../model/round-partitions";
 
 export const maxAssistedSeeds = 32;
 

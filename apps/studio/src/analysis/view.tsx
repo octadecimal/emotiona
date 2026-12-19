@@ -2,23 +2,16 @@ import { useCallback, useId, useState } from "react";
 import type { ReactNode } from "react";
 import { useDisplayFormatters } from "../preferences/format";
 import { maximumReturnLabels } from "../round-contract/maximum-return";
-import {
-  signal,
-  useStudioValue,
-  type StudioDraft,
-} from "../studio-preview/draft";
-import {
-  StageInspector,
-  useStageInspector,
-} from "../studio-preview/inspector-slot";
-import type { LinesDraft } from "../studio-preview/lines-draft";
-import { formatWagerModeBadge } from "../studio-preview/wager-modes";
+import { signal, useStudioValue, type StudioDraft } from "../model/draft";
+import { StageInspector, useStageInspector } from "../stage-kit/inspector-slot";
+import type { LinesDraft } from "../model/lines-draft";
+import { formatWagerModeBadge } from "../model/wager-modes";
 import {
   fraction,
   sum,
   type AllocationFraction,
-} from "../targets/allocation-fraction";
-import { emitTourEvent } from "../tour-v1/signals";
+} from "../round-contract/allocation-fraction";
+import { emitTourEvent } from "../stage-kit/signals";
 import {
   BreakdownInspector,
   BreakdownView,

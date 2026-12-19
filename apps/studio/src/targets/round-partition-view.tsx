@@ -1,13 +1,11 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { requireGenerationOwner } from "../generation/client";
-import { useGenerationSelection } from "../generation/selection";
-import type { SavedGenerationRun } from "../generation/selection";
-import { multiplier } from "./live-mix-display";
-import type {
-  AllocationFraction,
-  LinesAllocationLedger,
-} from "./lines-allocation";
+import { requireGenerationOwner } from "../runs/client";
+import { useGenerationSelection } from "../runs/selection";
+import type { SavedGenerationRun } from "../runs/selection";
+import { multiplier } from "../model/live-mix-display";
+import type { LinesAllocationLedger } from "../model/lines-allocation";
+import type { AllocationFraction } from "../round-contract/allocation-fraction";
 import { RoundBreakdown } from "./round-breakdown";
 import {
   isFreeSpinsAuthoring,
@@ -23,12 +21,12 @@ import {
   partitionRounds,
   payoutScopeLabel,
   reconcileRoundTargets,
-} from "./round-partitions";
+} from "../model/round-partitions";
 import { maxAssistedSeeds, retainedRoundSeeds } from "./round-run-evidence";
-import type { TargetRound } from "./round-partitions";
+import type { TargetRound } from "../model/round-partitions";
 import { rareVisitExample, RoundTargetControls } from "./round-target-controls";
-import { maxRoundTargets } from "./round-target-intent";
-import type { TargetRequest } from "./round-target-intent";
+import { maxRoundTargets } from "../model/round-target-intent";
+import type { TargetRequest } from "../model/round-target-intent";
 import "./round-partition-view.css";
 
 type Evidence = Awaited<ReturnType<typeof loadRoundEvidence>>;

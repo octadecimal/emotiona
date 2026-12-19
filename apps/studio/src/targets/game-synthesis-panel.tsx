@@ -1,10 +1,10 @@
 import { useId, useMemo, useState } from "react";
-import { useStudioValue } from "../studio-preview/draft";
-import type { StudioDraft } from "../studio-preview/draft";
-import { fitSession } from "../studio-preview/fit-session";
-import { geneticPresets } from "../studio-preview/fit-settings";
-import type { LinesDraft } from "../studio-preview/lines-draft";
-import type { PlaytestLaunchOptions, Stage } from "../studio-preview/registry";
+import { useStudioValue } from "../model/draft";
+import type { StudioDraft } from "../model/draft";
+import { fitSession } from "../fit/fit-session";
+import { geneticPresets } from "../fit/fit-settings";
+import type { LinesDraft } from "../model/lines-draft";
+import type { PlaytestLaunchOptions, Stage } from "../model/registry";
 import { synthesizeMatchingGame } from "./game-synthesizer";
 import type { SynthesisProposal } from "./game-synthesizer";
 

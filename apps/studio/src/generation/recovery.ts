@@ -2,14 +2,18 @@ import { baseWager } from "../round-contract/composed";
 import type {
   DiversityCounts,
   DiversityMinima,
-} from "../targets/allocation-diversity";
-import type { LinesAllocationInput } from "../targets/lines-allocation";
-import { buildAllocationLedger } from "../targets/lines-allocation";
-import { checkedMix, editMix } from "../targets/live-mix";
-import { share, zero } from "../targets/live-mix-starter";
-import { legacyMaxSeedBudget, maxRetainedSeeds, maxSeedBudget } from "./client";
-import type { RetentionPolicy } from "./client";
-import type { GenerationReport } from "./report";
+} from "../model/allocation-diversity";
+import type { LinesAllocationInput } from "../model/lines-allocation";
+import { buildAllocationLedger } from "../model/lines-allocation";
+import { checkedMix, editMix } from "../model/live-mix";
+import { share, zero } from "../model/live-mix-starter";
+import {
+  legacyMaxSeedBudget,
+  maxRetainedSeeds,
+  maxSeedBudget,
+} from "../runs/client";
+import type { RetentionPolicy } from "../runs/client";
+import type { GenerationReport } from "../runs/report";
 
 export const legacyMaxRetainedSeeds = 2048;
 

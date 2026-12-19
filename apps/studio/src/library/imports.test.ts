@@ -1,18 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { orchardLines } from "../studio-preview/lines-starter";
-import { orchardFreeSpins } from "../studio-preview/orchard-free-spins";
-import {
-  defaultAnteBetMode,
-  defaultBuyBonusMode,
-} from "../studio-preview/wager-modes";
+import { orchardLines } from "../model/lines-starter";
+import { orchardFreeSpins } from "../model/orchard-free-spins";
+import { defaultAnteBetMode, defaultBuyBonusMode } from "../model/wager-modes";
 import { classicWinRules } from "../round-contract/win-rules";
 import {
   decodeLinesDraft,
   draftDimensions,
   linesAuthoringJson,
   resizeDraftDimensions,
-} from "../studio-preview/lines-draft";
-import { featureIndependentWeights } from "../studio-preview/mode-overrides";
+} from "../model/lines-draft";
+import { featureIndependentWeights } from "../model/mode-overrides";
 import {
   adoptLibraryParts,
   exportDefinition,

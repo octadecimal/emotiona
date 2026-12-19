@@ -1,14 +1,14 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { createStudioDraft } from "../studio-preview/draft";
-import { decodeLinesDraft } from "../studio-preview/lines-draft";
-import { orchardFreeSpins } from "../studio-preview/orchard-free-spins";
-import { StudioSavedGameIdProvider } from "../studio-preview/saved-game-id";
-import { themePresets, withThemeKit } from "../studio-preview/theme-kit";
-import type { VisualThemeKit } from "../studio-preview/theme-kit";
+import { createStudioDraft } from "../model/draft";
+import { decodeLinesDraft } from "../model/lines-draft";
+import { orchardFreeSpins } from "../model/orchard-free-spins";
+import { StudioSavedGameIdProvider } from "../stage-kit/saved-game-id";
+import { themePresets, withThemeKit } from "../model/theme-kit";
+import type { VisualThemeKit } from "../model/theme-kit";
 import { PlaytestView } from "./playtest-view";
 
-vi.mock("../generation/selection", () => ({
+vi.mock("../runs/selection", () => ({
   useGenerationSelection: () => null,
 }));
 

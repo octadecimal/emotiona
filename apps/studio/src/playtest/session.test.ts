@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { formatPayout } from "../preferences/format";
-import type { GenerationReport } from "../generation/report";
+import type { GenerationReport } from "../runs/report";
 import { readPlayback } from "../round-player/source";
-import { orchardLines } from "../studio-preview/lines-starter";
-import { orchardFreeSpins } from "../studio-preview/orchard-free-spins";
+import { orchardLines } from "../model/lines-starter";
+import { orchardFreeSpins } from "../model/orchard-free-spins";
 import type { PlaytestRound } from "./client";
 import {
   formatBandLabel,

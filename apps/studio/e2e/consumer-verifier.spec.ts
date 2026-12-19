@@ -8,10 +8,10 @@ import {
   projectRoundTimeline,
   verifyArchive,
 } from "../../../packages/emotiona-consumer/src/index";
-import { linesAuthoringJson } from "../src/studio-preview/lines-draft";
-import { prismClusters } from "../src/studio-preview/starters/prism-clusters";
-import { feasibilityPlan } from "../src/targets/feasibility-client";
-import { buildAllocationLedger } from "../src/targets/lines-allocation";
+import { linesAuthoringJson } from "../src/model/lines-draft";
+import { prismClusters } from "../src/model/starters/prism-clusters";
+import { feasibilityPlan } from "../src/runs/feasibility-client";
+import { buildAllocationLedger } from "../src/model/lines-allocation";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 

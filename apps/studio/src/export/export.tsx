@@ -6,34 +6,24 @@ import {
   GenerationRequestError,
   generationMessage,
   readGenerationInput,
-} from "../generation/client";
-import {
-  readRunDraft,
-  type RunDraftIdentity,
-} from "../generation/draft-identity";
-import { DraftNotice } from "../generation/draft-notice";
-import { payoutRange } from "../generation/report";
-import { useGenerationSelection } from "../generation/selection";
-import type { SavedGenerationRun } from "../generation/selection";
+} from "../runs/client";
+import { readRunDraft, type RunDraftIdentity } from "../runs/draft-identity";
+import { DraftNotice } from "../runs/draft-notice";
+import { payoutRange } from "../runs/report";
+import { useGenerationSelection } from "../runs/selection";
+import type { SavedGenerationRun } from "../runs/selection";
 import { maximumReturnLabels } from "../round-contract/maximum-return";
-import {
-  signal,
-  useStudioValue,
-  type StudioDraft,
-} from "../studio-preview/draft";
-import {
-  StageInspector,
-  useStageInspector,
-} from "../studio-preview/inspector-slot";
-import type { LinesDraft } from "../studio-preview/lines-draft";
-import type { EditorProps } from "../studio-preview/registry";
+import { signal, useStudioValue, type StudioDraft } from "../model/draft";
+import { StageInspector, useStageInspector } from "../stage-kit/inspector-slot";
+import type { LinesDraft } from "../model/lines-draft";
+import type { EditorProps } from "../model/registry";
 import {
   activeWagerMode,
   formatWagerModeBadge,
   formatWagerMultiple,
-} from "../studio-preview/wager-modes";
-import { multiplier } from "../targets/live-mix-display";
-import { emitTourEvent, useTourHost } from "../tour-v1/signals";
+} from "../model/wager-modes";
+import { multiplier } from "../model/live-mix-display";
+import { emitTourEvent, useTourHost } from "../stage-kit/signals";
 import { downloadPackage, percentage, reviewRun } from "./client";
 import type { PackageKind, Readiness, Supplements } from "./client";
 import {

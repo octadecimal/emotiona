@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { compareGenerationDiversity, generationMessage } from "./client";
-import type { RefinementSource } from "./client";
-import { families, readDiversityComparison } from "./diversity";
-import type { FitPreferences } from "./diversity";
+import { compareGenerationDiversity, generationMessage } from "../runs/client";
+import type { RefinementSource } from "../runs/client";
+import { families, readDiversityComparison } from "../runs/diversity";
+import type { FitPreferences } from "../runs/diversity";
 
 type Comparison = ReturnType<typeof readDiversityComparison>;
 

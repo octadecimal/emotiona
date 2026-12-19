@@ -30,7 +30,7 @@ A count of retained seeds alone cannot express a rare award. A designer also nee
 - **Depends on:** studio-foundation/2
 - **Merge:** on green
 
-Added an [exact Lines allocation ledger](../../apps/studio/src/targets/lines-allocation.ts) for zero, positive payout ranges and exact payouts. The six published ranges reproduce 96% RTP exactly.
+Added an [exact Lines allocation ledger](../../apps/studio/src/model/lines-allocation.ts) for zero, positive payout ranges and exact payouts. The six published ranges reproduce 96% RTP exactly.
 
 Rules:
 

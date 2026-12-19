@@ -1,27 +1,30 @@
 import { useId, useMemo, useState } from "react";
 import { usePreference } from "../preferences/store";
-import { useStudioValue } from "../studio-preview/draft";
-import { useStageInspector } from "../studio-preview/inspector-slot";
-import { linesAuthoringJson } from "../studio-preview/lines-draft";
-import type { LinesDraft } from "../studio-preview/lines-draft";
-import type { EditorProps } from "../studio-preview/registry";
-import { formatWagerMultiple } from "../studio-preview/wager-modes";
-import { resolveActiveTargets, withActiveTargets } from "./active-targets";
-import { sum } from "./allocation-fraction";
+import { useStudioValue } from "../model/draft";
+import { useStageInspector } from "../stage-kit/inspector-slot";
+import { linesAuthoringJson } from "../model/lines-draft";
+import type { LinesDraft } from "../model/lines-draft";
+import type { EditorProps } from "../model/registry";
+import { formatWagerMultiple } from "../model/wager-modes";
+import {
+  resolveActiveTargets,
+  withActiveTargets,
+} from "../model/active-targets";
+import {
+  sum,
+  type AllocationFraction,
+} from "../round-contract/allocation-fraction";
 import { LinesFeasibility } from "./feasibility-check";
-import { feasibilityPlan } from "./feasibility-client";
+import { feasibilityPlan } from "../runs/feasibility-client";
 import { GameSynthesisPanel } from "./game-synthesis-panel";
-import { buildAllocationLedger } from "./lines-allocation";
-import type {
-  AllocationFraction,
-  LinesAllocationLedger,
-} from "./lines-allocation";
-import { mixHitRate, sameValue } from "./live-mix";
+import { buildAllocationLedger } from "../model/lines-allocation";
+import type { LinesAllocationLedger } from "../model/lines-allocation";
+import { mixHitRate, sameValue } from "../model/live-mix";
 import { MaximumReturnControl } from "./maximum-return-control";
 import { RoundPartitionView } from "./round-partition-view";
-import type { TargetRequest } from "./round-target-intent";
+import type { TargetRequest } from "../model/round-target-intent";
 import { VolatilityProfileBar } from "./volatility-profile-bar";
-import { one, zero } from "./live-mix-starter";
+import { one, zero } from "../model/live-mix-starter";
 import {
   decimalText,
   displayRangeLabel,
@@ -31,7 +34,7 @@ import {
   selectedTarget,
   targetSelection,
   targetView,
-} from "./live-mix-display";
+} from "../model/live-mix-display";
 import "./live-mix.css";
 
 type Bucket = LinesAllocationLedger["zero"];

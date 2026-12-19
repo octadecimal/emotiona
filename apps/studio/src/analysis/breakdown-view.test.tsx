@@ -7,13 +7,13 @@ import {
   decodeLinesDraft,
   linesAuthoringJson,
   resizeDraftDimensions,
-} from "../studio-preview/lines-draft";
-import { orchardLines } from "../studio-preview/lines-starter";
+} from "../model/lines-draft";
+import { orchardLines } from "../model/lines-starter";
 import {
   StageInspectorHostProvider,
   StageInspectorScopeProvider,
   useStageInspectorHost,
-} from "../studio-preview/inspector-slot";
+} from "../stage-kit/inspector-slot";
 import * as breakdownModule from "./breakdown";
 import type { Breakdown } from "./breakdown";
 import {

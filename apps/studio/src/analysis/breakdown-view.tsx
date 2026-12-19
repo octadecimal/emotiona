@@ -1,27 +1,27 @@
 import { useEffect, useState } from "react";
 import type { CSSProperties } from "react";
-import { generationMessage } from "../generation/client";
-import { families } from "../generation/diversity";
+import { generationMessage } from "../runs/client";
+import { families } from "../runs/diversity";
 import {
   defaultDimensions,
   type GridDimensions,
 } from "../round-contract/composed";
 import { resolveLines } from "../round-contract/resolution";
 import { isActive, type Layout } from "../round-contract/topology";
-import { draftDimensions } from "../studio-preview/grid-dimensions";
+import { draftDimensions } from "../model/grid-dimensions";
 import {
   linesAuthoringJson,
   type LinesDraft,
   type LinesSymbol,
-} from "../studio-preview/lines-draft";
-import { useStageInspector } from "../studio-preview/inspector-slot";
-import { SymbolGlyph } from "../studio-preview/symbol-glyph";
+} from "../model/lines-draft";
+import { useStageInspector } from "../stage-kit/inspector-slot";
+import { SymbolGlyph } from "../stage-kit/symbol-glyph";
 import {
   fraction,
   sum,
   type AllocationFraction,
-} from "../targets/allocation-fraction";
-import { multiplier } from "../targets/live-mix-display";
+} from "../round-contract/allocation-fraction";
+import { multiplier } from "../model/live-mix-display";
 import {
   loadBreakdown,
   loadComparison,

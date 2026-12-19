@@ -12,8 +12,8 @@ import {
   requireGenerationOwner,
   submitGeneration,
   type GenerationJob,
-} from "../generation/client";
-import { generationRunHash, jobReport } from "../generation/report";
+} from "../runs/client";
+import { generationRunHash, jobReport } from "../runs/report";
 import { resolveLines } from "../round-contract/resolution";
 import { loadBreakdown } from "./breakdown";
 import { decodeAnalysis } from "./evidence";

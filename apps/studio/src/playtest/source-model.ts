@@ -1,7 +1,7 @@
-import type { GenerationReport } from "../generation/report";
-import type { SavedGenerationRun } from "../generation/selection";
-import type { Stage } from "../studio-preview/registry";
-import { multiplier } from "../targets/live-mix-display";
+import type { GenerationReport } from "../runs/report";
+import type { SavedGenerationRun } from "../runs/selection";
+import type { Stage } from "../model/registry";
+import { multiplier } from "../model/live-mix-display";
 import type { PlaytestSource } from "./client";
 
 const percentFormatter = new Intl.NumberFormat("en-US", {

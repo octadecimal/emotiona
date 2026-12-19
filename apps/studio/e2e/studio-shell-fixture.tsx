@@ -7,12 +7,9 @@ import seeded from "../../../crates/emotiona-contract/tests/fixtures/seeded-cap-
 import { readRound, readSnapshot } from "../src/round-contract/consumer";
 import { RoundPlayer } from "../src/round-player/player";
 import { readPlayback } from "../src/round-player/source";
-import { useStudioValue } from "../src/studio-preview/draft";
-import { StudioPreviewHost } from "../src/studio-preview/host";
-import type {
-  EditorProps,
-  StudioRegistry,
-} from "../src/studio-preview/registry";
+import { useStudioValue } from "../src/model/draft";
+import { StudioHost } from "../src/studio/host";
+import type { EditorProps, StudioRegistry } from "../src/model/registry";
 
 const snapshot = readSnapshot(vectors.snapshot);
 const [win] = vectors.rounds.map((round) => readRound(round, snapshot));
@@ -245,7 +242,7 @@ function Fixture() {
   };
   return (
     <>
-      <StudioPreviewHost
+      <StudioHost
         registry={registry}
         viewer="lines-vector-test"
         entryPath="/e2e/studio-shell.html"

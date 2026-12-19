@@ -1,11 +1,8 @@
 import { isActive } from "../round-contract/topology";
-import {
-  draftActiveCellCount,
-  draftLayout,
-} from "../studio-preview/grid-dimensions";
-import type { LinesDraft } from "../studio-preview/lines-draft";
-import { linesMode, resolveModeDraft } from "../studio-preview/mode-overrides";
-import { cellWeightRows } from "../studio-preview/reel-source";
+import { draftActiveCellCount, draftLayout } from "../model/grid-dimensions";
+import type { LinesDraft } from "../model/lines-draft";
+import { linesMode, resolveModeDraft } from "../model/mode-overrides";
+import { cellWeightRows } from "../model/reel-source";
 
 function maximumTriggerCount(
   draft: LinesDraft,

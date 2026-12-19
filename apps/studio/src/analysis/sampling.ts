@@ -5,8 +5,8 @@ import {
   newGenerationId,
   readGenerationSample,
   requireGenerationOwner,
-} from "../generation/client";
-import type { SavedGenerationRun } from "../generation/selection";
+} from "../runs/client";
+import type { SavedGenerationRun } from "../runs/selection";
 import { maxComposedSteps } from "../round-contract/composed";
 import {
   readRoundMaximumReturn,

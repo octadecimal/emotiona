@@ -1,12 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
 import { randomBytes } from "node:crypto";
-import { linesAuthoringJson } from "../src/studio-preview/lines-draft";
+import { linesAuthoringJson } from "../src/model/lines-draft";
 import {
   orchardFreeSpins,
   orchardFreeSpinsTourSeedPrefix,
-} from "../src/studio-preview/orchard-free-spins";
-import { buildAllocationLedger } from "../src/targets/lines-allocation";
-import { feasibilityPlan } from "../src/targets/feasibility-client";
+} from "../src/model/orchard-free-spins";
+import { buildAllocationLedger } from "../src/model/lines-allocation";
+import { feasibilityPlan } from "../src/runs/feasibility-client";
 import { isPhoneViewport, openStage } from "./studio-panels";
 
 test.use({ storageState: { cookies: [], origins: [] } });

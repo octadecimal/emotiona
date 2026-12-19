@@ -7,7 +7,7 @@ import type {
   ReactNode,
   RefObject,
 } from "react";
-import { Landscape } from "../landscape";
+import { Landscape } from "./landscape";
 import { useReducedMotion } from "../preferences/motion";
 import { clampShowcaseSnapshot, DEFAULT_SHOWCASE_CYCLE_MS } from "./handoff";
 import type { ShowcasePlaybackSnapshot } from "./handoff";

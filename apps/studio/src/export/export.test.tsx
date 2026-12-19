@@ -1,15 +1,15 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SavedGenerationRun } from "../generation/selection";
-import { createStudioDraft } from "../studio-preview/draft";
-import { decodeLinesDraft } from "../studio-preview/lines-draft";
-import type { LinesDraft } from "../studio-preview/lines-draft";
-import { orchardLines } from "../studio-preview/lines-starter";
-import type { StudioRegistry, StudioSource } from "../studio-preview/registry";
-import { StudioShell } from "../studio-preview/shell";
-import { phoneMediaQuery } from "../studio-preview/sticky-chrome";
-import { themePresets, withThemeKit } from "../studio-preview/theme-kit";
+import type { SavedGenerationRun } from "../runs/selection";
+import { createStudioDraft } from "../model/draft";
+import { decodeLinesDraft } from "../model/lines-draft";
+import type { LinesDraft } from "../model/lines-draft";
+import { orchardLines } from "../model/lines-starter";
+import type { StudioRegistry, StudioSource } from "../model/registry";
+import { StudioShell } from "../studio/shell";
+import { phoneMediaQuery } from "../stage-kit/sticky-chrome";
+import { themePresets, withThemeKit } from "../model/theme-kit";
 import type { Readiness, Replay } from "./client";
 import { Export } from "./export";
 import type { ParSheet } from "./par-sheet-client";
@@ -37,12 +37,12 @@ const mocks = vi.hoisted(() => ({
   fetchParSheet: vi.fn(),
 }));
 
-vi.mock("../generation/selection", () => ({
+vi.mock("../runs/selection", () => ({
   useGenerationSelection: () => mocks.selection,
 }));
 
-vi.mock("../generation/client", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../generation/client")>();
+vi.mock("../runs/client", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../runs/client")>();
   return {
     ...actual,
     readGenerationInput: (...args: unknown[]) =>

@@ -3,13 +3,13 @@ import {
   digestPattern,
   jobIdPattern,
   requireGenerationOwner,
-} from "../generation/client";
-import type { SavedGenerationRun } from "../generation/selection";
+} from "../runs/client";
+import type { SavedGenerationRun } from "../runs/selection";
 import { readWagerMode, type WagerMode } from "../round-contract/composed";
-import { linesAuthoringJson } from "../studio-preview/lines-draft";
-import type { LinesDraft, LinesSymbol } from "../studio-preview/lines-draft";
-import type { VisualThemeKit } from "../studio-preview/theme-kit";
-import { resolveActiveTargets } from "../targets/active-targets";
+import { linesAuthoringJson } from "../model/lines-draft";
+import type { LinesDraft, LinesSymbol } from "../model/lines-draft";
+import type { VisualThemeKit } from "../model/theme-kit";
+import { resolveActiveTargets } from "../model/active-targets";
 import { readParSheetVisuals } from "./par-sheet-visuals";
 import type { ParSheetVisuals } from "./par-sheet-visuals";
 

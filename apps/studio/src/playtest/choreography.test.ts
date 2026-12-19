@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readPlayback } from "../round-player/source";
-import { decodeLinesDraft } from "../studio-preview/lines-draft";
-import { orchardFreeSpins } from "../studio-preview/orchard-free-spins";
+import { decodeLinesDraft } from "../model/lines-draft";
+import { orchardFreeSpins } from "../model/orchard-free-spins";
 import { buildPlaytestChoreography } from "./choreography";
 import type { PlaytestRound } from "./client";
 

@@ -4,7 +4,7 @@ import { maximumReturnLabels } from "../round-contract/maximum-return";
 import { isActive } from "../round-contract/topology";
 import type { Layout } from "../round-contract/topology";
 import { useDisplayFormatters } from "../preferences/format";
-import { formatWagerModeName } from "../studio-preview/wager-modes";
+import { formatWagerModeName } from "../model/wager-modes";
 import { eventTitle, formatReturnOnCost, projectFrame } from "./frame";
 import type { PlaybackEvent, RoundPlayback } from "./source";
 import "./player.css";

@@ -19,7 +19,7 @@ The hands-free auto-advancing tour is being consolidated into a single ~3-minute
    - Keep **Quick start** and conditional **Reopen draft** cleanly in `.studio-welcome-builder` underneath a hairline divider, keeping both **Start live tour** and **Quick start** 100% inside the `320×640` mobile viewport with zero horizontal overflow. (Dec 18, 2026)
 2. **Aligned secondary tour entry points:**
    - Update Feature Showcase's Welcome-only card CTA in [feature-showcase.tsx](../../apps/studio/src/showcase/feature-showcase.tsx) from `Tour this stage →` to `Start tour here →` while keeping the `apps/studio/src/showcase/` public-bundle isolation boundary intact.
-   - Consolidate [workflow-help.tsx](../../apps/studio/src/studio-preview/workflow-help.tsx) to a single top primary CTA (`Start live tour` / `Restart live tour` with virtual-cursor icon and `Hands-free · ~3m` pill) plus a brief subnote and `Jump to a stage` heading above the 6 collapsible stage jumpers. (Dec 18, 2026)
+   - Consolidate [workflow-help.tsx](../../apps/studio/src/studio/workflow-help.tsx) to a single top primary CTA (`Start live tour` / `Restart live tour` with virtual-cursor icon and `Hands-free · ~3m` pill) plus a brief subnote and `Jump to a stage` heading above the 6 collapsible stage jumpers. (Dec 18, 2026)
 3. **Zero runtime dependency on `tour-v1` auto-advance branch:**
    - Wire both **Start live tour** triggers directly to `startTour("quick")`, leaving `tour-v1/catalog.ts`, `tour-v1/controller.tsx`, and `tour-v1/quick-tour.ts` untouched so this PR merges cleanly in either order with the hands-free auto-advance tour branch. (Dec 18, 2026)
 

@@ -6,12 +6,12 @@ import {
   isAssetId,
   maxAssetBytes,
   normalizeHexColor,
-} from "../studio-preview/theme-kit";
+} from "../model/theme-kit";
 import type {
   AssetMimeType,
   SymbolArtworkFit,
   VisualThemeKit,
-} from "../studio-preview/theme-kit";
+} from "../model/theme-kit";
 import { maxVisualKitAssets } from "./client";
 
 export interface ParSheetAsset {
