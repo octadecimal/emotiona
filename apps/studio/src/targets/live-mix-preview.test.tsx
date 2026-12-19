@@ -1,5 +1,6 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { flushSync } from "react-dom";
 import { expect, it } from "vitest";
 import { StudioPreviewEntry, StudioPreviewHost } from "../studio-preview/host";
 import { studioPreviewRegistry } from "../studio-preview/production";
@@ -157,7 +158,11 @@ it("holds invalid Targets text and the last valid mix when Targets is withdrawn"
     "8%",
   );
 
-  await act(() => Promise.resolve(rerender(host(false))));
+  act(() => {
+    flushSync(() => {
+      rerender(host(false));
+    });
+  });
   expect(
     screen.getByRole("heading", { name: "Game configuration" }),
   ).toBeVisible();
@@ -170,7 +175,11 @@ it("holds invalid Targets text and the last valid mix when Targets is withdrawn"
   expect(screen.getByRole("alertdialog")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Cancel" }));
 
-  await act(() => Promise.resolve(rerender(host(true))));
+  act(() => {
+    flushSync(() => {
+      rerender(host(true));
+    });
+  });
   expect(chance).toBeVisible();
   expect(chance).toHaveValue("8x");
   await user.click(
@@ -213,14 +222,22 @@ it("discards just the invalid Targets text while Targets is unavailable", async 
   // Withdraw the editor with a valid live change and invalid text in the same gesture.
   await user.type(chance, "8x");
   expect(chance).toHaveValue("8x");
-  await act(() => Promise.resolve(rerender(host(false))));
+  act(() => {
+    flushSync(() => {
+      rerender(host(false));
+    });
+  });
   await user.click(
     screen.getByRole("button", { name: "Discard unapplied Targets input" }),
   );
   expect(screen.getByRole("button", { name: "Sapphire" })).toBeVisible();
   expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled();
 
-  await act(() => Promise.resolve(rerender(host(true))));
+  act(() => {
+    flushSync(() => {
+      rerender(host(true));
+    });
+  });
   await user.click(screen.getByRole("button", { name: "Targets" }));
   expect(screen.getByRole("textbox", { name: chanceLabel })).toHaveValue("8");
   expect(screen.queryByRole("alert")).toBeNull();

@@ -1,5 +1,6 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { flushSync } from "react-dom";
 import { expect, it, vi } from "vitest";
 import { createStudioDraft } from "./draft";
 import { fitSession } from "./fit-session";
@@ -68,9 +69,10 @@ it("preserves unapplied paytable input when preview capability is withdrawn", as
   await user.clear(amount);
   await user.type(amount, "0.3");
 
-  await act(async () => {
-    rerender(host(false));
-    await Promise.resolve();
+  act(() => {
+    flushSync(() => {
+      rerender(host(false));
+    });
   });
   expect(screen.queryByRole("table", { name: "Paytable" })).toBeNull();
   expect(amount).not.toBeVisible();
@@ -82,9 +84,10 @@ it("preserves unapplied paytable input when preview capability is withdrawn", as
   expect(screen.getByRole("alertdialog")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Cancel" }));
 
-  await act(async () => {
-    rerender(host(true));
-    await Promise.resolve();
+  act(() => {
+    flushSync(() => {
+      rerender(host(true));
+    });
   });
   await user.click(screen.getByRole("button", { name: "Apply & lock" }));
   expect(
@@ -126,9 +129,10 @@ it("recovers or discards the default increment across stage switch and capabilit
   await user.click(screen.getByRole("button", { name: "Game" }));
   expect(increment()).toHaveValue("0.05");
 
-  await act(async () => {
-    rerender(host(false));
-    await Promise.resolve();
+  act(() => {
+    flushSync(() => {
+      rerender(host(false));
+    });
   });
   expect(incrementInput).not.toBeVisible();
   expect(incrementInput).toHaveValue("0.05");
@@ -139,9 +143,10 @@ it("recovers or discards the default increment across stage switch and capabilit
   await user.click(screen.getByRole("button", { name: "2× payout" }));
   expect(screen.getByRole("heading", { name: "2× payout" })).toBeVisible();
 
-  await act(async () => {
-    rerender(host(true));
-    await Promise.resolve();
+  act(() => {
+    flushSync(() => {
+      rerender(host(true));
+    });
   });
   await user.click(screen.getByRole("button", { name: "Game" }));
   expect(increment()).toHaveValue("0.1");
@@ -149,13 +154,15 @@ it("recovers or discards the default increment across stage switch and capabilit
 
   await user.clear(increment());
   await user.type(increment(), "0.05");
-  await act(async () => {
-    rerender(host(false));
-    await Promise.resolve();
+  act(() => {
+    flushSync(() => {
+      rerender(host(false));
+    });
   });
-  await act(async () => {
-    rerender(host(true));
-    await Promise.resolve();
+  act(() => {
+    flushSync(() => {
+      rerender(host(true));
+    });
   });
   expect(increment()).toHaveValue("0.05");
   await user.click(inspector.getByRole("button", { name: "Set increment" }));
