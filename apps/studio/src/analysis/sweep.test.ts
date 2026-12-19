@@ -751,4 +751,60 @@ describe("Evaluator 8 multi-family parameter sweeps", () => {
         ?.limit,
     ).toBe(5);
   });
+
+  it("sanitizes control characters in symbol names so every parameter.label satisfies the provenance contract", () => {
+    const encoder = new TextEncoder();
+    const withControlNames = decodeLinesDraft({
+      ...evaluator8Draft(),
+      symbols: evaluator8Draft().symbols.map((symbol) => {
+        if (symbol.id === "cherry") {
+          return { ...symbol, name: "Cherry\tRed\nDeluxe" };
+        }
+        if (symbol.id === "lemon") {
+          return { ...symbol, name: "\u0007" };
+        }
+        return symbol;
+      }),
+    });
+
+    const params = sweepParameters(withControlNames);
+    expect(params.length).toBeGreaterThan(0);
+    for (const param of params) {
+      expect(param.label.length).toBeGreaterThan(0);
+      expect(param.label).toBe(param.label.trim());
+      expect(/\p{Cc}/u.test(param.label)).toBe(false);
+      expect(Array.from(param.label).length).toBeLessThanOrEqual(160);
+      expect(encoder.encode(param.label).byteLength).toBeLessThanOrEqual(512);
+    }
+
+    expect(params.find((p) => p.key === "paytable:cherry:5")?.label).toBe(
+      "Cherry Red Deluxe · 5 matches",
+    );
+    expect(params.find((p) => p.key === "reel-stop:0:cherry")?.label).toBe(
+      "Reel 1 · Cherry Red Deluxe stops",
+    );
+    expect(
+      params.find((p) => p.key === "grid-effects:refill:cherry")?.label,
+    ).toBe("Grid refill · Cherry Red Deluxe weight");
+    // A symbol name made solely of control characters falls back to symbol.id.
+    expect(params.find((p) => p.key === "reel-stop:0:lemon")?.label).toBe(
+      "Reel 1 · lemon stops",
+    );
+    expect(
+      params.find((p) => p.key === "grid-effects:refill:lemon")?.label,
+    ).toBe("Grid refill · lemon weight");
+
+    // Independent cell-weight label sanitization as well.
+    const independentWithControl = decodeLinesDraft({
+      ...withControlNames,
+      source: "independent",
+    });
+    const cellWeightParams = sweepParameters(independentWithControl);
+    expect(
+      cellWeightParams.find((p) => p.key === "cell-weight:cherry")?.label,
+    ).toBe("Cherry Red Deluxe · cell weight");
+    expect(
+      cellWeightParams.find((p) => p.key === "cell-weight:lemon")?.label,
+    ).toBe("lemon · cell weight");
+  });
 });

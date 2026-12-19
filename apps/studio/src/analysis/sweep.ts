@@ -182,6 +182,37 @@ const maxAwardUnits = (1n << 64n) - 1n;
 const maxU32 = 0xffff_ffff;
 const decimalPattern = /^\d{1,14}(?:\.\d{1,6})?$/u;
 const integerPattern = /^\d+$/u;
+const sweepLabelMaxChars = 160;
+const sweepLabelMaxBytes = 512;
+const controlCharsPattern = /\p{Cc}/gu;
+const utf8Encoder = new TextEncoder();
+
+function sanitizeSweepLabel(raw: string, fallback = "Parameter"): string {
+  const cleaned = raw
+    .replace(controlCharsPattern, " ")
+    .replace(/\s+/gu, " ")
+    .trim();
+  const base = cleaned || fallback;
+  let out = "";
+  let chars = 0;
+  let bytes = 0;
+  for (const ch of base) {
+    if (chars >= sweepLabelMaxChars) break;
+    const chBytes = utf8Encoder.encode(ch).byteLength;
+    if (bytes + chBytes > sweepLabelMaxBytes) break;
+    out += ch;
+    chars += 1;
+    bytes += chBytes;
+  }
+  return out.trim() || fallback;
+}
+
+function sweepSymbolName(symbol: {
+  readonly id: string;
+  readonly name: string;
+}): string {
+  return sanitizeSweepLabel(symbol.name, symbol.id);
+}
 
 const winRuleKindLabels: Readonly<Record<NonLineRuleKind, string>> = {
   ways: "Ways",
@@ -483,7 +514,10 @@ export function sweepParameters(
       kind: "paytable-award",
       family: "awards",
       key: `paytable:${symbolId}:${count}`,
-      label: `${symbol.name} · ${count} matches`,
+      label: sanitizeSweepLabel(
+        `${sweepSymbolName(symbol)} · ${count} matches`,
+        `paytable:${symbolId}:${count}`,
+      ),
       modeId: resolved.modeId,
       overrideSection: "paytable",
       willOverrideSection: isChild && resolved.inherited.paytable,
@@ -514,7 +548,10 @@ export function sweepParameters(
         kind: "win-rule-award",
         family: "awards",
         key: `win-rule:${rule.id}:${award.count}`,
-        label: `${winRuleKindLabels[ruleKind]} (${rule.id}) · ${award.count} matches`,
+        label: sanitizeSweepLabel(
+          `${winRuleKindLabels[ruleKind]} (${rule.id}) · ${award.count} matches`,
+          `win-rule:${rule.id}:${award.count}`,
+        ),
         modeId: resolved.modeId,
         overrideSection: "winRules",
         willOverrideSection: isChild && resolved.inherited.winRules,
@@ -556,7 +593,10 @@ export function sweepParameters(
         kind: "cell-weight",
         family: "weights",
         key: `cell-weight:${symbol.id}`,
-        label: `${symbol.name} · cell weight`,
+        label: sanitizeSweepLabel(
+          `${sweepSymbolName(symbol)} · cell weight`,
+          `cell-weight:${symbol.id}`,
+        ),
         modeId: resolved.modeId,
         overrideSection: "reels",
         willOverrideSection: isChild && resolved.inherited.reels,
@@ -598,7 +638,10 @@ export function sweepParameters(
           kind: "reel-stop-count",
           family: "weights",
           key: `reel-stop:${reel}:${symbol.id}`,
-          label: `Reel ${reel + 1} · ${symbol.name} stops`,
+          label: sanitizeSweepLabel(
+            `Reel ${reel + 1} · ${sweepSymbolName(symbol)} stops`,
+            `reel-stop:${reel}:${symbol.id}`,
+          ),
           modeId: resolved.modeId,
           overrideSection: "reels",
           willOverrideSection: isChild && resolved.inherited.reels,
@@ -698,7 +741,7 @@ export function sweepParameters(
         kind: "free-spins",
         family: "free-spins",
         key: `free-spins:${spec.field}`,
-        label: spec.label,
+        label: sanitizeSweepLabel(spec.label, `free-spins:${spec.field}`),
         modeId: "game",
         willOverrideSection: false,
         symbolId: fs.symbolId,
@@ -729,7 +772,10 @@ export function sweepParameters(
       kind: "hold-spin",
       family: "hold-spin",
       key: "hold-spin:initialSpins",
-      label: "Hold & Spin · Starting respins",
+      label: sanitizeSweepLabel(
+        "Hold & Spin · Starting respins",
+        "hold-spin:initialSpins",
+      ),
       modeId: "game",
       willOverrideSection: false,
       symbolId: hs.symbolId,
@@ -756,7 +802,10 @@ export function sweepParameters(
         kind: "hold-spin",
         family: "hold-spin",
         key: "hold-spin:entryThreshold",
-        label: "Hold & Spin · Entry threshold",
+        label: sanitizeSweepLabel(
+          "Hold & Spin · Entry threshold",
+          "hold-spin:entryThreshold",
+        ),
         modeId: "game",
         willOverrideSection: false,
         symbolId: hs.symbolId,
@@ -797,7 +846,10 @@ export function sweepParameters(
       kind: "hold-spin",
       family: "hold-spin",
       key: "hold-spin:fullGridBonus",
-      label: "Hold & Spin · Full-grid bonus",
+      label: sanitizeSweepLabel(
+        "Hold & Spin · Full-grid bonus",
+        "hold-spin:fullGridBonus",
+      ),
       modeId: "game",
       willOverrideSection: false,
       symbolId: hs.symbolId,
@@ -823,7 +875,10 @@ export function sweepParameters(
         kind: "grid-effects",
         family: "grid-effects",
         key: "grid-effects:limit",
-        label: `Grid Effects · ${repeatName} limit`,
+        label: sanitizeSweepLabel(
+          `Grid Effects · ${repeatName} limit`,
+          "grid-effects:limit",
+        ),
         modeId: resolved.modeId,
         overrideSection: "gridEffects",
         willOverrideSection: isChild && resolved.inherited.gridEffects,
@@ -852,7 +907,10 @@ export function sweepParameters(
           kind: "grid-effects",
           family: "grid-effects",
           key: `grid-effects:refill:${symbolId}`,
-          label: `Grid refill · ${symbol?.name ?? symbolId} weight`,
+          label: sanitizeSweepLabel(
+            `Grid refill · ${symbol ? sweepSymbolName(symbol) : symbolId} weight`,
+            `grid-effects:refill:${symbolId}`,
+          ),
           modeId: resolved.modeId,
           overrideSection: "gridEffects",
           willOverrideSection: isChild && resolved.inherited.gridEffects,
