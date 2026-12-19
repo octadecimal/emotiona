@@ -24,14 +24,14 @@ The dark navy and mint identity, the flower mark, the symbol art, tabular numera
 
 ## Decisions
 
-The owner confirmed every decision on Dec 19, 2026. Decisions 1 to 16 approve the study's four revisions. Decisions 17, 18 and 20 to 23 were confirmed in the planning thread.
+The owner confirmed every decision on Dec 19, 2026. Decisions 1 to 16 approve the study's four revisions. Decisions 17, 18 and 20 to 25 were confirmed in the planning thread.
 
 1. Desktop navigation moves to a 216px left rail that collapses to 56px, with stage state and nested sections. The phone gets a bottom stage bar and a scrolling section strip.
 2. The landscape band leaves the stages. The art stays at the product's edges: sign-in, Home's tour card and the verifier.
 3. Home leads with saved games, a still tour card and templates. The animated carousel is on sign-in only, with all five slides as animated scenes: reels spin to a win, the payout mix rebalances, a DNA helix turns over mutating genes, seeds drop into vessels, and checks draw their ticks. This is the final form after two amendments.
 4. Mint is removed from the data palette. The bucket ramp is `#64748a`, `#5ebef2`, `#a18aff`, `#ed91ce`, `#ffbd7d`.
 5. The phone gets a 12px type floor and 44px controls.
-6. Analyze and Export lock until a generation result exists, with a tooltip that names the missing step.
+6. Analyze and Export lock until a generation result exists, with a tooltip that names the missing step. Refined by Decision 24.
 7. Playtest joins the shell as a rail tool, not a seventh stage.
 8. Analyze series stop being violet, amber and mint (Rule 4a).
 9. "Verify and download" moves onto Export › Readiness. Package options move to the inspector.
@@ -55,6 +55,8 @@ The owner confirmed every decision on Dec 19, 2026. Decisions 1 to 16 approve th
 20. The Jump to palette and the shortcut set are part of this plan.
 21. The Math, Issues and Jobs panels stay reachable as further inspector tabs beside Inspector and Preview.
 22. Preferences and Help are restyled in the shell slice on the drawn menu and sheet patterns, with unchanged content and no mockup of their own. That slice's pull request shows before-and-after captures of both.
+24. Analyze and Export show the lock mark while the game has no generation result, but they stay enterable. Only the sections that need a result are locked, so Analyze › Parameter sweep and the Export draft PAR sheet open as today. Whether those two flows move elsewhere is revisited at the mockup review of the remaining Analyze sections (Slice 17), not in this plan. This refines Decision 6.
+25. Generate's Bucket tab shows the latest kept seeds per bucket, with the base and feature split and "Replay seed", live during a search, as the mockup draws it.
 23. Home keeps the columns as drawn. Where the saved-games response already carries the data, the list derives the column. Where it does not, the Home slice may add a small read-only field to that response. Anything that needs a migration or new stored state goes to the owner before the pull request opens.
 
 ## Supersedes
@@ -126,17 +128,17 @@ Tours find their targets by `data-tour` name. Those names are the contract:
 
 The rail and the stage bar show one state per stage, derived from the draft and its runs. The study names the states but not every rule, so these are proposed:
 
-- **Locked:** Analyze and Export while this game has no retained generation result (Decision 6). The test is the game's own runs, not the account's other games and not only the selected run.
-- **Never locked while unknown:** The run selection restores and verifies a saved run after the page opens. Until that settles, a stage is neither locked nor redirected, so a link or a restored position to Analyze or Export waits for the answer. A tour sandbox is exempt from locking, because the live tour opens on Export before its sandbox run exists.
+- **Lock mark:** Analyze and Export while this game has no retained generation result (Decisions 6 and 24). The test is the game's own runs, not the account's other games and not only the selected run. A marked stage stays enterable.
+- **Locked sections:** A section is locked when it reads a generation result. A section that works from the draft alone is not. Today that leaves Analyze › Parameter sweep open and every other Analyze section locked. On Export, Readiness stays open and says what is missing, PAR sheet stays open and shows the draft sheet marked unverified, and Package and Round replay are locked, as they are disabled today. A new section declares which kind it is in the stage registry.
+- **Tooltip:** A locked section, and the stage's lock mark, name the missing step: "Generate a result first".
+- **Never locked while unknown:** The run selection restores and verifies a saved run after the page opens. Until that settles, nothing is marked, locked or redirected, so a link or a restored position waits for the answer. A tour sandbox is exempt, because the live tour opens on Export before its sandbox run exists.
+- **Redirects:** Once the selection has settled, a saved position or a link that points at a locked section opens that stage's first open section (Parameter sweep, or Readiness) and shows the tooltip's sentence as a notice. Entering a marked stage from the rail does the same.
 - **Optional:** Optimize.
 - **Done:** Game and Targets once the member has moved past them with no blocking issue, Optimize once a candidate is applied, Generate once a result matches the current draft, and Export once an archive is verified.
-- Once the selection has settled, a saved position or a link that points at a locked stage opens Generate and shows the tooltip's sentence as a notice.
-
-**Open question, which gates Slice 3:** Two shipped flows work without a result: Analyze › Parameter sweep, and the Draft PAR sheet on Export. Decision 6 as worded would hide both behind Generate. Slice 3 must not remove either. The plan recommends that the stage shows its lock mark but stays enterable, with only the sections that need a result locked, so the sweep and the Draft PAR sheet open as today. The alternatives are to move the two flows elsewhere or to retire them.
 
 ## Slices
 
-Slice 1 can start at merge. Slices 2 to 4 run in order, and Slice 5 can run beside 3 and 4. Slice 3 waits for the owner's answer on the two draft-only flows. After Slice 2, Slice 22 can start, and Slice 24 once the layer table has merged. Slice 23 follows Slices 3, 5 and 22. After Slices 4 and 5, Slice 6, the stage slices (7 to 9, 11, 13 to 15, 19, 21) and Slice 26 are independent of each other and can run together. Slice 14 also waits for a decision on its live seed list. Slices 10, 12, 17, 18, 20, 25 and 27 cover pages the study did not draw, so each waits for its own mockup review. Slice 28 closes the plan.
+Slice 1 can start at merge. Slices 2 to 4 run in order, and Slice 5 can run beside 3 and 4. After Slice 2, Slice 22 can start, and Slice 24 once the layer table has merged. Slice 23 follows Slices 3, 5 and 22. After Slices 4 and 5, Slice 6, the stage slices (7 to 9, 11, 13 to 15, 19, 21) and Slice 26 are independent of each other and can run together. Slice 13a changes no screen and can start after `retire-studio-0x/3`. Slice 14 waits for it. Slices 10, 12, 17, 18, 20, 25 and 27 cover pages the study did not draw, so each waits for its own mockup review. Slice 28 closes the plan.
 
 ### Slice 1: Style guide
 
@@ -182,13 +184,12 @@ The slice covers:
 
 - **Status:** proposed
 - **Depends on:** Slice 2, retire-studio-0x/4, retire-studio-0x/11 and retire-studio-0x/12
-- **Gates:** the owner decides how Parameter sweep and the Draft PAR sheet are reached while Analyze and Export are locked
 
 Mockup: [Navigation shell](mockups/studio-redesign/3.html)
 
 **Outcome** The workflow is the navigation at both widths, and content starts 48px from the top on desktop.
 
-**Changes for members** The top stage tabs, the landscape band, the section tab rows and the bottom status bar are gone. Desktop has a left rail with numbered stages, the current stage's sections and target RTP and hit rate at its foot. The phone has a top bar with two icons, one scrolling section strip, and the stage bar. Save, history, layout width, preferences and Studio home are in the game menu. The version button, Accounts and sign out are in the account menu. Analyze and Export are locked until a result exists.
+**Changes for members** The top stage tabs, the landscape band, the section tab rows and the bottom status bar are gone. Desktop has a left rail with numbered stages, the current stage's sections and target RTP and hit rate at its foot. The phone has a top bar with two icons, one scrolling section strip, and the stage bar. Save, history, layout width, preferences and Studio home are in the game menu. The version button, Accounts and sign out are in the account menu. Until a result exists, Analyze and Export carry a lock mark and open only on the sections that work without one: Parameter sweep, and Readiness with the draft PAR sheet.
 
 The slice covers:
 
@@ -198,12 +199,12 @@ The slice covers:
 - The version button in the account menu and the phone's More sheet. It stays the `ReleaseVersion` control: a changelog button in release and preview builds, with its open state still reported to the gate so required-update prompts wait as today.
 - The phone top bar, section strip, stage bar and More sheet (Decision 5).
 - The stage header with title, one-line context and mode select. Its action slot is Slice 4's.
-- Stage state as proposed above, with the locked tooltip, the wait while the run selection settles, and the tour-sandbox exemption (Decision 6).
+- Stage state as proposed above: the lock mark, locked sections with their tooltip, redirects for locked sections, the wait while the run selection settles, and the tour-sandbox exemption (Decisions 6 and 24).
 - Playtest as a rail tool and a top-bar button that open today's Playtest (Decision 7). Slice 21 moves Playtest itself into the shell.
 - Removing the landscape band from the stages (Decision 2).
 - Every `data-tour` name on the elements this slice replaces.
 
-**Verify** Standard checks, with `studio-shell.spec.ts`, `studio-welcome.spec.ts`, `studio-preferences.spec.ts`, `studio-tour.spec.ts`, `studio-playtest.spec.ts`, `studio-full-workflow.spec.ts`, `release-history.spec.ts`, `studio-saved-history.spec.ts`, `studio-sweep.spec.ts`, `studio-analysis.spec.ts` and `studio-par-sheet.spec.ts`. A link and a restored position to Analyze and to Export open correctly for a game with a saved run, on a slow connection too. The live tour's cold open reaches Export. Keyboard: every rail item, menu and sheet is reachable and shows focus. A locked stage is announced as unavailable with its reason. Check the preview in Firefox and on a physical phone, and with a screen reader on the rail and the stage bar. Record what was not checked. The study did not check Safari, Firefox, screen readers or a physical phone.
+**Verify** Standard checks, with `studio-shell.spec.ts`, `studio-welcome.spec.ts`, `studio-preferences.spec.ts`, `studio-tour.spec.ts`, `studio-playtest.spec.ts`, `studio-full-workflow.spec.ts`, `release-history.spec.ts`, `studio-saved-history.spec.ts`, `studio-sweep.spec.ts`, `studio-analysis.spec.ts` and `studio-par-sheet.spec.ts`. A link and a restored position to Analyze and to Export open correctly for a game with a saved run, on a slow connection too. The live tour's cold open reaches Export. Keyboard: every rail item, menu and sheet is reachable and shows focus. Without a result, Parameter sweep and the draft PAR sheet open as today, and each locked section is announced as unavailable with its reason. Check the preview in Firefox and on a physical phone, and with a screen reader on the rail and the stage bar. Record what was not checked. The study did not check Safari, Firefox, screen readers or a physical phone.
 
 ### Slice 4: Action slot, dock and inspector host
 
@@ -257,7 +258,7 @@ Mockup: [Jump to palette](mockups/studio-redesign/6.html)
 
 The slice covers:
 
-- The palette, with stages, sections, symbols and actions (Decision 20). A symbol opens in Slice 4's inspector, actions come from its action registry, and a locked stage is listed with its reason.
+- The palette, with stages, sections, symbols and actions (Decision 20). A symbol opens in Slice 4's inspector, actions come from its action registry, and a locked section is listed with its reason.
 - The shortcut set from the mockup. Shortcuts don't fire while a field has focus, and they don't replace existing ones (`P` for Playtest, Space for Spin).
 
 **Verify** Standard checks, with a new browser spec for the palette and each shortcut, and `studio-shell.spec.ts`. No shortcut fires while typing in an input or with a dialog, sheet or menu open.
@@ -380,11 +381,27 @@ The slice covers:
 
 **Verify** Standard checks, with `studio-optimize-preview.spec.ts`, `studio-genetic-optimization.spec.ts`, `studio-optimize-real-games.spec.ts`, `studio-diversity-fitting.spec.ts` and `studio-tour.spec.ts`. Run, apply, undo and re-apply. The game stays untouched until Apply. Check a running Until target run and a stopped one.
 
+### Slice 13a: Live kept seeds in generation progress
+
+- **Status:** proposed
+- **Depends on:** retire-studio-0x/3
+
+**Outcome** While a search runs, its progress reports each bucket's latest kept seeds with what Slice 14's Bucket tab needs to show and replay them. No screen changes.
+
+The slice covers:
+
+- **Contract (`crates/emotiona-contract/src/generation/discovery.rs`):** `Discovery` already holds every kept `Outcome` during a run and reports `recent_seed_decisions` for the last scanned ordinals. Add a per-bucket view of the latest kept outcomes: ordinal, seed tag, payout, and the base and feature parts of the payout.
+- **API (`crates/emotiona-api/src/jobs/generation.rs`, `worker.rs` and the `/api/generation/jobs/{id}/progress` route in `jobs/mod.rs`):** The progress snapshot carries that list for each bucket. Replaying a listed seed mid-run uses the path that replays a kept seed after the run, so both give the same round.
+- **Studio (`runs/report.ts`, today `generation/report.ts`):** `decodeGenerationProgress` rejects `outcomes` on a per-bucket progress snapshot today. It accepts the new list as optional, validates it at the boundary, and keeps accepting a snapshot without it.
+- **Bounded size:** At most eight kept seeds per bucket, newest first, whatever the retention cap. The slice states the largest snapshot this allows and asserts it in a test.
+- **Unchanged:** Which seeds are kept, the finished report, checkpoints and run hashes. `crates/emotiona-core` is touched only if the base and feature split has to be computed there.
+
+**Verify** `corepack pnpm check`, with `studio-live-generation.spec.ts` and `studio-generation-service.spec.ts`. Trace one run through Rust, the API and the Studio decoder. For a fixed game and seed budget, the kept seeds reported for each bucket match a list derived independently from the finished report, and each split sums to its payout. A kept seed replayed mid-run gives the same round, by trace hash, as the same seed replayed after the run. A paused job resumes and finishes with the same result as an uninterrupted one. Progress saved before this change still decodes in Rust and in Studio. Follow the [symbol model](../symbol-model/README.md) fixtures for expected values.
+
 ### Slice 14: Generate
 
 - **Status:** proposed
-- **Depends on:** Slice 4, Slice 5, retire-studio-0x/8 and retire-studio-0x/9
-- **Gates:** the owner decides whether the Bucket tab's kept-seed list is live, which needs a change to the progress contract, or appears when the run finishes
+- **Depends on:** Slice 4, Slice 5, Slice 13a, retire-studio-0x/8 and retire-studio-0x/9
 
 Mockup: [Generate](mockups/studio-redesign/14.html)
 
@@ -395,11 +412,11 @@ Mockup: [Generate](mockups/studio-redesign/14.html)
 The slice covers:
 
 - The progress headline, with seeds per second and a time estimate.
-- The Bucket tab. The mockup lists each bucket's latest kept seeds with a base and feature split and "Replay seed" during a search. Live progress carries only one ring of the last 48 draws (ordinal, payout, kept, reason) and rejects per-bucket outcomes until the run ends. Without a contract change, the tab shows the bucket's fill, cap and its draws from that ring during a run, and its kept seeds with replay once the run finishes. The gate settles which is built.
+- The Bucket tab, with each bucket's latest kept seeds, their base and feature split and "Replay seed", live during a search (Decision 25). The data comes from Slice 13a.
 - The vessels, the seed matrix and the pool panel in shared panels (Rule 4).
 - The run settings, saved results and conditional weights as inspector tabs. Playback, pause and resume keep their behaviour.
 
-**Verify** Standard checks, with `studio-live-generation.spec.ts`, `studio-generation-service.spec.ts`, `studio-round-targets-active.spec.ts`, `studio-full-workflow.spec.ts` and `studio-tour.spec.ts`. Run, pause, resume and finish a Standard run. Pin a conditional share and save the result. Vessels keep animating, and stop under reduced motion.
+**Verify** Standard checks, with `studio-live-generation.spec.ts`, `studio-generation-service.spec.ts`, `studio-round-targets-active.spec.ts`, `studio-full-workflow.spec.ts` and `studio-tour.spec.ts`. Run, pause, resume and finish a Standard run. During the run, select a bucket, watch its kept seeds arrive and replay one. Pin a conditional share and save the result. Vessels keep animating, and stop under reduced motion.
 
 ### Slice 15: Analyze › Overview and Distribution
 
@@ -444,11 +461,11 @@ The slice covers:
 
 - **Status:** proposed
 - **Depends on:** Slice 15 and Slice 16
-- **Gates:** the owner reviews a mockup of the three sections, the sweep before a run, and the phone sheet for a Distribution row
+- **Gates:** the owner reviews a mockup of the three sections, the sweep before a run, and the phone sheet for a Distribution row, and decides whether Parameter sweep and the draft PAR sheet stay where they are
 
 **Outcome** The sampled and comparison views follow the chart-over-rows pattern of Distribution.
 
-**Changes for members** Sessions, Convergence and Compare runs take the chart, rows and inspector of Distribution. A sweep that has not run shows what a sweep is for.
+**Changes for members** Sessions, Convergence and Compare runs take the chart, rows and inspector of Distribution. A sweep that has not run shows what a sweep is for. The review also settles whether the two flows that work without a result stay in Analyze and Export (Decision 24).
 
 **Verify** Standard checks, with `studio-analysis.spec.ts`, `studio-sweep.spec.ts` and `studio-tour.spec.ts`. Replay a session, and compare two runs of a known game.
 
@@ -661,4 +678,4 @@ The slice covers:
 - **Tours break quietly:** A renamed or removed anchor makes a step wait and time out. The `data-tour` contract and `studio-tour.spec.ts` in every affected slice catch it.
 - **Unchecked platforms:** The study checked Chromium only. Slices 3 and 28 check Firefox, a physical phone and a screen reader. iOS Safari is covered only by the owner's phone test.
 - **Pages without a mockup:** Seven slices are gated on a mockup review. Until each passes, its pages keep today's layout on the new shell and tokens.
-- **Rust in a styling plan:** Slice 23 adds a read-only field to the saved-games list, and Slice 14 may change the progress contract. Each runs the Rust checks and stays inside its stated limit.
+- **Rust in a styling plan:** Slice 23 adds a read-only field to the saved-games list, and Slice 13a extends the generation progress contract. Each runs the Rust checks and stays inside its stated limit.
