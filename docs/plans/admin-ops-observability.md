@@ -91,23 +91,16 @@ Rules:
 
 ### Slice 3: Playwright E2E coverage across desktop and 320px/390px phone viewports
 
-- **Status:** in progress
+- **Status:** merged in #415
 - **Merge:** on green
 - **Depends on:** Slice 2
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/398 (f83f090aaa786f6d7ac5b8f1c4fe1f9c4c96e1d7) on Dec 18, 2026.
+Added dedicated Playwright end-to-end coverage for the root-only Operations dashboard (`apps/studio/e2e/admin-ops.spec.ts`), verifying HTTP access control and secret redaction over live requests, account- and job-scoped telemetry with manual refresh against real SQLite/auth/game/job state, WAI-ARIA tab keyboard navigation, and zero horizontal overflow across `1440×800`, `390×844`, and `320×568` viewports alongside zero regressions in `apps/studio/e2e/admin.spec.ts`.
 
-**Outcome** Automated end-to-end browser coverage proves root-only access control, live telemetry reflection against real SQLite/auth/game/job state, secret redaction over HTTP, and zero horizontal overflow on desktop and narrow phone screens, with zero regressions in existing Accounts E2E flows.
+Rules:
 
-The slice covers:
-
-- Add `apps/studio/e2e/admin-ops.spec.ts` exercising the full running API + Studio stack (Decision 4):
-  - Verify security boundaries via live browser-context requests: member receives `403` on `GET /api/admin/ops`, root receives `405` with `Allow: GET, HEAD` and `Cache-Control: no-store` on a same-origin `POST /api/admin/ops` with `Content-Type: application/json` (e.g. via `page.evaluate(() => fetch("/api/admin/ops", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }))`), and `GET /api/admin/ops` responds `200` with `Cache-Control: no-store` and contains zero password strings, password hashes, or session cookie tokens.
-  - Trigger real activity before and during the test — create a unique member account, send failed sign-in probes (for both the known username and a sentinel unknown password-like string) using a unique per-test RFC 5737 `CF-Connecting-IP` header (e.g. `198.51.100.<n>`, honored on loopback) so `Key::Address` stays isolated from `127.0.0.1` and never poisons parallel specs, verify the sentinel never appears in `/api/admin/ops` JSON or the Operations UI, save a game, and run a generation job — then open **Accounts → Operations**, assert account/job-scoped entries and monotonic deltas keyed to the test's unique member/job, click **Refresh**, and confirm updated state renders cleanly.
-  - Verify responsive layout and zero horizontal overflow (`document.documentElement.scrollWidth <= document.documentElement.clientWidth`, matching `admin.spec.ts`) across desktop (`1440×800`) and phone (`390×844` and `320×568`) viewports, plus keyboard-accessible `Accounts` / `Operations` tab navigation.
-- Run the existing `apps/studio/e2e/admin.spec.ts` alongside `apps/studio/e2e/admin-ops.spec.ts` to guarantee zero regressions in root account creation, disable/enable, password reset, and session revocation flows.
-
-**Verify** `corepack pnpm exec nx run studio:e2e -- admin-ops.spec.ts`, `corepack pnpm exec nx run studio:e2e -- admin.spec.ts`, and `corepack pnpm check`.
+- Playwright E2E tests exercising `/api/admin/ops` against a shared `emotiona-api` instance isolate failed sign-in probes with per-project/per-test RFC 5737 `CF-Connecting-IP` addresses (`198.51.100.<n>`) and unique `<= 32`-character member usernames, asserting account-, job-, and IP-scoped deltas rather than exact installation-wide totals.
+- Live E2E coverage verifies `403` (`error.code === "forbidden"`, `Cache-Control: no-store`) for members, `405` (`Allow: GET, HEAD`, `Cache-Control: no-store`) on same-origin `POST /api/admin/ops`, `200` (`Cache-Control: no-store`, `schemaVersion === 1`) for root with zero password, `$argon2`, session cookie token, or unknown-username sentinel leakage in JSON or DOM, and `scrollWidth <= clientWidth` across `1440×800`, `390×844`, and `320×568` viewports.
 
 ## Considered and set aside
 
