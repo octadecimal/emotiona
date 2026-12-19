@@ -372,17 +372,16 @@ Rules:
 
 ### Slice 15: Route dev.emotiona.app
 
-- **Status:** in progress
+- **Status:** merged in #475
 - **Merge:** after testing
 - **Depends on:** Slice 12
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/466 (d62af6b625a4f1fcc9212916e089c0a5871cd982) on 2026-12-19.
+The shared tunnel routes dev.emotiona.app to the dev service and keeps production on its own port.
 
-**Outcome** dev.emotiona.app reaches `127.0.0.1:8090` through the existing tunnel, behind dev's own sign-in.
+Rules:
 
-`deploy/vps/cloudflared.yml` gains `dev.emotiona.app` before the catch-all 404, following the contract. Every Emotiona ingress entry uses `127.0.0.1`, not `localhost` (the owner's decision of 2026-12-19, to match Folkstead): `emotiona.app` and `www.emotiona.app` move to `http://127.0.0.1:8080`, and `dev.emotiona.app` uses `http://127.0.0.1:8090`. The production change rides on this slice's one restart. Until dev listens on 8090 the hostname returns 502 or 503, which is fine. dev.emotiona.app has no `www` name.
-
-**Verify** `cloudflared tunnel ingress validate` on the new file, and `cloudflared tunnel ingress rule https://dev.emotiona.app` names port 8090. Apply it with the runbook steps from Slice 12, at a quiet time. Afterwards emotiona.app still serves production, and once Slice 13 is installed, `https://dev.emotiona.app/api/health` reports dev's release.
+- Route emotiona.app and www.emotiona.app to `http://127.0.0.1:8080`, and dev.emotiona.app to `http://127.0.0.1:8090`.
+- Keep the catch-all 404 last; there is no www.dev hostname. Apply changes using the coordinated tunnel runbook.
 
 ### Slice 16: Deploy main to dev
 
