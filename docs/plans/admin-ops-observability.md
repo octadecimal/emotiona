@@ -1,8 +1,8 @@
 # Admin Ops and Worker Observability Dashboard
 
-**Status:** proposed
+**Status:** active
 
-Proposed on Dec 18, 2026. Adds a root-only **Admin Ops & Worker Observability Dashboard** alongside Emotiona Studio's root **Accounts** page so operators of `emotiona.app` can inspect live Worker & Queue health, Storage & Retention ledgers, and Session & Auth activity directly from Studio without SSHing into the VPS. No slices are authorized yet.
+Proposed on Dec 18, 2026. Adds a root-only **Admin Ops & Worker Observability Dashboard** alongside Emotiona Studio's root **Accounts** page so operators of `emotiona.app` can inspect live Worker & Queue health, Storage & Retention ledgers, and Session & Auth activity directly from Studio without SSHing into the VPS. Slices 1–3 are picked for build (`on green`).
 
 [Planning index](../plans.md) · [Hosting and deployment](hosting.md) · [Saved-game lifecycle management](saved-game-lifecycle.md) · [Large-scale Lines generation](generation-scale.md) · [Optimizer indefinite GA until target threshold](optimize-until-target.md)
 
@@ -60,8 +60,10 @@ Proposed on Dec 18, 2026. Adds a root-only **Admin Ops & Worker Observability Da
 
 ### Slice 1: Read-only Ops telemetry engine and `GET /api/admin/ops` root-only endpoint
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/398 (f83f090aaa786f6d7ac5b8f1c4fe1f9c4c96e1d7) on Dec 18, 2026.
 
 **Outcome** Emotiona's HTTP API serves a single atomic, root-only, strictly read-only `GET /api/admin/ops` snapshot (`schemaVersion: 1`) covering server/SQLite/WAL health, worker/queue/checkpoint telemetry, storage/retention/saved-game ledgers, and active sessions/logins/rate-limit activity with strict secret and unknown-username redaction.
 
@@ -78,9 +80,11 @@ The slice covers:
 
 ### Slice 2: Typed Ops API client and Root Operations Dashboard UI alongside Accounts
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/398 (f83f090aaa786f6d7ac5b8f1c4fe1f9c4c96e1d7) on Dec 18, 2026.
 
 **Outcome** Root operators can switch to the **Operations** tab inside Studio's **Accounts** page to inspect live Server, Workers & Queue, Storage & Retention, and Sessions & Auth telemetry with manual refresh, opt-in 10-second visibility-aware auto-refresh, and responsive desktop and phone layouts.
 
@@ -103,9 +107,11 @@ The slice covers:
 
 ### Slice 3: Playwright E2E coverage across desktop and 320px/390px phone viewports
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 2
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/398 (f83f090aaa786f6d7ac5b8f1c4fe1f9c4c96e1d7) on Dec 18, 2026.
 
 **Outcome** Automated end-to-end browser coverage proves root-only access control, live telemetry reflection against real SQLite/auth/game/job state, secret redaction over HTTP, and zero horizontal overflow on desktop and narrow phone screens, with zero regressions in existing Accounts E2E flows.
 
