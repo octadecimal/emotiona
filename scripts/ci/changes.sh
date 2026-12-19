@@ -70,7 +70,7 @@ classify_pr_changes() {
       continue
     fi
     case "$path" in
-      apps/studio/*)
+      apps/studio/* | packages/emotiona-consumer/*)
         ;;
       deploy/*)
         deploy_changed=true

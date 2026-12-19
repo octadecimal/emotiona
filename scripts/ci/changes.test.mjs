@@ -310,6 +310,7 @@ test('PR path classification scopes rust_changed, deploy_changed, and release_ch
         'README.md': 'initial\n',
         'apps/studio/src/main.tsx': 'export const app = 1;\n',
         'apps/studio/src/a.ts': 'export const a = 1;\n',
+        'packages/emotiona-consumer/src/index.ts': 'export const sdk = 1;\n',
         'crates/emotiona-api/src/lib.rs': 'pub fn api() {}\n',
         'deploy/ci/helper.sh': 'echo deploy\n',
         'scripts/release/helper.sh': 'echo release\n',
@@ -356,6 +357,15 @@ test('PR path classification scopes rust_changed, deploy_changed, and release_ch
         writeRepoFile('docs/plans/frontend-rust-isolation.md', '# plan\n');
         writeRepoFile('docs/plans/mockups/plan-a/1.html', '<html></html>\n');
         writeRepoFile('docs/diagrams/flow.png', 'png\n');
+      }),
+      { docs_only: 'false', rust_changed: 'false', deploy_changed: 'false', release_changed: 'false' },
+    );
+
+    // Consumer SDK-only PR stays on the non-Rust fast path
+    assert.deepEqual(
+      runPrCase('consumer sdk only', () => {
+        writeRepoFile('packages/emotiona-consumer/src/index.ts', 'export const sdk = 2;\n');
+        writeRepoFile('packages/emotiona-consumer/README.md', '# sdk\n');
       }),
       { docs_only: 'false', rust_changed: 'false', deploy_changed: 'false', release_changed: 'false' },
     );
