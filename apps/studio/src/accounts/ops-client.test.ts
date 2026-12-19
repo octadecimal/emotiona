@@ -158,6 +158,16 @@ function makeSnapshot(): AdminOpsSnapshot {
         archived: 2,
         publicActive: 1,
       },
+      assets: {
+        totalAssets: 4,
+        totalBytes: 24576,
+        templateAssets: 1,
+        templateBytes: 4096,
+        perGameAssetCap: 32,
+        perGameByteCap: 4194304,
+        perAccountAssetCap: 256,
+        perAccountByteCap: 33554432,
+      },
       accounts: [
         {
           username: "studio-root",
@@ -165,6 +175,8 @@ function makeSnapshot(): AdminOpsSnapshot {
           disabled: false,
           activeGames: 3,
           archivedGames: 1,
+          assetCount: 2,
+          assetBytes: 12288,
           liveJobs: 2,
           activeJobs: 0,
           bookmarkedJobs: 0,
@@ -184,6 +196,8 @@ function makeSnapshot(): AdminOpsSnapshot {
           disabled: true,
           activeGames: 2,
           archivedGames: 1,
+          assetCount: 2,
+          assetBytes: 12288,
           liveJobs: 1,
           activeJobs: 1,
           bookmarkedJobs: 1,
@@ -490,6 +504,20 @@ describe("fetchAdminOps", () => {
             ...base.auth.rateLimits,
             recentFailures: [{ ...failure0, scope: "signup" }],
           },
+        },
+      },
+      {
+        ...base,
+        storage: {
+          ...base.storage,
+          assets: { ...base.storage.assets, totalAssets: -1 },
+        },
+      },
+      {
+        ...base,
+        storage: {
+          ...base.storage,
+          assets: { ...base.storage.assets, extra: 1 },
         },
       },
       {

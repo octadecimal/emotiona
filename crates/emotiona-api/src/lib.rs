@@ -315,6 +315,7 @@ pub(crate) fn app_with_checkpoints(
             post(lines_feasibility::check),
         )
         .route("/api/games", get(games::context).post(games::operation))
+        .merge(games::asset_routes())
         .merge(lines_scenario::routes())
         .route("/api/studio/seeded-round", post(seeded_round::replay))
         .route("/api/studio/feature-test", post(seeded_round::test_feature))

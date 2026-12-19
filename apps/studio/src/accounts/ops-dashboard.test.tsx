@@ -167,6 +167,16 @@ function makeSnapshot(overrides?: Partial<AdminOpsSnapshot>): AdminOpsSnapshot {
         archived: 2,
         publicActive: 1,
       },
+      assets: {
+        totalAssets: 5,
+        totalBytes: 32768,
+        templateAssets: 2,
+        templateBytes: 8192,
+        perGameAssetCap: 32,
+        perGameByteCap: 4194304,
+        perAccountAssetCap: 256,
+        perAccountByteCap: 33554432,
+      },
       accounts: [
         {
           username: "studio-root",
@@ -174,6 +184,8 @@ function makeSnapshot(overrides?: Partial<AdminOpsSnapshot>): AdminOpsSnapshot {
           disabled: false,
           activeGames: 3,
           archivedGames: 1,
+          assetCount: 3,
+          assetBytes: 20480,
           liveJobs: 2,
           activeJobs: 0,
           bookmarkedJobs: 0,
@@ -193,6 +205,8 @@ function makeSnapshot(overrides?: Partial<AdminOpsSnapshot>): AdminOpsSnapshot {
           disabled: true,
           activeGames: 2,
           archivedGames: 1,
+          assetCount: 2,
+          assetBytes: 12288,
           liveJobs: 1,
           activeJobs: 1,
           bookmarkedJobs: 1,
@@ -356,11 +370,16 @@ describe("OpsDashboard", () => {
     expect(
       screen.getByRole("heading", { name: "Storage & Retention" }),
     ).toBeVisible();
+    expect(screen.getByText("Artwork assets")).toBeVisible();
+    expect(screen.getByText("5 (32 KiB)")).toBeVisible();
+    expect(screen.getByText("2 (8 KiB)")).toBeVisible();
     const ledger = screen.getByRole("table", {
       name: "Per-account storage and session ledger",
     });
     expect(within(ledger).getByText("studio-root")).toBeVisible();
+    expect(within(ledger).getByText("3 (20 KiB)")).toBeVisible();
     expect(within(ledger).getByText("alice")).toBeVisible();
+    expect(within(ledger).getByText("2 (12 KiB)")).toBeVisible();
     expect(within(ledger).getByText("Disabled")).toBeVisible();
 
     // Sessions & Auth — Rate-limit bucket redaction rules

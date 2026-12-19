@@ -253,7 +253,37 @@ pub(crate) fn migrate(connection: &mut Connection) -> Result<(), AuthError> {
     }
     super::revision_schema::migrate(&tx)?;
     migrate_lifecycle(&tx)?;
+    migrate_assets(&tx)?;
     tx.commit()?;
+    Ok(())
+}
+
+fn migrate_assets(tx: &Transaction<'_>) -> Result<(), AuthError> {
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS workspace_game_assets (
+             game_id TEXT NOT NULL REFERENCES workspace_games(id) ON DELETE CASCADE,
+             asset_id TEXT NOT NULL,
+             mime_type TEXT NOT NULL CHECK (mime_type IN ('image/png', 'image/webp', 'image/svg+xml')),
+             width INTEGER NOT NULL CHECK (width BETWEEN 1 AND 1024),
+             height INTEGER NOT NULL CHECK (height BETWEEN 1 AND 1024),
+             bytes BLOB NOT NULL CHECK (length(bytes) BETWEEN 1 AND 262144),
+             created_at INTEGER NOT NULL,
+             PRIMARY KEY (game_id, asset_id)
+         ) STRICT;
+         CREATE TABLE IF NOT EXISTS workspace_template_assets (
+             account_id INTEGER NOT NULL,
+             template_id TEXT NOT NULL,
+             asset_id TEXT NOT NULL,
+             mime_type TEXT NOT NULL CHECK (mime_type IN ('image/png', 'image/webp', 'image/svg+xml')),
+             width INTEGER NOT NULL CHECK (width BETWEEN 1 AND 1024),
+             height INTEGER NOT NULL CHECK (height BETWEEN 1 AND 1024),
+             bytes BLOB NOT NULL CHECK (length(bytes) BETWEEN 1 AND 262144),
+             created_at INTEGER NOT NULL,
+             PRIMARY KEY (account_id, template_id, asset_id),
+             FOREIGN KEY (account_id, template_id)
+                 REFERENCES workspace_studio_templates(account_id, id) ON DELETE CASCADE
+         ) STRICT;",
+    )?;
     Ok(())
 }
 
@@ -555,5 +585,105 @@ mod tests {
             )
             .unwrap();
         assert!(has_lifecycle_ops);
+    }
+
+    #[test]
+    fn migrates_legacy_workspace_to_strict_asset_tables_idempotently() {
+        let mut db = legacy_connection();
+        migrate(&mut db).unwrap();
+        migrate(&mut db).unwrap();
+
+        let table_count: i64 = db
+            .query_row(
+                "SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name IN (
+                    'workspace_game_assets', 'workspace_template_assets'
+                )",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(table_count, 2);
+
+        let asset_id = "a".repeat(64);
+        // Valid inserts succeed.
+        db.execute(
+            "INSERT INTO workspace_game_assets (game_id, asset_id, mime_type, width, height, bytes, created_at)
+             VALUES ('old', ?1, 'image/png', 64, 64, X'89504E47', 100)",
+            [&asset_id],
+        )
+        .unwrap();
+
+        // CHECK constraints reject bad MIME types, dimensions, and empty/oversized blobs.
+        assert!(
+            db.execute(
+                "INSERT INTO workspace_game_assets (game_id, asset_id, mime_type, width, height, bytes, created_at)
+                 VALUES ('old', 'b', 'image/gif', 64, 64, X'01', 100)",
+                [],
+            )
+            .is_err()
+        );
+        assert!(
+            db.execute(
+                "INSERT INTO workspace_game_assets (game_id, asset_id, mime_type, width, height, bytes, created_at)
+                 VALUES ('old', 'c', 'image/png', 0, 64, X'01', 100)",
+                [],
+            )
+            .is_err()
+        );
+        assert!(
+            db.execute(
+                "INSERT INTO workspace_game_assets (game_id, asset_id, mime_type, width, height, bytes, created_at)
+                 VALUES ('old', 'd', 'image/png', 64, 1025, X'01', 100)",
+                [],
+            )
+            .is_err()
+        );
+        assert!(
+            db.execute(
+                "INSERT INTO workspace_game_assets (game_id, asset_id, mime_type, width, height, bytes, created_at)
+                 VALUES ('old', 'e', 'image/png', 64, 64, X'', 100)",
+                [],
+            )
+            .is_err()
+        );
+
+        // Template asset insert and ON DELETE CASCADE verification.
+        db.execute(
+            "INSERT INTO workspace_studio_templates
+             (account_id, id, title, created_at, digest, definition, editor, dependencies, origin)
+             VALUES (1, 'tpl-1', 'T', 100, X'00', '{}', '{}', '{}', '{}')",
+            [],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO workspace_template_assets
+             (account_id, template_id, asset_id, mime_type, width, height, bytes, created_at)
+             VALUES (1, 'tpl-1', ?1, 'image/webp', 32, 32, X'52494646', 100)",
+            [&asset_id],
+        )
+        .unwrap();
+        db.execute(
+            "DELETE FROM workspace_studio_templates WHERE account_id = 1 AND id = 'tpl-1'",
+            [],
+        )
+        .unwrap();
+        let remaining_tpl_assets: i64 = db
+            .query_row(
+                "SELECT count(*) FROM workspace_template_assets",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(remaining_tpl_assets, 0);
+
+        // Cascade delete from workspace_games removes workspace_game_assets.
+        db.execute("DELETE FROM workspace_games WHERE id = 'old'", [])
+            .unwrap();
+        let remaining_game_assets: i64 = db
+            .query_row("SELECT count(*) FROM workspace_game_assets", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(remaining_game_assets, 0);
     }
 }

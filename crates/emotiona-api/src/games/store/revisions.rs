@@ -152,6 +152,16 @@ fn apply(
                 Some(&revision.dependencies),
             )?;
             write_editor(tx, &destination, editor.as_deref())?;
+            if let Some(editor_json) = editor.as_deref() {
+                crate::games::assets_store::copy_referenced_game_assets(
+                    tx,
+                    member,
+                    game_id,
+                    &destination,
+                    editor_json,
+                    now,
+                )?;
+            }
             library::write_origin(
                 tx,
                 &destination,

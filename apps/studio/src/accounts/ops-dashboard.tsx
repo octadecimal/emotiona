@@ -609,8 +609,15 @@ function JobRow({ job, now }: { job: OpsJobTelemetry; now: number }) {
 }
 
 function StorageSection({ storage }: { storage: OpsStorageSection }) {
-  const { realQuota, ephemeralQuota, leases, reclaimable, games, accounts } =
-    storage;
+  const {
+    realQuota,
+    ephemeralQuota,
+    leases,
+    reclaimable,
+    games,
+    assets,
+    accounts,
+  } = storage;
   const protectedStorage = storage.protected;
 
   return (
@@ -716,6 +723,37 @@ function StorageSection({ storage }: { storage: OpsStorageSection }) {
             </div>
           </dl>
         </div>
+
+        <div className="ops-card">
+          <span className="ops-card-label">Artwork assets</span>
+          <dl className="ops-dl">
+            <div>
+              <dt>Total stored</dt>
+              <dd>
+                {assets.totalAssets} ({formatBytes(assets.totalBytes)})
+              </dd>
+            </div>
+            <div>
+              <dt>Template assets</dt>
+              <dd>
+                {assets.templateAssets} ({formatBytes(assets.templateBytes)})
+              </dd>
+            </div>
+            <div>
+              <dt>Per-game cap</dt>
+              <dd>
+                {assets.perGameAssetCap} / {formatBytes(assets.perGameByteCap)}
+              </dd>
+            </div>
+            <div>
+              <dt>Per-account cap</dt>
+              <dd>
+                {assets.perAccountAssetCap} /{" "}
+                {formatBytes(assets.perAccountByteCap)}
+              </dd>
+            </div>
+          </dl>
+        </div>
       </div>
 
       <div className="ops-subsection">
@@ -732,6 +770,7 @@ function StorageSection({ storage }: { storage: OpsStorageSection }) {
                 <tr>
                   <th scope="col">Account</th>
                   <th scope="col">Games</th>
+                  <th scope="col">Assets</th>
                   <th scope="col">Jobs</th>
                   <th scope="col">Reserved</th>
                   <th scope="col">Protected</th>
@@ -769,6 +808,9 @@ function AccountLedgerRow({ row }: { row: OpsAccountStorageLedger }) {
       </td>
       <td data-label="Games">
         {row.activeGames} active / {row.archivedGames} archived
+      </td>
+      <td data-label="Assets">
+        {row.assetCount} ({formatBytes(row.assetBytes)})
       </td>
       <td data-label="Jobs">
         {row.liveJobs} live ({row.activeJobs} active)

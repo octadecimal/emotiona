@@ -4,7 +4,7 @@ use rusqlite::{OptionalExtension as _, Row, Transaction, params, types::Type};
 use serde::Serialize;
 use std::{collections::BTreeMap, io};
 
-pub(super) struct Game {
+pub(in crate::games) struct Game {
     pub(super) id: String,
     pub(super) owner_id: i64,
     pub(super) title: String,
@@ -17,7 +17,7 @@ pub(super) struct Game {
 }
 
 impl Game {
-    pub(super) fn require_active(&self) -> Result<()> {
+    pub(in crate::games) fn require_active(&self) -> Result<()> {
         if self.archived_at.is_some() {
             return Err(StoreError::Archived);
         }
@@ -67,7 +67,7 @@ pub(super) fn game(tx: &Transaction<'_>, id: &str) -> Result<Game> {
     .ok_or(StoreError::Missing)
 }
 
-pub(super) fn owned_game(tx: &Transaction<'_>, member: i64, id: &str) -> Result<Game> {
+pub(in crate::games) fn owned_game(tx: &Transaction<'_>, member: i64, id: &str) -> Result<Game> {
     let game = game(tx, id)?;
     if game.owner_id != member {
         return Err(StoreError::Missing);

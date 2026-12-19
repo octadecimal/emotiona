@@ -11,6 +11,9 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{MethodRouter, get},
 };
+use emotiona_export::visual_kit::{
+    MAX_ACCOUNT_ASSET_BYTES, MAX_ACCOUNT_ASSETS, MAX_GAME_ASSET_BYTES, MAX_GAME_ASSETS,
+};
 use rusqlite::{Transaction, TransactionBehavior};
 use serde::Serialize;
 use tokio::sync::Semaphore;
@@ -183,6 +186,7 @@ struct StorageSection {
     protected: ProtectedStorage,
     reclaimable: ReclaimableStorage,
     games: GameStorageCounts,
+    assets: AssetStorageMetrics,
     accounts: Vec<AccountStorageLedger>,
 }
 
@@ -240,12 +244,27 @@ struct GameStorageCounts {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+struct AssetStorageMetrics {
+    total_assets: u64,
+    total_bytes: u64,
+    template_assets: u64,
+    template_bytes: u64,
+    per_game_asset_cap: u64,
+    per_game_byte_cap: u64,
+    per_account_asset_cap: u64,
+    per_account_byte_cap: u64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct AccountStorageLedger {
     username: String,
     role: &'static str,
     disabled: bool,
     active_games: u64,
     archived_games: u64,
+    asset_count: u64,
+    asset_bytes: u64,
     live_jobs: u64,
     active_jobs: u64,
     bookmarked_jobs: u64,
@@ -887,6 +906,17 @@ fn read_storage(
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
     )?;
 
+    let (game_assets, game_asset_bytes): (i64, i64) = tx.query_row(
+        "SELECT count(*), coalesce(sum(length(bytes)), 0) FROM workspace_game_assets",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    let (template_assets, template_asset_bytes): (i64, i64) = tx.query_row(
+        "SELECT count(*), coalesce(sum(length(bytes)), 0) FROM workspace_template_assets",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+
     let account_ledgers = read_account_ledgers(tx, now, accounts)?;
 
     Ok(StorageSection {
@@ -924,6 +954,17 @@ fn read_storage(
             active: non_neg_u64(active_games),
             archived: non_neg_u64(archived_games),
             public_active: non_neg_u64(public_active_games),
+        },
+        assets: AssetStorageMetrics {
+            total_assets: non_neg_u64(game_assets).saturating_add(non_neg_u64(template_assets)),
+            total_bytes: non_neg_u64(game_asset_bytes)
+                .saturating_add(non_neg_u64(template_asset_bytes)),
+            template_assets: non_neg_u64(template_assets),
+            template_bytes: non_neg_u64(template_asset_bytes),
+            per_game_asset_cap: MAX_GAME_ASSETS as u64,
+            per_game_byte_cap: MAX_GAME_ASSET_BYTES as u64,
+            per_account_asset_cap: MAX_ACCOUNT_ASSETS as u64,
+            per_account_byte_cap: MAX_ACCOUNT_ASSET_BYTES as u64,
         },
         accounts: account_ledgers,
     })
@@ -969,6 +1010,23 @@ fn read_account_ledgers(
              count(*) FILTER (WHERE archived_at IS NOT NULL)
          FROM workspace_games
          GROUP BY owner_id",
+        [],
+    )?;
+
+    let game_assets_by_owner = collect_pair_map(
+        tx,
+        "SELECT g.owner_id, count(*), coalesce(sum(length(a.bytes)), 0)
+         FROM workspace_game_assets a
+         JOIN workspace_games g ON g.id = a.game_id
+         GROUP BY g.owner_id",
+        [],
+    )?;
+
+    let template_assets_by_owner = collect_pair_map(
+        tx,
+        "SELECT account_id, count(*), coalesce(sum(length(bytes)), 0)
+         FROM workspace_template_assets
+         GROUP BY account_id",
         [],
     )?;
 
@@ -1131,6 +1189,12 @@ fn read_account_ledgers(
     for account in accounts {
         let id = account.id;
         let (active_games, archived_games) = games_by_owner.get(&id).copied().unwrap_or((0, 0));
+        let (game_asset_count, game_asset_bytes) =
+            game_assets_by_owner.get(&id).copied().unwrap_or((0, 0));
+        let (template_asset_count, template_asset_bytes) =
+            template_assets_by_owner.get(&id).copied().unwrap_or((0, 0));
+        let asset_count = game_asset_count.saturating_add(template_asset_count);
+        let asset_bytes = game_asset_bytes.saturating_add(template_asset_bytes);
         let (live_jobs, active_jobs) = live_jobs_by_owner.get(&id).copied().unwrap_or((0, 0));
         let (bookmarked_jobs, bookmarked_bytes) =
             bookmarked_by_owner.get(&id).copied().unwrap_or((0, 0));
@@ -1170,6 +1234,8 @@ fn read_account_ledgers(
             disabled: account.disabled,
             active_games,
             archived_games,
+            asset_count,
+            asset_bytes,
             live_jobs,
             active_jobs,
             bookmarked_jobs,
