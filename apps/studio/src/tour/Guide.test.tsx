@@ -85,7 +85,51 @@ it("starts at the requested section and counts individual prompts", async () => 
   }
 });
 
-it("keeps independent section outcomes when trying again and ignores stale completions", async () => {
+const historySections = [
+  {
+    id: "fixed-payouts",
+    label: "Fixed Payouts",
+    cards: [
+      {
+        ...goal,
+        id: "example",
+        targets: ["#target", "#target", "#target", "#target"],
+        details: [
+          goal,
+          exercise,
+          { ...exercise, title: "Try another exercise" },
+          {
+            ...goal,
+            title: "Read both results",
+            next: "Start the next section",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: "symbols",
+    label: "Symbols",
+    cards: [
+      {
+        ...exercise,
+        id: "recorded",
+        targets: ["#target", "#target", "#target"],
+        details: [
+          { ...exercise, title: "Independent exercise" },
+          { ...exercise, title: "Independent example" },
+          { ...goal, title: "Read the independent results", next: "Finish" },
+        ],
+      },
+    ],
+  },
+] as const;
+
+function renderHistoryGuide(
+  guideSections:
+    | typeof historySections
+    | readonly [(typeof historySections)[0]] = historySections,
+) {
   const root = document.createElement("div");
   const target = document.createElement("div");
   target.id = "target";
@@ -93,45 +137,6 @@ it("keeps independent section outcomes when trying again and ignores stale compl
   document.body.append(root);
   const user = userEvent.setup();
   const visits: TourAttempt[] = [];
-  const historySections = [
-    {
-      id: "fixed-payouts",
-      label: "Fixed Payouts",
-      cards: [
-        {
-          ...goal,
-          id: "example",
-          targets: ["#target", "#target", "#target", "#target"],
-          details: [
-            goal,
-            exercise,
-            { ...exercise, title: "Try another exercise" },
-            {
-              ...goal,
-              title: "Read both results",
-              next: "Start the next section",
-            },
-          ],
-        },
-      ],
-    },
-    {
-      id: "symbols",
-      label: "Symbols",
-      cards: [
-        {
-          ...exercise,
-          id: "recorded",
-          targets: ["#target", "#target", "#target"],
-          details: [
-            { ...exercise, title: "Independent exercise" },
-            { ...exercise, title: "Independent example" },
-            { ...goal, title: "Read the independent results", next: "Finish" },
-          ],
-        },
-      ],
-    },
-  ] as const;
   const skip = vi.fn<NonNullable<TourScene["skip"]>>((id) =>
     Promise.resolve(
       id === "example" ? "A sample result." : "An independent sample result.",
@@ -146,35 +151,50 @@ it("keeps independent section outcomes when trying again and ignores stale compl
     return attempt;
   }
 
-  try {
-    render(
-      <Guide
-        launch="full"
-        sections={historySections}
-        scene={{
-          root: () => root,
-          prepare,
-          skip,
-          exit: () => {},
-        }}
-        extra={(id, index, attempt) =>
-          (id === "example" ? index === 1 || index === 2 : index < 2) &&
-          !attempt.outcome ? (
-            <button
-              type="button"
-              data-tour-focus
-              onClick={() => visits.push(attempt)}
-            >
-              Do the task
-            </button>
-          ) : null
-        }
-        onSkip={() => {}}
-        onFinish={() => {}}
-      />,
-      { reactStrictMode: true },
-    );
+  render(
+    <Guide
+      launch="full"
+      sections={guideSections}
+      scene={{
+        root: () => root,
+        prepare,
+        skip,
+        exit: () => {},
+      }}
+      extra={(id, index, attempt) =>
+        (id === "example" ? index === 1 || index === 2 : index < 2) &&
+        !attempt.outcome ? (
+          <button
+            type="button"
+            data-tour-focus
+            onClick={() => visits.push(attempt)}
+          >
+            Do the task
+          </button>
+        ) : null
+      }
+      onSkip={() => {}}
+      onFinish={() => {}}
+    />,
+    { reactStrictMode: true },
+  );
 
+  return {
+    user,
+    skip,
+    prepare,
+    action,
+    visible,
+    latest,
+    cleanup: () => root.remove(),
+  };
+}
+
+it("aborts abandoned attempts, ignores stale or duplicate completions, and isolates skip signals", async () => {
+  const { user, skip, action, visible, latest, cleanup } = renderHistoryGuide([
+    historySections[0],
+  ]);
+  try {
     await visible("Read the goal");
     await user.click(action("See the exercise"));
     await visible("Try the exercise");
@@ -218,6 +238,22 @@ it("keeps independent section outcomes when trying again and ignores stale compl
       expect.any(AbortSignal),
     );
     expect(skip.mock.calls[0]?.[2]).not.toBe(skipped.signal);
+  } finally {
+    cleanup();
+  }
+});
+
+it("preserves recorded outcomes and focus across Back and Next navigation between sections", async () => {
+  const { user, action, visible, latest, cleanup } = renderHistoryGuide();
+  try {
+    await visible("Read the goal");
+    await user.click(action("See the exercise"));
+    await visible("Try the exercise");
+    await user.click(action("Do the task"));
+    act(() => latest().complete("A result from the first exercise."));
+    await visible("Try another exercise");
+    await user.click(action("Skip this exercise"));
+    await visible("Read both results");
 
     await user.click(action("Back"));
     const revisited = await visible("Try another exercise");
@@ -227,6 +263,7 @@ it("keeps independent section outcomes when trying again and ignores stale compl
     expect(action("Next")).toHaveFocus();
     expect(action("Try again")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Do the task" })).toBeNull();
+
     await user.click(action("Next"));
     await visible("Read both results");
     await user.click(action("Start the next section"));
@@ -236,6 +273,7 @@ it("keeps independent section outcomes when trying again and ignores stale compl
     await visible("Independent example");
     await user.click(action("Skip this exercise"));
     await visible("Read the independent results");
+
     for (const title of [
       "Independent example",
       "Independent exercise",
@@ -244,10 +282,56 @@ it("keeps independent section outcomes when trying again and ignores stale compl
       await user.click(action("Back"));
       await visible(title);
     }
-    await user.click(action("Back"));
-    await visible("Try another exercise");
-    await user.click(action("Back"));
+
+    await user.click(action("Start the next section"));
+    const independentExercise = await visible("Independent exercise");
+    expect(
+      within(independentExercise).getByText("An independent learner result."),
+    ).toBeVisible();
+    expect(action("Next")).toHaveFocus();
+    await user.click(action("Next"));
+    const independentExample = await visible("Independent example");
+    expect(
+      within(independentExample).getByText("An independent sample result."),
+    ).toHaveTextContent("Example. An independent sample result.");
+    expect(action("Next")).toHaveFocus();
+  } finally {
+    cleanup();
+  }
+});
+
+it("resets dependent section outcomes on Try again without leaking prior completions or clearing other sections", async () => {
+  const { user, prepare, action, visible, latest, cleanup } =
+    renderHistoryGuide();
+  try {
+    await visible("Read the goal");
+    await user.click(action("See the exercise"));
     await visible("Try the exercise");
+    await user.click(action("Do the task"));
+    const accepted = latest();
+    act(() => accepted.complete("A result from the first exercise."));
+    await visible("Try another exercise");
+    await user.click(action("Skip this exercise"));
+    await visible("Read both results");
+    await user.click(action("Start the next section"));
+    await visible("Independent exercise");
+    await user.click(action("Do the task"));
+    act(() => latest().complete("An independent learner result."));
+    await visible("Independent example");
+    await user.click(action("Skip this exercise"));
+    await visible("Read the independent results");
+
+    for (const title of [
+      "Independent example",
+      "Independent exercise",
+      "Read both results",
+      "Try another exercise",
+      "Try the exercise",
+    ]) {
+      await user.click(action("Back"));
+      await visible(title);
+    }
+
     await user.click(action("Try again"));
     await visible("Try the exercise");
     expect(prepare).toHaveBeenLastCalledWith(
@@ -286,7 +370,7 @@ it("keeps independent section outcomes when trying again and ignores stale compl
     ).toHaveTextContent("Example. An independent sample result.");
     expect(action("Next")).toHaveFocus();
   } finally {
-    root.remove();
+    cleanup();
   }
 });
 

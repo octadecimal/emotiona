@@ -1,5 +1,6 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { flushSync } from "react-dom";
 import { expect, it } from "vitest";
 import { buildAllocationLedger } from "../targets/lines-allocation";
 import { StudioPreviewEntry, StudioPreviewHost } from "./host";
@@ -173,7 +174,11 @@ it("holds unapplied input and exact selection when capability is withdrawn", asy
   await user.clear(name);
   await user.type(name, "Unapplied");
 
-  rerender(host(false));
+  act(() => {
+    flushSync(() => {
+      rerender(host(false));
+    });
+  });
   expect(
     screen.getByRole("heading", { name: "Editors unavailable" }),
   ).toBeVisible();
@@ -184,7 +189,11 @@ it("holds unapplied input and exact selection when capability is withdrawn", asy
   expect(screen.getByRole("alertdialog")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Cancel" }));
 
-  rerender(host(true));
+  act(() => {
+    flushSync(() => {
+      rerender(host(true));
+    });
+  });
   await user.click(screen.getByRole("button", { name: "Apply changes" }));
   expect(screen.getByRole("heading", { name: "Unapplied" })).toBeVisible();
   expect(screen.getByRole("combobox", { name: "Game mode" })).toHaveValue(
@@ -219,14 +228,22 @@ it("discards unapplied symbol text while Game is unavailable and preserves appli
   const appliedName = screen.getByRole("textbox", { name: "Name" });
   await user.clear(appliedName);
   await user.type(appliedName, "Unapplied");
-  rerender(host(false));
+  act(() => {
+    flushSync(() => {
+      rerender(host(false));
+    });
+  });
   await user.click(
     screen.getByRole("button", { name: "Discard unapplied Game input" }),
   );
   expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled();
   await user.click(screen.getByRole("button", { name: "2× payout" }));
   expect(screen.getByRole("heading", { name: "2× payout" })).toBeVisible();
-  rerender(host(true));
+  act(() => {
+    flushSync(() => {
+      rerender(host(true));
+    });
+  });
   await user.click(screen.getByRole("button", { name: "Game" }));
   await user.click(screen.getByRole("button", { name: "Sapphire" }));
   await user.click(screen.getByText("Symbol settings"));

@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import type { ReactElement } from "react";
+import { flushSync } from "react-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createStudioDraft } from "./draft";
 import { StudioPreviewEntry, StudioPreviewHost } from "./host";
@@ -1272,7 +1273,11 @@ describe("StageInspector portal contract, narrow width, and inspector isolation"
 
     // Switch stage to game while pending: Optimize portal stays mounted hidden,
     // Game shows its fallback inspector without being hijacked by hidden Optimize.
-    rerender(makeShell("game", ["game", "optimize"]));
+    act(() => {
+      flushSync(() => {
+        rerender(makeShell("game", ["game", "optimize"]));
+      });
+    });
     expect(
       screen.getByText("Return to Optimize to finish the unapplied edit."),
     ).toBeVisible();
@@ -1281,7 +1286,11 @@ describe("StageInspector portal contract, narrow width, and inspector isolation"
     expect(input).toHaveValue("unapplied edit");
 
     // Capability rollback withdraws Optimize: input survives until discarded.
-    rerender(makeShell("game", ["game"]));
+    act(() => {
+      flushSync(() => {
+        rerender(makeShell("game", ["game"]));
+      });
+    });
     expect(
       screen.getByRole("button", { name: "Discard unapplied Optimize input" }),
     ).toBeVisible();

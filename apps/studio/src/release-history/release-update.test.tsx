@@ -58,7 +58,10 @@ function delayedResponse() {
 }
 
 async function event(type: string) {
-  await act(() => window.dispatchEvent(new Event(type)));
+  await act(() => {
+    window.dispatchEvent(new Event(type));
+    return Promise.resolve();
+  });
 }
 
 async function finishPending(
@@ -353,12 +356,18 @@ it("waits three visible minutes and checks on visibility return", async () => {
     await act(() => vi.advanceTimersByTimeAsync(1));
     expect(fetch).toHaveBeenCalledTimes(2);
     spy.mockReturnValue("hidden");
-    await act(() => document.dispatchEvent(new Event("visibilitychange")));
+    await act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      return Promise.resolve();
+    });
     await act(() => vi.advanceTimersByTimeAsync(360_000));
     await event("focus");
     expect(fetch).toHaveBeenCalledTimes(2);
     spy.mockReturnValue("visible");
-    await act(() => document.dispatchEvent(new Event("visibilitychange")));
+    await act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+      return Promise.resolve();
+    });
     expect(fetch).toHaveBeenCalledTimes(3);
   } finally {
     spy.mockRestore();
