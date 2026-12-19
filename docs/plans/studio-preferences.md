@@ -1,8 +1,8 @@
 # Unified Global Sound & Studio Preferences
 
-**Status:** proposed
+**Status:** active
 
-Proposed on Dec 18, 2026. Unifies Emotiona Studio's scattered per-stage audio chimes, desktop layout-width toggle, reduced-motion checks, and presentation-only display formatting into a single accessible **Studio Preferences** system across Slices 1–4 (all slices proposed).
+Proposed and accepted on Dec 18, 2026 (Plan PR #423). Unifies Emotiona Studio's scattered per-stage audio chimes, desktop layout-width toggle, reduced-motion checks, and presentation-only display formatting into a single accessible **Studio Preferences** system across Slices 1–4.
 
 [Planning index](../plans.md) · [Studio workspace and integration](studio-shell.md) · [Studio Interactive Playtest](studio-playtest.md) · [Studio Generation live demo dashboard](generation-demo-dashboard.md) · [Studio Genetic Optimization & Evolution Cockpit](studio-genetic-optimization.md) · [Optimizer indefinite GA until target threshold](optimize-until-target.md) · [Studio 1.x interactive guided tour](studio-tour.md) · [Buy Bonus & Ante Bet (Alternate Wager Modes)](buy-bonus-ante-bet.md)
 
@@ -76,8 +76,10 @@ Slice 1 establishes the standalone `apps/studio/src/preferences/` core with zero
 
 ### Slice 1: Studio Preferences store, Unified Web Audio engine, Reduced Motion & Display Formatting core
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/423 (80fada0) on Dec 18, 2026.
 
 **Outcome** A tested, standalone `apps/studio/src/preferences/` foundation providing schema-validated `localStorage` persistence with ref-counted Live Tour sandbox isolation and test-safe storage reconciliation, a unified Web Audio engine with perceptual volume scaling and category gating, app-wide reactive reduced-motion utilities and CSS overrides, and pure `BigInt`-safe presentation-only payout/metric formatters—with zero overlap against in-flight Studio PRs.
 
@@ -93,9 +95,11 @@ The slice covers:
 
 ### Slice 2: Global Studio Preferences UI (Desktop Popover & Phone Sheet), Header Integration & Layout Width Unification
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/423 (80fada0) on Dec 18, 2026.
 
 **Outcome** Members can open the global **Studio Preferences** popover on desktop or modal bottom sheet on phone from both the Studio header and Playtest header, configure Audio, Motion, Layout Width, and Display preferences with instant live updates, toggle desktop full-width layout in sync between the header button and Preferences, and keep `320px`/`390px` phone headers overflow-free with `.release-version` visible.
 
@@ -118,9 +122,11 @@ The slice covers:
 
 ### Slice 3: Stage Audio Cues & Reduced Motion Wiring across Playtest, Generate, Optimize, Playback, Showcase & Live Tour
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 1
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/423 (80fada0) on Dec 18, 2026.
 
 **Outcome** All stage audio chimes and reduced-motion checks across Studio route through the unified preferences engine and hooks, inline stage chime toggles stay synced with global preferences, legacy scattered chime keys are removed, and Optimize plays a distinct confirmation chime when an `Until target` run confirms on target (both sampled holdout-verified and exact-enumeration games).
 
@@ -140,9 +146,11 @@ The slice covers:
 
 ### Slice 4: Display Formatting Integration & Desktop/Phone Playwright E2E Suite
 
-- **Status:** proposed
+- **Status:** in progress
 - **Merge:** on green
 - **Depends on:** Slice 2, Slice 3
+
+Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/423 (80fada0) on Dec 18, 2026.
 
 **Outcome** Currency/base-stake payout display and Standard/High metric precision format presentation readouts live across Playtest (including idle, active, and settled cabinet states plus convergence bands), Round Player, Targets, Generate, Optimize, and Analyze without altering canonical math, default formatting strings, or exports, and an end-to-end Playwright suite verifies the full Studio Preferences experience on desktop and phone.
 
