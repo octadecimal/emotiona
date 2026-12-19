@@ -79,6 +79,11 @@ The owner confirmed every decision on Dec 19, 2026. Decisions 1 to 16 approve th
 44. Four duplicates go: Overview's Playtest button, the second link to Win rules on Paylines, "Between rules" on Win rules (the same setting as "Across rules"), and the inspector's colour list on Theme. (Slice 10, Dec 19, 2026)
 45. Deleting unused artwork asks first, with the standard confirm. (Slice 10, Dec 19, 2026)
 46. Slices 7, 8 and 9 keep two things their mockups leave out. The mode picker (Base game or Free Spins) stays on the phone, at the top of the page. Artwork upload, the Auto and lock controls and Symbol settings stay in the Symbols inspector. (Slice 10, Dec 19, 2026)
+47. Complete-round partitions moves to Feature contributions as "Round targets" and "Round check". Payout mix keeps the panel until Slice 12 lands, although Slice 11's mockup does not draw it. (Slice 12, Dec 19, 2026)
+48. A game with two features shows one "All features" row, with each feature listed under it, because Studio keeps one target for all of them. Separate targets would need their own plan. (Slice 12, Dec 19, 2026)
+49. A game with no features cannot take a new feature target, and the section offers "Add a feature" instead. A target that is already set stays visible, with a warning and Clear. (Slice 12, Dec 19, 2026)
+50. The Free Spins example opens from the Targets Tools menu. (Slice 12, Dec 19, 2026)
+51. The base game is grey and features are indigo (`#6789fd`) on Targets › Feature contributions and Analyze › Features. Indigo is also the sixth payout range. (Slice 12, Dec 19, 2026)
 
 ## Supersedes
 
@@ -411,13 +416,14 @@ The slice covers:
 
 - **Status:** proposed
 - **Depends on:** Slice 11
-- **Gates:** the owner reviews a mockup of the section at 1280px and 390px
+
+Mockup: [Targets › Feature contributions](mockups/studio-redesign/12.html)
 
 **Outcome** Feature contributions matches Payout mix.
 
-**Changes for members** The section takes the figures, rows and inspector of Payout mix.
+**Changes for members** The section takes the figures, rows and inspector of Payout mix. Complete-round partitions moves here from Payout mix as "Round targets" and "Round check" (Decision 47). Games with two features or none follow Decisions 48 and 49. The Free Spins example moves to Tools (Decision 50), and modes take the colours of Decision 51.
 
-**Verify** Standard checks, with `studio-round-targets.spec.ts`, `studio-round-targets-active.spec.ts` and `studio-tour.spec.ts`. Edit a contribution, undo, redo, save and reopen.
+**Verify** Standard checks, with `studio-round-targets.spec.ts`, `studio-round-targets-active.spec.ts` and `studio-tour.spec.ts`. Edit a contribution, undo, redo, save and reopen. Replay seeds against a round target, and compare the result with the one from before the change.
 
 ### Slice 13: Optimize
 
