@@ -13,7 +13,7 @@ import {
   resolveOrBuildE2eBinaries,
 } from "./bin-cache.ts";
 import type { BuiltBinaries } from "./bin-cache.ts";
-import { flakySummary, flakyTests } from "./flaky.ts";
+import { flakyLogLine, flakySummary, flakyTests } from "./flaky.ts";
 
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
 const studioRoot = fileURLToPath(new URL("../", import.meta.url));
@@ -163,7 +163,7 @@ try {
   const summaryFile = process.env.CI
     ? process.env.GITHUB_STEP_SUMMARY
     : undefined;
-  const jsonReport = summaryFile ? join(scratch, "report.json") : undefined;
+  const jsonReport = process.env.CI ? join(scratch, "report.json") : undefined;
 
   const [studioPort, apiPort] = await freePorts();
   const cli = fileURLToPath(import.meta.resolve("@playwright/test/cli"));
@@ -189,12 +189,16 @@ try {
   });
   // The flaky list is only a report, so a missing or odd JSON file never
   // changes the exit code.
-  if (summaryFile && jsonReport) {
+  if (jsonReport) {
     try {
-      const summary = flakySummary(
-        flakyTests(await readFile(jsonReport, "utf8")),
-      );
-      if (summary) await appendFile(summaryFile, `${summary}\n`);
+      const flaky = flakyTests(await readFile(jsonReport, "utf8"));
+      if (flaky.length > 0) {
+        console.warn(flakyLogLine(flaky));
+        if (summaryFile) {
+          const summary = flakySummary(flaky);
+          if (summary) await appendFile(summaryFile, `${summary}\n`);
+        }
+      }
     } catch (error) {
       console.warn(
         `Could not list flaky browser tests: ${error instanceof Error ? error.message : String(error)}`,

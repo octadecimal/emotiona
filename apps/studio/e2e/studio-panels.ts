@@ -47,15 +47,34 @@ export async function closePhonePanelSheet(page: Page): Promise<void> {
   const closeButton = page
     .getByRole("dialog")
     .getByRole("button", { name: "Close panels" });
-  if (!(await closeButton.isVisible())) return;
-  await Promise.race([
-    closeButton.click({ timeout: 2_000 }).catch(() => undefined),
-    closeButton.waitFor({ state: "hidden" }),
-  ]);
-  if (await closeButton.isVisible()) {
-    await closeButton.click();
+  const deadline = Date.now() + 10_000;
+  while (Date.now() < deadline) {
+    if (!(await closeButton.isVisible())) return;
+    const remaining = Math.max(1, deadline - Date.now());
+    const handle = await closeButton
+      .elementHandle({ timeout: Math.min(500, remaining) })
+      .catch(() => null);
+    if (!handle) {
+      if (!(await closeButton.isVisible())) return;
+      continue;
+    }
+    try {
+      const clickRemaining = Math.max(1, deadline - Date.now());
+      await handle.click({ timeout: Math.min(2_000, clickRemaining) });
+    } catch {
+      // The sheet can auto-close (detaching this exact button) while a
+      // triggering action finishes; clicking the resolved ElementHandle
+      // immediately rejects on detach instead of leaking a background click
+      // onto a later phone sheet.
+    } finally {
+      await handle.dispose();
+    }
+    if (!(await closeButton.isVisible())) {
+      await expect(closeButton).toBeHidden();
+      return;
+    }
   }
-  await closeButton.waitFor({ state: "hidden" });
+  await expect(closeButton).toBeHidden();
 }
 
 export async function openDraftMenu(page: Page): Promise<Locator> {
