@@ -27,6 +27,7 @@ it("lets a visitor run a sample again after leaving Analyze cancels it", async (
   };
   const analysis = {
     cap: 100n,
+    wager: 1_000_000n,
     final: { missing: { numerator: 0n, denominator: 1n } },
   } as unknown as Analysis;
   const page = (mode: "visible" | "hidden") => (
@@ -55,4 +56,45 @@ it("lets a visitor run a sample again after leaving Analyze cancels it", async (
   await user.click(screen.getByRole("button", { name: "Run sample" }));
   expect(signals).toHaveLength(2);
   expect(signals[1]?.aborted).toBe(false);
+});
+
+it.each([
+  { wager: 1_000_000n, label: "1×" },
+  { wager: 1_250_000n, label: "1.25×" },
+  { wager: 100_000_000n, label: "100×" },
+])("states the $label cost of each sampled round", ({ wager, label }) => {
+  const selection = {
+    owner: "tester",
+    run: { id: "0123456789abcdef", inputDigest: "a", resultDigest: "b" },
+  };
+  const analysis = {
+    cap: 100n,
+    wager,
+    final: { missing: { numerator: 0n, denominator: 1n } },
+  } as unknown as Analysis;
+  const { rerender } = render(
+    <SamplingView
+      selection={selection}
+      analysis={analysis}
+      view="Sessions"
+      hidden={false}
+    />,
+  );
+  expect(
+    screen.getByText(`100 independent sessions · ${label} per paid round`),
+  ).toBeVisible();
+
+  rerender(
+    <SamplingView
+      selection={selection}
+      analysis={analysis}
+      view="Convergence"
+      hidden={false}
+    />,
+  );
+  expect(
+    screen.getByText(
+      `One cumulative sample of independent rounds · ${label} per paid round`,
+    ),
+  ).toBeVisible();
 });

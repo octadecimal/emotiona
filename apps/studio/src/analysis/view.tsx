@@ -631,7 +631,13 @@ function PayoutRangesChart({
   );
 }
 
-function NaturalToFinalCard({ sources }: { sources: readonly Source[] }) {
+function NaturalToFinalCard({
+  sources,
+  wagerCost,
+}: {
+  sources: readonly Source[];
+  wagerCost: bigint;
+}) {
   const rows: readonly {
     label: string;
     render: (summary: ReturnSummary | null) => ReactNode;
@@ -675,7 +681,7 @@ function NaturalToFinalCard({ sources }: { sources: readonly Source[] }) {
         ))}
       </div>
       <p className="analysis-hint">
-        A hit pays above zero. Profit requires more than 1×.
+        A hit pays above zero. Profit requires more than {payout(wagerCost)}.
       </p>
     </section>
   );
@@ -1479,7 +1485,10 @@ export function AnalysisReport({
                     selected={selected}
                     chooseRange={chooseRange}
                   />
-                  <NaturalToFinalCard sources={sources} />
+                  <NaturalToFinalCard
+                    sources={sources}
+                    wagerCost={analysis.wager}
+                  />
                 </div>
                 <RoundStatisticsDetails analysis={analysis} sources={sources} />
               </>
