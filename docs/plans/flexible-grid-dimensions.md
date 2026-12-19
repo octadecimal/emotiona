@@ -97,36 +97,16 @@ The slice covers:
 
 ### Slice 3: Features, Grid Effects, Playtest Cabinet, Round Player, Shell Header, and Analyze Heatmap for variable grids
 
-- **Status:** in progress
+- **Status:** merged in #380
 - **Merge:** on green
-- **Depends on:** Slice 1
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/363 (d33032a2585425b5dd536a6fd5be80f989d8f51d) on Dec 18, 2026.
+Removed hardcoded `15` threshold caps and `5`/`3` coordinate bounds in `apps/studio/src/studio-preview/feature-editor.tsx` and `grid-effects-editor.tsx`, updating `enableGridEffects`, `defaultFeatureGridEffects`, `buildSampleGrid`, `evaluateSampleGrid`, and `FeatureSampleReplay` (`feature-test.tsx`, `features.css`) to use `draftDimensions`, `draftActiveCellCount`, `fullLayoutFor(dimensions)`, center active cells, `--grid-reels`, and compact dense/inactive tile styling; replaced the hardcoded `5×3` Playtest shell header badge in `apps/studio/src/studio-preview/shell.tsx` with a scoped `useStudioSelector` child (`PlaytestGameTag`) showing `{source.name} · {reels}×{rows}` plus active-cell counts on restricted layouts; threaded game-wide `layout` through `playtest/playtest-view.tsx` into `LiveMathCabinet` (`playtest/cabinet.tsx`, `playtest/choreography.ts`, `playtest/playtest.css`) with dynamic columns/rows, SVG `viewBox` + `pathLength={1}`, dynamic near-miss loops, `--pt-reels`/`--pt-rows`, `data-dense` scaling for desktop and phone widths, and distinct inactive masked slots vs. active empty cells; extended `RoundPlayback` in `round-player/source.ts` with optional `layout?: Layout` (populated by `feature-test.tsx`) so `round-player/player.tsx` and `player.css` render inactive slots distinctly from active empty cells (`—`) inside a scrollable dense wrapper; and parameterized `matchLineRows`, `PaylineHeatmap`, and `EventInspector` `.analysis-event-grid` in `analysis/breakdown-view.tsx` and `analysis/analysis.css` for variable dimensions and staggered layouts, backed by Vitest coverage across `feature-editor.test.tsx`, `grid-effects-editor.test.tsx`, `playtest/shell.test.tsx`, `playtest/cabinet.test.tsx`, `round-player/player.test.tsx`, and `analysis/breakdown-view.test.tsx`.
 
-**Outcome** Features, Grid Effects, Interactive Playtest, Round Player, the Studio Playtest shell header, and Analyze's Payline Heatmap all adapt seamlessly to any `1..=8 × 1..=8` grid and staggered layout on both desktop and phone—executed in parallel with Slice 2 with zero shared files.
+Rules:
 
-**Changes for members** **Features**, **Grid Effects**, **Interactive Playtest**, **Round Player**, the Playtest header badge, and **Analyze → Symbols & Lines** payline heatmaps now accurately reflect and animate custom grid dimensions (`3×3` through `8×8`) and staggered per-reel layouts, with compact dense-grid styling on phones.
-
-The slice covers:
-
-- **Features & Grid Effects editors (`apps/studio/src/studio-preview/feature-editor.tsx`, `feature-test.tsx`, `grid-effects-editor.tsx`, `features.css`):**
-  - Remove hardcoded `15` scatter/feature threshold caps and hardcoded `5` reel / `3` row coordinate bounds, using `activeCells` (up to `64`), `dimensions.reels`, and `dimensions.rows`.
-  - Update `enableGridEffects` and sample grid evaluation (`sampleGrid` / `evaluateSampleGrid`) to construct and evaluate dynamic `dimensions` + `layout` grids (using `fullLayoutFor(dimensions)` and center active cell instead of hardcoded `[2, 1]`), update `aria-label` text for variable coordinates, and scale `.studio-feature-grid` via `--grid-reels` with compact tile heights on dense grids.
-- **Playtest shell header (`apps/studio/src/studio-preview/shell.tsx`):**
-  - Replace the hardcoded `{source.name} · 5×3` header text with a scoped `useStudioSelector` child displaying `{source.name} · {reels}×{rows}` (plus a concise staggered/active-cell indicator when `layout` restricts cells), keeping `production.ts` and `registry.ts` untouched (Decisions 4 & 5).
-- **Interactive Playtest cabinet (`apps/studio/src/playtest/playtest-view.tsx`, `playtest/cabinet.tsx`, `playtest/choreography.ts`, `playtest/playtest.css`):**
-  - Thread game-wide `layout` (`draftValue.winRules?.layout`) from `playtest/playtest-view.tsx` into `<LiveMathCabinet>` so `cabinet.tsx` distinguishes inactive layout cells (`!isActive(layout, [reel, row])`) from active empty/removed cascade or Hold & Spin cells (which both serialize as `null` in event columns).
-  - Parameterize cabinet columns/rows, SVG overlay `viewBox="0 0 ${reels * 100} ${rows * 100}"`, near-miss reel iteration loops, and accessible labels by `dimensions`.
-  - Visually distinguish inactive layout cells (blank/masked slot) from active empty/removed cells, and drive layout via CSS `--pt-reels` / `--pt-rows` with dense mode (`data-dense` when `reels >= 6 || rows >= 5`) so `7×7` and `8×8` cabinets render cleanly without glyph/label/badge clipping on desktop and `375px`–`430px` phones.
-- **Round Player (`apps/studio/src/round-player/source.ts`, `round-player/player.tsx`, `round-player/player.css`):**
-  - Extend `RoundPlayback` in `round-player/source.ts` with optional `layout?: Layout` (populated by `feature-test.tsx` from the draft's game-wide `layout` when creating `RoundPlayback`), so `round-player/player.tsx` renders inactive layout cells as masked slots distinct from active removed/empty cells (`—`).
-  - Polish dense `6..8`-column round replay grids on phone widths (compact cell sizing or contained horizontal scroll with zero page overflow).
-- **Analyze Payline Heatmap & Recorded Grid (`apps/studio/src/analysis/breakdown-view.tsx`, `analysis/analysis.css`):**
-  - Remove the `fromDraft.length !== 5` filter in `matchLineRows` (matching `fromDraft.length === dimensions.reels` and scaling fallback line rows only when applicable), parameterize `PaylineHeatmap` by `dimensions` (`reels × rows`, dynamic SVG `viewBox`, dynamic cell index/aria-label/caption), and drive styling via CSS `--grid-reels` / `--grid-rows` with dynamic height.
-  - Update `EventInspector`'s `.analysis-event-grid` recorded-grid table to visually distinguish inactive layout slots (using `draft?.winRules?.layout`) and add contained horizontal scroll / compact cell styling in `analysis/analysis.css` so 6–8 column grids stay overflow-free on phones.
-- Add Vitest component and unit tests covering `feature-editor` (`>15` threshold on `7×7`), `grid-effects-editor` (dynamic coordinates and sample grid), `shell` header grid tag, `playtest/cabinet` (`3×3`, `6×4`, `7×7`, staggered layout inactive vs. empty cell distinction), `round-player` (layout mask threading via `RoundPlayback`), and `analysis/breakdown-view` (heatmap + `.analysis-event-grid` rendering).
-
-**Verify** `corepack pnpm exec nx run studio:test -- feature-editor grid-effects shell cabinet player breakdown-view` and `corepack pnpm check` pass.
+- Thread game-wide `layout` (`draft.winRules?.layout`) alongside grid column matrices into Playtest (`LiveMathCabinet`), `RoundPlayback` (`RoundPlayer`), and Analyze (`EventInspector` / `PaylineHeatmap`) so inactive layout slots (`!isActive(layout, [reel, row])`) stay visually and semantically distinct from active empty/removed cells (`null`).
+- Drive multi-column Studio grids (`FeatureSampleReplay`, `LiveMathCabinet`, `PaylineHeatmap`, `RoundPlayer`, `EventInspector`) with CSS custom properties (`--grid-reels`/`--grid-rows` or `--pt-reels`/`--pt-rows`), `data-dense="true"` when `reels >= 6 || rows >= 5`, and dynamic SVG `viewBox="0 0 ${reels * 100} ${rows * 100}"` without fixed clipping heights.
+- Read Playtest shell header grid metadata via a scoped `useStudioSelector` child returning a primitive string in `shell.tsx` to avoid re-rendering `StudioShell` on unrelated draft edits and to keep `production.ts` and `registry.ts` untouched.
 
 ### Slice 4: End-to-end Playwright verification across variable grids, staggered layouts, and viewports
 
