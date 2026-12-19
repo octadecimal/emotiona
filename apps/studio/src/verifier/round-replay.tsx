@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   RoundPlayerController,
   WAGER_UNITS,
+  projectRoundTimeline,
   type RoundPlayerState,
   type VariableValue,
   type VerifiedArchive,
@@ -129,9 +130,17 @@ export function RoundReplay({
       ? selectedPoolIndex
       : 0;
 
+  const speedRef = useRef(speed);
+  speedRef.current = speed;
+
+  const frames = useMemo(
+    () => projectRoundTimeline(archive, safePoolIndex),
+    [archive, safePoolIndex],
+  );
+
   const [playerState, setPlayerState] = useState<RoundPlayerState>(() => {
-    const initial = RoundPlayerController.fromArchive(archive, safePoolIndex, {
-      speed,
+    const initial = new RoundPlayerController(frames, {
+      speed: speedRef.current,
     });
     const state = initial.getState();
     initial.dispose();
@@ -139,11 +148,9 @@ export function RoundReplay({
   });
 
   useEffect(() => {
-    const controller = RoundPlayerController.fromArchive(
-      archive,
-      safePoolIndex,
-      { speed },
-    );
+    const controller = new RoundPlayerController(frames, {
+      speed: speedRef.current,
+    });
     controllerRef.current = controller;
     setPlayerState(controller.getState());
     const unsubscribe = controller.subscribe((next) => {
@@ -156,7 +163,7 @@ export function RoundReplay({
         controllerRef.current = null;
       }
     };
-  }, [archive, safePoolIndex]);
+  }, [frames]);
 
   function handleSpeedChange(nextSpeed: number): void {
     setSpeed(nextSpeed);

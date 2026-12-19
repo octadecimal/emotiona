@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { ChangeEvent, DragEvent } from "react";
 import { MAX_VERIFY_ARCHIVE_BYTES, formatBytes } from "./format";
 import { BUNDLED_SAMPLES, type BundledSample } from "./samples";
@@ -12,7 +12,11 @@ export interface DropzoneProps {
     filename: string,
     sampleId?: string,
   ) => void;
-  readonly onRejectFile: (filename: string, message: string) => void;
+  readonly onRejectFile: (
+    filename: string,
+    byteLength: number,
+    message: string,
+  ) => void;
   readonly onClear: () => void;
 }
 
@@ -26,17 +30,29 @@ export function Dropzone({
 }: DropzoneProps) {
   const inputId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
+  const readTokenRef = useRef(0);
   const [dragging, setDragging] = useState(false);
   const [reading, setReading] = useState(false);
 
+  useEffect(() => {
+    return () => {
+      readTokenRef.current += 1;
+    };
+  }, []);
+
   async function processFile(file: File): Promise<void> {
+    const token = readTokenRef.current + 1;
+    readTokenRef.current = token;
     if (file.size === 0) {
-      onRejectFile(file.name, "Selected file is empty (0 bytes).");
+      setReading(false);
+      onRejectFile(file.name, file.size, "Selected file is empty (0 bytes).");
       return;
     }
     if (file.size > MAX_VERIFY_ARCHIVE_BYTES) {
+      setReading(false);
       onRejectFile(
         file.name,
+        file.size,
         `Archive (${formatBytes(file.size)}) exceeds the ${formatBytes(MAX_VERIFY_ARCHIVE_BYTES)} offline verifier limit.`,
       );
       return;
@@ -44,11 +60,19 @@ export function Dropzone({
     setReading(true);
     try {
       const buffer = await file.arrayBuffer();
+      if (token !== readTokenRef.current) return;
       onLoadBytes(new Uint8Array(buffer), file.name);
     } catch {
-      onRejectFile(file.name, "Could not read the selected file from disk.");
+      if (token !== readTokenRef.current) return;
+      onRejectFile(
+        file.name,
+        file.size,
+        "Could not read the selected file from disk.",
+      );
     } finally {
-      setReading(false);
+      if (token === readTokenRef.current) {
+        setReading(false);
+      }
       if (inputRef.current) {
         inputRef.current.value = "";
       }
@@ -57,6 +81,7 @@ export function Dropzone({
 
   function handleInputChange(event: ChangeEvent<HTMLInputElement>): void {
     const file = event.target.files?.[0];
+    event.target.value = "";
     if (!file) return;
     void processFile(file);
   }
@@ -83,8 +108,16 @@ export function Dropzone({
   }
 
   function handleLoadSample(sample: BundledSample): void {
+    readTokenRef.current += 1;
+    setReading(false);
     const bytes = sample.getBytes();
     onLoadBytes(bytes, sample.filename, sample.id);
+  }
+
+  function handleClear(): void {
+    readTokenRef.current += 1;
+    setReading(false);
+    onClear();
   }
 
   return (
@@ -146,7 +179,7 @@ export function Dropzone({
               <button
                 type="button"
                 className="button button-secondary"
-                onClick={onClear}
+                onClick={handleClear}
               >
                 Clear archive
               </button>

@@ -10,12 +10,7 @@ import {
   type RoundFrame,
   type VerifiedArchive,
 } from "@emotiona/consumer";
-import {
-  formatNumberMultiplier,
-  formatPercentNumber,
-  formatSharePercentExact,
-  formatWagerMultiplier,
-} from "./format";
+import { formatSharePercentExact, formatWagerMultiplier } from "./format";
 import { GridCabinet } from "./grid-cabinet";
 
 export interface OfflinePlaytestProps {
@@ -93,7 +88,22 @@ export function OfflinePlaytest({
   stats,
   onInspectRound,
 }: OfflinePlaytestProps) {
-  const sampler = useMemo(() => new PoolSampler(archive), [archive]);
+  const samplerResult = useMemo<
+    | { readonly sampler: PoolSampler; readonly error: null }
+    | { readonly sampler: null; readonly error: string }
+  >(() => {
+    try {
+      return { sampler: new PoolSampler(archive), error: null };
+    } catch (error) {
+      return {
+        sampler: null,
+        error:
+          error instanceof Error
+            ? error.message
+            : "Could not initialize offline pool sampler.",
+      };
+    }
+  }, [archive]);
   const dimensions = useMemo(() => getArchiveDimensions(archive), [archive]);
   const layout = useMemo(() => getArchiveLayout(archive), [archive]);
 
@@ -107,13 +117,28 @@ export function OfflinePlaytest({
   const [seedCounter, setSeedCounter] = useState(0);
   const [lastSpin, setLastSpin] = useState<LastSpinDisplay | null>(null);
   const [history, setHistory] = useState<readonly SpinRecord[]>([]);
+  const [spinError, setSpinError] = useState<string | null>(null);
 
   const seedBytes = useMemo(
     () => (deterministic ? deriveSeedFromString(seedText) : null),
     [deterministic, seedText],
   );
 
+  if (samplerResult.sampler === null) {
+    return (
+      <div className="verifier-playtest">
+        <div className="verifier-inline-alert" role="alert">
+          <strong>Offline playtest unavailable</strong>
+          <p>{samplerResult.error}</p>
+        </div>
+      </div>
+    );
+  }
+
+  const sampler = samplerResult.sampler;
+
   function executeSpins(count: number): void {
+    setSpinError(null);
     let nextBankroll = bankroll;
     let nextSpins = spins;
     let nextHits = hits;
@@ -122,31 +147,44 @@ export function OfflinePlaytest({
     let nextSeedCounter = seedCounter;
     const recent: SpinRecord[] = [];
 
-    for (let i = 0; i < count; i += 1) {
-      const counterUsed = seedBytes !== null ? nextSeedCounter : null;
-      const sampled =
-        seedBytes !== null
-          ? sampler.sampleBySeed(seedBytes, nextSeedCounter)
-          : sampler.sampleRandom();
-      if (seedBytes !== null) {
-        nextSeedCounter += 1;
+    try {
+      for (let i = 0; i < count; i += 1) {
+        const counterUsed = seedBytes !== null ? nextSeedCounter : null;
+        const sampled =
+          seedBytes !== null
+            ? sampler.sampleBySeed(seedBytes, nextSeedCounter)
+            : sampler.sampleRandom();
+        if (seedBytes !== null) {
+          nextSeedCounter += 1;
+        }
+        nextSpins += 1;
+        nextBankroll = nextBankroll - WAGER_UNITS + sampled.payout;
+        nextReturned += sampled.payout;
+        if (sampled.payout > 0n) {
+          nextHits += 1;
+        }
+        if (sampled.payout > nextBest) {
+          nextBest = sampled.payout;
+        }
+        recent.push({
+          spinNumber: nextSpins,
+          poolIndex: sampled.poolIndex,
+          label: roundLabel(
+            sampled.poolIndex,
+            sampled.ordinal,
+            sampled.roundId,
+          ),
+          payout: sampled.payout,
+          seedCounter: counterUsed,
+        });
       }
-      nextSpins += 1;
-      nextBankroll = nextBankroll - WAGER_UNITS + sampled.payout;
-      nextReturned += sampled.payout;
-      if (sampled.payout > 0n) {
-        nextHits += 1;
-      }
-      if (sampled.payout > nextBest) {
-        nextBest = sampled.payout;
-      }
-      recent.push({
-        spinNumber: nextSpins,
-        poolIndex: sampled.poolIndex,
-        label: roundLabel(sampled.poolIndex, sampled.ordinal, sampled.roundId),
-        payout: sampled.payout,
-        seedCounter: counterUsed,
-      });
+    } catch (error) {
+      setSpinError(
+        error instanceof Error
+          ? error.message
+          : "Offline sampling failed while drawing from the pool.",
+      );
+      return;
     }
 
     const latest = recent[recent.length - 1];
@@ -173,16 +211,34 @@ export function OfflinePlaytest({
     setSeedCounter(0);
     setLastSpin(null);
     setHistory([]);
+    setSpinError(null);
   }
 
   const totalWagered = BigInt(spins) * WAGER_UNITS;
-  const observedRtp =
-    spins > 0 ? Number(totalReturned) / Number(totalWagered) : null;
-  const observedHitRate = spins > 0 ? hits / spins : null;
+  const observedRtpText =
+    totalWagered > 0n
+      ? formatSharePercentExact(
+          { numerator: totalReturned, denominator: totalWagered },
+          2,
+        )
+      : "—";
+  const observedHitRateText =
+    spins > 0
+      ? formatSharePercentExact(
+          { numerator: BigInt(hits), denominator: BigInt(spins) },
+          2,
+        )
+      : "—";
   const netDelta = bankroll - STARTING_BANKROLL;
 
   return (
     <div className="verifier-playtest">
+      {spinError !== null && (
+        <div className="verifier-inline-alert" role="alert">
+          <strong>Sampling failed</strong>
+          <p>{spinError}</p>
+        </div>
+      )}
       <div className="verifier-playtest-controls">
         <div className="verifier-playtest-actions">
           <button
@@ -270,9 +326,7 @@ export function OfflinePlaytest({
           <span className="verifier-metric-label">
             Observed vs. Theoretical RTP
           </span>
-          <strong className="verifier-metric-value">
-            {observedRtp !== null ? formatPercentNumber(observedRtp, 2) : "—"}
-          </strong>
+          <strong className="verifier-metric-value">{observedRtpText}</strong>
           <span className="verifier-metric-sub">
             Target {formatSharePercentExact(stats.rtp, 2)}
           </span>
@@ -282,9 +336,7 @@ export function OfflinePlaytest({
             Observed vs. Theoretical Hit Rate
           </span>
           <strong className="verifier-metric-value">
-            {observedHitRate !== null
-              ? formatPercentNumber(observedHitRate, 2)
-              : "—"}
+            {observedHitRateText}
           </strong>
           <span className="verifier-metric-sub">
             Target {formatSharePercentExact(stats.hitRate, 2)}
@@ -349,11 +401,9 @@ export function OfflinePlaytest({
           <p className="verifier-stage-empty-note">
             Draws use exact BigInt bit-masked rejection sampling over all{" "}
             {sampler.poolSize} verified pool rounds (theoretical max{" "}
-            {formatNumberMultiplier(
-              Number(stats.maxPayout) / Number(WAGER_UNITS),
-            )}
-            ). Click <strong>Spin</strong> or <strong>Auto 100 spins</strong> to
-            test locally.
+            {formatWagerMultiplier(stats.maxPayout)}). Click{" "}
+            <strong>Spin</strong> or <strong>Auto 100 spins</strong> to test
+            locally.
           </p>
         )}
       </div>

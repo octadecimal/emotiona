@@ -63,13 +63,17 @@ export function VerifierApp() {
     });
   }
 
-  function handleRejectFile(filename: string, message: string): void {
+  function handleRejectFile(
+    filename: string,
+    byteLength: number,
+    message: string,
+  ): void {
     const nextId = loadSeq + 1;
     setLoadSeq(nextId);
     setLoaded({
       id: nextId,
       filename,
-      byteLength: 0,
+      byteLength,
       sampleId: null,
       result: makeClientRejection(message),
     });

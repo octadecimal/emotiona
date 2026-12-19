@@ -483,7 +483,7 @@
   cursor: pointer;
   font-weight: 640;
   font-size: 13.5px;
-  min-height: 32px;
+  min-height: 44px;
 }
 
 .verifier-boundary-note {
@@ -583,6 +583,26 @@
 
 .verifier-tabpanel {
   min-width: 0;
+}
+
+.verifier-tabpanel[hidden] {
+  display: none;
+}
+
+.verifier-inline-alert {
+  display: grid;
+  gap: 4px;
+  border: 1px solid #8b3b44;
+  border-radius: 12px;
+  background: #2b1419;
+  padding: 14px 16px;
+  color: #fecaca;
+  font-size: 13.5px;
+}
+
+.verifier-inline-alert strong {
+  color: var(--color-foreground, #f1f5fc);
+  font-weight: 660;
 }
 
 /* ---- Shared Cards, Metrics & Tables ---- */
@@ -822,7 +842,7 @@
 }
 
 .verifier-table-action {
-  min-height: 36px;
+  min-height: 44px;
   padding: 5px 12px;
   font-size: 12.5px;
 }
@@ -1215,7 +1235,7 @@
 
 .verifier-scrubber {
   width: 100%;
-  min-height: 36px;
+  min-height: 44px;
   accent-color: var(--color-action, #68e5ca);
 }
 
@@ -1336,7 +1356,7 @@
   color: var(--color-secondary, #bcc7d8);
   font-size: 13px;
   font-weight: 620;
-  min-height: 36px;
+  min-height: 44px;
   display: flex;
   align-items: center;
 }

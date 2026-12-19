@@ -339,7 +339,29 @@ function OverviewPanel({
   );
 }
 
-function ArchiveFilesPanel({
+interface NdjsonLineRange {
+  readonly start: number;
+  readonly end: number;
+}
+
+function indexNdjsonLines(bytes: Uint8Array): readonly NdjsonLineRange[] {
+  const ranges: NdjsonLineRange[] = [];
+  let lineStart = 0;
+  for (let i = 0; i < bytes.length; i += 1) {
+    if (bytes[i] === 0x0a) {
+      if (i > lineStart) {
+        ranges.push({ start: lineStart, end: i });
+      }
+      lineStart = i + 1;
+    }
+  }
+  if (lineStart < bytes.length) {
+    ranges.push({ start: lineStart, end: bytes.length });
+  }
+  return ranges;
+}
+
+export function ArchiveFilesPanel({
   files,
 }: {
   readonly files: readonly ArchiveFileEntry[];
@@ -356,27 +378,33 @@ function ArchiveFilesPanel({
   const isNdjson = selectedFile?.path.endsWith(".ndjson") ?? false;
 
   const decodedText = useMemo(() => {
-    if (!selectedFile) return "";
+    if (!selectedFile || isNdjson) return "";
     return utf8Decoder.decode(selectedFile.rawBytes);
-  }, [selectedFile]);
+  }, [selectedFile, isNdjson]);
 
-  const ndjsonLines = useMemo(() => {
-    if (!isNdjson) return [];
-    return decodedText.split("\n").filter((line) => line.length > 0);
-  }, [isNdjson, decodedText]);
+  const ndjsonLineRanges = useMemo(() => {
+    if (!selectedFile || !isNdjson) return [];
+    return indexNdjsonLines(selectedFile.rawBytes);
+  }, [selectedFile, isNdjson]);
 
   const totalPages = Math.max(
     1,
-    Math.ceil(ndjsonLines.length / NDJSON_PAGE_SIZE),
+    Math.ceil(ndjsonLineRanges.length / NDJSON_PAGE_SIZE),
   );
   const safePage = Math.min(page, totalPages - 1);
 
   const renderedContent = useMemo(() => {
     if (!selectedFile) return "";
     if (isNdjson) {
+      if (ndjsonLineRanges.length === 0) return "";
       const start = safePage * NDJSON_PAGE_SIZE;
-      const slice = ndjsonLines.slice(start, start + NDJSON_PAGE_SIZE);
-      return slice.map((line, idx) => `${start + idx + 1}: ${line}`).join("\n");
+      const slice = ndjsonLineRanges.slice(start, start + NDJSON_PAGE_SIZE);
+      return slice
+        .map(
+          (range, idx) =>
+            `${start + idx + 1}: ${utf8Decoder.decode(selectedFile.rawBytes.subarray(range.start, range.end))}`,
+        )
+        .join("\n");
     }
     if (!prettyJson) return decodedText;
     try {
@@ -384,7 +412,14 @@ function ArchiveFilesPanel({
     } catch {
       return decodedText;
     }
-  }, [selectedFile, isNdjson, safePage, ndjsonLines, prettyJson, decodedText]);
+  }, [
+    selectedFile,
+    isNdjson,
+    safePage,
+    ndjsonLineRanges,
+    prettyJson,
+    decodedText,
+  ]);
 
   return (
     <div className="verifier-files">
@@ -426,12 +461,12 @@ function ArchiveFilesPanel({
               {isNdjson ? (
                 <>
                   <span className="verifier-file-page-info">
-                    Records {safePage * NDJSON_PAGE_SIZE + 1}–
-                    {Math.min(
-                      (safePage + 1) * NDJSON_PAGE_SIZE,
-                      ndjsonLines.length,
-                    )}{" "}
-                    of {ndjsonLines.length}
+                    {ndjsonLineRanges.length === 0
+                      ? "0 records"
+                      : `Records ${safePage * NDJSON_PAGE_SIZE + 1}–${Math.min(
+                          (safePage + 1) * NDJSON_PAGE_SIZE,
+                          ndjsonLineRanges.length,
+                        )} of ${ndjsonLineRanges.length}`}
                   </span>
                   <button
                     type="button"
@@ -540,35 +575,59 @@ export function InspectorTabs({ archive }: InspectorTabsProps) {
           </p>
         </div>
       ) : (
-        <div
-          id={`verifier-panel-${activeTab}`}
-          role="tabpanel"
-          aria-labelledby={`verifier-tab-${activeTab}`}
-          className="verifier-tabpanel"
-        >
+        <>
           {activeTab === "overview" && (
-            <OverviewPanel
-              archive={archive}
-              stats={stats}
-              onInspectPayout={jumpToPayout}
-            />
+            <div
+              id="verifier-panel-overview"
+              role="tabpanel"
+              aria-labelledby="verifier-tab-overview"
+              className="verifier-tabpanel"
+            >
+              <OverviewPanel
+                archive={archive}
+                stats={stats}
+                onInspectPayout={jumpToPayout}
+              />
+            </div>
           )}
-          {activeTab === "playtest" && (
+          <div
+            id="verifier-panel-playtest"
+            role="tabpanel"
+            aria-labelledby="verifier-tab-playtest"
+            className="verifier-tabpanel"
+            hidden={activeTab !== "playtest"}
+          >
             <OfflinePlaytest
               archive={archive}
               stats={stats}
               onInspectRound={jumpToReplay}
             />
-          )}
+          </div>
           {activeTab === "replay" && (
-            <RoundReplay
-              archive={archive}
-              selectedPoolIndex={selectedPoolIndex}
-              onSelectPoolIndex={setSelectedPoolIndex}
-            />
+            <div
+              id="verifier-panel-replay"
+              role="tabpanel"
+              aria-labelledby="verifier-tab-replay"
+              className="verifier-tabpanel"
+            >
+              <RoundReplay
+                archive={archive}
+                selectedPoolIndex={selectedPoolIndex}
+                onSelectPoolIndex={setSelectedPoolIndex}
+              />
+            </div>
           )}
-          {activeTab === "files" && <ArchiveFilesPanel files={archive.files} />}
-        </div>
+          {activeTab === "files" && (
+            <div
+              id="verifier-panel-files"
+              role="tabpanel"
+              aria-labelledby="verifier-tab-files"
+              className="verifier-tabpanel"
+            >
+              <ArchiveFilesPanel files={archive.files} />
+            </div>
+          )}
+        </>
       )}
     </section>
   );

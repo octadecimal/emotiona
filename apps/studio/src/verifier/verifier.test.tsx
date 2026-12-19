@@ -2,17 +2,26 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  PoolSampler,
+  PoolSamplerError,
   USTAR_BLOCK_SIZE,
+  WAGER_UNITS,
   computePlanHash,
+  computePoolStats,
   computeRunHash,
   encodeCanonicalJsonLine,
   encodeUtf8,
   sha256Hex,
   verifyArchive,
+  type ArchiveFileEntry,
   type FrozenAllocation,
   type GenerationSettings,
   type JsonObject,
+  type VerifiedRunArchive,
 } from "@emotiona/consumer";
+import { MAX_VERIFY_ARCHIVE_BYTES } from "./format";
+import { ArchiveFilesPanel } from "./inspector-tabs";
+import { OfflinePlaytest } from "./offline-playtest";
 import { BUNDLED_SAMPLES } from "./samples";
 import { VerifierApp } from "./verifier-app";
 
@@ -372,5 +381,254 @@ describe("Offline Archive Verifier (/verify)", () => {
     await user.click(within(filesList).getByText("pool.ndjson"));
     expect(screen.getByText(/Records 1–/u)).toBeVisible();
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("preserves Offline Playtest session state across Inspect in Replay and returning to Playtest", async () => {
+    const user = userEvent.setup();
+    render(<VerifierApp />);
+
+    await user.click(
+      screen.getByRole("button", { name: /Composed Features \(v8\)/i }),
+    );
+    await user.click(screen.getByRole("tab", { name: "Offline Playtest" }));
+
+    await user.click(screen.getByLabelText("Deterministic seed"));
+    const seedInput = screen.getByLabelText("Deterministic seed value");
+    await user.clear(seedInput);
+    await user.type(seedInput, "preserve-state-seed");
+
+    const spinButton = screen.getByRole("button", { name: "Spin (1.00×)" });
+    await user.click(spinButton);
+    await user.click(spinButton);
+
+    const metricsRegion = screen.getByLabelText("Playtest session metrics");
+    const bankrollBefore =
+      within(metricsRegion).getAllByText(/×$/u)[0]?.textContent;
+    expect(within(metricsRegion).getByText("2")).toBeVisible();
+    expect(screen.getByText("draw #2")).toBeVisible();
+
+    // Jump into Round Replay and then switch back to Offline Playtest
+    await user.click(
+      screen.getByRole("button", { name: "Inspect in Replay →" }),
+    );
+    expect(screen.getByRole("tab", { name: "Round Replay" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    await user.click(screen.getByRole("tab", { name: "Offline Playtest" }));
+    const metricsAfter = screen.getByLabelText("Playtest session metrics");
+    expect(within(metricsAfter).getAllByText(/×$/u)[0]?.textContent).toBe(
+      bankrollBefore,
+    );
+    expect(within(metricsAfter).getByText("2")).toBeVisible();
+    expect(screen.getByText("draw #2")).toBeVisible();
+  });
+
+  it("paginates .ndjson by byte slices without decoding the entire buffer and renders 0 records for empty NDJSON", async () => {
+    const user = userEvent.setup();
+    const lines = Array.from(
+      { length: 60 },
+      (_, idx) => `{"index":${idx + 1}}`,
+    );
+    const largeBytes = encodeUtf8(`${lines.join("\n")}\n`);
+    const emptyBytes = new Uint8Array(0);
+    const files: readonly ArchiveFileEntry[] = [
+      {
+        path: "events.ndjson",
+        bytes: largeBytes.byteLength,
+        sha256: sha256Hex(largeBytes),
+        rawBytes: largeBytes,
+      },
+      {
+        path: "empty.ndjson",
+        bytes: 0,
+        sha256: sha256Hex(emptyBytes),
+        rawBytes: emptyBytes,
+      },
+    ];
+
+    const decodeSpy = vi.spyOn(TextDecoder.prototype, "decode");
+    try {
+      render(<ArchiveFilesPanel files={files} />);
+
+      expect(screen.getByText("Records 1–25 of 60")).toBeVisible();
+      expect(screen.getByText(/1: \{"index":1\}/u)).toBeVisible();
+      expect(screen.getByText(/25: \{"index":25\}/u)).toBeVisible();
+      expect(screen.queryByText(/26: \{"index":26\}/u)).toBeNull();
+
+      // Verify no decode call received the full NDJSON buffer.
+      const decodedByteLengths = decodeSpy.mock.calls.map(([input]) =>
+        input instanceof Uint8Array ? input.byteLength : -1,
+      );
+      expect(decodedByteLengths.length).toBeGreaterThan(0);
+      expect(
+        decodedByteLengths.every((len) => len < largeBytes.byteLength),
+      ).toBe(true);
+
+      await user.click(screen.getByRole("button", { name: "Next" }));
+      expect(screen.getByText("Records 26–50 of 60")).toBeVisible();
+      expect(screen.getByText(/26: \{"index":26\}/u)).toBeVisible();
+
+      await user.click(
+        within(screen.getByLabelText("Verified archive files")).getByText(
+          "empty.ndjson",
+        ),
+      );
+      expect(screen.getByText("0 records")).toBeVisible();
+      expect(screen.queryByText(/Records 1–0/u)).toBeNull();
+    } finally {
+      decodeSpy.mockRestore();
+    }
+  });
+
+  it("renders inline role=alert when PoolSampler construction or sampling throws PoolSamplerError", async () => {
+    const user = userEvent.setup();
+    const v2Bytes = BUNDLED_SAMPLES[0]!.getBytes();
+    const verified = verifyArchive(v2Bytes);
+    if (!verified.ok || verified.archive.kind !== "run-package") {
+      throw new Error("Expected verified v2 sample archive");
+    }
+    const stats = computePoolStats(verified.archive);
+
+    // 1. Construction error (empty pool) -> inline role="alert"
+    const emptyPoolArchive: VerifiedRunArchive = {
+      ...verified.archive,
+      pool: [],
+      rounds: [],
+    };
+    const { unmount } = render(
+      <OfflinePlaytest
+        archive={emptyPoolArchive}
+        stats={stats}
+        onInspectRound={vi.fn()}
+      />,
+    );
+    const constructAlert = screen.getByRole("alert");
+    expect(constructAlert).toHaveTextContent(
+      /Cannot construct PoolSampler for empty pool/u,
+    );
+    unmount();
+
+    // 2. Runtime sampling error -> inline role="alert" without crashing
+    const sampleSpy = vi
+      .spyOn(PoolSampler.prototype, "sampleRandom")
+      .mockImplementationOnce(() => {
+        throw new PoolSamplerError("Sampling rejection limit exceeded");
+      });
+    try {
+      render(
+        <OfflinePlaytest
+          archive={verified.archive}
+          stats={stats}
+          onInspectRound={vi.fn()}
+        />,
+      );
+      await user.click(screen.getByRole("button", { name: "Spin (1.00×)" }));
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        /Sampling rejection limit exceeded/u,
+      );
+    } finally {
+      sampleSpy.mockRestore();
+    }
+  });
+
+  it("formats huge BigInt observed RTP and empty-state max payout without IEEE-754 precision loss", async () => {
+    const user = userEvent.setup();
+    const v2Bytes = BUNDLED_SAMPLES[0]!.getBytes();
+    const verified = verifyArchive(v2Bytes);
+    if (!verified.ok || verified.archive.kind !== "run-package") {
+      throw new Error("Expected verified v2 sample archive");
+    }
+    const archive = verified.archive;
+    const baseStats = computePoolStats(archive);
+    const hugePayout = 10_000_000_000_000_001n * WAGER_UNITS;
+    const hugeStats = { ...baseStats, maxPayout: hugePayout };
+
+    const sampleSpy = vi
+      .spyOn(PoolSampler.prototype, "sampleRandom")
+      .mockImplementationOnce(() => ({
+        poolIndex: 0,
+        round: archive.rounds[0]!,
+        probability: { numerator: 1n, denominator: 1n },
+        payout: hugePayout,
+        ordinal: archive.pool[0]!.ordinal,
+        roundId: undefined,
+        draw: 0n,
+        drawAttempts: 1,
+      }));
+    try {
+      render(
+        <OfflinePlaytest
+          archive={archive}
+          stats={hugeStats}
+          onInspectRound={vi.fn()}
+        />,
+      );
+
+      // Empty-state theoretical max uses exact formatWagerMultiplier (no Number precision loss)
+      expect(screen.getByText(/10000000000000001\.00×/u)).toBeVisible();
+
+      // After 1 spin returning hugePayout on 1 wager, observed RTP preserves all significant digits
+      await user.click(screen.getByRole("button", { name: "Spin (1.00×)" }));
+      expect(screen.getByText("1000000000000000100.00%")).toBeVisible();
+    } finally {
+      sampleSpy.mockRestore();
+    }
+  });
+
+  it("displays the real size of oversized rejected files and ignores stale async file.arrayBuffer() completions", async () => {
+    const user = userEvent.setup();
+    render(<VerifierApp />);
+    const input = screen.getByLabelText("Choose an Emotiona .tar archive");
+
+    // 1. Oversized file displays real size (151.00 MiB) instead of 0 B
+    const oversizedBytes = MAX_VERIFY_ARCHIVE_BYTES + 1024 * 1024;
+    const oversizedFile = new File(["x"], "huge-export.tar", {
+      type: "application/x-tar",
+    });
+    Object.defineProperty(oversizedFile, "size", { value: oversizedBytes });
+    fireEvent.change(input, { target: { files: [oversizedFile] } });
+
+    const scorecard = screen.getByLabelText("Verification scorecard");
+    expect(within(scorecard).getByText("Verification Failed")).toBeVisible();
+    expect(within(scorecard).getByText("151.00 MiB")).toBeVisible();
+    expect(within(scorecard).queryByText("0 B")).toBeNull();
+
+    // 2. Stale slow file.arrayBuffer() resolution after loading a bundled sample is ignored
+    let resolveSlowRead: ((buffer: ArrayBuffer) => void) | undefined;
+    const v2Bytes = BUNDLED_SAMPLES[0]!.getBytes();
+    const slowFile = new File([new Uint8Array(16)], "stale-slow.tar", {
+      type: "application/x-tar",
+    });
+    Object.defineProperty(slowFile, "arrayBuffer", {
+      value: () =>
+        new Promise<ArrayBuffer>((resolve) => {
+          resolveSlowRead = resolve;
+        }),
+    });
+
+    fireEvent.change(input, { target: { files: [slowFile] } });
+    expect(screen.getByText("Reading archive locally…")).toBeVisible();
+
+    // Before slowFile resolves, user loads bundled v8 sample
+    await user.click(
+      screen.getByRole("button", { name: /Composed Features \(v8\)/i }),
+    );
+    expect(
+      screen.getByText("Loaded: run-v8-composed-per-bucket.tar"),
+    ).toBeVisible();
+
+    // Now the stale read resolves with v2 bytes -> must NOT overwrite the active v8 sample
+    const copy = new Uint8Array(v2Bytes.byteLength);
+    copy.set(v2Bytes);
+    resolveSlowRead?.(copy.buffer);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(
+      screen.getByText("Loaded: run-v8-composed-per-bucket.tar"),
+    ).toBeVisible();
+    expect(screen.queryByText("Loaded: stale-slow.tar")).toBeNull();
   });
 });

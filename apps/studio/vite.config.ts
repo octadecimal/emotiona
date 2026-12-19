@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
+import { isAbsolute, relative, resolve } from "node:path";
 import {
   defaultClientConditions,
   defaultServerConditions,
@@ -42,16 +43,37 @@ function publicPages(): Plugin {
 
 // Inline compact golden `.tar` fixtures as base64 strings directly into the JS
 // chunk so loading bundled sample archives on `/verify` makes zero network calls.
+const MAX_INLINE_TAR_BYTES = 64 * 1024;
+
 function inlineTarBase64(): Plugin {
   const suffix = ".tar?base64";
+  const fixturesRoot = resolve(
+    import.meta.dirname,
+    "../../crates/emotiona-export/tests/fixtures",
+  );
+  let fixturesDir: string | undefined;
   return {
     name: "emotiona-inline-tar-base64",
     enforce: "pre",
     load(id) {
       if (!id.endsWith(suffix)) return null;
+      fixturesDir ??= realpathSync(fixturesRoot);
       const filePath = id.slice(0, -"?base64".length);
-      this.addWatchFile(filePath);
-      const base64 = readFileSync(filePath).toString("base64");
+      const resolved = realpathSync(filePath);
+      const rel = relative(fixturesDir, resolved);
+      if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) {
+        throw new Error(
+          `Refusing to inline .tar outside crates/emotiona-export/tests/fixtures: ${filePath}`,
+        );
+      }
+      const { size } = statSync(resolved);
+      if (size > MAX_INLINE_TAR_BYTES) {
+        throw new Error(
+          `Refusing to inline .tar larger than ${MAX_INLINE_TAR_BYTES} bytes (${size} bytes): ${filePath}`,
+        );
+      }
+      this.addWatchFile(resolved);
+      const base64 = readFileSync(resolved).toString("base64");
       return `export default ${JSON.stringify(base64)};`;
     },
   };

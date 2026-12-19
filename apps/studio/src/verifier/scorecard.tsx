@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type {
   CheckStatus,
   VerificationResult,
@@ -106,20 +106,39 @@ function statusSymbol(status: CheckStatus): string {
 
 export function Scorecard({ filename, byteLength, result }: ScorecardProps) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
   const verdict = getVerdict(result);
   const hashes = result.ok ? extractHashes(result.archive) : [];
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
+  }, []);
 
   function handleCopy(key: string, value: string): void {
     const clipboard = navigator.clipboard as Clipboard | undefined;
     if (clipboard && typeof clipboard.writeText === "function") {
       void clipboard.writeText(value).then(
         () => {
+          if (!mountedRef.current) return;
           setCopiedKey(key);
-          window.setTimeout(() => {
+          if (copyTimerRef.current !== null) {
+            window.clearTimeout(copyTimerRef.current);
+          }
+          copyTimerRef.current = window.setTimeout(() => {
+            copyTimerRef.current = null;
             setCopiedKey((current) => (current === key ? null : current));
           }, 1800);
         },
         () => {
+          if (!mountedRef.current) return;
           setCopiedKey(null);
         },
       );
