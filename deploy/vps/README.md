@@ -241,13 +241,13 @@ See the CI README (`deploy/ci/README.md`) for what the ordering rule can and can
 
 The OVHcloud VPS `emotiona` is the shared host for Emotiona production, Emotiona dev and Folkstead production. The table reserves each instance's resources as it joins. Keep listeners on loopback and use the existing Cloudflare Tunnel for web traffic. Changes to this contract need a pull request in both repositories.
 
-| Instance | App / pre-flight ports | Unix users | Tunnel hostnames | R2 bucket |
+| Instance | App / pre-flight ports | Unix users | Tunnel hostnames and target | R2 bucket |
 | --- | --- | --- | --- | --- |
-| Emotiona production | 8080 / 8081 | `emotiona`, `emotiona-deploy`, `emotiona-backup` | `emotiona.app`, `www.emotiona.app` | `emotiona-backups` |
-| Emotiona dev | 8090 / 8091 | `emotiona-dev`, `emotiona-dev-deploy`, `emotiona-dev-backup` | `dev.emotiona.app` | `emotiona-dev-backups` |
-| Folkstead production | 3082 for both app and readiness | `folkstead`, `folkstead-deploy`, `folkstead-backup` | `folkstead.app`, `www.folkstead.app` | `folkstead-backups` |
+| Emotiona production | 8080 / 8081 | `emotiona`, `emotiona-deploy`, `emotiona-backup` | `emotiona.app`, `www.emotiona.app` → `http://127.0.0.1:8080` | `emotiona-backups` |
+| Emotiona dev | 8090 / 8091 | `emotiona-dev`, `emotiona-dev-deploy`, `emotiona-dev-backup` | `dev.emotiona.app` → `http://127.0.0.1:8090` | `emotiona-dev-backups` |
+| Folkstead production | 3082 for both app and readiness | `folkstead`, `folkstead-deploy`, `folkstead-backup` | `folkstead.app`, `www.folkstead.app` → `http://127.0.0.1:3082` | `folkstead-backups` |
 
-Port 3081 stays reserved for Virtue Crew. Keep `android.folkstead.app` out of the tunnel and DNS. The owner adds Cloudflare DNS routes. Scope each R2 token to its instance's bucket.
+Use explicit IPv4 loopback targets. Folkstead's unit allows IPv4, and `localhost` can resolve to `::1`. Port 3081 stays reserved for Virtue Crew. Keep `android.folkstead.app` out of the tunnel and DNS. The owner adds Cloudflare DNS routes. Scope each R2 token to its instance's bucket.
 
 Folkstead's own installer creates its users and units. Add or change Folkstead's ingress through a pull request to `deploy/vps/cloudflared.yml` in this repository, the canonical copy of `/etc/cloudflared/config.yml`. Each instance's CI uses its own deploy user and forced command. Tailnet policy limits `tag:ci` to TCP 22 on the server. If sshd uses `AllowUsers` or `AllowGroups`, include every deploy user or its group as applicable.
 

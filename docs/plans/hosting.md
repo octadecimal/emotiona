@@ -301,7 +301,7 @@ Rules:
 
 - The shared host uses one active `/swapfile` of at least 2 GiB and `vm.swappiness=10`. Either app installer can establish it and preserves an existing conforming swapfile. Emotiona's installer stops on conflicting swap setups.
 - Keep production and its pre-flight at `CPUWeight=100` and `MemoryMax=1G`. Each Litestream service has `MemoryMax=256M`.
-- Emotiona owns the shared tunnel configuration in `deploy/vps/cloudflared.yml`. App ingress changes go through this repository. Back up and validate the configuration before a coordinated restart, which briefly drops traffic to every app on the host.
+- Emotiona owns the shared tunnel configuration in `deploy/vps/cloudflared.yml`. App ingress changes go through this repository and use explicit IPv4 loopback targets. Back up and validate the configuration before a coordinated restart, which briefly drops traffic to every app on the host.
 
 ### Slice 13: Run a dev instance on the server
 
