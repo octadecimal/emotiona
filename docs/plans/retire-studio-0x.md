@@ -212,29 +212,18 @@ These are pure functions, so whole functions move. Several model files already i
 
 ### Slice 6: Split the Optimize view
 
-- **Status:** in progress
+- **Status:** merged in #498
 - **Merge:** on green
 - **Depends on:** Slice 3
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/462 (79026bef6a8b33891b5a1b1c0cb46e0efed22862) on Dec 19, 2026.
+`optimize/fit-view.tsx` went from 6,813 lines to 606. Its panels, helpers, three hooks and five screen sections now sit in `optimize/fit-view/`, with no file above 855 lines. Optimize looks and behaves as before: the rendered HTML, the built CSS and the render counts all match.
 
-**Outcome** `optimize/fit-view.tsx` goes from 6,808 lines to at most 900.
+Rules:
 
-| File in `optimize/fit-view/` | Responsibility | Lines |
-| --- | --- | --- |
-| `policy.ts` | Scope, policy and protected-setting helpers | 390 |
-| `genome-tiles.tsx` | `buildGenomeTiles` | 820 |
-| `swarm-panel.tsx`, `ribbon-panel.tsx`, `genome-panel.tsx` | The three evolution panels | 670, 540, 160 |
-| `candidate-diff.tsx`, `lattice-scope.tsx` | Candidate differences and lattice scope controls | 520, 250 |
-| `command-strip.tsx`, `leaderboard.tsx` | Run controls with the phone launch strip, and the ranked list | 350, 370 |
-| `settings-rail.tsx`, `run-rail.tsx` | The two halves of the inspector rail | 700, 650 |
-| `candidate-inspector.tsx` | Genetic and lattice inspectors and loss bars | 380 |
-| `use-evolution-playback.ts` | Playback state, refs and its four effects | 150 |
-| `use-run-view.ts`, `use-scope-actions.ts` | Derived run data, and scope and setting handlers | 450, 230 |
-
-The panels are already separate components and move whole. `FitView` is not: about 1,000 lines of state, derived values and handlers feed 2,000 lines of JSX. Extract the three hooks first, in their current order, then the JSX sections as components that take props. Session state stays in `fit/fit-session.ts`. Playback state stays inside the playback hook, so its timer still re-renders the same component. Commit the moves, hooks and JSX sections separately.
-
-**Verify** The shared extraction checks, `corepack pnpm check`, and `corepack pnpm exec nx run studio:e2e -- studio-optimize-preview.spec.ts studio-genetic-optimization.spec.ts studio-diversity-fitting.spec.ts studio-optimize-real-games.spec.ts`. Profile a playback tick and a slider drag.
+- `fit-view.tsx` stays the only entry. Files in `optimize/fit-view/` never import it, and nothing else imports them.
+- Playback state, its timer and its four effects live in `use-evolution-playback.ts`. Call it before `useRunView`, with the effect that switches the inspector between them, so the effects keep their order.
+- `use-run-view.ts` holds derived run data and `use-scope-actions.ts` holds the scope and setting handlers. Neither keeps state.
+- The command strip, leaderboard and rail components take props and hold no state or effects. Session state stays in `fit/fit-session.ts`.
 
 ### Slice 7: Split the feature editor
 
