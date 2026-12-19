@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SavedGenerationRun } from "../generation/selection";
@@ -20,10 +20,13 @@ const clientMocks = vi.hoisted(() => ({
   downloadParSheetFile: vi.fn(),
   copyParSheetMarkdown: vi.fn(),
   printParSheetPdf: vi.fn(),
+  realPrintParSheetPdf: null as
+    typeof import("./par-sheet-client").printParSheetPdf | null,
 }));
 
 vi.mock("./par-sheet-client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./par-sheet-client")>();
+  clientMocks.realPrintParSheetPdf = actual.printParSheetPdf;
   return {
     ...actual,
     fetchParSheet: (...args: unknown[]) =>
@@ -42,6 +45,14 @@ vi.mock("./par-sheet-client", async (importOriginal) => {
       clientMocks.printParSheetPdf(...args) as Promise<{ etag: string }>,
   };
 });
+
+async function sha256Hex(text: string): Promise<string> {
+  const bytes = new TextEncoder().encode(text);
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join(
+    "",
+  );
+}
 
 const sampleRun: SavedGenerationRun = {
   id: "0123456789abcdef0123456789abcdef",
@@ -546,5 +557,213 @@ describe("ParSheetWorkspace sections, mode pills, absent Option rendering, and e
     expect(alert).toHaveTextContent(
       /8 MiB.*Full reel strips.*Exact payout ledger/u,
     );
+  });
+
+  it("cleans up a live post-resolve print iframe and revokes its blob URL on unmount", async () => {
+    const user = userEvent.setup();
+    const html = "<!doctype html><html><body>PAR Print</body></html>";
+    const digest = await sha256Hex(html);
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(html, {
+        status: 200,
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          ETag: `"${digest}"`,
+        },
+      }),
+    );
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:unmount-print");
+    const revokeSpy = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => undefined);
+
+    const printSpy = vi.fn();
+    const origAppend = document.body.appendChild.bind(document.body);
+    let capturedIframe: HTMLIFrameElement | null = null;
+    vi.spyOn(document.body, "appendChild").mockImplementation((node) => {
+      const appended = origAppend(node);
+      if (node instanceof HTMLIFrameElement) {
+        capturedIframe = node;
+        Object.defineProperty(node, "contentWindow", {
+          configurable: true,
+          value: {
+            focus: vi.fn(),
+            // Deliberately do NOT dispatch afterprint.
+            print: printSpy,
+            addEventListener: vi.fn(),
+            removeEventListener: vi.fn(),
+          },
+        });
+      }
+      return appended;
+    });
+
+    clientMocks.printParSheetPdf.mockImplementationOnce(
+      (
+        ...args: Parameters<
+          NonNullable<typeof clientMocks.realPrintParSheetPdf>
+        >
+      ) => clientMocks.realPrintParSheetPdf!(...args),
+    );
+
+    const initial = decodeLinesDraft(orchardLines);
+    const draft = createStudioDraft(initial, decodeLinesDraft, "base");
+    const { unmount } = renderWithShell({
+      kind: "draft",
+      draft,
+      gameTitle: "Orchard Lines",
+    });
+
+    expect(
+      await screen.findByRole("heading", { name: "Orchard Composed" }),
+    ).toBeVisible();
+
+    const inspector = screen.getByRole("complementary", {
+      name: "PAR sheet export",
+    });
+    await user.click(
+      within(inspector).getByRole("button", { name: "Print / Save PDF" }),
+    );
+
+    await vi.waitFor(() => expect(capturedIframe).not.toBeNull());
+    act(() => {
+      capturedIframe!.onload?.(new Event("load"));
+    });
+
+    expect(
+      await within(inspector).findByText(
+        /Print dialog opened for verified PAR sheet/u,
+      ),
+    ).toBeVisible();
+    expect(printSpy).toHaveBeenCalledTimes(1);
+    expect(capturedIframe!.isConnected).toBe(true);
+    expect(revokeSpy).not.toHaveBeenCalled();
+
+    // Unmounting must immediately abort the print frame's cleanup signal.
+    unmount();
+    expect(capturedIframe!.isConnected).toBe(false);
+    expect(revokeSpy).toHaveBeenCalledWith("blob:unmount-print");
+    vi.restoreAllMocks();
+  });
+
+  it("aborts in-flight export actions when the draft revision changes and does not stamp stale status", async () => {
+    const user = userEvent.setup();
+    let capturedSignal: AbortSignal | undefined;
+    let resolveStaleDownload:
+      ((value: { filename: string; etag: string }) => void) | undefined;
+    clientMocks.downloadParSheetFile.mockImplementationOnce(
+      (
+        _target: unknown,
+        _format: unknown,
+        _opts: unknown,
+        signal: AbortSignal,
+      ) => {
+        capturedSignal = signal;
+        return new Promise<{ filename: string; etag: string }>((resolve) => {
+          resolveStaleDownload = resolve;
+        });
+      },
+    );
+
+    const initial = decodeLinesDraft(orchardLines);
+    const draft = createStudioDraft(initial, decodeLinesDraft, "base");
+    renderWithShell({
+      kind: "draft",
+      draft,
+      gameTitle: "Orchard Lines",
+    });
+
+    expect(
+      await screen.findByRole("heading", { name: "Orchard Composed" }),
+    ).toBeVisible();
+
+    const inspector = screen.getByRole("complementary", {
+      name: "PAR sheet export",
+    });
+    const mdButton = within(inspector).getByRole("button", {
+      name: "Download Markdown (.md)",
+    });
+    await user.click(mdButton);
+    expect(capturedSignal).toBeDefined();
+    expect(capturedSignal?.aborted).toBe(false);
+    expect(
+      within(inspector).getByRole("button", { name: "Downloading…" }),
+    ).toBeDisabled();
+
+    // Mutate the draft in-place so target and requestKey change without unmounting.
+    act(() => {
+      const edit = draft.beginEdit("Update award");
+      edit.update((current) => ({
+        ...current,
+        awards: current.awards.map((award, index) =>
+          index === 0 ? { ...award, multiplier: "0.2" } : award,
+        ),
+      }));
+      edit.commit();
+    });
+
+    expect(capturedSignal?.aborted).toBe(true);
+
+    // Resolving the stale download promise must not stamp status onto the new revision.
+    await act(async () => {
+      resolveStaleDownload?.({
+        filename: "stale-par-sheet.md",
+        etag: "e".repeat(64),
+      });
+      await Promise.resolve();
+    });
+
+    expect(
+      await within(inspector).findByRole("button", {
+        name: "Download Markdown (.md)",
+      }),
+    ).toBeEnabled();
+    expect(within(inspector).queryByText(/stale-par-sheet\.md/u)).toBeNull();
+  });
+
+  it("does not show the draft-only disclaimer on a retained Run PAR sheet while loading or errored", async () => {
+    // 1. Loading state (fetchParSheet never resolves)
+    clientMocks.fetchParSheet.mockImplementationOnce(
+      () => new Promise(() => undefined),
+    );
+    const { unmount } = renderWithShell({
+      kind: "run",
+      run: sampleRun,
+      owner: "test",
+      gameTitle: "Orchard Composed",
+    });
+
+    const loadingInspector = screen.getByRole("complementary", {
+      name: "PAR sheet export",
+    });
+    expect(within(loadingInspector).getByText("Run PAR sheet")).toBeVisible();
+    expect(
+      within(loadingInspector).queryByText(
+        /Snapshot-only specification prior to pool verification/u,
+      ),
+    ).toBeNull();
+    unmount();
+
+    // 2. Error state (fetchParSheet rejects)
+    clientMocks.fetchParSheet.mockRejectedValueOnce(
+      new ParSheetRequestError(503, "Service busy", "service_busy"),
+    );
+    renderWithShell({
+      kind: "run",
+      run: sampleRun,
+      owner: "test",
+      gameTitle: "Orchard Composed",
+    });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Service busy");
+    const errorInspector = screen.getByRole("complementary", {
+      name: "PAR sheet export",
+    });
+    expect(within(errorInspector).getByText("Run PAR sheet")).toBeVisible();
+    expect(
+      within(errorInspector).queryByText(
+        /Snapshot-only specification prior to pool verification/u,
+      ),
+    ).toBeNull();
   });
 });

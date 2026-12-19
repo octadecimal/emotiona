@@ -306,13 +306,24 @@ function ParSheetViewBody({
     readonly failed: boolean;
   } | null>(null);
   const actionControllerRef = useRef<AbortController | null>(null);
+  const printCleanupControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     return () => {
       actionControllerRef.current?.abort();
       actionControllerRef.current = null;
+      printCleanupControllerRef.current?.abort();
+      printCleanupControllerRef.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    return () => {
+      actionControllerRef.current?.abort();
+      actionControllerRef.current = null;
+      setActiveAction(null);
+    };
+  }, [target, requestKey, options]);
 
   useEffect(() => {
     if (!target) return;
@@ -351,7 +362,18 @@ function ParSheetViewBody({
     setActionStatus(null);
     try {
       if (action === "print") {
-        await printParSheetPdf(target, options, controller.signal);
+        printCleanupControllerRef.current?.abort();
+        const printController = new AbortController();
+        printCleanupControllerRef.current = printController;
+        const abortPendingPrint = () => printController.abort();
+        controller.signal.addEventListener("abort", abortPendingPrint, {
+          once: true,
+        });
+        try {
+          await printParSheetPdf(target, options, printController.signal);
+        } finally {
+          controller.signal.removeEventListener("abort", abortPendingPrint);
+        }
         if (!controller.signal.aborted) {
           setActionStatus({
             message: "Print dialog opened for verified PAR sheet.",
@@ -1447,7 +1469,7 @@ function ParSheetInspector({
               .
             </p>
           )}
-        {(!sheet || sheet.scope === "draft-spec") && (
+        {((isDraft && !sheet) || sheet?.scope === "draft-spec") && (
           <p className="studio-par-inspector-detail">
             Snapshot-only specification prior to pool verification.
           </p>

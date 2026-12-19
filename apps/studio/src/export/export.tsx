@@ -122,7 +122,6 @@ export function Export({
   const selection = useGenerationSelection();
   const tourHost = useTourHost();
   const viewSignal = exportView(draft);
-  const view = useStudioValue(viewSignal);
   const run = selection?.current;
   const runKey =
     selection && run
@@ -167,6 +166,35 @@ export function Export({
       </div>
     );
   }
+  return (
+    <DraftExport
+      draft={draft}
+      selection={selection}
+      run={run}
+      openStage={openStage}
+      {...(openPlaytest ? { openPlaytest } : {})}
+      {...(gameTitle !== undefined ? { gameTitle } : {})}
+    />
+  );
+}
+
+function DraftExport({
+  draft,
+  selection,
+  run,
+  openStage,
+  openPlaytest,
+  gameTitle,
+}: {
+  draft: EditorProps<LinesDraft>["draft"];
+  selection: GenerationSelection | null;
+  run: SavedGenerationRun | null | undefined;
+  openStage: EditorProps<LinesDraft>["openStage"];
+  openPlaytest?: EditorProps<LinesDraft>["openPlaytest"];
+  gameTitle?: string;
+}) {
+  const viewSignal = exportView(draft);
+  const view = useStudioValue(viewSignal);
   const effectiveDraftView = view === "PAR sheet" ? "PAR sheet" : "Readiness";
   return (
     <div className="studio-export-flow">

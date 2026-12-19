@@ -696,6 +696,97 @@ describe("par-sheet-client trust-boundary validation and integrity", () => {
     expect(revokeSpy).toHaveBeenCalledWith("blob:abort-test");
   });
 
+  it("guards iframe.onload against duplicate load events and times out stalled iframe loads", async () => {
+    vi.useFakeTimers();
+    const html = "<!doctype html><html><body>PAR</body></html>";
+    const digest = await sha256Hex(html);
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(html, {
+          status: 200,
+          headers: {
+            "Content-Type": "text/html; charset=utf-8",
+            ETag: `"${digest}"`,
+          },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(html, {
+          status: 200,
+          headers: {
+            "Content-Type": "text/html; charset=utf-8",
+            ETag: `"${digest}"`,
+          },
+        }),
+      );
+    vi.spyOn(URL, "createObjectURL")
+      .mockReturnValueOnce("blob:dup-load")
+      .mockReturnValueOnce("blob:stalled-load");
+    const revokeSpy = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => undefined);
+
+    const printSpy = vi.fn();
+    const origAppend = document.body.appendChild.bind(document.body);
+    let lastIframe: HTMLIFrameElement | null = null;
+    vi.spyOn(document.body, "appendChild").mockImplementation((node) => {
+      const appended = origAppend(node);
+      if (node instanceof HTMLIFrameElement) {
+        lastIframe = node;
+        Object.defineProperty(node, "contentWindow", {
+          configurable: true,
+          value: {
+            focus: vi.fn(),
+            print: printSpy,
+            addEventListener: vi.fn(),
+            removeEventListener: vi.fn(),
+          },
+        });
+      }
+      return appended;
+    });
+
+    // (a) Duplicate load event only invokes print() once and clears onload/onerror.
+    const p1 = printParSheetPdf(
+      draftTarget,
+      defaultParSheetOptions,
+      new AbortController().signal,
+      { cleanupDelayMs: 500, loadTimeoutMs: 1_000 },
+    );
+    await vi.waitFor(() => expect(lastIframe).not.toBeNull());
+    const iframe1 = lastIframe!;
+    const savedOnload = iframe1.onload;
+    expect(savedOnload).not.toBeNull();
+    savedOnload?.call(iframe1, new Event("load"));
+    expect(iframe1.onload).toBeNull();
+    expect(iframe1.onerror).toBeNull();
+    savedOnload?.call(iframe1, new Event("load"));
+    await p1;
+    expect(printSpy).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(500);
+    expect(iframe1.isConnected).toBe(false);
+    expect(revokeSpy).toHaveBeenCalledWith("blob:dup-load");
+
+    // (b) Stalled iframe load rejects and cleans up after loadTimeoutMs.
+    lastIframe = null;
+    const p2 = printParSheetPdf(
+      draftTarget,
+      defaultParSheetOptions,
+      new AbortController().signal,
+      { loadTimeoutMs: 250 },
+    );
+    const p2Handled = p2.catch((error: unknown) => error);
+    await vi.waitFor(() => expect(lastIframe).not.toBeNull());
+    const iframe2 = lastIframe!;
+    expect(iframe2.isConnected).toBe(true);
+    vi.advanceTimersByTime(250);
+    const err = await p2Handled;
+    expect(err).toBeInstanceOf(Error);
+    expect((err as Error).message).toMatch(/Timed out loading PAR sheet/u);
+    expect(iframe2.isConnected).toBe(false);
+    expect(revokeSpy).toHaveBeenCalledWith("blob:stalled-load");
+  });
+
   it("maps 422 par_sheet_too_large to clear actionable inline messaging", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       new Response(

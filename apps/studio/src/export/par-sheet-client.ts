@@ -2195,6 +2195,7 @@ export async function copyParSheetMarkdown(
 
 export interface PrintParSheetOptions {
   readonly cleanupDelayMs?: number;
+  readonly loadTimeoutMs?: number;
 }
 
 /**
@@ -2229,16 +2230,22 @@ export async function printParSheetPdf(
   iframe.title = "PAR sheet print frame";
 
   const cleanupDelayMs = printOptions.cleanupDelayMs ?? 60_000;
+  const loadTimeoutMs = printOptions.loadTimeoutMs ?? 15_000;
 
   return new Promise<{ readonly etag: string }>((resolve, reject) => {
     let settled = false;
     let cleaned = false;
     let frameWindow: Window | null = null;
+    let loadTimer: ReturnType<typeof setTimeout> | undefined;
     let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
 
     const cleanup = () => {
       if (cleaned) return;
       cleaned = true;
+      if (loadTimer !== undefined) {
+        clearTimeout(loadTimer);
+        loadTimer = undefined;
+      }
       if (fallbackTimer !== undefined) {
         clearTimeout(fallbackTimer);
         fallbackTimer = undefined;
@@ -2270,6 +2277,13 @@ export async function printParSheetPdf(
     signal.addEventListener("abort", onAbort, { once: true });
 
     iframe.onload = () => {
+      if (settled || cleaned) return;
+      iframe.onload = null;
+      iframe.onerror = null;
+      if (loadTimer !== undefined) {
+        clearTimeout(loadTimer);
+        loadTimer = undefined;
+      }
       if (signal.aborted) {
         onAbort();
         return;
@@ -2277,10 +2291,8 @@ export async function printParSheetPdf(
       frameWindow = iframe.contentWindow;
       if (!frameWindow || typeof frameWindow.print !== "function") {
         cleanup();
-        if (!settled) {
-          settled = true;
-          reject(new Error("Browser print frame could not be initialized."));
-        }
+        settled = true;
+        reject(new Error("Browser print frame could not be initialized."));
         return;
       }
       frameWindow.addEventListener("afterprint", cleanup, { once: true });
@@ -2288,30 +2300,32 @@ export async function printParSheetPdf(
       try {
         frameWindow.focus();
         frameWindow.print();
-        if (!settled) {
-          settled = true;
-          resolve({ etag });
-        }
+        settled = true;
+        resolve({ etag });
       } catch (error) {
         cleanup();
-        if (!settled) {
-          settled = true;
-          reject(
-            error instanceof Error
-              ? error
-              : new Error("Browser print dialog could not be opened."),
-          );
-        }
+        settled = true;
+        reject(
+          error instanceof Error
+            ? error
+            : new Error("Browser print dialog could not be opened."),
+        );
       }
     };
 
     iframe.onerror = () => {
+      if (settled || cleaned) return;
       cleanup();
-      if (!settled) {
-        settled = true;
-        reject(new Error("Could not load PAR sheet document for printing."));
-      }
+      settled = true;
+      reject(new Error("Could not load PAR sheet document for printing."));
     };
+
+    loadTimer = setTimeout(() => {
+      if (settled || cleaned) return;
+      cleanup();
+      settled = true;
+      reject(new Error("Timed out loading PAR sheet document for printing."));
+    }, loadTimeoutMs);
 
     iframe.src = blobUrl;
     document.body.appendChild(iframe);
