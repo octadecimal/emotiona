@@ -158,7 +158,7 @@ Slice 1 can start at merge. Slices 2 to 4 run in order, and Slice 5 can run besi
 ### Slice 1: Style guide
 
 - **Status:** merged in #480
-- **Merge:** after testing
+- **Merge:** on green
 
 Added [the Studio style guide](../studio-design/style-guide.md) with the numbered rules, colour and type roles with their token names, size and space, the component sheet, the four status values, the shared states and the measured contrast ratios. The Studio design README links it and lists what the redesign supersedes.
 

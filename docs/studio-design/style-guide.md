@@ -89,10 +89,10 @@ Collections are hairline-divided rows inside a single panel, never a card per it
 
 ### Rule 7: The workflow is the navigation
 
-Six numbered stages with state (done, current, optional, locked) are the only primary navigation. A stage's sections belong to it, not to a second tab row. [Stage state](../plans/studio-redesign.md#stage-state) says when each state applies.
+Six stages with state (done, current, optional, locked) are the only primary navigation. The rail numbers them, and [stage marks](#selection-and-position) shows how each state is drawn. A stage's sections belong to it, not to a second tab row. [Stage state](../plans/studio-redesign.md#stage-state) says when each state applies.
 
 - **Desktop:** A 216px left rail: stages, with the current stage's sections nested beneath. It collapses to 56px. Content starts 48px from the top.
-- **Phone:** The six stages stay in the bottom bar with a done dot. Sections become one horizontally scrolling strip, 56px tall.
+- **Phone:** The six stages stay in the bottom bar, as icons and names, with a done dot. Sections become one horizontally scrolling strip, 56px tall.
 
 ## Colour roles
 
@@ -242,9 +242,13 @@ Selection is a raised surface plus a mint edge: left on rows, bottom on segments
 
 | Stage mark | Rail | Phone stage bar |
 | --- | --- | --- |
-| Current | Raised, 3px mint bar at the left, mint ring around the number | 3px mint bar on top, text colour |
-| Done | Number on `--color-action-soft` in mint | Mint dot |
+| Not started | Number in a strong-line ring, secondary text | Muted icon and label |
+| Current | Raised row, 3px mint bar at the left, number in mint inside a mint ring | 3px mint bar on top, text colour |
+| Done | Mint tick on `--color-action-soft` | 6px mint dot at the icon's upper right |
+| Optional | "optional" at the right of the row, 11px, muted | No extra mark |
 | Locked | `--color-locked` label, lock in a dashed circle | `--color-locked` icon and label |
+
+The rail shows a stage's number in a 20px circle, and a tick or a lock takes its place. A current stage shows its number. The phone bar shows stage icons instead of numbers. In the collapsed rail only the circles remain. Playtest sits below the stages, past a hairline, with a play icon in place of the circle.
 
 A stage name under a phone bar icon is 11px at 550.
 
