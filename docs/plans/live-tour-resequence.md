@@ -117,7 +117,7 @@ Rules:
 
 - Playtest belongs to the stage it was opened for (`openedForStage` in `shell.tsx`) and closes whenever the stage changes, so tour steps never close it themselves. Below 860px the stage pills are hidden and this is the only exit.
 - `ensureTourSandboxRun` moves from a run it selected itself to a newer saved run, but never replaces a run the visitor picked. `Analyze`, `Export`, and the wrap-up Playtest therefore read the 10,000-seed run.
-- The tour submits at most one 10,000-seed search per draft. `Back` and `Next` reuse a finished or in-flight search, and only a search that reported `generate:failed` may be submitted again by `Retry`.
+- The tour submits at most one 10,000-seed search per draft. `Back` and `Next` reuse a finished or in-flight search, and only a search that reported `generate:failed` may be submitted again by `Retry`. Every state that reports a failure must also offer `Budget & new search`, because `Retry` needs it to reopen the Run console when the Inspector is closed.
 - Only Step 1 sets `fallbackOnRunError`: if its run cannot be prepared, Playtest opens on the Natural Draft. `Analyze` and `Export` steps still require a verified run.
 - Step 8's `autoPlayMs` matches the 1x discovery replay in `discovery.tsx`, and Step 9 waits before its first click because milestone pauses let the replay end about 1s later. Change them together.
 - A step that runs an `Analyze` sample clicks `Run` again when the first request was cancelled (`showSample`), because `Analyze` cancels requests whenever its effects restart.
