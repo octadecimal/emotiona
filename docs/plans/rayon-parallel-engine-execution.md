@@ -84,27 +84,16 @@ Execution spans three waves: Wave 1 (Slice 1) establishes `ComputePool`, shared 
 
 ### Slice 1: Bounded `ComputePool`, shared `fast_round_outcome`, and compiled bitmask `Cluster` fast evaluator
 
-- **Status:** in progress
+- **Status:** merged in #433
 - **Merge:** on green
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/426 (572ae986fd8ab22993ce09b78448d97598efd8ee) on Dec 18, 2026.
+Added `rayon = "1.10"` solely to `emotiona-contract` with the dedicated bounded `ComputePool` (`crates/emotiona-contract/src/compute.rs`), extracted shared `fast_round_outcome` and `supports_fast_outcome` into `crates/emotiona-contract/src/round.rs`, and implemented compiled zero-allocation bitmask `CompiledRule::Cluster` evaluation in `crates/emotiona-contract/src/win_rules/fast.rs` with full `Send + Sync`, pool-sizing, and differential cluster parity coverage in `crates/emotiona-contract/tests/compute_pool.rs`.
 
-Merge condition (owner, Dec 18, 2026, Decision 1): merge on green once the plan is settled and CI passes on the current PR head.
+Rules:
 
-**Outcome** `emotiona-contract` exposes a bounded, zero-overhead-at-1-thread `ComputePool`, shares one canonical `fast_round_outcome` entry point for Discovery and Optimizer v2, and compiles `Kind::Cluster` rules into zero-allocation bitmask flood-fill matching `WinRules::evaluate_composed` bit-for-bit.
-
-The slice covers:
-
-- Add `rayon = "1.10"` to `crates/emotiona-contract/Cargo.toml` and update workspace `Cargo.lock`.
-- Create `crates/emotiona-contract/src/compute.rs` (exported via `pub mod compute;` in `crates/emotiona-contract/src/lib.rs`) providing `ComputePool`, `ComputePoolError`, `MAX_COMPUTE_THREADS` (`64`), `default_compute_threads()`, `ComputePool::single_threaded()`, `ComputePool::default_bounded()`, `ComputePool::new(threads)`, `ComputePool::threads()`, `install`, `par_map_ordered`, and `par_map_range`. Ensure `threads == 1` stores `None` (inline execution, zero spawned threads) and `threads >= 2` spawns dedicated `emotiona-compute-{i}` threads without touching Rayon's global pool.
-- Extract `pub(crate) fn fast_round_outcome(snapshot: &ResolvedSnapshot, seed: Seed, cap: Amount) -> Result<FastRoundOutcome, RoundError>` and `pub(crate) fn supports_fast_outcome(snapshot: &ResolvedSnapshot) -> bool` from `crates/emotiona-contract/src/optimization/genetic.rs` into `crates/emotiona-contract/src/round.rs`, and update `genetic.rs` to call `crate::round::fast_round_outcome`.
-- Implement `CompiledRule::Cluster` in `crates/emotiona-contract/src/win_rules/fast.rs` using precomputed `[u64; MAX_CELLS]` orthogonal/diagonal neighbor masks (pre-masked by `active_mask`), exact-count `[u64; MAX_CELLS + 1]` award lookup, and zero-allocation bitwise flood-fill over `[u16; MAX_CELLS]`, supporting `Wilds` (skipping per-mask dedup when no wild matches `>= 2` qualifying symbols, and using a 64-entry inline stack buffer with clean `Vec` spill under `Within::HighestPerPath` so multi-wild grids with distinct `excludes` producing `> 64` masks never panic or drop winners), `Multipliers` (`Grid`/`Match`/`Substitution` × `Highest`/`AdditiveBonus`/`Product`), `Between` (`Sum`/`Priority`/`Highest`), `Within` (`Sum`/`HighestPerPath`/`Highest`), and ragged `Layout`s while preserving fallback for `exclusive`, `!overlap`, and `Kind::Pattern`.
-- Add `crates/emotiona-contract/tests/compute_pool.rs` covering:
-  - Compile-time `Send + Sync` assertions for `ResolvedSnapshot`, `Generation<'_>`, `GeneticSearch<'_>`, and `ComputePool`.
-  - `ComputePool` validation (`0`, `65` rejected; `1, 2, 4, 8` accepted; `par_map_ordered` / `par_map_range` exact order preservation; `default_compute_threads` table checks).
-  - Exhaustive differential parity of compiled `Kind::Cluster` (`composed::fast_outcome_with_draws` vs. `play_resolved_round`) across `Prism Clusters`, 8×8 orthogonal and diagonal cluster grids, wilds + pure-wild tie-breaking across `Within::{Sum, HighestPerPath, Highest}` (including an 8×8 multi-wild distinct-`excludes` fixture producing `> 64` distinct component masks), all `Multiplier` scopes and `Stack` modes, `Between::{Sum, Priority, Highest}`, ragged/inactive `Layout`s, cascades + Free Spins, and all four `MaximumReturnPolicy` modes.
-
-**Verify** `cargo test -p emotiona-contract --test compute_pool` and `corepack pnpm check` pass.
+- `emotiona-contract` is the sole crate depending on `rayon`; downstream crates execute parallel work exclusively via `emotiona_contract::compute::ComputePool` (`par_map_ordered`, `par_map_range`, `install`) and never touch Rayon's global thread pool.
+- `ComputePool::single_threaded()` and `ComputePool::new(1)` store `None` and spawn zero OS threads; `default_compute_threads_for_cores` maps `<= 1` cores to `1`, `2` cores to `2`, and `>= 3` cores to `(cores - 1).min(16)`.
+- `CompiledRule::Cluster` floods components in ascending `(sym_id, lowest_cell_index)` order to preserve exact `WinRules::evaluate_composed` stable-sort tie-breaking across `Within::{Sum, HighestPerPath, Highest}`, skips per-mask deduplication under `Within::HighestPerPath` when no wild matches `>= 2` qualifying symbols, and spills cleanly from a 64-entry inline stack buffer to a `Vec` when overlapping multi-wild grids produce `> 64` distinct component masks.
 
 ### Slice 2: Fast-screened parallel 500k Discovery, Checkpoint Restore, and Export Replay
 
