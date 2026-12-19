@@ -97,6 +97,31 @@ async function waitForSelector(
   });
 }
 
+/**
+ * Runs a sample unless its result already shows. Analyze cancels a request when
+ * its effects restart, as they do while the view first opens, so a Run button
+ * that becomes ready again without a result gets one more click.
+ */
+async function showSample(
+  ctx: TourStepContext,
+  run: string,
+  result: string,
+  signal: AbortSignal,
+): Promise<void> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const ready = await waitForSelector(
+      ctx,
+      `${result}, ${run}:not(:disabled)`,
+      signal,
+    );
+    if (signal.aborted || ctx.resolveTarget(result) !== null) return;
+    ready?.click();
+    // The button disables itself once the click has rendered.
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  }
+  await waitForSelector(ctx, result, signal);
+}
+
 async function openRunConsole(
   ctx: TourStepContext,
   desiredSelector: string,
@@ -572,9 +597,10 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
             )
             ?.click();
         }
+        // On phones the open candidate sheet hides the genome behind it.
         await waitForSelector(
           ctx,
-          '[data-tour="optimize-genome"]',
+          '[data-tour="optimize-genome"], [data-tour="optimize-apply"]',
           signal,
           5_000,
         );
@@ -714,18 +740,19 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
         );
       },
       demoActions: [
-        { type: "wait", ms: 600 },
+        // Each milestone pauses the replay, so it can end about 1s after Step 8.
+        { type: "wait", ms: 1400 },
         {
           type: "click",
           selector: '[data-tour="generate-vessels"] button:nth-of-type(2)',
           moveMs: 440,
-          afterMs: 750,
+          afterMs: 550,
         },
         {
           type: "click",
           selector: '[data-tour="generate-vessels"] button:nth-of-type(4)',
           moveMs: 400,
-          afterMs: 750,
+          afterMs: 550,
         },
       ],
       exitClick: {
@@ -751,19 +778,9 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
       entry: { stage: "analyze", analyzeView: "Sessions", requiresRun: true },
       before: async (ctx, signal) => {
         await ctx.closeSheet?.(signal);
-        if (!ctx.resolveTarget('[data-tour="analyze-sessions-controls"]')) {
-          const runButton = (await waitForSelector(
-            ctx,
-            '[data-tour="analyze-sessions-run"]',
-            signal,
-          )) as HTMLButtonElement | null;
-          if (signal.aborted) return;
-          if (runButton && !runButton.disabled) {
-            runButton.click();
-          }
-        }
-        await waitForSelector(
+        await showSample(
           ctx,
+          '[data-tour="analyze-sessions-run"]',
           '[data-tour="analyze-sessions-controls"]',
           signal,
         );
@@ -973,18 +990,12 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
       },
       before: async (ctx, signal) => {
         await ctx.closeSheet?.(signal);
-        if (!ctx.resolveTarget('[data-tour="analyze-convergence"]')) {
-          const runButton = (await waitForSelector(
-            ctx,
-            '[data-tour="analyze-convergence-run"]',
-            signal,
-          )) as HTMLButtonElement | null;
-          if (signal.aborted) return;
-          if (runButton && !runButton.disabled) {
-            runButton.click();
-          }
-        }
-        await waitForSelector(ctx, '[data-tour="analyze-convergence"]', signal);
+        await showSample(
+          ctx,
+          '[data-tour="analyze-convergence-run"]',
+          '[data-tour="analyze-convergence"]',
+          signal,
+        );
       },
       demoActions: [{ type: "wait", ms: 1500 }],
       exitClick: {

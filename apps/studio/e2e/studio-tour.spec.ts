@@ -1056,18 +1056,24 @@ test("walks the 21-step (~2m) Live Tour from the Playtest cold open through a 10
   const beforeWelcome = await readStorageEntries(page);
   const beforeHistory = await readGenerationHistoryIds(page);
 
-  // Every search this tour submits, and the run each analysis or spin reads.
+  // Every generation search this tour submits, and the run each analysis or spin
+  // reads. Optimize posts its own jobs to the same endpoint with another driver.
   const searches: { id: string; seedBudget: number }[] = [];
   const analyzed: string[] = [];
   const played: string[] = [];
   page.on("request", (request) => {
     const path = new URL(request.url()).pathname;
     if (request.method() === "POST" && path === "/api/generation/jobs") {
-      const body = request.postDataJSON() as {
-        id: string;
-        settings: { seedBudget: number };
-      };
-      searches.push({ id: body.id, seedBudget: body.settings.seedBudget });
+      const body = request.postDataJSON() as
+        | {
+            driver: "lines-generation-v1";
+            id: string;
+            settings: { seedBudget: number };
+          }
+        | { driver: "lines-optimizer-v2" };
+      if (body.driver === "lines-generation-v1") {
+        searches.push({ id: body.id, seedBudget: body.settings.seedBudget });
+      }
     }
     const [, id, kind] =
       /^\/api\/generation\/jobs\/([^/]+)\/(analysis|playtest)$/u.exec(path) ??
@@ -1126,6 +1132,9 @@ test("walks the 21-step (~2m) Live Tour from the Playtest cold open through a 10
     await expectLiveTourStep(page, number);
     if (number === 10) {
       await expect.poll(() => analyzed).toContain(standard);
+      await expect(
+        sandbox.locator('[data-tour="analyze-sessions-controls"]'),
+      ).toBeVisible();
     }
     await next();
   }

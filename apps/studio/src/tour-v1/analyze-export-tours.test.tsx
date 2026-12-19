@@ -34,6 +34,7 @@ import {
   ensureTourSandboxRun,
   type TourSandboxGenerationSelection,
 } from "./sandbox-run";
+import { quickTourEntries } from "./quick-tour";
 import { emitTourEvent, type TourStepContext } from "./signals";
 
 function createOrchardDraft() {
@@ -482,6 +483,62 @@ describe("Analyze nested leaf tours (entry, predicates, performSkip)", () => {
     expect(analyzeView(draft).get()).toBe("Parameter Sweep");
     expect(sweepNav.isSatisfied?.(ctx, sweepBaseline, null)).toBe(true);
   });
+});
+
+describe("Live Tour sample steps", () => {
+  it.each([
+    [
+      "quick-analyze-sessions",
+      "analyze-sessions-run",
+      "analyze-sessions-controls",
+    ],
+    [
+      "quick-analyze-convergence",
+      "analyze-convergence-run",
+      "analyze-convergence",
+    ],
+  ])(
+    "%s runs its sample again when the first request was cancelled",
+    async (id, runTarget, resultTarget) => {
+      const step = quickTourEntries.find((entry) => entry.step.id === id)?.step;
+      const { button, root } = (() => {
+        const root = document.createElement("div");
+        const button = document.createElement("button");
+        button.dataset.tour = runTarget;
+        root.append(button);
+        document.body.append(root);
+        return { button, root };
+      })();
+      let runs = 0;
+      button.addEventListener("click", () => {
+        runs += 1;
+        button.disabled = true;
+        const attempt = runs;
+        setTimeout(() => {
+          button.disabled = false;
+          if (attempt === 1) return;
+          const result = document.createElement("div");
+          result.dataset.tour = resultTarget;
+          root.append(result);
+        }, 30);
+      });
+      try {
+        const ctx = createStepContext(createOrchardDraft(), "analyze");
+        await step?.before?.(ctx, new AbortController().signal);
+        expect(runs).toBe(2);
+        expect(ctx.resolveTarget(`[data-tour="${resultTarget}"]`)).not.toBe(
+          null,
+        );
+
+        // Coming Back to a finished sample keeps it.
+        await step?.before?.(ctx, new AbortController().signal);
+        expect(runs).toBe(2);
+      } finally {
+        root.remove();
+      }
+    },
+    4_000,
+  );
 });
 
 describe("Export nested leaf tours (entry, predicates, performSkip)", () => {
