@@ -288,46 +288,33 @@ Rules:
 
 ### Slice 8: Game › Reels
 
-- **Status:** in progress
+- **Status:** merged in #526
 - **Merge:** on green
 - **Depends on:** Slice 4 and Slice 5
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Shipped an outlined visible window, larger stop targets, and a desktop Composition panel that counts symbols on each strip. The shared inspector and phone sheet edit the selected stop and show its reel length, bounds, and locks.
 
-Mockup: [Game › Reels](mockups/studio-redesign/8.html)
+Rules:
 
-**Outcome** Every reel stop is a comfortable target at both widths, and the visible window reads without colour.
-
-**Changes for members** Strips are as wide as a symbol needs, with 40px stops on desktop and 48px on the phone. The visible window is one outlined band, and stops outside it dim. A Composition panel shows how each reel divides by symbol. Selecting a stop opens it in the inspector, or in a sheet on the phone.
-
-The slice covers:
-
-- Fixed-width stop cells, the window band and the Composition panel, which needs per-reel symbol counts.
-- The stop inspector with the reel's length, bounds and locks beneath.
-- Dragging, the one-reel and move-together modes and the scrubber keep their behaviour.
-
-**Verify** Standard checks, with `studio-reels-preview.spec.ts`, `studio-grid-dimensions.spec.ts` and `studio-tour.spec.ts`. Drag through a cyclic boundary, change a stop, undo, redo, save and reopen. Check a game with mixed reel lengths and one with eight reels on the phone.
+- Keep the mode picker at the top on phones (Decision 46). Stop targets are 40px high on desktop and 48px high on phones. Wider banks scroll inside the Reels panel.
+- Shift each reel by the requested delta and wrap by its own length. Scrubbing and dragging leave the draft history alone.
+- Stop edits respect reel lengths, symbol counts, and locks. Inserting or removing a stop shifts lock indices with the stops they protect.
 
 ### Slice 9: Game › Paytable
 
-- **Status:** in progress
+- **Status:** merged in #527
 - **Merge:** on green
 - **Depends on:** Slice 4 and Slice 5
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Paytable displays award locks and bounds in place, plots each row's award shape on desktop, and lists infeasible rows with a Show action. Selecting a cell opens the shared inspector or phone sheet for award editing and row suggestions. The stage header and dock carry the forward action.
 
-Mockup: [Game › Paytable](mockups/studio-redesign/9.html)
+Rules:
 
-**Outcome** The paytable is as wide as its content, and locks, bounds and problems are readable in place.
-
-**Changes for members** The ◆ ↔ ★ – glyphs and their legend are gone, and so is the "edited" star. A locked cell shows a lock icon and a bounded cell shows its range. A row that cannot be satisfied gets an amber triangle, with the reason listed under the table. A small line per row shows how the award grows.
-
-The slice covers:
-
-- Cell selection that drives the inspector, where lock, bounds and step are edited (Decision 13).
-- Per-row validation as attention rows with a Show button (Rule 3a).
-
-**Verify** Standard checks, with `studio-lines-journey.spec.ts`, `studio-wager-modes.spec.ts` and `studio-tour.spec.ts`. Lock an award, bound another, apply a suggestion, undo, redo, save and reopen. Check a per-mode override paytable.
+- Show locks and bounds directly in the cell. Keep the legacy policy glyphs out of the table and legend.
+- Keep the phone Game mode picker above the matrix and preserve inherited and overridden paytables.
+- Keep Apply and Cancel next to buffered award, lock, bounds and step edits. Reversing an unapplied lock leaves unrelated inputs intact.
+- Let keyboard commands that explicitly enter editing request a visible, enabled control when the phone inspector opens. The active tab keeps its default focus for other openings.
+- Preview suggestions in the shared inspector and apply a row as one undoable edit, respecting locks, bounds, steps and tier order.
 
 ### Slice 10: Game › Overview, Paylines, Win rules and Theme
 
@@ -361,19 +348,17 @@ Rules:
 
 ### Slice 12: Targets › Feature contributions
 
-- **Status:** in progress
+- **Status:** merged in #537
 - **Merge:** on green
 - **Depends on:** Slice 11
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Feature contributions now shows planned RTP by mode, editable round targets, and seeded Round check results. The Tools menu opens the isolated Free Spins practice game.
 
-Mockup: [Targets › Feature contributions](mockups/studio-redesign/12.html)
+Rules:
 
-**Outcome** Feature contributions matches Payout mix.
-
-**Changes for members** The section takes the figures, rows and inspector of Payout mix. Complete-round partitions moves here from Payout mix as "Round targets" and "Round check" (Decision 47). Games with two features or none follow Decisions 48 and 49. The Free Spins example moves to Tools (Decision 50), and modes take the colours of Decision 51.
-
-**Verify** Standard checks, with `studio-round-targets.spec.ts`, `studio-round-targets-active.spec.ts` and `studio-tour.spec.ts`. Edit a contribution, undo, redo, save and reopen. Replay seeds against a round target, and compare the result with the one from before the change.
+- Payout mix shows Whole round and links to Feature contributions for overall base and feature totals. If planned per-range splits become available, name views for the game's actual features.
+- Studio stores one combined feature contribution target. List configured features together and keep a saved target visible and clearable after its features are removed.
+- Use grey for base contributions and indigo for feature contributions on Targets and Analyze. Keep complete-round target and replay evidence alongside Feature contributions.
 
 ### Slice 13: Optimize
 
@@ -413,26 +398,17 @@ Rules:
 
 ### Slice 14: Generate
 
-- **Status:** in progress
+- **Status:** merged in #534
 - **Merge:** on green
 - **Depends on:** Slice 4, Slice 5, Slice 13a, retire-studio-0x/8 and retire-studio-0x/9
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Generate shows one live progress headline above the payout vessels, seed stream and retained pool. Bucket, Run and Weights share the inspector. Members can replay a kept seed during search and save a new result with a pinned conditional share.
 
-Mockup: [Generate](mockups/studio-redesign/14.html)
+Rules:
 
-**Outcome** One figure says how far along a run is, the vessels are the centrepiece, and nothing is filled while a run is in progress.
-
-**Changes for members** Seeds evaluated, rate and time left are one headline. The vessels are taller and use the Targets colours. "Start search" is in the header slot before a run. During a run, Pause is secondary and "Analyze result" waits there disabled. The search console becomes three inspector tabs: Bucket, Run and Weights. On the phone, a tapped bucket opens a sheet and the dock holds Pause.
-
-The slice covers:
-
-- The progress headline, with seeds per second and a time estimate.
-- The Bucket tab, with each bucket's latest kept seeds, their base and feature split and "Replay seed", live during a search (Decision 25). The data comes from Slice 13a. A result saved before Slice 13a shows its kept seeds without the split.
-- The vessels, the seed matrix and the pool panel in shared panels (Rule 4).
-- The run settings, saved results and conditional weights as inspector tabs. Playback, pause and resume keep their behaviour.
-
-**Verify** Standard checks, with `studio-live-generation.spec.ts`, `studio-generation-service.spec.ts`, `studio-round-targets-active.spec.ts`, `studio-full-workflow.spec.ts` and `studio-tour.spec.ts`. Run, pause, resume and finish a Standard run. During the run, select a bucket, watch its kept seeds arrive and replay one. Pin a conditional share and save the result. Vessels keep animating, and stop under reduced motion.
+- Keep the live count and estimate independent of playback. Start in the header or phone dock, keep Pause and Resume secondary and enable Analyze result only for a usable result.
+- Show the newest kept seeds even when splits are unavailable. Accept late splits for the matching run and cancel stale replay requests when the run, bucket or seed changes.
+- Use the Targets colours for vessels and kept seeds. Stop the drops and fill transitions under reduced motion.
 
 ### Slice 15: Analyze › Overview and Distribution
 
@@ -541,26 +517,17 @@ Mockup: [Export › Package, PAR sheet and Round replay](mockups/studio-redesign
 
 ### Slice 21: Playtest in the shell
 
-- **Status:** in progress
+- **Status:** merged in #532
 - **Merge:** on green
 - **Depends on:** Slice 4 and Slice 5
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Playtest now shares Studio’s navigation, inspector and phone dock. Spin is the only mint action, and selecting a recent result opens This spin. Returning to editing stops playback and keeps the settled session.
 
-Mockup: [Playtest](mockups/studio-redesign/21.html)
+Rules:
 
-**Outcome** Playtest uses the shell like every other screen, and Spin is its only mint.
-
-**Changes for members** Playtest loses its own header and Back button and sits in the rail under the stages. One panel holds the reels, the result in words and the controls. Speed, auto-spin and sound are neutral. A win is a white outline with the rest dimmed. Session figures, the bankroll trace and recent spins are in the inspector, which switches to "This spin" on selection. On the phone, the reels start 120px from the top, and Spin and Auto are in the dock. Symbol names under each glyph are removed and stay available to screen readers. Final pool is disabled with a reason when the game has no result.
-
-The slice covers:
-
-- Rendering inside the shell, with the session panel as inspector content (Decision 7, Rule 5a).
-- Spin at 48px on desktop with Space, and 52px in the phone dock.
-- Cascade, grid-effect and free-spin playback, sound cues and the theme kit keep their behaviour.
-- The two tour steps this breaks. The step that clicks `playtest-back` is re-pointed to the rail or stage bar item for the stage it returns to. On the phone, Auto 10, 25 and 50 fold into one Auto menu, so the 50 item keeps `data-tour="playtest-auto-50"` and the quick tour opens the menu before it clicks.
-
-**Verify** Standard checks, with `studio-playtest.spec.ts`, `studio-grid-effects.spec.ts`, `studio-visual-kit.spec.ts`, `studio-preferences.spec.ts` and `studio-tour.spec.ts`. Spin, auto-spin and stop on natural and final pools. Leaving and returning to Playtest keeps the session and returns to the stage the member came from. Reduced motion still shows each result.
+- Keep Space available for Spin and use the shell stage buttons for return navigation.
+- Open the phone Auto menu before targeting `playtest-auto-50` in the tour.
+- Keep symbol names available to screen readers and give the disabled Final pool control a reason.
 
 ### Slice 22: Sign-in and the carousel
 

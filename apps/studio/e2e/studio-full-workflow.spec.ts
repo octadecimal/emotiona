@@ -1,3 +1,4 @@
+import { openFeatureContributions } from "./targets-controls";
 import { expect, test, type Page } from "@playwright/test";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
@@ -67,7 +68,10 @@ async function startAndPause(page: Page) {
       /^[1-9][\d,]* \/ 4,288$/u,
     );
     if (!id) throw new Error("Expected the submitted job ID.");
-    await button(page, "Pause job").click();
+    await button(
+      page,
+      isPhoneViewport(page) ? "Pause search" : "Pause",
+    ).click();
     await expect(live.getByRole("status")).toContainText("Job paused");
     const before = await page.request.get(`${jobs}/${id}`);
     expect(await before.json()).toMatchObject({
@@ -78,7 +82,10 @@ async function startAndPause(page: Page) {
     await page.reload();
     await expect(live).toContainText(id.slice(0, 8));
     await expect(live.getByRole("status")).toContainText("Job paused");
-    await button(page, "Resume job").click();
+    await button(
+      page,
+      isPhoneViewport(page) ? "Resume search" : "Resume",
+    ).click();
     const savedRegion = page.getByRole("region", { name: "Saved results" });
     if (!(await savedRegion.isVisible().catch(() => false))) {
       const runTab = page
@@ -166,19 +173,15 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
     ),
   ).toBe("none");
   await button(page, "Continue to Targets").click();
-  const partitions = page.getByRole("region", {
-    name: "Complete-round partitions",
-  });
-  await partitions
-    .getByText("Current game's round targets", { exact: true })
+  await openFeatureContributions(page);
+  await page
+    .getByRole("region", { name: "Round targets" })
+    .getByRole("button", { name: "Add target", exact: true })
     .click();
-  await partitions
-    .locator("summary")
-    .filter({ hasText: "Joint round targets" })
-    .click();
-  await partitions.getByLabel("Target metric").selectOption("visits");
-  await partitions.getByLabel("Target value").fill("1");
+  await page.getByLabel("Target metric").selectOption("visits");
+  await page.getByLabel("Target value").fill("1");
   await button(page, "Apply target to planned mix").click();
+  await closePhonePanelSheet(page);
   await saveDraft(page);
   await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
   const originalGame = new URL(page.url()).searchParams.get("studio-draft");
@@ -228,15 +231,15 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
     generateHelp.getByRole("button", { name: /Generate\s+Current/u }),
   ).toHaveAttribute("aria-current", "location");
   await page.keyboard.press("Escape");
-  if (
-    !(await button(page, "Custom")
-      .isVisible()
-      .catch(() => false))
-  ) {
+  if (isPhoneViewport(page)) {
     await page
-      .getByRole("region", { name: "Live search" })
-      .getByRole("button", { name: "Budget", exact: true })
+      .locator(".studio-shell-dock")
+      .getByRole("button", { name: "Review payout-only launch" })
       .click();
+    await expect(
+      page.getByLabel("Search payout targets only"),
+    ).not.toBeChecked();
+    await expect(button(page, "Start payout-only search")).toBeDisabled();
   }
   await button(page, "Custom").click();
   await page.getByLabel("Seed limit", { exact: true }).fill("4288");

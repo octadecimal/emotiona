@@ -11,6 +11,7 @@ import {
   closePhonePanelSheet,
   gameMenuTrigger,
   isPhoneViewport,
+  openAccountMenu,
   openStage,
   playtestTrigger,
   saveDraft,
@@ -391,8 +392,20 @@ test("opening Playtest cancels a tour that is still loading", async ({
   const loaded = page.waitForResponse(chunkUrl("src/tour/controller.tsx"));
   release();
   await (await loaded).finished();
-  await page.locator("body").press("Space");
-  await expect(page.getByText(/^Spin #1 settled/u)).toBeVisible();
+  const cabinet = page.locator(stageContent.Playtest);
+  const expectSettled = async (spin: number) => {
+    await expect(
+      cabinet.getByRole("heading", { name: `Spin ${spin}`, exact: true }),
+    ).toBeVisible();
+    await expect(cabinet.getByText("Settled", { exact: true })).toBeVisible();
+    await expect(
+      page.getByLabel("Recent spins").getByRole("button"),
+    ).toHaveCount(spin);
+  };
+  // Move focus off the Playtest toggle so Space goes to the cabinet.
+  await cabinet.getByRole("img", { name: /reel grid/u }).click();
+  await page.keyboard.press("Space");
+  await expectSettled(1);
   await expect(page.locator("[data-tour-sandbox]")).toHaveCount(0);
 
   // Browser Back leaves Playtest open behind Welcome, where Space isn't its.
@@ -402,9 +415,32 @@ test("opening Playtest cancels a tour that is still loading", async ({
     window.dispatchEvent(new KeyboardEvent("keydown", { code: "Space" })),
   );
   await page.goForward();
-  await expect(page.getByText(/^Spin #1 settled/u)).toBeVisible();
-  await page.locator("body").press("Space");
-  await expect(page.getByText(/^Spin #2 settled/u)).toBeVisible();
+  await expectSettled(1);
+  await cabinet.getByRole("img", { name: /reel grid/u }).click();
+  await page.keyboard.press("Space");
+  await expectSettled(2);
+});
+
+test("Space leaves a Playtest sign-out confirmation in control", async ({
+  page,
+}) => {
+  await openGame(page);
+  await editDraft(page);
+  await playtestTrigger(page).click();
+  const cabinet = page.locator(stageContent.Playtest);
+  await expect(cabinet).toBeVisible();
+  const account = await openAccountMenu(page);
+  await account.getByRole("button", { name: "Sign out", exact: true }).click();
+  const dialog = page.getByRole("alertdialog");
+  await dialog.focus();
+  await expect(dialog).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(cabinet.getByRole("heading", { name: "Reels" })).toBeVisible();
+  await expect(page.getByLabel("Recent spins").getByRole("button")).toHaveCount(
+    0,
+  );
 });
 
 /** The stylesheets that load on demand, stages, account pages and tour alike. */
@@ -522,8 +558,11 @@ test("stages look the same whichever order they are first visited in", async ({
       if (stage === "Analyze")
         await expect(button(page, "Pool diversity")).toBeEnabled();
       await expectStylesInAnyOrder(page, stage);
-      if (stage === "Playtest")
-        await page.getByRole("button", { name: /^← Back to/u }).click();
+      if (stage === "Playtest") {
+        // The host stage varies with visit order. The header toggle returns to it.
+        await playtestTrigger(page).click();
+        await expect(page.locator(stageContent.Playtest)).toBeHidden();
+      }
     }
   }
 });

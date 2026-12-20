@@ -1,4 +1,5 @@
-import { memo, useMemo } from "react";
+import * as Popover from "@radix-ui/react-popover";
+import { memo, useMemo, type ReactNode } from "react";
 import type { CSSProperties } from "react";
 import {
   cellKey,
@@ -77,6 +78,11 @@ export interface CabinetWagerDeckProps {
 
 export interface LiveMathCabinetProps {
   readonly frame: CabinetFrameState;
+  readonly phone?: boolean;
+  readonly spinNumber?: number;
+  readonly seedTag?: string;
+  readonly playback?: ReactNode;
+  readonly newSeed?: ReactNode;
   readonly symbols: readonly LinesSymbol[];
   readonly layout?: Layout | undefined;
   readonly themeKit?: VisualThemeKit | undefined;
@@ -149,16 +155,16 @@ const ReelCell = memo(function ReelCell({
     );
   }
 
-  const classes = ["pt-cell"];
+  const classes = ["pt-cell", "ui-tile"];
   if (barrier) classes.push("gm-layer-barrier");
   else if (kind === "clear" || kind === "collect")
     classes.push("gm-layer-clear");
   else classes.push(winning ? "gm-layer-win" : "gm-layer-tile");
-  if (winning) classes.push(trigger ? "is-trigger" : "is-win");
+  if (winning) classes.push("ui-tile-win", trigger ? "is-trigger" : "is-win");
   if (lockedCoinText !== undefined) classes.push("is-locked-coin");
   else if (featureHeld) classes.push("is-feature-held");
   else if (spinHeld && !winning) classes.push("is-held");
-  else if (dimmed) classes.push("is-dimmed");
+  else if (dimmed) classes.push("ui-tile-dim");
   if (motion && kind !== "barrier") classes.push(...cellMotionClasses(motion));
 
   return (
@@ -189,7 +195,7 @@ const ReelCell = memo(function ReelCell({
           ·
         </span>
       )}
-      <span className="pt-cell-label">
+      <span className="pt-cell-label ui-sr-only">
         {symbol?.name ?? symbolId ?? "Empty"}
       </span>
     </div>
@@ -252,6 +258,12 @@ const ReelGridStage = memo(function ReelGridStage({
         className="pt-reel-grid"
         role="img"
         aria-label={`${reels} by ${rows} reel grid`}
+        aria-description={grid
+          .map(
+            (column, index) =>
+              `Reel ${index + 1}: ${column.map((id) => (id === null ? "Empty" : (symbolById.get(id)?.name ?? id))).join(", ")}`,
+          )
+          .join(". ")}
         data-dense={dense ? "true" : undefined}
         data-dropping={
           motionBeat === "initial" || motionBeat === "drop" ? "true" : "false"
@@ -342,6 +354,11 @@ const ReelGridStage = memo(function ReelGridStage({
 
 export const LiveMathCabinet = memo(function LiveMathCabinet({
   frame,
+  phone = false,
+  spinNumber = 0,
+  seedTag,
+  playback,
+  newSeed,
   symbols,
   layout,
   themeKit,
@@ -373,227 +390,304 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
           ? "pt-cabinet mode-cascade"
           : "pt-cabinet";
 
-  const amountClass =
-    frame.amountTone === "feature"
-      ? "pt-outcome-amount is-feature"
-      : frame.amountTone === "big"
-        ? "pt-outcome-amount is-big"
-        : frame.amountTone === "hit"
-          ? "pt-outcome-amount is-hit"
-          : "pt-outcome-amount";
-
-  return (
-    <div
-      className={cabinetClass}
-      data-cabinet-mode={frame.mode}
-      data-tour="playtest-cabinet"
+  const cost = wagerDeck?.spinCostText ?? formatPayout(wagerMicros);
+  const rules = (
+    <div className="pt-stop-rules">
+      <span>Stop auto-spin on</span>
+      {(
+        [
+          ["stopOnFeature", "Feature"],
+          ["stopOnBig", "Win of 5× or more"],
+          ["stopOnZero", "Zero balance"],
+        ] as const
+      ).map(([key, label]) => (
+        <label key={key}>
+          <input
+            type="checkbox"
+            aria-label={`Stop on ${label}`}
+            checked={stopRules[key]}
+            onChange={() => onToggleStopRule(key)}
+          />
+          {label}
+        </label>
+      ))}
+    </div>
+  );
+  const presets = autoPresets.map((count) => (
+    <button
+      type="button"
+      key={count}
+      className={phone ? "ui-menu-item" : "pt-auto-btn"}
+      data-tour={`playtest-auto-${count}`}
+      aria-label={`Auto ${count}`}
+      disabled={autoDisabled}
+      onClick={() => onStartAuto(count)}
     >
-      {themeKit?.logoAssetId && (
-        <GameLogo assetId={themeKit.logoAssetId} className="pt-cabinet-logo" />
+      {phone || count === 10 ? "Auto " : ""}
+      {count}
+    </button>
+  ));
+  const auto = (
+    <div className="pt-auto-group">
+      {autoRemaining > 0 ? (
+        <button
+          type="button"
+          className="button button-secondary"
+          onClick={onStopAuto}
+        >
+          Stop ({autoRemaining})
+        </button>
+      ) : phone ? (
+        <Popover.Root>
+          <Popover.Trigger
+            className="button button-secondary"
+            data-tour="playtest-auto-menu"
+          >
+            Auto
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="m6 9 6 6 6-6"
+                stroke="currentColor"
+                fill="none"
+                strokeWidth="2"
+              />
+            </svg>
+          </Popover.Trigger>
+          <Popover.Content
+            className="ui-menu pt-popover"
+            side="top"
+            align="start"
+            sideOffset={8}
+            aria-label="Auto-spin"
+          >
+            {presets}
+          </Popover.Content>
+        </Popover.Root>
+      ) : (
+        <div className="ui-segments">{presets}</div>
       )}
-      <div className="pt-cabinet-hud">
-        <div className="pt-hud-left">
-          <span className={`pt-hud-badge ${frame.hudBadgeTone}`}>
-            {frame.hudBadge}
+    </div>
+  );
+  return (
+    <>
+      <div
+        className={cabinetClass}
+        data-cabinet-mode={frame.mode}
+        data-tour="playtest-cabinet"
+      >
+        {themeKit?.logoAssetId && (
+          <GameLogo
+            assetId={themeKit.logoAssetId}
+            className="pt-cabinet-logo"
+          />
+        )}
+        <div className="pt-cabinet-hud">
+          <h2 className="ui-heading">
+            {spinNumber ? `Spin ${spinNumber}` : "Reels"}
+          </h2>
+          <span
+            className={`ui-chip pt-beat-pill pt-hud-badge ${frame.hudBadgeTone}`}
+            data-beat={frame.motionBeat ?? "idle"}
+          >
+            {frame.motionLabel ?? frame.hudBadge}
           </span>
-          <span className="pt-hud-text" title={frame.hudText}>
-            {frame.hudText}
-          </span>
-        </div>
-        <div className="pt-hud-right">
-          <span className="pt-hud-meta">
-            {frame.hudMetaLabel} <strong>{frame.hudMetaValue}</strong>
-          </span>
-          {frame.showSkipFeature && (
+          {frame.showSkipFeature ? (
             <button
               type="button"
-              className="pt-mini-icon-btn pt-hud-skip"
+              className="button pt-hud-skip"
               onClick={onSkipFeature}
             >
               Skip feature
             </button>
+          ) : phone ? (
+            <code>{seedTag}</code>
+          ) : (
+            <span className="ui-label">Wager {cost} per round</span>
           )}
         </div>
-      </div>
 
-      <ReelGridStage
-        grid={frame.grid}
-        gridKey={frame.gridKey}
-        layout={frame.layout ?? layout}
-        symbolById={symbolById}
-        winCells={frame.winCells}
-        winLines={frame.winLines}
-        heldCells={frame.heldCells}
-        featureHeldCells={frame.featureHeldCells}
-        lockedValues={frame.lockedValues}
-        changedCells={frame.changedCells}
-        nearMissCols={frame.nearMissCols}
-        cellMotions={frame.cellMotions}
-        motionBeat={frame.motionBeat}
-        isTrigger={frame.isTrigger}
-      />
+        <ReelGridStage
+          grid={frame.grid}
+          gridKey={frame.gridKey}
+          layout={frame.layout ?? layout}
+          symbolById={symbolById}
+          winCells={frame.winCells}
+          winLines={frame.winLines}
+          heldCells={frame.heldCells}
+          featureHeldCells={frame.featureHeldCells}
+          lockedValues={frame.lockedValues}
+          changedCells={frame.changedCells}
+          nearMissCols={frame.nearMissCols}
+          cellMotions={frame.cellMotions}
+          motionBeat={frame.motionBeat}
+          isTrigger={frame.isTrigger}
+        />
 
-      <div className="pt-outcome-strip" aria-live="polite">
-        <div className="pt-outcome-top">
-          <div className="pt-outcome-payout">
-            <span className={amountClass}>{frame.amountText}</span>
+        <div className="pt-outcome-strip" aria-live="polite">
+          <span className="pt-outcome-amount ui-figure">
+            {frame.amountText}
+          </span>
+          <div className="pt-result">
+            {frame.motionLabel && (
+              <span className="ui-sr-only">{frame.hudBadge}</span>
+            )}
+            <span className={spinning ? "pt-hud-text" : "ui-sr-only"}>
+              {frame.hudText}
+            </span>
             <span className="pt-outcome-sub" title={frame.outcomeSub}>
               {frame.outcomeSub}
             </span>
-          </div>
-          {frame.motionLabel ? (
-            <span
-              className="pt-beat-pill"
-              data-beat={frame.motionBeat ?? "idle"}
-            >
-              <span className="pt-beat-dot" aria-hidden="true" />
-              {frame.motionLabel}
+            <div className="pt-outcome-chips">
+              {frame.chips.map((chip, index) => (
+                <span
+                  key={index}
+                  className={
+                    phone && chip.compactHidden
+                      ? "ui-sr-only"
+                      : `pt-win-chip ${chip.tone}`
+                  }
+                >
+                  {chip.text}
+                </span>
+              ))}
+            </div>
+            <span className="pt-hud-meta ui-sr-only">
+              {frame.hudMetaLabel} {frame.hudMetaValue}
             </span>
-          ) : null}
+          </div>
           {onInspectLatest && (frame.canInspectLatest || !frame.motionBeat) && (
             <button
               type="button"
-              className="pt-inspect-link"
+              className="button pt-inspect-link"
               disabled={!frame.canInspectLatest}
               onClick={onInspectLatest}
+              aria-label="Inspect events"
             >
-              Inspect events →
+              {!phone && "Inspect events"}
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                fill="none"
+                strokeWidth="2"
+              >
+                <path d={phone ? "m9 6 6 6-6 6" : "M5 12h14M13 6l6 6-6 6"} />
+              </svg>
             </button>
           )}
         </div>
-        <div className="pt-outcome-chips">
-          {frame.chips.map((chip, index) => (
-            <span
-              key={`${chip.text}-${index}`}
-              className={`pt-win-chip${chip.tone === "win" ? "" : ` ${chip.tone}`}`}
+
+        {wagerDeck &&
+          (wagerDeck.anteMode ||
+            wagerDeck.buyModes.length > 0 ||
+            wagerDeck.lockedLabel) && (
+            <div
+              className="pt-wager-deck"
+              role="group"
+              aria-label="Alternate wager controls"
+              data-testid="playtest-wager-deck"
             >
-              {chip.text}
-            </span>
-          ))}
-        </div>
-      </div>
+              {wagerDeck.lockedLabel && (
+                <span
+                  className="pt-wager-locked-badge"
+                  title={wagerDeck.disabledReason}
+                >
+                  {wagerDeck.lockedLabel}
+                </span>
+              )}
+              {wagerDeck.anteMode && (
+                <button
+                  type="button"
+                  className={`pt-wager-ante-btn${wagerDeck.anteActive ? " is-active" : ""}`}
+                  data-testid="playtest-ante-toggle"
+                  aria-pressed={wagerDeck.anteActive}
+                  disabled={wagerDeck.controlsDisabled}
+                  title={
+                    wagerDeck.controlsDisabled
+                      ? wagerDeck.disabledReason
+                      : `Toggle ${wagerDeck.anteMode.label} (${formatPayout(BigInt(wagerDeck.anteMode.cost))} per spin)`
+                  }
+                  onClick={wagerDeck.onToggleAnte}
+                >
+                  Ante · {formatPayout(BigInt(wagerDeck.anteMode.cost))}
+                </button>
+              )}
+              {wagerDeck.buyModes.map((mode) => (
+                <button
+                  key={mode.id}
+                  type="button"
+                  className={`pt-wager-buy-btn${mode.featureModeId === "hold-spin" ? " is-hold-spin" : ""}`}
+                  data-testid={`playtest-buy-${mode.id}`}
+                  disabled={wagerDeck.controlsDisabled || spinning}
+                  title={
+                    wagerDeck.controlsDisabled
+                      ? wagerDeck.disabledReason
+                      : `Fire one direct ${mode.label} round (${formatPayout(BigInt(mode.cost))})`
+                  }
+                  onClick={() => wagerDeck.onBuyBonus?.(mode)}
+                >
+                  {mode.label} · {formatPayout(BigInt(mode.cost))}
+                </button>
+              ))}
+            </div>
+          )}
 
-      {wagerDeck &&
-        (wagerDeck.anteMode ||
-          wagerDeck.buyModes.length > 0 ||
-          wagerDeck.lockedLabel) && (
-          <div
-            className="pt-wager-deck"
-            role="group"
-            aria-label="Alternate wager controls"
-            data-testid="playtest-wager-deck"
-          >
-            {wagerDeck.lockedLabel && (
-              <span
-                className="pt-wager-locked-badge"
-                title={wagerDeck.disabledReason}
-              >
-                {wagerDeck.lockedLabel}
-              </span>
-            )}
-            {wagerDeck.anteMode && (
-              <button
-                type="button"
-                className={`pt-wager-ante-btn${wagerDeck.anteActive ? " is-active" : ""}`}
-                data-testid="playtest-ante-toggle"
-                aria-pressed={wagerDeck.anteActive}
-                disabled={wagerDeck.controlsDisabled}
-                title={
-                  wagerDeck.controlsDisabled
-                    ? wagerDeck.disabledReason
-                    : `Toggle ${wagerDeck.anteMode.label} (${formatPayout(BigInt(wagerDeck.anteMode.cost))} per spin)`
-                }
-                onClick={wagerDeck.onToggleAnte}
-              >
-                Ante · {formatPayout(BigInt(wagerDeck.anteMode.cost))}
-              </button>
-            )}
-            {wagerDeck.buyModes.map((mode) => (
-              <button
-                key={mode.id}
-                type="button"
-                className={`pt-wager-buy-btn${mode.featureModeId === "hold-spin" ? " is-hold-spin" : ""}`}
-                data-testid={`playtest-buy-${mode.id}`}
-                disabled={wagerDeck.controlsDisabled || spinning}
-                title={
-                  wagerDeck.controlsDisabled
-                    ? wagerDeck.disabledReason
-                    : `Fire one direct ${mode.label} round (${formatPayout(BigInt(mode.cost))})`
-                }
-                onClick={() => wagerDeck.onBuyBonus?.(mode)}
-              >
-                {mode.label} · {formatPayout(BigInt(mode.cost))}
-              </button>
-            ))}
-          </div>
-        )}
-
-      <div className="pt-controls-bar">
-        <button
-          type="button"
-          className="pt-spin-primary"
-          data-tour="playtest-spin"
-          disabled={spinDisabled}
-          onClick={onSpin}
+        <div
+          className={
+            phone ? "studio-shell-dock pt-controls-bar" : "pt-controls-bar"
+          }
         >
-          <span>
-            {spinning
-              ? `SNAP · ${wagerDeck?.spinCostText ?? formatPayout(wagerMicros)}`
-              : `SPIN · ${wagerDeck?.spinCostText ?? formatPayout(wagerMicros)}`}
-          </span>
-          <span className="pt-kbd">Space</span>
-        </button>
-        <div className="pt-auto-group">
-          {autoRemaining > 0 ? (
-            <button
-              type="button"
-              className="pt-auto-btn is-stop"
-              onClick={onStopAuto}
-            >
-              Stop ({autoRemaining})
-            </button>
-          ) : (
-            autoPresets.map((count) => (
-              <button
-                key={count}
-                type="button"
-                className="pt-auto-btn"
-                data-tour={`playtest-auto-${count}`}
-                disabled={autoDisabled}
-                onClick={() => onStartAuto(count)}
-              >
-                Auto {count}
-              </button>
-            ))
+          {phone && auto}
+          <button
+            type="button"
+            className="button button-primary pt-spin-primary"
+            data-tour="playtest-spin"
+            disabled={spinDisabled}
+            onClick={onSpin}
+          >
+            {spinning ? "Snap" : "Spin"} · {cost}
+            {!phone && <span className="pt-kbd ui-key">Space</span>}
+          </button>
+          {!phone && (
+            <>
+              {auto}
+              {playback}
+            </>
           )}
         </div>
-        <div className="pt-stop-rules">
-          <label>
-            <input
-              type="checkbox"
-              checked={stopRules.stopOnFeature}
-              onChange={() => onToggleStopRule("stopOnFeature")}
-            />{" "}
-            Stop on Feature
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={stopRules.stopOnBig}
-              onChange={() => onToggleStopRule("stopOnBig")}
-            />{" "}
-            Stop ≥ 5×
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={stopRules.stopOnZero}
-              onChange={() => onToggleStopRule("stopOnZero")}
-            />{" "}
-            Stop at 0× balance
-          </label>
-        </div>
+        {!phone && rules}
       </div>
-    </div>
+      {phone && (
+        <div className="pt-tools">
+          {playback}
+          <Popover.Root>
+            <Popover.Trigger
+              className="button button-secondary button-icon"
+              title="Stop rules and seed"
+            >
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+              >
+                <path d="M4 7h16M4 12h16M4 17h10" />
+              </svg>
+            </Popover.Trigger>
+            <Popover.Content
+              side="top"
+              align="end"
+              sideOffset={8}
+              className="ui-menu pt-popover"
+              aria-label="Stop rules and seed"
+            >
+              {rules}
+              <Popover.Close asChild>{newSeed}</Popover.Close>
+            </Popover.Content>
+          </Popover.Root>
+        </div>
+      )}
+    </>
   );
 });

@@ -6,10 +6,11 @@ import { emitTourEvent } from "../stage-kit/signals";
 import type { Frame } from "./live-run";
 import type { GenerationReport } from "../runs/report";
 import { BucketInspectorContent } from "./discovery/bucket-inspector";
-import { CommandStrip } from "./discovery/command-strip";
+import { CommandStrip, PlaybackControls } from "./discovery/command-strip";
 import type { CommandStripProps } from "./discovery/command-strip";
 import {
   formatTime,
+  percent,
   pageSize,
   shortVesselLabel,
   vesselShade,
@@ -56,7 +57,6 @@ export const Discovery = memo(function Discovery({
   autoPlay = false,
   liveRunning = false,
   commandBar,
-  beforeRunbox,
   onSelectBucket,
   onViewTarget,
   weightedPayouts,
@@ -72,8 +72,7 @@ export const Discovery = memo(function Discovery({
   runId?: string | undefined;
   autoPlay?: boolean | undefined;
   liveRunning?: boolean;
-  commandBar?: Omit<CommandStripProps, "vcr" | "progressPct"> | undefined;
-  beforeRunbox?: ReactNode;
+  commandBar?: Omit<CommandStripProps, "progressPct"> | undefined;
   onSelectBucket?: (() => void) | undefined;
   onViewTarget?:
     ((group: GenerationReport["groups"][number]) => void) | undefined;
@@ -113,12 +112,32 @@ export const Discovery = memo(function Discovery({
   const [selection, setSelection] = useState<string>();
   const [page, setPage] = useState(0);
   const [scrubReset, setScrubReset] = useState(0);
+  // Keep the inspector mounted when a pinned share creates a new result.
+  const [displayedRun, setDisplayedRun] = useState(runId);
+  if (displayedRun !== runId) {
+    setDisplayedRun(runId);
+    setSelection(undefined);
+    setPage(0);
+  }
 
   const groups = displayReport?.groups ?? placeholderGroups ?? [];
   const visibleGroups = groups.slice(page * pageSize, (page + 1) * pageSize);
   const group =
     visibleGroups.find(({ id }) => id === selection) ?? visibleGroups[0];
   const groupShade = vesselShade(group);
+  const rowStart = Math.max(
+    0,
+    Math.min(
+      visibleGroups.length - 2,
+      visibleGroups.findIndex((item) => item === group),
+    ),
+  );
+  function inspectBucket(id: string) {
+    setSelection(id);
+    onSelectBucket?.();
+    openInspector();
+    emitTourEvent({ type: "generate:vessel" });
+  }
 
   const quotasMetCount = displayReport
     ? displayReport.groups.filter((item) => {
@@ -129,9 +148,6 @@ export const Discovery = memo(function Discovery({
         return fill >= 1;
       }).length
     : 0;
-  const saturatedGroups = displayReport
-    ? displayReport.groups.filter((item) => item.saturated).length
-    : 0;
   const allFilled =
     displayReport !== undefined &&
     displayReport.groups.length > 0 &&
@@ -140,15 +156,17 @@ export const Discovery = memo(function Discovery({
     displayReport.shortfalls.length === 0;
 
   const vesselCols = Math.max(1, Math.min(visibleGroups.length, 6));
-  const visualProgressPct = isIdle
-    ? commandBar?.cursor && commandBar.cursor.budget > 0
+  const visualProgressPct =
+    commandBar?.cursor && commandBar.cursor.budget > 0
       ? (commandBar.cursor.searched / commandBar.cursor.budget) * 100
-      : 0
-    : timeline && timeline.searched > 0
-      ? ((activeTimelineDraw ?? timeline.searched) / timeline.searched) * 100
-      : displayReport && displayReport.seedBudget > 0
-        ? (displayReport.searched / displayReport.seedBudget) * 100
-        : 0;
+      : isIdle
+        ? 0
+        : timeline && timeline.searched > 0
+          ? ((activeTimelineDraw ?? timeline.searched) / timeline.searched) *
+            100
+          : displayReport && displayReport.seedBudget > 0
+            ? (displayReport.searched / displayReport.seedBudget) * 100
+            : 0;
 
   const fallbackPhaseLabel = isIdle
     ? "Ready to discover"
@@ -161,16 +179,6 @@ export const Discovery = memo(function Discovery({
           : activeMotion
             ? "Discovering outcomes"
             : "Discovery paused";
-
-  const heroPhaseTag = isIdle
-    ? null
-    : allFilled
-      ? "Quotas filled"
-      : displayReport?.saturated
-        ? "All buckets saturated"
-        : activeMotion
-          ? "Discovering outcomes"
-          : "Discovery paused";
 
   const elapsedMs = timeline
     ? ((activeTimelineDraw ?? timeline.searched) /
@@ -204,14 +212,7 @@ export const Discovery = memo(function Discovery({
   const effectiveCommandBar: CommandStripProps = commandBar
     ? {
         ...commandBar,
-        beaconState:
-          streakIds.size > 0 && activeMotion
-            ? "live"
-            : commandBar.beaconState === "done" && activeMotion
-              ? "live"
-              : commandBar.beaconState,
         progressPct: visualProgressPct,
-        vcr: vcrControls,
       }
     : {
         statusText: fallbackPhaseLabel,
@@ -229,12 +230,10 @@ export const Discovery = memo(function Discovery({
             }
           : null,
         progressPct: visualProgressPct,
-        vcr: vcrControls,
       };
 
   const runboxClasses = [
-    "studio-preview-card",
-    "generation-card",
+    "ui-panel",
     "generation-runbox",
     reduced ? "generation-reduced" : "",
     isIdle ? "generation-idle-stage" : "",
@@ -261,6 +260,8 @@ export const Discovery = memo(function Discovery({
             inspectorOverride.content
           ) : (
             <BucketInspectorContent
+              runId={runId}
+              snapshot={displayReport?.snapshotHash}
               group={group}
               shade={groupShade}
               isIdle={isIdle}
@@ -281,36 +282,34 @@ export const Discovery = memo(function Discovery({
       >
         <CommandStrip {...effectiveCommandBar} />
 
-        {beforeRunbox}
-
         <section
           id="runbox"
           className={runboxClasses}
           aria-label="Recorded discovery"
         >
-          <div className="generation-runbox-top">
-            <div className="generation-hero-count">
-              <strong>{(displayReport?.retained ?? 0).toLocaleString()}</strong>
-              <small>
-                {isIdle
-                  ? `of ${placeholderMaxRetained.toLocaleString()} cap · ${groups.length} payout ${groups.length === 1 ? "bucket" : "buckets"}${liveRunning ? " · Starting discovery" : " configured"}`
-                  : `/ ${(displayReport?.maxRetained ?? 0).toLocaleString()} retained · ${quotasMetCount} of ${groups.length} quotas · ${saturatedGroups} saturated${heroPhaseTag ? ` · ${heroPhaseTag}` : ""}`}
-              </small>
-            </div>
-            <div className="generation-vessel-legend" aria-hidden="true">
-              <span className="generation-swatch generation-swatch-quota">
-                <i />
-                Quota (1/4 backdrop)
-              </span>
-              <span className="generation-swatch generation-swatch-sat">
-                <i />
-                Saturation (cap)
-              </span>
-            </div>
+          <div className="ui-panel-header">
+            <h2 className="ui-heading">Payout buckets</h2>
+            <span className="studio-preview-sr-only">
+              {allFilled
+                ? "Quotas filled"
+                : displayReport?.saturated
+                  ? "All buckets saturated"
+                  : ""}
+            </span>
+            <span className="ui-label generation-wide">
+              dashed line = minimum · top = cap
+            </span>
+            <span className="ui-label generation-compact">
+              {(displayReport?.retained ?? 0).toLocaleString()} /{" "}
+              {(
+                displayReport?.maxRetained ?? placeholderMaxRetained
+              ).toLocaleString()}{" "}
+              kept
+            </span>
           </div>
 
           <div
-            className="generation-buckets"
+            className="generation-buckets ui-panel-body"
             data-tour="generate-vessels"
             aria-label="Payout buckets"
             style={{ "--vessel-cols": vesselCols } as CSSProperties}
@@ -331,9 +330,9 @@ export const Discovery = memo(function Discovery({
                 !isIdle && (hasCap ? item.saturated : isQuotaMet);
               const isStreak = !reduced && streakIds.has(item.id);
               const displayFill = hasCap ? satFill : quotaFill;
-              const pctNum = Math.floor(displayFill * 100);
+              const pctNum = Math.min(99, Math.round(displayFill * 100));
               const pctLabel = isSaturated
-                ? "✓ 100%"
+                ? "100%"
                 : displayFill > 0 && pctNum < 1
                   ? "<1%"
                   : `${pctNum}%`;
@@ -354,33 +353,7 @@ export const Discovery = memo(function Discovery({
                 item.name,
                 globalIndex === groups.length - 1,
               );
-              const capDesktop = isIdle
-                ? hasCap
-                  ? `Min ${item.minimum.toLocaleString()} · Cap ${(item.retentionCap ?? 0).toLocaleString()}`
-                  : `Min ${item.minimum.toLocaleString()}`
-                : isSaturated
-                  ? "Saturated"
-                  : isQuotaMet && hasCap
-                    ? `✓ Quota · ${item.retained.toLocaleString()}/${(item.retentionCap ?? 0).toLocaleString()}`
-                    : hasCap
-                      ? `${item.retained.toLocaleString()} / ${(item.retentionCap ?? 0).toLocaleString()}`
-                      : item.minimum > 0
-                        ? `${item.retained.toLocaleString()} / ${item.minimum.toLocaleString()}`
-                        : `${item.retained.toLocaleString()} retained`;
-              const capPhone = isIdle
-                ? hasCap
-                  ? `Cap ${(item.retentionCap ?? 0).toLocaleString()}`
-                  : `Min ${item.minimum.toLocaleString()}`
-                : isSaturated
-                  ? "SAT"
-                  : isQuotaMet
-                    ? `✓ ${item.retained.toLocaleString()}`
-                    : item.retained.toLocaleString();
-              const capStateClass = isSaturated
-                ? " is-saturated"
-                : isQuotaMet
-                  ? " is-quota"
-                  : "";
+              const cap = item.retentionCap ?? item.minimum;
               const showDroplets =
                 !reduced && !isIdle && !isSaturated && !isTerminalVisual;
 
@@ -391,36 +364,26 @@ export const Discovery = memo(function Discovery({
                   title={item.name}
                   aria-pressed={item.id === group?.id}
                   style={{ "--vessel-color": color } as CSSProperties}
-                  onClick={() => {
-                    setSelection(item.id);
-                    onSelectBucket?.();
-                    openInspector();
-                    emitTourEvent({ type: "generate:vessel" });
-                  }}
+                  onClick={() => inspectBucket(item.id)}
                 >
-                  <span className="generation-bucket-pct">{pctLabel}</span>
+                  <span className="generation-v-label" aria-hidden="true">
+                    <i className="ui-swatch" style={{ background: color }} />
+                    {label}
+                    <span className="ui-label">{pctLabel}</span>
+                  </span>
+                  <span className="studio-preview-sr-only">
+                    {item.name} · {pctLabel} · {item.retained} retained ·
+                    minimum {item.minimum} ·{" "}
+                    {isSaturated ? "Saturated" : "Filling"}
+                  </span>
                   <span
                     className={`generation-vessel${isQuotaMet ? " generation-vessel-done" : ""}${isSaturated ? " generation-vessel-saturated" : ""}${isStreak ? " generation-vessel-streak" : ""}`}
                     aria-hidden="true"
                   >
-                    <span className="generation-v-pop">
-                      {isSaturated ? "SATURATED" : "✓ QUOTA"}
-                    </span>
                     {quotaLinePct !== null && (
                       <span
                         className="generation-quota-line"
                         style={{ bottom: `${quotaLinePct}%` }}
-                      />
-                    )}
-                    {hasCap && (
-                      <i
-                        className="generation-quota-fill"
-                        style={{
-                          height:
-                            quotaFill > 0
-                              ? `max(2px, ${Math.min(1, quotaFill) * 100}%)`
-                              : "0",
-                        }}
                       />
                     )}
                     {showDroplets &&
@@ -444,30 +407,18 @@ export const Discovery = memo(function Discovery({
                       }}
                     />
                   </span>
-                  {label !== item.name ? (
-                    <>
-                      <span className="studio-preview-sr-only">
-                        {item.name}
-                      </span>
-                      <small className="generation-v-name" aria-hidden="true">
-                        {label}
-                      </small>
-                    </>
-                  ) : (
-                    <small className="generation-v-name">{item.name}</small>
-                  )}
-                  <span className="studio-preview-sr-only"> {capDesktop}</span>
                   <span
-                    className={`generation-bucket-cap generation-cap-desktop${capStateClass}`}
+                    className="generation-cap-desktop ui-label"
                     aria-hidden="true"
                   >
-                    {capDesktop}
+                    {item.retained.toLocaleString()}{" "}
+                    {cap > 0 && <span>/ {cap.toLocaleString()}</span>}
                   </span>
                   <span
-                    className={`generation-bucket-cap generation-cap-phone${capStateClass}`}
                     aria-hidden="true"
+                    className={"ui-chip" + (isSaturated ? " ui-chip-good" : "")}
                   >
-                    {capPhone}
+                    {isIdle ? "Ready" : isSaturated ? "Full" : "Filling"}
                   </span>
                 </button>
               );
@@ -482,6 +433,92 @@ export const Discovery = memo(function Discovery({
               setPage(next);
             }}
           />
+        </section>
+
+        <div className="generation-phone-rows ui-panel">
+          {visibleGroups.slice(rowStart, rowStart + 2).map((item) => (
+            <button
+              type="button"
+              key={item.id}
+              onClick={() => inspectBucket(item.id)}
+            >
+              <i
+                className="ui-swatch"
+                style={{ background: vesselShade(item) }}
+              />
+              <span>
+                {item.name}
+                <small className="ui-label">
+                  minimum {item.minimum.toLocaleString()}
+                  {item.minimum > 0 && item.retained >= item.minimum
+                    ? " met"
+                    : ""}
+                  {item.retentionCap !== undefined &&
+                    " · cap " + item.retentionCap.toLocaleString()}
+                </small>
+              </span>
+              <b>{item.retained.toLocaleString()}</b>
+              <span aria-hidden="true">›</span>
+            </button>
+          ))}
+        </div>
+        <div className="generation-bento">
+          <SeedDecisionMatrix
+            isIdle={isIdle}
+            displayReport={displayReport}
+            timeline={timeline}
+            activeTimelineDraw={activeTimelineDraw}
+            groups={groups}
+            runKey={`${runId ?? "idle"}-${scrubReset}`}
+            reduced={reduced}
+          />
+          <section className="ui-panel generation-pool">
+            <div className="ui-panel-header">
+              <h2 className="ui-heading">Retained pool</h2>
+            </div>
+            <div className="ui-panel-body">
+              <div>
+                <span>Retained</span>
+                <b>
+                  {(displayReport?.retained ?? 0).toLocaleString()} /{" "}
+                  {(
+                    displayReport?.maxRetained ?? placeholderMaxRetained
+                  ).toLocaleString()}
+                </b>
+              </div>
+              <div>
+                <span>Bucket minimums</span>
+                <b>
+                  {quotasMetCount} of {groups.length} met
+                </b>
+              </div>
+              <div>
+                <span>Assigned RTP</span>
+                <b>
+                  {liveRunning || !displayReport
+                    ? "pending weights"
+                    : percent.format(displayReport.assignedRtp) + "%"}
+                </b>
+              </div>
+              <div>
+                <span>Missing payouts</span>
+                <b>{displayReport?.missingKeys ?? "—"}</b>
+              </div>
+            </div>
+          </section>
+        </div>
+        <div className="ui-panel generation-playback">
+          {vcrControls && <PlaybackControls vcr={vcrControls} />}
+          {commandBar?.onEndSearch && (
+            <button
+              className="button button-secondary"
+              type="button"
+              disabled={commandBar.jobActionsDisabled}
+              onClick={commandBar.onEndSearch}
+            >
+              End search
+            </button>
+          )}
 
           <div className="generation-scrubber-wrap">
             <div className="generation-scrubber-track">
@@ -537,7 +574,7 @@ export const Discovery = memo(function Discovery({
                   liveRunning ? (
                     "Waiting for first live progress batch…"
                   ) : (
-                    "Click Start search to launch 15s choreographed discovery"
+                    "Start a search to record discovery"
                   )
                 ) : (
                   <>
@@ -553,32 +590,20 @@ export const Discovery = memo(function Discovery({
               <span>Click any vessel to inspect exact payouts</span>
             </div>
           </div>
-        </section>
-
-        <div className="generation-bento">
-          <SeedDecisionMatrix
-            isIdle={isIdle}
-            displayReport={displayReport}
-            timeline={timeline}
-            activeTimelineDraw={activeTimelineDraw}
-            groups={groups}
-            runKey={`${runId ?? "idle"}-${scrubReset}`}
-            reduced={reduced}
-          />
-          <TelemetryBentoCard
-            isIdle={isIdle}
-            displayReport={displayReport}
-            latestReport={latest?.report}
-            timeline={timeline}
-            activeTimelineDraw={activeTimelineDraw}
-            frames={frames}
-            time={time}
-            groups={groups}
-            workerRate={commandBar?.roundsPerSecond}
-            milestoneTicks={milestoneTicks}
-            wager={wager}
-          />
         </div>
+        <TelemetryBentoCard
+          isIdle={isIdle}
+          displayReport={displayReport}
+          latestReport={latest?.report}
+          timeline={timeline}
+          activeTimelineDraw={activeTimelineDraw}
+          frames={frames}
+          time={time}
+          groups={groups}
+          workerRate={commandBar?.roundsPerSecond}
+          milestoneTicks={milestoneTicks}
+          wager={wager}
+        />
       </div>
     </>
   );

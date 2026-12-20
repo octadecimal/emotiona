@@ -1,7 +1,15 @@
-import { useMemo, useRef, useState, type CSSProperties } from "react";
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
 import { useStudioValue } from "../model/draft";
 import type { StudioSelection } from "../model/draft";
 import { StageInspector } from "../stage-kit/inspector-slot";
+import { StrokeIcon } from "../stage-kit/icons";
+import { StatusIcon, StatusRow } from "../stage-kit/status-row";
 import { draftDimensions } from "../model/lines-draft";
 import type { LinesDraft, LinesSymbol } from "../model/lines-draft";
 import { ModeInheritanceBar } from "../stage-kit/mode-inheritance-bar";
@@ -16,22 +24,24 @@ import {
   applyPayRow,
   payKey,
   payRowIssues,
+  paytableAttentionLabel,
   progressions,
   proposePayRow,
   readPayCell,
 } from "../model/paytable-model";
-import type { PayPolicy, Progression } from "../model/paytable-model";
+import type { Progression } from "../model/paytable-model";
 import type { EditorProps } from "../model/registry";
 import { SymbolGlyph } from "../stage-kit/symbol-glyph";
 import "./paytable.css";
 
-const marks: Record<PayPolicy, string> = {
-  Auto: "",
-  Locked: "◆",
-  Bounded: "↔",
-  Preferred: "★",
-  Disabled: "–",
-};
+function LockIcon() {
+  return (
+    <StrokeIcon size={14}>
+      <rect x="5" y="11" width="14" height="9" rx="2" />
+      <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+    </StrokeIcon>
+  );
+}
 
 export function paySelection(selected: StudioSelection | null) {
   if (selected?.kind !== "paytable") return;
@@ -42,6 +52,69 @@ export function paySelection(selected: StudioSelection | null) {
 
 function display(amount: string | undefined) {
   return amount === undefined ? "—" : `${amount}×`;
+}
+
+function toNumber(amount: string) {
+  const [numerator, denominator = "1"] = amount.split("/");
+  return Number(numerator) / Number(denominator);
+}
+
+function RowShape({
+  amounts,
+  color,
+}: {
+  amounts: readonly (string | undefined)[];
+  color: string;
+}) {
+  const values = amounts.map((amount) =>
+    amount === undefined ? undefined : toNumber(amount),
+  );
+  const max = Math.max(1, ...values.map((value) => value ?? 0));
+  const points = values.flatMap((value, index) =>
+    value === undefined
+      ? []
+      : [
+          [
+            4 + (56 * index) / Math.max(1, values.length - 1),
+            18 - (14 * value) / max,
+          ],
+        ],
+  );
+  return (
+    <svg width="64" height="20" viewBox="0 0 64 20" aria-hidden="true">
+      <polyline
+        points={points.map((point) => point.join(",")).join(" ")}
+        fill="none"
+        stroke={color}
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      {points.map(([x, y]) => (
+        <circle key={x} cx={x} cy={y} r="2.5" fill={color} />
+      ))}
+    </svg>
+  );
+}
+
+function moveCell(event: KeyboardEvent<HTMLButtonElement>) {
+  const column =
+    event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+  const row = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+  if (!column && !row) return;
+  event.preventDefault();
+  const cell = event.currentTarget.closest("td");
+  const current = cell?.closest("tr");
+  if (!cell || !current) return;
+  const target = row
+    ? row < 0
+      ? current.previousElementSibling
+      : current.nextElementSibling
+    : current;
+  if (!(target instanceof HTMLTableRowElement)) return;
+  target.cells[cell.cellIndex + column]
+    ?.querySelector<HTMLButtonElement>("[data-tour='paytable-cell']")
+    ?.focus();
 }
 
 function Curve({
@@ -60,19 +133,15 @@ function Curve({
   const next = counts.map(
     (count, index) => proposed?.get(count) ?? current[index],
   );
-  const toNumber = (amount: string) => {
-    const [numerator, denominator = "1"] = amount.split("/");
-    return Number(numerator) / Number(denominator);
-  };
   const max = Math.max(
     0.1,
     ...[...current, ...next].map((amount) => toNumber(amount ?? "0")),
   );
   const x = (index: number) =>
     counts.length <= 1
-      ? 165
-      : 28 + (index * 274) / Math.max(1, counts.length - 1);
-  const y = (amount: string) => 79 - (56 * toNumber(amount)) / max;
+      ? 140
+      : 20 + (index * 240) / Math.max(1, counts.length - 1);
+  const y = (amount: string) => 69 - (49 * toNumber(amount)) / max;
   const points = (row: typeof current) =>
     row
       .flatMap((amount, index) =>
@@ -81,27 +150,22 @@ function Curve({
       .join(" ");
   const compact = counts.length >= 6;
   return (
-    <svg className="studio-pay-curve" viewBox="0 0 330 102" aria-hidden="true">
-      <path
-        d="M28 79H302M28 51H302M28 23H302"
-        fill="none"
-        stroke="#354253"
-        strokeDasharray="4 5"
-      />
+    <svg className="studio-pay-curve" viewBox="0 0 280 84" aria-hidden="true">
       {proposed && (
         <polyline
           points={points(current)}
           fill="none"
-          stroke="#abb5c9"
+          stroke={symbol.color}
           strokeWidth="2"
-          strokeDasharray="4 4"
+          opacity=".45"
         />
       )}
       <polyline
         points={points(next)}
         fill="none"
         stroke={symbol.color}
-        strokeWidth="2.5"
+        strokeWidth="2"
+        strokeDasharray={proposed ? "5 4" : undefined}
       />
       {counts.map((count, index) => {
         const amount = next[index];
@@ -110,7 +174,7 @@ function Curve({
             key={count}
             transform={`translate(${x(index)} 0)`}
             textAnchor="middle"
-            fontSize={compact ? "10" : "11"}
+            fontSize={compact ? "10" : "12"}
           >
             {amount !== undefined && (
               <>
@@ -119,12 +183,12 @@ function Curve({
                   r={count === selected ? 5 : 3.5}
                   fill={symbol.color}
                 />
-                <text y={y(amount) - 10} fill="#f2f6ff">
+                <text y={y(amount) - 10} fill="var(--color-foreground)">
                   {display(amount)}
                 </text>
               </>
             )}
-            <text y="99" fill="#9db1c7">
+            <text y="83" fill="var(--color-muted)">
               {count}×
             </text>
           </g>
@@ -156,8 +220,19 @@ export function Paytable({
     selection: StudioSelection | null;
     shape: Progression;
   }>();
+  const [focusRequest, setFocusRequest] = useState(0);
   const [applyError, setApplyError] = useState("");
   const shapes = useRef<HTMLDivElement>(null);
+  const restoreShape = useRef<Progression>(undefined);
+  useLayoutEffect(() => {
+    if (!restoreShape.current) return;
+    shapes.current
+      ?.querySelector<HTMLButtonElement>(
+        `[data-shape="${restoreShape.current}"]`,
+      )
+      ?.focus();
+    restoreShape.current = undefined;
+  }, [id]);
   const issues = useMemo(() => payRowIssues(value), [value]);
   const selection = paySelection(selected);
   const symbols = value.symbols.filter(({ enabled }) => enabled);
@@ -184,11 +259,8 @@ export function Paytable({
   const result =
     shape && symbol ? proposePayRow(value, symbol, shape) : undefined;
   const proposed = result?.values;
-  const otherIssues = [...issues].filter(
-    ([rowId]) => !shape || rowId !== symbol?.id,
-  );
   const activeCount =
-    selection && selection.count <= reels ? selection.count : reels;
+    selection && counts.includes(selection.count) ? selection.count : reels;
 
   function pick(symbolId: string, count: number) {
     setPreview(undefined);
@@ -214,6 +286,7 @@ export function Paytable({
     )
       return;
     try {
+      restoreShape.current = shape;
       draft.edit(
         modeEditLabel(
           rootValue,
@@ -227,6 +300,7 @@ export function Paytable({
       );
       closePreview();
     } catch (error) {
+      restoreShape.current = undefined;
       if (!(error instanceof Error)) throw error;
       setApplyError(error.message);
     }
@@ -242,9 +316,107 @@ export function Paytable({
           resolved={resolved}
           symbol={symbol}
           count={activeCount}
-        />
+          focusRequest={focusRequest}
+          onEntryFocus={() => setFocusRequest(0)}
+        >
+          {symbol && (
+            <section className="studio-pay-progression">
+              <h3 className="ui-eyebrow">Suggest the {symbol.name} row</h3>
+              <div
+                className="studio-pay-progression-tabs"
+                role="group"
+                ref={shapes}
+                aria-label="Progression shapes"
+              >
+                {progressions.map((option) => (
+                  <button
+                    key={option}
+                    data-shape={option}
+                    type="button"
+                    className="button"
+                    disabled={readOnly || pending}
+                    aria-pressed={shape === option}
+                    onClick={() => {
+                      if (readOnly) return;
+                      setApplyError("");
+                      setPreview({
+                        revision: id,
+                        modeId: resolved.modeId,
+                        selection: selected,
+                        shape: option,
+                      });
+                    }}
+                  >
+                    {option}
+                  </button>
+                ))}
+              </div>
+              <Curve
+                symbol={symbol}
+                counts={counts}
+                current={counts.map(
+                  (count) =>
+                    readPayCell(value, { symbolId: symbol.id, count }).amount,
+                )}
+                proposed={proposed}
+                selected={activeCount}
+              />
+              {shape ? (
+                <div className="studio-pay-pending">
+                  {result?.error && <p role="alert">{result.error}</p>}
+                  {applyError && <p role="alert">{applyError}</p>}
+                  {result?.tied && (
+                    <p className="studio-symbol-note">
+                      Existing equal awards are kept tied. Clear “Keep equal
+                      awards tied” in the Inspector to let that award move
+                      within match and tier order.
+                    </p>
+                  )}
+                  <div className="studio-pay-pending-row">
+                    <small aria-live="polite">
+                      {proposed?.size
+                        ? `${proposed.size} of ${counts.length} would change`
+                        : "No awards would change."}
+                    </small>
+                    <div className="studio-pay-pending-actions">
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        disabled={pending}
+                        onClick={closePreview}
+                      >
+                        Cancel preview
+                      </button>
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        disabled={!proposed?.size || pending}
+                        onClick={apply}
+                      >
+                        Apply to row
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="studio-pay-pending-actions">
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    disabled
+                  >
+                    Apply to row
+                  </button>
+                  <small className="ui-label">
+                    Locked cells stay as they are.
+                  </small>
+                </div>
+              )}
+            </section>
+          )}
+        </PaytableStageInspector>
       </StageInspector>
-      <section className="studio-preview-card studio-paytable">
+      <section className="studio-paytable" aria-label="Paytable editor">
         <ModeInheritanceBar
           draft={draft}
           resolved={resolved}
@@ -254,174 +426,148 @@ export function Paytable({
             setApplyError("");
           }}
         />
-        <div className="studio-pay-header">
-          <h2>Paytable</h2>
-          <small>× base wager</small>
-        </div>
-        <div
-          className="studio-pay-matrix"
-          data-tour="paytable-matrix"
-          data-dense={counts.length >= 4 ? "true" : undefined}
-          style={{ "--pay-cols": counts.length } as CSSProperties}
-        >
-          <table aria-label="Paytable">
-            <thead>
-              <tr>
-                <th scope="col">Symbol</th>
-                {counts.map((count) => (
-                  <th key={count} scope="col">
-                    {count} matches
+        <div className="ui-panel studio-pay-table-panel">
+          <div className="studio-pay-matrix" data-tour="paytable-matrix">
+            <table aria-label="Paytable">
+              <thead>
+                <tr>
+                  <th scope="col">
+                    Symbol<span className="studio-pay-phone"> · matches</span>
                   </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {symbols.map((row) => (
-                <tr key={row.id} data-selected={row === symbol}>
-                  <th scope="row">
-                    <button
-                      type="button"
-                      onClick={() => pick(row.id, activeCount)}
-                      disabled={pending}
-                    >
-                      <SymbolGlyph symbol={row} /> <span>{row.name}</span>
-                    </button>
+                  {counts.map((count) => (
+                    <th key={count} scope="col">
+                      {count}
+                      <span className="studio-pay-desktop"> matches</span>
+                    </th>
+                  ))}
+                  <th className="studio-pay-shape" scope="col">
+                    Shape
                   </th>
-                  {counts.map((count) => {
-                    const { amount, policy } = readPayCell(value, {
-                      symbolId: row.id,
-                      count,
-                    });
-                    const next =
-                      row === symbol ? proposed?.get(count) : undefined;
-                    return (
-                      <td key={count}>
+                  <th className="studio-pay-flag" scope="col">
+                    <span className="sr-only">Status</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {symbols.map((row) => {
+                  const cells = counts.map((count) =>
+                    readPayCell(value, { symbolId: row.id, count }),
+                  );
+                  const warning = issues.has(row.id) ? (
+                    <StatusIcon
+                      status="attention"
+                      label="Row needs attention"
+                    />
+                  ) : null;
+                  return (
+                    <tr key={row.id}>
+                      <th scope="row">
                         <button
                           type="button"
-                          data-tour="paytable-cell"
-                          aria-label={`${row.name}, ${count} matches, ${display(amount)}, ${policy}${next ? `, proposed ${next}×` : ""}`}
-                          aria-pressed={row === symbol && count === activeCount}
-                          data-proposed={next !== undefined}
+                          onClick={() => pick(row.id, activeCount)}
                           disabled={pending}
-                          onClick={() => pick(row.id, count)}
                         >
-                          {policy !== "Auto" && policy !== "Disabled" && (
-                            <span data-policy={policy}>{marks[policy]}</span>
-                          )}
-                          {display(next ?? amount)}
+                          <SymbolGlyph symbol={row} /> <span>{row.name}</span>
+                          <span className="studio-pay-phone">{warning}</span>
                         </button>
+                      </th>
+                      {counts.map((count, index) => {
+                        const cell = cells[index];
+                        if (!cell) return null;
+                        const { amount, policy, rule } = cell;
+                        const bounds =
+                          policy === "Bounded" && rule?.min && rule.max
+                            ? `${rule.min}–${rule.max}×`
+                            : undefined;
+                        const next =
+                          row === symbol ? proposed?.get(count) : undefined;
+                        return (
+                          <td key={count}>
+                            <button
+                              type="button"
+                              data-tour="paytable-cell"
+                              aria-label={`${row.name}, ${count} matches, ${display(amount)}, ${policy}${next ? `, proposed ${next}×` : ""}`}
+                              aria-pressed={
+                                row === symbol && count === activeCount
+                              }
+                              data-proposed={next !== undefined}
+                              disabled={pending}
+                              title={bounds ? `Bounded ${bounds}` : undefined}
+                              onClick={(event) => {
+                                pick(row.id, count);
+                                if (event.detail === 0) {
+                                  setFocusRequest((request) => request + 1);
+                                }
+                              }}
+                              onKeyDown={moveCell}
+                            >
+                              {policy === "Locked" && <LockIcon />}
+                              {bounds && (
+                                <span
+                                  className="studio-pay-range"
+                                  aria-hidden="true"
+                                >
+                                  {bounds}
+                                </span>
+                              )}
+                              {display(next ?? amount)}
+                            </button>
+                          </td>
+                        );
+                      })}
+                      <td className="studio-pay-shape">
+                        <RowShape
+                          amounts={cells.map(({ amount }) => amount)}
+                          color={row.color}
+                        />
                       </td>
-                    );
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                      <td className="studio-pay-flag">{warning}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <div className="studio-pay-legend" aria-label="Award policy legend">
+            <span>
+              <LockIcon /> locked
+            </span>
+            <span>1–2× bounded</span>
+            <span>Arrow keys move between cells. Enter edits.</span>
+          </div>
         </div>
-        <div className="studio-pay-legend" aria-label="Award policy legend">
-          {(["Locked", "Bounded", "Preferred", "Disabled"] as const).map(
-            (policy) => (
-              <span key={policy}>
-                <span data-policy={policy}>{marks[policy]}</span> {policy}
-              </span>
-            ),
-          )}
-        </div>
-        {otherIssues.length > 0 && (
-          <ul
-            className="studio-pay-issues"
+        {issues.size > 0 && (
+          <section
+            className="ui-panel studio-pay-issues"
             aria-label="Paytable progression issues"
           >
-            {otherIssues.map(([rowId, error]) => (
-              <li key={rowId}>{error}</li>
-            ))}
-          </ul>
-        )}
-        {symbol && (
-          <section className="studio-pay-progression">
-            <div className="studio-pay-progression-header">
-              <h3>{symbol.name} progression</h3>
-              <small>{shape ? "Dashed = current" : "Row suggestions"}</small>
-            </div>
-            <div
-              className="studio-pay-progression-tabs"
-              role="group"
-              ref={shapes}
-              aria-label="Progression shapes"
-            >
-              {progressions.map((option) => (
-                <button
-                  key={option}
-                  type="button"
-                  disabled={readOnly || pending}
-                  aria-pressed={shape === option}
-                  onClick={() => {
-                    if (readOnly) return;
-                    setApplyError("");
-                    setPreview({
-                      revision: id,
-                      modeId: resolved.modeId,
-                      selection: selected,
-                      shape: option,
-                    });
-                  }}
-                >
-                  {option}
-                </button>
-              ))}
-            </div>
-            <Curve
-              symbol={symbol}
-              counts={counts}
-              current={counts.map(
-                (count) =>
-                  readPayCell(value, { symbolId: symbol.id, count }).amount,
-              )}
-              proposed={proposed}
-              selected={activeCount}
-            />
-            {shape ? (
-              <div className="studio-pay-pending">
-                {result?.error && <p role="alert">{result.error}</p>}
-                {applyError && <p role="alert">{applyError}</p>}
-                {result?.tied && (
-                  <p className="studio-symbol-note">
-                    Existing equal awards are kept tied. Clear “Keep equal
-                    awards tied” in the Inspector to let that award move within
-                    match and tier order.
-                  </p>
-                )}
-                <div className="studio-pay-pending-row">
-                  <small aria-live="polite">
-                    {proposed?.size
-                      ? `${proposed.size} of ${counts.length} would change`
-                      : "No awards would change."}
-                  </small>
-                  <div className="studio-pay-pending-actions">
-                    <button
-                      type="button"
-                      disabled={pending}
-                      onClick={closePreview}
-                    >
-                      Cancel preview
-                    </button>
-                    <button
-                      type="button"
-                      className="studio-preview-primary"
-                      disabled={!proposed?.size || pending}
-                      onClick={apply}
-                    >
-                      Apply row
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <small className="studio-pay-note">
-                Choose a shape to preview this row with its locks, bounds and
-                tier order.
-              </small>
-            )}
+            <h2 className="ui-heading">
+              {paytableAttentionLabel(issues.size)}
+            </h2>
+            {symbols.map((row) => {
+              const error = issues.get(row.id);
+              return (
+                error && (
+                  <StatusRow
+                    key={row.id}
+                    status="attention"
+                    label={error.message}
+                    statusLabel=""
+                    trailing={
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        aria-label={`Show ${row.name}`}
+                        disabled={pending}
+                        onClick={() => pick(row.id, error.count)}
+                      >
+                        Show
+                      </button>
+                    }
+                  />
+                )
+              );
+            })}
           </section>
         )}
       </section>

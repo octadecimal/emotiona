@@ -41,6 +41,15 @@ export const presetOrder: readonly PresetName[] = [
   "Exhaustive",
 ];
 
+export function budgetName(seeds: number, retained?: number) {
+  return (
+    presetOrder.find(
+      (name) =>
+        presets[name].seedBudget === seeds &&
+        (retained === undefined || presets[name].maxRetained === retained),
+    ) ?? "Custom"
+  );
+}
 export function useIsTabletViewport(): boolean {
   const [tablet, setTablet] = useState(
     () =>

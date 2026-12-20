@@ -18,6 +18,20 @@ import type { SavedGenerationRun } from "../../runs/selection";
 import { presetOrder, presets } from "./presets";
 import type { Budget, Extension, Preset, PresetName } from "./presets";
 
+export function validBudget(budget: Budget) {
+  return (
+    Number.isInteger(budget.seedBudget) &&
+    budget.seedBudget >= 1 &&
+    budget.seedBudget <= maxSeedBudget &&
+    Number.isInteger(budget.maxRetained) &&
+    budget.maxRetained >= 1 &&
+    budget.maxRetained <= Math.min(budget.seedBudget, maxRetainedSeeds) &&
+    Number.isInteger(budget.seconds) &&
+    budget.seconds >= 1 &&
+    budget.seconds <= 900
+  );
+}
+
 export interface BudgetDraftState {
   readonly customMode: boolean;
   readonly customBudget: Budget;
@@ -28,6 +42,7 @@ export interface BudgetDraftState {
 }
 
 export function RailBudgetForm({
+  slotStart,
   source,
   busy,
   selectedPreset,
@@ -39,6 +54,7 @@ export function RailBudgetForm({
   roundTargetsRevision,
   retainedFloor = 0,
 }: {
+  slotStart?: boolean | undefined;
   source?: Extension | undefined;
   busy: boolean;
   selectedPreset: PresetName;
@@ -277,21 +293,23 @@ export function RailBudgetForm({
             {customMode ? "Preset" : "Custom"}
           </button>
         )}
-        <button
-          type="submit"
-          className="studio-preview-primary generation-rail-submit"
-          data-tour={source ? undefined : "generate-start"}
-          disabled={!canSubmit || busy || (payoutOnly && !payoutOnlyApproved)}
-        >
-          {source
-            ? payoutOnly
-              ? "Extend payout-only search"
-              : "Extend search"
-            : payoutOnly
-              ? "Start payout-only search"
-              : "Start search"}
-          <span aria-hidden="true"> ▶</span>
-        </button>
+        {!slotStart && (
+          <button
+            type="submit"
+            className="button button-secondary generation-rail-submit"
+            data-tour={source ? undefined : "generate-start"}
+            disabled={!canSubmit || busy || (payoutOnly && !payoutOnlyApproved)}
+          >
+            {source
+              ? payoutOnly
+                ? "Extend payout-only search"
+                : "Extend search"
+              : payoutOnly
+                ? "Start payout-only search"
+                : "Start search"}
+            <span aria-hidden="true"> ▶</span>
+          </button>
+        )}
         {clear && (
           <button
             type="button"
@@ -311,7 +329,7 @@ export function RailSavedResults({
   onSelected,
 }: {
   refinedId?: string | undefined;
-  onSelected?: (() => void) | undefined;
+  onSelected?: ((run: SavedGenerationRun) => void) | undefined;
 }) {
   const selection = useGenerationSelection();
   const [issue, setIssue] = useState("");
@@ -334,7 +352,7 @@ export function RailSavedResults({
       );
       if (next.signal.aborted) return;
       selection.select(run, report);
-      onSelected?.();
+      onSelected?.(run);
       emitTourEvent({ type: "generate:saved-select", runId: run.id });
     } catch (error) {
       if (!next.signal.aborted)

@@ -29,3 +29,13 @@ export async function setMaximumReturnPolicy(page: Page, kind: string) {
   await expect(policy).toHaveValue(kind);
   await dialog.getByRole("button", { name: "Done", exact: true }).click();
 }
+
+export async function openFeatureContributions(page: Page) {
+  const fields = page.getByRole("group", { name: "Target views" });
+  const link = fields.getByRole("button", {
+    name: "Feature contributions",
+    exact: true,
+  });
+  await link.click();
+  return page.getByRole("region", { name: "Round check" });
+}

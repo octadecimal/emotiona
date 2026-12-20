@@ -26,6 +26,7 @@ export function PhoneTopBar<Draft>({
   pending,
   jumpButton,
   PlaytestView,
+  playtestToggle,
   moreButtonRef,
   moreOpen,
   onOpenPlaytest,
@@ -36,6 +37,7 @@ export function PhoneTopBar<Draft>({
   saveAttention: boolean;
   pending: boolean;
   jumpButton: ReactNode;
+  playtestToggle: RefObject<HTMLButtonElement | null>;
   PlaytestView: StudioRegistry<Draft>["playtest"];
   moreButtonRef: RefObject<HTMLButtonElement | null>;
   moreOpen: boolean;
@@ -65,6 +67,7 @@ export function PhoneTopBar<Draft>({
         <button
           type="button"
           className="button button-icon studio-shell-ptop-btn"
+          ref={playtestToggle}
           aria-label="Playtest"
           title="Playtest"
           disabled={pending}

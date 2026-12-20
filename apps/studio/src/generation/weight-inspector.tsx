@@ -984,7 +984,7 @@ function PayoutWeights({
 
           <button
             type="button"
-            className="studio-preview-primary studio-preview-full"
+            className="button button-secondary studio-preview-full"
             disabled={busy || !dirty || !!mix.error}
             onClick={() => void save()}
           >

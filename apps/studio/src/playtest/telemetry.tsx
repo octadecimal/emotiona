@@ -1,4 +1,7 @@
-import { memo, useMemo } from "react";
+import { createPortal } from "react-dom";
+import type { PlaytestWorkspaceProps } from "../model/registry";
+import { CloseIcon } from "../stage-kit/icons";
+import { memo, useMemo, useId, useLayoutEffect, useRef } from "react";
 import { useDisplayFormatters } from "../preferences/format";
 import { formatReturnOnCost } from "../round-player/frame";
 import { formatWagerModeTitleWith, wagerMicros } from "./choreography";
@@ -17,6 +20,7 @@ import {
 export type PlaytestRailTab = "session" | "inspect";
 
 export interface PlaytestTelemetryRailProps {
+  readonly shell?: PlaytestWorkspaceProps<unknown>["shell"];
   readonly snapshot: PlaytestSessionSnapshot;
   readonly naturalReference: NaturalPlaytestReference | null;
   readonly activeTab: PlaytestRailTab;
@@ -58,7 +62,6 @@ const CumulativeNetChart = memo(function CumulativeNetChart({
       .join(" ");
     const lastIdx = pts.length - 1;
     const lastVal = pts[lastIdx] ?? 0;
-    const areaD = `${lineD} L${xOf(lastIdx).toFixed(1)} ${yZero.toFixed(1)} L${xOf(0).toFixed(1)} ${yZero.toFixed(1)} Z`;
 
     const markers: {
       readonly idx: number;
@@ -90,16 +93,9 @@ const CumulativeNetChart = memo(function CumulativeNetChart({
     return {
       hasPoints: pts.length > 1,
       yZero: yZero.toFixed(1),
-      yZeroLabel: (yZero - 3).toFixed(1),
       lineD,
-      areaD,
       endX: xOf(lastIdx).toFixed(1),
       endY: yOf(lastVal).toFixed(1),
-      strokeCol: lastVal >= 0 ? "var(--color-bucket-1)" : "#f3768a",
-      fillCol:
-        lastVal >= 0
-          ? "color-mix(in srgb, var(--color-bucket-1) 14%, transparent)"
-          : "rgba(243, 118, 138, 0.14)",
       markers,
     };
   }, [curvePoints, formatPayout, history]);
@@ -107,12 +103,10 @@ const CumulativeNetChart = memo(function CumulativeNetChart({
   return (
     <div className="pt-chart-box">
       <div className="pt-chart-title">
-        <b>
-          {display.unitMode === "currency"
-            ? `Cumulative net (${display.currency})`
-            : "Cumulative net (wager units)"}
-        </b>
-        <span>Click any gold/purple dot to inspect</span>
+        <b>Cumulative net</b>
+        <span>
+          {display.unitMode === "currency" ? display.currency : "wager units"}
+        </span>
       </div>
       <svg
         className="pt-curve-svg"
@@ -125,33 +119,30 @@ const CumulativeNetChart = memo(function CumulativeNetChart({
           x2="312"
           y1={geometry.yZero}
           y2={geometry.yZero}
-          stroke="#35465d"
+          stroke="var(--color-line-strong)"
           strokeDasharray="3 3"
           strokeWidth="1"
         />
-        <text
-          x="312"
-          y={geometry.yZeroLabel}
-          fontSize="9"
-          fill="#687b93"
-          textAnchor="end"
-        >
-          {formatPayout(0n)}
-        </text>
+
         {geometry.hasPoints ? (
           <>
-            <path d={geometry.areaD} fill={geometry.fillCol} />
             <path
               d={geometry.lineD}
               fill="none"
-              stroke={geometry.strokeCol}
+              stroke="currentColor"
               strokeWidth="2"
               strokeLinecap="round"
               strokeLinejoin="round"
             />
           </>
         ) : (
-          <text x="160" y="50" fontSize="11" fill="#687b93" textAnchor="middle">
+          <text
+            x="160"
+            y="50"
+            fontSize="14"
+            fill="var(--color-muted)"
+            textAnchor="middle"
+          >
             Spin to trace your live bankroll curve
           </text>
         )}
@@ -161,8 +152,8 @@ const CumulativeNetChart = memo(function CumulativeNetChart({
             cx={marker.cx}
             cy={marker.cy}
             r={marker.isFeature ? 4.2 : 3.2}
-            fill={marker.isFeature ? "#ab97f8" : "#ffcb82"}
-            stroke="#0c121b"
+            fill="currentColor"
+            stroke="var(--color-input)"
             strokeWidth="1.2"
             className="pt-curve-dot"
             role="button"
@@ -187,7 +178,7 @@ const CumulativeNetChart = memo(function CumulativeNetChart({
             cx={geometry.endX}
             cy={geometry.endY}
             r="3.5"
-            fill={geometry.strokeCol}
+            fill="currentColor"
           />
         )}
       </svg>
@@ -231,7 +222,7 @@ const ConvergenceBars = memo(function ConvergenceBars({
           </span>
           {expectedAvailable ? (
             <span>
-              <i style={{ background: "#ffcb82" }} />
+              <i style={{ background: "var(--color-bucket-4)" }} />
               Expected
             </span>
           ) : (
@@ -300,6 +291,10 @@ const RecentSpinsRibbon = memo(function RecentSpinsRibbon({
   readonly onInspectSpin: (index: number) => void;
 }) {
   const { formatPayout } = useDisplayFormatters();
+  const ribbon = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (ribbon.current) ribbon.current.scrollLeft = ribbon.current.scrollWidth;
+  }, [history.length]);
   const recent = history.slice(-maxRibbonSpins);
   const offset = history.length - recent.length;
 
@@ -307,9 +302,9 @@ const RecentSpinsRibbon = memo(function RecentSpinsRibbon({
     <div>
       <div className="pt-chart-title">
         <b>Recent spins</b>
-        <span>Click pill for seeded-v1 trace</span>
+        <span>select one to inspect</span>
       </div>
-      <div className="pt-ribbon" aria-label="Recent spins">
+      <div ref={ribbon} className="pt-ribbon" aria-label="Recent spins">
         {recent.length === 0 ? (
           <span className="pt-ribbon-empty">No spins yet</span>
         ) : (
@@ -333,9 +328,7 @@ const RecentSpinsRibbon = memo(function RecentSpinsRibbon({
                 ? "B·"
                 : wagerMode?.kind === "ante-bet"
                   ? "A·"
-                  : isFeature
-                    ? "★"
-                    : "";
+                  : "";
             const pillLabel = prefix || isHit ? `${prefix}${payoutText}` : "0";
             const modeDetails = wagerMode
               ? ` · ${formatWagerModeTitleWith(wagerMode, formatPayout)} (${formatReturnOnCost(round.payout, roundCost)})`
@@ -350,7 +343,13 @@ const RecentSpinsRibbon = memo(function RecentSpinsRibbon({
                 aria-label={`Inspect spin #${round.index + 1}${modeDetails}, ${payoutText}${isFeature ? ", feature" : ""}`}
                 onClick={() => onInspectSpin(absIdx)}
               >
-                {pillLabel}
+                <span
+                  className={
+                    isBig || isFeature ? "ui-chip ui-chip-win" : "ui-chip"
+                  }
+                >
+                  {pillLabel}
+                </span>
               </button>
             );
           })
@@ -362,6 +361,7 @@ const RecentSpinsRibbon = memo(function RecentSpinsRibbon({
 
 export const PlaytestTelemetryRail = memo(function PlaytestTelemetryRail({
   snapshot,
+  shell,
   naturalReference,
   activeTab,
   inspectedIndex,
@@ -424,176 +424,252 @@ export const PlaytestTelemetryRail = memo(function PlaytestTelemetryRail({
       ? `${metrics.featureEntries} (1 in ${(metrics.paidSpins / metrics.featureEntries).toFixed(1)})`
       : "0 entries";
 
-  return (
-    <aside className="pt-rail" aria-label="Playtest session telemetry">
-      <div className="pt-rail-head">
-        <h2>{showingInspector ? "Spin Inspector" : "Session Feel"}</h2>
-        <div className="pt-seg-group" role="group" aria-label="Right rail view">
+  const id = useId();
+  const rtp =
+    metrics.realizedRtp === null ? "—" : formatPercent(metrics.realizedRtp);
+  const net = formatPayout(metrics.netMicros, { signed: true });
+  const recent = (
+    <RecentSpinsRibbon
+      history={snapshot.history}
+      inspectedIndex={inspectedIndex}
+      onInspectSpin={onInspectSpin}
+    />
+  );
+  const panel = (
+    <aside
+      className="pt-rail"
+      aria-label="Playtest session telemetry"
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && shell && !shell.phone)
+          shell.closeInspector();
+      }}
+    >
+      <div className="studio-inspector-head">
+        <div
+          role="tablist"
+          className="studio-inspector-tabs"
+          aria-label="Playtest"
+        >
+          {(["session", "inspect"] as const).map((tab) => {
+            const selected = showingInspector === (tab === "inspect");
+            return (
+              <button
+                type="button"
+                role="tab"
+                key={tab}
+                id={id + tab}
+                aria-selected={selected}
+                aria-controls={id}
+                tabIndex={selected ? 0 : -1}
+                disabled={!hasHistory && tab === "inspect"}
+                onClick={() => onSelectTab(tab)}
+                onKeyDown={(event) => {
+                  if (
+                    !hasHistory ||
+                    !["ArrowLeft", "ArrowRight", "Home", "End"].includes(
+                      event.key,
+                    )
+                  )
+                    return;
+                  event.preventDefault();
+                  const next =
+                    event.key === "Home"
+                      ? "session"
+                      : event.key === "End" || tab === "session"
+                        ? "inspect"
+                        : "session";
+                  onSelectTab(next);
+                  document.getElementById(id + next)?.focus();
+                }}
+              >
+                {tab === "session" ? "Session" : "This spin"}
+              </button>
+            );
+          })}
+        </div>
+        {shell && !shell.phone && (
           <button
             type="button"
-            className="pt-seg-btn"
-            aria-pressed={!showingInspector}
-            onClick={() => onSelectTab("session")}
+            className="button button-icon"
+            aria-label="Close Session"
+            onClick={shell.closeInspector}
           >
-            Session
+            <CloseIcon />
           </button>
+        )}
+      </div>
+      <div
+        id={id}
+        role="tabpanel"
+        className="studio-inspector-body"
+        aria-labelledby={id + (showingInspector ? "inspect" : "session")}
+      >
+        {showingInspector && inspectedRound ? (
+          <SpinInspector
+            round={inspectedRound}
+            symbols={snapshot.draft.symbols}
+            source={snapshot.source}
+            onBackToSession={() => onSelectTab("session")}
+          />
+        ) : (
+          <div className="pt-session-panel">
+            <div className="pt-bankroll-card">
+              <div className="pt-bk-stat">
+                <small>Bankroll</small>
+                <strong>{formatPayout(metrics.balanceMicros)}</strong>
+              </div>
+              <div className="pt-bk-stat">
+                <small>Net</small>
+                <strong>{net}</strong>
+              </div>
+              <div className="pt-bk-stat">
+                <small>Spins</small>
+                <strong>{metrics.paidSpins}</strong>
+              </div>
+            </div>
+            <CumulativeNetChart
+              curvePoints={metrics.curvePoints}
+              history={snapshot.history}
+              onInspectSpin={onInspectSpin}
+            />
+            <div className="pt-kpi-grid">
+              <div className="pt-kpi">
+                <span>Realized RTP</span>
+                <strong>{rtp}</strong>
+              </div>
+              <div className="pt-kpi">
+                <span>Hit rate</span>
+                <strong>
+                  {metrics.hitRate === null
+                    ? "—"
+                    : formatPercent(metrics.hitRate)}
+                </strong>
+              </div>
+              <div className="pt-kpi">
+                <span>Profit rate</span>
+                <strong>
+                  {metrics.profitRate === null
+                    ? "—"
+                    : formatPercent(metrics.profitRate)}
+                </strong>
+              </div>
+              <div className="pt-kpi">
+                <span>Longest dry spell</span>
+                <strong>
+                  {metrics.maxDrySpell}{" "}
+                  {metrics.maxDrySpell === 1 ? "spin" : "spins"}
+                </strong>
+              </div>
+              <div className="pt-kpi">
+                <span>Max drawdown</span>
+                <strong data-testid="pt-max-drawdown">
+                  {formatPayout(metrics.maxDrawdownMicros)}
+                </strong>
+              </div>
+            </div>
+            {recent}
+            <div className="pt-bankroll-actions">
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={snapshot.onResetSession}
+              >
+                Reset session
+              </button>
+              <label>
+                Start{" "}
+                <select
+                  aria-label="Starting bankroll"
+                  value={startUnits}
+                  onChange={(event) =>
+                    snapshot.onChangeStartBankroll(
+                      Number(event.currentTarget.value),
+                    )
+                  }
+                >
+                  {bankrollChoices.map((choice) => (
+                    <option key={choice} value={choice}>
+                      {formatPayout(BigInt(choice) * wagerMicros)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <details className="pt-more">
+              <summary>Session details</summary>
+              <div className="pt-kpi-grid">
+                <div>{expectedRtpSub}</div>
+                <div>{expectedHitSub}</div>
+                <div className="pt-kpi">
+                  <span>Dry spell ({hasAlternateWager ? "<cost" : "<1×"})</span>
+                  <strong>
+                    {metrics.currentDrySpell} now · {metrics.maxDrySpell} max
+                  </strong>
+                </div>
+                <div>Best profit run: {metrics.maxProfitRun}</div>
+                <div className="pt-kpi">
+                  <span>Bonus cadence</span>
+                  <strong>{bonusValue}</strong>
+                </div>
+                <div>Best round: {formatPayout(metrics.bestRoundMicros)}</div>
+                {snapshot.sourceResolution.runTag && (
+                  <div>
+                    Run {snapshot.sourceResolution.runTag} ·{" "}
+                    {snapshot.sourceResolution.expectedFinalRtpText}
+                  </div>
+                )}
+                <div>
+                  Seed <code>{snapshot.sessionSeed}</code> ·
+                  emotiona-playtest-v1
+                </div>
+              </div>
+              <ConvergenceBars
+                bands={metrics.convergence}
+                paidSpins={metrics.paidSpins}
+                expectedAvailable={metrics.expected.available}
+              />
+            </details>
+          </div>
+        )}
+      </div>
+    </aside>
+  );
+  if (!shell) return panel;
+  return (
+    <>
+      {shell.phone && (
+        <div className="pt-session-summary">
           <button
             type="button"
-            className="pt-seg-btn"
-            aria-pressed={showingInspector}
-            disabled={!hasHistory}
-            title={
-              hasHistory
-                ? "Inspect deterministic seeded-v1 events"
-                : "Spin at least once to inspect a seeded-v1 trace"
-            }
+            aria-label="Session"
             onClick={() => {
-              if (!hasHistory) return;
-              onInspectSpin(
-                inspectedIndex !== null &&
-                  inspectedIndex < snapshot.history.length
-                  ? inspectedIndex
-                  : snapshot.history.length - 1,
-              );
+              onSelectTab("session");
+              shell.openInspector();
             }}
           >
-            Inspect Spin
-          </button>
-        </div>
-      </div>
-
-      {showingInspector && inspectedRound ? (
-        <SpinInspector
-          round={inspectedRound}
-          source={snapshot.source}
-          onBackToSession={() => onSelectTab("session")}
-        />
-      ) : (
-        <div className="pt-session-panel">
-          <div className="pt-bankroll-card">
-            <div className="pt-bk-stat">
-              <small>Bankroll</small>
-              <strong
-                className={metrics.balanceMicros < 0n ? "neg" : undefined}
-              >
-                {formatPayout(metrics.balanceMicros)}
-              </strong>
-            </div>
-            <div className="pt-bk-stat">
-              <small>Net return</small>
-              <strong
-                className={
-                  metrics.netMicros > 0n
-                    ? "pos"
-                    : metrics.netMicros < 0n
-                      ? "neg"
-                      : undefined
-                }
-              >
-                {formatPayout(metrics.netMicros, { signed: true })}
-              </strong>
-            </div>
-            <div className="pt-bk-stat">
-              <small>Paid spins</small>
-              <strong>{metrics.paidSpins}</strong>
-            </div>
-          </div>
-
-          <div className="pt-bankroll-actions">
             <span>
-              Start:{" "}
-              <select
-                aria-label="Starting bankroll"
-                className="pt-bankroll-select"
-                value={startUnits}
-                onChange={(event) =>
-                  snapshot.onChangeStartBankroll(
-                    Number(event.currentTarget.value),
-                  )
-                }
-              >
-                {bankrollChoices.map((choice) => (
-                  <option key={choice} value={choice}>
-                    {formatPayout(BigInt(choice) * wagerMicros)}
-                  </option>
-                ))}
-              </select>{" "}
-              · Max DD{" "}
-              <strong data-testid="pt-max-drawdown">
-                {formatPayout(metrics.maxDrawdownMicros)}
-              </strong>
+              Net<strong>{net}</strong>
             </span>
-            <button
-              type="button"
-              className="pt-mini-icon-btn"
-              onClick={snapshot.onResetSession}
-            >
-              Reset
-            </button>
-          </div>
-
-          <CumulativeNetChart
-            curvePoints={metrics.curvePoints}
-            history={snapshot.history}
-            onInspectSpin={onInspectSpin}
-          />
-
-          <div className="pt-kpi-grid">
-            <div className="pt-kpi">
-              <small>Realized RTP</small>
-              <strong>
-                {metrics.realizedRtp !== null
-                  ? formatPercent(metrics.realizedRtp)
-                  : "—"}
-              </strong>
-              <span className="pt-kpi-sub">{expectedRtpSub}</span>
-            </div>
-            <div className="pt-kpi">
-              <small>
-                {hasAlternateWager
-                  ? "Hit (>0×) · Profit (>cost)"
-                  : "Hit (>0×) · Profit (>1×)"}
-              </small>
-              <strong>
-                {metrics.hitRate !== null && metrics.profitRate !== null
-                  ? `${formatPercent(metrics.hitRate)} · ${formatPercent(metrics.profitRate)}`
-                  : "—"}
-              </strong>
-              <span className="pt-kpi-sub">{expectedHitSub}</span>
-            </div>
-            <div className="pt-kpi">
-              <small>
-                {hasAlternateWager ? "Dry spell (<cost)" : "Dry spell (<1×)"}
-              </small>
-              <strong>
-                {metrics.currentDrySpell} now · {metrics.maxDrySpell} max
-              </strong>
-              <span className="pt-kpi-sub">
-                Best profit run: {metrics.maxProfitRun}
-              </span>
-            </div>
-            <div className="pt-kpi">
-              <small>Bonus cadence</small>
-              <strong>{bonusValue}</strong>
-              <span className="pt-kpi-sub">
-                Best round: {formatPayout(metrics.bestRoundMicros)}
-              </span>
-            </div>
-          </div>
-
-          <ConvergenceBars
-            bands={metrics.convergence}
-            paidSpins={metrics.paidSpins}
-            expectedAvailable={metrics.expected.available}
-          />
-
-          <RecentSpinsRibbon
-            history={snapshot.history}
-            inspectedIndex={inspectedIndex}
-            onInspectSpin={onInspectSpin}
-          />
+            <span>
+              RTP<strong>{rtp}</strong>
+            </span>
+            <span>
+              Spins<strong>{metrics.paidSpins}</strong>
+            </span>
+            Session{" "}
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24">
+              <path
+                d="m9 6 6 6-6 6"
+                stroke="currentColor"
+                strokeWidth="2"
+                fill="none"
+              />
+            </svg>
+          </button>
+          {recent}
         </div>
       )}
-    </aside>
+      {shell.inspector && createPortal(panel, shell.inspector)}
+    </>
   );
 });
