@@ -446,40 +446,41 @@
   color: var(--color-foreground);
 }
 
-.studio-preview .studio-pay-lock-toggle {
-  min-width: 44px;
+.studio-pay-quick-row .ui-toggle {
   margin-inline-start: auto;
-  padding-inline: 2px;
-}
-
-.studio-pay-lock-toggle > span {
-  display: block;
-  width: 34px;
-  height: 20px;
-  padding: 3px;
-  border-radius: 999px;
-  background: var(--color-line-strong);
-}
-
-.studio-pay-lock-toggle > span::after {
-  display: block;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--color-secondary);
-  content: "";
-}
-
-.studio-pay-lock-toggle[aria-pressed="true"] > span {
-  background: var(--color-secondary);
-}
-
-.studio-pay-lock-toggle[aria-pressed="true"] > span::after {
-  margin-inline-start: auto;
-  background: var(--color-input);
 }
 
 @media (max-width: 640px) {
+  .studio-pay-inspector .studio-pay-help,
+  .studio-pay-progression .ui-eyebrow,
+  .studio-pay-curve text,
+  .studio-preview .studio-pay-presets button {
+    font-size: var(--text-label);
+  }
+
+  .studio-preview :is(.studio-pay-presets, .studio-pay-steps) button {
+    min-width: var(--control-height);
+    min-height: var(--control-height);
+  }
+
+  .studio-pay-form .studio-pay-tie {
+    min-height: var(--control-height);
+  }
+
+  .studio-pay-disclosure summary {
+    line-height: var(--control-height);
+  }
+
+  .studio-pay-quick-row .ui-toggle {
+    height: var(--control-height);
+    padding-block: 9px;
+    background-clip: content-box;
+  }
+
+  .studio-pay-quick-row .ui-toggle::before {
+    inset-block: 11px;
+  }
+
   .studio-pay-phone {
     display: inline;
   }

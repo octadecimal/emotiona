@@ -336,6 +336,8 @@ Rules:
 
 - Show locks and bounds directly in the cell. Keep the legacy policy glyphs out of the table and legend.
 - Keep the phone Game mode picker above the matrix and preserve inherited and overridden paytables.
+- Keep Apply and Cancel next to buffered award, lock, bounds and step edits. Reversing an unapplied lock leaves unrelated inputs intact.
+- Let keyboard commands that explicitly enter editing request a visible, enabled control when the phone inspector opens. The active tab keeps its default focus for other openings.
 - Preview suggestions in the shared inspector and apply a row as one undoable edit, respecting locks, bounds, steps and tier order.
 
 ### Slice 10: Game › Overview, Paylines, Win rules and Theme

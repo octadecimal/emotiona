@@ -24,9 +24,7 @@ it("locks an exact pay only after validating its increment and restores it on un
   const inspector = within(
     screen.getByRole("complementary", { name: "Inspector" }),
   );
-  await user.click(
-    inspector.getByRole("button", { name: "Enter exact award" }),
-  );
+  await user.click(inspector.getByRole("switch", { name: "Lock" }));
   const amount = inspector.getByLabelText("Award ×");
   await user.clear(amount);
   await user.type(amount, "25.05");
@@ -60,7 +58,7 @@ it("preserves unapplied paytable input when preview capability is withdrawn", as
   await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
   await user.click(screen.getByRole("button", { name: "Paytable" }));
   await user.click(screen.getByRole("button", { name: /^Cherry, 3 matches/ }));
-  await user.click(screen.getByRole("button", { name: "Enter exact award" }));
+  await user.click(screen.getByRole("switch", { name: "Lock" }));
   const amount = screen.getByLabelText("Award ×");
   await user.clear(amount);
   await user.type(amount, "0.3");
@@ -239,12 +237,10 @@ it("previews an exact moved bound, rejects tier conflicts and identifies an unse
   ).toBeDisabled();
   expect(diamond(4)).toHaveTextContent("5×");
   await user.click(inspector.getByRole("button", { name: "Cancel edit" }));
-  await user.click(
-    inspector.getByRole("button", { name: "Enter exact award" }),
-  );
+  await user.click(inspector.getByRole("switch", { name: "Lock" }));
   await fill("Award ×", "2");
   await user.click(inspector.getByRole("button", { name: "Apply & lock" }));
-  await user.click(screen.getByRole("button", { name: /^Cherry, 4 matches/ }));
+  await user.click(screen.getByRole("button", { name: /^Cherry, 5 matches/ }));
   expect(screen.getByText(/Diamond has no feasible progression/)).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Show Diamond" }));
   expect(diamond(4)).toHaveAttribute("aria-pressed", "true");
@@ -283,15 +279,13 @@ it("portals the paytable inspector without duplicating labels and supports unloc
 
   await user.click(screen.getByRole("button", { name: /^Diamond, 5 matches/ }));
   expect(screen.getAllByLabelText("Optimizer control")).toHaveLength(1);
-  await user.click(
-    inspector.getByRole("button", { name: "Enter exact award" }),
-  );
+  await user.click(inspector.getByRole("switch", { name: "Lock" }));
   await user.click(inspector.getByRole("button", { name: "Apply & lock" }));
   expect(
     screen.getByRole("button", { name: "Diamond, 5 matches, 25×, Locked" }),
   ).toBeVisible();
 
-  await user.click(inspector.getByRole("button", { name: "Unlock award" }));
+  await user.click(inspector.getByRole("switch", { name: "Lock" }));
   expect(
     screen.getByRole("button", { name: "Diamond, 5 matches, 25×, Auto" }),
   ).toBeVisible();
@@ -410,3 +404,62 @@ it("renders dynamic 1..reels paytable columns, supports counts 6..8 in paySelect
   expect(curveTexts).toContain("7×");
   expect(curveTexts).not.toContain("7 matches");
 });
+it("opens the cell for keyboard editing and lets an uncommitted lock be reversed", async () => {
+  const user = userEvent.setup();
+  render(<StudioHost registry={studioRegistry} viewer="paytable-keyboard" />);
+  await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
+  await user.click(screen.getByRole("button", { name: "Paytable" }));
+  const cell = screen.getByRole("button", { name: /^Diamond, 5 matches/ });
+  cell.focus();
+  await user.keyboard("{Enter}");
+  const slider = screen.getByRole("slider", { name: "Exact award slider" });
+  expect(slider).toHaveFocus();
+  expect(slider).toHaveAttribute("aria-valuetext", "25×");
+
+  const lock = screen.getByRole("switch", { name: "Lock" });
+  await user.click(lock);
+  expect(lock).toBeChecked();
+  await user.click(lock);
+  expect(lock).not.toBeChecked();
+  expect(cell).toBeEnabled();
+  expect(cell).toHaveAccessibleName("Diamond, 5 matches, 25×, Auto");
+
+  await user.click(screen.getByRole("button", { name: "Set bounds" }));
+  expect(screen.getByLabelText("Minimum ×")).toHaveFocus();
+});
+
+it.each(["0.5", "0.05"])(
+  "uses the inherited step as soon as the %s override is cleared",
+  async (override) => {
+    const user = userEvent.setup();
+    render(
+      <StudioHost
+        registry={studioRegistry}
+        viewer={`paytable-step-${override}`}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
+    await user.click(screen.getByRole("button", { name: "Paytable" }));
+    await user.click(
+      screen.getByRole("button", { name: /^Diamond, 5 matches/ }),
+    );
+    const increment = () => screen.getByLabelText("Cell increment ×");
+    await user.type(increment(), override);
+    await user.click(screen.getByRole("button", { name: "Set automatic" }));
+    await user.click(screen.getByRole("switch", { name: "Lock" }));
+    await user.clear(increment());
+    await user.click(screen.getByRole("switch", { name: "Lock" }));
+    expect(increment()).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Set automatic" })).toBeEnabled();
+    const step = within(
+      screen.getByRole("group", { name: "Cell step" }),
+    ).getByRole("button", { name: "0.1×" });
+    expect(step).toHaveAttribute("aria-pressed", "true");
+    const slider = screen.getByRole("slider", { name: "Exact award slider" });
+    expect(slider).toHaveAttribute("max", "500");
+    expect(slider).toHaveAttribute("aria-valuetext", "25×");
+    await user.click(screen.getByRole("button", { name: "Set automatic" }));
+    expect(increment()).toHaveValue("");
+    expect(screen.getByText("Increment · 0.1×")).toBeVisible();
+  },
+);

@@ -220,6 +220,7 @@ export function Paytable({
     selection: StudioSelection | null;
     shape: Progression;
   }>();
+  const [focusRequest, setFocusRequest] = useState(0);
   const [applyError, setApplyError] = useState("");
   const shapes = useRef<HTMLDivElement>(null);
   const restoreShape = useRef<Progression>(undefined);
@@ -315,6 +316,8 @@ export function Paytable({
           resolved={resolved}
           symbol={symbol}
           count={activeCount}
+          focusRequest={focusRequest}
+          onEntryFocus={() => setFocusRequest(0)}
         >
           {symbol && (
             <section className="studio-pay-progression">
@@ -490,7 +493,12 @@ export function Paytable({
                               data-proposed={next !== undefined}
                               disabled={pending}
                               title={bounds ? `Bounded ${bounds}` : undefined}
-                              onClick={() => pick(row.id, count)}
+                              onClick={(event) => {
+                                pick(row.id, count);
+                                if (event.detail === 0) {
+                                  setFocusRequest((request) => request + 1);
+                                }
+                              }}
                               onKeyDown={moveCell}
                             >
                               {policy === "Locked" && <LockIcon />}
@@ -543,7 +551,7 @@ export function Paytable({
                   <StatusRow
                     key={row.id}
                     status="attention"
-                    label={error}
+                    label={error.message}
                     statusLabel=""
                     trailing={
                       <button
@@ -551,7 +559,7 @@ export function Paytable({
                         className="button button-secondary"
                         aria-label={`Show ${row.name}`}
                         disabled={pending}
-                        onClick={() => pick(row.id, activeCount)}
+                        onClick={() => pick(row.id, error.count)}
                       >
                         Show
                       </button>

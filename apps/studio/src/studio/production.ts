@@ -20,7 +20,11 @@ import {
   enabledModes,
   resolveModeDraft,
 } from "../model/mode-overrides";
-import { payRowIssues, paytableAttentionLabel } from "../model/paytable-model";
+import {
+  payRowIssues,
+  paysPerLine,
+  paytableAttentionLabel,
+} from "../model/paytable-model";
 import { orchardFreeSpins } from "../model/orchard-free-spins";
 import { pocketFreeSpins, pocketLines } from "../model/pocket-lines";
 import type { StudioEditor, StudioRegistry } from "../model/registry";
@@ -357,8 +361,11 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
   stageSubtitle(draft, source, stage) {
     if (stage === "game" && gameView(draft).get() === "Paytable") {
       const value = draft.revision.get().value;
-      return !value.winRules ||
-        value.winRules.rules.every(({ kind }) => kind === "line")
+      const { draft: effective } = resolveModeDraft(
+        value,
+        effectiveModeId(value, draft.mode.get()),
+      );
+      return paysPerLine(effective)
         ? "Pays per line as a multiple of the base wager."
         : "Pays as a multiple of the base wager.";
     }

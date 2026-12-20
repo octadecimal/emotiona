@@ -202,8 +202,24 @@ test("previews constrained pay rows and applies or undoes one revision", async (
   const diamond4 = table.getByRole("button", { name: /^Diamond, 4 matches/ });
   const diamond5 = table.getByRole("button", { name: /^Diamond, 5 matches/ });
   const undo = page.getByRole("button", { name: "Undo", exact: true });
-  await diamond5.click();
-  await inspector.getByRole("button", { name: "Enter exact award" }).click();
+  await diamond5.press("Enter");
+  await expect(
+    inspector.getByRole("slider", { name: "Exact award slider" }),
+  ).toBeFocused();
+  await inspector.getByRole("switch", { name: "Lock" }).click();
+  if (phone) {
+    const preset = inspector
+      .getByRole("group", { name: "Common awards" })
+      .getByRole("button", { name: "0.1×", exact: true });
+    const dimensions = await preset.evaluate((element) => ({
+      width: element.getBoundingClientRect().width,
+      height: element.getBoundingClientRect().height,
+      type: Number.parseFloat(getComputedStyle(element).fontSize),
+    }));
+    expect(dimensions.width).toBeGreaterThanOrEqual(44);
+    expect(dimensions.height).toBeGreaterThanOrEqual(44);
+    expect(dimensions.type).toBeGreaterThanOrEqual(12);
+  }
   await inspector.getByLabel("Award ×").fill("25.05");
   await inspector.getByRole("button", { name: "Apply & lock" }).click();
   await expect(inspector.getByRole("alert")).toContainText("multiple of 0.1×");
@@ -312,7 +328,7 @@ test("keeps the selected symbol, reel locks and award rules across editors and u
   );
   await closePhonePanelSheet(page);
   await diamondAward.click();
-  await inspector.getByRole("button", { name: "Enter exact award" }).click();
+  await inspector.getByRole("switch", { name: "Lock" }).click();
   await inspector.getByLabel("Award ×").fill("5.05");
   await inspector.getByLabel("Cell increment ×").fill("0.05");
   await inspector.getByRole("button", { name: "Apply & lock" }).click();
@@ -389,7 +405,7 @@ test("shares undo between Targets and Paytable, including a disabled award", asy
 
   await page.getByRole("button", { name: "Paytable", exact: true }).click();
   await award.click();
-  await inspector.getByRole("button", { name: "Enter exact award" }).click();
+  await inspector.getByRole("switch", { name: "Lock" }).click();
   await inspector.getByLabel("Award ×").fill("5.1");
   await inspector.getByRole("button", { name: "Apply & lock" }).click();
   await closePhonePanelSheet(page);
@@ -600,7 +616,7 @@ test("reviews exact bounds and can undo opting out of an existing award tie", as
   await closePhonePanelSheet(page);
   await expect(diamond4).toHaveText("5×");
   if (phone) await openUtilityPanel(page, "Inspector");
-  await inspector.getByRole("button", { name: "Enter exact award" }).click();
+  await inspector.getByRole("switch", { name: "Lock" }).click();
   await inspector.getByLabel("Award ×").fill("2");
   await inspector.getByRole("button", { name: "Apply & lock" }).click();
   await closePhonePanelSheet(page);
@@ -641,12 +657,10 @@ test("portals paytable settings, unlock toggle, and reel navigation while keepin
 
   await closePhonePanelSheet(page);
   await page.getByRole("button", { name: /^Diamond, 5 matches/u }).click();
-  await inspector.getByRole("button", { name: "Enter exact award" }).click();
+  await inspector.getByRole("switch", { name: "Lock" }).click();
   await inspector.getByRole("button", { name: "Apply & lock" }).click();
-  await expect(
-    inspector.getByRole("button", { name: "Unlock award" }),
-  ).toBeVisible();
-  await inspector.getByRole("button", { name: "Unlock award" }).click();
+  await expect(inspector.getByRole("switch", { name: "Lock" })).toBeVisible();
+  await inspector.getByRole("switch", { name: "Lock" }).click();
   await closePhonePanelSheet(page);
   await expect(
     page.getByRole("button", { name: "Diamond, 5 matches, 25×, Auto" }),

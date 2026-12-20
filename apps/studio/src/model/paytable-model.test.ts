@@ -140,6 +140,8 @@ it("reports infeasible order between locked awards without creating a revision",
   const { value } = draft.revision.get();
   const result = proposePayRow(value, diamondIn(value), "Standard");
   expect(result.error).toContain("no feasible progression");
+  expect(result.error).toContain("4-match lock");
+  expect(result.error).toContain("tier order");
   expect(result.values).toBeUndefined();
   expect(draft.history.get().position).toBe(1);
   expect(readPayCell(value, diamond4)).toMatchObject({

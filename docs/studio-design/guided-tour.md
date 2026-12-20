@@ -11,4 +11,6 @@ Offer an optional, restartable practice tour using an isolated synthetic Pocket 
 5. **Analyze** · Inspect a recorded feature entry and sweep an award on a practice fork. Identify the fork as editable and the selected run as frozen evidence from its original inputs.
 6. **Export** · Review readiness, replay a retained round and verify the original practice package after the fork has changed.
 
+In the Paytable tour, select an award to open the Inspector or phone sheet. Turn on Lock, enter the award, and choose Apply & lock. Cancel edit discards the buffered changes. Gentle, Standard, and Steep row suggestions are in the same inspector.
+
 Keep Back, Next, Restart and Exit reachable by keyboard and touch. Focus the new step heading after navigation and return focus to the launch control on exit. Honor reduced motion and keep the active task and its controls readable at 320px. On exit, restore the prior workspace, including its stage, unsaved draft, selected run and scroll position.

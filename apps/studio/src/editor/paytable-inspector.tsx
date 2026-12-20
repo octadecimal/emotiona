@@ -18,6 +18,7 @@ import {
   editPay,
   payPolicies,
   readPayCell,
+  paysPerLine,
   setDefaultIncrement,
 } from "../model/paytable-model";
 import type { PayPolicy } from "../model/paytable-model";
@@ -183,6 +184,8 @@ function PayFields({
     useStudioSelector(fit.geneticState, (state) => state.kind === "running");
   const amountInput = useRef<HTMLInputElement>(null);
   const focusAmountOnMount = useRef(false);
+  const focusMinimum = useRef(false);
+  const policyBeforeLock = useRef<PayPolicy | null>(null);
   const restoreIncrementFocus = useRef(false);
   const editable = !readOnly && (!pending || editing);
   const inherited = value.paytable?.increment ?? defaultIncrement;
@@ -195,13 +198,18 @@ function PayFields({
   const [min, setMin] = useState(initialMin);
   const [max, setMax] = useState(initialMax);
   const [selectedAward, setSelectedAward] = useState(basis);
-  const stepSize = Number(increment || current.increment);
+  const effectiveStep = increment.trim() || inherited;
+  const stepSize = Number(effectiveStep);
   const numericBasis = Number(basis);
   const sliderSteps = Math.ceil((numericBasis * 2) / stepSize);
   const hasSlider =
     (policy === "Auto" || policy === "Locked") &&
     Number.isSafeInteger(sliderSteps) &&
     sliderSteps > 1;
+  const sliderIndex = Math.min(
+    sliderSteps,
+    Math.max(1, Math.round(Number(selectedAward || basis) / stepSize) || 1),
+  );
   const [independent, setIndependent] = useState(
     current.rule?.independent === true,
   );
@@ -228,6 +236,7 @@ function PayFields({
     support.awards;
 
   function resetState() {
+    policyBeforeLock.current = null;
     setPolicy(current.policy);
     setIncrement(initialOverride);
     setMin(initialMin);
@@ -312,10 +321,68 @@ function PayFields({
   }
 
   function lock() {
+    policyBeforeLock.current = policy;
     focusAmountOnMount.current = true;
     setPolicy("Locked");
     touch();
   }
+
+  function toggleLock() {
+    if (policy !== "Locked") {
+      lock();
+      return;
+    }
+    if (!editing) {
+      unlock();
+      return;
+    }
+    const restored = policyBeforeLock.current ?? "Auto";
+    policyBeforeLock.current = null;
+    setPolicy(restored);
+    setError("");
+    if (
+      restored === current.policy &&
+      increment === initialOverride &&
+      min === initialMin &&
+      max === initialMax &&
+      independent === (current.rule?.independent === true) &&
+      preference === (current.rule?.ratio ? "ratio" : "amount")
+    ) {
+      // Keep the switch mounted and focused when reversing only the lock.
+      setSelectedAward(basis);
+      setEditing(false);
+      draft.setPending(false);
+    }
+  }
+
+  const editActions = (
+    <>
+      {(boundsError || error) && (
+        <p role="alert" className="studio-pay-error">
+          {boundsError || error}
+        </p>
+      )}
+      {editing && (
+        <div className="studio-pay-actions">
+          <button
+            type="submit"
+            data-tour="paytable-apply"
+            className="studio-preview-primary studio-preview-full"
+            disabled={Boolean(boundsError)}
+          >
+            {actions[policy]}
+          </button>
+          <button
+            type="button"
+            className="studio-preview-outline studio-preview-full"
+            onClick={reset}
+          >
+            Cancel edit
+          </button>
+        </div>
+      )}
+    </>
+  );
 
   return (
     <div
@@ -333,7 +400,9 @@ function PayFields({
           </h3>
           <small>
             {showFooter
-              ? "Pays per line, × base wager"
+              ? paysPerLine(value)
+                ? "Pays per line, × base wager"
+                : "Pays as a multiple of the base wager"
               : `${symbol.tier} · ${symbol.enabled ? "Enabled" : "Disabled"}`}
           </small>
         </div>
@@ -369,6 +438,7 @@ function PayFields({
                       }}
                       className="studio-pay-multiplier"
                       data-tour="paytable-amount-input"
+                      data-inspector-entry=""
                       name="amount"
                       inputMode="decimal"
                       value={selectedAward}
@@ -392,9 +462,9 @@ function PayFields({
                     aria-label="Exact award slider"
                     min={1}
                     max={sliderSteps}
-                    value={
-                      Math.round(Number(selectedAward || basis) / stepSize) || 1
-                    }
+                    value={sliderIndex}
+                    aria-valuetext={`${Number((sliderIndex * stepSize).toFixed(6))}×`}
+                    data-inspector-entry=""
                     onChange={(event) => {
                       setSelectedAward(
                         String(
@@ -405,6 +475,8 @@ function PayFields({
                           ),
                         ),
                       );
+                      if (policy !== "Locked")
+                        policyBeforeLock.current = policy;
                       setPolicy("Locked");
                     }}
                   />
@@ -414,21 +486,14 @@ function PayFields({
                 <span>Lock</span>
                 <button
                   type="button"
-                  data-tour={
-                    policy !== "Locked" && !editing
-                      ? "paytable-enter-exact"
-                      : undefined
-                  }
-                  className="button studio-pay-lock-toggle"
-                  aria-label={
-                    policy === "Locked" ? "Unlock award" : "Enter exact award"
-                  }
-                  aria-pressed={policy === "Locked"}
-                  disabled={editing}
-                  onClick={policy === "Locked" ? unlock : lock}
-                >
-                  <span />
-                </button>
+                  data-tour="paytable-enter-exact"
+                  className="button ui-toggle"
+                  role="switch"
+                  aria-label="Lock"
+                  aria-checked={policy === "Locked"}
+                  onClick={toggleLock}
+                  data-inspector-entry=""
+                />
               </div>
               {policy !== "Bounded" && (
                 <div className="studio-pay-quick-row">
@@ -437,6 +502,7 @@ function PayFields({
                     type="button"
                     className="button button-secondary"
                     onClick={() => {
+                      focusMinimum.current = true;
                       setPolicy("Bounded");
                       touch();
                     }}
@@ -456,6 +522,13 @@ function PayFields({
                 </span>
                 <input
                   className="studio-pay-multiplier"
+                  ref={(element) => {
+                    if (element && focusMinimum.current) {
+                      focusMinimum.current = false;
+                      element.focus();
+                    }
+                  }}
+                  data-inspector-entry=""
                   name="min"
                   inputMode="decimal"
                   value={min}
@@ -490,7 +563,7 @@ function PayFields({
                     key={step}
                     type="button"
                     className="button"
-                    aria-pressed={(increment || current.increment) === step}
+                    aria-pressed={effectiveStep === step}
                     onClick={() => {
                       setIncrement(step);
                       touch();
@@ -502,6 +575,7 @@ function PayFields({
               </div>
             </div>
           )}
+          {showFooter && editActions}
           {children}
           <label>
             Optimizer control
@@ -607,11 +681,6 @@ function PayFields({
               {movedAward}×.
             </p>
           )}
-          {(boundsError || error) && (
-            <p role="alert" className="studio-pay-error">
-              {boundsError || error}
-            </p>
-          )}
           {!showFooter && !editing && (
             <div className="studio-pay-actions">
               {policy !== "Locked" ? (
@@ -659,25 +728,7 @@ function PayFields({
               </label>
             )}
           </div>
-          {editing && (
-            <div className="studio-pay-actions">
-              <button
-                type="submit"
-                data-tour="paytable-apply"
-                className="studio-preview-primary studio-preview-full"
-                disabled={Boolean(boundsError)}
-              >
-                {actions[policy]}
-              </button>
-              <button
-                type="button"
-                className="studio-preview-outline studio-preview-full"
-                onClick={reset}
-              >
-                Cancel edit
-              </button>
-            </div>
-          )}
+          {!showFooter && editActions}
         </fieldset>
       </form>
       <div className="studio-pay-actions">
@@ -759,11 +810,15 @@ export function PaytableStageInspector({
   symbol,
   count,
   children,
+  focusRequest,
+  onEntryFocus,
 }: Pick<EditorProps<LinesDraft>, "draft" | "openStage" | "available"> & {
   resolved: ResolvedModeDraft;
   symbol: LinesSymbol | undefined;
   count: number;
   children: ReactNode;
+  focusRequest: number;
+  onEntryFocus: () => void;
 }) {
   const { id } = useStudioValue(draft.revision);
   const restoreFocus = useRef(false);
@@ -775,8 +830,30 @@ export function PaytableStageInspector({
     );
     if (scrollBody) scrollBody.scrollTop = 0;
   }, [resolved.modeId, symbolId, count]);
+  useLayoutEffect(() => {
+    const root = inspector.current;
+    // The shared phone sheet handles its own opening focus.
+    if (
+      !focusRequest ||
+      !root ||
+      root.closest("[hidden], [inert], .studio-inspector-sheet")
+    )
+      return;
+    const control =
+      root.querySelector<HTMLElement>("input[data-inspector-entry]:enabled") ??
+      root.querySelector<HTMLElement>("button[data-inspector-entry]:enabled");
+    control?.focus();
+  }, [focusRequest, symbolId, count]);
   return symbol ? (
-    <div data-tour="paytable-inspector" ref={inspector}>
+    <div
+      data-tour="paytable-inspector"
+      ref={inspector}
+      data-inspector-focus-request={focusRequest ? "" : undefined}
+      onFocus={(event) => {
+        if (focusRequest && event.target.hasAttribute("data-inspector-entry"))
+          onEntryFocus();
+      }}
+    >
       <PayFields
         key={`${resolved.modeId}:${id}:${symbol.id}:${count}`}
         draft={draft}

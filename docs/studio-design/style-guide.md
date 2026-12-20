@@ -93,6 +93,8 @@ Collections are hairline-divided rows inside a single panel, never a card per it
 
 Register panel views through `StudioRegistry.panels` and stage-specific editors through `StageInspector`. Switching tabs keeps inspector input mounted, including unapplied changes. Arrow keys, Home and End move among available tabs. Finish or discard an unapplied edit before dismissing the sheet. Rotating an open sheet into the desktop inspector retains the editor and its unapplied input. Between 641px and 1000px the inspector opens on demand below the stage header so stage actions and connection recovery remain accessible.
 
+When a phone inspector sheet opens, focus starts on the active utility tab. A keyboard command that explicitly enters editing can set `data-inspector-focus-request` on its inspector content and `data-inspector-entry` on the intended native control. Clear the request after focus arrives. The sheet uses the first visible, enabled entry in the request and falls back to the active tab if none is eligible. Closing the sheet returns focus to its opener.
+
 ### Rule 7: The workflow is the navigation
 
 Six stages with state (done, current, optional, locked) are the only primary navigation. The rail numbers them, and [stage marks](#selection-and-position) shows how each state is drawn. A stage's sections belong to it, not to a second tab row. [Stage state](../plans/studio-redesign.md#stage-state) says when each state applies.

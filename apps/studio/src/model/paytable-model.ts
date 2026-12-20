@@ -479,6 +479,8 @@ interface FitCell extends FitAward {
   readonly min: bigint;
   readonly max: bigint;
   readonly tiedToPeer: boolean;
+  readonly lowerSource: string;
+  readonly upperSource: string;
 }
 
 function fitCells(table: FitTable, symbol: LinesSymbol) {
@@ -489,19 +491,39 @@ function fitCells(table: FitTable, symbol: LinesSymbol) {
       let min = rule?.min ? units(rule.min) : step;
       let max = rule?.max ? units(rule.max) : maxUnits;
       let tiedToPeer = false;
-      if (rule?.policy === "Locked") min = max = current;
+      let lowerSource = rule?.min ? "minimum bound" : "positive award step";
+      let upperSource = rule?.max ? "maximum bound" : "maximum supported award";
+      if (rule?.policy === "Locked") {
+        min = max = current;
+        lowerSource = upperSource = `${award.count}-match lock`;
+      }
       for (const peer of table.awards) {
         if (peer.symbolId === symbol.id || peer.count !== award.count) continue;
         const peerSymbol = table.symbols.get(peer.symbolId);
         if (!peerSymbol) continue;
         const constraint = peerConstraint(award, symbol, peer, peerSymbol);
+        if (!constraint) continue;
         if (constraint === "equal") tiedToPeer = true;
-        if (constraint === "at least" || constraint === "equal")
-          min = highest(min, peer.current);
-        if (constraint === "at most" || constraint === "equal")
-          max = lowest(max, peer.current);
+        const source =
+          constraint === "equal"
+            ? `tie with ${peerSymbol.name}`
+            : `tier order with ${peerSymbol.name}`;
+        if (
+          (constraint === "at least" || constraint === "equal") &&
+          peer.current > min
+        ) {
+          min = peer.current;
+          lowerSource = source;
+        }
+        if (
+          (constraint === "at most" || constraint === "equal") &&
+          peer.current < max
+        ) {
+          max = peer.current;
+          upperSource = source;
+        }
       }
-      return { ...award, min, max, tiedToPeer };
+      return { ...award, min, max, tiedToPeer, lowerSource, upperSource };
     })
     .sort((left, right) => left.count - right.count);
 }
@@ -511,6 +533,8 @@ interface FitGroup {
   step: bigint;
   min: bigint;
   max: bigint;
+  lowerSource: string;
+  upperSource: string;
 }
 
 function groupTies(cells: readonly FitCell[]) {
@@ -524,14 +548,22 @@ function groupTies(cells: readonly FitCell[]) {
     if (last && index <= through) {
       last.cells.push(cell);
       last.step = commonIncrement(last.step, cell.step);
-      last.min = highest(last.min, cell.min);
-      last.max = lowest(last.max, cell.max);
+      if (cell.min > last.min) {
+        last.min = cell.min;
+        last.lowerSource = cell.lowerSource;
+      }
+      if (cell.max < last.max) {
+        last.max = cell.max;
+        last.upperSource = cell.upperSource;
+      }
     } else {
       groups.push({
         cells: [cell],
         step: cell.step,
         min: cell.min,
         max: cell.max,
+        lowerSource: cell.lowerSource,
+        upperSource: cell.upperSource,
       });
     }
     // Nondecreasing order forces the cells between tied awards to match as well.
@@ -549,29 +581,42 @@ function fitRow(table: FitTable, symbol: LinesSymbol) {
     groups.some((group) => group.cells.length > 1);
   // Leave room for all later groups before choosing the nearest legal value.
   let upper = maxUnits;
+  let laterSource = "maximum supported award";
   for (const group of [...groups].reverse()) {
-    group.max = floor(lowest(upper, group.max), group.step);
-    group.min = ceil(group.min, group.step);
-    if (group.min > group.max) {
+    const maximum = lowest(upper, group.max);
+    const minimum = group.min;
+    const upperSource =
+      upper < group.max ? `match order and ${laterSource}` : group.upperSource;
+    group.max = floor(maximum, group.step);
+    group.min = ceil(minimum, group.step);
+    const first = group.cells[0];
+    if (group.min > group.max && first) {
       const matches = group.cells.map(({ count }) => count).join(", ");
-      return {
-        tied,
-        error: `${symbol.name} has no feasible progression. At ${matches} matches, the constraints require at least ${multiplier(group.min)}× and at most ${multiplier(group.max)}×.`,
-      };
+      const tie = group.cells.length > 1 ? " for tied awards" : "";
+      const message = `${symbol.name} has no feasible progression${tie} at ${matches} matches. A ${multiplier(group.step)}× step cannot satisfy the ${group.lowerSource} (${multiplier(minimum)}× minimum) and ${upperSource} (${multiplier(maximum)}× maximum).`;
+      return { tied, issue: { count: first.count, message } };
     }
     upper = group.max;
+    laterSource =
+      group.max < maximum
+        ? `${upperSource} rounded to a ${multiplier(group.step)}× step`
+        : upperSource;
   }
   return { tied, cells, groups };
 }
 
 export function payRowIssues(draft: LinesDraft) {
   const table = fitAwards(draft);
-  const issues = new Map<string, string>();
+  const issues = new Map<string, { count: number; message: string }>();
   for (const symbol of table.symbols.values()) {
-    const { error } = fitRow(table, symbol);
-    if (error) issues.set(symbol.id, error);
+    const { issue } = fitRow(table, symbol);
+    if (issue) issues.set(symbol.id, issue);
   }
   return issues;
+}
+
+export function paysPerLine(draft: LinesDraft) {
+  return draft.winRules?.rules.every(({ kind }) => kind === "line") ?? true;
 }
 
 export function paytableAttentionLabel(count: number) {
@@ -618,8 +663,8 @@ export function proposePayRow(
   symbol: LinesSymbol,
   shape: Progression,
 ) {
-  const { cells, groups, tied, error } = fitRow(fitAwards(draft), symbol);
-  if (error !== undefined) return { tied, error };
+  const { cells, groups, tied, issue } = fitRow(fitAwards(draft), symbol);
+  if (issue) return { tied, error: issue.message };
   const values = new Map<number, string>();
   let previous: bigint | undefined;
   for (const group of groups) {
