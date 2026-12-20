@@ -1,0 +1,162 @@
+import * as Dialog from "@radix-ui/react-dialog";
+import * as Popover from "@radix-ui/react-popover";
+import { useRef, useState } from "react";
+import type { LinesDraft } from "../model/lines-draft";
+import type { EditorProps } from "../model/registry";
+import { ChevronDownIcon, StrokeIcon } from "../stage-kit/icons";
+import { GameSynthesisPanel } from "./game-synthesis-panel";
+import { MaximumReturnControl } from "./maximum-return-control";
+import { prepareTargetOptimization } from "./tools-state";
+
+export function TargetTools({
+  draft,
+  available,
+  openStage,
+  openPlaytest,
+  phone,
+  disabled,
+}: EditorProps<LinesDraft> & { phone: boolean; disabled: boolean }) {
+  const [active, setActive] = useState<"synthesis" | "maximum-return" | null>(
+    null,
+  );
+  const trigger = useRef<HTMLButtonElement>(null);
+  const openingDialog = useRef(false);
+
+  function openTool(next: "synthesis" | "maximum-return") {
+    openingDialog.current = true;
+    setActive(next);
+  }
+
+  return (
+    <>
+      <Popover.Root>
+        <Popover.Trigger
+          ref={trigger}
+          className={`button button-secondary${phone ? " button-icon" : ""}`}
+          aria-label="Tools"
+          disabled={disabled}
+        >
+          <StrokeIcon size={phone ? 18 : 14}>
+            <path d="M4 7h16M4 12h16M4 17h10" />
+          </StrokeIcon>
+          {!phone && (
+            <>
+              Tools <ChevronDownIcon />
+            </>
+          )}
+        </Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Content
+            className="studio-preview ui-menu studio-stage-actions-menu"
+            aria-label="Targets tools"
+            side={phone ? "top" : "bottom"}
+            align={phone ? "start" : "end"}
+            sideOffset={8}
+            onCloseAutoFocus={(event) => {
+              if (openingDialog.current) {
+                event.preventDefault();
+                openingDialog.current = false;
+              }
+            }}
+          >
+            <Popover.Close
+              className="ui-menu-item"
+              disabled={disabled}
+              onClick={() => openTool("synthesis")}
+            >
+              Synthesize matching game
+            </Popover.Close>
+            {available.includes("optimize") && (
+              <Popover.Close
+                className="ui-menu-item"
+                disabled={disabled}
+                onClick={() => {
+                  prepareTargetOptimization(draft);
+                  openStage("optimize");
+                }}
+              >
+                Optimize to target
+              </Popover.Close>
+            )}
+            <Popover.Close
+              className="ui-menu-item"
+              disabled={disabled}
+              onClick={() => openTool("maximum-return")}
+            >
+              Maximum return policy
+            </Popover.Close>
+            {openPlaytest && (
+              <Popover.Close
+                className="ui-menu-item"
+                disabled={disabled}
+                onClick={() =>
+                  openPlaytest({
+                    fromStage: "targets",
+                    source: "natural-draft",
+                  })
+                }
+              >
+                Playtest game
+              </Popover.Close>
+            )}
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>
+      <Dialog.Root
+        open={active !== null}
+        onOpenChange={(open) => {
+          if (!open) setActive(null);
+        }}
+      >
+        <Dialog.Portal>
+          <Dialog.Overlay
+            className="ui-scrim ui-confirm-scrim"
+            data-studio-dialog=""
+          />
+          <Dialog.Content
+            className="studio-preview ui-dialog ui-dialog-sheet studio-target-tool-dialog"
+            data-tool={active ?? undefined}
+            data-studio-dialog=""
+            aria-describedby={undefined}
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              trigger.current?.focus();
+            }}
+          >
+            <div className="studio-target-tool-head">
+              <Dialog.Title className="ui-heading">
+                {active === "synthesis"
+                  ? "Synthesize matching game"
+                  : "Maximum return"}
+              </Dialog.Title>
+              <Dialog.Close className="button button-secondary">
+                Done
+              </Dialog.Close>
+            </div>
+            {active === "synthesis" ? (
+              <GameSynthesisPanel
+                draft={draft}
+                pending={disabled}
+                available={available}
+                openStage={(stage) => {
+                  setActive(null);
+                  openStage(stage);
+                }}
+                openPlaytest={
+                  openPlaytest &&
+                  ((options) => {
+                    setActive(null);
+                    openPlaytest(options);
+                  })
+                }
+                startWithProposal
+              />
+            ) : active === "maximum-return" ? (
+              <MaximumReturnControl draft={draft} disabled={disabled} />
+            ) : null}
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+    </>
+  );
+}

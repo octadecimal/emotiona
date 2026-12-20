@@ -261,46 +261,30 @@ Rules:
 
 ### Slice 6: Jump to palette and shortcuts
 
-- **Status:** in progress
+- **Status:** merged in #535
 - **Merge:** on green
 - **Depends on:** Slice 4 and Slice 5
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Jump to searches stages, sections, draft symbols, and current stage actions. The shortcut set covers navigation, the rail and inspector, Playtest, help, save, undo, and redo.
 
-Mockup: [Jump to palette](mockups/studio-redesign/6.html)
+Rules:
 
-**Outcome** A member can reach any stage, section, symbol or action from the keyboard.
-
-**Changes for members** `Ctrl K` opens "Jump to". `G` then `1` to `6` changes stage, `[` and `]` toggle the rail and the inspector, and `?` lists the shortcuts.
-
-The slice covers:
-
-- The palette, with stages, sections, symbols and actions (Decision 20). A symbol opens in Slice 4's inspector, actions come from its action registry, and a locked section is listed with its reason.
-- The shortcut set from the mockup. Shortcuts don't fire while a field has focus, and they don't replace existing ones (`P` for Playtest, Space for Spin).
-
-**Verify** Standard checks, with a new browser spec for the palette and each shortcut, and `studio-shell.spec.ts`. No shortcut fires while typing in an input or with a dialog, sheet or menu open.
+- Palette actions share the stage action resolver and its eligibility and pending-edit rules.
+- Search lists locked sections with the shell's lock reason. A symbol opens in the existing inspector.
+- Studio shortcuts yield to editable fields, input method composition, visible menus, sheets, and dialogs, and active guided tours.
 
 ### Slice 7: Game › Symbols
 
-- **Status:** in progress
+- **Status:** merged in #525
 - **Merge:** on green
 - **Depends on:** Slice 4 and Slice 5
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Symbols has a read-only table with a share bar in the symbols' art colours and a two-line list on the phone. The shared inspector and sheet edit weight, clustering, and tier, retain artwork and fit controls, and show where the symbol is used.
 
-Mockup: [Game › Symbols](mockups/studio-redesign/7.html)
+Rules:
 
-**Outcome** Symbols is a table of rows that ends where its data ends, with editing in the inspector or a sheet.
-
-**Changes for members** The symbol table no longer stretches across the page. A share bar in each symbol's art colour sits above it. On the phone each symbol is a two-line row that opens a sheet with 44px controls.
-
-The slice covers:
-
-- The table, share bar and row states in `editor/` (Rule 6). The table stays read-only.
-- The symbol inspector's fields and its links to where the symbol is used.
-- Game › Overview and Features keep their content on the new shell (Decision 18).
-
-**Verify** Standard checks, with `studio-symbols-preview.spec.ts`, `studio-lines-journey.spec.ts` and `studio-tour.spec.ts`. Edit a weight, undo, redo, save and reopen.
+- Change symbol settings through the inspector or phone sheet. Weight and clustering edits use the draft's undo and redo history.
+- Carry the selected symbol into Paytable and Reels when following its usage links. Read usage from the active game mode and keep symbols shared across modes.
 
 ### Slice 8: Game › Reels
 
@@ -363,25 +347,17 @@ Mockup: [Game › Overview, Paylines, Win rules and Theme](mockups/studio-redesi
 
 ### Slice 11: Targets › Payout mix
 
-- **Status:** in progress
+- **Status:** merged in #531
 - **Merge:** on green
 - **Depends on:** Slice 4 and Slice 5
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Put planned RTP, hit rate, volatility and minimum seeds above the live payout mix. Align the chance and RTP bars, show the average pay for each range, and use the shared inspector and phone sheet for edits. Tools holds synthesis, Optimize to target, maximum return policy and Playtest.
 
-Mockup: [Targets › Payout mix](mockups/studio-redesign/11.html)
+Rules:
 
-**Outcome** Targets reads in decision order on one screen: the four figures, the shape, then the mix.
-
-**Changes for members** Six stacked panels become three and a one-line feasibility row. The two bars share one label column. Each range's row has its own small bar and an average-pay column. The last rebalance is listed in the inspector with one Undo. Synthesize matching game, Optimize to target and the maximum-return policy move into Tools.
-
-The slice covers:
-
-- The figures, shape row, stacked bars and mix table, with average pay per range (RTP ÷ chance).
-- The range inspector with the before and after of the last rebalance, which the live mix already tracks.
-- The Tools menu, and the phone's summary row and mix list.
-
-**Verify** Standard checks, with `studio-targets-preview.spec.ts`, `studio-round-targets.spec.ts`, `studio-targets-volatility-synthesis.spec.ts`, `maximum-return.spec.ts` and `studio-tour.spec.ts`. Edit 2× from 7% to 8%, check the amber marks, and undo once to restore the whole gesture. Save and reopen. Mix totals still match known inputs from the [symbol model](../symbol-model/README.md).
+- Show the planned distribution for the whole round. Feature contributions holds aggregate feature targets. Decision 47 keeps Complete-round partitions on Payout mix until Slice 12 moves it.
+- Derive each average from its RTP contribution and chance in units of the active wager. Use a dash for zero chance or missing return.
+- Group each edit into one undoable rebalance and use the prior and current ledger values for its amber marks.
 
 ### Slice 12: Targets › Feature contributions
 

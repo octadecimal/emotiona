@@ -53,6 +53,7 @@ export interface PlaytestWorkspaceProps<Draft> {
     readonly openInspector: () => void;
     readonly closeInspector: () => void;
   };
+  readonly shortcutsSuspended?: boolean;
   readonly draft: StudioDraft<Draft>;
   readonly source: StudioSource;
   readonly returnStage: Stage | undefined;
@@ -192,6 +193,11 @@ export interface StudioRegistry<Draft> {
     readonly children: ReactNode;
   }>;
   readonly issueCount?: (draft: StudioDraft<Draft>) => number;
+  readonly jumpSymbols?: (draft: StudioDraft<Draft>) => readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly icon?: ReactNode;
+  }[];
   readonly footerSummary?: (
     draft: StudioDraft<Draft>,
   ) => StudioFooterSummary | undefined;

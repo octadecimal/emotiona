@@ -65,7 +65,7 @@ async function expectTargetRtp96(page: Page) {
     totals.locator("div", { hasText: "Planned RTP" }).locator("dd"),
   ).toHaveText("96%");
   await expect(
-    totals.locator("div", { hasText: "Hit share" }).locator("dd"),
+    totals.locator("div", { hasText: "Hit rate" }).locator("dd"),
   ).toHaveText("35%");
   await expect(
     totals.locator("div", { hasText: "Minimum seeds" }).locator("dd"),

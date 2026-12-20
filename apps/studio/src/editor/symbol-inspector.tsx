@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import type { CSSProperties, FormEvent } from "react";
 import { useStudioValue } from "../model/draft";
 import {
   changeSymbolParticipation,
@@ -17,12 +17,16 @@ import type {
   SymbolSetting,
 } from "../model/lines-draft";
 import { gameView } from "../model/lines-game-view";
+import { effectiveModeId, resolveModeDraft } from "../model/mode-overrides";
 import { payKey } from "../model/paytable-model";
 import { findOnReel, reelViewing } from "../model/reel-viewing";
 import type { EditorProps } from "../model/registry";
 import { SymbolGlyph } from "../stage-kit/symbol-glyph";
 import { useSelectedSymbol } from "./symbols-library";
 import { AssetUpload } from "./asset-upload";
+import { selectScenarioRule } from "./lines-scenario";
+import { symbolPays } from "./symbol-pays";
+import { winRuleLabels } from "./win-rules-editor";
 import type { GameAsset } from "../stage-kit/asset-client";
 import {
   assetFormatLabels,
@@ -439,6 +443,11 @@ function SymbolSlider({
   draft: Draft;
 }) {
   const sliderId = useId();
+  const [typedValue, setTypedValue] = useState<string | null>(null);
+  const [numericError, setNumericError] = useState(false);
+  const policyButton = useRef<HTMLButtonElement>(null);
+  const numericInput = useRef<HTMLInputElement>(null);
+  const rangeInput = useRef<HTMLInputElement>(null);
   const editRef = useRef<ReturnType<Draft["beginEdit"]> | null>(null);
   const slideRef = useRef<{ pointerId: number } | null>(null);
 
@@ -461,7 +470,10 @@ function SymbolSlider({
     finish(canceled);
   }
 
-  function updateValue(nextValue: number) {
+  function updateValue(
+    nextValue: number,
+    policy: SymbolSetting["policy"] = "Locked",
+  ) {
     if (draft.pending.get()) return;
     if (!editRef.current?.active()) {
       editRef.current = draft.beginEdit(`Adjust ${symbol.name} ${field}`);
@@ -471,7 +483,7 @@ function SymbolSlider({
       if (
         target &&
         target[field].value === nextValue &&
-        target[field].policy === "Locked"
+        target[field].policy === policy
       ) {
         return current;
       }
@@ -484,7 +496,7 @@ function SymbolSlider({
                 [field]: {
                   ...item[field],
                   value: nextValue,
-                  policy: "Locked",
+                  policy,
                 },
               }
             : item,
@@ -510,74 +522,175 @@ function SymbolSlider({
         ? "studio-preview-soft studio-symbol-pill"
         : "studio-preview-outline studio-symbol-pill";
 
+  function commitTyped(policy?: SymbolSetting["policy"]) {
+    if (draft.pending.get()) return;
+    const input = numericInput.current;
+    if (typedValue !== null && input) {
+      if (input.value === "" || !input.validity.valid) {
+        setNumericError(true);
+        return;
+      }
+      if (input.valueAsNumber !== setting.value || policy !== undefined) {
+        updateValue(input.valueAsNumber, policy);
+        finish();
+      }
+      setTypedValue(null);
+      setNumericError(false);
+    } else if (policy !== undefined) {
+      updateValue(setting.value, policy);
+      finish();
+    }
+  }
+
   return (
     <div className="studio-symbol-slider">
-      <div className="studio-symbol-slider-head">
-        <label htmlFor={sliderId}>{label}</label>
+      <div className="studio-symbol-control-row">
+        <label className="ui-label" htmlFor={sliderId}>
+          {label}
+        </label>
         <span className="studio-symbol-readout">
-          {setting.value}
-          {unit}
+          <input
+            ref={numericInput}
+            type="number"
+            aria-label={`${label} value`}
+            aria-invalid={numericError || undefined}
+            aria-describedby={`${sliderId}-limits`}
+            data-cancel-on-escape={typedValue !== null || undefined}
+            {...range}
+            step={1}
+            value={typedValue ?? setting.value}
+            disabled={pending}
+            onChange={(event) => {
+              setTypedValue(event.currentTarget.value);
+              if (
+                numericError &&
+                event.currentTarget.value !== "" &&
+                event.currentTarget.validity.valid
+              ) {
+                setNumericError(false);
+              }
+            }}
+            onBlur={(event) => {
+              if (
+                event.relatedTarget !== policyButton.current &&
+                event.relatedTarget !== rangeInput.current
+              ) {
+                commitTyped();
+              } else if (
+                typedValue !== null &&
+                (event.currentTarget.value === "" ||
+                  !event.currentTarget.validity.valid)
+              ) {
+                setNumericError(true);
+              }
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                commitTyped();
+              } else if (event.key === "Escape" && typedValue !== null) {
+                event.preventDefault();
+                event.stopPropagation();
+                setTypedValue(null);
+                setNumericError(false);
+              }
+            }}
+          />
+          {unit && (
+            <span
+              aria-hidden="true"
+              style={
+                {
+                  "--symbol-number-length": String(typedValue ?? setting.value)
+                    .length,
+                } as CSSProperties
+              }
+            >
+              {unit}
+            </span>
+          )}
         </span>
+        <input
+          id={sliderId}
+          ref={rangeInput}
+          type="range"
+          data-tour={
+            field === "weight"
+              ? "symbol-weight-slider"
+              : "symbol-clustering-slider"
+          }
+          min={range.min}
+          max={range.max}
+          step={1}
+          value={setting.value}
+          aria-valuetext={`${setting.value}${unit}`}
+          style={
+            {
+              "--symbol-slider-fill": `${(100 * (setting.value - range.min)) / (range.max - range.min)}%`,
+            } as CSSProperties
+          }
+          disabled={pending}
+          onPointerDown={(event) => {
+            if (event.button !== 0 || slideRef.current || pending) return;
+            finish();
+            slideRef.current = { pointerId: event.pointerId };
+            event.currentTarget.setPointerCapture?.(event.pointerId);
+          }}
+          onPointerUp={(event) => completeSlide(event.pointerId, false)}
+          onPointerCancel={(event) => completeSlide(event.pointerId, true)}
+          onLostPointerCapture={(event) => completeSlide(event.pointerId, true)}
+          onBlur={(event) => {
+            if (!slideRef.current) finish();
+            if (
+              event.relatedTarget !== policyButton.current &&
+              event.relatedTarget !== numericInput.current
+            ) {
+              commitTyped();
+            }
+          }}
+          onChange={(event) => {
+            setTypedValue(null);
+            setNumericError(false);
+            updateValue(Number(event.currentTarget.value));
+            if (!slideRef.current) finish();
+          }}
+        />
       </div>
-      <input
-        id={sliderId}
-        type="range"
-        data-tour={
-          field === "weight"
-            ? "symbol-weight-slider"
-            : "symbol-clustering-slider"
-        }
-        min={range.min}
-        max={range.max}
-        step={1}
-        value={setting.value}
-        disabled={pending}
-        onPointerDown={(event) => {
-          if (event.button !== 0 || slideRef.current || pending) return;
-          finish();
-          slideRef.current = { pointerId: event.pointerId };
-          event.currentTarget.setPointerCapture?.(event.pointerId);
-        }}
-        onPointerUp={(event) => completeSlide(event.pointerId, false)}
-        onPointerCancel={(event) => completeSlide(event.pointerId, true)}
-        onLostPointerCapture={(event) => completeSlide(event.pointerId, true)}
-        onBlur={() => {
-          if (!slideRef.current) finish();
-        }}
-        onChange={(event) => {
-          updateValue(Number(event.currentTarget.value));
-          if (!slideRef.current) finish();
-        }}
-      />
+      <p
+        id={`${sliderId}-limits`}
+        className={numericError ? "ui-field-error" : "studio-preview-sr-only"}
+        role={numericError ? "alert" : undefined}
+      >
+        Enter a whole number from {range.min} to {range.max}
+        {unit}.
+      </p>
       <div className="studio-symbol-slider-meta">
         <small>{meta}</small>
         <button
+          ref={policyButton}
           type="button"
           className={pillClass}
           aria-label={`${label}: ${pillText}`}
           aria-pressed={locked}
           disabled={pending}
-          onClick={() => {
-            if (draft.pending.get()) return;
-            finish();
-            draft.edit(
-              `${nextPolicy === "Locked" ? "Lock" : "Unlock"} ${symbol.name} ${field}`,
-              (current) => ({
-                ...current,
-                symbols: current.symbols.map((item) =>
-                  item.id === symbol.id
-                    ? {
-                        ...item,
-                        [field]: {
-                          ...item[field],
-                          policy: nextPolicy,
-                        },
-                      }
-                    : item,
-                ),
-              }),
-            );
+          onPointerDown={(event) => {
+            if (
+              event.button === 0 &&
+              document.activeElement === numericInput.current
+            ) {
+              event.preventDefault();
+              event.currentTarget.focus();
+            }
           }}
+          onBlur={(event) => {
+            if (
+              event.relatedTarget !== numericInput.current &&
+              event.relatedTarget !== rangeInput.current
+            ) {
+              commitTyped();
+            }
+          }}
+          onClick={() => commitTyped(nextPolicy)}
         >
           {pillText}
         </button>
@@ -698,6 +811,7 @@ function SymbolDetailsBody({
   openStage: EditorProps<LinesDraft>["openStage"];
 }) {
   const pending = useStudioValue(draft.pending);
+  const storedMode = useStudioValue(draft.mode);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const totalEnabledWeight = value.symbols
@@ -707,11 +821,23 @@ function SymbolDetailsBody({
     totalEnabledWeight > 0
       ? ((100 * symbol.weight.value) / totalEnabledWeight).toFixed(1)
       : "0.0";
-  const dimensions = draftDimensions(value);
-  const maxMatches = dimensions.reels;
-  const topMatch = value.awards.find(
-    ({ symbolId, count }) => symbolId === symbol.id && count === maxMatches,
+  const { draft: active } = resolveModeDraft(
+    value,
+    effectiveModeId(value, storedMode),
   );
+  const dimensions = draftDimensions(active);
+  const maxMatches = dimensions.reels;
+  const payGroups = symbolPays(active, symbol.id);
+  const linePays = payGroups.filter(
+    ({ rule }) => !rule || rule.kind === "line",
+  );
+  const gridPays = payGroups.filter(({ rule }) => rule && rule.kind !== "line");
+  const symbolAwards = linePays.flatMap(({ pays }) => pays);
+  const gridRule = gridPays[0]?.rule;
+  const stops = active.strips.map(
+    (strip) => strip.filter((id) => id === symbol.id).length,
+  );
+  const symbolIndex = value.symbols.findIndex(({ id }) => id === symbol.id);
 
   function findOnReels() {
     if (draft.pending.get()) return;
@@ -725,9 +851,6 @@ function SymbolDetailsBody({
 
   function editAwards() {
     if (draft.pending.get()) return;
-    const symbolAwards = value.awards.filter(
-      ({ symbolId }) => symbolId === symbol.id,
-    );
     const targetAward =
       symbolAwards.find(({ count }) => count === maxMatches) ??
       symbolAwards.reduce<(typeof symbolAwards)[number] | undefined>(
@@ -750,15 +873,21 @@ function SymbolDetailsBody({
   return (
     <div className="studio-symbol-inspector">
       <div className="studio-symbol-key">
-        <SymbolGlyph symbol={symbol} />
+        <span className="studio-symbol-key-tile">
+          <SymbolGlyph symbol={symbol} />
+        </span>
         <div>
           <h3>{symbol.name}</h3>
           <small>
-            {symbol.tier} · {symbol.enabled ? "Enabled" : "Disabled"}
+            {symbol.tier} · symbol {symbolIndex + 1} of {value.symbols.length}
+            {!symbol.enabled && " · Disabled"}
           </small>
         </div>
       </div>
-      <div data-tour="symbol-inspector-sliders">
+      <div
+        className="studio-symbol-controls"
+        data-tour="symbol-inspector-sliders"
+      >
         <SymbolSlider
           label="Weight"
           field="weight"
@@ -785,32 +914,121 @@ function SymbolDetailsBody({
           pending={pending}
           draft={draft}
         />
+        <label className="studio-symbol-control-row ui-label">
+          Tier
+          <select
+            aria-label="Symbol tier"
+            value={symbol.tier}
+            disabled={pending}
+            onChange={(event) => {
+              const tier = tiers.find(
+                (option) => option === event.currentTarget.value,
+              );
+              if (!tier || tier === symbol.tier || draft.pending.get()) return;
+              draft.edit(`Change ${symbol.name} tier`, (current) => ({
+                ...current,
+                symbols: current.symbols.map((item) =>
+                  item.id === symbol.id ? { ...item, tier } : item,
+                ),
+              }));
+            }}
+          >
+            {tiers.map((tier) => (
+              <option key={tier}>{tier}</option>
+            ))}
+          </select>
+        </label>
       </div>
-      <div className="studio-preview-line studio-symbol-actions">
-        <div className="studio-symbol-award-row">
-          <span>{maxMatches === 1 ? "1 match" : `${maxMatches} matches`}</span>
-          <strong>{topMatch ? `${topMatch.multiplier}×` : "—"}</strong>
-        </div>
-        <button
-          type="button"
-          className="studio-preview-primary studio-preview-full"
-          disabled={pending}
-          onClick={findOnReels}
-        >
-          Find on reels →
-        </button>
-        <button
-          type="button"
-          className="studio-preview-outline studio-preview-full"
-          disabled={pending}
-          onClick={editAwards}
-        >
-          Edit awards
-        </button>
+      <div className="studio-symbol-usage">
+        <section className="studio-symbol-reference">
+          <div className="studio-symbol-reference-head">
+            <h4 className="ui-eyebrow">Pays</h4>
+            {linePays.length > 0 && (
+              <button
+                type="button"
+                className="button"
+                disabled={pending}
+                onClick={editAwards}
+              >
+                Open in Paytable →
+              </button>
+            )}
+            {gridRule && (
+              <button
+                type="button"
+                className="button"
+                disabled={pending}
+                onClick={() => {
+                  if (draft.pending.get()) return;
+                  selectScenarioRule(draft, gridRule.id, symbol.id);
+                  gameView(draft).set("Win Rules");
+                  openStage("game");
+                }}
+              >
+                Open in Win Rules →
+              </button>
+            )}
+          </div>
+          {payGroups.length > 0 ? (
+            payGroups.map(({ rule, pays }) => (
+              <div
+                key={rule?.id ?? "classic"}
+                className="studio-symbol-reference"
+              >
+                {rule && (rule.kind !== "line" || payGroups.length > 1) && (
+                  <p className="ui-label">
+                    {winRuleLabels[rule.kind]} · {rule.id}
+                  </p>
+                )}
+                <dl className="studio-symbol-awards">
+                  {[...pays]
+                    .sort((a, b) => a.count - b.count)
+                    .map(({ count, pay }) => (
+                      <div key={count}>
+                        <dt className="ui-label">
+                          {count} {count === 1 ? "match" : "matches"}
+                        </dt>
+                        <dd>{pay}</dd>
+                      </div>
+                    ))}
+                </dl>
+              </div>
+            ))
+          ) : (
+            <p className="ui-label">No pays</p>
+          )}
+        </section>
+        <section className="studio-symbol-reference">
+          <div className="studio-symbol-reference-head">
+            <h4 className="ui-eyebrow">
+              {active.source === "independent"
+                ? "Cell weights"
+                : "Stops per reel"}
+            </h4>
+            <button
+              type="button"
+              className="button"
+              disabled={pending}
+              onClick={findOnReels}
+            >
+              Open in Reels →
+            </button>
+          </div>
+          {active.source === "cyclic" && (
+            <dl
+              className="studio-symbol-stops"
+              aria-label={`${symbol.name} stops per reel`}
+            >
+              {stops.map((count, index) => (
+                <div key={index} data-empty={count === 0 || undefined}>
+                  <dt className="ui-label">R{index + 1}</dt>
+                  <dd>{count}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </section>
       </div>
-      <p className="studio-symbol-note">
-        Adjusting a slider locks that setting for future fits.
-      </p>
       <SymbolArtworkCard
         draft={draft}
         symbol={symbol}

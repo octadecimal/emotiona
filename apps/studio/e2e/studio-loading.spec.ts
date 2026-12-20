@@ -17,6 +17,7 @@ import {
   saveDraft,
   undoDraft,
 } from "./studio-panels";
+import { openTargetShape } from "./targets-controls";
 
 // Vite's development server has no production chunks, so these tests use the
 // built files that the API serves.
@@ -101,10 +102,12 @@ const expectUnsaved = (page: Page) =>
 /** Leaves one undoable, unsaved change in the draft. */
 async function editDraft(page: Page) {
   await openStage(page, "Targets");
-  await page
+  const shape = await openTargetShape(page);
+  await shape
     .getByRole("group", { name: "Volatility profiles" })
     .getByRole("button", { name: /^Low/u })
     .click();
+  await closePhonePanelSheet(page);
   await expectUnsaved(page);
 }
 

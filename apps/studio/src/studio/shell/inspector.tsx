@@ -208,7 +208,13 @@ export function InspectorSheet({
               fallbackFocus.current?.focus();
           }}
           onEscapeKeyDown={(event) => {
-            if (pending) event.preventDefault();
+            if (
+              pending ||
+              (event.target instanceof HTMLElement &&
+                event.target.hasAttribute("data-cancel-on-escape"))
+            ) {
+              event.preventDefault();
+            }
           }}
           onInteractOutside={(event) => {
             if (pending) event.preventDefault();
