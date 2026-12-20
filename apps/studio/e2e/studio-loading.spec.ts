@@ -228,7 +228,9 @@ test("preloads the remaining stages one at a time when the browser is idle", asy
   await page.goto("/");
   await expect(welcomeLiveTourButton(page)).toBeVisible();
   expect(requested).toEqual([]);
-  await button(page, "Start Pocket Lines").click();
+  // Keyboard activation keeps the pointer off the incoming stage controls,
+  // whose hover handlers deliberately request chunks outside the idle queue.
+  await button(page, "Start Pocket Lines").press("Enter");
   await expect.poll(() => requested.length).toBeGreaterThan(0);
   expect(new Set(requested)).toEqual(new Set(chunks.slice(0, 1)));
   release();

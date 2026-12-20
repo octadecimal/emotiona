@@ -3,11 +3,10 @@ import type { Page } from "@playwright/test";
 import { isPhoneViewport } from "./studio-panels";
 import {
   launchWelcomeLiveTour,
-  launchWelcomeStageTour,
+  launchStageTourFromHome,
   openHelpTourPopover,
   selectHelpTourOption,
   welcomeLiveTourButton,
-  welcomeStageTourButton,
 } from "./tour-steps";
 
 test.use({
@@ -22,7 +21,6 @@ async function signInTourMember(page: Page, isMobile: boolean) {
   await page.getByLabel("Password").fill("test");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(welcomeLiveTourButton(page)).toBeVisible();
-  await expect(welcomeStageTourButton(page)).toBeVisible();
 }
 
 function readStorageEntries(page: Page) {
@@ -96,7 +94,7 @@ test("walks the full Game tour across every sub-tab and runs standalone Paytable
     await signInTourMember(page, isMobile);
     await assertNoHorizontalOverflow(page, 320);
 
-    await launchWelcomeStageTour(page);
+    await launchStageTourFromHome(page);
     const sandbox = page.locator('[data-tour-sandbox="true"]');
     const card = page.locator('[data-tour-card="active"]');
     await expect(card).toBeVisible();
@@ -192,12 +190,12 @@ test("walks the full Game tour across every sub-tab and runs standalone Paytable
   await page.setViewportSize({ width: 1280, height: 840 });
   await signInTourMember(page, isMobile);
 
-  const startStageTour = welcomeStageTourButton(page);
+  const startStageTour = welcomeLiveTourButton(page);
   await expect(startStageTour).toBeVisible();
   await assertNoHorizontalOverflow(page, 1280);
 
   const beforeWelcome = await readStorageEntries(page);
-  await launchWelcomeStageTour(page);
+  await launchStageTourFromHome(page);
 
   const sandbox = page.locator('[data-tour-sandbox="true"]');
   const card = page.locator('[data-tour-card="active"]');
@@ -548,7 +546,7 @@ test("runs Targets, Optimize, and Generate tours against the live API without le
 
 async function walkThroughReelScrubber(page: Page, width: number) {
   const phone = isPhoneViewport(page);
-  await launchWelcomeStageTour(page);
+  await launchStageTourFromHome(page);
 
   const sandbox = page.locator('[data-tour-sandbox="true"]');
   const card = page.locator('[data-tour-card="active"]');
@@ -657,7 +655,7 @@ test("walks all 6 stage tours from Welcome via Continue to next stage with zero 
   const beforeWelcome = await readStorageEntries(page);
   const beforeHistory = await readGenerationHistoryIds(page);
 
-  const startStageTour = welcomeStageTourButton(page);
+  const startStageTour = welcomeLiveTourButton(page);
   const sandbox = page.locator('[data-tour-sandbox="true"]');
   const card = page.locator('[data-tour-card="active"]');
   // The narrow-phone project covers 320px with reduced motion.
@@ -1283,49 +1281,16 @@ test("auto-advances the Live Tour from Playtest to Targets on desktop with no-pr
   expect(await readStorageEntries(page)).toEqual(beforeWelcome);
 });
 
-test("launches each stage tour from Welcome Feature Showcase and returns to the same slide with zero storage drift", async ({
+test("switches from the Home live tour to the Targets tour and returns with zero storage drift", async ({
   page,
   isMobile,
 }) => {
-  test.setTimeout(90_000);
-  const width = isMobile ? 320 : 1280;
-  await page.setViewportSize({ width, height: isMobile ? 640 : 840 });
   await signInTourMember(page, isMobile);
-
-  const beforeWelcome = await readStorageEntries(page);
-  const stages = [
-    { tab: /Reels/i, tourId: "game", expectedHeading: "Game" },
-    { tab: /Targets/i, tourId: "targets", expectedHeading: "Targets" },
-    { tab: /Genetic/i, tourId: "optimize", expectedHeading: "Optimize" },
-    { tab: /Generate/i, tourId: "generate", expectedHeading: "Generate" },
-    { tab: /Export/i, tourId: "export", expectedHeading: "Export" },
-  ] as const;
-
-  const sandbox = page.locator('[data-tour-sandbox="true"]');
+  const before = await readStorageEntries(page);
+  await launchStageTourFromHome(page, /^Targets/u);
   const card = page.locator('[data-tour-card="active"]');
-
-  for (const stage of stages) {
-    const tab = page.getByRole("tab", { name: stage.tab });
-    await tab.click();
-    await expect(tab).toHaveAttribute("aria-selected", "true");
-
-    const tourBtn = welcomeStageTourButton(page);
-    await expect(tourBtn).toHaveAttribute("data-tour-stage", stage.tourId);
-    await launchWelcomeStageTour(page, stage.tourId);
-
-    await expect(card).toBeVisible({ timeout: 35_000 });
-    await expect(card).toContainText(stage.expectedHeading, {
-      timeout: 35_000,
-    });
-
-    await card.getByRole("button", { name: "End tour" }).click();
-    await expect(sandbox).toHaveCount(0);
-
-    // Must return to the exact same showcase slide.
-    await expect(page.getByRole("tab", { name: stage.tab })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-    expect(await readStorageEntries(page)).toEqual(beforeWelcome);
-  }
+  await expect(card).toContainText("Targets");
+  await card.getByRole("button", { name: "End tour" }).click();
+  await expect(welcomeLiveTourButton(page)).toBeVisible();
+  expect(await readStorageEntries(page)).toEqual(before);
 });

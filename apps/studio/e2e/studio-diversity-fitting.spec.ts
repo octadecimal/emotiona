@@ -45,7 +45,7 @@ test("fits losing-grid diversity without moving payout mass", async ({
   await page.getByLabel("Password").fill("test");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(
-    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+    page.getByRole("heading", { name: "Your games", exact: true }),
   ).toBeVisible();
   const draft: unknown = JSON.parse(
     await readFile(
@@ -104,7 +104,7 @@ test("fits losing-grid diversity without moving payout mass", async ({
     await guest.getByLabel("Password").fill("test");
     await guest.getByRole("button", { name: "Sign in" }).click();
     await expect(
-      guest.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+      guest.getByRole("heading", { name: "Your games", exact: true }),
     ).toBeVisible();
     expect(await request(guest, comparisonPath, sourceBinding)).toMatchObject({
       status: 409,

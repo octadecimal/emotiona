@@ -354,6 +354,16 @@ export function StudioShell<Draft>({
     setPreferencesOpen,
   });
 
+  const draftSaveRequest = useRef<((onReview: () => void) => void) | null>(
+    null,
+  );
+  const requestDraftSave = useCallback(() => {
+    if (draft.pending.get()) return;
+    const review = () => setDraftMenuOpen(true);
+    if (draftSaveRequest.current) draftSaveRequest.current(review);
+    else review();
+  }, [draft]);
+
   const baseEditorProps: EditorProps<Draft> = {
     draft,
     stage,
@@ -362,6 +372,19 @@ export function StudioShell<Draft>({
     openStage,
     ...(registry.playtest ? { openPlaytest } : {}),
     gameTitle: source.name,
+    ...(!sandbox && savedHistory && (!saved || dirty || conflictState.conflict)
+      ? {
+          draftSave: {
+            reason: conflictState.conflict
+              ? "Resolve the save conflict first"
+              : saved
+                ? "Unsaved changes"
+                : "Draft not saved",
+            disabled: pending,
+            save: requestDraftSave,
+          },
+        }
+      : {}),
   };
 
   useLayoutEffect(() => {
@@ -942,6 +965,7 @@ export function StudioShell<Draft>({
           inspectorRoot,
         )}
       <DraftMenu
+        draftSaveRequest={draftSaveRequest}
         open={draftMenuOpen}
         phone={phone}
         sandbox={sandbox}

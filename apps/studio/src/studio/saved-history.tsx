@@ -38,6 +38,7 @@ export function createPreviewPersistence(
       open,
       archivedDeepLink,
       onClearArchivedDeepLink,
+      onActiveCount,
     }) => (
       <SavedChooser
         owner={owner}
@@ -46,6 +47,7 @@ export function createPreviewPersistence(
         onOpening={onOpening}
         open={open}
         archivedDeepLink={archivedDeepLink ?? null}
+        {...(onActiveCount ? { onActiveCount } : {})}
         {...(onClearArchivedDeepLink ? { onClearArchivedDeepLink } : {})}
       />
     ),

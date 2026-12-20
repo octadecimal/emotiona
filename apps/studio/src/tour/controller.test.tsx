@@ -17,9 +17,7 @@ import * as catalog from "./catalog";
 import { ensureTourSandboxRun } from "./sandbox-run";
 import {
   clickWelcomeLiveTour,
-  clickWelcomeStageTour,
   getWelcomeLiveTourButton,
-  getWelcomeStageTourButton,
   launchLiveTourFromHelp,
   launchTourFromHelp,
   loadOnDemandCode,
@@ -83,18 +81,16 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
     localStorage.clear();
   });
 
-  it("renders Welcome live-tour and stage-tour launchers with their exact accessible labels", () => {
+  it("renders the Home live tour launcher without the showcase launcher", () => {
     render(<StudioHost registry={studioRegistry} viewer="tour-welcome-copy" />);
 
     const liveTour = screen.getByRole("button", { name: "Start live tour" });
     expect(liveTour).toBeVisible();
     expect(liveTour).toBe(getWelcomeLiveTourButton());
 
-    const stageTour = screen.getByRole("button", {
-      name: "Start tour here →",
-    });
-    expect(stageTour).toBeVisible();
-    expect(stageTour).toBe(getWelcomeStageTourButton(document, "game"));
+    expect(
+      screen.queryByRole("button", { name: "Start tour here →" }),
+    ).toBeNull();
   });
 
   it("launches from Welcome, completes Game › Overview interactively with Back/Try again, and preserves storage & URL byte-identically", async () => {
@@ -109,7 +105,13 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
       <StudioHost registry={studioRegistry} viewer="tour-isolation-test" />,
     );
 
-    await clickWelcomeStageTour(user);
+    await clickWelcomeLiveTour(user);
+    const liveStep = await screen.findByRole("dialog", {
+      name: "Spin a verified pool live",
+    });
+    await user.click(within(liveStep).getByRole("button", { name: "Next" }));
+    await screen.findByRole("dialog", { name: "Balance exact payout targets" });
+    await launchTourFromHelp(user, "Game");
 
     // Step 1: Overview explain — Next is primary, no "Your turn" badge
     const step1 = await screen.findByRole("dialog", {
@@ -206,7 +208,6 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
 
     // Welcome screen restored and storage + URL are byte-identical
     expect(getWelcomeLiveTourButton()).toBeVisible();
-    expect(getWelcomeStageTourButton()).toBeVisible();
     expect(snapshotStorage(localStorage)).toEqual(beforeLocal);
     expect(snapshotStorage(sessionStorage)).toEqual(beforeSession);
     expect(window.location.href).toBe(beforeHref);

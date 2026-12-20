@@ -69,6 +69,11 @@ export interface EditorProps<Draft> {
   readonly openStage: (stage: Stage) => void;
   readonly openPlaytest?: (options?: PlaytestLaunchOptions) => void;
   readonly gameTitle?: string;
+  readonly draftSave?: {
+    readonly reason: string;
+    readonly disabled: boolean;
+    readonly save: () => void;
+  };
   /** True when the shell renders this stage's section navigation in the rail/strip. */
   readonly shellSections?: boolean;
 }
@@ -127,10 +132,20 @@ export interface StageAction {
 export interface StageActions {
   readonly primary: StageAction;
   readonly secondary?: readonly [StageAction, StageAction?];
+  readonly palette?: readonly StageAction[];
+  readonly accessory?: (props: {
+    readonly phone: boolean;
+    readonly disabled: boolean;
+  }) => ReactNode;
   readonly running?: boolean;
 }
 
 export interface StudioEditor<Draft> {
+  /** Stable per-draft source for actions and subtitles that change between edits. */
+  readonly actionState?: (draft: StudioDraft<Draft>) => {
+    readonly get: () => unknown;
+    readonly subscribe: (listener: () => void) => () => void;
+  };
   readonly actions?: (props: EditorProps<Draft>) => StageActions | undefined;
   readonly requires: readonly string[];
   readonly View: StudioView<EditorProps<Draft>>;

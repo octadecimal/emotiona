@@ -9,6 +9,7 @@ import {
   expectStageLoaded,
   isPhoneViewport,
   openStage,
+  saveDraft,
   utilityPanel,
   openUtilityPanel,
 } from "./studio-panels";
@@ -55,7 +56,7 @@ test("reviews live runs, replays a round and downloads eligible packages", async
   await page.getByLabel("Password").fill("test");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(
-    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+    page.getByRole("heading", { name: "Your games", exact: true }),
   ).toBeVisible();
   const draft = {
     version: 1,
@@ -219,12 +220,11 @@ test("reviews live runs, replays a round and downloads eligible packages", async
     { owner, extended, runs },
   );
   await page.getByRole("button", { name: /Quick start/u }).click();
+  await saveDraft(page);
   await openStage(page, "Export");
   await expect(page.getByRole("heading", { name: "Verified" })).toBeVisible();
   await expect(page.getByText("Mandatory checks passed.")).toBeVisible();
-  await expect(
-    page.getByText(/Checks apply to this run’s frozen payout plan/u),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Checks" })).toBeVisible();
   const exportSettings = await openExportSettings(page);
   await expect(
     exportSettings.getByRole("radio", { name: "Development" }),
@@ -235,6 +235,7 @@ test("reviews live runs, replays a round and downloads eligible packages", async
     .filter({ hasText: "Exact payout mix" })
     .press("Enter");
   await expect(page.getByText(/100% of required probability/u)).toBeVisible();
+  await closePhonePanelSheet(page);
   await page
     .getByRole("button", { name: "Package", exact: true })
     .press("Enter");
@@ -316,6 +317,7 @@ test("reviews live runs, replays a round and downloads eligible packages", async
     .filter({ hasText: "Mandatory diversity" })
     .press("Enter");
   await expect(page.getByText(/1 of 2 required distinct seeds/u)).toBeVisible();
+  await closePhonePanelSheet(page);
   const devOptions = await openExportSettings(page);
   await devOptions.getByRole("checkbox", { name: "Replay evidence" }).uncheck();
   const dev = await downloadInStudio(
@@ -335,14 +337,10 @@ test("reviews live runs, replays a round and downloads eligible packages", async
   await closePhonePanelSheet(page);
   await selector.selectOption(uncovered);
   await expect(page.getByText("Both package types are blocked.")).toBeVisible();
+  await expect(page.getByText(/\d+ uncovered payouts?/u)).toBeVisible();
   await expect(
-    page.getByText("Uncovered payout", { exact: true }),
-  ).toBeVisible();
-  const uncoveredSettings = await openExportSettings(page);
-  await expect(
-    uncoveredSettings.getByRole("button", { name: "Verify and download" }),
+    page.getByRole("button", { name: "Verify and download" }),
   ).toBeDisabled();
-  await closePhonePanelSheet(page);
   expect(
     (await requestPackage(page, owner, uncovered, "development")).status,
   ).toBe(422);
@@ -362,8 +360,7 @@ test("reviews live runs, replays a round and downloads eligible packages", async
   await selector.selectOption(extended);
   await expect(page.getByText("Mandatory checks passed.")).toBeVisible();
   changeRetainedPayout(extended);
-  const tamperedSettings = await openExportSettings(page);
-  await tamperedSettings
+  await page
     .getByRole("button", { name: "Verify and download" })
     .press("Enter");
   await closePhonePanelSheet(page);
@@ -477,12 +474,13 @@ async function openExportSettings(page: Page) {
 }
 
 async function downloadInStudio(page: Page, saveTo: string) {
-  const settings = await openExportSettings(page);
+  await closePhonePanelSheet(page);
+  await page.getByRole("button", { name: "Readiness", exact: true }).click();
+  const action = page.getByRole("button", { name: "Verify and download" });
+  await expect(action).toBeEnabled();
   const [download] = await Promise.all([
     page.waitForEvent("download"),
-    settings
-      .getByRole("button", { name: "Verify and download" })
-      .press("Enter"),
+    action.press("Enter"),
   ]);
   expect(download.suggestedFilename()).toBe("emotiona-rounds.tar");
   await download.saveAs(saveTo);
@@ -521,7 +519,7 @@ test("keeps excluded natural observations out of generation and package weights"
   await page.getByLabel("Password").fill("test");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(
-    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+    page.getByRole("heading", { name: "Your games", exact: true }),
   ).toBeVisible();
 
   const wide = (2n * ((1n << 64n) - 1n)).toString();
@@ -730,6 +728,13 @@ test("keeps excluded natural observations out of generation and package weights"
   ).toBeVisible();
   await openStage(page, "Export");
   await expect(page.getByText("Mandatory checks passed.")).toBeVisible();
+  const checks = page.locator('[data-tour="export-checks"]');
+  await expect(checks.getByText("Draft not saved")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Verify and download" }),
+  ).toBeDisabled();
+  await checks.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(checks.getByText("Draft not saved")).toBeHidden();
   await page.getByRole("button", { name: "Package", exact: true }).click();
   const code = page.locator(".studio-export-code");
   const policySettings = await openExportSettings(page);
@@ -767,6 +772,7 @@ test("keeps excluded natural observations out of generation and package weights"
     .getByRole("checkbox", { name: "Replay evidence" })
     .check();
   await closePhonePanelSheet(page);
+  await page.getByRole("button", { name: "Package", exact: true }).click();
   await expect(code).toContainText('"version": 4');
   const files = page.getByRole("group", { name: "Package files" });
   await files.getByRole("button", { name: /math-report\.json/u }).click();
@@ -810,7 +816,7 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
   await page.getByLabel("Password").fill("test");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(
-    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+    page.getByRole("heading", { name: "Your games", exact: true }),
   ).toBeVisible();
   // With this fixed prefix and three cyclic stops, 94 top-line and 103
   // middle-line wins each pay 900×. The other 103 seeds pay zero.
@@ -989,7 +995,7 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
     await foreign.getByLabel("Password").fill("test");
     await foreign.getByRole("button", { name: "Sign in" }).click();
     await expect(
-      foreign.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+      foreign.getByRole("heading", { name: "Your games", exact: true }),
     ).toBeVisible();
     expect(
       await request(foreign, refine, { ...binding, pins: { [first]: 6000 } }),

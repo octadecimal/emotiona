@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { ComponentType } from "react";
 import { createPortal } from "react-dom";
 import { GamesError } from "../../games/client";
@@ -57,7 +57,7 @@ export function SavedHistory({
   const [forkTitle, setForkTitle] = useState("");
   const [choices, setChoices] = useState<Group[]>([]);
   const [show, setShow] = useState(false);
-  const { phone, headerSaveSlot } = useDraftMenuLayout();
+  const { phone, headerSaveSlot, draftSaveRequest } = useDraftMenuLayout();
   const dirty = useStudioValue(draft.dirty);
   const pending = useStudioValue(draft.pending);
   const history = useStudioValue(draft.history);
@@ -150,6 +150,27 @@ export function SavedHistory({
     recoveryMode !== null ||
     (!saved && !title.trim());
   const saveLabel = saveRetry.current ? "Retry save" : "Save draft";
+  useLayoutEffect(() => {
+    if (!draftSaveRequest) return;
+    draftSaveRequest.current = (onReview) => {
+      if (busy || draft.pending.get()) return;
+      if (saveDisabled) {
+        onReview();
+        return;
+      }
+      void doWork(async () => {
+        try {
+          await save();
+        } catch (error) {
+          onReview();
+          throw error;
+        }
+      });
+    };
+    return () => {
+      draftSaveRequest.current = null;
+    };
+  }, [busy, doWork, draft, draftSaveRequest, save, saveDisabled]);
   const savedStatusText = saved
     ? recoveryMode === "archived"
       ? "Archived elsewhere"
