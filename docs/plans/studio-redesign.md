@@ -684,7 +684,7 @@ Rules:
 - **Merge:** on green
 - **Depends on:** Slice 24
 
-Pool shows exact figures, payout bands and selectable payouts, with the first matching round available in the inspector. Round replay puts event facts and raw JSON in the inspector. Playtest shows the retained-pool session, supports Space to spin and settle, and keeps Spin in the phone dock. Files shows metadata alongside the list and contents below it on desktop, or both in one sheet on the phone. All four sections explain the failing check on rejected packages. Archive verification, replay projection, weighting and file bytes come from the offline consumer.
+Pool shows the exact figures, payout bands and a link to the first round for each payout, and Round replay opens event facts and raw JSON in the inspector. Playtest puts the session in the inspector and Spin in the phone dock, while Files opens contents below the desktop list or with metadata in one phone sheet. All four sections explain the failing check on rejected packages and use the offline consumer for archive verification, replay projection, weighted sampling and file bytes.
 
 Rules:
 
