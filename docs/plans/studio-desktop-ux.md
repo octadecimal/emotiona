@@ -77,7 +77,8 @@ Jump to a journey or surface.
 
 ### Slice 1: Recognizable actions and honest status
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 
 Mockup: [Actions and status · Draft 1](mockups/studio-desktop-ux/1.html)
 
@@ -93,7 +94,8 @@ Preserve #545’s advisory Planned payouts at risk dialog in Optimize and Match 
 
 ### Slice 2: One treatment for single choices
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 
 Mockup: [Single choices · Draft 1](mockups/studio-desktop-ux/2.html)
 
@@ -105,7 +107,8 @@ Mockup: [Single choices · Draft 1](mockups/studio-desktop-ux/2.html)
 
 ### Slice 3: Inspector tabs that follow the task
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 
 Mockup: [Inspector sub-tabs · Draft 1](mockups/studio-desktop-ux/3.html)
 
@@ -117,7 +120,8 @@ Mockup: [Inspector sub-tabs · Draft 1](mockups/studio-desktop-ux/3.html)
 
 ### Slice 3a: Return to Inspector on stage change
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 
 Mockup: [Preview on stage change · Draft 1](mockups/studio-desktop-ux/3a.html)
 
@@ -131,7 +135,8 @@ Keep pending input mounted under Rule 6. Even when the [shell](../../apps/studio
 
 ### Slice 4: Identify saved-game runs reliably
 
-- **Status:** proposed
+- **Status:** in progress
+- **Merge:** on green
 
 Contract: [Saved-game history · Draft 1](evidence/studio-desktop-ux/history-contract.md)
 
