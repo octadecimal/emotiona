@@ -37,6 +37,30 @@ interface Identity {
   readonly owner: string;
   readonly title: string;
 }
+const studioWinModels = [
+  "lines",
+  "ways",
+  "clusters",
+  "patterns",
+  "counts",
+  "mixed",
+] as const;
+const studioFeatures = [
+  "free-spins",
+  "hold-spin",
+  "cascades",
+  "mixed",
+] as const;
+
+export interface StudioGameSummary {
+  readonly reels: number;
+  readonly rows: number;
+  readonly winModel: (typeof studioWinModels)[number];
+  readonly feature?: (typeof studioFeatures)[number];
+  readonly targetRtp: number | null;
+  readonly generated: boolean;
+}
+
 export interface OwnedEntry extends Identity, Receipt {
   readonly access: "owner";
   readonly createdAt: number;
@@ -44,6 +68,11 @@ export interface OwnedEntry extends Identity, Receipt {
   readonly archivedAt: number | null;
   readonly hasStudioDraft: boolean;
 }
+export type StudioSummaryRef = Pick<
+  OwnedEntry,
+  "gameId" | "contentRevision" | "savedAt"
+>;
+
 export interface PublicEntry extends Identity {
   readonly access: "public";
   readonly publicChangedAt: number;
@@ -265,6 +294,43 @@ function decodeDeleteReceipt(
   };
 }
 
+function decodeStudioSummary(value: unknown): StudioGameSummary {
+  const raw = readRecord(value);
+  exactFields(raw, [
+    "reels",
+    "rows",
+    "winModel",
+    "targetRtp",
+    "generated",
+    ...(Object.hasOwn(raw, "feature") ? ["feature"] : []),
+  ]);
+  const reels = integer(raw.reels, 1);
+  const rows = integer(raw.rows, 1);
+  const winModel = studioWinModels.find((model) => model === raw.winModel);
+  const feature = studioFeatures.find((feature) => feature === raw.feature);
+  const { targetRtp } = raw;
+  if (
+    reels > 8 ||
+    rows > 8 ||
+    reels * rows > 64 ||
+    !winModel ||
+    (Object.hasOwn(raw, "feature") && !feature) ||
+    (targetRtp !== null &&
+      (typeof targetRtp !== "number" ||
+        !Number.isFinite(targetRtp) ||
+        targetRtp < 0))
+  )
+    return invalid();
+  return {
+    reels,
+    rows,
+    winModel,
+    targetRtp,
+    generated: boolean(raw.generated),
+    ...(feature && { feature }),
+  };
+}
+
 function entry(record: Record<string, unknown>): GameEntry {
   const identity = {
     gameId: id(record.gameId),
@@ -460,6 +526,41 @@ export function createGamesClient(transport: FetchGames = fetch) {
         await read(context, { type: "detail", gameId }, signal),
         gameId,
       );
+    },
+    async studioSummaries(
+      context: string,
+      scope: "owned" | "archived",
+      games: readonly StudioSummaryRef[],
+      signal?: AbortSignal,
+    ): Promise<ReadonlyMap<string, StudioGameSummary>> {
+      if (games.length === 0) return new Map();
+      const expected = new Map(games.map((game) => [game.gameId, game]));
+      const raw = readRecord(
+        await read(context, { type: "studioSummaries", scope, games }, signal),
+      );
+      exactFields(raw, ["games"]);
+      const found = new Map<string, StudioGameSummary>();
+      boundedArray(raw.games, games.length, (value) => {
+        const item = readRecord(value);
+        exactFields(item, [
+          "gameId",
+          "contentRevision",
+          "savedAt",
+          "studioSummary",
+        ]);
+        const gameId = id(item.gameId);
+        const game = expected.get(gameId);
+        if (
+          !game ||
+          found.has(gameId) ||
+          game.contentRevision !== integer(item.contentRevision, 1) ||
+          game.savedAt !== integer(item.savedAt)
+        ) {
+          return invalid();
+        }
+        found.set(gameId, decodeStudioSummary(item.studioSummary));
+      });
+      return found;
     },
     async list(
       context: string,

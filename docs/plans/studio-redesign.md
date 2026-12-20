@@ -618,28 +618,17 @@ Rules:
 
 ### Slice 23: Home
 
-- **Status:** in progress
+- **Status:** merged in #524
 - **Merge:** on green
 - **Depends on:** Slice 3, Slice 5, Slice 22 and retire-studio-0x/11
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Home leads with saved games in a desktop table and two-line phone rows, with direct reopen and an Actions menu. A still live-tour card and templates replace the showcase, with New game as the filled action.
 
-Mockup: [Home](mockups/studio-redesign/23.html)
+Rules:
 
-**Outcome** A returning member sees their saved games first and reopens one in a click.
-
-**Changes for members** Saved games lead, as a table on desktop and two-line rows on the phone. Each shows its kind, how far through the six stages it got, target RTP, status and when it was edited. "New game" is the one filled button. The showcase carousel leaves Home. The tour is a still card over the night landscape. Templates are quiet cards, or rows on the phone. An account with no games sees an empty state in the list's place.
-
-The slice covers:
-
-- The saved-games list in `studio/saved-history/saved-chooser.tsx`, keeping search, rename, duplicate, archive, restore and delete.
-- The tour card with `data-tour="welcome-live-tour"`, the templates, and the first-run empty state (Decision 3).
-- Removing the showcase from `studio/host.tsx`, then deleting `FeatureShowcaseHero`, its styles and tests, and `showcase/handoff.ts`, which nothing uses after Slice 22.
-- The version button on Home, which keeps opening the changelog.
-- The list's fields (Decision 23). The list response carries only identity, title, dates, revision, visibility, archive state and `hasStudioDraft`, so kind, progress, target RTP and status all need an addition. The expected addition is one read-only summary per entry, computed when the list is read: kind (grid and win model) and target RTP from the stored Studio draft, and status (draft or generated) from the game's retained runs. Progress is shown from the same facts. The mockup's third status, verified, can't be computed on read: exported packages are staging rows that are deleted 15 minutes after export, and nothing else records a verified export. Home shows it only if the owner approves stored state for it (Decision 23), and the pull request lists its absence as a deviation otherwise. The summary is absent for a game with no Studio draft, and the list's page size bounds the extra reads.
-- The line to the owner: a stored "furthest stage", a stored record of a verified export, any backfill or migration, or a new write path.
-
-**Verify** Standard checks, with `studio-welcome.spec.ts`, `saved-game-lifecycle.spec.ts`, `studio-saved-history.spec.ts`, `studio-library.spec.ts`, `studio-showcase-starters.spec.ts`, `release-history.spec.ts` and `studio-tour.spec.ts`. The API's own tests cover the summary, including a game with no draft and one with a retained run, and the list is no slower for a full page of games. Open, rename, archive and restore a game on both widths. An empty account shows the first-run state. A game with no Studio draft still shows its badge and its allowed actions.
+- Open the saved-games list with usable names, edit dates and actions. Request the kind, target RTP and generation status in a separate bounded batch for the loaded page's drafts. Keep the detail cells neutral while the batch is pending or when it fails.
+- Show Draft or Generated from the presence of a retained generation result linked to that game. Progress uses only the saved draft, its resolved target and a retained result. Decision 26 omits Verified.
+- Keep search, lifecycle actions, Personal library, and the version button available from Home. The live-tour launcher retains its `welcome-live-tour` anchor.
 
 ### Slice 24: Offline verifier: frame and Checks
 

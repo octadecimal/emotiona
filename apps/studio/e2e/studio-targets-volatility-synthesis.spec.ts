@@ -13,7 +13,7 @@ import {
 async function openSource(page: Page, sourceLabel: string) {
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+    page.getByRole("heading", { name: "Your games", exact: true }),
   ).toBeVisible();
   await page.getByRole("button", { name: sourceLabel, exact: true }).click();
 }
