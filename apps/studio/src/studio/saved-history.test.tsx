@@ -1040,7 +1040,7 @@ describe("a tour that is still loading when a saved game opens", () => {
     await click(user, "Preview import");
     return screen.findByRole("button", { name: "Create imported draft" });
   };
-  const draftMenu = (user: User) => click(user, "Draft and save");
+  const draftMenu = (user: User) => click(user, "Alpha");
 
   const fromWelcome: [string, string, (user: User) => Promise<HTMLElement>][] =
     [

@@ -10,7 +10,7 @@ import { studioRegistry } from "../studio/production";
 import { StudioShell } from "../studio/shell";
 
 async function renderGameInShell(
-  tab: "Paylines" | "Win Rules",
+  tab: "Paylines" | "Win rules",
   initial = decodeLinesDraft(orchardLines),
 ) {
   const user = userEvent.setup();
@@ -145,7 +145,7 @@ describe("Paylines and Win Rules visual fidelity", () => {
       candidates: undefined,
     });
 
-    const { user, draft } = await renderGameInShell("Win Rules");
+    const { user, draft } = await renderGameInShell("Win rules");
     const scenario = screen.getByRole("region", { name: "Painted scenario" });
     await waitFor(() => {
       expect(

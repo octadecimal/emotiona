@@ -153,14 +153,13 @@ it("holds invalid Targets text and the last valid mix when Targets is withdrawn"
       rerender(host(false));
     });
   });
-  expect(
-    screen.getByRole("heading", { name: "Game configuration" }),
-  ).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Overview" })).toBeVisible();
   expect(
     screen.getByRole("button", { name: /Targets\s*Unavailable/u }),
   ).toBeDisabled();
   expect(chance).not.toBeVisible();
   expect(chance).toHaveValue("8x");
+  await user.click(screen.getByRole("button", { name: "Orchard Lines" }));
   await user.click(screen.getByRole("button", { name: "Studio home" }));
   expect(screen.getByRole("alertdialog")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Cancel" }));
@@ -333,7 +332,7 @@ it("switches to Feature contributions and applies a Free Spins target", async ()
     screen.getByRole("button", { name: "Feature contributions" }),
   );
   expect(
-    screen.getByRole("heading", { name: "Feature contributions" }),
+    screen.getByRole("heading", { name: "Feature contributions", level: 1 }),
   ).toBeVisible();
   const cadence = screen.getByRole("spinbutton", {
     name: "One entry per N rounds",

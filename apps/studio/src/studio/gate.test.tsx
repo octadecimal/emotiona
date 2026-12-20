@@ -109,7 +109,10 @@ describe("AuthGate", () => {
       ).toHaveTextContent("Development");
       await user.click(screen.getByRole("button", { name: "From template" }));
       await screen.findByRole("heading", { name: "Game configuration" });
-      expect(screen.getByRole("banner")).toHaveTextContent("Development");
+      await user.click(screen.getByRole("button", { name: /^Account menu/u }));
+      expect(screen.getByRole("dialog", { name: "Account" })).toHaveTextContent(
+        "Development",
+      );
     } finally {
       gate.unmount();
       window.history.replaceState(null, "", "/");

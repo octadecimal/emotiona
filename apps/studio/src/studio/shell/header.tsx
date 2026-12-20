@@ -1,22 +1,14 @@
-import { memo, useMemo } from "react";
-import type { ReactNode, RefObject } from "react";
+import { useMemo } from "react";
+import type { Dispatch, ReactNode, RefObject, SetStateAction } from "react";
 import { Brand } from "../../brand";
+import mark from "../../emotiona.svg?no-inline";
 import { useGenerationSelection } from "../../runs/selection";
-import { updatePreferences } from "../../preferences";
 import { PreferencesMenu } from "../../stage-kit/preferences-menu";
 import { defaultDimensions } from "../../round-contract/composed";
 import { activeCells, isFullLayout } from "../../round-contract/topology";
 import { useStudioSelector, useStudioValue } from "../../model/draft";
 import type { StudioDraft } from "../../model/draft";
 import type { DraftDimensionShape } from "../../model/grid-dimensions";
-import {
-  ChevronDownIcon,
-  DraftIcon,
-  LayoutWidthIcon,
-  PlaytestIcon,
-  RedoIcon,
-  UndoIcon,
-} from "../../stage-kit/icons";
 import { panels, stageOrder, stages } from "../../model/registry";
 import type {
   Panel,
@@ -25,17 +17,16 @@ import type {
   StudioRegistry,
   StudioSource,
 } from "../../model/registry";
-import { useStickyChrome } from "../../stage-kit/sticky-chrome";
 import { WorkflowHelp } from "../workflow-help";
-import type { Dispatch, SetStateAction } from "react";
-import { PhonePanelsButton } from "./phone-panels";
+import { AccountMenu } from "./account-menu";
+import type { ShellAccountActions } from "./account-menu";
+import {
+  ShellDownIcon,
+  ShellPlayIcon,
+  ShellRedoIcon,
+  ShellUndoIcon,
+} from "./icons";
 import { preloadOnIntent } from "./view-slot";
-
-function SelectedRun() {
-  const selection = useGenerationSelection();
-  if (!selection?.report || !selection.current) return null;
-  return <p>Selected run {selection.current.id.slice(0, 8)}</p>;
-}
 
 function describeDraftGrid(value: unknown): string {
   if (typeof value !== "object" || value === null) return "5×3";
@@ -95,9 +86,10 @@ function ModeSelector<Draft>({
     ? storedMode
     : (modes[0]?.id ?? storedMode);
   return (
-    <label className="studio-preview-mode">
+    <label className="studio-shell-mode">
       <span className="studio-preview-sr-only">Game mode</span>
       <select
+        className="ui-field studio-shell-mode-select"
         value={effectiveMode}
         disabled={pending || modes.length <= 1}
         onChange={(event) => {
@@ -116,49 +108,7 @@ function ModeSelector<Draft>({
   );
 }
 
-const bannerStars = Array.from({ length: 60 }, (_, i) => ({
-  cx: (i * 73) % 460,
-  cy: (i * i * 17) % 70,
-}));
-
-const bannerRidges = [
-  { fill: "#385b68", stroke: "#a0cbbe" },
-  { fill: "#244150", stroke: "#6ba5ad" },
-  { fill: "#172d3d", stroke: "#467786" },
-].map(({ fill, stroke }, i) => {
-  let d = "M0 96";
-  for (let j = 0; j <= 92; j += 1) {
-    const y =
-      49 +
-      i * 14 +
-      Math.sin(j * 0.14 + i) * 12 +
-      Math.sin(j * 0.34 + i * 4) * 6 +
-      Math.cos(j * 1.7) * 2;
-    d += ` L${j * 5} ${y.toFixed(2)}`;
-  }
-  return { d: `${d} V94Z`, fill, stroke };
-});
-
-const BannerArt = memo(function BannerArt() {
-  return (
-    <svg
-      className="studio-preview-hero-art"
-      viewBox="0 0 460 90"
-      preserveAspectRatio="none"
-      aria-hidden="true"
-    >
-      {bannerStars.map((star, index) => (
-        <circle key={index} cx={star.cx} cy={star.cy} r="0.8" fill="#97dfce" />
-      ))}
-      {bannerRidges.map((ridge, index) => (
-        <path key={index} d={ridge.d} fill={ridge.fill} stroke={ridge.stroke} />
-      ))}
-    </svg>
-  );
-});
-
-export function StudioHeader<Draft>({
-  playtestOpen,
+export function PlaytestHeader<Draft>({
   draft,
   source,
   phone,
@@ -172,34 +122,7 @@ export function StudioHeader<Draft>({
   playtestBack,
   closePlaytest,
   playtestReturnLabel,
-  stage,
-  navRef,
-  stageButtons,
-  pending,
-  history,
-  draftButtonRef,
-  draftMenuOpen,
-  setPreferencesOpen,
-  setDraftMenuOpen,
-  dirty,
-  conflict,
-  saved,
-  registeredPanels,
-  panelButtons,
-  panel,
-  panelAvailable,
-  setPanel,
-  setLastPanel,
-  wideLayout,
-  PlaytestView,
-  openPlaytest,
-  panelsButtonRef,
-  phoneSheetOpen,
-  setPhoneSheetOpen,
-  releaseVersion,
-  exitButton,
 }: {
-  playtestOpen: boolean;
   draft: StudioDraft<Draft>;
   source: StudioSource;
   phone: boolean;
@@ -213,34 +136,8 @@ export function StudioHeader<Draft>({
   playtestBack: RefObject<HTMLButtonElement | null>;
   closePlaytest: () => void;
   playtestReturnLabel: string;
-  stage: Stage | undefined;
-  navRef: ReturnType<typeof useStickyChrome>["nav"];
-  stageButtons: RefObject<Partial<Record<Stage, HTMLButtonElement | null>>>;
-  pending: boolean;
-  history: ReturnType<StudioDraft<Draft>["history"]["get"]>;
-  draftButtonRef: RefObject<HTMLButtonElement | null>;
-  draftMenuOpen: boolean;
-  setPreferencesOpen: Dispatch<SetStateAction<boolean>>;
-  setDraftMenuOpen: Dispatch<SetStateAction<boolean>>;
-  dirty: boolean;
-  conflict: boolean;
-  saved: boolean;
-  registeredPanels: readonly Panel[];
-  panelButtons: RefObject<Partial<Record<Panel, HTMLButtonElement | null>>>;
-  panel: Panel | null;
-  panelAvailable: (id: Panel) => boolean;
-  setPanel: Dispatch<SetStateAction<Panel | null>>;
-  setLastPanel: Dispatch<SetStateAction<Panel | null>>;
-  wideLayout: boolean;
-  PlaytestView: StudioRegistry<Draft>["playtest"];
-  openPlaytest: (options?: PlaytestLaunchOptions) => void;
-  panelsButtonRef: RefObject<HTMLButtonElement | null>;
-  phoneSheetOpen: boolean;
-  setPhoneSheetOpen: Dispatch<SetStateAction<boolean>>;
-  releaseVersion: ReactNode;
-  exitButton: ReactNode;
 }) {
-  return playtestOpen ? (
+  return (
     <header className="studio-preview-header studio-playtest-shell-header">
       <div className="studio-playtest-brand-row">
         <Brand />
@@ -295,239 +192,208 @@ export function StudioHeader<Draft>({
         </button>
       </div>
     </header>
-  ) : (
-    <header className="studio-preview-header">
-      <Brand />
+  );
+}
+
+export function DesktopTopBar<Draft>({
+  draft,
+  source,
+  registry,
+  stage,
+  sandbox,
+  pending,
+  estimatesStale,
+  history,
+  saveLabel,
+  saveAttention,
+  gameButtonRef,
+  gameMenuOpen,
+  setGameMenuOpen,
+  accountMenuOpen,
+  setAccountMenuOpen,
+  setPreferencesOpen,
+  registeredPanels,
+  panelButtons,
+  panel,
+  panelAvailable,
+  setPanel,
+  setLastPanel,
+  PlaytestView,
+  openPlaytest,
+  account,
+  releaseVersion,
+  onRequestSignOut,
+}: {
+  draft: StudioDraft<Draft>;
+  source: StudioSource;
+  registry: StudioRegistry<Draft>;
+  stage: Stage | undefined;
+  sandbox: boolean;
+  pending: boolean;
+  estimatesStale: boolean;
+  history: ReturnType<StudioDraft<Draft>["history"]["get"]>;
+  saveLabel: string;
+  saveAttention: boolean;
+  gameButtonRef: RefObject<HTMLButtonElement | null>;
+  gameMenuOpen: boolean;
+  setGameMenuOpen: Dispatch<SetStateAction<boolean>>;
+  accountMenuOpen: boolean;
+  setAccountMenuOpen: Dispatch<SetStateAction<boolean>>;
+  setPreferencesOpen: Dispatch<SetStateAction<boolean>>;
+  registeredPanels: readonly Panel[];
+  panelButtons: RefObject<Partial<Record<Panel, HTMLButtonElement | null>>>;
+  panel: Panel | null;
+  panelAvailable: (id: Panel) => boolean;
+  setPanel: Dispatch<SetStateAction<Panel | null>>;
+  setLastPanel: Dispatch<SetStateAction<Panel | null>>;
+  PlaytestView: StudioRegistry<Draft>["playtest"];
+  openPlaytest: (options?: PlaytestLaunchOptions) => void;
+  account: ShellAccountActions | undefined;
+  releaseVersion: ReactNode;
+  onRequestSignOut: () => void;
+}) {
+  return (
+    <header className="studio-shell-top">
+      <div className="studio-shell-brand">
+        <img src={mark} alt="" width={22} height={22} aria-hidden="true" />
+        <span>Emotiona</span>
+      </div>
+      <div className="studio-shell-sep" aria-hidden="true" />
+      <button
+        ref={gameButtonRef}
+        type="button"
+        className={`studio-shell-gsw${gameMenuOpen ? " is-open" : ""}`}
+        aria-haspopup="dialog"
+        aria-expanded={gameMenuOpen}
+        aria-controls="studio-game-menu"
+        onClick={() => {
+          setAccountMenuOpen(false);
+          setPreferencesOpen(false);
+          setGameMenuOpen((open) => !open);
+        }}
+      >
+        <span className="studio-shell-gsw-name">{source.name}</span>
+        <ShellDownIcon size={14} />
+      </button>
       <span
-        className="studio-preview-game"
-        data-game-name={source.name}
-        aria-hidden="true"
-      />
-      {!phone && (
-        <nav
-          className="studio-preview-stages"
-          aria-label="Studio stages"
-          ref={navRef}
+        className={`ui-chip studio-shell-save-chip${saveAttention ? " ui-chip-attention" : ""}`}
+      >
+        <span className="ui-dot" aria-hidden="true" />
+        <span>{saveLabel}</span>
+      </span>
+      {pending && (
+        <span className="ui-chip ui-chip-attention studio-shell-save-chip">
+          <span className="ui-dot" aria-hidden="true" />
+          <span>Unapplied changes</span>
+        </span>
+      )}
+      {estimatesStale && (
+        <span className="ui-chip ui-chip-attention studio-shell-save-chip">
+          <span className="ui-dot" aria-hidden="true" />
+          <span>Estimates stale</span>
+        </span>
+      )}
+      <div className="studio-shell-sp" />
+      <div
+        className="studio-shell-top-group"
+        role="group"
+        aria-label="Draft controls"
+      >
+        <button
+          type="button"
+          className="button button-icon"
+          aria-label="Undo"
+          title="Undo"
+          data-tour="draft-undo"
+          disabled={pending || history.position === 0}
+          onClick={draft.undo}
         >
-          {stageOrder.map((id) => {
-            const ready = available.includes(id);
-            return (
+          <ShellUndoIcon size={18} />
+        </button>
+        <button
+          type="button"
+          className="button button-icon"
+          aria-label="Redo"
+          title="Redo"
+          disabled={pending || history.position + 1 === history.labels.length}
+          onClick={draft.redo}
+        >
+          <ShellRedoIcon size={18} />
+        </button>
+      </div>
+      {registeredPanels.length > 0 && (
+        <>
+          <div className="studio-shell-sep" aria-hidden="true" />
+          <div
+            className="studio-shell-top-group"
+            role="group"
+            aria-label="Utility panels"
+          >
+            {registeredPanels.map((id) => (
               <button
                 key={id}
                 ref={(element) => {
-                  stageButtons.current[id] = element;
+                  panelButtons.current[id] = element;
                 }}
                 type="button"
-                data-stage={id}
-                data-tour={`stage-${id}`}
-                aria-current={stage === id ? "page" : undefined}
-                disabled={!ready}
-                {...(ready && preloadOnIntent(registry.editors[id]?.View))}
-                onClick={() => openStage(id)}
+                className={`button studio-shell-panel-btn${panel === id ? " is-active" : ""}`}
+                aria-expanded={panel === id}
+                aria-controls={
+                  panel === id ? "studio-utility-panel" : undefined
+                }
+                disabled={pending || !panelAvailable(id)}
+                onClick={() => {
+                  if (draft.pending.get()) return;
+                  draft.finishEdit();
+                  const next = panel === id ? null : id;
+                  setPanel(next);
+                  if (next) setLastPanel(next);
+                }}
               >
-                {stages[id]}
-                {!ready && <small> Unavailable</small>}
+                {panels[id]}
               </button>
-            );
-          })}
-        </nav>
+            ))}
+          </div>
+        </>
       )}
-      <span className="studio-preview-spacer" aria-hidden="true" />
-      {!phone && (
-        <div
-          className="studio-preview-actions studio-preview-ghost studio-preview-draft-group"
-          role="group"
-          aria-label="Draft controls"
+      {PlaytestView && (
+        <button
+          type="button"
+          className="button button-secondary studio-shell-playtest-btn"
+          aria-label="Playtest"
+          disabled={pending}
+          {...preloadOnIntent(PlaytestView)}
+          onClick={() => openPlaytest()}
         >
-          <button
-            type="button"
-            className="studio-preview-icon-button"
-            aria-label="Undo"
-            data-tooltip="Undo"
-            data-tour="draft-undo"
-            disabled={pending || history.position === 0}
-            onClick={draft.undo}
-          >
-            <UndoIcon />
-          </button>
-          <button
-            type="button"
-            className="studio-preview-icon-button"
-            aria-label="Redo"
-            data-tooltip="Redo"
-            disabled={pending || history.position + 1 === history.labels.length}
-            onClick={draft.redo}
-          >
-            <RedoIcon />
-          </button>
-          {!sandbox && (
-            <button
-              ref={draftButtonRef}
-              type="button"
-              className="studio-preview-draft-trigger"
-              aria-label="Draft and save"
-              data-tooltip="Draft, save & history"
-              aria-haspopup="dialog"
-              aria-expanded={draftMenuOpen}
-              aria-controls="studio-draft-menu"
-              onClick={() => {
-                setPreferencesOpen(false);
-                setDraftMenuOpen((open) => !open);
-              }}
-            >
-              {(dirty || conflict || saved) && (
-                <span
-                  className={`studio-preview-draft-dot${saved && !dirty && !conflict ? " saved" : ""}`}
-                  aria-hidden="true"
-                />
-              )}
-              <span className="studio-preview-draft-label">Draft</span>
-              <ChevronDownIcon className="studio-preview-draft-chevron" />
-              <DraftIcon className="studio-preview-draft-icon" />
-              {(dirty || conflict) && (
-                <span className="studio-preview-icon-dot" aria-hidden="true" />
-              )}
-            </button>
-          )}
-        </div>
+          <ShellPlayIcon size={14} />
+          <span>Playtest</span>
+        </button>
       )}
-      {!phone && (
-        <div
-          className="studio-preview-actions studio-preview-ghost studio-preview-panels-group"
-          role="group"
-          aria-label="Utility panels"
-        >
-          {registeredPanels.map((id) => (
-            <button
-              key={id}
-              ref={(element) => {
-                panelButtons.current[id] = element;
-              }}
-              type="button"
-              aria-expanded={panel === id}
-              aria-controls={panel === id ? "studio-utility-panel" : undefined}
-              disabled={pending || !panelAvailable(id)}
-              onClick={() => {
-                if (draft.pending.get()) return;
-                draft.finishEdit();
-                const next = panel === id ? null : id;
-                setPanel(next);
-                if (next) setLastPanel(next);
-              }}
-            >
-              {panels[id]}
-            </button>
-          ))}
-          {wideToggleAvailable && (
-            <button
-              type="button"
-              className="studio-preview-icon-button studio-preview-width-toggle"
-              aria-label="Full-width layout"
-              aria-pressed={wideLayout}
-              data-tooltip={
-                wideLayout ? "Use centered width" : "Fit content to edges"
-              }
-              onClick={() => {
-                updatePreferences((current) => ({
-                  layoutWidth:
-                    current.layoutWidth === "wide" ? "centered" : "wide",
-                }));
-              }}
-            >
-              <LayoutWidthIcon />
-            </button>
-          )}
-        </div>
-      )}
-      {!phone && PlaytestView && (
-        <div className="studio-preview-actions studio-preview-playtest-group">
-          <button
-            type="button"
-            className="studio-preview-playtest-trigger"
-            aria-label="Playtest"
-            aria-pressed={false}
-            data-tooltip="Open Interactive Playtest"
-            disabled={pending}
-            {...preloadOnIntent(PlaytestView)}
-            onClick={() => openPlaytest()}
-          >
-            <span aria-hidden="true">▶</span>
-            <span>Playtest</span>
-          </button>
-        </div>
-      )}
-      <div className="studio-preview-actions studio-preview-ghost studio-preview-tools">
-        {phone && PlaytestView && (
-          <button
-            type="button"
-            className="studio-preview-icon-button studio-preview-playtest-phone-trigger"
-            aria-label="Playtest"
-            aria-pressed={false}
-            data-tooltip="Playtest"
-            disabled={pending}
-            {...preloadOnIntent(PlaytestView)}
-            onClick={() => openPlaytest()}
-          >
-            <PlaytestIcon />
-          </button>
-        )}
-        {phone && (
-          <button
-            ref={draftButtonRef}
-            type="button"
-            className="studio-preview-icon-button studio-preview-draft-phone-trigger"
-            aria-label="Draft and save"
-            data-tooltip="Draft, save & history"
-            aria-haspopup="dialog"
-            aria-expanded={draftMenuOpen}
-            aria-controls="studio-draft-menu"
-            onClick={() => {
-              setPreferencesOpen(false);
-              setDraftMenuOpen((open) => !open);
-            }}
-          >
-            <DraftIcon />
-            {(dirty || conflict) && (
-              <span className="studio-preview-icon-dot" aria-hidden="true" />
-            )}
-          </button>
-        )}
-        {phone && registeredPanels.length > 0 && (
-          <PhonePanelsButton
-            buttonRef={panelsButtonRef}
-            registry={registry}
-            draft={draft}
-            issuesAvailable={panelAvailable("issues")}
-            disabled={pending}
-            open={phoneSheetOpen}
-            onOpen={() => {
-              if (draft.pending.get()) return;
-              draft.finishEdit();
-              setDraftMenuOpen(false);
-              setPreferencesOpen(false);
-              setPanel(null);
-              setPhoneSheetOpen(true);
-            }}
-          />
-        )}
-        {releaseVersion}
-        <PreferencesMenu
-          phone={phone}
-          sandbox={sandbox}
-          wideToggleAvailable={wideToggleAvailable}
-          open={preferencesOpen}
-          onOpenChange={handlePreferencesOpenChange}
+      {stage && registry.contextualHelp && (
+        <WorkflowHelp
+          stage={stage}
+          phone={false}
+          pendingBlocked={!sandbox && pending}
         />
-        {stage && registry.contextualHelp && (
-          <WorkflowHelp stage={stage} pendingBlocked={!sandbox && pending} />
-        )}
-        {exitButton}
-      </div>
+      )}
+      <AccountMenu
+        account={account}
+        releaseVersion={releaseVersion}
+        open={accountMenuOpen}
+        onOpenChange={(nextOpen) => {
+          if (nextOpen) {
+            setGameMenuOpen(false);
+            setPreferencesOpen(false);
+          }
+          setAccountMenuOpen(nextOpen);
+        }}
+        onRequestSignOut={onRequestSignOut}
+      />
     </header>
   );
 }
 
-export function StudioHero<Draft>({
+export function StageHeader<Draft>({
   draft,
   registry,
   source,
@@ -546,22 +412,33 @@ export function StudioHero<Draft>({
   stage: Stage | undefined;
   modes: readonly { id: string; label: string }[] | undefined;
 }) {
+  useStudioValue(draft.revision);
+  const selection = useGenerationSelection();
+  const baseSubtitle = stage
+    ? (registry.stageSubtitle?.(draft, source, stage) ?? source.name)
+    : source.name;
+  const runSuffix =
+    registry.contextualHelp &&
+    stage !== "generate" &&
+    stage !== "optimize" &&
+    selection?.report &&
+    selection.current
+      ? ` · Selected run ${selection.current.id.slice(0, 8)}`
+      : "";
+
   return (
-    <div className="studio-preview-hero">
-      <BannerArt />
-      <div>
-        <p>
-          {source.name}
-          {sandbox && (
-            <span className="studio-tour-sandbox-pill">Tour sandbox</span>
-          )}
-        </p>
-        <h1 ref={heading} tabIndex={-1}>
-          {title}
-        </h1>
-        {registry.contextualHelp &&
-          stage !== "generate" &&
-          stage !== "optimize" && <SelectedRun />}
+    <div className="studio-shell-shead">
+      <div className="studio-shell-shead-title">
+        <div className="studio-shell-shead-row">
+          <h1 ref={heading} tabIndex={-1} className="ui-title">
+            {title}
+          </h1>
+          {sandbox && <span className="ui-chip">Tour sandbox</span>}
+        </div>
+        <div className="studio-shell-shead-sub">
+          {baseSubtitle}
+          {runSuffix}
+        </div>
       </div>
       {stage === "game" && (
         <ModeSelector

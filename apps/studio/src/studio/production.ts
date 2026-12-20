@@ -1,9 +1,16 @@
 import { resolveActiveTargets } from "../model/active-targets";
+import { analyzeView } from "../model/analyze-view";
+import type { AnalyzeView } from "../model/analyze-view";
+import { exportView } from "../model/export-view";
+import type { ExportView } from "../model/export-view";
 import { buildAllocationLedger } from "../model/lines-allocation";
+import { gameView } from "../model/lines-game-view";
+import type { GameView } from "../model/lines-game-view";
 import { mixHitRate } from "../model/live-mix";
-import { percent } from "../model/live-mix-display";
+import { percent, targetView } from "../model/live-mix-display";
+import type { TargetView } from "../model/live-mix-display";
 import { LiveMix } from "../targets/live-mix-view";
-import { decodeLinesDraft } from "../model/lines-draft";
+import { decodeLinesDraft, draftDimensions } from "../model/lines-draft";
 import type { LinesDraft } from "../model/lines-draft";
 import { LinesInspector } from "./lines-inspector";
 import { onDemand } from "./on-demand";
@@ -19,16 +26,52 @@ import {
   vaultHoldSpin,
 } from "../model/showcase-starters";
 import { SymbolThemeScope } from "../stage-kit/symbol-glyph";
-import { LinesPreview, SymbolsLibrary } from "../editor/symbols-library";
+import {
+  LinesPreview,
+  selectGameView,
+  SymbolsLibrary,
+} from "../editor/symbols-library";
 
 const symbolsEditor = {
   requires: ["lines-symbols"],
   View: SymbolsLibrary,
+  sections: {
+    navLabel: "Game views",
+    navRole: "group",
+    items: [
+      { id: "Overview", label: "Overview", tourId: "game-tab-overview" },
+      { id: "Symbols", label: "Symbols", tourId: "game-tab-symbols" },
+      { id: "Reels", label: "Reels", tourId: "game-tab-reels" },
+      { id: "Paytable", label: "Paytable", tourId: "game-tab-paytable" },
+      { id: "Paylines", label: "Paylines", tourId: "game-tab-paylines" },
+      { id: "Win Rules", label: "Win rules", tourId: "game-tab-win-rules" },
+      { id: "Features", label: "Features", tourId: "game-tab-features" },
+      { id: "Theme", label: "Theme", tourId: "game-tab-theme" },
+    ],
+    read: (draft) => gameView(draft),
+    select: (draft, id) => selectGameView(draft, id as GameView),
+  },
 } satisfies StudioEditor<LinesDraft>;
 
 const targetsEditor = {
   requires: ["lines-targets"],
   View: LiveMix,
+  sections: {
+    navLabel: "Target views",
+    navRole: "group",
+    items: [
+      { id: "mix", label: "Payout mix" },
+      {
+        id: "features",
+        label: "Feature contributions",
+        tourId: "targets-feature-tab",
+      },
+    ],
+    read: (draft) => targetView(draft),
+    select: (draft, id) => {
+      if (!draft.pending.get()) targetView(draft).set(id as TargetView);
+    },
+  },
 } satisfies StudioEditor<LinesDraft>;
 
 const optimizeEditor = {
@@ -44,11 +87,116 @@ const generateEditor = {
 const analyzeEditor = {
   requires: ["lines-analysis"],
   View: onDemand(async () => (await import("../analysis/analyze")).Analyze),
+  sections: {
+    navLabel: "Analysis views",
+    navRole: "navigation",
+    defaultUnlockedId: "Parameter Sweep",
+    items: [
+      {
+        id: "Overview",
+        label: "Overview",
+        group: "Results",
+        tourId: "analyze-nav-overview",
+        requiresResult: true,
+      },
+      {
+        id: "Distribution",
+        label: "Distribution",
+        group: "Results",
+        tourId: "analyze-nav-distribution",
+        requiresResult: true,
+      },
+      {
+        id: "Sessions",
+        label: "Sessions",
+        group: "Results",
+        tourId: "analyze-nav-sessions",
+        requiresResult: true,
+      },
+      {
+        id: "Symbols & Lines",
+        label: "Symbols & lines",
+        group: "Breakdowns",
+        tourId: "analyze-nav-symbols-lines",
+        requiresResult: true,
+      },
+      {
+        id: "Features",
+        label: "Features",
+        group: "Breakdowns",
+        tourId: "analyze-nav-features",
+        requiresResult: true,
+      },
+      {
+        id: "Pool Diversity",
+        label: "Pool diversity",
+        group: "Breakdowns",
+        tourId: "analyze-nav-pool-diversity",
+        requiresResult: true,
+      },
+      {
+        id: "Convergence",
+        label: "Convergence",
+        group: "Experiments",
+        tourId: "analyze-nav-convergence",
+        requiresResult: true,
+      },
+      {
+        id: "Compare Runs",
+        label: "Compare runs",
+        group: "Experiments",
+        tourId: "analyze-nav-compare-runs",
+      },
+      {
+        id: "Parameter Sweep",
+        label: "Parameter sweep",
+        group: "Experiments",
+        tourId: "analyze-nav-parameter-sweep",
+      },
+    ],
+    read: (draft) => analyzeView(draft),
+    select: (draft, id) => {
+      if (!draft.pending.get()) analyzeView(draft).set(id as AnalyzeView);
+    },
+  },
 } satisfies StudioEditor<LinesDraft>;
 
 const exportEditor = {
   requires: ["lines-export"],
   View: onDemand(async () => (await import("../export/export")).Export),
+  sections: {
+    navLabel: "Export views",
+    navRole: "navigation",
+    defaultUnlockedId: "Readiness",
+    items: [
+      {
+        id: "Readiness",
+        label: "Readiness",
+        tourId: "export-tab-readiness",
+      },
+      {
+        id: "Package",
+        label: "Package",
+        tourId: "export-tab-package",
+        requiresResult: true,
+      },
+      {
+        id: "PAR sheet",
+        label: "PAR sheet",
+        tourId: "export-tab-par-sheet",
+      },
+      {
+        id: "Round replay",
+        label: "Round replay",
+        tourId: "export-tab-replay",
+        requiresResult: true,
+      },
+    ],
+    read: (draft) => exportView(draft),
+    select: (draft, id) => {
+      if (!draft.pending.get()) exportView(draft).set(id as ExportView);
+    },
+  },
 } satisfies StudioEditor<LinesDraft>;
 
 export const studioRegistry: StudioRegistry<LinesDraft> = {
@@ -186,5 +334,19 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
       targetRtp: percent(ledger.contribution),
       hitRate: percent(mixHitRate(ledger)),
     };
+  },
+  stageSubtitle(draft, source) {
+    const value = draft.revision.get().value;
+    const dims = draftDimensions(value);
+    const featureParts: string[] = [];
+    if (value.freeSpins) {
+      const sym = value.symbols.find((s) => s.id === value.freeSpins?.symbolId);
+      featureParts.push(sym ? `${sym.name} Free Spins` : "Free Spins");
+    }
+    if (value.holdSpin) featureParts.push("Hold & Spin");
+    const grid = `${dims.reels}×${dims.rows}`;
+    const features =
+      featureParts.length > 0 ? ` with ${featureParts.join(" & ")}` : "";
+    return `${source.name} · ${grid}${features}`;
   },
 };

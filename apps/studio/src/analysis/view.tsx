@@ -1251,6 +1251,7 @@ export function AnalysisReport({
   sweepState,
   empty,
   onPlaytest,
+  shellSections,
 }: {
   analysis?: Analysis;
   runId?: string;
@@ -1262,6 +1263,7 @@ export function AnalysisReport({
   sweepState?: ParameterSweepInspectorState | null;
   empty?: ReactNode;
   onPlaytest?: (() => void) | undefined;
+  shellSections?: boolean | undefined;
 }) {
   const { openInspector } = useStageInspector();
   const [fallbackViewSignal] = useState(() => signal<View>("Overview"));
@@ -1409,7 +1411,7 @@ export function AnalysisReport({
       />
     );
 
-  const navigation = (
+  const navigation = shellSections ? null : (
     <Navigation view={view} select={setView} enabledViews={enabledViews} />
   );
   const experimentPanels = experiments && (

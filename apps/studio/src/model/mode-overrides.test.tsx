@@ -662,7 +662,7 @@ describe("Reactive ModeSelector, ModeInheritanceBar, and per-mode Game tabs", ()
 
     // Check Win Rules passes modeId: "free-spins" to /api/studio/lines-scenario.
     scenarioSpy.mockClear();
-    await user.click(screen.getByRole("button", { name: "Win Rules" }));
+    await user.click(screen.getByRole("button", { name: "Win rules" }));
     await waitFor(() => {
       expect(scenarioSpy).toHaveBeenCalled();
     });
@@ -740,7 +740,7 @@ describe("Reactive ModeSelector, ModeInheritanceBar, and per-mode Game tabs", ()
     expect(draft.history.get().labels.at(-1)).toContain("Free Spins");
 
     // Override Win Rules for Free Spins -> change Across rules -> Base stays untouched.
-    await user.click(screen.getByRole("button", { name: "Win Rules" }));
+    await user.click(screen.getByRole("button", { name: "Win rules" }));
     const rulesBar = screen.getByRole("region", {
       name: "Free Spins inheritance",
     });

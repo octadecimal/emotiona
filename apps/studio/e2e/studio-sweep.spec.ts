@@ -312,7 +312,7 @@ test("sweeps 5-point paytable grids with deduplication, inspection, reproduction
     .getByRole("button", { name: "Analyze" })
     .click();
   const nav = page.getByRole("navigation", { name: "Analysis views" });
-  await nav.getByRole("button", { name: "Parameter Sweep" }).click();
+  await nav.getByRole("button", { name: "Parameter sweep" }).click();
   const sweep = page.getByRole("region", { name: "Parameter Sweep" });
   if (!isPhoneViewport(page)) {
     const original = page.viewportSize();
@@ -446,7 +446,7 @@ test("sweeps 5-point paytable grids with deduplication, inspection, reproduction
     sweep.getByText("Center reproduced. Both artifact digests match."),
   ).toBeVisible();
   await nav.getByRole("button", { name: "Overview" }).click();
-  await nav.getByRole("button", { name: "Parameter Sweep" }).click();
+  await nav.getByRole("button", { name: "Parameter sweep" }).click();
   await expect(
     sweep.getByRole("heading", { name: "Center reproduction · 0.5×" }),
   ).toBeVisible();
@@ -604,7 +604,7 @@ test("sweeps Evaluator 8 families with CRN sensitivity metrics, boundary grids a
     .click();
   await page
     .getByRole("navigation", { name: "Analysis views" })
-    .getByRole("button", { name: "Parameter Sweep" })
+    .getByRole("button", { name: "Parameter sweep" })
     .click();
   const sweep = page.getByRole("region", { name: "Parameter Sweep" });
 

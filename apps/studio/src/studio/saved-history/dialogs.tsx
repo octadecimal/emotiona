@@ -33,7 +33,10 @@ export function RenameDialog({
     >
       <Dialog.Portal>
         <Dialog.Overlay className="dialog-overlay studio-lifecycle-overlay" />
-        <Dialog.Content className="dialog-card studio-lifecycle-dialog">
+        <Dialog.Content
+          className="dialog-card studio-lifecycle-dialog"
+          data-studio-dialog=""
+        >
           <Dialog.Title className="dialog-title">Rename game</Dialog.Title>
           <Dialog.Description className="dialog-description">
             Choose a new title for this saved game.
@@ -105,7 +108,10 @@ export function DeleteConfirmDialog({
     >
       <AlertDialog.Portal>
         <AlertDialog.Overlay className="dialog-overlay studio-lifecycle-overlay" />
-        <AlertDialog.Content className="dialog-card studio-lifecycle-dialog">
+        <AlertDialog.Content
+          className="dialog-card studio-lifecycle-dialog"
+          data-studio-dialog=""
+        >
           <AlertDialog.Title className="dialog-title">
             {target ? `Delete “${target.title}” permanently?` : "Delete game?"}
           </AlertDialog.Title>
@@ -170,7 +176,10 @@ export function ArchiveConfirmDialog({
     >
       <AlertDialog.Portal>
         <AlertDialog.Overlay className="dialog-overlay studio-lifecycle-overlay" />
-        <AlertDialog.Content className="dialog-card studio-lifecycle-dialog">
+        <AlertDialog.Content
+          className="dialog-card studio-lifecycle-dialog"
+          data-studio-dialog=""
+        >
           <AlertDialog.Title className="dialog-title">
             {target ? `Archive “${target.title}”?` : "Archive game?"}
           </AlertDialog.Title>
@@ -258,6 +267,7 @@ export function SharingDialog({
         <AlertDialog.Content
           className="dialog-card studio-lifecycle-dialog"
           data-sharing-dialog=""
+          data-studio-dialog=""
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             restoreFocus();

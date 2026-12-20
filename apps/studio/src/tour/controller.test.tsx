@@ -360,8 +360,11 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
     expect(playtestCabinet()).toBeVisible();
     await user.click(screen.getByRole("button", { name: "← Back to Game" }));
     expect(
-      screen.getByRole("heading", { name: "Game configuration", level: 1 }),
+      screen.getByRole("heading", { name: "Features", level: 1 }),
     ).toBeVisible();
+    await user.click(
+      screen.getByRole("button", { name: "Orchard Free Spins" }),
+    );
     expect(screen.getByRole("button", { name: "Exit sandbox" })).toBeVisible();
   });
 
@@ -393,6 +396,9 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
     );
     expect(document.querySelector("[data-tour-card]")).toBeNull();
     expect(playtestCabinet()).toBeNull();
+    await user.click(
+      screen.getByRole("button", { name: "Orchard Free Spins" }),
+    );
     expect(screen.getByRole("button", { name: "Exit sandbox" })).toBeVisible();
   });
 
@@ -429,7 +435,7 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
       expect(document.querySelector('[data-tour-sandbox="true"]')).toBeNull();
     });
     expect(
-      screen.getByRole("heading", { name: "Targets", level: 1 }),
+      screen.getByRole("heading", { name: "Payout mix", level: 1 }),
     ).toBeVisible();
     expect(snapshotStorage(localStorage)).toEqual(beforeLocal);
     expect(snapshotStorage(sessionStorage)).toEqual(beforeSession);

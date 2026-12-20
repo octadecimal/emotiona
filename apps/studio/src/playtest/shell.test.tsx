@@ -260,7 +260,11 @@ describe("StudioShell Playtest workspace integration", () => {
     );
 
     // Open Playtest from header trigger
-    fireEvent.click(screen.getByRole("button", { name: "Playtest" }));
+    fireEvent.click(
+      within(screen.getByRole("banner")).getByRole("button", {
+        name: "Playtest",
+      }),
+    );
     expect(
       screen.getByRole("region", { name: "Playtest stub workspace" }),
     ).toBeInTheDocument();
@@ -391,7 +395,11 @@ describe("StudioShell Playtest workspace integration", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Playtest" }));
+    fireEvent.click(
+      within(screen.getByRole("banner")).getByRole("button", {
+        name: "Playtest",
+      }),
+    );
     const tag = document.querySelector(".studio-playtest-game-tag");
     expect(tag).toHaveTextContent("Orchard Free Spins · 6×4");
 

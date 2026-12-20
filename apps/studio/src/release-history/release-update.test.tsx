@@ -252,7 +252,7 @@ it("waits for the open draft even when an account page hid it", async () => {
   const user = userEvent.setup();
   render(<AuthGate />);
   await user.click(await screen.findByRole("button", { name: "Start draft" }));
-  await screen.findByRole("heading", { name: "Game configuration" });
+  await screen.findByRole("heading", { name: "Game configuration", level: 1 });
   // Browser Back keeps the draft mounted behind Welcome.
   act(() => window.history.back());
   await user.click(await screen.findByRole("button", { name: "Your account" }));
@@ -263,6 +263,7 @@ it("waits for the open draft even when an account page hid it", async () => {
   expect(screen.getByText(/after returning to Welcome/)).toBeVisible();
   expect(screen.queryByRole("alertdialog")).toBeNull();
   act(() => window.history.forward());
+  await user.click(await screen.findByRole("button", { name: "Starter" }));
   await user.click(await screen.findByRole("button", { name: "Studio home" }));
   expect(
     await screen.findByRole("alertdialog", { name: "Update available" }),
@@ -435,16 +436,19 @@ it("defers a 1.x update while in a draft or viewing Changelog and prompts on Wel
   expect(screen.queryByRole("alertdialog")).toBeNull();
 
   await user.click(screen.getByRole("button", { name: "Start draft" }));
-  await screen.findByRole("heading", { name: "Game configuration" });
+  await screen.findByRole("heading", { name: "Game configuration", level: 1 });
+  await user.click(screen.getByRole("button", { name: /^Account menu/u }));
   expect(
     screen.getByRole("button", { name: "v0.9.0 changelog" }),
   ).toBeVisible();
+  await user.keyboard("{Escape}");
 
   feed = incoming;
   await event("online");
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(screen.getByText(/after returning to Welcome/)).toBeVisible();
 
+  await user.click(screen.getByRole("button", { name: "Starter" }));
   await user.click(screen.getByRole("button", { name: "Studio home" }));
   expect(
     await screen.findByRole("alertdialog", { name: "Update available" }),

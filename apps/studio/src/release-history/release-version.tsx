@@ -19,6 +19,7 @@ export function ReleaseChangelog({
       <Dialog.Overlay className="dialog-overlay" />
       <Dialog.Content
         className="dialog-card changelog-dialog"
+        data-studio-dialog=""
         aria-describedby={undefined}
         {...(onCloseAutoFocus && { onCloseAutoFocus })}
       >

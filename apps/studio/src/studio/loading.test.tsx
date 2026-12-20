@@ -166,9 +166,7 @@ describe("stages that load on demand", () => {
       `${failure} Save your game, then reload.`,
     );
     expect(screen.getByRole("heading", { name: "Optimize" })).toHaveFocus();
-    expect(
-      screen.getByRole("button", { name: "Draft and save" }),
-    ).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Test game" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Reload" })).toBeEnabled();
     expect(unloadIsStopped()).toBe(true);
 
@@ -247,7 +245,11 @@ describe("stages that load on demand", () => {
     await openTest();
     expect(unloadIsStopped()).toBe(false);
     await user.click(screen.getByRole("button", { name: "Edit draft" }));
-    await user.click(screen.getByRole("button", { name: "Playtest" }));
+    await user.click(
+      within(screen.getByRole("banner")).getByRole("button", {
+        name: "Playtest",
+      }),
+    );
     expect(await screen.findByText(new RegExp(failure, "u"))).toBeVisible();
     expect(unloadIsStopped()).toBe(true);
 
@@ -297,11 +299,11 @@ describe("a tour that loads on demand", () => {
     );
     await openTest();
     await startTourFromHelp();
-    await user.click(screen.getByRole("button", { name: "Draft and save" }));
-    expect(screen.getByRole("dialog", { name: "Draft & Save" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Test game" }));
+    expect(screen.getByRole("dialog", { name: "Game menu" })).toBeVisible();
     await load.finish();
     await screen.findByRole("button", { name: "Finish tour" });
-    expect(screen.queryByRole("dialog", { name: "Draft & Save" })).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Game menu" })).toBeNull();
   });
 
   it("shows an alert on the open game when it fails", async () => {
@@ -376,7 +378,10 @@ describe("a tour that loads on demand", () => {
   it.each([
     [
       "Studio home",
-      () => user.click(screen.getByRole("button", { name: "Studio home" })),
+      async () => {
+        await user.click(screen.getByRole("button", { name: "Test game" }));
+        await user.click(screen.getByRole("button", { name: "Studio home" }));
+      },
     ],
     ["browser Back", () => settle(() => window.history.back())],
   ])("is canceled by leaving the game with %s", async (_name, leave) => {
@@ -430,7 +435,7 @@ describe("a tour that loads on demand", () => {
 
     await startTourFromHelp();
     expect(screen.getByText("Loading the tour…")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Draft and save" }));
+    await user.click(screen.getByRole("button", { name: "Saved game" }));
     await user.click(screen.getByRole("button", { name: "Close saved game" }));
     expect(
       await screen.findByRole("heading", { name: "Emotiona Studio" }),
@@ -449,7 +454,11 @@ describe("a tour that loads on demand", () => {
     );
     await openTest();
     await startTourFromHelp();
-    await user.click(screen.getByRole("button", { name: "Playtest" }));
+    await user.click(
+      within(screen.getByRole("banner")).getByRole("button", {
+        name: "Playtest",
+      }),
+    );
     expect(screen.queryByText("Loading the tour…")).toBeNull();
     await load.finish();
     expect(tourStarted()).toBe(false);
@@ -466,7 +475,11 @@ describe("a tour that loads on demand", () => {
       />,
     );
     await openTest();
-    await user.click(screen.getByRole("button", { name: "Playtest" }));
+    await user.click(
+      within(screen.getByRole("banner")).getByRole("button", {
+        name: "Playtest",
+      }),
+    );
     pressSpace();
     await settle(() => window.history.back());
     const start = await screen.findByRole("button", {

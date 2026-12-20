@@ -62,6 +62,28 @@ export interface EditorProps<Draft> {
   readonly openStage: (stage: Stage) => void;
   readonly openPlaytest?: (options?: PlaytestLaunchOptions) => void;
   readonly gameTitle?: string;
+  /** True when the shell renders this stage's section navigation in the rail/strip. */
+  readonly shellSections?: boolean;
+}
+
+export interface StudioStageSection {
+  readonly id: string;
+  readonly label: string;
+  readonly group?: string | undefined;
+  readonly tourId?: string | undefined;
+  readonly requiresResult?: boolean | undefined;
+}
+
+export interface StudioStageSections<Draft> {
+  readonly items: readonly StudioStageSection[];
+  readonly navLabel: string;
+  readonly navRole?: "group" | "navigation" | undefined;
+  readonly defaultUnlockedId?: string | undefined;
+  readonly read: (draft: StudioDraft<Draft>) => {
+    readonly get: () => string;
+    readonly subscribe: (listener: () => void) => () => void;
+  };
+  readonly select: (draft: StudioDraft<Draft>, id: string) => void;
 }
 
 /** Code that loads when it is first needed. */
@@ -86,6 +108,7 @@ export function isOnDemand<Props>(
 export interface StudioEditor<Draft> {
   readonly requires: readonly string[];
   readonly View: StudioView<EditorProps<Draft>>;
+  readonly sections?: StudioStageSections<Draft> | undefined;
 }
 
 export interface StudioSource {
@@ -131,6 +154,11 @@ export interface StudioRegistry<Draft> {
   readonly footerSummary?: (
     draft: StudioDraft<Draft>,
   ) => StudioFooterSummary | undefined;
+  readonly stageSubtitle?: (
+    draft: StudioDraft<Draft>,
+    source: StudioSource,
+    stage: Stage,
+  ) => string | undefined;
 }
 
 export function readStage(input: string | null): Stage | undefined {

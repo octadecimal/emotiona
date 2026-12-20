@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import {
+  clickStudioHome,
   closeDraftMenu,
   closePhonePanelSheet,
   isPhoneViewport,
@@ -561,9 +562,7 @@ test("manages a game without a Studio draft from Welcome across desktop and phon
     await page
       .getByRole("button", { name: "Start 5×3 Lines", exact: true })
       .click();
-    await page
-      .getByRole("button", { name: "Studio home", exact: true })
-      .click();
+    await clickStudioHome(page);
     await expect(row(title)).toContainText("No Studio draft");
     await expect(page.getByText(noDraft)).toHaveCount(0);
 

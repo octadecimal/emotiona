@@ -37,7 +37,7 @@ async function renderWinRules(initial = decodeLinesDraft(orchardLines)) {
       exitButton={null}
     />,
   );
-  await user.click(screen.getByRole("button", { name: "Win Rules" }));
+  await user.click(screen.getByRole("button", { name: "Win rules" }));
   return { user, draft };
 }
 

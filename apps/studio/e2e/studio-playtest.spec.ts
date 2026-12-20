@@ -7,7 +7,7 @@ import {
 } from "../src/model/orchard-free-spins";
 import { buildAllocationLedger } from "../src/model/lines-allocation";
 import { feasibilityPlan } from "../src/runs/feasibility-client";
-import { isPhoneViewport, openStage } from "./studio-panels";
+import { isPhoneViewport, openStage, playtestTrigger } from "./studio-panels";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -69,9 +69,7 @@ async function openMotionStarter(
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await signIn(page, phone ? "playtest-phone" : "playtest-desktop");
   await page.getByRole("button", { name: starter, exact: true }).click();
-  await withSessionSeed(page, seed, () =>
-    page.getByRole("button", { name: "Playtest", exact: true }).click(),
-  );
+  await withSessionSeed(page, seed, () => playtestTrigger(page).click());
   const time = Date.now();
   await page.clock.install({ time });
   await page.clock.pauseAt(time + 1_000);
@@ -276,7 +274,7 @@ test("plays Natural live draft from Game, runs manual + Auto-Spin Stop-on-Featur
   ).toBeVisible();
 
   // Launch Interactive Playtest from Game
-  await page.getByRole("button", { name: "Playtest", exact: true }).click();
+  await playtestTrigger(page).click();
   const playtest = page.getByRole("region", {
     name: "Emotiona Studio Interactive Playtest",
   });
@@ -416,7 +414,7 @@ test("defaults to Final Pool from Analyze with Expected markers, pool provenance
       .getByRole("heading", { name: "Overview", exact: true }),
   ).toBeVisible({ timeout: 15_000 });
 
-  await page.getByRole("button", { name: "Playtest", exact: true }).click();
+  await playtestTrigger(page).click();
   const playtest = page.getByRole("region", {
     name: "Emotiona Studio Interactive Playtest",
   });
@@ -461,7 +459,7 @@ test("defaults to Final Pool from Analyze with Expected markers, pool provenance
   await page.goto("/");
   await page.getByRole("button", { name: "Start Orchard Free Spins" }).click();
   await openStage(page, "Generate");
-  await page.getByRole("button", { name: "Playtest", exact: true }).click();
+  await playtestTrigger(page).click();
   await expect(playtest).toBeVisible();
 
   await expect(
@@ -489,7 +487,7 @@ test("enforces 390px phone ergonomics, >=44px touch targets, 46px thumb Spin but
   await signIn(page, owner);
 
   await page.getByRole("button", { name: "Start Orchard Free Spins" }).click();
-  await page.getByRole("button", { name: "Playtest", exact: true }).click();
+  await playtestTrigger(page).click();
   const playtest = page.getByRole("region", {
     name: "Emotiona Studio Interactive Playtest",
   });
@@ -559,7 +557,7 @@ test("keeps cabinet and telemetry geometry rock-solid across idle, spinning, Fre
   await signIn(page, owner);
 
   await page.getByRole("button", { name: "Start Orchard Free Spins" }).click();
-  await page.getByRole("button", { name: "Playtest", exact: true }).click();
+  await playtestTrigger(page).click();
   const playtest = page.getByRole("region", {
     name: "Emotiona Studio Interactive Playtest",
   });
