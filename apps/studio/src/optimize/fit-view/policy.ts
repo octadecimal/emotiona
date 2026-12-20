@@ -17,13 +17,13 @@ import { reelHeightFor } from "../../model/grid-dimensions";
 import { hasArrangementLimits } from "../../model/reel-weighting";
 
 export const rankBadgeColors = [
-  "#68e5ca",
+  "var(--color-bucket-5)",
   "#b79cf9",
   "#ffbd75",
   "#77c5fa",
 ] as const;
 export const goalPalette: Record<(typeof fitGoals)[number]["key"], string> = {
-  rtp: "#68e5ca",
+  rtp: "var(--color-bucket-5)",
   hit: "#77c5fa",
   edits: "#c1a3ff",
   diversity: "#ffc17b",

@@ -340,7 +340,7 @@ export function LiveMix({
                   <i
                     style={{
                       width: `${basePct}%`,
-                      backgroundColor: rangeColor(1),
+                      backgroundColor: "var(--color-bucket-0)",
                     }}
                   />
                 </span>
@@ -359,7 +359,7 @@ export function LiveMix({
                   <i
                     style={{
                       width: `${freePct}%`,
-                      backgroundColor: rangeColor(2),
+                      backgroundColor: "var(--color-bucket-5)",
                     }}
                   />
                 </span>

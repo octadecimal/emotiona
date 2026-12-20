@@ -47,6 +47,7 @@ function makeGroup(
   const exactPayout = payout ?? BigInt(index + 1) * 1_000_000n;
   return {
     id: exactPayout.toString(),
+    rangeSlot: exactPayout === 0n ? 0 : index + 1,
     name: name ?? `${index + 1}×`,
     retained,
     minimum,
@@ -112,6 +113,7 @@ function makeReport({
     groups: groups ?? [
       {
         id: "exact:1000000",
+        rangeSlot: 1,
         name: "1×",
         retained,
         minimum,
@@ -577,6 +579,7 @@ describe("Discovery", () => {
       groups: [
         {
           id: "0",
+          rangeSlot: 0,
           name: "No win",
           minimum: 1,
           retained: 2,
@@ -741,6 +744,7 @@ describe("Discovery", () => {
       groups: [
         {
           id: "0",
+          rangeSlot: 1,
           name: "5×",
           minimum: 8,
           retained: outcomes.length,

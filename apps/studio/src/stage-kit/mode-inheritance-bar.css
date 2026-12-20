@@ -23,7 +23,7 @@
   align-items: center;
   gap: 7px;
   min-width: 0;
-  color: var(--preview-muted, #9db1c7);
+  color: var(--color-muted);
   font-weight: 550;
 }
 
@@ -40,7 +40,7 @@
 }
 
 .studio-mode-bar.is-overridden .studio-mode-bar-dot {
-  background: var(--preview-accent, #33c0a3);
+  background: var(--color-action);
 }
 
 .studio-mode-bar-actions {

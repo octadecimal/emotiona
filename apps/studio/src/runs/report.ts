@@ -272,11 +272,12 @@ function shortfall(value: unknown) {
   };
 }
 
-function allocationRange(value: unknown) {
+function allocationRange(value: unknown, index: number) {
   const { lower, upper, rangeMinima } = generationRecord(
     generationRecord(value).target,
   );
   return {
+    rangeSlot: index + 1,
     lower: amount(lower),
     upper: amount(upper),
     minimum: variety(rangeMinima).distinctSeeds,
@@ -290,13 +291,16 @@ function groupBuckets(
 ) {
   const grouped = new Map<
     bigint,
-    { lower: bigint; upper: bigint; minimum: number; buckets: Bucket[] }
+    ReturnType<typeof allocationRange> & { buckets: Bucket[] }
   >();
+  // Empty ranges still own their ledger slots. Standalone exacts follow the ranges.
+  let standaloneSlot = ranges.length;
   for (const item of buckets) {
     const range = ranges.find(
       ({ lower, upper }) => lower <= item.payout && item.payout <= upper,
     );
     const bounds = range ?? {
+      rangeSlot: item.payout === 0n ? 0 : ++standaloneSlot,
       lower: item.payout,
       upper: item.payout,
       minimum: exacts.get(item.payout) ?? 0,
@@ -305,7 +309,8 @@ function groupBuckets(
     if (current) current.buckets.push(item);
     else grouped.set(bounds.lower, { ...bounds, buckets: [item] });
   }
-  return Array.from(grouped.values(), ({ lower, upper, minimum, buckets }) => {
+  return Array.from(grouped.values(), (group) => {
+    const { rangeSlot, lower, upper, minimum, buckets } = group;
     const retained = buckets.reduce(
       (sum, bucket) => sum + bucket.diversity.distinctSeeds,
       0,
@@ -331,6 +336,7 @@ function groupBuckets(
         : undefined;
     return {
       id: lower.toString(),
+      rangeSlot,
       name: payoutRange(lower, upper),
       minimum,
       retained,

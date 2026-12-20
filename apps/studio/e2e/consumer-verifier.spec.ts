@@ -231,18 +231,6 @@ async function expectNoHorizontalOverflow(page: Page): Promise<void> {
   ).toBeLessThanOrEqual(metrics.innerWidth + 1);
 }
 
-async function expectTouchTargetHeight(
-  locator: Locator,
-  label: string,
-): Promise<void> {
-  const box = await locator.boundingBox();
-  expect(box, `Expected bounding box for ${label}`).not.toBeNull();
-  expect(
-    box!.height,
-    `Expected touch target height >= 44px for ${label}, got ${box!.height}px`,
-  ).toBeGreaterThanOrEqual(44);
-}
-
 test("serves /verify publicly without authentication on the Rust release server while keeping Studio gated", async ({
   page,
   isMobile,
@@ -452,10 +440,18 @@ test("verifies uploaded valid v8 .tar and rejects tampered .tar with structured 
   await expect(page.getByRole("tab", { name: "Archive Files" })).toBeDisabled();
 });
 
-test("maintains zero horizontal overflow and >= 44px touch targets across viewports", async ({
+test("keeps the verifier within the viewport with 32px desktop controls and at least 44px phone targets", async ({
   page,
   isMobile,
 }) => {
+  async function expectControlHeight(locator: Locator, label: string) {
+    const box = await locator.boundingBox();
+    expect(box, `Expected bounding box for ${label}`).not.toBeNull();
+    const height = expect(box!.height, `${label} height`);
+    if (isMobile) height.toBeGreaterThanOrEqual(44);
+    else height.toBe(32);
+  }
+
   await page.setViewportSize(viewportForProject(isMobile));
   await page.goto(verifyUrl(), { waitUntil: "networkidle" });
   await expectNoHorizontalOverflow(page);
@@ -464,14 +460,14 @@ test("maintains zero horizontal overflow and >= 44px touch targets across viewpo
   const sampleCount = await sampleButtons.count();
   expect(sampleCount).toBeGreaterThanOrEqual(2);
   for (let i = 0; i < sampleCount; i += 1) {
-    await expectTouchTargetHeight(sampleButtons.nth(i), `sample button #${i}`);
+    await expectControlHeight(sampleButtons.nth(i), `sample button #${i}`);
   }
 
   await page.getByRole("button", { name: /Composed Features \(v8\)/i }).click();
   await expect(page.getByText("Verified Archive")).toBeVisible();
   await expectNoHorizontalOverflow(page);
 
-  await expectTouchTargetHeight(
+  await expectControlHeight(
     page.locator(".verifier-boundary-summary"),
     "Offline Verification Boundary summary",
   );
@@ -480,15 +476,15 @@ test("maintains zero horizontal overflow and >= 44px touch targets across viewpo
   const tabCount = await tabs.count();
   expect(tabCount).toBe(4);
   for (let i = 0; i < tabCount; i += 1) {
-    await expectTouchTargetHeight(tabs.nth(i), `workspace tab #${i}`);
+    await expectControlHeight(tabs.nth(i), `workspace tab #${i}`);
   }
 
   await page.getByRole("tab", { name: "Offline Playtest" }).click();
   await expectNoHorizontalOverflow(page);
   const spinButton = page.getByRole("button", { name: "Spin (1.00×)" });
-  await expectTouchTargetHeight(spinButton, "Spin button");
+  await expectControlHeight(spinButton, "Spin button");
   for (const speed of ["1×", "2×", "Instant"]) {
-    await expectTouchTargetHeight(
+    await expectControlHeight(
       page.getByRole("button", { name: speed, exact: true }),
       speed,
     );
@@ -499,17 +495,17 @@ test("maintains zero horizontal overflow and >= 44px touch targets across viewpo
   const inspectReplayBtn = page.getByRole("button", {
     name: "Inspect in Replay →",
   });
-  await expectTouchTargetHeight(inspectReplayBtn, "Inspect in Replay button");
+  await expectControlHeight(inspectReplayBtn, "Inspect in Replay button");
   await inspectReplayBtn.click();
   await expectNoHorizontalOverflow(page);
 
   for (const label of ["Play", "Step Back", "Step Forward", "Restart"]) {
-    await expectTouchTargetHeight(
+    await expectControlHeight(
       page.getByRole("button", { name: label, exact: true }),
       `Replay control ${label}`,
     );
   }
-  await expectTouchTargetHeight(
+  await expectControlHeight(
     page.locator(".verifier-raw-event > summary"),
     "Raw Event JSON summary",
   );

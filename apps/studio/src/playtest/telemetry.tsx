@@ -95,10 +95,10 @@ const CumulativeNetChart = memo(function CumulativeNetChart({
       areaD,
       endX: xOf(lastIdx).toFixed(1),
       endY: yOf(lastVal).toFixed(1),
-      strokeCol: lastVal >= 0 ? "#68e5ca" : "#f3768a",
+      strokeCol: lastVal >= 0 ? "var(--color-bucket-1)" : "#f3768a",
       fillCol:
         lastVal >= 0
-          ? "rgba(104, 229, 202, 0.14)"
+          ? "color-mix(in srgb, var(--color-bucket-1) 14%, transparent)"
           : "rgba(243, 118, 138, 0.14)",
       markers,
     };
@@ -226,7 +226,7 @@ const ConvergenceBars = memo(function ConvergenceBars({
         <b>Observed vs. Expected mix</b>
         <div className="pt-conv-legend">
           <span>
-            <i style={{ background: "#68e5ca" }} />
+            <i style={{ background: "var(--color-bucket-1)" }} />
             Session
           </span>
           {expectedAvailable ? (

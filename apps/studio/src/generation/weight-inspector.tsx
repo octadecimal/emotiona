@@ -10,7 +10,7 @@ import {
   requireGenerationOwner,
   saveGenerationDiversity,
 } from "../runs/client";
-import { vesselShade } from "./discovery";
+import { bucketColor } from "../model/bucket-color";
 import { DiversityPanel } from "./diversity-panel";
 import { readDiversityFits, verifyFittedMix } from "../runs/diversity";
 import type { FitPreferences } from "../runs/diversity";
@@ -29,22 +29,10 @@ import {
 import type { Pins } from "../runs/weights";
 
 const pageSize = 12;
-const patternSwatches = [
-  "#68e5ca",
-  "#a99aff",
-  "#ffbe7b",
-  "#60d3ee",
-  "#ff869f",
-  "#84aedb",
-] as const;
 
 const shareFormat = new Intl.NumberFormat(undefined, {
   maximumFractionDigits: 4,
 });
-
-function patternSwatch(index: number): string {
-  return patternSwatches[index % patternSwatches.length] ?? "#68e5ca";
-}
 
 export interface WeightInspectorSnapshot {
   readonly view: "list" | "detail";
@@ -371,13 +359,8 @@ export function WeightInspector({
     return set;
   }, [loadedGroups]);
 
-  const groupIndex = loadedGroups
-    ? Math.max(
-        0,
-        loadedGroups.findIndex(({ id }) => id === groupId),
-      )
-    : 0;
-  const group = loadedGroups?.[groupIndex];
+  const group =
+    loadedGroups?.find(({ id }) => id === groupId) ?? loadedGroups?.[0];
   const selected = group?.buckets.find((item) => item.payout === payout);
 
   useEffect(() => {
@@ -438,7 +421,7 @@ export function WeightInspector({
   if (loaded?.id !== run.id) return <p role="status">Loading exact payouts…</p>;
   if ("error" in loaded) return <p role="alert">{loaded.error}</p>;
   if (!group) return <p>No positive payouts were allocated.</p>;
-  const groupShade = vesselShade(groupIndex);
+  const groupShade = bucketColor(group.rangeSlot);
 
   return (
     <section
@@ -450,7 +433,7 @@ export function WeightInspector({
         <PayoutWeights
           key={`${run.id}/${selected.payout}`}
           bucket={selected}
-          groupBuckets={group.buckets}
+          group={group}
           run={run}
           owner={owner}
           onSaved={onSaved}
@@ -616,7 +599,7 @@ function Pagination({
 
 function PayoutWeights({
   bucket,
-  groupBuckets,
+  group,
   run,
   owner,
   onSaved,
@@ -625,7 +608,7 @@ function PayoutWeights({
   back,
 }: {
   bucket: Payout;
-  groupBuckets: readonly Payout[];
+  group: Groups[number];
   run: SavedGenerationRun;
   owner: string;
   onSaved: (run: SavedGenerationRun, report: GenerationReport) => void;
@@ -740,7 +723,7 @@ function PayoutWeights({
     }
   }
 
-  const patternShares = bucket.patterns.map((pattern) => {
+  const patternShares = bucket.patterns.map((pattern, index) => {
     const pinned = draft[pattern.id];
     const automatic =
       mix.automatic > 0
@@ -750,7 +733,9 @@ function PayoutWeights({
       pinned ??
       (!dirty ? bucket.fittedPoints?.[pattern.id] : undefined) ??
       automatic;
-    return { pattern, pinned, points };
+    // Start the pattern key at its payout colour and keep it stable across pages.
+    const swatch = bucketColor(group.rangeSlot + index);
+    return { pattern, pinned, points, swatch };
   });
 
   const allocatedPoints = patternShares.reduce(
@@ -773,7 +758,7 @@ function PayoutWeights({
 
       <div className="generation-wpick">
         <h3>{multiplier(bucket.payout)} payout</h3>
-        {groupBuckets.length > 0 && (
+        {group.buckets.length > 0 && (
           <select
             aria-label="Choose exact payout"
             value={bucket.payout.toString()}
@@ -782,7 +767,7 @@ function PayoutWeights({
               onSelectPayout(BigInt(event.currentTarget.value))
             }
           >
-            {groupBuckets.map((item) => (
+            {group.buckets.map((item) => (
               <option
                 key={item.payout.toString()}
                 value={item.payout.toString()}
@@ -842,12 +827,12 @@ function PayoutWeights({
         <>
           <h4>Pattern weights</h4>
           <div className="generation-wband" aria-hidden="true">
-            {patternShares.map(({ pattern, points }, index) => (
+            {patternShares.map(({ pattern, points, swatch }) => (
               <i
                 key={pattern.id}
                 style={{
                   width: `${Math.max(0, Math.min(100, points / 100))}%`,
-                  background: patternSwatch(index),
+                  background: swatch,
                 }}
               />
             ))}
@@ -856,10 +841,9 @@ function PayoutWeights({
           <ul className="generation-wsliders">
             {patternShares
               .slice(page * pageSize, (page + 1) * pageSize)
-              .map(({ pattern, pinned, points }, index) => {
+              .map(({ pattern, pinned, points, swatch }, index) => {
                 const globalIndex = page * pageSize + index;
                 const label = `Pattern ${globalIndex + 1}`;
-                const swatch = patternSwatch(globalIndex);
                 const otherPinned = pinnedTotal - (pinned ?? 0);
                 const hasOtherUnpinned = bucket.patterns.some(
                   (item) =>

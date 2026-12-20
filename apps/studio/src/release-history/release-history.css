@@ -148,7 +148,7 @@
 }
 
 .release-disclosure:hover {
-  background: var(--color-hover);
+  background: var(--color-raised);
 }
 
 .release-row-version {

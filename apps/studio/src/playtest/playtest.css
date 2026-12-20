@@ -6,15 +6,15 @@
  */
 
 .studio-playtest {
-  --pt-bg: #0b0f16;
-  --pt-raised: #111620;
+  --pt-bg: var(--color-canvas);
+  --pt-raised: var(--color-chrome);
   --pt-surface: #131a25;
   --pt-surface-hi: #182231;
-  --pt-input: #0c111a;
+  --pt-input: var(--color-input);
   --pt-border: #283548;
   --pt-border-soft: #1f2b3b;
-  --pt-text: #f1f5fc;
-  --pt-secondary: #bcc7d8;
+  --pt-text: var(--color-foreground);
+  --pt-secondary: var(--color-secondary);
   --pt-muted: #8ea1b8;
   --pt-dim: #687b93;
   --pt-mint: #68e5ca;
@@ -634,7 +634,7 @@
   background: #0b111b;
   border: 1px solid #253449;
   font-size: 11px;
-  color: #bcc7d8;
+  color: var(--color-secondary);
 }
 
 .pt-beat-dot {
@@ -1442,7 +1442,7 @@
 }
 
 .pt-curve-dot:focus-visible {
-  outline: 1.5px solid #f1f5fc;
+  outline: 1.5px solid var(--color-foreground);
   outline-offset: 2px;
 }
 
@@ -1549,7 +1549,7 @@
   right: 2px;
   bottom: 0;
   border-radius: 2px 2px 0 0;
-  background: linear-gradient(180deg, #68e5ca 0%, #2d8d86 100%);
+  background: var(--color-bucket-1);
   transition: height 200ms ease;
 }
 
@@ -1635,7 +1635,7 @@
 }
 
 .studio-playtest .pt-spin-pill[aria-current="true"] {
-  outline: 1.5px solid #f1f5fc;
+  outline: 1.5px solid var(--color-foreground);
   outline-offset: 1px;
 }
 
