@@ -11,6 +11,7 @@ import {
   redoDraft,
   saveDraft,
   undoDraft,
+  utilityPanel,
 } from "./studio-panels";
 
 test("authors, tests and reopens a Free Spins definition", async ({ page }) => {
@@ -745,7 +746,7 @@ test("composes Free Spins + Cascades + overridden Free Spins strips/paytable acr
   ).toBeVisible({ timeout: 15_000 });
   await expect(
     page.locator('[data-tour="analyze-breakdown-features"]'),
-  ).toContainText("base / free-spins");
+  ).toContainText("Free Spins");
 
   await openStage(page, "Export");
   const exportRegion = page.getByRole("region", {
@@ -1024,11 +1025,16 @@ test("authors Hold & Spin alongside Free Spins with priority ordering, forced/se
     '[data-tour="analyze-breakdown-features"]',
   );
   await expect(featuresBreakdown).toBeVisible({ timeout: 15_000 });
-  await expect(featuresBreakdown).toContainText("base / hold-spin");
-  await expect(featuresBreakdown).toContainText(
-    "Counter resets per paid round",
-  );
-  await expect(featuresBreakdown).toContainText("Deferred locked coins RTP");
+  await featuresBreakdown
+    .getByRole("button", { name: /^Hold & Spin/u })
+    .click();
+  const featureInspector = utilityPanel(page, "Features");
+  await expect(
+    featureInspector.getByRole("heading", { name: "Hold & Spin", exact: true }),
+  ).toBeVisible();
+  await expect(featureInspector).toContainText("Counter resets per round");
+  await expect(featureInspector).toContainText("Deferred locked coins");
+  await closePhonePanelSheet(page);
 
   await openStage(page, "Export");
   const exportRegion = page.getByRole("region", {
