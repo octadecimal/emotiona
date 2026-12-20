@@ -310,25 +310,16 @@ Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/p
 
 ### Slice 10: Split the Analyze breakdowns
 
-- **Status:** in progress
+- **Status:** merged in #508
 - **Merge:** on green
 - **Depends on:** Slice 3
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/462 (79026bef6a8b33891b5a1b1c0cb46e0efed22862) on Dec 19, 2026.
+The 238-line `analysis/breakdown-view.tsx` entry keeps `BreakdownView` and the original exports. Its seven sibling modules hold grouping, shared parts, Symbols, Features, comparison and diversity, the recorded-event inspector, and the breakdown inspector, with matching HTML, CSS, and render counts.
 
-**Outcome** `analysis/breakdown-view.tsx` goes from 2,448 lines to about 250, holding `BreakdownView`.
+Rules:
 
-| File in `analysis/breakdown-view/` | Responsibility | Lines |
-| --- | --- | --- |
-| `grouping.ts` | Grouping and formatting helpers | 300 |
-| `parts.tsx` | Badges, event buttons and the payline heatmap | 220 |
-| `symbols.tsx` | Symbols view | 390 |
-| `features.tsx` | Features view | 320 |
-| `comparison.tsx` | Natural comparison, experience and diversity | 350 |
-| `event-inspector.tsx` | Event inspector | 240 |
-| `inspector.tsx` | Draft layout matching and breakdown inspector | 450 |
-
-**Verify** The shared extraction checks, `corepack pnpm check`, and `corepack pnpm exec nx run studio:e2e -- studio-analysis.spec.ts studio-sweep.spec.ts`. Profile selecting a symbol and stepping through events.
+- Import the breakdown view, inspector, and their types through the original entry path.
+- Keep selection state in its existing owner and recorded-event navigation in the event inspector.
 
 ### Slice 11: Split saved games and history
 
