@@ -376,4 +376,56 @@ describe("the latest kept seeds of a run", () => {
         invalid,
       );
   });
+
+  const strays: [string, (buckets: Document["buckets"]) => void][] = [
+    [
+      "another tag for a seed",
+      ([bucket]) => (bucket!.latestKept[0]!.seedTag = "00000000"),
+    ],
+    ["a repeated payout", (buckets) => buckets.push(buckets[0]!)],
+    [
+      "a repeated payout with other seeds first",
+      (buckets) => buckets.unshift({ ...buckets[0]!, latestKept: [] }),
+    ],
+    [
+      "a payout without kept seeds in the result",
+      (buckets) => buckets.push({ payout: "1", latestKept: [] }),
+    ],
+  ];
+  it.each(strays)("rejects a kept-seeds document with %s", (_, edit) => {
+    const document = structuredClone(reported.keptSeeds);
+    edit(document.buckets);
+    const result = decodeGenerationReport(savedRun("result"));
+    expect(() =>
+      withKeptSplits(result, document, document.resultDigest),
+    ).toThrow(invalid);
+  });
+
+  it("accepts a kept-seeds document that leaves out payouts without kept seeds", () => {
+    const { keptSeeds } = reported;
+    const run = savedRun("result");
+    run.pool.buckets.push({
+      ...run.pool.buckets[0]!,
+      payout: "1",
+      saturated: false,
+      diversity: { distinctSeeds: 0, grids: 0, patterns: 0, experiences: 0 },
+      outcomes: [],
+    });
+    run.pool.saturated = false;
+    const complete = withKeptSplits(
+      decodeGenerationReport(run),
+      keptSeeds,
+      keptSeeds.resultDigest,
+    );
+    expect(lacksKeptSplits(complete)).toBe(false);
+    expect(
+      kept(complete).find(({ payout }) => payout === 1n)?.latestKept,
+    ).toBeUndefined();
+  });
+
+  it("rejects a result that lists its latest kept seeds", () => {
+    const run = savedRun("result");
+    run.pool.buckets[0]!.latestKept = reported.keptSeeds.buckets[0]!.latestKept;
+    expect(() => decodeGenerationReport(run)).toThrow(invalid);
+  });
 });

@@ -211,6 +211,7 @@ function bucket(
   let outcomes: RetainedMatch[] | undefined;
   if (requireOutcomes || !perBucket) {
     if (
+      (requireOutcomes && raw.latestKept !== undefined) ||
       !Array.isArray(raw.outcomes) ||
       raw.outcomes.length !== diversity.distinctSeeds
     )
@@ -514,7 +515,10 @@ export function lacksKeptSplits(report: GenerationReport) {
   );
 }
 
-/** Add a kept-seeds document, which must list exactly the report's own seeds. */
+/**
+ * Add a kept-seeds document, which must list exactly the report's own seeds. The
+ * server lists only payouts that have kept seeds, each once.
+ */
 export function withKeptSplits(
   report: GenerationReport,
   value: unknown,
@@ -523,12 +527,13 @@ export function withKeptSplits(
   const raw = generationRecord(value);
   if (raw.version !== 1 || raw.resultDigest !== resultDigest)
     invalidGeneration();
-  const listed = new Map(
-    list(raw.buckets, 1024).map((value) => {
-      const { payout, latestKept } = generationRecord(value);
-      return [amount(payout), latestKept];
-    }),
-  );
+  const listed = new Map<bigint, unknown>();
+  for (const value of list(raw.buckets, 1024)) {
+    const bucket = generationRecord(value);
+    const payout = amount(bucket.payout);
+    if (listed.has(payout)) invalidGeneration();
+    listed.set(payout, bucket.latestKept);
+  }
   const groups = report.groups.map((group) => ({
     ...group,
     buckets: group.buckets.map((item) => {
@@ -539,16 +544,18 @@ export function withKeptSplits(
         item.diversity.distinctSeeds,
         report.searched,
       );
+      listed.delete(item.payout);
       if (
-        latestKept.some(
-          ({ ordinal, split }, index) =>
-            !split || ordinal !== item.latestKept?.[index]?.ordinal,
-        )
+        latestKept.some(({ ordinal, seedTag, split }, index) => {
+          const own = item.latestKept?.[index];
+          return !split || ordinal !== own?.ordinal || seedTag !== own.seedTag;
+        })
       )
         invalidGeneration();
       return { ...item, latestKept };
     }),
   }));
+  if (listed.size > 0) invalidGeneration();
   return { ...report, groups };
 }
 
