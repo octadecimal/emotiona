@@ -6,6 +6,7 @@ import { useStudioValue } from "../model/draft";
 import { buildEvolutionTimeline } from "./evolution-timeline";
 import { useKpiPercents } from "./fit-kpi";
 import { fitSession } from "../fit/fit-session";
+import { ApplyPayoutWarningDialog } from "../fit/apply-payout-warnings";
 import {
   fitTargets,
   geneticGeneSupport,
@@ -77,6 +78,7 @@ export function FitView({
       ? { kind: "stale" as const }
       : geneticResult;
   const applying = useStudioValue(actions.applying);
+  const payoutWarnings = useStudioValue(actions.payoutWarnings);
   const priority = useStudioValue(actions.priority);
 
   const [inspectorMode, setInspectorMode] = useState<InspectorMode>("tuning");
@@ -476,6 +478,12 @@ export function FitView({
           </button>
         )}
       </div>
+      <ApplyPayoutWarningDialog
+        warnings={payoutWarnings}
+        applying={applying}
+        onConfirm={() => void actions.apply(true)}
+        onCancel={actions.dismissPayoutWarnings}
+      />
       {subrow && (
         <div
           className={"opt-notice " + subrow.kind}

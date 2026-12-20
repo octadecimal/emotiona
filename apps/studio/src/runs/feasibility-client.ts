@@ -214,3 +214,39 @@ export async function checkFeasibility(request: string, signal: AbortSignal) {
     coverage: Array.from(assessment.coverageGaps, coverageText),
   };
 }
+
+export async function checkExactPayoutEvidence(
+  draft: string,
+  plan: ReturnType<typeof feasibilityPlan>,
+  signal: AbortSignal,
+) {
+  const response = await sendStudioRequest(
+    "/api/studio/lines-feasibility",
+    JSON.stringify({
+      draft: JSON.parse(draft) as unknown,
+      plan,
+      checkExactPayouts: true,
+    }),
+    signal,
+  );
+  if (!response.ok) invalidReport();
+  const { exactPayoutEvidence } = record(await response.json());
+  if (!Array.isArray(exactPayoutEvidence)) invalidReport();
+  return Array.from(exactPayoutEvidence, (row: unknown) => {
+    const { method, payout, hits, trials } = record(row);
+    const amount = unsigned(payout);
+    if (method === "impossible") return { method, amount } as const;
+    if (
+      (method !== "enumerated" && method !== "sampled") ||
+      typeof hits !== "number" ||
+      !Number.isSafeInteger(hits) ||
+      hits < 0 ||
+      typeof trials !== "number" ||
+      !Number.isSafeInteger(trials) ||
+      trials < 1 ||
+      hits > trials
+    )
+      invalidReport();
+    return { method, amount, hits, trials } as const;
+  });
+}

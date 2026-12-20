@@ -42,7 +42,6 @@ import {
   BucketInspectorContent,
   buildPlaceholderGroups,
   Discovery,
-  shortfallCount,
 } from "./discovery";
 import type { CommandStripProps, DiscoveryInspectorContext } from "./discovery";
 import {
@@ -55,6 +54,7 @@ import {
   canExtendSource,
   describeGenerationFailure,
   inferredReportFailure,
+  shortfallCount,
 } from "./recovery";
 import type { GenerationReport } from "../runs/report";
 import { useGenerationSelection } from "../runs/selection";
@@ -116,7 +116,8 @@ function GenerateWorkspace({
   draft: EditorProps<LinesDraft>["draft"];
   owner: string;
   onViewTarget?:
-    ((group: GenerationReport["groups"][number]) => void) | undefined;
+    | ((group: GenerationReport["groups"][number], payout?: bigint) => void)
+    | undefined;
   onAnalyze?: (() => void) | undefined;
   onPlaytest?: (() => void) | undefined;
 }) {
@@ -508,12 +509,7 @@ function GenerateWorkspace({
     [savedReport],
   );
   const savedGapCount =
-    savedReport && savedStatus.hasGap
-      ? Math.max(
-          savedReport.shortfalls.length + savedReport.missingKeys,
-          shortfallCount(savedReport) > 0 ? 1 : 0,
-        )
-      : 0;
+    savedReport && savedStatus.hasGap ? shortfallCount(savedReport) : 0;
   const isWorkspaceIdle = !live && !savedReport;
 
   const idleCommandBar: Omit<CommandStripProps, "progressPct"> = {
@@ -542,6 +538,7 @@ function GenerateWorkspace({
           }
         : undefined,
     failureMessage: savedStatus.hasGap ? savedFailureMessage : undefined,
+    preferTargetRecovery: savedRecovery.preferTargetRecovery,
     recoveryActions: savedStatus.hasGap
       ? savedRecovery.commandActions
       : undefined,
@@ -808,17 +805,30 @@ export function Generate({
 }: EditorProps<LinesDraft>) {
   const selection = useGenerationSelection();
   const onViewTarget = available.includes("targets")
-    ? (group: GenerationReport["groups"][number]) => {
+    ? (group: GenerationReport["groups"][number], payout?: bigint) => {
         const targets = resolveActiveTargets(draft.revision.get().value).mix;
-        const firstPayout = group.buckets[0]?.payout;
+        const firstPayout = payout ?? group.buckets[0]?.payout;
         if (group.id === "0" || firstPayout === 0n) {
           draft.select(targetSelection({ range: -1 }));
         } else if (firstPayout !== undefined) {
           const index = targets.ranges.findIndex(
-            (range) => range.lower <= firstPayout && firstPayout <= range.upper,
+            (range, index) =>
+              range.lower <= firstPayout &&
+              (firstPayout < range.upper ||
+                (index === targets.ranges.length - 1 &&
+                  firstPayout === range.upper)),
           );
           if (index >= 0) {
-            draft.select(targetSelection({ range: index }));
+            const exact =
+              payout !== undefined &&
+              targets.ranges[index]?.exacts.some(
+                (exact) => exact.payout === payout,
+              );
+            draft.select(
+              targetSelection(
+                exact ? { range: index, payout } : { range: index },
+              ),
+            );
           }
         }
         openStage("targets");

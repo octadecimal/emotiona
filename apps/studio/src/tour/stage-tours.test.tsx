@@ -128,6 +128,63 @@ describe("Targets stage tour steps", () => {
 });
 
 describe("Optimize stage tour steps", () => {
+  it.each(["Skip", "autoplay"] as const)(
+    "completes automated sandbox Apply after a payout warning (%s)",
+    async (operation) => {
+      const draft = createOrchardDraft();
+      const { ctx } = createStepContext(draft, "optimize");
+      const session = fitSession(draft);
+      const original = draft.revision.get();
+      const apply = vi
+        .spyOn(session, "apply")
+        .mockImplementation(async (confirmed) => {
+          if (!confirmed) {
+            session.applying.set(true);
+            await Promise.resolve();
+            session.payoutWarnings.set([
+              "Base · 0.5× is impossible with this game.",
+            ]);
+            session.applying.set(false);
+            return;
+          }
+          draft.edit("Apply candidate fit", (current) => ({
+            ...current,
+            freeSpins: { ...orchardFreeSpins.freeSpins!, initialMultiplier: 4 },
+          }));
+          session.appliedRevision.set(draft.revision.get());
+        });
+      if (operation === "Skip") {
+        const step = optimizeSteps.find(({ id }) => id === "optimize-apply");
+        await step?.performSkip?.(ctx);
+      } else {
+        const button = document.createElement("button");
+        button.dataset.tour = "optimize-apply";
+        button.addEventListener("click", () => void apply());
+        document.body.append(button);
+        try {
+          const step = quickTourEntries.find(
+            ({ step }) => step.id === "quick-optimize-apply",
+          )?.step;
+          await runDemoChoreography(
+            step?.demoActions ?? [],
+            ctx,
+            {
+              getState: () => INITIAL_VIRTUAL_CURSOR,
+              update: () => undefined,
+              runSynthetic: (fn) => fn(),
+              reduceMotion: true,
+            },
+            new AbortController().signal,
+          );
+        } finally {
+          button.remove();
+        }
+      }
+      expect(draft.revision.get()).not.toBe(original);
+      expect(session.appliedRevision.get()).toBe(draft.revision.get());
+    },
+  );
+
   it("configures multi-layer Genetic (Quick) scope on Orchard Free Spins and verifies priority preset skip", async () => {
     const draft = createOrchardDraft();
     const { ctx } = createStepContext(draft, "optimize");

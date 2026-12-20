@@ -7,6 +7,7 @@ import {
 } from "@playwright/test";
 import {
   closePhonePanelSheet,
+  confirmCandidatePayoutWarning,
   isPhoneViewport,
   utilityPanel,
   openStage,
@@ -625,10 +626,8 @@ test("scales Targets to each wager cost and applies a discovered Buy Free Spins 
   });
   await expect(apply).toBeVisible();
   await apply.click();
+  await confirmCandidatePayoutWarning(page);
   await closePhonePanelSheet(page);
-  await expect(
-    page.getByText(/Draft updated in one undoable revision/u),
-  ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Continue to Generate", exact: true }),
   ).toBeEnabled();

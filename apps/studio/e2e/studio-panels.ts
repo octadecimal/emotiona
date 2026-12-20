@@ -195,6 +195,20 @@ export async function expectStageLoaded(page: Page): Promise<void> {
   await expect(page.locator(".studio-view-loading")).toHaveCount(0);
 }
 
+export async function confirmCandidatePayoutWarning(
+  page: Page,
+  applied = page.getByText(/Draft updated in one undoable revision/u),
+) {
+  const warning = page.getByRole("alertdialog", {
+    name: "Planned payouts at risk",
+  });
+  await expect(warning.or(applied).first()).toBeVisible({ timeout: 10_000 });
+  if (await warning.isVisible()) {
+    await warning.getByRole("button", { name: "Apply anyway" }).click();
+  }
+  await expect(applied).toBeVisible();
+}
+
 export async function openStage(page: Page, name: string): Promise<void> {
   await closeDraftMenu(page);
   const button = page

@@ -9,12 +9,17 @@ import {
 } from "../model/live-mix-starter";
 import type { GenerationReport } from "../runs/report";
 import {
+  decodeGenerationProgress,
+  decodeGenerationReport,
+} from "../runs/report";
+import {
   describeGenerationFailure,
   dropMissingPayoutsAndRebalance,
   firstMissingTargetGroup,
   inferredReportFailure,
   lowerMinimaToFoundCounts,
   quickExtendPlan,
+  shortfallCount,
 } from "./recovery";
 
 const hash = "a".repeat(64);
@@ -44,6 +49,93 @@ function makeReport(
 }
 
 describe("generation recovery helpers", () => {
+  it.each([
+    ["exact", [], 2],
+    ["remainder", ["500000"], 2],
+    ["remainder", ["750000"], 3],
+    ["remainder", undefined, 3],
+  ] as const)(
+    "counts an independent covered range beside a missing payout and its %s quota (remainder keys: %j)",
+    (scope, allocatedKeys, expected) => {
+      const empty = { distinctSeeds: 0, grids: 0, patterns: 0, experiences: 0 };
+      const probability = { numerator: "1", denominator: "10" };
+      const retained = {
+        distinctSeeds: 1,
+        grids: 1,
+        patterns: 1,
+        experiences: 1,
+      };
+      const target = {
+        lower: "1",
+        upper: "999999",
+        rangeMinima: { ...empty, distinctSeeds: 8 },
+      };
+      const buckets = [
+        { payout: "500000", probability, diversity: empty },
+        { payout: "750000", probability, diversity: retained },
+      ];
+      const saved = {
+        version: 1,
+        driver: "lines-generation-v1",
+        snapshotHash: hash,
+        sourceJob: null,
+        settings: { seedBudget: 512, maxRetained: 512 },
+        allocation: {
+          exacts:
+            scope === "exact"
+              ? [{ payout: "500000", minima: target.rangeMinima }]
+              : [],
+          ranges: [
+            {
+              target,
+              ...(allocatedKeys === undefined ? {} : { allocatedKeys }),
+            },
+          ],
+        },
+        pool: {
+          searched: 512,
+          seedBudget: 512,
+          runHash: hash,
+          missingProbability: probability,
+          assignedRtp: probability,
+          buckets: [
+            { ...buckets[0], outcomes: [] },
+            { ...buckets[1], outcomes: [{ ordinal: 3 }] },
+          ],
+          shortfalls: [
+            {
+              scope,
+              lower: scope === "exact" ? "500000" : target.lower,
+              upper: scope === "exact" ? "500000" : target.upper,
+              actual:
+                scope === "remainder" && allocatedKeys?.[0] === "750000"
+                  ? retained
+                  : empty,
+              required: target.rangeMinima,
+            },
+            {
+              scope: "whole-range",
+              lower: target.lower,
+              upper: target.upper,
+              actual: retained,
+              required: target.rangeMinima,
+            },
+          ],
+        },
+      };
+      const live = {
+        ...saved,
+        settings: { ...saved.settings, retentionPolicy: "per-bucket" },
+        pool: {
+          ...saved.pool,
+          buckets: buckets.map((bucket) => ({ ...bucket, retentionCap: 8 })),
+        },
+      };
+
+      expect(shortfallCount(decodeGenerationReport(saved))).toBe(expected);
+      expect(shortfallCount(decodeGenerationProgress(live))).toBe(expected);
+    },
+  );
   it("describes seed_budget failures specifically for missing payouts vs diversity shortfalls", () => {
     expect(
       describeGenerationFailure("seed_budget", makeReport({ missingKeys: 1 })),
@@ -84,6 +176,49 @@ describe("generation recovery helpers", () => {
     expect(describeGenerationFailure("seed_budget", makeReport())).toBe(
       "Seed limit reached before the pool was complete.",
     );
+  });
+
+  it("counts other missing payouts without warning that the game may be unable to pay them", () => {
+    const empty = { distinctSeeds: 0, grids: 0, patterns: 0, experiences: 0 };
+    const report = makeReport({
+      searched: 100_000,
+      seedBudget: 100_000,
+      missingKeys: 2,
+      groups: [
+        {
+          id: "1",
+          name: "Below 1×",
+          rangeSlot: 1,
+          minimum: 8,
+          retained: 0,
+          covered: 0,
+          chance: 12.002,
+          retentionCap: 16,
+          saturated: false,
+          saturatedCount: 0,
+          buckets: [
+            {
+              payout: 500_000n,
+              probability: 12,
+              diversity: empty,
+              retentionCap: 8,
+              saturated: false,
+            },
+            {
+              payout: 750_000n,
+              probability: 0.002,
+              diversity: empty,
+              retentionCap: 8,
+              saturated: false,
+            },
+          ],
+        },
+      ],
+    });
+    const message = describeGenerationFailure("seed_budget", report);
+    expect(message).toContain("The game may be unable to pay 0.5×.");
+    expect(message).toContain("1 other payout is missing.");
+    expect(message).not.toContain("0.75×");
   });
 
   it("infers failure kind for saved reports", () => {

@@ -35,7 +35,6 @@ export { PoolSummary } from "./discovery/pool";
 export { Shortfalls } from "./discovery/seed-matrix";
 export {
   ShortfallCard,
-  shortfallCount,
   ShortfallInspectorContent,
 } from "./discovery/shortfall-inspector";
 export { playbackSpeeds } from "./discovery/use-discovery-playback";

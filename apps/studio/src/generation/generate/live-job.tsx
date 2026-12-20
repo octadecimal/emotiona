@@ -14,7 +14,6 @@ import {
   BucketInspectorContent,
   CommandStrip,
   Discovery,
-  shortfallCount,
   vesselShade,
 } from "../discovery";
 import type {
@@ -23,7 +22,11 @@ import type {
 } from "../discovery";
 import { isWorking, useLiveGeneration } from "../live-run";
 import type { LiveGeneration } from "../../runs/live-state";
-import { canExtendSource, describeGenerationFailure } from "../recovery";
+import {
+  canExtendSource,
+  describeGenerationFailure,
+  shortfallCount,
+} from "../recovery";
 import type { GenerationReport } from "../../runs/report";
 import { useGenerationSelection } from "../../runs/selection";
 import type { SavedGenerationRun } from "../../runs/selection";
@@ -142,7 +145,8 @@ export function LiveJob({
   refinedId?: string | undefined;
   isTablet: boolean;
   onViewTarget?:
-    ((group: GenerationReport["groups"][number]) => void) | undefined;
+    | ((group: GenerationReport["groups"][number], payout?: bigint) => void)
+    | undefined;
   onAnalyze?: (() => void) | undefined;
   onPlaytest?: (() => void) | undefined;
 }) {
@@ -216,6 +220,7 @@ export function LiveJob({
   const failureMessage = describeGenerationFailure(
     job?.failure,
     last?.report ?? null,
+    { adviseOnUnfoundPayouts: Boolean(terminal) },
   );
   const working = Boolean(job && isWorking(job));
   const showDiscovery =
@@ -260,10 +265,7 @@ export function LiveJob({
 
   const gapCount =
     !working && activeReport && statusInfo.hasGap
-      ? Math.max(
-          activeReport.shortfalls.length + activeReport.missingKeys,
-          shortfallCount(activeReport) > 0 ? 1 : 0,
-        )
+      ? shortfallCount(activeReport)
       : 0;
 
   const openRunRail = useCallback(
@@ -348,6 +350,7 @@ export function LiveJob({
         : undefined,
     onOpenBudget: () => openRunRail(false),
     failureMessage: job && run.ownerVerified ? failureMessage : undefined,
+    preferTargetRecovery: recovery.preferTargetRecovery,
     recoveryActions:
       job && run.ownerVerified ? recovery.commandActions : undefined,
     issue: run.issue || undefined,

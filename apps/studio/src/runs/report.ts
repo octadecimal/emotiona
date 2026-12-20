@@ -273,14 +273,16 @@ function shortfall(value: unknown) {
 }
 
 function allocationRange(value: unknown, index: number) {
-  const { lower, upper, rangeMinima } = generationRecord(
-    generationRecord(value).target,
-  );
+  const { target, allocatedKeys } = generationRecord(value);
+  const { lower, upper, rangeMinima } = generationRecord(target);
   return {
     rangeSlot: index + 1,
     lower: amount(lower),
     upper: amount(upper),
     minimum: variety(rangeMinima).distinctSeeds,
+    ...(allocatedKeys === undefined
+      ? {}
+      : { remainderPayouts: list(allocatedKeys, 1024).map(amount) }),
   };
 }
 
@@ -346,6 +348,9 @@ function groupBuckets(
       saturatedCount,
       saturated,
       buckets,
+      ...(group.remainderPayouts === undefined
+        ? {}
+        : { remainderPayouts: group.remainderPayouts }),
       ...(retainedOutcomes ? { retainedOutcomes } : {}),
     };
   });

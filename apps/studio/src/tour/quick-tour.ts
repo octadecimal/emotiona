@@ -5,6 +5,7 @@ import { orchardFreeSpins } from "../model/orchard-free-spins";
 import type { Stage } from "../model/registry";
 import { targetView } from "../model/live-mix-display";
 import {
+  confirmAutomatedChampionApply,
   ensureGeneticTourConfig,
   prepareChampionApply,
   waitForGeneticReport,
@@ -580,6 +581,7 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
           moveMs: 480,
           afterMs: 1400,
         },
+        { type: "custom", run: confirmAutomatedChampionApply },
       ],
       exitClick: {
         selector: '[data-tour="stage-generate"]',

@@ -4,8 +4,8 @@ mod support;
 
 pub use exact::Share;
 pub use support::{
-    MAX_SEARCH_SEEDS, NaturalSupport, PayoutStatus, SnapshotIdentity, SupportError,
-    SupportEvidence, inspect_support,
+    ExactPayoutEvidence, MAX_SEARCH_SEEDS, NaturalSupport, PayoutStatus, SnapshotIdentity,
+    SupportError, SupportEvidence, inspect_support,
 };
 
 use crate::{Amount, composed::BASE_WAGER, resolution::ResolvedSnapshot};

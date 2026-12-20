@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import {
   closePhonePanelSheet,
+  confirmCandidatePayoutWarning,
   expectUndoDisabled,
   isPhoneViewport,
   openStage,
@@ -131,6 +132,7 @@ test("fits a short locked reel within its length and stack constraints", async (
     page.getByText("Required payout · 0× must appear in the sample."),
   ).toBeVisible();
   await page.locator('[data-tour="optimize-apply"]').click();
+  await confirmCandidatePayoutWarning(page);
   await closePhonePanelSheet(page);
   await openStage(page, "Game");
   await expect(
@@ -209,6 +211,7 @@ test("gives advice for an unavailable feature scope and fits an explicit Free Sp
   await openCandidateInspector(page);
   await expect(page.getByText("Cherry · Free Spins cell weight")).toBeVisible();
   await page.locator('[data-tour="optimize-apply"]').click();
+  await confirmCandidatePayoutWarning(page);
   await closePhonePanelSheet(page);
   await openStage(page, "Game");
   await featureNode.click();
@@ -349,10 +352,8 @@ test("checks a real reel fit and restores the original strip with one undo", asy
   await openCandidateInspector(page);
   await expect(page.getByText(/Reel 1 will be rebuilt/u)).toBeVisible();
   await page.locator('[data-tour="optimize-apply"]').click();
+  await confirmCandidatePayoutWarning(page);
   await closePhonePanelSheet(page);
-  await expect(
-    page.getByText(/Draft updated in one undoable revision/u),
-  ).toBeVisible();
   await page.getByRole("button", { name: "Undo fit" }).click();
   await openStage(page, "Game");
   await expect(bank).toBeVisible();
@@ -448,6 +449,7 @@ test("scopes a comparison to the paytable row and can return to the same targets
   ).toBeVisible();
   await expect(changes.getByText(/will be rebuilt/u)).toHaveCount(0);
   await page.locator('[data-tour="optimize-apply"]').click();
+  await confirmCandidatePayoutWarning(page);
   await closePhonePanelSheet(page);
   await openStage(page, "Targets");
   await expect(page.getByText("96%", { exact: true }).first()).toBeVisible();

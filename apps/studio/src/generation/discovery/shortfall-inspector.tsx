@@ -2,20 +2,9 @@ import { useState } from "react";
 import { multiplier } from "../../model/live-mix-display";
 import { payoutRange } from "../../runs/report";
 import type { GenerationReport } from "../../runs/report";
+import { shortfallCount } from "../recovery";
 import { pageSize, percent, vesselShade } from "./format";
 import { Pages } from "./pool";
-
-export function shortfallCount(report: GenerationReport): number {
-  const seedDeficit = report.shortfalls.reduce(
-    (sum, item) =>
-      sum +
-      Math.max(0, item.required.distinctSeeds - item.actual.distinctSeeds),
-    0,
-  );
-  return seedDeficit > 0
-    ? seedDeficit
-    : report.shortfalls.length + report.missingKeys;
-}
 
 export function ShortfallCard({
   report,
@@ -304,7 +293,7 @@ export function ShortfallInspectorContent({
           <b>{report.retained.toLocaleString()}</b>
         </div>
         <div className="generation-inspect-row">
-          <span>Still needed</span>
+          <span>Shortfalls</span>
           <b>{stillNeeded.toLocaleString()}</b>
         </div>
       </div>

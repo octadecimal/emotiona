@@ -52,6 +52,7 @@ import type {
 } from "./fit-settings";
 import type { LinesDraft } from "../model/lines-draft";
 import { activeWagerMode } from "../model/wager-modes";
+import { applyPayoutWarnings } from "./apply-payout-warnings";
 
 export type FitStrategy = "lattice" | "genetic";
 
@@ -209,6 +210,7 @@ function createFitSession(draft: Draft) {
   const state = signal<State>({ kind: "idle" });
   const geneticState = signal<GeneticState>({ kind: "idle" });
   const applying = signal(false);
+  const payoutWarnings = signal<readonly string[]>([]);
   const appliedRevision = signal<Revision | undefined>(undefined);
   const priority = signal<Priority>({
     mode: "basic",
@@ -252,10 +254,12 @@ function createFitSession(draft: Draft) {
   for (const setting of [state, geneticState, priority, strategy]) {
     setting.subscribe(() => {
       saved = undefined;
+      if (payoutWarnings.get().length > 0) payoutWarnings.set([]);
     });
   }
 
   draft.revision.subscribe(() => {
+    if (payoutWarnings.get().length > 0) payoutWarnings.set([]);
     const revision = draft.revision.get();
     const snapshot = saved;
     saved = undefined;
@@ -422,6 +426,10 @@ function createFitSession(draft: Draft) {
     appliedRevision,
     appliedChampionIndex,
     applying,
+    payoutWarnings,
+    dismissPayoutWarnings(this: void) {
+      payoutWarnings.set([]);
+    },
     priority,
     setStrategy(next: FitStrategy) {
       if (
@@ -892,7 +900,8 @@ function createFitSession(draft: Draft) {
       geneticState.set({ ...current, stopping: true });
       void stopFit(job).catch(() => undefined);
     },
-    async apply() {
+    async apply(confirmWarnings = false) {
+      if (confirmWarnings !== payoutWarnings.get().length > 0) return;
       if (strategy.get() === "genetic") {
         const current = geneticState.get();
         if (
@@ -923,6 +932,19 @@ function createFitSession(draft: Draft) {
           ) {
             reset("stale");
             return;
+          }
+          if (!confirmWarnings) {
+            const warnings = await applyPayoutWarnings(preview);
+            if (
+              geneticState.get() !== current ||
+              draft.revision.get() !== revision ||
+              draft.pending.get()
+            )
+              return;
+            if (warnings.length) {
+              payoutWarnings.set(warnings);
+              return;
+            }
           }
           draft.edit("Apply candidate fit", () => preview);
           recordApply(
@@ -968,6 +990,19 @@ function createFitSession(draft: Draft) {
         ) {
           reset("stale");
           return;
+        }
+        if (!confirmWarnings) {
+          const warnings = await applyPayoutWarnings(preview);
+          if (
+            state.get() !== current ||
+            draft.revision.get() !== revision ||
+            draft.pending.get()
+          )
+            return;
+          if (warnings.length) {
+            payoutWarnings.set(warnings);
+            return;
+          }
         }
         draft.edit("Apply candidate fit", () => preview);
         recordApply(revision);

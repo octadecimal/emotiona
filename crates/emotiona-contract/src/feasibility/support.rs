@@ -1,17 +1,19 @@
 //! Bounded, snapshot-bound natural support and deterministic seed evidence.
-use super::DiversityMinima;
+use super::{DiversityMinima, ExactTarget, MAX_TARGET_BUCKETS};
 use crate::{
     Amount,
     lines::{EnumerationError, enumerate_round_awards, natural_cells},
     maximum_return::{MaximumReturnStats, PolicyKind},
+    optimization::derive_seeds,
     resolution::ResolvedSnapshot,
-    round::{MAX_STEPS, RoundError, Rules, play_resolved_round},
+    round::{MAX_STEPS, RoundError, Rules, fast_round_outcome, play_resolved_round},
     stream::Seed,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const MAX_SEARCH_SEEDS: usize = 10_000;
+const EXACT_PAYOUT_SAMPLE: u32 = 512;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -70,6 +72,24 @@ pub enum PayoutStatus {
     Impossible,
     Unsearched,
     Exhausted,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "method", rename_all = "kebab-case")]
+pub enum ExactPayoutEvidence {
+    Impossible {
+        payout: Amount,
+    },
+    Enumerated {
+        payout: Amount,
+        hits: u64,
+        trials: u64,
+    },
+    Sampled {
+        payout: Amount,
+        hits: u32,
+        trials: u32,
+    },
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -315,6 +335,72 @@ impl SupportEvidence {
         self.replays.get(&payout).copied().unwrap_or_default()
     }
 
+    /// Bounded evidence for an advisory when committing a proposed game edit.
+    pub fn exact_payouts(
+        &self,
+        snapshot: &ResolvedSnapshot,
+        targets: &[ExactTarget],
+    ) -> Result<Vec<ExactPayoutEvidence>, SupportError> {
+        let cap = self.identity.cap;
+        if targets.len() > MAX_TARGET_BUCKETS || self.identity.math_hash != snapshot.math_hash() {
+            return Err(SupportError::SearchLimit);
+        }
+        let mut unresolved = BTreeMap::new();
+        let mut evidence = Vec::new();
+        for ExactTarget {
+            payout,
+            probability,
+            ..
+        } in targets
+        {
+            let payout = *payout;
+            if probability.is_zero() {
+                continue;
+            }
+            if self.status(payout) == PayoutStatus::Impossible
+                || composed_awards_exclude(snapshot, cap, payout)
+            {
+                evidence.push(ExactPayoutEvidence::Impossible { payout });
+            } else if let NaturalSupport::Enumerated {
+                combinations,
+                counts,
+            } = &self.natural
+            {
+                evidence.push(ExactPayoutEvidence::Enumerated {
+                    payout,
+                    hits: counts.get(&payout).copied().unwrap_or_default(),
+                    trials: *combinations,
+                });
+            } else {
+                unresolved.insert(payout, 0);
+            }
+        }
+        if !unresolved.is_empty() {
+            for seed in derive_seeds(b"apply-exact-payouts-v1", [0; 32], EXACT_PAYOUT_SAMPLE) {
+                match fast_round_outcome(snapshot, seed, cap) {
+                    Ok(outcome) => {
+                        if outcome.pool_eligible
+                            && let Some(key) = outcome.credited_award.as_amount()
+                            && let Some(hits) = unresolved.get_mut(&key)
+                        {
+                            *hits += 1;
+                        }
+                    }
+                    Err(error) if error.is_unclassified_attempt(snapshot) => {}
+                    Err(error) => return Err(SupportError::Replay(error)),
+                }
+            }
+            evidence.extend(unresolved.into_iter().map(|(payout, hits)| {
+                ExactPayoutEvidence::Sampled {
+                    payout,
+                    hits,
+                    trials: EXACT_PAYOUT_SAMPLE,
+                }
+            }));
+        }
+        Ok(evidence)
+    }
+
     pub fn status(&self, payout: Amount) -> PayoutStatus {
         if self.replayed(payout) > 0 {
             return PayoutStatus::Reachable;
@@ -428,6 +514,34 @@ impl SupportEvidence {
         let count = keys.iter().filter_map(|key| counts.get(key)).sum::<u64>();
         Some(count.saturating_mul(self.unused_completions))
     }
+}
+
+fn composed_awards_exclude(snapshot: &ResolvedSnapshot, cap: Amount, payout: Amount) -> bool {
+    let Some(game) = snapshot.composed() else {
+        return false;
+    };
+    if payout.0 == 0 || payout >= cap || game.has_grid_effects() || game.has_locked_coins() {
+        return false;
+    }
+    // With no grid effects or reset features, credits below the cap are sums
+    // of integer multiples of authored awards. Awards above the target can
+    // never contribute. Taking all remaining awards is deliberately generous:
+    // it includes mutually exclusive wins and awards that may never be drawn.
+    let modes = std::iter::once(&game.base)
+        .filter(|_| !game.is_buy_bonus())
+        .chain(&game.feature_modes);
+    let step = modes
+        .flat_map(|mode| {
+            mode.awards.iter().map(|award| award.amount).chain(
+                mode.win_rules
+                    .rules()
+                    .iter()
+                    .flat_map(|rule| rule.awards.iter().map(|award| award.amount)),
+            )
+        })
+        .filter(|amount| *amount <= payout)
+        .fold(0, |step, amount| gcd(step, amount.0));
+    step == 0 || !payout.0.is_multiple_of(step)
 }
 
 fn keys_in<'a, T>(
