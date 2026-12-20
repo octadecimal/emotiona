@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { onUnauthenticated } from "../auth/client";
 import { ParameterSweep } from "../analysis/parameter-sweep";
 import { sweepParameters } from "../analysis/sweep";
 import { Generate } from "../generation/generate";
@@ -1239,6 +1240,163 @@ describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
       expect(screen.getByText(share)).toBeEnabled();
     });
 
+    it.each([401, 408, 429])(
+      "keeps a visibility request and its message on HTTP %i",
+      async (status) => {
+        const { open, click, respond, requests, server } = setup();
+        await open();
+        await click(share);
+        const expired = vi.fn();
+        const off = onUnauthenticated(expired);
+        try {
+          server.setIntercept((op) =>
+            op.type === "setVisibility"
+              ? failure("temporary", status)
+              : respond(op),
+          );
+          await click(confirm);
+          const alert = await screen.findByRole("alert");
+          expect(screen.getByRole("alertdialog")).toContainElement(alert);
+          expect(alert).toHaveTextContent(
+            status === 401 ? "Sign in to continue saving." : "Request failed",
+          );
+          expect(expired).toHaveBeenCalledTimes(status === 401 ? 1 : 0);
+          server.setIntercept(respond);
+          await click(confirm);
+          expect(await screen.findByText("Revision shared")).toBeVisible();
+          const writes = requests("setVisibility");
+          expect(writes[0]?.operationId).toEqual(expect.any(String));
+          expect(writes).toEqual([writes[0], writes[0]]);
+        } finally {
+          off();
+        }
+      },
+    );
+
+    it.each([401, 408, 429])(
+      "retries the same share after HTTP %i and a failed access read",
+      async (status) => {
+        const { open, click, respond, requests, server } = setup("public");
+        await open();
+        const expired = vi.fn();
+        const off = onUnauthenticated(expired);
+        try {
+          server.setIntercept((op) => {
+            if (op.type === "setRevisionSharing")
+              return failure("temporary", status);
+            if (requests("setRevisionSharing").length && op.type === "detail")
+              throw new TypeError("Offline");
+            return respond(op);
+          });
+          await click(share);
+          await screen.findByText("Try again");
+          expect(expired).toHaveBeenCalledTimes(status === 401 ? 1 : 0);
+          server.setIntercept(respond);
+          await click("Try again");
+          const writes = requests("setRevisionSharing");
+          expect(writes[0]?.operationId).toEqual(expect.any(String));
+          expect(writes).toEqual([writes[0], writes[0]]);
+          expect(await screen.findByText("Revision shared")).toBeVisible();
+        } finally {
+          off();
+        }
+      },
+    );
+
+    it("loads revisions for compare and fork despite a failed runs read and interrupted preload", async () => {
+      const { server, respond, click, requests } = setup("public", true);
+      const preload = deferred<Response>();
+      server.setIntercept((op) => {
+        if (op.type === "revisions" && requests("revisions").length === 1)
+          return preload.promise;
+        if (op.type === "runs") return failure("temporary", 503);
+        return respond(op);
+      });
+      await waitFor(() => expect(requests("revisions")).toHaveLength(1));
+      await click("Saved history");
+      expect(await screen.findByText(failed)).toBeVisible();
+      expect(screen.getByText("Compare with current draft")).toBeEnabled();
+      expect(screen.getByText("Fork revision")).toBeEnabled();
+      expect(screen.getByText(stop)).toBeDisabled();
+      expect(screen.queryByText("Shared revision link")).toBeNull();
+      preload.settle(Response.json({ revisions: [], next: null }));
+      server.setIntercept(respond);
+      await click("Try again");
+      expect(await screen.findByText("Shared revision link")).toBeVisible();
+      expect(screen.getByText(stop)).toBeEnabled();
+    });
+
+    it("keeps the public warning but hides links until access can be checked", async () => {
+      const { open, click, respond, server, requests } = setup();
+      await open();
+      await click(share);
+      server.setIntercept((op) => {
+        if (op.type === "setRevisionSharing") {
+          respond(op);
+          return failure("timeout", 408);
+        }
+        if (requests("setRevisionSharing").length && op.type === "runs")
+          return failure("temporary", 429);
+        return respond(op);
+      });
+      await click(confirm);
+      expect(await screen.findByText(publicLine)).toBeVisible();
+      expect(screen.queryByText("Shared revision link")).toBeNull();
+      expect(screen.getByText(stop)).toBeDisabled();
+      expect(screen.getByText("Try again")).toBeEnabled();
+    });
+
+    it("does not replay a pending share when retrying an unrelated privacy check", async () => {
+      const { open, click, respond, server, requests } = setup("public");
+      await open();
+      server.setIntercept((op) =>
+        op.type === "setRevisionSharing"
+          ? failure("timeout", 408)
+          : respond(op),
+      );
+      await click(share);
+      await screen.findByText("Try again");
+      server.setIntercept((op) =>
+        op.type === "runs" ? failure("temporary", 429) : respond(op),
+      );
+      await click(hide);
+      await screen.findByText(failed);
+      server.setIntercept(respond);
+      await click("Try again");
+      await screen.findByText(publicLine);
+      expect(requests("setRevisionSharing")).toHaveLength(1);
+    });
+
+    it("focuses retry when cancellation cannot refresh visibility", async () => {
+      const { open, click, respond, server } = setup();
+      await open();
+      await click(share);
+      server.setIntercept((op) =>
+        op.type === "runs" ? failure("temporary", 503) : respond(op),
+      );
+      await click("Cancel");
+      await waitFor(() => expect(screen.getByText("Try again")).toHaveFocus());
+    });
+
+    it.each(["game_archived", "game_not_found"])(
+      "focuses recovery if confirmation returns %s",
+      async (code) => {
+        const { open, click, respond, server } = setup();
+        await open();
+        await click(share);
+        server.setIntercept((op) =>
+          op.type === "setVisibility"
+            ? failure(code, code === "game_archived" ? 409 : 404)
+            : respond(op),
+        );
+        await click(confirm);
+        const recovery = await screen.findByRole("region", {
+          name: /draft recovery/iu,
+        });
+        await waitFor(() => expect(recovery).toHaveFocus());
+      },
+    );
+
     it("never assumes private when the run check fails", async () => {
       const { server, respond, click } = setup("public");
       server.setIntercept((op) =>
@@ -1260,11 +1418,20 @@ describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
         await open();
         await click(share);
         game.visibility = "public";
-        server.setIntercept((op) =>
-          op.type === "setVisibility" ? failure(code) : respond(op),
-        );
+        const detail = deferred<Response>();
+        const reads = requests("detail").length;
+        server.setIntercept((op) => {
+          if (op.type === "setVisibility") return failure(code);
+          if (op.type === "detail") return detail.promise;
+          return respond(op);
+        });
         await click(confirm);
+        await waitFor(() => expect(requests("detail")).toHaveLength(reads + 1));
+        const dialog = screen.queryByRole("alertdialog");
+        detail.settle(respond({ type: "detail", gameId: GAME_1 }));
         expect(await screen.findByText(changed)).toBeVisible();
+        await waitFor(() => expect(screen.getByText(share)).toHaveFocus());
+        expect(dialog).not.toBeNull();
         expect(screen.queryByRole("alertdialog")).toBeNull();
         expect(screen.getByText(publicLine)).toBeVisible();
         expect(requests("setVisibility")).toHaveLength(1);

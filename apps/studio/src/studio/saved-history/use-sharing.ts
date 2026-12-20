@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { reportUnauthenticated } from "../../auth/client";
 import { GamesError } from "../../games/client";
 import { operationId } from "../../games/revision-client";
 import type { Revision } from "../../games/revision-client";
@@ -44,8 +45,13 @@ function conflict(err: unknown) {
   );
 }
 
-function rejected(err: unknown) {
-  return err instanceof GamesError && err.status >= 400 && err.status < 500;
+function definiteRejection(err: unknown) {
+  return (
+    err instanceof GamesError &&
+    err.status >= 400 &&
+    err.status < 500 &&
+    ![401, 408, 429].includes(err.status)
+  );
 }
 
 export function useSharing(
@@ -56,7 +62,7 @@ export function useSharing(
   setRevisions: (rows: Revision[]) => void,
   recover: (error: unknown) => boolean,
 ) {
-  const [game, setGame] = useState<Game>();
+  const [game, setGame] = useState<Game & { unverified?: true }>();
   const [dialog, setDialog] = useState<Change>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -68,6 +74,8 @@ export function useSharing(
   const line = useRef<HTMLParagraphElement>(null);
   const link = useRef<HTMLAnchorElement>(null);
   const shareButton = useRef<HTMLButtonElement>(null);
+  const retryButton = useRef<HTMLButtonElement>(null);
+  const recovery = useRef<HTMLDivElement>(null);
   const privateButton = useRef<HTMLButtonElement>(null);
   const open = useDraftMenuOpen() && show;
   const lifetime = useRef(new AbortController());
@@ -84,6 +92,12 @@ export function useSharing(
     setRetry(false);
     return () => controller.abort();
   }, [gameId, recovering]);
+
+  function handleFailure(err: unknown) {
+    if (err instanceof GamesError && err.status === 401)
+      reportUnauthenticated();
+    return recover(err);
+  }
 
   async function read(id: string, signal: AbortSignal) {
     const current = await client.audience(id, signal);
@@ -105,35 +119,39 @@ export function useSharing(
     notice = "",
     share?: Share,
   ) {
-    let current: Game | undefined;
-    try {
-      current = await read(id, signal);
-      const rows = await client.list(id, signal);
-      signal.throwIfAborted();
-      setGame(current);
-      setRevisions(rows);
+    // Compare and fork only need the revision list. The access check can
+    // fail independently, including when the original Studio runs are offline.
+    const [access, list] = await Promise.allSettled([
+      read(id, signal),
+      client.list(id, signal),
+    ]);
+    if (signal.aborted) return;
+    setDialog(undefined);
+    if (list.status === "fulfilled") setRevisions(list.value);
+    else if (handleFailure(list.reason)) return;
+    if (access.status === "fulfilled" && list.status === "fulfilled") {
+      setGame(access.value);
       setError(notice);
-      return { current, rows };
-    } catch (err) {
-      if (signal.aborted || recover(err)) return;
-      if (share?.published && (!current || !different(share.game, current))) {
-        setGame(current ?? share.game);
-        setError(uncertain);
-      } else {
-        setGame(undefined);
-        setError(failed);
-      }
-      setRetry(
-        share && pending.current.get(share.revision.id) === share
-          ? share
-          : true,
-      );
-    } finally {
-      if (!signal.aborted) setDialog(undefined);
+      return { current: access.value, rows: list.value };
     }
+    if (access.status === "rejected" && handleFailure(access.reason)) return;
+    const current = access.status === "fulfilled" ? access.value : undefined;
+    if (share?.published && (!current || !different(share.game, current))) {
+      setGame({ ...(current ?? share.game), unverified: true });
+      setError(uncertain);
+    } else {
+      setGame(undefined);
+      setError(failed);
+    }
+    setRetry(
+      share && pending.current.get(share.revision.id) === share ? share : true,
+    );
   }
 
-  async function run(work: (id: string, signal: AbortSignal) => Promise<void>) {
+  async function run(
+    work: (id: string, signal: AbortSignal) => Promise<void>,
+    retryOnReadFailure: boolean | Share = true,
+  ) {
     if (!gameId || recovering || busy) return;
     const { signal } = lifetime.current;
     setBusy(true);
@@ -143,14 +161,14 @@ export function useSharing(
     try {
       await work(gameId, signal);
     } catch (err) {
-      if (signal.aborted || recover(err)) return;
-      setDialog(undefined);
+      if (signal.aborted || handleFailure(err)) return;
       if (conflict(err)) {
         await refresh(gameId, signal, changed);
       } else {
+        setDialog(undefined);
         setGame(undefined);
         setError(failed);
-        setRetry(true);
+        setRetry(retryOnReadFailure);
       }
     } finally {
       if (!signal.aborted) setBusy(false);
@@ -178,8 +196,8 @@ export function useSharing(
       signal.throwIfAborted();
       pending.current.delete(revision.id);
     } catch (err) {
-      if (signal.aborted || recover(err)) return;
-      if (rejected(err)) pending.current.delete(revision.id);
+      if (signal.aborted || handleFailure(err)) return;
+      if (definiteRejection(err)) pending.current.delete(revision.id);
       if (conflict(err)) throw err;
       failure = err;
     }
@@ -240,9 +258,9 @@ export function useSharing(
         receipt = await client.setVisibility(before, target, dialog.id);
         signal.throwIfAborted();
       } catch (err) {
-        if (signal.aborted || recover(err)) return;
+        if (signal.aborted || handleFailure(err)) return;
         if (conflict(err)) throw err;
-        if (rejected(err)) {
+        if (definiteRejection(err)) {
           await refresh(id, signal, message(err));
         } else {
           setDialog({ ...dialog, retrying: true });
@@ -296,14 +314,14 @@ export function useSharing(
         return;
       }
       await sendShare(request, signal);
-    });
+    }, retry);
   }
 
   function selectionChanged() {
     setStatus("");
     // A retry for a different revision could expose the wrong work. Keep the
     // request keyed by revision, but only offer to refresh unknown visibility.
-    if (game) {
+    if (game && !game.unverified) {
       setError("");
       setRetry(false);
     } else if (retry) setRetry(true);
@@ -313,11 +331,18 @@ export function useSharing(
     const target = { line, link, share: shareButton, hide: privateButton }[
       focus.current
     ];
-    (target.current ?? line.current)?.focus();
+    const destination = [
+      target.current,
+      line.current,
+      retryButton.current,
+      recovery.current,
+    ].find((element) => element?.isConnected && !element.matches(":disabled"));
+    destination?.focus();
   }
 
   return {
     game,
+    verified: !!game && !game.unverified,
     dialog,
     busy: busy || recovering,
     error,
@@ -327,6 +352,8 @@ export function useSharing(
     link,
     shareButton,
     privateButton,
+    retryButton,
+    recovery,
     begin,
     confirm,
     cancel,

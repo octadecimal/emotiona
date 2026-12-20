@@ -180,6 +180,8 @@ export function SavedHistory({
         <div
           className="studio-saved-recovery"
           role="region"
+          ref={sharing.recovery}
+          tabIndex={-1}
           aria-label="Archived draft recovery"
         >
           <p className="studio-saved-recovery-copy">
@@ -221,6 +223,8 @@ export function SavedHistory({
         <div
           className="studio-saved-recovery"
           role="region"
+          ref={sharing.recovery}
+          tabIndex={-1}
           aria-label="Deleted draft recovery"
         >
           <p className="studio-saved-recovery-copy">
@@ -426,6 +430,7 @@ export function SavedHistory({
               type="button"
               disabled={sharing.busy}
               className="studio-preview-outline"
+              ref={sharing.retryButton}
               onClick={sharing.tryAgain}
             >
               Try again
@@ -576,16 +581,18 @@ export function SavedHistory({
                 type="button"
                 className="studio-preview-outline"
                 ref={sharing.shareButton}
-                disabled={sharing.busy || !sharing.game}
+                disabled={sharing.busy || !sharing.verified}
                 onClick={() => sharing.begin(active)}
               >
                 {active.shared ? "Stop sharing revision" : "Share revision"}
               </button>
-              {active.shared && sharing.game?.visibility === "public" && (
-                <a ref={sharing.link} href={sharedLink(gameId, active.id)}>
-                  Shared revision link
-                </a>
-              )}
+              {active.shared &&
+                sharing.verified &&
+                sharing.game?.visibility === "public" && (
+                  <a ref={sharing.link} href={sharedLink(gameId, active.id)}>
+                    Shared revision link
+                  </a>
+                )}
             </div>
           )}
           {comparison && compared && currentParts && (
