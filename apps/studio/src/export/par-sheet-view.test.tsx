@@ -411,6 +411,47 @@ afterEach(() => {
 });
 
 describe("ParSheetWorkspace sections, mode pills, absent Option rendering, and export inspector", () => {
+  it.each([
+    ["verified-run", "verified", "Verified Run", "ui-chip-good"],
+    ["verified-run", "development", "Development Run", "ui-chip-attention"],
+    ["development-run", "development", "Development Run", "ui-chip-attention"],
+    [
+      "verified-run",
+      "blocked",
+      "Run PAR sheet · unverified",
+      "ui-chip-attention",
+    ],
+    ["draft-spec", "verified", "Draft Math Spec — unverified", "ui-chip"],
+  ] as const)(
+    "labels %s with %s eligibility",
+    async (scope, eligibility, label, tone) => {
+      const sheet = makeMultiModeSheet();
+      clientMocks.fetchParSheet.mockResolvedValueOnce({
+        sheet: {
+          ...sheet,
+          scope,
+          verification: { ...sheet.verification!, eligibility },
+        },
+        etag: "a".repeat(64),
+      });
+      renderWithShell({
+        kind: "run",
+        run: sampleRun,
+        owner: "test",
+        gameTitle: "Orchard Composed",
+      });
+
+      const chips = await screen.findAllByText(label, { exact: true });
+      expect(chips).toHaveLength(2);
+      for (const chip of chips) {
+        expect(chip).toHaveClass(tone);
+        expect(chip.classList.contains("ui-chip-good")).toBe(
+          tone === "ui-chip-good",
+        );
+      }
+    },
+  );
+
   it("renders Summary & Math with em-dash for absent Option metrics, navigates sections and mode pills", async () => {
     const user = userEvent.setup();
     renderWithShell({

@@ -28,6 +28,14 @@ export function StrokeIcon({
   );
 }
 
+export function RepeatIcon() {
+  return (
+    <StrokeIcon size={15}>
+      <path d="M3 11a9 9 0 1 1 2 7M3 4v7h7" />
+    </StrokeIcon>
+  );
+}
+
 export function HelpIcon({ className }: { className?: string | undefined }) {
   return (
     <StrokeIcon className={className}>

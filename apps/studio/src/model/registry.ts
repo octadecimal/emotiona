@@ -124,6 +124,7 @@ export function isOnDemand<Props>(
 
 export interface StageAction {
   readonly quiet?: boolean;
+  readonly iconPosition?: "start";
   readonly label: string;
   readonly desktopOnly?: boolean;
   readonly onClick: () => void;

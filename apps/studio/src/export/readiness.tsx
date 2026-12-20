@@ -370,7 +370,11 @@ export function ReadinessChecks({
         </div>
       </section>
       <div className="studio-export-readiness-links">
-        <button type="button" className="button" onClick={onInspectPackage}>
+        <button
+          type="button"
+          className="button button-secondary"
+          onClick={onInspectPackage}
+        >
           Inspect package →
         </button>
         {developmentOnly && (

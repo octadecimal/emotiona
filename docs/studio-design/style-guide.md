@@ -77,7 +77,7 @@ Every stage declares one primary action and at most two secondary ones. The shel
 
 Use `StudioEditor.actions` in `model/registry.ts` as a pure function without hooks. Return a primary action and up to two secondary actions. Set `running` for an unfilled primary or return `undefined` for no slot. The action slot subscribes to the draft revision, mode, selection and pending state. Use `resolveStageActions` in `studio/shell/actions.tsx` for other consumers. It excludes unavailable stages and includes the shell's Continue action when Game has no declaration and Targets is available. An unapplied edit disables the primary and secondary actions until it is applied or discarded. Stage navigation remains available to return to the editor.
 
-For live results, expose a stable per-draft signal through `StudioEditor.actionState`. The shell reads `actions`, `heading` and `stageSubtitle` again when the signal changes. Use `quiet` on a lower-priority secondary action. An editor's `heading` can supply a status badge and an inspector action. A badge with `badgeTone: "good"` uses the positive status style and replaces the subtitle on phones. A neutral badge keeps the subtitle on phones. The inspector action opens the phone sheet. Set `scrollWorkspace` for a desktop stage whose content scrolls below its heading. Keep shell layout and button styles in the shell.
+For live results, expose a stable per-draft signal through `StudioEditor.actionState`. The shell reads `actions`, `heading` and `stageSubtitle` again when the signal changes. Use `quiet` for icon-led toolbar actions and Run again beside Skip to Generate. Give standalone actions the bordered secondary treatment. Running Stop and End tour stay quiet. An editor's `heading` can supply a status badge and an inspector action. A badge with `badgeTone: "good"` uses the positive status style and replaces the subtitle on phones. A neutral badge keeps the subtitle on phones. The inspector action opens the phone sheet. Set `scrollWorkspace` for a desktop stage whose content scrolls below its heading. Keep shell layout and button styles in the shell.
 
 The shell reserves `--studio-dock-height` only when the dock is present. The phone stage bar and dock together set `--studio-dock-offset`. Add the bottom safe area once when positioning content or toasts.
 
@@ -262,6 +262,7 @@ State, never action. 20px tall (phone 22px), radius 4, 11px (phone 12px) at 550.
 
 - **Neutral:** raised fill, secondary text.
 - **Good or live:** mint on `--color-action-soft`, with a tick (Balanced) or a pulsing dot (Searching).
+- **PAR evidence:** Verified Run has a tick and the good chip only when the scope and eligibility both verify the run. Draft Math Spec uses the neutral chip. Development Run and unverified run evidence use the attention chip.
 - **Attention:** amber on `--color-warning-soft`, with a dot (Draft · not saved).
 
 ### Panels

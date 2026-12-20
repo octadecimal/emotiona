@@ -243,7 +243,7 @@ export function TelemetryBentoCard({
             {isIdle ? minFloor.toLocaleString() : totalGrids.toLocaleString()}
           </strong>
         </div>
-        <div className="generation-kpi is-hot">
+        <div className="generation-kpi">
           <small>{isIdle ? "Max target" : "Best hit"}</small>
           <strong>{isIdle ? maxTargetLabel : bestHitLabel}</strong>
         </div>

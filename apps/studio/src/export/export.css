@@ -410,22 +410,10 @@
   white-space: nowrap;
 }
 
-.studio-par-badge.verified {
-  border: 1px solid var(--color-line-strong);
-  background: var(--color-raised-hover);
-  color: var(--color-action);
-}
-
 .studio-par-badge.draft {
   border: 1px solid var(--color-bucket-5);
   background: var(--color-raised-hover);
   color: var(--color-secondary);
-}
-
-.studio-par-badge.warn {
-  border: 1px solid var(--color-warning-line);
-  background: var(--color-raised);
-  color: var(--color-warning);
 }
 
 .studio-par-sections {

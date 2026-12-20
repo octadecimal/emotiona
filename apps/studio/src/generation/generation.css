@@ -1436,15 +1436,6 @@
   text-overflow: ellipsis;
 }
 
-.generation-kpi.is-hot {
-  border-color: var(--color-warning-line);
-  background: var(--color-warning-soft);
-}
-
-.generation-kpi.is-hot strong {
-  color: var(--color-warning);
-}
-
 .generation-kpi.is-mint strong {
   color: var(--color-foreground);
 }

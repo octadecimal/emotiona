@@ -676,7 +676,7 @@ function GenerateWorkspace({
               </p>
               <button
                 type="button"
-                className="studio-preview-soft studio-preview-full"
+                className="button button-secondary"
                 onClick={() => handleSelectRailMode("run")}
               >
                 Open Search console
