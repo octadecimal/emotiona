@@ -683,8 +683,8 @@ describe("navigation shell rail, phone offsets, and stage locking", () => {
       await Promise.resolve();
     });
 
-    // The shell heading is available before the lazy stage finishes restoring the run.
-    // Wait for the evidence request and keep it pending while switching sections.
+    // The shell renders its heading and nav before the lazy Analyze view has
+    // mounted and requested evidence for the restored run.
     await waitFor(() => expect(resolveEvidence).toBeTypeOf("function"), {
       timeout: 5_000,
     });
