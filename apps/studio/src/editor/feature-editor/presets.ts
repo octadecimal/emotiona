@@ -2,7 +2,7 @@ import type { StepOn, TriggerTiming } from "../../round-contract/composed";
 import { freeSpinsFields } from "../../round-contract/free-spins";
 import type { GridEffectsConfigV8 } from "../../round-contract/grid-effects";
 import { formatAmount } from "../../round-player/frame";
-import { pluralizeSymbol } from "../feature-test";
+import { pluralizeSymbol } from "../../model/symbol-label";
 import type {
   DraftFreeSpinsConfig,
   DraftHoldSpinConfig,

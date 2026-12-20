@@ -7,7 +7,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import * as readRun from "../analysis/read-run";
+import * as readRun from "../runs/natural-evidence";
 import type { GenerationReport } from "../runs/report";
 import { resetPreferences, updatePreferences } from "../preferences/store";
 import type { SavedGenerationRun } from "../runs/selection";

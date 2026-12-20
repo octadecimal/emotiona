@@ -35,7 +35,7 @@ vi.mock("../round-contract/resolution", async (importOriginal) => {
   };
 });
 
-vi.mock("./read-run", () => ({
+vi.mock("../runs/natural-evidence", () => ({
   readNaturalEvidence: vi.fn(),
 }));
 
@@ -66,7 +66,7 @@ import {
 import { jobReport } from "../runs/report";
 import { loadBreakdown } from "./breakdown";
 import { decodeAnalysis } from "./evidence";
-import { readNaturalEvidence } from "./read-run";
+import { readNaturalEvidence } from "../runs/natural-evidence";
 import { readSample } from "./sampling";
 import {
   deriveSweepNaturalSeed,

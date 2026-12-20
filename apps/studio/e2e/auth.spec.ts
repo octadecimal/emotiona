@@ -1,3 +1,4 @@
+import { signInPrivateSourcePattern } from "../module-layers.mjs";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -296,10 +297,8 @@ test.describe("release server", () => {
     }
 
     expect(publicFiles.has(studioEntry!)).toBe(false);
-    const forbiddenKeyPattern =
-      /(?:^|\/)src\/(?:accounts|analysis|editor|export|fit|games|generation|model|optimize|runs|stage-kit|studio|tour)(?:\/|$)/u;
     for (const key of visitedKeys) {
-      expect(key).not.toMatch(forbiddenKeyPattern);
+      expect(key).not.toMatch(signInPrivateSourcePattern);
     }
 
     // Private text from Welcome, the editors, the tour and the service clients.

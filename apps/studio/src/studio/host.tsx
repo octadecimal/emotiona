@@ -1,8 +1,6 @@
 import * as AlertDialog from "@radix-ui/react-alert-dialog";
 import {
-  createContext,
   useCallback,
-  useContext,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -38,13 +36,14 @@ import type {
   StudioSource,
 } from "../model/registry";
 import { StudioSavedGameIdProvider } from "../stage-kit/saved-game-id";
+import type { SavedDraft } from "../games/revision-client";
+import { PreviewViewer } from "../stage-kit/viewer";
 import { onDemand, preloadWhenIdle } from "./on-demand";
 import { StudioShell } from "./shell";
 import type { StudioShellHandle } from "./shell";
 
 const routeKey = "studio-preview";
 const historyKey = "emotionaStudioPreviewDraft";
-const PreviewViewer = createContext("");
 
 const tourController = onDemand(
   async () => (await import("../tour/controller")).TourController,
@@ -61,22 +60,6 @@ function onDemandStages<Draft>(
   if (registry.playtest && isOnDemand(registry.playtest))
     stages.push(registry.playtest);
   return stages;
-}
-
-export function useStudioViewer() {
-  return useContext(PreviewViewer);
-}
-
-export function StudioViewerProvider({
-  viewer,
-  children,
-}: {
-  viewer: string;
-  children: ReactNode;
-}) {
-  return (
-    <PreviewViewer.Provider value={viewer}>{children}</PreviewViewer.Provider>
-  );
 }
 
 interface OpenDraft<Draft> {
@@ -102,13 +85,6 @@ interface ActiveTour<Draft> {
   readonly priorSurface: "chooser" | "draft";
   readonly priorScrollY: number;
   readonly priorFocus: HTMLElement | null;
-}
-
-export interface SavedDraft<Draft> {
-  id: string;
-  title: string;
-  version: number;
-  value: Draft;
 }
 
 export interface ArchivedDraftInfo {
