@@ -411,6 +411,8 @@
 }
 
 .studio-lifecycle-dialog {
+  overflow-wrap: anywhere;
+  grid-template-columns: minmax(0, 1fr);
   z-index: 41;
   display: grid;
   gap: 12px;
@@ -480,6 +482,7 @@
   .studio-preview .studio-welcome-saved .studio-saved-banner button,
   .studio-preview .studio-saved-manage-actions button,
   .studio-preview .studio-saved-recovery button,
+  .studio-preview .studio-saved-history button,
   .studio-lifecycle-field input,
   .studio-lifecycle-dialog .dialog-actions button {
     min-height: 44px;

@@ -54,12 +54,21 @@ export type GameEntry = OwnedEntry | PublicEntry;
 export type GameCursor = { readonly time: number; readonly gameId: string };
 type Cursor = GameCursor;
 
-export type Mutation = {
-  readonly type: "create";
-  readonly operationId: string;
-  readonly title: string;
-  readonly visibility: Visibility;
-};
+export type Mutation =
+  | {
+      readonly type: "setVisibility";
+      readonly operationId: string;
+      readonly gameId: string;
+      readonly visibility: Visibility;
+      readonly expectedVisibilityRevision: number;
+      readonly expectedContentRevision?: number;
+    }
+  | {
+      readonly type: "create";
+      readonly operationId: string;
+      readonly title: string;
+      readonly visibility: Visibility;
+    };
 
 export interface PreparedMutation {
   readonly body: string;

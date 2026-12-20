@@ -178,7 +178,7 @@ export function ArchiveConfirmDialog({
             {dirty
               ? "You have unsaved edits in this tab. Save them before archiving, or discard them and archive the last saved version."
               : isPublic
-                ? "Archiving hides this game from your active list, switches its visibility to private, and revokes access to public and shared revision links. Restoring later keeps it private."
+                ? "Archiving hides this game from your active list, switches its visibility to private, and revokes access to public and shared revision links. Restoring keeps it private until you share a revision again."
                 : "Archiving hides this game from your active list. You can restore or duplicate it later from Archived."}
             {dirty && isPublic
               ? " Archiving also switches visibility to private and revokes public and shared revision links."
@@ -219,6 +219,80 @@ export function ArchiveConfirmDialog({
                 : dirty
                   ? "Discard edits & archive"
                   : "Archive game"}
+            </button>
+          </div>
+        </AlertDialog.Content>
+      </AlertDialog.Portal>
+    </AlertDialog.Root>
+  );
+}
+
+export function SharingDialog({
+  title,
+  revision,
+  hasRuns,
+  pending,
+  error,
+  onConfirm,
+  onCancel,
+  restoreFocus,
+}: {
+  title: string;
+  revision: string | undefined;
+  hasRuns: boolean;
+  pending: boolean;
+  error: string;
+  onConfirm: () => void;
+  onCancel: () => void;
+  restoreFocus: () => void;
+}) {
+  return (
+    <AlertDialog.Root
+      open
+      onOpenChange={(open) => {
+        if (!open && !pending) onCancel();
+      }}
+    >
+      <AlertDialog.Portal>
+        <AlertDialog.Overlay className="dialog-overlay studio-lifecycle-overlay" />
+        <AlertDialog.Content
+          className="dialog-card studio-lifecycle-dialog"
+          data-sharing-dialog=""
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            restoreFocus();
+          }}
+        >
+          <AlertDialog.Title className="dialog-title">
+            {revision ? `Share “${revision}”?` : `Make “${title}” private?`}
+          </AlertDialog.Title>
+          <AlertDialog.Description className="dialog-description">
+            {revision
+              ? `This makes “${title}” public. Any signed-in member with the link can see and copy this revision, including its artwork. Your draft, other revisions and generated runs stay private.`
+              : "Every shared link to this game stops working. Making the game public again doesn't bring them back. You would need to share each revision again. Copies that other members already made stay theirs."}
+            {revision &&
+              hasRuns &&
+              " This game also has results from the original Studio. While it is public, other members can find the game and read and copy those results through the API, even without the link."}
+          </AlertDialog.Description>
+          {error && (
+            <p className="studio-lifecycle-dialog-error" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="dialog-actions">
+            <AlertDialog.Cancel
+              className="button button-secondary"
+              disabled={pending}
+            >
+              Cancel
+            </AlertDialog.Cancel>
+            <button
+              type="button"
+              className="button studio-preview-primary"
+              disabled={pending}
+              onClick={onConfirm}
+            >
+              {revision ? "Make public and share" : "Make private"}
             </button>
           </div>
         </AlertDialog.Content>
