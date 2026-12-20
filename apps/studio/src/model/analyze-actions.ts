@@ -1,0 +1,59 @@
+import { useLayoutEffect } from "react";
+import type { AnalyzeView } from "./analyze-view";
+import { signal, type StudioDraft } from "./draft";
+import type { EditorProps, StageActions } from "./registry";
+
+interface AnalyzeActions {
+  readonly activeView?: AnalyzeView | undefined;
+  readonly fallback?: StageActions | undefined;
+  readonly views?: Readonly<
+    Partial<Record<AnalyzeView, StageActions | undefined>>
+  >;
+}
+
+const states = new WeakMap<
+  StudioDraft<unknown>,
+  ReturnType<typeof signal<AnalyzeActions>>
+>();
+
+export function analyzeActionState(draft: StudioDraft<unknown>) {
+  const current = states.get(draft);
+  if (current) return current;
+  const state = signal<AnalyzeActions>({});
+  states.set(draft, state);
+  return state;
+}
+
+export function analyzeActions({ draft }: EditorProps<unknown>) {
+  const { activeView, fallback, views } = analyzeActionState(draft).get();
+  const active = activeView ? views?.[activeView] : undefined;
+  if (active && !active.accessory && fallback?.accessory) {
+    return { ...active, accessory: fallback.accessory };
+  }
+  return active ?? fallback;
+}
+
+/** A mounted view can own its next action while the run picker stays in the frame. */
+export function useAnalyzeViewActions(
+  draft: StudioDraft<unknown>,
+  view: AnalyzeView,
+  actions: StageActions | undefined,
+) {
+  useLayoutEffect(() => {
+    if (!actions) return;
+    const state = analyzeActionState(draft);
+    state.set({
+      ...state.get(),
+      views: { ...state.get().views, [view]: actions },
+    });
+    return () => {
+      const current = state.get();
+      if (current.views?.[view] === actions) {
+        state.set({
+          ...current,
+          views: { ...current.views, [view]: undefined },
+        });
+      }
+    };
+  }, [actions, draft, view]);
+}

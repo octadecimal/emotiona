@@ -66,6 +66,8 @@ Natural, planned and final are the same quantity at three moments, so they take 
 - **Desktop:** Legend and a one-line note sit under the chart.
 - **Phone:** The same chart, five groups across. The legend wraps.
 
+In Analyze, each range or payout chart control announces its series and values. The exact payouts chart uses a labelled log scale. Its rows use the same figures, including unavailable values, and keep the planned figure in the inspector on phone.
+
 ### Rule 5: One place for the next step
 
 Every stage declares one primary action and at most two secondary ones. The shell places them. While a run is in progress nothing is filled: Pause is secondary and the progress bar carries the mint.
@@ -218,6 +220,12 @@ One mint fill per screen. Height `--control-height`, radius 8, side padding 12px
 | Destructive | Red outline and red text, no fill, never mint | |
 
 Disabled is 42% opacity and takes no pointer. A disabled primary button is instead raised, with a `--color-line` border and muted text at full opacity.
+
+### Tour steps
+
+A 2px `--color-foreground` outline marks the target against a 60% dim layer. The 340px desktop panel sits beside it. The phone sheet replaces the dock above the 64px stage bar. Reserve its measured height when scrolling a control into view. When a modal inspector opens, keep the card inside its focus trap.
+
+Use a 3px mint line for step progress. The live tour puts the stage and step in the eyebrow and the remaining time beside Pause. Next is the only filled action during playback. End tour stays quiet. Reduced motion starts paused and hides the virtual cursor.
 
 ### Fields
 

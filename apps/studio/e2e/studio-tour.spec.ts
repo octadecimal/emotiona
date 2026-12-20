@@ -1,5 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { mockOwnedGames } from "./home-games";
 import { isPhoneViewport } from "./studio-panels";
 import {
   launchWelcomeLiveTour,
@@ -218,7 +220,8 @@ test("walks the full Game tour across every sub-tab and runs standalone Paytable
     ".react-joyride__spotlight path.tour-v1-spotlight-action",
   );
   await expect(actionRing).toHaveCount(1);
-  await expect(actionRing).toHaveAttribute("stroke", "#ffc384");
+  await expect(actionRing).toHaveCSS("stroke", "rgb(241, 245, 252)");
+  await expect(card).toHaveCSS("background-color", "rgb(19, 25, 35)");
   await expect(
     card.getByRole("button", { name: "Go to control" }),
   ).toBeVisible();
@@ -268,6 +271,7 @@ test("walks the full Game tour across every sub-tab and runs standalone Paytable
 
   // 3. Reels
   await expect(card).toContainText("Read cyclic reel strips and seams");
+  await expect(card).toContainText("The outline marks the visible window");
   await card.getByRole("button", { name: "Next" }).click();
 
   await expect(card).toContainText("Scrub or step a reel strip");
@@ -581,6 +585,15 @@ async function walkThroughReelScrubber(page: Page, width: number) {
   await expect(card).toContainText("Inspect a featured symbol");
   await sandbox.locator('[data-tour="symbol-row-star"]').click();
   await expect(card).toContainText("Nudge Weight or Clustering");
+  if (phone) {
+    const sliders = page.locator('[data-tour="symbol-inspector-sliders"]');
+    await expect(sliders).toHaveAttribute("data-tour-target-active", "action");
+    await expect(sliders).toHaveCSS("position", "relative");
+    await expect(sliders).toHaveCSS(
+      "box-shadow",
+      /rgba\(5, 8, 13, 0.6\).*9999px/u,
+    );
+  }
   await page
     .locator('[data-tour="symbol-inspector-sliders"] button')
     .first()
@@ -601,16 +614,19 @@ async function walkThroughReelScrubber(page: Page, width: number) {
         scrubber.locator("button, input").evaluateAll((controls) =>
           controls.map((control) => {
             const rect = control.getBoundingClientRect();
-            return control.contains(
-              document.elementFromPoint(
-                rect.left + rect.width / 2,
-                rect.top + rect.height / 2,
-              ),
+            return (
+              rect.width >= 44 &&
+              rect.height >= 44 &&
+              [rect.left + 4, rect.right - 4].every((x) =>
+                [rect.top + 4, rect.bottom - 4].every((y) =>
+                  control.contains(document.elementFromPoint(x, y)),
+                ),
+              )
             );
           }),
         ),
       )
-      .toEqual([true, true, true]);
+      .toEqual([true, true, true, true]);
   }
   // Check before Playwright can scroll one button into view and again
   // after the completion message changes the card height.
@@ -1041,6 +1057,27 @@ test("runs standalone Analyze › Breakdowns and Export › Round replay with ca
   await expect(card).toContainText("Completed ✓");
   await card.getByRole("button", { name: "Done" }).click();
 
+  if (isMobile) {
+    // With the tour chunks cached, launch synchronously from the closing
+    // Help sheet. Tap the sticky trigger without scrolling it into view.
+    const more = page.getByRole("button", { name: "More", exact: true });
+    await expect(more).toBeVisible();
+    const point = await more.evaluate((button) => {
+      window.scrollTo(0, 245);
+      const rect = button.getBoundingClientRect();
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    });
+    await page.touchscreen.tap(point.x, point.y);
+    await page.getByRole("button", { name: "Help for this stage" }).click();
+    const help = page.getByRole("dialog", { name: "Live tour" });
+    await expect(page.locator("main.studio-shell[inert]")).toBeVisible();
+    await selectHelpTourOption(help, /^Start live tour/u);
+    await expectLiveTourStep(page, 1);
+    await card.getByRole("button", { name: "End tour" }).click();
+    await expect(more).toBeFocused();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(245);
+  }
+
   // 4. Verify complete isolation: edited personal draft restored, storage/URL identical, history untouched.
   await expect(sandbox).toHaveCount(0);
   await expect(
@@ -1081,10 +1118,110 @@ async function expectLiveTourStep(page: Page, number: number) {
   const [title, secondsLeft] = step;
   const card = page.locator('[data-tour-card="active"]');
   await expect(card).toContainText(
-    `Quick tour · Step ${number} of ${liveTourSteps.length} · ~${secondsLeft}s left`,
+    `Step ${number} of ${liveTourSteps.length}`,
     { timeout: 45_000 },
   );
   await expect(card).toContainText(title);
+  await expect(card).toContainText(
+    secondsLeft >= 60
+      ? `about ${Math.round(secondsLeft / 60)} min left`
+      : `~${secondsLeft}s left`,
+  );
+  await expect(card.getByRole("progressbar")).toHaveAttribute(
+    "aria-valuenow",
+    String(number),
+  );
+  await expect(card.locator(".button-primary")).toHaveCount(1);
+  // The previous step can leave the pointer over the new Next button.
+  await page.mouse.move(0, 0);
+  await expect(card.getByRole("button", { name: "Next" })).toHaveCSS(
+    "background-color",
+    "rgb(104, 229, 202)",
+  );
+  if (number === 1) {
+    await expect(
+      page.locator('[data-tour-sandbox] [data-tour="playtest-spin"]'),
+    ).toHaveCSS("background-color", "rgb(26, 34, 48)");
+  }
+  if (number === 2) {
+    const saveSlot = isPhoneViewport(page)
+      ? ".studio-shell-ptop-state"
+      : ".studio-shell-top .studio-shell-save-chip";
+    await expect(
+      page.locator(`[data-tour-sandbox] ${saveSlot}`).first(),
+    ).toHaveText("Tour sandbox");
+    await expect(
+      page.locator("[data-tour-sandbox] .studio-shell-shead-row > .ui-chip"),
+    ).toBeHidden();
+  }
+  if (isPhoneViewport(page)) {
+    // A modal inspector (for example, Apply champion) owns its focus trap.
+    // The card must move into that sheet while it is open.
+    const sheet = page.locator(".studio-inspector-sheet");
+    if (number === 6 || number === 7) await expect(sheet).toBeVisible();
+    if (await sheet.isVisible()) {
+      await expect(sheet.locator('[data-tour-docked="true"]')).toBeInViewport();
+      await expect(card.getByRole("button", { name: "Next" })).toBeInViewport();
+      if (number === 6 || number === 7) {
+        const target = sheet.locator(
+          number === 6
+            ? '[data-tour="optimize-apply"]'
+            : '[data-tour="generate-start"]',
+        );
+        await expect(target).toHaveAttribute(
+          "data-tour-target-active",
+          "explain",
+        );
+        await expect(target).toHaveCSS("background-color", "rgb(26, 34, 48)");
+        await expect(target).toBeInViewport({ ratio: 1 });
+        await expect
+          .poll(() =>
+            target.evaluate((button) => {
+              const rect = button.getBoundingClientRect();
+              return button.contains(
+                document.elementFromPoint(
+                  rect.left + rect.width / 2,
+                  rect.top + rect.height / 2,
+                ),
+              );
+            }),
+          )
+          .toBe(true);
+      }
+    } else {
+      if (number === 9) {
+        const vessels = page.locator('[data-tour="generate-vessels"]');
+        await expect
+          .poll(() =>
+            vessels.evaluate((element) => {
+              const rect = element.getBoundingClientRect();
+              const top = document
+                .querySelector(".studio-shell-ptop")
+                ?.getBoundingClientRect().bottom;
+              const bottom = document
+                .querySelector('[data-tour-card="active"]')
+                ?.getBoundingClientRect().top;
+              return (
+                top !== undefined &&
+                bottom !== undefined &&
+                rect.top >= top &&
+                rect.bottom <= bottom
+              );
+            }),
+          )
+          .toBe(true);
+      }
+      await expect
+        .poll(() =>
+          card.evaluate((element) =>
+            Math.round(
+              window.innerHeight - element.getBoundingClientRect().bottom,
+            ),
+          ),
+        )
+        .toBe(64);
+    }
+  }
 }
 
 test("walks the 21-step (~2m) Live Tour from the Playtest cold open through a 10,000-seed search and back to Playtest", async ({
@@ -1181,6 +1318,28 @@ test("walks the 21-step (~2m) Live Tour from the Playtest cold open through a 10
         sandbox.locator('[data-tour="analyze-sessions-controls"]'),
       ).toBeVisible();
     }
+    if (number === 17 && !isMobile) {
+      await sandbox.locator('[data-tour="symbol-row-star"]').click();
+      await sandbox.locator(".studio-symbol-settings summary").press("Enter");
+      await sandbox
+        .locator('.studio-symbol-form input[name="name"]')
+        .fill("Edited Star");
+      const apply = sandbox.locator(".studio-symbol-primary");
+      await expect(apply).toBeEnabled();
+      await expect(apply).toHaveCSS("background-color", "rgb(26, 34, 48)");
+      const disabled = sandbox.getByRole("button", {
+        name: "Continue to Targets",
+      });
+      await expect(disabled).toBeDisabled();
+      await expect(disabled).toHaveCSS("color", "rgb(165, 182, 204)");
+      await expect(disabled).toHaveCSS("border-color", "rgb(37, 45, 57)");
+      await expect(disabled).toHaveCSS("opacity", "1");
+      await sandbox
+        .locator(".studio-symbol-form")
+        .getByRole("button", { name: "Reset" })
+        .press("Enter");
+      await expect(apply).toBeDisabled();
+    }
     await next();
   }
   expect(analyzed).not.toContain(coldOpen);
@@ -1214,6 +1373,19 @@ test("walks the 21-step (~2m) Live Tour from the Playtest cold open through a 10
   await assertNoHorizontalOverflow(page, width);
 });
 
+async function scrollHomeToTour(page: Page) {
+  await expect(
+    page.getByText("Saved 1", { exact: true }).first(),
+  ).toBeVisible();
+  const y = await welcomeLiveTourButton(page).evaluate((button) => {
+    button.focus();
+    window.scrollBy(0, button.getBoundingClientRect().top - 100);
+    return window.scrollY;
+  });
+  expect(y).toBeGreaterThan(isPhoneViewport(page) ? 500 : 0);
+  return y;
+}
+
 test("auto-advances the Live Tour from Playtest to Targets on desktop with no-preference motion and starts paused on narrow-phone", async ({
   page,
   isMobile,
@@ -1227,20 +1399,44 @@ test("auto-advances the Live Tour from Playtest to Targets on desktop with no-pr
   const resumeAutoplay = card.getByRole("button", {
     name: "Resume tour autoplay",
   });
+  await mockOwnedGames(
+    page,
+    Array.from({ length: 18 }, (_, index) => ({
+      gameId: randomUUID(),
+      owner: isMobile ? "tour-phone" : "tour-desktop",
+      title: `Saved ${index}`,
+      access: "owner",
+      visibility: "private",
+      visibilityRevision: 1,
+      contentRevision: 1,
+      createdAt: 1766000000,
+      savedAt: 1766000100,
+      archivedAt: null,
+      hasStudioDraft: true,
+    })),
+    () => Promise.resolve([]),
+  );
 
   if (isMobile) {
     await page.setViewportSize({ width: 320, height: 640 });
     await signInTourMember(page, isMobile);
 
     const beforeWelcome = await readStorageEntries(page);
+    const scrollY = await scrollHomeToTour(page);
     await launchWelcomeLiveTour(page);
 
     await expectLiveTourStep(page, 1);
     await expect(resumeAutoplay).toBeVisible();
+    await resumeAutoplay.click();
+    await expect(pauseAutoplay).toBeVisible();
+    await expect(page.locator("[data-tour-virtual-cursor]")).toHaveCount(0);
+    await pauseAutoplay.click();
     await expect(resumeAutoplay).toHaveAttribute("aria-pressed", "false");
 
     await card.getByRole("button", { name: "End tour" }).click();
     await expect(sandbox).toHaveCount(0);
+    await expect(welcomeLiveTourButton(page)).toBeFocused();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scrollY);
     expect(await readStorageEntries(page)).toEqual(beforeWelcome);
     return;
   }
@@ -1255,6 +1451,7 @@ test("auto-advances the Live Tour from Playtest to Targets on desktop with no-pr
   // nothing to press and the stage change alone must close Playtest.
   for (const width of [1280, 760]) {
     await page.setViewportSize({ width, height: 840 });
+    const scrollY = await scrollHomeToTour(page);
     await launchWelcomeLiveTour(page);
 
     await expectLiveTourStep(page, 1);
@@ -1269,6 +1466,8 @@ test("auto-advances the Live Tour from Playtest to Targets on desktop with no-pr
 
     await card.getByRole("button", { name: "End tour" }).click();
     await expect(sandbox).toHaveCount(0);
+    await expect(welcomeLiveTourButton(page)).toBeFocused();
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(scrollY);
   }
   expect(await readStorageEntries(page)).toEqual(beforeWelcome);
 });

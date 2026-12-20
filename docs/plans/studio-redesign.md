@@ -288,25 +288,17 @@ Rules:
 
 ### Slice 8: Game › Reels
 
-- **Status:** in progress
+- **Status:** merged in #526
 - **Merge:** on green
 - **Depends on:** Slice 4 and Slice 5
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Shipped an outlined visible window, larger stop targets, and a desktop Composition panel that counts symbols on each strip. The shared inspector and phone sheet edit the selected stop and show its reel length, bounds, and locks.
 
-Mockup: [Game › Reels](mockups/studio-redesign/8.html)
+Rules:
 
-**Outcome** Every reel stop is a comfortable target at both widths, and the visible window reads without colour.
-
-**Changes for members** Strips are as wide as a symbol needs, with 40px stops on desktop and 48px on the phone. The visible window is one outlined band, and stops outside it dim. A Composition panel shows how each reel divides by symbol. Selecting a stop opens it in the inspector, or in a sheet on the phone.
-
-The slice covers:
-
-- Fixed-width stop cells, the window band and the Composition panel, which needs per-reel symbol counts.
-- The stop inspector with the reel's length, bounds and locks beneath.
-- Dragging, the one-reel and move-together modes and the scrubber keep their behaviour.
-
-**Verify** Standard checks, with `studio-reels-preview.spec.ts`, `studio-grid-dimensions.spec.ts` and `studio-tour.spec.ts`. Drag through a cyclic boundary, change a stop, undo, redo, save and reopen. Check a game with mixed reel lengths and one with eight reels on the phone.
+- Keep the mode picker at the top on phones (Decision 46). Stop targets are 40px high on desktop and 48px high on phones. Wider banks scroll inside the Reels panel.
+- Shift each reel by the requested delta and wrap by its own length. Scrubbing and dragging leave the draft history alone.
+- Stop edits respect reel lengths, symbol counts, and locks. Inserting or removing a stop shifts lock indices with the stops they protect.
 
 ### Slice 9: Game › Paytable
 
@@ -434,26 +426,17 @@ The slice covers:
 
 ### Slice 15: Analyze › Overview and Distribution
 
-- **Status:** in progress
+- **Status:** merged in #529
 - **Merge:** on green
 - **Depends on:** Slice 4 and Slice 5
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Analyze adds a verified run picker, Review for export in the stage header and phone dock, and a plan match chip. Overview compares the three sources with range colours and a final-minus-planned column. Distribution shows exact payouts on a log scale and in expandable rows, with retained-round evidence and replay in the inspector.
 
-Mockup: [Analyze › Overview and Distribution](mockups/studio-redesign/15.html)
+Rules:
 
-**Outcome** Analyze shows natural, planned and final as one quantity at three moments, and its main action is in the header.
-
-**Changes for members** Bars take each range's colour from Targets: faded for natural, solid for final, a dashed line for the plan. Table numbers are neutral, with a "final − planned" column. "This run matches the current plan" becomes a chip. "Review for export" moves to the header and the dock. Distribution has a log-scale chart over the same data as rows, and ranges expand with a chevron.
-
-The slice covers:
-
-- The Analyze frame: run picker, match chip and the per-view action registration that Slice 16 uses.
-- Series by treatment (Decision 8, Rule 4a), replacing `sourceColors` in `analysis/view.tsx`.
-- The range inspector with heaviest rounds, and the exact-payout inspector with how rounds earn it.
-- The Chance, RTP and Variance switch for chart and rows. On the phone, Distribution drops the Planned and count columns. Their sheet is Slice 17's.
-
-**Verify** Standard checks, with `studio-analysis.spec.ts`, `studio-full-workflow.spec.ts` and `studio-tour.spec.ts`. Chart values match the table for a known run. The legend distinguishes the three treatments without colour. A screen reader reads each bar's series and value.
+- Register a view's primary action through `useAnalyzeViewActions` in `model/analyze-actions.ts`. The view can supply its own action, with Review for export and the run picker provided by the Analyze frame.
+- Use the same metric values for a chart and its rows. Announce the series and value for each chart control, and keep unavailable values distinct from zero.
+- Use the range colour for Natural, Planned and Final. Distinguish them with a faded fill, a dashed mark and a solid fill respectively.
 
 ### Slice 16: Analyze › Parameter sweep
 
@@ -627,25 +610,16 @@ Rules:
 
 ### Slice 26: Live tour
 
-- **Status:** in progress
+- **Status:** merged in #533
 - **Merge:** on green
 - **Depends on:** Slice 4
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+The live tour now shows a white spotlight, a panel with step progress and time left, and one filled Next button. On phones the panel replaces the dock and moves into an open inspector sheet. Ending the tour restores focus to the launcher and the previous scroll position.
 
-Mockup: [Live tour](mockups/studio-redesign/26.html)
+Rules:
 
-**Outcome** A tour step has one target, one card and one filled button.
-
-**Changes for members** The step's target gets a white outline and everything else dims. The card is a product panel with End tour, Pause and time left, and a thin mint progress line. Next is the only filled button while a tour runs. The top bar says "Tour sandbox" where the save state is. On the phone, the card takes the dock's place and the page scrolls the target into view above it.
-
-The slice covers:
-
-- The card, spotlight, dim layer and virtual cursor in `tour/` (Decision 14).
-- The stage's own action under the dim layer while a step shows.
-- Step order, wording, timing and anchors are unchanged.
-
-**Verify** Standard checks, with `studio-tour.spec.ts`, including its colour assertions for the card and the action ring. Play the live tour end to end at both widths, pause and resume it, and end it early. Focus and scroll return to where it started. With reduced motion, steps change without the cursor animation.
+- Keep tour targets, step copy and timing in the catalog. Reduced motion starts paused and hides the virtual cursor.
+- Reserve the measured card height above the phone stage bar. Keep controls in an open inspector reachable inside its focus trap.
 
 ### Slice 27: Accounts and Operations
 

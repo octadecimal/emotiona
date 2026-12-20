@@ -10,9 +10,45 @@ import {
   linesAuthoringJson,
 } from "./lines-draft";
 import { orchardLines } from "./lines-starter";
-import { editStops, toggleStopLock } from "./reel-edits";
+import { changeStop, editStops, toggleStopLock } from "./reel-edits";
 import { resizeReels, setReelConstraints } from "./reel-constraints";
 import { findOnReel, reelViewing, stopSelection } from "./reel-viewing";
+
+it("keeps locks on their stops when inserting and removing before them", () => {
+  const initial = decodeLinesDraft({
+    ...orchardLines,
+    lockedStops: [
+      { reel: 0, stop: 2 },
+      { reel: 1, stop: 2 },
+    ],
+  });
+  const position = { reel: 0, stop: 1 };
+  const inserted = changeStop(initial, position, {
+    kind: "insert",
+    side: "above",
+  });
+  expect(inserted.strips[0]?.slice(0, 4)).toEqual([
+    "cherry",
+    "bell",
+    "bell",
+    "diamond",
+  ]);
+  expect(inserted.lockedStops).toEqual([
+    { reel: 0, stop: 3 },
+    { reel: 1, stop: 2 },
+  ]);
+  expect(() =>
+    changeStop(inserted, { reel: 0, stop: 3 }, { kind: "remove" }),
+  ).toThrow(/Unlock the stop/u);
+  expect(changeStop(inserted, position, { kind: "remove" })).toEqual(initial);
+  const constrained = setReelConstraints(initial, {
+    reel: 0,
+    counts: [{ symbolId: "bell", count: 2 }],
+  });
+  expect(() =>
+    changeStop(constrained, position, { kind: "insert", side: "below" }),
+  ).toThrow(/Unlock the Bell count/u);
+});
 
 it("preserves reel constraints and payout mix across Target edits, undo, and reel resizing", () => {
   const initial = decodeLinesDraft(

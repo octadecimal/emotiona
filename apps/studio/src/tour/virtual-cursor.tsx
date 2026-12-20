@@ -554,24 +554,13 @@ export function TourVirtualCursor({
           transform: `translate3d(${state.x}px, ${state.y}px, 0)`,
         }}
       >
-        <svg
-          width="24"
-          height="28"
-          viewBox="0 0 24 28"
-          fill="none"
-          xmlns="http://www.w3.org/2000/svg"
-        >
+        <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
           <path
-            d="M3.5 2.5L20.5 14.2L12.6 15.6L16.3 23.4L12.7 25.1L9.0 17.3L3.5 22.1V2.5Z"
-            fill="#0d141f"
-            stroke="#f1f5fc"
-            strokeWidth="2"
+            d="M6 3l12 9-6 1.2L9.5 19z"
+            fill="var(--color-foreground)"
+            stroke="var(--color-canvas)"
+            strokeWidth="1.5"
             strokeLinejoin="round"
-          />
-          <path
-            d="M5.2 5.4L17.4 13.8L11.1 14.9L14.4 22.0L13.1 22.6L9.7 15.5L5.2 19.4V5.4Z"
-            fill="#68e5ca"
-            fillOpacity="0.24"
           />
         </svg>
       </div>

@@ -79,7 +79,7 @@ test("fits a short locked reel within its length and stack constraints", async (
     .getByRole("button", { name: /Reel 1, stop 1, Cherry,.*wrap/u })
     .first()
     .click();
-  await button("Lock stop").click();
+  await page.getByRole("switch", { name: "Lock stop", exact: true }).click();
   const inspector = await openUtilityPanel(page, "Inspector");
   await inspector.getByText("Configure lengths", { exact: true }).click();
   await inspector.getByLabel("Reel 1 length", { exact: true }).fill("4");

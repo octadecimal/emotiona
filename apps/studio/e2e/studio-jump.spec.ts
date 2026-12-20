@@ -34,7 +34,10 @@ test("focuses same-stage destinations after the palette closes", async ({
 }) => {
   await openGame(page);
   await choose(page, "game overview", /^Game › Overview$/u);
-  const shuffle = page.getByRole("button", { name: "Shuffle grid" });
+  const shuffle = page.getByRole("button", {
+    name: isPhoneViewport(page) ? "Shuffle" : "Shuffle grid",
+    exact: true,
+  });
   const source = await shuffle.elementHandle();
   await shuffle.focus();
   await page.keyboard.press("Control+k");

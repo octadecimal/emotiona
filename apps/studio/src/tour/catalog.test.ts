@@ -828,44 +828,38 @@ describe("TourController interactive flows", () => {
 
     const steps = compiled.slice(0, 21);
     expect(
+      steps.find(({ step }) => step.id === "quick-game-reels")?.step.body,
+    ).toContain("The outline marks the visible window");
+    expect(
       steps.map((item) => [
         item.step.id,
         item.stageLabel,
         item.step.autoPlayMs,
-        item.breadcrumb,
+        item.remainingSeconds,
       ]),
-    ).toEqual(
-      (
-        [
-          ["quick-export-playtest", "Export · Playtest", 6500, 124],
-          ["quick-targets-mix", "Targets · Payout mix", 7800, 117],
-          ["quick-targets-features", "Targets · Features", 6500, 109],
-          ["quick-optimize-evolve", "Optimize · Genetic", 7500, 103],
-          ["quick-optimize-champions", "Optimize · Champions", 5200, 95],
-          ["quick-optimize-apply", "Optimize · Apply", 4800, 90],
-          ["quick-generate-start", "Generate · Search", 3300, 85],
-          ["quick-generate-discovery", "Generate · Discovery", 14_500, 82],
-          ["quick-generate-vessels", "Generate · Vessels", 4800, 67],
-          ["quick-analyze-sessions", "Analyze · Sessions", 5200, 63],
-          ["quick-analyze-distribution", "Analyze · Distribution", 5500, 57],
-          ["quick-analyze-breakdowns", "Analyze · Breakdowns", 5800, 52],
-          ["quick-analyze-overview", "Analyze · Overview", 5200, 46],
-          ["quick-analyze-convergence", "Analyze · Convergence", 4500, 41],
-          ["quick-export-readiness", "Export · Readiness", 5200, 36],
-          ["quick-export-package", "Export · Package", 4000, 31],
-          ["quick-game-symbols", "Game · Symbols", 4800, 27],
-          ["quick-game-reels", "Game · Reels", 4400, 22],
-          ["quick-game-paylines-draw", "Game · Paylines", 6400, 18],
-          ["quick-game-win-rules", "Game · Win Rules", 6600, 12],
-          ["quick-game-features-flow", "Game · Features", 5000, 5],
-        ] as const
-      ).map(([id, label, dwell, left], index) => [
-        id,
-        label,
-        dwell,
-        `Quick tour · Step ${index + 1} of 21 · ~${left}s left`,
-      ]),
-    );
+    ).toEqual([
+      ["quick-export-playtest", "Export · Playtest", 6500, 124],
+      ["quick-targets-mix", "Targets · Payout mix", 7800, 117],
+      ["quick-targets-features", "Targets · Features", 6500, 109],
+      ["quick-optimize-evolve", "Optimize · Genetic", 7500, 103],
+      ["quick-optimize-champions", "Optimize · Champions", 5200, 95],
+      ["quick-optimize-apply", "Optimize · Apply", 4800, 90],
+      ["quick-generate-start", "Generate · Search", 3300, 85],
+      ["quick-generate-discovery", "Generate · Discovery", 14_500, 82],
+      ["quick-generate-vessels", "Generate · Vessels", 4800, 67],
+      ["quick-analyze-sessions", "Analyze · Sessions", 5200, 63],
+      ["quick-analyze-distribution", "Analyze · Distribution", 5500, 57],
+      ["quick-analyze-breakdowns", "Analyze · Breakdowns", 5800, 52],
+      ["quick-analyze-overview", "Analyze · Overview", 5200, 46],
+      ["quick-analyze-convergence", "Analyze · Convergence", 4500, 41],
+      ["quick-export-readiness", "Export · Readiness", 5200, 36],
+      ["quick-export-package", "Export · Package", 4000, 31],
+      ["quick-game-symbols", "Game · Symbols", 4800, 27],
+      ["quick-game-reels", "Game · Reels", 4400, 22],
+      ["quick-game-paylines-draw", "Game · Paylines", 6400, 18],
+      ["quick-game-win-rules", "Game · Win Rules", 6600, 12],
+      ["quick-game-features-flow", "Game · Features", 5000, 5],
+    ] as const);
     expect(
       steps.reduce((total, item) => total + (item.step.autoPlayMs ?? 0), 0),
     ).toBe(123_500);

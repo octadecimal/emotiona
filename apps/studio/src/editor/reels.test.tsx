@@ -32,8 +32,23 @@ async function renderReelsInShell(initial = decodeLinesDraft(orchardLines)) {
     />,
   );
   await user.click(screen.getByRole("button", { name: "Reels" }));
+  await screen.findByRole("group", { name: "Reel bank" });
   return { user, draft, initial };
 }
+
+it("counts the full strip in Composition and updates it after replacing a stop", async () => {
+  const { user } = await renderReelsInShell();
+  const reel = screen.getByRole("img", { name: /^Reel 1 composition/u });
+  expect(reel).toHaveAccessibleName(/Diamond 1 of 10/u);
+  await user.click(
+    screen.getByRole("button", { name: /^Reel 1, stop 3, Diamond/u }),
+  );
+  await user.selectOptions(
+    screen.getByLabelText("Symbol", { exact: true }),
+    "cherry",
+  );
+  expect(reel).toHaveAccessibleName(/Diamond 0 of 10/u);
+});
 
 it("resizes a mixed bank atomically and shows a two-stop strip in all three rows", async () => {
   const { user, draft, initial } = await renderReelsInShell();
@@ -59,6 +74,7 @@ it("resizes a mixed bank atomically and shows a two-stop strip in all three rows
     draft.revision.get().value.strips.map((strip) => strip.length),
   ).toEqual(lengths);
   expect(draft.history.get().position).toBe(1);
+  expect(screen.getByText("5 reels · mixed lengths · cyclic")).toBeVisible();
   expect(draft.revision.get().value.strips[0]).toEqual(
     initial.strips[0]?.slice(0, 6),
   );
@@ -195,20 +211,20 @@ it("portals the reel inspector on header selection, toggles scroll modes, and re
     "false",
   );
 
-  // Selecting Reel 3 header switches active column tint and updates portaled inspector.
+  // Selecting Reel 3 marks the header and updates the portaled inspector.
   await user.click(bank.getByRole("button", { name: "Reel 3, 10 stops" }));
   expect(inspector.getByRole("heading", { name: /^Reel 3$/ })).toBeVisible();
   expect(
-    bank.getByRole("button", { name: /^Reel 3, stop 2,/ }),
-  ).toHaveAttribute("data-current", "true");
+    bank.getByRole("button", { name: "Reel 3, 10 stops" }),
+  ).toHaveAttribute("aria-pressed", "true");
   expect(
-    bank.getByRole("button", { name: /^Reel 1, stop 2,/ }),
-  ).toHaveAttribute("data-current", "false");
+    bank.getByRole("button", { name: "Reel 1, 10 stops" }),
+  ).toHaveAttribute("aria-pressed", "false");
 
   // One reel shifts only the active reel.
   await user.click(screen.getByRole("button", { name: "One reel" }));
   await user.click(screen.getByRole("button", { name: "Next center stop" }));
-  expect(screen.getByText(/R3 · Center stop/)).toHaveTextContent("3 / 10");
+  expect(screen.getByText(/Reel 3 · stop 3 of 10 at centre/)).toBeVisible();
   expect(
     bank.getByRole("button", { name: /^Reel 1, stop 2,.*visible middle/ }),
   ).toBeVisible();
@@ -304,7 +320,7 @@ it("renders dynamic visible windows, staggered inactive markers, per-reel maxVis
 
   const bank = screen.getByRole("group", { name: "Reel bank" });
   expect(bank.style.getPropertyValue("--grid-reels")).toBe("5");
-  expect(bank).toHaveAttribute("data-dense", "true");
+  expect(bank.style.getPropertyValue("--window-rows")).toBe("5");
   expect(
     within(bank).getByRole("button", {
       name: /Reel 1,.*visible row 4, inactive/u,

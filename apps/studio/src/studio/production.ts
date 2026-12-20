@@ -1,5 +1,6 @@
 import { createElement } from "react";
 import { resolveActiveTargets } from "../model/active-targets";
+import { analyzeActions, analyzeActionState } from "../model/analyze-actions";
 import { analyzeView } from "../model/analyze-view";
 import type { AnalyzeView } from "../model/analyze-view";
 import { exportReadinessChrome, exportView } from "../model/export-view";
@@ -17,6 +18,7 @@ import { decodeLinesDraft, draftDimensions } from "../model/lines-draft";
 import type { LinesDraft } from "../model/lines-draft";
 import { LinesInspector } from "./lines-inspector";
 import { onDemand } from "./on-demand";
+import { ReelScrollMode } from "../editor/reel-scroll-mode";
 import { ShellArrowIcon } from "./shell/icons";
 import {
   applyPendingWinRules,
@@ -95,10 +97,21 @@ const symbolsEditor = {
     return {
       primary: {
         label: "Continue to Targets",
-        icon: ShellArrowIcon(),
+        icon: createElement(ShellArrowIcon),
         onClick: () => openStage("targets"),
       },
       ...(secondary && { secondary: [secondary] }),
+      accessory: ({ phone, disabled }) => {
+        if (phone || view !== "Reels") return null;
+        const { value } = draft.revision.get();
+        const { draft: active } = resolveModeDraft(
+          value,
+          effectiveModeId(value, draft.mode.get()),
+        );
+        return active.source === "independent"
+          ? null
+          : createElement(ReelScrollMode, { draft, disabled });
+      },
     };
   },
   sections: {
@@ -169,6 +182,8 @@ const generateEditor = {
 } satisfies StudioEditor<LinesDraft>;
 
 const analyzeEditor = {
+  actionState: analyzeActionState,
+  actions: analyzeActions,
   requires: ["lines-analysis"],
   View: onDemand(async () => (await import("../analysis/analyze")).Analyze),
   sections: {
@@ -437,11 +452,31 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
     };
   },
   stageSubtitle(draft, source, stage) {
+    if (stage === "analyze") {
+      const view = analyzeView(draft).get();
+      if (view === "Overview")
+        return "The retained pool against natural play and your plan.";
+      if (view === "Distribution")
+        return "Every exact payout in the retained pool, grouped by range.";
+    }
     if (stage === "export") {
       const readiness = exportReadinessChrome(draft).get();
       if (readiness) return readiness.subtitle;
     }
     const value = draft.revision.get().value;
+    if (stage === "game" && gameView(draft).get() === "Reels") {
+      const { draft: active } = resolveModeDraft(
+        value,
+        effectiveModeId(value, draft.mode.get()),
+      );
+      if (active.source !== "independent") {
+        const first = active.strips[0]?.length;
+        const lengths = active.strips.every((strip) => strip.length === first)
+          ? `${first} stops each`
+          : "mixed lengths";
+        return `${active.strips.length} reels · ${lengths} · cyclic`;
+      }
+    }
     if (stage === "game" && gameView(draft).get() === "Symbols") {
       return symbolsSubtitle(draft);
     }

@@ -1,8 +1,13 @@
-import { useCallback, useId, useState } from "react";
-import type { ReactNode } from "react";
+import { useCallback, useId, useMemo, useState } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { useDisplayFormatters } from "../preferences/format";
+import { usePreference } from "../preferences/store";
 import { maximumReturnLabels } from "../round-contract/maximum-return";
 import { signal, useStudioValue, type StudioDraft } from "../model/draft";
+import { bucketColor } from "../model/bucket-color";
+import { ChevronDownIcon, PlaytestIcon, StrokeIcon } from "../stage-kit/icons";
+import { EventInspector } from "./breakdown-view/event-inspector";
+import type { GenerationReport } from "../runs/report";
 import { analyzeView } from "../model/analyze-view";
 import type { AnalyzeView } from "../model/analyze-view";
 import { StageInspector, useStageInspector } from "../stage-kit/inspector-slot";
@@ -40,7 +45,6 @@ import {
 } from "./sampling-view";
 import {
   approximate,
-  ranges,
   rangesForWager,
   scientific,
   wager,
@@ -48,6 +52,7 @@ import {
   type ScientificNumber,
 } from "./report";
 import "./analysis.css";
+import "./results.css";
 
 const groups = [
   { title: "Results", views: ["Overview", "Distribution", "Sessions"] },
@@ -72,7 +77,7 @@ const rangeTitles = [
 
 function rangeTitleFor(wagerCost: bigint, index: number): string {
   if (wagerCost === wager) {
-    return rangeTitles[index] ?? ranges[index]?.label ?? "";
+    return rangeTitles[index] ?? "";
   }
   const costTitles = [
     "No win",
@@ -91,14 +96,7 @@ const metrics = [
   { key: "varianceShare", label: "Variance", description: "Variance share" },
 ] as const;
 
-const sourceColors = {
-  Natural: "#ab97f8",
-  Planned: "#ffcb82",
-  Final: "#68e5ca",
-} as const;
-
 type Metric = (typeof metrics)[number]["key"];
-type ResultView = "Overview" | "Distribution";
 const sampleViews = ["Sessions", "Convergence"] as const;
 type View = AnalyzeView;
 
@@ -115,7 +113,7 @@ const navTourIds: Readonly<Record<AnalyzeView, string>> = {
 };
 type Experiments = { compare: ReactNode; sweep: ReactNode };
 type Source = {
-  readonly label: keyof typeof sourceColors;
+  readonly label: "Natural" | "Planned" | "Final";
   readonly summary: ReturnSummary | null;
 };
 
@@ -273,6 +271,7 @@ function MetricSwitch({
         <button
           key={key}
           type="button"
+          aria-label={label}
           aria-pressed={metric === key}
           onClick={() => {
             if (key !== metric) {
@@ -281,32 +280,19 @@ function MetricSwitch({
             }
           }}
         >
-          {label}
+          {key === "varianceShare" ? (
+            <>
+              <span className="result-variance-label">Variance</span>
+              <span className="result-variance-short" aria-hidden="true">
+                Var.
+              </span>
+            </>
+          ) : (
+            label
+          )}
         </button>
       ))}
     </div>
-  );
-}
-
-function InsightCallout({
-  final,
-  selected,
-}: {
-  final: ReturnSummary;
-  selected: number;
-}) {
-  const range = final.ranges[selected];
-  const title = rangeTitleFor(final.wager, selected);
-  if (!range) return null;
-  return (
-    <p className="analysis-call">
-      <strong>{title}</strong> accounts for{" "}
-      {ratioCompact(range.probability, 100, "%")} of rounds,{" "}
-      {ratioCompact(range.rtp, 100, "")} RTP points
-      {range.varianceShare
-        ? ` and ${ratioCompact(range.varianceShare, 100, "%")} of variance.`
-        : "."}
-    </p>
   );
 }
 
@@ -411,109 +397,286 @@ function NaturalMethod({ natural }: { natural: Analysis["natural"] }) {
   }
 }
 
-function CompactHeader({
-  view,
-  runId,
+function RunDetails({
   analysis,
+  runId,
 }: {
-  view: ResultView;
-  runId: string | undefined;
   analysis: Analysis;
+  runId: string | undefined;
 }) {
-  const [showDetails, setShowDetails] = useState(false);
   const { final, natural } = analysis;
-  const provisional = final.missing.numerator > 0n;
-  const shortRun = runId ? `Run ${runId.slice(0, 8)}` : null;
-  const wagerTag = analysis.wagerMode
-    ? formatWagerModeBadge(analysis.wagerMode)
-    : null;
-  const statusTag = [
-    wagerTag,
-    provisional ? "Provisional pool" : "Completed pool",
-    shortRun,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-
   return (
-    <>
-      <div className="analysis-header">
-        <h2 className="analysis-header-title">{view}</h2>
-        <div className="analysis-header-meta">
-          <span className="analysis-run-tag">{statusTag}</span>
-          <button
-            type="button"
-            className="analysis-details-toggle"
-            aria-expanded={showDetails}
-            onClick={() => setShowDetails((open) => !open)}
-          >
-            Run details
-          </button>
-        </div>
-      </div>
-      {provisional && (
-        <p role="status" className="analysis-provisional-status">
-          Provisional pool. Final chances and RTP show assigned mass. Full-pool
-          moments and percentiles are unavailable.
+    <section className="analysis-provenance" aria-label="Run details">
+      {runId && (
+        <p className="analysis-run-id">
+          Run <code>{runId}</code>
         </p>
       )}
-      {showDetails && (
-        <section
-          className="studio-preview-card analysis-provenance"
-          aria-label="Run details"
-        >
-          {runId && (
-            <p className="analysis-run-id">
-              Run <code>{runId}</code>
-            </p>
-          )}
-          <NaturalMethod natural={natural} />
-          <p>
-            Planned · Exact frozen allocation. Final · Exact weight of
-            replayable complete rounds.
-          </p>
-          <p>
-            Probability represented {ratio(final.coverage)} · Missing{" "}
-            {ratio(final.missing)} · {analysis.retained.toLocaleString()}{" "}
-            retained from {analysis.searched.toLocaleString()} searched
-            {analysis.unclassifiedAttempts > 0 &&
-              ` · ${analysis.unclassifiedAttempts.toLocaleString()} unclassified`}
-          </p>
-          {analysis.shortfalls > 0 && (
-            <p>
-              {analysis.shortfalls} diversity{" "}
-              {analysis.shortfalls === 1 ? "shortfall" : "shortfalls"}
-            </p>
-          )}
-        </section>
+      {analysis.wagerMode && <p>{formatWagerModeBadge(analysis.wagerMode)}</p>}
+      <NaturalMethod natural={natural} />
+      <p>
+        Planned · Exact frozen allocation. Final · Exact weight of replayable
+        complete rounds.
+      </p>
+      <p>
+        Probability represented {ratio(final.coverage)} · Missing{" "}
+        {ratio(final.missing)}
+        {" · "}
+        {analysis.retained.toLocaleString()} retained from{" "}
+        {analysis.searched.toLocaleString()} searched
+        {analysis.unclassifiedAttempts > 0 &&
+          ` · ${analysis.unclassifiedAttempts.toLocaleString()} unclassified`}
+      </p>
+      {analysis.shortfalls > 0 && (
+        <p>
+          {analysis.shortfalls} diversity{" "}
+          {analysis.shortfalls === 1 ? "shortfall" : "shortfalls"}
+        </p>
       )}
-    </>
+    </section>
   );
 }
 
-function OverviewKpis({ final }: { final: ReturnSummary }) {
+function OverviewKpis({ analysis }: { analysis: Analysis }) {
+  const { final, planned, natural } = analysis;
+  const naturalSummary =
+    natural.method === "enumerated" ? natural.summary : null;
   const kpiRatio = useKpiRatio();
   const { display: preferences, formatMultiplierMetric } =
     useDisplayFormatters();
+  function deviation(summary: ReturnSummary | null) {
+    const value = summary?.standardDeviation;
+    if (!value) return "—";
+    return preferences.precision === "high"
+      ? formatMultiplierMetric(value.coefficient * 10 ** value.exponent)
+      : `${display(value)}×`;
+  }
   return (
-    <dl className="analysis-kpis" data-tour="analyze-overview">
+    <dl
+      className="ui-panel analysis-kpis result-kpis"
+      data-tour="analyze-overview"
+    >
       <Definition name={final.mean ? "Final RTP" : "Assigned RTP"}>
         {kpiRatio(final.rtp)}
+        <small>planned {ratioCompact(planned.rtp)}</small>
       </Definition>
       <Definition name={final.mean ? "Hit rate" : "Assigned hit probability"}>
         {kpiRatio(final.hit)}
+        <small>natural {ratioCompact(naturalSummary?.hit)}</small>
       </Definition>
       <Definition name="Std. deviation">
-        {final.standardDeviation === null
-          ? "—"
-          : preferences.precision === "high"
-            ? formatMultiplierMetric(
-                final.standardDeviation.coefficient *
-                  10 ** final.standardDeviation.exponent,
-              )
-            : `${display(final.standardDeviation)}×`}
+        <span>{deviation(final)}</span>
+        <small>natural {deviation(naturalSummary)}</small>
+      </Definition>
+      <Definition name="Retained seeds">
+        {analysis.retained.toLocaleString()}
+        <small>of {analysis.searched.toLocaleString()} drawn</small>
       </Definition>
     </dl>
+  );
+}
+
+type ChartPoint = {
+  key: string;
+  rangeIndex: number;
+  label: string;
+  name: string;
+  values: readonly (AllocationFraction | null | undefined)[];
+  active: boolean;
+  activate: () => void;
+};
+
+function ChartLegend({ logarithmic }: { logarithmic: boolean }) {
+  return (
+    <div className="result-legend" aria-label="Series legend">
+      <span>
+        <i data-series="Natural" />
+        Natural
+      </span>
+      <span>
+        <i data-series="Final" />
+        Final
+      </span>
+      <span>
+        <i data-series="Planned" />
+        Planned
+      </span>
+      <span>
+        {logarithmic
+          ? "Log scale"
+          : "Bars take each range’s colour from Targets."}
+      </span>
+    </div>
+  );
+}
+
+function chartScale(points: readonly ChartPoint[], logarithmic: boolean) {
+  let max = logarithmic ? 2 : 0;
+  let min = Math.log10(0.5);
+  const amount = (value: AllocationFraction) => {
+    if (!logarithmic) return 100 * approximate(value);
+    if (!value.numerator) return -Infinity;
+    const { coefficient, exponent } = scientific(value);
+    return Math.log10(coefficient) + exponent + 2;
+  };
+  for (const point of points) {
+    for (const value of point.values) {
+      if (!value?.numerator) continue;
+      const plotted = amount(value);
+      max = Math.max(max, plotted);
+      min = Math.min(min, plotted - 0.15);
+    }
+  }
+  if (logarithmic) {
+    max = Math.ceil(max);
+    const step = Math.max(1, Math.ceil((max - min) / 4));
+    const ticks = [];
+    for (let exponent = max; exponent >= min; exponent -= step) {
+      ticks.unshift({
+        at: (100 * (exponent - min)) / (max - min),
+        value:
+          exponent < -2 || exponent > 4
+            ? `1e${exponent}`
+            : String(10 ** exponent),
+      });
+    }
+    return {
+      ticks,
+      height: (value: AllocationFraction) =>
+        value.numerator
+          ? Math.max(1, (100 * (amount(value) - min)) / (max - min))
+          : 0,
+    };
+  }
+  const ideal = (max || 1) / 4;
+  const power = 10 ** Math.floor(Math.log10(ideal));
+  const step =
+    ([1, 2, 5, 10].find((factor) => factor * power >= ideal) ?? 10) * power;
+  const top = Math.ceil((max || 1) / step) * step;
+  const ticks = Array.from(
+    { length: Math.round(top / step) + 1 },
+    (_, index) => ({
+      at: (100 * index * step) / top,
+      value: compactNumber.format(index * step),
+    }),
+  );
+  return {
+    ticks,
+    height: (value: AllocationFraction) => (100 * amount(value)) / top,
+  };
+}
+
+function ResultsChart({
+  points,
+  sources,
+  metric,
+  logarithmic = false,
+}: {
+  points: readonly ChartPoint[];
+  sources: readonly Source[];
+  metric: Metric;
+  logarithmic?: boolean;
+}) {
+  const id = useId();
+  const { ticks, height } = chartScale(points, logarithmic);
+  const unit = metric === "rtp" ? " pp" : "%";
+  return (
+    <div className="result-chart-body">
+      <div
+        className="result-chart"
+        data-log={logarithmic}
+        role="group"
+        aria-label={logarithmic ? "Exact payouts chart" : "Payout ranges chart"}
+      >
+        <div className="result-chart-axis" aria-hidden="true">
+          {ticks.map(({ at, value }) => (
+            <span key={value} style={{ bottom: `${at}%` }}>
+              {value}
+              {unit}
+            </span>
+          ))}
+        </div>
+        <div className="result-chart-viewport">
+          <div className="result-chart-points">
+            <div className="result-chart-grid" aria-hidden="true">
+              {ticks.map(({ at, value }) => (
+                <i key={value} style={{ bottom: `${at}%` }} />
+              ))}
+            </div>
+            {points.map(
+              (
+                { key, label, name, rangeIndex, values, active, activate },
+                index,
+              ) => (
+                <button
+                  key={key}
+                  type="button"
+                  className="result-chart-point"
+                  data-tour={
+                    logarithmic ? undefined : `analyze-range-${rangeIndex}`
+                  }
+                  aria-pressed={active}
+                  aria-label={name}
+                  aria-describedby={sources
+                    .map(({ label }) => `${id}-${index}-${label}`)
+                    .join(" ")}
+                  onClick={activate}
+                  style={
+                    {
+                      "--result-shade": bucketColor(rangeIndex),
+                    } as CSSProperties
+                  }
+                >
+                  <span className="result-chart-bars" aria-hidden="true">
+                    {sources.map(({ label: series }, i) => {
+                      const value = values[i];
+                      if (!value || (logarithmic && value.numerator === 0n))
+                        return null;
+                      const size = `${height(value)}%`;
+                      return (
+                        <i
+                          key={series}
+                          data-series={series}
+                          style={
+                            series === "Planned"
+                              ? { bottom: size }
+                              : { height: size }
+                          }
+                        />
+                      );
+                    })}
+                  </span>
+                  <span className="result-chart-label">
+                    <span className="result-chart-label-full">{label}</span>
+                    {logarithmic && (
+                      <span
+                        className="result-chart-label-short"
+                        aria-hidden="true"
+                      >
+                        {label.replace("×", "")}
+                      </span>
+                    )}
+                    {!logarithmic && (
+                      <small>{ratioCompact(values[2], 100, unit)}</small>
+                    )}
+                  </span>
+                  {sources.map(({ label: series }, i) => (
+                    <MetricDescription
+                      key={series}
+                      id={`${id}-${index}-${series}`}
+                      source={series}
+                      metric={metric}
+                      value={values[i]}
+                    />
+                  ))}
+                </button>
+              ),
+            )}
+          </div>
+        </div>
+      </div>
+      <ChartLegend logarithmic={logarithmic} />
+    </div>
   );
 }
 
@@ -532,167 +695,148 @@ function PayoutRangesChart({
   selected: number;
   chooseRange: (index: number) => void;
 }) {
-  const descriptionId = useId();
-  const max = Math.max(
-    0,
-    ...sources.flatMap(
-      ({ summary }) =>
-        summary?.ranges.map((range) => {
-          const value = range[metric];
-          return value ? approximate(value) : 0;
-        }) ?? [],
-    ),
-  );
-
+  const points = rangesForWager(final.wager).map(({ label }, index) => ({
+    key: label,
+    rangeIndex: index,
+    label,
+    name: `Payout range ${label}`,
+    values: sources.map(({ summary }) => summary?.ranges[index]?.[metric]),
+    active: index === selected,
+    activate: () => chooseRange(index),
+  }));
   return (
-    <section
-      className="studio-preview-card analysis-explorer"
-      aria-labelledby="analysis-ranges"
-    >
-      <div className="analysis-toolbar">
+    <section className="ui-panel result-card" aria-labelledby="analysis-ranges">
+      <div className="result-card-header">
         <h2 id="analysis-ranges">Payout ranges</h2>
         <MetricSwitch metric={metric} setMetric={setMetric} />
       </div>
-      <div className="analysis-legend" aria-hidden="true">
-        {sources.map(({ label }) => (
-          <span key={label}>
-            <b style={{ background: sourceColors[label] }} />
-            {label}
-          </span>
-        ))}
-      </div>
-      <div className="analysis-bars-chart">
-        {rangesForWager(
-          sources[2]?.summary?.wager ?? sources[1]?.summary?.wager ?? wager,
-        ).map(({ label }, index) => {
-          const activeWager =
-            sources[2]?.summary?.wager ?? sources[1]?.summary?.wager ?? wager;
-          const naturalVal = sources[0]?.summary?.ranges[index]?.[metric];
-          const plannedVal = sources[1]?.summary?.ranges[index]?.[metric];
-          const finalVal = sources[2]?.summary?.ranges[index]?.[metric];
-          const natPct =
-            naturalVal && max > 0 ? (100 * approximate(naturalVal)) / max : 0;
-          const planPct =
-            plannedVal && max > 0 ? (100 * approximate(plannedVal)) / max : 0;
-          const finPct =
-            finalVal && max > 0 ? (100 * approximate(finalVal)) / max : 0;
-          const fullTitle = rangeTitleFor(activeWager, index);
-          return (
-            <button
-              key={label}
-              type="button"
-              className={`analysis-bar-col${index === selected ? " active" : ""}`}
-              aria-pressed={index === selected}
-              aria-label={`Payout range ${label}`}
-              aria-describedby={sources
-                .map(({ label: src }) => `${descriptionId}-${index}-${src}`)
-                .join(" ")}
-              title={`${fullTitle} · ${metrics.find(({ key }) => key === metric)?.label ?? ""}`}
-              onClick={() => chooseRange(index)}
-            >
-              <strong>
-                {ratioCompact(finalVal, 100, metric === "rtp" ? "%" : "%")}
-              </strong>
-              <div className="analysis-bar-pair" aria-hidden="true">
-                {naturalVal && (
-                  <i
-                    style={{
-                      height: `${Math.max(0, Math.min(100, natPct))}%`,
-                      minHeight: natPct > 0 ? "1px" : "0",
-                      background: sourceColors.Natural,
-                    }}
-                  />
-                )}
-                <i
-                  style={{
-                    height: `${Math.max(0, Math.min(100, finPct))}%`,
-                    minHeight: finPct > 0 ? "1px" : "0",
-                    background: sourceColors.Final,
-                  }}
-                />
-                {plannedVal && (
-                  <em
-                    style={{
-                      bottom: `${Math.max(0, Math.min(100, planPct))}%`,
-                    }}
-                  />
-                )}
-              </div>
-              <span>{label}</span>
-              {sources.map(({ summary, label: src }) => (
-                <MetricDescription
-                  key={src}
-                  id={`${descriptionId}-${index}-${src}`}
-                  source={src}
-                  metric={metric}
-                  value={summary?.ranges[index]?.[metric]}
-                />
-              ))}
-            </button>
-          );
-        })}
-      </div>
-      <p className="analysis-hint">
-        Labels show final values. The gold marker shows the plan.
-      </p>
-      <InsightCallout final={final} selected={selected} />
+      <ResultsChart points={points} sources={sources} metric={metric} />
     </section>
   );
 }
 
+function signedDelta(value: number, suffix: string) {
+  if (value === 0) return "0";
+  return `${value > 0 ? "+" : "−"}${display(scientificNumber(Math.abs(value)))}${suffix}`;
+}
+
+function scientificNumber(value: number): ScientificNumber {
+  if (!value) return { coefficient: 0, exponent: 0 };
+  const exponent = Math.floor(Math.log10(value));
+  return { coefficient: value / 10 ** exponent, exponent };
+}
+
 function NaturalToFinalCard({
   sources,
-  wagerCost,
+  final,
+  planned,
 }: {
   sources: readonly Source[];
-  wagerCost: bigint;
+  final: ReturnSummary;
+  planned: ReturnSummary;
 }) {
   const payout = usePayoutText();
-  const rows: readonly {
-    label: string;
-    render: (summary: ReturnSummary | null) => ReactNode;
-  }[] = [
-    { label: "RTP", render: (summary) => ratio(summary?.rtp) },
+  const delta = (key: "rtp" | "hit" | "profit") => {
+    if (!final.mean && key !== "rtp") return "—";
+    const left = final[key];
+    const right = planned[key];
+    const n =
+      left.numerator * right.denominator - right.numerator * left.denominator;
+    const text = ratioCompact(
+      {
+        numerator: n < 0n ? -n : n,
+        denominator: left.denominator * right.denominator,
+      },
+      100,
+      " pp",
+    );
+    return n === 0n ? "0" : `${n < 0n ? "−" : "+"}${text}`;
+  };
+  const spread = (summary: ReturnSummary | null) => summary?.standardDeviation;
+  const spreadValue = ({ coefficient, exponent }: ScientificNumber) =>
+    coefficient * 10 ** exponent;
+  const finalSpread = spread(final);
+  const plannedSpread = spread(planned);
+  const rows = [
     {
-      label: "Any hit",
-      render: (summary) => ratio(summary?.mean && summary.hit),
+      label: "RTP",
+      render: (summary: ReturnSummary | null) => ratio(summary?.rtp),
+      delta: delta("rtp"),
     },
     {
-      label: "Profit",
-      render: (summary) => ratio(summary?.mean && summary.profit),
+      label: "Hit rate",
+      render: (summary: ReturnSummary | null) =>
+        ratio(summary?.mean && summary.hit),
+      delta: delta("hit"),
     },
     {
-      label: "Std. dev.",
-      render: (summary) =>
-        summary && summary.standardDeviation !== null
-          ? `${display(summary.standardDeviation)}×`
+      label: `Profit (over ${payout(final.wager)})`,
+      render: (summary: ReturnSummary | null) =>
+        ratio(summary?.mean && summary.profit),
+      delta: delta("profit"),
+    },
+    {
+      label: "Std deviation",
+      render: (summary: ReturnSummary | null) => {
+        const value = spread(summary);
+        return value ? `${display(value)}×` : "—";
+      },
+      delta:
+        finalSpread && plannedSpread
+          ? signedDelta(
+              spreadValue(finalSpread) - spreadValue(plannedSpread),
+              "×",
+            )
           : "—",
     },
   ];
   return (
-    <section className="studio-preview-card analysis-subcard">
-      <h2>Natural to final</h2>
-      <div className="analysis-table-block">
-        <div className="analysis-comparison analysis-columns">
-          <span>Metric</span>
-          {sources.map(({ label }) => (
-            <span key={label}>{label}</span>
-          ))}
-        </div>
-        {rows.map(({ label, render }) => (
-          <div key={label} className="analysis-comparison">
-            <span>{label}</span>
-            {sources.map(({ label: src, summary }) => (
-              <span key={src} data-source={src}>
-                {render(summary)}
-              </span>
-            ))}
-          </div>
-        ))}
+    <section className="ui-panel result-card" aria-labelledby="analysis-n2f">
+      <div className="result-card-header">
+        <h2 id="analysis-n2f">Natural to final</h2>
+        {final.missing.numerator === 0n && (
+          <span className="ui-chip ui-chip-good">
+            <StrokeIcon>
+              <path d="m5 12 4.5 4.5L19 7.5" />
+            </StrokeIcon>
+            Final matches plan
+          </span>
+        )}
+        <span className="result-n2f-phone">natural → final</span>
       </div>
-      <p className="analysis-hint">
-        A hit pays above zero. Profit requires more than {payout(wagerCost)}.
-      </p>
+      <table className="result-table result-n2f">
+        <thead>
+          <tr>
+            <th scope="col">Metric</th>
+            {sources.map(({ label }) => (
+              <th key={label} scope="col" data-series={label}>
+                {label}
+              </th>
+            ))}
+            <th scope="col" className="result-delta">
+              Final − planned
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(({ label, render, delta }) => (
+            <tr key={label}>
+              <th scope="row">{label}</th>
+              {sources.map(({ label, summary }) => (
+                <td key={label} data-series={label}>
+                  {label === "Final" && (
+                    <span className="result-n2f-arrow" aria-hidden="true">
+                      →
+                    </span>
+                  )}
+                  {render(summary)}
+                </td>
+              ))}
+              <td className="result-delta">{delta}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </section>
   );
 }
@@ -849,6 +993,8 @@ function RoundStatisticsDetails({
   );
 }
 
+const noMass = { numerator: 0n, denominator: 1n };
+
 function ExactPayoutsTable({
   sources,
   final,
@@ -858,6 +1004,7 @@ function ExactPayoutsTable({
   chooseRange,
   selectedPayout,
   choosePayout,
+  controlsInFrame,
 }: {
   sources: readonly Source[];
   final: ReturnSummary;
@@ -866,376 +1013,488 @@ function ExactPayoutsTable({
   selected: number;
   chooseRange: (index: number) => void;
   selectedPayout: bigint | null;
-  choosePayout: (payout: bigint) => void;
+  choosePayout: (index: number, payout: bigint) => void;
+  controlsInFrame: boolean;
 }) {
   const payout = usePayoutText();
+  const multiplier = usePreference(
+    (preference) => preference.display.unitMode === "multiplier",
+  );
   const descriptionId = useId();
-  const exacts = sources.map(
-    ({ summary }) =>
-      new Map(
-        summary?.ranges[selected]?.returns.map((row) => [row.payout, row]),
-      ),
+  const [collapsed, setCollapsed] = useState(false);
+  const groups = useMemo(
+    () =>
+      rangesForWager(final.wager).map(({ label }, index) => {
+        const exacts = sources.map(
+          ({ summary }) =>
+            new Map(
+              summary?.ranges[index]?.returns.map((row) => [row.payout, row]),
+            ),
+        );
+        const keys = [
+          ...new Set(exacts.flatMap((rows) => [...rows.keys()])),
+        ].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+        return { label, exacts, keys };
+      }),
+    [final.wager, sources],
   );
-  const keys = [...new Set(exacts.flatMap((rows) => [...rows.keys()]))].sort(
-    (a, b) => (a < b ? -1 : a > b ? 1 : 0),
+  const chooseExact = (index: number, key: bigint) => {
+    setCollapsed(false);
+    choosePayout(index, key);
+  };
+  const points = groups.flatMap(({ exacts, keys }, index) =>
+    keys.map((key) => ({
+      key: key.toString(),
+      rangeIndex: index,
+      label: payout(key),
+      name: `${payout(key)} payout`,
+      values: exacts.map((rows, sourceIndex) => {
+        const row = rows.get(key);
+        if (row) return row[metric];
+        const summary = sources[sourceIndex]?.summary;
+        return summary &&
+          (metric !== "varianceShare" || summary.variance?.numerator)
+          ? noMass
+          : null;
+      }),
+      active: selectedPayout === key,
+      activate: () => chooseExact(index, key),
+    })),
   );
-
+  const byKey = new Map(points.map((point) => [point.key, point]));
   return (
-    <section
-      className="studio-preview-card analysis-explorer"
-      aria-labelledby="analysis-exact-payouts"
-    >
-      <div className="analysis-toolbar">
-        <h2 id="analysis-exact-payouts">Exact payouts</h2>
-        <MetricSwitch metric={metric} setMetric={setMetric} />
-      </div>
-      <p>Select a range to expand its payout values.</p>
-      <div className="analysis-table-block">
-        <div className="analysis-comparison analysis-columns">
-          <span>Return</span>
-          {sources.map(({ label }) => (
-            <span key={label}>{label}</span>
-          ))}
+    <>
+      <section
+        className="ui-panel result-card result-distribution"
+        aria-labelledby="analysis-exact-payouts"
+        data-tour="analyze-distribution-chart"
+      >
+        <div className="result-card-header">
+          <h2 id="analysis-exact-payouts">Exact payouts</h2>
+          <span className="result-payout-count">
+            {points.length.toLocaleString()} distinct payouts
+          </span>
+          <span className="result-payout-unit">
+            {multiplier
+              ? final.wager === wager
+                ? "payout × wager"
+                : "payout × base wager"
+              : "payout amount"}
+          </span>
+          {!controlsInFrame && (
+            <MetricSwitch metric={metric} setMetric={setMetric} />
+          )}
         </div>
-        {ranges.map(({ label }, index) => (
-          <div key={label}>
-            <button
-              className="analysis-comparison analysis-range"
-              type="button"
-              aria-pressed={index === selected}
-              aria-label={`Payout range ${label}`}
-              aria-describedby={sources
-                .map(({ label: src }) => `${descriptionId}-${index}-${src}`)
-                .join(" ")}
-              onClick={() => chooseRange(index)}
-            >
-              <span>
-                {index === selected ? "−" : "+"} {label}
-              </span>
-              {sources.map(({ summary, label: src }) => {
-                const value = summary?.ranges[index]?.[metric];
-                return (
-                  <span key={src} data-source={src}>
-                    <MetricDescription
-                      id={`${descriptionId}-${index}-${src}`}
-                      source={src}
-                      metric={metric}
-                      value={value}
-                    />
-                    {valueText(metric, value)}
-                  </span>
-                );
-              })}
-            </button>
-            {index === selected && (
-              <div
-                className="analysis-exacts"
-                role="group"
-                aria-label={`Exact returns in ${label}`}
-              >
-                {keys.length ? (
-                  keys.map((key) => (
+        <ResultsChart
+          points={points}
+          sources={sources}
+          metric={metric}
+          logarithmic
+        />
+      </section>
+      <section className="ui-panel result-card">
+        <table
+          className="result-table result-payout-table"
+          aria-label="Exact payout distribution"
+        >
+          <thead>
+            <tr>
+              <th scope="col">Payout</th>
+              {sources.map(({ label }) => (
+                <th scope="col" key={label} data-series={label}>
+                  {label}
+                </th>
+              ))}
+              <th scope="col" className="result-count">
+                Exact payouts
+              </th>
+            </tr>
+          </thead>
+          {groups.map(({ label, keys }, index) => {
+            const expanded = index === selected && !collapsed;
+            const values = sources.map(
+              ({ summary }) => summary?.ranges[index]?.[metric],
+            );
+            const cells = (id: string, seriesValues: ChartPoint["values"]) =>
+              sources.map(({ label: series }, i) => (
+                <td key={series} data-series={series}>
+                  <MetricDescription
+                    id={`${id}-${series}`}
+                    source={series}
+                    metric={metric}
+                    value={seriesValues[i]}
+                  />
+                  {valueText(metric, seriesValues[i])}
+                </td>
+              ));
+            const rangeId = `${descriptionId}-range-${index}`;
+            return (
+              <tbody key={label} aria-label={`Exact returns in ${label}`}>
+                <tr>
+                  <th scope="row">
                     <button
-                      key={key.toString()}
-                      className="analysis-comparison analysis-exact-row"
                       type="button"
-                      aria-pressed={key === selectedPayout}
-                      aria-label={`Inspect ${payout(key)} return`}
+                      className="result-row-button"
+                      aria-expanded={expanded}
+                      aria-label={`Payout range ${label}`}
                       aria-describedby={sources
-                        .map(
-                          ({ label: src }) =>
-                            `${descriptionId}-exact-${key}-${src}`,
-                        )
+                        .map(({ label }) => `${rangeId}-${label}`)
                         .join(" ")}
-                      onClick={() => choosePayout(key)}
+                      onClick={() => {
+                        if (expanded) setCollapsed(true);
+                        else {
+                          setCollapsed(false);
+                          chooseRange(index);
+                        }
+                      }}
                     >
-                      <span>↳ {payout(key)}</span>
-                      {exacts.map((rows, sourceIndex) => {
-                        const from = sources[sourceIndex];
-                        if (!from) return null;
-                        const summary = from.summary;
-                        const row = rows.get(key);
-                        const zero = { numerator: 0n, denominator: 1n };
-                        const absent =
-                          summary &&
-                          (metric !== "varianceShare" ||
-                            summary.variance?.numerator)
-                            ? zero
-                            : null;
-                        const value = row ? row[metric] : absent;
-                        return (
-                          <span key={from.label} data-source={from.label}>
-                            <MetricDescription
-                              id={`${descriptionId}-exact-${key}-${from.label}`}
-                              source={from.label}
-                              metric={metric}
-                              value={value}
-                            />
-                            {valueText(metric, value, false)}
-                          </span>
-                        );
-                      })}
+                      <ChevronDownIcon />
+                      <i
+                        className="result-swatch"
+                        style={{ background: bucketColor(index) }}
+                      />
+                      {rangeTitleFor(final.wager, index)}
                     </button>
-                  ))
-                ) : (
-                  <p className="analysis-empty-range">
-                    No represented returns in this range.
-                  </p>
+                  </th>
+                  {cells(rangeId, values)}
+                  <td className="result-count">
+                    {keys.length.toLocaleString()}
+                  </td>
+                </tr>
+                {expanded &&
+                  keys.map((key) => {
+                    const point = byKey.get(key.toString());
+                    if (!point) return null;
+                    const exactId = `${descriptionId}-exact-${key}`;
+                    return (
+                      <tr
+                        key={point.key}
+                        className="result-payout-row"
+                        data-selected={point.active}
+                      >
+                        <th scope="row">
+                          <button
+                            type="button"
+                            className="result-row-button"
+                            aria-pressed={point.active}
+                            aria-label={`Inspect ${payout(key)} return`}
+                            aria-describedby={sources
+                              .map(({ label }) => `${exactId}-${label}`)
+                              .join(" ")}
+                            onClick={point.activate}
+                          >
+                            {point.label}
+                          </button>
+                        </th>
+                        {cells(exactId, point.values)}
+                        <td className="result-count" />
+                      </tr>
+                    );
+                  })}
+                {expanded && keys.length === 0 && (
+                  <tr className="result-payout-row">
+                    <th scope="row">No represented returns</th>
+                    <td colSpan={4} />
+                  </tr>
                 )}
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
-      <InsightCallout final={final} selected={selected} />
-      <p className="analysis-hint">
-        Intervals include the lower edge and exclude the upper edge. Zero has
-        its own row.
-      </p>
-    </section>
+              </tbody>
+            );
+          })}
+        </table>
+      </section>
+    </>
   );
 }
 
 function RangeInspectorBody({
   sources,
-  final,
+  analysis,
   selected,
   selectedPayout,
-  selectPayout,
+  metric,
   view,
   onToggleView,
+  selection,
+  report,
+  runId,
 }: {
   sources: readonly Source[];
-  final: ReturnSummary;
+  analysis: Analysis;
   selected: number;
   selectedPayout: bigint | null;
-  selectPayout: (payout: bigint) => void;
+  metric: Metric;
   view: View;
   onToggleView: () => void;
+  selection: SampleSelection | undefined;
+  report: GenerationReport | null | undefined;
+  runId: string | undefined;
 }) {
   const payout = usePayoutText();
-  const activeRanges = rangesForWager(final.wager);
-  const rangeLabel = activeRanges[selected]?.label ?? "";
+  const [details, setDetails] = useState(false);
+  const [replay, setReplay] = useState<number | null>(null);
+  const { final } = analysis;
+  const bounds = useMemo(() => rangesForWager(final.wager), [final.wager]);
+  const rangeLabel = bounds[selected]?.label ?? "";
   const rangeTitle = rangeTitleFor(final.wager, selected);
-  const finalRange = final.ranges[selected];
-  const finalReturns = finalRange?.returns ?? [];
-  const finalExact =
+  const range = final.ranges[selected];
+  const exact = range?.returns.find((row) => row.payout === selectedPayout);
+  const retained = useMemo(() => {
+    const lower = bounds[selected]?.lower ?? 0n;
+    const upper = bounds[selected + 1]?.lower;
+    return [...analysis.outcomesByOrdinal]
+      .filter(([, row]) =>
+        selectedPayout === null
+          ? row.payout >= lower && (upper === undefined || row.payout < upper)
+          : row.payout === selectedPayout,
+      )
+      .sort(([a, left], [b, right]) => {
+        const difference =
+          left.probability.numerator * right.probability.denominator -
+          right.probability.numerator * left.probability.denominator;
+        return difference === 0n ? a - b : difference > 0n ? -1 : 1;
+      });
+  }, [analysis, selected, selectedPayout, bounds]);
+  const heaviest = retained.slice(0, 3);
+  const replayable = retained.find(([, row]) => row.traceHash);
+  const share = (weight: AllocationFraction | undefined) =>
+    weight && range?.probability.numerator
+      ? fraction(
+          weight.numerator * range.probability.denominator,
+          weight.denominator * range.probability.numerator,
+        )
+      : undefined;
+  const largestShare = share(heaviest[0]?.[1].probability);
+  const latest =
     selectedPayout === null
-      ? null
-      : (finalReturns.find((row) => row.payout === selectedPayout) ?? null);
-
-  const oneIn =
-    finalExact && finalExact.probability.numerator > 0n
-      ? Math.max(1, Math.round(1 / approximate(finalExact.probability)))
-      : null;
-
-  const comparisonRows: readonly {
-    label: string;
-    title?: string;
-    render: (summary: ReturnSummary | null) => ReactNode;
-  }[] = [
-    {
-      label: "Chance",
-      render: (summary) => {
-        const range = summary?.ranges[selected];
-        const row =
-          selectedPayout === null
-            ? range
-            : range?.returns.find((item) => item.payout === selectedPayout);
-        return row?.probability ? (
-          <span
-            title={`${row.probability.numerator}/${row.probability.denominator} × 100`}
-          >
-            {ratioCompact(row.probability, 100, "%")}
-          </span>
-        ) : (
-          "—"
-        );
-      },
-    },
-    {
-      label: "Mean",
-      render: (summary) => {
-        const range = summary?.ranges[selected];
-        const row =
-          selectedPayout === null
-            ? range
-            : range?.returns.find((item) => item.payout === selectedPayout);
-        return row?.mean ? (
-          <span title={`${row.mean.numerator}/${row.mean.denominator}`}>
-            {ratioCompact(row.mean, 1, "×")}
-          </span>
-        ) : (
-          "—"
-        );
-      },
-    },
-    {
-      label: "RTP",
-      render: (summary) => {
-        const range = summary?.ranges[selected];
-        const row =
-          selectedPayout === null
-            ? range
-            : range?.returns.find((item) => item.payout === selectedPayout);
-        return row?.rtp ? (
-          <span title={`${row.rtp.numerator}/${row.rtp.denominator} × 100`}>
-            {ratioCompact(row.rtp, 100, " pp")}
-          </span>
-        ) : (
-          "—"
-        );
-      },
-    },
-    {
-      label: "Var.",
-      title: "Variance share",
-      render: (summary) => {
-        const range = summary?.ranges[selected];
-        const row =
-          selectedPayout === null
-            ? range
-            : range?.returns.find((item) => item.payout === selectedPayout);
-        return row?.varianceShare ? (
-          <span
-            title={`${row.varianceShare.numerator}/${row.varianceShare.denominator} × 100`}
-          >
-            {ratioCompact(row.varianceShare, 100, "%")}
-          </span>
-        ) : (
-          "—"
-        );
-      },
-    },
-  ];
-
+      ? []
+      : (report?.groups.flatMap(({ buckets }) =>
+          buckets.flatMap(
+            ({ latestKept }) =>
+              latestKept?.filter(
+                (row) => row.payout === selectedPayout && row.split,
+              ) ?? [],
+          ),
+        ) ?? []);
+  const splits = new Map<
+    string,
+    { base: bigint; feature: bigint; count: number }
+  >();
+  for (const { split } of latest) {
+    if (!split) continue;
+    const key = split.base.toString();
+    const group = splits.get(key);
+    if (group) group.count++;
+    else splits.set(key, { ...split, count: 1 });
+  }
   return (
-    <div className="analysis-inspector-body">
-      <h2>{rangeTitle}</h2>
-      <p>
-        {selectedPayout === null
-          ? `${rangeLabel} per paid round`
-          : `${payout(selectedPayout)} per paid round`}{" "}
-        · Final pool
-      </p>
-      <div className="analysis-kv-list">
-        <div className="analysis-kv-row">
-          <span>Chance</span>
-          <strong>{ratio(finalRange?.probability)}</strong>
-        </div>
-        <div className="analysis-kv-row">
-          <span>Mean award</span>
-          <strong>
-            {finalRange?.mean ? (
-              <span
-                title={`${finalRange.mean.numerator}/${finalRange.mean.denominator}`}
-              >
-                {ratioCompact(finalRange.mean, 1, "×")}
-              </span>
-            ) : (
-              "—"
-            )}
-          </strong>
-        </div>
+    <div className="analysis-inspector-body result-inspector">
+      <div
+        className="result-inspector-tabs"
+        role="group"
+        aria-label="Run inspector views"
+      >
+        <button
+          type="button"
+          className="button"
+          aria-pressed={!details}
+          onClick={() => setDetails(false)}
+        >
+          {selectedPayout === null ? "Range" : "Payout"}
+        </button>
+        <button
+          type="button"
+          className="button"
+          aria-pressed={details}
+          onClick={() => setDetails(true)}
+        >
+          Run details
+        </button>
       </div>
-
-      <div className="studio-preview-line">
-        <h3>Exact payouts</h3>
-        <p>Share of range probability</p>
-        {finalReturns.length > 0 ? (
-          <div className="analysis-exact-cards">
-            {finalReturns.map((row) => {
-              const rangeProb = finalRange?.probability;
-              const share =
-                rangeProb && rangeProb.numerator > 0n
-                  ? fraction(
-                      row.probability.numerator * rangeProb.denominator,
-                      row.probability.denominator * rangeProb.numerator,
-                    )
+      {details ? (
+        <RunDetails analysis={analysis} runId={runId} />
+      ) : (
+        <>
+          <div className="result-inspector-title">
+            <i
+              className="result-swatch"
+              style={{ background: bucketColor(selected) }}
+            />
+            <div>
+              <h2>
+                {selectedPayout === null
+                  ? rangeTitle
+                  : `Exactly ${payout(selectedPayout)}`}
+              </h2>
+              <p>
+                {selectedPayout === null
+                  ? `${rangeLabel} per paid round · Range ${selected + 1} of ${bounds.length}`
+                  : `${payout(selectedPayout)} per paid round · In ${rangeTitle}`}
+                {" · "}
+                {retained.length.toLocaleString()} retained{" "}
+                {selectedPayout === null ? "seeds" : "rounds"}
+              </p>
+            </div>
+          </div>
+          <dl
+            className="result-inspector-series"
+            aria-label={metrics.find(({ key }) => key === metric)?.description}
+          >
+            {sources.map(({ label, summary }) => {
+              const group = summary?.ranges[selected];
+              const row =
+                selectedPayout === null
+                  ? group
+                  : group?.returns.find(
+                      (value) => value.payout === selectedPayout,
+                    );
+              const value = row
+                ? row[metric]
+                : summary &&
+                    (metric !== "varianceShare" || summary.variance?.numerator)
+                  ? noMass
                   : null;
-              const widthPct = share
-                ? Math.max(0, Math.min(100, approximate(share) * 100))
-                : 0;
               return (
-                <button
-                  key={row.payout.toString()}
-                  type="button"
-                  className="analysis-exact-card"
-                  aria-pressed={row.payout === selectedPayout}
-                  onClick={() => selectPayout(row.payout)}
-                >
-                  <div className="analysis-kv-row">
-                    <span>{payout(row.payout)}</span>
-                    <strong>{ratioCompact(share, 100, "%")}</strong>
-                  </div>
-                  <div className="analysis-mini" aria-hidden="true">
-                    <i style={{ width: `${widthPct}%` }} />
-                  </div>
-                </button>
+                <Definition key={label} name={label}>
+                  <span
+                    title={
+                      value
+                        ? `${value.numerator}/${value.denominator} × 100`
+                        : undefined
+                    }
+                  >
+                    {ratioCompact(value, 100, metric === "rtp" ? " pp" : "%")}
+                  </span>
+                </Definition>
               );
             })}
-          </div>
-        ) : (
-          <p className="analysis-hint">No final payouts in this range.</p>
-        )}
-      </div>
-
-      {selectedPayout !== null && (
-        <div className="studio-preview-line">
-          <h3>{payout(selectedPayout)} award</h3>
-          <p>
-            {oneIn !== null
-              ? `About 1 in ${oneIn.toLocaleString()} rounds`
-              : "Not present in final pool"}
-          </p>
-          <div className="analysis-kv-list">
-            <div className="analysis-kv-row">
-              <span>RTP points</span>
-              <strong>{ratio(finalExact?.rtp, 100, " pp")}</strong>
-            </div>
-            <div className="analysis-kv-row">
-              <span>Variance share</span>
-              <strong>{ratio(finalExact?.varianceShare)}</strong>
-            </div>
-          </div>
-        </div>
-      )}
-
-      <div className="studio-preview-line">
-        <h3>Natural to final</h3>
-        <div className="analysis-table-block">
-          <div className="analysis-comparison analysis-columns analysis-inspector-matrix">
-            <span>Metric</span>
-            <span>Nat.</span>
-            <span>Plan</span>
-            <span>Fin.</span>
-          </div>
-          {comparisonRows.map(({ label, title, render }) => (
-            <div
-              key={label}
-              className="analysis-comparison analysis-inspector-matrix"
+          </dl>
+          {selectedPayout === null ? (
+            <>
+              <dl className="result-inspector-facts">
+                <Definition name="RTP contribution">
+                  {valueText("rtp", range?.rtp)}
+                </Definition>
+                <Definition name="Average pay">
+                  {ratio(range?.mean, 1, "×")}
+                </Definition>
+                <Definition name="Distinct payouts">
+                  {range?.returns.length.toLocaleString() ?? "—"}
+                </Definition>
+                <Definition name="Largest weight">
+                  {largestShare
+                    ? `${ratioCompact(largestShare)} of range`
+                    : "—"}
+                </Definition>
+              </dl>
+              <h3>Heaviest rounds in this range</h3>
+              {heaviest.length ? (
+                <ul className="result-inspector-list">
+                  {heaviest.map(([ordinal, round]) => (
+                    <li key={ordinal}>
+                      <span>#{ordinal}</span>
+                      <small>
+                        weight {ratioCompact(share(round.probability))}
+                      </small>
+                      <strong>{payout(round.payout)}</strong>
+                      {selection &&
+                        round.traceHash &&
+                        ordinal !== replayable?.[0] && (
+                          <button
+                            type="button"
+                            className="button button-icon"
+                            aria-label={`Replay #${ordinal}`}
+                            onClick={() => setReplay(ordinal)}
+                          >
+                            <PlaytestIcon />
+                          </button>
+                        )}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p>No retained rounds in this range.</p>
+              )}
+            </>
+          ) : (
+            <>
+              <h3>How rounds earn it</h3>
+              {splits.size ? (
+                <>
+                  {latest.length < retained.length && (
+                    <p>
+                      Latest {latest.length} of{" "}
+                      {retained.length.toLocaleString()} retained rounds
+                    </p>
+                  )}
+                  <ul className="result-inspector-list">
+                    {[...splits.values()].map(({ base, feature, count }) => (
+                      <li key={base.toString()}>
+                        <span>
+                          {feature
+                            ? `Base ${payout(base)} · Features +${payout(feature)}`
+                            : `Base game ${payout(base)}`}
+                        </span>
+                        <small>
+                          {count} {count === 1 ? "round" : "rounds"}
+                        </small>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : (
+                <p>
+                  {retained.length
+                    ? "Award splits are unavailable for this result."
+                    : "Not present in the final pool."}
+                </p>
+              )}
+              <dl className="result-inspector-facts">
+                <Definition name="Weight per round">
+                  {retained.length && retained[0] && retained.at(-1)
+                    ? ratioCompact(retained[0][1].probability) ===
+                      ratioCompact(retained.at(-1)?.[1].probability)
+                      ? ratioCompact(retained[0][1].probability)
+                      : `${ratioCompact(retained.at(-1)?.[1].probability)}–${ratioCompact(retained[0][1].probability)}`
+                    : "—"}
+                </Definition>
+                <Definition name="Odds">
+                  {exact?.probability.numerator
+                    ? `1 in ${compactNumber.format(1 / approximate(exact.probability))}`
+                    : "—"}
+                </Definition>
+              </dl>
+            </>
+          )}
+          {selection && replayable && (
+            <button
+              type="button"
+              className="button button-secondary result-replay"
+              onClick={() => setReplay(replayable[0])}
             >
-              <span title={title}>{label}</span>
-              {sources.map(({ label: src, summary }) => (
-                <span key={src} data-source={src}>
-                  {render(summary)}
-                </span>
-              ))}
-            </div>
-          ))}
-        </div>
-      </div>
-
-      <button
-        type="button"
-        className="studio-preview-outline studio-preview-full"
-        onClick={onToggleView}
-      >
-        {view === "Distribution" ? "Overview" : "All payouts →"}
-      </button>
-      <p className="analysis-hint">
-        Exact rational values from the selected run’s frozen evidence.
-      </p>
+              <PlaytestIcon />
+              {selectedPayout === null
+                ? `Replay #${replayable[0]}`
+                : `Replay a ${payout(selectedPayout)} round`}
+            </button>
+          )}
+          {selection && replay !== null && (
+            <EventInspector
+              key={replay}
+              analysis={analysis}
+              selection={selection}
+              reference={{ ordinal: replay, sequence: 0 }}
+              onClose={() => setReplay(null)}
+            />
+          )}
+          <button
+            type="button"
+            className="button button-secondary result-replay"
+            onClick={onToggleView}
+          >
+            {view === "Distribution" ? "Overview" : "All payouts →"}
+          </button>
+        </>
+      )}
     </div>
   );
 }
@@ -1244,6 +1503,8 @@ export function AnalysisReport({
   analysis,
   runId,
   selection,
+  report,
+  phoneControls,
   draft,
   studioDraft,
   experiments,
@@ -1256,6 +1517,8 @@ export function AnalysisReport({
   analysis?: Analysis;
   runId?: string;
   selection?: SampleSelection;
+  report?: GenerationReport | null | undefined;
+  phoneControls?: ReactNode;
   draft?: LinesDraft;
   studioDraft?: StudioDraft<unknown>;
   experiments?: Experiments;
@@ -1279,7 +1542,7 @@ export function AnalysisReport({
     },
     [activeViewSignal],
   );
-  const [metric, setMetric] = useState<Metric>("rtp");
+  const [metric, setMetric] = useState<Metric>("probability");
   const [selected, setSelected] = useState(0);
   const [selectedPayout, setSelectedPayout] = useState<bigint | null>(null);
   const [breakdownPayout, setBreakdownPayout] = useState("");
@@ -1317,19 +1580,23 @@ export function AnalysisReport({
     enabledViews.add("Parameter Sweep");
   }
 
-  const sources: readonly Source[] | null = analysis
-    ? [
-        {
-          label: "Natural",
-          summary:
-            analysis.natural.method === "enumerated"
-              ? analysis.natural.summary
-              : null,
-        },
-        { label: "Planned", summary: analysis.planned },
-        { label: "Final", summary: analysis.final },
-      ]
-    : null;
+  const sources: readonly Source[] | null = useMemo(
+    () =>
+      analysis
+        ? [
+            {
+              label: "Natural",
+              summary:
+                analysis.natural.method === "enumerated"
+                  ? analysis.natural.summary
+                  : null,
+            },
+            { label: "Planned", summary: analysis.planned },
+            { label: "Final", summary: analysis.final },
+          ]
+        : null,
+    [analysis],
+  );
 
   const isBreakdownView =
     view === "Symbols & Lines" ||
@@ -1397,11 +1664,15 @@ export function AnalysisReport({
       />
     ) : (
       <RangeInspectorBody
+        key={`${selected}-${selectedPayout}`}
         sources={sources}
-        final={analysis.final}
+        analysis={analysis}
+        selection={selection}
+        report={report}
+        runId={runId}
+        metric={metric}
         selected={selected}
         selectedPayout={selectedPayout}
-        selectPayout={setSelectedPayout}
         view={view}
         onToggleView={() =>
           setView((current) =>
@@ -1456,7 +1727,8 @@ export function AnalysisReport({
     openInspector();
   };
 
-  const choosePayout = (value: bigint) => {
+  const choosePayout = (index: number, value: bigint) => {
+    setSelected(index);
     setSelectedPayout(value);
     openInspector();
   };
@@ -1489,11 +1761,37 @@ export function AnalysisReport({
           <div className="analysis-main">{empty}</div>
         )}
         {showResults && analysis && sources && (
-          <div className="analysis-main">
-            <CompactHeader view={view} runId={runId} analysis={analysis} />
+          <div className="analysis-main analysis-results">
+            {phoneControls && (
+              <div className="result-phone-controls">
+                {phoneControls}
+                {view === "Distribution" && (
+                  <MetricSwitch metric={metric} setMetric={setMetric} />
+                )}
+              </div>
+            )}
+            {analysis.final.missing.numerator > 0n && (
+              <p role="status" className="analysis-provisional-status">
+                Provisional pool. Final chances and RTP show assigned mass.
+                Full-pool moments and percentiles are unavailable.
+              </p>
+            )}
+            {analysis.wagerMode && (
+              <div>
+                <span className="ui-chip">
+                  {formatWagerModeBadge(analysis.wagerMode)}
+                </span>
+              </div>
+            )}
+            {!shellSections && (
+              <details className="ui-panel analysis-math">
+                <summary role="button">Run details</summary>
+                <RunDetails analysis={analysis} runId={runId} />
+              </details>
+            )}
             {view === "Overview" ? (
               <>
-                <OverviewKpis final={analysis.final} />
+                <OverviewKpis analysis={analysis} />
                 <div
                   className="analysis-overview-panels"
                   data-tour="analyze-overview-panels"
@@ -1508,7 +1806,8 @@ export function AnalysisReport({
                   />
                   <NaturalToFinalCard
                     sources={sources}
-                    wagerCost={analysis.wager}
+                    final={analysis.final}
+                    planned={analysis.planned}
                   />
                 </div>
                 <RoundStatisticsDetails analysis={analysis} sources={sources} />
@@ -1523,6 +1822,7 @@ export function AnalysisReport({
                 chooseRange={chooseRange}
                 selectedPayout={selectedPayout}
                 choosePayout={choosePayout}
+                controlsInFrame={Boolean(phoneControls)}
               />
             )}
           </div>

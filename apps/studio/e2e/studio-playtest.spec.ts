@@ -411,7 +411,7 @@ test("defaults to Final Pool from Analyze with Expected markers, pool provenance
   await expect(
     page
       .getByRole("region", { name: "Analyze", exact: true })
-      .getByRole("heading", { name: "Overview", exact: true }),
+      .getByRole("heading", { name: "Payout ranges", exact: true }),
   ).toBeVisible({ timeout: 15_000 });
 
   await playtestTrigger(page).click();
