@@ -91,6 +91,8 @@ Collections are hairline-divided rows inside a single panel, never a card per it
 - **Desktop:** The inspector is a persistent 320px right column with Inspector and Preview tabs, plus further tabs for Math, Issues and Jobs. Rows show hover.
 - **Phone:** Rows are two-line with a chevron. The same inspector content opens as a bottom sheet. Done returns focus to the opening row. More › Inspector also opens the tabs when there is no row to select.
 
+Symbols pairs a read-only weight table with a share bar in the symbols' art colours. The phone row keeps weight as the figure and puts tier and clustering beneath the name and payout beneath the weight. The inspector shows pays and stops with links that carry the selected symbol to Paytable or Reels.
+
 Register panel views through `StudioRegistry.panels` and stage-specific editors through `StageInspector`. Switching tabs keeps inspector input mounted, including unapplied changes. Arrow keys, Home and End move among available tabs. Finish or discard an unapplied edit before dismissing the sheet. Rotating an open sheet into the desktop inspector retains the editor and its unapplied input. Between 641px and 1000px the inspector opens on demand below the stage header so stage actions and connection recovery remain accessible.
 
 When a phone inspector sheet opens, focus starts on the active utility tab. A keyboard command that explicitly enters editing can set `data-inspector-focus-request` on its inspector content and `data-inspector-entry` on the intended native control. Clear the request after focus arrives. The sheet uses the first visible, enabled entry in the request and falls back to the active tab if none is eligible. Closing the sheet returns focus to its opener.
@@ -261,6 +263,22 @@ Panel fill, strong outline, radius 10, 4px padding, shadow. Items are `--control
 - **Sheet (phone):** from the bottom, panel fill, top corners 20px, a strong line on top, a 36×4px grab handle, 16px side padding, scrim behind. Used for the inspector and confirms.
 - **Dialog (desktop):** panel fill, strong outline, radius 12, 16px padding, shadow, scrim behind.
 
+### Jump to
+
+Jump to uses a modal menu surface with a 44px search row, grouped results, and
+the shared keycaps. Keep focus in the search field while the arrow keys move
+the active result. Use the raised tone for that result. A locked destination
+stays searchable and carries the same reason shown in the stage navigation.
+Section and symbol results use the shell's navigation and inspector, and
+actions use the current stage's action registry. Dismissing the palette
+returns focus to its opener. Selecting a result lets the destination take
+focus.
+
+Studio shortcuts yield to text entry, input method composition, menus, sheets,
+dialogs, and active guided tours, including transitions between cards.
+Shortcut actions follow the same availability and pending-edit rules as the
+controls they invoke.
+
 ### Selection and position
 
 Selection is a raised surface plus a mint edge: left on rows, bottom on segments and strip pills.
@@ -316,6 +334,12 @@ The icon carries the colour (Rule 3a). Each icon sits in a 20px circle, and the 
 | **Running action** | Searching chip, Pause (secondary) and Stop (quiet), mint progress bar, count and time left | Nothing is filled while work runs. The rail shows the percentage on the stage |
 
 **Locked stage.** Analyze and Export carry the lock mark while the game has no generation result, but both stay enterable. Only the sections that need a result are locked. The lock mark and each locked section show the tooltip "Generate or select a result first" on hover, focus or tap. Parameter sweep, Compare runs, Readiness and the draft PAR sheet stay open. [Stage state](../plans/studio-redesign.md#stage-state) lists every section and says what happens on a link to a locked one.
+
+## Payout mix
+
+Align stacked-bar labels, bars and totals on desktop. Put the label and total above each bar on the phone. Keep each range's colour across both bars, its desktop row and the inspector.
+
+Show average pay as RTP contribution divided by chance, in multiples of the active wager. Use a dash when a range has zero chance or an unknown return. In the range inspector, amber identifies values moved by the rebalance. One Undo restores the entire gesture.
 
 ## Contrast
 

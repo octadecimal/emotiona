@@ -15,6 +15,7 @@ import { createStudioDraft, signal } from "../model/draft";
 import { StudioHost } from "./host";
 import { ConfirmDialog } from "../stage-kit/confirm-dialog";
 import { StageInspector, useStageInspector } from "../stage-kit/inspector-slot";
+import { TourHostContext } from "../stage-kit/signals";
 import { decodeLinesDraft } from "../model/lines-draft";
 import { LinesInspector } from "./lines-inspector";
 import { orchardLines } from "../model/lines-starter";
@@ -52,6 +53,274 @@ const registry: StudioRegistry<number> = {
   editors: {},
   panels: {},
 };
+
+it("opens Jump to from the keyboard and dismisses it back to the trigger", async () => {
+  const user = userEvent.setup();
+  render(
+    <StudioShell
+      available={["game"]}
+      draft={createStudioDraft(1, Number, "base")}
+      registry={registry}
+      source={source}
+      stage="game"
+      visible
+      onStage={() => undefined}
+    />,
+  );
+  const trigger = screen.getByRole("button", { name: "Jump to" });
+  trigger.focus();
+  await user.keyboard("{Control>}k{/Control}");
+  const palette = screen.getByRole("dialog", { name: "Jump to" });
+  expect(within(palette).getByRole("combobox")).toHaveFocus();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(trigger).toHaveFocus());
+});
+
+it("updates registered palette actions and disables them while edits are pending", async () => {
+  const user = userEvent.setup();
+  const draft = createStudioDraft(1, Number, "base");
+  const ready = signal(false);
+  const check = vi.fn();
+  const localRegistry: StudioRegistry<number> = {
+    ...registry,
+    editors: {
+      targets: {
+        requires: [],
+        View: () => null,
+        actionState: () => ready,
+        actions: ({ draft }) => ({
+          primary: { label: "Continue", onClick: () => undefined },
+          palette: [
+            {
+              label: "Check feasibility",
+              disabled:
+                !ready.get() ||
+                draft.mode.get() !== "free-spins" ||
+                draft.selection.get()?.id !== "target",
+              onClick: check,
+            },
+          ],
+        }),
+      },
+    },
+  };
+  render(
+    <StudioShell
+      available={["targets"]}
+      draft={draft}
+      registry={localRegistry}
+      source={source}
+      stage="targets"
+      visible
+      onStage={() => undefined}
+    />,
+  );
+  await user.click(screen.getByRole("button", { name: "Jump to" }));
+  await user.type(screen.getByRole("combobox"), "feas");
+  const option = screen.getByRole("option", {
+    name: "Check feasibility",
+  });
+  expect(option).toHaveAttribute("aria-disabled", "true");
+  act(() => ready.set(true));
+  expect(option).toHaveAttribute("aria-disabled", "true");
+  act(() => draft.setMode("free-spins"));
+  expect(option).toHaveAttribute("aria-disabled", "true");
+  act(() => draft.select({ kind: "target", id: "target" }));
+  expect(option).not.toHaveAttribute("aria-disabled");
+  act(() => draft.setMode("base"));
+  expect(option).toHaveAttribute("aria-disabled", "true");
+  act(() => draft.setMode("free-spins"));
+  act(() => draft.select(null));
+  expect(option).toHaveAttribute("aria-disabled", "true");
+  act(() => draft.select({ kind: "target", id: "target" }));
+  act(() => draft.setPending(true, "targets"));
+  expect(option).toHaveAttribute("aria-disabled", "true");
+  await user.keyboard("{Enter}");
+  expect(check).not.toHaveBeenCalled();
+  act(() => draft.setPending(false));
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(check).toHaveBeenCalledTimes(1));
+});
+
+it("blocks Jump to and shortcut help during tour loading and cardless transitions", async () => {
+  const user = userEvent.setup();
+  const draft = createStudioDraft(1, Number, "base");
+  const onStage = vi.fn();
+  const onOpenPlaytest = vi.fn();
+  const localRegistry: StudioRegistry<number> = {
+    ...registry,
+    playtest: () => <p>Playtest body</p>,
+  };
+  function workspace(active: boolean, loading: boolean, launched: boolean) {
+    return (
+      <TourHostContext.Provider
+        value={{
+          active,
+          loading,
+          launchId: launched ? "quick" : null,
+          startTour: vi.fn(),
+          endTour: vi.fn(),
+          setSheetDock: vi.fn(),
+          stickyHeight: 0,
+          setStickyHeight: vi.fn(),
+          pinToolbar: false,
+          setPinToolbar: vi.fn(),
+        }}
+      >
+        <StudioShell
+          available={["game", "targets"]}
+          draft={draft}
+          registry={localRegistry}
+          source={source}
+          stage="game"
+          visible
+          sandbox
+          onStage={onStage}
+          onOpenPlaytest={onOpenPlaytest}
+        />
+      </TourHostContext.Provider>
+    );
+  }
+  const { rerender } = render(workspace(false, true, false));
+  for (const [active, loading, launched] of [
+    [false, true, false],
+    [true, false, true],
+  ] as const) {
+    rerender(workspace(active, loading, launched));
+    const jump = screen.getByRole("button", { name: "Jump to" });
+    await user.keyboard("p{Control>}k{/Control}?g2");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await user.click(jump);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(onStage).not.toHaveBeenCalled();
+    expect(onOpenPlaytest).not.toHaveBeenCalled();
+  }
+  rerender(workspace(true, false, false));
+  await user.click(screen.getByRole("button", { name: "Jump to" }));
+  expect(screen.getByRole("dialog", { name: "Jump to" })).toBeInTheDocument();
+});
+
+it("opens Playtest with bare P only when the normal control is eligible", async () => {
+  const user = userEvent.setup();
+  const draft = createStudioDraft(1, Number, "base");
+  const onOpenPlaytest = vi.fn();
+  const localRegistry: StudioRegistry<number> = {
+    ...registry,
+    playtest: () => <p>Playtest body</p>,
+    editors: {
+      game: { requires: [], View: () => <input aria-label="Draft field" /> },
+    },
+  };
+  render(
+    <StudioShell
+      available={["game"]}
+      draft={draft}
+      registry={localRegistry}
+      source={source}
+      stage="game"
+      visible
+      onOpenPlaytest={onOpenPlaytest}
+      onStage={() => undefined}
+    />,
+  );
+  const field = screen.getByRole("textbox", { name: "Draft field" });
+  await user.type(field, "p");
+  expect(field).toHaveValue("p");
+  field.blur();
+  const print = new KeyboardEvent("keydown", {
+    key: "p",
+    ctrlKey: true,
+    bubbles: true,
+    cancelable: true,
+  });
+  fireEvent(window, print);
+  expect(print.defaultPrevented).toBe(false);
+  await user.keyboard("{Shift>}P{/Shift}{Alt>}p{/Alt}{Meta>}p{/Meta}");
+  expect(onOpenPlaytest).not.toHaveBeenCalled();
+  await user.keyboard("?");
+  expect(
+    screen.getByRole("dialog", { name: "Keyboard shortcuts" }),
+  ).toBeVisible();
+  await user.keyboard("p{Escape}");
+  act(() => draft.setPending(true, "game"));
+  await user.keyboard("p");
+  expect(onOpenPlaytest).not.toHaveBeenCalled();
+  act(() => draft.setPending(false));
+  await user.keyboard("p");
+  expect(screen.getByText("Playtest body")).toBeVisible();
+  await user.keyboard("p");
+  expect(screen.getByText("Playtest body")).toBeVisible();
+  expect(onOpenPlaytest).toHaveBeenCalledTimes(1);
+});
+
+it("preserves destination focus when a registered action opens another dialog", async () => {
+  const user = userEvent.setup();
+  const draft = createStudioDraft(1, Number, "base");
+  function Workspace() {
+    const [open, setOpen] = useState(false);
+    const localRegistry: StudioRegistry<number> = {
+      ...registry,
+      editors: {
+        game: {
+          requires: [],
+          View: () => <button type="button">Destination control</button>,
+          actions: () => ({
+            primary: { label: "Review settings", onClick: () => setOpen(true) },
+            palette: [
+              {
+                label: "Focus destination",
+                onClick: () =>
+                  screen
+                    .getByRole("button", { name: "Destination control" })
+                    .focus(),
+              },
+            ],
+          }),
+        },
+      },
+    };
+    return (
+      <>
+        <StudioShell
+          available={["game"]}
+          draft={draft}
+          registry={localRegistry}
+          source={source}
+          stage="game"
+          visible
+          onStage={() => undefined}
+        />
+        <ConfirmDialog
+          open={open}
+          title="Review settings"
+          description="Confirm draft settings."
+          confirmLabel="Confirm"
+          onCancel={() => setOpen(false)}
+          onConfirm={() => setOpen(false)}
+        />
+      </>
+    );
+  }
+  render(<Workspace />);
+  await user.click(screen.getByRole("button", { name: "Jump to" }));
+  await user.type(screen.getByRole("combobox"), "focus destination");
+  await user.keyboard("{Enter}");
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "Destination control" }),
+    ).toHaveFocus(),
+  );
+  await user.click(screen.getByRole("button", { name: "Jump to" }));
+  await user.type(screen.getByRole("combobox"), "review");
+  await user.keyboard("{Enter}");
+  await waitFor(() => {
+    const dialog = screen.getByRole("alertdialog", { name: "Review settings" });
+    expect(dialog).toContainElement(document.activeElement as HTMLElement);
+  });
+  await user.tab();
+  const dialog = screen.getByRole("alertdialog", { name: "Review settings" });
+  expect(dialog).toContainElement(document.activeElement as HTMLElement);
+});
 
 const originalMatchMedia = Object.getOwnPropertyDescriptor(
   window,

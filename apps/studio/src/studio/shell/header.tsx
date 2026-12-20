@@ -206,6 +206,7 @@ export function DesktopTopBar<Draft>({
   history,
   saveLabel,
   saveAttention,
+  jumpButton,
   gameButtonRef,
   accountButtonRef,
   gameMenuOpen,
@@ -230,6 +231,7 @@ export function DesktopTopBar<Draft>({
   history: ReturnType<StudioDraft<Draft>["history"]["get"]>;
   saveLabel: string;
   saveAttention: boolean;
+  jumpButton: ReactNode;
   gameButtonRef: RefObject<HTMLButtonElement | null>;
   accountButtonRef: RefObject<HTMLButtonElement | null>;
   gameMenuOpen: boolean;
@@ -286,6 +288,7 @@ export function DesktopTopBar<Draft>({
         </span>
       )}
       <div className="studio-shell-sp" />
+      {jumpButton}
       <div
         className="studio-shell-top-group"
         role="group"

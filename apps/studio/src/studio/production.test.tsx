@@ -256,7 +256,7 @@ it("guides the feature example through optional fitting with stage-aware tour he
   expect(
     screen.getByRole("button", { name: "Continue to Generate" }),
   ).toBeEnabled();
-  await user.click(screen.getByRole("button", { name: "Open Optimize" }));
+  await user.click(screen.getByRole("button", { name: /^Optimize$/u }));
   await readHelp("Optimize");
   await user.click(
     screen.getByRole("button", { name: "Continue to Generate" }),

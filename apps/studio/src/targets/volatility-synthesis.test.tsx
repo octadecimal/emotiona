@@ -24,6 +24,7 @@ function renderLiveMix(
     readonly available?: readonly Stage[];
     readonly openStage?: (stage: Stage) => void;
     readonly openPlaytest?: (options?: PlaytestLaunchOptions) => void;
+    readonly shellSections?: boolean;
   },
 ) {
   const draft = createStudioDraft(initialDraft, decodeLinesDraft, "base");
@@ -48,6 +49,7 @@ function renderLiveMix(
         inspect={(selected) => draft.select(selected)}
         openStage={openStage}
         openPlaytest={openPlaytest}
+        shellSections={overrides?.shellSections ?? false}
       />
     </div>,
   );
@@ -169,7 +171,7 @@ it("applies custom exact decimal RTP and rescales custom mixes while preserving 
   expect(draft.history.get().position).toBe(1);
 });
 
-it("shows actionable inline alert errors without mutating the draft on out-of-range RTP, low-cap infeasibility, roundTargets conflict, and locked rescaling", async () => {
+it.each([false, true])("rejects Shape edits (%s)", async (shell) => {
   const user = userEvent.setup();
   const base = decodeLinesDraft(orchardLines);
 
@@ -177,16 +179,30 @@ it("shows actionable inline alert errors without mutating the draft on out-of-ra
   const lowCapMix = buildVolatilityMix("low", fraction(96n, 100n), {
     cap: 5n * wagerUnits,
   });
-  const lowCap = renderLiveMix({ ...base, targets: lowCapMix });
+  const lowCap = renderLiveMix(
+    { ...base, targets: lowCapMix },
+    { shellSections: shell },
+  );
   const initialRevision = lowCap.draft.revision.get();
+  const initialHistory = lowCap.draft.history.get();
+  const custom = () => screen.getByRole("dialog", { name: "Custom RTP" });
+  const openCustom = () =>
+    user.click(screen.getByRole("button", { name: "Custom" }));
 
   // Out-of-range custom RTP
+  if (shell) await openCustom();
   const rtpInput = screen.getByRole("textbox", { name: /Custom RTP/u });
   await user.clear(rtpInput);
   await user.type(rtpInput, "99.5");
   await user.keyboard("{Enter}");
   expect(screen.getByRole("alert")).toHaveTextContent(/92%.*98%/u);
   expect(lowCap.draft.revision.get()).toBe(initialRevision);
+  expect(lowCap.draft.history.get()).toEqual(initialHistory);
+  if (shell) {
+    expect(within(custom()).getByRole("alert")).toBeVisible();
+    await user.click(within(custom()).getByRole("button", { name: "Done" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+  }
 
   // Low-cap infeasibility names minimum required cap (6×)
   await user.click(
@@ -196,6 +212,12 @@ it("shows actionable inline alert errors without mutating the draft on out-of-ra
   );
   expect(screen.getByRole("alert")).toHaveTextContent(/at least 6×/u);
   expect(lowCap.draft.revision.get()).toBe(initialRevision);
+  expect(lowCap.draft.history.get()).toEqual(initialHistory);
+  if (shell) {
+    await openCustom();
+    expect(within(custom()).queryByRole("alert")).toBeNull();
+    await user.click(within(custom()).getByRole("button", { name: "Done" }));
+  }
 
   // Stale alert clears when a valid action succeeds
   await user.click(
@@ -209,21 +231,25 @@ it("shows actionable inline alert errors without mutating the draft on out-of-ra
   lowCap.unmount();
 
   // 2. roundTargets conflict (explicit "=" bonus 95% rejects 92% Target RTP)
-  const withRoundTarget = renderLiveMix({
-    ...base,
-    targets: {
-      ...base.targets,
-      roundTargets: [
-        {
-          label: "Bonus floor",
-          constraints: [
-            { metric: "bonus", relation: "=", value: fraction(95n, 100n) },
-          ],
-        },
-      ],
+  const withRoundTarget = renderLiveMix(
+    {
+      ...base,
+      targets: {
+        ...base.targets,
+        roundTargets: [
+          {
+            label: "Bonus floor",
+            constraints: [
+              { metric: "bonus", relation: "=", value: fraction(95n, 100n) },
+            ],
+          },
+        ],
+      },
     },
-  });
+    { shellSections: shell },
+  );
   const rtRev = withRoundTarget.draft.revision.get();
+  const rtHistory = withRoundTarget.draft.history.get();
   await user.click(
     within(screen.getByRole("group", { name: "Target RTP presets" })).getByRole(
       "button",
@@ -232,6 +258,15 @@ it("shows actionable inline alert errors without mutating the draft on out-of-ra
   );
   expect(screen.getByRole("alert")).toHaveTextContent(/bonus target/u);
   expect(withRoundTarget.draft.revision.get()).toBe(rtRev);
+  expect(withRoundTarget.draft.history.get()).toEqual(rtHistory);
+  await user.click(
+    within(screen.getByRole("group", { name: "Target RTP presets" })).getByRole(
+      "button",
+      { name: "98%" },
+    ),
+  );
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(withRoundTarget.draft.revision.get()).not.toBe(rtRev);
   withRoundTarget.unmount();
 
   // 3. All ranges locked on a custom mix prevents rescaleMixRtp
@@ -255,8 +290,11 @@ it("shows actionable inline alert errors without mutating the draft on out-of-ra
       })),
     },
   };
-  const lockedRender = renderLiveMix(allLockedCustom);
+  const lockedRender = renderLiveMix(allLockedCustom, {
+    shellSections: shell,
+  });
   const lockedRev = lockedRender.draft.revision.get();
+  const lockedHistory = lockedRender.draft.history.get();
   await user.click(
     within(screen.getByRole("group", { name: "Target RTP presets" })).getByRole(
       "button",
@@ -265,6 +303,7 @@ it("shows actionable inline alert errors without mutating the draft on out-of-ra
   );
   expect(screen.getByRole("alert")).toHaveTextContent(/Locked ranges/u);
   expect(lockedRender.draft.revision.get()).toBe(lockedRev);
+  expect(lockedRender.draft.history.get()).toEqual(lockedHistory);
 });
 
 it("displays em-dash for theoretical σ on remainder-bearing mixes in both Volatility bar and Synthesis preview", async () => {

@@ -634,6 +634,12 @@
   flex: none;
 }
 
+@media (max-width: 700px) {
+  .studio-shell-top .studio-shell-playtest-btn span {
+    display: none;
+  }
+}
+
 .studio-shell-avatar {
   display: grid;
   place-items: center;
