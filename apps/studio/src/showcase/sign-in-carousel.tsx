@@ -505,6 +505,7 @@ export function SignInCarousel({ cycleMs }: SignInCarouselProps) {
   const safeCycleMs = normalizeCycleMs(cycleMs);
   const baseId = useId();
   const panelId = `${baseId}-panel`;
+  const reducedReasonId = `${baseId}-reduced-reason`;
   const tabId = (index: number) => `${baseId}-tab-${index}`;
 
   const [slideState, setSlideState] = useState({
@@ -750,9 +751,11 @@ export function SignInCarousel({ cycleMs }: SignInCarouselProps) {
             type="button"
             className="button button-secondary button-icon car-pause"
             aria-label={stopped ? "Play carousel" : "Pause carousel"}
+            aria-describedby={reducedMotion ? reducedReasonId : undefined}
+            disabled={reducedMotion}
             title={
               reducedMotion
-                ? "Reduced motion is active"
+                ? "Playback is disabled because reduced motion is enabled."
                 : stopped
                   ? "Play carousel"
                   : "Pause carousel"
@@ -761,6 +764,11 @@ export function SignInCarousel({ cycleMs }: SignInCarouselProps) {
           >
             {stopped ? <PlayIcon /> : <PauseIcon />}
           </button>
+          {reducedMotion && (
+            <span id={reducedReasonId} className="sr-only">
+              Playback is disabled because reduced motion is enabled.
+            </span>
+          )}
         </div>
       </div>
 

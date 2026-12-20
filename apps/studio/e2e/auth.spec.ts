@@ -143,19 +143,25 @@ test("returns to sign-in when the session expires", async ({
   ).toBeVisible();
 });
 
-test("renders the sign-in form and carousel across phone and desktop widths with pause, keyboard and reduced motion", async ({
+test("renders the sign-in form and carousel across widths without clipping or overflow, with pause, keyboard and reduced motion", async ({
   page,
   isMobile,
 }) => {
-  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.emulateMedia({ reducedMotion: "reduce" });
   const sizes = isMobile
     ? [
         { width: 320, height: 640 },
         { width: 390, height: 844 },
+        { width: 844, height: 390 },
       ]
     : [
+        { width: 320, height: 640 },
+        { width: 390, height: 844 },
+        { width: 641, height: 800 },
+        { width: 760, height: 800 },
+        { width: 844, height: 390 },
+        { width: 1024, height: 768 },
         { width: 1280, height: 800 },
-        { width: 1440, height: 900 },
       ];
 
   for (const size of sizes) {
@@ -175,33 +181,101 @@ test("renders the sign-in form and carousel across phone and desktop widths with
         document.documentElement.scrollWidth -
         document.documentElement.clientWidth,
     );
-    expect(overflow).toBeLessThanOrEqual(0);
+    expect(
+      overflow,
+      `horizontal overflow at ${size.width}x${size.height}`,
+    ).toBeLessThanOrEqual(0);
 
-    if (size.width <= 640) {
-      const [panelBox, carouselTop] = await Promise.all([
-        panel.evaluate((el) => {
-          const rect = el.getBoundingClientRect();
-          return { top: rect.top, bottom: rect.bottom };
-        }),
-        carousel.evaluate((el) => el.getBoundingClientRect().top),
-      ]);
-      expect(panelBox.top).toBeLessThan(carouselTop);
+    const [panelBox, carouselBox] = await Promise.all([
+      panel.evaluate((el) => {
+        const rect = el.getBoundingClientRect();
+        return {
+          left: rect.left,
+          right: rect.right,
+          top: rect.top,
+          bottom: rect.bottom,
+        };
+      }),
+      carousel.evaluate((el) => {
+        const rect = el.getBoundingClientRect();
+        return {
+          left: rect.left,
+          right: rect.right,
+          top: rect.top,
+          bottom: rect.bottom,
+        };
+      }),
+    ]);
+
+    if (size.width <= 960) {
+      expect(panelBox.bottom).toBeLessThanOrEqual(carouselBox.top + 1);
       if (size.width === 390 && size.height === 844) {
         expect(panelBox.bottom).toBeLessThanOrEqual(size.height);
       }
+    } else {
+      expect(panelBox.right).toBeLessThanOrEqual(carouselBox.left + 1);
     }
 
     const tabs = carousel.getByRole("tab");
     await expect(tabs).toHaveCount(5);
     for (let i = 0; i < 5; i += 1) {
-      await tabs.nth(i).click();
-      await expect(tabs.nth(i)).toHaveAttribute("aria-selected", "true");
+      const tab = tabs.nth(i);
+      await tab.click();
+      await expect(tab).toHaveAttribute("aria-selected", "true");
+      const tabMetrics = await tab.evaluate((el) => ({
+        scrollWidth: el.scrollWidth,
+        clientWidth: el.clientWidth,
+      }));
+      expect(
+        tabMetrics.scrollWidth,
+        `tab ${i} clipped at ${size.width}x${size.height}`,
+      ).toBeLessThanOrEqual(tabMetrics.clientWidth + 1);
+
       const activeSlide = carousel.locator(`.car-slide[data-slide="${i}"]`);
       await expect(activeSlide).toHaveClass(/\bon\b/u);
+      const slideClip = await activeSlide.evaluate((slide) => {
+        const stage = slide.parentElement;
+        const scene = slide.firstElementChild;
+        if (!stage || !scene) {
+          throw new Error("Missing stage or scene element");
+        }
+        const stageRect = stage.getBoundingClientRect();
+        const sceneRect = scene.getBoundingClientRect();
+        return {
+          scrollWidth: slide.scrollWidth,
+          clientWidth: slide.clientWidth,
+          scrollHeight: slide.scrollHeight,
+          clientHeight: slide.clientHeight,
+          sceneScrollWidth: scene.scrollWidth,
+          sceneClientWidth: scene.clientWidth,
+          leftClip: stageRect.left - sceneRect.left,
+          rightClip: sceneRect.right - stageRect.right,
+          topClip: stageRect.top - sceneRect.top,
+          bottomClip: sceneRect.bottom - stageRect.bottom,
+        };
+      });
+      const ctx = `slide ${i + 1} at ${size.width}x${size.height}`;
+      expect(
+        slideClip.scrollWidth,
+        `${ctx} horizontal scroll`,
+      ).toBeLessThanOrEqual(slideClip.clientWidth + 1);
+      expect(
+        slideClip.scrollHeight,
+        `${ctx} vertical scroll`,
+      ).toBeLessThanOrEqual(slideClip.clientHeight + 1);
+      expect(
+        slideClip.sceneScrollWidth,
+        `${ctx} scene horizontal overflow`,
+      ).toBeLessThanOrEqual(slideClip.sceneClientWidth + 1);
+      expect(slideClip.leftClip, `${ctx} left clip`).toBeLessThanOrEqual(1);
+      expect(slideClip.rightClip, `${ctx} right clip`).toBeLessThanOrEqual(1);
+      expect(slideClip.topClip, `${ctx} top clip`).toBeLessThanOrEqual(1);
+      expect(slideClip.bottomClip, `${ctx} bottom clip`).toBeLessThanOrEqual(1);
     }
   }
 
   // Keyboard navigation, pause and auto-advance on the active viewport.
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.setViewportSize(
     isMobile ? { width: 390, height: 844 } : { width: 1280, height: 800 },
   );
@@ -226,11 +300,16 @@ test("renders the sign-in form and carousel across phone and desktop widths with
   await expect(carousel.getByRole("tab", { name: /Genetic/i })).toBeFocused();
   await expect(panel).toContainText("Genetic math search");
 
-  // Reduced motion rests on slide 1 with nothing moving.
+  // Reduced motion rests on slide 1 with nothing moving and disables Play with a reason.
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/sign-in");
   await expect(carousel).toHaveAttribute("data-stopped", "true");
   await expect(panel).toContainText("Reels, paylines & features");
+  const disabledPlay = carousel.getByRole("button", { name: "Play carousel" });
+  await expect(disabledPlay).toBeDisabled();
+  await expect(disabledPlay).toHaveAccessibleDescription(
+    "Playback is disabled because reduced motion is enabled.",
+  );
   const runningAnimations = await carousel.evaluate(
     (el) =>
       el
@@ -238,6 +317,45 @@ test("renders the sign-in form and carousel across phone and desktop widths with
         .filter((anim) => anim.playState === "running").length,
   );
   expect(runningAnimations).toBe(0);
+
+  // Turning reduced motion off makes the control usable again.
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await expect(carousel).toHaveAttribute("data-stopped", "false");
+  await expect(
+    carousel.getByRole("button", { name: "Pause carousel" }),
+  ).toBeEnabled();
+});
+
+test("shows a laid-out connection error when Studio cannot reach the API", async ({
+  page,
+  isMobile,
+}) => {
+  await page.route("**/api/**", (route) => route.abort());
+  const viewport = isMobile
+    ? { width: 390, height: 844 }
+    : { width: 1280, height: 800 };
+  await page.setViewportSize(viewport);
+  await page.goto("/");
+
+  const alert = page.getByRole("alert");
+  await expect(alert).toHaveText(
+    "Emotiona could not be reached. Check the connection and reload.",
+  );
+  await expect(
+    page.locator('.sign-in-panel .ui-status[data-status="failed"]'),
+  ).toBeVisible();
+  const box = await page
+    .locator(".sign-in-panel")
+    .evaluate((el) => el.getBoundingClientRect());
+  expect(box.left).toBeGreaterThanOrEqual(12);
+  expect(box.right).toBeLessThanOrEqual(viewport.width - 12);
+  expect(box.top).toBeGreaterThanOrEqual(60);
+  const overflow = await page.evaluate(
+    () =>
+      document.documentElement.scrollWidth -
+      document.documentElement.clientWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
 });
 
 test.describe("release server", () => {

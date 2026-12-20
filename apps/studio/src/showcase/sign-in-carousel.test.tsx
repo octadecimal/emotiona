@@ -298,9 +298,13 @@ describe("SignInCarousel", () => {
     });
     expect(root).toHaveClass("is-stopped");
     expect(root).toHaveAttribute("data-stopped", "true");
-    expect(
-      screen.getByRole("button", { name: "Play carousel" }),
-    ).toBeInTheDocument();
+    const reducedPlayButton = screen.getByRole("button", {
+      name: "Play carousel",
+    });
+    expect(reducedPlayButton).toBeDisabled();
+    expect(reducedPlayButton).toHaveAccessibleDescription(
+      "Playback is disabled because reduced motion is enabled.",
+    );
 
     act(() => {
       vi.advanceTimersByTime(DEFAULT_SIGN_IN_CYCLE_MS * 3);
@@ -309,7 +313,7 @@ describe("SignInCarousel", () => {
       SIGN_IN_CAROUSEL_SLIDES[0]!.title,
     );
 
-    // Switching back to system resumes cleanly for a full cycle.
+    // Switching back to system resumes cleanly and re-enables the control.
     const sceneWhileReduced = container.querySelector(
       '.car-slide[data-slide="0"] > *',
     );
@@ -317,9 +321,24 @@ describe("SignInCarousel", () => {
       updatePreferences({ motion: "system" });
     });
     expect(root).not.toHaveClass("is-stopped");
+    const resumedPauseButton = screen.getByRole("button", {
+      name: "Pause carousel",
+    });
+    expect(resumedPauseButton).toBeEnabled();
+    expect(resumedPauseButton).not.toHaveAttribute("aria-describedby");
     expect(container.querySelector('.car-slide[data-slide="0"] > *')).not.toBe(
       sceneWhileReduced,
     );
+
+    // Pausing and resuming works normally once reduced motion is off.
+    fireEvent.click(resumedPauseButton);
+    expect(root).toHaveClass("is-stopped");
+    const manualPlayButton = screen.getByRole("button", {
+      name: "Play carousel",
+    });
+    expect(manualPlayButton).toBeEnabled();
+    fireEvent.click(manualPlayButton);
+    expect(root).not.toHaveClass("is-stopped");
 
     // System prefers-reduced-motion turns on mid-scene.
     act(() => {
@@ -327,6 +346,9 @@ describe("SignInCarousel", () => {
       media.setMatches(true);
     });
     expect(root).toHaveClass("is-stopped");
+    expect(
+      screen.getByRole("button", { name: "Play carousel" }),
+    ).toBeDisabled();
 
     act(() => {
       vi.advanceTimersByTime(DEFAULT_SIGN_IN_CYCLE_MS * 3);
@@ -341,5 +363,17 @@ describe("SignInCarousel", () => {
       SIGN_IN_CAROUSEL_SLIDES[4]!.title,
     );
     expect(root).toHaveClass("is-stopped");
+    expect(
+      screen.getByRole("button", { name: "Play carousel" }),
+    ).toBeDisabled();
+
+    // System reduced motion turns off again: button becomes usable immediately.
+    act(() => {
+      media.setMatches(false);
+    });
+    expect(root).not.toHaveClass("is-stopped");
+    expect(
+      screen.getByRole("button", { name: "Pause carousel" }),
+    ).toBeEnabled();
   });
 });

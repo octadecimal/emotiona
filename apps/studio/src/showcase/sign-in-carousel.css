@@ -924,6 +924,10 @@
 }
 
 @container (max-width: 300px) {
+  .car-stage {
+    margin: 0 12px;
+  }
+
   .car-slide {
     padding: 12px 10px;
   }
@@ -949,6 +953,42 @@
   .car-rl-pill {
     left: calc((var(--t) * 3 + 8px) / 2);
     top: calc(var(--t) + 4px);
+  }
+
+  .car-sc-gen {
+    gap: 10px;
+  }
+
+  .car-vessels {
+    gap: 6px;
+  }
+
+  .car-matrix {
+    gap: 3px;
+  }
+
+  .car-xrow {
+    height: 30px;
+    gap: 6px;
+    font-size: 11px;
+  }
+
+  .car-replay {
+    gap: 4px;
+    margin-top: 8px;
+    font-size: 11px;
+  }
+
+  .car-replay span {
+    padding: 0 5px;
+  }
+
+  .car-replay i {
+    min-width: 4px;
+  }
+
+  .car-tab {
+    font-size: 11px;
   }
 }
 
