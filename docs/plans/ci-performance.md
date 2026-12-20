@@ -120,6 +120,8 @@ The browser suite runs in six shards instead of four. Over three runs of each on
 
 The Rust tests decide the measured `check` time and vary by minutes between runs, so its difference doesn't show a gain from sharding. Eleven Studio-only pull request runs with four shards on the same day took 348 to 404 seconds, with a median of 365. Runs with four shards: [1](https://github.com/octadecimal/emotiona/actions/runs/50545245863/attempts/1), [2](https://github.com/octadecimal/emotiona/actions/runs/50548592298/attempts/1), [3](https://github.com/octadecimal/emotiona/actions/runs/50548592298/attempts/2). Runs with six: [1](https://github.com/octadecimal/emotiona/actions/runs/50543704160/attempts/1), [2](https://github.com/octadecimal/emotiona/actions/runs/50546761809/attempts/1), [3](https://github.com/octadecimal/emotiona/actions/runs/50546761809/attempts/2).
 
+The new layout runs one sweep test beside a heavy starter test, which exposed a wait that was too short. It now has 30 seconds.
+
 Rules:
 
 - Change the shard count in `browserShards` in `scripts/ci/check.mjs` and in the `browser` and `check` jobs of the workflow together. A test fails when the matrix, the job name, the `--shard` total or the manifest list differs from the constant.
