@@ -970,6 +970,7 @@ export function StudioShell<Draft>({
   modes,
   stage,
   visible,
+  onOpenPlaytest,
   onStage,
   exitButton,
   releaseVersion,
@@ -987,6 +988,7 @@ export function StudioShell<Draft>({
   modes?: readonly { id: string; label: string }[];
   stage: Stage | undefined;
   visible: boolean;
+  onOpenPlaytest?: () => void;
   onStage: (stage: Stage) => void;
   exitButton: ReactNode;
   releaseVersion?: ReactNode;
@@ -1144,6 +1146,7 @@ export function StudioShell<Draft>({
   const openPlaytest = useCallback(
     (options?: PlaytestLaunchOptions) => {
       if (!registry.playtest || draft.pending.get()) return;
+      onOpenPlaytest?.();
       draft.finishEdit();
       setDraftMenuOpen(false);
       setPhoneSheetOpen(false);
@@ -1161,7 +1164,7 @@ export function StudioShell<Draft>({
         };
       });
     },
-    [draft, registry.playtest, stage],
+    [draft, onOpenPlaytest, registry.playtest, stage],
   );
   useImperativeHandle(ref, () => ({ openPlaytest }), [openPlaytest]);
   // The host can change the stage without openStage. Comparing with the stage
@@ -1774,19 +1777,23 @@ export function StudioShell<Draft>({
               );
             })}
             {playtestOpen && PlaytestView && (
-              <ViewSlot
-                view={PlaytestView}
-                name="Playtest"
-                props={{
-                  draft,
-                  source,
-                  returnStage: playtestReturnStage,
-                  launchOptions: playtestState.launch,
-                  onClose: closePlaytest,
-                  openStage,
-                }}
-                onRetry={() => playtestBack.current?.focus()}
-              />
+              // Playtest listens to the whole window, so it stops while Welcome
+              // or a tour covers this game.
+              <Activity mode={visible ? "visible" : "hidden"}>
+                <ViewSlot
+                  view={PlaytestView}
+                  name="Playtest"
+                  props={{
+                    draft,
+                    source,
+                    returnStage: playtestReturnStage,
+                    launchOptions: playtestState.launch,
+                    onClose: closePlaytest,
+                    openStage,
+                  }}
+                  onRetry={() => playtestBack.current?.focus()}
+                />
+              </Activity>
             )}
             {!playtestOpen &&
               registry.contextualHelp &&

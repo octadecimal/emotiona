@@ -556,9 +556,23 @@ export function PlaytestView({
     setAutoRemaining(0);
   }, [clearTimers]);
 
+  // This also runs when Studio hides Playtest, which keeps the session. The
+  // next spin then continues from the last settled one.
   useEffect(() => {
     return () => {
+      const interrupted = spinningRef.current;
       cancelAllPendingWork();
+      nextFetchIndexRef.current = committedCountRef.current;
+      if (!interrupted) return;
+      gridKeyRef.current += 1;
+      setFrameSource(
+        makeIdleFrame(
+          draftValueRef.current,
+          activeSourceRef.current,
+          gridKeyRef.current,
+          "Spin interrupted · Click Spin or Auto",
+        ),
+      );
     };
   }, [cancelAllPendingWork]);
 

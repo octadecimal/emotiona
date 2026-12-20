@@ -323,6 +323,73 @@ test("opening a game cancels a tour that is still loading", async ({
   await expect(page.locator("[data-tour-sandbox]")).toHaveCount(0);
 });
 
+test("a saved game that is still opening cancels a tour that is still loading", async ({
+  page,
+}, info) => {
+  const title = `Race ${info.project.name} ${Date.now()}`;
+  await openGame(page);
+  await saveDraft(page, title);
+  await expect(page.getByText("All changes saved")).toBeVisible();
+  await page.goto("/");
+  const open = button(page, `Open ${title}`);
+  await expect(open).toBeVisible();
+
+  const releaseTour = await holdChunk(page, "src/tour/controller.tsx");
+  await launchWelcomeLiveTour(page);
+  await expect(welcomeLiveTourButton(page)).toHaveAttribute(
+    "aria-busy",
+    "true",
+  );
+  let releaseGame = () => {};
+  const gameReleased = new Promise<void>((resolve) => (releaseGame = resolve));
+  await page.route("**/api/games", async (route) => {
+    await gameReleased;
+    await route.continue();
+  });
+  const requested = page.waitForRequest("**/api/games");
+  await open.click();
+  await requested;
+  await expect(welcomeLiveTourButton(page)).not.toHaveAttribute(
+    "aria-busy",
+    "true",
+  );
+  const loaded = page.waitForResponse(chunkUrl("src/tour/controller.tsx"));
+  releaseTour();
+  await (await loaded).finished();
+  releaseGame();
+  await expect(stageHeading(page, "Game configuration")).toBeVisible();
+  await expect(page.locator("[data-tour-sandbox]")).toHaveCount(0);
+});
+
+test("opening Playtest cancels a tour that is still loading", async ({
+  page,
+}) => {
+  const release = await holdChunk(page, "src/tour/controller.tsx");
+  await openGame(page);
+  await launchTourFromHelp(page, /^Start live tour/u);
+  await expect(page.getByText("Loading the tour…")).toBeVisible();
+  await button(page, "Playtest").click();
+  await expect(page.locator(stageContent.Playtest)).toBeVisible();
+  await expect(page.getByText("Loading the tour…")).toHaveCount(0);
+  const loaded = page.waitForResponse(chunkUrl("src/tour/controller.tsx"));
+  release();
+  await (await loaded).finished();
+  await page.locator("body").press("Space");
+  await expect(page.getByText(/^Spin #1 settled/u)).toBeVisible();
+  await expect(page.locator("[data-tour-sandbox]")).toHaveCount(0);
+
+  // Browser Back leaves Playtest open behind Welcome, where Space isn't its.
+  await page.goBack();
+  await expect(welcomeLiveTourButton(page)).toBeVisible();
+  await page.evaluate(() =>
+    window.dispatchEvent(new KeyboardEvent("keydown", { code: "Space" })),
+  );
+  await page.goForward();
+  await expect(page.getByText(/^Spin #1 settled/u)).toBeVisible();
+  await page.locator("body").press("Space");
+  await expect(page.getByText(/^Spin #2 settled/u)).toBeVisible();
+});
+
 /** The stylesheets that load on demand, stages, account pages and tour alike. */
 function onDemandStylesheets(): readonly string[] {
   const manifest = readManifest();

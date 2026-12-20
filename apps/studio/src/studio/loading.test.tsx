@@ -8,6 +8,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useEffect, useState } from "react";
 import type { ComponentType } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EditorProps, StudioRegistry } from "../model/registry";
@@ -48,6 +49,20 @@ function Game({ draft }: EditorProps<Draft>) {
     </>
   );
 }
+
+/** Spins on Space anywhere in the window, as the real Playtest does. */
+function Playtest() {
+  const [spins, setSpins] = useState(0);
+  useEffect(() => {
+    const spin = (event: KeyboardEvent) => {
+      if (event.code === "Space") setSpins((count) => count + 1);
+    };
+    window.addEventListener("keydown", spin);
+    return () => window.removeEventListener("keydown", spin);
+  }, []);
+  return <p>{spins} spin</p>;
+}
+const pressSpace = () => fireEvent.keyDown(window, { code: "Space" });
 
 /** Runs `change`, then lets the promises it settles reach React. */
 const settle = (change: () => void) =>
@@ -422,6 +437,50 @@ describe("a tour that loads on demand", () => {
     ).toBeVisible();
     await load.finish();
     expect(tourStarted()).toBe(false);
+  });
+
+  it("is canceled by opening Playtest, which keeps working", async () => {
+    const load = deferred();
+    render(
+      <StudioHost
+        registry={makeRegistry(load.importView, { playtest: Playtest })}
+        viewer="playtest"
+      />,
+    );
+    await openTest();
+    await startTourFromHelp();
+    await user.click(screen.getByRole("button", { name: "Playtest" }));
+    expect(screen.queryByText("Loading the tour…")).toBeNull();
+    await load.finish();
+    expect(tourStarted()).toBe(false);
+    pressSpace();
+    expect(screen.getByText("1 spin")).toBeVisible();
+  });
+
+  it("silences a Playtest that is open behind Welcome and the tour", async () => {
+    const importOptimize = () => Promise.resolve(Optimize);
+    render(
+      <StudioHost
+        registry={makeRegistry(importOptimize, { playtest: Playtest })}
+        viewer="behind"
+      />,
+    );
+    await openTest();
+    await user.click(screen.getByRole("button", { name: "Playtest" }));
+    pressSpace();
+    await settle(() => window.history.back());
+    const start = await screen.findByRole("button", {
+      name: "Start live tour",
+    });
+    pressSpace();
+    await user.click(start);
+    const finish = await screen.findByRole("button", { name: "Finish tour" });
+    pressSpace();
+    await user.click(finish);
+    await settle(() => window.history.forward());
+    expect(await screen.findByText("1 spin")).toBeVisible();
+    pressSpace();
+    expect(screen.getByText("2 spin")).toBeVisible();
   });
 
   it("is canceled when another page covers Studio", async () => {

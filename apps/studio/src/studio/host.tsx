@@ -124,6 +124,8 @@ export interface PreviewPersistence<Draft> {
   archived?: (error: unknown) => ArchivedDraftInfo | null;
   noDraft?: (error: unknown) => boolean;
   Chooser: ComponentType<{
+    /** The member chose a game to open. Runs before the game is requested. */
+    onOpening: () => void;
     open: (saved: SavedDraft<Draft>) => void;
     archivedDeepLink?: ArchivedDraftInfo | null;
     onClearArchivedDeepLink?: () => void;
@@ -136,6 +138,8 @@ export interface PreviewHistoryProps<Draft> {
   saved: SavedDraft<Draft> | undefined;
   name: string;
   attach: (saved: SavedDraft<Draft>) => void;
+  /** The member chose a game to open. Runs before the game is requested. */
+  onOpening: () => void;
   open: (saved: SavedDraft<Draft>) => void;
   close: () => void;
 }
@@ -333,6 +337,8 @@ export function StudioHost<Draft>({
     tourRequestRef.current = request;
     setTourRequest(request);
   }, []);
+
+  const cancelTourRequest = useCallback(() => requestTour(null), [requestTour]);
 
   function routeSaved(id: string | undefined) {
     const url = new URL(window.location.href);
@@ -792,6 +798,7 @@ export function StudioHost<Draft>({
                   source={opened.source}
                   stage={stage}
                   visible={showDraft}
+                  onOpenPlaytest={cancelTourRequest}
                   onStage={(requested) => {
                     if (requested === stage) return;
                     writeRoute(requested, opened.id, "pushState");
@@ -821,6 +828,7 @@ export function StudioHost<Draft>({
                               : current,
                           );
                         }}
+                        onOpening={cancelTourRequest}
                         open={openSaved}
                         close={() => {
                           requestTour(null);
@@ -1159,6 +1167,7 @@ export function StudioHost<Draft>({
                 aria-label="Saved games"
               >
                 <SavedChooser
+                  onOpening={cancelTourRequest}
                   open={openSaved}
                   archivedDeepLink={archivedLink}
                   onClearArchivedDeepLink={() => {

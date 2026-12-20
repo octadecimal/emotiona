@@ -22,6 +22,7 @@ export function SavedChooser({
   owner,
   client,
   library,
+  onOpening,
   open,
   archivedDeepLink = null,
   onClearArchivedDeepLink,
@@ -29,6 +30,7 @@ export function SavedChooser({
   owner: string;
   client: Client;
   library: LibraryClient;
+  onOpening: () => void;
   open: PreviewOpen;
   archivedDeepLink?: ArchivedDraftInfo | null;
   onClearArchivedDeepLink?: () => void;
@@ -268,6 +270,7 @@ export function SavedChooser({
               disabled={pending}
               onClick={() =>
                 void action(async () => {
+                  onOpening();
                   sharedCopy.current ??= {
                     title: sharedTitle,
                     key: operationId(),
@@ -330,6 +333,7 @@ export function SavedChooser({
               onClick={() =>
                 void action(async () => {
                   const { gameId, title, hasStudioDraft } = archivedDeepLink;
+                  if (hasStudioDraft) onOpening();
                   const sig = `${hasStudioDraft ? "restore-open" : "restore"}:${gameId}`;
                   await client.setArchived(gameId, false, stableOpId(sig));
                   clearOpRetry(sig);
@@ -348,6 +352,7 @@ export function SavedChooser({
               disabled={pending}
               onClick={() =>
                 void action(async () => {
+                  if (archivedDeepLink.hasStudioDraft) onOpening();
                   const sig = `duplicate-open:${archivedDeepLink.gameId}`;
                   const receipt = await client.duplicateGame(
                     archivedDeepLink.gameId,
@@ -453,6 +458,7 @@ export function SavedChooser({
 
       <PersonalLibrary
         client={library}
+        onOpening={onOpening}
         open={async (id) => open(await client.load(id))}
         {...(validGameId(sharedGame) &&
           validGameId(sharedRevision) &&
@@ -522,7 +528,10 @@ export function SavedChooser({
                                 aria-label={`Open ${game.title}`}
                                 disabled={rowsBlocked}
                                 onClick={() =>
-                                  void action(() => openById(game.gameId))
+                                  void action(() => {
+                                    onOpening();
+                                    return openById(game.gameId);
+                                  })
                                 }
                               >
                                 Open
@@ -602,6 +611,7 @@ export function SavedChooser({
                                 disabled={rowsBlocked}
                                 onClick={() =>
                                   void action(async () => {
+                                    onOpening();
                                     const sig = `restore-open:${game.gameId}`;
                                     await client.setArchived(
                                       game.gameId,
@@ -672,6 +682,7 @@ export function SavedChooser({
                                 disabled={rowsBlocked}
                                 onClick={() =>
                                   void action(async () => {
+                                    onOpening();
                                     const sig = `duplicate-open:${game.gameId}`;
                                     const receipt = await client.duplicateGame(
                                       game.gameId,

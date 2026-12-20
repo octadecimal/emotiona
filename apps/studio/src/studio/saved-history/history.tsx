@@ -34,6 +34,7 @@ export function SavedHistory({
   saved,
   name,
   attach,
+  onOpening,
   open,
   close,
   RunHistoryView,
@@ -300,6 +301,7 @@ export function SavedHistory({
                 setRecoveryMode("deleted");
               },
             })}
+          onOpening={onOpening}
           open={async (id) => {
             const copy = await client.load(id);
             draft.finishEdit();
@@ -337,6 +339,7 @@ export function SavedHistory({
               disabled={busy || dirty || pending || conflict}
               onClick={() =>
                 void doWork(async () => {
+                  onOpening();
                   const sig = `duplicate:${gameId}`;
                   const receipt = await client.duplicateGame(
                     gameId,
@@ -481,6 +484,7 @@ export function SavedHistory({
                 disabled={busy || dirty || pending}
                 onClick={() =>
                   void doWork(async () => {
+                    onOpening();
                     const name =
                       forkTitle.trim() || `${active.name.slice(0, 74)} copy`;
                     if (

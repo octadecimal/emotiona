@@ -6,6 +6,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { Activity } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { GenerationReport } from "../runs/report";
 import type { SavedGenerationRun } from "../runs/selection";
@@ -978,6 +979,72 @@ describe("Live Math Cabinet playback, Auto-Spin, choreography, and reduced motio
     fireEvent.click(screen.getByRole("button", { name: "New seed" }));
     expect(signals[1]?.aborted).toBe(true);
     expect(screen.getByText(/Fresh session/i)).toBeInTheDocument();
+  });
+
+  it("stops while hidden and continues from the last settled spin", async () => {
+    mockReducedMotion(false);
+    vi.useFakeTimers();
+    const draft = createStudioDraft(
+      makeDraft(),
+      decodeLinesDraft,
+      linesMode.id,
+    );
+    const fetchSpy = vi
+      .spyOn(playtestClient, "fetchNaturalPlaytest")
+      .mockImplementation((request) =>
+        Promise.resolve({
+          version: 1,
+          source: "natural-draft",
+          snapshotId: request.mathHash,
+          sessionSeed: request.sessionSeed,
+          startIndex: request.startIndex,
+          rounds: Array.from({ length: request.count }, (_, offset) =>
+            makeBaseRound(request.startIndex + offset, { payout: 0n }),
+          ),
+        }),
+      );
+    const playtest = (mode: "visible" | "hidden") => (
+      <Activity mode={mode}>
+        <PlaytestView
+          draft={draft}
+          source={orchardSource}
+          returnStage="game"
+          launchOptions={{ fromStage: "game" }}
+          onClose={vi.fn()}
+          openStage={vi.fn()}
+        />
+      </Activity>
+    );
+    const { rerender } = render(playtest("visible"));
+    const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+    await advance(0);
+    fireEvent.click(screen.getByRole("button", { name: "Auto 10" }));
+    await advance(0);
+    for (let wait = 0; !screen.queryByText(/Spin #1 settled/u); wait += 10) {
+      expect(wait).toBeLessThan(5000);
+      await advance(10);
+    }
+    // The second spin of the batch is on the reels.
+    await advance(150);
+    expect(screen.getByText("Spinning #2…")).toBeInTheDocument();
+
+    rerender(playtest("hidden"));
+    fireEvent.keyDown(window, { code: "Space" });
+    await advance(5000);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    rerender(playtest("visible"));
+    await advance(0);
+    expect(screen.queryByText("Spinning #2…")).toBeNull();
+    expect(screen.getByText(/^Spin interrupted/u)).toBeVisible();
+
+    fireEvent.keyDown(window, { code: "Space" });
+    await advance(0);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(fetchSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ startIndex: 1, count: 1 }),
+      expect.any(AbortSignal),
+    );
   });
 
   it("plays Free Spins sub-spin choreography with multiplier, retrigger, hard-cap, and Skip feature", async () => {
