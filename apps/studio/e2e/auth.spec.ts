@@ -406,9 +406,9 @@ test.describe("release server", () => {
       expect(key).not.toMatch(signInPrivateSourcePattern);
     }
 
-    // Private text from Welcome, the editors, the tour and the service clients.
+    // Private text from Home, the editors, the tour and the service clients.
     const forbiddenMarkers = [
-      "Design a reel game, balance its payouts",
+      "Opens a new draft. Save it to keep your changes.",
       "Paytable and win rules",
       "Paytable progression issues",
       "Welcome to the Studio guided tour",

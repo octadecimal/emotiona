@@ -684,9 +684,15 @@ export function StudioHost<Draft>({
 
   const recentId = surface === "chooser" ? preference(sourceKey) : null;
   const recent = registry.sources.find(({ id }) => id === recentId);
-  const primarySource = registry.sources[0];
-  const templateSources = registry.sources.slice(1);
-  const newGameSource = templateSources[0] ?? primarySource;
+  const quickStart = registry.tourSource
+    ? registry.sources.find((source) => source.kind === "quick")
+    : undefined;
+  const startingSources = registry.sources.filter(
+    (source) => source !== quickStart,
+  );
+  const newGameSource =
+    startingSources.find((source) => source.kind === "template") ??
+    startingSources[0];
   const showDraft = surface === "draft";
   const showTour = surface === "tour" && activeTour !== null;
   const tourStage = activeTour
@@ -959,7 +965,9 @@ export function StudioHost<Draft>({
                   <StrokeIcon size={16}>
                     <path d="M12 5v14m-7-7h14" />
                   </StrokeIcon>
-                  {templateSources.length ? "New game" : newGameSource.label}
+                  {startingSources.length > 1
+                    ? "New game"
+                    : newGameSource.label}
                 </button>
               )}
             </div>
@@ -987,9 +995,8 @@ export function StudioHost<Draft>({
                 <HomeTourCard
                   busy={liveTourLoading}
                   onTour={() => startTour("quick")}
-                  onQuickStart={
-                    primarySource ? () => start(primarySource) : undefined
-                  }
+                  quickStart={quickStart}
+                  onStart={start}
                 />
               )}
             </div>
@@ -1002,11 +1009,13 @@ export function StudioHost<Draft>({
                 <ReturnIcon /> Reopen draft
               </button>
             )}
-            <HomeTemplates
-              sources={templateSources}
-              onStart={start}
-              persistent={Boolean(persistence)}
-            />
+            {startingSources.length > 1 && (
+              <HomeTemplates
+                sources={startingSources}
+                onStart={start}
+                persistent={Boolean(persistence)}
+              />
+            )}
             <a
               className="button button-secondary studio-home-verify-phone"
               href="/verify"

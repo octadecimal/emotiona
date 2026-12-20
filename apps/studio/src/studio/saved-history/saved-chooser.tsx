@@ -1,7 +1,13 @@
 import * as Popover from "@radix-ui/react-popover";
-import { useEffect, useRef, useState } from "react";
-import type { GameCounts, GameCursor, OwnedEntry } from "../../games/client";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type {
+  GameCounts,
+  GameCursor,
+  OwnedEntry,
+  StudioGameSummary,
+} from "../../games/client";
 import { validGameId } from "../../games/ids";
+import type { OwnedGamePage } from "../../games/revision-client";
 import { ArchivedGame, operationId } from "../../games/revision-client";
 import type { LibraryClient } from "../../library/client";
 import { PersonalLibrary } from "../../library/library";
@@ -53,6 +59,8 @@ function gamePicture(model: keyof typeof modelNames | undefined) {
   }
 }
 
+type HomeGame = OwnedEntry & { readonly studioSummary?: StudioGameSummary };
+
 export function SavedChooser({
   owner,
   client,
@@ -75,7 +83,7 @@ export function SavedChooser({
   const [scope, setScope] = useState<"owned" | "archived">("owned");
   const [loadedScope, setLoadedScope] = useState<"owned" | "archived">("owned");
   const [search, setSearch] = useState("");
-  const [games, setGames] = useState<OwnedEntry[]>([]);
+  const [games, setGames] = useState<HomeGame[]>([]);
   const [counts, setCounts] = useState<GameCounts | null>(null);
   const [next, setNext] = useState<GameCursor>();
   const [loading, setLoading] = useState(true);
@@ -97,10 +105,22 @@ export function SavedChooser({
   const sharedCopy = useRef<{ title: string; key: string } | null>(null);
   const opRetry = useRef<{ signature: string; key: string } | null>(null);
   const querySeqRef = useRef(0);
+  const summaryRequests = useRef(new Set<AbortController>());
   const moreAbortRef = useRef<AbortController | null>(null);
   const query = new URLSearchParams(window.location.search);
   const sharedGame = query.get("studio-share");
   const sharedRevision = query.get("revision");
+
+  function invalidatePageRequests() {
+    querySeqRef.current += 1;
+    for (const request of summaryRequests.current) request.abort();
+    summaryRequests.current.clear();
+  }
+
+  function reloadGames() {
+    invalidatePageRequests();
+    setReloadToken((n) => n + 1);
+  }
 
   function stableOpId(signature: string) {
     if (opRetry.current?.signature !== signature) {
@@ -115,11 +135,46 @@ export function SavedChooser({
     }
   }
 
+  const loadPageSummaries = useCallback((page: OwnedGamePage, seq: number) => {
+    if (!page.games.some((game) => game.hasStudioDraft)) return;
+    const abort = new AbortController();
+    const requests = summaryRequests.current;
+    requests.add(abort);
+    const rows = new Set(page.games);
+    void page
+      .readSummaries(abort.signal)
+      .then(
+        (summaries) => {
+          if (
+            abort.signal.aborted ||
+            seq !== querySeqRef.current ||
+            !summaries.size
+          )
+            return;
+          // Page replacement and lifecycle changes use new row objects. Never
+          // attach an earlier response to a renamed, restored, or reloaded row.
+          setGames((current) =>
+            current.map((row) => {
+              const summary = summaries.get(row.gameId);
+              return rows.has(row) && summary
+                ? { ...row, studioSummary: summary }
+                : row;
+            }),
+          );
+        },
+        () => {
+          // Summary failures leave the list and its actions available.
+        },
+      )
+      .finally(() => requests.delete(abort));
+  }, []);
+
   useEffect(() => {
     moreAbortRef.current?.abort();
     moreAbortRef.current = null;
     setLoadingMore(false);
     const seq = ++querySeqRef.current;
+    const requests = summaryRequests.current;
     const abort = new AbortController();
     const trimmed = search.trim();
     const delay = trimmed ? 150 : 0;
@@ -137,6 +192,7 @@ export function SavedChooser({
             setLoadError("");
             setError("");
             setLoading(false);
+            loadPageSummaries(page, seq);
           },
           (err: unknown) => {
             if (abort.signal.aborted || seq !== querySeqRef.current) return;
@@ -148,8 +204,10 @@ export function SavedChooser({
     return () => {
       window.clearTimeout(timer);
       abort.abort();
+      for (const request of requests) request.abort();
+      requests.clear();
     };
-  }, [client, scope, search, reloadToken]);
+  }, [client, scope, search, reloadToken, loadPageSummaries]);
 
   useEffect(
     () => () => {
@@ -189,7 +247,7 @@ export function SavedChooser({
       open(await client.load(gameId));
     } catch (err) {
       if (err instanceof ArchivedGame) {
-        setReloadToken((n) => n + 1);
+        reloadGames();
       }
       throw err;
     }
@@ -275,7 +333,7 @@ export function SavedChooser({
         onClearArchivedDeepLink?.();
       }
       setGames((prev) => prev.filter((item) => item.gameId !== target.gameId));
-      setReloadToken((n) => n + 1);
+      reloadGames();
       setStatus(`Deleted “${target.title}”.`);
     } catch (err) {
       setDialogError(message(err));
@@ -386,7 +444,7 @@ export function SavedChooser({
                   clearOpRetry(sig);
                   onClearArchivedDeepLink?.();
                   if (hasStudioDraft) return openById(gameId);
-                  setReloadToken((n) => n + 1);
+                  reloadGames();
                   setStatus(`Restored “${title}” to Active.`);
                 })
               }
@@ -408,7 +466,7 @@ export function SavedChooser({
                   clearOpRetry(sig);
                   onClearArchivedDeepLink?.();
                   if (receipt.hasStudioDraft) return openById(receipt.gameId);
-                  setReloadToken((n) => n + 1);
+                  reloadGames();
                   setStatus(`Duplicated “${receipt.title}”.`);
                 })
               }
@@ -458,6 +516,7 @@ export function SavedChooser({
               disabled={pending}
               onClick={() => {
                 if (scope !== "owned") {
+                  invalidatePageRequests();
                   setScope("owned");
                   setNext(undefined);
                   setLoadError("");
@@ -478,6 +537,7 @@ export function SavedChooser({
               disabled={pending}
               onClick={() => {
                 if (scope !== "archived") {
+                  invalidatePageRequests();
                   setScope("archived");
                   setNext(undefined);
                   setLoadError("");
@@ -499,7 +559,10 @@ export function SavedChooser({
               placeholder="Search saved games…"
               aria-label="Search saved games"
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => {
+                invalidatePageRequests();
+                setSearch(event.target.value);
+              }}
             />
           </label>
         </div>
@@ -548,7 +611,7 @@ export function SavedChooser({
                         ? "Archived"
                         : summary?.generated
                           ? "Generated"
-                          : game.hasStudioDraft
+                          : summary
                             ? "Draft"
                             : "—";
                     const rtp =
@@ -574,7 +637,18 @@ export function SavedChooser({
                           <span className="studio-saved-row-title">
                             {game.title}
                           </span>
-                          <span className="studio-home-game-kind">{kind}</span>
+                          <span className="studio-home-game-kind">
+                            {kind}
+                            {!game.hasStudioDraft && edited && (
+                              <time
+                                className="studio-home-phone-edited"
+                                dateTime={edited.iso}
+                              >
+                                {" "}
+                                · {edited.label}
+                              </time>
+                            )}
+                          </span>
                         </span>
                       </>
                     );
@@ -634,15 +708,15 @@ export function SavedChooser({
                               <span>{stage}</span>
                             </>
                           ) : (
-                            "—"
+                            <span className="studio-home-no-progress">—</span>
                           )}
                           {edited && (
                             <time
                               className="studio-home-phone-edited"
                               dateTime={edited.iso}
                             >
-                              {" "}
-                              · {edited.label}
+                              {stage ? " · " : ""}
+                              {edited.label}
                             </time>
                           )}
                         </td>
@@ -737,7 +811,7 @@ export function SavedChooser({
                                                 stableOpId(sig),
                                               );
                                             clearOpRetry(sig);
-                                            setReloadToken((n) => n + 1);
+                                            reloadGames();
                                             setStatus(
                                               `Duplicated “${receipt.title}”.`,
                                             );
@@ -953,6 +1027,7 @@ export function SavedChooser({
                             );
                             setNext(page.next ?? undefined);
                             setCounts(page.counts);
+                            loadPageSummaries(page, requestSeq);
                           },
                           (err: unknown) => {
                             if (
@@ -1033,7 +1108,7 @@ export function SavedChooser({
           title={loadError}
           onRetry={() => {
             setLoadError("");
-            setReloadToken((n) => n + 1);
+            reloadGames();
           }}
         />
       )}

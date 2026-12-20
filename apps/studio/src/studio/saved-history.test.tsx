@@ -537,6 +537,98 @@ afterEach(() => {
 });
 
 describe("SavedChooser lifecycle management", () => {
+  it("makes list actions available while summary batches fail or finish out of order", async () => {
+    const user = userEvent.setup();
+    const alpha = makeGame(GAME_1, "Alpha Fruit");
+    const beta = makeGame(GAME_2, "Beta Gems");
+    const noDraft = makeGame(GAME_3, "No download", {
+      hasStudioDraft: false,
+    });
+    const server = createMockGamesServer([alpha, beta, noDraft]);
+    const initial = deferred<Response>();
+    const searched = deferred<Response>();
+    const failed = deferred<Response>();
+    const pending = [initial, searched, failed].values();
+    const summaryRequests: unknown[] = [];
+    server.setIntercept((op) => {
+      if (op.type !== "studioSummaries") return undefined;
+      summaryRequests.push(op.games);
+      return pending.next().value?.promise;
+    });
+    const reference = ({ gameId, savedAt, contentRevision }: GameRecord) => ({
+      gameId,
+      savedAt,
+      contentRevision,
+    });
+    const reply = (game: GameRecord, targetRtp: number, generated: boolean) =>
+      Response.json({
+        games: [
+          {
+            ...reference(game),
+            studioSummary: {
+              reels: 5,
+              rows: 3,
+              winModel: "lines",
+              targetRtp,
+              generated,
+            },
+          },
+        ],
+      });
+    const persistence = createPreviewPersistence(OWNER, () => null);
+    render(<persistence.Chooser onOpening={vi.fn()} open={vi.fn()} />);
+
+    expect(
+      await screen.findByRole("button", { name: "Open Alpha Fruit" }),
+    ).toBeEnabled();
+    const actions = screen.getByRole("button", {
+      name: "Actions for Alpha Fruit",
+    });
+    await user.click(actions);
+    expect(
+      screen.getByRole("button", { name: "Rename Alpha Fruit" }),
+    ).toBeEnabled();
+    await user.keyboard("{Escape}");
+    expect(
+      screen.queryByText("Draft", { exact: true }),
+    ).not.toBeInTheDocument();
+    expect(summaryRequests).toHaveLength(1);
+    expect(summaryRequests[0]).toEqual(
+      expect.arrayContaining([reference(alpha), reference(beta)]),
+    );
+    expect(summaryRequests[0]).toHaveLength(2);
+
+    const search = screen.getByRole("searchbox", {
+      name: "Search saved games",
+    });
+    fireEvent.change(search, { target: { value: "Alpha" } });
+    await waitFor(() => expect(summaryRequests).toHaveLength(2));
+    expect(summaryRequests[1]).toEqual([reference(alpha)]);
+    searched.settle(reply(alpha, 0.92, true));
+    expect(await screen.findByText("92.00%")).toBeVisible();
+    expect(screen.getByText("Generated", { exact: true })).toBeVisible();
+    await act(async () => initial.settle(reply(alpha, 0.75, false)));
+    expect(screen.getByText("92.00%")).toBeVisible();
+    expect(screen.queryByText("75.00%")).not.toBeInTheDocument();
+
+    fireEvent.change(search, { target: { value: "Beta" } });
+    expect(
+      await screen.findByRole("button", { name: "Open Beta Gems" }),
+    ).toBeEnabled();
+    expect(summaryRequests[2]).toEqual([reference(beta)]);
+    await act(async () => failed.settle(new Response(null, { status: 500 })));
+    expect(
+      screen.getByRole("button", { name: "Open Beta Gems" }),
+    ).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: "Actions for Beta Gems" }),
+    ).toBeEnabled();
+    expect(
+      screen.queryByText("Draft", { exact: true }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("92.00%")).not.toBeInTheDocument();
+  });
+
   it("supports search, Active/Archived filtering with counts, pagination deduplication, rename, duplicate, archive/restore, and delete", async () => {
     const user = userEvent.setup();
     const server = createMockGamesServer([

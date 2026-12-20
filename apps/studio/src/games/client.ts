@@ -67,8 +67,12 @@ export interface OwnedEntry extends Identity, Receipt {
   readonly savedAt: number;
   readonly archivedAt: number | null;
   readonly hasStudioDraft: boolean;
-  readonly studioSummary?: StudioGameSummary;
 }
+export type StudioSummaryRef = Pick<
+  OwnedEntry,
+  "gameId" | "contentRevision" | "savedAt"
+>;
+
 export interface PublicEntry extends Identity {
   readonly access: "public";
   readonly publicChangedAt: number;
@@ -334,9 +338,6 @@ function entry(record: Record<string, unknown>): GameEntry {
     title: text(record.title, 512),
   };
   if (record.access === "owner") {
-    const hasStudioDraft = boolean(record.hasStudioDraft);
-    if (!hasStudioDraft && Object.hasOwn(record, "studioSummary"))
-      return invalid();
     return {
       ...identity,
       ...receipt(record),
@@ -344,14 +345,10 @@ function entry(record: Record<string, unknown>): GameEntry {
       createdAt: integer(record.createdAt),
       savedAt: integer(record.savedAt),
       archivedAt: optional(record.archivedAt, integer),
-      hasStudioDraft,
-      ...(Object.hasOwn(record, "studioSummary") && {
-        studioSummary: decodeStudioSummary(record.studioSummary),
-      }),
+      hasStudioDraft: boolean(record.hasStudioDraft),
     };
   }
   if (record.access === "public") {
-    if (Object.hasOwn(record, "studioSummary")) return invalid();
     return {
       ...identity,
       access: "public",
@@ -529,6 +526,41 @@ export function createGamesClient(transport: FetchGames = fetch) {
         await read(context, { type: "detail", gameId }, signal),
         gameId,
       );
+    },
+    async studioSummaries(
+      context: string,
+      scope: "owned" | "archived",
+      games: readonly StudioSummaryRef[],
+      signal?: AbortSignal,
+    ): Promise<ReadonlyMap<string, StudioGameSummary>> {
+      if (games.length === 0) return new Map();
+      const expected = new Map(games.map((game) => [game.gameId, game]));
+      const raw = readRecord(
+        await read(context, { type: "studioSummaries", scope, games }, signal),
+      );
+      exactFields(raw, ["games"]);
+      const found = new Map<string, StudioGameSummary>();
+      boundedArray(raw.games, games.length, (value) => {
+        const item = readRecord(value);
+        exactFields(item, [
+          "gameId",
+          "contentRevision",
+          "savedAt",
+          "studioSummary",
+        ]);
+        const gameId = id(item.gameId);
+        const game = expected.get(gameId);
+        if (
+          !game ||
+          found.has(gameId) ||
+          game.contentRevision !== integer(item.contentRevision, 1) ||
+          game.savedAt !== integer(item.savedAt)
+        ) {
+          return invalid();
+        }
+        found.set(gameId, decodeStudioSummary(item.studioSummary));
+      });
+      return found;
     },
     async list(
       context: string,

@@ -1,3 +1,4 @@
+import { SkylineArt } from "../skyline-art";
 import type { StudioSource } from "../model/registry";
 import { StrokeIcon } from "../stage-kit/icons";
 import "./home.css";
@@ -5,34 +6,19 @@ import "./home.css";
 export function HomeTourCard({
   busy,
   onTour,
-  onQuickStart,
+  quickStart,
+  onStart,
 }: {
   busy: boolean;
   onTour: () => void;
-  onQuickStart: (() => void) | undefined;
+  quickStart: StudioSource | undefined;
+  onStart: (source: StudioSource) => void;
 }) {
   return (
     <section className="studio-home-tour" aria-label="Hands-free live tour">
-      <svg
-        className="studio-home-landscape"
-        viewBox="0 0 340 120"
-        preserveAspectRatio="xMidYMax slice"
-        aria-hidden="true"
-      >
-        <g fill="#8fb8c4" opacity=".6">
-          <circle cx="30" cy="40" r="1" />
-          <circle cx="118" cy="30" r="1" />
-          <circle cx="205" cy="46" r="1" />
-          <circle cx="292" cy="34" r="1" />
-          <circle cx="322" cy="52" r="1" />
-        </g>
-        <path
-          fill="#26414b"
-          d="M0 84Q40 60 86 76T170 62T262 74T340 56V120H0Z"
-        />
-        <path fill="#172d39" d="M0 98Q52 78 110 92T220 82T340 88V120H0Z" />
-        <path fill="#0e202c" d="M0 110Q70 96 150 106T340 102V120H0Z" />
-      </svg>
+      <div className="studio-home-landscape" aria-hidden="true">
+        <SkylineArt variant="c2" layout="compact" />
+      </div>
       <div className="studio-home-tour-copy">
         <div className="studio-home-eyebrow">Hands-free tour · about 2 min</div>
         <h2>See a game go from reels to export</h2>
@@ -47,17 +33,23 @@ export function HomeTourCard({
           className="button button-secondary"
           data-tour="welcome-live-tour"
           aria-busy={busy || undefined}
-          disabled={busy}
-          onClick={onTour}
+          aria-disabled={busy || undefined}
+          onClick={() => {
+            if (!busy) onTour();
+          }}
         >
           <StrokeIcon size={16}>
             <path d="M7 5l12 7-12 7z" fill="currentColor" stroke="none" />
           </StrokeIcon>
           {busy ? "Loading live tour…" : "Start live tour"}
         </button>
-        {onQuickStart && (
-          <button type="button" className="button" onClick={onQuickStart}>
-            Quick start
+        {quickStart && (
+          <button
+            type="button"
+            className="button"
+            onClick={() => onStart(quickStart)}
+          >
+            {quickStart.label}
           </button>
         )}
       </div>
@@ -111,7 +103,11 @@ export function HomeTemplates({
   return (
     <section className="studio-home-templates" aria-label="Templates">
       <div className="studio-home-template-heading">
-        <h2>Start from a template</h2>
+        <h2>
+          {sources.every((source) => source.kind === "template")
+            ? "Start from a template"
+            : "Starting points"}
+        </h2>
         <p>
           {persistent
             ? "Opens a new draft. Save it to keep your changes."
@@ -121,7 +117,7 @@ export function HomeTemplates({
       <div className="studio-home-template-list">
         {sources.map((source) => {
           const [title, badge, description] = templateCopy[source.id] ?? [
-            source.name,
+            source.label,
             source.badge,
             source.description,
           ];

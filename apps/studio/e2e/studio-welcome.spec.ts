@@ -4,6 +4,7 @@ import { expect, test } from "@playwright/test";
 async function mockOwnedGames(
   page: import("@playwright/test").Page,
   games: unknown[],
+  summaries?: () => Promise<readonly unknown[]>,
 ) {
   await page.route("**/api/games", async (route) => {
     const request = route.request();
@@ -24,6 +25,8 @@ async function mockOwnedGames(
           counts: { active: games.length, archived: 0 },
         },
       });
+    } else if (payload?.operation?.type === "studioSummaries" && summaries) {
+      await route.fulfill({ json: { games: await summaries() } });
     } else {
       await route.continue();
     }
@@ -186,41 +189,59 @@ test("keeps Welcome usable with populated Saved Games on desktop and phones", as
   const height = isMobile ? 640 : 955;
   await page.setViewportSize({ width, height });
 
-  await mockOwnedGames(page, [
-    {
-      gameId: "11111111-1111-4111-8111-111111111111",
-      owner: "studio-member",
-      title: "Solar Prototype",
-      access: "owner",
-      visibility: "private",
-      visibilityRevision: 1,
-      contentRevision: 1,
-      createdAt: 1766000000,
-      savedAt: 1766000100,
-      archivedAt: null,
-      hasStudioDraft: true,
-      studioSummary: {
-        reels: 5,
-        rows: 3,
-        winModel: "ways",
-        targetRtp: 0.96,
-        generated: true,
+  const solarId = "11111111-1111-4111-8111-111111111111";
+  let releaseSummaries = () => {};
+  const summaryGate = new Promise<void>((resolve) => {
+    releaseSummaries = resolve;
+  });
+  await mockOwnedGames(
+    page,
+    [
+      {
+        gameId: solarId,
+        owner: "studio-member",
+        title: "Solar Prototype",
+        access: "owner",
+        visibility: "private",
+        visibilityRevision: 1,
+        contentRevision: 1,
+        createdAt: 1766000000,
+        savedAt: 1766000100,
+        archivedAt: null,
+        hasStudioDraft: true,
       },
+      {
+        gameId: "22222222-2222-4222-8222-222222222222",
+        owner: "studio-member",
+        title: "Vault Draft",
+        access: "owner",
+        visibility: "private",
+        visibilityRevision: 1,
+        contentRevision: 1,
+        createdAt: 1766000200,
+        savedAt: 1766000300,
+        archivedAt: null,
+        hasStudioDraft: true,
+      },
+    ],
+    async () => {
+      await summaryGate;
+      return [
+        {
+          gameId: solarId,
+          contentRevision: 1,
+          savedAt: 1766000100,
+          studioSummary: {
+            reels: 5,
+            rows: 3,
+            winModel: "ways",
+            targetRtp: 0.96,
+            generated: true,
+          },
+        },
+      ];
     },
-    {
-      gameId: "22222222-2222-4222-8222-222222222222",
-      owner: "studio-member",
-      title: "Vault Draft",
-      access: "owner",
-      visibility: "private",
-      visibilityRevision: 1,
-      contentRevision: 1,
-      createdAt: 1766000200,
-      savedAt: 1766000300,
-      archivedAt: null,
-      hasStudioDraft: true,
-    },
-  ]);
+  );
 
   await page.goto("/");
   const savedSection = page.locator("section.studio-welcome-saved");
@@ -231,6 +252,18 @@ test("keeps Welcome usable with populated Saved Games on desktop and phones", as
   const solar = savedSection
     .getByRole("row")
     .filter({ hasText: "Solar Prototype" });
+  await expect(solar.getByText("Generated", { exact: true })).toHaveCount(0);
+  await expect(
+    solar.getByRole("button", { name: "Open Solar Prototype" }),
+  ).toBeEnabled();
+  await solar
+    .getByRole("button", { name: "Actions for Solar Prototype" })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Rename Solar Prototype" }),
+  ).toBeEnabled();
+  await page.keyboard.press("Escape");
+  releaseSummaries();
   await expect(solar.getByText("Generated", { exact: true })).toBeVisible();
   await expect(solar.getByText("Generate", { exact: true })).toBeVisible();
   if (!isMobile) {

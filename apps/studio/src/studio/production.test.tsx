@@ -2,6 +2,7 @@ import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { flushSync } from "react-dom";
 import { beforeAll, expect, it } from "vitest";
+import type { StudioSource } from "../model/registry";
 import { buildAllocationLedger } from "../model/lines-allocation";
 import { StudioHost } from "./host";
 import { studioRegistry } from "./production";
@@ -112,6 +113,44 @@ it("registers all eight template sources with mechanic badges, categories, and v
     const draft = studioRegistry.decode(template.input());
     const ledger = buildAllocationLedger(draft.targets);
     expect(ledger.unresolved.numerator, `${template.id} unresolved`).toBe(0n);
+  }
+});
+
+it("keeps the labels and launch stages of reordered sources without a live tour", async () => {
+  const user = userEvent.setup();
+  const template = studioRegistry.sources.find(
+    ({ kind }) => kind === "template",
+  );
+  expect(template).toBeDefined();
+  const sources: readonly StudioSource[] = [
+    { ...template!, id: "test-template", label: "From template" },
+    {
+      ...template!,
+      id: "test-custom",
+      kind: "custom",
+      label: "From custom input",
+    },
+    {
+      ...template!,
+      id: "test-quick",
+      kind: "quick",
+      label: "Open quick draft",
+    },
+  ];
+  const registry = { ...studioRegistry, sources };
+  delete registry.tourSource;
+
+  for (const [source, heading] of [
+    ["From template", "Game overview"],
+    ["From custom input", "Game overview"],
+    ["Open quick draft", "Payout mix"],
+  ] as const) {
+    const { unmount } = render(
+      <StudioHost registry={registry} viewer={source} />,
+    );
+    await user.click(screen.getByRole("button", { name: source }));
+    expect(await screen.findByRole("heading", { name: heading })).toBeVisible();
+    unmount();
   }
 });
 

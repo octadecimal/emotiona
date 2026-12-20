@@ -67,6 +67,7 @@ pub(super) enum Output {
     Raw(StoredJson),
     Detail(GameView),
     List(GameList),
+    StudioSummaries(studio_summary::Batch),
     Recent(RecentGames),
     Runs(RunPage),
     Position(Position),
@@ -718,7 +719,10 @@ fn read_game(tx: &Transaction<'_>, member: i64, now: i64, operation: Operation) 
             search,
             limit,
             after,
-        } => read::list(tx, member, now, scope, &search, limit, after).map(Output::List),
+        } => read::list(tx, member, scope, &search, limit, after).map(Output::List),
+        Operation::StudioSummaries { scope, games } => {
+            studio_summary::batch(tx, member, now, scope, games).map(Output::StudioSummaries)
+        }
         Operation::Detail { game_id } => read::detail(tx, member, &game_id).map(Output::Detail),
         Operation::Open { game_id } => {
             let game = read::accessible_game(tx, member, &game_id)?;

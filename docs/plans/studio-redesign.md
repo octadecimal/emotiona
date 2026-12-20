@@ -635,7 +635,7 @@ Home leads with saved games in a desktop table and two-line phone rows, with dir
 
 Rules:
 
-- Derive game kind and target RTP from the saved Studio draft. The owner list limits summary reads to its paged rows and leaves the summary absent when there is no draft.
+- Open the saved-games list with usable names, edit dates and actions. Request the kind, target RTP and generation status in a separate bounded batch for the loaded page's drafts. Keep the detail cells neutral while the batch is pending or when it fails.
 - Show Draft or Generated from the presence of a retained generation result linked to that game. Progress uses only the saved draft, its resolved target and a retained result. Decision 26 omits Verified.
 - Keep search, lifecycle actions, Personal library, and the version button available from Home. The live-tour launcher retains its `welcome-live-tour` anchor.
 

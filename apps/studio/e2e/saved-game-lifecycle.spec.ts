@@ -532,7 +532,13 @@ test("manages a game without a Studio draft from Welcome across desktop and phon
     const body = request.postDataJSON() as { operation: { type: string } };
     operations.push(body.operation.type);
   });
-  const reads = ["list", "listStudioTemplates", "detail", "versionedDraft"];
+  const reads = [
+    "list",
+    "studioSummaries",
+    "listStudioTemplates",
+    "detail",
+    "versionedDraft",
+  ];
 
   try {
     await signInUi(page, owner);

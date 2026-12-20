@@ -12,7 +12,6 @@ const jsdomTsTests = [
   "src/preferences/store.test.ts",
   "src/release-history/snapshot.test.ts",
   "src/runs/live-state.test.ts",
-  "src/showcase/handoff.test.ts",
   "src/tour/catalog.test.ts",
 ];
 

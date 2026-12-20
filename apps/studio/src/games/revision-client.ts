@@ -6,6 +6,7 @@ import type {
   GameCursor,
   LifecycleReceipt,
   OwnedEntry,
+  StudioGameSummary,
   Visibility,
 } from "./client";
 import { validGameId } from "./ids";
@@ -128,6 +129,9 @@ export interface OwnedGamePage {
   readonly games: OwnedEntry[];
   readonly next: GameCursor | null;
   readonly counts: GameCounts;
+  readonly readSummaries: (
+    signal: AbortSignal,
+  ) => Promise<ReadonlyMap<string, StudioGameSummary>>;
 }
 
 export function createRevisionClient(owner: string) {
@@ -176,7 +180,24 @@ export function createRevisionClient(owner: string) {
         "The saved-game service sent an invalid response.",
         0,
       );
-    return { games: owned, next: page.next, counts: page.counts };
+    return {
+      games: owned,
+      next: page.next,
+      counts: page.counts,
+      readSummaries: async (summarySignal) =>
+        games.studioSummaries(
+          context,
+          scope,
+          owned
+            .filter((game) => game.hasStudioDraft)
+            .map(({ gameId, contentRevision, savedAt }) => ({
+              gameId,
+              contentRevision,
+              savedAt,
+            })),
+          summarySignal,
+        ),
+    };
   }
 
   return {

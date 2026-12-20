@@ -533,7 +533,8 @@
       thead,
       .studio-home-game-rtp,
       .studio-home-game-edited,
-      .studio-home-open-cue
+      .studio-home-open-cue,
+      .studio-home-no-progress
     ) {
     display: none;
   }
@@ -596,8 +597,15 @@
     display: none;
   }
 
+  .studio-home-game-row[data-has-draft="false"] .studio-home-game-kind {
+    position: absolute;
+    inset-inline: 52px 50px;
+    inset-block-end: 10px;
+    white-space: nowrap;
+  }
+
   .studio-home-game-progress {
-    grid-area: 2 / 1;
+    grid-area: 2 / 1 / 3 / 3;
     align-self: start;
     padding-left: 52px !important;
     color: var(--color-muted);
@@ -610,8 +618,10 @@
   }
 
   .studio-home-game-status {
-    grid-area: 1 / 2 / span 2;
+    grid-area: 1 / 2;
     align-self: center;
+    min-width: 74px;
+    text-align: right;
   }
 
   .studio-home-game-actions {
@@ -629,7 +639,7 @@
   }
 
   .studio-home-progress-bars span {
-    width: 7px;
+    width: 5px;
   }
 
   .studio-home-phone-edited {

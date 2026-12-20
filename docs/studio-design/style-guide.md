@@ -240,7 +240,7 @@ Panel fill, one `--color-line` border, radius 12. A panel header is at least 48p
 - **Table:** 32px header in label type, rows `--row-height`, hairline between rows, 12px cell padding (16px at the outer edges). Numbers align right. Hover uses `--color-row-hover`. A selected row is raised with a 2px mint left edge.
 - **Phone list:** two lines and a chevron, `--row-height`, hairline between. A selected row is raised with a 3px mint left edge.
 
-Home is an exception to inspector selection. The game row opens an editable save directly, and an adjacent Actions button holds management controls. On phones the two-line row keeps the name, progress, edit date and status. The Actions popover also shows the game kind and target RTP.
+Home is an exception to inspector selection. The game row opens an editable save directly, and an adjacent Actions button holds management controls. On phones the two-line row keeps the name, progress, edit date and status. The Actions popover also shows the game kind and target RTP. Names, edit dates and actions are available as soon as the saved-games list opens. Kind, target RTP, progress and generation status fill in from a separate read for each page of Studio drafts. Pending or unavailable details use neutral placeholders.
 
 ### Menus
 

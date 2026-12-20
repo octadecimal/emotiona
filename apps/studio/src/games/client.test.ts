@@ -116,8 +116,9 @@ describe("saved-game identity", () => {
 });
 
 describe("saved-game list decoding", () => {
-  it("validates the optional owner-only Studio summary", async () => {
+  it("validates only the requested revisions in a Studio summary batch", async () => {
     const h = harness();
+    const game = { gameId: A, contentRevision: 2, savedAt: 20 };
     const studioSummary = {
       reels: 5,
       rows: 3,
@@ -126,11 +127,13 @@ describe("saved-game list decoding", () => {
       targetRtp: 0.96,
       generated: false,
     };
-    const row = { ...ownedRow, studioSummary };
-    h.reply({ games: [row], next: null, counts });
-    await expect(h.client.list(CONTEXT, "owned")).resolves.toMatchObject({
-      games: [row],
-    });
+    const row = { ...game, studioSummary };
+    const read = () => h.client.studioSummaries(CONTEXT, "owned", [game]);
+    h.reply({ games: [row] });
+    await expect(read()).resolves.toEqual(new Map([[A, studioSummary]]));
+    expect(h.requests).toEqual([
+      { type: "studioSummaries", scope: "owned", games: [game] },
+    ]);
 
     for (const invalid of [
       { ...studioSummary, reels: 9 },
@@ -138,23 +141,19 @@ describe("saved-game list decoding", () => {
       { ...studioSummary, generated: "false" },
       { ...studioSummary, feature: "unknown" },
     ]) {
-      h.reply({
-        games: [{ ...row, studioSummary: invalid }],
-        next: null,
-        counts,
-      });
-      await expect(h.client.list(CONTEXT, "owned")).rejects.toMatchObject(
-        invalidResponse,
-      );
+      h.reply({ games: [{ ...row, studioSummary: invalid }] });
+      await expect(read()).rejects.toMatchObject(invalidResponse);
     }
-    h.reply({ games: [{ ...row, hasStudioDraft: false }], next: null, counts });
-    await expect(h.client.list(CONTEXT, "owned")).rejects.toMatchObject(
-      invalidResponse,
-    );
-    h.reply({ games: [{ ...publicRow, studioSummary }], next: null });
-    await expect(h.client.list(CONTEXT, "public")).rejects.toMatchObject(
-      invalidResponse,
-    );
+    for (const games of [
+      [{ ...row, gameId: B }],
+      [{ ...row, savedAt: 21 }],
+      [row, row],
+    ]) {
+      h.reply({ games });
+      await expect(read()).rejects.toMatchObject(invalidResponse);
+    }
+    h.reply({ games: [] });
+    await expect(read()).resolves.toEqual(new Map());
   });
 
   it("decodes the owned, archived and public scopes", async () => {
