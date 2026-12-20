@@ -139,9 +139,9 @@ function Curve({
   );
   const x = (index: number) =>
     counts.length <= 1
-      ? 165
-      : 28 + (index * 274) / Math.max(1, counts.length - 1);
-  const y = (amount: string) => 79 - (56 * toNumber(amount)) / max;
+      ? 140
+      : 20 + (index * 240) / Math.max(1, counts.length - 1);
+  const y = (amount: string) => 69 - (49 * toNumber(amount)) / max;
   const points = (row: typeof current) =>
     row
       .flatMap((amount, index) =>
@@ -150,13 +150,7 @@ function Curve({
       .join(" ");
   const compact = counts.length >= 6;
   return (
-    <svg className="studio-pay-curve" viewBox="0 0 330 102" aria-hidden="true">
-      <path
-        d="M28 79H302M28 51H302M28 23H302"
-        fill="none"
-        stroke="var(--color-line)"
-        strokeDasharray="4 5"
-      />
+    <svg className="studio-pay-curve" viewBox="0 0 280 84" aria-hidden="true">
       {proposed && (
         <polyline
           points={points(current)}
@@ -180,7 +174,7 @@ function Curve({
             key={count}
             transform={`translate(${x(index)} 0)`}
             textAnchor="middle"
-            fontSize={compact ? "10" : "11"}
+            fontSize={compact ? "10" : "12"}
           >
             {amount !== undefined && (
               <>
@@ -194,7 +188,7 @@ function Curve({
                 </text>
               </>
             )}
-            <text y="99" fill="var(--color-muted)">
+            <text y="83" fill="var(--color-muted)">
               {count}×
             </text>
           </g>
@@ -549,8 +543,7 @@ export function Paytable({
                   <StatusRow
                     key={row.id}
                     status="attention"
-                    label={row.name}
-                    value={error}
+                    label={error}
                     statusLabel=""
                     trailing={
                       <button

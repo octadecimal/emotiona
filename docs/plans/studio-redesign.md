@@ -326,24 +326,17 @@ The slice covers:
 
 ### Slice 9: Game › Paytable
 
-- **Status:** in progress
+- **Status:** merged in #527
 - **Merge:** on green
 - **Depends on:** Slice 4 and Slice 5
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Paytable displays award locks and bounds in place, plots each row's award shape on desktop, and lists infeasible rows with a Show action. Selecting a cell opens the shared inspector or phone sheet for award editing and row suggestions. The stage header and dock carry the forward action.
 
-Mockup: [Game › Paytable](mockups/studio-redesign/9.html)
+Rules:
 
-**Outcome** The paytable is as wide as its content, and locks, bounds and problems are readable in place.
-
-**Changes for members** The ◆ ↔ ★ – glyphs and their legend are gone, and so is the "edited" star. A locked cell shows a lock icon and a bounded cell shows its range. A row that cannot be satisfied gets an amber triangle, with the reason listed under the table. A small line per row shows how the award grows.
-
-The slice covers:
-
-- Cell selection that drives the inspector, where lock, bounds and step are edited (Decision 13).
-- Per-row validation as attention rows with a Show button (Rule 3a).
-
-**Verify** Standard checks, with `studio-lines-journey.spec.ts`, `studio-wager-modes.spec.ts` and `studio-tour.spec.ts`. Lock an award, bound another, apply a suggestion, undo, redo, save and reopen. Check a per-mode override paytable.
+- Show locks and bounds directly in the cell. Keep the legacy policy glyphs out of the table and legend.
+- Keep the phone Game mode picker above the matrix and preserve inherited and overridden paytables.
+- Preview suggestions in the shared inspector and apply a row as one undoable edit, respecting locks, bounds, steps and tier order.
 
 ### Slice 10: Game › Overview, Paylines, Win rules and Theme
 

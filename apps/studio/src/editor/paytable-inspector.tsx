@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent, ReactNode, RefObject } from "react";
 import { useStudioSelector, useStudioValue } from "../model/draft";
 import { fitSession } from "../fit/fit-session";
@@ -380,9 +380,9 @@ function PayFields({
                 ) : (
                   <div className="studio-pay-award-display">
                     <span>Award</span>
-                    <output>
+                    <span className="studio-pay-award-value">
                       {current.amount ? `${current.amount}×` : "—"}
-                    </output>
+                    </span>
                   </div>
                 )}
                 {hasSlider && (
@@ -767,8 +767,16 @@ export function PaytableStageInspector({
 }) {
   const { id } = useStudioValue(draft.revision);
   const restoreFocus = useRef(false);
+  const inspector = useRef<HTMLDivElement>(null);
+  const symbolId = symbol?.id;
+  useLayoutEffect(() => {
+    const scrollBody = inspector.current?.closest(
+      ".studio-preview-panel .studio-inspector-body",
+    );
+    if (scrollBody) scrollBody.scrollTop = 0;
+  }, [resolved.modeId, symbolId, count]);
   return symbol ? (
-    <div data-tour="paytable-inspector">
+    <div data-tour="paytable-inspector" ref={inspector}>
       <PayFields
         key={`${resolved.modeId}:${id}:${symbol.id}:${count}`}
         draft={draft}

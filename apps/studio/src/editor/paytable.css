@@ -159,9 +159,8 @@
   display: block;
 }
 
-.studio-pay-issues .ui-status-row-value {
-  margin-inline-start: 5px;
-  text-align: start;
+.studio-pay-issues .ui-status-row-label {
+  font-weight: var(--font-weight-normal);
 }
 
 .studio-pay-issues .ui-status-row {
@@ -202,7 +201,7 @@
 }
 
 .studio-pay-stage-fields .studio-pay-bound > span:first-child {
-  width: 78px;
+  width: 106px;
   flex: none;
 }
 
@@ -419,8 +418,8 @@
 }
 
 .studio-pay-quick-row > span,
-.studio-pay-award-display > span {
-  min-width: 76px;
+.studio-pay-award-display > span:first-child {
+  min-width: 104px;
 }
 
 .studio-pay-stage-fields .studio-pay-quick-row .studio-pay-award-slider {
@@ -433,7 +432,7 @@
   accent-color: var(--color-secondary);
 }
 
-.studio-pay-quick-row output,
+.studio-pay-quick-row .studio-pay-award-value,
 .studio-pay-quick-row label .studio-pay-multiplier {
   display: inline-flex;
   align-items: center;

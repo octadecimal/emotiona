@@ -568,9 +568,11 @@ test("reviews exact bounds and can undo opting out of an existing award tie", as
   await inspector.getByLabel("Cell increment ×").fill("0.05");
   await inspector.getByLabel("Maximum ×").fill("27");
   await inspector.getByLabel("Minimum ×").fill("26.01");
-  await expect(inspector.getByRole("status")).toHaveText(
-    "Award changes from 25× to 26.05×.",
-  );
+  await expect(
+    inspector
+      .getByRole("status")
+      .filter({ hasText: "Award changes from 25× to 26.05×." }),
+  ).toHaveText("Award changes from 25× to 26.05×.");
   if (phone) {
     await expect(
       inspector.getByRole("button", { name: "Done", exact: true }),

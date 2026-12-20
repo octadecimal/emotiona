@@ -552,11 +552,13 @@ function fitRow(table: FitTable, symbol: LinesSymbol) {
   for (const group of [...groups].reverse()) {
     group.max = floor(lowest(upper, group.max), group.step);
     group.min = ceil(group.min, group.step);
-    if (group.min > group.max)
+    if (group.min > group.max) {
+      const matches = group.cells.map(({ count }) => count).join(", ");
       return {
         tied,
-        error: `${symbol.name} has no feasible progression. Check its locks, bounds, increments, ties and tier order.`,
+        error: `${symbol.name} has no feasible progression. At ${matches} matches, the constraints require at least ${multiplier(group.min)}× and at most ${multiplier(group.max)}×.`,
       };
+    }
     upper = group.max;
   }
   return { tied, cells, groups };
