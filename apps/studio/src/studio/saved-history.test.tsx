@@ -761,7 +761,7 @@ describe("SavedChooser lifecycle management", () => {
     ).toBeVisible();
   });
 
-  it("keeps an already loaded saved games list when a reload fails and recovers with Try again", async () => {
+  it("clears the stale scope list when switching scopes fails and recovers with Try again", async () => {
     const user = userEvent.setup();
     const g1 = makeGame(GAME_1, "Keep Visible");
     const server = createMockGamesServer([g1]);
@@ -801,12 +801,75 @@ describe("SavedChooser lifecycle management", () => {
       "Could not load saved games.",
     );
     expect(
-      screen.getByRole("button", { name: "Open Keep Visible" }),
-    ).toBeVisible();
+      screen.queryByRole("button", { name: "Open Keep Visible" }),
+    ).toBeNull();
+    expect(screen.queryByText("Loading saved games…")).toBeNull();
+    expect(screen.queryByText("No archived games.")).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("No archived games.")).toBeVisible();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("keeps an already loaded saved games list when a search in the same scope fails and recovers with Try again", async () => {
+    const user = userEvent.setup();
+    const g1 = makeGame(GAME_1, "Keep Visible");
+    const g2 = makeGame(GAME_2, "Other Game");
+    const server = createMockGamesServer([g1, g2]);
+    let failSearch = true;
+    server.setIntercept((op) => {
+      if (
+        op.type === "list" &&
+        op.scope === "owned" &&
+        op.search === "Keep" &&
+        failSearch
+      ) {
+        failSearch = false;
+        return Response.json(
+          {
+            error: {
+              code: "internal_error",
+              message: "Could not load saved games.",
+              path: null,
+            },
+          },
+          { status: 500 },
+        );
+      }
+      return undefined;
+    });
+
+    const persistence = createPreviewPersistence(OWNER, () => null);
+    render(
+      <StudioHost
+        registry={studioRegistry}
+        viewer={OWNER}
+        persistence={persistence}
+      />,
+    );
+
+    expect(
+      await screen.findByRole("button", { name: "Open Keep Visible" }),
+    ).toBeVisible();
+
+    await user.type(screen.getByLabelText("Search saved games"), "Keep");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not load saved games.",
+    );
+    expect(
+      screen.getByRole("button", { name: "Open Keep Visible" }),
+    ).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Open Other Game" }),
+      ).toBeNull();
+    });
+    expect(
+      screen.getByRole("button", { name: "Open Keep Visible" }),
+    ).toBeVisible();
   });
 
   it("ignores stale More games responses after scope change and hides stale-scope rows while switching tabs", async () => {
