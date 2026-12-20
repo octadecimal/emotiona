@@ -1,7 +1,8 @@
 import { useMemo } from "react";
 import type { StepOn, TriggerTiming } from "../../round-contract/composed";
 import { canGridRemoveTriggerSymbol } from "../../round-contract/grid-effects";
-import { formatSampleMultiplier, pluralizeSymbol } from "../feature-test";
+import { pluralizeSymbol } from "../../model/symbol-label";
+import { formatSampleMultiplier } from "../feature-test";
 import type { SampleFeatureFrame } from "../feature-test";
 import { draftActiveCellCount } from "../../model/grid-dimensions";
 import type {

@@ -11,7 +11,7 @@ import {
   geneticGeneSupport,
   plannedExactPayouts,
 } from "../fit/fit-settings";
-import { useStudioViewer } from "../studio/host";
+import { useStudioViewer } from "../stage-kit/viewer";
 import { useStudioSavedGameId } from "../stage-kit/saved-game-id";
 import { StageInspector, useStageInspector } from "../stage-kit/inspector-slot";
 import type { LinesDraft } from "../model/lines-draft";

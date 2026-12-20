@@ -12,6 +12,7 @@ import {
   inkOn,
   normalizeHexColor,
   paletteKeys,
+  paletteLabels,
   symbolFrames,
   themeKitCssVars,
   themePresetIds,
@@ -25,17 +26,6 @@ import "../stage-kit/theme-kit.css";
 
 type Draft = StudioDraft<LinesDraft>;
 type PaletteKey = keyof ThemePalette;
-
-export const paletteLabels: Readonly<Record<PaletteKey, string>> = {
-  cabinetBg: "Cabinet background",
-  cabinetBorder: "Cabinet border",
-  reelBg: "Reel background",
-  cellBg: "Cell background",
-  cellBorder: "Cell border",
-  accentColor: "Accent",
-  winGlowColor: "Win glow",
-  featureAccentColor: "Feature accent",
-};
 
 const defaultThemeKit = themePresets["studio-slate"];
 

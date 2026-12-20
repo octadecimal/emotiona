@@ -35,7 +35,7 @@ import type { StudioRegistry, StudioSource } from "../model/registry";
 import { StudioShell } from "../studio/shell";
 import { phoneMediaQuery } from "../stage-kit/sticky-chrome";
 
-vi.mock("../studio/host", () => ({
+vi.mock("../stage-kit/viewer", () => ({
   useStudioViewer: () => "test",
 }));
 

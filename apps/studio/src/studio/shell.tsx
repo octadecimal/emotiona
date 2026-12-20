@@ -22,12 +22,12 @@ import { createPortal } from "react-dom";
 import { Brand } from "../brand";
 import { useGenerationSelection } from "../runs/selection";
 import {
-  PreferencesMenu,
   acquirePreferencesSandbox,
   updatePreferences,
   usePreference,
   useSyncMotionAttribute,
 } from "../preferences";
+import { PreferencesMenu } from "../stage-kit/preferences-menu";
 import { defaultDimensions } from "../round-contract/composed";
 import { activeCells, isFullLayout } from "../round-contract/topology";
 import { useStudioSelector, useStudioValue } from "../model/draft";

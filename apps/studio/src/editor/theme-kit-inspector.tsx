@@ -12,7 +12,7 @@ import {
   themePresetLabels,
   themePresets,
 } from "../model/theme-kit";
-import { paletteLabels } from "./theme-kit-panel";
+import { paletteLabels } from "../model/theme-kit";
 import "../stage-kit/theme-kit.css";
 
 type Draft = StudioDraft<LinesDraft>;
