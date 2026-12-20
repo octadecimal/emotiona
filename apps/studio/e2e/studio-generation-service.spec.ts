@@ -273,7 +273,10 @@ test("reviews live runs, replays a round and downloads eligible packages", async
   }
 
   const readyArchive = testInfo.outputPath("verified-core.tar");
-  await page.getByRole("button", { name: "Package", exact: true }).click();
+  await page
+    .getByRole("navigation", { name: "Export views" })
+    .getByRole("button", { name: "Package", exact: true })
+    .click();
   const readySettings = await openExportSettings(page);
   await readySettings.getByRole("checkbox", { name: "Math report" }).uncheck();
   await readySettings
@@ -1173,6 +1176,7 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
   await expect(fieldSummary).toContainText('"version": 5');
   await expect(fieldSummary).toContainText('"distributionHash"');
   await expect(fieldSummary).toContainText('"kind": "capped-continuation"');
+  await closePhonePanelSheet(page);
   expect(await requestPackage(page, owner, refined, "verified")).toMatchObject({
     status: 422,
   });
