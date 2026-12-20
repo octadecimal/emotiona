@@ -5,7 +5,7 @@ import { DEFAULT_STUDIO_PREFERENCES } from "../preferences/types";
 import { formatPayout } from "../preferences/format";
 import { formatReturnOnCost } from "../round-player/frame";
 import type { PlaybackEvent } from "../round-player/source";
-import { pluralizeSymbol } from "../editor/feature-test";
+import { pluralizeSymbol } from "../model/symbol-label";
 import { draftDimensions, draftLayout } from "../model/grid-dimensions";
 import { activeLines } from "../model/lines-draft";
 import type { LinesDraft, LinesSymbol } from "../model/lines-draft";

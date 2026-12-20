@@ -22,6 +22,17 @@ export const themePresetIds = [
   "arctic-crystal",
   "custom",
 ] as const;
+export const paletteLabels: Readonly<Record<keyof ThemePalette, string>> = {
+  cabinetBg: "Cabinet background",
+  cabinetBorder: "Cabinet border",
+  reelBg: "Reel background",
+  cellBg: "Cell background",
+  cellBorder: "Cell border",
+  accentColor: "Accent",
+  winGlowColor: "Win glow",
+  featureAccentColor: "Feature accent",
+};
+
 export const paletteKeys = [
   "cabinetBg",
   "cabinetBorder",

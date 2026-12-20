@@ -17,7 +17,7 @@ import { generationRunHash, jobReport } from "../runs/report";
 import { resolveLines } from "../round-contract/resolution";
 import { loadBreakdown } from "./breakdown";
 import { decodeAnalysis } from "./evidence";
-import { readNaturalEvidence } from "./read-run";
+import { readNaturalEvidence } from "../runs/natural-evidence";
 import { approximate, wager, type ScientificNumber } from "./report";
 import { readSample, type Draw } from "./sampling";
 import type { PreparedSweep, SweepPoint } from "./sweep";

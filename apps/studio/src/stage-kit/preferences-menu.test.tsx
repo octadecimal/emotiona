@@ -3,7 +3,6 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_STUDIO_PREFERENCES,
-  PreferencesMenu,
   STUDIO_PREFERENCES_STORAGE_KEY,
   acquirePreferencesSandbox,
   getPreferences,
@@ -12,6 +11,7 @@ import {
   resetPreferences,
   useSyncMotionAttribute,
 } from "../preferences/index";
+import { PreferencesMenu } from "./preferences-menu";
 import * as soundEngine from "../preferences/sound-engine";
 
 function PreferencesMenuWithMotionSync(

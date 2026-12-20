@@ -17,7 +17,8 @@ import { GenerationSelectionProvider } from "../runs/selection";
 import { createStudioDraft } from "../model/draft";
 import { fitSession } from "../fit/fit-session";
 import { FitView } from "../optimize/fit-view";
-import { StudioHost, StudioViewerProvider } from "./host";
+import { StudioViewerProvider } from "../stage-kit/viewer";
+import { StudioHost } from "./host";
 import { StudioSavedGameIdProvider } from "../stage-kit/saved-game-id";
 import {
   StageInspectorHostProvider,

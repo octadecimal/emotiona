@@ -1,3 +1,7 @@
+import {
+  studioPrivatePackages,
+  verifierPrivateSourcePattern,
+} from "../../module-layers.mjs";
 import { resolve } from "node:path";
 import { build } from "vite";
 import type { Manifest } from "vite";
@@ -7,16 +11,6 @@ const REPO_ROOT = resolve(import.meta.dirname, "../../../..").replaceAll(
   "\\",
   "/",
 );
-
-const STUDIO_PRIVATE_SOURCE_PATTERN =
-  /(?:^|\/)src\/(?:(?:accounts|analysis|auth|editor|export|fit|games|generation|library|model|optimize|playtest|preferences|release-history|round-contract|round-player|runs|showcase|stage-kit|studio|targets|tour)(?:\/|$)|(?:main|sign-in-main)\.(?:ts|tsx|css)$)/u;
-
-const STUDIO_PRIVATE_PACKAGES = [
-  "@tanstack/react-router",
-  "@hookstate/core",
-  "react-joyride",
-  "ajv",
-];
 
 // The whole first load of Studio, uncompressed so the numbers don't depend on a
 // compressor. Raise them deliberately, in the pull request that needs it.
@@ -166,12 +160,12 @@ describe("verify.html production build isolation", () => {
         `verify.html closure chunk ${key} must not have dynamicImports`,
       ).toBe(0);
       expect(
-        STUDIO_PRIVATE_SOURCE_PATTERN.test(key),
+        verifierPrivateSourcePattern.test(key),
         `verify.html closure unexpectedly imported private key ${key}`,
       ).toBe(false);
       if (chunk.src) {
         expect(
-          STUDIO_PRIVATE_SOURCE_PATTERN.test(chunk.src),
+          verifierPrivateSourcePattern.test(chunk.src),
           `verify.html closure unexpectedly imported private src ${chunk.src}`,
         ).toBe(false);
       }
@@ -188,17 +182,17 @@ describe("verify.html production build isolation", () => {
       for (const moduleId of builtChunk.moduleIds) {
         const repoRelativeId = repoRelative(moduleId);
         expect(
-          STUDIO_PRIVATE_SOURCE_PATTERN.test(repoRelativeId),
+          verifierPrivateSourcePattern.test(repoRelativeId),
           `${file} unexpectedly bundled private module ${repoRelativeId}`,
         ).toBe(false);
-        for (const pkg of STUDIO_PRIVATE_PACKAGES) {
+        for (const pkg of studioPrivatePackages) {
           expect(
             repoRelativeId,
             `${file} unexpectedly bundled private package ${pkg} (${repoRelativeId})`,
           ).not.toContain(pkg);
         }
       }
-      for (const pkg of STUDIO_PRIVATE_PACKAGES) {
+      for (const pkg of studioPrivatePackages) {
         expect(
           builtChunk.code,
           `${file} should not bundle ${pkg}`,

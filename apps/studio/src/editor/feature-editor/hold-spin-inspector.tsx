@@ -2,7 +2,7 @@ import type { StepOn, TriggerTiming } from "../../round-contract/composed";
 import { canGridRemoveTriggerSymbol } from "../../round-contract/grid-effects";
 import { awardUnits } from "../../round-contract/resolution-exact";
 import { formatAmount } from "../../round-player/frame";
-import { pluralizeSymbol } from "../feature-test";
+import { pluralizeSymbol } from "../../model/symbol-label";
 import { draftActiveCellCount } from "../../model/grid-dimensions";
 import { defaultHoldSpinGridEffects } from "../../model/lines-draft";
 import type {

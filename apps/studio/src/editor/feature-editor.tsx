@@ -1,3 +1,4 @@
+import { pluralizeSymbol } from "../model/symbol-label";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { classicWinRules } from "../round-contract/win-rules";
 import { formatAmount } from "../round-player/frame";
@@ -7,7 +8,6 @@ import {
   buildSampleFeatureFrames,
   FeatureSampleReplay,
   FeatureTest,
-  pluralizeSymbol,
 } from "./feature-test";
 import {
   draftActiveCellCount,

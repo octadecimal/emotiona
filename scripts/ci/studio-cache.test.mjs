@@ -58,6 +58,7 @@ test("Nx caches Studio checks, invalidates on source and fixture edits, resolves
     "apps/studio/.prettierignore",
     "apps/studio/.prettierrc.json",
     "apps/studio/eslint.config.mjs",
+    "apps/studio/module-layers.mjs",
     "apps/studio/tsconfig.json",
     "apps/studio/vite.config.ts",
     "apps/studio/vitest.config.ts",

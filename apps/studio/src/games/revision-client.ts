@@ -11,7 +11,13 @@ import type {
 import { validGameId } from "./ids";
 import { decodeLinesDraft, linesAuthoringJson } from "../model/lines-draft";
 import type { LinesDraft } from "../model/lines-draft";
-import type { SavedDraft } from "../studio/host";
+
+export interface SavedDraft<Draft> {
+  id: string;
+  title: string;
+  version: number;
+  value: Draft;
+}
 
 export function operationId() {
   return crypto.randomUUID().replaceAll("-", "");

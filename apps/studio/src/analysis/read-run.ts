@@ -1,6 +1,5 @@
-import { reportUnauthenticated } from "../auth/client";
+import { readNaturalEvidence } from "../runs/natural-evidence";
 import {
-  jobIdPattern,
   generationRecord,
   readGenerationInput,
   readGenerationJob,
@@ -9,18 +8,6 @@ import {
 } from "../runs/client";
 import type { SavedGenerationRun } from "../runs/selection";
 import { decodeAnalysis } from "./evidence";
-
-export async function readNaturalEvidence(id: string, signal: AbortSignal) {
-  if (!jobIdPattern.test(id)) throw new Error("Invalid generation result ID.");
-  const response = await fetch(`/api/generation/jobs/${id}/analysis`, {
-    signal,
-  });
-  if (response.status === 401 && !signal.aborted) reportUnauthenticated();
-  if (!response.ok)
-    throw new Error("The selected run evidence is unavailable.");
-  const data: unknown = await response.json();
-  return data;
-}
 
 export async function readAnalysisRun(
   run: SavedGenerationRun,

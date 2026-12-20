@@ -1,5 +1,5 @@
 import { formatAmount } from "../../round-player/frame";
-import { pluralizeSymbol } from "../feature-test";
+import { pluralizeSymbol } from "../../model/symbol-label";
 import type {
   DraftFreeSpinsConfig,
   DraftHoldSpinConfig,

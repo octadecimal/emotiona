@@ -296,37 +296,16 @@ Keep the single map over stages that mounts visited editors in `Activity`, the S
 
 ### Slice 13: Enforce one-way folder layers
 
-- **Status:** in progress
+- **Status:** merged in #515
 - **Merge:** on green
 - **Depends on:** Slice 4
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/462 (79026bef6a8b33891b5a1b1c0cb46e0efed22862) on Dec 19, 2026.
+Studio now uses one layer table for ESLint, the source dependency graph, and the public bundle isolation checks. The six upward or sibling imports were removed by moving their shared code down, and the graph checks lazy imports as well as static imports and types.
 
-**Outcome** Studio's folders form no import cycle, and lint and tests fail when a change adds one or adds an unassigned folder. Behavior doesn't change.
+Rules:
 
-Invert the last six imports by moving what they need down:
-
-| Import to remove | Move |
-| --- | --- |
-| `preferences/index.ts` to the preferences menu | Drop the re-export. The shell imports `stage-kit/preferences-menu` |
-| `games/revision-client.ts` to the host, for the `SavedDraft` type | Define `SavedDraft` in `games/revision-client.ts` |
-| `optimize/fit-view.tsx` to the host, for the viewer context | Move the context, provider and hook to `stage-kit/viewer.tsx` |
-| `playtest/playtest-view.tsx` to `analysis/read-run.ts` | Move `readNaturalEvidence` to `runs/natural-evidence.ts` |
-| `playtest/choreography.ts` to the feature test, for `pluralizeSymbol` | Move it to `model/symbol-label.ts` |
-| `export/par-sheet-visual-preview.tsx` to the theme-kit panel, for `paletteLabels` | Move it to `model/theme-kit.ts` |
-
-The slice also covers:
-
-- **One table:** `apps/studio/module-layers.mjs`, with a `.d.mts` file for its types, lists each folder and root module with its layer. It records the narrower allow-lists for `verifier/`, `grid-motion/`, `showcase/`, `sign-in-main.tsx` and `verify-main.tsx`. `grid-motion/` may import nothing else in Studio, and `showcase/` only `preferences/`. The ESLint config, the new test and the private-folder patterns in `verify-build.test.ts` and `auth.spec.ts` all read this table. Add the `.mjs` file to the list of files that `scripts/ci/studio-cache.test.mjs` copies, because that test runs Studio's lint in a temporary workspace.
-- **ESLint:** Use the existing `no-restricted-imports` rule with no new dependency. The config generates one entry per folder. Each has a regular expression that matches relative imports of any folder the owner may not use, such as `^(?:\.\./)+(?:studio|tour)(?:/|$)`. Root modules import folders as `./studio`, so their entries match `^\./` instead. The rule covers `import type`, re-exports and CSS imports. A folder inside a top-level folder must not reuse a top-level name, because the expression can't tell them apart.
-- **Combining rules:** When several flat-config entries match a file, the last `no-restricted-imports` options replace earlier ones. Generate a single entry per folder that includes its layer limits, its blocked packages and its current explanation. This replaces the three hand-written blocks for `showcase/`, `verifier/` and `grid-motion/`. Keep the separate `grid-motion/` rule against dynamic imports.
-- **Tests and fixtures:** Unit tests may import any layer, since many render a stage inside the host. The table lists the support files that share this exemption: `test-setup.ts`, `auth/location-stub.ts` and `tour/test-helpers.ts`. The stricter rules for `verifier/`, `grid-motion/` and `showcase/` still cover their tests.
-- **Graph check:** `src/module-layers.test.ts` reads every source outside that exemption with TypeScript's `preProcessFile`, which also finds dynamic `import()` and `import("…")` types that the lint rule misses. It ignores imports that leave `src/`, such as contract fixtures. It fails if a folder or root module isn't in the table, if a listed one no longer exists, or if an import points to the same or a higher layer. With those rules a folder cycle can't exist. Small in-memory cases prove that it rejects an upward import, a sibling import, a type-only import, a dynamic import, an upward import from a root module and an unassigned folder.
-- **Contributor guidance:** Add one sentence to `AGENTS.md` that points to the table.
-
-Import loops between files inside one folder remain. They don't affect the layers.
-
-**Verify** `corepack pnpm check`, `node --test scripts/ci/studio-cache.test.mjs`, and `corepack pnpm exec nx run studio:e2e -- auth.spec.ts consumer-verifier.spec.ts studio-playtest.spec.ts studio-optimize-preview.spec.ts studio-par-sheet.spec.ts studio-preferences.spec.ts`. ESLint's computed config for one file in each of `showcase/`, `verifier/` and `grid-motion/` still blocks everything it blocked before, including packages. A temporary upward import in a source file fails both lint and the test.
+- Assign new Studio folders and root modules in [the layer table](../../apps/studio/module-layers.mjs). Cross-folder dependencies point down, and public entries and shared public modules follow their narrower allowances.
+- Keep names of nested Studio folders distinct from the top-level names so ESLint can recognize cross-folder imports.
 
 ## Considered and set aside
 
