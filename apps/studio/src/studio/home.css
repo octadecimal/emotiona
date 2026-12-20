@@ -581,6 +581,13 @@
     height: 26px;
   }
 
+  .studio-home-game-name .studio-saved-row-title,
+  .studio-home-game-progress {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .studio-home-game-title {
     margin-top: 4px;
   }
