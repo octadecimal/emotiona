@@ -192,6 +192,10 @@ describe("BreakdownView variable-dimension heatmap and EventInspector recorded g
       </InspectorScope>,
     );
 
+    expect(
+      await screen.findByRole("button", { name: /^Awards$/u }),
+    ).toBeInTheDocument();
+
     const heatmap = await screen.findByRole("img", {
       name: "6 by 4 payline contribution heatmap",
     });
@@ -448,13 +452,17 @@ describe("BreakdownView variable-dimension heatmap and EventInspector recorded g
     expect(eventTable.querySelectorAll('[data-inactive="true"]')).toHaveLength(
       0,
     );
-    expect(within(eventTable).getByText("— (5×)")).toBeInTheDocument();
-    expect(within(eventTable).getByText("coin (2×)")).toBeInTheDocument();
+    expect(
+      within(eventTable).getByRole("cell", { name: "Coin 5×" }),
+    ).toBeInTheDocument();
+    expect(
+      within(eventTable).getByRole("cell", { name: "Coin 2×" }),
+    ).toBeInTheDocument();
     // Active empty cell [2, 0] and locked-only null cell [0, 4] both stay unmasked.
     expect(eventTable.querySelectorAll('[data-empty="true"]')).toHaveLength(2);
     // Recorded non-null symbol at [0, 3] (inactive in live staggered draft) is preserved.
     const row3Cells = within(eventTable).getAllByRole("row")[3]!.children;
-    expect(row3Cells[0]).toHaveTextContent("diamond");
+    expect(row3Cells[0]).toHaveAccessibleName("Diamond");
   });
 
   it("never masks recorded non-null symbols or locked values at inactive coordinates in EventInspector", async () => {
@@ -552,9 +560,9 @@ describe("BreakdownView variable-dimension heatmap and EventInspector recorded g
       ).toHaveLength(5);
     });
     const rows = within(eventTable).getAllByRole("row");
-    expect(rows[3]!.children[0]).toHaveTextContent("diamond");
+    expect(rows[3]!.children[0]).toHaveAccessibleName("Diamond");
     expect(rows[3]!.children[0]).not.toHaveAttribute("data-inactive");
-    expect(rows[4]!.children[0]).toHaveTextContent("— (5×)");
+    expect(rows[4]!.children[0]).toHaveAccessibleName("Coin 5×");
     expect(rows[4]!.children[0]).not.toHaveAttribute("data-inactive");
   });
 

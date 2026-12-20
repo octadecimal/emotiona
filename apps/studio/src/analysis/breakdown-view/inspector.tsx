@@ -1,27 +1,56 @@
+import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
 import { linesAuthoringJson } from "../../model/lines-draft";
 import type { LinesDraft } from "../../model/lines-draft";
-import type { Layout } from "../../round-contract/topology";
-import { useState, useEffect } from "react";
+import { bucketColor } from "../../model/bucket-color";
+import { draftDimensions } from "../../model/grid-dimensions";
+import { multiplier } from "../../model/live-mix-display";
 import { resolveLines } from "../../round-contract/resolution";
-import {
-  groupLines,
-  groupSymbols,
-  shareFraction,
-  zeroFraction,
-  subtractFraction,
-  isHoldSpinFeature,
-  summarizeHoldSpinAwards,
-  rangeSeedCounts,
-  rangeTitles,
-  compact,
-} from "./grouping";
-import type { BreakdownInspectorState } from "./grouping";
+import type { Layout } from "../../round-contract/topology";
+import { sum } from "../../round-contract/allocation-fraction";
+import type { AllocationFraction } from "../../round-contract/allocation-fraction";
+import { approximate, rangesForWager } from "../report";
 import type { Analysis } from "../evidence";
 import type { SampleSelection } from "../sampling";
+import type { Breakdown } from "../breakdown";
+import {
+  awardKey,
+  awardLabels,
+  compact,
+  featureRtp,
+  groupLines,
+  groupSymbols,
+  isHoldSpinFeature,
+  modeColorAt,
+  modePathLabel,
+  neutral,
+  rangeIndexFor,
+  rangeSeedCounts,
+  rankAwards,
+  summarizeHoldSpinAwards,
+  zeroFraction,
+} from "./grouping";
+import type {
+  Award,
+  BreakdownInspectorState,
+  BreakdownSelectionState,
+  Inspect,
+} from "./grouping";
+import {
+  Bar,
+  BreakdownTabs,
+  EmptyBreakdown,
+  EventButtons,
+  Exact,
+  Facts,
+  LineMark,
+  RtpBar,
+  Share,
+  Swatch,
+  SymbolBadge,
+} from "./parts";
+import { rankExperiences } from "./comparison";
 import { EventInspector } from "./event-inspector";
-import { Exact, SymbolBadge } from "./parts";
-import { approximate, ranges, rangesForWager } from "../report";
-import { sum } from "../../round-contract/allocation-fraction";
 
 function useMatchingDraftLayout(
   draft: LinesDraft | undefined,
@@ -50,17 +79,12 @@ function useMatchingDraftLayout(
       active = false;
     };
   }, [enabled, draft, draftLayout]);
-  if (
-    !enabled ||
-    !draft ||
-    draftLayout === undefined ||
-    resolved?.draft !== draft ||
-    resolved.mathHash !== mathHash
-  ) {
-    return undefined;
-  }
-  return draftLayout;
+  return enabled && resolved?.draft === draft && resolved?.mathHash === mathHash
+    ? draftLayout
+    : undefined;
 }
+
+type InspectorTab = NonNullable<BreakdownSelectionState["inspectorTab"]>;
 
 export function BreakdownInspector({
   state,
@@ -71,6 +95,9 @@ export function BreakdownInspector({
   onClearEvent,
   onOpenCompare,
   onInspectPayouts,
+  onSelectTab = () => undefined,
+  inspect = () => undefined,
+  runDetails,
 }: {
   state: BreakdownInspectorState | null;
   analysis: Analysis;
@@ -80,387 +107,705 @@ export function BreakdownInspector({
   onClearEvent: () => void;
   onOpenCompare: () => void;
   onInspectPayouts: (rangeIndex: number) => void;
+  onSelectTab?: (tab: InspectorTab) => void;
+  inspect?: Inspect;
+  runDetails?: ReactNode;
 }) {
+  const sel = state?.selection;
+  const eventMatchesView =
+    !sel?.inspectorView || sel.inspectorView === state?.view;
+  const reference = eventMatchesView ? sel?.reference : undefined;
+  const tab = eventMatchesView
+    ? (sel?.inspectorTab ?? (reference ? "event" : "details"))
+    : "details";
   const eventLayout = useMatchingDraftLayout(
     draft,
     analysis.mathHash,
-    Boolean(state?.report && state.selection.reference),
+    tab === "event" && Boolean(state?.report && reference),
   );
-  if (!state || !state.report) {
-    return (
-      <div className="analysis-inspector-body">
-        <h2>{state?.view ?? "Breakdown"}</h2>
-        <p>Choose a recorded event or breakdown item to inspect its details.</p>
-      </div>
-    );
-  }
-  const { view, report, selection: sel } = state;
-
-  const eventSection = sel.reference ? (
-    <div className="studio-preview-line">
-      <EventInspector
-        key={`${sel.reference.ordinal}/${sel.reference.sequence}`}
-        selection={selection}
-        analysis={analysis}
-        reference={sel.reference}
-        {...(eventLayout !== undefined && {
-          layout: eventLayout,
-        })}
-        onClose={onClearEvent}
-      />
-    </div>
-  ) : (
-    <div className="studio-preview-line">
-      <h3>Recorded event</h3>
-      <p>Choose a recorded event to inspect its round.</p>
-    </div>
-  );
-
-  if (view === "Symbols & Lines") {
-    if (sel.dimension === "paylines") {
-      const lineGroups = groupLines(report, draft);
-      const activeLine =
-        lineGroups.find((line) => line.id === sel.selectedLine) ??
-        lineGroups[0];
-      const rank = activeLine
-        ? 1 +
-          lineGroups.filter((line) => line.approxRtp > activeLine.approxRtp)
-            .length
-        : null;
-      return (
-        <div className="analysis-inspector-body">
-          {activeLine ? (
-            <>
-              <h2>Line {activeLine.label}</h2>
-              <p>Base payline attribution</p>
-              <div className="analysis-kv-list">
-                <div className="analysis-kv-row">
-                  <span>RTP points</span>
-                  <strong>
-                    <Exact value={activeLine.rtp} unit=" pp" />
-                  </strong>
-                </div>
-                {rank !== null && (
-                  <div className="analysis-kv-row">
-                    <span>Rank</span>
-                    <strong>
-                      {rank} of {lineGroups.length}
-                    </strong>
-                  </div>
-                )}
-              </div>
-              {activeLine.rows && (
-                <div className="studio-preview-line">
-                  <small>Rows from reel 1 to {activeLine.rows.length}</small>
-                  <div className="analysis-calc">
-                    {activeLine.rows.map((row) => row + 1).join(" → ")}
-                  </div>
-                </div>
-              )}
-            </>
-          ) : (
-            <>
-              <h2>Paylines</h2>
-              <p>No payline-attributed awards in this selection.</p>
-            </>
-          )}
-          <button
-            type="button"
-            className="studio-preview-outline studio-preview-full"
-            onClick={() => onDimensionChange("symbols")}
-          >
-            View symbols
-          </button>
-          {eventSection}
-        </div>
-      );
-    }
-
-    const symbolGroups = groupSymbols(report, draft);
-    const activeSymbol =
-      symbolGroups.find((group) => group.key === sel.selectedSymbol) ??
-      symbolGroups[0];
-    const share = activeSymbol
-      ? shareFraction(activeSymbol.rtp, report.creditedRtp)
-      : null;
-
-    return (
-      <div className="analysis-inspector-body">
-        {activeSymbol ? (
-          <>
-            <div className="analysis-key">
-              <SymbolBadge
-                symbol={activeSymbol.symbol}
-                label={activeSymbol.label}
-                color={activeSymbol.color}
-                large
-              />
-              <h2>{activeSymbol.label}</h2>
-            </div>
-            <div className="analysis-kv-list">
-              <div className="analysis-kv-row">
-                <span>RTP points</span>
-                <strong>
-                  <Exact value={activeSymbol.rtp} unit=" pp" />
-                </strong>
-              </div>
-              <div className="analysis-kv-row">
-                <span>Share of RTP</span>
-                <strong>
-                  {share ? <Exact value={share} unit="%" /> : "—"}
-                </strong>
-              </div>
-            </div>
-            {activeSymbol.awards.length > 0 && (
-              <div className="studio-preview-line">
-                <h3>By line &amp; rule</h3>
-                <p>RTP points attributed</p>
-                {activeSymbol.awards.slice(0, 6).map((award) => {
-                  const subShare = shareFraction(award.rtp, activeSymbol.rtp);
-                  const pct = subShare
-                    ? Math.max(0, Math.min(100, approximate(subShare) * 100))
-                    : 0;
-                  const label =
-                    [award.line, award.rule, award.mode.join(" / ")]
-                      .filter(Boolean)
-                      .join(" · ") || "Award";
-                  return (
-                    <div
-                      key={JSON.stringify([
-                        award.mode,
-                        award.rule,
-                        award.line,
-                        award.symbol,
-                      ])}
-                    >
-                      <div className="analysis-kv-row">
-                        <span>{label}</span>
-                        <strong>
-                          <Exact value={award.rtp} unit=" pp" />
-                        </strong>
-                      </div>
-                      <div className="analysis-mini" aria-hidden="true">
-                        <i
-                          style={{
-                            width: `${pct}%`,
-                            background: activeSymbol.color,
-                          }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </>
-        ) : (
-          <>
-            <h2>Symbols</h2>
-            <p>No awards attributed in this selection.</p>
-          </>
-        )}
-        <button
-          type="button"
-          className="studio-preview-outline studio-preview-full"
-          onClick={() => onDimensionChange("paylines")}
-        >
-          Explore line returns
-        </button>
-        {eventSection}
-      </div>
-    );
-  }
-
-  if (view === "Features") {
-    const featuresRtp = report.features.reduce(
-      (total, item) => sum(total, item.rtp),
-      zeroFraction,
-    );
-    const baseRtp = subtractFraction(report.creditedRtp, featuresRtp);
-    const featureIndex = sel.selectedFeature - 1;
-    const selectedFeature =
-      featureIndex >= 0 ? report.features[featureIndex] : undefined;
-    const modeRtp = selectedFeature ? selectedFeature.rtp : baseRtp;
-    const share = shareFraction(modeRtp, report.creditedRtp);
-
-    return (
-      <div className="analysis-inspector-body">
-        <h2>
-          {selectedFeature ? selectedFeature.path.join(" / ") : "Base game"}
-        </h2>
-        <p>Per paid round</p>
-        <div className="analysis-kv-list">
-          <div className="analysis-kv-row">
-            <span>Entry rate</span>
-            <strong>
-              {selectedFeature ? (
-                <Exact value={selectedFeature.entryProbability} />
-              ) : (
-                "100%"
-              )}
-            </strong>
-          </div>
-          <div className="analysis-kv-row">
-            <span>Visits per round</span>
-            <strong>
-              {selectedFeature ? (
-                <Exact value={selectedFeature.visitsPerRound} unit="" />
-              ) : (
-                "1"
-              )}
-            </strong>
-          </div>
-          {selectedFeature &&
-            (() => {
-              const isReset = isHoldSpinFeature(selectedFeature, report, draft);
-              const holdSpinAwards = isReset
-                ? summarizeHoldSpinAwards(selectedFeature.path, report, draft)
-                : null;
-              return (
-                <>
-                  <div className="analysis-kv-row">
-                    <span>
-                      {isReset
-                        ? "Counter resets per round"
-                        : "Retriggers per round"}
-                    </span>
-                    <strong>
-                      <Exact
-                        value={
-                          isReset
-                            ? selectedFeature.resetsPerRound
-                            : selectedFeature.retriggersPerRound
-                        }
-                        unit=""
-                      />
-                    </strong>
-                  </div>
-                  {holdSpinAwards &&
-                    holdSpinAwards.lockedCoinsRtp.numerator > 0n && (
-                      <div className="analysis-kv-row">
-                        <span>Deferred locked coins</span>
-                        <strong>
-                          <Exact
-                            value={holdSpinAwards.lockedCoinsRtp}
-                            unit=" pp"
-                          />
-                        </strong>
-                      </div>
-                    )}
-                  {holdSpinAwards &&
-                    holdSpinAwards.fullGridBonusRtp.numerator > 0n && (
-                      <div className="analysis-kv-row">
-                        <span>Full-grid bonus</span>
-                        <strong>
-                          <Exact
-                            value={holdSpinAwards.fullGridBonusRtp}
-                            unit=" pp"
-                          />
-                        </strong>
-                      </div>
-                    )}
-                </>
-              );
-            })()}
-          <div className="analysis-kv-row">
-            <span>Share of RTP</span>
-            <strong>{share ? <Exact value={share} unit="%" /> : "—"}</strong>
-          </div>
-        </div>
-        <div className="analysis-formula">
-          {selectedFeature ? (
-            <>
-              Credited inside feature ={" "}
-              <Exact value={selectedFeature.rtp} unit=" pp" />
-            </>
-          ) : (
-            <>
-              Base RTP = <Exact value={baseRtp} unit=" pp" />
-            </>
-          )}
-        </div>
-        <p className="analysis-hint">
-          Nested awards belong to the mode that paid them.
-        </p>
-        <button
-          type="button"
-          className="studio-preview-outline studio-preview-full"
-          onClick={onOpenCompare}
-        >
-          Compare runs
-        </button>
-        {eventSection}
-      </div>
-    );
-  }
-
-  const counts = rangeSeedCounts(analysis);
-  const rangeIndex = Math.max(
-    0,
-    Math.min(sel.selectedPoolRange, ranges.length - 1),
-  );
-  const range = analysis.final.ranges[rangeIndex];
-  const rangeSeeds = counts[rangeIndex] ?? 0;
-  const distinctGridPct =
-    report.seeds > 0 ? (100 * report.grids) / report.seeds : 0;
-  const extraCopies = Math.max(0, report.seeds - report.grids);
+  const detailLabel =
+    state?.view === "Features"
+      ? "Feature"
+      : state?.view === "Pool Diversity"
+        ? sel?.poolView === "experiences"
+          ? "Experience"
+          : "Range"
+        : sel?.dimension === "paylines"
+          ? "Line"
+          : sel?.dimension === "awards"
+            ? "Award"
+            : "Symbol";
+  const report = state?.report;
 
   return (
-    <div className="analysis-inspector-body">
-      <h2>
-        {analysis.wager === 1_000_000n
-          ? (rangeTitles[rangeIndex] ?? ranges[rangeIndex]?.label ?? "Pool")
-          : (rangesForWager(analysis.wager)[rangeIndex]?.label ?? "Pool")}
-      </h2>
-      <p>Retained seeds</p>
-      <div className="analysis-kv-list">
-        <div className="analysis-kv-row">
-          <span>Round chance</span>
-          <strong>{range ? <Exact value={range.probability} /> : "—"}</strong>
-        </div>
-        <div className="analysis-kv-row">
-          <span>Range seeds</span>
-          <strong>{rangeSeeds.toLocaleString()}</strong>
-        </div>
-        <div className="analysis-kv-row">
-          <span>Distinct grids</span>
-          <strong>{report.grids.toLocaleString()}</strong>
-        </div>
-        <div className="analysis-kv-row">
-          <span>Extra copies</span>
-          <strong>{extraCopies.toLocaleString()}</strong>
-        </div>
+    <div
+      className="breakdown-inspector"
+      data-event={tab === "event" || undefined}
+    >
+      <div className="breakdown-inspector-tabs">
+        <BreakdownTabs
+          label="Breakdown inspector views"
+          value={tab}
+          options={[
+            { id: "details", label: detailLabel },
+            { id: "event", label: "Event" },
+            ...(runDetails
+              ? [{ id: "run", label: "Run details" } as const]
+              : []),
+          ]}
+          select={onSelectTab}
+        />
       </div>
-      <div className="studio-preview-line">
-        <small>Distinct grids / seeds</small>
-        <div className="analysis-out">
-          {report.seeds > 0 ? `${compact.format(distinctGridPct)}%` : "—"}
+      {tab === "event" ? (
+        <>
+          <button
+            className="button breakdown-event-back"
+            type="button"
+            onClick={() => onSelectTab("details")}
+          >
+            ‹ Back to {detailLabel.toLowerCase()}
+          </button>
+          {reference && report ? (
+            <EventInspector
+              key={reference.ordinal + "/" + reference.sequence}
+              selection={selection}
+              analysis={analysis}
+              reference={reference}
+              draft={draft}
+              breakdown
+              {...(eventLayout !== undefined && { layout: eventLayout })}
+              onClose={onClearEvent}
+            />
+          ) : (
+            <EmptyBreakdown title="No event selected">
+              Select a recorded round to step through its events.
+            </EmptyBreakdown>
+          )}
+        </>
+      ) : tab === "run" ? (
+        runDetails
+      ) : !state || !report ? (
+        <div
+          className="breakdown-skeleton"
+          aria-label="Reading breakdown details"
+          role="status"
+        >
+          <i />
+          <i />
+          <i />
         </div>
-        <div className="analysis-mini" aria-hidden="true">
-          <i
-            style={{
-              width: `${Math.max(0, Math.min(100, distinctGridPct))}%`,
-              background: "#68e5ca",
-            }}
+      ) : state.view === "Symbols & Lines" ? (
+        <AttributionDetails
+          report={report}
+          draft={draft}
+          selection={state.selection}
+          inspect={inspect}
+          onDimensionChange={onDimensionChange}
+        />
+      ) : state.view === "Features" ? (
+        <FeatureDetails
+          report={report}
+          draft={draft}
+          index={state.selection.selectedFeature}
+          inspect={inspect}
+          onOpenCompare={onOpenCompare}
+        />
+      ) : state.selection.poolView === "experiences" ? (
+        <ExperienceDetails
+          report={report}
+          fingerprint={state.selection.selectedExperience}
+          inspect={inspect}
+        />
+      ) : (
+        <RangeDetails
+          report={report}
+          analysis={analysis}
+          payout={state.payout}
+          selected={
+            state.payout && state.selection.poolView === "natural"
+              ? rangeIndexFor(BigInt(state.payout), analysis.wager)
+              : state.selection.selectedPoolRange
+          }
+          onInspectPayouts={onInspectPayouts}
+        />
+      )}
+    </div>
+  );
+}
+
+function InspectorHeading({
+  title,
+  detail,
+  icon,
+  id,
+}: {
+  title: string;
+  detail?: string;
+  icon?: React.ReactNode;
+  id?: string;
+}) {
+  return (
+    <header className="breakdown-inspector-heading" title={id}>
+      {icon}
+      <div>
+        <h2>{title}</h2>
+        {detail && <small>{detail}</small>}
+      </div>
+    </header>
+  );
+}
+
+function RtpFacts({
+  part,
+  total,
+  shareLabel = "Share of RTP",
+}: {
+  part: AllocationFraction;
+  total: AllocationFraction;
+  shareLabel?: string;
+}) {
+  return (
+    <Facts
+      figures
+      items={[
+        { label: "RTP points", value: <Exact value={part} unit=" pp" /> },
+        { label: shareLabel, value: <Share part={part} total={total} /> },
+      ]}
+    />
+  );
+}
+
+function RecordedRounds({
+  title,
+  events,
+  name,
+  inspect,
+}: {
+  title: string;
+  events: Parameters<typeof EventButtons>[0]["events"];
+  name: string;
+  inspect: Inspect;
+}) {
+  if (events.length === 0) return null;
+  return (
+    <section className="breakdown-detail-list">
+      <h3 className="ui-eyebrow">{title}</h3>
+      <EventButtons events={events} name={name} inspect={inspect} />
+    </section>
+  );
+}
+
+function AwardDetailsList({
+  awards,
+  draft,
+  groupRtp,
+  byLine,
+  inspect,
+}: {
+  awards: readonly Award[];
+  draft: LinesDraft | undefined;
+  groupRtp: AllocationFraction;
+  byLine: boolean;
+  inspect: Inspect;
+}) {
+  if (!awards.length) return null;
+  return (
+    <section className="breakdown-detail-list">
+      <header>
+        <h3 className="ui-eyebrow">
+          {byLine ? "By symbol and rule" : "By line and rule"}
+        </h3>
+        <small>
+          {Math.min(6, awards.length)} of {awards.length}
+        </small>
+      </header>
+      {rankAwards(awards)
+        .slice(0, 6)
+        .map((award, index) => {
+          const labels = awardLabels(award, draft);
+          return (
+            <details key={awardKey(award)} open={index === 0}>
+              <summary>
+                <span>
+                  <strong>
+                    {(byLine ? labels.symbolName : labels.line) ?? labels.rule}
+                  </strong>
+                  <small>
+                    {labels.mode} · {labels.rule}
+                  </small>
+                </span>
+                <strong>
+                  <Exact value={award.rtp} unit=" pp" />
+                </strong>
+              </summary>
+              <RtpBar
+                value={award.rtp}
+                max={approximate(groupRtp)}
+                color={labels.symbol?.color ?? neutral}
+              />
+              {award.events.length ? (
+                <EventButtons
+                  events={award.events}
+                  name="award"
+                  inspect={inspect}
+                />
+              ) : (
+                <p className="breakdown-footnote">
+                  No recorded event is available for this award.
+                </p>
+              )}
+            </details>
+          );
+        })}
+    </section>
+  );
+}
+
+function AttributionDetails({
+  report,
+  draft,
+  selection,
+  inspect,
+  onDimensionChange,
+}: {
+  report: Breakdown;
+  draft: LinesDraft | undefined;
+  selection: BreakdownSelectionState;
+  inspect: Inspect;
+  onDimensionChange: (dimension: "symbols" | "paylines") => void;
+}) {
+  if (selection.dimension === "awards") {
+    const tag = report.tags.find(
+      ({ label }) => label === selection.selectedAward,
+    );
+    const award =
+      report.awards.find(
+        (item) => awardKey(item) === selection.selectedAward,
+      ) ?? rankAwards(report.awards)[0];
+    if (tag)
+      return (
+        <>
+          <InspectorHeading title={tag.label} detail="Overlapping tag" />
+          <RtpFacts part={tag.rtp} total={report.creditedRtp} />
+          <RecordedRounds
+            title="Recorded rounds"
+            events={tag.events}
+            name="tag"
+            inspect={inspect}
           />
-        </div>
-      </div>
-      <div className="analysis-formula">
-        {report.grids.toLocaleString()} ÷ {report.seeds.toLocaleString()} ={" "}
-        {report.seeds > 0 ? `${compact.format(distinctGridPct)}%` : "—"}
-      </div>
-      <p className="analysis-hint">
-        Inspect both duplication and concentration. Different seeds can carry
+        </>
+      );
+    if (!award)
+      return (
+        <EmptyBreakdown title="No awards">
+          No awards attributed in this selection.
+        </EmptyBreakdown>
+      );
+    const { name, mode, rule, symbol, symbolName } = awardLabels(award, draft);
+    return (
+      <>
+        <InspectorHeading
+          title={name}
+          detail={mode + " · " + rule}
+          id={[award.symbol, award.line, award.rule, ...award.mode]
+            .filter(Boolean)
+            .join(" · ")}
+          icon={
+            <SymbolBadge
+              large
+              symbol={symbol}
+              label={symbolName ?? rule}
+              color={symbol?.color ?? neutral}
+            />
+          }
+        />
+        <RtpFacts part={award.rtp} total={report.creditedRtp} />
+        <RecordedRounds
+          title="Recorded rounds"
+          events={award.events}
+          name="award"
+          inspect={inspect}
+        />
+        <p className="breakdown-footnote">
+          {award.events.length
+            ? "Select a round to open the event that paid this award."
+            : "No recorded event is available for this award."}
+        </p>
+      </>
+    );
+  }
+
+  if (selection.dimension === "paylines") {
+    const lines = groupLines(report, draft);
+    const line =
+      lines.find(({ id }) => id === selection.selectedLine) ?? lines[0];
+    if (!line)
+      return (
+        <EmptyBreakdown title="No line awards">
+          No payline-attributed awards in this selection.
+        </EmptyBreakdown>
+      );
+    const total = lines.reduce((acc, item) => sum(acc, item.rtp), zeroFraction);
+    const rank =
+      1 + lines.filter((item) => item.approxRtp > line.approxRtp).length;
+    return (
+      <>
+        <InspectorHeading
+          title={"Line " + line.label}
+          detail={
+            rank +
+            " of " +
+            lines.length +
+            (lines.length === 1 ? " line" : " lines")
+          }
+          id={line.id}
+          icon={
+            line.rows && (
+              <LineMark
+                rows={line.rows}
+                rowCount={draft ? draftDimensions(draft).rows : 3}
+              />
+            )
+          }
+        />
+        <RtpFacts
+          part={line.rtp}
+          total={total}
+          shareLabel="Share of line RTP"
+        />
+        {line.rows && (
+          <Facts
+            items={[
+              {
+                label: "Rows from reel 1 to " + line.rows.length,
+                value: line.rows.map((row) => row + 1).join(" → "),
+              },
+            ]}
+          />
+        )}
+        <AwardDetailsList
+          key={line.id}
+          awards={line.awards}
+          draft={draft}
+          groupRtp={line.rtp}
+          byLine
+          inspect={inspect}
+        />
+        <button
+          type="button"
+          className="button button-secondary breakdown-inspector-action"
+          onClick={() => onDimensionChange("symbols")}
+        >
+          View symbols
+        </button>
+      </>
+    );
+  }
+
+  const symbols = groupSymbols(report, draft);
+  const symbol =
+    symbols.find(({ key }) => key === selection.selectedSymbol) ?? symbols[0];
+  if (!symbol)
+    return (
+      <EmptyBreakdown title="No awards">
+        No awards attributed in this selection.
+      </EmptyBreakdown>
+    );
+  return (
+    <>
+      <InspectorHeading
+        title={symbol.label}
+        detail="All modes and lines"
+        id={symbol.key}
+        icon={
+          <SymbolBadge
+            large
+            symbol={symbol.symbol}
+            label={symbol.label}
+            color={symbol.color}
+          />
+        }
+      />
+      <RtpFacts part={symbol.rtp} total={report.creditedRtp} />
+      <AwardDetailsList
+        key={symbol.key}
+        awards={symbol.awards}
+        draft={draft}
+        groupRtp={symbol.rtp}
+        byLine={false}
+        inspect={inspect}
+      />
+      <button
+        type="button"
+        className="button button-secondary breakdown-inspector-action"
+        onClick={() => onDimensionChange("paylines")}
+      >
+        Explore line returns
+      </button>
+    </>
+  );
+}
+
+function FeatureDetails({
+  report,
+  draft,
+  index,
+  inspect,
+  onOpenCompare,
+}: {
+  report: Breakdown;
+  draft: LinesDraft | undefined;
+  index: number;
+  inspect: Inspect;
+  onOpenCompare: () => void;
+}) {
+  const feature = report.features[index - 1];
+  const isReset = feature && isHoldSpinFeature(feature, report, draft);
+  const hold = isReset && summarizeHoldSpinAwards(feature.path, report, draft);
+  const items = [
+    {
+      label: "Entry rate",
+      value: feature ? (
+        <Exact value={feature.entryProbability} />
+      ) : (
+        "Every round"
+      ),
+    },
+    {
+      label: "Visits per round",
+      value: feature ? <Exact value={feature.visitsPerRound} unit="" /> : "1",
+    },
+  ];
+  if (feature)
+    items.push({
+      label: isReset ? "Counter resets per round" : "Retriggers per round",
+      value: (
+        <Exact
+          value={isReset ? feature.resetsPerRound : feature.retriggersPerRound}
+          unit=""
+        />
+      ),
+    });
+  if (hold && hold.lockedCoinsRtp.numerator > 0n)
+    items.push({
+      label: "Deferred locked coins",
+      value: <Exact value={hold.lockedCoinsRtp} unit=" pp" />,
+    });
+  if (hold && hold.fullGridBonusRtp.numerator > 0n)
+    items.push({
+      label: "Full-grid bonus",
+      value: <Exact value={hold.fullGridBonusRtp} unit=" pp" />,
+    });
+  return (
+    <>
+      <InspectorHeading
+        title={feature ? modePathLabel(feature.path, draft) : "Base game"}
+        detail="Per paid round"
+        id={feature?.path.join(" › ") ?? "base"}
+        icon={<Swatch color={modeColorAt(feature ? index : 0)} />}
+      />
+      <RtpFacts
+        part={feature?.rtp ?? featureRtp(report).base}
+        total={report.creditedRtp}
+      />
+      <Facts items={items} />
+      {feature && (
+        <>
+          <RecordedRounds
+            title="Entries"
+            events={feature.entries}
+            name="feature entry"
+            inspect={inspect}
+          />
+          {isReset ? (
+            <RecordedRounds
+              title="Counter resets"
+              events={feature.resets}
+              name="respin reset"
+              inspect={inspect}
+            />
+          ) : (
+            <RecordedRounds
+              title="Retriggers"
+              events={feature.retriggers}
+              name="retrigger"
+              inspect={inspect}
+            />
+          )}
+          <p className="breakdown-footnote">
+            Nested awards belong to the mode that paid them.
+          </p>
+        </>
+      )}
+      <button
+        type="button"
+        className="button button-secondary breakdown-inspector-action"
+        onClick={onOpenCompare}
+      >
+        Compare runs
+      </button>
+    </>
+  );
+}
+
+function ExperienceDetails({
+  report,
+  fingerprint,
+  inspect,
+}: {
+  report: Breakdown;
+  fingerprint: string | undefined;
+  inspect: Inspect;
+}) {
+  const item =
+    report.experiences.find(
+      (experience) => experience.fingerprint === fingerprint,
+    ) ?? rankExperiences(report.experiences)[0];
+  if (!item)
+    return (
+      <EmptyBreakdown title="No retained experiences">
+        Choose a payout with retained seeds.
+      </EmptyBreakdown>
+    );
+  return (
+    <ExperienceSeeds key={item.fingerprint} item={item} inspect={inspect} />
+  );
+}
+
+function ExperienceSeeds({
+  item,
+  inspect,
+}: {
+  item: Breakdown["experiences"][number];
+  inspect: Inspect;
+}) {
+  const [limit, setLimit] = useState(8);
+  return (
+    <>
+      <InspectorHeading
+        title="Experience"
+        detail={item.fingerprint.slice(0, 10)}
+        id={item.fingerprint}
+      />
+      <Facts
+        figures
+        items={[
+          { label: "Chance", value: <Exact value={item.chance} digits={4} /> },
+          { label: "Seeds", value: item.events.length.toLocaleString() },
+        ]}
+      />
+      <section className="breakdown-detail-list">
+        <h3 className="ui-eyebrow">Recorded seeds</h3>
+        {item.events.slice(0, limit).map(({ ordinal, sequence }) =>
+          sequence === null ? (
+            <p key={ordinal} className="breakdown-event-unavailable">
+              <strong>Seed {ordinal}</strong>
+              <small>
+                Recorded event unavailable for this seed within the inspection
+                budget.
+              </small>
+            </p>
+          ) : (
+            <EventButtons
+              key={ordinal}
+              events={[{ ordinal, sequence }]}
+              name="experience"
+              inspect={inspect}
+            />
+          ),
+        )}
+        {item.events.length > limit && (
+          <button
+            type="button"
+            className="button"
+            onClick={() => setLimit((n) => n + 8)}
+          >
+            Show more seeds
+          </button>
+        )}
+      </section>
+      <p className="breakdown-footnote">
+        Select a seed to open the first grid of its recorded round.
+      </p>
+      <section className="breakdown-detail-list">
+        <h3 className="ui-eyebrow">Fingerprint</h3>
+        <code>{item.fingerprint}</code>
+      </section>
+    </>
+  );
+}
+
+function RangeDetails({
+  report,
+  analysis,
+  payout,
+  selected,
+  onInspectPayouts,
+}: {
+  report: Breakdown;
+  analysis: Analysis;
+  payout: string;
+  selected: number;
+  onInspectPayouts: (index: number) => void;
+}) {
+  const index = selected;
+  const range = analysis.final.ranges[index];
+  const label = rangesForWager(analysis.wager)[index]?.label ?? "Pool";
+  const seeds = rangeSeedCounts(analysis)[index] ?? 0;
+  const ratio = report.seeds > 0 ? (100 * report.grids) / report.seeds : 0;
+  return (
+    <>
+      <InspectorHeading
+        title={label}
+        detail="Retained seeds"
+        icon={<Swatch color={bucketColor(index)} />}
+      />
+      <Facts
+        figures
+        items={[
+          {
+            label: "Chance",
+            value: range ? <Exact value={range.probability} /> : "—",
+          },
+          { label: "Seeds", value: seeds.toLocaleString() },
+          {
+            label: "Payouts",
+            value: range?.returns.length.toLocaleString() ?? "0",
+          },
+        ]}
+      />
+      <section className="breakdown-detail-list">
+        <h3 className="ui-eyebrow">
+          {payout
+            ? "Seeds that pay " + multiplier(BigInt(payout))
+            : "All retained seeds"}
+        </h3>
+        <Facts
+          items={[
+            { label: "Distinct grids", value: report.grids.toLocaleString() },
+            {
+              label: "Extra copies",
+              value: Math.max(0, report.seeds - report.grids).toLocaleString(),
+            },
+            {
+              label: "Distinct grids / seeds",
+              value: report.seeds > 0 ? compact.format(ratio) + "%" : "—",
+            },
+          ]}
+        />
+        <Bar width={ratio} color="var(--color-secondary)" />
+      </section>
+      <p className="breakdown-footnote">
+        Look at both duplication and concentration. Different seeds can carry
         very different probabilities.
       </p>
       <button
         type="button"
-        className="studio-preview-outline studio-preview-full"
-        onClick={() => onInspectPayouts(rangeIndex)}
+        className="button button-secondary breakdown-inspector-action"
+        onClick={() => onInspectPayouts(index)}
       >
         Inspect payouts
       </button>
-      {eventSection}
-    </div>
+    </>
   );
 }

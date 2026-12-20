@@ -1642,12 +1642,35 @@ export function AnalysisReport({
       />
     ) : isBreakdownView && selection ? (
       <BreakdownInspector
-        state={breakdownInspector}
+        state={breakdownInspector?.view === view ? breakdownInspector : null}
         analysis={analysis}
         selection={selection}
         draft={draft}
+        runDetails={<RunDetails analysis={analysis} runId={runId} />}
         onDimensionChange={(dimension) =>
-          setBreakdownSelection((current) => ({ ...current, dimension }))
+          setBreakdownSelection((current) => ({
+            ...current,
+            dimension,
+            inspectorTab: "details",
+            reference: undefined,
+          }))
+        }
+        onSelectTab={(inspectorTab) =>
+          setBreakdownSelection((current) => ({
+            ...current,
+            inspectorTab,
+            inspectorView: view,
+            reference:
+              current.inspectorView === view ? current.reference : undefined,
+          }))
+        }
+        inspect={(reference) =>
+          setBreakdownSelection((current) => ({
+            ...current,
+            reference,
+            inspectorTab: "event",
+            inspectorView: view,
+          }))
         }
         onClearEvent={() =>
           setBreakdownSelection((current) => ({

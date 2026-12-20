@@ -3,7 +3,6 @@ import type {
   BreakdownSelectionState,
   BreakdownInspectorState,
   Result,
-  Inspect,
 } from "./breakdown-view/grouping";
 import type { Analysis } from "./evidence";
 import type { SampleSelection } from "./sampling";
@@ -14,10 +13,16 @@ import { loadBreakdown } from "./breakdown";
 import type { Breakdown } from "./breakdown";
 import { generationMessage } from "../runs/client";
 import { multiplier } from "../model/live-mix-display";
-import { Exact } from "./breakdown-view/parts";
+import {
+  BreakdownError,
+  BreakdownTabs,
+  Exact,
+  PanelHeading,
+} from "./breakdown-view/parts";
 import { Symbols } from "./breakdown-view/symbols";
 import { Features } from "./breakdown-view/features";
 import { Diversity } from "./breakdown-view/comparison";
+import "./breakdowns.css";
 
 export { breakdownViews } from "./breakdown-view/grouping";
 export type {
@@ -26,6 +31,18 @@ export type {
   BreakdownInspectorState,
 } from "./breakdown-view/grouping";
 export { BreakdownInspector } from "./breakdown-view/inspector";
+
+const attribution = [
+  { id: "symbols", label: "Symbols", tour: "analyze-breakdown-symbols-tab" },
+  { id: "paylines", label: "Paylines", tour: "analyze-breakdown-paylines-tab" },
+  { id: "awards", label: "Awards" },
+] as const;
+
+const diversity = [
+  { id: "ranges", label: "Ranges" },
+  { id: "experiences", label: "Experiences" },
+  { id: "natural", label: "Natural play" },
+] as const;
 
 export function BreakdownView({
   view,
@@ -51,24 +68,30 @@ export function BreakdownView({
   const { openInspector } = useStageInspector();
   const [attempt, setAttempt] = useState(0);
   const [report, setReport] = useState<{
+    analysis: Analysis;
     payout: string;
     attempt: number;
     result: Result<Breakdown>;
   }>();
   const state =
-    report?.payout === payout && report.attempt === attempt
+    report?.analysis === analysis &&
+    report.payout === payout &&
+    report.attempt === attempt
       ? report.result
       : undefined;
+
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
     void loadBreakdown({ owner, run }, analysis, payout, signal).then(
       (data) => {
-        if (!signal.aborted) setReport({ payout, attempt, result: { data } });
+        if (!signal.aborted)
+          setReport({ analysis, payout, attempt, result: { data } });
       },
       (error: unknown) => {
         if (!signal.aborted)
           setReport({
+            analysis,
             payout,
             attempt,
             result: { error: generationMessage(error) },
@@ -79,7 +102,6 @@ export function BreakdownView({
   }, [owner, run, analysis, payout, attempt]);
 
   const data = state && "data" in state ? state.data : undefined;
-
   useEffect(() => {
     onInspectorStateChange({
       view,
@@ -89,77 +111,112 @@ export function BreakdownView({
     });
   }, [view, payout, data, breakdownSelection, onInspectorStateChange]);
 
-  const inspect: Inspect = (event) => {
+  const selectItem = (item: Partial<BreakdownSelectionState>, open = false) => {
     onBreakdownSelectionChange({
       ...breakdownSelection,
-      reference: event,
+      ...item,
+      inspectorTab: "details",
+      reference: undefined,
     });
-    openInspector();
+    if (open) openInspector();
   };
-
+  const changePayout = (next: string) => {
+    selectItem({});
+    selectPayout(next);
+  };
   const options = analysis.planned.ranges.flatMap((range) => range.returns);
   const incomplete = analysis.final.missing.numerator > 0n;
+  const payoutLabel = payout ? multiplier(BigInt(payout)) : undefined;
 
   return (
-    <section className="analysis-main" aria-label={view}>
-      <div className="analysis-header">
-        <h2 className="analysis-header-title">{view}</h2>
-        <div className="analysis-header-meta">
-          <span className="analysis-run-tag">
-            {incomplete ? "Provisional pool" : "Completed pool"} · Run{" "}
-            {run.id.slice(0, 8)}
-          </span>
-          <label className="analysis-breakdown-filter">
-            <span className="analysis-visually-hidden">Breakdown payout</span>
-            <select
-              aria-label="Breakdown payout"
-              value={payout}
-              onChange={(event) => {
-                onBreakdownSelectionChange({
-                  ...breakdownSelection,
-                  reference: undefined,
-                });
-                selectPayout(event.currentTarget.value);
-              }}
-            >
-              <option value="">All payouts</option>
-              {options.map(({ payout: optionPayout }) => (
-                <option
-                  key={optionPayout.toString()}
-                  value={optionPayout.toString()}
-                >
-                  {multiplier(optionPayout)}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
+    <section className="analysis-main analysis-breakdown" aria-label={view}>
+      <div className="breakdown-setup">
+        <label className="breakdown-payout">
+          <small>Payout</small>
+          <select
+            aria-label="Breakdown payout"
+            value={payout}
+            onChange={(event) => changePayout(event.currentTarget.value)}
+          >
+            <option value="">All payouts</option>
+            {options.map(({ payout: optionPayout }) => (
+              <option
+                key={optionPayout.toString()}
+                value={optionPayout.toString()}
+              >
+                {multiplier(optionPayout)}
+              </option>
+            ))}
+          </select>
+        </label>
+        <small className="breakdown-seed-count">
+          {data
+            ? data.seeds.toLocaleString() + " retained seeds"
+            : !state && "Reading recorded rounds…"}
+        </small>
+        {view === "Symbols & Lines" && (
+          <BreakdownTabs
+            label="Attribution dimension"
+            value={breakdownSelection.dimension}
+            options={attribution}
+            select={(dimension) => selectItem({ dimension })}
+          />
+        )}
+        {view === "Pool Diversity" && (
+          <BreakdownTabs
+            label="Pool diversity views"
+            value={breakdownSelection.poolView ?? "ranges"}
+            options={diversity}
+            select={(poolView) => selectItem({ poolView })}
+          />
+        )}
       </div>
 
+      {incomplete && (
+        <p role="status" className="breakdown-notice">
+          <strong>Provisional pool. Some planned payouts have no seed.</strong>{" "}
+          <Exact value={analysis.final.coverage} /> of probability is
+          represented and <Exact value={analysis.final.missing} /> is missing.
+          {view === "Features" &&
+            " Feature figures cover examined rounds only."}
+        </p>
+      )}
       {data && data.unexamined.numerator > 0n && (
-        <p role="status" className="analysis-provisional-status">
-          <Exact value={data.unexamined} /> of paid-round probability exceeded
-          the event work limit. Those rounds still count in the fingerprint
-          totals.
+        <p role="status" className="breakdown-notice">
+          <strong>
+            <Exact value={data.unexamined} /> of paid-round probability passed
+            the event work limit.
+          </strong>{" "}
+          Those rounds still count in the seed, grid and pattern totals.
+          {view === "Features" &&
+            " Feature figures cover examined rounds only."}
         </p>
       )}
 
       {!state && (
-        <div className="studio-preview-card">
-          <p role="status">Reconciling recorded rounds…</p>
+        <div className="breakdown-panel" role="status">
+          <span className="analysis-visually-hidden">
+            Reading recorded rounds…
+          </span>
+          <PanelHeading
+            title={view === "Symbols & Lines" ? "RTP by symbol" : view}
+          />
+          <div className="breakdown-skeleton" aria-hidden="true">
+            <i />
+            <i />
+            <i />
+            <i />
+            <i />
+            <i />
+          </div>
         </div>
       )}
       {state && "error" in state && (
-        <div className="studio-preview-card">
-          <p role="alert">{state.error}</p>
-          <button
-            type="button"
-            className="studio-preview-outline"
-            onClick={() => setAttempt((n) => n + 1)}
-          >
-            Retry breakdown
-          </button>
-        </div>
+        <BreakdownError
+          title="Could not read this breakdown"
+          error={state.error}
+          retry={() => setAttempt((n) => n + 1)}
+        />
       )}
 
       {data && view === "Symbols & Lines" && (
@@ -168,27 +225,9 @@ export function BreakdownView({
           report={data}
           draft={draft}
           selection={breakdownSelection}
-          onSelectSymbol={(key) => {
-            onBreakdownSelectionChange({
-              ...breakdownSelection,
-              selectedSymbol: key,
-            });
-            openInspector();
-          }}
-          onSelectLine={(id) => {
-            onBreakdownSelectionChange({
-              ...breakdownSelection,
-              selectedLine: id,
-            });
-            openInspector();
-          }}
-          onDimensionChange={(dimension) =>
-            onBreakdownSelectionChange({
-              ...breakdownSelection,
-              dimension,
-            })
-          }
-          inspect={inspect}
+          payout={payout}
+          showAll={() => changePayout("")}
+          select={(item) => selectItem(item, true)}
         />
       )}
       {data && view === "Features" && (
@@ -196,14 +235,11 @@ export function BreakdownView({
           report={data}
           draft={draft}
           selectedFeature={breakdownSelection.selectedFeature}
-          onSelectFeature={(index) => {
-            onBreakdownSelectionChange({
-              ...breakdownSelection,
-              selectedFeature: index,
-            });
-            openInspector();
-          }}
-          inspect={inspect}
+          payoutLabel={payoutLabel}
+          showAll={() => changePayout("")}
+          onSelectFeature={(selectedFeature) =>
+            selectItem({ selectedFeature }, true)
+          }
         />
       )}
       {data && view === "Pool Diversity" && (
@@ -213,24 +249,21 @@ export function BreakdownView({
           analysis={analysis}
           selection={{ owner, run }}
           payout={payout}
-          selectedRange={breakdownSelection.selectedPoolRange}
-          onSelectRange={(index) => {
-            onBreakdownSelectionChange({
-              ...breakdownSelection,
-              selectedPoolRange: index,
-            });
-            openInspector();
-          }}
-          inspect={inspect}
+          selected={breakdownSelection}
+          onSelectRange={(selectedPoolRange) =>
+            selectItem({ selectedPoolRange }, true)
+          }
+          onSelectExperience={(selectedExperience) =>
+            selectItem({ selectedExperience }, true)
+          }
+          draft={draft}
         />
       )}
-
       {data && (
-        <p className="analysis-hint">
-          Final · Exact assigned weights. Probability represented{" "}
-          <Exact value={data.coverage} /> · Missing{" "}
-          <Exact value={data.missing} />. Probabilities and RTP contributions
-          use all paid rounds as the denominator.
+        <p className="breakdown-footnote">
+          Figures count all paid rounds. Final pool, exact assigned weights:{" "}
+          <Exact value={analysis.final.coverage} /> of probability represented,{" "}
+          <Exact value={analysis.final.missing} /> missing.
         </p>
       )}
     </section>

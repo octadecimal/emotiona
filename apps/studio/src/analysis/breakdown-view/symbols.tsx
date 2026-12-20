@@ -1,393 +1,456 @@
+import { useMemo, useState } from "react";
 import type { Breakdown } from "../breakdown";
 import type { LinesDraft } from "../../model/lines-draft";
-import {
-  groupSymbols,
-  groupLines,
-  zeroFraction,
-  shareFraction,
-  compact,
-  matchSymbol,
-  colorAt,
-  formatRuleLabel,
-  modeColorAt,
-} from "./grouping";
-import type { BreakdownSelectionState, Inspect } from "./grouping";
-import { useState } from "react";
 import { draftDimensions } from "../../model/grid-dimensions";
 import { defaultDimensions } from "../../round-contract/composed";
 import { sum } from "../../round-contract/allocation-fraction";
+import { multiplier } from "../../model/live-mix-display";
 import { approximate } from "../report";
-import { SymbolBadge, Exact, PaylineHeatmap, EventButtons } from "./parts";
+import {
+  awardKey,
+  awardLabels,
+  groupSymbols,
+  groupLines,
+  rankAwards,
+  neutral,
+  zeroFraction,
+} from "./grouping";
+import type { BreakdownSelectionState } from "./grouping";
+import {
+  DataRow,
+  EmptyBreakdown,
+  Exact,
+  LineMark,
+  PanelHeading,
+  PaylineHeatmap,
+  RowHead,
+  RowName,
+  RtpBar,
+  Share,
+  Stack,
+  SymbolBadge,
+} from "./parts";
 
 export function Symbols({
   report,
   draft,
   selection,
-  onSelectSymbol,
-  onSelectLine,
-  onDimensionChange,
-  inspect,
+  payout,
+  showAll,
+  select,
 }: {
   report: Breakdown;
   draft: LinesDraft | undefined;
   selection: BreakdownSelectionState;
-  onSelectSymbol: (key: string) => void;
-  onSelectLine: (id: string) => void;
-  onDimensionChange: (dimension: "symbols" | "paylines") => void;
-  inspect: Inspect;
+  payout: string;
+  showAll: () => void;
+  select: (item: Partial<BreakdownSelectionState>) => void;
 }) {
-  const [limit, setLimit] = useState(12);
-  const dimensions = draft ? draftDimensions(draft) : defaultDimensions;
-  const symbolGroups = groupSymbols(report, draft);
-  const lineGroups = groupLines(report, draft, dimensions);
-  const activeSymbol =
-    symbolGroups.find((group) => group.key === selection.selectedSymbol) ??
-    symbolGroups[0];
-  const activeLine =
-    lineGroups.find((group) => group.id === selection.selectedLine) ??
-    lineGroups[0];
-  const maxSymbolRtp = Math.max(
-    0.0001,
-    ...symbolGroups.map((group) => group.approxRtp),
+  if (selection.dimension === "awards") {
+    return (
+      <Awards
+        report={report}
+        draft={draft}
+        selected={selection.selectedAward}
+        select={(selectedAward) => select({ selectedAward })}
+      />
+    );
+  }
+  const paylines = selection.dimension === "paylines";
+  if (
+    !report.awards.some((award) => !paylines || award.line) &&
+    (paylines || report.unexaminedRtp.numerator === 0n)
+  ) {
+    return (
+      <section
+        className="breakdown-panel"
+        data-tour="analyze-breakdown-symbols"
+      >
+        <EmptyBreakdown
+          title={
+            paylines
+              ? "No line awards"
+              : "No awards" +
+                (payout ? " at " + multiplier(BigInt(payout)) : "")
+          }
+          action={
+            payout &&
+            (!paylines ||
+              draft?.lines.some((line) => line.enabled !== false)) ? (
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={showAll}
+              >
+                Show all payouts
+              </button>
+            ) : undefined
+          }
+        >
+          {paylines
+            ? "No payline-attributed awards in this selection."
+            : "Rounds that pay nothing have no symbol or line to credit."}
+        </EmptyBreakdown>
+      </section>
+    );
+  }
+  return paylines ? (
+    <Paylines
+      report={report}
+      draft={draft}
+      selected={selection.selectedLine}
+      select={(selectedLine) => select({ selectedLine })}
+    />
+  ) : (
+    <SymbolRows
+      report={report}
+      draft={draft}
+      selected={selection.selectedSymbol}
+      select={(selectedSymbol) => select({ selectedSymbol })}
+    />
   );
-  const totalLineRtp = lineGroups.reduce(
-    (acc, group) => sum(acc, group.rtp),
-    zeroFraction,
-  );
-  const maxLineRtp = Math.max(
-    0.0001,
-    ...lineGroups.map((group) => group.approxRtp),
-  );
-  const unexaminedApprox = approximate(report.unexaminedRtp) * 100;
+}
+
+function SymbolRows({
+  report,
+  draft,
+  selected,
+  select,
+}: {
+  report: Breakdown;
+  draft: LinesDraft | undefined;
+  selected: string | null;
+  select: (key: string) => void;
+}) {
+  const groups = groupSymbols(report, draft);
+  const active = groups.find(({ key }) => key === selected) ?? groups[0];
+  const max = approximate(groups[0]?.rtp ?? zeroFraction);
+  const unexamined = approximate(report.unexaminedRtp);
+  const segments = groups.map(({ label, color, rtp }) => ({
+    label,
+    color,
+    weight: approximate(rtp),
+  }));
+  if (unexamined > 0)
+    segments.push({
+      label: "Credits awaiting classification",
+      color: neutral,
+      weight: unexamined,
+    });
 
   return (
     <>
       <section
-        className="studio-preview-card"
+        className="breakdown-panel"
         data-tour="analyze-breakdown-symbols"
       >
-        <div className="analysis-toolbar">
-          <h3>Award attribution</h3>
-          <div
-            className="analysis-metric-switch"
-            role="group"
-            aria-label="Attribution dimension"
-          >
-            <button
-              type="button"
-              aria-pressed={selection.dimension === "symbols"}
-              onClick={() => onDimensionChange("symbols")}
-            >
-              Symbols
-            </button>
-            <button
-              type="button"
-              data-tour="analyze-breakdown-paylines-tab"
-              aria-pressed={selection.dimension === "paylines"}
-              onClick={() => onDimensionChange("paylines")}
-            >
-              Paylines
-            </button>
-          </div>
+        <PanelHeading
+          title="RTP by symbol"
+          detail="All modes, one paying symbol per award"
+        />
+        <div className="breakdown-chart">
+          <Stack segments={segments} />
         </div>
-
-        {selection.dimension === "symbols" ? (
-          <>
-            <p>All modes · one paying symbol per award.</p>
-            {(symbolGroups.length > 0 || unexaminedApprox > 0) && (
-              <div className="analysis-stack" aria-hidden="true">
-                {symbolGroups.map((group) => (
-                  <i
-                    key={group.key}
-                    style={{
-                      flex: Math.max(group.approxRtp, 0.0001),
-                      background: group.color,
-                    }}
+        <div className="breakdown-rows breakdown-symbol-rows">
+          <RowHead labels={["Symbol", "Contribution", "Share", "RTP points"]} />
+          {groups.map((group) => (
+            <DataRow
+              key={group.key}
+              selected={group === active}
+              onSelect={() => select(group.key)}
+            >
+              <RowName
+                title={group.label}
+                id={group.key}
+                detail={
+                  <>
+                    <Share part={group.rtp} total={report.creditedRtp} /> of RTP
+                  </>
+                }
+                icon={
+                  <SymbolBadge
+                    symbol={group.symbol}
+                    label={group.label}
+                    color={group.color}
                   />
-                ))}
-                {unexaminedApprox > 0 && (
-                  <i
-                    style={{
-                      flex: unexaminedApprox,
-                      background: "#4a5c74",
-                    }}
-                  />
-                )}
-              </div>
-            )}
-            <div className="analysis-table-block">
-              <div className="analysis-arow analysis-arow-labels">
-                <span>Symbol</span>
-                <span>Contribution</span>
-                <span>Share</span>
-                <span>RTP pts</span>
-              </div>
-              {symbolGroups.map((group) => {
-                const chosen = activeSymbol?.key === group.key;
-                const share = shareFraction(group.rtp, report.creditedRtp);
-                const widthPct = Math.max(
-                  0,
-                  Math.min(100, (100 * group.approxRtp) / maxSymbolRtp),
-                );
-                return (
-                  <button
-                    key={group.key}
-                    type="button"
-                    className={`analysis-arow${chosen ? " chosen" : ""}`}
-                    aria-pressed={chosen}
-                    onClick={() => onSelectSymbol(group.key)}
-                  >
-                    <span className="analysis-arow-name">
-                      <SymbolBadge
-                        symbol={group.symbol}
-                        label={group.label}
-                        color={group.color}
-                      />
-                      <span>{group.label}</span>
-                    </span>
-                    <span className="analysis-mini" aria-hidden="true">
-                      <i
-                        style={{
-                          width: `${widthPct}%`,
-                          background: group.color,
-                        }}
-                      />
-                    </span>
-                    <span>
-                      {share ? <Exact value={share} unit="%" /> : "—"}
-                    </span>
-                    <span>
-                      <Exact value={group.rtp} unit=" pp" />
-                    </span>
-                  </button>
-                );
-              })}
-              {report.unexamined.numerator > 0n && (
-                <div className="analysis-arow analysis-arow-summary">
-                  <span>Credits awaiting classification</span>
-                  <span />
-                  <span />
-                  <strong>
-                    <Exact value={report.unexaminedRtp} unit=" pp" />
-                  </strong>
-                </div>
-              )}
-              <div className="analysis-arow analysis-arow-summary">
-                <span>Total credited RTP</span>
-                <span />
-                <span />
-                <strong>
-                  <Exact value={report.creditedRtp} unit=" pp" />
-                </strong>
-              </div>
-            </div>
-            {activeSymbol && (
-              <div className="analysis-call">
-                <strong>{activeSymbol.label}</strong> accounts for{" "}
-                {(() => {
-                  const share = shareFraction(
-                    activeSymbol.rtp,
-                    report.creditedRtp,
-                  );
-                  return share ? <Exact value={share} unit="%" /> : "0%";
-                })()}{" "}
-                of credited RTP (<Exact value={activeSymbol.rtp} unit=" pp" />
-                ).
-              </div>
-            )}
-            <p className="analysis-hint">
-              Each credit is assigned once to its winning symbol, line or rule,
-              and mode. Contribution points add to total credited RTP.
-            </p>
-          </>
-        ) : (
-          <>
-            <p>
-              Line awards · <Exact value={totalLineRtp} unit=" pp" /> across{" "}
-              {lineGroups.length} {lineGroups.length === 1 ? "line" : "lines"}.
-            </p>
-            {lineGroups.length > 0 ? (
-              <>
-                <div className="analysis-score">
-                  {lineGroups.map((line) => {
-                    const chosen = activeLine?.id === line.id;
-                    const alpha = Math.min(
-                      0.78,
-                      0.08 + (0.65 * line.approxRtp) / maxLineRtp,
-                    );
-                    return (
-                      <button
-                        key={line.id}
-                        type="button"
-                        className={chosen ? "chosen" : undefined}
-                        aria-pressed={chosen}
-                        style={{
-                          background: `rgba(46, 180, 158, ${alpha.toFixed(3)})`,
-                        }}
-                        onClick={() => onSelectLine(line.id)}
-                      >
-                        <small>{line.label}</small>
-                        {compact.format(line.approxRtp)}
-                      </button>
-                    );
-                  })}
-                </div>
-                {activeLine && (
-                  <div className="studio-preview-line">
-                    <div className="analysis-kv-row">
-                      <strong>Line {activeLine.label}</strong>
-                      <span>
-                        {(() => {
-                          const share = shareFraction(
-                            activeLine.rtp,
-                            totalLineRtp,
-                          );
-                          return share ? (
-                            <>
-                              <Exact value={share} unit="%" /> of line RTP
-                            </>
-                          ) : (
-                            "—"
-                          );
-                        })()}
-                      </span>
-                    </div>
-                    <PaylineHeatmap
-                      lines={lineGroups}
-                      selectedLine={activeLine}
-                      draft={draft}
-                      dimensions={dimensions}
-                    />
-                    <p className="analysis-hint">
-                      {dimensions.reels}×{dimensions.rows} grid shading shows
-                      accumulated RTP points through each reel position.
-                    </p>
-                  </div>
-                )}
-              </>
-            ) : (
-              <p>No payline-attributed awards in this selection.</p>
-            )}
-          </>
-        )}
+                }
+              />
+              <RtpBar value={group.rtp} max={max} color={group.color} />
+              <span>
+                <Share part={group.rtp} total={report.creditedRtp} />
+              </span>
+              <strong>
+                <Exact value={group.rtp} unit=" pp" />
+              </strong>
+            </DataRow>
+          ))}
+          {report.unexamined.numerator > 0n && (
+            <Total
+              label="Credits awaiting classification"
+              value={report.unexaminedRtp}
+            />
+          )}
+          <Total label="Total credited RTP" value={report.creditedRtp} share />
+        </div>
       </section>
+      <p className="breakdown-footnote">
+        Each credit is assigned once, to its winning symbol, line or rule, and
+        mode.
+      </p>
+    </>
+  );
+}
 
-      <section className="studio-preview-card">
-        <h3>Exclusive RTP contributions</h3>
-        <p>
-          Select an event to inspect the recorded round ledger in the Inspector.
-        </p>
-        <div className="analysis-breakdown-list">
-          {report.awards
-            .slice(0, limit)
-            .map(({ symbol, line, rule, mode, rtp, events }, index) => {
-              const matched = symbol ? matchSymbol(symbol, draft) : undefined;
-              const barColor = matched?.color ?? colorAt(index);
-              const pct =
-                report.creditedRtp.numerator > 0n
-                  ? Math.max(
-                      0,
-                      Math.min(
-                        100,
-                        (approximate(rtp) / approximate(report.creditedRtp)) *
-                          100,
-                      ),
-                    )
-                  : 0;
+function Total({
+  label,
+  value,
+  share = false,
+}: {
+  label: string;
+  value: Breakdown["creditedRtp"];
+  share?: boolean;
+}) {
+  return (
+    <div className="breakdown-row breakdown-total">
+      <span>{label}</span>
+      <span />
+      <span>
+        {share && value.numerator > 0n ? (
+          <Share part={value} total={value} />
+        ) : (
+          ""
+        )}
+      </span>
+      <strong>
+        <Exact value={value} unit=" pp" />
+      </strong>
+    </div>
+  );
+}
+
+function Paylines({
+  report,
+  draft,
+  selected,
+  select,
+}: {
+  report: Breakdown;
+  draft: LinesDraft | undefined;
+  selected: string | null;
+  select: (id: string) => void;
+}) {
+  const dimensions = draft ? draftDimensions(draft) : defaultDimensions;
+  const lines = groupLines(report, draft, dimensions);
+  const active = lines.find(({ id }) => id === selected) ?? lines[0];
+  const max = approximate(lines[0]?.rtp ?? zeroFraction);
+  const total = lines.reduce((acc, line) => sum(acc, line.rtp), zeroFraction);
+  return (
+    <>
+      <section
+        className="breakdown-panel"
+        data-tour="analyze-breakdown-symbols"
+      >
+        <PanelHeading
+          title="RTP through each position"
+          detail={active?.rows && "Line " + active.label + " drawn in white"}
+        />
+        <div className="breakdown-chart">
+          <PaylineHeatmap
+            lines={lines}
+            selectedLine={active}
+            draft={draft}
+            dimensions={dimensions}
+          />
+        </div>
+      </section>
+      <section className="breakdown-panel" aria-label="Paylines">
+        <div className="breakdown-rows breakdown-symbol-rows">
+          <RowHead
+            labels={[
+              "Payline",
+              "Contribution",
+              "Share of line RTP",
+              "RTP points",
+            ]}
+          />
+          {lines.map((line) => (
+            <DataRow
+              key={line.id}
+              selected={line === active}
+              onSelect={() => select(line.id)}
+            >
+              <RowName
+                title={line.label}
+                id={line.id}
+                detail={
+                  <>
+                    <Share part={line.rtp} total={total} /> of line RTP
+                  </>
+                }
+                icon={
+                  line.rows && (
+                    <LineMark rows={line.rows} rowCount={dimensions.rows} />
+                  )
+                }
+              />
+              <RtpBar
+                value={line.rtp}
+                max={max}
+                color={line === active ? "var(--color-foreground)" : neutral}
+              />
+              <span>
+                <Share part={line.rtp} total={total} />
+              </span>
+              <strong>
+                <Exact value={line.rtp} unit=" pp" />
+              </strong>
+            </DataRow>
+          ))}
+          <Total
+            label={
+              "All line awards, " +
+              lines.length +
+              (lines.length === 1 ? " line" : " lines")
+            }
+            value={total}
+            share
+          />
+        </div>
+      </section>
+      <p className="breakdown-footnote">
+        {dimensions.reels}×{dimensions.rows} grid shading shows accumulated RTP
+        points through each reel position.
+      </p>
+    </>
+  );
+}
+
+function Awards({
+  report,
+  draft,
+  selected,
+  select,
+}: {
+  report: Breakdown;
+  draft: LinesDraft | undefined;
+  selected: string | undefined;
+  select: (id: string) => void;
+}) {
+  const [limit, setLimit] = useState(8);
+  const awards = useMemo(() => rankAwards(report.awards), [report.awards]);
+  const active =
+    selected !== undefined &&
+    (report.tags.some(({ label }) => label === selected) ||
+      awards.some((award) => awardKey(award) === selected))
+      ? selected
+      : awards[0] && awardKey(awards[0]);
+  const max = approximate(awards[0]?.rtp ?? zeroFraction);
+  return (
+    <>
+      <section
+        className="breakdown-panel"
+        data-tour="analyze-breakdown-symbols"
+      >
+        <PanelHeading
+          title="Every award"
+          detail={awards.length.toLocaleString() + " awards, highest first"}
+        />
+        {awards.length === 0 ? (
+          <EmptyBreakdown title="No awards">
+            No awards attributed in this selection.
+          </EmptyBreakdown>
+        ) : (
+          <div className="breakdown-rows breakdown-award-rows">
+            <RowHead
+              labels={[
+                "Award",
+                "Mode",
+                "Rule",
+                "Contribution",
+                "Share",
+                "RTP points",
+              ]}
+            />
+            {awards.slice(0, limit).map((award) => {
+              const id = awardKey(award);
+              const labels = awardLabels(award, draft);
+              const color = labels.symbol?.color ?? neutral;
               return (
-                <div
-                  key={JSON.stringify([mode, rule, line, symbol])}
-                  className="analysis-barline"
+                <DataRow
+                  key={id}
+                  selected={id === active}
+                  onSelect={() => select(id)}
                 >
-                  <div className="analysis-breakdown-heading">
-                    <span className="analysis-arow-name">
-                      {symbol && (
-                        <SymbolBadge
-                          symbol={matched}
-                          label={matched?.name ?? symbol}
-                          color={barColor}
-                        />
-                      )}
-                      <b>
-                        {[matched?.name ?? symbol, line, formatRuleLabel(rule)]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </b>
-                    </span>
-                    <strong>
-                      <Exact value={rtp} unit=" pp" />
-                    </strong>
-                  </div>
-                  <div className="analysis-mini" aria-hidden="true">
-                    <i style={{ width: `${pct}%`, background: barColor }} />
-                  </div>
-                  <div className="analysis-breakdown-meta">
-                    <small>{mode.join(" / ")}</small>
-                    <EventButtons
-                      events={events}
-                      name="award"
-                      inspect={inspect}
-                    />
-                  </div>
-                </div>
+                  <RowName
+                    title={labels.name}
+                    detail={labels.mode + " · " + labels.rule}
+                    id={[award.symbol, award.line, award.rule, ...award.mode]
+                      .filter(Boolean)
+                      .join(" · ")}
+                    icon={
+                      <SymbolBadge
+                        symbol={labels.symbol}
+                        label={labels.symbolName ?? labels.rule}
+                        color={color}
+                      />
+                    }
+                  />
+                  <span>{labels.mode}</span>
+                  <span>{labels.rule}</span>
+                  <RtpBar value={award.rtp} max={max} color={color} />
+                  <span>
+                    <Share part={award.rtp} total={report.creditedRtp} />
+                  </span>
+                  <strong>
+                    <Exact value={award.rtp} unit=" pp" />
+                  </strong>
+                </DataRow>
               );
             })}
-          {report.awards.length > limit && (
+          </div>
+        )}
+        {awards.length > limit && (
+          <div className="breakdown-more">
             <button
               type="button"
-              className="studio-preview-outline analysis-small-btn"
-              onClick={() => setLimit((n) => n + 12)}
+              className="button"
+              onClick={() => setLimit((n) => n + 8)}
             >
               Show more awards
             </button>
-          )}
-        </div>
+          </div>
+        )}
       </section>
-
       {report.tags.length > 0 && (
-        <section className="studio-preview-card">
-          <h3>Overlapping diagnostic tags</h3>
-          <p>
-            An award can appear under several tags. Tag values describe the
-            credited awards carrying each tag.
-          </p>
-          <div className="analysis-breakdown-list">
-            {report.tags.map(({ label, rtp, events }, index) => {
-              const pct =
-                report.creditedRtp.numerator > 0n
-                  ? Math.max(
-                      0,
-                      Math.min(
-                        100,
-                        (approximate(rtp) / approximate(report.creditedRtp)) *
-                          100,
-                      ),
-                    )
-                  : 0;
-              return (
-                <div key={label} className="analysis-barline">
-                  <div className="analysis-breakdown-heading">
-                    <b>{label}</b>
-                    <strong>
-                      <Exact value={rtp} unit=" pp" />
-                    </strong>
-                  </div>
-                  <div className="analysis-mini" aria-hidden="true">
-                    <i
-                      style={{
-                        width: `${pct}%`,
-                        background: modeColorAt(index + 1),
-                      }}
-                    />
-                  </div>
-                  <EventButtons
-                    events={events}
-                    name={label.toLowerCase()}
-                    inspect={inspect}
-                  />
-                </div>
-              );
-            })}
+        <section className="breakdown-panel">
+          <PanelHeading
+            title="Overlapping tags"
+            detail="An award can carry several, so these do not add up"
+          />
+          <div className="breakdown-rows breakdown-symbol-rows">
+            {report.tags.map((tag) => (
+              <DataRow
+                key={tag.label}
+                selected={active === tag.label}
+                onSelect={() => select(tag.label)}
+              >
+                <RowName
+                  title={tag.label}
+                  detail={
+                    <>
+                      <Share part={tag.rtp} total={report.creditedRtp} /> of RTP
+                    </>
+                  }
+                />
+                <RtpBar value={tag.rtp} max={max} color={neutral} />
+                <span>
+                  <Share part={tag.rtp} total={report.creditedRtp} />
+                </span>
+                <strong>
+                  <Exact value={tag.rtp} unit=" pp" />
+                </strong>
+              </DataRow>
+            ))}
           </div>
         </section>
       )}
