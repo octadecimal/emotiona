@@ -283,7 +283,7 @@
   font-weight: var(--font-weight-medium);
 }
 
-.result-n2f {
+.result-n2f td {
   overflow-wrap: anywhere;
 }
 
@@ -553,13 +553,24 @@
     color: var(--color-muted);
   }
 
-  .result-n2f td[data-series="Final"] {
-    min-width: 4rem;
+  /* Reserve room for ordinary percentages and let longer values wrap. */
+  .result-n2f-value {
+    display: inline-block;
+    min-width: 9.5ch;
+    max-width: 100%;
+  }
+
+  .result-n2f td[data-series="Final"] .result-n2f-value {
+    min-width: 11ch;
   }
 
   .result-table :is(th, td) {
     height: 48px;
     padding-inline: 8px;
+  }
+
+  .result-n2f :is(th, td) {
+    padding-inline: 6px;
   }
 
   .studio-preview .result-row-button {

@@ -827,12 +827,14 @@ function NaturalToFinalCard({
               <th scope="row">{label}</th>
               {sources.map(({ label, summary }) => (
                 <td key={label} data-series={label}>
-                  {label === "Final" && (
-                    <span className="result-n2f-arrow" aria-hidden="true">
-                      →
-                    </span>
-                  )}
-                  {render(summary)}
+                  <span className="result-n2f-value">
+                    {label === "Final" && (
+                      <span className="result-n2f-arrow" aria-hidden="true">
+                        →
+                      </span>
+                    )}
+                    {render(summary)}
+                  </span>
                 </td>
               ))}
               <td className="result-delta">{delta}</td>

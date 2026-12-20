@@ -589,7 +589,7 @@ Rules:
 - **Merge:** on green
 - **Depends on:** Slice 6, Slice 7, Slice 8, Slice 9, Slice 10, Slice 11, Slice 12, Slice 13, Slice 14, Slice 16, Slice 17, Slice 18, Slice 19, Slice 20, Slice 21, Slice 22, Slice 23, Slice 25, Slice 26 and Slice 27
 
-Removed obsolete styling, consolidated the shared tokens and added a hex-colour guard. From pre-Slice 2 through pre-cleanup main to this revision, uncompressed CSS measured 363,882 → 236,590 → 239,688 B for first load, 363,882 → 446,536 → 442,890 B with lazy Studio styles, and 392,099 → 488,859 → 486,699 B across all entries. First load meets the 240,000 B cap, and the build coordinator approved an exception for the all-entry target against pre-Slice 2.
+Removed obsolete styling, consolidated the shared tokens and added a hex-colour guard. From pre-Slice 2 through pre-cleanup main to this revision, uncompressed CSS measured 363,882 → 236,590 → 239,688 B for first load, 363,882 → 446,536 → 443,023 B with lazy Studio styles, and 392,099 → 488,859 → 486,832 B across all entries. First load meets the 240,000 B cap, and the build coordinator approved an exception for the all-entry target against pre-Slice 2.
 
 Rules:
 
