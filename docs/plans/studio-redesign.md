@@ -377,19 +377,17 @@ Rules:
 
 ### Slice 12: Targets › Feature contributions
 
-- **Status:** in progress
+- **Status:** merged in #537
 - **Merge:** on green
 - **Depends on:** Slice 11
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Feature contributions now shows planned RTP by mode, editable round targets, and seeded Round check results. The Tools menu opens the isolated Free Spins practice game.
 
-Mockup: [Targets › Feature contributions](mockups/studio-redesign/12.html)
+Rules:
 
-**Outcome** Feature contributions matches Payout mix.
-
-**Changes for members** The section takes the figures, rows and inspector of Payout mix. Complete-round partitions moves here from Payout mix as "Round targets" and "Round check" (Decision 47). Games with two features or none follow Decisions 48 and 49. The Free Spins example moves to Tools (Decision 50), and modes take the colours of Decision 51.
-
-**Verify** Standard checks, with `studio-round-targets.spec.ts`, `studio-round-targets-active.spec.ts` and `studio-tour.spec.ts`. Edit a contribution, undo, redo, save and reopen. Replay seeds against a round target, and compare the result with the one from before the change.
+- Payout mix shows Whole round and links to Feature contributions for overall base and feature totals. If planned per-range splits become available, name views for the game's actual features.
+- Studio stores one combined feature contribution target. List configured features together and keep a saved target visible and clearable after its features are removed.
+- Use grey for base contributions and indigo for feature contributions on Targets and Analyze. Keep complete-round target and replay evidence alongside Feature contributions.
 
 ### Slice 13: Optimize
 
