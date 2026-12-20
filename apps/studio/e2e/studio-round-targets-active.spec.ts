@@ -285,7 +285,7 @@ test("replays an attainable editable Free Spins mix from a verified selected gen
     payout.getByRole("heading", { name: "3× payout" }),
   ).toBeVisible();
   await expect(
-    payout.getByText("Free Spins wins only", { exact: true }),
+    payout.locator("summary").filter({ hasText: /^Free Spins wins only/u }),
   ).toBeVisible();
   if (isPhoneViewport(page)) {
     await payout.getByRole("button", { name: "Back to Below 10×" }).click();
@@ -391,8 +391,8 @@ test("uses the actual features for contribution editing, history, and saved draf
   await page
     .getByRole("button", { name: "Apply feature target", exact: true })
     .click();
-  await expect(feature).toContainText("25");
   await closePhonePanelSheet(page);
+  await expect(feature).toContainText("25");
   await undoDraft(page);
   await expect(feature).toContainText("No target");
   await redoDraft(page);
