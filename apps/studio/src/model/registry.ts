@@ -194,6 +194,10 @@ export interface StudioRegistry<Draft> {
   readonly footerSummary?: (
     draft: StudioDraft<Draft>,
   ) => StudioFooterSummary | undefined;
+  readonly stageBadge?: (
+    draft: StudioDraft<Draft>,
+    stage: Stage,
+  ) => string | undefined;
   readonly stageSubtitle?: (
     draft: StudioDraft<Draft>,
     source: StudioSource,

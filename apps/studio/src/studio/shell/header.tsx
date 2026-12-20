@@ -380,6 +380,7 @@ export function StageHeader<Draft>({
   useStudioValue(draft.mode);
   const selection = useGenerationSelection();
   useStageActionState(registry, draft, stage);
+  const badge = stage && registry.stageBadge?.(draft, stage);
   const baseSubtitle = stage
     ? (registry.stageSubtitle?.(draft, source, stage) ?? source.name)
     : source.name;
@@ -400,6 +401,7 @@ export function StageHeader<Draft>({
           <h1 ref={heading} tabIndex={-1} className="ui-title">
             {title}
           </h1>
+          {badge && <span className="ui-chip">{badge}</span>}
           {sandbox && <span className="ui-chip">Tour sandbox</span>}
         </div>
         <div className="studio-shell-shead-sub">

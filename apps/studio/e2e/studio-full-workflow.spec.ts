@@ -307,13 +307,17 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
     .getByLabel("Sweep payout targets only for this draft revision")
     .check();
   await button(page, "Preview sweep").click();
-  await button(page, "Start sweep").click();
+  await button(page, "Run sweep").click();
   await expect(sweep.getByText("Sweep finished.", { exact: true })).toBeVisible(
     { timeout: 30_000 },
   );
   await expect(
-    sweep.getByText(/^succeeded · 256 seeds searched$/u),
+    sweep
+      .getByRole("table", { name: "Sensitivity comparison" })
+      .locator("[data-state=succeeded]"),
   ).toHaveCount(3);
+  await sweep.getByRole("button", { name: "Upper 1.5×", exact: true }).click();
+  await closePhonePanelSheet(page);
   await button(page, "Adopt 1.5×").click();
   await expect(
     sweep.getByText("Adopted 1.5×. Use Undo to restore the draft."),
@@ -322,6 +326,7 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
   await fitsViewport(page);
 
+  await analysis.getByRole("button", { name: "Overview", exact: true }).click();
   await button(page, "Review for export").click();
   await page.reload();
   await expect(page.getByLabel("Generation run")).toHaveValue(id);

@@ -1,0 +1,466 @@
+.parameter-sweep,
+.sweep-results {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.sweep-setup {
+  padding: 10px 16px;
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.sweep-setup fieldset {
+  border: 0;
+  margin: 0;
+  min-width: 0;
+  padding: 0;
+}
+
+.sweep-settings,
+.sweep-settings label,
+.sweep-point-count,
+.sweep-setup-summary,
+.sweep-advanced,
+.sweep-advanced > label:not(.experiment-checkbox) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.sweep-settings,
+.sweep-advanced {
+  flex-wrap: wrap;
+}
+
+.sweep-settings label,
+.sweep-advanced > label {
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.sweep-settings select {
+  max-width: 100%;
+  width: auto;
+}
+
+.sweep-parameter-field select {
+  min-width: 0;
+  max-width: min(188px, 100%);
+  text-overflow: ellipsis;
+}
+
+.sweep-settings input {
+  width: 60px;
+}
+
+.sweep-settings .sweep-parameter-field,
+.sweep-bound {
+  position: relative;
+}
+
+.sweep-parameter-glyph,
+.sweep-bound > span {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.sweep-parameter-glyph {
+  left: 8px;
+  width: 16px;
+  height: 16px;
+}
+
+.sweep-parameter-glyph + select {
+  padding-inline-start: 30px;
+}
+
+.sweep-bound > span {
+  right: 8px;
+}
+
+.sweep-bound:has(> span) input {
+  padding-inline-end: 18px;
+}
+
+.sweep-point-count {
+  margin-inline-start: auto;
+}
+
+.sweep-point-count .ui-segments > button {
+  padding-inline: 8px;
+}
+
+@container (min-width: 630px) {
+  .sweep-settings {
+    flex-wrap: nowrap;
+  }
+
+  .sweep-settings .sweep-parameter-field {
+    flex: 0 1 188px;
+  }
+
+  .sweep-settings > :not(.sweep-parameter-field) {
+    flex: none;
+  }
+}
+
+.sweep-advanced,
+.sweep-preview {
+  margin-top: 10px;
+}
+
+.sweep-preview,
+.sweep-explanation {
+  font-size: 13px;
+  color: var(--color-secondary);
+}
+
+.sweep-explanation {
+  margin-bottom: 10px;
+}
+
+.sweep-chart-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sweep-chart {
+  position: relative;
+  height: 140px;
+  margin: 0 0 30px 40px;
+  isolation: isolate;
+}
+
+.sweep-chart svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.sweep-chart polyline {
+  fill: none;
+  stroke: var(--color-foreground);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.sweep-chart-band {
+  fill: var(--color-muted);
+  opacity: 0.2;
+}
+
+.sweep-chart-gridline,
+.sweep-chart-target {
+  position: absolute;
+  inset-inline: 0;
+  border-top: 1px solid var(--color-line);
+}
+
+.sweep-chart-target {
+  border-top: 2px dashed var(--color-foreground);
+}
+
+.sweep-chart-gridline > span,
+.sweep-chart-target > span {
+  position: absolute;
+  right: calc(100% + 5px);
+  top: -8px;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.sweep-chart-target > b {
+  position: absolute;
+  bottom: 3px;
+  padding-right: 4px;
+  background: var(--color-card);
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.sweep-chart-selection {
+  position: absolute;
+  top: -4px;
+  bottom: -26px;
+  transform: translateX(-50%);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--color-raised) 75%, transparent);
+  box-shadow: inset 0 0 0 1px var(--color-line-strong);
+  z-index: -1;
+}
+
+.studio-preview .sweep-chart .sweep-chart-dot {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  height: 32px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.studio-preview .sweep-chart .sweep-chart-dot[aria-pressed="true"] {
+  background: transparent;
+  border-color: transparent;
+}
+
+.sweep-chart-dot::after {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--color-foreground);
+  box-shadow: 0 0 0 2px var(--color-foreground);
+}
+
+.sweep-chart-dot[data-current="true"]::after {
+  background: var(--color-canvas);
+}
+
+.sweep-chart-value {
+  position: absolute;
+  top: calc(100% + 8px);
+  transform: translateX(-50%);
+  text-align: center;
+  font-size: 12px;
+  font-weight: 550;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sweep-chart-value span {
+  color: var(--color-muted);
+  font-weight: 400;
+}
+
+.sweep-point-rows {
+  overflow: hidden;
+}
+
+.sweep-point-rows table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.sweep-point-rows th,
+.sweep-point-rows td {
+  padding: 8px 12px;
+  text-align: right;
+}
+
+.sweep-point-rows thead th {
+  color: var(--color-muted);
+  font-size: 12px;
+  font-weight: 550;
+}
+
+.sweep-point-rows tbody tr {
+  border-top: 1px solid var(--color-line);
+  cursor: pointer;
+}
+
+.sweep-point-rows tbody tr:hover,
+.sweep-point-rows tr[data-selected="true"] {
+  background: var(--color-raised);
+}
+
+.sweep-point-rows tr[data-selected="true"] > th {
+  box-shadow: inset 2px 0 var(--color-action);
+}
+
+.sweep-point-rows th:first-child {
+  text-align: left;
+}
+
+.sweep-point-rows tbody th {
+  padding-block: 0;
+}
+
+.studio-preview .sweep-point-rows th button {
+  min-height: 32px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font-weight: 550;
+  text-align: left;
+}
+
+.studio-preview .sweep-point-rows th button[aria-pressed="true"] {
+  border: 0;
+  background: transparent;
+  color: inherit;
+}
+
+.sweep-point-status {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--color-line);
+  border-radius: 50%;
+  color: var(--color-muted);
+}
+
+.sweep-point-status[data-state="succeeded"] {
+  color: var(--color-action);
+}
+
+.sweep-point-status svg,
+.sweep-phone-arrow svg {
+  width: 14px;
+  height: 14px;
+}
+
+.sweep-phone-arrow,
+.sweep-phone-weight {
+  display: none;
+}
+
+.sweep-evidence > summary {
+  min-height: 32px;
+  align-content: center;
+  padding-inline: 16px;
+  color: var(--color-muted);
+  cursor: pointer;
+}
+
+.sweep-evidence .ui-panel-body {
+  display: grid;
+  gap: 10px;
+}
+
+.sweep-point-slider {
+  display: grid;
+  gap: 4px;
+  color: var(--color-muted);
+  font-size: 12px;
+}
+
+.sweep-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.sweep-inspector .analysis-kv-row {
+  min-height: 36px;
+  align-items: center;
+  border-top: 1px solid var(--color-line);
+}
+
+.sweep-inspector .analysis-kv-row strong {
+  text-align: right;
+}
+
+.sweep-inspector .analysis-key {
+  align-items: center;
+}
+
+.sweep-inspector .analysis-key .analysis-symbol-icon {
+  width: 48px;
+  height: 48px;
+}
+
+.sweep-inspector-note {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--color-input);
+  color: var(--color-secondary);
+}
+
+.sweep-point-evidence > summary {
+  min-height: 32px;
+  align-content: center;
+  color: var(--color-muted);
+  cursor: pointer;
+}
+
+@media (max-width: 640px) {
+  .studio-shell.is-phone
+    .studio-shell-main:has(.experiment-panel:not([hidden]) .sweep-results)
+    > .studio-shell-shead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .sweep-setup:has(.sweep-setup-summary) {
+    margin-top: 14px;
+    padding: 8px 8px 8px 14px;
+  }
+
+  .sweep-setup-summary {
+    padding: 0;
+    justify-content: space-between;
+  }
+
+  .sweep-setup-summary > div {
+    display: grid;
+  }
+
+  .sweep-chart {
+    height: 120px;
+  }
+
+  .sweep-chart[data-dense="true"] .sweep-chart-value span {
+    display: none;
+  }
+
+  .sweep-point-rows thead,
+  .sweep-point-rows td:nth-child(n + 3):not(:last-child),
+  .sweep-point-rows .sweep-point-status[title="Done"] {
+    display: none;
+  }
+
+  .sweep-point-rows td:nth-child(2) {
+    font-size: 16px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  .sweep-point-rows td:last-child {
+    width: 26px;
+    padding-inline: 0 12px;
+  }
+
+  .studio-preview .sweep-point-rows th button {
+    display: grid;
+    align-content: center;
+    width: 100%;
+    min-height: 52px;
+  }
+
+  .sweep-phone-weight,
+  .sweep-phone-arrow {
+    display: inline-block;
+  }
+
+  .sweep-chart-dot,
+  .sweep-evidence > summary,
+  .sweep-point-evidence > summary,
+  .sweep-inspector .analysis-kv-row {
+    min-height: 44px;
+  }
+}

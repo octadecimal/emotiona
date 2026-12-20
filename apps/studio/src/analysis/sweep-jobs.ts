@@ -46,6 +46,8 @@ export type PointResult = {
   inputDigest?: string;
   resultDigest?: string;
   assignedRtp?: number;
+  targetRtp?: number;
+  largestWeight?: number;
   coverage?: number;
   finalHitRate?: number;
   finalVolatility?: number;
@@ -302,6 +304,10 @@ export async function runSweepPoint({
     natural,
   );
   const finalHitRate = 100 * approximate(analysis.final.hit);
+  let largestWeight = 0;
+  for (const { probability } of analysis.outcomesByOrdinal.values()) {
+    largestWeight = Math.max(largestWeight, 100 * approximate(probability));
+  }
   const finalVolatility =
     analysis.final.standardDeviation !== null
       ? scientificValue(analysis.final.standardDeviation)
@@ -390,6 +396,8 @@ export async function runSweepPoint({
     status: job.state,
     resultDigest: result.digest,
     assignedRtp: report.assignedRtp,
+    targetRtp: 100 * approximate(analysis.planned.rtp),
+    ...(analysis.retained > 0 && { largestWeight }),
     coverage: 100 - report.missingProbability,
     finalHitRate,
     ...(finalVolatility !== undefined && { finalVolatility }),

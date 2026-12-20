@@ -382,6 +382,11 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
       hitRate: percent(mixHitRate(ledger)),
     };
   },
+  stageBadge(draft, stage) {
+    return stage === "analyze" && analyzeView(draft).get() === "Parameter Sweep"
+      ? "Exploration only"
+      : undefined;
+  },
   stageSubtitle(draft, source, stage) {
     if (stage === "analyze") {
       const view = analyzeView(draft).get();
@@ -389,6 +394,8 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
         return "The retained pool against natural play and your plan.";
       if (view === "Distribution")
         return "Every exact payout in the retained pool, grouped by range.";
+      if (view === "Parameter Sweep")
+        return "One parameter varies; the plan and seed stream stay fixed.";
     }
     if (stage === "export") {
       const readiness = exportReadinessChrome(draft).get();

@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   generationMessage,
   newGenerationId,
@@ -17,7 +24,11 @@ import {
   modeLabel,
 } from "../model/mode-overrides";
 import { SymbolGlyph } from "../stage-kit/symbol-glyph";
-import { CheckpointLinePlot } from "./sampling-view";
+import { useAnalyzeViewActions } from "../model/analyze-actions";
+import { usePhoneLayout } from "../stage-kit/sticky-chrome";
+import { StrokeIcon } from "../stage-kit/icons";
+import { SweepChart } from "./sweep-chart";
+import "./parameter-sweep.css";
 import {
   adoptSweepPoint,
   hasAppliedRoundTargets,
@@ -58,7 +69,8 @@ export type SweepMetric =
   | "hitRate"
   | "volatility"
   | "featureEntry"
-  | "coverage";
+  | "coverage"
+  | "largestWeight";
 
 export type SweepMetricSource = "natural" | "final";
 
@@ -323,6 +335,8 @@ export function pointMetricValue(
           );
     case "coverage":
       return point.coverage;
+    case "largestWeight":
+      return point.largestWeight;
   }
 }
 
@@ -361,6 +375,8 @@ function metricDisplayLabel(
         : "Final Feature Entry";
     case "coverage":
       return "Coverage";
+    case "largestWeight":
+      return "Largest round weight";
   }
 }
 
@@ -429,6 +445,7 @@ export function ParameterSweepInspector({
   draft: LinesDraft | undefined;
   onOpenCompare: () => void;
 }) {
+  const [tab, setTab] = useState<"point" | "sweep">("point");
   if (!state) {
     return (
       <div className="analysis-inspector-body">
@@ -527,11 +544,6 @@ export function ParameterSweepInspector({
     );
   }
 
-  const label = pointLabel(
-    state.inspectedIndex,
-    state.rows.length,
-    state.centerIndex,
-  );
   const diff = (
     current: number | undefined,
     baseline: number | undefined,
@@ -558,169 +570,253 @@ export function ParameterSweepInspector({
       : inspected.naturalRtpHalfWidth !== undefined
         ? `${percent(inspected.naturalRtp)} ± ${compactDecimal.format(inspected.naturalRtpHalfWidth)} pp`
         : percent(inspected.naturalRtp);
+  const closerToTarget =
+    inspected.targetRtp !== undefined &&
+    inspected.naturalRtp !== undefined &&
+    center?.naturalRtp !== undefined
+      ? Math.abs(inspected.targetRtp - center.naturalRtp) -
+        Math.abs(inspected.targetRtp - inspected.naturalRtp)
+      : 0;
 
   return (
-    <div className="analysis-inspector-body">
-      <div className="analysis-key">
-        {symbol && (
-          <span className="analysis-symbol-icon analysis-symbol-icon-lg">
-            <SymbolGlyph symbol={symbol} />
-          </span>
-        )}
-        <h2>{pointValueLabel(inspected)}</h2>
+    <div className="analysis-inspector-body sweep-inspector">
+      <div className="ui-segments" role="group" aria-label="Sweep inspector">
+        <button
+          type="button"
+          aria-pressed={tab === "point"}
+          onClick={() => setTab("point")}
+        >
+          Point
+        </button>
+        <button
+          type="button"
+          aria-pressed={tab === "sweep"}
+          onClick={() => setTab("sweep")}
+        >
+          Sweep
+        </button>
       </div>
-      <p>
-        {label}
-        {center ? ` · Relative to ${pointValueLabel(center)}` : ""}
-      </p>
-      {(familyName || state.modeLabel || state.willOverrideSection) && (
-        <div className="experiment-inspector-tags">
-          {familyName && (
-            <span className="experiment-inspector-tag">{familyName}</span>
-          )}
-          {state.modeLabel && (
-            <span className="experiment-inspector-tag">{state.modeLabel}</span>
-          )}
-          {state.willOverrideSection && (
-            <span className="experiment-scope-badge">
-              Override only · Base unchanged
-            </span>
-          )}
+      {tab === "sweep" ? (
+        <div className="analysis-kv-list">
+          <h2>{state.parameterLabel ?? "Sweep"}</h2>
+          <InspectorDeltaRow
+            label="Current value"
+            value={state.currentLabel ?? "—"}
+          />
+          <InspectorDeltaRow label="Points" value={String(state.pointCount)} />
+          <InspectorDeltaRow
+            label="Seeds per point"
+            value={state.budget.toLocaleString()}
+          />
+          <button
+            type="button"
+            className="button button-secondary"
+            onClick={onOpenCompare}
+          >
+            Back to comparison
+          </button>
         </div>
-      )}
-      <div className="analysis-kv-list">
-        <InspectorDeltaRow
-          label="Natural RTP"
-          badge={inspected.naturalSource}
-          value={naturalRtpText}
-          delta={diff(inspected.naturalRtp, center?.naturalRtp)}
-          unit="%"
-        />
-        <InspectorDeltaRow
-          label="Final assigned RTP"
-          value={percent(inspected.assignedRtp)}
-          delta={diff(inspected.assignedRtp, center?.assignedRtp)}
-          unit="%"
-        />
-        {(inspected.naturalHitRate !== undefined ||
-          center?.naturalHitRate !== undefined) && (
-          <InspectorDeltaRow
-            label="Natural hit rate"
-            badge={inspected.naturalSource}
-            value={percent(inspected.naturalHitRate)}
-            delta={diff(inspected.naturalHitRate, center?.naturalHitRate)}
-            unit="%"
-          />
-        )}
-        {(inspected.finalHitRate !== undefined ||
-          center?.finalHitRate !== undefined) && (
-          <InspectorDeltaRow
-            label="Final hit rate"
-            value={percent(inspected.finalHitRate)}
-            delta={diff(inspected.finalHitRate, center?.finalHitRate)}
-            unit="%"
-          />
-        )}
-        {(inspected.naturalVolatility !== undefined ||
-          center?.naturalVolatility !== undefined) && (
-          <InspectorDeltaRow
-            label="Natural volatility (SD)"
-            badge={inspected.naturalSource}
-            value={wagerSd(inspected.naturalVolatility)}
-            delta={diff(inspected.naturalVolatility, center?.naturalVolatility)}
-            unit="×"
-          />
-        )}
-        {(inspected.finalVolatility !== undefined ||
-          center?.finalVolatility !== undefined) && (
-          <InspectorDeltaRow
-            label="Final volatility (SD)"
-            value={wagerSd(inspected.finalVolatility)}
-            delta={diff(inspected.finalVolatility, center?.finalVolatility)}
-            unit="×"
-          />
-        )}
-        {state.hasFeatures &&
-          (inspected.naturalFeatureEntryRate !== undefined ||
-            center?.naturalFeatureEntryRate !== undefined) && (
-            <InspectorDeltaRow
-              label={
-                state.isMultiFeature
-                  ? "Any-feature entry"
-                  : "Natural feature entry"
-              }
-              badge="sampled"
-              value={percent(inspected.naturalFeatureEntryRate)}
-              delta={diff(
-                inspected.naturalFeatureEntryRate,
-                center?.naturalFeatureEntryRate,
-              )}
-              unit="%"
-            />
-          )}
-        {featurePathList.map((path) => {
-          const key = featurePathKey(path);
-          const currentValue =
-            inspected.finalFeatures === undefined
-              ? undefined
-              : (findFeatureMetric(inspected.finalFeatures, key)
-                  ?.entryProbability ?? 0);
-          const centerValue =
-            center?.finalFeatures === undefined
-              ? undefined
-              : (findFeatureMetric(center.finalFeatures, key)
-                  ?.entryProbability ?? 0);
-          return (
-            <InspectorDeltaRow
-              key={key}
-              label={`Final · ${featurePathLabel(path)}`}
-              value={percent(currentValue)}
-              delta={diff(currentValue, centerValue)}
-              unit="%"
-            />
-          );
-        })}
-        <InspectorDeltaRow
-          label="Represented probability"
-          value={percent(inspected.coverage)}
-          delta={diff(inspected.coverage, center?.coverage)}
-          unit="%"
-        />
-        <div className="analysis-kv-row">
-          <span>Status</span>
-          <strong>
-            {inspected.status === "ready" ? "Not started" : inspected.status}
-          </strong>
-        </div>
-        {inspected.id && (
-          <div className="analysis-kv-row">
-            <span>Run ID</span>
-            <strong>
-              <code>{inspected.id.slice(0, 8)}</code>
-            </strong>
+      ) : (
+        <>
+          <div className="analysis-key">
+            {symbol && (
+              <span className="analysis-symbol-icon analysis-symbol-icon-lg">
+                <SymbolGlyph symbol={symbol} />
+              </span>
+            )}
+            <div>
+              <h2>
+                {state.parameterLabel} = {pointValueLabel(inspected)}
+              </h2>
+              <p className="ui-label">
+                Point {state.inspectedIndex + 1} of {state.rows.length}
+                {center ? " · currently " + pointValueLabel(center) : ""}
+              </p>
+            </div>
           </div>
-        )}
-      </div>
-      {inspected.naturalSampleIssue && (
-        <p className="analysis-provisional-status">
-          Natural sample unavailable: {inspected.naturalSampleIssue}
-        </p>
+          {(familyName || state.modeLabel || state.willOverrideSection) && (
+            <div className="experiment-inspector-tags">
+              {familyName && (
+                <span className="experiment-inspector-tag">{familyName}</span>
+              )}
+              {state.modeLabel && (
+                <span className="experiment-inspector-tag">
+                  {state.modeLabel}
+                </span>
+              )}
+              {state.willOverrideSection && (
+                <span className="experiment-scope-badge">
+                  Override only · Base unchanged
+                </span>
+              )}
+            </div>
+          )}
+          <div className="analysis-kv-list">
+            <InspectorDeltaRow
+              label="Natural RTP"
+              value={naturalRtpText}
+              delta={diff(inspected.naturalRtp, center?.naturalRtp)}
+              unit="%"
+            />
+            <InspectorDeltaRow
+              label="Natural hit rate"
+              value={percent(inspected.naturalHitRate)}
+              delta={diff(inspected.naturalHitRate, center?.naturalHitRate)}
+              unit="%"
+            />
+            <InspectorDeltaRow
+              label="Final RTP"
+              value={
+                inspected.assignedRtp === undefined
+                  ? "—"
+                  : inspected.assignedRtp.toFixed(2) + "%"
+              }
+              delta={diff(inspected.assignedRtp, center?.assignedRtp)}
+              unit="%"
+            />
+            <InspectorDeltaRow
+              label="Largest round weight"
+              value={percent(inspected.largestWeight)}
+              delta={diff(inspected.largestWeight, center?.largestWeight)}
+              unit="%"
+            />
+          </div>
+          {closerToTarget > 0 && (
+            <p className="sweep-inspector-note">
+              Natural play lands {compactDecimal.format(closerToTarget)}{" "}
+              percentage points closer to the target at this value.
+            </p>
+          )}
+          <p className="ui-label">
+            Adopting changes this parameter in the draft as one edit. One Undo
+            restores it. The selected run keeps its original game and plan.
+          </p>
+          <details className="sweep-point-evidence">
+            <summary>Point evidence</summary>
+            <div className="analysis-kv-list">
+              {(inspected.finalHitRate !== undefined ||
+                center?.finalHitRate !== undefined) && (
+                <InspectorDeltaRow
+                  label="Final hit rate"
+                  value={percent(inspected.finalHitRate)}
+                  delta={diff(inspected.finalHitRate, center?.finalHitRate)}
+                  unit="%"
+                />
+              )}
+              {(inspected.naturalVolatility !== undefined ||
+                center?.naturalVolatility !== undefined) && (
+                <InspectorDeltaRow
+                  label="Natural volatility (SD)"
+                  badge={inspected.naturalSource}
+                  value={wagerSd(inspected.naturalVolatility)}
+                  delta={diff(
+                    inspected.naturalVolatility,
+                    center?.naturalVolatility,
+                  )}
+                  unit="×"
+                />
+              )}
+              {(inspected.finalVolatility !== undefined ||
+                center?.finalVolatility !== undefined) && (
+                <InspectorDeltaRow
+                  label="Final volatility (SD)"
+                  value={wagerSd(inspected.finalVolatility)}
+                  delta={diff(
+                    inspected.finalVolatility,
+                    center?.finalVolatility,
+                  )}
+                  unit="×"
+                />
+              )}
+              {state.hasFeatures &&
+                (inspected.naturalFeatureEntryRate !== undefined ||
+                  center?.naturalFeatureEntryRate !== undefined) && (
+                  <InspectorDeltaRow
+                    label={
+                      state.isMultiFeature
+                        ? "Any-feature entry"
+                        : "Natural feature entry"
+                    }
+                    badge="sampled"
+                    value={percent(inspected.naturalFeatureEntryRate)}
+                    delta={diff(
+                      inspected.naturalFeatureEntryRate,
+                      center?.naturalFeatureEntryRate,
+                    )}
+                    unit="%"
+                  />
+                )}
+              {featurePathList.map((path) => {
+                const key = featurePathKey(path);
+                const currentValue =
+                  inspected.finalFeatures === undefined
+                    ? undefined
+                    : (findFeatureMetric(inspected.finalFeatures, key)
+                        ?.entryProbability ?? 0);
+                const centerValue =
+                  center?.finalFeatures === undefined
+                    ? undefined
+                    : (findFeatureMetric(center.finalFeatures, key)
+                        ?.entryProbability ?? 0);
+                return (
+                  <InspectorDeltaRow
+                    key={key}
+                    label={`Final · ${featurePathLabel(path)}`}
+                    value={percent(currentValue)}
+                    delta={diff(currentValue, centerValue)}
+                    unit="%"
+                  />
+                );
+              })}
+              <InspectorDeltaRow
+                label="Represented probability"
+                value={percent(inspected.coverage)}
+                delta={diff(inspected.coverage, center?.coverage)}
+                unit="%"
+              />
+              <div className="analysis-kv-row">
+                <span>Status</span>
+                <strong>
+                  {inspected.status === "ready"
+                    ? "Not started"
+                    : inspected.status}
+                </strong>
+              </div>
+              {inspected.id && (
+                <div className="analysis-kv-row">
+                  <span>Run ID</span>
+                  <strong>
+                    <code>{inspected.id.slice(0, 8)}</code>
+                  </strong>
+                </div>
+              )}
+            </div>
+          </details>
+          {inspected.naturalSampleIssue && (
+            <p className="analysis-provisional-status">
+              Natural sample unavailable: {inspected.naturalSampleIssue}
+            </p>
+          )}
+          {inspected.breakdownIssue && (
+            <p className="analysis-provisional-status">
+              Feature breakdown unavailable: {inspected.breakdownIssue}
+            </p>
+          )}
+          {state.inspectedIndex === state.centerIndex && (
+            <p className="sweep-inspector-note">
+              This point is the current value.
+            </p>
+          )}
+
+          <button
+            type="button"
+            className="button button-secondary"
+            onClick={onOpenCompare}
+          >
+            Back to comparison
+          </button>
+        </>
       )}
-      {inspected.breakdownIssue && (
-        <p className="analysis-provisional-status">
-          Feature breakdown unavailable: {inspected.breakdownIssue}
-        </p>
-      )}
-      <p className="analysis-hint">
-        Exploration only. The saved game and targets stay unchanged.
-      </p>
-      <button
-        type="button"
-        className="studio-preview-outline studio-preview-full"
-        onClick={onOpenCompare}
-      >
-        Back to comparison
-      </button>
     </div>
   );
 }
@@ -732,7 +828,6 @@ function Point({
   hasFeatures,
   isMultiFeature,
   onSelect,
-  adopt,
 }: {
   point: PointResult;
   label: string;
@@ -740,7 +835,6 @@ function Point({
   hasFeatures: boolean;
   isMultiFeature: boolean;
   onSelect?: () => void;
-  adopt?: () => void;
 }) {
   return (
     <li className={selected ? "experiment-point-active" : undefined}>
@@ -895,15 +989,6 @@ function Point({
           </dl>
         </details>
       )}
-      {adopt && (
-        <button
-          type="button"
-          className="studio-preview-outline"
-          onClick={adopt}
-        >
-          Adopt {pointValueLabel(point)}
-        </button>
-      )}
     </li>
   );
 }
@@ -918,12 +1003,17 @@ export function ParameterSweep({
   draft,
   owner,
   onInspectorStateChange,
+  runControls,
 }: {
   draft: StudioDraft<LinesDraft>;
   owner: string;
+  runControls?: ReactNode;
   onInspectorStateChange?: (state: ParameterSweepInspectorState) => void;
 }) {
   const { openInspector } = useStageInspector();
+  const phone = usePhoneLayout();
+  const [editing, setEditing] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
   const selection = useGenerationSelection();
   const savedGameId = useStudioSavedGameId();
   const revision = useStudioValue(draft.revision);
@@ -1129,163 +1219,172 @@ export function ParameterSweep({
   ]);
 
   function invalidate() {
+    if (study) setEditing(true);
     setPreview(undefined);
     setIssue("");
   }
 
-  async function execute(nextStudy: Study, reproduce = false) {
-    if (active.current) return;
-    if (
-      !reproduce &&
-      (draft.pending.get() || draft.revision.get() !== nextStudy.sweep.source)
-    ) {
-      setIssue("The draft changed. Preview a new sweep.");
-      return;
-    }
-    if (!reproduce) {
-      const currentMode = effectiveModeId(
-        draft.revision.get().value,
-        draft.mode.get(),
-      );
+  const execute = useCallback(
+    async (nextStudy: Study, reproduce = false) => {
+      if (active.current) return;
       if (
-        nextStudy.sweep.parameter.modeId !== "game" &&
-        nextStudy.sweep.parameter.modeId !== currentMode
+        !reproduce &&
+        (draft.pending.get() || draft.revision.get() !== nextStudy.sweep.source)
       ) {
-        setIssue("The active mode changed. Preview a new sweep.");
+        setIssue("The draft changed. Preview a new sweep.");
         return;
       }
-    }
-    if (
-      nextStudy.sweep.payoutOnly &&
-      (approvedRevision !== nextStudy.sweep.source ||
-        draft.revision.get() !== nextStudy.sweep.source)
-    ) {
-      setIssue(
-        "Preview a payout-only sweep with consent for the current draft.",
-      );
-      return;
-    }
-    const request = new AbortController();
-    active.current = request;
-    const { signal } = request;
-    setBusy(true);
-    setIssue("");
-    setNotice("");
-    const { sweep, id: studyId } = nextStudy;
-    const centerPoint = sweep.points[sweep.centerIndex];
-    if (!reproduce) {
-      setStudy(nextStudy);
-      setRows(
-        sweep.points.map(({ value, valueLabel }) => ({
-          value,
-          valueLabel,
-          status: "ready",
-        })),
-      );
-      setInspectedIndex(sweep.centerIndex);
-      setRepeat(undefined);
-    }
-    function publish(index: number, result: PointResult) {
-      if (reproduce) setRepeat(result);
-      else
-        setRows((previous) =>
-          previous.map((row, i) => (i === index ? result : row)),
+      if (!reproduce) {
+        const currentMode = effectiveModeId(
+          draft.revision.get().value,
+          draft.mode.get(),
         );
-    }
-    try {
-      if (!centerPoint) throw new Error("The sweep is missing its center.");
-      const [{ mathHash }, naturalSeed] = await Promise.all([
-        resolveLines(centerPoint.authoring),
-        deriveSweepNaturalSeed(studyId),
-      ]);
-      await requireGenerationOwner(owner, signal);
-      const run = async (
-        point: PreparedSweep["points"][number],
-        index: number,
-      ) => {
-        try {
-          const result = await runSweepPoint({
-            owner,
-            sweep,
-            point,
-            index,
-            studyId,
-            sourceMathHash: mathHash,
-            naturalSeed,
-            ...(savedGameId !== undefined ? { gameId: savedGameId } : {}),
-            signal,
-            publish: (result) => publish(index, result),
-          });
-          publish(index, result);
-          const { id, inputDigest, resultDigest } = result;
-          if (id && inputDigest && resultDigest)
-            selection?.remember({ id, inputDigest, resultDigest });
-          return result;
-        } catch (error) {
-          // Keep the last known job ID and cursor visible if status is unavailable.
-          const failed = (row: PointResult): PointResult => ({
-            ...row,
-            status: "unconfirmed",
-            issue: generationMessage(error),
-          });
-          if (reproduce)
-            setRepeat((row) =>
-              failed(
-                row ?? {
-                  value: point.value,
-                  valueLabel: point.valueLabel,
-                  status: "ready",
-                },
-              ),
-            );
-          else
-            setRows((previous) =>
-              previous.map((row, i) => (i === index ? failed(row) : row)),
-            );
-          throw error;
+        if (
+          nextStudy.sweep.parameter.modeId !== "game" &&
+          nextStudy.sweep.parameter.modeId !== currentMode
+        ) {
+          setIssue("The active mode changed. Preview a new sweep.");
+          return;
         }
-      };
-      if (reproduce) {
-        if (signal.aborted) return;
-        const replay = await run(centerPoint, sweep.centerIndex);
-        if (!signal.aborted)
-          setNotice(
-            replay.inputDigest === center?.inputDigest &&
-              replay.resultDigest === center?.resultDigest &&
-              Boolean(replay.resultDigest)
-              ? "Center reproduced. Both artifact digests match."
-              : "Center reproduction did not match both artifact digests.",
-          );
-      } else {
-        await runSweep(sweep.points, signal, run);
-        setNotice(
-          signal.aborted
-            ? "Sweep cancelled. Started jobs remain in run history."
-            : "Sweep finished.",
-        );
       }
-    } catch (error) {
-      if (signal.aborted)
-        setNotice("Sweep stopped. Check run history for any submitted point.");
-      else setIssue(generationMessage(error));
-    } finally {
-      active.current = null;
-      setBusy(false);
-    }
-  }
+      if (
+        nextStudy.sweep.payoutOnly &&
+        (approvedRevision !== nextStudy.sweep.source ||
+          draft.revision.get() !== nextStudy.sweep.source)
+      ) {
+        setIssue(
+          "Preview a payout-only sweep with consent for the current draft.",
+        );
+        return;
+      }
+      const request = new AbortController();
+      active.current = request;
+      const { signal } = request;
+      setBusy(true);
+      setIssue("");
+      setNotice("");
+      const { sweep, id: studyId } = nextStudy;
+      const centerPoint = sweep.points[sweep.centerIndex];
+      if (!reproduce) {
+        setStudy(nextStudy);
+        setRows(
+          sweep.points.map(({ value, valueLabel }) => ({
+            value,
+            valueLabel,
+            status: "ready",
+          })),
+        );
+        setInspectedIndex(sweep.centerIndex);
+        setRepeat(undefined);
+      }
+      function publish(index: number, result: PointResult) {
+        if (reproduce) setRepeat(result);
+        else
+          setRows((previous) =>
+            previous.map((row, i) => (i === index ? result : row)),
+          );
+      }
+      try {
+        if (!centerPoint) throw new Error("The sweep is missing its center.");
+        const [{ mathHash }, naturalSeed] = await Promise.all([
+          resolveLines(centerPoint.authoring),
+          deriveSweepNaturalSeed(studyId),
+        ]);
+        await requireGenerationOwner(owner, signal);
+        const run = async (
+          point: PreparedSweep["points"][number],
+          index: number,
+        ) => {
+          try {
+            const result = await runSweepPoint({
+              owner,
+              sweep,
+              point,
+              index,
+              studyId,
+              sourceMathHash: mathHash,
+              naturalSeed,
+              ...(savedGameId !== undefined ? { gameId: savedGameId } : {}),
+              signal,
+              publish: (result) => publish(index, result),
+            });
+            publish(index, result);
+            const { id, inputDigest, resultDigest } = result;
+            if (id && inputDigest && resultDigest)
+              selection?.remember({ id, inputDigest, resultDigest });
+            return result;
+          } catch (error) {
+            // Keep the last known job ID and cursor visible if status is unavailable.
+            const failed = (row: PointResult): PointResult => ({
+              ...row,
+              status: "unconfirmed",
+              issue: generationMessage(error),
+            });
+            if (reproduce)
+              setRepeat((row) =>
+                failed(
+                  row ?? {
+                    value: point.value,
+                    valueLabel: point.valueLabel,
+                    status: "ready",
+                  },
+                ),
+              );
+            else
+              setRows((previous) =>
+                previous.map((row, i) => (i === index ? failed(row) : row)),
+              );
+            throw error;
+          }
+        };
+        if (reproduce) {
+          if (signal.aborted) return;
+          const replay = await run(centerPoint, sweep.centerIndex);
+          if (!signal.aborted)
+            setNotice(
+              replay.inputDigest === center?.inputDigest &&
+                replay.resultDigest === center?.resultDigest &&
+                Boolean(replay.resultDigest)
+                ? "Center reproduced. Both artifact digests match."
+                : "Center reproduction did not match both artifact digests.",
+            );
+        } else {
+          await runSweep(sweep.points, signal, run);
+          setNotice(
+            signal.aborted
+              ? "Sweep cancelled. Started jobs remain in run history."
+              : "Sweep finished.",
+          );
+        }
+      } catch (error) {
+        if (signal.aborted)
+          setNotice(
+            "Sweep stopped. Check run history for any submitted point.",
+          );
+        else setIssue(generationMessage(error));
+      } finally {
+        active.current = null;
+        setBusy(false);
+      }
+    },
+    [approvedRevision, center, draft, owner, savedGameId, selection],
+  );
 
-  function adopt(point: PointResult, index: number) {
-    if (!study || busy || !point.resultDigest) return;
-    setIssue("");
-    try {
-      adoptSweepPoint(draft, study.sweep, index, point.status);
-      setNotice(
-        `Adopted ${pointValueLabel(point)}. Use Undo to restore the draft.`,
-      );
-    } catch (error) {
-      setIssue(generationMessage(error));
-    }
-  }
+  const adopt = useCallback(
+    (point: PointResult, index: number) => {
+      if (!study || busy || !point.resultDigest) return;
+      setIssue("");
+      try {
+        adoptSweepPoint(draft, study.sweep, index, point.status);
+        setNotice(
+          `Adopted ${pointValueLabel(point)}. Use Undo to restore the draft.`,
+        );
+      } catch (error) {
+        setIssue(generationMessage(error));
+      }
+    },
+    [busy, draft, study],
+  );
 
   const unit = metricUnit(effectiveMetric);
   const metricLabel = metricDisplayLabel(
@@ -1309,21 +1408,12 @@ export function ParameterSweep({
       (entry): entry is { index: number; point: PointResult; value: number } =>
         entry.value !== undefined,
     );
-  const hasCiBand =
-    effectiveMetric === "naturalRtp" &&
-    plottedPoints.some(({ point }) => point.naturalRtpHalfWidth !== undefined);
+  const targetRtp = rows.find(
+    (point) => point.targetRtp !== undefined,
+  )?.targetRtp;
   const referenceValue = center
-    ? (pointMetricValue(
-        center,
-        effectiveMetric,
-        effectiveSource,
-        featureContext,
-      ) ?? null)
-    : null;
-  const plottedCursor = Math.max(
-    0,
-    plottedPoints.findIndex((entry) => entry.index === clampedInspected),
-  );
+    ? pointMetricValue(center, effectiveMetric, effectiveSource, featureContext)
+    : undefined;
   const inspectedPoint = rows[clampedInspected];
   const inspectedMetricValue = inspectedPoint
     ? pointMetricValue(
@@ -1333,6 +1423,106 @@ export function ParameterSweep({
         featureContext,
       )
     : undefined;
+  const canRun = Boolean(
+    selected && !pending && !busy && (!needsPayoutConsent || payoutApproved),
+  );
+  const validPreview =
+    preview?.source === revision &&
+    (preview.parameter.modeId === "game" ||
+      preview.parameter.modeId === activeMode) &&
+    (!preview.payoutOnly || payoutApproved)
+      ? preview
+      : undefined;
+
+  const run = useCallback(() => {
+    if (!selected || !canRun || form.current?.reportValidity() === false)
+      return;
+    setIssue("");
+    try {
+      const sweep =
+        validPreview ??
+        prepareSweep(
+          revision,
+          selected,
+          lower,
+          upper,
+          pointCount,
+          budget,
+          approvedRevision,
+        );
+      setEditing(false);
+      void execute({
+        id: newGenerationId(),
+        sweep,
+        label: sweep.parameter.label,
+      });
+    } catch (error) {
+      setIssue(generationMessage(error));
+    }
+  }, [
+    selected,
+    canRun,
+    validPreview,
+    revision,
+    lower,
+    upper,
+    pointCount,
+    budget,
+    approvedRevision,
+    execute,
+  ]);
+
+  const cancel = useCallback(() => {
+    active.current?.abort();
+    setNotice("Stopping sweep…");
+  }, []);
+
+  const stale =
+    study !== undefined && (pending || study.sweep.source !== revision);
+  const canAdopt = Boolean(
+    study &&
+    inspectedPoint?.status === "succeeded" &&
+    inspectedPoint.resultDigest &&
+    clampedInspected !== centerIndex &&
+    !stale,
+  );
+
+  const actions = useMemo(
+    () => ({
+      running: busy,
+      primary: busy
+        ? { label: "Cancel sweep", onClick: cancel }
+        : study && inspectedPoint && !editing
+          ? {
+              label:
+                clampedInspected === centerIndex
+                  ? "Current value"
+                  : "Adopt " + pointValueLabel(inspectedPoint),
+              onClick: () => adopt(inspectedPoint, clampedInspected),
+              disabled: !canAdopt,
+            }
+          : { label: "Run sweep", onClick: run, disabled: !canRun },
+    }),
+    [
+      busy,
+      cancel,
+      study,
+      inspectedPoint,
+      editing,
+      clampedInspected,
+      centerIndex,
+      adopt,
+      canAdopt,
+      run,
+      canRun,
+    ],
+  );
+  useAnalyzeViewActions(draft, "Parameter Sweep", actions);
+
+  function inspect(index: number) {
+    setInspectedIndex(index);
+    openInspector();
+  }
 
   const previewSampledNote = preview
     ? expectsSampledNatural(
@@ -1341,45 +1531,74 @@ export function ParameterSweep({
       )
     : false;
 
-  const tableHitSource: SweepMetricSource =
-    effectiveMetric === "hitRate"
-      ? effectiveSource
-      : hasNaturalHit
-        ? "natural"
-        : "final";
-  const tableVolSource: SweepMetricSource =
-    effectiveMetric === "volatility"
-      ? effectiveSource
-      : hasNaturalVol
-        ? "natural"
-        : "final";
-  const tableFeatureSource: SweepMetricSource =
-    effectiveMetric === "featureEntry"
-      ? effectiveSource
-      : featureContext.hasNaturalFeatureRate
-        ? "natural"
-        : "final";
+  const parameterSymbol = revision.value.symbols.find(
+    ({ id }) => id === selected?.symbolId,
+  );
+  const summary = phone && Boolean(study) && !editing;
+  const showSetupDetails = !study || editing;
+  const boundLabel = (value: string) =>
+    selected?.unit === "×" ? value + "×" : value;
+
+  const metricChoices = (
+    <div className="ui-segments" role="group" aria-label="Sweep chart metric">
+      {(
+        [
+          ["naturalRtp", "RTP", !hasNaturalRtp],
+          ["hitRate", "Hit rate", !hasHitRate],
+          [
+            "largestWeight",
+            "Weight",
+            !rows.some((row) => row.largestWeight !== undefined),
+          ],
+        ] as const
+      ).map(([key, label, unavailable]) => (
+        <button
+          key={key}
+          type="button"
+          aria-pressed={effectiveMetric === key}
+          disabled={unavailable}
+          onClick={() => setMetric(key)}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
 
   return (
-    <section className="experiment-stack" aria-label="Parameter Sweep">
-      <div className="analysis-header">
-        <h2 className="analysis-header-title">Parameter Sweep</h2>
-        {selected && (
-          <span className="analysis-run-tag">
-            {selected.label} · {selected.currentLabel}
-          </span>
+    <section className="parameter-sweep" aria-label="Parameter Sweep">
+      <div className="ui-panel sweep-setup" data-tour="analyze-parameter-sweep">
+        {summary && (
+          <div className="sweep-setup-summary">
+            <div>
+              <span className="ui-label">Sweep</span>
+              <strong>
+                {selected?.label ?? study?.label}, {boundLabel(lower)} to{" "}
+                {boundLabel(upper)}
+              </strong>
+            </div>
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={() => setEditing(true)}
+            >
+              Edit
+            </button>
+          </div>
         )}
-      </div>
-      <div
-        className="studio-preview-card experiment-card"
-        data-tour="analyze-parameter-sweep"
-      >
-        <p>
-          Sweep one parameter across 3 to 9 values while keeping the target plan
-          and seed stream fixed. Compare natural and final sensitivity metrics
-          across points before adopting a value.
-        </p>
+        {!study && (
+          <div className="sweep-explanation">
+            {runControls}
+            <p>
+              Sweep one parameter across 3 to 9 values while keeping the target
+              plan and seed stream fixed. Compare natural and final sensitivity
+              metrics across points before adopting a value.
+            </p>
+          </div>
+        )}
         <form
+          ref={form}
+          hidden={summary}
           onSubmit={(event) => {
             event.preventDefault();
             if (!selected || pending || busy) return;
@@ -1402,29 +1621,17 @@ export function ParameterSweep({
             }
           }}
         >
-          <fieldset disabled={busy}>
-            <legend>Sweep settings</legend>
-            <div className="experiment-form">
-              {modes.length > 1 && (
-                <label>
-                  Mode
-                  <select
-                    value={activeMode}
-                    onChange={(event) => {
-                      draft.setMode(event.target.value);
-                    }}
-                  >
-                    {modes.map((mode) => (
-                      <option key={mode.id} value={mode.id}>
-                        {mode.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              <label>
-                Parameter
+          <fieldset disabled={busy} aria-label="Sweep settings">
+            <div className="sweep-settings">
+              <label className="sweep-parameter-field">
+                <span className="sweep-sr-only">Parameter</span>
+                {parameterSymbol && (
+                  <span className="sweep-parameter-glyph">
+                    <SymbolGlyph symbol={parameterSymbol} />
+                  </span>
+                )}
                 <select
+                  className="ui-field"
                   value={selected ? target : ""}
                   onChange={(event) => {
                     const nextKey = event.target.value;
@@ -1455,533 +1662,523 @@ export function ParameterSweep({
                 </select>
               </label>
               <label>
-                Lower bound{boundUnitSuffix(selected)}
-                <input
-                  inputMode={
-                    selected?.inputKind === "integer" ? "numeric" : "decimal"
-                  }
-                  maxLength={21}
-                  required
-                  value={lower}
-                  onChange={(event) => {
-                    setLower(event.target.value);
-                    invalidate();
-                  }}
-                />
-              </label>
-              <label>
-                Upper bound{boundUnitSuffix(selected)}
-                <input
-                  inputMode={
-                    selected?.inputKind === "integer" ? "numeric" : "decimal"
-                  }
-                  maxLength={21}
-                  required
-                  value={upper}
-                  onChange={(event) => {
-                    setUpper(event.target.value);
-                    invalidate();
-                  }}
-                />
-              </label>
-              <label>
-                Points
-                <select
-                  value={pointCount}
-                  onChange={(event) => {
-                    setPointCount(Number(event.target.value));
-                    invalidate();
-                  }}
-                >
-                  {sweepPointCounts.map((count) => (
-                    <option key={count} value={count}>
-                      {count}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Seeds per point
-                <select
-                  value={budget}
-                  onChange={(event) => {
-                    setBudget(Number(event.target.value));
-                    invalidate();
-                  }}
-                >
-                  {sweepBudgets.map((value) => (
-                    <option key={value} value={value}>
-                      {value}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            {selected?.willOverrideSection && (
-              <p className="experiment-scope-line">
-                <span className="experiment-scope-badge">
-                  Sweeps {modeLabel(revision.value, selected.modeId)} override
-                  only; Base stays unchanged
-                </span>
-              </p>
-            )}
-            {selected && (
-              <p className="analysis-hint">
-                Current {selected.currentLabel}
-                {selected.increment &&
-                  ` · increment ${selected.unit === "×" ? `${selected.increment}×` : selected.increment}`}
-                {selected.min !== undefined && selected.max !== undefined
-                  ? ` · bounds ${selected.min} to ${selected.max}`
-                  : selected.min !== undefined
-                    ? ` · min ${selected.min}`
-                    : ""}
-                {selected.kind === "reel-stop-count" &&
-                  ` · strip length ${selected.stripLength}`}
-                {selected.modeId === "game"
-                  ? " · game-level setting"
-                  : selected.modeId !== linesMode.id &&
-                      !selected.willOverrideSection
-                    ? ` · ${modeLabel(revision.value, selected.modeId)} override`
-                    : ""}
-              </p>
-            )}
-            {needsPayoutConsent && (
-              <div className="experiment-consent">
-                <p>
-                  Complete-round targets are applied. The sweep evaluates payout
-                  targets only.
-                </p>
-                <label className="experiment-checkbox">
+                <span aria-hidden="true">from</span>
+                <span className="sweep-bound">
                   <input
-                    type="checkbox"
-                    checked={payoutApproved}
+                    className="ui-field"
+                    aria-label={"Lower bound" + boundUnitSuffix(selected)}
+                    inputMode={
+                      selected?.inputKind === "integer" ? "numeric" : "decimal"
+                    }
+                    maxLength={21}
+                    required
+                    value={lower}
                     onChange={(event) => {
-                      setApprovedRevision(
-                        event.currentTarget.checked ? revision : undefined,
-                      );
+                      setLower(event.target.value);
                       invalidate();
                     }}
                   />
-                  <span>Sweep payout targets only for this draft revision</span>
+                  {selected?.unit === "×" && <span aria-hidden="true">×</span>}
+                </span>
+              </label>
+              <label>
+                <span aria-hidden="true">to</span>
+                <span className="sweep-bound">
+                  <input
+                    className="ui-field"
+                    aria-label={"Upper bound" + boundUnitSuffix(selected)}
+                    inputMode={
+                      selected?.inputKind === "integer" ? "numeric" : "decimal"
+                    }
+                    maxLength={21}
+                    required
+                    value={upper}
+                    onChange={(event) => {
+                      setUpper(event.target.value);
+                      invalidate();
+                    }}
+                  />
+                  {selected?.unit === "×" && <span aria-hidden="true">×</span>}
+                </span>
+              </label>
+              <div className="sweep-point-count">
+                <span className="ui-label">Points</span>
+                <div className="ui-segments" role="group" aria-label="Points">
+                  {sweepPointCounts.map((count) => (
+                    <button
+                      key={count}
+                      type="button"
+                      aria-pressed={pointCount === count}
+                      onClick={() => {
+                        setPointCount(count);
+                        invalidate();
+                      }}
+                    >
+                      {count}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {study && !editing && (
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  disabled={!canRun}
+                  onClick={run}
+                >
+                  Run again
+                </button>
+              )}
+            </div>
+            {(showSetupDetails || needsPayoutConsent) && (
+              <div className="sweep-advanced">
+                {modes.length > 1 && (
+                  <label>
+                    Mode
+                    <select
+                      className="ui-field"
+                      value={activeMode}
+                      onChange={(event) => {
+                        draft.setMode(event.target.value);
+                      }}
+                    >
+                      {modes.map((mode) => (
+                        <option key={mode.id} value={mode.id}>
+                          {mode.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+
+                <label>
+                  Seeds per point
+                  <select
+                    className="ui-field"
+                    value={budget}
+                    onChange={(event) => {
+                      setBudget(Number(event.target.value));
+                      invalidate();
+                    }}
+                  >
+                    {sweepBudgets.map((value) => (
+                      <option key={value} value={value}>
+                        {value}
+                      </option>
+                    ))}
+                  </select>
                 </label>
+                {selected?.willOverrideSection && (
+                  <p className="experiment-scope-line">
+                    <span className="experiment-scope-badge">
+                      Sweeps {modeLabel(revision.value, selected.modeId)}{" "}
+                      override only; Base stays unchanged
+                    </span>
+                  </p>
+                )}
+                {selected && (
+                  <p className="analysis-hint">
+                    Current {selected.currentLabel}
+                    {selected.increment &&
+                      ` · increment ${selected.unit === "×" ? `${selected.increment}×` : selected.increment}`}
+                    {selected.min !== undefined && selected.max !== undefined
+                      ? ` · bounds ${selected.min} to ${selected.max}`
+                      : selected.min !== undefined
+                        ? ` · min ${selected.min}`
+                        : ""}
+                    {selected.kind === "reel-stop-count" &&
+                      ` · strip length ${selected.stripLength}`}
+                    {selected.modeId === "game"
+                      ? " · game-level setting"
+                      : selected.modeId !== linesMode.id &&
+                          !selected.willOverrideSection
+                        ? ` · ${modeLabel(revision.value, selected.modeId)} override`
+                        : ""}
+                  </p>
+                )}
+                {needsPayoutConsent && (
+                  <div className="experiment-consent">
+                    <p>
+                      Complete-round targets are applied. The sweep evaluates
+                      payout targets only.
+                    </p>
+                    <label className="experiment-checkbox">
+                      <input
+                        type="checkbox"
+                        checked={payoutApproved}
+                        onChange={(event) => {
+                          setApprovedRevision(
+                            event.currentTarget.checked ? revision : undefined,
+                          );
+                          invalidate();
+                        }}
+                      />
+                      <span>
+                        Sweep payout targets only for this draft revision
+                      </span>
+                    </label>
+                  </div>
+                )}
+                <button
+                  type="submit"
+                  className="button button-secondary"
+                  disabled={!canRun}
+                >
+                  Preview sweep
+                </button>
+                {study && editing && (
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    onClick={() => setEditing(false)}
+                  >
+                    Done editing
+                  </button>
+                )}
               </div>
             )}
-            <button
-              type="submit"
-              className="studio-preview-soft"
-              disabled={
-                !selected || pending || (needsPayoutConsent && !payoutApproved)
-              }
-            >
-              Preview sweep
-            </button>
           </fieldset>
         </form>
-        {preview &&
-          preview.source === revision &&
-          (preview.parameter.modeId === "game" ||
-            preview.parameter.modeId === activeMode) &&
-          (!preview.payoutOnly || payoutApproved) && (
-            <div className="studio-preview-line">
-              <div className="analysis-formula">
-                {preview.points.map(({ valueLabel }) => valueLabel).join(" · ")}
-              </div>
-              {preview.deduplicated && (
-                <p className="analysis-provisional-status">
-                  Requested {preview.requestedPointCount} points; bounds yield{" "}
-                  {preview.points.length} distinct values.
-                </p>
-              )}
-              <p>
-                Up to {preview.seedCost.toLocaleString()} search seeds across{" "}
-                {preview.points.length} jobs.{" "}
-                {previewSampledNote
-                  ? `Natural metrics use a ${sweepNaturalSampleRounds.toLocaleString()}-round shared-seed Common Random Numbers sample per completed point. `
-                  : `Exact enumeration is limited to ${preview.settings.enumerationLimit.toLocaleString()} possibilities per point; non-enumerated points use a ${sweepNaturalSampleRounds.toLocaleString()}-round shared-seed natural sample. `}
-                Studio requests cancellation after two minutes per active point.
-              </p>
-              <button
-                type="button"
-                className="studio-preview-primary"
-                disabled={busy || pending}
-                onClick={() =>
-                  void execute({
-                    id: newGenerationId(),
-                    sweep: preview,
-                    label: preview.parameter.label,
-                  })
-                }
-              >
-                Start sweep
-              </button>
+        {!summary && validPreview && (
+          <div className="sweep-preview">
+            <div className="analysis-formula">
+              {validPreview.points
+                .map(({ valueLabel }) => valueLabel)
+                .join(" · ")}
             </div>
-          )}
-        {busy && (
-          <button
-            type="button"
-            className="studio-preview-outline"
-            onClick={() => {
-              active.current?.abort();
-              setNotice("Stopping sweep…");
-            }}
-          >
-            Cancel sweep
-          </button>
+            {validPreview.deduplicated && (
+              <p className="analysis-provisional-status">
+                Requested {validPreview.requestedPointCount} points; bounds
+                yield {validPreview.points.length} distinct values.
+              </p>
+            )}
+            <p>
+              Up to {validPreview.seedCost.toLocaleString()} search seeds across{" "}
+              {validPreview.points.length} jobs.{" "}
+              {previewSampledNote
+                ? `Natural metrics use a ${sweepNaturalSampleRounds.toLocaleString()}-round shared-seed Common Random Numbers sample per completed point. `
+                : `Exact enumeration is limited to ${validPreview.settings.enumerationLimit.toLocaleString()} possibilities per point; non-enumerated points use a ${sweepNaturalSampleRounds.toLocaleString()}-round shared-seed natural sample. `}
+              Studio requests cancellation after two minutes per active point.
+            </p>
+          </div>
         )}
         {issue && <p role="alert">{issue}</p>}
         {notice && (
-          <p role="status" className="analysis-call">
+          <p
+            role="status"
+            className={
+              notice === "Sweep finished." ? "sweep-sr-only" : "analysis-call"
+            }
+          >
             {notice}
           </p>
         )}
       </div>
 
       {study && (
-        <section
-          className="studio-preview-card experiment-card"
-          aria-label="Sweep results"
-        >
-          <div className="analysis-toolbar">
-            <h3>Sweep results</h3>
-            <div className="experiment-metric-controls">
-              <div
-                className="analysis-metric-switch"
-                role="group"
-                aria-label="Sweep chart metric"
-              >
-                <button
-                  type="button"
-                  aria-pressed={effectiveMetric === "naturalRtp"}
-                  disabled={!hasNaturalRtp}
-                  onClick={() => setMetric("naturalRtp")}
-                >
-                  Natural RTP
-                  {naturalSourceKind && (
-                    <span className="experiment-source-badge">
-                      {naturalSourceKind}
-                    </span>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={effectiveMetric === "finalRtp"}
-                  onClick={() => setMetric("finalRtp")}
-                >
-                  Final RTP
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={effectiveMetric === "hitRate"}
-                  disabled={!hasHitRate}
-                  onClick={() => setMetric("hitRate")}
-                >
-                  Hit Rate
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={effectiveMetric === "volatility"}
-                  disabled={!hasVolatility}
-                  onClick={() => setMetric("volatility")}
-                >
-                  Volatility (SD)
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={effectiveMetric === "featureEntry"}
-                  disabled={!featureContext.hasPlottableFeatureData}
-                  onClick={() => setMetric("featureEntry")}
-                >
-                  Feature Entry
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={effectiveMetric === "coverage"}
-                  onClick={() => setMetric("coverage")}
-                >
-                  Coverage
-                </button>
-              </div>
-              {canToggleSource && (
-                <div
-                  className="analysis-metric-switch"
-                  role="group"
-                  aria-label="Metric source"
-                >
-                  <button
-                    type="button"
-                    aria-pressed={effectiveSource === "natural"}
-                    onClick={() => setMetricSource("natural")}
-                  >
-                    Natural
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={effectiveSource === "final"}
-                    onClick={() => setMetricSource("final")}
-                  >
-                    Final
-                  </button>
-                </div>
-              )}
+        <section className="sweep-results" aria-label="Sweep results">
+          <div className="ui-panel sweep-chart-panel">
+            <div className="ui-panel-header sweep-chart-header">
+              <h3 className="ui-heading">
+                {metricLabel.replace(/ \((?:exact|sampled)\)$/u, "")} by value
+              </h3>
+              {!phone && metricChoices}
+            </div>
+            <div className="ui-panel-body">
+              <SweepChart
+                label={metricLabel + " by value"}
+                points={plottedPoints.map(({ index, point, value }) => ({
+                  index,
+                  label: pointValueLabel(point),
+                  value,
+                  halfWidth:
+                    effectiveMetric === "naturalRtp"
+                      ? (point.naturalRtpHalfWidth ?? 0)
+                      : 0,
+                }))}
+                count={rows.length}
+                selected={clampedInspected}
+                center={centerIndex}
+                target={
+                  effectiveMetric === "naturalRtp" ||
+                  effectiveMetric === "finalRtp"
+                    ? targetRtp
+                    : undefined
+                }
+                finalMatchesTarget={
+                  targetRtp !== undefined &&
+                  rows.every(
+                    ({ assignedRtp }) =>
+                      assignedRtp?.toFixed(2) === targetRtp.toFixed(2),
+                  )
+                }
+                unit={unit}
+                onSelect={inspect}
+              />
             </div>
           </div>
-          <p>
-            Study <code>{study.id}</code> · {study.label} ·{" "}
-            {parameterModeScopeText(
-              study.sweep.source.value,
-              study.sweep.parameter,
-            )}{" "}
-            · {study.sweep.settings.seedBudget} seeds per point.
-          </p>
-          {study.sweep.payoutOnly && (
-            <p className="analysis-hint">
-              This study covers payout targets only.
-            </p>
-          )}
-          {study.sweep.source !== revision && (
-            <p className="analysis-provisional-status">
-              The draft changed. Preview a new sweep to adopt another value.
-            </p>
-          )}
-          {effectiveMetric === "featureEntry" &&
-            featureContext.isMultiFeature && (
-              <p className="analysis-hint">
-                Multiple features are active. Natural shows Any-feature entry
-                (sampled) without summing marginal probabilities; individual
-                Final feature entry rates appear separately in the inspector and
-                point details.
-              </p>
-            )}
 
-          {plottedPoints.length > 0 && (
-            <div className="experiment-sweep-chart">
-              <div className="analysis-deep-keys" aria-hidden="true">
-                <span>
-                  <i style={{ background: "#68e5ca" }} />
-                  {metricLabel}
-                </span>
-                {hasCiBand && (
-                  <span>
-                    <i style={{ background: "#ab97f8" }} />
-                    95% CI
-                  </span>
-                )}
-                {referenceValue !== null && (
-                  <span>
-                    <i style={{ background: "#ffca81" }} />
-                    Center {formatMetricValue(referenceValue, unit)}
-                  </span>
-                )}
-              </div>
-              <CheckpointLinePlot
-                label={`${study.label} sweep ${metricLabel}`}
-                points={plottedPoints.map(({ point, value }) => {
-                  const halfWidth =
-                    effectiveMetric === "naturalRtp"
-                      ? point.naturalRtpHalfWidth
-                      : undefined;
-                  return {
-                    label: pointValueLabel(point),
-                    value,
-                    ...(halfWidth !== undefined
-                      ? { lower: value - halfWidth, upper: value + halfWidth }
-                      : {}),
-                  };
+          {stale && (
+            <p className="analysis-provisional-status" role="status">
+              The draft changed. Run a new sweep to adopt another value.
+            </p>
+          )}
+
+          <div className="ui-panel sweep-point-rows">
+            <table aria-label="Sensitivity comparison">
+              <thead>
+                <tr>
+                  <th scope="col">{study.label}</th>
+                  <th scope="col">Natural RTP</th>
+                  <th scope="col">Gap to target</th>
+                  <th scope="col">Final RTP</th>
+                  <th scope="col">Largest weight</th>
+                  <th scope="col">
+                    <span className="sweep-sr-only">Status</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((point, index) => {
+                  const status = compactStatusLabel(point.status);
+                  return (
+                    <tr
+                      key={index}
+                      data-selected={index === clampedInspected}
+                      onClick={() => inspect(index)}
+                    >
+                      <th scope="row">
+                        <button
+                          type="button"
+                          aria-label={
+                            pointLabel(index, rows.length, centerIndex) +
+                            " " +
+                            pointValueLabel(point)
+                          }
+                          aria-pressed={index === clampedInspected}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            inspect(index);
+                          }}
+                        >
+                          <span>
+                            {pointValueLabel(point)}{" "}
+                            {index === centerIndex && (
+                              <span className="ui-chip">current</span>
+                            )}
+                          </span>
+                          <span className="sweep-phone-weight ui-label">
+                            largest weight {percent(point.largestWeight)}
+                          </span>
+                        </button>
+                      </th>
+                      <td title={percent(point.naturalRtp)}>
+                        {point.naturalRtp === undefined
+                          ? "—"
+                          : point.naturalRtp.toFixed(1) + "%"}
+                      </td>
+                      <td>
+                        {point.naturalRtp !== undefined &&
+                        targetRtp !== undefined
+                          ? (point.naturalRtp - targetRtp)
+                              .toFixed(1)
+                              .replace("-", "−")
+                          : "—"}
+                      </td>
+                      <td>
+                        {point.assignedRtp === undefined
+                          ? "—"
+                          : point.assignedRtp.toFixed(2) + "%"}
+                      </td>
+                      <td>{percent(point.largestWeight)}</td>
+                      <td>
+                        <span
+                          className="sweep-point-status"
+                          title={status}
+                          data-state={point.status}
+                        >
+                          <span className="sweep-sr-only">{status}</span>
+                          <StrokeIcon>
+                            {point.status === "succeeded" && (
+                              <path d="m5 12 4.5 4.5L19 7.5" />
+                            )}
+                            {point.status ===
+                            "succeeded" ? null : point.status === "ready" ? (
+                              <path d="M7 12h10" />
+                            ) : (
+                              <path d="M12 5v8m0 4v1" />
+                            )}
+                          </StrokeIcon>
+                        </span>
+                        <span className="sweep-phone-arrow" aria-hidden="true">
+                          <StrokeIcon>
+                            <path d="m9 6 6 6-6 6" />
+                          </StrokeIcon>
+                        </span>
+                      </td>
+                    </tr>
+                  );
                 })}
-                reference={referenceValue}
-                cursor={plottedCursor}
-                onSelect={(plotIndex) => {
-                  const hit = plottedPoints[plotIndex];
-                  if (hit) {
-                    setInspectedIndex(hit.index);
-                    openInspector();
-                  }
-                }}
-                traceKey={`${study.id}-${effectiveMetric}-${effectiveSource}-${plottedPoints.length}`}
-              />
-              <div className="analysis-scale" aria-hidden="true">
-                <span>{unit === "×" ? "× wager" : "Percent"}</span>
-                <span>{study.sweep.parameter.label}</span>
-              </div>
-              {rows.length > 1 && inspectedPoint && (
-                <div className="analysis-chooser">
-                  <div className="analysis-kv-row">
-                    <span>Inspect parameter</span>
-                    <strong>
-                      {pointLabel(clampedInspected, rows.length, centerIndex)} ·{" "}
-                      {pointValueLabel(inspectedPoint)}
-                    </strong>
+              </tbody>
+            </table>
+          </div>
+
+          <details className="ui-panel sweep-evidence">
+            <summary>Sweep evidence</summary>
+            <div className="ui-panel-body experiment-card">
+              {runControls}
+              {phone && metricChoices}
+              {!phone && !editing && (
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  onClick={() => setEditing(true)}
+                >
+                  Edit setup
+                </button>
+              )}
+              <div className="experiment-metric-controls">
+                <div
+                  className="ui-segments"
+                  role="group"
+                  aria-label="Additional sweep metrics"
+                >
+                  {(
+                    [
+                      ["finalRtp", "Final RTP", false],
+                      ["volatility", "Volatility (SD)", !hasVolatility],
+                      [
+                        "featureEntry",
+                        "Feature entry",
+                        !featureContext.hasPlottableFeatureData,
+                      ],
+                      ["coverage", "Coverage", false],
+                    ] as const
+                  ).map(([key, label, unavailable]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-pressed={effectiveMetric === key}
+                      disabled={unavailable}
+                      onClick={() => setMetric(key)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {canToggleSource && (
+                  <div
+                    className="ui-segments"
+                    role="group"
+                    aria-label="Metric source"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={effectiveSource === "natural"}
+                      onClick={() => setMetricSource("natural")}
+                    >
+                      Natural
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={effectiveSource === "final"}
+                      onClick={() => setMetricSource("final")}
+                    >
+                      Final
+                    </button>
                   </div>
+                )}
+              </div>
+              {inspectedPoint && (
+                <p className="analysis-call" aria-live="polite">
+                  {pointLabel(clampedInspected, rows.length, centerIndex)} (
+                  {pointValueLabel(inspectedPoint)}) · {metricLabel}{" "}
+                  {formatMetricValue(inspectedMetricValue, unit)}
+                  {referenceValue !== undefined &&
+                  inspectedMetricValue !== undefined
+                    ? " (" +
+                      formatMetricDelta(
+                        inspectedMetricValue - referenceValue,
+                        unit,
+                      ) +
+                      " vs Center)"
+                    : ""}
+                </p>
+              )}
+              {rows.length > 1 && inspectedPoint && (
+                <label className="sweep-point-slider">
+                  Inspect sweep point
                   <input
-                    aria-label="Inspect sweep point"
                     type="range"
                     min={0}
                     max={rows.length - 1}
                     value={clampedInspected}
-                    aria-valuetext={`${pointLabel(clampedInspected, rows.length, centerIndex)} ${pointValueLabel(inspectedPoint)}`}
+                    aria-valuetext={
+                      pointLabel(clampedInspected, rows.length, centerIndex) +
+                      " " +
+                      pointValueLabel(inspectedPoint)
+                    }
                     onChange={(event) =>
                       setInspectedIndex(event.currentTarget.valueAsNumber)
                     }
                   />
-                </div>
+                </label>
               )}
-              {inspectedPoint && (
-                <div className="analysis-call" aria-live="polite">
-                  <strong>
-                    {pointLabel(clampedInspected, rows.length, centerIndex)} (
-                    {pointValueLabel(inspectedPoint)})
-                  </strong>{" "}
-                  · {metricLabel}{" "}
-                  {formatMetricValue(inspectedMetricValue, unit)}
-                  {referenceValue !== null && inspectedMetricValue !== undefined
-                    ? ` (${formatMetricDelta(inspectedMetricValue - referenceValue, unit)} vs Center)`
-                    : ""}
-                  .
-                </div>
+              <p>
+                Study <code>{study.id}</code> · {study.label} ·{" "}
+                {parameterModeScopeText(
+                  study.sweep.source.value,
+                  study.sweep.parameter,
+                )}{" "}
+                · {study.sweep.settings.seedBudget} seeds per point.
+              </p>
+              {study.sweep.payoutOnly && (
+                <p>This study covers payout targets only.</p>
+              )}
+              {effectiveMetric === "featureEntry" &&
+                featureContext.isMultiFeature && (
+                  <p>
+                    Natural shows sampled Any-feature entry. The inspector shows
+                    individual Final feature entry rates.
+                  </p>
+                )}
+              <ol className="experiment-points">
+                {rows.map((point, index) => (
+                  <Point
+                    key={index}
+                    point={point}
+                    label={pointLabel(index, rows.length, centerIndex)}
+                    selected={index === clampedInspected}
+                    hasFeatures={featureContext.hasFeatureData}
+                    isMultiFeature={featureContext.isMultiFeature}
+                    onSelect={() => inspect(index)}
+                  />
+                ))}
+                {repeat && (
+                  <Point
+                    point={repeat}
+                    label="Center reproduction"
+                    hasFeatures={featureContext.hasFeatureData}
+                    isMultiFeature={featureContext.isMultiFeature}
+                  />
+                )}
+              </ol>
+              {center?.resultDigest && (
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  disabled={
+                    busy ||
+                    (study.sweep.payoutOnly &&
+                      (!payoutApproved || study.sweep.source !== revision))
+                  }
+                  onClick={() => void execute(study, true)}
+                >
+                  Reproduce center ({study.sweep.settings.seedBudget} seeds)
+                </button>
               )}
             </div>
-          )}
-
-          {rows.length > 0 && (
-            <div className="experiment-table-scroll">
-              <table
-                className="experiment-sweep-table"
-                aria-label="Sensitivity comparison"
-              >
-                <thead>
-                  <tr>
-                    <th scope="col">Point</th>
-                    <th scope="col">Value</th>
-                    <th scope="col">Natural RTP</th>
-                    <th scope="col">Final RTP</th>
-                    <th scope="col">Hit Rate</th>
-                    <th scope="col">Volatility (SD)</th>
-                    <th scope="col">Feature Entry</th>
-                    <th scope="col">Coverage</th>
-                    <th scope="col">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((point, index) => {
-                    const rowLabel = pointLabel(
-                      index,
-                      rows.length,
-                      centerIndex,
-                    );
-                    const isSelected = index === clampedInspected;
-                    const rowHit = pointMetricValue(
-                      point,
-                      "hitRate",
-                      tableHitSource,
-                      featureContext,
-                    );
-                    const rowVol = pointMetricValue(
-                      point,
-                      "volatility",
-                      tableVolSource,
-                      featureContext,
-                    );
-                    const rowFeature = featureContext.hasPlottableFeatureData
-                      ? pointMetricValue(
-                          point,
-                          "featureEntry",
-                          tableFeatureSource,
-                          featureContext,
-                        )
-                      : undefined;
-                    return (
-                      <tr
-                        key={`${point.value}-${index}`}
-                        className={
-                          isSelected ? "experiment-table-row-active" : undefined
-                        }
-                        onClick={() => {
-                          setInspectedIndex(index);
-                          openInspector();
-                        }}
-                      >
-                        <th scope="row">
-                          <button
-                            type="button"
-                            className="experiment-table-point-btn"
-                            aria-pressed={isSelected}
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              setInspectedIndex(index);
-                              openInspector();
-                            }}
-                          >
-                            {rowLabel}
-                          </button>
-                        </th>
-                        <td>{pointValueLabel(point)}</td>
-                        <td>
-                          {point.naturalRtp === undefined
-                            ? "—"
-                            : point.naturalRtpHalfWidth !== undefined
-                              ? `${percent(point.naturalRtp)} ± ${compactDecimal.format(point.naturalRtpHalfWidth)}`
-                              : percent(point.naturalRtp)}
-                        </td>
-                        <td>{percent(point.assignedRtp)}</td>
-                        <td>{percent(rowHit)}</td>
-                        <td>{wagerSd(rowVol)}</td>
-                        <td>{percent(rowFeature)}</td>
-                        <td>{percent(point.coverage)}</td>
-                        <td>{compactStatusLabel(point.status)}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          <ol className="experiment-points">
-            {rows.map((point, index) => (
-              <Point
-                key={`${point.value}-${index}`}
-                point={point}
-                label={pointLabel(index, rows.length, centerIndex)}
-                selected={index === clampedInspected}
-                hasFeatures={featureContext.hasFeatureData}
-                isMultiFeature={featureContext.isMultiFeature}
-                onSelect={() => {
-                  setInspectedIndex(index);
-                  openInspector();
-                }}
-                {...(!busy &&
-                  !pending &&
-                  study.sweep.source === revision &&
-                  point.status === "succeeded" &&
-                  point.resultDigest &&
-                  index !== study.sweep.centerIndex && {
-                    adopt: () => adopt(point, index),
-                  })}
-              />
-            ))}
-            {repeat && (
-              <Point
-                point={repeat}
-                label="Center reproduction"
-                hasFeatures={featureContext.hasFeatureData}
-                isMultiFeature={featureContext.isMultiFeature}
-              />
-            )}
-          </ol>
-          {center?.resultDigest && (
-            <button
-              type="button"
-              className="studio-preview-outline"
-              disabled={
-                busy ||
-                (study.sweep.payoutOnly &&
-                  (!payoutApproved || study.sweep.source !== revision))
-              }
-              onClick={() => void execute(study, true)}
-            >
-              Reproduce center ({study.sweep.settings.seedBudget} seeds)
-            </button>
-          )}
+          </details>
         </section>
       )}
     </section>
