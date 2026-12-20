@@ -1,5 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import { panels } from "../../model/registry";
 import type {
@@ -41,6 +41,12 @@ export function InspectorHost<Draft>({
   const id = useId();
   const tabs = useRef<Partial<Record<Panel, HTMLButtonElement | null>>>({});
   const enabled = registeredPanels.filter(panelAvailable);
+  const previousPanel = useRef(panel);
+  useLayoutEffect(() => {
+    // A Preview control can select an Inspector item while this host stays open.
+    if (previousPanel.current !== panel) tabs.current[panel]?.focus();
+    previousPanel.current = panel;
+  }, [panel]);
   return (
     <>
       <div className="studio-inspector-head">
@@ -59,6 +65,11 @@ export function InspectorHost<Draft>({
                 tabs.current[key] = node;
               }}
               aria-controls={id + "-body-" + key}
+              aria-label={
+                key === "issues" && issueCount > 0
+                  ? `Issues, ${issueCount} ${issueCount === 1 ? "issue" : "issues"}`
+                  : undefined
+              }
               aria-selected={key === panel}
               tabIndex={
                 key === (panelAvailable(panel) ? panel : enabled[0]) ? 0 : -1
@@ -93,7 +104,9 @@ export function InspectorHost<Draft>({
             >
               {panels[key]}
               {key === "issues" && issueCount > 0 && (
-                <span className="ui-chip ui-chip-attention">{issueCount}</span>
+                <span className="ui-chip ui-chip-attention" aria-hidden="true">
+                  {issueCount}
+                </span>
               )}
             </button>
           ))}
@@ -146,6 +159,7 @@ export function InspectorSheet({
   sandbox,
   title,
   returnFocus,
+  fallbackFocus,
   pending,
   onClose,
   children,
@@ -153,6 +167,7 @@ export function InspectorSheet({
   sandbox: boolean;
   title: string;
   returnFocus: RefObject<HTMLElement | null>;
+  fallbackFocus: RefObject<HTMLElement | null>;
   pending: boolean;
   onClose: () => void;
   children: ReactNode;
@@ -186,7 +201,11 @@ export function InspectorSheet({
           }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
-            if (returnFocus.current?.isConnected) returnFocus.current.focus();
+            const opener = returnFocus.current;
+            if (opener?.isConnected && !opener.closest("[hidden], [inert]"))
+              opener.focus();
+            if (document.activeElement !== opener)
+              fallbackFocus.current?.focus();
           }}
           onEscapeKeyDown={(event) => {
             if (pending) event.preventDefault();

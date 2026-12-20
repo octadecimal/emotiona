@@ -546,20 +546,11 @@ test("runs Targets, Optimize, and Generate tours against the live API without le
   expect(await readGenerationHistoryIds(page)).toEqual(beforeHistory);
 });
 
-test("walks all 6 stage tours from Welcome via Continue to next stage with zero storage or history leaks", async ({
-  page,
-  isMobile,
-}) => {
-  test.setTimeout(180_000);
-  const width = isMobile ? 320 : 1280;
-  await page.setViewportSize({ width, height: isMobile ? 640 : 840 });
-  await signInTourMember(page, isMobile);
-  await assertNoHorizontalOverflow(page, width);
-
-  const beforeWelcome = await readStorageEntries(page);
-  const beforeHistory = await readGenerationHistoryIds(page);
-
-  const startStageTour = welcomeStageTourButton(page);
+async function walkThroughReelScrubber(
+  page: Page,
+  isMobile: boolean,
+  width: number,
+) {
   await launchWelcomeStageTour(page);
 
   const sandbox = page.locator('[data-tour-sandbox="true"]');
@@ -574,7 +565,7 @@ test("walks all 6 stage tours from Welcome via Continue to next stage with zero 
   await sandbox.locator('[data-tour="overview-grid"] button').first().click();
   await expect(card).toContainText("Completed ✓");
   if (isMobile) {
-    // Docked card inside InspectorSheet on 320px phone
+    // Docked card inside InspectorSheet on phones
     await expect(
       page.locator('[data-tour-card="active"][data-tour-docked="true"]'),
     ).toBeVisible();
@@ -608,14 +599,73 @@ test("walks all 6 stage tours from Welcome via Continue to next stage with zero 
   await expect(card).toContainText("Read cyclic reel strips and seams");
   await card.getByRole("button", { name: "Next" }).click();
   await expect(card).toContainText("Scrub or step a reel strip");
-  await sandbox
-    .locator(
-      '[data-tour="reels-scrubber"] button[aria-label="Next center stop"]',
-    )
-    .click();
+  const scrubber = sandbox.locator('[data-tour="reels-scrubber"]');
+  async function expectScrubberReachable() {
+    if (!isMobile) return;
+    await expect
+      .poll(() =>
+        scrubber.locator("button, input").evaluateAll((controls) =>
+          controls.map((control) => {
+            const rect = control.getBoundingClientRect();
+            return control.contains(
+              document.elementFromPoint(
+                rect.left + rect.width / 2,
+                rect.top + rect.height / 2,
+              ),
+            );
+          }),
+        ),
+      )
+      .toEqual([true, true, true]);
+  }
+  // Check before Playwright can scroll one button into view and again
+  // after the completion message changes the card height.
+  await expectScrubberReachable();
+  const slider = scrubber.getByRole("slider", { name: "Center stop" });
+  const previous = await slider.inputValue();
+  await scrubber.getByRole("button", { name: "Next center stop" }).click();
   await expect(card).toContainText("Completed ✓");
+  await expect(slider).not.toHaveValue(previous);
+  await expectScrubberReachable();
   await card.getByRole("button", { name: "Next" }).click();
   await expect(card).toContainText("Inspect a stop or reel header");
+}
+
+for (const [width, height, reducedMotion] of [
+  [320, 640, "no-preference"],
+  [390, 844, "reduce"],
+  [390, 844, "no-preference"],
+] as const) {
+  test(`keeps the reel scrubber reachable after Symbols at ${width}px with ${reducedMotion} motion`, async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(!isMobile, "Phone dock geometry");
+    await page.setViewportSize({ width, height });
+    await page.emulateMedia({ reducedMotion });
+    await signInTourMember(page, isMobile);
+    await walkThroughReelScrubber(page, isMobile, width);
+  });
+}
+
+test("walks all 6 stage tours from Welcome via Continue to next stage with zero storage or history leaks", async ({
+  page,
+  isMobile,
+}) => {
+  test.setTimeout(180_000);
+  const width = isMobile ? 320 : 1280;
+  await page.setViewportSize({ width, height: isMobile ? 640 : 840 });
+  await signInTourMember(page, isMobile);
+  await assertNoHorizontalOverflow(page, width);
+
+  const beforeWelcome = await readStorageEntries(page);
+  const beforeHistory = await readGenerationHistoryIds(page);
+
+  const startStageTour = welcomeStageTourButton(page);
+  const sandbox = page.locator('[data-tour-sandbox="true"]');
+  const card = page.locator('[data-tour-card="active"]');
+  // The narrow-phone project covers 320px with reduced motion.
+  await walkThroughReelScrubber(page, isMobile, width);
   await sandbox.locator('[data-tour="reels-stop"]').first().click();
   await expect(card).toContainText("Completed ✓");
   await card.getByRole("button", { name: "Next" }).click();

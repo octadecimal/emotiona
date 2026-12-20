@@ -19,14 +19,15 @@ export async function openUtilityPanel(
   if (!(await tabs.isVisible())) {
     if (isPhoneViewport(page)) {
       const more = await openDraftMenu(page);
-      await more.getByRole("button", { name: /^Inspector(?:,|$)/u }).click();
+      await more.locator("[data-inspector-trigger]").click();
     } else {
-      await page
-        .getByRole("button", { name: "Inspector", exact: true })
-        .click();
+      await page.locator("[data-inspector-trigger]").click();
     }
   }
-  const tab = tabs.getByRole("tab", { name, exact: true });
+  const tab = tabs.getByRole("tab", {
+    name: name === "Issues" ? /^Issues(?:, \d+ issues?)?$/u : name,
+    exact: true,
+  });
   if ((await tab.getAttribute("aria-selected")) !== "true") await tab.click();
   return utilityPanel(page, name);
 }

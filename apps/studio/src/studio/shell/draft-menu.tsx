@@ -460,6 +460,7 @@ export function DraftMenu<Draft>({
                     <button
                       type="button"
                       className="ui-menu-item studio-shell-more-row"
+                      data-inspector-trigger=""
                       aria-label={
                         issueCount > 0
                           ? `${inspectorLabel}, ${issueCount} ${issueCount === 1 ? "issue" : "issues"}`

@@ -685,13 +685,13 @@
 /* Desktop left rail (216px expanded, 56px collapsed) */
 .studio-shell-rail {
   position: sticky;
-  top: 48px;
+  top: calc(48px + var(--studio-connection-strip-offset, 0px));
   z-index: 15;
   display: flex;
   flex-direction: column;
   gap: 2px;
   align-self: start;
-  height: calc(100dvh - 48px);
+  height: calc(100dvh - 48px - var(--studio-connection-strip-offset, 0px));
   padding: var(--space-16) var(--space-8) var(--space-12);
   border-right: 1px solid var(--color-line);
   background: var(--color-chrome);
@@ -1949,10 +1949,11 @@
   font-size: 14px;
 }
 .studio-preview-panel {
+  --panel-top: calc(48px + var(--studio-connection-strip-offset, 0px));
   position: sticky;
-  top: 48px;
+  top: var(--panel-top);
   width: 320px;
-  height: calc(100dvh - 48px);
+  height: calc(100dvh - var(--panel-top));
   display: flex;
   flex-direction: column;
   background: var(--color-chrome);
@@ -2053,6 +2054,9 @@
   font-weight: 550;
 }
 @media (max-width: 1000px) {
+  .studio-shell.is-desktop .studio-shell-shead-title {
+    min-width: 136px;
+  }
   .studio-shell.is-desktop .studio-shell-frame:not(.is-playtest) {
     grid-template-columns: 216px minmax(0, 1fr);
   }
@@ -2060,6 +2064,10 @@
     grid-template-columns: 56px minmax(0, 1fr);
   }
   .studio-preview-panel {
+    --panel-top: calc(
+      48px + var(--studio-connection-strip-offset, 0px) +
+        var(--studio-shead-height, 0px)
+    );
     position: fixed;
     right: 0;
     z-index: 16;
@@ -3034,7 +3042,7 @@
 .studio-preview-host-alert {
   position: sticky;
   top: calc(
-    var(--studio-preview-sticky-height, 0px) +
+    var(--studio-preview-sticky-height, 0px) + var(--studio-shead-height, 0px) +
       var(--studio-connection-strip-offset, 0px) + 12px
   );
   z-index: 4;
@@ -3051,6 +3059,10 @@
   opacity: 0.7;
 }
 
+/* The strip already includes its 12px margin in the published offset. */
+.studio-shell > [data-connection-host] {
+  top: var(--studio-preview-sticky-height, 0px);
+}
 .studio-preview > [data-connection-host] .ui-connection-strip {
   width: auto;
   margin: var(--space-12) var(--space-gutter) 0;

@@ -1,4 +1,11 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import type { ReactElement } from "react";
@@ -1869,6 +1876,202 @@ describe("StageInspector portal contract, and inspector isolation", () => {
       }
     });
   }
+
+  it("updates live actions and withdraws both registered and default actions with the stage", () => {
+    const draft = createStudioDraft(1, Number, "base");
+    const actions = vi.fn(() => ({
+      primary: { label: draft.selection.get()?.id ?? "Pick", onClick: vi.fn() },
+      running: draft.mode.get() === "running",
+    }));
+    const ui = (game: boolean, declared: boolean) => (
+      <StudioShell
+        available={game ? ["game", "targets"] : ["targets"]}
+        draft={draft}
+        registry={{
+          ...registry,
+          contextualHelp: true,
+          editors: {
+            game: {
+              requires: [],
+              View: () => null,
+              ...(declared && { actions }),
+            },
+          },
+        }}
+        source={source}
+        stage="game"
+        visible
+        onStage={() => undefined}
+      />
+    );
+    const { rerender } = render(ui(true, true));
+    expect(screen.getByRole("button", { name: "Pick" })).toHaveClass(
+      "button-primary",
+    );
+    act(() => draft.select({ kind: "symbol", id: "Diamond" }));
+    const button = screen.getByRole("button", { name: "Diamond" });
+    act(() => draft.setMode("running"));
+    expect(button).toHaveClass("button-secondary");
+    act(() => draft.setPending(true, "game"));
+    expect(button).toBeDisabled();
+    act(() => draft.setPending(false));
+    actions.mockClear();
+    rerender(ui(false, true));
+    expect(actions).not.toHaveBeenCalled();
+    expect(button).not.toBeInTheDocument();
+    rerender(ui(true, false));
+    expect(
+      screen.getByRole("button", { name: "Continue to Targets" }),
+    ).toBeEnabled();
+    rerender(ui(false, false));
+    expect(
+      screen.queryByRole("button", { name: "Continue to Targets" }),
+    ).toBeNull();
+  });
+
+  it("opens the first permitted panel and returns keyboard focus on guarded reopen", async () => {
+    const user = userEvent.setup();
+    const draft = createStudioDraft(1, Number, "base");
+    render(
+      <StudioShell
+        draft={draft}
+        stage="game"
+        available={["game"]}
+        source={source}
+        visible
+        onStage={() => undefined}
+        registry={{
+          ...registry,
+          panels: { inspector: () => null, math: () => <p>Math details</p> },
+          panelCapabilities: { inspector: ["missing"] },
+        }}
+      />,
+    );
+    expect(screen.getByText("Math details")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Close Math" }));
+    const reopen = screen.getByRole("button", { name: "Math" });
+    expect(reopen).toHaveFocus();
+    act(() => draft.setPending(true, "game"));
+    expect(reopen).toBeDisabled();
+    act(() => draft.setPending(false));
+    const finish = vi.spyOn(draft, "finishEdit");
+    reopen.focus();
+    await user.keyboard("{Enter}");
+    expect(finish).toHaveBeenCalled();
+    expect(screen.getByRole("tab", { name: "Math" })).toHaveFocus();
+  });
+
+  it("preserves the actual editor input when an open phone sheet becomes a column", async () => {
+    const media = createMediaController(true);
+    const user = userEvent.setup();
+    const draft = createStudioDraft(1, Number, "base");
+    function Editor() {
+      const [text, setText] = useState("");
+      return (
+        <input
+          aria-label="Draft input"
+          value={text}
+          onChange={(event) => {
+            setText(event.target.value);
+            draft.setPending(true, "game");
+          }}
+        />
+      );
+    }
+    render(
+      <StudioShell
+        draft={draft}
+        stage="game"
+        available={["game"]}
+        source={source}
+        visible
+        onStage={() => undefined}
+        registry={{
+          ...registry,
+          editors: {
+            game: {
+              requires: [],
+              View: ({ inspect }) => (
+                <button onClick={() => inspect({ kind: "symbol", id: "a" })}>
+                  Pick row
+                </button>
+              ),
+            },
+          },
+          panels: { inspector: Editor },
+        }}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Pick row" }));
+    await user.type(screen.getByLabelText("Draft input"), "unfinished");
+    media.setPhone(false);
+    const column = screen.getByRole("complementary");
+    expect(within(column).getByLabelText("Draft input")).toHaveValue(
+      "unfinished",
+    );
+    expect(draft.pending.get()).toBe(true);
+  });
+
+  it("returns to a tapped row without browser focus and falls back when it disappears", async () => {
+    createMediaController(true);
+    const user = userEvent.setup();
+    const draft = createStudioDraft(1, Number, "base");
+    function StageView({ inspect }: EditorProps<number>) {
+      const [removed, setRemoved] = useState(false);
+      return (
+        <>
+          {!removed && (
+            <button onClick={() => inspect({ kind: "symbol", id: "a" })}>
+              Tapped row
+            </button>
+          )}
+          <button
+            onClick={() => {
+              setRemoved(true);
+              inspect({ kind: "symbol", id: "b" });
+            }}
+            hidden={removed}
+          >
+            Remove opener
+          </button>
+        </>
+      );
+    }
+    render(
+      <StudioShell
+        draft={draft}
+        stage="game"
+        available={["game"]}
+        source={source}
+        visible
+        onStage={() => undefined}
+        registry={{
+          ...registry,
+          editors: { game: { requires: [], View: StageView } },
+          panels: {
+            inspector: () => null,
+            preview: ({ inspect }) => (
+              <button onClick={() => inspect({ kind: "symbol", id: "b" })}>
+                Inspect from Preview
+              </button>
+            ),
+          },
+        }}
+      />,
+    );
+    const row = screen.getByText("Tapped row");
+    fireEvent.click(row);
+    await user.click(screen.getByRole("tab", { name: "Preview" }));
+    await user.click(screen.getByText("Inspect from Preview"));
+    expect(screen.getByRole("tab", { name: "Inspector" })).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Done" }));
+    await waitFor(() => expect(row).toHaveFocus());
+    fireEvent.click(screen.getByText("Remove opener"));
+    await user.click(screen.getByRole("button", { name: "Done" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "More" })).toHaveFocus(),
+    );
+  });
 
   it("places registered actions in one slot and leaves running work unfilled", async () => {
     const media = createMediaController(false);

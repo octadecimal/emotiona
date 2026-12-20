@@ -448,11 +448,11 @@ for (const viewport of [
         0,
       );
       await more.getByRole("button", { name: "Inspector, 1 issue" }).click();
+      await expect(
+        page.getByRole("tab", { name: "Issues, 1 issue", exact: true }),
+      ).toBeEnabled();
       for (const name of ["Math", "Jobs", "Issues", "Preview", "Inspector"]) {
-        await page
-          .getByRole("tab", { name: new RegExp(`^${name}`, "u") })
-          .click();
-        await expect(utilityPanel(page, name)).toBeVisible();
+        await expect(await openUtilityPanel(page, name)).toBeVisible();
       }
       await closePhonePanelSheet(page);
     } else {
@@ -526,6 +526,76 @@ for (const viewport of [
     ).toBe(true);
   });
 }
+
+test("keeps header controls, connection retry and scrolled targets clear of the inspector", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(isMobile, "Desktop and intermediate layout");
+  await page.setViewportSize({ width: 800, height: 720 });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Start Orchard Free Spins" }).click();
+  const panel = page.locator(".studio-preview-panel");
+  const next = page.getByRole("button", { name: "Continue to Targets" });
+  const mode = page.getByLabel("Game mode");
+  const heading = page.locator(".studio-shell-shead");
+  const retry = page.getByRole("button", { name: "Retry", exact: true });
+  await expect(next).toBeVisible();
+  await expect(panel).toHaveCount(0);
+  await page.addStyleTag({
+    content:
+      ".studio-preview-content::after {content:''; display:block; height: 1600px;}",
+  });
+  for (const width of [800, 1280, 641]) {
+    await page.setViewportSize({ width, height: 720 });
+    if (width !== 1280) {
+      await expect(panel).toHaveCount(0);
+      await page
+        .getByRole("button", { name: "Inspector", exact: true })
+        .click();
+      await expect(page.getByRole("tab", { name: "Inspector" })).toBeFocused();
+    }
+    await expect(panel).toBeVisible();
+    await next.click({ trial: true });
+    await mode.click({ trial: true });
+    await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+    await expect(retry).toBeVisible();
+    const target = page.getByRole("heading", { name: "Game overview" });
+    await expect
+      .poll(async () => {
+        const box = await heading.boundingBox();
+        const padding = await page.evaluate(() =>
+          parseFloat(
+            getComputedStyle(document.documentElement).scrollPaddingTop,
+          ),
+        );
+        return Math.round(padding - box!.y - box!.height);
+      })
+      .toBe(8);
+    await target.evaluate((el) => el.scrollIntoView({ block: "start" }));
+    await expect
+      .poll(async () => {
+        const box = await heading.boundingBox();
+        return (await target.boundingBox())!.y >= box!.y + box!.height;
+      })
+      .toBe(true);
+    await expect
+      .poll(async () => {
+        const bottom = await page
+          .locator(".ui-connection-strip")
+          .evaluate((el) => el.getBoundingClientRect().bottom);
+        return (
+          (await panel.boundingBox())!.y >= bottom &&
+          (await heading.boundingBox())!.y >= bottom
+        );
+      })
+      .toBe(true);
+    await next.click({ trial: true });
+    await mode.click({ trial: true });
+    await retry.click();
+    await expect(retry).toHaveCount(0);
+  }
+});
 
 test("animates the mobile inspector sheet in over 0.5s and dims the workspace", async ({
   page,

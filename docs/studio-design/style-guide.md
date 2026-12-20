@@ -73,7 +73,9 @@ Every stage declares one primary action and at most two secondary ones. The shel
 - **Desktop:** Right end of the stage header, which does not scroll.
 - **Phone:** A 64px dock pinned above the stage bar. Secondary actions collapse to one icon button.
 
-Register actions through `StudioEditor.actions` in `model/registry.ts`. Return a primary action and up to two secondary actions. Set `running` for an unfilled primary or return `undefined` for no slot. The shell reserves `--studio-dock-height` only when the dock is present. The phone stage bar and dock together set `--studio-dock-offset`. Add the bottom safe area once when positioning content or toasts.
+Use `StudioEditor.actions` in `model/registry.ts` as a pure function without hooks. Return a primary action and up to two secondary actions. Set `running` for an unfilled primary or return `undefined` for no slot. The action slot subscribes to the draft revision, mode, selection and pending state. Use `resolveStageActions` in `studio/shell/actions.tsx` for other consumers. It excludes unavailable stages and includes the shell's Continue action when Game has no declaration and Targets is available. An unapplied edit disables the primary and secondary actions until it is applied or discarded. Stage navigation remains available to return to the editor.
+
+The shell reserves `--studio-dock-height` only when the dock is present. The phone stage bar and dock together set `--studio-dock-offset`. Add the bottom safe area once when positioning content or toasts.
 
 ### Rule 5a: Playtest's one mint button is Spin
 
@@ -89,7 +91,7 @@ Collections are hairline-divided rows inside a single panel, never a card per it
 - **Desktop:** The inspector is a persistent 320px right column with Inspector and Preview tabs, plus further tabs for Math, Issues and Jobs. Rows show hover.
 - **Phone:** Rows are two-line with a chevron. The same inspector content opens as a bottom sheet. Done returns focus to the opening row. More › Inspector also opens the tabs when there is no row to select.
 
-Register panel views through `StudioRegistry.panels` and stage-specific editors through `StageInspector`. Switching tabs keeps inspector input mounted, including unapplied changes. Arrow keys, Home and End move among available tabs. Finish or discard an unapplied edit before dismissing the sheet.
+Register panel views through `StudioRegistry.panels` and stage-specific editors through `StageInspector`. Switching tabs keeps inspector input mounted, including unapplied changes. Arrow keys, Home and End move among available tabs. Finish or discard an unapplied edit before dismissing the sheet. Rotating an open sheet into the desktop inspector retains the editor and its unapplied input. Between 641px and 1000px the inspector opens on demand below the stage header so stage actions and connection recovery remain accessible.
 
 ### Rule 7: The workflow is the navigation
 

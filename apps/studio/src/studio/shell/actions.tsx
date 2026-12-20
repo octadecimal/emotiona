@@ -1,6 +1,84 @@
 import * as Popover from "@radix-ui/react-popover";
-import type { StageAction, StageActions } from "../../model/registry";
-import { ShellMoreIcon } from "./icons";
+import { useLayoutEffect } from "react";
+import { useStudioValue } from "../../model/draft";
+import type {
+  EditorProps,
+  StudioRegistry,
+  StageAction,
+  StageActions,
+} from "../../model/registry";
+import { ShellArrowIcon, ShellMoreIcon } from "./icons";
+
+/** The slot and command palette share capability checks and shell navigation. */
+export function resolveStageActions<Draft>(
+  registry: StudioRegistry<Draft>,
+  props: EditorProps<Draft>,
+): StageActions | undefined {
+  const { stage, available, openStage, draft } = props;
+  if (!stage || !available.includes(stage)) return;
+  const declare = registry.editors[stage]?.actions;
+  const actions: StageActions | undefined = declare
+    ? declare(props)
+    : registry.contextualHelp &&
+        stage === "game" &&
+        available.includes("targets")
+      ? {
+          primary: {
+            label: "Continue to Targets",
+            icon: <ShellArrowIcon />,
+            onClick: () => openStage("targets"),
+          },
+        }
+      : undefined;
+  if (!actions || !draft.pending.get()) return actions;
+  const disabled = (action: StageAction) => ({ ...action, disabled: true });
+  const result: StageActions = {
+    ...actions,
+    primary: disabled(actions.primary),
+  };
+  if (!actions.secondary) return result;
+  const [first, second] = actions.secondary;
+  return {
+    ...result,
+    secondary: second ? [disabled(first), disabled(second)] : [disabled(first)],
+  };
+}
+
+export function StageActionSlot<Draft>({
+  registry,
+  editorProps,
+  phone,
+  visible,
+  playtest,
+}: {
+  registry: StudioRegistry<Draft>;
+  editorProps: EditorProps<Draft>;
+  phone: boolean;
+  visible: boolean;
+  playtest: boolean;
+}) {
+  const { draft } = editorProps;
+  useStudioValue(draft.mode);
+  useStudioValue(draft.selection);
+  useStudioValue(draft.pending);
+  useStudioValue(draft.revision);
+  const actions = playtest
+    ? undefined
+    : resolveStageActions(registry, editorProps);
+  const docked = Boolean(actions);
+  useLayoutEffect(() => {
+    if (!phone || !visible) return;
+    const root = document.documentElement;
+    root.style.setProperty(
+      "--studio-dock-offset",
+      docked ? "calc(64px + var(--studio-dock-height))" : "64px",
+    );
+    return () => {
+      root.style.removeProperty("--studio-dock-offset");
+    };
+  }, [phone, visible, docked]);
+  return actions ? <ActionSlot actions={actions} phone={phone} /> : null;
+}
 
 function Secondary({ action, phone }: { action: StageAction; phone: boolean }) {
   const button = (
@@ -18,7 +96,7 @@ function Secondary({ action, phone }: { action: StageAction; phone: boolean }) {
   return phone ? <Popover.Close asChild>{button}</Popover.Close> : button;
 }
 
-export function ActionSlot({
+function ActionSlot({
   actions,
   phone,
 }: {
