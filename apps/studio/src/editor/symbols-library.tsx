@@ -41,6 +41,38 @@ const gameTabSlugs: Record<GameView, string> = {
   Theme: "theme",
 };
 
+const symbolRuleLabels = {
+  line: "Lines",
+  ways: "Ways",
+  scatter: "Scatter",
+  count: "Symbol count",
+  cluster: "Clusters",
+  pattern: "Patterns",
+} as const;
+
+export function symbolsSubtitle(draft: EditorProps<LinesDraft>["draft"]) {
+  const value = draft.revision.get().value;
+  const {
+    draft: active,
+    isChild,
+    modeLabel,
+  } = resolveModeDraft(value, effectiveModeId(value, draft.mode.get()));
+  const { reels, rows } = draftDimensions(active);
+  const kinds = new Set(
+    active.winRules?.rules.map(({ kind }) => kind) ?? (["line"] as const),
+  );
+  const [kind] = kinds;
+  const rules =
+    kinds.size === 1 && kind ? symbolRuleLabels[kind] : "Mixed win rules";
+  const totalWeight = active.symbols.reduce(
+    (total, symbol) => total + (symbol.enabled ? symbol.weight.value : 0),
+    0,
+  );
+  const count = active.symbols.length;
+  const mode = isChild ? ` · ${modeLabel}` : "";
+  return `${count} ${count === 1 ? "symbol" : "symbols"} · ${totalWeight} total weight · ${reels}×${rows} ${rules}${mode}`;
+}
+
 export function selectGameView(
   draft: EditorProps<LinesDraft>["draft"],
   next: GameView,

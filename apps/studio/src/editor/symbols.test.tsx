@@ -6,6 +6,8 @@ import { StudioHost } from "../studio/host";
 import { decodeLinesDraft, resizeDraftDimensions } from "../model/lines-draft";
 import * as scenarioClient from "./lines-scenario-client";
 import { orchardLines } from "../model/lines-starter";
+import { orchardFreeSpins } from "../model/orchard-free-spins";
+import { classicWinRules } from "../round-contract/win-rules";
 import { studioRegistry } from "../studio/production";
 import { StudioShell } from "../studio/shell";
 import { LinesPreview } from "./symbols-library";
@@ -99,6 +101,62 @@ it("navigates to Reels and Paytable from the Symbol inspector actions", async ()
   expect(
     screen.getByRole("button", { name: "Diamond, 5 matches, 25×, Auto" }),
   ).toHaveAttribute("aria-pressed", "true");
+});
+
+it("summarizes the selected mode's win rules without changing the draft", async () => {
+  const user = userEvent.setup();
+  const value = decodeLinesDraft({
+    ...orchardFreeSpins,
+    modeOverrides: {
+      "free-spins": {
+        ...orchardFreeSpins.modeOverrides?.["free-spins"],
+        winRules: {
+          ...classicWinRules,
+          rules: classicWinRules.rules.map((rule) => ({
+            ...rule,
+            kind: "ways",
+            minimum: 3,
+            within: "sum",
+            symbols: ["cherry"],
+            awards: [{ count: 3, amount: "500000" }],
+          })),
+        },
+      },
+    },
+  });
+  const draft = createStudioDraft(value, decodeLinesDraft, "base");
+  const source = studioRegistry.sources.find(
+    ({ id }) => id === "orchard-free-spins",
+  )!;
+  render(
+    <StudioShell
+      available={["game", "targets"]}
+      draft={draft}
+      registry={studioRegistry}
+      source={source}
+      stage="game"
+      visible
+      onStage={() => undefined}
+      exitButton={null}
+    />,
+  );
+
+  const revision = draft.revision.get().id;
+  await user.click(screen.getByRole("button", { name: "Symbols" }));
+  const base = "6 symbols · 100 total weight · 5×3 Lines";
+  const freeSpins = "6 symbols · 100 total weight · 5×3 Ways · Free Spins";
+  expect(screen.getByText(base)).toBeVisible();
+
+  const picker = screen.getByRole("combobox", { name: "Game mode" });
+  await user.selectOptions(picker, "free-spins");
+  expect(screen.getByText(freeSpins)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Overview" }));
+  expect(screen.queryByText(freeSpins)).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Symbols" }));
+  expect(screen.getByText(freeSpins)).toBeVisible();
+  await user.selectOptions(picker, "base");
+  expect(screen.getByText(base)).toBeVisible();
+  expect(draft.revision.get().id).toBe(revision);
 });
 
 it("renders dynamic grid badges, staggered inactive overview tiles, quick link to Win Rules, and dynamic max-match copy", async () => {

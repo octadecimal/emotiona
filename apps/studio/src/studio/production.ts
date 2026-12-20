@@ -30,6 +30,7 @@ import {
   LinesPreview,
   selectGameView,
   SymbolsLibrary,
+  symbolsSubtitle,
 } from "../editor/symbols-library";
 
 const symbolsEditor = {
@@ -342,22 +343,18 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
   stageSubtitle(draft, source, stage) {
     const value = draft.revision.get().value;
     const dims = draftDimensions(value);
-    const grid = `${dims.reels}×${dims.rows}`;
-    if (stage === "game" && gameView(draft).get() === "Symbols") {
-      const weight = value.symbols.reduce(
-        (total, symbol) => total + (symbol.enabled ? symbol.weight.value : 0),
-        0,
-      );
-      return `${value.symbols.length} ${value.symbols.length === 1 ? "symbol" : "symbols"} · ${weight} total weight · ${grid} Lines`;
-    }
     const featureParts: string[] = [];
     if (value.freeSpins) {
       const sym = value.symbols.find((s) => s.id === value.freeSpins?.symbolId);
       featureParts.push(sym ? `${sym.name} Free Spins` : "Free Spins");
     }
     if (value.holdSpin) featureParts.push("Hold & Spin");
+    const grid = `${dims.reels}×${dims.rows}`;
     const features =
       featureParts.length > 0 ? ` with ${featureParts.join(" & ")}` : "";
+    if (stage === "game" && gameView(draft).get() === "Symbols") {
+      return symbolsSubtitle(draft);
+    }
     return `${source.name} · ${grid}${features}`;
   },
 };
