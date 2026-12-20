@@ -3800,3 +3800,176 @@ async fn delete_game_cascades_complex_fks_reclaims_jobs_and_exports_and_preserve
         .unwrap();
     assert_eq!(stored_ops, 256);
 }
+
+#[tokio::test]
+async fn studio_summaries_are_bounded_current_and_private_to_the_owner() {
+    let site = site().without_static();
+    site.auth.create_member(READER, PASSWORD).unwrap();
+    let router = site.router();
+    let owner = Client::new(&router, MEMBER).await;
+    let reader = Client::new(&router, READER).await;
+    let empty = owner
+        .create(&router, "summary-empty", "Empty", "private")
+        .await;
+    let game = owner
+        .create(&router, "summary-game", "Studio", "public")
+        .await;
+    completed(&site, &game);
+    let editor = json!({
+        "targets": {
+            "cap": {"integer":"2000000"},
+            "zero": {"share":{"kind":"locked","value":{"numerator":{"integer":"1"},"denominator":{"integer":"2"}}}},
+            "ranges":[{
+                "lower":{"integer":"1"}, "upper":{"integer":"2000000"},
+                "share":{"kind":"flexible","value":{"numerator":{"integer":"1"},"denominator":{"integer":"4"}}},
+                "exacts":[{"payout":{"integer":"2000000"},"share":{"kind":"locked","value":{"numerator":{"integer":"1"},"denominator":{"integer":"2"}}}}],
+                "remainder":{"share":{"kind":"flexible","value":{"numerator":{"integer":"1"},"denominator":{"integer":"2"}}},
+                    "mean":{"numerator":{"integer":"1"},"denominator":{"integer":"1"}}}
+            }]
+        }
+    }).to_string();
+    owner.ok(&router, json!({
+        "type":"saveVersionedDraft", "operationId":"summary-draft", "gameId":game,
+        "expectedDraftVersion":0, "definition":lines_definition("Studio", "1"), "editor":editor
+    })).await;
+
+    let request = json!({"type":"list","scope":"owned"});
+    let list = owner.ok(&router, request.clone()).await;
+    let game_ref = |page: &Value, id: &str| {
+        let row = page["games"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|entry| entry["gameId"] == id)
+            .unwrap();
+        assert!(row.get("studioSummary").is_none());
+        json!({
+            "gameId": id, "contentRevision": row["contentRevision"], "savedAt": row["savedAt"]
+        })
+    };
+    let reference = game_ref(&list, &game);
+    let missing = json!({"gameId": UNKNOWN, "contentRevision": 1, "savedAt": START});
+    let mut stale_revision = reference.clone();
+    stale_revision["contentRevision"] = json!(reference["contentRevision"].as_u64().unwrap() + 1);
+    let mut stale_time = reference.clone();
+    stale_time["savedAt"] = json!(reference["savedAt"].as_u64().unwrap() - 1);
+    let summaries = |scope, games: Vec<Value>| json!({"type": "studioSummaries", "scope": scope, "games": games});
+    let lookup = summaries("owned", vec![reference.clone()]);
+    let mut expected = reference.clone();
+    expected["studioSummary"] = json!({
+        "reels":5, "rows":3, "winModel":"lines", "targetRtp":0.75, "generated":false
+    });
+    assert_eq!(
+        owner
+            .ok(
+                &router,
+                summaries(
+                    "owned",
+                    vec![reference.clone(), game_ref(&list, &empty), missing]
+                )
+            )
+            .await["games"],
+        json!([expected])
+    );
+    assert_eq!(reader.ok(&router, lookup.clone()).await["games"], json!([]));
+    let public = reader
+        .ok(&router, json!({"type":"list","scope":"public"}))
+        .await;
+    assert_eq!(public["games"][0]["gameId"], game);
+    assert!(public["games"][0].get("studioSummary").is_none());
+    for request in [
+        summaries("owned", vec![stale_revision]),
+        summaries("owned", vec![stale_time]),
+        summaries("archived", vec![reference.clone()]),
+    ] {
+        assert_eq!(owner.ok(&router, request).await["games"], json!([]));
+    }
+    let over_limit = (1..=21)
+        .map(|id| {
+            json!({
+                "gameId": format!("00000000-0000-4000-8000-{id:012}"),
+                "contentRevision": 1, "savedAt": START
+            })
+        })
+        .collect();
+    for request in [
+        summaries("public", vec![reference.clone()]),
+        summaries("owned", vec![]),
+        summaries("owned", vec![reference.clone(), reference.clone()]),
+        summaries("owned", over_limit),
+    ] {
+        let (status, payload) = owner.send(&router, request).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{payload}");
+    }
+
+    // An eligible result has two retained artifacts and a direct owner/game link.
+    let db = raw(&site);
+    db.execute(
+        "INSERT INTO generation_jobs
+            (owner,id,state,input_digest,snapshot_hash,seed_count,cursor,retained,
+             checkpoint_digest,reserved_bytes,created_at,expires_at,driver,game_id)
+         SELECT id,?1,'succeeded','input','snapshot',1,1,X'00','checkpoint',1,?2,?2+60,
+             'lines-generation-v1',?3 FROM accounts WHERE username = ?4",
+        (RUN, START as i64, &game, MEMBER),
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO generation_runs (owner,job_id,execution_key)
+         SELECT owner,id,'key' FROM generation_jobs WHERE id = ?1",
+        [RUN],
+    )
+    .unwrap();
+    for kind in ["input", "result"] {
+        db.execute(
+            "INSERT INTO generation_artifacts (owner,job_id,kind,digest,bytes,expires_at)
+             SELECT owner,id,?2,'digest',X'00',?3+60 FROM generation_jobs WHERE id = ?1",
+            (RUN, kind, START as i64),
+        )
+        .unwrap();
+    }
+    assert_eq!(
+        owner.ok(&router, lookup.clone()).await["games"][0]["studioSummary"]["generated"],
+        true
+    );
+    db.execute(
+        "UPDATE generation_artifacts SET expires_at = ?1",
+        [START as i64],
+    )
+    .unwrap();
+    assert_eq!(
+        owner.ok(&router, lookup.clone()).await["games"][0]["studioSummary"]["generated"],
+        false
+    );
+    db.execute(
+        "INSERT INTO generation_bookmarks (owner,job_id) SELECT owner,id FROM generation_jobs WHERE id = ?1",
+        [RUN],
+    ).unwrap();
+    assert_eq!(
+        owner.ok(&router, lookup.clone()).await["games"][0]["studioSummary"]["generated"],
+        true
+    );
+    db.execute("UPDATE generation_jobs SET purged = 1 WHERE id = ?1", [RUN])
+        .unwrap();
+    assert_eq!(
+        owner.ok(&router, lookup.clone()).await["games"][0]["studioSummary"]["generated"],
+        false
+    );
+
+    owner.ok(&router, json!({"type":"setArchived", "operationId":"summary-archive", "gameId":game, "archived":true})).await;
+    assert_eq!(owner.ok(&router, lookup).await["games"], json!([]));
+    let archived = owner
+        .ok(&router, json!({"type":"list","scope":"archived"}))
+        .await;
+    let archived_lookup = summaries("archived", vec![game_ref(&archived, &game)]);
+    assert_eq!(
+        owner.ok(&router, archived_lookup.clone()).await["games"][0]["studioSummary"]["targetRtp"],
+        0.75
+    );
+    owner
+        .ok(
+            &router,
+            json!({"type":"deleteGame","operationId":"summary-delete","gameId":game}),
+        )
+        .await;
+    assert_eq!(owner.ok(&router, archived_lookup).await["games"], json!([]));
+}

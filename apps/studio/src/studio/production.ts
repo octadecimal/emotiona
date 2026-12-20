@@ -2,7 +2,7 @@ import { resolveActiveTargets } from "../model/active-targets";
 import { analyzeActions, analyzeActionState } from "../model/analyze-actions";
 import { analyzeView } from "../model/analyze-view";
 import type { AnalyzeView } from "../model/analyze-view";
-import { exportView } from "../model/export-view";
+import { exportReadinessChrome, exportView } from "../model/export-view";
 import type { ExportView } from "../model/export-view";
 import { buildAllocationLedger } from "../model/lines-allocation";
 import { gameView } from "../model/lines-game-view";
@@ -169,6 +169,8 @@ const analyzeEditor = {
 const exportEditor = {
   requires: ["lines-export"],
   View: onDemand(async () => (await import("../export/export")).Export),
+  actionState: exportReadinessChrome,
+  actions: ({ draft }) => exportReadinessChrome(draft).get()?.actions,
   sections: {
     navLabel: "Export views",
     navRole: "navigation",
@@ -349,6 +351,10 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
         return "The retained pool against natural play and your plan.";
       if (view === "Distribution")
         return "Every exact payout in the retained pool, grouped by range.";
+    }
+    if (stage === "export") {
+      const readiness = exportReadinessChrome(draft).get();
+      if (readiness) return readiness.subtitle;
     }
     const value = draft.revision.get().value;
     const dims = draftDimensions(value);

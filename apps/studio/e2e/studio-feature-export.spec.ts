@@ -5,10 +5,12 @@ import study from "../../../crates/emotiona-contract/tests/fixtures/free-spins-e
 import { generationRecord } from "../src/runs/client";
 import { readSeededRound } from "../src/round-contract/seeded";
 import {
+  clickStudioHome,
   closeDraftMenu,
   closePhonePanelSheet,
   isPhoneViewport,
   openSavedHistory,
+  openStage,
   saveDraft,
   openUtilityPanel,
   utilityPanel,
@@ -71,6 +73,7 @@ test.use({ storageState: { cookies: [], origins: [] } });
 
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
+const downloadAction = (page: Page) => button(page, "Verify and download");
 
 async function retain(
   page: Page,
@@ -114,7 +117,7 @@ async function openExportSettings(page: Page) {
   return utilityPanel(page, "Export settings");
 }
 
-async function selectRun(page: Page, id: string) {
+async function selectRun(page: Page, id: string, verdict = "Verified") {
   await closePhonePanelSheet(page);
   const menu = await openSavedHistory(page);
   const history = menu.getByRole("region", { name: "Run history" });
@@ -130,12 +133,9 @@ async function selectRun(page: Page, id: string) {
     .getByRole("navigation", { name: "Studio stages" })
     .getByRole("button", { name: "Export", exact: true })
     .click();
-  await expect(page.getByRole("heading", { name: "Verified" })).toBeVisible();
-  await expect(
-    page.getByRole("heading", { name: "Verification" }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: verdict })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Checks" })).toBeVisible();
   await expect(page.getByLabel("Generation run")).toHaveValue(id);
-  await expect(page.getByText("Mandatory checks passed.")).toBeVisible();
 }
 
 async function event(page: Page, label: RegExp, occurrence = 0) {
@@ -147,18 +147,18 @@ async function event(page: Page, label: RegExp, occurrence = 0) {
     .click();
 }
 
-async function download(page: Page, info: TestInfo, id: string, rtp: number) {
+async function download(
+  page: Page,
+  info: TestInfo,
+  id: string,
+  rtp: number,
+  verifyOffline = false,
+) {
   await closePhonePanelSheet(page);
-  const packageTab = button(page, "Package");
-  if ((await packageTab.getAttribute("aria-pressed")) !== "true") {
-    await packageTab.click();
-  }
-  const settings = await openExportSettings(page);
+  await button(page, "Readiness").click();
   const [file] = await Promise.all([
     page.waitForEvent("download"),
-    settings
-      .getByRole("button", { name: "Verify and download", exact: true })
-      .click(),
+    downloadAction(page).click(),
   ]);
   expect(file.suggestedFilename()).toBe("emotiona-rounds.tar");
   const path = info.outputPath(`${id}.tar`);
@@ -174,6 +174,28 @@ async function download(page: Page, info: TestInfo, id: string, rtp: number) {
   expect(result.stdout).toContain("Archive version 7");
   expect(result.stdout).toContain("Total probability 1/1");
   expect(result.stdout).toContain(`Mean gross return ${rtp}/1 times wager`);
+  if (verifyOffline) {
+    if (isPhoneViewport(page)) await button(page, "Package settings").click();
+    const verifier = utilityPanel(page, "Export settings").getByRole("link", {
+      name: "Open Offline Verifier",
+    });
+    const [offline] = await Promise.all([
+      page.waitForEvent("popup"),
+      verifier.click(),
+    ]);
+    try {
+      await expect(offline).toHaveURL(/\/verify$/u);
+      await offline
+        .getByLabel("Choose an Emotiona .tar archive")
+        .setInputFiles(path);
+      await expect(
+        offline.getByRole("heading", { name: "Every offline check passed" }),
+      ).toBeVisible();
+    } finally {
+      await offline.close();
+      await closePhonePanelSheet(page);
+    }
+  }
   const ledger: unknown = JSON.parse(
     result.stdout.slice(result.stdout.indexOf("\n{")),
   );
@@ -196,7 +218,7 @@ test("replays Free Spins and a capped cascade from signed-in Studio downloads", 
   await page.getByLabel("Password").fill("test");
   await button(page, "Sign in").click();
   await expect(
-    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+    page.getByRole("heading", { name: "Your games", exact: true }),
   ).toBeVisible();
   const free = await retain(page, owner, study, "5000000", "8000000");
   const cascade = await retain(page, owner, gridStudy, "1000000", "1000000");
@@ -207,10 +229,47 @@ test("replays Free Spins and a capped cascade from signed-in Studio downloads", 
     "1000000",
     "1000000",
   );
+  const uncovered = await retain(page, owner, study, "7000000", "8000000");
   await button(page, "Start Pocket Lines").click();
-  await saveDraft(page);
-
+  await saveDraft(page, "Feature Export History");
+  await selectRun(page, uncovered, "Invalid");
   await selectRun(page, free);
+  await clickStudioHome(page);
+
+  await button(page, "Start Pocket Lines").click();
+  await openStage(page, "Export");
+  await expect(page.getByRole("heading", { name: "Verified" })).toBeVisible();
+  const checks = page.locator('[data-tour="export-checks"]');
+  await expect(checks.getByText("Draft not saved")).toBeVisible();
+  await expect(downloadAction(page)).toBeDisabled();
+  await button(page, "Package").click();
+  const unsavedOptions = await openExportSettings(page);
+  await expect(
+    unsavedOptions.getByRole("button", { name: "Verify and download" }),
+  ).toBeDisabled();
+  await closePhonePanelSheet(page);
+  await button(page, "Readiness").click();
+  await checks.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(checks.getByText("Draft not saved")).toBeHidden();
+  await expect(downloadAction(page)).toBeEnabled();
+
+  const runSelector = page.getByLabel("Generation run");
+  await runSelector.selectOption(uncovered);
+  await expect(page.getByRole("heading", { name: "Invalid" })).toBeVisible();
+  await expect(checks.getByText("1 uncovered payout")).toBeVisible();
+  await expect(downloadAction(page)).toBeDisabled();
+  await runSelector.selectOption(free);
+  await expect(downloadAction(page)).toBeEnabled();
+  const odds = checks
+    .locator("summary")
+    .filter({ hasText: "RTP and hit rate" });
+  await odds.click();
+  const evidence = isPhoneViewport(page)
+    ? page.getByRole("dialog", { name: "RTP and hit rate" })
+    : odds.locator("..");
+  await expect(evidence.getByRole("table")).toBeVisible();
+  await closePhonePanelSheet(page);
+
   if (!isPhoneViewport(page)) {
     await expect(page.getByRole("complementary")).toHaveCount(1);
   }
@@ -250,12 +309,13 @@ test("replays Free Spins and a capped cascade from signed-in Studio downloads", 
     );
   }
   await expect(page.getByText("Mode base / free-spins")).toBeVisible();
-  await button(page, "Package").click();
-  const freeSettings = await openExportSettings(page);
+  await button(page, "Readiness").click();
+  if (isPhoneViewport(page)) await button(page, "Package settings").click();
+  const freeSettings = utilityPanel(page, "Export settings");
   await freeSettings
     .getByRole("checkbox", { name: "Replay evidence" })
     .uncheck();
-  const freeRound = await download(page, info, free, 5);
+  const freeRound = await download(page, info, free, 5, true);
   expect(
     freeRound.events
       .filter(({ payload }) => payload.kind === "award-applied")
@@ -455,7 +515,7 @@ test("exports and replays a verified v8 Hold & Spin archive with carry-lock, loc
   await page.getByLabel("Password").fill("test");
   await button(page, "Sign in").click();
   await expect(
-    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+    page.getByRole("heading", { name: "Your games", exact: true }),
   ).toBeVisible();
 
   const holdSpinId = await retain(

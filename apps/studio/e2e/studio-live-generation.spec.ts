@@ -808,11 +808,9 @@ test("runs >4,096 seeds with slim progress, per-bucket saturation, and downstrea
   await closePhonePanelSheet(page);
 
   await openStage(page, "Export");
-  await expect(page.getByRole("heading", { name: "Verification" })).toBeVisible(
-    {
-      timeout: 15_000,
-    },
-  );
+  await expect(page.getByRole("heading", { name: "Checks" })).toBeVisible({
+    timeout: 15_000,
+  });
   await page.getByRole("button", { name: "Package", exact: true }).click();
   await expect(page.locator(".studio-export-code")).toContainText(
     '"version": 8',

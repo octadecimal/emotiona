@@ -20,7 +20,7 @@ import {
 
 const jobs = "/api/generation/jobs";
 const welcome = (page: Page) =>
-  page.getByRole("heading", { name: "Emotiona Studio", exact: true });
+  page.getByRole("heading", { name: "Your games", exact: true });
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
 const inspector = (page: Page) => utilityPanel(page, "Inspector");
@@ -315,14 +315,7 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
         "Studio could not confirm whether this run matches the current draft.",
       ),
     ).toBeVisible();
-    const fallbackSettings = await openExportSettings(page);
-    await expect(
-      fallbackSettings.getByRole("button", {
-        name: "Verify and download",
-        exact: true,
-      }),
-    ).toBeEnabled();
-    await closePhonePanelSheet(page);
+    await expect(downloadButton(page)).toBeEnabled();
   } finally {
     await page.unroute(inputPath);
   }
@@ -337,6 +330,7 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
   await closePhonePanelSheet(page);
   await page.locator("summary").filter({ hasText: "Exact payout mix" }).click();
   await expect(page.getByText(/100% of required probability/u)).toBeVisible();
+  await closePhonePanelSheet(page);
   await button(page, "Round replay").click();
   const rounds = page.getByLabel("Retained round");
   const three = rounds.getByRole("option", { name: / · 3×$/u }).first();
@@ -353,12 +347,9 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
   await expectFitsViewport(page);
 
   await button(page, "Readiness").click();
-  const readySettings = await openExportSettings(page);
   const [download] = await Promise.all([
     page.waitForEvent("download"),
-    readySettings
-      .getByRole("button", { name: "Verify and download", exact: true })
-      .click(),
+    downloadButton(page).click(),
   ]);
   await closePhonePanelSheet(page);
   expect(download.suggestedFilename()).toBe("emotiona-rounds.tar");
@@ -446,21 +437,10 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
   await closePhonePanelSheet(page);
   await openStage(page, "Export");
   await expect(page.getByText("Both package types are blocked.")).toBeVisible();
-  await expect(
-    page.getByText("Uncovered payout", { exact: true }),
-  ).toBeVisible();
-  const blockedSettings = await openExportSettings(page);
-  const disabledDownload = blockedSettings.getByRole("button", {
-    name: "Verify and download",
-    exact: true,
-  });
+  await expect(page.getByText(/\d+ uncovered payouts?/u)).toBeVisible();
+  const disabledDownload = downloadButton(page);
   await expect(disabledDownload).toBeDisabled();
-  const buttonBox = await disabledDownload.boundingBox();
-  const containerBox = await blockedSettings.boundingBox();
-  expect(buttonBox?.width ?? 0).toBeGreaterThan(
-    (containerBox?.width ?? 0) * 0.7,
-  );
-  await closePhonePanelSheet(page);
+  await expect(disabledDownload).toBeVisible();
   await expect(exportView.getByText(matching)).toBeVisible();
 
   await page.getByLabel("Generation run").selectOption(run.id);
@@ -483,12 +463,8 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
       "UPDATE generation_artifacts SET bytes = ?, digest = ? WHERE " + kind,
     );
     expect(update.run(bytes, otherDigest, run.id).changes).toBe(1);
-    const tamperedSettings = await openExportSettings(page);
     await expectBlocked(page, run.id, "/packages", 409, async () => {
-      await tamperedSettings
-        .getByRole("button", { name: "Verify and download", exact: true })
-        .click();
-      await closePhonePanelSheet(page);
+      await downloadButton(page).click();
     });
 
     expect(update.run(bytes, original.digest, run.id).changes).toBe(1);

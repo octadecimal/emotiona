@@ -121,7 +121,7 @@ function PreviewWithRelease() {
 
 async function welcome() {
   render(<PreviewWithRelease />);
-  await screen.findByRole("heading", { name: "Emotiona Studio" });
+  await screen.findByRole("heading", { name: "Your games" });
 }
 
 // The session and saved-game answers the gate needs before and behind Welcome.
@@ -321,9 +321,7 @@ it("keeps the page intact on session expiry and stops all later checks", async (
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(expired).not.toHaveBeenCalled();
     expect(replace).not.toHaveBeenCalled();
-    expect(
-      screen.getByRole("heading", { name: "Emotiona Studio" }),
-    ).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Your games" })).toBeVisible();
   } finally {
     unsubscribe();
   }
@@ -416,7 +414,7 @@ it("defers a 1.x update while in a draft or viewing Changelog and prompts on Wel
   let feed = loaded;
   vi.stubGlobal("fetch", () => Promise.resolve(Response.json(feed)));
   render(<PreviewWithRelease />);
-  await screen.findByRole("heading", { name: "Emotiona Studio" });
+  await screen.findByRole("heading", { name: "Your games" });
   await user.click(screen.getByRole("button", { name: "v0.9.0 changelog" }));
   expect(screen.getByRole("dialog", { name: "Changelog" })).toBeVisible();
 

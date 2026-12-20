@@ -41,7 +41,7 @@ async function openStudio(page: Page, projectName: string): Promise<void> {
   await page.getByLabel("Password").fill("test");
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(
-    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+    page.getByRole("heading", { name: "Your games", exact: true }),
   ).toBeVisible();
 }
 
@@ -724,7 +724,9 @@ test("carries Buy Free Spins from Preview Generate through Analyze, Export, and 
   await openStage(page, "Export");
   const exportView = page.getByRole("region", { name: "Export", exact: true });
   await expect(
-    exportView.locator("dd", { hasText: "100× Buy Free Spins" }),
+    exportView
+      .locator('[data-tour="export-readiness-card"]')
+      .getByText("100× Buy Free Spins", { exact: true }),
   ).toBeVisible();
   await assertNoHorizontalOverflow(page);
   await page
