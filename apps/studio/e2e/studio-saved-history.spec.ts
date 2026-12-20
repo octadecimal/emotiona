@@ -1,11 +1,14 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import {
   closeDraftMenu,
   closePhonePanelSheet,
   openDraftMenu,
   openSavedHistory,
+  openStage,
   redoDraft,
   saveDraft,
   undoDraft,
@@ -47,6 +50,234 @@ async function rename(page: Page, from: string, to: string) {
   ).toBeVisible();
   await closePhonePanelSheet(page);
 }
+
+test("keeps exact saved-game links in account history through expiration", async ({
+  page,
+  browser,
+}, info) => {
+  test.setTimeout(90_000);
+  const context = await browser.newContext({
+    storageState: { cookies: [], origins: [] },
+  });
+  const owner =
+    info.project.name === "desktop" ? "saved-desktop" : "saved-phone";
+  const title = `Linked history ${randomUUID().slice(0, 8)}`;
+  const jobs = "/api/generation/jobs";
+  const history = "/api/generation/history";
+  try {
+    const reader = await context.newPage();
+    for (const [tab, username] of [
+      [page, owner],
+      [reader, "studio-guest"],
+    ] as const) {
+      await tab.goto("/");
+      const login = await tab.request.post("/api/auth/login", {
+        headers: { Origin: new URL(tab.url()).origin },
+        data: { username, password: "test" },
+      });
+      expect(login.ok(), `${username} login: HTTP ${login.status()}`).toBe(
+        true,
+      );
+      await tab.reload();
+    }
+
+    await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Game overview" }),
+    ).toBeVisible();
+    await saveDraft(page, title);
+    const firstUrl = new URL(page.url());
+    const first = firstUrl.searchParams.get("studio-draft");
+    expect(first).toBeTruthy();
+    const duplicate = await operation(page, {
+      type: "duplicateGame",
+      gameId: first,
+      operationId: randomUUID(),
+      title: `${title} copy`,
+    });
+    expect(duplicate.status).toBe(200);
+    const second = String(duplicate.data.gameId);
+    expect(second).not.toBe(first);
+    const secondUrl = new URL(firstUrl);
+    secondUrl.searchParams.set("studio-draft", second);
+
+    const firstRun = await generate(page, firstUrl, first);
+    const copyContext = await browser.newContext({
+      viewport: page.viewportSize(),
+      storageState: {
+        cookies: (await page.context().storageState()).cookies,
+        origins: [],
+      },
+    });
+    let secondRun: string;
+    try {
+      secondRun = await generate(
+        await copyContext.newPage(),
+        secondUrl,
+        second,
+      );
+    } finally {
+      await copyContext.close();
+    }
+
+    async function generate(tab: Page, url: URL, gameId: string | null) {
+      await tab.goto(url.href);
+      await openStage(tab, "Generate");
+      const response = tab.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname === jobs &&
+          response.request().method() === "POST",
+      );
+      await tab
+        .getByRole("button", { name: "Start search", exact: true })
+        .click();
+      const submitted = await response;
+      expect(submitted.status(), await submitted.text()).toBe(202);
+      const { id } = (await submitted.json()) as { id: string };
+      const listed = await tab.request.get(history);
+      expect(listed.ok()).toBe(true);
+      expect(await listed.json()).toMatchObject({
+        runs: expect.arrayContaining([
+          expect.objectContaining({
+            id,
+            gameId,
+            provenance: expect.objectContaining({ revision: null }),
+          }),
+        ]),
+      });
+      return id;
+    }
+
+    await page.goto(secondUrl.href);
+    const ownerHistory = await page.request.get(history);
+    const { runs } = (await ownerHistory.json()) as {
+      runs: { id: string; snapshotHash: string }[];
+    };
+    const firstRow = runs.find(({ id }) => id === firstRun);
+    const secondRow = runs.find(({ id }) => id === secondRun);
+    expect(firstRow?.snapshotHash).toMatch(/^[a-f0-9]{64}$/u);
+    expect(secondRow?.snapshotHash).toBe(firstRow?.snapshotHash);
+    const draft = await operation(page, {
+      type: "versionedDraft",
+      gameId: first,
+    });
+    const named = await operation(page, {
+      type: "nameRevision",
+      gameId: first,
+      operationId: randomUUID(),
+      expectedDraftVersion: draft.data.draftVersion,
+      name: "History boundary",
+    });
+    expect(named.status).toBe(200);
+    const detail = await operation(page, { type: "detail", gameId: first });
+    const published = await operation(page, {
+      type: "setVisibility",
+      gameId: first,
+      operationId: randomUUID(),
+      expectedVisibilityRevision: detail.data.visibilityRevision,
+      expectedContentRevision: detail.data.contentRevision,
+      visibility: "public",
+    });
+    expect(published.status).toBe(200);
+    const revision = { gameId: first, revisionId: named.data.revisionId };
+    const shared = await operation(page, {
+      type: "setRevisionSharing",
+      ...revision,
+      operationId: randomUUID(),
+      expectedVisibilityRevision: published.data.visibilityRevision,
+      expectedShareVersion: 0,
+      shared: true,
+    });
+    expect(shared.status).toBe(200);
+    expect(
+      (await operation(reader, { type: "revision", ...revision })).status,
+    ).toBe(200);
+    const guestHistory = await reader.request.get(history);
+    expect(guestHistory.ok()).toBe(true);
+    expect(await guestHistory.text()).not.toContain(firstRun);
+    expect(
+      (await reader.request.get(`${jobs}/${firstRun}/input`)).status(),
+    ).toBe(404);
+
+    await expect
+      .poll(
+        async () =>
+          (await page.request.get(`${jobs}/${firstRun}/result`)).status(),
+        {
+          timeout: 30_000,
+        },
+      )
+      .toBe(200);
+    await openStage(page, "Game");
+    const menu = await openSavedHistory(page);
+    const section = menu.getByRole("region", { name: "Run history" });
+    const accountRun = section.getByText(
+      `Account run · no saved game · ${firstRun.slice(0, 8)}`,
+      {
+        exact: false,
+      },
+    );
+    await accountRun.click();
+    await expect(
+      section.getByRole("button", { name: "Select verified run" }),
+    ).toBeVisible();
+    await closeDraftMenu(page);
+
+    const dataDir = process.env.EMOTIONA_DATA_DIR;
+    if (!dataDir) throw new Error("Expected disposable E2E data");
+    const db = new DatabaseSync(join(dataDir, "accounts.sqlite3"), {
+      timeout: 5000,
+    });
+    try {
+      // Simulate the same expiry time for the job and all of its artifacts.
+      db.prepare(
+        "UPDATE generation_artifacts SET expires_at = 1 WHERE job_id = ?",
+      ).run(firstRun);
+      expect(
+        db
+          .prepare("UPDATE generation_jobs SET expires_at = 1 WHERE id = ?")
+          .run(firstRun).changes,
+      ).toBe(1);
+    } finally {
+      db.close();
+    }
+    // Unbookmarking runs expiry synchronously, even on an unbookmarked row.
+    const cleanup = await page.request.post(`${history}/${firstRun}/bookmark`, {
+      headers: { Origin: new URL(page.url()).origin },
+      data: { owner, keep: false },
+    });
+    expect(cleanup.ok(), await cleanup.text()).toBe(true);
+    await expect
+      .poll(async () => {
+        const response = await page.request.get(history);
+        return (
+          (await response.json()) as { runs: { id: string }[] }
+        ).runs.find(({ id }) => id === firstRun);
+      })
+      .toMatchObject({
+        id: firstRun,
+        gameId: first,
+        available: false,
+        bytes: 0,
+        inputDigest: null,
+        resultDigest: null,
+      });
+    const refreshed = await openSavedHistory(page);
+    await refreshed
+      .getByRole("button", { name: "Refresh run history" })
+      .click();
+    const expired = refreshed.locator("details").filter({ hasText: firstRun });
+    await expect(expired).toContainText("Evidence expired.");
+    await expect(
+      expired.getByRole("button", {
+        name: "Select verified run",
+        includeHidden: true,
+      }),
+    ).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
 
 test("reopens private Lines, reconciles a stale save, adopts with undo and copies a public revision", async ({
   page,

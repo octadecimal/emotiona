@@ -1,168 +1,13 @@
 import { useEffect, useState } from "react";
 import { fetchAccount, reportUnauthenticated } from "../auth/client";
-import { maxArtifactBytes, sweepParameterKinds } from "../runs/client";
+import { maxArtifactBytes } from "../runs/client";
 import { readRecord } from "../games/client";
 import { resolveLines } from "../round-contract/resolution";
 import type { LinesDraft } from "../model/lines-draft";
 import { modeLabel } from "../model/mode-overrides";
-import {
-  requireId,
-  requireNumber,
-  requireText,
-  revisionDefinition,
-} from "../games/revision-client";
-
-function digest(value: unknown) {
-  if (typeof value !== "string" || !/^[0-9a-f]{64}$/u.test(value))
-    throw new Error("Invalid artifact digest.");
-  return value;
-}
-
-function runId(value: unknown) {
-  if (typeof value !== "string" || !/^[0-9a-f]{32}$/u.test(value))
-    throw new Error("Invalid generation run ID.");
-  return value;
-}
-
-const sweepKeyPattern = /^[A-Za-z0-9_.:/-]{1,128}$/u;
-const sweepModePattern = /^[A-Za-z0-9_.-]{1,64}$/u;
-const controlCharPattern = /\p{Cc}/u;
-const utf8Encoder = new TextEncoder();
-const allowedSweepKeys = new Set([
-  "studyId",
-  "sourceMathHash",
-  "parameterKind",
-  "parameterKey",
-  "parameterLabel",
-  "modeId",
-  "point",
-  "pointCount",
-  "centerPoint",
-  "valueLabel",
-  "payoutOnly",
-]);
-
-function requireSweepLabel(value: unknown, maxChars: number, maxBytes: number) {
-  if (
-    typeof value !== "string" ||
-    value.length === 0 ||
-    value.trim() !== value ||
-    Array.from(value).length > maxChars ||
-    utf8Encoder.encode(value).byteLength > maxBytes ||
-    controlCharPattern.test(value)
-  )
-    throw new Error("Invalid sweep point provenance.");
-  return value;
-}
-
-function readSweepProvenance(value: unknown, snapshotHash: string) {
-  if (value == null) return null;
-  const sweep = readRecord(value);
-  // Pre-generalization historical rows lack the parameterKind discriminator;
-  // degrade to null so existing accounts with archived/live legacy sweeps still load.
-  if (!("parameterKind" in sweep)) return null;
-  for (const key of Object.keys(sweep)) {
-    if (!allowedSweepKeys.has(key))
-      throw new Error("Invalid sweep point provenance.");
-  }
-  const parameterKind = sweepParameterKinds.find(
-    (kind) => kind === sweep.parameterKind,
-  );
-  if (!parameterKind) throw new Error("Invalid sweep point provenance.");
-  const id = runId(sweep.studyId);
-  const math = digest(sweep.sourceMathHash);
-  const parameterKey = sweep.parameterKey;
-  if (typeof parameterKey !== "string" || !sweepKeyPattern.test(parameterKey))
-    throw new Error("Invalid sweep point provenance.");
-  const parameterLabel = requireSweepLabel(sweep.parameterLabel, 160, 512);
-  const modeId = sweep.modeId;
-  if (typeof modeId !== "string" || !sweepModePattern.test(modeId))
-    throw new Error("Invalid sweep point provenance.");
-  const pointCount = requireNumber(sweep.pointCount);
-  const index = requireNumber(sweep.point);
-  const centerPoint = requireNumber(sweep.centerPoint);
-  const valueLabel = requireSweepLabel(sweep.valueLabel, 64, 192);
-  if (sweep.payoutOnly !== undefined && typeof sweep.payoutOnly !== "boolean")
-    throw new Error("Invalid sweep point provenance.");
-  if (
-    pointCount < 2 ||
-    pointCount > 10 ||
-    index >= pointCount ||
-    centerPoint >= pointCount ||
-    (index === centerPoint && math !== snapshotHash)
-  )
-    throw new Error("Invalid sweep point provenance.");
-  return {
-    id,
-    math,
-    parameterKind,
-    parameterKey,
-    parameterLabel,
-    modeId,
-    index,
-    pointCount,
-    centerPoint,
-    valueLabel,
-    payoutOnly: sweep.payoutOnly === true,
-  };
-}
-
-function readRun(value: unknown) {
-  const wire = readRecord(value);
-  const provenance =
-    wire.provenance === null ? {} : readRecord(wire.provenance);
-  const revision =
-    provenance.revision == null ? null : readRecord(provenance.revision);
-  const math = digest(wire.snapshotHash);
-  const sweep = readSweepProvenance(provenance.sweep, math);
-  if (
-    typeof wire.available !== "boolean" ||
-    typeof wire.bookmarked !== "boolean"
-  )
-    throw new Error("Invalid run availability.");
-  return {
-    id: runId(wire.id),
-    available: wire.available,
-    bookmarked: wire.bookmarked,
-    state: requireText(wire.state),
-    bytes: requireNumber(wire.bytes),
-    cursor: requireNumber(wire.cursor),
-    seeds: requireNumber(wire.seedCount),
-    expires: wire.expiresAt === null ? null : requireNumber(wire.expiresAt),
-    math,
-    input: wire.inputDigest === null ? null : digest(wire.inputDigest),
-    result: wire.resultDigest === null ? null : digest(wire.resultDigest),
-    gameId: revision && requireId(revision.gameId),
-    revisionId: revision && requireId(revision.revisionId),
-    target:
-      provenance.targetHash == null ? null : digest(provenance.targetHash),
-    plan: provenance.planHash == null ? null : digest(provenance.planHash),
-    source: provenance.sourceJob == null ? null : runId(provenance.sourceJob),
-    failure: wire.failure === null ? null : requireText(wire.failure),
-    sweep,
-  };
-}
-
-async function requestHistory(signal: AbortSignal) {
-  const response = await fetch("/api/generation/history", {
-    signal,
-    cache: "no-store",
-  });
-  if (response.status === 401) reportUnauthenticated();
-  if (!response.ok) throw new Error("Run history is unavailable.");
-  const data: unknown = await response.json();
-  const wire = readRecord(data);
-  if (!Array.isArray(wire.runs) || wire.runs.length > 320)
-    throw new Error("Invalid run history.");
-  return {
-    runs: wire.runs.map(readRun),
-    bytes: requireNumber(wire.measuredBytes),
-    reserved: requireNumber(wire.reservedBytes),
-    quota: requireNumber(wire.ownerQuotaBytes),
-    total: requireNumber(wire.installationQuotaBytes),
-    hours: requireNumber(wire.retentionSeconds) / 3600,
-  };
-}
+import { revisionDefinition } from "../games/revision-client";
+import { requestHistory } from "../runs/history";
+import type { GenerationHistory, HistoryRun } from "../runs/history";
 
 const bytes = new Intl.NumberFormat(undefined, { style: "unit", unit: "byte" });
 
@@ -180,7 +25,7 @@ export interface RunHistoryProps {
 }
 
 async function verifyArtifact(
-  run: ReturnType<typeof readRun>,
+  run: HistoryRun,
   kind: "input" | "result",
   expected: string,
   signal: AbortSignal,
@@ -215,8 +60,7 @@ export function RunHistory({
   gameId,
   onVerifiedRun,
 }: RunHistoryProps) {
-  const [history, setHistory] =
-    useState<Awaited<ReturnType<typeof requestHistory>>>();
+  const [history, setHistory] = useState<GenerationHistory>();
   const [identity, setIdentity] =
     useState<Awaited<ReturnType<typeof resolveLines>>>();
   const [refresh, setRefresh] = useState(0);
@@ -271,7 +115,7 @@ export function RunHistory({
     }
   }
 
-  async function select(run: ReturnType<typeof readRun>) {
+  async function select(run: HistoryRun) {
     if (
       !onVerifiedRun ||
       !run.available ||
@@ -323,7 +167,7 @@ export function RunHistory({
 
   const runs =
     history?.runs.filter(
-      (run) => run.gameId === null || run.gameId === gameId,
+      (run) => run.revisionGameId === null || run.revisionGameId === gameId,
     ) ?? [];
   return (
     <section aria-label="Run history">
@@ -350,7 +194,7 @@ export function RunHistory({
           </p>
           <p>Unbookmarked results expire after {history.hours} hours.</p>
           <p>History keeps the latest 256 expired summaries per account.</p>
-          {!runs.some((run) => run.gameId === gameId) && (
+          {!runs.some((run) => run.revisionGameId === gameId) && (
             <p>No generation runs for this draft yet.</p>
           )}
           <ul className="studio-run-history">
@@ -358,7 +202,7 @@ export function RunHistory({
               <li key={run.id}>
                 <details>
                   <summary>
-                    {run.gameId === null
+                    {run.revisionGameId === null
                       ? "Account run · no saved game · "
                       : ""}
                     {run.id.slice(0, 8)} · {run.state} · {run.cursor}/
