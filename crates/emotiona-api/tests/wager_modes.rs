@@ -11,7 +11,7 @@ use axum::{
     },
     response::Response,
 };
-use common::{MEMBER, same_origin, site};
+use common::{MEMBER, same_origin, signed_in, site};
 use emotiona_contract::{
     Amount,
     composed::{BASE_WAGER, MAX_STEPS_V8},
@@ -24,6 +24,99 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio::{net::TcpListener, sync::oneshot};
 use tower::ServiceExt as _;
+
+#[tokio::test]
+async fn home_summaries_resolve_saved_wager_targets() {
+    let site = site().without_static();
+    let cookie = site.sign_in().await;
+    let router = signed_in(site.router(), &cookie);
+    let (status, access) = json_reply(call(&router, "GET", "/api/games", Value::Null).await).await;
+    assert_eq!(status, StatusCode::OK, "{access}");
+    let operate = async |operation| {
+        let body = json!({"version":1, "context":access["context"], "operation":operation});
+        let (status, payload) = json_reply(call(&router, "POST", "/api/games", body).await).await;
+        assert_eq!(status, StatusCode::OK, "{payload}");
+        payload
+    };
+    let mix = |cap: u64, payout: u64| {
+        json!({
+            "cap": {"integer": cap.to_string()},
+            "zero": {"share":{"kind":"locked","value":{"numerator":{"integer":"1"},"denominator":{"integer":"2"}}}},
+            "ranges":[{
+                "lower":{"integer":"1"},"upper":{"integer":cap.to_string()},
+                "share":{"kind":"flexible","value":{"numerator":{"integer":"1"},"denominator":{"integer":"1"}}},
+                "exacts":[{
+                    "payout":{"integer":payout.to_string()},
+                    "share":{"kind":"locked","value":{"numerator":{"integer":"1"},"denominator":{"integer":"1"}}}
+                }],
+                "remainder":{"share":{"kind":"locked","value":{"numerator":{"integer":"0"},"denominator":{"integer":"1"}}}}
+            }]
+        })
+    };
+    let capped = mix(2_000_000, 1_500_000);
+    let wide = mix(4_000_000, 1_500_000);
+    let ante = ante_bet_1_25x_draft();
+    let mut natural = ante.clone();
+    natural["maximumReturnPolicy"] = json!({"version":1, "kind":"natural-limit"});
+    let cases = [
+        // The base return is 1.5 × 50% = 0.75. The capped ante default
+        // could return at most 2 × 35% / 1.25 = 0.56, so use 0.75 / 1.25.
+        ("Ante capped", &ante, json!({"targets":capped}), 0.60),
+        (
+            "Ante natural fallback",
+            &natural,
+            json!({"targets":capped}),
+            0.60,
+        ),
+        ("Ante default", &ante, json!({"targets":wide}), 0.96),
+        (
+            "Ante natural default",
+            &natural,
+            json!({"targets":wide}),
+            0.96,
+        ),
+        // The saved ante mix returns 2 × 50% / 1.25 = 0.80.
+        (
+            "Ante custom",
+            &ante,
+            json!({"targets":capped,"wagerTargets":{"ante-bet":mix(2_000_000, 2_000_000)}}),
+            0.80,
+        ),
+        // 98% of the 97× cap cannot reach 96 on a 100× bet, while 100% can.
+        (
+            "Buy default",
+            &buy_free_spins_100x_draft(),
+            json!({"targets":mix(97_000_000, 1_500_000)}),
+            0.96,
+        ),
+    ];
+    let mut expected = std::collections::HashMap::new();
+    for (i, (title, definition, editor, rtp)) in cases.into_iter().enumerate() {
+        let created = operate(json!({
+            "type":"create", "operationId":format!("rtp-create-{i}"), "title":title, "visibility":"private"
+        })).await;
+        let game_id = created["gameId"].as_str().unwrap();
+        operate(json!({
+            "type":"saveVersionedDraft", "operationId":format!("rtp-draft-{i}"), "gameId":game_id,
+            "expectedDraftVersion":0, "definition":definition.to_string(), "editor":editor.to_string()
+        })).await;
+        expected.insert(game_id.to_owned(), rtp);
+    }
+    let listed = operate(json!({"type":"list","scope":"owned"})).await;
+    let refs: Vec<_> = listed["games"].as_array().unwrap().iter().map(|row| {
+        json!({"gameId":row["gameId"], "contentRevision":row["contentRevision"], "savedAt":row["savedAt"]})
+    }).collect();
+    let result = operate(json!({"type":"studioSummaries", "scope":"owned", "games":refs})).await;
+    let rows = result["games"].as_array().unwrap();
+    assert_eq!(rows.len(), expected.len());
+    for row in rows {
+        let game_id = row["gameId"].as_str().unwrap();
+        assert_eq!(
+            row["studioSummary"]["targetRtp"], expected[game_id],
+            "{game_id}"
+        );
+    }
+}
 
 async fn call(router: &Router, method: &str, path: &str, value: Value) -> Response {
     let body = if value.is_null() {

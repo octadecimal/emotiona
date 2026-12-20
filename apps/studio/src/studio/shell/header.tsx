@@ -17,6 +17,7 @@ import type {
   StudioSource,
 } from "../../model/registry";
 import { WorkflowHelp } from "../workflow-help";
+import { useStageActionState } from "./actions";
 import { AccountMenu } from "./account-menu";
 import type { ShellAccountActions } from "./account-menu";
 import {
@@ -375,6 +376,7 @@ export function StageHeader<Draft>({
   useStudioValue(draft.revision);
   useStudioValue(draft.mode);
   const selection = useGenerationSelection();
+  useStageActionState(registry, draft, stage);
   const baseSubtitle = stage
     ? (registry.stageSubtitle?.(draft, source, stage) ?? source.name)
     : source.name;

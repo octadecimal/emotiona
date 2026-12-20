@@ -1,7 +1,7 @@
 import { resolveActiveTargets } from "../model/active-targets";
 import { analyzeView } from "../model/analyze-view";
 import type { AnalyzeView } from "../model/analyze-view";
-import { exportView } from "../model/export-view";
+import { exportReadinessChrome, exportView } from "../model/export-view";
 import type { ExportView } from "../model/export-view";
 import { buildAllocationLedger } from "../model/lines-allocation";
 import { gameView } from "../model/lines-game-view";
@@ -167,6 +167,8 @@ const analyzeEditor = {
 const exportEditor = {
   requires: ["lines-export"],
   View: onDemand(async () => (await import("../export/export")).Export),
+  actionState: exportReadinessChrome,
+  actions: ({ draft }) => exportReadinessChrome(draft).get()?.actions,
   sections: {
     navLabel: "Export views",
     navRole: "navigation",
@@ -341,7 +343,14 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
     };
   },
   stageSubtitle(draft, source, stage) {
+    if (stage === "export") {
+      const readiness = exportReadinessChrome(draft).get();
+      if (readiness) return readiness.subtitle;
+    }
     const value = draft.revision.get().value;
+    if (stage === "game" && gameView(draft).get() === "Symbols") {
+      return symbolsSubtitle(draft);
+    }
     const dims = draftDimensions(value);
     const featureParts: string[] = [];
     if (value.freeSpins) {
@@ -352,9 +361,6 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
     const grid = `${dims.reels}×${dims.rows}`;
     const features =
       featureParts.length > 0 ? ` with ${featureParts.join(" & ")}` : "";
-    if (stage === "game" && gameView(draft).get() === "Symbols") {
-      return symbolsSubtitle(draft);
-    }
     return `${source.name} · ${grid}${features}`;
   },
 };
