@@ -9,6 +9,7 @@ import { resetPassword, revokeSessions, setAccountDisabled } from "./client";
 import { OpsDashboard } from "./ops-dashboard";
 import { AccountInspector } from "./inspector";
 import { AccountPageFrame, Icon } from "./views";
+import "./accounts.css";
 
 const FORBIDDEN_MESSAGE = "Only the root account can manage accounts.";
 

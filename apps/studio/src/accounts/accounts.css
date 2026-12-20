@@ -1,18 +1,3 @@
-.studio-account-shell {
-  min-height: 100dvh;
-  --studio-preview-sticky-height: 48px;
-  font: var(--font-weight-normal) var(--text-body)/20px var(--font-sans);
-}
-
-.studio-account-shell.is-phone {
-  --studio-preview-sticky-height: 52px;
-}
-
-.studio-account-shell .studio-shell-gsw {
-  cursor: default;
-  background: transparent;
-}
-
 .account-page {
   display: grid;
   min-height: calc(100dvh - var(--studio-preview-sticky-height));
@@ -307,10 +292,6 @@
 @media (max-width: 640px) {
   .account-page-main {
     padding: 12px 12px 24px;
-  }
-
-  .studio-account-shell .account-page-top {
-    display: none;
   }
 
   .account-page-heading {

@@ -31,15 +31,13 @@ import {
   SignOutButton,
 } from "../accounts/views";
 
-import "../accounts/accounts.css";
-
 type AccountRoute = "account" | "accounts" | "operations";
 
 function readAccountRoute(): AccountRoute | null {
-  const url = new URL(window.location.href);
+  const { pathname, search } = window.location;
   const page =
-    url.searchParams.get("account-page") ??
-    url.pathname.replace(/^\/|\/$/gu, "");
+    new URLSearchParams(search).get("account-page") ??
+    pathname.replace(/^\/|\/$/gu, "");
   return page === "account" || page === "accounts" || page === "operations"
     ? page
     : null;

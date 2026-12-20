@@ -6,6 +6,7 @@ import { AccountMenu } from "./shell/account-menu";
 import type { ShellAccountActions } from "./shell/account-menu";
 import { TourHostContext, useTourHost } from "../stage-kit/signals";
 import { WorkflowHelp } from "./workflow-help";
+import "./account-top-bar.css";
 
 export interface AccountGameContext {
   name: string;

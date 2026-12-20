@@ -4,6 +4,7 @@ import type { Account } from "../auth/client";
 import { changePassword } from "./client";
 import { minutes } from "./shared";
 import { AccountPageFrame } from "./views";
+import "./accounts.css";
 
 const MAX_PASSWORD_BYTES = 1024;
 
