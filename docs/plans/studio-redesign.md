@@ -261,24 +261,17 @@ Rules:
 
 ### Slice 6: Jump to palette and shortcuts
 
-- **Status:** in progress
+- **Status:** merged in #535
 - **Merge:** on green
 - **Depends on:** Slice 4 and Slice 5
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Jump to searches stages, sections, draft symbols, and current stage actions. The shortcut set covers navigation, the rail and inspector, Playtest, help, save, undo, and redo.
 
-Mockup: [Jump to palette](mockups/studio-redesign/6.html)
+Rules:
 
-**Outcome** A member can reach any stage, section, symbol or action from the keyboard.
-
-**Changes for members** `Ctrl K` opens "Jump to". `G` then `1` to `6` changes stage, `[` and `]` toggle the rail and the inspector, and `?` lists the shortcuts.
-
-The slice covers:
-
-- The palette, with stages, sections, symbols and actions (Decision 20). A symbol opens in Slice 4's inspector, actions come from its action registry, and a locked section is listed with its reason.
-- The shortcut set from the mockup. Shortcuts don't fire while a field has focus, and they don't replace existing ones (`P` for Playtest, Space for Spin).
-
-**Verify** Standard checks, with a new browser spec for the palette and each shortcut, and `studio-shell.spec.ts`. No shortcut fires while typing in an input or with a dialog, sheet or menu open.
+- Palette actions share the stage action resolver and its eligibility and pending-edit rules.
+- Search lists locked sections with the shell's lock reason. A symbol opens in the existing inspector.
+- Studio shortcuts yield to editable fields, input method composition, visible menus, sheets, and dialogs, and active guided tours.
 
 ### Slice 7: Game › Symbols
 
