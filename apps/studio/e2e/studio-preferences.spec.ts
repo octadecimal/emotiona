@@ -535,7 +535,7 @@ test("formats Playtest and stage readouts in currency and high precision live wh
   const payoutRows = main.getByRole("button", { name: / payout$/u });
   if ((await payoutRows.count()) === 0) {
     await main
-      .locator('.studio-mix-row[aria-expanded="false"]')
+      .locator('[data-tour^="targets-row-"][aria-expanded="false"]')
       .first()
       .click();
   }

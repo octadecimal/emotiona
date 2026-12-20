@@ -249,12 +249,14 @@ it("restores a zero-chance range using its known RTP points and highlights seed 
   await user.type(chance, "0");
   await user.keyboard("{Enter}");
   expect(range).toHaveAccessibleDescription(/0% chance/u);
+  expect(range.querySelector(".studio-payout-average")).toHaveTextContent("—");
   await user.click(screen.getByRole("button", { name: "RTP share" }));
   const points = screen.getByRole("textbox", { name: "RTP points" });
   await user.clear(points);
   await user.type(points, "34");
   await user.keyboard("{Enter}");
   expect(range).toHaveAccessibleDescription(/17% chance. 34 RTP points/u);
+  expect(range.querySelector(".studio-payout-average")).toHaveTextContent("2×");
 
   const seeds = screen.getByRole("textbox", { name: "Minimum unique seeds" });
   await user.clear(seeds);
@@ -264,10 +266,12 @@ it("restores a zero-chance range using its known RTP points and highlights seed 
     /100 minimum seeds.*Changed in this edit/u,
   );
   expect(range.querySelector(".studio-mix-moved")).toHaveTextContent("100");
-  expect(screen.getByText("72 → 100")).toBeVisible();
+  expect(
+    screen.getByText("1× to <5× minimum seeds").nextElementSibling,
+  ).toHaveTextContent("72 → 100");
 });
 
-it("keeps locked inspector controls mounted, highlights chance edits only, and separates card undo from header undo", async () => {
+it("keeps locked inspector controls mounted, highlights chance edits, and offers one rebalance undo", async () => {
   const user = userEvent.setup();
   render(
     <StudioHost
@@ -277,8 +281,8 @@ it("keeps locked inspector controls mounted, highlights chance edits only, and s
   );
   await user.click(screen.getByRole("button", { name: "Quick start" }));
   expect(screen.getByText("Whole round")).toBeVisible();
-  expect(screen.getByText("Balanced · 96% RTP and 35% hits")).toBeVisible();
-  expect(screen.queryByRole("button", { name: "Undo target edit" })).toBeNull();
+  expect(screen.getByTitle("Balanced · 96% RTP and 35% hits")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Undo edit" })).toBeNull();
 
   const exact = screen.getByRole("button", { name: "2× payout" });
   await user.click(exact);
@@ -295,9 +299,7 @@ it("keeps locked inspector controls mounted, highlights chance edits only, and s
   expect(movedSpans).toHaveLength(1);
   expect(movedSpans[0]).toHaveTextContent("8%");
   expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled();
-  expect(
-    screen.getByRole("button", { name: "Undo target edit" }),
-  ).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Undo edit" })).toBeEnabled();
 
   await user.click(
     screen.getByRole("button", { name: "Lock conditional chance" }),
@@ -306,7 +308,7 @@ it("keeps locked inspector controls mounted, highlights chance edits only, and s
     name: "Unlock conditional chance",
   });
   expect(unlock).toBeVisible();
-  expect(unlock).toHaveTextContent("◆ Unlock conditional chance");
+  expect(unlock).toHaveTextContent("Locked");
   expect(chanceToggle).toBeVisible();
   expect(rtpToggle).toBeVisible();
   expect(chanceToggle).toBeDisabled();
@@ -314,7 +316,7 @@ it("keeps locked inspector controls mounted, highlights chance edits only, and s
   expect(chanceInput).toBeVisible();
   expect(chanceInput).toBeDisabled();
 
-  await user.click(screen.getByRole("button", { name: "Undo target edit" }));
+  await user.click(screen.getByRole("button", { name: "Undo" }));
   expect(
     screen.getByRole("button", { name: "Lock conditional chance" }),
   ).toBeVisible();
@@ -437,7 +439,7 @@ it("formats Targets KPI and payout labels with display preferences while editabl
       />,
     );
     await user.click(screen.getByRole("button", { name: "Quick start" }));
-    expect(screen.getByText("Balanced · 96% RTP and 35% hits")).toBeVisible();
+    expect(screen.getByTitle("Balanced · 96% RTP and 35% hits")).toBeVisible();
 
     act(() => {
       updatePreferences({
@@ -445,7 +447,7 @@ it("formats Targets KPI and payout labels with display preferences while editabl
       });
     });
     expect(
-      screen.getByText("Balanced · 96.0000% RTP and 35.0000% hits"),
+      screen.getByTitle("Balanced · 96.0000% RTP and 35.0000% hits"),
     ).toBeVisible();
     const exact = screen.getByRole("button", { name: "€2.0000 payout" });
     await user.click(exact);
@@ -457,7 +459,7 @@ it("formats Targets KPI and payout labels with display preferences while editabl
     act(() => {
       resetPreferences();
     });
-    expect(screen.getByText("Balanced · 96% RTP and 35% hits")).toBeVisible();
+    expect(screen.getByTitle("Balanced · 96% RTP and 35% hits")).toBeVisible();
     expect(screen.getByRole("button", { name: "2× payout" })).toBeVisible();
   } finally {
     window.localStorage.clear();

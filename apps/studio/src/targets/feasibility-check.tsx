@@ -1,6 +1,16 @@
-import { useEffect, useId, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { checkFeasibility, feasibilityPlan } from "../runs/feasibility-client";
 import type { LinesAllocationLedger } from "../model/lines-allocation";
+import type { StudioDraft } from "../model/draft";
+import type { LinesDraft } from "../model/lines-draft";
+import { targetFeasibilityAction } from "./tools-state";
 
 type Report = Awaited<ReturnType<typeof checkFeasibility>>;
 type Result =
@@ -13,10 +23,12 @@ function FeasibilityCheck({
   body,
   independent,
   payoutOnly,
+  draft,
 }: {
   body: string;
   independent: boolean;
   payoutOnly: boolean;
+  draft?: StudioDraft<LinesDraft> | undefined;
 }) {
   const heading = useId();
   const currentCheck = useRef<AbortController | null>(null);
@@ -32,7 +44,7 @@ function FeasibilityCheck({
     [],
   );
 
-  async function check() {
+  const check = useCallback(async () => {
     currentCheck.current?.abort();
     const request = new AbortController();
     currentCheck.current = request;
@@ -51,24 +63,41 @@ function FeasibilityCheck({
         });
       }
     }
-  }
+  }, [body]);
 
   const report = result.kind === "complete" ? result.report : null;
+  const checking = result.kind === "checking";
+  const label = payoutOnly ? "Check payout feasibility" : "Check feasibility";
+  useLayoutEffect(() => {
+    if (!draft) return;
+    const slot = targetFeasibilityAction(draft);
+    const action = { label, disabled: checking, onClick: () => void check() };
+    slot.set(action);
+    return () => {
+      if (slot.get() === action) slot.set(undefined);
+    };
+  }, [draft, label, checking, check]);
   return (
     <section
       aria-labelledby={heading}
       className="studio-preview-card studio-mix-feasibility"
     >
-      <div className="studio-preview-actions">
-        <h2 id={heading}>
+      <div className="studio-payout-feasibility-head">
+        <h2 className="ui-heading" id={heading}>
           {payoutOnly ? "Payout feasibility" : "Feasibility"}
         </h2>
+        {result.kind === "idle" && (
+          <span className="ui-chip studio-payout-feasibility-idle">
+            Not checked since last edit
+          </span>
+        )}
         <button
           type="button"
-          disabled={result.kind === "checking"}
+          className="button button-secondary"
+          disabled={checking}
           onClick={() => void check()}
         >
-          {payoutOnly ? "Check payout feasibility" : "Check feasibility"}
+          {label}
         </button>
       </div>
       {payoutOnly && (
@@ -127,11 +156,13 @@ export function LinesFeasibility({
   ledger,
   independent = false,
   payoutOnly = false,
+  draft,
 }: {
   authoring: string;
   ledger: LinesAllocationLedger;
   independent?: boolean;
   payoutOnly?: boolean;
+  draft?: StudioDraft<LinesDraft>;
 }) {
   const body = `{"draft":${authoring},"plan":${JSON.stringify(feasibilityPlan(ledger))}}`;
   return (
@@ -140,6 +171,7 @@ export function LinesFeasibility({
       body={body}
       independent={independent}
       payoutOnly={payoutOnly}
+      draft={draft}
     />
   );
 }
