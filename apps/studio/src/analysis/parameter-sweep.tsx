@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -128,17 +129,27 @@ function formatMetricDelta(delta: number | undefined, unit: "%" | "×"): string 
   return unit === "×" ? signedWager(delta) : signedPoints(delta);
 }
 
-function deltaToneClass(delta: number | undefined): string | undefined {
+function metricNote(
+  delta: number | undefined,
+  precision: number,
+  reference: "center" | "target",
+) {
   if (delta === undefined) return undefined;
-  if (delta > 0) return "experiment-delta-pos";
-  if (delta < 0) return "experiment-delta-neg";
-  return "experiment-delta-zero";
+  if (delta === 0) return reference === "target" ? "on target" : "no change";
+  const direction = delta < 0 ? "below" : "above";
+  const magnitude = Math.abs(delta);
+  const minimum = 10 ** -precision;
+  if (magnitude < minimum)
+    return `<${minimum.toFixed(precision)} pp ${direction} ${reference}`;
+  if (reference === "target")
+    return `${magnitude.toFixed(precision)} pp ${direction} target`;
+  return `${delta < 0 ? "−" : "+"}${magnitude.toFixed(precision)} pts`;
 }
 
 function compactStatusLabel(status: PointResult["status"]): string {
   switch (status) {
     case "ready":
-      return "Pending";
+      return "Not run";
     case "submitting":
       return "Submitting";
     case "queued":
@@ -157,6 +168,58 @@ function compactStatusLabel(status: PointResult["status"]): string {
       return "Rejected";
     case "unconfirmed":
       return "Unconfirmed";
+  }
+}
+
+function SweepPointStatus({ status }: { status: PointResult["status"] }) {
+  const label = compactStatusLabel(status);
+  const tone =
+    status === "succeeded"
+      ? "passed"
+      : status === "failed" || status === "rejected"
+        ? "failed"
+        : status === "ready" || status === "cancelled"
+          ? "skipped"
+          : status === "unconfirmed"
+            ? "attention"
+            : "in-progress";
+  return (
+    <span className="sweep-point-status" title={label} data-state={status}>
+      <span aria-hidden="true" className="ui-status" data-status={tone}>
+        {tone === "in-progress" && (
+          <StrokeIcon>
+            <circle cx="12" cy="12" r="8" />
+            <path d="M12 8v4l3 2" />
+          </StrokeIcon>
+        )}
+      </span>
+      <span className={tone === "passed" ? "sweep-sr-only" : "ui-label"}>
+        {label}
+      </span>
+    </span>
+  );
+}
+
+function pointUnavailableReason(point: PointResult) {
+  switch (point.status) {
+    case "ready":
+      return "This point has not run.";
+    case "succeeded":
+      return point.resultDigest
+        ? undefined
+        : "This point has no verified result.";
+    case "rejected":
+      return "This point was rejected.";
+    case "failed":
+      return "This point failed.";
+    case "cancelled":
+      return "This point was cancelled.";
+    case "unconfirmed":
+      return "This point’s result could not be confirmed.";
+    case "paused":
+      return "This point is paused.";
+    default:
+      return "This point is still in progress.";
   }
 }
 
@@ -408,12 +471,16 @@ function InspectorDeltaRow({
   delta,
   unit,
   badge,
+  note,
+  preciseValue,
 }: {
   label: string;
   value: string;
   delta?: number | undefined;
   unit?: "%" | "×";
   badge?: string | undefined;
+  note?: string | undefined;
+  preciseValue?: string | undefined;
 }) {
   return (
     <div className="analysis-kv-row">
@@ -421,17 +488,18 @@ function InspectorDeltaRow({
         {label}
         {badge && <span className="experiment-source-badge">{badge}</span>}
       </span>
-      <strong>
-        {value}
+      <div className="sweep-inspector-value">
+        {note && <span className="ui-label">{note}</span>}
+        <strong title={preciseValue} aria-label={preciseValue}>
+          {value}
+        </strong>
         {delta !== undefined && unit && (
-          <>
+          <span className="ui-label">
             {" "}
-            <span className={deltaToneClass(delta)}>
-              ({formatMetricDelta(delta, unit)})
-            </span>
-          </>
+            {delta === 0 ? "no change" : `(${formatMetricDelta(delta, unit)})`}
+          </span>
         )}
-      </strong>
+      </div>
     </div>
   );
 }
@@ -570,6 +638,7 @@ export function ParameterSweepInspector({
       : inspected.naturalRtpHalfWidth !== undefined
         ? `${percent(inspected.naturalRtp)} ± ${compactDecimal.format(inspected.naturalRtpHalfWidth)} pp`
         : percent(inspected.naturalRtp);
+  const unavailable = pointUnavailableReason(inspected);
   const closerToTarget =
     inspected.targetRtp !== undefined &&
     inspected.naturalRtp !== undefined &&
@@ -634,6 +703,11 @@ export function ParameterSweepInspector({
               </p>
             </div>
           </div>
+          {unavailable && (
+            <p className="sweep-inspector-note">
+              {unavailable} {inspected.issue}
+            </p>
+          )}
           {(familyName || state.modeLabel || state.willOverrideSection) && (
             <div className="experiment-inspector-tags">
               {familyName && (
@@ -654,15 +728,37 @@ export function ParameterSweepInspector({
           <div className="analysis-kv-list">
             <InspectorDeltaRow
               label="Natural RTP"
-              value={naturalRtpText}
-              delta={diff(inspected.naturalRtp, center?.naturalRtp)}
-              unit="%"
+              value={
+                inspected.naturalRtp === undefined
+                  ? "—"
+                  : inspected.naturalRtp.toFixed(1) + "%"
+              }
+              note={metricNote(
+                diff(inspected.naturalRtp, center?.naturalRtp),
+                1,
+                "center",
+              )}
+              preciseValue={
+                inspected.naturalRtp === undefined ? undefined : naturalRtpText
+              }
             />
             <InspectorDeltaRow
               label="Natural hit rate"
-              value={percent(inspected.naturalHitRate)}
-              delta={diff(inspected.naturalHitRate, center?.naturalHitRate)}
-              unit="%"
+              value={
+                inspected.naturalHitRate === undefined
+                  ? "—"
+                  : inspected.naturalHitRate.toFixed(1) + "%"
+              }
+              note={metricNote(
+                diff(inspected.naturalHitRate, center?.naturalHitRate),
+                1,
+                "center",
+              )}
+              preciseValue={
+                inspected.naturalHitRate === undefined
+                  ? undefined
+                  : percent(inspected.naturalHitRate)
+              }
             />
             <InspectorDeltaRow
               label="Final RTP"
@@ -671,19 +767,42 @@ export function ParameterSweepInspector({
                   ? "—"
                   : inspected.assignedRtp.toFixed(2) + "%"
               }
-              delta={diff(inspected.assignedRtp, center?.assignedRtp)}
-              unit="%"
+              note={
+                inspected.assignedRtp === undefined
+                  ? undefined
+                  : metricNote(inspected.rtpTargetDelta, 2, "target")
+              }
+              preciseValue={
+                inspected.assignedRtp === undefined
+                  ? undefined
+                  : percent(inspected.assignedRtp)
+              }
             />
             <InspectorDeltaRow
               label="Largest round weight"
-              value={percent(inspected.largestWeight)}
-              delta={diff(inspected.largestWeight, center?.largestWeight)}
-              unit="%"
+              value={
+                inspected.largestWeight === undefined
+                  ? "—"
+                  : inspected.largestWeight.toFixed(1) + "%"
+              }
+              note={metricNote(
+                diff(inspected.largestWeight, center?.largestWeight),
+                1,
+                "center",
+              )}
+              preciseValue={
+                inspected.largestWeight === undefined
+                  ? undefined
+                  : percent(inspected.largestWeight)
+              }
             />
           </div>
           {closerToTarget > 0 && (
             <p className="sweep-inspector-note">
-              Natural play lands {compactDecimal.format(closerToTarget)}{" "}
+              Natural play lands{" "}
+              {closerToTarget < 0.01
+                ? "less than 0.01"
+                : compactDecimal.format(closerToTarget)}{" "}
               percentage points closer to the target at this value.
             </p>
           )}
@@ -889,6 +1008,12 @@ function Point({
           </dd>
           <dt>Final assigned RTP</dt>
           <dd>{percent(point.assignedRtp)}</dd>
+          {point.largestWeight !== undefined && (
+            <>
+              <dt>Largest round weight</dt>
+              <dd>{percent(point.largestWeight)}</dd>
+            </>
+          )}
           {(point.naturalHitRate !== undefined ||
             point.finalHitRate !== undefined) && (
             <>
@@ -997,7 +1122,17 @@ type Study = {
   id: string;
   sweep: PreparedSweep;
   label: string;
+  lower: string;
+  upper: string;
+  editorMode: string;
 };
+
+function setupBounds(parameter: SweepParameter, lower: string, upper: string) {
+  const unit = parameter.unit;
+  const valueLabel = (value: string) =>
+    unit === "×" ? value + "×" : `${value} ${unit ?? ""}`.trim();
+  return `${valueLabel(lower)} to ${valueLabel(upper)}`;
+}
 
 export function ParameterSweep({
   draft,
@@ -1011,6 +1146,7 @@ export function ParameterSweep({
   onInspectorStateChange?: (state: ParameterSweepInspectorState) => void;
 }) {
   const { openInspector } = useStageInspector();
+  const pointIssueId = useId();
   const phone = usePhoneLayout();
   const [editing, setEditing] = useState(false);
   const form = useRef<HTMLFormElement>(null);
@@ -1317,8 +1453,11 @@ export function ParameterSweep({
             // Keep the last known job ID and cursor visible if status is unavailable.
             const failed = (row: PointResult): PointResult => ({
               ...row,
-              status: "unconfirmed",
-              issue: generationMessage(error),
+              status:
+                row.status === "failed" || row.status === "cancelled"
+                  ? row.status
+                  : "unconfirmed",
+              issue: row.issue ?? generationMessage(error),
             });
             if (reproduce)
               setRepeat((row) =>
@@ -1435,7 +1574,11 @@ export function ParameterSweep({
       : undefined;
 
   const run = useCallback(() => {
-    if (!selected || !canRun || form.current?.reportValidity() === false)
+    if (
+      !selected ||
+      !canRun ||
+      (form.current && !form.current.hidden && !form.current.reportValidity())
+    )
       return;
     setIssue("");
     try {
@@ -1455,6 +1598,9 @@ export function ParameterSweep({
         id: newGenerationId(),
         sweep,
         label: sweep.parameter.label,
+        lower,
+        upper,
+        editorMode: activeMode,
       });
     } catch (error) {
       setIssue(generationMessage(error));
@@ -1470,6 +1616,7 @@ export function ParameterSweep({
     budget,
     approvedRevision,
     execute,
+    activeMode,
   ]);
 
   const cancel = useCallback(() => {
@@ -1486,6 +1633,8 @@ export function ParameterSweep({
     clampedInspected !== centerIndex &&
     !stale,
   );
+  const unavailableReason =
+    inspectedPoint && pointUnavailableReason(inspectedPoint);
 
   const actions = useMemo(
     () => ({
@@ -1534,10 +1683,20 @@ export function ParameterSweep({
   const parameterSymbol = revision.value.symbols.find(
     ({ id }) => id === selected?.symbolId,
   );
-  const summary = phone && Boolean(study) && !editing;
+  const nextSetupDiffers = Boolean(
+    study &&
+    (study.sweep.parameter.key !== selected?.key ||
+      study.label !== selected?.label ||
+      study.sweep.source !== revision ||
+      study.editorMode !== activeMode ||
+      study.lower !== lower ||
+      study.upper !== upper ||
+      study.sweep.requestedPointCount !== pointCount ||
+      study.sweep.settings.seedBudget !== budget),
+  );
+  const showCapturedSetup = study && (phone || editing || nextSetupDiffers);
+  const hideForm = showCapturedSetup && !editing;
   const showSetupDetails = !study || editing;
-  const boundLabel = (value: string) =>
-    selected?.unit === "×" ? value + "×" : value;
 
   const metricChoices = (
     <div className="ui-segments" role="group" aria-label="Sweep chart metric">
@@ -1568,37 +1727,73 @@ export function ParameterSweep({
   return (
     <section className="parameter-sweep" aria-label="Parameter Sweep">
       <div className="ui-panel sweep-setup" data-tour="analyze-parameter-sweep">
-        {summary && (
-          <div className="sweep-setup-summary">
+        {showCapturedSetup && (
+          <div
+            className="sweep-setup-summary"
+            role="group"
+            aria-label="Displayed sweep"
+          >
             <div>
-              <span className="ui-label">Sweep</span>
+              <span className="ui-label">
+                {editing || nextSetupDiffers ? "Displayed sweep" : "Sweep"}
+              </span>
               <strong>
-                {selected?.label ?? study?.label}, {boundLabel(lower)} to{" "}
-                {boundLabel(upper)}
+                {study.label},{" "}
+                {setupBounds(study.sweep.parameter, study.lower, study.upper)}
               </strong>
+              {(editing || nextSetupDiffers) && (
+                <span className="ui-label">
+                  {modeLabel(study.sweep.source.value, study.editorMode)} ·{" "}
+                  {study.sweep.points.length} points ·{" "}
+                  {study.sweep.settings.seedBudget.toLocaleString()} seeds per
+                  point
+                </span>
+              )}
+            </div>
+            {!editing && (
+              <button
+                type="button"
+                className="button button-secondary"
+                disabled={busy}
+                onClick={() => setEditing(true)}
+              >
+                Edit
+              </button>
+            )}
+          </div>
+        )}
+        {hideForm && nextSetupDiffers && (
+          <div
+            className="sweep-setup-summary sweep-next-setup"
+            role="group"
+            aria-label="Next sweep"
+          >
+            <div>
+              <span className="ui-label">Next sweep</span>
+              <strong>
+                {selected
+                  ? `${selected.label}, ${setupBounds(selected, lower, upper)}`
+                  : "Choose a parameter"}
+              </strong>
+              <span className="ui-label">
+                {modeLabel(revision.value, activeMode)} · {pointCount} points ·{" "}
+                {budget.toLocaleString()} seeds per point
+              </span>
             </div>
             <button
               type="button"
               className="button button-secondary"
-              onClick={() => setEditing(true)}
+              disabled={!canRun}
+              onClick={run}
             >
-              Edit
+              Run next sweep
             </button>
-          </div>
-        )}
-        {!study && (
-          <div className="sweep-explanation">
-            {runControls}
-            <p>
-              Sweep one parameter across 3 to 9 values while keeping the target
-              plan and seed stream fixed. Compare natural and final sensitivity
-              metrics across points before adopting a value.
-            </p>
           </div>
         )}
         <form
           ref={form}
-          hidden={summary}
+          hidden={Boolean(hideForm)}
+          aria-label={study && editing ? "Next sweep settings" : undefined}
           onSubmit={(event) => {
             event.preventDefault();
             if (!selected || pending || busy) return;
@@ -1622,6 +1817,9 @@ export function ParameterSweep({
           }}
         >
           <fieldset disabled={busy} aria-label="Sweep settings">
+            {study && editing && (
+              <p className="ui-label sweep-next-setup">Next sweep settings</p>
+            )}
             <div className="sweep-settings">
               <label className="sweep-parameter-field">
                 <span className="sweep-sr-only">Parameter</span>
@@ -1839,7 +2037,17 @@ export function ParameterSweep({
             )}
           </fieldset>
         </form>
-        {!summary && validPreview && (
+        {!study && (
+          <div className="sweep-explanation">
+            {runControls}
+            <p>
+              Sweep one parameter across 3 to 9 values while keeping the target
+              plan and seed stream fixed. Compare natural and final sensitivity
+              metrics across points before adopting a value.
+            </p>
+          </div>
+        )}
+        {!hideForm && validPreview && (
           <div className="sweep-preview">
             <div className="analysis-formula">
               {validPreview.points
@@ -1877,6 +2085,11 @@ export function ParameterSweep({
 
       {study && (
         <section className="sweep-results" aria-label="Sweep results">
+          {unavailableReason && (
+            <p className="sweep-adoption-status ui-label" role="status">
+              {unavailableReason}
+            </p>
+          )}
           <div className="ui-panel sweep-chart-panel">
             <div className="ui-panel-header sweep-chart-header">
               <h3 className="ui-heading">
@@ -1907,10 +2120,7 @@ export function ParameterSweep({
                 }
                 finalMatchesTarget={
                   targetRtp !== undefined &&
-                  rows.every(
-                    ({ assignedRtp }) =>
-                      assignedRtp?.toFixed(2) === targetRtp.toFixed(2),
-                  )
+                  rows.every(({ rtpTargetDelta }) => rtpTargetDelta === 0)
                 }
                 unit={unit}
                 onSelect={inspect}
@@ -1940,7 +2150,9 @@ export function ParameterSweep({
               </thead>
               <tbody>
                 {rows.map((point, index) => {
-                  const status = compactStatusLabel(point.status);
+                  const issueId = point.issue
+                    ? `${pointIssueId}-${index}`
+                    : undefined;
                   return (
                     <tr
                       key={index}
@@ -1956,6 +2168,7 @@ export function ParameterSweep({
                             pointValueLabel(point)
                           }
                           aria-pressed={index === clampedInspected}
+                          aria-describedby={issueId}
                           onClick={(event) => {
                             event.stopPropagation();
                             inspect(index);
@@ -1971,6 +2184,11 @@ export function ParameterSweep({
                             largest weight {percent(point.largestWeight)}
                           </span>
                         </button>
+                        {point.issue && (
+                          <p id={issueId} className="sweep-row-issue ui-label">
+                            {point.issue}
+                          </p>
+                        )}
                       </th>
                       <td title={percent(point.naturalRtp)}>
                         {point.naturalRtp === undefined
@@ -1992,24 +2210,7 @@ export function ParameterSweep({
                       </td>
                       <td>{percent(point.largestWeight)}</td>
                       <td>
-                        <span
-                          className="sweep-point-status"
-                          title={status}
-                          data-state={point.status}
-                        >
-                          <span className="sweep-sr-only">{status}</span>
-                          <StrokeIcon>
-                            {point.status === "succeeded" && (
-                              <path d="m5 12 4.5 4.5L19 7.5" />
-                            )}
-                            {point.status ===
-                            "succeeded" ? null : point.status === "ready" ? (
-                              <path d="M7 12h10" />
-                            ) : (
-                              <path d="M12 5v8m0 4v1" />
-                            )}
-                          </StrokeIcon>
-                        </span>
+                        <SweepPointStatus status={point.status} />
                         <span className="sweep-phone-arrow" aria-hidden="true">
                           <StrokeIcon>
                             <path d="m9 6 6 6-6 6" />

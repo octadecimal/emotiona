@@ -183,9 +183,119 @@ function SweepHarness({
 
 afterEach(() => {
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("ParameterSweep workbench UI", () => {
+  it.each([false, true])(
+    "preserves the result setup after edits and a mode switch (phone: %s)",
+    async (phone) => {
+      vi.stubGlobal("matchMedia", () => ({
+        matches: phone,
+        addEventListener: noop,
+        removeEventListener: noop,
+      }));
+      const user = userEvent.setup();
+      const draft = createStudioDraft(
+        evaluator8DualFeatureDraft(),
+        decodeLinesDraft,
+        "base",
+      );
+      vi.mocked(runSweepPoint).mockImplementation(({ point }) =>
+        Promise.resolve({
+          ...point,
+          status: "succeeded",
+          resultDigest: "d".repeat(64),
+        }),
+      );
+      render(<SweepHarness draft={draft} />);
+      const parameter = screen.getByRole("combobox", { name: "Parameter" });
+      await user.selectOptions(parameter, "free-spins:multiplierIncrement");
+      await user.click(screen.getByRole("button", { name: "Run sweep" }));
+      await screen.findByText("Sweep finished.");
+      if (phone) await user.click(screen.getByRole("button", { name: "Edit" }));
+      await user.clear(screen.getByRole("textbox", { name: /Upper bound/u }));
+      await user.type(
+        screen.getByRole("textbox", { name: /Upper bound/u }),
+        "2",
+      );
+      expect(
+        screen.getByRole("group", { name: "Displayed sweep" }),
+      ).toHaveTextContent("0× to 1×");
+      await user.selectOptions(parameter, "grid-effects:limit");
+      await user.selectOptions(
+        screen.getByRole("combobox", { name: "Mode" }),
+        "free-spins",
+      );
+      await user.click(screen.getByRole("button", { name: "Done editing" }));
+      expect(
+        screen.getByRole("group", { name: "Displayed sweep" }),
+      ).toHaveTextContent("Free Spins · Multiplier increment");
+      expect(
+        screen.getByRole("group", { name: "Next sweep" }),
+      ).toHaveTextContent("Grid Effects · Cascade limit");
+      expect(
+        screen.getByRole("group", { name: "Next sweep" }),
+      ).toHaveTextContent("Free Spins");
+      await user.click(screen.getByRole("button", { name: "Run next sweep" }));
+      await waitFor(() =>
+        expect(screen.getByRole("table")).toHaveTextContent(
+          "Grid Effects · Cascade limit",
+        ),
+      );
+    },
+  );
+
+  it("shows rejected point evidence and refusal outside disclosures", async () => {
+    const user = userEvent.setup();
+    const draft = createStudioDraft(
+      evaluator8DualFeatureDraft(),
+      decodeLinesDraft,
+      "base",
+    );
+    vi.mocked(runSweepPoint).mockImplementation(({ point, index }) =>
+      Promise.resolve(
+        index === 1
+          ? {
+              ...point,
+              status: "rejected",
+              issue: "The payout plan is infeasible.",
+            }
+          : { ...point, status: "succeeded" },
+      ),
+    );
+    render(<SweepHarness draft={draft} />);
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Parameter" }),
+      "grid-effects:limit",
+    );
+    await user.click(screen.getByRole("button", { name: "Run sweep" }));
+    await screen.findByText("Sweep finished.");
+    const point = screen.getByRole("button", { name: /^Center /u });
+    const row = point.closest("tr")!;
+    expect(
+      within(row).getByText("The payout plan is infeasible."),
+    ).toBeVisible();
+    await user.click(point);
+    expect(screen.getByText("This point was rejected.")).toBeVisible();
+  });
+
+  it("places the initial form before the sweep explanation", () => {
+    const draft = createStudioDraft(
+      evaluator8DualFeatureDraft(),
+      decodeLinesDraft,
+      "base",
+    );
+    render(<SweepHarness draft={draft} />);
+    expect(
+      screen
+        .getByRole("group", { name: "Sweep settings" })
+        .compareDocumentPosition(
+          screen.getByText(/Sweep one parameter across/u),
+        ) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it("groups parameters by family, hides Mode on base-only drafts, auto-fills bounds, and shows mode override badges on Evaluator 8 drafts", async () => {
     const user = userEvent.setup();
     const baseDraft = createStudioDraft(
@@ -390,7 +500,8 @@ describe("ParameterSweep workbench UI", () => {
         naturalSampleRounds: 1000,
         naturalRtp: 105,
         naturalRtpHalfWidth: 4.0,
-        naturalHitRate: 32,
+        naturalHitRate: 30,
+        rtpTargetDelta: 0,
         naturalVolatility: 2.9,
         naturalFeatureEntryRate: 12.5,
       },
@@ -500,11 +611,22 @@ describe("ParameterSweep workbench UI", () => {
     const hsRow = within(container)
       .getByText("Final · base / hold-spin")
       .closest(".analysis-kv-row");
-    expect(hsRow).toHaveTextContent("4% (+0 pp)");
+    expect(hsRow).toHaveTextContent("4% no change");
     const natRtpRow = within(container)
       .getByText(/Natural RTP/i)
       .closest(".analysis-kv-row");
-    expect(natRtpRow).toHaveTextContent("105% ± 4 pp (+12.5 pp)");
+    expect(natRtpRow).toHaveTextContent("+12.5 pts105.0%");
+    expect(natRtpRow?.querySelector("strong")).toHaveAttribute(
+      "title",
+      "105% ± 4 pp",
+    );
+    expect(
+      within(container).getByText("on target", { exact: true }),
+    ).toBeVisible();
+    const hitRow = within(container)
+      .getByText("Natural hit rate", { exact: true })
+      .closest(".analysis-kv-row");
+    expect(hitRow).toHaveTextContent("no change30.0%");
     const natVolRow = within(container)
       .getByText(/Natural volatility \(SD\)/i)
       .closest(".analysis-kv-row");

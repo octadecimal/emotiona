@@ -432,7 +432,7 @@ test("sweeps 5-point paytable grids with deduplication, inspection, reproduction
   await expect(
     inspector.getByText("Point 1 of 5 · currently 0.5×"),
   ).toBeVisible();
-  await expect(inspector.getByText("(−0.625 pp)")).toBeVisible();
+  await expect(inspector.getByText("−0.6 pts")).toBeVisible();
   await closePhonePanelSheet(page);
 
   const upperPoint = chart.getByRole("button", {
@@ -464,7 +464,7 @@ test("sweeps 5-point paytable grids with deduplication, inspection, reproduction
   await expect(
     inspector.getByText("Point 4 of 5 · currently 0.5×"),
   ).toBeVisible();
-  await expect(inspector.getByText("(+0.3125 pp)")).toBeVisible();
+  await expect(inspector.getByText("+0.3 pts")).toBeVisible();
   await closePhonePanelSheet(page);
   await expect(point4Btn).toHaveAttribute("aria-pressed", "true");
 

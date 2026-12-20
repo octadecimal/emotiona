@@ -15,6 +15,7 @@ import {
 } from "../runs/client";
 import { generationRunHash, jobReport } from "../runs/report";
 import { resolveLines } from "../round-contract/resolution";
+import { fraction } from "../round-contract/allocation-fraction";
 import { loadBreakdown } from "./breakdown";
 import { decodeAnalysis } from "./evidence";
 import { readNaturalEvidence } from "../runs/natural-evidence";
@@ -47,6 +48,7 @@ export type PointResult = {
   resultDigest?: string;
   assignedRtp?: number;
   targetRtp?: number;
+  rtpTargetDelta?: number;
   largestWeight?: number;
   coverage?: number;
   finalHitRate?: number;
@@ -252,6 +254,7 @@ export async function runSweepPoint({
         id,
         cursor: job.cursor,
         math: job.snapshotHash,
+        ...(job.failure && { issue: job.failure }),
       });
       if (job.expiresAt !== null) break;
       if (signal.aborted || performance.now() >= deadline) {
@@ -304,6 +307,25 @@ export async function runSweepPoint({
     natural,
   );
   const finalHitRate = 100 * approximate(analysis.final.hit);
+  const finalRtp = analysis.final.rtp;
+  const plannedRtp = analysis.planned.rtp;
+  const gap =
+    finalRtp.numerator * plannedRtp.denominator -
+    plannedRtp.numerator * finalRtp.denominator;
+  const rtpTargetDelta =
+    gap === 0n
+      ? 0
+      : (gap < 0n ? -1 : 1) *
+        Math.max(
+          Number.MIN_VALUE,
+          100 *
+            approximate(
+              fraction(
+                gap < 0n ? -gap : gap,
+                finalRtp.denominator * plannedRtp.denominator,
+              ),
+            ),
+        );
   let largestWeight = 0;
   for (const { probability } of analysis.outcomesByOrdinal.values()) {
     largestWeight = Math.max(largestWeight, 100 * approximate(probability));
@@ -397,6 +419,7 @@ export async function runSweepPoint({
     resultDigest: result.digest,
     assignedRtp: report.assignedRtp,
     targetRtp: 100 * approximate(analysis.planned.rtp),
+    rtpTargetDelta,
     ...(analysis.retained > 0 && { largestWeight }),
     coverage: 100 - report.missingProbability,
     finalHitRate,

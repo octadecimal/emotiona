@@ -299,7 +299,7 @@ function SelectedAnalysis({
               owner={owner}
               draft={draft}
               onInspectorStateChange={handleSweepState}
-              runControls={picker}
+              runControls={view === "Parameter Sweep" ? picker : undefined}
             />
           ),
         }}
