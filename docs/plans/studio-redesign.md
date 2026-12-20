@@ -275,25 +275,16 @@ Rules:
 
 ### Slice 7: Game › Symbols
 
-- **Status:** in progress
+- **Status:** merged in #525
 - **Merge:** on green
 - **Depends on:** Slice 4 and Slice 5
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Symbols has a read-only table with a share bar in the symbols' art colours and a two-line list on the phone. The shared inspector and sheet edit weight, clustering, and tier, retain artwork and fit controls, and show where the symbol is used.
 
-Mockup: [Game › Symbols](mockups/studio-redesign/7.html)
+Rules:
 
-**Outcome** Symbols is a table of rows that ends where its data ends, with editing in the inspector or a sheet.
-
-**Changes for members** The symbol table no longer stretches across the page. A share bar in each symbol's art colour sits above it. On the phone each symbol is a two-line row that opens a sheet with 44px controls.
-
-The slice covers:
-
-- The table, share bar and row states in `editor/` (Rule 6). The table stays read-only.
-- The symbol inspector's fields and its links to where the symbol is used.
-- Game › Overview and Features keep their content on the new shell (Decision 18).
-
-**Verify** Standard checks, with `studio-symbols-preview.spec.ts`, `studio-lines-journey.spec.ts` and `studio-tour.spec.ts`. Edit a weight, undo, redo, save and reopen.
+- Change symbol settings through the inspector or phone sheet. Weight and clustering edits use the draft's undo and redo history.
+- Carry the selected symbol into Paytable and Reels when following its usage links. Read usage from the active game mode and keep symbols shared across modes.
 
 ### Slice 8: Game › Reels
 

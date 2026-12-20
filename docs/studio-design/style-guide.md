@@ -91,6 +91,8 @@ Collections are hairline-divided rows inside a single panel, never a card per it
 - **Desktop:** The inspector is a persistent 320px right column with Inspector and Preview tabs, plus further tabs for Math, Issues and Jobs. Rows show hover.
 - **Phone:** Rows are two-line with a chevron. The same inspector content opens as a bottom sheet. Done returns focus to the opening row. More › Inspector also opens the tabs when there is no row to select.
 
+Symbols pairs a read-only weight table with a share bar in the symbols' art colours. The phone row keeps weight as the figure and puts tier and clustering beneath the name and payout beneath the weight. The inspector shows pays and stops with links that carry the selected symbol to Paytable or Reels.
+
 Register panel views through `StudioRegistry.panels` and stage-specific editors through `StageInspector`. Switching tabs keeps inspector input mounted, including unapplied changes. Arrow keys, Home and End move among available tabs. Finish or discard an unapplied edit before dismissing the sheet. Rotating an open sheet into the desktop inspector retains the editor and its unapplied input. Between 641px and 1000px the inspector opens on demand below the stage header so stage actions and connection recovery remain accessible.
 
 ### Rule 7: The workflow is the navigation

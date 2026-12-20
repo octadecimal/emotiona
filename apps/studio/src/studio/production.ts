@@ -38,6 +38,7 @@ import {
   LinesPreview,
   selectGameView,
   SymbolsLibrary,
+  symbolsSubtitle,
 } from "../editor/symbols-library";
 
 const symbolsEditor = {
@@ -384,6 +385,9 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
       if (readiness) return readiness.subtitle;
     }
     const value = draft.revision.get().value;
+    if (stage === "game" && gameView(draft).get() === "Symbols") {
+      return symbolsSubtitle(draft);
+    }
     const dims = draftDimensions(value);
     const featureParts: string[] = [];
     if (value.freeSpins) {

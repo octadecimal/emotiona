@@ -524,6 +524,21 @@ test("reopens an Orchard draft and keeps another member's old game link unavaila
   await button(page, "Start 5×3 Lines").click();
   await button(page, "Symbols").click();
   await button(page, "Diamond").click();
+  const phone = isPhoneViewport(page);
+  const weight = inspector(page).getByRole("spinbutton", {
+    name: "Weight value",
+  });
+  await weight.fill("11");
+  await weight.press("Enter");
+  await expect(weight).toHaveValue("11");
+  await closePhonePanelSheet(page);
+  await undoDraft(page);
+  if (phone) await openUtilityPanel(page, "Inspector");
+  await expect(weight).toHaveValue("8");
+  await closePhonePanelSheet(page);
+  await redoDraft(page);
+  if (phone) await openUtilityPanel(page, "Inspector");
+  await expect(weight).toHaveValue("11");
   await inspector(page).getByText("Symbol settings").click();
   await inspector(page)
     .getByRole("textbox", { name: "Name", exact: true })
@@ -533,7 +548,9 @@ test("reopens an Orchard draft and keeps another member's old game link unavaila
   await saveDraft(page, "Orchard preview " + info.project.name);
   await page.reload();
   await button(page, "Symbols").click();
-  await expect(button(page, "Sapphire")).toBeVisible();
+  await expect(button(page, "Sapphire")).toHaveAccessibleDescription(
+    /weight 11,/u,
+  );
   // An old link to a game with a Studio draft opens that draft.
   const draftId = new URL(page.url()).searchParams.get("studio-draft");
   await page.goto(`/games/${draftId}`);

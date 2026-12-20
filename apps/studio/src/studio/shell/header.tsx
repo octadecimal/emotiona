@@ -377,6 +377,7 @@ export function StageHeader<Draft>({
   modes: readonly { id: string; label: string }[] | undefined;
 }) {
   useStudioValue(draft.revision);
+  useStudioValue(draft.mode);
   const selection = useGenerationSelection();
   useStageActionState(registry, draft, stage);
   const baseSubtitle = stage
