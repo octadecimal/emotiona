@@ -874,7 +874,10 @@ describe("Playtest source model (Decision 2)", () => {
     );
 
     const finalBtn = screen.getByRole("button", { name: "Final pool" });
-    expect(finalBtn).toBeDisabled();
+    expect(finalBtn).toHaveAttribute("aria-disabled", "true");
+    fireEvent.focus(finalBtn);
+    expect(screen.getByRole("tooltip")).toHaveTextContent("6.5% missing");
+    fireEvent.click(finalBtn);
     expect(
       screen.getByRole("button", { name: "Natural draft" }),
     ).toHaveAttribute("aria-pressed", "true");
@@ -982,6 +985,48 @@ describe("Live Math Cabinet playback, Auto-Spin, choreography, and reduced motio
     expect(signals[1]?.aborted).toBe(true);
     expect(screen.getByText(/Fresh session/i)).toBeInTheDocument();
   });
+
+  it.each(["summary", "alertdialog", "dialog", "menu"])(
+    "leaves Space to the %s and ignores repeated presses",
+    (role) => {
+      const draft = createStudioDraft(
+        makeDraft(),
+        decodeLinesDraft,
+        linesMode.id,
+      );
+      render(
+        <PlaytestView
+          draft={draft}
+          source={orchardSource}
+          returnStage="game"
+          launchOptions={null}
+          onClose={vi.fn()}
+          openStage={vi.fn()}
+        />,
+      );
+      const press = (repeat = false) =>
+        fireEvent.keyDown(window, { code: "Space", repeat, cancelable: true });
+      expect(press(true)).toBe(true);
+      if (role === "summary") {
+        screen.getByText("Session details").focus();
+        expect(press()).toBe(true);
+      } else {
+        const overlay = render(
+          <div role={role} tabIndex={-1}>
+            Overlay
+          </div>,
+        );
+        const panel = screen.getByText("Overlay");
+        panel.focus();
+        expect(press()).toBe(true);
+        panel.blur();
+        expect(document.activeElement).toBe(document.body);
+        expect(press()).toBe(true);
+        overlay.unmount();
+      }
+      expect(screen.queryByText(/Spinning #/u)).toBeNull();
+    },
+  );
 
   it("stops while hidden and continues from the last settled spin", async () => {
     mockReducedMotion(false);

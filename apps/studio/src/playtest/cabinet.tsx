@@ -81,7 +81,6 @@ export interface LiveMathCabinetProps {
   readonly phone?: boolean;
   readonly spinNumber?: number;
   readonly seedTag?: string;
-  readonly finalReason?: string | undefined;
   readonly playback?: ReactNode;
   readonly newSeed?: ReactNode;
   readonly symbols: readonly LinesSymbol[];
@@ -358,7 +357,6 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
   phone = false,
   spinNumber = 0,
   seedTag,
-  finalReason,
   playback,
   newSeed,
   symbols,
@@ -540,20 +538,18 @@ export const LiveMathCabinet = memo(function LiveMathCabinet({
               {frame.outcomeSub}
             </span>
             <div className="pt-outcome-chips">
-              {phone && !spinNumber && finalReason
-                ? finalReason
-                : frame.chips.map((chip, index) => (
-                    <span
-                      key={index}
-                      className={
-                        phone && chip.compactHidden
-                          ? "ui-sr-only"
-                          : `pt-win-chip ${chip.tone}`
-                      }
-                    >
-                      {chip.text}
-                    </span>
-                  ))}
+              {frame.chips.map((chip, index) => (
+                <span
+                  key={index}
+                  className={
+                    phone && chip.compactHidden
+                      ? "ui-sr-only"
+                      : `pt-win-chip ${chip.tone}`
+                  }
+                >
+                  {chip.text}
+                </span>
+              ))}
             </div>
             <span className="pt-hud-meta ui-sr-only">
               {frame.hudMetaLabel} {frame.hudMetaValue}

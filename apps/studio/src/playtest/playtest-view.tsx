@@ -1187,19 +1187,21 @@ export function PlaytestView({
       if (event.defaultPrevented || event.repeat) return;
       const active = document.activeElement;
       if (
-        active instanceof Element &&
-        active.closest('[role="dialog"], [role="button"], [role="menu"]')
+        active?.closest(
+          'button, input, select, textarea, summary, [role="button"]',
+        ) ||
+        (active instanceof HTMLElement && active.isContentEditable)
       )
         return;
-      if (
-        active instanceof HTMLElement &&
-        (active.tagName === "BUTTON" ||
-          active.tagName === "INPUT" ||
-          active.tagName === "SELECT" ||
-          active.tagName === "TEXTAREA" ||
-          active.isContentEditable)
-      ) {
-        return;
+      // Portaled overlays can briefly leave focus on the body.
+      for (const overlay of document.querySelectorAll(
+        'dialog[open], [role="alertdialog"], [role="dialog"], [role="menu"]',
+      )) {
+        if (
+          !overlay.closest('[hidden], [inert], [data-state="closed"]') &&
+          overlay.checkVisibility?.({ visibilityProperty: true }) !== false
+        )
+          return;
       }
       event.preventDefault();
       void executeSpinRef.current();
@@ -1459,6 +1461,7 @@ export function PlaytestView({
       </button>
     </>
   );
+  const [showFinalReason, setShowFinalReason] = useState(false);
   const finalReason = sourceResolution.finalAvailable
     ? undefined
     : sourceResolution.missingPercentText
@@ -1487,33 +1490,63 @@ export function PlaytestView({
             </div>
           )}
         </div>
-        <div className="ui-segments" role="group" aria-label="Sampling source">
-          <button
-            type="button"
-            aria-pressed={activeSource === "natural-draft"}
-            onClick={() => handleSelectSource("natural-draft")}
+        <div className="pt-sources">
+          <div
+            className="ui-segments"
+            role="group"
+            aria-label="Sampling source"
           >
-            {phone ? "Natural" : "Natural draft"}
-          </button>
-          {sourceResolution.showFrozenNatural && (
             <button
               type="button"
-              aria-pressed={activeSource === "natural"}
-              onClick={() => handleSelectSource("natural")}
+              aria-pressed={activeSource === "natural-draft"}
+              onClick={() => handleSelectSource("natural-draft")}
             >
-              {phone ? "Frozen" : "Frozen Run · Natural"}
+              {phone ? "Natural" : "Natural draft"}
             </button>
+            {sourceResolution.showFrozenNatural && (
+              <button
+                type="button"
+                aria-pressed={activeSource === "natural"}
+                onClick={() => handleSelectSource("natural")}
+              >
+                {phone ? "Frozen" : "Frozen Run · Natural"}
+              </button>
+            )}
+            <button
+              type="button"
+              aria-pressed={activeSource === "final"}
+              aria-disabled={!sourceResolution.finalAvailable}
+              aria-description={finalReason}
+              onFocus={() => setShowFinalReason(true)}
+              onBlur={() => setShowFinalReason(false)}
+              onPointerEnter={(event) => {
+                if (event.pointerType === "mouse") setShowFinalReason(true);
+              }}
+              onPointerLeave={(event) => {
+                if (
+                  event.pointerType === "mouse" &&
+                  !event.currentTarget.matches(":focus")
+                )
+                  setShowFinalReason(false);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") setShowFinalReason(false);
+              }}
+              onClick={(event) => {
+                if (finalReason) {
+                  event.currentTarget.focus();
+                  setShowFinalReason(true);
+                } else handleSelectSource("final");
+              }}
+            >
+              Final pool
+            </button>
+          </div>
+          {showFinalReason && finalReason && (
+            <span role="tooltip" className="pt-source-reason">
+              {finalReason}
+            </span>
           )}
-          <button
-            type="button"
-            aria-pressed={activeSource === "final"}
-            disabled={!sourceResolution.finalAvailable}
-            title={finalReason}
-            aria-description={finalReason}
-            onClick={() => handleSelectSource("final")}
-          >
-            Final pool
-          </button>
         </div>
         {!phone && newSeed}
       </div>
@@ -1551,7 +1584,6 @@ export function PlaytestView({
         phone={phone}
         spinNumber={history.length + (spinning ? 1 : 0)}
         seedTag={seedTag}
-        finalReason={finalReason}
         newSeed={newSeed}
         playback={playback}
         symbols={draftValue.symbols}

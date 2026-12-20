@@ -326,9 +326,19 @@ test("plays Natural live draft from Game, runs manual + Auto-Spin Stop-on-Featur
   await expect(
     playtest.getByRole("button", { name: /^Natural( draft)?$/u }),
   ).toHaveAttribute("aria-pressed", "true");
-  await expect(
-    playtest.getByRole("button", { name: "Final pool", exact: true }),
-  ).toBeDisabled();
+  const unavailablePool = playtest.getByRole("button", {
+    name: "Final pool",
+    exact: true,
+  });
+  await expect(unavailablePool).toBeDisabled();
+  const reason = "Generate a pool to unlock Final pool";
+  await expect(unavailablePool).toHaveAccessibleDescription(reason);
+  await playtest.getByRole("button", { name: /^Natural( draft)?$/u }).focus();
+  await page.keyboard.press("Tab");
+  await expect(unavailablePool).toBeFocused();
+  await expect(playtest.getByRole("tooltip")).toHaveText(reason);
+  await page.keyboard.press("Escape");
+  await expect(playtest.getByRole("tooltip")).toBeHidden();
   await expect(
     playtest.getByRole("button", { name: /Sound on/u }),
   ).toHaveAttribute("aria-pressed", "true");
@@ -337,7 +347,7 @@ test("plays Natural live draft from Game, runs manual + Auto-Spin Stop-on-Featur
     name: "Playtest session telemetry",
   });
   await openSession(page);
-  await rail.getByText("Session details").click();
+  await rail.getByText("Session details").press("Space");
   await expect(rail.getByText("Natural expected unavailable")).toBeVisible();
   await expect(rail.locator(".pt-conv-expected")).toHaveCount(0);
 
@@ -362,6 +372,19 @@ test("plays Natural live draft from Game, runs manual + Auto-Spin Stop-on-Featur
   const ribbon = page.getByLabel("Recent spins");
   await expect(ribbon.getByRole("button")).toHaveCount(1);
 
+  if (isPhoneViewport(page)) {
+    // A locator tap waits for the control to become enabled.
+    await unavailablePool.scrollIntoViewIfNeeded();
+    const box = await unavailablePool.boundingBox();
+    if (!box) throw new Error("Final pool is off screen");
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(unavailablePool).toBeFocused();
+  } else await unavailablePool.hover();
+  await expect(playtest.getByRole("tooltip")).toHaveText(reason);
+  await expect(
+    playtest.getByRole("button", { name: /^Natural( draft)?$/u }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(ribbon.getByRole("button")).toHaveCount(1);
   await stopAutoDuringSpin(page, "**/api/studio/playtest/natural");
 
   // Stop on Feature is enabled by default; Auto-Spin pauses on a Free Spins entry
