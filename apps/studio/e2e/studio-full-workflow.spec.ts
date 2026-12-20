@@ -4,15 +4,17 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { validGameId } from "../src/games/ids";
 import {
-  closeDraftMenu,
   closePhonePanelSheet,
   expectStageLoaded,
+  gameMenuTrigger,
   isPhoneViewport,
   openSavedHistory,
   openStage,
+  openUtilityPanel,
   saveDraft,
   utilityPanel,
 } from "./studio-panels";
+import { openHelpTourPopover } from "./tour-steps";
 
 const jobs = "/api/generation/jobs";
 const button = (page: Page, name: string) =>
@@ -127,16 +129,15 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   await page.getByLabel("Password").fill("test");
   await button(page, "Sign in").click();
   await button(page, "Start Pocket Free Spins").click();
-  const help = button(page, "Help");
-  await help.press("Enter");
-  const gameHelp = page.getByRole("dialog", { name: "Live tour" });
-  await expect(gameHelp).toBeVisible();
+  const gameHelp = await openHelpTourPopover(page);
   await expect(
     gameHelp.getByRole("button", { name: /Game\s+Current/u }),
   ).toHaveAttribute("aria-current", "location");
   await fitsViewport(page);
   await page.keyboard.press("Escape");
-  await expect(help).toBeFocused();
+  await expect(
+    isPhoneViewport(page) ? gameMenuTrigger(page) : button(page, "Help"),
+  ).toBeFocused();
 
   await button(page, "Features").click();
   await page
@@ -180,9 +181,7 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   await partitions.getByLabel("Target value").fill("1");
   await button(page, "Apply target to planned mix").click();
   await saveDraft(page);
-  await expect(
-    page.getByText("All changes saved", { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
   const originalGame = new URL(page.url()).searchParams.get("studio-draft");
   expect(validGameId(originalGame)).toBe(true);
 
@@ -217,16 +216,12 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
     page.getByText(/Draft updated in one undoable revision/u),
   ).toBeVisible();
   await button(page, "Undo fit").click();
-  await expect(
-    page.getByText("All changes saved", { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
   await fitsViewport(page);
 
   await button(page, "Continue to Generate").click();
   await expectStageLoaded(page);
-  await help.press("Enter");
-  const generateHelp = page.getByRole("dialog", { name: "Live tour" });
-  await expect(generateHelp).toBeVisible();
+  const generateHelp = await openHelpTourPopover(page);
   await expect(
     generateHelp.getByRole("button", { name: /Generate\s+Current/u }),
   ).toHaveAttribute("aria-current", "location");
@@ -295,7 +290,7 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   expect(fork).not.toBe(originalGame);
 
   await openStage(page, "Analyze");
-  await analysis.getByRole("button", { name: "Parameter Sweep" }).click();
+  await analysis.getByRole("button", { name: "Parameter sweep" }).click();
   const sweep = page.getByRole("region", { name: "Parameter Sweep" });
   await sweep
     .getByRole("combobox", { name: "Parameter", exact: true })
@@ -322,9 +317,7 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
     sweep.getByText("Adopted 1.5×. Use Undo to restore the draft."),
   ).toBeVisible();
   await saveDraft(page);
-  await expect(
-    page.getByText("All changes saved", { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
   await fitsViewport(page);
 
   await button(page, "Review selected run for export").click();
@@ -353,12 +346,7 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   const ordinal = await page.getByLabel("Retained round").inputValue();
   await button(page, "Readiness").click();
   if (isPhoneViewport(page)) {
-    await closeDraftMenu(page);
-    await page.getByRole("button", { name: /^Panels(?:,|$)/u }).click();
-    await page
-      .getByRole("dialog", { name: "Panels" })
-      .getByRole("button", { name: /^Inspector(?:\s|$)/u })
-      .click();
+    await openUtilityPanel(page, "Inspector");
   }
   const [download] = await Promise.all([
     page.waitForEvent("download", { timeout: 30_000 }),
@@ -385,7 +373,7 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   // The explicit stage in a saved link takes precedence over remembered Analyze.
   await page.goto(`/studio/1?studio-draft=${originalGame}&studio-preview=game`);
   await expect(
-    page.getByRole("heading", { name: "Game configuration" }),
+    page.getByRole("heading", { name: "Overview", level: 1 }),
   ).toBeVisible();
   await button(page, "Features").click();
   await expect(hash).toHaveText(originalHash);

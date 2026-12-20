@@ -221,22 +221,15 @@ test("verifies Evolution Cockpit live GA + Holdout Verification, Apply + Undo, a
 
   // 6. Stage-switch non-regression: Optimize compaction does not leak to Game/Targets/Generate
   await page.setViewportSize({ width: 1280, height: 800 });
+  const studioShell = page.locator("main.studio-preview.studio-shell");
   await openStage(page, "Game");
-  expect(await page.locator(".studio-preview").getAttribute("data-stage")).toBe(
-    "game",
-  );
+  await expect(studioShell).toHaveAttribute("data-stage", "game");
   await openStage(page, "Targets");
-  expect(await page.locator(".studio-preview").getAttribute("data-stage")).toBe(
-    "targets",
-  );
+  await expect(studioShell).toHaveAttribute("data-stage", "targets");
   await openStage(page, "Generate");
-  expect(await page.locator(".studio-preview").getAttribute("data-stage")).toBe(
-    "generate",
-  );
+  await expect(studioShell).toHaveAttribute("data-stage", "generate");
   await openStage(page, "Optimize");
-  expect(await page.locator(".studio-preview").getAttribute("data-stage")).toBe(
-    "optimize",
-  );
+  await expect(studioShell).toHaveAttribute("data-stage", "optimize");
   expect(
     await page.evaluate(() => document.documentElement.scrollHeight),
   ).toBeLessThanOrEqual(800);

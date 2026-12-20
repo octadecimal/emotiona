@@ -276,9 +276,10 @@ test("sweeps 5-point paytable grids with deduplication, inspection, reproduction
     testInfo.project.name === "desktop" ? "analysis-desktop" : "analysis-phone";
   await signIn(page, owner);
 
+  const fixtureTitle = `Sweep fixture ${randomUUID().slice(0, 8)}`;
   const { gameId } = await operation(page, {
     type: "create",
-    title: "Sweep fixture",
+    title: fixtureTitle,
     visibility: "private",
     operationId: randomUUID(),
   });
@@ -305,25 +306,36 @@ test("sweeps 5-point paytable grids with deduplication, inspection, reproduction
   const named = await readRevision();
   await page.reload();
   await page
-    .getByRole("button", { name: "Open Sweep fixture", exact: true })
+    .getByRole("button", { name: `Open ${fixtureTitle}`, exact: true })
     .click();
   await page
     .getByRole("navigation", { name: "Studio stages" })
     .getByRole("button", { name: "Analyze" })
     .click();
   const nav = page.getByRole("navigation", { name: "Analysis views" });
-  await nav.getByRole("button", { name: "Parameter Sweep" }).click();
+  await nav.getByRole("button", { name: "Parameter sweep" }).click();
   const sweep = page.getByRole("region", { name: "Parameter Sweep" });
   if (!isPhoneViewport(page)) {
     const original = page.viewportSize();
     await page.setViewportSize({ width: 1100, height: 800 });
+    const rail = page.locator(".studio-shell-rail");
+    const railBox = await rail.boundingBox();
     const navBox = await nav.boundingBox();
     const sweepBox = await sweep.boundingBox();
+    expect(railBox).not.toBeNull();
     expect(navBox).not.toBeNull();
     expect(sweepBox).not.toBeNull();
-    expect(Math.round(navBox!.width)).toBe(180);
-    expect(sweepBox!.x).toBeGreaterThanOrEqual(navBox!.x + navBox!.width);
+    expect(Math.round(railBox!.width)).toBe(216);
+    expect(navBox!.width).toBeGreaterThanOrEqual(170);
+    expect(navBox!.width).toBeLessThanOrEqual(216);
+    expect(sweepBox!.x).toBeGreaterThanOrEqual(railBox!.x + railBox!.width);
     expect(sweepBox!.width).toBeGreaterThan(450);
+    const headerBox = await page.locator(".studio-shell-shead").boundingBox();
+    expect(headerBox).not.toBeNull();
+    expect(Math.abs(sweepBox!.x - (headerBox!.x + 24))).toBeLessThanOrEqual(4);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(1100);
     if (original) await page.setViewportSize(original);
   }
   const parameter = sweep.getByRole("combobox", {
@@ -445,8 +457,18 @@ test("sweeps 5-point paytable grids with deduplication, inspection, reproduction
   await expect(
     sweep.getByText("Center reproduced. Both artifact digests match."),
   ).toBeVisible();
-  await nav.getByRole("button", { name: "Overview" }).click();
-  await nav.getByRole("button", { name: "Parameter Sweep" }).click();
+  const overviewBtn = nav.getByRole("button", { name: "Overview" });
+  await expect(overviewBtn).toHaveAttribute("aria-disabled", "true");
+  await expect(overviewBtn).toHaveAccessibleDescription(
+    /Generate or select a result first/u,
+  );
+  const compareBtn = nav.getByRole("button", { name: "Compare runs" });
+  await compareBtn.click();
+  await expect(compareBtn).toHaveAttribute("aria-current", "page");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Compare runs" }),
+  ).toBeVisible();
+  await nav.getByRole("button", { name: "Parameter sweep" }).click();
   await expect(
     sweep.getByRole("heading", { name: "Center reproduction · 0.5×" }),
   ).toBeVisible();
@@ -604,7 +626,7 @@ test("sweeps Evaluator 8 families with CRN sensitivity metrics, boundary grids a
     .click();
   await page
     .getByRole("navigation", { name: "Analysis views" })
-    .getByRole("button", { name: "Parameter Sweep" })
+    .getByRole("button", { name: "Parameter sweep" })
     .click();
   const sweep = page.getByRole("region", { name: "Parameter Sweep" });
 

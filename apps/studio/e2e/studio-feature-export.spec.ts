@@ -8,6 +8,7 @@ import {
   closeDraftMenu,
   closePhonePanelSheet,
   isPhoneViewport,
+  openDraftMenu,
   openSavedHistory,
   saveDraft,
 } from "./studio-panels";
@@ -112,8 +113,8 @@ async function openExportSettings(page: Page) {
     const dialog = page.getByRole("dialog", { name: "Export settings" });
     if (await dialog.isVisible()) return dialog;
     await closePhonePanelSheet(page);
-    await closeDraftMenu(page);
-    await page.getByRole("button", { name: /^Panels(?:,|$)/u }).click();
+    const more = await openDraftMenu(page);
+    await more.getByRole("button", { name: /^Panels(?:,|$)/u }).click();
     await page
       .getByRole("dialog", { name: "Panels" })
       .getByRole("button", { name: /^Inspector(?:\s|$)/u })

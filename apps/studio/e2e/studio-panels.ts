@@ -24,8 +24,8 @@ export async function openUtilityPanel(
       const back = sheet.getByRole("button", { name: "Back to panels" });
       if (await back.isVisible()) await back.click();
     } else {
-      await closeDraftMenu(page);
-      await page.getByRole("button", { name: /^Panels(?:,|$)/u }).click();
+      const more = await openDraftMenu(page);
+      await more.getByRole("button", { name: /^Panels(?:,|\s|$)/u }).click();
     }
     await page
       .getByRole("dialog", { name: "Panels" })
@@ -77,21 +77,60 @@ export async function closePhonePanelSheet(page: Page): Promise<void> {
   await expect(closeButton).toBeHidden();
 }
 
+export function gameMenuDialog(page: Page): Locator {
+  return isPhoneViewport(page)
+    ? page.locator("#studio-more-sheet")
+    : page.locator("#studio-game-menu");
+}
+
+export function gameMenuTrigger(page: Page): Locator {
+  return isPhoneViewport(page)
+    ? page.getByRole("button", { name: "More", exact: true })
+    : page.locator(".studio-shell-gsw");
+}
+
 export async function openDraftMenu(page: Page): Promise<Locator> {
-  const menu = page.getByRole("dialog", { name: "Draft & Save" });
+  const menu = gameMenuDialog(page);
   if (await menu.isVisible()) return menu;
   await closePhonePanelSheet(page);
-  await page.getByRole("button", { name: "Draft and save" }).click();
+  await gameMenuTrigger(page).click();
   await menu.waitFor({ state: "visible" });
   return menu;
 }
 
 export async function closeDraftMenu(page: Page): Promise<void> {
-  const menu = page.getByRole("dialog", { name: "Draft & Save" });
+  const menu = gameMenuDialog(page);
   if (await menu.isVisible()) {
-    await menu.getByRole("button", { name: "Close draft" }).click();
+    if (isPhoneViewport(page)) {
+      await menu.getByRole("button", { name: "Close menu" }).click();
+    } else {
+      await page.keyboard.press("Escape");
+    }
     await menu.waitFor({ state: "hidden" });
   }
+}
+
+export async function clickStudioHome(page: Page): Promise<void> {
+  const menu = await openDraftMenu(page);
+  await menu.getByRole("button", { name: "Studio home", exact: true }).click();
+}
+
+export async function openAccountMenu(page: Page): Promise<Locator> {
+  if (isPhoneViewport(page)) return openDraftMenu(page);
+  const menu = page.getByRole("dialog", { name: "Account" });
+  if (await menu.isVisible()) return menu;
+  await page.getByRole("button", { name: /^Account menu/u }).click();
+  await menu.waitFor({ state: "visible" });
+  return menu;
+}
+
+export function playtestTrigger(page: Page): Locator {
+  return isPhoneViewport(page)
+    ? page.getByRole("button", { name: "Playtest", exact: true })
+    : page.locator(".studio-shell-top").getByRole("button", {
+        name: "Playtest",
+        exact: true,
+      });
 }
 
 export async function undoDraft(page: Page): Promise<void> {
@@ -133,12 +172,15 @@ export async function saveDraft(
   name?: string,
   options?: { keepOpen?: boolean },
 ): Promise<Locator> {
-  const menu = await openDraftMenu(page);
+  const menu =
+    name !== undefined
+      ? await openSavedHistory(page)
+      : await openDraftMenu(page);
   if (name !== undefined) {
     await menu.getByLabel("Draft name").fill(name);
   }
   await menu.getByRole("button", { name: "Save draft", exact: true }).click();
-  await expect(menu.getByText("Draft saved", { exact: true })).toBeVisible();
+  await expect(menu.getByText(/^(Draft saved|Saved)$/u).first()).toBeVisible();
   if (!options?.keepOpen) await closeDraftMenu(page);
   return menu;
 }

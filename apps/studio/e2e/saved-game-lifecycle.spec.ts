@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import {
+  clickStudioHome,
   closeDraftMenu,
   closePhonePanelSheet,
   isPhoneViewport,
@@ -448,7 +449,9 @@ test("completes full Studio 1.x saved-game lifecycle with bookmark reclamation a
         page.getByRole("navigation", { name: "Studio stages" }),
       ).toBeVisible();
 
-      const draftMenu = await openDraftMenu(page);
+      const draftMenu = isPhoneViewport(page)
+        ? await openSavedHistory(page)
+        : await openDraftMenu(page);
       const manageGroup = draftMenu.getByRole("group", {
         name: "Manage saved game",
       });
@@ -561,9 +564,7 @@ test("manages a game without a Studio draft from Welcome across desktop and phon
     await page
       .getByRole("button", { name: "Start 5×3 Lines", exact: true })
       .click();
-    await page
-      .getByRole("button", { name: "Studio home", exact: true })
-      .click();
+    await clickStudioHome(page);
     await expect(row(title)).toContainText("No Studio draft");
     await expect(page.getByText(noDraft)).toHaveCount(0);
 

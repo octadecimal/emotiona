@@ -2,11 +2,15 @@ import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import {
+  clickStudioHome,
   closeDraftMenu,
   closePhonePanelSheet,
+  expectStageLoaded,
   expectUndoDisabled,
   isPhoneViewport,
+  openAccountMenu,
   openDraftMenu,
+  openStage,
   openUtilityPanel,
   redoDraft,
   undoDraft,
@@ -42,7 +46,7 @@ test("opts in, opens contextual stages and restores a reopened editor", async ({
   await expect(
     page.getByRole("heading", { name: "Game configuration" }),
   ).toBeFocused();
-  await page.getByRole("button", { name: "Studio home" }).click();
+  await clickStudioHome(page);
   await expect(
     page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
   ).toBeVisible();
@@ -94,8 +98,8 @@ test("restores panel focus and keeps selection while undoing one grouped edit", 
     const listDialog = page.getByRole("dialog", { name: "Panels" });
     await expect(listDialog).toBeVisible();
     await listDialog.getByRole("button", { name: "Close panels" }).click();
-    const panelsButton = page.getByRole("button", { name: /^Panels(?:,|$)/u });
-    await expect(panelsButton).toBeFocused();
+    const moreButton = page.getByRole("button", { name: "More", exact: true });
+    await expect(moreButton).toBeFocused();
     await openUtilityPanel(page, "Inspector");
     await expect(
       inspector.getByRole("heading", { name: "Amber" }),
@@ -118,14 +122,13 @@ test("restores panel focus and keeps selection while undoing one grouped edit", 
   await expect(inspector.getByText("1.75× · Locked")).toBeVisible();
   await closePhonePanelSheet(page);
   await expect(
-    page.getByText("Session-only draft", { exact: true }),
+    page.getByText("Draft · not saved", { exact: true }).first(),
   ).toBeVisible();
-  await expect(
-    page.getByText("Unsaved changes", { exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByText("Estimates stale", { exact: true }),
-  ).toBeVisible();
+  if (!phone) {
+    await expect(
+      page.getByText("Estimates stale", { exact: true }),
+    ).toBeVisible();
+  }
   await page.getByRole("button", { name: "Targets", exact: true }).click();
   if (phone) await openUtilityPanel(page, "Inspector");
   await expect(inspector.getByRole("heading", { name: "Amber" })).toBeVisible();
@@ -141,9 +144,6 @@ test("restores panel focus and keeps selection while undoing one grouped edit", 
   if (phone) await openUtilityPanel(page, "Inspector");
   await expect(inspector.getByText("0.75× · Unlocked")).toBeVisible();
   await closePhonePanelSheet(page);
-  await expect(page.getByText("Unsaved changes", { exact: true })).toHaveCount(
-    0,
-  );
   await expect(page.getByText("Estimates stale", { exact: true })).toHaveCount(
     0,
   );
@@ -156,14 +156,14 @@ test("restores panel focus and keeps selection while undoing one grouped edit", 
     () => document.documentElement.scrollWidth <= innerWidth,
   );
   expect(fits).toBe(true);
-  await page.getByRole("button", { name: "Studio home" }).click();
+  await clickStudioHome(page);
   const discard = page.getByRole("alertdialog");
   await expect(discard).toContainText("session-only");
   await discard.getByRole("button", { name: "Cancel" }).click();
   if (phone) await openUtilityPanel(page, "Inspector");
   await expect(inspector.getByText("1.75× · Locked")).toBeVisible();
   await closePhonePanelSheet(page);
-  await page.getByRole("button", { name: "Studio home" }).click();
+  await clickStudioHome(page);
   await discard.getByRole("button", { name: "Discard and return" }).click();
   await expect(
     page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
@@ -229,7 +229,7 @@ test("browser Back and Forward restore stages and keep the session draft", async
     utilityPanel(page, "Inspector").getByText("1.75× · Locked"),
   ).toBeVisible();
   await closePhonePanelSheet(page);
-  await page.getByRole("button", { name: "Studio home" }).click();
+  await clickStudioHome(page);
   const discard = page.getByRole("alertdialog");
   await expect(discard).toBeVisible();
   await discard.getByRole("button", { name: "Discard and return" }).click();
@@ -266,11 +266,13 @@ test("capability rollback holds session edits when no editors remain", async ({
     page.getByRole("heading", { name: "Editors unavailable" }),
   ).toBeVisible();
   await expect(
-    page.getByText("Unsaved changes", { exact: true }),
+    page.getByText("Draft · not saved", { exact: true }).first(),
   ).toBeVisible();
-  await expect(
-    page.getByText("Estimates stale", { exact: true }),
-  ).toBeVisible();
+  if (!phone) {
+    await expect(
+      page.getByText("Estimates stale", { exact: true }),
+    ).toBeVisible();
+  }
   await page.getByRole("button", { name: "Restore Game capability" }).click();
   await expect(
     page.getByRole("heading", { name: "Game configuration" }),
@@ -378,7 +380,7 @@ for (const viewport of [
   { width: 320, height: 640, longName: false },
 ]) {
   const phone = viewport.width <= 640;
-  test(`keeps compact sticky chrome at ${viewport.width}px${viewport.longName ? " with a 40-character game name" : ""}`, async ({
+  test(`keeps navigation shell geometry at ${viewport.width}px${viewport.longName ? " with a 40-character game name" : ""}`, async ({
     page,
   }) => {
     await page.setViewportSize({
@@ -397,124 +399,55 @@ for (const viewport of [
         .studio-preview * { font-family: Verdana, sans-serif !important; }`,
     });
     await page.getByRole("button", { name: "Quick start" }).click();
-    const chrome = page.locator(".studio-preview-chrome");
-    await expect(chrome).toHaveAttribute("data-condensed", "false");
-    const measure = () =>
-      page.evaluate(() => {
-        const box = document
-          .querySelector(".studio-preview-chrome")
-          ?.getBoundingClientRect();
-        const hero = document
-          .querySelector(".studio-preview-hero")
-          ?.getBoundingClientRect();
-        const buttons = [
-          ...document.querySelectorAll(
-            ".studio-preview-header button, .studio-preview-header select",
-          ),
-        ].map((button) => button.getBoundingClientRect().height);
-        const stageSelector =
-          innerWidth <= 640
-            ? ".studio-preview-bottom-toolbar button"
-            : ".studio-preview-stages button";
-        const stageTops = [...document.querySelectorAll(stageSelector)].map(
-          (button) => Math.round(button.getBoundingClientRect().top),
-        );
-        const headerBottom =
-          document
-            .querySelector(".studio-preview-header")
-            ?.getBoundingClientRect().bottom ?? NaN;
-        const navSelector =
-          innerWidth <= 640
-            ? ".studio-preview-bottom-toolbar"
-            : ".studio-preview-stages";
-        const nav = document
-          .querySelector(navSelector)
-          ?.getBoundingClientRect();
-        const current = document
-          .querySelector(`${navSelector} [aria-current]`)
-          ?.getBoundingClientRect();
-        const status = document.querySelector(".studio-preview-status");
-        const statusPaddingBottom = status
-          ? parseFloat(getComputedStyle(status).paddingBottom)
-          : NaN;
-        const chromeEl = document.querySelector(".studio-preview-chrome");
-        const slotEl = document.querySelector(".studio-preview-chrome-slot");
-        return {
-          top: box?.top ?? NaN,
-          height: box?.height ?? NaN,
-          slotHeight: slotEl?.getBoundingClientRect().height ?? NaN,
-          animating: chromeEl?.getAnimations?.({ subtree: true }).length ?? 0,
-          heroOffset: (hero?.top ?? NaN) + scrollY,
-          headerBottom,
-          minButton: Math.min(...buttons),
-          stageTops,
-          currentVisible:
-            !!nav &&
-            !!current &&
-            current.left >= nav.left - 1 &&
-            current.right <= nav.right + 1,
-          fits: document.documentElement.scrollWidth <= innerWidth,
-          background: getComputedStyle(
-            document.querySelector(".studio-preview-chrome") ?? document.body,
-          ).backgroundColor,
-          statusPaddingBottom,
-          scrollPaddingBottom:
-            document.documentElement.style.scrollPaddingBottom,
-        };
-      });
-    // Both heights determine the scroll thresholds. The expanded header can
-    // still be transitioning immediately after leaving Welcome.
-    const waitForChrome = () =>
-      expect
-        .poll(() =>
-          chrome.evaluate((el) => el.getAnimations({ subtree: true }).length),
-        )
-        .toBe(0);
-    await waitForChrome();
-    const rest = await measure();
-    expect(rest.fits).toBe(true);
-    expect(rest.animating).toBe(0);
-    expect(Math.round(rest.height)).toBe(Math.round(rest.slotHeight));
-    if (phone) {
-      expect(rest.height).toBeLessThanOrEqual(64);
-      expect(rest.minButton).toBeGreaterThanOrEqual(44);
-      expect(rest.statusPaddingBottom).toBeGreaterThanOrEqual(64);
-      expect(rest.scrollPaddingBottom).toContain("safe-area-inset-bottom");
-    }
+    const metrics = await page.evaluate(() => {
+      const topBar = document
+        .querySelector(".studio-shell-top, .studio-shell-ptop")
+        ?.getBoundingClientRect();
+      const rail = document
+        .querySelector(".studio-shell-rail")
+        ?.getBoundingClientRect();
+      const shead = document
+        .querySelector(".studio-shell-shead")
+        ?.getBoundingClientRect();
+      const bnav = document
+        .querySelector(".studio-shell-bnav")
+        ?.getBoundingClientRect();
+      const bnavButtons = [
+        ...document.querySelectorAll(".studio-shell-bnav button"),
+      ].map((el) => el.getBoundingClientRect().height);
+      const ptopButtons = [
+        ...document.querySelectorAll(".studio-shell-ptop button"),
+      ].map((el) => el.getBoundingClientRect().height);
+      return {
+        topHeight: Math.round(topBar?.height ?? NaN),
+        railWidth: Math.round(rail?.width ?? NaN),
+        sheadTop: Math.round(shead?.top ?? NaN),
+        bnavHeight: Math.round(bnav?.height ?? NaN),
+        minPhoneBtn: Math.min(...bnavButtons, ...ptopButtons),
+        dockOffset: document.documentElement.style.getPropertyValue(
+          "--studio-dock-offset",
+        ),
+        scrollPaddingBottom: document.documentElement.style.scrollPaddingBottom,
+        fits: document.documentElement.scrollWidth <= innerWidth,
+      };
+    });
+    expect(metrics.fits).toBe(true);
 
-    await page.evaluate(() => scrollTo(0, 400));
-    await expect(chrome).toHaveAttribute("data-condensed", "true");
-    await waitForChrome();
-    const condensed = await measure();
-    expect(condensed.top).toBe(0);
-    expect(condensed.height).toBeLessThanOrEqual(48);
-    expect(new Set(condensed.stageTops).size).toBe(1);
-    expect(condensed.heroOffset).toBe(rest.heroOffset);
-    expect(condensed.background).toBe("rgb(14, 19, 27)");
-    expect(condensed.minButton).toBeGreaterThanOrEqual(phone ? 44 : 30);
-    expect(condensed.fits).toBe(true);
-    expect(condensed.currentVisible).toBe(true);
-
-    // Folded labels still name unavailable stages for assistive technology.
+    // Unavailable stages remain named for assistive technology.
     await expect(
       page.getByRole("button", { name: /Unavailable/ }).first(),
     ).toBeDisabled();
 
     if (phone) {
-      const toolbar = page.locator(".studio-preview-bottom-toolbar");
-      await expect(toolbar).toHaveAttribute("data-hidden", "true");
-      // Scrolling up returns the toolbar.
-      await page.evaluate(() => scrollTo(0, 320));
-      await expect(toolbar).toHaveAttribute("data-hidden", "false");
-      // Scrolling down hides it again, and reaching page end returns it.
-      await page.evaluate(() => scrollTo(0, 520));
-      await expect(toolbar).toHaveAttribute("data-hidden", "true");
-      await page.evaluate(() =>
-        scrollTo(0, document.documentElement.scrollHeight),
-      );
-      await expect(toolbar).toHaveAttribute("data-hidden", "false");
-      // Open modal Panels sheet, navigate into Math, Back, and Close.
-      await page.getByRole("button", { name: /^Panels, 1 issue$/u }).click();
+      expect(metrics.topHeight).toBe(52);
+      expect(metrics.bnavHeight).toBe(64);
+      expect(metrics.minPhoneBtn).toBeGreaterThanOrEqual(44);
+      expect(metrics.dockOffset).toContain("64px");
+      expect(metrics.scrollPaddingBottom).toContain("safe-area-inset-bottom");
+
+      // Open modal Panels sheet via More, navigate into Math, Back, and Close.
+      const more = await openDraftMenu(page);
+      await more.getByRole("button", { name: /^Panels, 1 issue$/u }).click();
       const panelsDialog = page.getByRole("dialog", { name: "Panels" });
       await expect(panelsDialog).toBeVisible();
       await panelsDialog.getByRole("button", { name: /^Math/u }).click();
@@ -525,15 +458,35 @@ for (const viewport of [
       await panelsDialog.getByRole("button", { name: "Close panels" }).click();
       await expect(panelsDialog).toHaveCount(0);
     } else {
-      // Scrolling back up inside hysteresis keeps chrome condensed with no empty band.
-      const lose = Math.max(0, Math.round(rest.height - condensed.height));
-      await page.evaluate((y) => scrollTo(0, y), lose + 4);
-      await expect(chrome).toHaveAttribute("data-condensed", "true");
-      // Expanding at `lose` leaves zero empty band below the header.
-      await page.evaluate((y) => scrollTo(0, y), Math.max(0, lose - 1));
-      await expect(chrome).toHaveAttribute("data-condensed", "false");
-      await page.evaluate(() => scrollTo(0, 400));
-      await expect(chrome).toHaveAttribute("data-condensed", "true");
+      expect(metrics.topHeight).toBe(48);
+      expect(metrics.railWidth).toBe(216);
+      expect(metrics.sheadTop).toBe(48);
+
+      // Collapse rail to 56px, verify slim width and persistence, then expand.
+      await page.getByRole("button", { name: "Collapse rail" }).click();
+      await expect
+        .poll(() =>
+          page.evaluate(() =>
+            Math.round(
+              document
+                .querySelector(".studio-shell-rail")
+                ?.getBoundingClientRect().width ?? 0,
+            ),
+          ),
+        )
+        .toBe(56);
+      await page.getByRole("button", { name: "Expand rail" }).click();
+      await expect
+        .poll(() =>
+          page.evaluate(() =>
+            Math.round(
+              document
+                .querySelector(".studio-shell-rail")
+                ?.getBoundingClientRect().width ?? 0,
+            ),
+          ),
+        )
+        .toBe(216);
     }
 
     await page.getByRole("button", { name: "Game", exact: true }).click();
@@ -543,16 +496,11 @@ for (const viewport of [
     await expect(
       page.getByRole("heading", { name: "Game configuration" }),
     ).toBeInViewport();
-    await page.evaluate(() => scrollTo(0, 0));
-    await expect(chrome).toHaveAttribute("data-condensed", "false");
-    // The slot keeps the expanded height throughout, so the page never moves.
-    for (let frame = 0; frame < 12; frame += 1) {
-      expect((await measure()).heroOffset).toBe(rest.heroOffset);
+    expect(
       await page.evaluate(
-        () => new Promise((resolve) => requestAnimationFrame(resolve)),
-      );
-    }
-    expect((await measure()).fits).toBe(true);
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
   });
 }
 
@@ -597,7 +545,7 @@ test("animates the mobile inspector sheet in over 0.5s and dims the workspace", 
   await expect(scrim).toHaveCSS("background-color", "rgba(5, 8, 13, 0.62)");
 });
 
-test("toggles full-width and centered desktop layouts and persists the choice", async ({
+test("toggles full-width and centered desktop layouts from Game menu and persists the choice", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1600, height: 900 });
@@ -605,37 +553,235 @@ test("toggles full-width and centered desktop layouts and persists the choice", 
   await page.getByRole("button", { name: "From template" }).click();
 
   const main = page.locator('main.studio-preview[data-stage="game"]');
-  const toggle = page.getByRole("button", { name: "Full-width layout" });
   const content = page.locator(".studio-preview-work");
 
+  await expect(main).toHaveAttribute("data-wide", "true");
+  let menu = await openDraftMenu(page);
+  const toggle = menu.getByRole("button", { name: /Layout:\s*full width/u });
   await expect(toggle).toBeVisible();
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
-  await expect(main).toHaveAttribute("data-wide", "true");
 
-  const widePadding = await content.evaluate((el) =>
-    parseFloat(getComputedStyle(el).paddingLeft),
-  );
-  expect(widePadding).toBeGreaterThanOrEqual(22);
-  expect(widePadding).toBeLessThanOrEqual(36);
+  const wideBox = await content.boundingBox();
+  expect(wideBox).not.toBeNull();
+  const wideWidth = wideBox!.width;
 
   await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-pressed", "false");
-  await expect(main).not.toHaveAttribute("data-wide");
-
-  const centeredPadding = await content.evaluate((el) =>
-    parseFloat(getComputedStyle(el).paddingLeft),
-  );
-  // At 1600px, centered 1160px leaves ~220px padding per side.
-  expect(centeredPadding).toBeGreaterThan(180);
-
-  await page.reload();
   await expect(
-    page.getByRole("button", { name: "Full-width layout" }),
+    menu.getByRole("button", { name: /Layout:\s*centered/u }),
   ).toHaveAttribute("aria-pressed", "false");
   await expect(main).not.toHaveAttribute("data-wide");
+  await closeDraftMenu(page);
+
+  const centeredBox = await content.boundingBox();
+  expect(centeredBox).not.toBeNull();
+  // At 1600px, centered max-width 1160px narrows the work column and shifts it inward.
+  expect(centeredBox!.width).toBeLessThanOrEqual(1162);
+  expect(centeredBox!.width).toBeLessThan(wideWidth - 100);
+  expect(centeredBox!.x).toBeGreaterThan(wideBox!.x + 60);
+
+  await page.reload();
+  await expect(main).not.toHaveAttribute("data-wide");
+  menu = await openDraftMenu(page);
+  await expect(
+    menu.getByRole("button", { name: /Layout:\s*centered/u }),
+  ).toHaveAttribute("aria-pressed", "false");
+  await closeDraftMenu(page);
 
   await page.setViewportSize({ width: 1100, height: 720 });
+  menu = await openDraftMenu(page);
+  await expect(menu.getByRole("button", { name: /^Layout:/u })).toHaveCount(0);
+});
+
+test("locks Analyze and Export result-only sections without a result, keeps Parameter sweep and draft PAR sheet open, and supports keyboard navigation", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
   await expect(
-    page.getByRole("button", { name: "Full-width layout" }),
-  ).toHaveCount(0);
+    page.getByRole("heading", { name: "Overview", level: 1 }),
+  ).toBeVisible();
+
+  const phone = isPhoneViewport(page);
+
+  // Keyboard reachability across rail / stage bar items and menus.
+  const stagesNav = page.getByRole("navigation", { name: "Studio stages" });
+  const gameBtn = stagesNav.getByRole("button", { name: "Game", exact: true });
+  await gameBtn.focus();
+  await expect(gameBtn).toBeFocused();
+  if (!phone) {
+    // Tabbing through expanded Game sections reaches Targets and rail controls.
+    const targetsBtn = stagesNav.getByRole("button", {
+      name: "Targets",
+      exact: true,
+    });
+    await targetsBtn.focus();
+    await expect(targetsBtn).toBeFocused();
+    const menu = await openDraftMenu(page);
+    await expect(
+      menu.getByRole("button", { name: "Preferences", exact: true }),
+    ).toBeVisible();
+    await closeDraftMenu(page);
+    const accountMenu = await openAccountMenu(page);
+    await expect(
+      accountMenu.getByRole("button", { name: "Sign out", exact: true }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+  } else {
+    const initialViewport = page.viewportSize();
+    try {
+      for (const viewport of [
+        { width: 390, height: 844 },
+        { width: 320, height: 640 },
+      ]) {
+        await page.setViewportSize(viewport);
+        const more = await openDraftMenu(page);
+        const saveBtn = more.getByRole("button", {
+          name: "Save draft",
+          exact: true,
+        });
+        const yourAccount = more.getByRole("button", {
+          name: "Your account",
+          exact: true,
+        });
+        const signOut = more.getByRole("button", {
+          name: "Sign out",
+          exact: true,
+        });
+        await expect(saveBtn).toBeVisible();
+        await expect(yourAccount).toBeVisible();
+        await expect(signOut).toBeVisible();
+
+        const saveBox = await saveBtn.boundingBox();
+        const accountBox = await yourAccount.boundingBox();
+        const signOutBox = await signOut.boundingBox();
+        expect(saveBox).not.toBeNull();
+        expect(accountBox).not.toBeNull();
+        expect(signOutBox).not.toBeNull();
+        expect(saveBox!.height).toBeGreaterThanOrEqual(44);
+        expect(saveBox!.y).toBeGreaterThanOrEqual(0);
+        expect(accountBox!.y + accountBox!.height).toBeLessThanOrEqual(
+          viewport.height,
+        );
+        expect(signOutBox!.y + signOutBox!.height).toBeLessThanOrEqual(
+          viewport.height,
+        );
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+          ),
+        ).toBe(true);
+        await closeDraftMenu(page);
+      }
+    } finally {
+      if (initialViewport) await page.setViewportSize(initialViewport);
+    }
+  }
+
+  // Without a result, Analyze opens on Parameter sweep and locked sections announce their reason.
+  await openStage(page, "Analyze");
+  await expect(
+    page.getByRole("heading", { name: "Parameter sweep", level: 1 }),
+  ).toBeVisible();
+  const analyzeNav = page.getByRole("navigation", { name: "Analysis views" });
+  const lockedOverview = analyzeNav.getByRole("button", {
+    name: "Overview",
+    exact: true,
+  });
+  await expect(lockedOverview).toHaveAttribute("aria-disabled", "true");
+  await expect(lockedOverview).toHaveAccessibleDescription(
+    /Generate or select a result first/u,
+  );
+  if (!isPhoneViewport(page)) {
+    // Expanded rail tooltips render outside the scrolling rail with zero horizontal scroll.
+    await lockedOverview.hover();
+    const tip = page.getByRole("tooltip");
+    await expect(tip).toHaveText("Generate or select a result first");
+    const tipBox = await tip.boundingBox();
+    expect(tipBox).not.toBeNull();
+    expect(tipBox!.x + tipBox!.width).toBeLessThanOrEqual(
+      page.viewportSize()!.width,
+    );
+    expect(
+      await page
+        .locator(".studio-shell-rail")
+        .evaluate((el) => el.scrollWidth - el.clientWidth),
+    ).toBeLessThanOrEqual(0);
+    await lockedOverview.blur();
+  }
+  await expect(
+    analyzeNav.getByRole("button", { name: "Parameter sweep", exact: true }),
+  ).toBeEnabled();
+
+  // Without a result, Export opens on Readiness and draft PAR sheet opens normally; Package & Round replay are locked.
+  await openStage(page, "Export");
+  await expect(
+    page.getByRole("heading", { name: "Readiness", level: 1 }),
+  ).toBeVisible();
+  const exportNav = page.getByRole("navigation", { name: "Export views" });
+  const lockedPackage = exportNav.getByRole("button", {
+    name: "Package",
+    exact: true,
+  });
+  await expect(lockedPackage).toHaveAttribute("aria-disabled", "true");
+  await expect(lockedPackage).toHaveAccessibleDescription(
+    /Generate or select a result first/u,
+  );
+  await exportNav
+    .getByRole("button", { name: "PAR sheet", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "PAR sheet", level: 1 }),
+  ).toBeVisible();
+});
+
+test("waits for a stored generation run to settle on a slow connection before locking Analyze or Export", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Overview", level: 1 }),
+  ).toBeVisible();
+
+  // Seed a stored run selection for the signed-in owner and delay /api/generation/jobs/* verification.
+  const owner = await page.evaluate(async () => {
+    const response = await fetch("/api/auth/me");
+    const body = (await response.json()) as { username: string };
+    return body.username;
+  });
+  const fakeRun = {
+    id: "a".repeat(32),
+    inputDigest: "b".repeat(64),
+    resultDigest: "c".repeat(64),
+  };
+  await page.evaluate(({ key, value }) => localStorage.setItem(key, value), {
+    key: `emotiona:generation-results:${owner}`,
+    value: JSON.stringify({ runs: [fakeRun], selected: fakeRun.id }),
+  });
+
+  let releaseVerify!: () => void;
+  const verifyGate = new Promise<void>((resolve) => {
+    releaseVerify = resolve;
+  });
+  await page.route(`**/api/generation/jobs/${fakeRun.id}**`, async (route) => {
+    await verifyGate;
+    await route.fulfill({ status: 404 });
+  });
+
+  // Direct link to Analyze on a slow connection does NOT show locked state while run selection is settling.
+  await page.goto("/?studio-preview=analyze");
+  await expectStageLoaded(page);
+  const analyzeNav = page.getByRole("navigation", { name: "Analysis views" });
+  const overviewBtn = analyzeNav.getByRole("button", {
+    name: "Overview",
+    exact: true,
+  });
+  await expect(overviewBtn).not.toHaveAttribute("aria-disabled", "true");
+
+  // Once verification finishes (404), it settles to locked and redirects cleanly to Parameter sweep.
+  releaseVerify();
+  await expect(
+    page.getByRole("heading", { name: "Parameter sweep", level: 1 }),
+  ).toBeVisible({ timeout: 15_000 });
+  await expect(overviewBtn).toHaveAttribute("aria-disabled", "true");
 });

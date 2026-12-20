@@ -244,7 +244,7 @@ test("composes grid and line awards and explains rejected overlap", async ({
       request.method() === "POST" &&
       new URL(request.url()).pathname === "/api/studio/lines-scenario",
   );
-  await page.getByRole("button", { name: "Win Rules", exact: true }).click();
+  await page.getByRole("button", { name: "Win rules", exact: true }).click();
   const weightedBody = (await weightedRequest).postData();
   expect(weightedBody).toContain('"evaluatorVersion":4');
   expect(weightedBody).toContain('"independentWeights"');

@@ -7,6 +7,7 @@ import {
   openSavedHistory,
   openStage,
   openUtilityPanel,
+  playtestTrigger,
   redoDraft,
   saveDraft,
   undoDraft,
@@ -295,7 +296,7 @@ test("disabling Free Spins preserves explicitly authored classic Win Rules", asy
   await expect(fit).toBeEnabled();
 
   await open("Game");
-  await open("Win Rules");
+  await open("Win rules");
   await page.getByText("Configure win rules", { exact: true }).click();
   await page.getByRole("button", { name: "Apply win rules" }).click();
   await features.click();
@@ -322,7 +323,7 @@ test("adopts feature and payout revisions without losing Win Rules ownership", a
 
   async function nameRevision(name: string) {
     await expect(
-      page.getByText("All changes saved", { exact: true }),
+      page.getByText("Saved", { exact: true }).first(),
     ).toBeVisible();
     const menu = await openSavedHistory(page);
     await menu.getByLabel("Revision name").fill(name);
@@ -381,7 +382,7 @@ test("adopts feature and payout revisions without losing Win Rules ownership", a
   await redoDraft(page);
   await expect(hash).toHaveText(baseHash ?? "");
 
-  await page.getByRole("button", { name: "Win Rules", exact: true }).click();
+  await page.getByRole("button", { name: "Win rules", exact: true }).click();
   await page.getByText("Configure win rules", { exact: true }).click();
   await page.getByRole("button", { name: "Apply win rules" }).click();
   await features.click();
@@ -452,7 +453,7 @@ test("switches game modes with reactive ModeSelector, overrides per-mode section
   if (isPhoneViewport(page)) {
     const heights = await page.evaluate(() => {
       const modeEl = document.querySelector<HTMLElement>(
-        ".studio-preview-mode select",
+        ".studio-shell-mode select",
       );
       const buttons = Array.from(
         document.querySelectorAll<HTMLElement>(".studio-mode-bar button"),
@@ -489,7 +490,7 @@ test("switches game modes with reactive ModeSelector, overrides per-mode section
       request.url().endsWith("/api/studio/lines-scenario") &&
       (request.postData() ?? "").includes('"modeId":"free-spins"'),
   );
-  await page.getByRole("button", { name: "Win Rules", exact: true }).click();
+  await page.getByRole("button", { name: "Win rules", exact: true }).click();
   await scenarioRequest;
 
   // Disabling Free Spins automatically falls back to Base game.
@@ -513,7 +514,7 @@ test("composes Free Spins + Cascades + overridden Free Spins strips/paytable acr
   ).toBeVisible();
 
   // 1. Verify no mutual-exclusion lock between Free Spins and custom Topology layout.
-  await page.getByRole("button", { name: "Win Rules", exact: true }).click();
+  await page.getByRole("button", { name: "Win rules", exact: true }).click();
   await page.getByText("Configure win rules", { exact: true }).click();
   await expect(
     page.getByRole("button", { name: "Enable custom layout", exact: true }),
@@ -634,7 +635,7 @@ test("composes Free Spins + Cascades + overridden Free Spins strips/paytable acr
   ).toHaveCount(1);
 
   // 5. Playtest: verify desktop 1280x800 zero-scroll, phone >=44px targets, spin & Spin Inspector.
-  await page.getByRole("button", { name: "Playtest", exact: true }).click();
+  await playtestTrigger(page).click();
   const playtest = page.getByRole("region", {
     name: "Emotiona Studio Interactive Playtest",
   });
@@ -752,11 +753,12 @@ test("composes Free Spins + Cascades + overridden Free Spins strips/paytable acr
     exact: true,
   });
   await expect(exportRegion).toBeVisible({ timeout: 15_000 });
+  const exportNav = page.getByRole("navigation", { name: "Export views" });
   await expect(
-    exportRegion.getByRole("button", { name: "Round replay", exact: true }),
+    exportNav.getByRole("button", { name: "Round replay", exact: true }),
   ).toBeVisible();
   await expect(
-    exportRegion.getByRole("button", { name: "Package", exact: true }),
+    exportNav.getByRole("button", { name: "Package", exact: true }),
   ).toBeVisible();
 });
 
@@ -894,7 +896,7 @@ test("authors Hold & Spin alongside Free Spins with priority ordering, forced/se
   expect(enteredOrder).toEqual(["hold-spin", "free-spins"]);
 
   // 4. Playtest: verify desktop 1280x800 zero-scroll & narrow-phone >= 44px touch targets + Hold & Spin playback.
-  await page.getByRole("button", { name: "Playtest", exact: true }).click();
+  await playtestTrigger(page).click();
   const playtest = page.getByRole("region", {
     name: "Emotiona Studio Interactive Playtest",
   });
@@ -1034,10 +1036,11 @@ test("authors Hold & Spin alongside Free Spins with priority ordering, forced/se
     exact: true,
   });
   await expect(exportRegion).toBeVisible({ timeout: 15_000 });
+  const exportNav = page.getByRole("navigation", { name: "Export views" });
   await expect(
-    exportRegion.getByRole("button", { name: "Round replay", exact: true }),
+    exportNav.getByRole("button", { name: "Round replay", exact: true }),
   ).toBeVisible();
   await expect(
-    exportRegion.getByRole("button", { name: "Package", exact: true }),
+    exportNav.getByRole("button", { name: "Package", exact: true }),
   ).toBeVisible();
 });

@@ -10,6 +10,7 @@ import {
   isPhoneViewport,
   openStage,
   openUtilityPanel,
+  playtestTrigger,
   redoDraft,
   saveDraft,
   undoDraft,
@@ -333,7 +334,7 @@ test("plays Standard, Ante Bet, and both Buy Bonus rounds with exact bankroll, m
     .click();
   await enableAllWagerModes(page);
 
-  await page.getByRole("button", { name: "Playtest", exact: true }).click();
+  await playtestTrigger(page).click();
   const playtest = page.getByRole("region", {
     name: "Emotiona Studio Interactive Playtest",
   });
@@ -683,7 +684,7 @@ test("carries Buy Free Spins from Preview Generate through Analyze, Export, and 
   ).toBeVisible();
   await assertNoHorizontalOverflow(page);
 
-  await analyze
+  await page
     .getByRole("navigation", { name: "Analysis views" })
     .getByRole("button", { name: "Sessions" })
     .click();
@@ -725,7 +726,8 @@ test("carries Buy Free Spins from Preview Generate through Analyze, Export, and 
     exportView.locator("dd", { hasText: "100× Buy Free Spins" }),
   ).toBeVisible();
   await assertNoHorizontalOverflow(page);
-  await exportView
+  await page
+    .getByRole("navigation", { name: "Export views", exact: true })
     .getByRole("button", { name: "Package", exact: true })
     .click();
   const manifest = exportView.locator("pre");
@@ -737,7 +739,8 @@ test("carries Buy Free Spins from Preview Generate through Analyze, Export, and 
     (sheet) =>
       new URL(sheet.url()).pathname === `/api/generation/jobs/${id}/par-sheet`,
   );
-  await exportView
+  await page
+    .getByRole("navigation", { name: "Export views" })
     .getByRole("button", { name: "PAR sheet", exact: true })
     .click();
   const sheet = (await (await delivered).json()) as { metadata: unknown };

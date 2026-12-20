@@ -169,6 +169,7 @@ export function LiveMix({
   available,
   openStage,
   openPlaytest,
+  shellSections,
 }: EditorProps<LinesDraft>) {
   const { percent, multiplier } = useMixDisplay();
   const revision = useStudioValue(draft.revision);
@@ -260,29 +261,31 @@ export function LiveMix({
               : "Editing dedicated targets for this wager mode. Payout brackets stay in 1× base multiples while RTP divides by wager cost."}
         </div>
       )}
-      <div
-        className="studio-preview-actions studio-preview-ghost studio-mix-tabs"
-        role="group"
-        aria-label="Target views"
-      >
-        <button
-          type="button"
-          aria-pressed={view === "mix"}
-          disabled={pending}
-          onClick={() => viewSignal.set("mix")}
+      {!shellSections && (
+        <div
+          className="studio-preview-actions studio-preview-ghost studio-mix-tabs"
+          role="group"
+          aria-label="Target views"
         >
-          Payout mix
-        </button>
-        <button
-          type="button"
-          data-tour="targets-feature-tab"
-          aria-pressed={view === "features"}
-          disabled={pending}
-          onClick={() => viewSignal.set("features")}
-        >
-          Feature contributions
-        </button>
-      </div>
+          <button
+            type="button"
+            aria-pressed={view === "mix"}
+            disabled={pending}
+            onClick={() => viewSignal.set("mix")}
+          >
+            Payout mix
+          </button>
+          <button
+            type="button"
+            data-tour="targets-feature-tab"
+            aria-pressed={view === "features"}
+            disabled={pending}
+            onClick={() => viewSignal.set("features")}
+          >
+            Feature contributions
+          </button>
+        </div>
+      )}
       {view === "features" ? (
         <>
           <dl

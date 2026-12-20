@@ -12,13 +12,25 @@ import type { CSSProperties, ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
 import { useStudioValue } from "../../model/draft";
 import type { StudioDraft } from "../../model/draft";
-import { CloseIcon, RedoIcon, UndoIcon } from "../../stage-kit/icons";
+import { CloseIcon, PanelsIcon } from "../../stage-kit/icons";
 import { useTourHost } from "../../stage-kit/signals";
+import type { ShellAccountActions } from "./account-menu";
+import {
+  ShellHelpIcon,
+  ShellPanelIcon,
+  ShellRedoIcon,
+  ShellRightIcon,
+  ShellToolsIcon,
+  ShellUndoIcon,
+} from "./icons";
 
 interface DraftMenuBridgeValue {
   readonly open: boolean;
+  readonly phone: boolean;
+  readonly headerSaveSlot: HTMLDivElement | null;
   readonly historyNode: ReactNode;
   readonly registerHistorySlot: (mounted: boolean) => void;
+  readonly registerHistoryControl: (controlled: boolean) => void;
   readonly reportConflict: (conflict: boolean, message: string) => void;
 }
 
@@ -26,6 +38,22 @@ const DraftMenuBridgeContext = createContext<DraftMenuBridgeValue | null>(null);
 
 export function useDraftMenuOpen() {
   return useContext(DraftMenuBridgeContext)?.open ?? true;
+}
+
+export function useDraftMenuLayout() {
+  const bridge = useContext(DraftMenuBridgeContext);
+  const registerHistoryControl = bridge?.registerHistoryControl;
+  useLayoutEffect(() => {
+    registerHistoryControl?.(true);
+    return () => {
+      registerHistoryControl?.(false);
+    };
+  }, [registerHistoryControl]);
+  return {
+    inMenu: bridge !== null,
+    phone: bridge?.phone ?? false,
+    headerSaveSlot: bridge?.headerSaveSlot ?? null,
+  };
 }
 
 export function DraftHistorySlot() {
@@ -67,21 +95,18 @@ function DraftHistoryList<Draft>({
   return (
     <div className="studio-preview-line studio-preview-history">
       <div className="studio-preview-pop-row">
-        <span className="studio-preview-eyebrow">
+        <span className="ui-eyebrow">
           {phone ? "History" : "Draft history"}
         </span>
         {phone && (dirty || conflict || saved) ? (
           <span
-            className={`studio-preview-status-pill${saved && !dirty && !conflict ? " saved" : ""}`}
+            className={`ui-chip${saved && !dirty && !conflict ? "" : " ui-chip-attention"}`}
           >
-            <span
-              className={`studio-preview-draft-dot${saved && !dirty && !conflict ? " saved" : ""}`}
-              aria-hidden="true"
-            />
+            <span className="ui-dot" aria-hidden="true" />
             {conflict ? "Save conflict" : dirty ? "Unsaved" : "Saved"}
           </span>
         ) : (
-          <span className="studio-preview-muted">
+          <span className="ui-label">
             {stepCount} {stepCount === 1 ? "step" : "steps"}
           </span>
         )}
@@ -114,6 +139,9 @@ export function DraftMenu<Draft>({
   open,
   phone,
   sandbox,
+  gameName,
+  saveLabel,
+  saveAttention,
   draft,
   saved,
   dirty,
@@ -121,12 +149,30 @@ export function DraftMenu<Draft>({
   conflict,
   savedHistory,
   triggerRef,
+  wideToggleAvailable,
+  wideLayout,
+  onToggleWideLayout,
+  onOpenPreferences,
+  hasHelp,
+  onOpenHelp,
+  hasPanels,
+  issueCount,
+  onOpenPanels,
+  onExit,
+  exitLabel,
+  exitButton,
+  account,
+  releaseVersion,
+  onRequestSignOut,
   reportConflict,
   onClose,
 }: {
   open: boolean;
   phone: boolean;
   sandbox: boolean;
+  gameName: string;
+  saveLabel: string;
+  saveAttention: boolean;
   draft: StudioDraft<Draft>;
   saved: boolean;
   dirty: boolean;
@@ -134,6 +180,21 @@ export function DraftMenu<Draft>({
   conflict: boolean;
   savedHistory: ReactNode;
   triggerRef: RefObject<HTMLButtonElement | null>;
+  wideToggleAvailable: boolean;
+  wideLayout: boolean;
+  onToggleWideLayout: () => void;
+  onOpenPreferences: () => void;
+  hasHelp: boolean;
+  onOpenHelp: () => void;
+  hasPanels: boolean;
+  issueCount: number;
+  onOpenPanels: () => void;
+  onExit?: (() => void) | undefined;
+  exitLabel?: string | undefined;
+  exitButton?: ReactNode;
+  account?: ShellAccountActions | undefined;
+  releaseVersion?: ReactNode;
+  onRequestSignOut?: (() => void) | undefined;
   reportConflict: (conflict: boolean, message: string) => void;
   onClose: () => void;
 }) {
@@ -145,7 +206,11 @@ export function DraftMenu<Draft>({
   );
   const [hiddenSlot, setHiddenSlot] = useState<HTMLDivElement | null>(null);
   const [openSlot, setOpenSlot] = useState<HTMLDivElement | null>(null);
+  const [headerSaveSlot, setHeaderSaveSlot] = useState<HTMLDivElement | null>(
+    null,
+  );
   const [hasInlineHistorySlot, setHasInlineHistorySlot] = useState(false);
+  const [hasControlledHistory, setHasControlledHistory] = useState(false);
   const [sheetDockNode, setSheetDockNode] = useState<HTMLDivElement | null>(
     null,
   );
@@ -160,6 +225,10 @@ export function DraftMenu<Draft>({
 
   const registerHistorySlot = useCallback((mounted: boolean) => {
     setHasInlineHistorySlot(mounted);
+  }, []);
+
+  const registerHistoryControl = useCallback((controlled: boolean) => {
+    setHasControlledHistory(controlled);
   }, []);
 
   useLayoutEffect(() => {
@@ -188,12 +257,15 @@ export function DraftMenu<Draft>({
         return;
       }
       const top = Math.max(8, Math.round(rect.bottom + 6));
-      const right = Math.max(12, Math.round(window.innerWidth - rect.right));
+      const left = Math.max(
+        12,
+        Math.min(Math.round(rect.left), Math.max(12, window.innerWidth - 332)),
+      );
       const maxHeight = Math.max(
         220,
         Math.round(window.innerHeight - top - 16),
       );
-      setAnchorStyle({ top, right, maxHeight });
+      setAnchorStyle({ top, left, maxHeight });
     }
     positionPopover();
     window.addEventListener("resize", positionPopover);
@@ -218,17 +290,29 @@ export function DraftMenu<Draft>({
   );
 
   const bridgeValue = useMemo<DraftMenuBridgeValue>(
-    () => ({ open, historyNode, registerHistorySlot, reportConflict }),
-    [open, historyNode, registerHistorySlot, reportConflict],
+    () => ({
+      open,
+      phone,
+      headerSaveSlot,
+      historyNode,
+      registerHistorySlot,
+      registerHistoryControl,
+      reportConflict,
+    }),
+    [
+      open,
+      phone,
+      headerSaveSlot,
+      historyNode,
+      registerHistorySlot,
+      registerHistoryControl,
+      reportConflict,
+    ],
   );
 
-  const statusText = conflict
-    ? "Save conflict"
-    : dirty
-      ? "Unsaved"
-      : saved
-        ? "Saved"
-        : "Session-only";
+  const accountInitial =
+    account?.username.trim().charAt(0).toUpperCase() || "A";
+  const resolvedExitLabel = exitLabel ?? "Studio home";
 
   return (
     <>
@@ -256,15 +340,18 @@ export function DraftMenu<Draft>({
         }}
       >
         <Dialog.Portal>
-          {phone && <Dialog.Overlay className="studio-preview-sheet-scrim" />}
+          {phone && (
+            <Dialog.Overlay className="ui-scrim studio-preview-sheet-scrim" />
+          )}
           <Dialog.Content
-            id="studio-draft-menu"
+            id={phone ? "studio-more-sheet" : "studio-game-menu"}
             style={!phone ? anchorStyle : undefined}
             className={
               phone
-                ? "studio-preview studio-preview-sheet studio-preview-draft-sheet"
-                : "studio-preview studio-preview-draft-popover"
+                ? "studio-preview ui-sheet studio-shell-more-sheet"
+                : "studio-preview ui-menu studio-shell-game-menu"
             }
+            aria-label={phone ? "More" : "Game menu"}
             aria-describedby={undefined}
             onCloseAutoFocus={(event) => {
               if (triggerRef.current?.isConnected) {
@@ -275,96 +362,310 @@ export function DraftMenu<Draft>({
             onPointerDownOutside={(event) => {
               if (
                 !phone &&
-                event.target instanceof Node &&
-                triggerRef.current?.contains(event.target)
+                event.target instanceof Element &&
+                (triggerRef.current?.contains(event.target) ||
+                  event.target.closest(
+                    "[data-studio-dialog], [data-sharing-dialog]",
+                  ))
               ) {
                 event.preventDefault();
               }
             }}
             onInteractOutside={(event) => {
-              // Saved history is a separate portal. Its modal receives focus
-              // outside this popover and must be able to return it here.
+              // Saved history and lifecycle/changelog dialogs are separate portals.
+              // Keep this menu from closing wrongly when interacting with them.
               if (
-                !phone &&
                 event.target instanceof Element &&
                 (triggerRef.current?.contains(event.target) ||
                   event.target.closest(
-                    "[data-sharing-dialog], [data-studio-dialog]",
+                    "[data-studio-dialog], [data-sharing-dialog]",
                   ))
               ) {
                 event.preventDefault();
               }
             }}
           >
-            {phone && (
-              <div className="studio-preview-sheet-grab" aria-hidden="true" />
-            )}
-            <div className="studio-preview-draft-head">
-              <Dialog.Title asChild>
-                <h2 className="studio-preview-eyebrow">Draft &amp; Save</h2>
-              </Dialog.Title>
-              {!phone && (
-                <span
-                  className={`studio-preview-status-pill${saved && !dirty && !conflict ? " saved" : ""}`}
-                >
-                  {(dirty || conflict || saved) && (
-                    <span
-                      className={`studio-preview-draft-dot${saved && !dirty && !conflict ? " saved" : ""}`}
-                      aria-hidden="true"
-                    />
-                  )}
-                  {statusText}
-                </span>
-              )}
-              <button
-                type="button"
-                className="studio-preview-icon-button studio-preview-draft-close"
-                aria-label="Close draft"
-                data-tooltip="Close draft"
-                onClick={onClose}
-              >
-                <CloseIcon />
-              </button>
-            </div>
-            {phone && (
-              <div className="studio-preview-split-2">
-                <button
-                  type="button"
-                  className="studio-preview-sheet-action"
-                  data-tour="draft-undo"
-                  disabled={pending || history.position === 0}
-                  onClick={draft.undo}
-                >
-                  <UndoIcon />
-                  <span>Undo</span>
-                </button>
-                <button
-                  type="button"
-                  className="studio-preview-sheet-action"
-                  disabled={
-                    pending || history.position + 1 === history.labels.length
-                  }
-                  onClick={draft.redo}
-                >
-                  <RedoIcon />
-                  <span>Redo</span>
-                </button>
-              </div>
-            )}
-            {phone && sandbox && (
-              <div ref={setSheetDockNode} className="studio-tour-sheet-dock" />
-            )}
-            {savedHistory ? (
+            {phone ? (
               <>
-                <div ref={setOpenSlot} />
-                {!hasInlineHistorySlot && historyNode}
+                <div className="studio-shell-more-head">
+                  <div className="studio-shell-more-title-col">
+                    <Dialog.Title asChild>
+                      <h2 className="ui-heading">{gameName}</h2>
+                    </Dialog.Title>
+                    <span
+                      className={`ui-label${saveAttention ? " studio-shell-warn-text" : ""}`}
+                    >
+                      {saveLabel}
+                    </span>
+                  </div>
+                  <div
+                    ref={setHeaderSaveSlot}
+                    className="studio-shell-more-save-slot"
+                  />
+                  <button
+                    type="button"
+                    className="button button-icon studio-shell-more-close"
+                    aria-label="Close menu"
+                    title="Close menu"
+                    onClick={onClose}
+                  >
+                    <CloseIcon />
+                  </button>
+                </div>
+                <div className="studio-shell-more-undo-row">
+                  <button
+                    type="button"
+                    className="button button-secondary studio-shell-more-undo-btn"
+                    data-tour="draft-undo"
+                    disabled={pending || history.position === 0}
+                    onClick={draft.undo}
+                  >
+                    <ShellUndoIcon size={18} />
+                    <span>Undo</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="button button-secondary studio-shell-more-undo-btn"
+                    disabled={
+                      pending || history.position + 1 === history.labels.length
+                    }
+                    onClick={draft.redo}
+                  >
+                    <ShellRedoIcon size={18} />
+                    <span>Redo</span>
+                  </button>
+                </div>
+                {sandbox && (
+                  <div
+                    ref={setSheetDockNode}
+                    className="studio-tour-sheet-dock"
+                  />
+                )}
+                {savedHistory ? (
+                  <div className="studio-shell-menu-saved studio-shell-menu-saved-phone">
+                    <div ref={setOpenSlot} />
+                    {!hasControlledHistory &&
+                      !hasInlineHistorySlot &&
+                      historyNode}
+                  </div>
+                ) : sandbox ? (
+                  <p className="ui-label studio-shell-sandbox-note">
+                    Tour sandbox: changes stay temporary and are never saved.
+                  </p>
+                ) : (
+                  <div className="studio-shell-menu-saved">{historyNode}</div>
+                )}
+                <div className="studio-shell-more-list">
+                  {hasPanels && (
+                    <button
+                      type="button"
+                      className="ui-menu-item studio-shell-more-row"
+                      aria-label={
+                        issueCount > 0
+                          ? `Panels, ${issueCount} ${issueCount === 1 ? "issue" : "issues"}`
+                          : "Panels"
+                      }
+                      disabled={pending}
+                      onClick={() => {
+                        onClose();
+                        onOpenPanels();
+                      }}
+                    >
+                      <PanelsIcon />
+                      <span>Panels</span>
+                      {issueCount > 0 && (
+                        <span
+                          className="ui-chip ui-chip-attention"
+                          aria-hidden="true"
+                        >
+                          {issueCount} {issueCount === 1 ? "issue" : "issues"}
+                        </span>
+                      )}
+                      <span className="studio-shell-sp" />
+                      <ShellRightIcon size={14} />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="ui-menu-item studio-shell-more-row"
+                    onClick={() => {
+                      onClose();
+                      onOpenPreferences();
+                    }}
+                  >
+                    <ShellToolsIcon size={18} />
+                    <span>Preferences</span>
+                    <span className="studio-shell-sp" />
+                    <ShellRightIcon size={14} />
+                  </button>
+                  {hasHelp && (
+                    <button
+                      type="button"
+                      className="ui-menu-item studio-shell-more-row"
+                      data-tour="help-trigger"
+                      onClick={() => {
+                        onClose();
+                        onOpenHelp();
+                      }}
+                    >
+                      <ShellHelpIcon size={18} />
+                      <span>Help for this stage</span>
+                      <span className="studio-shell-sp" />
+                      <ShellRightIcon size={14} />
+                    </button>
+                  )}
+                  {onExit ? (
+                    <button
+                      type="button"
+                      className="ui-menu-item studio-shell-more-row"
+                      onClick={() => {
+                        onClose();
+                        onExit();
+                      }}
+                    >
+                      <ShellPanelIcon size={18} />
+                      <span>{resolvedExitLabel}</span>
+                      <span className="studio-shell-sp" />
+                      <ShellRightIcon size={14} />
+                    </button>
+                  ) : (
+                    exitButton && (
+                      <div className="studio-shell-exit-slot">{exitButton}</div>
+                    )
+                  )}
+                </div>
+                {account && (
+                  <>
+                    <div className="ui-menu-divider" />
+                    <div className="studio-shell-more-list">
+                      <button
+                        type="button"
+                        className="ui-menu-item studio-shell-more-row"
+                        onClick={() => {
+                          onClose();
+                          account.onOpenAccount();
+                        }}
+                      >
+                        <span>Your account</span>
+                        <span className="studio-shell-sp" />
+                        <ShellRightIcon size={14} />
+                      </button>
+                      {account.role === "root" && account.onOpenAccounts && (
+                        <button
+                          type="button"
+                          className="ui-menu-item studio-shell-more-row"
+                          onClick={() => {
+                            onClose();
+                            account.onOpenAccounts?.();
+                          }}
+                        >
+                          <span>Accounts</span>
+                          <span className="studio-shell-sp" />
+                          <ShellRightIcon size={14} />
+                        </button>
+                      )}
+                    </div>
+                  </>
+                )}
+                {(account || releaseVersion) && (
+                  <>
+                    <div className="ui-menu-divider" />
+                    <div className="studio-shell-more-account-row">
+                      {account && (
+                        <span
+                          className="studio-shell-avatar studio-shell-avatar-static"
+                          aria-hidden="true"
+                        >
+                          {accountInitial}
+                        </span>
+                      )}
+                      {account && (
+                        <span className="studio-shell-more-username">
+                          {account.username}
+                        </span>
+                      )}
+                      {releaseVersion && (
+                        <span className="studio-shell-more-version">
+                          {releaseVersion}
+                        </span>
+                      )}
+                      <span className="studio-shell-sp" />
+                      {account && onRequestSignOut && (
+                        <button
+                          type="button"
+                          className="button studio-shell-more-signout"
+                          onClick={() => {
+                            onClose();
+                            onRequestSignOut();
+                          }}
+                        >
+                          Sign out
+                        </button>
+                      )}
+                    </div>
+                  </>
+                )}
               </>
-            ) : sandbox ? (
-              <p className="studio-preview-muted">
-                Tour sandbox: changes stay temporary and are never saved.
-              </p>
             ) : (
-              historyNode
+              <>
+                <Dialog.Title className="studio-preview-sr-only">
+                  Game menu
+                </Dialog.Title>
+                {savedHistory ? (
+                  <div className="studio-shell-menu-saved">
+                    <div ref={setOpenSlot} />
+                    {!hasControlledHistory &&
+                      !hasInlineHistorySlot &&
+                      historyNode}
+                  </div>
+                ) : sandbox ? (
+                  <p className="ui-label studio-shell-sandbox-note">
+                    Tour sandbox: changes stay temporary and are never saved.
+                  </p>
+                ) : (
+                  <div className="studio-shell-menu-saved">{historyNode}</div>
+                )}
+                <div className="ui-menu-divider" />
+                {wideToggleAvailable && (
+                  <button
+                    type="button"
+                    className="ui-menu-item studio-shell-menu-btn"
+                    aria-pressed={wideLayout}
+                    onClick={onToggleWideLayout}
+                  >
+                    <span>
+                      Layout: {wideLayout ? "full width" : "centered"}
+                    </span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="ui-menu-item studio-shell-menu-btn"
+                  onClick={() => {
+                    onClose();
+                    onOpenPreferences();
+                  }}
+                >
+                  <span>Preferences</span>
+                </button>
+                <div className="ui-menu-divider" />
+                {onExit ? (
+                  <button
+                    type="button"
+                    className="ui-menu-item studio-shell-menu-btn"
+                    onClick={() => {
+                      onClose();
+                      onExit();
+                    }}
+                  >
+                    <span>{resolvedExitLabel}</span>
+                  </button>
+                ) : (
+                  exitButton && (
+                    <div className="studio-shell-exit-slot">{exitButton}</div>
+                  )
+                )}
+              </>
             )}
           </Dialog.Content>
         </Dialog.Portal>

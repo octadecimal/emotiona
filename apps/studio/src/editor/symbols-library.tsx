@@ -41,6 +41,43 @@ const gameTabSlugs: Record<GameView, string> = {
   Theme: "theme",
 };
 
+export function selectGameView(
+  draft: EditorProps<LinesDraft>["draft"],
+  next: GameView,
+) {
+  const viewing = gameView(draft);
+  if (viewing.get() === next || draft.pending.get()) return;
+  const selection = draft.selection.get();
+  const { value } = draft.revision.get();
+  const active = resolveModeDraft(
+    value,
+    effectiveModeId(value, draft.mode.get()),
+  ).draft;
+  const position = selectedStop(active, selection);
+  const symbolId = position
+    ? active.strips[position.reel]?.[position.stop]
+    : selection?.kind === "symbol"
+      ? selection.id
+      : paySelection(selection)?.symbolId;
+
+  reelViewing(draft).tool.set(null);
+  if (
+    symbolId &&
+    next !== "Paylines" &&
+    next !== "Win Rules" &&
+    next !== "Features" &&
+    next !== "Theme"
+  ) {
+    const symbol = { kind: "symbol", id: symbolId };
+    if (next === "Reels") {
+      draft.select(findOnReel(draft, symbolId) ?? symbol);
+    } else if (selection?.kind !== "symbol") {
+      draft.select(symbol);
+    }
+  }
+  viewing.set(next);
+}
+
 export function useSelectedSymbol(draft: EditorProps<LinesDraft>["draft"]) {
   const selection = useStudioValue(draft.selection);
   return useStudioSelector(draft.revision, ({ value }) => {
@@ -350,58 +387,31 @@ export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
   );
 
   function open(next: GameView) {
-    if (view === next || draft.pending.get()) return;
-    const selection = draft.selection.get();
-    const { value } = draft.revision.get();
-    const active = resolveModeDraft(
-      value,
-      effectiveModeId(value, draft.mode.get()),
-    ).draft;
-    const position = selectedStop(active, selection);
-    const symbolId = position
-      ? active.strips[position.reel]?.[position.stop]
-      : selection?.kind === "symbol"
-        ? selection.id
-        : paySelection(selection)?.symbolId;
-
-    reelViewing(draft).tool.set(null);
-    if (
-      symbolId &&
-      next !== "Paylines" &&
-      next !== "Win Rules" &&
-      next !== "Features" &&
-      next !== "Theme"
-    ) {
-      const symbol = { kind: "symbol", id: symbolId };
-      if (next === "Reels") {
-        draft.select(findOnReel(draft, symbolId) ?? symbol);
-      } else if (selection?.kind !== "symbol") {
-        draft.select(symbol);
-      }
-    }
-    viewing.set(next);
+    selectGameView(draft, next);
   }
 
   return (
     <div className="studio-symbol-library">
-      <div
-        className="studio-preview-actions studio-preview-ghost studio-preview-tabs"
-        role="group"
-        aria-label="Game views"
-      >
-        {gameViews.map((name) => (
-          <button
-            key={name}
-            type="button"
-            data-tour={`game-tab-${gameTabSlugs[name]}`}
-            aria-pressed={view === name}
-            disabled={pending}
-            onClick={() => open(name)}
-          >
-            {name}
-          </button>
-        ))}
-      </div>
+      {!props.shellSections && (
+        <div
+          className="studio-preview-actions studio-preview-ghost studio-preview-tabs"
+          role="group"
+          aria-label="Game views"
+        >
+          {gameViews.map((name) => (
+            <button
+              key={name}
+              type="button"
+              data-tour={`game-tab-${gameTabSlugs[name]}`}
+              aria-pressed={view === name}
+              disabled={pending}
+              onClick={() => open(name)}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+      )}
       {view === "Overview" ? (
         <GameOverview
           draft={draft}

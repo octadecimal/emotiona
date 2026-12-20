@@ -220,6 +220,15 @@ export function AuthGate() {
               safe={safe && accountView === null && !changelogOpen}
             />
           )}
+          shellAccount={{
+            username: state.account.username,
+            role: state.account.role === "root" ? "root" : "member",
+            onOpenAccount: () => setAccountView("account"),
+            ...(state.account.role === "root"
+              ? { onOpenAccounts: () => setAccountView("accounts") }
+              : {}),
+            onSignOut: handleSignOut,
+          }}
           chooserAccount={
             <>
               {state.account.role === "root" && (

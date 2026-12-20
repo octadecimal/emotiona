@@ -863,7 +863,7 @@ function TourSession<Draft>({
     if (!dock || signal?.aborted) return Promise.resolve();
     const dialog = dock.closest<HTMLElement>('[role="dialog"]') ?? dock;
     const closeButton = dialog.querySelector<HTMLButtonElement>(
-      'button[aria-label="Close panels"], button[aria-label="Close draft menu"]',
+      'button[aria-label="Close panels"], button[aria-label="Close draft menu"], button[aria-label="Close menu"]',
     );
     if (!closeButton || closeButton.disabled) return Promise.resolve();
     closeButton.click();

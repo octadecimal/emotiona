@@ -1,8 +1,12 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import {
+  closeDraftMenu,
   closePhonePanelSheet,
   expectStageLoaded,
+  gameMenuTrigger,
   isPhoneViewport,
+  openDraftMenu,
+  playtestTrigger,
 } from "./studio-panels";
 import { launchWelcomeLiveTour, welcomeLiveTourButton } from "./tour-steps";
 
@@ -26,11 +30,11 @@ async function signIn(page: Page, owner: string): Promise<void> {
 
 async function openOrchard(page: Page): Promise<void> {
   await page.getByRole("button", { name: "Start Orchard Free Spins" }).click();
-  await expect(preferencesTrigger(page)).toBeVisible();
+  await expect(gameMenuTrigger(page)).toBeVisible();
 }
 
 async function openPlaytest(page: Page): Promise<Locator> {
-  await page.getByRole("button", { name: "Playtest", exact: true }).click();
+  await playtestTrigger(page).click();
   const playtest = page.getByRole("region", {
     name: "Emotiona Studio Interactive Playtest",
   });
@@ -38,8 +42,10 @@ async function openPlaytest(page: Page): Promise<Locator> {
   return playtest;
 }
 
-function preferencesTrigger(page: Page): Locator {
-  return page.getByRole("button", { name: "Preferences", exact: true });
+function playtestPreferencesTrigger(page: Page): Locator {
+  return page
+    .locator(".studio-playtest-header-actions")
+    .getByRole("button", { name: "Preferences", exact: true });
 }
 
 function preferencesDialog(page: Page): Locator {
@@ -49,7 +55,15 @@ function preferencesDialog(page: Page): Locator {
 async function openPreferences(page: Page): Promise<Locator> {
   const dialog = preferencesDialog(page);
   if (await dialog.isVisible()) return dialog;
-  await preferencesTrigger(page).click();
+  const playtestBtn = playtestPreferencesTrigger(page);
+  if (await playtestBtn.isVisible().catch(() => false)) {
+    await playtestBtn.click();
+  } else {
+    const menu = await openDraftMenu(page);
+    await menu
+      .getByRole("button", { name: "Preferences", exact: true })
+      .click();
+  }
   await expect(dialog).toBeVisible();
   return dialog;
 }
@@ -103,8 +117,8 @@ async function expectPhoneTouchTargets(dialog: Locator): Promise<void> {
 async function expectPreferencesSurface(
   page: Page,
   phone: boolean,
+  returnFocusTarget: Locator,
 ): Promise<void> {
-  const trigger = preferencesTrigger(page);
   const dialog = await openPreferences(page);
   const close = dialog.getByRole("button", { name: "Close preferences" });
   if (phone) {
@@ -119,10 +133,10 @@ async function expectPreferencesSurface(
   await expectNoHorizontalOverflow(page);
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
-  await expect(trigger).toBeFocused();
+  await expect(returnFocusTarget).toBeFocused();
 }
 
-test("opens Preferences from the Studio and Playtest headers on desktop and phone widths", async ({
+test("opens Preferences from the Game menu / More sheet and Playtest header on desktop and phone widths", async ({
   page,
   isMobile,
 }, testInfo) => {
@@ -142,27 +156,21 @@ test("opens Preferences from the Studio and Playtest headers on desktop and phon
       ];
   for (const size of widths) {
     await page.setViewportSize(size);
-    await expect(preferencesTrigger(page)).toBeVisible();
-    await expect(
-      page.locator(".studio-preview-tools .release-version"),
-    ).toBeInViewport({ ratio: 1 });
+    const trigger = gameMenuTrigger(page);
+    await expect(trigger).toBeVisible();
     await expectNoHorizontalOverflow(page);
     if (isMobile) {
-      const box = await preferencesTrigger(page).boundingBox();
+      const box = await trigger.boundingBox();
       expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
     }
-    await expectPreferencesSurface(page, isMobile);
+    await expectPreferencesSurface(page, isMobile, trigger);
   }
 
   await openPlaytest(page);
-  await expect(
-    page.locator(".studio-playtest-header-actions").getByRole("button", {
-      name: "Preferences",
-      exact: true,
-    }),
-  ).toBeVisible();
+  const playtestBtn = playtestPreferencesTrigger(page);
+  await expect(playtestBtn).toBeVisible();
   await expectNoHorizontalOverflow(page);
-  await expectPreferencesSurface(page, isMobile);
+  await expectPreferencesSurface(page, isMobile, playtestBtn);
 });
 
 test("syncs master sound, volume, and stage bells with Playtest, Generate, and Optimize and persists across reload", async ({
@@ -179,14 +187,10 @@ test("syncs master sound, volume, and stage bells with Playtest, Generate, and O
   await expect(master).toHaveAttribute("aria-checked", "true");
   await master.click();
   await expect(master).toHaveAttribute("aria-checked", "false");
-  // The phone sheet makes the header inert, so read the trigger by selector.
-  const triggerButton = page
-    .locator('button[aria-label="Preferences"]')
-    .first();
-  await expect(triggerButton).toHaveAttribute("data-muted", "true");
   await expect(dialog.getByRole("button", { name: "Test" })).toBeDisabled();
   await master.click();
-  await expect(triggerButton).not.toHaveAttribute("data-muted");
+  await expect(master).toHaveAttribute("aria-checked", "true");
+  await expect(dialog.getByRole("button", { name: "Test" })).toBeEnabled();
   await dialog.getByRole("slider", { name: "Master volume" }).fill("40");
   await expect(dialog.getByText("40%", { exact: true })).toBeVisible();
   await dialog.getByRole("button", { name: "Test" }).click();
@@ -280,7 +284,7 @@ test("syncs master sound, volume, and stage bells with Playtest, Generate, and O
   });
 
   await page.reload();
-  await expect(preferencesTrigger(page)).toBeVisible();
+  await expect(gameMenuTrigger(page)).toBeVisible();
   dialog = await openPreferences(page);
   await expect(dialog.getByText("40%", { exact: true })).toBeVisible();
   await expect(
@@ -408,7 +412,7 @@ test("keeps desktop layout width in sync between Preferences and the header togg
       .toBe("centered");
 
     await page.reload();
-    await expect(preferencesTrigger(page)).toBeVisible();
+    await expect(gameMenuTrigger(page)).toBeVisible();
     dialog = await openPreferences(page);
     await expect(
       radio(dialog, "Desktop layout width", "Centered"),
@@ -424,17 +428,30 @@ test("keeps desktop layout width in sync between Preferences and the header togg
   await signIn(page, ownerFor(testInfo.project.name));
   await openOrchard(page);
 
-  const headerToggle = page.getByRole("button", { name: "Full-width layout" });
-  await expect(headerToggle).toHaveAttribute("aria-pressed", "true");
+  let menu = await openDraftMenu(page);
+  await expect(
+    menu.getByRole("button", { name: /Layout:\s*full width/u }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await closeDraftMenu(page);
+
   const dialog = await openPreferences(page);
   const wide = radio(dialog, "Desktop layout width", "Full width");
   const centered = radio(dialog, "Desktop layout width", "Centered");
   await expect(wide).toHaveAttribute("aria-checked", "true");
   await centered.click();
-  await expect(headerToggle).toHaveAttribute("aria-pressed", "false");
   await closePreferences(page);
-  await headerToggle.click();
-  await expect(headerToggle).toHaveAttribute("aria-pressed", "true");
+
+  menu = await openDraftMenu(page);
+  const layoutToggle = menu.getByRole("button", {
+    name: /Layout:\s*centered/u,
+  });
+  await expect(layoutToggle).toHaveAttribute("aria-pressed", "false");
+  await layoutToggle.click();
+  await expect(
+    menu.getByRole("button", { name: /Layout:\s*full width/u }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await closeDraftMenu(page);
+
   await openPreferences(page);
   await expect(wide).toHaveAttribute("aria-checked", "true");
   await expect(centered).toHaveAttribute("aria-checked", "false");
@@ -592,7 +609,7 @@ test("isolates Live Tour preference changes from localStorage and restores persi
   const pause = card.getByRole("button", { name: "Pause tour autoplay" });
   if (await pause.isVisible().catch(() => false)) await pause.click();
 
-  const trigger = preferencesTrigger(page);
+  const trigger = playtestPreferencesTrigger(page);
   await expect(trigger).toBeVisible();
   await trigger.dispatchEvent("click");
   dialog = preferencesDialog(page);

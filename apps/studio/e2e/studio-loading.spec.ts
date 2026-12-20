@@ -9,7 +9,10 @@ import {
 } from "./tour-steps";
 import {
   closePhonePanelSheet,
+  gameMenuTrigger,
+  isPhoneViewport,
   openStage,
+  playtestTrigger,
   saveDraft,
   undoDraft,
 } from "./studio-panels";
@@ -86,11 +89,13 @@ const stageHeading = (page: Page, name: string) =>
 async function openGame(page: Page) {
   await page.goto("/");
   await button(page, "Start Pocket Lines").click();
-  await expect(stageHeading(page, "Game configuration")).toBeVisible();
+  await expect(stageHeading(page, "Overview")).toBeVisible();
 }
 
 const expectUnsaved = (page: Page) =>
-  expect(page.getByText("Unsaved changes", { exact: true })).toBeVisible();
+  expect(
+    page.getByText(/^(Draft · not saved|Unsaved changes)$/u).first(),
+  ).toBeVisible();
 
 /** Leaves one undoable, unsaved change in the draft. */
 async function editDraft(page: Page) {
@@ -133,7 +138,7 @@ test("a missing stage keeps the unsaved draft, which can be saved, retried and r
   await expect(page.getByRole("alert")).toHaveText(failure);
 
   await saveDraft(page, `Loading ${info.project.name} ${Date.now()}`);
-  await expect(page.getByText("All changes saved")).toBeVisible();
+  await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
 
   await restore();
   await button(page, "Try again").click();
@@ -157,9 +162,9 @@ test("Reload recovers a saved game on the stage that failed", async ({
   await expect(page.getByRole("alert")).toHaveText(failure);
   await restore();
   await button(page, "Reload").click();
-  await expect(stageHeading(page, "Export")).toBeVisible();
+  await expect(stageHeading(page, "Readiness")).toBeVisible();
   await expect(button(page, "Readiness")).toBeVisible();
-  await expect(page.getByText("All changes saved")).toBeVisible();
+  await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
 });
 
 test("a stage requested after the session expired keeps the draft open", async ({
@@ -175,7 +180,7 @@ test("a stage requested after the session expired keeps the draft open", async (
   await expect(page.getByRole("alert")).toHaveText(failure);
   await openStage(page, "Targets");
   await expectUnsaved(page);
-  await expect(button(page, "Draft and save")).toBeEnabled();
+  await expect(gameMenuTrigger(page)).toBeEnabled();
 });
 
 test("a failed preload is silent and doesn't break the visit", async ({
@@ -238,7 +243,7 @@ test("focus stays on the heading while a delayed stage loads", async ({
     .getByRole("navigation", { name: "Studio stages" })
     .getByRole("button", { name: "Analyze", exact: true })
     .click();
-  await expect(stageHeading(page, "Analyze")).toBeFocused();
+  await expect(stageHeading(page, "Parameter sweep")).toBeFocused();
   await expect(page.getByText("Loading Analyze…")).toHaveRole("status");
   // The stage's height is reserved without adding a scrollbar.
   expect(
@@ -248,7 +253,7 @@ test("focus stays on the heading while a delayed stage loads", async ({
   ).toBeLessThanOrEqual(0);
   release();
   await expect(page.getByText("Loading Analyze…")).toHaveCount(0);
-  await expect(stageHeading(page, "Analyze")).toBeFocused();
+  await expect(stageHeading(page, "Parameter sweep")).toBeFocused();
 });
 
 test("a failed account page returns to the game that was open", async ({
@@ -273,7 +278,7 @@ test("a failed account page returns to the game that was open", async ({
   await button(page, "Back to Studio").click();
   await page.goForward();
   await page.goForward();
-  await expect(stageHeading(page, "Targets")).toBeVisible();
+  await expect(stageHeading(page, "Payout mix")).toBeVisible();
   await expectUnsaved(page);
 });
 
@@ -296,15 +301,17 @@ test("a tour that can't load leaves the open game and Welcome in place", async (
     "The tour couldn't load. Save your game, then try again or reload.",
   );
   await expect(alert).toBeInViewport();
-  await expect(stageHeading(page, "Targets")).toBeVisible();
+  await expect(stageHeading(page, "Payout mix")).toBeVisible();
   await expectUnsaved(page);
 
   await restore();
   await launchTourFromHelp(page, /^Start live tour/u);
   await expect(button(page, "End tour").first()).toBeVisible();
   await button(page, "End tour").first().click();
-  await expect(stageHeading(page, "Targets")).toBeVisible();
-  await expect(button(page, "Help")).toBeFocused();
+  await expect(stageHeading(page, "Payout mix")).toBeVisible();
+  await expect(
+    button(page, isPhoneViewport(page) ? "More" : "Help"),
+  ).toBeFocused();
   await expectUnsaved(page);
 });
 
@@ -324,7 +331,7 @@ test("opening a game cancels a tour that is still loading", async ({
   await (await loaded).finished();
   // Opening another stage proves that the page went on past the loaded tour.
   await openStage(page, "Targets");
-  await expect(stageHeading(page, "Targets")).toBeVisible();
+  await expect(stageHeading(page, "Payout mix")).toBeVisible();
   await expect(page.locator("[data-tour-sandbox]")).toHaveCount(0);
 });
 
@@ -334,7 +341,7 @@ test("a saved game that is still opening cancels a tour that is still loading", 
   const title = `Race ${info.project.name} ${Date.now()}`;
   await openGame(page);
   await saveDraft(page, title);
-  await expect(page.getByText("All changes saved")).toBeVisible();
+  await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
   await page.goto("/");
   const open = button(page, `Open ${title}`);
   await expect(open).toBeVisible();
@@ -362,7 +369,7 @@ test("a saved game that is still opening cancels a tour that is still loading", 
   releaseTour();
   await (await loaded).finished();
   releaseGame();
-  await expect(stageHeading(page, "Game configuration")).toBeVisible();
+  await expect(stageHeading(page, "Overview")).toBeVisible();
   await expect(page.locator("[data-tour-sandbox]")).toHaveCount(0);
 });
 
@@ -373,7 +380,7 @@ test("opening Playtest cancels a tour that is still loading", async ({
   await openGame(page);
   await launchTourFromHelp(page, /^Start live tour/u);
   await expect(page.getByText("Loading the tour…")).toBeVisible();
-  await button(page, "Playtest").click();
+  await playtestTrigger(page).click();
   await expect(page.locator(stageContent.Playtest)).toBeVisible();
   await expect(page.getByText("Loading the tour…")).toHaveCount(0);
   const loaded = page.waitForResponse(chunkUrl("src/tour/controller.tsx"));
@@ -502,13 +509,13 @@ test("stages look the same whichever order they are first visited in", async ({
   for (const visits of [order, [...order].reverse()]) {
     await openStage(page, "Game");
     await page.reload();
-    await expect(stageHeading(page, "Game configuration")).toBeVisible();
+    await expect(stageHeading(page, "Overview")).toBeVisible();
     for (const stage of visits) {
-      if (stage === "Playtest") await button(page, "Playtest").click();
+      if (stage === "Playtest") await playtestTrigger(page).click();
       else await openStage(page, stage);
       await expect(page.locator(stageContent[stage]).first()).toBeVisible();
       if (stage === "Analyze")
-        await expect(button(page, "Pool Diversity")).toBeEnabled();
+        await expect(button(page, "Pool diversity")).toBeEnabled();
       await expectStylesInAnyOrder(page, stage);
       if (stage === "Playtest")
         await page.getByRole("button", { name: /^← Back to/u }).click();

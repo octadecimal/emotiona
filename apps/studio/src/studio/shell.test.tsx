@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import type { ReactElement } from "react";
@@ -14,9 +14,11 @@ import { orchardLines } from "../model/lines-starter";
 import { studioRegistry } from "./production";
 import type {
   EditorProps,
+  Stage,
   StudioRegistry,
   StudioSource,
 } from "../model/registry";
+import { GenerationSelectionProvider } from "../runs/selection";
 import { StudioShell, useReportDraftConflict } from "./shell";
 import {
   phoneMediaQuery,
@@ -107,7 +109,9 @@ afterEach(() => {
     writable: true,
   });
   window.localStorage.removeItem(STUDIO_PREFERENCES_STORAGE_KEY);
+  window.localStorage.removeItem("emotiona:studio-rail-collapsed");
   resetPreferences();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -158,64 +162,6 @@ function createMediaController(initialPhone: boolean) {
   };
 }
 
-function mockChromeHeights(heights: { expanded: number; condensed: number }) {
-  Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
-    configurable: true,
-    get(this: HTMLElement) {
-      if (this.classList.contains("studio-preview-chrome")) {
-        return this.dataset["condensed"] === "true"
-          ? heights.condensed
-          : heights.expanded;
-      }
-      return 0;
-    },
-  });
-}
-
-function setDocumentMetrics({
-  innerWidth,
-  innerHeight,
-  scrollHeight,
-}: {
-  innerWidth?: number;
-  innerHeight?: number;
-  scrollHeight?: number;
-}) {
-  if (innerWidth !== undefined) {
-    Object.defineProperty(window, "innerWidth", {
-      value: innerWidth,
-      configurable: true,
-      writable: true,
-    });
-  }
-  if (innerHeight !== undefined) {
-    Object.defineProperty(window, "innerHeight", {
-      value: innerHeight,
-      configurable: true,
-      writable: true,
-    });
-  }
-  if (scrollHeight !== undefined) {
-    Object.defineProperty(HTMLElement.prototype, "scrollHeight", {
-      configurable: true,
-      get(this: HTMLElement) {
-        return this === document.documentElement ? scrollHeight : 0;
-      },
-    });
-  }
-}
-
-function scrollTo(y: number) {
-  act(() => {
-    Object.defineProperty(window, "scrollY", {
-      value: y,
-      configurable: true,
-      writable: true,
-    });
-    window.dispatchEvent(new Event("scroll"));
-  });
-}
-
 function shell(visible: boolean): ReactElement {
   return (
     <StudioShell
@@ -256,390 +202,31 @@ it("reports save state, outdated estimates and unapplied input independently", (
 
   act(() => draft.markSaved(draft.revision.get().value));
   expect(screen.queryByText("Unsaved changes")).toBeNull();
-  expect(screen.getByText("All changes saved")).toBeVisible();
+  expect(screen.getByText("Saved")).toBeVisible();
   expect(screen.getByText("Estimates stale")).toBeVisible();
 
   act(() => draft.setPending(true, "game"));
-  expect(screen.getByText("Unapplied inspector changes")).toBeVisible();
-  expect(screen.getByText("Applied changes saved")).toBeVisible();
+  expect(screen.getByText("Unapplied changes")).toBeVisible();
+  expect(screen.getByText("Saved")).toBeVisible();
   expect(screen.getByText("Estimates stale")).toBeVisible();
 
   act(() => draft.discardPending());
-  expect(screen.queryByText("Unapplied inspector changes")).toBeNull();
-  expect(screen.getByText("All changes saved")).toBeVisible();
+  expect(screen.queryByText("Unapplied changes")).toBeNull();
+  expect(screen.getByText("Saved")).toBeVisible();
 
   act(() => draft.recordEstimate(draft.revision.get()));
   expect(screen.queryByText("Estimates stale")).toBeNull();
-  expect(screen.getByText("All changes saved")).toBeVisible();
+  expect(screen.getByText("Saved")).toBeVisible();
 });
 
-describe("sticky chrome thresholds and measurements", () => {
-  it("condenses the sticky chrome with fallback hysteresis when chrome heights are zero", () => {
-    scrollTo(0);
-    const { container } = render(shell(true));
-    const chrome = container.querySelector(".studio-preview-chrome");
-    expect(chrome).toHaveAttribute("data-condensed", "false");
-    scrollTo(24);
-    expect(chrome).toHaveAttribute("data-condensed", "false");
-    scrollTo(25);
-    expect(chrome).toHaveAttribute("data-condensed", "true");
-    scrollTo(10);
-    expect(chrome).toHaveAttribute("data-condensed", "true");
-    scrollTo(3);
-    expect(chrome).toHaveAttribute("data-condensed", "false");
-    scrollTo(0);
-  });
-
-  it("derives condense and expand thresholds from lost chrome height with no empty band on scroll-up", () => {
-    // Desktop loses 60px (104px -> 44px): condenses past 72px, expands at 60px.
-    mockChromeHeights({ expanded: 104, condensed: 44 });
-    scrollTo(0);
-    const { container } = render(shell(true));
-    const slot = container.querySelector<HTMLDivElement>(
-      ".studio-preview-chrome-slot",
-    );
-    const chrome = container.querySelector(".studio-preview-chrome");
-    expect(slot?.style.height).toBe("104px");
-    expect(chrome).toHaveAttribute("data-condensed", "false");
-
-    scrollTo(72);
-    expect(chrome).toHaveAttribute("data-condensed", "false");
-    scrollTo(73);
-    expect(chrome).toHaveAttribute("data-condensed", "true");
-
-    // Scrolling back up stays condensed at 61px (no empty band) and expands at 60px.
-    scrollTo(61);
-    expect(chrome).toHaveAttribute("data-condensed", "true");
-    scrollTo(60);
-    expect(chrome).toHaveAttribute("data-condensed", "false");
-    expect(slot?.style.height).toBe("104px");
-  });
-
-  it("measures expanded height safely when mounted already scrolled and re-measures on resize while condensed", () => {
-    const heights = { expanded: 104, condensed: 44 };
-    mockChromeHeights(heights);
-    Object.defineProperty(window, "scrollY", {
-      value: 200,
-      configurable: true,
-      writable: true,
-    });
-    const { container } = render(shell(true));
-    const slot = container.querySelector<HTMLDivElement>(
-      ".studio-preview-chrome-slot",
-    );
-    const chrome = container.querySelector(".studio-preview-chrome");
-    expect(slot?.style.height).toBe("104px");
-    expect(chrome).toHaveAttribute("data-condensed", "true");
-    expect(
-      document.documentElement.style.getPropertyValue(
-        "--studio-preview-sticky-height",
-      ),
-    ).toBe("44px");
-
-    // Simulate rotating / resizing to a narrower breakpoint while still condensed.
-    heights.expanded = 60;
-    heights.condensed = 44;
-    act(() => {
-      window.dispatchEvent(new Event("resize"));
-    });
-    expect(slot?.style.height).toBe("60px");
-    expect(chrome).toHaveAttribute("data-condensed", "true");
-
-    // Thresholds updated for 16px loss (expand at 16px instead of old 60px).
-    scrollTo(40);
-    expect(chrome).toHaveAttribute("data-condensed", "true");
-    scrollTo(16);
-    expect(chrome).toHaveAttribute("data-condensed", "false");
-  });
-
-  it("flushes layout on the restored condensed state before re-enabling transitions", () => {
-    const reads: {
-      measuring: string | undefined;
-      condensed: string | undefined;
-    }[] = [];
-    Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
-      configurable: true,
-      get(this: HTMLElement) {
-        if (this.classList.contains("studio-preview-chrome")) {
-          reads.push({
-            measuring: this.dataset["measuring"],
-            condensed: this.dataset["condensed"],
-          });
-          return this.dataset["condensed"] === "true" ? 44 : 98;
-        }
-        return 0;
-      },
-    });
-    scrollTo(0);
-    const { container } = render(shell(true));
-    const chrome = container.querySelector<HTMLElement>(
-      ".studio-preview-chrome",
-    );
-    expect(chrome?.dataset["measuring"]).toBeUndefined();
-    // Probe expanded ("false"), condensed ("true"), then flush restored ("false")
-    // while data-measuring="true" is still active.
-    expect(reads.slice(0, 3)).toEqual([
-      { measuring: "true", condensed: "false" },
-      { measuring: "true", condensed: "true" },
-      { measuring: "true", condensed: "false" },
-    ]);
-  });
-
-  it("publishes sticky height and scroll-padding only while visible", () => {
-    const media = createMediaController(false);
-    scrollTo(0);
-    const root = document.documentElement;
-    const { rerender, unmount } = render(shell(true));
-    expect(
-      root.style.getPropertyValue("--studio-preview-sticky-height"),
-    ).toMatch(/^\d+(\.\d+)?px$/u);
-    expect(root.style.scrollPaddingTop).toContain(
-      "--studio-preview-sticky-height",
-    );
-    expect(root.style.scrollPaddingBottom).toBe("");
-
-    media.setPhone(true);
-    expect(root.style.scrollPaddingBottom).toContain("safe-area-inset-bottom");
-
-    rerender(shell(false));
-    expect(root.style.getPropertyValue("--studio-preview-sticky-height")).toBe(
-      "",
-    );
-    expect(root.style.scrollPaddingTop).toBe("");
-    expect(root.style.scrollPaddingBottom).toBe("");
-
-    rerender(shell(true));
-    expect(
-      root.style.getPropertyValue("--studio-preview-sticky-height"),
-    ).not.toBe("");
-    expect(root.style.scrollPaddingBottom).toContain("safe-area-inset-bottom");
-
-    unmount();
-    expect(root.style.getPropertyValue("--studio-preview-sticky-height")).toBe(
-      "",
-    );
-    expect(root.style.scrollPaddingTop).toBe("");
-    expect(root.style.scrollPaddingBottom).toBe("");
-  });
-});
-
-describe("phone stage toolbar retraction, keyboard avoidance and disabled stage names", () => {
-  it("hides the phone toolbar on scroll down and returns on scroll up, page end, and toolbar focusin", () => {
-    createMediaController(true);
-    setDocumentMetrics({
-      innerWidth: 390,
-      innerHeight: 640,
-      scrollHeight: 2000,
-    });
-    render(
+describe("navigation shell rail, phone offsets, and stage locking", () => {
+  it("persists desktop rail collapse in localStorage, stays expanded in sandbox, and disables unavailable stages", async () => {
+    const user = userEvent.setup();
+    const { container, rerender, unmount } = render(
       <StudioShell
         available={["game", "targets"]}
         draft={createStudioDraft(1, Number, "base")}
         registry={registry}
-        source={source}
-        modes={[]}
-        stage="targets"
-        visible
-        onStage={() => undefined}
-        exitButton={null}
-      />,
-    );
-    const toolbar = screen.getByRole("navigation", { name: "Studio stages" });
-    expect(toolbar).toHaveAttribute("data-hidden", "false");
-    expect(
-      screen.getByRole("button", { name: /Optimize.*Unavailable/u }),
-    ).toBeDisabled();
-
-    // Scroll down past 80px hides toolbar.
-    scrollTo(200);
-    expect(toolbar).toHaveAttribute("data-hidden", "true");
-
-    // Scroll up returns toolbar.
-    scrollTo(150);
-    expect(toolbar).toHaveAttribute("data-hidden", "false");
-
-    // Scroll down again, then reach page end -> returns toolbar.
-    scrollTo(400);
-    expect(toolbar).toHaveAttribute("data-hidden", "true");
-    scrollTo(1360);
-    expect(toolbar).toHaveAttribute("data-hidden", "false");
-
-    // Hide on scroll down, then focus into toolbar -> returns toolbar.
-    scrollTo(300);
-    scrollTo(500);
-    expect(toolbar).toHaveAttribute("data-hidden", "true");
-    const gameButton = screen.getByRole("button", { name: "Game" });
-    act(() => {
-      gameButton.focus();
-      fireEvent.focusIn(gameButton);
-    });
-    expect(toolbar).toHaveAttribute("data-hidden", "false");
-  });
-
-  it("hides the phone toolbar when visualViewport shrinks for the keyboard and reveals it on toolbar focus", () => {
-    createMediaController(true);
-    setDocumentMetrics({
-      innerWidth: 390,
-      innerHeight: 800,
-      scrollHeight: 2000,
-    });
-    const vvTarget = new EventTarget();
-    let vvHeight = 800;
-    const mockVisualViewport = Object.defineProperties(vvTarget, {
-      height: {
-        get: () => vvHeight,
-        configurable: true,
-      },
-      width: { value: 390, configurable: true },
-      offsetLeft: { value: 0, configurable: true },
-      offsetTop: { value: 0, configurable: true },
-      pageLeft: { value: 0, configurable: true },
-      pageTop: { value: 0, configurable: true },
-      scale: { value: 1, configurable: true },
-      onresize: { value: null, configurable: true, writable: true },
-      onscroll: { value: null, configurable: true, writable: true },
-    });
-    Object.defineProperty(window, "visualViewport", {
-      value: mockVisualViewport,
-      configurable: true,
-      writable: true,
-    });
-
-    render(
-      <StudioShell
-        available={["game", "targets"]}
-        draft={createStudioDraft(1, Number, "base")}
-        registry={registry}
-        source={source}
-        modes={[]}
-        stage="targets"
-        visible
-        onStage={() => undefined}
-        exitButton={null}
-      />,
-    );
-    const toolbar = screen.getByRole("navigation", { name: "Studio stages" });
-    expect(toolbar).toHaveAttribute("data-hidden", "false");
-
-    // Keyboard opens -> visualViewport height drops by 340px.
-    act(() => {
-      vvHeight = 460;
-      vvTarget.dispatchEvent(new Event("resize"));
-    });
-    expect(toolbar).toHaveAttribute("data-hidden", "true");
-
-    // Tabbing into the toolbar reveals it even while the keyboard is open.
-    const targetsButton = screen.getByRole("button", { name: "Targets" });
-    act(() => {
-      targetsButton.focus();
-      fireEvent.focusIn(targetsButton);
-    });
-    expect(toolbar).toHaveAttribute("data-hidden", "false");
-
-    // Leaving toolbar while keyboard is still open hides it again.
-    act(() => {
-      fireEvent.focusOut(targetsButton, { relatedTarget: document.body });
-    });
-    expect(toolbar).toHaveAttribute("data-hidden", "true");
-
-    // Keyboard closes -> visualViewport returns.
-    act(() => {
-      vvHeight = 800;
-      vvTarget.dispatchEvent(new Event("resize"));
-    });
-    expect(toolbar).toHaveAttribute("data-hidden", "false");
-  });
-
-  it("does not misclassify pinch-zoom as an open keyboard, while still hiding on a real scaled height drop", () => {
-    createMediaController(true);
-    setDocumentMetrics({
-      innerWidth: 390,
-      innerHeight: 844,
-      scrollHeight: 2400,
-    });
-    const vvTarget = new EventTarget();
-    let vvHeight = 844;
-    let vvScale = 1;
-    const mockVisualViewport = Object.defineProperties(vvTarget, {
-      height: { get: () => vvHeight, configurable: true },
-      scale: { get: () => vvScale, configurable: true },
-      width: { value: 390, configurable: true },
-      offsetLeft: { value: 0, configurable: true },
-      offsetTop: { value: 0, configurable: true },
-      pageLeft: { value: 0, configurable: true },
-      pageTop: { value: 0, configurable: true },
-      onresize: { value: null, configurable: true, writable: true },
-      onscroll: { value: null, configurable: true, writable: true },
-    });
-    Object.defineProperty(window, "visualViewport", {
-      value: mockVisualViewport,
-      configurable: true,
-      writable: true,
-    });
-
-    render(
-      <StudioShell
-        available={["game", "targets"]}
-        draft={createStudioDraft(1, Number, "base")}
-        registry={registry}
-        source={source}
-        modes={[]}
-        stage="targets"
-        visible
-        onStage={() => undefined}
-        exitButton={null}
-      />,
-    );
-    const toolbar = screen.getByRole("navigation", { name: "Studio stages" });
-
-    // Pinch-zoom to 1.5x shrinks visualViewport.height without a keyboard.
-    act(() => {
-      vvScale = 1.5;
-      vvHeight = 844 / 1.5;
-      vvTarget.dispatchEvent(new Event("resize"));
-    });
-    expect(toolbar).toHaveAttribute("data-hidden", "false");
-
-    // Scrolling down hides, scrolling up and page end still return the toolbar while zoomed.
-    scrollTo(300);
-    expect(toolbar).toHaveAttribute("data-hidden", "true");
-    scrollTo(240);
-    expect(toolbar).toHaveAttribute("data-hidden", "false");
-    scrollTo(400);
-    expect(toolbar).toHaveAttribute("data-hidden", "true");
-    scrollTo(1556);
-    expect(toolbar).toHaveAttribute("data-hidden", "false");
-
-    // A genuine keyboard drop while zoomed (vv.height * scale drops >= 120px) still hides it.
-    act(() => {
-      vvHeight = 500 / 1.5;
-      vvTarget.dispatchEvent(new Event("resize"));
-    });
-    expect(toolbar).toHaveAttribute("data-hidden", "true");
-  });
-
-  it("falls back to editable-control focus when visualViewport is unavailable", () => {
-    createMediaController(true);
-    Object.defineProperty(window, "visualViewport", {
-      value: undefined,
-      configurable: true,
-      writable: true,
-    });
-    const editorRegistry: StudioRegistry<number> = {
-      ...registry,
-      capabilities: new Set(["game"]),
-      editors: {
-        game: {
-          requires: ["game"],
-          View: () => <input aria-label="Target RTP" defaultValue="96" />,
-        },
-      },
-    };
-    render(
-      <StudioShell
-        available={["game"]}
-        draft={createStudioDraft(1, Number, "base")}
-        registry={editorRegistry}
         source={source}
         modes={[]}
         stage="game"
@@ -648,17 +235,844 @@ describe("phone stage toolbar retraction, keyboard avoidance and disabled stage 
         exitButton={null}
       />,
     );
-    const toolbar = screen.getByRole("navigation", { name: "Studio stages" });
-    const input = screen.getByRole("textbox", { name: "Target RTP" });
-    act(() => {
-      input.focus();
-      fireEvent.focusIn(input);
+
+    const main = container.querySelector("main.studio-shell");
+    expect(main).not.toHaveClass("is-slim");
+    expect(
+      screen.getByRole("button", { name: /Optimize.*Unavailable/u }),
+    ).toBeDisabled();
+
+    await user.click(screen.getByRole("button", { name: "Collapse rail" }));
+    expect(main).toHaveClass("is-slim");
+    expect(window.localStorage.getItem("emotiona:studio-rail-collapsed")).toBe(
+      "1",
+    );
+    expect(screen.getByRole("button", { name: "Expand rail" })).toBeVisible();
+
+    // Sandbox forces rail expanded without overwriting stored preference.
+    rerender(
+      <StudioShell
+        available={["game", "targets"]}
+        draft={createStudioDraft(1, Number, "base")}
+        registry={registry}
+        source={source}
+        modes={[]}
+        stage="game"
+        visible
+        sandbox
+        onStage={() => undefined}
+        exitButton={null}
+      />,
+    );
+    expect(main).not.toHaveClass("is-slim");
+    expect(window.localStorage.getItem("emotiona:studio-rail-collapsed")).toBe(
+      "1",
+    );
+
+    unmount();
+
+    // Remounting outside sandbox restores collapsed rail from localStorage.
+    const second = render(
+      <StudioShell
+        available={["game", "targets"]}
+        draft={createStudioDraft(1, Number, "base")}
+        registry={registry}
+        source={source}
+        modes={[]}
+        stage="game"
+        visible
+        onStage={() => undefined}
+        exitButton={null}
+      />,
+    );
+    expect(second.container.querySelector("main.studio-shell")).toHaveClass(
+      "is-slim",
+    );
+    await user.click(screen.getByRole("button", { name: "Expand rail" }));
+    expect(second.container.querySelector("main.studio-shell")).not.toHaveClass(
+      "is-slim",
+    );
+    expect(window.localStorage.getItem("emotiona:studio-rail-collapsed")).toBe(
+      "0",
+    );
+  });
+
+  it("publishes scroll-padding and --studio-dock-offset only while visible and keeps PhoneStageBar in Playtest", async () => {
+    const user = userEvent.setup();
+    const media = createMediaController(false);
+    const root = document.documentElement;
+    const playtestRegistry: StudioRegistry<number> = {
+      ...registry,
+      capabilities: new Set(["game", "targets"]),
+      editors: {
+        game: { requires: ["game"], View: () => <p>Game body</p> },
+        targets: { requires: ["targets"], View: () => <p>Targets body</p> },
+      },
+      playtest: () => <p>Playtest body</p>,
+    };
+    const renderShell = (visible: boolean) => (
+      <StudioShell
+        available={["game", "targets"]}
+        draft={createStudioDraft(1, Number, "base")}
+        registry={playtestRegistry}
+        source={source}
+        modes={[]}
+        stage="game"
+        visible={visible}
+        onStage={() => undefined}
+        exitButton={null}
+      />
+    );
+
+    const { rerender, unmount } = render(renderShell(true));
+    expect(root.style.scrollPaddingTop).toBe("56px");
+    expect(root.style.getPropertyValue("--studio-dock-offset")).toBe("");
+    expect(root.style.scrollPaddingBottom).toBe("");
+
+    media.setPhone(true);
+    expect(root.style.getPropertyValue("--studio-dock-offset")).toContain(
+      "64px",
+    );
+    expect(root.style.scrollPaddingBottom).toContain("safe-area-inset-bottom");
+
+    // Phone Playtest keeps the bottom stage bar mounted so the member can jump to another stage.
+    await user.click(screen.getByRole("button", { name: "Playtest" }));
+    expect(screen.getByText("Playtest body")).toBeVisible();
+    expect(
+      screen.getByRole("navigation", { name: "Studio stages" }),
+    ).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "← Back to Game" }));
+
+    rerender(renderShell(false));
+    expect(root.style.scrollPaddingTop).toBe("");
+    expect(root.style.getPropertyValue("--studio-dock-offset")).toBe("");
+    expect(root.style.scrollPaddingBottom).toBe("");
+
+    rerender(renderShell(true));
+    expect(root.style.getPropertyValue("--studio-dock-offset")).toContain(
+      "64px",
+    );
+    expect(root.style.scrollPaddingBottom).toContain("safe-area-inset-bottom");
+
+    unmount();
+    expect(root.style.scrollPaddingTop).toBe("");
+    expect(root.style.getPropertyValue("--studio-dock-offset")).toBe("");
+    expect(root.style.scrollPaddingBottom).toBe("");
+  });
+
+  it("locks result-only sections with a reason, redirects to Parameter Sweep / Readiness, waits while unsettled, and unlocks in sandbox", async () => {
+    const user = userEvent.setup();
+    const initial = decodeLinesDraft(orchardLines);
+    const draft = createStudioDraft(initial, decodeLinesDraft, "base");
+
+    // Pre-select a result-only section before entering Analyze without a run.
+    studioRegistry.editors.analyze!.sections!.select(draft, "Distribution");
+    const { rerender } = render(
+      <StudioShell
+        available={[
+          "game",
+          "targets",
+          "optimize",
+          "generate",
+          "analyze",
+          "export",
+        ]}
+        draft={draft}
+        registry={studioRegistry}
+        source={studioRegistry.sources[1]!}
+        modes={studioRegistry.modes(initial)}
+        stage="analyze"
+        visible
+        onStage={() => undefined}
+        exitButton={null}
+      />,
+    );
+
+    // Redirects to Parameter sweep with notice; result-only sections carry aria-disabled and reason.
+    expect(
+      screen.getByRole("heading", { name: "Parameter sweep", level: 1 }),
+    ).toBeVisible();
+    expect(
+      screen.getByText("Generate or select a result first", {
+        selector: '[role="status"]',
+      }),
+    ).toBeVisible();
+    const overviewBtn = screen.getByRole("button", { name: "Overview" });
+    expect(overviewBtn).toHaveAttribute("aria-disabled", "true");
+    await user.click(overviewBtn);
+    expect(
+      screen.getByRole("heading", { name: "Parameter sweep", level: 1 }),
+    ).toBeVisible();
+
+    // Tour sandbox leaves locked sections open for tour steps.
+    studioRegistry.editors.analyze!.sections!.select(draft, "Distribution");
+    rerender(
+      <StudioShell
+        available={[
+          "game",
+          "targets",
+          "optimize",
+          "generate",
+          "analyze",
+          "export",
+        ]}
+        draft={draft}
+        registry={studioRegistry}
+        source={studioRegistry.sources[1]!}
+        modes={studioRegistry.modes(initial)}
+        stage="analyze"
+        visible
+        sandbox
+        onStage={() => undefined}
+        exitButton={null}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Overview" }),
+    ).not.toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("does not lock or redirect Analyze while a stored run selection is still settling", async () => {
+    const owner = "settled-test-owner";
+    const key = `emotiona:generation-results:${owner}`;
+    const storedRun = {
+      id: "1".repeat(32),
+      inputDigest: "a".repeat(64),
+      resultDigest: "b".repeat(64),
+    };
+    window.localStorage.setItem(
+      key,
+      JSON.stringify({ runs: [storedRun], selected: storedRun.id }),
+    );
+    let resolveJob!: (response: Response) => void;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            resolveJob = resolve;
+          }),
+      ),
+    );
+
+    const initial = decodeLinesDraft(orchardLines);
+    const draft = createStudioDraft(initial, decodeLinesDraft, "base");
+    studioRegistry.editors.analyze!.sections!.select(draft, "Distribution");
+
+    render(
+      <GenerationSelectionProvider owner={owner} storage="persistent">
+        <StudioShell
+          available={[
+            "game",
+            "targets",
+            "optimize",
+            "generate",
+            "analyze",
+            "export",
+          ]}
+          draft={draft}
+          registry={studioRegistry}
+          source={studioRegistry.sources[1]!}
+          modes={studioRegistry.modes(initial)}
+          stage="analyze"
+          visible
+          onStage={() => undefined}
+          exitButton={null}
+        />
+      </GenerationSelectionProvider>,
+    );
+
+    // While the stored run is still verifying (settled === false), Distribution stays active and unlocked.
+    expect(
+      screen.getByRole("heading", { name: "Distribution", level: 1 }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Overview" }),
+    ).not.toHaveAttribute("aria-disabled", "true");
+
+    // When verification fails (404), selection settles to null -> redirects to Parameter sweep.
+    await act(async () => {
+      resolveJob(new Response(null, { status: 404 }));
+      await Promise.resolve();
     });
-    expect(toolbar).toHaveAttribute("data-hidden", "true");
-    act(() => {
-      fireEvent.focusOut(input, { relatedTarget: document.body });
+    await waitFor(() => {
+      expect(
+        screen.getByRole("heading", { name: "Parameter sweep", level: 1 }),
+      ).toBeVisible();
     });
-    expect(toolbar).toHaveAttribute("data-hidden", "false");
+    expect(screen.getByRole("button", { name: "Overview" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    window.localStorage.removeItem(key);
+  });
+
+  it("preserves Distribution on Analyze and Package on Export during a delayed successful restore and shows loading/error states on Sessions and Features", async () => {
+    const owner = "settled-ok-owner";
+    const key = `emotiona:generation-results:${owner}`;
+    const storedRun = {
+      id: "2".repeat(32),
+      inputDigest: "c".repeat(64),
+      resultDigest: "d".repeat(64),
+    };
+    window.localStorage.setItem(
+      key,
+      JSON.stringify({ runs: [storedRun], selected: storedRun.id }),
+    );
+    let resolveAuth!: (response: Response) => void;
+    let resolveEvidence!: (response: Response) => void;
+    let authCalls = 0;
+    const hashes = { snapshotHash: "a".repeat(64), runHash: "b".repeat(64) };
+    const one = { numerator: "1", denominator: "1" };
+    const zero = { numerator: "0", denominator: "1" };
+    const sampleJob = {
+      id: storedRun.id,
+      state: "succeeded",
+      cursor: 4,
+      seedCount: 4,
+      inputDigest: storedRun.inputDigest,
+      snapshotHash: hashes.snapshotHash,
+      expiresAt: 1_900_000_000,
+      failure: null,
+    };
+    const sampleInput = {
+      digest: storedRun.inputDigest,
+      data: { driver: "lines-generation-v1", ...hashes, seedBudget: 4 },
+    };
+    const sampleResult = {
+      digest: storedRun.resultDigest,
+      data: {
+        version: 1,
+        driver: "lines-generation-v1",
+        snapshotHash: hashes.snapshotHash,
+        sourceJob: null,
+        settings: { seedBudget: 4, maxRetained: 4 },
+        allocation: { exacts: [], ranges: [] },
+        pool: {
+          searched: 4,
+          seedBudget: 4,
+          runHash: hashes.runHash,
+          buckets: [
+            {
+              payout: "17000000",
+              probability: one,
+              diversity: {
+                distinctSeeds: 1,
+                grids: 1,
+                patterns: 1,
+                experiences: 1,
+              },
+              outcomes: [{ ordinal: 3, seed: [0, 0, 0, 1] }],
+            },
+          ],
+          shortfalls: [],
+          missingProbability: zero,
+          assignedRtp: one,
+        },
+      },
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: string | URL | Request) => {
+        const url =
+          typeof input === "string"
+            ? input
+            : input instanceof URL
+              ? input.toString()
+              : input.url;
+        if (url.endsWith("/api/auth/me")) {
+          authCalls += 1;
+          if (authCalls === 1) {
+            return new Promise<Response>((resolve) => {
+              resolveAuth = resolve;
+            });
+          }
+          return Promise.resolve(
+            new Response(JSON.stringify({ username: owner, role: "member" }), {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            }),
+          );
+        }
+        if (url.endsWith(`/api/generation/jobs/${storedRun.id}`)) {
+          return Promise.resolve(
+            new Response(JSON.stringify(sampleJob), {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            }),
+          );
+        }
+        if (url.endsWith(`/api/generation/jobs/${storedRun.id}/input`)) {
+          return Promise.resolve(
+            new Response(JSON.stringify(sampleInput.data), {
+              status: 200,
+              headers: {
+                "Content-Type": "application/json",
+                ETag: `"${storedRun.inputDigest}"`,
+              },
+            }),
+          );
+        }
+        if (url.endsWith(`/api/generation/jobs/${storedRun.id}/result`)) {
+          return Promise.resolve(
+            new Response(JSON.stringify(sampleResult.data), {
+              status: 200,
+              headers: {
+                "Content-Type": "application/json",
+                ETag: `"${storedRun.resultDigest}"`,
+              },
+            }),
+          );
+        }
+        if (url.endsWith(`/api/generation/jobs/${storedRun.id}/analysis`)) {
+          return new Promise<Response>((resolve) => {
+            resolveEvidence = resolve;
+          });
+        }
+        return Promise.resolve(new Response(null, { status: 404 }));
+      }),
+    );
+
+    const initial = decodeLinesDraft(orchardLines);
+    const draft = createStudioDraft(initial, decodeLinesDraft, "base");
+    studioRegistry.editors.analyze!.sections!.select(draft, "Distribution");
+    studioRegistry.editors.export!.sections!.select(draft, "Package");
+
+    const { rerender } = render(
+      <GenerationSelectionProvider owner={owner} storage="persistent">
+        <StudioShell
+          available={[
+            "game",
+            "targets",
+            "optimize",
+            "generate",
+            "analyze",
+            "export",
+          ]}
+          draft={draft}
+          registry={studioRegistry}
+          source={studioRegistry.sources[1]!}
+          modes={studioRegistry.modes(initial)}
+          stage="analyze"
+          visible
+          onStage={() => undefined}
+          exitButton={null}
+        />
+      </GenerationSelectionProvider>,
+    );
+
+    expect(
+      screen.getByRole("heading", { name: "Distribution", level: 1 }),
+    ).toBeVisible();
+
+    await waitFor(() => expect(resolveAuth).toBeTypeOf("function"));
+    await act(async () => {
+      resolveAuth(
+        new Response(JSON.stringify({ username: owner, role: "member" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+      await Promise.resolve();
+    });
+
+    // Wait for Analyze view to load and settle; Distribution MUST remain selected (not reset to Overview).
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Distribution" }),
+      ).toHaveAttribute("aria-current", "page");
+    });
+    expect(
+      screen.getByRole("heading", { name: "Distribution", level: 1 }),
+    ).toBeVisible();
+
+    // Finding 7: switch to Sessions while evidence is pending -> shows loading status, then on error shows alert + Retry analysis.
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Sessions" }));
+    await waitFor(() => {
+      expect(screen.getByText("Loading generation evidence…")).toBeVisible();
+    });
+    await waitFor(() => expect(resolveEvidence).toBeTypeOf("function"));
+    await act(async () => {
+      resolveEvidence(new Response("boom", { status: 500 }));
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Retry analysis" }),
+      ).toBeVisible();
+    });
+    // Also verify breakdown section (Features) shows error + Retry analysis rather than blank content.
+    await user.click(screen.getByRole("button", { name: "Features" }));
+    expect(
+      screen.getByRole("button", { name: "Retry analysis" }),
+    ).toBeVisible();
+    // Parameter sweep remains usable independently of evidence failure.
+    await user.click(screen.getByRole("button", { name: "Parameter sweep" }));
+    expect(
+      screen.getByRole("region", { name: "Parameter Sweep" }),
+    ).toBeVisible();
+
+    rerender(
+      <GenerationSelectionProvider owner={owner} storage="persistent">
+        <StudioShell
+          available={[
+            "game",
+            "targets",
+            "optimize",
+            "generate",
+            "analyze",
+            "export",
+          ]}
+          draft={draft}
+          registry={studioRegistry}
+          source={studioRegistry.sources[1]!}
+          modes={studioRegistry.modes(initial)}
+          stage="export"
+          visible
+          onStage={() => undefined}
+          exitButton={null}
+        />
+      </GenerationSelectionProvider>,
+    );
+    expect(
+      screen.getByRole("heading", { name: "Package", level: 1 }),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Package" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    window.localStorage.removeItem(key);
+  });
+
+  it("re-entering locked Analyze/Export opens Parameter sweep/Readiness even after Compare runs/PAR sheet, and redirects even with draft.pending", async () => {
+    const user = userEvent.setup();
+    const initial = decodeLinesDraft(orchardLines);
+    const draft = createStudioDraft(initial, decodeLinesDraft, "base");
+
+    function StatefulShell() {
+      const [stage, setStage] = useState<Stage>("analyze");
+      return (
+        <GenerationSelectionProvider owner="locked-reentry" storage="memory">
+          <StudioShell
+            available={[
+              "game",
+              "targets",
+              "optimize",
+              "generate",
+              "analyze",
+              "export",
+            ]}
+            draft={draft}
+            registry={studioRegistry}
+            source={studioRegistry.sources[1]!}
+            modes={studioRegistry.modes(initial)}
+            stage={stage}
+            visible
+            onStage={setStage}
+            exitButton={null}
+          />
+        </GenerationSelectionProvider>
+      );
+    }
+
+    render(<StatefulShell />);
+    expect(
+      screen.getByRole("heading", { name: "Parameter sweep", level: 1 }),
+    ).toBeVisible();
+
+    // Switch to unlocked Compare runs, leave for Game, re-enter Analyze via rail -> resets to Parameter sweep.
+    await user.click(screen.getByRole("button", { name: "Compare runs" }));
+    expect(
+      screen.getByRole("heading", { name: "Compare runs", level: 1 }),
+    ).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Game" }));
+    await user.click(screen.getByRole("button", { name: "Analyze" }));
+    expect(
+      screen.getByRole("heading", { name: "Parameter sweep", level: 1 }),
+    ).toBeVisible();
+
+    // Same for Export -> PAR sheet -> Game -> Export resets to Readiness.
+    await user.click(screen.getByRole("button", { name: "Export" }));
+    expect(
+      screen.getByRole("heading", { name: "Readiness", level: 1 }),
+    ).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "PAR sheet" }));
+    expect(
+      screen.getByRole("heading", { name: "PAR sheet", level: 1 }),
+    ).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Game" }));
+    await user.click(screen.getByRole("button", { name: "Export" }));
+    expect(
+      screen.getByRole("heading", { name: "Readiness", level: 1 }),
+    ).toBeVisible();
+
+    // Leave an unapplied pending edit and enter locked Analyze -> pending edit survives AND Analyze opens Parameter sweep.
+    await user.click(screen.getByRole("button", { name: "Game" }));
+    act(() => {
+      studioRegistry.editors.analyze!.sections!.select(draft, "Overview", {
+        automatic: true,
+      });
+      draft.setPending(true, "game", () => undefined);
+    });
+    expect(draft.pending.get()).toBe(true);
+    await user.click(screen.getByRole("button", { name: "Analyze" }));
+    expect(
+      screen.getByRole("heading", { name: "Parameter sweep", level: 1 }),
+    ).toBeVisible();
+    expect(draft.pending.get()).toBe(true);
+    // Ordinary user click on Compare runs remains blocked while draft.pending is true.
+    await user.click(screen.getByRole("button", { name: "Compare runs" }));
+    expect(
+      screen.getByRole("heading", { name: "Parameter sweep", level: 1 }),
+    ).toBeVisible();
+  });
+
+  it("renders expanded rail tooltips in a portal outside the rail on hover and keyboard focus", async () => {
+    const user = userEvent.setup();
+    const initial = decodeLinesDraft(orchardLines);
+    const draft = createStudioDraft(initial, decodeLinesDraft, "base");
+
+    render(
+      <GenerationSelectionProvider owner="tooltip-portal" storage="memory">
+        <StudioShell
+          available={[
+            "game",
+            "targets",
+            "optimize",
+            "generate",
+            "analyze",
+            "export",
+          ]}
+          draft={draft}
+          registry={studioRegistry}
+          source={studioRegistry.sources[1]!}
+          modes={studioRegistry.modes(initial)}
+          stage="analyze"
+          visible
+          onStage={() => undefined}
+          exitButton={null}
+        />
+      </GenerationSelectionProvider>,
+    );
+
+    const rail = document.querySelector(".studio-shell-rail")!;
+    const overviewBtn = screen.getByRole("button", { name: "Overview" });
+    await user.hover(overviewBtn);
+    const hoverTip = screen.getByRole("tooltip");
+    expect(hoverTip).toHaveTextContent("Generate or select a result first");
+    expect(rail.contains(hoverTip)).toBe(false);
+    await user.unhover(overviewBtn);
+
+    act(() => overviewBtn.focus());
+    const focusTip = screen.getByRole("tooltip");
+    expect(focusTip).toHaveTextContent("Generate or select a result first");
+    expect(rail.contains(focusTip)).toBe(false);
+  });
+
+  it("guards dirty or pending personal draft edits when signing out from a tour sandbox", async () => {
+    const user = userEvent.setup();
+    const onSignOut = vi.fn();
+    const realDraft = createStudioDraft(1, Number, "base");
+    const sandboxDraft = createStudioDraft(1, Number, "base");
+    act(() => realDraft.edit("Unsaved personal edit", () => 2));
+
+    render(
+      <StudioShell
+        sandbox
+        available={["game"]}
+        draft={sandboxDraft}
+        protectedDraft={realDraft}
+        registry={registry}
+        source={source}
+        modes={[]}
+        stage="game"
+        visible
+        onStage={() => undefined}
+        account={{
+          username: "member",
+          role: "member",
+          onOpenAccount: () => undefined,
+          onSignOut,
+        }}
+      />,
+    );
+
+    const accountBtn = screen.getByRole("button", {
+      name: "Account menu (member)",
+    });
+    await user.click(accountBtn);
+    await user.click(
+      within(screen.getByRole("dialog", { name: "Account" })).getByRole(
+        "button",
+        { name: "Sign out" },
+      ),
+    );
+    const confirm = screen.getByRole("alertdialog");
+    expect(confirm).toBeVisible();
+    await user.click(within(confirm).getByRole("button", { name: "Cancel" }));
+    expect(onSignOut).not.toHaveBeenCalled();
+    expect(realDraft.revision.get().value).toBe(2);
+    expect(accountBtn).toHaveFocus();
+
+    // Also guards pending-only personal draft edits.
+    act(() => {
+      realDraft.undo();
+      realDraft.setPending(true, "game", () => undefined);
+    });
+    await user.click(accountBtn);
+    await user.click(
+      within(screen.getByRole("dialog", { name: "Account" })).getByRole(
+        "button",
+        { name: "Sign out" },
+      ),
+    );
+    expect(screen.getByRole("alertdialog")).toBeVisible();
+    await user.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", {
+        name: "Cancel",
+      }),
+    );
+    expect(onSignOut).not.toHaveBeenCalled();
+    expect(realDraft.pending.get()).toBe(true);
+  });
+
+  it("renders Account menu on desktop, Decision 37 rows on phone More sheet, and confirms Sign out when dirty", async () => {
+    const user = userEvent.setup();
+    const media = createMediaController(false);
+    const onOpenAccount = vi.fn();
+    const onOpenAccounts = vi.fn();
+    const onSignOut = vi.fn();
+    const draft = createStudioDraft(1, Number, "base");
+
+    const { rerender } = render(
+      <StudioShell
+        available={["game"]}
+        draft={draft}
+        registry={registry}
+        source={source}
+        modes={[]}
+        stage="game"
+        visible
+        onStage={() => undefined}
+        exitButton={null}
+        account={{
+          username: "rootuser",
+          role: "root",
+          onOpenAccount,
+          onOpenAccounts,
+          onSignOut,
+        }}
+        releaseVersion={<button type="button">v0.9.0 changelog</button>}
+      />,
+    );
+
+    // Desktop Account menu shows username, role, release version, Your account, Accounts (root), Sign out.
+    await user.click(
+      screen.getByRole("button", { name: "Account menu (rootuser)" }),
+    );
+    const accountDialog = screen.getByRole("dialog", { name: "Account" });
+    expect(within(accountDialog).getByText("rootuser")).toBeVisible();
+    expect(within(accountDialog).getByText("Root account")).toBeVisible();
+    expect(
+      within(accountDialog).getByRole("button", { name: "v0.9.0 changelog" }),
+    ).toBeVisible();
+    expect(
+      within(accountDialog).getByRole("button", { name: "Your account" }),
+    ).toBeVisible();
+    expect(
+      within(accountDialog).getByRole("button", { name: "Accounts" }),
+    ).toBeVisible();
+
+    // Dirty draft confirms before signing out and restores focus to Account menu trigger on Cancel.
+    const accountBtn = screen.getByRole("button", {
+      name: "Account menu (rootuser)",
+    });
+    act(() => draft.edit("Unsaved change", () => 2));
+    await user.click(
+      within(accountDialog).getByRole("button", { name: "Sign out" }),
+    );
+    const confirm = screen.getByRole("alertdialog");
+    expect(confirm).toBeVisible();
+    await user.click(within(confirm).getByRole("button", { name: "Cancel" }));
+    expect(onSignOut).not.toHaveBeenCalled();
+    expect(accountBtn).toHaveFocus();
+
+    // Confirming invokes onSignOut.
+    await user.click(accountBtn);
+    await user.click(
+      within(screen.getByRole("dialog", { name: "Account" })).getByRole(
+        "button",
+        { name: "Sign out" },
+      ),
+    );
+    await user.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", {
+        name: "Discard and sign out",
+      }),
+    );
+    expect(onSignOut).toHaveBeenCalledTimes(1);
+
+    // Phone More sheet shows Decision 37 rows and restores focus to More on dirty Sign out cancel.
+    media.setPhone(true);
+    const moreBtn = screen.getByRole("button", { name: "More" });
+    await user.click(moreBtn);
+    const moreSheet = screen.getByRole("dialog", { name: "Status test" });
+    expect(
+      within(moreSheet).getByRole("button", { name: "Your account" }),
+    ).toBeVisible();
+    expect(
+      within(moreSheet).getByRole("button", { name: "Accounts" }),
+    ).toBeVisible();
+    expect(
+      within(moreSheet).getByRole("button", { name: "v0.9.0 changelog" }),
+    ).toBeVisible();
+    const phoneSignOut = within(moreSheet).getByRole("button", {
+      name: "Sign out",
+    });
+    expect(phoneSignOut).toBeVisible();
+    await user.click(phoneSignOut);
+    await user.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", {
+        name: "Cancel",
+      }),
+    );
+    expect(moreBtn).toHaveFocus();
+
+    // Non-root member hides Accounts on phone More sheet.
+    rerender(
+      <StudioShell
+        available={["game"]}
+        draft={draft}
+        registry={registry}
+        source={source}
+        modes={[]}
+        stage="game"
+        visible
+        onStage={() => undefined}
+        exitButton={null}
+        account={{
+          username: "memberuser",
+          role: "member",
+          onOpenAccount,
+          onSignOut,
+        }}
+        releaseVersion={<button type="button">v0.9.0 changelog</button>}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "More" }));
+    expect(
+      within(screen.getByRole("dialog", { name: "Status test" })).getByRole(
+        "button",
+        { name: "Your account" },
+      ),
+    ).toBeVisible();
+    expect(
+      within(screen.getByRole("dialog", { name: "Status test" })).queryByRole(
+        "button",
+        { name: "Accounts" },
+      ),
+    ).toBeNull();
   });
 });
 
@@ -705,7 +1119,8 @@ describe("reactive <= 640px breakpoint transitions", () => {
     expect(screen.queryByRole("complementary")).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();
 
-    // Open Panels sheet (list-only) and cross phone -> desktop: closes sheet, no inline panel.
+    // Open Panels sheet via More sheet (list-only) and cross phone -> desktop: closes sheet, no inline panel.
+    await user.click(screen.getByRole("button", { name: "More" }));
     await user.click(screen.getByRole("button", { name: "Panels" }));
     expect(screen.getByRole("dialog", { name: "Panels" })).toBeVisible();
     const main = screen.getByRole("main", { hidden: true });
@@ -718,6 +1133,7 @@ describe("reactive <= 640px breakpoint transitions", () => {
 
     // Cross back to phone, open Math inside sheet, then cross phone -> desktop: opens Math inline.
     media.setPhone(true);
+    await user.click(screen.getByRole("button", { name: "More" }));
     await user.click(screen.getByRole("button", { name: "Panels" }));
     await user.click(screen.getByRole("button", { name: "Math" }));
     expect(screen.getByRole("dialog", { name: "Math" })).toBeVisible();
@@ -804,10 +1220,10 @@ describe("reactive <= 640px breakpoint transitions", () => {
     expect(discarded).toHaveBeenCalledTimes(1);
     expect(draft.pending.get()).toBe(false);
     expect(screen.queryByRole("dialog")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "More" }));
     expect(screen.getByRole("button", { name: "Panels" })).toBeEnabled();
-    await user.click(screen.getByRole("button", { name: "Draft and save" }));
     expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled();
-    await user.click(screen.getByRole("button", { name: "Close draft" }));
+    await user.click(screen.getByRole("button", { name: "Close menu" }));
 
     // Rotating back to desktop leaves desktop panel buttons enabled and usable.
     media.setPhone(false);
@@ -887,11 +1303,12 @@ describe("phone modal Panels sheet, pending-edit lock and Issues badge", () => {
     );
 
     const main = screen.getByRole("main");
-    const panelsButton = screen.getByRole("button", { name: "Panels" });
-    expect(panelsButton).toHaveAttribute("aria-haspopup", "dialog");
+    const moreButton = screen.getByRole("button", { name: "More" });
+    expect(moreButton).toHaveAttribute("aria-haspopup", "dialog");
 
-    // Open list, check capability-disabled panel, navigate into Preview and Back.
-    await user.click(panelsButton);
+    // Open list via More sheet, check capability-disabled panel, navigate into Preview and Back.
+    await user.click(moreButton);
+    await user.click(screen.getByRole("button", { name: "Panels" }));
     expect(screen.getByRole("dialog", { name: "Panels" })).toBeVisible();
     expect(main).toHaveAttribute("inert");
     expect(screen.getByRole("button", { name: "Jobs" })).toBeDisabled();
@@ -904,11 +1321,11 @@ describe("phone modal Panels sheet, pending-edit lock and Issues badge", () => {
     expect(screen.getByRole("dialog", { name: "Panels" })).toBeVisible();
     expect(screen.getByRole("button", { name: "Preview" })).toHaveFocus();
 
-    // Escape closes the sheet and restores focus to the Panels button.
+    // Escape closes the sheet and restores focus to the More button.
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(main).not.toHaveAttribute("inert");
-    expect(panelsButton).toHaveFocus();
+    expect(moreButton).toHaveFocus();
 
     // Triggering inspect() from the stage editor opens directly to Inspector.
     await user.click(screen.getByRole("button", { name: "Inspect Amber" }));
@@ -924,14 +1341,14 @@ describe("phone modal Panels sheet, pending-edit lock and Issues badge", () => {
     await user.keyboard("{Escape}");
     expect(screen.getByRole("dialog", { name: "Inspector" })).toBeVisible();
 
-    // Applying unlocks dismissal and Close restores focus to Panels.
+    // Applying unlocks dismissal and Close restores focus to More.
     await user.click(screen.getByRole("button", { name: "Apply edit" }));
     expect(
       screen.getByRole("button", { name: "Back to panels" }),
     ).toBeEnabled();
     await user.click(screen.getByRole("button", { name: "Close panels" }));
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(panelsButton).toHaveFocus();
+    expect(moreButton).toHaveFocus();
   });
 
   it("closes the phone Panels sheet when a panel navigates to another stage", async () => {
@@ -966,6 +1383,7 @@ describe("phone modal Panels sheet, pending-edit lock and Issues badge", () => {
         exitButton={null}
       />,
     );
+    await user.click(screen.getByRole("button", { name: "More" }));
     await user.click(screen.getByRole("button", { name: "Panels" }));
     await user.click(screen.getByRole("button", { name: "Inspector" }));
     await user.click(screen.getByRole("button", { name: "Open Targets" }));
@@ -1021,14 +1439,18 @@ describe("phone modal Panels sheet, pending-edit lock and Issues badge", () => {
       />,
     );
 
-    const panelsButton = screen.getByRole("button", { name: "Panels" });
-    expect(panelsButton).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getByRole("button", { name: "Panels" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Close menu" }));
 
     await user.click(screen.getByRole("button", { name: "Start stage edit" }));
-    expect(panelsButton).toBeDisabled();
-    expect(screen.queryByRole("dialog")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getByRole("button", { name: "Panels" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Close menu" }));
 
     await user.click(screen.getByRole("button", { name: "Finish stage edit" }));
+    await user.click(screen.getByRole("button", { name: "More" }));
+    const panelsButton = screen.getByRole("button", { name: "Panels" });
     expect(panelsButton).toBeEnabled();
     await user.click(panelsButton);
     expect(screen.getByRole("dialog", { name: "Panels" })).toBeVisible();
@@ -1077,6 +1499,7 @@ describe("phone modal Panels sheet, pending-edit lock and Issues badge", () => {
         exitButton={null}
       />,
     );
+    await user.click(screen.getByRole("button", { name: "More" }));
     await user.click(screen.getByRole("button", { name: "Panels" }));
     await user.click(screen.getByRole("button", { name: "Inspector" }));
     act(() => draft.setPending(true, "game"));
@@ -1084,7 +1507,8 @@ describe("phone modal Panels sheet, pending-edit lock and Issues badge", () => {
     expect(screen.getByLabelText("Optimizer control")).toHaveFocus();
   });
 
-  it("shows the Issues badge only when the Issues panel is registered and issueCount > 0", () => {
+  it("shows the Issues badge only when the Issues panel is registered and issueCount > 0", async () => {
+    const user = userEvent.setup();
     createMediaController(true);
     const draft = createStudioDraft(1, Number, "base");
 
@@ -1098,7 +1522,7 @@ describe("phone modal Panels sheet, pending-edit lock and Issues badge", () => {
       issueCount: (current) => current.revision.get().value,
     };
 
-    const { rerender, container } = render(
+    const { rerender } = render(
       <StudioShell
         available={[]}
         draft={draft}
@@ -1111,25 +1535,20 @@ describe("phone modal Panels sheet, pending-edit lock and Issues badge", () => {
         exitButton={null}
       />,
     );
+    await user.click(screen.getByRole("button", { name: "More" }));
+    const sheet = screen.getByRole("dialog", { name: "Status test" });
     expect(
-      screen.getByRole("button", { name: "Panels, 1 issue" }),
+      within(sheet).getByRole("button", { name: "Panels, 1 issue" }),
     ).toBeVisible();
-    expect(container.querySelector(".studio-preview-badge")).toHaveTextContent(
-      "1",
-    );
 
     act(() => draft.edit("Add issues", () => 3));
     expect(
-      screen.getByRole("button", { name: "Panels, 3 issues" }),
+      within(sheet).getByRole("button", { name: "Panels, 3 issues" }),
     ).toBeVisible();
-    expect(container.querySelector(".studio-preview-badge")).toHaveTextContent(
-      "3",
-    );
 
     // Zero issues omits badge.
     act(() => draft.edit("Resolve issues", () => 0));
-    expect(screen.getByRole("button", { name: "Panels" })).toBeVisible();
-    expect(container.querySelector(".studio-preview-badge")).toBeNull();
+    expect(within(sheet).getByRole("button", { name: "Panels" })).toBeVisible();
 
     // Issues panel unregistered omits badge even if issueCount returns > 0.
     act(() => draft.edit("Add issue back", () => 2));
@@ -1149,13 +1568,12 @@ describe("phone modal Panels sheet, pending-edit lock and Issues badge", () => {
         exitButton={null}
       />,
     );
-    expect(screen.getByRole("button", { name: "Panels" })).toBeVisible();
-    expect(container.querySelector(".studio-preview-badge")).toBeNull();
+    expect(within(sheet).getByRole("button", { name: "Panels" })).toBeVisible();
   });
 });
 
-describe("Help and Return focus restoration across rest, condensed and phone states", () => {
-  it("restores focus to Help and Return triggers across rest, condensed and phone states", async () => {
+describe("Help and Return focus restoration across desktop and phone states", () => {
+  it("restores focus to Help and menu triggers across desktop and phone states", async () => {
     const user = userEvent.setup();
     const media = createMediaController(false);
     const hostRegistry: StudioRegistry<number> = {
@@ -1184,24 +1602,38 @@ describe("Help and Return focus restoration across rest, condensed and phone sta
     await user.click(screen.getByRole("button", { name: "Start status test" }));
     await user.click(screen.getByRole("button", { name: "Make dirty" }));
 
-    for (const mode of ["rest", "condensed", "phone"] as const) {
-      if (mode === "condensed") scrollTo(200);
-      if (mode === "phone") media.setPhone(true);
+    // Desktop: Help in top bar, Studio home in Game menu.
+    const help = screen.getByRole("button", { name: "Help" });
+    await user.click(help);
+    expect(screen.getByRole("dialog", { name: "Live tour" })).toBeVisible();
+    await user.keyboard("{Escape}");
+    expect(help).toHaveFocus();
 
-      const help = screen.getByRole("button", { name: "Help" });
-      await user.click(help);
-      expect(screen.getByRole("dialog", { name: "Live tour" })).toBeVisible();
-      await user.keyboard("{Escape}");
-      expect(help).toHaveFocus();
+    const gameMenuBtn = screen.getByRole("button", { name: "Status test" });
+    await user.click(gameMenuBtn);
+    await user.click(screen.getByRole("button", { name: "Studio home" }));
+    expect(screen.getByRole("alertdialog")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(gameMenuBtn).toHaveFocus();
 
-      const exit = screen.getByRole("button", {
-        name: "Studio home",
-      });
-      await user.click(exit);
-      expect(screen.getByRole("alertdialog")).toBeVisible();
-      await user.click(screen.getByRole("button", { name: "Cancel" }));
-      expect(exit).toHaveFocus();
-    }
+    // Phone: Help and Studio home inside More sheet restore focus cleanly to More.
+    media.setPhone(true);
+    const moreBtn = screen.getByRole("button", { name: "More" });
+    await user.click(moreBtn);
+    await user.click(
+      screen.getByRole("button", { name: "Help for this stage" }),
+    );
+    expect(screen.getByRole("dialog", { name: "Live tour" })).toBeVisible();
+    await user.keyboard("{Escape}");
+    expect(moreBtn).toHaveFocus();
+
+    await user.click(moreBtn);
+    await user.click(screen.getByRole("button", { name: "Studio home" }));
+    expect(screen.getByRole("alertdialog")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(moreBtn).toHaveFocus();
   });
 });
 
@@ -1528,7 +1960,7 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
         hitRate: "35%",
       }),
     };
-    const { rerender } = render(
+    const { container, rerender } = render(
       <StudioShell
         available={[]}
         draft={draft}
@@ -1541,13 +1973,16 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
         exitButton={null}
       />,
     );
-    expect(screen.getByText("Target RTP")).toBeVisible();
-    expect(screen.getByText("96%")).toBeVisible();
-    expect(screen.getByText("Hit rate")).toBeVisible();
-    expect(screen.getByText("35%")).toBeVisible();
+    const foot = container.querySelector<HTMLElement>(
+      ".studio-shell-rail-foot",
+    )!;
+    expect(within(foot).getByText("Target RTP")).toBeVisible();
+    expect(within(foot).getByText("96%")).toBeVisible();
+    expect(within(foot).getByText("Hit rate")).toBeVisible();
+    expect(within(foot).getByText("35%")).toBeVisible();
 
     act(() => draft.edit("Adjust RTP", () => 95));
-    expect(screen.getByText("95%")).toBeVisible();
+    expect(within(foot).getByText("95%")).toBeVisible();
 
     rerender(
       <StudioShell
@@ -1632,7 +2067,7 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
     expect(draft.revision.get().id).toBe(revBefore);
   });
 
-  it("keeps Undo, Redo, Draft popover/sheet, and background conflict reporting functional across desktop rest, condensed, and phone", async () => {
+  it("keeps Undo, Redo, Game menu/More sheet, and background conflict reporting functional across desktop and phone", async () => {
     const user = userEvent.setup();
     const media = createMediaController(false);
     const draft = createStudioDraft(1, Number, "base");
@@ -1665,10 +2100,10 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
     expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Redo" })).toBeDisabled();
 
-    // Desktop rest: open Draft popover and inspect history & Save draft.
-    const draftTrigger = screen.getByRole("button", { name: "Draft and save" });
+    // Desktop: open Game menu popover and inspect history & Save draft.
+    const draftTrigger = screen.getByRole("button", { name: "Status test" });
     await user.click(draftTrigger);
-    const dialog = screen.getByRole("dialog", { name: "Draft & Save" });
+    const dialog = screen.getByRole("dialog", { name: "Game menu" });
     expect(dialog).toBeVisible();
     expect(
       within(dialog).getByRole("button", { name: "Save draft" }),
@@ -1680,14 +2115,7 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(draftTrigger).toHaveFocus();
 
-    // Condensed desktop keeps the same Undo/Redo/Draft triggers mounted.
-    scrollTo(200);
-    expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "Draft and save" })).toBe(
-      draftTrigger,
-    );
-
-    // Background conflict while Draft popover is closed surfaces an alert notice.
+    // Background conflict while Game menu is closed surfaces an alert notice.
     rerender(
       <StudioShell
         available={["game"]}
@@ -1707,20 +2135,18 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
       "A newer draft was saved elsewhere.",
     );
 
-    // Phone layout moves Undo/Redo into the modal Draft bottom sheet.
+    // Phone layout moves Undo/Redo into the modal More bottom sheet.
     media.setPhone(true);
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Draft and save" }));
-    const sheet = screen.getByRole("dialog", { name: "Draft & Save" });
+    await user.click(screen.getByRole("button", { name: "More" }));
+    const sheet = screen.getByRole("dialog", { name: "Status test" });
     expect(sheet).toBeVisible();
     expect(screen.getByRole("main", { hidden: true })).toHaveAttribute("inert");
     await user.click(within(sheet).getByRole("button", { name: "Undo" }));
     expect(draft.revision.get().value).toBe(1);
     await user.click(within(sheet).getByRole("button", { name: "Redo" }));
     expect(draft.revision.get().value).toBe(2);
-    await user.click(
-      within(sheet).getByRole("button", { name: "Close draft" }),
-    );
+    await user.click(within(sheet).getByRole("button", { name: "Close menu" }));
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -1813,7 +2239,7 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
     expect(footer).toHaveTextContent("© 2026 Dylan Heyes");
   });
 
-  it("defaults to full-width layout, toggles centered width, syncs with Preferences, and persists preference", async () => {
+  it("defaults to full-width layout, toggles centered width from Game menu, syncs with Preferences, and persists preference", async () => {
     const user = userEvent.setup();
     Object.defineProperty(window, "matchMedia", {
       configurable: true,
@@ -1831,19 +2257,22 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
     });
     const { container, unmount } = render(shell(true));
     const main = container.querySelector("main.studio-preview");
-    const toggle = screen.getByRole("button", { name: "Full-width layout" });
-
     expect(main).toHaveAttribute("data-wide", "true");
-    expect(toggle).toHaveAttribute("aria-pressed", "true");
-    expect(toggle).toHaveAttribute("data-tooltip", "Use centered width");
     expect(window.localStorage.getItem(STUDIO_PREFERENCES_STORAGE_KEY)).toBe(
       null,
     );
 
+    await user.click(screen.getByRole("button", { name: "Status test" }));
+    const toggle = screen.getByRole("button", {
+      name: /Layout:\s*full width/u,
+    });
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+
     await user.click(toggle);
     expect(main).not.toHaveAttribute("data-wide");
-    expect(toggle).toHaveAttribute("aria-pressed", "false");
-    expect(toggle).toHaveAttribute("data-tooltip", "Fit content to edges");
+    expect(
+      screen.getByRole("button", { name: /Layout:\s*centered/u }),
+    ).toHaveAttribute("aria-pressed", "false");
     const persistedCentered = JSON.parse(
       window.localStorage.getItem(STUDIO_PREFERENCES_STORAGE_KEY) ?? "{}",
     ) as { layoutWidth?: string };
@@ -1864,24 +2293,26 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
       within(layoutGroup).getByRole("radio", { name: "Full width" }),
     );
     expect(main).toHaveAttribute("data-wide", "true");
-    expect(toggle).toHaveAttribute("aria-pressed", "true");
     await user.keyboard("{Escape}");
 
-    await user.click(toggle);
+    await user.click(screen.getByRole("button", { name: "Status test" }));
+    await user.click(
+      screen.getByRole("button", { name: /Layout:\s*full width/u }),
+    );
     expect(main).not.toHaveAttribute("data-wide");
 
     unmount();
     const second = render(shell(true));
     const secondMain = second.container.querySelector("main.studio-preview");
-    const secondToggle = screen.getByRole("button", {
-      name: "Full-width layout",
-    });
     expect(secondMain).not.toHaveAttribute("data-wide");
+    await user.click(screen.getByRole("button", { name: "Status test" }));
+    const secondToggle = screen.getByRole("button", {
+      name: /Layout:\s*centered/u,
+    });
     expect(secondToggle).toHaveAttribute("aria-pressed", "false");
 
     await user.click(secondToggle);
     expect(secondMain).toHaveAttribute("data-wide", "true");
-    expect(secondToggle).toHaveAttribute("aria-pressed", "true");
     const persistedWide = JSON.parse(
       window.localStorage.getItem(STUDIO_PREFERENCES_STORAGE_KEY) ?? "{}",
     ) as { layoutWidth?: string };
@@ -1914,7 +2345,11 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "Playtest" }));
+    await user.click(
+      within(screen.getByRole("banner")).getByRole("button", {
+        name: "Playtest",
+      }),
+    );
     expect(screen.getByText("Playtest body")).toBeVisible();
     const playtestActions = container.querySelector(
       ".studio-playtest-header-actions",
@@ -1931,7 +2366,7 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
 
-    // Switch to phone: opening Preferences bottom sheet marks <main> inert and restores focus on close.
+    // Switch to phone: opening Preferences bottom sheet from Playtest header marks <main> inert and restores focus on close.
     media.setPhone(true);
     const phonePrefsBtn = screen.getByRole("button", { name: "Preferences" });
     await user.click(phonePrefsBtn);
@@ -2001,15 +2436,18 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
       '[data-tour-sandbox="true"]',
     );
     expect(sandboxRoot).not.toBeNull();
-    const toggle = within(sandboxRoot!).getByRole("button", {
-      name: "Full-width layout",
+    await user.click(
+      within(sandboxRoot!).getByRole("button", { name: "Status test" }),
+    );
+    const toggle = screen.getByRole("button", {
+      name: /Layout:\s*full width/u,
     });
     await user.click(toggle);
-    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(
+      screen.getByRole("button", { name: /Layout:\s*centered/u }),
+    ).toHaveAttribute("aria-pressed", "false");
 
-    await user.click(
-      within(sandboxRoot!).getByRole("button", { name: "Preferences" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Preferences" }));
     const prefsDialog = screen.getByRole("dialog", {
       name: "Studio preferences",
     });
@@ -2022,6 +2460,7 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
     expect(window.localStorage.getItem(STUDIO_PREFERENCES_STORAGE_KEY)).toBe(
       null,
     );
+    await user.keyboard("{Escape}");
 
     // Closing the sandbox shell restores the persisted wide layout without touching localStorage.
     rerender(
@@ -2038,15 +2477,17 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
         sandbox={false}
       />,
     );
+    await user.click(screen.getByRole("button", { name: "Status test" }));
     expect(
-      screen.getByRole("button", { name: "Full-width layout" }),
+      screen.getByRole("button", { name: /Layout:\s*full width/u }),
     ).toHaveAttribute("aria-pressed", "true");
     expect(window.localStorage.getItem(STUDIO_PREFERENCES_STORAGE_KEY)).toBe(
       null,
     );
   });
 
-  it("hides the full-width layout toggle below the 1260px desktop threshold", () => {
+  it("hides the full-width layout toggle below the 1260px desktop threshold", async () => {
+    const user = userEvent.setup();
     let wideMatches = false;
     const listeners = new Set<(event: MediaQueryListEvent) => void>();
     Object.defineProperty(window, "matchMedia", {
@@ -2079,9 +2520,8 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
     });
 
     render(shell(true));
-    expect(
-      screen.queryByRole("button", { name: "Full-width layout" }),
-    ).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Status test" }));
+    expect(screen.queryByRole("button", { name: /^Layout:/u })).toBeNull();
 
     wideMatches = true;
     act(() => {
@@ -2093,7 +2533,7 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
       }
     });
     expect(
-      screen.getByRole("button", { name: "Full-width layout" }),
+      screen.getByRole("button", { name: /Layout:\s*full width/u }),
     ).toBeVisible();
   });
 
@@ -2137,8 +2577,8 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "Draft and save" }));
-    const draftMenu = screen.getByRole("dialog", { name: "Draft & Save" });
+    await user.click(screen.getByRole("button", { name: "Status test" }));
+    const draftMenu = screen.getByRole("dialog", { name: "Game menu" });
     expect(draftMenu).toBeVisible();
 
     await user.click(
@@ -2147,11 +2587,11 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
     expect(
       screen.getByRole("alertdialog", { name: "Delete draft?" }),
     ).toBeVisible();
-    // Draft menu remains mounted and open beneath the confirm dialog.
-    expect(document.getElementById("studio-draft-menu")).toBeTruthy();
+    // Game menu remains mounted and open beneath the confirm dialog.
+    expect(document.getElementById("studio-game-menu")).toBeTruthy();
 
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("alertdialog")).toBeNull();
-    expect(screen.getByRole("dialog", { name: "Draft & Save" })).toBeVisible();
+    expect(screen.getByRole("dialog", { name: "Game menu" })).toBeVisible();
   });
 });

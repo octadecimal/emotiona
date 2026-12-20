@@ -1,7 +1,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Popover from "@radix-ui/react-popover";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import type { KeyboardEvent } from "react";
+import type { KeyboardEvent, RefObject } from "react";
 import { CloseIcon, PreferencesIcon } from "./icons";
 import { CURRENCY_SPECS } from "../preferences/format";
 import { playTestChime, unlockAudio } from "../preferences/sound-engine";
@@ -31,6 +31,8 @@ export interface PreferencesMenuProps {
   readonly open?: boolean | undefined;
   readonly onOpenChange?: ((open: boolean) => void) | undefined;
   readonly className?: string | undefined;
+  readonly hideTrigger?: boolean | undefined;
+  readonly returnFocusRef?: RefObject<HTMLElement | null> | undefined;
 }
 
 interface RadioOption<T extends string> {
@@ -504,11 +506,13 @@ function ResetFooter() {
 
 function PreferencesPanelContent({
   phone,
+  inDialog,
   sandbox,
   wideToggleAvailable,
   onClose,
 }: {
   readonly phone: boolean;
+  readonly inDialog: boolean;
   readonly sandbox: boolean;
   readonly wideToggleAvailable: boolean | undefined;
   readonly onClose: () => void;
@@ -517,15 +521,15 @@ function PreferencesPanelContent({
     <div className="studio-prefs-body">
       <div className="studio-prefs-head">
         <div className="studio-prefs-head-title">
-          {phone ? (
+          {inDialog ? (
             <Dialog.Title asChild>
-              <h2 className="studio-prefs-title">Preferences</h2>
+              <h2 className="ui-heading studio-prefs-title">Preferences</h2>
             </Dialog.Title>
           ) : (
-            <h2 className="studio-prefs-title">Preferences</h2>
+            <h2 className="ui-heading studio-prefs-title">Preferences</h2>
           )}
           {sandbox && (
-            <span className="studio-prefs-sandbox-badge">
+            <span className="ui-chip ui-chip-good studio-prefs-sandbox-badge">
               Tour sandbox · session only
             </span>
           )}
@@ -533,9 +537,9 @@ function PreferencesPanelContent({
         {phone && (
           <button
             type="button"
-            className="studio-preview-icon-button studio-prefs-close"
+            className="button button-icon studio-prefs-close"
             aria-label="Close preferences"
-            data-tooltip="Close preferences"
+            title="Close preferences"
             onClick={onClose}
           >
             <CloseIcon />
@@ -558,6 +562,8 @@ export function PreferencesMenu({
   open,
   onOpenChange,
   className,
+  hideTrigger = false,
+  returnFocusRef,
 }: PreferencesMenuProps) {
   const soundEnabled = usePreference((p) => p.sound.enabled);
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
@@ -578,44 +584,49 @@ export function PreferencesMenu({
     ? `studio-preview-tool-button studio-prefs-trigger ${className}`
     : "studio-preview-tool-button studio-prefs-trigger";
 
+  const focusTarget = returnFocusRef ?? triggerRef;
+
   if (phone) {
     return (
       <>
-        <button
-          ref={triggerRef}
-          type="button"
-          className={triggerClassName}
-          aria-label="Preferences"
-          data-tooltip="Preferences"
-          data-muted={soundEnabled ? undefined : "true"}
-          aria-haspopup="dialog"
-          aria-expanded={resolvedOpen}
-          onClick={() => setOpen(!resolvedOpen)}
-        >
-          <PreferencesIcon className="studio-preview-tool-icon" />
-          <span className="studio-preview-tool-label">Preferences</span>
-          {!soundEnabled && (
-            <span className="studio-prefs-muted-dot" aria-hidden="true" />
-          )}
-        </button>
+        {!hideTrigger && (
+          <button
+            ref={triggerRef}
+            type="button"
+            className={triggerClassName}
+            aria-label="Preferences"
+            data-tooltip="Preferences"
+            data-muted={soundEnabled ? undefined : "true"}
+            aria-haspopup="dialog"
+            aria-expanded={resolvedOpen}
+            onClick={() => setOpen(!resolvedOpen)}
+          >
+            <PreferencesIcon className="studio-preview-tool-icon" />
+            <span className="studio-preview-tool-label">Preferences</span>
+            {!soundEnabled && (
+              <span className="studio-prefs-muted-dot" aria-hidden="true" />
+            )}
+          </button>
+        )}
         <Dialog.Root open={resolvedOpen} modal onOpenChange={setOpen}>
           <Dialog.Portal>
-            <Dialog.Overlay className="studio-preview-sheet-scrim" />
+            <Dialog.Overlay className="ui-scrim studio-preview-sheet-scrim" />
             <Dialog.Content
-              className="studio-preview studio-preview-sheet studio-prefs-sheet"
+              className="studio-preview ui-sheet studio-preview-sheet studio-prefs-sheet"
+              data-studio-dialog=""
               aria-label="Studio preferences"
               aria-labelledby={undefined}
               aria-describedby={undefined}
               onCloseAutoFocus={(event) => {
-                if (triggerRef.current?.isConnected) {
+                if (focusTarget.current?.isConnected) {
                   event.preventDefault();
-                  triggerRef.current.focus();
+                  focusTarget.current.focus();
                 }
               }}
             >
-              <div className="studio-preview-sheet-grab" aria-hidden="true" />
               <PreferencesPanelContent
                 phone
+                inDialog
                 sandbox={sandbox}
                 wideToggleAvailable={wideToggleAvailable}
                 onClose={() => setOpen(false)}
@@ -624,6 +635,37 @@ export function PreferencesMenu({
           </Dialog.Portal>
         </Dialog.Root>
       </>
+    );
+  }
+
+  if (hideTrigger) {
+    return (
+      <Dialog.Root open={resolvedOpen} modal onOpenChange={setOpen}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="ui-scrim" />
+          <Dialog.Content
+            className="studio-preview ui-dialog studio-prefs-popover studio-prefs-dialog"
+            data-studio-dialog=""
+            aria-label="Studio preferences"
+            aria-labelledby={undefined}
+            aria-describedby={undefined}
+            onCloseAutoFocus={(event) => {
+              if (focusTarget.current?.isConnected) {
+                event.preventDefault();
+                focusTarget.current.focus();
+              }
+            }}
+          >
+            <PreferencesPanelContent
+              phone={false}
+              inDialog
+              sandbox={sandbox}
+              wideToggleAvailable={wideToggleAvailable}
+              onClose={() => setOpen(false)}
+            />
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
     );
   }
 
@@ -651,11 +693,13 @@ export function PreferencesMenu({
           sideOffset={8}
           collisionPadding={12}
           role="dialog"
+          data-studio-dialog=""
           aria-label="Studio preferences"
-          className="studio-preview studio-prefs-popover"
+          className="studio-preview ui-menu studio-prefs-popover"
         >
           <PreferencesPanelContent
             phone={false}
+            inDialog={false}
             sandbox={sandbox}
             wideToggleAvailable={wideToggleAvailable}
             onClose={() => setOpen(false)}

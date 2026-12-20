@@ -13,11 +13,12 @@ import {
   revisionDefinition,
 } from "../src/games/revision-client";
 import {
-  closeDraftMenu,
   closePhonePanelSheet,
   isPhoneViewport,
+  openDraftMenu,
   openStage,
   openUtilityPanel,
+  playtestTrigger,
   redoDraft,
   saveDraft,
   undoDraft,
@@ -681,7 +682,7 @@ test("spins 7x7 and staggered grids in Interactive Playtest on desktop and 390x8
     "49 / 64 cells",
   );
 
-  await page.getByRole("button", { name: "Playtest", exact: true }).click();
+  await playtestTrigger(page).click();
   const playtest = page.getByRole("region", {
     name: "Emotiona Studio Interactive Playtest",
   });
@@ -761,7 +762,7 @@ test("spins 7x7 and staggered grids in Interactive Playtest on desktop and 390x8
   await page.getByRole("button", { name: "Decrease rows" }).click();
   await configureStaggered5x5Layout(page);
 
-  await page.getByRole("button", { name: "Playtest", exact: true }).click();
+  await playtestTrigger(page).click();
   await expect(playtest).toBeVisible();
   await expect(page.locator(".studio-playtest-game-tag")).toContainText(
     "· 5×5 · 18/25 active",
@@ -953,7 +954,7 @@ test("renders dynamic PaylineHeatmap and EventInspector in Analyze and reports e
   await openStage(page, "Analyze");
   const analyzeNav = page.getByRole("navigation", { name: "Analysis views" });
   await analyzeNav
-    .getByRole("button", { name: "Symbols & Lines", exact: true })
+    .getByRole("button", { name: "Symbols & lines", exact: true })
     .click();
 
   await page.locator('[data-tour="analyze-breakdown-paylines-tab"]').click();
@@ -997,8 +998,8 @@ test("renders dynamic PaylineHeatmap and EventInspector in Analyze and reports e
   await expect(page.getByText("100% covered")).toBeVisible();
 
   if (phone) {
-    await closeDraftMenu(page);
-    await page.getByRole("button", { name: /^Panels(?:,|$)/u }).click();
+    const more = await openDraftMenu(page);
+    await more.getByRole("button", { name: /^Panels(?:,|$)/u }).click();
     await page
       .getByRole("dialog", { name: "Panels" })
       .getByRole("button", { name: /^Inspector(?:\s|$)/u })

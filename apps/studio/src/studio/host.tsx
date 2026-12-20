@@ -43,7 +43,7 @@ import type { SavedDraft } from "../games/revision-client";
 import { PreviewViewer } from "../stage-kit/viewer";
 import { onDemand, preloadWhenIdle } from "./on-demand";
 import { StudioShell } from "./shell";
-import type { StudioShellHandle } from "./shell";
+import type { ShellAccountActions, StudioShellHandle } from "./shell";
 
 const routeKey = "studio-preview";
 const historyKey = "emotionaStudioPreviewDraft";
@@ -201,6 +201,7 @@ export function StudioHost<Draft>({
   entryPath = "/",
   directPath,
   chooserAccount,
+  shellAccount,
   releaseVersion,
   renderReleaseUpdate,
   persistence,
@@ -211,6 +212,7 @@ export function StudioHost<Draft>({
   entryPath?: string;
   directPath?: string;
   chooserAccount?: ReactNode;
+  shellAccount?: ShellAccountActions;
   releaseVersion?: ReactNode;
   renderReleaseUpdate?: (safe: boolean) => ReactNode;
   persistence?: PreviewPersistence<Draft>;
@@ -271,7 +273,6 @@ export function StudioHost<Draft>({
     null,
   );
   const [loadingSaved, setLoadingSaved] = useState(false);
-  const exitButton = useRef<HTMLButtonElement>(null);
   const choiceHeading = useRef<HTMLHeadingElement>(null);
   const initialHandoffRef = useRef<ShowcasePlaybackSnapshot | null | undefined>(
     undefined,
@@ -819,21 +820,9 @@ export function StudioHost<Draft>({
                       />
                     )
                   }
-                  exitButton={
-                    <button
-                      ref={exitButton}
-                      type="button"
-                      className="studio-preview-tool-button"
-                      aria-label="Studio home"
-                      data-tooltip="Studio home"
-                      onClick={requestExit}
-                    >
-                      <ReturnIcon className="studio-preview-tool-icon" />
-                      <span className="studio-preview-tool-label">
-                        Studio home
-                      </span>
-                    </button>
-                  }
+                  onExit={requestExit}
+                  exitLabel="Studio home"
+                  {...(shellAccount !== undefined && { account: shellAccount })}
                   {...(releaseVersion !== undefined && { releaseVersion })}
                   saved={savedId !== undefined}
                   alert={sourceError}
@@ -855,8 +844,20 @@ export function StudioHost<Draft>({
             onCancel={() => setConfirmExit(false)}
             onConfirm={exit}
             onCloseAutoFocus={(event) => {
-              event.preventDefault();
-              exitButton.current?.focus();
+              const candidates = document.querySelectorAll<HTMLElement>(
+                '.studio-shell-gsw, .studio-shell-ptop button[aria-label="More"]',
+              );
+              const target =
+                Array.from(candidates).find(
+                  (el) =>
+                    el.isConnected &&
+                    !el.closest("[hidden]") &&
+                    !el.closest("[data-tour-sandbox]"),
+                ) ?? candidates[0];
+              if (target) {
+                event.preventDefault();
+                target.focus();
+              }
             }}
           />
         </div>
@@ -876,6 +877,8 @@ export function StudioHost<Draft>({
                 sandbox
                 available={available}
                 draft={activeTour.opened.draft}
+                protectedDraft={opened?.draft}
+                protectedSaved={Boolean(opened?.saved)}
                 registry={registry}
                 source={activeTour.opened.source}
                 stage={tourStage}
@@ -890,26 +893,11 @@ export function StudioHost<Draft>({
                       : current,
                   );
                 }}
-                exitButton={
-                  <button
-                    type="button"
-                    className="studio-preview-tool-button"
-                    aria-label={
-                      activeTour.launchId === null ? "Exit sandbox" : "End tour"
-                    }
-                    data-tooltip={
-                      activeTour.launchId === null ? "Exit sandbox" : "End tour"
-                    }
-                    onClick={endTour}
-                  >
-                    <ReturnIcon className="studio-preview-tool-icon" />
-                    <span className="studio-preview-tool-label">
-                      {activeTour.launchId === null
-                        ? "Exit sandbox"
-                        : "End tour"}
-                    </span>
-                  </button>
+                onExit={endTour}
+                exitLabel={
+                  activeTour.launchId === null ? "Exit sandbox" : "End tour"
                 }
+                {...(shellAccount !== undefined && { account: shellAccount })}
                 {...(releaseVersion !== undefined && { releaseVersion })}
               />
               {activeTour.launchId !== null && (

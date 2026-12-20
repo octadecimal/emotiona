@@ -76,6 +76,7 @@ it("preserves unapplied paytable input when preview capability is withdrawn", as
   expect(
     screen.getByRole("button", { name: "Discard unapplied Game input" }),
   ).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Orchard Lines" }));
   await user.click(screen.getByRole("button", { name: "Studio home" }));
   expect(screen.getByRole("alertdialog")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Cancel" }));

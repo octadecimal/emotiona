@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { isPhoneViewport } from "./studio-panels";
 import {
   launchWelcomeLiveTour,
   launchWelcomeStageTour,
@@ -386,7 +387,7 @@ test("walks the full Game tour across every sub-tab and runs standalone Paytable
 
   await expect(sandbox).toHaveCount(0);
   await expect(
-    page.getByRole("heading", { name: "Targets", level: 1 }),
+    page.getByRole("heading", { name: "Payout mix", level: 1 }),
   ).toBeVisible();
 
   // Standalone Features launch
@@ -405,7 +406,7 @@ test("walks the full Game tour across every sub-tab and runs standalone Paytable
 
   await expect(sandbox).toHaveCount(0);
   await expect(
-    page.getByRole("heading", { name: "Targets", level: 1 }),
+    page.getByRole("heading", { name: "Payout mix", level: 1 }),
   ).toBeVisible();
   expect(await readStorageEntries(page)).toEqual(beforeDraft);
 });
@@ -886,7 +887,7 @@ test("runs standalone Analyze › Breakdowns and Export › Round replay with ca
   await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
   await page.getByRole("button", { name: "Continue to Targets" }).click();
   await expect(
-    page.getByRole("heading", { name: "Targets", level: 1 }),
+    page.getByRole("heading", { name: "Payout mix", level: 1 }),
   ).toBeVisible();
   await page.locator('[data-tour="targets-row-1"]').click();
   await page.locator('[data-tour="targets-lock-button"]').click();
@@ -999,7 +1000,7 @@ test("runs standalone Analyze › Breakdowns and Export › Round replay with ca
   // 4. Verify complete isolation: edited personal draft restored, storage/URL identical, history untouched.
   await expect(sandbox).toHaveCount(0);
   await expect(
-    page.getByRole("heading", { name: "Targets", level: 1 }),
+    page.getByRole("heading", { name: "Payout mix", level: 1 }),
   ).toBeVisible();
   expect(await readStorageEntries(page)).toEqual(beforeDraft);
   expect(await readGenerationHistoryIds(page)).toEqual(beforeHistory);
@@ -1157,7 +1158,11 @@ test("walks the 21-step (~2m) Live Tour from the Playtest cold open through a 10
   await sandbox.locator('[data-tour="playtest-spin"]').click();
   await expect.poll(() => played.at(-1)).toBe(standard);
   await sandbox.getByRole("button", { name: "← Back to Game" }).click();
-  await sandbox.getByRole("button", { name: "Exit sandbox" }).click();
+  const sandboxMenuTrigger = isPhoneViewport(page)
+    ? sandbox.getByRole("button", { name: "More", exact: true })
+    : sandbox.locator(".studio-shell-gsw");
+  await sandboxMenuTrigger.click();
+  await page.getByRole("button", { name: "Exit sandbox", exact: true }).click();
 
   await expect(sandbox).toHaveCount(0);
   expect(await readStorageEntries(page)).toEqual(beforeWelcome);

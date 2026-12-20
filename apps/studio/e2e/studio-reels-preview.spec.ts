@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import {
+  clickStudioHome,
   closePhonePanelSheet,
   expectUndoDisabled,
   isPhoneViewport,
@@ -177,13 +178,13 @@ test("protects locked stops and keeps copy and lock changes out of existing Stud
   await expect(
     bank.getByRole("button", { name: /^Reel 2, stop 3, Diamond/u }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Studio home" }).click();
+  await clickStudioHome(page);
   const discard = page.getByRole("alertdialog");
   await discard.getByRole("button", { name: "Cancel" }).click();
   await expect(
     bank.getByRole("button", { name: /^Reel 2, stop 3, Diamond/u }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Studio home" }).click();
+  await clickStudioHome(page);
   await discard.getByRole("button", { name: "Discard and return" }).click();
   await expect(
     page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
@@ -449,11 +450,11 @@ test("regenerates a reel atomically and switches live feasibility to independent
   await openStage(page, "Game");
   await undoDraft(page);
   await expect(weights.getByText("Applied 100.00%")).toBeVisible();
-  await page.getByRole("button", { name: "Win Rules", exact: true }).click();
+  await page.getByRole("button", { name: "Win rules", exact: true }).click();
   await expect(page.getByLabel("Scenario award")).toHaveText("26×");
   await page.getByRole("button", { name: "Reels", exact: true }).click();
   await selectSource("cyclic");
-  await page.getByRole("button", { name: "Win Rules", exact: true }).click();
+  await page.getByRole("button", { name: "Win rules", exact: true }).click();
   await expect(page.getByLabel("Scenario award")).toHaveText("26×");
 });
 

@@ -69,9 +69,7 @@ test("reopens private Lines, reconciles a stale save, adopts with undo and copie
   await closeDraftMenu(page);
 
   await rename(page, "Diamond", "Local Sapphire");
-  await expect(
-    page.getByText("All changes saved", { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
   await page.reload();
   await expect(
     page.getByRole("heading", { name: "Game overview" }),
@@ -117,7 +115,7 @@ test("reopens private Lines, reconciles a stale save, adopts with undo and copie
     .getByRole("button", { name: "Save draft", exact: true })
     .click();
   await expect(
-    conflictMenu.getByText("Draft saved", { exact: true }),
+    conflictMenu.getByText(/^(Draft saved|Saved)$/u).first(),
   ).toBeVisible();
 
   await conflictMenu
@@ -143,9 +141,7 @@ test("reopens private Lines, reconciles a stale save, adopts with undo and copie
   await expect(
     library.getByRole("button", { name: "Diamond", exact: true }),
   ).toBeVisible();
-  await expect(
-    page.getByText("All changes saved", { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
   const detail = await operation(page, { type: "detail", gameId: original });
   const visibility = await operation(page, {
     type: "setVisibility",
@@ -206,10 +202,8 @@ test("reopens private Lines, reconciles a stale save, adopts with undo and copie
     original,
   );
   await rename(page, "Diamond", "Fork Diamond");
-  await expect(
-    page.getByText("All changes saved", { exact: true }),
-  ).toBeVisible();
-  const switchMenu = await openDraftMenu(page);
+  await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
+  const switchMenu = await openSavedHistory(page);
   await switchMenu
     .getByRole("button", { name: "Open another Lines draft" })
     .click();

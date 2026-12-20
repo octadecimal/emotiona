@@ -1143,6 +1143,10 @@ describe("a tour that is still loading when a saved game opens", () => {
     return screen.findByRole("button", { name });
   };
   const importDraft = async (user: User) => {
+    const historyBtn = screen.queryByRole("button", { name: "Saved history" });
+    if (historyBtn?.getAttribute("aria-expanded") === "false") {
+      await user.click(historyBtn);
+    }
     await user.click(screen.getByText("Personal library"));
     await user.click(screen.getByText("Import definition or table"));
     fireEvent.change(screen.getByLabelText("Import text"), {
@@ -1151,7 +1155,7 @@ describe("a tour that is still loading when a saved game opens", () => {
     await click(user, "Preview import");
     return screen.findByRole("button", { name: "Create imported draft" });
   };
-  const draftMenu = (user: User) => click(user, "Draft and save");
+  const draftMenu = (user: User) => click(user, "Alpha");
 
   const fromWelcome: [string, string, (user: User) => Promise<HTMLElement>][] =
     [
@@ -2180,6 +2184,10 @@ describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
     expect(banner).toHaveTextContent(/deleted in another tab/i);
 
     // PersonalLibrary must omit the dead sourceGameId when saving a template
+    const historyToggle = screen.getByRole("button", { name: "Saved history" });
+    if (historyToggle.getAttribute("aria-expanded") === "false") {
+      await user.click(historyToggle);
+    }
     await user.click(screen.getByText("Personal library"));
     await user.click(
       await screen.findByRole("button", { name: "Save draft as template" }),
@@ -2494,12 +2502,16 @@ describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
     const server = createMockGamesServer([makeGame(GAME_1, "My Slot")]);
     renderHistory();
 
-    // Wait for clean mount to load revisions, then delete the game in another tab
+    // Wait for clean mount to load revisions, open Saved history, then delete the game in another tab
     await waitFor(() =>
       expect(server.operations.some((op) => op.type === "revisions")).toBe(
         true,
       ),
     );
+    const historyToggle = screen.getByRole("button", { name: "Saved history" });
+    if (historyToggle.getAttribute("aria-expanded") === "false") {
+      await user.click(historyToggle);
+    }
     server.games.delete(GAME_1);
 
     await user.click(screen.getByText("Personal library"));

@@ -181,7 +181,9 @@ it("opens Export on Readiness after opting into Studio", async () => {
   render(<StudioHost registry={studioRegistry} viewer="export-test" />);
   await user.click(screen.getByRole("button", { name: "Quick start" }));
   await user.click(screen.getByRole("button", { name: "Export" }));
-  expect(screen.getByRole("heading", { name: "Readiness" })).toBeVisible();
+  expect(
+    screen.getByRole("heading", { name: "Readiness", level: 1 }),
+  ).toBeVisible();
 });
 
 it("guides the feature example through optional fitting with stage-aware tour help", async () => {
@@ -224,14 +226,14 @@ it("guides the feature example through optional fitting with stage-aware tour he
     screen.getByRole("button", { name: "Continue to Generate" }),
   );
   await readHelp("Generate");
-  for (const [stage, subsection] of [
-    ["Analyze", "Results"],
-    ["Export", "Readiness"],
+  for (const [stage, subsection, heading] of [
+    ["Analyze", "Results", "Parameter sweep"],
+    ["Export", "Readiness", "Readiness"],
   ] as const) {
     screen.getByRole("button", { name: stage }).focus();
     await user.keyboard("{Enter}");
     expect(
-      screen.getByRole("heading", { name: stage, level: 1 }),
+      screen.getByRole("heading", { name: heading, level: 1 }),
     ).toHaveFocus();
     await readHelp(stage, subsection);
   }
@@ -263,7 +265,9 @@ it("keeps edits and undo when a partial Orchard preview gains new stages", async
   expect(name).toHaveValue("Sapphire");
   expect(screen.getByRole("button", { name: "Export" })).toBeEnabled();
   await user.click(screen.getByRole("button", { name: "Export" }));
-  expect(screen.getByRole("heading", { name: "Readiness" })).toBeVisible();
+  expect(
+    screen.getByRole("heading", { name: "Readiness", level: 1 }),
+  ).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Game" }));
   expect(screen.getByRole("textbox", { name: "Name" })).toHaveValue("Sapphire");
   await user.click(screen.getByRole("button", { name: "Undo" }));
@@ -325,6 +329,7 @@ it("holds unapplied input and exact selection when capability is withdrawn", asy
   expect(screen.queryByRole("heading", { name: "Symbol library" })).toBeNull();
   expect(name).not.toBeVisible();
   expect(name).toHaveValue("Unapplied");
+  await user.click(screen.getByRole("button", { name: "Orchard Lines" }));
   await user.click(screen.getByRole("button", { name: "Studio home" }));
   expect(screen.getByRole("alertdialog")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Cancel" }));

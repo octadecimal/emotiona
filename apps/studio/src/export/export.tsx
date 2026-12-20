@@ -120,11 +120,13 @@ export function Export({
   openStage,
   openPlaytest,
   gameTitle,
+  shellSections,
 }: EditorProps<LinesDraft>) {
   const selection = useGenerationSelection();
   const tourHost = useTourHost();
   const viewSignal = exportView(draft);
   const run = selection?.current;
+  const settled = selection?.settled ?? true;
   const runKey =
     selection && run
       ? `${selection.owner}/${run.id}/${run.inputDigest}/${run.resultDigest}`
@@ -138,7 +140,7 @@ export function Export({
     const currentView = viewSignal.get();
     if (stage !== "export") {
       viewSignal.set("Readiness");
-    } else if (runKey === null) {
+    } else if (runKey === null && settled) {
       if (currentView !== "Readiness" && currentView !== "PAR sheet") {
         viewSignal.set("Readiness");
       }
@@ -150,7 +152,7 @@ export function Export({
       viewSignal.set("Readiness");
     }
     previousRunKey.current = runKey;
-  }, [viewSignal, runKey, stage, tourHost?.active]);
+  }, [viewSignal, runKey, settled, stage, tourHost?.active]);
   if (stage !== "export") return null;
   if (selection && run) {
     return (
@@ -164,6 +166,7 @@ export function Export({
           openStage={openStage}
           {...(openPlaytest ? { openPlaytest } : {})}
           {...(gameTitle !== undefined ? { gameTitle } : {})}
+          {...(shellSections ? { shellSections } : {})}
         />
       </div>
     );
@@ -176,6 +179,7 @@ export function Export({
       openStage={openStage}
       {...(openPlaytest ? { openPlaytest } : {})}
       {...(gameTitle !== undefined ? { gameTitle } : {})}
+      {...(shellSections ? { shellSections } : {})}
     />
   );
 }
@@ -187,6 +191,7 @@ function DraftExport({
   openStage,
   openPlaytest,
   gameTitle,
+  shellSections,
 }: {
   draft: EditorProps<LinesDraft>["draft"];
   selection: GenerationSelection | null;
@@ -194,6 +199,7 @@ function DraftExport({
   openStage: EditorProps<LinesDraft>["openStage"];
   openPlaytest?: EditorProps<LinesDraft>["openPlaytest"];
   gameTitle?: string;
+  shellSections?: boolean | undefined;
 }) {
   const viewSignal = exportView(draft);
   const view = useStudioValue(viewSignal);
@@ -225,23 +231,25 @@ function DraftExport({
           <RunSelector selection={selection} run={run} />
         </div>
       </div>
-      <nav aria-label="Export views" className="studio-export-tabs">
-        {views.map((name) => {
-          const runOnly = name === "Package" || name === "Round replay";
-          return (
-            <button
-              key={name}
-              type="button"
-              data-tour={exportTabTourIds[name]}
-              aria-pressed={effectiveDraftView === name}
-              disabled={runOnly}
-              onClick={() => viewSignal.set(name)}
-            >
-              {name}
-            </button>
-          );
-        })}
-      </nav>
+      {!shellSections && (
+        <nav aria-label="Export views" className="studio-export-tabs">
+          {views.map((name) => {
+            const runOnly = name === "Package" || name === "Round replay";
+            return (
+              <button
+                key={name}
+                type="button"
+                data-tour={exportTabTourIds[name]}
+                aria-pressed={effectiveDraftView === name}
+                disabled={runOnly}
+                onClick={() => viewSignal.set(name)}
+              >
+                {name}
+              </button>
+            );
+          })}
+        </nav>
+      )}
       {effectiveDraftView === "PAR sheet" ? (
         <ParSheetWorkspace
           source={{
@@ -290,6 +298,7 @@ function ReviewRun({
   openStage,
   openPlaytest,
   gameTitle,
+  shellSections,
 }: {
   draft: EditorProps<LinesDraft>["draft"];
   run: SavedGenerationRun;
@@ -298,6 +307,7 @@ function ReviewRun({
   openStage: EditorProps<LinesDraft>["openStage"];
   openPlaytest?: EditorProps<LinesDraft>["openPlaytest"];
   gameTitle?: string;
+  shellSections?: boolean | undefined;
 }) {
   const [state, setState] = useState<
     { data: Readiness } | { error: string } | null
@@ -341,6 +351,7 @@ function ReviewRun({
         openStage={openStage}
         {...(openPlaytest ? { openPlaytest } : {})}
         {...(gameTitle !== undefined ? { gameTitle } : {})}
+        {...(shellSections ? { shellSections } : {})}
         invalidate={(error) => setState({ error })}
       />
     );
@@ -419,6 +430,7 @@ function RunEvidence({
   openStage,
   openPlaytest,
   gameTitle,
+  shellSections,
   invalidate,
 }: {
   review: Readiness;
@@ -430,6 +442,7 @@ function RunEvidence({
   openStage: EditorProps<LinesDraft>["openStage"];
   openPlaytest?: EditorProps<LinesDraft>["openPlaytest"];
   gameTitle?: string;
+  shellSections?: boolean | undefined;
   invalidate: (message: string) => void;
 }) {
   const { openInspector } = useStageInspector();
@@ -540,19 +553,21 @@ function RunEvidence({
           <RunSelector selection={selection} run={run} />
         </div>
       </div>
-      <nav aria-label="Export views" className="studio-export-tabs">
-        {views.map((name) => (
-          <button
-            key={name}
-            type="button"
-            data-tour={exportTabTourIds[name]}
-            aria-pressed={view === name}
-            onClick={() => setView(name)}
-          >
-            {name}
-          </button>
-        ))}
-      </nav>
+      {!shellSections && (
+        <nav aria-label="Export views" className="studio-export-tabs">
+          {views.map((name) => (
+            <button
+              key={name}
+              type="button"
+              data-tour={exportTabTourIds[name]}
+              aria-pressed={view === name}
+              onClick={() => setView(name)}
+            >
+              {name}
+            </button>
+          ))}
+        </nav>
+      )}
       {view === "Readiness" && (
         <Checks
           review={review}

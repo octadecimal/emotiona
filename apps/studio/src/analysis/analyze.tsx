@@ -34,12 +34,14 @@ function SelectedAnalysis({
   draft,
   empty,
   onPlaytest,
+  shellSections,
 }: {
   run: SavedGenerationRun | null;
   owner: string;
   draft: EditorProps<LinesDraft>["draft"];
   empty: ReactNode;
   onPlaytest?: (() => void) | undefined;
+  shellSections?: boolean | undefined;
 }) {
   const revision = useStudioValue(draft.revision);
   const [compareState, setCompareState] =
@@ -130,6 +132,7 @@ function SelectedAnalysis({
         sweepState={sweepState}
         empty={run ? waiting : empty}
         {...(onPlaytest ? { onPlaytest } : {})}
+        {...(shellSections ? { shellSections } : {})}
         experiments={{
           compare: (
             <CompareRuns
@@ -155,27 +158,30 @@ export function Analyze({
   openStage,
   openPlaytest,
   draft,
+  shellSections,
 }: EditorProps<LinesDraft>) {
   const selection = useGenerationSelection();
   const tourHost = useTourHost();
   const run = selection?.current ?? null;
+  const settled = selection?.settled ?? true;
   const runKey = selection
     ? run
       ? `${selection.owner}/${run.id}/${run.inputDigest}/${run.resultDigest}`
       : selection.owner
     : null;
-  const previousRunKey = useRef<string | null>(runKey);
+  const previousRunKey = useRef<string | null>(settled ? runKey : null);
   useLayoutEffect(() => {
+    if (!settled) return;
     if (
       !tourHost?.active &&
       previousRunKey.current !== null &&
       runKey !== null &&
       previousRunKey.current !== runKey
     ) {
-      analyzeView(draft).set("Overview");
+      analyzeView(draft).set(run ? "Overview" : "Parameter Sweep");
     }
     previousRunKey.current = runKey;
-  }, [draft, runKey, tourHost?.active]);
+  }, [draft, run, runKey, settled, tourHost?.active]);
   const empty = (
     <section className="studio-preview-card">
       <h2>Choose a generation result</h2>
@@ -220,6 +226,7 @@ export function Analyze({
             ? () => openPlaytest({ fromStage: "analyze" })
             : undefined
         }
+        {...(shellSections ? { shellSections } : {})}
       />
       {run && available.includes("export") && (
         <div className="studio-preview-actions studio-preview-next">

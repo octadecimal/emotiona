@@ -5,9 +5,11 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import {
+  clickStudioHome,
   closeDraftMenu,
   closePhonePanelSheet,
   isPhoneViewport,
+  openDraftMenu,
   openSavedHistory,
   openStage,
   openUtilityPanel,
@@ -30,8 +32,8 @@ async function openExportSettings(page: Page) {
     const dialog = page.getByRole("dialog", { name: "Export settings" });
     if (await dialog.isVisible()) return dialog;
     await closePhonePanelSheet(page);
-    await closeDraftMenu(page);
-    await page.getByRole("button", { name: /^Panels(?:,|$)/u }).click();
+    const more = await openDraftMenu(page);
+    await more.getByRole("button", { name: /^Panels(?:,|$)/u }).click();
     await page
       .getByRole("dialog", { name: "Panels" })
       .getByRole("button", { name: /^Inspector(?:\s|$)/u })
@@ -48,7 +50,7 @@ async function openExportSettings(page: Page) {
   return page.getByRole("complementary", { name: "Export settings" });
 }
 const expectSaved = (page: Page) =>
-  expect(page.getByText("All changes saved", { exact: true })).toBeVisible({
+  expect(page.getByText("Saved", { exact: true }).first()).toBeVisible({
     timeout: 20_000,
   });
 
@@ -268,7 +270,9 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
   await closePhonePanelSheet(page);
   const analyze = page.getByRole("region", { name: "Analyze", exact: true });
   await expect(
-    analyze.getByRole("button", { name: "Overview", exact: true }),
+    page
+      .getByRole("navigation", { name: "Analysis views", exact: true })
+      .getByRole("button", { name: "Overview", exact: true }),
   ).toHaveAttribute("aria-current", "page");
   const totals = analyze.locator(".analysis-kpis:visible");
   await expect(totals.getByText("Final RTP", { exact: true })).toBeVisible();
@@ -575,10 +579,12 @@ test("reopens an Orchard draft and keeps another member's old game link unavaila
   await button(page, "Symbols").click();
   await expect(button(page, "Sapphire")).toBeVisible();
   await openStage(page, "Export");
-  await expect(page.getByRole("heading", { name: "Readiness" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Readiness", level: 1 }),
+  ).toBeVisible();
   await openStage(page, "Game");
   await expect(button(page, "Sapphire")).toBeVisible();
-  await button(page, "Studio home").click();
+  await clickStudioHome(page);
   await expect(welcome(page)).toBeVisible();
 
   const guest = await browser.newContext({

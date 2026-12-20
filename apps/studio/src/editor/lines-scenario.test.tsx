@@ -44,7 +44,7 @@ describe("LinesScenario variable dimensions and active-cell payloads", () => {
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "Win Rules" }));
+    await user.click(screen.getByRole("button", { name: "Win rules" }));
 
     await waitFor(() => {
       expect(evalSpy).toHaveBeenCalled();

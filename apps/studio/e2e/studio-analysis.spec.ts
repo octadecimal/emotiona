@@ -125,7 +125,14 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   await page.getByRole("button", { name: "Quick start", exact: true }).click();
   await openStage(page, "Analyze");
   await expect(
-    page.getByRole("heading", { name: "Choose a generation result" }),
+    page.getByRole("heading", { name: "Parameter sweep", level: 1 }),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByText("Generate or select a result first", {
+        exact: true,
+      })
+      .first(),
   ).toBeVisible();
   const navigation = page.getByRole("navigation", { name: "Analysis views" });
   await expect(
@@ -135,9 +142,9 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
     navigation.getByRole("button", { name: "Convergence" }),
   ).toBeDisabled();
   await expect(
-    navigation.getByRole("button", { name: "Parameter Sweep" }),
+    navigation.getByRole("button", { name: "Parameter sweep" }),
   ).toBeEnabled();
-  await page.getByRole("button", { name: "Open Generate" }).click();
+  await openStage(page, "Generate");
   const savedRegion = page.getByRole("region", { name: "Saved results" });
   if (!(await savedRegion.isVisible().catch(() => false))) {
     await page
@@ -218,32 +225,37 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
     } else {
       await expect(page.locator("aside:visible")).toHaveCount(0);
     }
-    const navBox = await navigation.boundingBox();
-    expect(navBox).not.toBeNull();
-    if (width >= 1040) {
-      expect(Math.round(navBox!.width)).toBe(180);
-      const asideBox = await page.locator("aside:visible").boundingBox();
-      expect(asideBox).not.toBeNull();
-      expect(Math.round(asideBox!.width)).toBe(235);
-    } else if (width === 1030) {
-      const cols = await navigation.evaluate(
-        (el) => getComputedStyle(el).gridTemplateColumns.split(" ").length,
-      );
-      expect(cols).toBe(3);
-      expect(navBox!.width).toBeGreaterThan(400);
-      const asideBox = await page.locator("aside:visible").boundingBox();
-      expect(asideBox).not.toBeNull();
-      expect(Math.round(asideBox!.width)).toBe(300);
-    } else if (width <= 600) {
-      const cols = await navigation.evaluate(
-        (el) => getComputedStyle(el).gridTemplateColumns.split(" ").length,
-      );
-      expect(cols).toBe(3);
-      const iconDisplay = await navigation
-        .locator("button svg")
-        .first()
-        .evaluate((el) => getComputedStyle(el).display);
-      expect(iconDisplay).toBe("none");
+    if (width > 640) {
+      await expect
+        .poll(async () =>
+          Math.round((await navigation.boundingBox())?.width ?? 0),
+        )
+        .toBeGreaterThanOrEqual(170);
+      await expect
+        .poll(async () =>
+          Math.round((await navigation.boundingBox())?.width ?? 0),
+        )
+        .toBeLessThanOrEqual(216);
+      const expectedAsideWidth = width >= 1040 ? 235 : width >= 900 ? 300 : 218;
+      await expect
+        .poll(async () =>
+          Math.round(
+            (await page.locator("aside:visible").boundingBox())?.width ?? 0,
+          ),
+        )
+        .toBe(expectedAsideWidth);
+    } else {
+      // Phone renders sections as the horizontal scrolling pill strip.
+      await expect
+        .poll(async () =>
+          Math.round((await navigation.boundingBox())?.height ?? 0),
+        )
+        .toBeGreaterThanOrEqual(48);
+      await expect
+        .poll(async () =>
+          Math.round((await navigation.boundingBox())?.height ?? 0),
+        )
+        .toBeLessThanOrEqual(64);
     }
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
@@ -281,7 +293,7 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   );
   await closePhonePanelSheet(page);
 
-  await navigation.getByRole("button", { name: "Symbols & Lines" }).click();
+  await navigation.getByRole("button", { name: "Symbols & lines" }).click();
   const symbols = analyze.getByRole("region", { name: "Symbols & Lines" });
   await expect(page.locator("aside:visible")).toHaveCount(
     isPhoneViewport(page) ? 0 : 1,
@@ -311,7 +323,7 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   await expect(symbolsInspector).toContainText("Requested 6×");
   await expect(symbolsInspector).toContainText("Credited 4×");
   await closePhonePanelSheet(page);
-  await navigation.getByRole("button", { name: "Pool Diversity" }).click();
+  await navigation.getByRole("button", { name: "Pool diversity" }).click();
   const diversity = analyze.getByRole("region", { name: "Pool Diversity" });
   await expect(diversity.getByLabel("Breakdown payout")).toHaveValue("4000000");
   await expect(diversity.locator(".analysis-formula")).toBeVisible();
@@ -442,7 +454,7 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   ).toBeVisible();
   await expect(convergence.getByLabel("Sample seed")).not.toHaveValue(seed);
   expect(samples).toBe(5);
-  await navigation.getByRole("button", { name: "Compare Runs" }).click();
+  await navigation.getByRole("button", { name: "Compare runs" }).click();
   const comparison = page.getByRole("region", { name: "Compare Runs" });
   if (!isPhoneViewport(page)) {
     for (const width of [1040, 1100]) {
@@ -451,7 +463,8 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
       const panelBox = await comparison.boundingBox();
       expect(navBox).not.toBeNull();
       expect(panelBox).not.toBeNull();
-      expect(Math.round(navBox!.width)).toBe(180);
+      expect(navBox!.width).toBeGreaterThanOrEqual(170);
+      expect(navBox!.width).toBeLessThanOrEqual(216);
       expect(panelBox!.x).toBeGreaterThanOrEqual(navBox!.x + navBox!.width);
       expect(panelBox!.width).toBeGreaterThan(450);
     }
@@ -531,7 +544,7 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
     ).toBe(status);
   }
 
-  await navigation.getByRole("button", { name: "Symbols & Lines" }).click();
+  await navigation.getByRole("button", { name: "Symbols & lines" }).click();
   await expect(symbols.getByLabel("Breakdown payout")).toHaveValue("4000000");
   await symbols
     .getByRole("button", { name: /Inspect award event/u })
@@ -581,7 +594,7 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   await navigation.getByRole("button", { name: "Sessions" }).click();
   await expect(sessions.getByLabel("Sample seed")).toHaveValue("");
   await expect(sessions.getByText("Net return by percentile")).toHaveCount(0);
-  await navigation.getByRole("button", { name: "Symbols & Lines" }).click();
+  await navigation.getByRole("button", { name: "Symbols & lines" }).click();
   await expect(symbols.getByLabel("Breakdown payout")).toHaveValue("");
   await expect(
     symbols.getByText("200 pp", { exact: true }).first(),

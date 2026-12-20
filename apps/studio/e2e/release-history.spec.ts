@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page, Request } from "@playwright/test";
+import { clickStudioHome, openAccountMenu } from "./studio-panels";
 
 const sha = "1".repeat(40);
 const longSubject = `Preserve the complete release subject ${"on small screens ".repeat(8)}during zoom`;
@@ -215,18 +216,20 @@ test("opens the running build's compact changelog from both signed-in views", as
     page.off("request", recordRequest);
   }
 
-  // Also verify opening the changelog from the 1.x workspace header.
+  // Also verify opening the changelog from the 1.x workspace Account menu / phone More sheet.
   if (!narrow) {
     await page.setViewportSize({ width: 1280, height: 800 });
   }
   await page.getByRole("button", { name: "Quick start", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "Targets", exact: true }),
+    page.getByRole("heading", { name: "Payout mix", exact: true }),
   ).toBeVisible();
-  const workspaceTrigger = page.getByRole("button", {
+  const accountMenu = await openAccountMenu(page);
+  const workspaceTrigger = accountMenu.getByRole("button", {
     name: "Preview v0.18.1 changelog",
     exact: true,
   });
+  await workspaceTrigger.scrollIntoViewIfNeeded();
   await expect(workspaceTrigger).toBeInViewport({ ratio: 1 });
   expect(
     await page.evaluate(
@@ -246,8 +249,9 @@ test("opens the running build's compact changelog from both signed-in views", as
     .getByRole("button", { name: "Close", exact: true })
     .click();
   await expect(workspaceTrigger).toBeFocused();
+  await page.keyboard.press("Escape");
 
-  await page.getByRole("button", { name: "Studio home" }).click();
+  await clickStudioHome(page);
   await expect(
     page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
   ).toBeVisible();
@@ -305,7 +309,7 @@ test("defers a mandatory update until Welcome and verifies each explicit refresh
   await initialCheck;
   await page.getByRole("button", { name: "Quick start", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "Targets", exact: true }),
+    page.getByRole("heading", { name: "Payout mix", exact: true }),
   ).toBeVisible();
   feed = activated;
   const updateCheck = page.waitForResponse("**/api/changelog");
@@ -318,7 +322,7 @@ test("defers a mandatory update until Welcome and verifies each explicit refresh
   await expect(page.getByText(/after returning to Welcome/)).toBeVisible();
   const update = page.getByRole("alertdialog", { name: "Update available" });
   await expect(update).toHaveCount(0);
-  await page.getByRole("button", { name: "Studio home" }).click();
+  await clickStudioHome(page);
   const versions = update.locator(".release-row-version");
   await expect(versions).toHaveText(["v0.18.1", "v0.18.0", "v0.17.1"]);
 

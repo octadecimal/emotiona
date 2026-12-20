@@ -15,6 +15,7 @@ import {
   readKeptSplits,
 } from "./report";
 import type { GenerationReport } from "./report";
+import { readRunDraft, type RunDraftIdentity } from "./draft-identity";
 import type { GenerationStorageMode } from "./live-state";
 
 export interface SavedGenerationRun {
@@ -72,6 +73,9 @@ type Selection = {
   storage: GenerationStorageMode;
   current: SavedGenerationRun | null;
   report: GenerationReport | null;
+  frozen?: RunDraftIdentity | null | undefined;
+  /** False while a stored selection is still being verified on page open. */
+  settled?: boolean | undefined;
   saved: readonly SavedGenerationRun[];
   select: (run: SavedGenerationRun | null, report?: GenerationReport) => void;
   remember: (run: SavedGenerationRun) => void;
@@ -141,35 +145,49 @@ export function GenerationSelectionProvider({
   const [selection, setSelection] = useState<{
     run: SavedGenerationRun | null;
     report?: GenerationReport;
+    frozen?: RunDraftIdentity | null;
   } | null>(null);
 
   useEffect(() => {
     const run = selection === null ? restore : selection.run;
-    if (!run || selection?.report) return;
+    if (!run || (selection?.report && selection.frozen !== undefined)) return;
     const request = new AbortController();
-    void verifyGenerationSelection(run, owner, request.signal)
-      .then((report) => {
-        if (!request.signal.aborted)
+    void verifyGenerationArtifacts(run, owner, request.signal)
+      .then(({ report, input }) => {
+        if (!request.signal.aborted) {
+          const frozen = readRunDraft(input.data);
           setSelection((previous) =>
-            previous === selection ? { run, report } : previous,
+            previous === selection ? { run, report, frozen } : previous,
           );
+        }
       })
       .catch(() => {
         // A disconnected or expired selection can be reopened from Saved results.
+        if (!request.signal.aborted && selection === null) {
+          setSelection((previous) =>
+            previous === null ? { run: null, frozen: null } : previous,
+          );
+        }
       });
     return () => request.abort();
   }, [owner, restore, selection]);
 
   useEffect(() => {
     if (!selection?.run || !selection.report) return;
-    const { run, report } = selection;
+    const { run, report, frozen } = selection;
     if (!lacksKeptSplits(report)) return;
     const request = new AbortController();
     void readKeptSplits(report, run, request.signal)
-      .then((report) => {
+      .then((nextReport) => {
         if (!request.signal.aborted)
           setSelection((previous) =>
-            previous === selection ? { run, report } : previous,
+            previous === selection
+              ? {
+                  run,
+                  report: nextReport,
+                  ...(frozen !== undefined ? { frozen } : {}),
+                }
+              : previous,
           );
       })
       .catch(() => {
@@ -187,6 +205,8 @@ export function GenerationSelectionProvider({
     }
   }, [key, storage, stored]);
 
+  const settled = selection !== null || !restore;
+
   return (
     <GenerationSelection.Provider
       value={{
@@ -194,6 +214,8 @@ export function GenerationSelectionProvider({
         storage,
         current: selection?.run ?? null,
         report: selection?.report ?? null,
+        frozen: selection?.frozen ?? null,
+        settled,
         saved: stored.runs,
         remember: (run) =>
           setStored((previous) =>
@@ -202,7 +224,11 @@ export function GenerationSelectionProvider({
               : { ...previous, runs: include(previous.runs, run) },
           ),
         select: (run, report) => {
-          setSelection({ run, ...(report ? { report } : {}) });
+          setSelection({
+            run,
+            ...(report ? { report } : {}),
+            ...(run === null ? { frozen: null } : {}),
+          });
           setStored((previous) => ({
             runs: run ? include(previous.runs, run) : previous.runs,
             selected: run?.id ?? null,

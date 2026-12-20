@@ -1,5 +1,6 @@
 import { expect } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
+import { isPhoneViewport, openDraftMenu } from "./studio-panels";
 
 export function welcomeLiveTourButton(page: Page) {
   return page.locator('button[data-tour="welcome-live-tour"]');
@@ -20,7 +21,14 @@ export async function launchWelcomeStageTour(page: Page, stage?: string) {
 }
 
 export async function openHelpTourPopover(page: Page) {
-  await page.getByRole("button", { name: "Help" }).click();
+  if (isPhoneViewport(page)) {
+    const more = await openDraftMenu(page);
+    await more
+      .getByRole("button", { name: "Help for this stage", exact: true })
+      .click();
+  } else {
+    await page.getByRole("button", { name: "Help" }).click();
+  }
   const popover = page.getByRole("dialog", { name: "Live tour" });
   await expect(popover).toBeVisible();
   return popover;
