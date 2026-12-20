@@ -710,7 +710,7 @@ test("keeps excluded natural observations out of generation and package weights"
       response.url().endsWith(full.url + "/sample"),
     );
   const naturalSample = runSample();
-  await sessions.getByRole("button", { name: "Run sample" }).click();
+  await page.getByRole("button", { name: "Run sample", exact: true }).click();
   const naturalResponse = await naturalSample;
   expect(naturalResponse.ok()).toBe(true);
   expect(await naturalResponse.json()).toMatchObject({
@@ -727,16 +727,33 @@ test("keeps excluded natural observations out of generation and package weights"
       }),
     ]),
   });
-  await expect(sessions.getByText(/Simulated · Natural rules/u)).toBeVisible();
-  await sessions
+  const phone = isPhoneViewport(page);
+  await expect(
+    sessions.getByText(
+      phone ? /Natural rules · seed/u : /Simulated · Natural rules/u,
+    ),
+  ).toBeVisible();
+  if (phone)
+    await sessions.getByRole("button", { name: "Edit", exact: true }).tap();
+  const sampleSetup = phone
+    ? page.getByRole("dialog", { name: "Sample setup" })
+    : sessions;
+  await sampleSetup
     .getByRole("group", { name: "Sample source" })
     .getByRole("button", { name: "Final", exact: true })
     .click();
   const finalSample = runSample();
-  await sessions.getByRole("button", { name: "Run sample" }).click();
+  await sampleSetup
+    .getByRole("button", { name: "Run sample", exact: true })
+    .click();
   const finalResponse = await finalSample;
   expect(finalResponse.ok()).toBe(true);
-  const finalData = (await finalResponse.json()) as { draws: unknown[] };
+  const finalData = (await finalResponse.json()) as {
+    source: string;
+    draws: unknown[];
+  };
+  expect(finalData.source).toBe("final");
+  expect(finalData.draws).toHaveLength(1000);
   for (const draw of finalData.draws) {
     expect(draw).toMatchObject({
       payout: "0",
@@ -744,7 +761,11 @@ test("keeps excluded natural observations out of generation and package weights"
     });
   }
   await expect(
-    sessions.getByText(/Simulated · Final weighted pool/u),
+    sessions.getByText(
+      phone
+        ? /Final weighted pool · seed/u
+        : /Simulated · Final weighted pool/u,
+    ),
   ).toBeVisible();
   await openStage(page, "Export");
   await expect(page.getByText("Mandatory checks passed.")).toBeVisible();

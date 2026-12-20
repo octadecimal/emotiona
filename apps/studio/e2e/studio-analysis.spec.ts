@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { randomBytes } from "node:crypto";
 import {
   closePhonePanelSheet,
@@ -9,6 +9,63 @@ import {
 } from "./studio-panels";
 
 test.use({ storageState: { cookies: [], origins: [] } });
+
+async function expectSampleSetupFits(page: Page, setup: Locator) {
+  const viewport = page.viewportSize();
+  if (!viewport) throw new Error("The test needs a fixed viewport.");
+  const widths = isPhoneViewport(page) ? [viewport.width] : [1280, 1150];
+  try {
+    for (const width of widths) {
+      await page.setViewportSize({ width, height: viewport.height });
+      const size = await setup.getByRole("combobox").boundingBox();
+      const seed = setup.getByRole("textbox", { name: "Sample seed" });
+      expect(size).not.toBeNull();
+      expect(
+        await seed.evaluate((input: HTMLInputElement, picker) => {
+          const box = input.closest("label")!.getBoundingClientRect();
+          const container = input.form!.getBoundingClientRect();
+          const style = getComputedStyle(input);
+          const canvas = document.createElement("canvas");
+          const context = canvas.getContext("2d")!;
+          context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+          const width =
+            input.clientWidth -
+            parseFloat(style.paddingLeft) -
+            parseFloat(style.paddingRight);
+          return {
+            fits: width >= context.measureText(input.placeholder).width,
+            separates:
+              picker.x + picker.width <= box.left + 1 ||
+              picker.y + picker.height <= box.top + 1,
+            contained:
+              box.left >= container.left - 1 &&
+              box.right <= container.right + 1,
+          };
+        }, size!),
+        `Sample setup at ${width}px`,
+      ).toEqual({ fits: true, separates: true, contained: true });
+      if (isPhoneViewport(page)) {
+        const source = setup.getByRole("group", { name: "Sample source" });
+        const track = await source.boundingBox();
+        const natural = await source
+          .getByRole("button", { name: "Natural" })
+          .boundingBox();
+        const final = await source
+          .getByRole("button", { name: "Final" })
+          .boundingBox();
+        expect(track).not.toBeNull();
+        expect(natural).not.toBeNull();
+        expect(final).not.toBeNull();
+        expect(Math.abs(natural!.width - final!.width)).toBeLessThan(2);
+        expect(natural!.width + final!.width).toBeGreaterThan(
+          track!.width * 0.95,
+        );
+      }
+    }
+  } finally {
+    if (!isPhoneViewport(page)) await page.setViewportSize(viewport);
+  }
+}
 
 async function createRun(page: Page, owner: string, cap: string) {
   const id = randomBytes(16).toString("hex");
@@ -129,10 +186,8 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   ).toBeVisible();
   await expect(
     page
-      .getByText("Generate or select a result first", {
-        exact: true,
-      })
-      .first(),
+      .locator(".sweep-locked-description")
+      .getByText("Generate or select a result first", { exact: true }),
   ).toBeVisible();
   const navigation = page.getByRole("navigation", { name: "Analysis views" });
   await expect(
@@ -518,73 +573,119 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   const samplePath = `/api/generation/jobs/${run.id}/sample`;
   const resultPath = `/api/generation/jobs/${run.id}/result`;
   const originalPool = await (await page.request.get(resultPath)).text();
-  let samples = 0;
+  const sampleSeeds: number[][] = [];
   page.on("request", (request) => {
-    if (new URL(request.url()).pathname === samplePath) samples += 1;
+    if (new URL(request.url()).pathname === samplePath) {
+      sampleSeeds.push((request.postDataJSON() as { seed: number[] }).seed);
+    }
   });
   await navigation.getByRole("button", { name: "Sessions" }).click();
   const sessions = analyze.getByRole("region", { name: "Sessions" });
-  await expect(sessions.getByText("Net return by percentile")).toHaveCount(0);
-  expect(samples).toBe(0);
+  const review = page.getByRole("button", {
+    name: "Review for export",
+    exact: true,
+  });
+  const runSample = page.getByRole("button", {
+    name: "Run sample",
+    exact: true,
+  });
+  await expect(sessions.getByText("No sample yet")).toBeVisible();
+  await expectSampleSetupFits(page, sessions);
+  await expect(runSample).toHaveClass(/button-primary/u);
+  if (!isPhoneViewport(page)) {
+    await expect(review).toHaveClass(/button-secondary/u);
+    await expect(
+      utilityPanel(page, "Session replay").getByRole("region", {
+        name: "Selected run",
+      }),
+    ).toContainText("Retained seeds");
+  }
+  expect(sampleSeeds).toHaveLength(0);
   const seed = "1".repeat(64);
   await sessions.getByLabel("Sample seed").fill(seed);
   await sessions.getByLabel("Rounds per session").selectOption("10");
-  await sessions.getByRole("button", { name: "Run sample" }).click();
-  await expect(sessions.getByText(/Simulated · Natural rules/u)).toBeVisible();
-  const ranks = sessions.getByRole("group", { name: "Session rank" });
+  await runSample.click();
+  const ranks = sessions.getByRole("table", {
+    name: "Sessions by ending balance",
+  });
+  await expect(ranks).toBeVisible();
+  await expect(review).toHaveClass(/button-primary/u);
   const naturalRanks = await ranks.innerText();
-  await ranks.getByRole("button", { name: /Lowest/u }).click();
+  const lowest = ranks.getByRole("button", { name: /Lowest/u });
+  await lowest.click();
+  if (!isPhoneViewport(page)) {
+    await expect(lowest).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  }
+  await expect(utilityPanel(page, "Session replay")).toContainText(
+    "Full session",
+  );
+  await closePhonePanelSheet(page);
   const replay = sessions.getByRole("slider", { name: "Replay round" });
   await replay.press("Home");
-  if (isPhoneViewport(page)) {
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-  }
   await expect(sessions.getByText(/Round 1 of 10/u)).toBeVisible();
   await replay.press("End");
   if (isPhoneViewport(page)) {
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await openUtilityPanel(page, "Inspector");
   }
+  const sessionInspector = utilityPanel(page, "Session replay");
   await expect(
-    utilityPanel(page, "Session replay").getByText("10 of 10", { exact: true }),
+    sessionInspector.getByText("10 of 10", { exact: true }),
   ).toBeVisible();
+  await sessionInspector.getByRole("button", { name: "Run details" }).click();
+  await expect(sessionInspector.getByText(seed, { exact: true })).toBeVisible();
+  if (isPhoneViewport(page)) {
+    await sessionInspector
+      .getByRole("button", { name: "Session", exact: true })
+      .click();
+  } else {
+    await ranks.getByRole("button", { name: /Lowest/u }).click();
+    await expect(
+      sessionInspector.getByRole("button", { name: "Session", exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
+  }
   await closePhonePanelSheet(page);
-  expect(samples).toBe(1);
+  expect(sampleSeeds).toHaveLength(1);
 
-  await sessions.getByRole("button", { name: "Run sample" }).click();
+  async function sessionSetup() {
+    if (isPhoneViewport(page)) {
+      await sessions.getByRole("button", { name: "Edit", exact: true }).tap();
+      return page.getByRole("dialog", { name: "Sample setup" });
+    }
+    return sessions;
+  }
+  let setup = await sessionSetup();
+  await expectSampleSetupFits(page, setup);
+  await setup.getByRole("button", { name: "Run again", exact: true }).click();
   await expect.poll(() => ranks.innerText()).toBe(naturalRanks);
-  expect(samples).toBe(2);
-  await sessions
+  expect(sampleSeeds).toHaveLength(2);
+  expect(sampleSeeds[1]).toEqual(sampleSeeds[0]);
+  setup = await sessionSetup();
+  await setup
     .getByRole("group", { name: "Sample source" })
     .getByRole("button", { name: "Final", exact: true })
     .click();
-  await sessions.getByRole("button", { name: "Run sample" }).click();
-  await expect(
-    sessions.getByText(/Simulated · Final weighted pool/u),
-  ).toBeVisible();
-  await expect(sessions.getByText("400%", { exact: true })).toHaveCount(1);
-  if (isPhoneViewport(page)) {
-    await openUtilityPanel(page, "Inspector");
-  }
-  await expect(
-    utilityPanel(page, "Session replay").getByText("400%", { exact: true }),
-  ).toHaveCount(2);
+  await setup.getByRole("button", { name: "Run sample", exact: true }).click();
+  await expect(ranks.getByRole("row", { name: /Highest/u })).toContainText(
+    "30×",
+  );
+  if (isPhoneViewport(page)) await openUtilityPanel(page, "Inspector");
+  await expect(sessionInspector.getByText("400%", { exact: true })).toHaveCount(
+    2,
+  );
   await closePhonePanelSheet(page);
-  await expect(
-    ranks.getByRole("button", { name: "Highest 30×" }),
-  ).toBeVisible();
-  expect(samples).toBe(3);
+  expect(sampleSeeds).toHaveLength(3);
 
   await navigation.getByRole("button", { name: "Convergence" }).click();
   const convergence = analyze.getByRole("region", { name: "Convergence" });
-  await expect(
-    convergence.getByRole("heading", { name: "RTP convergence" }),
-  ).toHaveCount(0);
+  await expect(convergence.getByText("No sample yet")).toBeVisible();
+  await expectSampleSetupFits(page, convergence);
+  await expect(runSample).toHaveClass(/button-primary/u);
   await convergence.getByLabel("Sample seed").fill(seed);
   await convergence.getByLabel("Maximum sample size").selectOption("1000");
-  await convergence.getByRole("button", { name: "Run sample" }).click();
+  await runSample.click();
   await expect(
-    convergence.getByText("Approximate 95% interval", { exact: true }),
+    convergence.getByText("Approx. 95% interval", { exact: true }).first(),
   ).toBeVisible();
   await expect(
     convergence.locator("svg.analysis-plot-deep polygon.analysis-plot-band"),
@@ -592,27 +693,47 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   await expect(
     convergence.locator("svg.analysis-plot-deep circle.analysis-plot-dot"),
   ).toHaveCount(4);
+  await expect(convergence.getByRole("slider")).toHaveCount(0);
+  const checkpoint = convergence.getByRole("button", { name: /^100 rounds/u });
+  await checkpoint.click();
+  const checkpointInspector = utilityPanel(page, "Convergence");
+  await expect(checkpointInspector).toContainText("100 rounds");
   await expect(
-    convergence.getByText("Known RTP", { exact: true }).locator(".."),
+    checkpointInspector.getByText("Known RTP", { exact: true }).locator(".."),
   ).toContainText("100%");
-  const checkpoint = convergence.getByRole("slider", {
-    name: "Inspect checkpoint",
-  });
-  await checkpoint.press("Home");
-  await expect(checkpoint).toHaveAttribute("aria-valuetext", "100 rounds");
-  await expect(convergence.getByText("100", { exact: true })).toBeVisible();
-  if (isPhoneViewport(page)) {
-    await openUtilityPanel(page, "Inspector");
+  if (!isPhoneViewport(page)) {
+    await checkpointInspector
+      .getByRole("button", { name: "Run details" })
+      .click();
+    await checkpoint.click();
+    await expect(
+      checkpointInspector.getByRole("button", {
+        name: "Checkpoint",
+        exact: true,
+      }),
+    ).toHaveAttribute("aria-pressed", "true");
   }
-  await expect(utilityPanel(page, "Convergence")).toContainText("100 rounds");
   await closePhonePanelSheet(page);
-  expect(samples).toBe(4);
-  await convergence.getByRole("button", { name: "Resample" }).click();
-  await expect(
-    convergence.getByText(/Estimated · Natural rules/u),
-  ).toBeVisible();
-  await expect(convergence.getByLabel("Sample seed")).not.toHaveValue(seed);
-  expect(samples).toBe(5);
+  if (isPhoneViewport(page))
+    await convergence.getByRole("button", { name: "Edit", exact: true }).tap();
+  const checkpointSetup = page.getByRole("dialog", { name: "Sample setup" });
+  await expectSampleSetupFits(
+    page,
+    isPhoneViewport(page) ? checkpointSetup : convergence,
+  );
+  if (isPhoneViewport(page))
+    await checkpointSetup.getByRole("button", { name: "Close" }).tap();
+  expect(sampleSeeds).toHaveLength(4);
+  if (isPhoneViewport(page)) {
+    await page.getByRole("button", { name: "New sample", exact: true }).tap();
+  } else {
+    await convergence
+      .getByRole("button", { name: "New sample", exact: true })
+      .click();
+  }
+  await expect(checkpoint).toBeVisible();
+  expect(sampleSeeds).toHaveLength(5);
+  expect(sampleSeeds[4]).not.toEqual(sampleSeeds[3]);
   await navigation.getByRole("button", { name: "Compare runs" }).click();
   const comparison = page.getByRole("region", { name: "Compare Runs" });
   if (!isPhoneViewport(page)) {
@@ -629,14 +750,29 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
     }
     await page.setViewportSize(first);
   }
-  await comparison.getByLabel("Other run").selectOption(repeat.id);
   await comparison
-    .getByRole("button", { name: "Compare selected runs" })
-    .click();
+    .getByLabel("Other run", { exact: true })
+    .selectOption(repeat.id);
+  const compareAction = page.getByRole("button", {
+    name: "Compare",
+    exact: true,
+  });
+  await expect(compareAction).toHaveClass(/button-primary/u);
+  await compareAction.click();
+  const comparisonStatus = comparison
+    .getByRole("status")
+    .filter({ hasText: /align|withheld|can be compared/u });
+  await expect(comparisonStatus).toContainText(
+    isPhoneViewport(page)
+      ? "These runs can be compared"
+      : "Payout units, execution versions and limit policy align.",
+  );
+  await expect(comparisonStatus).toContainText(
+    "Same math, plan and search inputs",
+  );
+  await expect(comparisonStatus.getByRole("button")).toHaveCount(0);
   await expect(
-    comparison.getByText(
-      "Payout units, execution versions and limit policy align.",
-    ),
+    comparison.getByRole("button", { name: "What differs" }),
   ).toBeVisible();
   await expect(
     comparison.getByRole("row", { name: /Natural RTP/u }),
@@ -644,21 +780,51 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   await expect(
     comparison.getByRole("heading", { name: "Where return changed" }),
   ).toBeVisible();
-  await expect(comparison.locator(".experiment-barline")).toHaveCount(1);
+  await expect(comparison.locator(".comparison-range")).toHaveCount(1);
+  await expect(review).toHaveClass(/button-primary/u);
   if (isPhoneViewport(page)) {
     await openUtilityPanel(page, "Inspector");
   }
-  await expect(utilityPanel(page, "Compare Runs")).toContainText(
-    "Configuration diff",
-  );
-  await closePhonePanelSheet(page);
-  await comparison.getByLabel("Other run").selectOption(secondRun.id);
-  await comparison
-    .getByRole("button", { name: "Compare selected runs" })
+  const comparisonInspector = utilityPanel(page, "Compare Runs");
+  await expect(comparisonInspector).toContainText("What differs");
+  await comparisonInspector
+    .getByRole("button", { name: "Provenance", exact: true })
     .click();
   await expect(
-    comparison.getByText("Configured payout caps differ."),
+    comparisonInspector.getByText(run.id, { exact: true }),
   ).toBeVisible();
+  await comparisonInspector
+    .getByRole("button", { name: "Other run", exact: true })
+    .click();
+  await expect(
+    comparisonInspector.getByText(repeat.id, { exact: true }),
+  ).toBeVisible();
+  if (!isPhoneViewport(page)) {
+    await comparison
+      .getByRole("button", { name: "What differs", exact: true })
+      .click();
+    await expect(
+      comparisonInspector.getByRole("button", {
+        name: "Differences",
+        exact: true,
+      }),
+    ).toHaveAttribute("aria-pressed", "true");
+  }
+  await closePhonePanelSheet(page);
+  if (isPhoneViewport(page))
+    await comparison.getByRole("button", { name: "Change", exact: true }).tap();
+  await comparison
+    .getByLabel("Other run", { exact: true })
+    .selectOption(secondRun.id);
+  await compareAction.click();
+  await expect(comparisonStatus).toContainText(
+    "Incompatible comparison. Differences are withheld.",
+  );
+  await expect(comparisonStatus).toContainText(
+    "Configured payout caps differ.",
+  );
+  await expect(comparisonStatus).toContainText(/changed/u);
+  await expect(comparisonStatus.getByRole("status")).toHaveCount(0);
   await expect(
     comparison.getByRole("row", { name: /Natural RTP/u }),
   ).not.toContainText(" pp");
@@ -668,9 +834,11 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
 
   await navigation.getByRole("button", { name: "Sessions" }).click();
   await expect(
-    ranks.getByRole("button", { name: "Highest 30×" }),
+    ranks
+      .getByRole("row", { name: /Highest/u })
+      .getByText("30×", { exact: true }),
   ).toBeVisible();
-  expect(samples).toBe(5);
+  expect(sampleSeeds).toHaveLength(5);
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(first.width);
@@ -771,7 +939,7 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   await expect(runPicker).toHaveValue(secondRun.id);
   await navigation.getByRole("button", { name: "Sessions" }).click();
   await expect(sessions.getByLabel("Sample seed")).toHaveValue("");
-  await expect(sessions.getByText("Net return by percentile")).toHaveCount(0);
+  await expect(sessions.getByText("No sample yet")).toBeVisible();
   await navigation.getByRole("button", { name: "Symbols & lines" }).click();
   await expect(symbols.getByLabel("Breakdown payout")).toHaveValue("");
   await expect(

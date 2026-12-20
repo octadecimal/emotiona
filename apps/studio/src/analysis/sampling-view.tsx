@@ -1,6 +1,15 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useAnalyzeViewActions } from "../model/analyze-actions";
+import type { StudioDraft } from "../model/draft";
+import type { StageAction, StageActions } from "../model/registry";
+import { Skeleton } from "../stage-kit/skeleton";
+import { ChevronDownIcon } from "../stage-kit/icons";
+import { usePhoneLayout } from "../stage-kit/sticky-chrome";
+import { useStageInspector } from "../stage-kit/inspector-slot";
 import { emitTourEvent } from "../stage-kit/signals";
 import type { Analysis } from "./evidence";
+import { analyzeSecondaryAction } from "./sample-actions";
 import { approximate, wager } from "./report";
 import {
   checkpoints,
@@ -24,7 +33,10 @@ const percentiles = [
   ["Highest", 1],
 ] as const;
 const format = new Intl.NumberFormat(undefined, { maximumFractionDigits: 4 });
-const percent = (value: number) => `${format.format(value * 100)}%`;
+const percentage = new Intl.NumberFormat(undefined, {
+  maximumFractionDigits: 2,
+});
+const percent = (value: number) => `${percentage.format(value * 100)}%`;
 const units = (value: bigint) => {
   const absolute = value < 0n ? -value : value;
   const decimals = (absolute % wager)
@@ -107,6 +119,34 @@ export type CheckpointPlotPoint = {
   readonly upper?: number;
 };
 
+function usePlotSize(defaultHeight: number) {
+  const ref = useRef<SVGSVGElement>(null);
+  const [{ width, height }, setSize] = useState({
+    width: 410,
+    height: defaultHeight,
+  });
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const measure = () => {
+      const next = { width: element.clientWidth, height: element.clientHeight };
+      if (next.width > 0 && next.height > 0) {
+        setSize((current) =>
+          current.width === next.width && current.height === next.height
+            ? current
+            : next,
+        );
+      }
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  return { ref, width, height };
+}
+
 export function CheckpointLinePlot({
   label,
   points,
@@ -122,6 +162,7 @@ export function CheckpointLinePlot({
   onSelect?: (index: number) => void;
   traceKey?: string;
 }) {
+  const { ref, width, height } = usePlotSize(186);
   if (!points.length) return null;
   const allValues = points.flatMap(
     ({ value, lower = value, upper = value }) => [value, lower, upper],
@@ -131,9 +172,14 @@ export function CheckpointLinePlot({
   const rawLo = Math.min(...allValues);
   const hi = rawHi === rawLo ? rawHi + 1 : rawHi;
   const lo = rawHi === rawLo ? rawLo - 1 : rawLo;
+  const start = 48;
+  const end = width - 18;
   const x = (index: number) =>
-    points.length === 1 ? 221.5 : 48 + (index * 344) / (points.length - 1);
-  const y = (value: number) => 165 - ((value - lo) * 140) / (hi - lo);
+    points.length === 1
+      ? (start + end) / 2
+      : start + (index * (end - start)) / (points.length - 1);
+  const base = height - 31;
+  const y = (value: number) => base - ((value - lo) * (base - 14)) / (hi - lo);
   const hasBand = points.some(
     ({ value, lower = value, upper = value }) =>
       upper !== value || lower !== value,
@@ -150,14 +196,15 @@ export function CheckpointLinePlot({
   const ticks = [hi, (hi + lo) / 2, lo];
   return (
     <svg
+      ref={ref}
       className="analysis-plot-deep"
       role="img"
       aria-label={label}
-      viewBox="0 0 410 201"
+      viewBox={`0 0 ${width} ${height}`}
     >
       {ticks.map((tick, index) => (
         <g key={index}>
-          <path d={`M48 ${y(tick)}H395`} stroke="#324054" fill="none" />
+          <path d={`M48 ${y(tick)}H${end}`} stroke="#324054" fill="none" />
           <text
             x="41"
             y={y(tick) + 4}
@@ -165,7 +212,7 @@ export function CheckpointLinePlot({
             fill="#a5b6cc"
             textAnchor="end"
           >
-            {tick.toFixed(1)}
+            {tick.toFixed(1)}%
           </text>
         </g>
       ))}
@@ -179,7 +226,7 @@ export function CheckpointLinePlot({
       {reference !== null && (
         <path
           className="analysis-plot-target"
-          d={`M48 ${y(reference)}H395`}
+          d={`M48 ${y(reference)}H${end}`}
           stroke="#ffca81"
           strokeDasharray="4 4"
           fill="none"
@@ -212,7 +259,7 @@ export function CheckpointLinePlot({
             />
             <text
               x={x(index)}
-              y="188"
+              y={height - 10}
               fontSize="11"
               fill="#bfcadd"
               textAnchor="middle"
@@ -226,120 +273,115 @@ export function CheckpointLinePlot({
   );
 }
 
-type Point = { x: number; y: number; lower?: number; upper?: number };
-
-function Plot({
-  label,
-  points,
-  reference,
-  cursor,
-  variant = "convergence",
+function SessionPlot({
+  path,
+  round,
   traceKey,
+  contextPaths,
 }: {
-  label: string;
-  points: readonly Point[];
-  reference: number | null;
-  cursor: number;
-  variant?: "session" | "convergence";
-  traceKey?: string;
+  path: readonly bigint[];
+  round: number;
+  traceKey: string;
+  contextPaths: readonly (readonly bigint[])[];
 }) {
-  const isSession = variant === "session";
-  const values = points.flatMap(({ y, lower = y, upper = y }) => [
-    y,
-    lower,
-    upper,
-  ]);
-  if (reference !== null) values.push(reference);
-  const rawMin = Math.min(...values);
-  const rawMax = Math.max(...values);
-  const min = isSession ? Math.min(-1, rawMin) : rawMin;
-  const max = isSession ? Math.max(1, rawMax) : rawMax;
-  const first = points[0]?.x ?? 0;
-  const length = (points.at(-1)?.x ?? 0) - first || 1;
-  const padX = isSession ? 8 : 10;
-  const spanX = isSession ? 404 : 400;
-  const height = isSession ? 165 : 160;
-  const padTop = isSession ? 16 : 10;
-  const spanY = isSession ? 130 : 140;
-  const x = (value: number) => padX + (spanX * (value - first)) / length;
-  const y = (value: number) =>
-    min === max ? height / 2 : padTop + (spanY * (max - value)) / (max - min);
-  const selected = points[cursor];
-  const pathData = points
-    .map((point, index) => `${index ? "L" : "M"}${x(point.x)} ${y(point.y)}`)
-    .join(" ");
+  const { ref, width } = usePlotSize(112);
+  const toUnits = (value: bigint) => Number(value) / Number(wager);
+  const values = [path, ...contextPaths].flatMap((trace) => trace.map(toUnits));
+  const min = Math.min(-1, ...values);
+  const max = Math.max(1, ...values);
+  const x = (index: number) =>
+    48 + ((width - 62) * index) / Math.max(1, path.length - 1);
+  const y = (value: number) => 104 - (94 * (value - min)) / (max - min);
+  const tracePoints = (trace: readonly bigint[]) =>
+    trace.map((value, index) => `${x(index)},${y(toUnits(value))}`).join(" ");
   return (
     <svg
-      className={
-        isSession ? "analysis-plot analysis-plot-session" : "analysis-plot"
-      }
+      ref={ref}
+      className="analysis-plot analysis-plot-session"
       role="img"
-      aria-label={label}
-      viewBox={`0 0 420 ${height}`}
-      preserveAspectRatio="none"
+      aria-label="Cumulative net return by paid round"
+      viewBox={`0 0 ${width} 112`}
     >
-      {reference !== null && (
-        <line
-          className={
-            isSession
-              ? "analysis-plot-reference analysis-plot-zero"
-              : "analysis-plot-reference"
-          }
-          x1={padX}
-          x2={padX + spanX}
-          y1={y(reference)}
-          y2={y(reference)}
-        />
-      )}
-      {isSession ? (
-        <path
-          key={traceKey}
-          className="analysis-plot-estimate analysis-plot-draw"
-          d={pathData}
-          pathLength={1}
-        />
-      ) : (
+      {[max, 0, min].map((tick) => (
+        <g key={tick}>
+          <line
+            className={tick === 0 ? "analysis-plot-zero" : "sample-chart-grid"}
+            x1={48}
+            x2={width}
+            y1={y(tick)}
+            y2={y(tick)}
+          />
+          <text
+            className="sample-chart-tick"
+            x={42}
+            y={y(tick) + 3}
+            textAnchor="end"
+          >
+            {format.format(tick)}×
+          </text>
+        </g>
+      ))}
+      {contextPaths.map((trace, index) => (
         <polyline
-          className="analysis-plot-estimate"
-          points={points
-            .map((point) => `${x(point.x)},${y(point.y)}`)
-            .join(" ")}
+          key={index}
+          className="analysis-session-trace"
+          points={tracePoints(trace)}
         />
-      )}
-      {points.map(
-        (point) =>
-          point.lower !== undefined &&
-          point.upper !== undefined && (
-            <line
-              key={point.x}
-              className="analysis-plot-interval"
-              x1={x(point.x)}
-              x2={x(point.x)}
-              y1={y(point.lower)}
-              y2={y(point.upper)}
-            />
-          ),
-      )}
-      {selected && (
-        <circle
-          className={
-            isSession
-              ? "analysis-plot-cursor analysis-plot-cursor-session"
-              : "analysis-plot-cursor"
-          }
-          cx={x(selected.x)}
-          cy={y(selected.y)}
-          r={isSession ? 5 : 4}
-        />
-      )}
+      ))}
+      <polyline
+        key={traceKey}
+        className="analysis-plot-estimate analysis-plot-draw"
+        pathLength={1}
+        points={tracePoints(path)}
+      />
+      <circle
+        className="sample-replay-dot"
+        cx={x(round)}
+        cy={y(toUnits(path[round] ?? 0n))}
+        r={4.5}
+      />
     </svg>
+  );
+}
+
+function SelectedRunFacts({ analysis }: { analysis: Analysis }) {
+  const { final, natural, retained } = analysis;
+  const naturalRtp =
+    natural.method === "enumerated" ? natural.summary.rtp : null;
+  const deviation = final.standardDeviation;
+  return (
+    <section aria-label="Selected run">
+      <h3 className="ui-label">Selected run</h3>
+      <KeyValueRows
+        rows={[
+          [
+            final.mean ? "Final RTP" : "Assigned RTP",
+            percent(approximate(final.rtp)),
+          ],
+          ["Natural RTP", naturalRtp ? percent(approximate(naturalRtp)) : "—"],
+          [
+            final.mean ? "Hit rate" : "Assigned hit probability",
+            final.hit ? percent(approximate(final.hit)) : "—",
+          ],
+          [
+            "Std. deviation",
+            deviation
+              ? `${percentage.format(deviation.coefficient * 10 ** deviation.exponent)}×`
+              : "—",
+          ],
+          ["Retained seeds", format.format(retained)],
+        ]}
+      />
+    </section>
   );
 }
 
 export function SessionReplayInspector({
   state,
+  analysis,
 }: {
   state: SessionReplayState | null;
+  analysis: Analysis;
 }) {
   if (!state) {
     return (
@@ -349,6 +391,7 @@ export function SessionReplayInspector({
           Run a session sample to replay individual rounds and inspect
           drawdowns, streaks, and largest awards.
         </p>
+        <SelectedRunFacts analysis={analysis} />
       </div>
     );
   }
@@ -363,7 +406,25 @@ export function SessionReplayInspector({
   return (
     <div className="analysis-inspector-body">
       <h2>Session #{selected.id}</h2>
-      <p>Drag the chart slider to replay.</p>
+      <p>
+        {percentiles[state.rank]?.[0]} of {state.described.ranked.length} ·{" "}
+        {sample.size} rounds · {sourceLabel(sample.source)}
+      </p>
+      <div className="sample-wells">
+        <KeyValueRows
+          rows={[
+            ["Net", units(selected.net)],
+            ["Largest win", units(selected.largest)],
+            [
+              "RTP",
+              percent(
+                Number(selected.total) / (sample.size * Number(roundWager)),
+              ),
+            ],
+          ]}
+        />
+      </div>
+      <p>At round {round}</p>
       <KeyValueRows
         rows={[
           ["Round", `${round} of ${sample.size}`],
@@ -378,13 +439,6 @@ export function SessionReplayInspector({
         <p>All {sample.size} rounds</p>
         <KeyValueRows
           rows={[
-            [
-              "Realized RTP",
-              percent(
-                Number(selected.total) / (sample.size * Number(roundWager)),
-              ),
-            ],
-            ["Largest win", units(selected.largest)],
             ["Max drawdown", units(selected.drawdown)],
             ["Longest loss run", selected.longestLoss],
             ["Longest profit streak", selected.longestWin],
@@ -418,104 +472,173 @@ function SessionResultsBody({
   const { ranked } = described;
   const draw = selected.draws[round - 1];
   const net = selected.path[round] ?? 0n;
+  const examples = percentiles.flatMap(([name, fraction], index) => {
+    const session = ranked[Math.ceil(ranked.length * fraction) - 1];
+    return session ? [{ name, index, session }] : [];
+  });
   return (
     <>
-      <div className="studio-preview-line">
-        <h3>Net return by percentile</h3>
-        <p>Choose a session ranked by its ending balance.</p>
-        <div
-          className="analysis-session-ranks"
-          role="group"
-          aria-label="Session rank"
-        >
-          {percentiles.map(([label, fraction], index) => {
-            const session = ranked[Math.ceil(ranked.length * fraction) - 1];
-            return (
-              session && (
-                <button
-                  key={label}
-                  type="button"
-                  className={
-                    rank === index
-                      ? "studio-preview-soft"
-                      : "studio-preview-outline"
-                  }
-                  aria-pressed={rank === index}
-                  onClick={() => onRankChange(index)}
-                >
-                  <span>{label}</span>
-                  <strong>{units(session.net)}</strong>
-                </button>
-              )
-            );
-          })}
-        </div>
-      </div>
-      <div
-        className="studio-preview-line"
+      <section
+        className="ui-panel sample-chart"
         data-tour="analyze-sessions-controls"
       >
-        <div className="analysis-toolbar">
-          <strong>Session #{selected.id}</strong>
-          <span className="analysis-run-tag">Net change · wager units</span>
+        <div className="ui-panel-header">
+          <h3 className="ui-heading">Net return by round</h3>
+          <div className="sample-legend sample-desktop">
+            <span data-key="line">Session #{selected.id}</span>
+            <span data-key="faded-line">Other ranks</span>
+          </div>
         </div>
-        <Plot
-          label="Cumulative net return by paid round"
-          points={selected.path.map((value, x) => ({
-            x,
-            y: Number(value) / Number(wager),
-          }))}
-          reference={0}
-          cursor={round}
-          variant="session"
-          traceKey={`${sample.seed}-${sample.source}-${sample.size}-${selected.id}`}
-        />
-        <input
-          className="analysis-replay-slider"
-          aria-label="Replay round"
-          type="range"
-          min={1}
-          max={sample.size}
-          value={round}
-          onChange={(event) => onRoundChange(event.currentTarget.valueAsNumber)}
-        />
-        <div className="analysis-scale" aria-hidden="true">
-          <span>Round 1</span>
-          <span>Round {sample.size}</span>
+        <div className="ui-panel-body">
+          <SessionPlot
+            path={selected.path}
+            round={round}
+            traceKey={`${sample.seed}-${sample.source}-${sample.size}-${selected.id}`}
+            contextPaths={examples
+              .filter(({ index }) => index !== rank)
+              .map(({ session }) => session.path)}
+          />
+          <div className="sample-legend sample-phone">
+            <span data-key="line">Session #{selected.id}</span>
+            <span data-key="faded-line">Other ranks</span>
+          </div>
+          <div className="session-replay-controls">
+            <span className="ui-label">
+              Round {round} of {sample.size}
+            </span>
+            <input
+              className="analysis-replay-slider"
+              aria-label="Replay round"
+              type="range"
+              min={1}
+              max={sample.size}
+              value={round}
+              onChange={(event) =>
+                onRoundChange(event.currentTarget.valueAsNumber)
+              }
+            />
+            <span aria-live="polite">
+              Award <strong>{units(draw?.payout ?? 0n)}</strong> · Net{" "}
+              <strong>{units(net)}</strong>
+            </span>
+          </div>
         </div>
-        <div className="analysis-call" aria-live="polite">
-          Round {round} of {sample.size} · Award {units(draw?.payout ?? 0n)} ·
-          Net {units(net)}
+      </section>
+      <div className="ui-panel sample-rows">
+        <div className="ui-panel-header sample-phone">
+          <h3 className="ui-heading">Sessions</h3>
+          <span className="ui-label">by ending balance</span>
         </div>
+        <table aria-label="Sessions by ending balance">
+          <thead>
+            <tr>
+              <th scope="col">Session by ending balance</th>
+              <th scope="col">Net</th>
+              <th scope="col">RTP</th>
+              <th scope="col">Largest win</th>
+              <th scope="col">Drawdown</th>
+              <th scope="col">Feature rounds</th>
+            </tr>
+          </thead>
+          <tbody>
+            {examples.map(({ name, index, session }) => {
+              const rtp = percent(
+                Number(session.total) /
+                  (sample.size * Number(sample.wagerCost)),
+              );
+              return (
+                <tr key={name} data-selected={rank === index}>
+                  <th scope="row">
+                    <button
+                      type="button"
+                      aria-pressed={rank === index}
+                      onClick={() => onRankChange(index)}
+                    >
+                      <span>
+                        <strong>{name}</strong> <small>#{session.id}</small>
+                      </span>
+                      <small className="sample-phone">
+                        RTP {rtp} · Largest win {units(session.largest)}
+                      </small>
+                    </button>
+                  </th>
+                  <td>
+                    <strong>{units(session.net)}</strong>
+                    <span
+                      className="sample-phone session-row-arrow"
+                      aria-hidden="true"
+                    >
+                      <ChevronDownIcon />
+                    </span>
+                  </td>
+                  <td>{rtp}</td>
+                  <td>{units(session.largest)}</td>
+                  <td>{units(session.drawdown)}</td>
+                  <td>{session.featureRounds}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       </div>
     </>
   );
 }
 
-function SessionAggregateCard({ state }: { state: SessionReplayState }) {
+function SessionAggregateCard({
+  state,
+  analysis,
+}: {
+  state: SessionReplayState;
+  analysis: Analysis;
+}) {
   const { sample, described } = state;
   const { ranked, total, ahead, withLargeAward, withFeature } = described;
   const largeLabel = units(100n * sample.wagerCost);
+  const distribution =
+    sample.source === "final"
+      ? analysis.final
+      : analysis.natural.method === "enumerated"
+        ? analysis.natural.summary
+        : null;
+  const figures = [
+    [
+      "Realized RTP",
+      percent(Number(total) / (sample.draws.length * Number(sample.wagerCost))),
+      distribution?.mean
+        ? `known ${percent(approximate(distribution.mean))}`
+        : `${format.format(sample.draws.length)} paid rounds`,
+    ],
+    [
+      "Ended ahead",
+      percent(ahead / ranked.length),
+      `${ahead} of ${ranked.length} sessions`,
+    ],
+    [
+      `Included a ${largeLabel}+ award`,
+      percent(withLargeAward / ranked.length),
+      `${withLargeAward} of ${ranked.length} sessions`,
+    ],
+    [
+      "Included a feature entry",
+      percent(withFeature / ranked.length),
+      `${withFeature} of ${ranked.length} sessions`,
+    ],
+  ] as const;
   return (
-    <section className="studio-preview-card analysis-sample-card analysis-subcard">
-      <h2>Across {ranked.length} simulated sessions</h2>
-      <p>Simulated sample · results vary</p>
-      <KeyValueRows
-        rows={[
-          [
-            "Realized RTP",
-            percent(
-              Number(total) / (sample.draws.length * Number(sample.wagerCost)),
-            ),
-          ],
-          ["Ended ahead", percent(ahead / ranked.length)],
-          [
-            `Included a ${largeLabel}+ award`,
-            percent(withLargeAward / ranked.length),
-          ],
-          ["Included a feature entry", percent(withFeature / ranked.length)],
-        ]}
-      />
+    <section
+      className="ui-panel session-vitals"
+      aria-label={`Across ${ranked.length} simulated sessions`}
+    >
+      <div className="analysis-kv-list">
+        {figures.map(([label, figure, context]) => (
+          <div key={label} className="analysis-kv-row">
+            <span>{label}</span>
+            <strong>{figure}</strong>
+            <small className="ui-label">{context}</small>
+          </div>
+        ))}
+      </div>
     </section>
   );
 }
@@ -523,8 +646,10 @@ function SessionAggregateCard({ state }: { state: SessionReplayState }) {
 export function ConvergenceInspector({
   state,
   onOpenOverview,
+  analysis,
 }: {
   state: ConvergenceInspectorState | null;
+  analysis: Analysis;
   onOpenOverview: () => void;
 }) {
   if (!state) {
@@ -535,12 +660,20 @@ export function ConvergenceInspector({
           Run a cumulative sample to inspect checkpoint RTP estimates and
           approximate 95% confidence intervals.
         </p>
+        <SelectedRunFacts analysis={analysis} />
       </div>
     );
   }
   const current = state.values[state.cursor];
   if (!current) return null;
   const { sample, exact } = state;
+  const distribution =
+    sample.source === "final"
+      ? analysis.final
+      : analysis.natural.method === "enumerated"
+        ? analysis.natural.summary
+        : null;
+  const tail = distribution?.ranges.at(-1)?.probability;
   const lower =
     current.halfWidth === null
       ? "—"
@@ -556,19 +689,45 @@ export function ConvergenceInspector({
       <h2>{format.format(current.rounds)} rounds</h2>
       <p>Estimated {sample.source === "natural" ? "natural" : "final"} RTP</p>
       <div className="analysis-out">{percent(current.mean)}</div>
+      <div className="sample-wells">
+        <KeyValueRows
+          rows={[
+            ["Lower", lower],
+            ["Upper", upper],
+            ["Error", error],
+          ]}
+        />
+      </div>
       <KeyValueRows
         rows={[
-          ["Lower", lower],
-          ["Upper", upper],
-          ["Error", error],
           [
-            "Sample SE",
+            "Sample standard error",
             current.standardError === null
               ? "—"
-              : `${format.format(current.standardError * 100)} pp`,
+              : `${(current.standardError * 100).toFixed(2)} pp`,
           ],
         ]}
       />
+      <KeyValueRows
+        rows={[
+          ["Known RTP", exact === null ? "Not available" : percent(exact)],
+          [
+            `Awards of ${units(100n * sample.wagerCost)} or more`,
+            current.largeAwards,
+          ],
+          [
+            "Expected at this size",
+            tail
+              ? format.format(current.rounds * approximate(tail))
+              : "Not available",
+          ],
+        ]}
+      />
+      <p className="analysis-hint">
+        The interval is a normal approximation at each checkpoint of one growing
+        sample. Rare payouts can shift early estimates and make the interval
+        unreliable.
+      </p>
       <p className="analysis-hint">
         Known natural RTP comes from exact enumeration when available. The final
         weighted pool has its own distribution.
@@ -586,156 +745,118 @@ export function ConvergenceInspector({
 
 function ConvergenceResults({
   state,
-  analysis,
-  onCursorChange,
-  onResample,
-  canResample,
+  onInspect,
 }: {
   state: ConvergenceInspectorState;
-  analysis: Analysis;
-  onCursorChange: (cursor: number) => void;
-  onResample: () => void;
-  canResample: boolean;
+  onInspect: (cursor: number) => void;
 }) {
   const { sample, values, cursor, exact } = state;
-  const current = values[cursor];
-  if (!current) return null;
-  const distribution =
-    sample.source === "final"
-      ? analysis.final
-      : analysis.natural.method === "enumerated"
-        ? analysis.natural.summary
-        : null;
-  const tail = distribution?.mean
-    ? distribution.ranges.at(-1)?.probability
-    : null;
   return (
     <div
-      className="analysis-overview-panels"
+      className="sample-convergence-results"
       data-tour="analyze-convergence-panels"
     >
       <section
-        className="studio-preview-card analysis-sample-card"
+        className="ui-panel sample-chart"
         data-tour="analyze-convergence"
       >
-        <div className="analysis-toolbar">
-          <h3>RTP convergence</h3>
-          <button
-            type="button"
-            className="studio-preview-soft analysis-small-btn"
-            disabled={!canResample}
-            onClick={onResample}
-          >
-            Resample
-          </button>
+        <div className="ui-panel-header">
+          <h3 className="ui-heading">RTP estimate by rounds played</h3>
         </div>
-        <p>
-          {sample.source === "natural" ? "Natural odds" : "Final weighted pool"}{" "}
-          · seeded independent draws
-        </p>
-        <div className="analysis-deep-keys" aria-hidden="true">
-          <span>
-            <i style={{ background: "#68e5ca" }} />
-            Estimate
-          </span>
-          {exact !== null && (
-            <span>
-              <i style={{ background: "#ffca81" }} />
-              Known {percent(exact)}
-            </span>
-          )}
-          <span>
-            <i style={{ background: "#ab97f8" }} />
-            Approx. 95% interval
-          </span>
-        </div>
-        <CheckpointLinePlot
-          label="Cumulative RTP estimate and pointwise uncertainty by paid rounds"
-          points={values.map(({ rounds, mean, halfWidth }) => ({
-            label: shortCheckpointLabel(rounds),
-            value: mean * 100,
-            ...(halfWidth === null
-              ? {}
-              : {
-                  lower: (mean - halfWidth) * 100,
-                  upper: (mean + halfWidth) * 100,
-                }),
-          }))}
-          reference={exact === null ? null : exact * 100}
-          cursor={cursor}
-          onSelect={onCursorChange}
-          traceKey={`${sample.seed}-${sample.source}-${sample.size}`}
-        />
-        <div className="analysis-scale" aria-hidden="true">
-          <span>RTP in %</span>
-          <span>Cumulative rounds · checkpoints</span>
-        </div>
-        <div className="analysis-chooser">
-          <div className="analysis-kv-row">
-            <span>Inspect checkpoint</span>
-            <strong>{format.format(current.rounds)} rounds</strong>
-          </div>
-          <input
-            aria-label="Inspect checkpoint"
-            type="range"
-            min={0}
-            max={values.length - 1}
-            value={cursor}
-            aria-valuetext={`${format.format(current.rounds)} rounds`}
-            onChange={(event) =>
-              onCursorChange(event.currentTarget.valueAsNumber)
-            }
+        <div className="ui-panel-body">
+          <CheckpointLinePlot
+            label="Cumulative RTP estimate and pointwise uncertainty by paid rounds"
+            points={values.map(({ rounds, mean, halfWidth }) => ({
+              label: shortCheckpointLabel(rounds),
+              value: mean * 100,
+              ...(halfWidth === null
+                ? {}
+                : {
+                    lower: (mean - halfWidth) * 100,
+                    upper: (mean + halfWidth) * 100,
+                  }),
+            }))}
+            reference={exact === null ? null : exact * 100}
+            cursor={cursor}
+            onSelect={onInspect}
+            traceKey={`${sample.seed}-${sample.source}-${sample.size}`}
           />
-        </div>
-        <div className="analysis-call" aria-live="polite">
-          {percent(current.mean)} estimated RTP
-          {current.halfWidth !== null
-            ? ` · ±${format.format(current.halfWidth * 100)} points`
-            : ""}
-          . Rare payouts can shift early estimates substantially.
+          <div className="sample-legend">
+            <span data-key="line">Estimate</span>
+            <span data-key="faded-swatch">Approx. 95% interval</span>
+            {exact !== null && (
+              <span data-key="dashed-line">Known {percent(exact)}</span>
+            )}
+          </div>
         </div>
       </section>
-      <section className="studio-preview-card analysis-sample-card">
-        <h3>Evidence</h3>
-        <p>
-          Normal approximation using the sample standard error. Rare outcomes
-          can make this interval unreliable. These are pointwise intervals on
-          one cumulative sample.
-        </p>
-        <KeyValueRows
-          rows={[
-            [
-              "Sample standard error",
-              current.standardError === null
-                ? "Unavailable"
-                : `${format.format(current.standardError * 100)} pp`,
-            ],
-            [
-              "Approximate 95% interval",
-              current.halfWidth === null
-                ? "Unavailable with zero observed variance"
-                : `${percent(current.mean - current.halfWidth)} to ${percent(current.mean + current.halfWidth)}`,
-            ],
-            ["Known RTP", exact === null ? "Unavailable" : percent(exact)],
-            [
-              `${units(100n * sample.wagerCost)} or higher`,
-              `${current.largeAwards} hits`,
-            ],
-            [
-              "Expected count",
-              tail
-                ? format.format(current.rounds * approximate(tail))
-                : "Unavailable",
-            ],
-          ]}
-        />
-        <p className="analysis-hint analysis-sample-provenance">
-          Estimated · {sourceLabel(sample.source)} ·{" "}
-          {format.format(sample.draws.length)} paid rounds · Seed{" "}
-          <code>{sample.seed}</code>
-        </p>
-      </section>
+      <div className="ui-panel sample-rows">
+        <table aria-label="Convergence checkpoints">
+          <thead>
+            <tr>
+              <th scope="col">Rounds</th>
+              <th scope="col">Estimated RTP</th>
+              <th scope="col">Approx. 95% interval</th>
+              <th scope="col">Error</th>
+              <th scope="col">{units(100n * sample.wagerCost)}+ awards</th>
+            </tr>
+          </thead>
+          <tbody>
+            {values
+              .map(({ rounds, mean, halfWidth, largeAwards }, index) => {
+                const interval =
+                  halfWidth === null
+                    ? "—"
+                    : `${percent(mean - halfWidth)} to ${percent(mean + halfWidth)}`;
+                return (
+                  <tr key={rounds} data-selected={cursor === index}>
+                    <th scope="row">
+                      <button
+                        type="button"
+                        aria-pressed={cursor === index}
+                        onClick={() => onInspect(index)}
+                      >
+                        <strong>{format.format(rounds)} rounds</strong>
+                        <small className="sample-phone">{interval}</small>
+                      </button>
+                    </th>
+                    <td>
+                      <strong>{percent(mean)}</strong>
+                    </td>
+                    <td>{interval}</td>
+                    <td>
+                      {exact === null
+                        ? "—"
+                        : signedPoints((mean - exact) * 100)}
+                    </td>
+                    <td>{format.format(largeAwards)}</td>
+                  </tr>
+                );
+              })
+              .reverse()}
+          </tbody>
+        </table>
+      </div>
     </div>
+  );
+}
+
+export function SampleRunDetails({
+  state,
+}: {
+  state: SessionReplayState | ConvergenceInspectorState | null;
+}) {
+  if (!state) return null;
+  const { sample } = state;
+  return (
+    <KeyValueRows
+      rows={[
+        ["Sample source", sourceLabel(sample.source)],
+        ["Paid rounds", format.format(sample.draws.length)],
+        ["Cost per round", units(sample.wagerCost)],
+        ["Sample seed", sample.seed],
+      ]}
+    />
   );
 }
 
@@ -748,7 +869,9 @@ export function SamplingView({
   onSessionStateChange,
   convergenceState,
   onConvergenceStateChange,
-  onPlaytest,
+  onInspectResult,
+  studioDraft,
+  review,
 }: {
   selection: SampleSelection;
   analysis: Analysis;
@@ -758,9 +881,25 @@ export function SamplingView({
   onSessionStateChange?: (state: SessionReplayState | null) => void;
   convergenceState?: ConvergenceInspectorState | null;
   onConvergenceStateChange?: (state: ConvergenceInspectorState | null) => void;
-  onPlaytest?: (() => void) | undefined;
+  onInspectResult?: () => void;
+  studioDraft?: StudioDraft<unknown> | undefined;
+  review?: StageAction | undefined;
 }) {
-  const heading = useId();
+  const phone = usePhoneLayout();
+  const { openInspector } = useStageInspector();
+  const [editing, setEditing] = useState(false);
+  const [localSession, setLocalSession] = useState<SessionReplayState | null>(
+    null,
+  );
+  const activeSession =
+    sessionState === undefined ? localSession : sessionState;
+  const setSession = useCallback(
+    (next: SessionReplayState | null) => {
+      setLocalSession(next);
+      onSessionStateChange?.(next);
+    },
+    [onSessionStateChange],
+  );
   const sessions = view === "Sessions";
   const [source, setSource] = useState<SampleSource>("natural");
   const [size, setSize] = useState(sessions ? 25 : 5000);
@@ -770,351 +909,389 @@ export function SamplingView({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const request = useRef<AbortController | null>(null);
-  useEffect(() => () => request.current?.abort(), []);
+  useEffect(
+    () => () => {
+      const controller = request.current;
+      if (!controller) return;
+      request.current = null;
+      controller.abort();
+      setPending(false);
+    },
+    [],
+  );
 
   const activeConvergence =
     convergenceState !== undefined ? convergenceState : localConvergence;
-  const setConvergence = (next: ConvergenceInspectorState | null) => {
-    setLocalConvergence(next);
-    onConvergenceStateChange?.(next);
-  };
+  const setConvergence = useCallback(
+    (next: ConvergenceInspectorState | null) => {
+      setLocalConvergence(next);
+      onConvergenceStateChange?.(next);
+    },
+    [onConvergenceStateChange],
+  );
   const sample = sessions
-    ? (sessionState?.sample ?? null)
+    ? (activeSession?.sample ?? null)
     : (activeConvergence?.sample ?? null);
 
-  async function run(nextSeed: string) {
-    if (request.current) return;
-    const controller = new AbortController();
-    request.current = controller;
-    setSeed(nextSeed);
-    if (sessions) {
-      onSessionStateChange?.(null);
-    } else {
-      setConvergence(null);
-    }
-    setError(null);
-    setPending(true);
-    try {
-      const draws = await readSample(
-        selection,
-        source,
-        nextSeed,
-        sessions ? sessionCount * size : size,
-        controller.signal,
-        { cap: analysis.cap, policy: analysis.maximumReturn?.policy },
-      );
-      if (!controller.signal.aborted) {
-        const recorded: RecordedSample = {
+  const run = useCallback(
+    async (nextSeed: string) => {
+      if (request.current) return;
+      const controller = new AbortController();
+      request.current = controller;
+      setSeed(nextSeed);
+      if (sessions) {
+        setSession(null);
+      } else {
+        setConvergence(null);
+      }
+      setError(null);
+      setPending(true);
+      try {
+        const draws = await readSample(
+          selection,
           source,
-          size,
-          seed: nextSeed,
-          wagerCost: analysis.wager,
-          draws,
-        };
-        if (sessions) {
-          onSessionStateChange?.({
-            sample: recorded,
-            described: describeSessions(draws, size, analysis.wager),
-            rank: 2,
-            round: size,
-          });
-        } else {
-          const values = checkpoints(
+          nextSeed,
+          sessions ? sessionCount * size : size,
+          controller.signal,
+          { cap: analysis.cap, policy: analysis.maximumReturn?.policy },
+        );
+        if (!controller.signal.aborted) {
+          const recorded: RecordedSample = {
+            source,
+            size,
+            seed: nextSeed,
+            wagerCost: analysis.wager,
             draws,
-            sampleSizes.filter((rounds) => rounds <= size),
-            analysis.wager,
-          );
-          const distribution =
-            source === "final"
-              ? analysis.final
-              : analysis.natural.method === "enumerated"
-                ? analysis.natural.summary
-                : null;
-          const exact = distribution?.mean
-            ? approximate(distribution.mean)
-            : null;
-          setConvergence({
-            sample: recorded,
-            values,
-            cursor: Math.max(0, values.length - 1),
-            exact,
-          });
+          };
+          if (sessions) {
+            setSession({
+              sample: recorded,
+              described: describeSessions(draws, size, analysis.wager),
+              rank: 2,
+              round: size,
+            });
+          } else {
+            const values = checkpoints(
+              draws,
+              sampleSizes.filter((rounds) => rounds <= size),
+              analysis.wager,
+            );
+            const distribution =
+              source === "final"
+                ? analysis.final
+                : analysis.natural.method === "enumerated"
+                  ? analysis.natural.summary
+                  : null;
+            const exact = distribution?.mean
+              ? approximate(distribution.mean)
+              : null;
+            setConvergence({
+              sample: recorded,
+              values,
+              cursor: Math.max(0, values.length - 1),
+              exact,
+            });
+          }
+        }
+      } catch (issue) {
+        if (!controller.signal.aborted)
+          setError(issue instanceof Error ? issue.message : "Sampling failed.");
+      } finally {
+        if (request.current === controller) {
+          request.current = null;
+          setPending(false);
         }
       }
-    } catch (issue) {
-      if (!controller.signal.aborted)
-        setError(issue instanceof Error ? issue.message : "Sampling failed.");
-    } finally {
-      request.current = null;
-      // Hiding Analyze cancels the request but keeps this state, so clear it too.
-      setPending(false);
-    }
-  }
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    void run(seed.trim() || freshSeed());
-  }
+    },
+    [analysis, selection, sessions, setConvergence, setSession, size, source],
+  );
 
   const incomplete = analysis.final.missing.numerator > 0n;
   const ready = !pending && (source !== "final" || !incomplete);
+  const validSeed = !seed || seedPattern.test(seed);
+  const repeatSetup = Boolean(
+    sample &&
+    seed.toLowerCase() === sample.seed.toLowerCase() &&
+    source === sample.source &&
+    size === sample.size,
+  );
+  const runAgain = useCallback(() => {
+    if (!ready || !validSeed) return;
+    setEditing(false);
+    void run(seed || freshSeed());
+  }, [ready, validSeed, run, seed]);
+  const newSample = useCallback(() => {
+    if (!ready) return;
+    setEditing(false);
+    void run(freshSeed());
+  }, [ready, run]);
+  const tourId = sessions ? "analyze-sessions-run" : "analyze-convergence-run";
+  const actions = useMemo<StageActions>(() => {
+    const start = {
+      label: pending ? "Drawing sample…" : "Run sample",
+      onClick: runAgain,
+      disabled: !ready || !validSeed,
+      tourId,
+    };
+    const fresh = { label: "New sample", onClick: newSample, disabled: !ready };
+    if (review && sample) {
+      const { accessory } = analyzeSecondaryAction(fresh, "sample");
+      return { primary: review, accessory };
+    }
+    return {
+      primary: start,
+      running: pending,
+      ...(review ? analyzeSecondaryAction(review, "review") : {}),
+    };
+  }, [pending, ready, validSeed, tourId, runAgain, newSample, review, sample]);
+  const badge = incomplete
+    ? "Provisional pool"
+    : sample
+      ? sessions
+        ? "Simulated"
+        : "Estimated"
+      : undefined;
+  const subtitle =
+    sample && sessions ? "100 sessions drawn from this run." : undefined;
+  useAnalyzeViewActions(studioDraft, view, actions, badge, subtitle);
 
-  if (sessions) {
-    return (
-      <section
-        className="analysis-sampling"
-        hidden={hidden}
-        aria-label="Sessions"
-        data-tour="analyze-sessions-stage"
-      >
-        <div className="analysis-header">
-          <h2 id={heading} className="analysis-header-title">
-            Sessions
-          </h2>
-          <span className="analysis-run-tag">
-            {incomplete ? "Provisional pool" : "Completed pool"} · Run{" "}
-            {selection.run.id.slice(0, 8)}
+  const options = sessions ? sessionLengths : sampleSizes.slice(3);
+  const fields = (
+    <>
+      <div className="sample-field">
+        {phone && <span className="ui-label">Draw from</span>}
+        <div className="ui-segments" role="group" aria-label="Sample source">
+          <button
+            type="button"
+            aria-pressed={source === "natural"}
+            disabled={pending}
+            onClick={() => setSource("natural")}
+          >
+            Natural
+          </button>
+          <button
+            type="button"
+            aria-pressed={source === "final"}
+            disabled={pending || incomplete}
+            onClick={() => setSource("final")}
+          >
+            Final
+          </button>
+        </div>
+      </div>
+      <label className="sample-field">
+        {phone && (
+          <span className="ui-label">
+            {sessions ? "Rounds per session" : "Largest sample"}
           </span>
-        </div>
-        <div className="studio-preview-card analysis-sample-card">
-          <div className="analysis-toolbar">
-            <h2>Session simulator</h2>
-            <div
-              className="analysis-metric-switch"
-              role="group"
-              aria-label="Sample source"
-            >
-              <button
-                type="button"
-                aria-pressed={source === "natural"}
-                disabled={pending}
-                onClick={() => setSource("natural")}
-              >
-                Natural
-              </button>
-              <button
-                type="button"
-                aria-pressed={source === "final"}
-                disabled={pending || incomplete}
-                onClick={() => setSource("final")}
-              >
-                Final
-              </button>
-            </div>
-          </div>
-          <p>
-            {sessionCount} independent sessions · {units(analysis.wager)} per
-            paid round
-          </p>
-          <form className="analysis-sampling-form" onSubmit={submit}>
-            <div className="analysis-session-controls">
-              <select
-                aria-label="Rounds per session"
-                value={size}
-                disabled={pending}
-                onChange={(event) => setSize(Number(event.currentTarget.value))}
-              >
-                {sessionLengths.map((rounds) => (
-                  <option key={rounds} value={rounds}>
-                    {format.format(rounds)} rounds
-                  </option>
-                ))}
-              </select>
-              <div className="analysis-sample-options">
-                <button
-                  type="submit"
-                  data-tour="analyze-sessions-run"
-                  className={
-                    sample ? "studio-preview-outline" : "studio-preview-soft"
-                  }
-                  disabled={!ready || (seed !== "" && !seedPattern.test(seed))}
-                >
-                  Run sample
-                </button>
-                <button
-                  type="button"
-                  className="studio-preview-soft"
-                  disabled={!ready || !sample}
-                  onClick={() => void run(freshSeed())}
-                >
-                  Resample
-                </button>
-                {onPlaytest && (
-                  <button
-                    type="button"
-                    className="studio-preview-outline"
-                    onClick={onPlaytest}
-                  >
-                    ▶ Playtest interactively
-                  </button>
-                )}
-              </div>
-            </div>
-            <label className="analysis-sampling-seed analysis-sampling-seed-inline">
-              <span>Sample seed</span>
-              <input
-                value={seed}
-                disabled={pending}
-                onChange={(event) => setSeed(event.currentTarget.value)}
-                spellCheck={false}
-                maxLength={64}
-                placeholder="Generated when blank"
-              />
-            </label>
-          </form>
-          {seed && !seedPattern.test(seed) && (
-            <p>Enter 64 hexadecimal characters or clear the seed.</p>
-          )}
-          {incomplete && (
-            <p>
-              Final sampling needs a pool with complete probability coverage.
-            </p>
-          )}
-          {pending && <p role="status">Drawing independent rounds…</p>}
-          {error && <p role="alert">{error}</p>}
-          {sessionState && (
-            <SessionResultsBody
-              state={sessionState}
-              onRankChange={(nextRank) => {
-                onSessionStateChange?.({
-                  ...sessionState,
-                  rank: nextRank,
-                  round: sessionState.sample.size,
-                });
-                emitTourEvent({ type: "analyze:session-scrub" });
-              }}
-              onRoundChange={(nextRound) => {
-                onSessionStateChange?.({
-                  ...sessionState,
-                  round: nextRound,
-                });
-                emitTourEvent({ type: "analyze:session-scrub" });
-              }}
-            />
-          )}
-          {sample && (
-            <p className="analysis-hint analysis-sample-provenance">
-              Simulated · {sourceLabel(sample.source)} ·{" "}
-              {format.format(sample.draws.length)} paid rounds · Seed{" "}
-              <code>{sample.seed}</code>
-            </p>
-          )}
-        </div>
-        {sessionState && <SessionAggregateCard state={sessionState} />}
-      </section>
-    );
-  }
+        )}
+        <select
+          className="ui-field"
+          aria-label={sessions ? "Rounds per session" : "Maximum sample size"}
+          value={size}
+          disabled={pending}
+          onChange={(event) => setSize(Number(event.currentTarget.value))}
+        >
+          {options.map((rounds) => (
+            <option key={rounds} value={rounds}>
+              {!sessions && "Up to "}
+              {format.format(rounds)} rounds
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="sample-seed">
+        <span className="ui-label">{phone ? "Sample seed" : "Seed"}</span>
+        <input
+          className="ui-field"
+          value={seed}
+          aria-label="Sample seed"
+          aria-invalid={!validSeed}
+          disabled={pending}
+          onChange={(event) => setSeed(event.currentTarget.value)}
+          spellCheck={false}
+          maxLength={64}
+          placeholder="New each time"
+        />
+        {phone && (
+          <small className="ui-label">Clear it to pick a new seed.</small>
+        )}
+      </label>
+    </>
+  );
+  const invalidSeed = !validSeed && (
+    <p role="alert">
+      Enter 64 hexadecimal characters, or clear the field for a new seed.
+    </p>
+  );
+  const sampleButton = (
+    <button
+      type="submit"
+      className="button button-secondary"
+      disabled={!ready || !validSeed}
+      data-tour={sample || !studioDraft ? tourId : undefined}
+    >
+      {repeatSetup ? "Run again" : "Run sample"}
+    </button>
+  );
+  const submit = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    runAgain();
+  };
+  const roundCost = `${units(analysis.wager)} a round`;
 
   return (
     <section
-      className="analysis-sampling"
+      className="analysis-sampling sample-view"
       hidden={hidden}
-      aria-labelledby={heading}
+      aria-label={view}
+      data-tour={sessions ? "analyze-sessions-stage" : undefined}
     >
-      <div className="analysis-header">
-        <h2 id={heading} className="analysis-header-title">
-          {view}
-        </h2>
-        <span className="analysis-run-tag">
-          {incomplete ? "Provisional pool" : "Completed pool"} · Run{" "}
-          {selection.run.id.slice(0, 8)}
-        </span>
-      </div>
-      <div className="studio-preview-card analysis-sample-card">
-        <div className="analysis-toolbar">
-          <h3>Sample configuration</h3>
-          <div
-            className="analysis-metric-switch"
-            role="group"
-            aria-label="Sample source"
-          >
+      {phone && sample ? (
+        <Dialog.Root open={editing} onOpenChange={setEditing}>
+          <div className="ui-panel sample-setup">
+            <div className="sample-setup-summary">
+              <span className="ui-label">
+                {sessions
+                  ? `100 sessions of ${sample.size} rounds`
+                  : `One sample, up to ${format.format(sample.size)} rounds`}
+              </span>
+              <strong>
+                {sourceLabel(sample.source)} · seed {sample.seed.slice(0, 8)}
+              </strong>
+            </div>
+            <Dialog.Trigger className="button button-secondary">
+              Edit
+            </Dialog.Trigger>
+          </div>
+          <Dialog.Portal>
+            <Dialog.Overlay className="ui-scrim studio-preview-sheet-scrim" />
+            <Dialog.Content
+              className="studio-preview ui-sheet studio-preview-sheet sample-edit-sheet"
+              aria-describedby={undefined}
+            >
+              <div className="sample-sheet-header">
+                <Dialog.Title className="ui-heading">Sample setup</Dialog.Title>
+                <Dialog.Close className="button button-secondary">
+                  Close
+                </Dialog.Close>
+              </div>
+              <form className="sample-form" onSubmit={submit}>
+                {fields}
+                {invalidSeed}
+                {sampleButton}
+              </form>
+            </Dialog.Content>
+          </Dialog.Portal>
+        </Dialog.Root>
+      ) : (
+        <div className="ui-panel sample-setup">
+          <form className="sample-form" onSubmit={submit}>
+            {fields}
+            {sample || !studioDraft ? (
+              sampleButton
+            ) : (
+              <span className="ui-label sample-cost">{roundCost}</span>
+            )}
+            {sample && (
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={newSample}
+              >
+                New sample
+              </button>
+            )}
+          </form>
+          {!studioDraft && <p className="ui-label">{roundCost}</p>}
+          {invalidSeed}
+          {incomplete && (
+            <p className="ui-label">
+              Provisional pool · Final sampling needs complete probability
+              coverage.
+            </p>
+          )}
+        </div>
+      )}
+      {pending && (
+        <div className="ui-panel sample-loading" role="status">
+          Drawing independent rounds…
+          <Skeleton showIcon={false} rows={3} />
+        </div>
+      )}
+      {error && (
+        <div className="ui-panel sample-empty" role="alert">
+          <h3 className="ui-heading">Could not draw the sample</h3>
+          <p>{error}</p>
+          <div className="sample-legend">
             <button
               type="button"
-              aria-pressed={source === "natural"}
-              disabled={pending}
-              onClick={() => setSource("natural")}
+              className="button button-secondary"
+              onClick={runAgain}
+              disabled={!ready || !validSeed}
             >
-              Natural
+              Try again
             </button>
             <button
               type="button"
-              aria-pressed={source === "final"}
-              disabled={pending || incomplete}
-              onClick={() => setSource("final")}
+              className="button button-secondary"
+              onClick={() =>
+                void navigator.clipboard.writeText(error).catch(() => undefined)
+              }
             >
-              Final
+              Copy details
             </button>
           </div>
         </div>
-        <p>
-          One cumulative sample of independent rounds · {units(analysis.wager)}{" "}
-          per paid round
+      )}
+      {!sample && !pending && !error && (
+        <div className="ui-panel sample-empty">
+          <h3 className="ui-heading">No sample yet</h3>
+          <p>
+            {sessions
+              ? "Studio draws 100 independent sessions and ranks them by ending balance. Replay any of them round by round."
+              : "Studio plays one growing sample and checks its average return at each step, from 100 rounds up. Compare the estimate and its interval with the known RTP."}
+          </p>
+        </div>
+      )}
+      {sample && !phone && (
+        <p className="ui-label sample-recorded" aria-label="Recorded sample">
+          {sessions ? "Simulated" : "Estimated"} · {sourceLabel(sample.source)}{" "}
+          · {format.format(sample.size)}{" "}
+          {sessions ? "rounds per session" : "rounds"} · seed{" "}
+          <code title={sample.seed}>{sample.seed.slice(0, 8)}</code>
         </p>
-        <form className="analysis-sampling-form" onSubmit={submit}>
-          <div className="analysis-session-controls">
-            <label className="analysis-sampling-seed-inline">
-              <span>Maximum sample size</span>
-              <select
-                aria-label="Maximum sample size"
-                value={size}
-                disabled={pending}
-                onChange={(event) => setSize(Number(event.currentTarget.value))}
-              >
-                {sampleSizes.slice(3).map((rounds) => (
-                  <option key={rounds} value={rounds}>
-                    {format.format(rounds)} rounds
-                  </option>
-                ))}
-              </select>
-            </label>
-            <div className="analysis-sample-options">
-              <button
-                type="submit"
-                data-tour="analyze-convergence-run"
-                className={
-                  activeConvergence
-                    ? "studio-preview-outline"
-                    : "studio-preview-soft"
-                }
-                disabled={!ready || (seed !== "" && !seedPattern.test(seed))}
-              >
-                Run sample
-              </button>
-            </div>
-          </div>
-          <label className="analysis-sampling-seed analysis-sampling-seed-inline">
-            <span>Sample seed</span>
-            <input
-              value={seed}
-              disabled={pending}
-              onChange={(event) => setSeed(event.currentTarget.value)}
-              spellCheck={false}
-              maxLength={64}
-              placeholder="Generated when blank"
-            />
-          </label>
-        </form>
-        {seed && !seedPattern.test(seed) && (
-          <p>Enter 64 hexadecimal characters or clear the seed.</p>
-        )}
-        {incomplete && (
-          <p>Final sampling needs a pool with complete probability coverage.</p>
-        )}
-        {pending && <p role="status">Drawing independent rounds…</p>}
-        {error && <p role="alert">{error}</p>}
-      </div>
-      {activeConvergence && (
+      )}
+      {sessions && activeSession && (
+        <>
+          <SessionAggregateCard state={activeSession} analysis={analysis} />
+          <SessionResultsBody
+            state={activeSession}
+            onRankChange={(rank) => {
+              setSession({
+                ...activeSession,
+                rank,
+                round: activeSession.sample.size,
+              });
+              onInspectResult?.();
+              openInspector();
+              emitTourEvent({ type: "analyze:session-scrub" });
+            }}
+            onRoundChange={(round) => {
+              setSession({ ...activeSession, round });
+              emitTourEvent({ type: "analyze:session-scrub" });
+            }}
+          />
+        </>
+      )}
+      {!sessions && activeConvergence && (
         <ConvergenceResults
           state={activeConvergence}
-          analysis={analysis}
-          onCursorChange={(nextCursor) =>
-            setConvergence({
-              ...activeConvergence,
-              cursor: nextCursor,
-            })
-          }
-          onResample={() => void run(freshSeed())}
-          canResample={ready}
+          onInspect={(cursor) => {
+            setConvergence({ ...activeConvergence, cursor });
+            onInspectResult?.();
+            openInspector();
+          }}
         />
       )}
     </section>

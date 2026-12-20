@@ -12,6 +12,7 @@ import {
   openSavedHistory,
   openStage,
   saveDraft,
+  selectSweepSetting,
   utilityPanel,
 } from "./studio-panels";
 import { openHelpTourPopover } from "./tour-steps";
@@ -311,16 +312,20 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   await sweep
     .getByRole("combobox", { name: "Parameter", exact: true })
     .selectOption({ label: "Cherry · 3 matches" });
+  await selectSweepSetting(page, sweep, "Seeds per point", "256");
   await sweep
-    .getByRole("combobox", { name: "Seeds per point" })
-    .selectOption("256");
+    .getByRole("group", { name: "Points", exact: true })
+    .getByRole("button", { name: "3", exact: true })
+    .click();
   await sweep.getByLabel(/Lower bound/u).fill("0.5");
   await sweep.getByLabel(/Upper bound/u).fill("1.5");
-  await expect(button(page, "Preview sweep")).toBeDisabled();
+  await expect(button(page, "Run sweep")).toBeDisabled();
   await sweep
     .getByLabel("Sweep payout targets only for this draft revision")
     .check();
-  await button(page, "Preview sweep").click();
+  await expect(
+    sweep.getByText(/768 search seeds across 3 jobs/u),
+  ).toBeVisible();
   await button(page, "Run sweep").click();
   await expect(sweep.getByText("Sweep finished.", { exact: true })).toBeVisible(
     { timeout: 30_000 },

@@ -429,25 +429,18 @@ Rules:
 
 ### Slice 17: Analyze › Sessions, Convergence and Compare runs
 
-- **Status:** in progress
+- **Status:** merged in #541
 - **Merge:** on green
 - **Depends on:** Slice 15 and Slice 16
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Sessions and Convergence use charts and selectable rows with replay or checkpoint evidence and run details in the inspector. Compare runs shows return by range and gives each verified run its own provenance. Parameter sweep shows values and search cost before it starts, and Distribution opens payout and range evidence sheets on phones.
 
-Mockup: [Analyze › Sessions, Convergence and Compare runs](mockups/studio-redesign/17.html)
+Rules:
 
-**Outcome** The sampled and comparison views follow the chart-over-rows pattern of Distribution.
-
-**Changes for members** Sessions, Convergence and Compare runs take the chart, rows and inspector of Distribution. The sampling setup is one row above the result, with "Run again" for the same seed and "New sample" for a new one. Run provenance moves to an inspector tab. A sweep that has not run shows what a sweep is for, its points and its cost, and starts in one step (Decision 30). On the phone, a Distribution row opens a sheet with the inspector's content.
-
-The slice covers:
-
-- The filled action before and after a sample or comparison (Decision 28), and the two controls that go (Decision 29).
-- Parameter sweep before and during a run, including with no generation result (Decision 27), and the finished sweep's "More" menu and Sweep tab (Decision 31).
-- The phone sheet for an exact payout and for a range in Distribution.
-
-**Verify** Standard checks, with `studio-analysis.spec.ts`, `studio-sweep.spec.ts` and `studio-tour.spec.ts`. Replay a session, and compare two runs of a known game.
+- Keep Review for export secondary until a sample or comparison is available. Once evidence is available, make it the filled action for members who can export.
+- Run again uses the seed shown in setup. New sample requests a fresh seed.
+- Prepare sweep values and cost without creating jobs. Keep extra chart metrics in More, reproduce the current value from the Sweep tab, and preserve stale and current-point adoption guards.
+- Keep one verified Run picker across Analyze sections. With no selected result, Analyze opens Parameter sweep and explains the sections that require a result.
 
 ### Slice 18: Analyze › Symbols & lines, Features and Pool diversity
 

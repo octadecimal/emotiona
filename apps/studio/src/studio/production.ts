@@ -200,10 +200,14 @@ const generateEditor = {
 const analyzeEditor = {
   actionState: analyzeActionState,
   actions: analyzeActions,
-  heading: (draft) =>
-    analyzeView(draft).get() === "Parameter Sweep"
-      ? { badge: "Exploration only" }
-      : undefined,
+  heading: (draft) => {
+    const view = analyzeView(draft).get();
+    const badge =
+      view === "Parameter Sweep"
+        ? "Exploration only"
+        : analyzeActionState(draft).get().presentation?.[view]?.badge;
+    return badge ? { badge } : undefined;
+  },
   requires: ["lines-analysis"],
   View: onDemand(async () => (await import("../analysis/analyze")).Analyze),
   sections: {
@@ -485,6 +489,9 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
     if (stage === "generate") return generateActionState(draft).get()?.subtitle;
     if (stage === "analyze") {
       const view = analyzeView(draft).get();
+      const subtitle =
+        analyzeActionState(draft).get().presentation?.[view]?.subtitle;
+      if (subtitle) return subtitle;
       if (view === "Overview")
         return "The retained pool against natural play and your plan.";
       if (view === "Distribution")
@@ -494,6 +501,11 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
       if (view === "Features") return "How much of the return each mode pays.";
       if (view === "Pool Diversity")
         return "How varied the retained rounds are.";
+      if (view === "Sessions")
+        return "What 100 short sessions might look like.";
+      if (view === "Convergence") return "How fast the average return settles.";
+      if (view === "Compare Runs")
+        return "The selected run against another saved result.";
       if (view === "Parameter Sweep")
         return "One parameter varies; the plan and seed stream stay fixed.";
     }

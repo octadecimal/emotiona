@@ -1189,21 +1189,14 @@ function resolveLiveParameter(
   return live;
 }
 
-export function prepareSweep(
+export function previewSweep(
   source: Revision,
   parameter: SweepParameter,
   lower: string,
   upper: string,
   pointCount: number,
   seedBudget: number,
-  approvedRevision?: Revision,
 ) {
-  const payoutOnly = hasAppliedRoundTargets(source.value);
-  if (payoutOnly && approvedRevision !== source) {
-    throw new Error(
-      "Choose payout-only sweep to proceed with complete-round targets applied.",
-    );
-  }
   if (!sweepBudgets.some((budget) => budget === seedBudget)) {
     throw new Error("Choose a supported sweep budget.");
   }
@@ -1276,23 +1269,11 @@ export function prepareSweep(
     step,
   );
 
-  const points = values.map((rawValue, index) => {
-    const formatted = formatSweepPointValue(live, rawValue);
-    const isCenter = index === centerIndex;
-    const authoring = isCenter
-      ? linesAuthoringJson(source.value)
-      : linesAuthoringJson(
-          decodeLinesDraft(
-            applySweepParameterValue(source.value, live, rawValue),
-          ),
-        );
-    return {
-      ...formatted,
-      rawValue,
-      isCenter,
-      authoring,
-    };
-  });
+  const points = values.map((rawValue, index) => ({
+    ...formatSweepPointValue(live, rawValue),
+    rawValue,
+    isCenter: index === centerIndex,
+  }));
 
   const settings: GenerationSettings = {
     // The fixed prefix makes every sweep point use the same seed ordinals and
@@ -1304,12 +1285,6 @@ export function prepareSweep(
     enumerationLimit: 10_000,
   };
 
-  const activeTargets = resolveActiveTargets(source.value);
-  const planLedger = buildAllocationLedger(
-    activeTargets.mix,
-    activeTargets.capWarning !== undefined ? baseWager : activeTargets.wager,
-  );
-
   return {
     source,
     parameter: live,
@@ -1318,11 +1293,55 @@ export function prepareSweep(
     centerIndex,
     requestedPointCount: pointCount,
     deduplicated: points.length < pointCount,
-    plan: feasibilityPlan(planLedger),
     settings,
-    payoutOnly,
     seedCost: points.length * seedBudget,
   };
+}
+
+export function prepareSweep(
+  source: Revision,
+  parameter: SweepParameter,
+  lower: string,
+  upper: string,
+  pointCount: number,
+  seedBudget: number,
+  approvedRevision?: Revision,
+) {
+  const payoutOnly = hasAppliedRoundTargets(source.value);
+  if (payoutOnly && approvedRevision !== source) {
+    throw new Error(
+      "Choose payout-only sweep to proceed with complete-round targets applied.",
+    );
+  }
+  const setup = previewSweep(
+    source,
+    parameter,
+    lower,
+    upper,
+    pointCount,
+    seedBudget,
+  );
+  const points = setup.points.map((point) => ({
+    ...point,
+    authoring: point.isCenter
+      ? linesAuthoringJson(source.value)
+      : linesAuthoringJson(
+          decodeLinesDraft(
+            applySweepParameterValue(
+              source.value,
+              setup.parameter,
+              point.rawValue,
+            ),
+          ),
+        ),
+  }));
+  const activeTargets = resolveActiveTargets(source.value);
+  const planLedger = buildAllocationLedger(
+    activeTargets.mix,
+    activeTargets.capWarning !== undefined ? baseWager : activeTargets.wager,
+  );
+
+  return { ...setup, points, payoutOnly, plan: feasibilityPlan(planLedger) };
 }
 
 export type PreparedSweep = ReturnType<typeof prepareSweep>;
