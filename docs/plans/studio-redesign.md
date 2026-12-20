@@ -543,25 +543,17 @@ Mockup: [Analyze › Symbols & lines, Features and Pool diversity](mockups/studi
 
 ### Slice 19: Export › Readiness
 
-- **Status:** in progress
+- **Status:** merged in #528
 - **Merge:** on green
 - **Depends on:** Slice 4 and Slice 5
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Readiness shows one frozen-run verdict, with check evidence inline on desktop and in a sheet on the phone. The stage header and dock offer Verify and download. The inspector holds the package type and optional contents, and an unsaved draft can be saved from its check row.
 
-Mockup: [Export › Readiness](mockups/studio-redesign/19.html)
+Rules:
 
-**Outcome** The verdict, the checks and the download sit on one screen.
-
-**Changes for members** "Verify and download" is on Readiness, in the header and the dock. The verdict is one panel with a state, a reason and three figures. Checks are rows with a status icon and neutral text, and a check expands to its evidence. An unsaved draft is an attention row with its own Save. Package type and optional reports are in the inspector, or a sheet on the phone. Playtest run and the offline verifier are quiet actions.
-
-The slice covers:
-
-- A status per check (passed, attention, failed, not run) in place of a value string (Rule 3a, Decision 16).
-- Package options readable and editable from Readiness (Decision 9). The Package section keeps its file list.
-- The [required checks before download](../studio-design/math.md#required-checks-before-download) are unchanged.
-
-**Verify** Standard checks, with `studio-full-workflow.spec.ts`, `studio-feature-export.spec.ts`, `studio-par-sheet.spec.ts` and `studio-tour.spec.ts`. Download a package, reopen it with the reader and with `/verify`, and apply the required checks. A failing check and an unsaved draft each block the download and say why.
+- Readiness and Package share the same options and download gates. Saving the active draft does not change the selected run’s frozen evidence or provenance.
+- Package integrity remains not run until the download verifies and reopens the serialized archive.
+- Package options are Math report, Replay evidence and Visual kit. The contents preview lists the files selected for the archive.
 
 ### Slice 20: Export › Package, PAR sheet and Round replay
 

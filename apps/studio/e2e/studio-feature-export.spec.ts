@@ -5,10 +5,12 @@ import study from "../../../crates/emotiona-contract/tests/fixtures/free-spins-e
 import { generationRecord } from "../src/runs/client";
 import { readSeededRound } from "../src/round-contract/seeded";
 import {
+  clickStudioHome,
   closeDraftMenu,
   closePhonePanelSheet,
   isPhoneViewport,
   openSavedHistory,
+  openStage,
   saveDraft,
   openUtilityPanel,
   utilityPanel,
@@ -229,8 +231,14 @@ test("replays Free Spins and a capped cascade from signed-in Studio downloads", 
   );
   const uncovered = await retain(page, owner, study, "7000000", "8000000");
   await button(page, "Start Pocket Lines").click();
-
+  await saveDraft(page, "Feature Export History");
+  await selectRun(page, uncovered, "Invalid");
   await selectRun(page, free);
+  await clickStudioHome(page);
+
+  await button(page, "Start Pocket Lines").click();
+  await openStage(page, "Export");
+  await expect(page.getByRole("heading", { name: "Verified" })).toBeVisible();
   const checks = page.locator('[data-tour="export-checks"]');
   await expect(checks.getByText("Draft not saved")).toBeVisible();
   await expect(downloadAction(page)).toBeDisabled();
@@ -246,7 +254,8 @@ test("replays Free Spins and a capped cascade from signed-in Studio downloads", 
   await expect(downloadAction(page)).toBeEnabled();
 
   const runSelector = page.getByLabel("Generation run");
-  await selectRun(page, uncovered, "Invalid");
+  await runSelector.selectOption(uncovered);
+  await expect(page.getByRole("heading", { name: "Invalid" })).toBeVisible();
   await expect(checks.getByText("1 uncovered payout")).toBeVisible();
   await expect(downloadAction(page)).toBeDisabled();
   await runSelector.selectOption(free);

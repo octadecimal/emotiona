@@ -1,6 +1,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useRef, useState, type ReactNode } from "react";
 import { multiplier } from "../model/live-mix-display";
+import { formatWagerModeBadge } from "../model/wager-modes";
 import { maximumReturnLabels } from "../round-contract/maximum-return";
 import type { EditorProps } from "../model/registry";
 import { payoutRange } from "../runs/report";
@@ -67,7 +68,9 @@ function Check({
           }
         />
       </summary>
-      <div className="ui-well studio-export-check-evidence">{children}</div>
+      {!onOpen && (
+        <div className="ui-well studio-export-check-evidence">{children}</div>
+      )}
     </details>
   );
 }
@@ -258,7 +261,12 @@ export function ReadinessChecks({
   ];
   const archiveCheck: Evidence = {
     label: "Package integrity",
-    result: integrity === "passed" ? "Archive reopened" : "Checked on download",
+    result:
+      blocked.development !== null
+        ? "Blocked"
+        : integrity === "passed"
+          ? "Archive reopened"
+          : "Checked on download",
     status: integrity,
     children: (
       <p>
@@ -305,6 +313,11 @@ export function ReadinessChecks({
           <div>
             <h2 className="ui-title">{stateHeading}</h2>
             <p className="ui-label">{stateSubtitle}</p>
+            {review.wagerMode && (
+              <p className="ui-label">
+                {formatWagerModeBadge(review.wagerMode)}
+              </p>
+            )}
           </div>
         </div>
         <dl className="studio-export-readiness-figures">

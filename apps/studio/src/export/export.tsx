@@ -576,11 +576,8 @@ function RunEvidence({
   useLayoutEffect(() => {
     if (!shellSections || !readiness) return;
     const chrome = exportReadinessChrome(draft);
-    const wagerMode = review.wagerMode
-      ? `${formatWagerModeBadge(review.wagerMode)} · `
-      : "";
     chrome.set({
-      subtitle: `${wagerMode}Math ${math} · frozen payout plan ${plan}`,
+      subtitle: `Math ${math} · frozen payout plan ${plan}`,
       actions: {
         primary: {
           label: downloadLabel,
@@ -624,7 +621,6 @@ function RunEvidence({
     pending,
     plan,
     readiness,
-    review.wagerMode,
     run,
     selection,
     shellSections,

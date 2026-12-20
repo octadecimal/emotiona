@@ -476,9 +476,11 @@ async function openExportSettings(page: Page) {
 async function downloadInStudio(page: Page, saveTo: string) {
   await closePhonePanelSheet(page);
   await page.getByRole("button", { name: "Readiness", exact: true }).click();
+  const action = page.getByRole("button", { name: "Verify and download" });
+  await expect(action).toBeEnabled();
   const [download] = await Promise.all([
     page.waitForEvent("download"),
-    page.getByRole("button", { name: "Verify and download" }).press("Enter"),
+    action.press("Enter"),
   ]);
   expect(download.suggestedFilename()).toBe("emotiona-rounds.tar");
   await download.saveAs(saveTo);
@@ -726,6 +728,13 @@ test("keeps excluded natural observations out of generation and package weights"
   ).toBeVisible();
   await openStage(page, "Export");
   await expect(page.getByText("Mandatory checks passed.")).toBeVisible();
+  const checks = page.locator('[data-tour="export-checks"]');
+  await expect(checks.getByText("Draft not saved")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Verify and download" }),
+  ).toBeDisabled();
+  await checks.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(checks.getByText("Draft not saved")).toBeHidden();
   await page.getByRole("button", { name: "Package", exact: true }).click();
   const code = page.locator(".studio-export-code");
   const policySettings = await openExportSettings(page);
@@ -763,6 +772,7 @@ test("keeps excluded natural observations out of generation and package weights"
     .getByRole("checkbox", { name: "Replay evidence" })
     .check();
   await closePhonePanelSheet(page);
+  await page.getByRole("button", { name: "Package", exact: true }).click();
   await expect(code).toContainText('"version": 4');
   const files = page.getByRole("group", { name: "Package files" });
   await files.getByRole("button", { name: /math-report\.json/u }).click();
