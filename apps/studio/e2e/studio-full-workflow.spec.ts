@@ -6,6 +6,7 @@ import { validGameId } from "../src/games/ids";
 import {
   closeDraftMenu,
   closePhonePanelSheet,
+  expectStageLoaded,
   isPhoneViewport,
   openSavedHistory,
   openStage,
@@ -222,6 +223,7 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   await fitsViewport(page);
 
   await button(page, "Continue to Generate").click();
+  await expectStageLoaded(page);
   await help.press("Enter");
   const generateHelp = page.getByRole("dialog", { name: "Live tour" });
   await expect(generateHelp).toBeVisible();

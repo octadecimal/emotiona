@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import {
   closeDraftMenu,
   closePhonePanelSheet,
+  expectStageLoaded,
   expectUndoDisabled,
   isPhoneViewport,
   openSavedHistory,
@@ -44,10 +45,12 @@ async function openGenerate(page: Page, owner?: string) {
   await expect(
     page.getByRole("heading", { name: "Generate", exact: true }),
   ).toBeVisible();
+  await expectStageLoaded(page);
   await expectUndoDisabled(page);
 }
 
 async function openRunRail(page: Page) {
+  await expectStageLoaded(page);
   const saved = page.getByRole("region", { name: "Saved results" });
   if (await saved.isVisible().catch(() => false)) return;
   const runTab = page

@@ -2920,7 +2920,9 @@
 .studio-view-loading,
 .studio-view-failure {
   margin: 0;
-  min-height: calc(100dvh - var(--studio-preview-sticky-height, 0px) - 24px);
+  /* 180px leaves room for the stage heading and the status bar, so the page
+     doesn't gain a scrollbar while a view loads. */
+  min-height: calc(100dvh - var(--studio-preview-sticky-height, 0px) - 180px);
   padding-block: 24px;
   font-size: 13px;
 }

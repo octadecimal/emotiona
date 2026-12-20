@@ -229,9 +229,18 @@ test("focus stays on the heading while a delayed stage loads", async ({
 }) => {
   await openGame(page);
   const release = await holdChunk(page, stageChunks.Analyze);
-  await openStage(page, "Analyze");
+  await page
+    .getByRole("navigation", { name: "Studio stages" })
+    .getByRole("button", { name: "Analyze", exact: true })
+    .click();
   await expect(stageHeading(page, "Analyze")).toBeFocused();
   await expect(page.getByText("Loading Analyze…")).toHaveRole("status");
+  // The stage's height is reserved without adding a scrollbar.
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollHeight - innerHeight,
+    ),
+  ).toBeLessThanOrEqual(0);
   release();
   await expect(page.getByText("Loading Analyze…")).toHaveCount(0);
   await expect(stageHeading(page, "Analyze")).toBeFocused();

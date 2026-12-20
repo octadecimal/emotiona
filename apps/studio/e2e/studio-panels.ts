@@ -152,6 +152,12 @@ export async function openSavedHistory(page: Page): Promise<Locator> {
   return menu;
 }
 
+/** Waits for a stage to show its view, since most stages load on demand. */
+export async function expectStageLoaded(page: Page): Promise<void> {
+  await expect(page.locator(".studio-preview-work")).toBeVisible();
+  await expect(page.locator(".studio-view-loading")).toHaveCount(0);
+}
+
 export async function openStage(page: Page, name: string): Promise<void> {
   await closeDraftMenu(page);
   const button = page
@@ -161,4 +167,5 @@ export async function openStage(page: Page, name: string): Promise<void> {
     await button.focus();
   }
   await button.click();
+  await expectStageLoaded(page);
 }

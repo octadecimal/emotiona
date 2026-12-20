@@ -11,6 +11,7 @@ import { fraction } from "../src/round-contract/allocation-fraction";
 import { share } from "../src/model/live-mix-starter";
 import {
   closePhonePanelSheet,
+  expectStageLoaded,
   openStage,
   openUtilityPanel,
 } from "./studio-panels";
@@ -285,6 +286,7 @@ test("replays an attainable editable Free Spins mix from a verified selected gen
     .getByRole("button", { name: "Apply target to planned mix" })
     .click();
   await page.getByRole("button", { name: "Continue to Generate" }).click();
+  await expectStageLoaded(page);
   if (!(await consent.isVisible().catch(() => false))) {
     await page
       .getByRole("region", { name: "Live search" })
