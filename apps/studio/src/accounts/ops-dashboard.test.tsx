@@ -425,6 +425,72 @@ describe("OpsDashboard", () => {
     ).toBeVisible();
   });
 
+  it("keeps search shortfalls amber in the list and expands long lists on demand", async () => {
+    const baseline = makeSnapshot();
+    const jobs = Array.from({ length: 6 }, (_, index) => ({
+      ...baseline.workers.jobs[1]!,
+      id: `job-${index}`,
+      failure: index % 2 === 0 ? "seed_budget" : "retained_outcomes",
+    }));
+    const locked = baseline.auth.rateLimits.activeBuckets[0]!;
+    let snapshot = makeSnapshot({
+      workers: {
+        ...baseline.workers,
+        jobs,
+        recentFailures: [
+          { reason: "seed_budget", latestAt: 1700003500, count: 3 },
+        ],
+      },
+      auth: {
+        ...baseline.auth,
+        rateLimits: {
+          ...baseline.auth.rateLimits,
+          lockedBucketCount: 0,
+          activeBuckets: [{ ...locked, locked: false, retryAfterSeconds: 0 }],
+        },
+      },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.resolve(Response.json(snapshot))),
+    );
+    render(<OpsDashboard onForbidden={() => {}} />);
+    const verdict = await screen.findByRole("region", {
+      name: "Operations status",
+    });
+    expect(within(verdict).getByRole("heading")).toHaveTextContent("Healthy");
+    const list = screen.getByRole("list", { name: "Recent and active jobs" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(5);
+    expect(
+      within(list)
+        .getAllByText("Seed limit reached")[0]
+        ?.querySelector("[data-status=attention]"),
+    ).not.toBeNull();
+    await userEvent.click(
+      within(list.parentElement!).getByRole("button", { name: "Show all" }),
+    );
+    expect(within(list).getAllByRole("listitem")).toHaveLength(6);
+    await userEvent.click(
+      within(list.parentElement!).getByRole("button", { name: "Show less" }),
+    );
+    expect(within(list).getAllByRole("listitem")).toHaveLength(5);
+
+    snapshot = {
+      ...snapshot,
+      storage: {
+        ...snapshot.storage,
+        realQuota: {
+          ...snapshot.storage.realQuota,
+          reservedBytes: snapshot.storage.realQuota.capBytes,
+        },
+      },
+    };
+    await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(
+      await within(verdict).findByRole("heading", { name: "Needs attention" }),
+    ).toBeVisible();
+  });
+
   it("handles initial failure with retry and preserves data on refresh failure", async () => {
     let calls = 0;
     const snapshot = makeSnapshot();
@@ -444,7 +510,7 @@ describe("OpsDashboard", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Operations telemetry could not be loaded.",
     );
-    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("cf10d99")).toBeVisible();
 
     // Next manual refresh fails, but last loaded snapshot stays visible.

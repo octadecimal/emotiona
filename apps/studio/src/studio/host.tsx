@@ -42,6 +42,7 @@ import { StudioSavedGameIdProvider } from "../stage-kit/saved-game-id";
 import type { SavedDraft } from "../games/revision-client";
 import { PreviewViewer } from "../stage-kit/viewer";
 import { onDemand, preloadWhenIdle } from "./on-demand";
+import type { AccountGameContext } from "./account-top-bar";
 import { StudioShell } from "./shell";
 import type { ShellAccountActions, StudioShellHandle } from "./shell";
 
@@ -206,6 +207,7 @@ export function StudioHost<Draft>({
   renderReleaseUpdate,
   persistence,
   covered = false,
+  renderCovered,
 }: {
   registry: StudioRegistry<Draft>;
   viewer: string;
@@ -218,6 +220,7 @@ export function StudioHost<Draft>({
   persistence?: PreviewPersistence<Draft>;
   /** Another page hides this one. */
   covered?: boolean;
+  renderCovered?: (game?: AccountGameContext) => ReactNode;
 }) {
   useSyncMotionAttribute();
   const key = `emotiona:studio-preview:${viewer}`;
@@ -760,6 +763,7 @@ export function StudioHost<Draft>({
   return (
     <TourHostContext.Provider value={tourHostValue}>
       {renderReleaseUpdate?.(previewRefreshSafe)}
+      {covered && !showDraft && renderCovered?.()}
       {tourRequest && (
         <p className="studio-preview-sr-only" role="status">
           Loading the tour…
@@ -777,7 +781,8 @@ export function StudioHost<Draft>({
                   registry={registry}
                   source={opened.source}
                   stage={stage}
-                  visible={showDraft}
+                  visible={showDraft && !covered}
+                  {...(showDraft && renderCovered && { renderCovered })}
                   onOpenPlaytest={cancelTourRequest}
                   onStage={(requested) => {
                     if (requested === stage) return;

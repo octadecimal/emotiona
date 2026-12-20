@@ -240,6 +240,8 @@ Panel fill, one `--color-line` border, radius 12. A panel header is at least 48p
 - **Table:** 32px header in label type, rows `--row-height`, hairline between rows, 12px cell padding (16px at the outer edges). Numbers align right. Hover uses `--color-row-hover`. A selected row is raised with a 2px mint left edge.
 - **Phone list:** two lines and a chevron, `--row-height`, hairline between. A selected row is raised with a 3px mint left edge.
 
+Long Operations lists initially show five rows. Put Show all beside the list so it can expand in place and preserve the section order.
+
 ### Menus
 
 Panel fill, strong outline, radius 10, 4px padding, shadow. Items are `--control-height` with radius 6 and secondary text. The hovered item is raised. A key cap sits at the right, and a hairline separates groups.

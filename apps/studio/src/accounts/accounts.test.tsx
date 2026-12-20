@@ -189,6 +189,23 @@ function body(fetch: ReturnType<typeof stubApi>, path: string): unknown {
 
 afterEach(() => vi.unstubAllGlobals());
 
+async function selectAccount(username: string) {
+  await userEvent.click(
+    await screen.findByRole("button", { name: `View ${username}` }),
+  );
+}
+
+async function fillMember(username: string, password: string) {
+  await userEvent.click(screen.getByRole("button", { name: "Add member" }));
+  await userEvent.type(screen.getByLabelText("Username"), username);
+  await userEvent.type(screen.getByLabelText("Initial password"), password);
+  await userEvent.click(
+    within(
+      screen.getByRole("complementary", { name: "Add a member" }),
+    ).getByRole("button", { name: "Add member" }),
+  );
+}
+
 const renderAccounts = (role: "root" | "member" = "root") =>
   render(
     <AccountsPage
@@ -208,9 +225,15 @@ describe("AccountsPage", () => {
     if (!rootRow || !bobRow) throw new Error("rows");
     expect(within(rootRow).getByText("studio-root")).toBeVisible();
     expect(within(rootRow).getByText("Root")).toBeVisible();
-    expect(within(rootRow).queryByRole("button")).toBeNull();
+    await selectAccount("studio-root");
+    const panel = screen.getByRole("complementary", { name: "Account" });
     expect(
-      within(rootRow).getByText(
+      within(panel).queryByRole("button", {
+        name: /Disable|Reset password|Sign out/u,
+      }),
+    ).toBeNull();
+    expect(
+      within(panel).getByText(
         "Change this account's password from Your account.",
       ),
     ).toBeVisible();
@@ -218,11 +241,10 @@ describe("AccountsPage", () => {
     expect(within(bobRow).getByText("Active")).toBeVisible();
     expect(within(bobRow).getByText("Signed in on 2 devices")).toBeVisible();
     expect(within(rootRow).getByText("No sessions recorded")).toBeVisible();
-    const bobLoginsToggle = within(bobRow).getByText("Last 2 sessions");
-    expect(bobLoginsToggle).toBeVisible();
-    await userEvent.click(bobLoginsToggle);
-    expect(within(bobRow).getByText("10.0.0.2")).toBeVisible();
-    expect(within(bobRow).getByText("10.0.0.1")).toBeVisible();
+    await selectAccount("bob");
+    expect(within(panel).getByText("Last 2 sessions")).toBeVisible();
+    expect(within(panel).getByText("10.0.0.2")).toBeVisible();
+    expect(within(panel).getByText("10.0.0.1")).toBeVisible();
   });
 
   it("shows only an alert and does not fetch for members", () => {
@@ -249,7 +271,7 @@ describe("AccountsPage", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Accounts could not be loaded.",
     );
-    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("list", { name: "Accounts" })).toBeVisible();
   });
 
@@ -262,18 +284,20 @@ describe("AccountsPage", () => {
     );
     renderAccounts();
     await screen.findByRole("list", { name: "Accounts" });
-    await userEvent.type(screen.getByLabelText("Username"), "carol");
-    await userEvent.type(screen.getByLabelText("Initial password"), "secret");
-    await userEvent.click(screen.getByRole("button", { name: "Add member" }));
+    await fillMember("carol", "secret");
     expect(await screen.findByText("Added carol.")).toBeVisible();
     expect(body(fetch, "/api/admin/accounts")).toEqual({
       username: "carol",
       password: "secret",
     });
-    expect(screen.getByLabelText("Username")).toHaveValue("");
-    expect(screen.getByLabelText("Initial password")).toHaveValue("");
+    expect(screen.queryByLabelText("Username")).toBeNull();
+    expect(screen.getByRole("button", { name: "Add member" })).toHaveFocus();
     expect(screen.getByText("carol")).toBeVisible();
-    expect(screen.getByText("Not signed in")).toBeVisible();
+    expect(
+      within(screen.getByRole("list", { name: "Accounts" })).getByText(
+        "Not signed in",
+      ),
+    ).toBeVisible();
   });
 
   it("keeps a member created while the first list is still loading", async () => {
@@ -297,9 +321,7 @@ describe("AccountsPage", () => {
     });
     vi.stubGlobal("fetch", fetch);
     renderAccounts();
-    await userEvent.type(screen.getByLabelText("Username"), "carol");
-    await userEvent.type(screen.getByLabelText("Initial password"), "secret");
-    await userEvent.click(screen.getByRole("button", { name: "Add member" }));
+    await fillMember("carol", "secret");
     expect(await screen.findByText("Added carol.")).toBeVisible();
     releaseList(Response.json({ accounts: [root, bob] }));
     const list = await screen.findByRole("list", { name: "Accounts" });
@@ -325,6 +347,7 @@ describe("AccountsPage", () => {
       [root, alice, bob],
     );
     renderAccounts();
+    await selectAccount("alice");
     await userEvent.click(
       await screen.findByRole("button", { name: "Sign out alice everywhere" }),
     );
@@ -336,11 +359,13 @@ describe("AccountsPage", () => {
       screen.getByRole("button", { name: "Reset password for alice" }),
     ).toBeDisabled();
 
+    await selectAccount("bob");
     await userEvent.click(screen.getByRole("button", { name: "Disable bob" }));
     await userEvent.click(
       await screen.findByRole("button", { name: "Disable account" }),
     );
     expect(await screen.findByText("Disabled bob.")).toBeVisible();
+    await selectAccount("alice");
     expect(
       screen.getByRole("button", { name: "Disable alice" }),
     ).toBeDisabled();
@@ -349,8 +374,12 @@ describe("AccountsPage", () => {
     expect(
       await screen.findByText("Signed out alice everywhere."),
     ).toBeVisible();
-    const aliceRow = screen.getByText("alice").closest("li");
-    const bobRow = screen.getByText("bob").closest("li");
+    const aliceRow = within(screen.getByRole("list", { name: "Accounts" }))
+      .getByText("alice")
+      .closest("li");
+    const bobRow = within(screen.getByRole("list", { name: "Accounts" }))
+      .getByText("bob")
+      .closest("li");
     if (!aliceRow || !bobRow) throw new Error("rows");
     expect(within(aliceRow).getByText("Not signed in")).toBeVisible();
     expect(within(aliceRow).getByText("Active")).toBeVisible();
@@ -371,6 +400,7 @@ describe("AccountsPage", () => {
       [root, alice, bob],
     );
     renderAccounts();
+    await selectAccount("alice");
     await userEvent.click(
       await screen.findByRole("button", { name: "Reset password for alice" }),
     );
@@ -398,6 +428,7 @@ describe("AccountsPage", () => {
     ).toBeVisible();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
+    await selectAccount("bob");
     await userEvent.click(
       screen.getByRole("button", { name: "Reset password for bob" }),
     );
@@ -416,9 +447,7 @@ describe("AccountsPage", () => {
     );
     renderAccounts();
     await screen.findByRole("list", { name: "Accounts" });
-    await userEvent.type(screen.getByLabelText("Username"), "BOB");
-    await userEvent.type(screen.getByLabelText("Initial password"), "x");
-    await userEvent.click(screen.getByRole("button", { name: "Add member" }));
+    await fillMember("BOB", "x");
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "That username is already taken.",
     );
@@ -431,6 +460,7 @@ describe("AccountsPage", () => {
         : undefined,
     );
     renderAccounts();
+    await selectAccount("bob");
     await userEvent.click(
       await screen.findByRole("button", { name: "Disable bob" }),
     );
@@ -444,7 +474,11 @@ describe("AccountsPage", () => {
       within(dialog).getByRole("button", { name: "Disable account" }),
     );
     expect(await screen.findByText("Disabled bob.")).toBeVisible();
-    expect(screen.getByText("Disabled")).toBeVisible();
+    expect(
+      within(screen.getByRole("list", { name: "Accounts" })).getByText(
+        "Disabled",
+      ),
+    ).toBeVisible();
     expect(fetch).toHaveBeenCalledWith(
       "/api/admin/accounts/bob/disable",
       expect.objectContaining({ method: "POST" }),
@@ -464,11 +498,14 @@ describe("AccountsPage", () => {
       [root, { ...bob, disabled: true, sessions: 0 }],
     );
     renderAccounts();
+    await selectAccount("bob");
     await userEvent.click(
       await screen.findByRole("button", { name: "Enable bob" }),
     );
     expect(await screen.findByText("Enabled bob.")).toBeVisible();
-    const bobRow = screen.getByText("bob").closest("li");
+    const bobRow = within(screen.getByRole("list", { name: "Accounts" }))
+      .getByText("bob")
+      .closest("li");
     if (!bobRow) throw new Error("row");
     expect(within(bobRow).getByText("Active")).toBeVisible();
   });
@@ -480,6 +517,7 @@ describe("AccountsPage", () => {
         : undefined,
     );
     renderAccounts();
+    await selectAccount("bob");
     await userEvent.click(
       await screen.findByRole("button", { name: "Reset password for bob" }),
     );
@@ -500,7 +538,11 @@ describe("AccountsPage", () => {
       password: "fresh",
     });
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByText("Not signed in")).toBeVisible();
+    expect(
+      within(screen.getByRole("list", { name: "Accounts" })).getByText(
+        "Not signed in",
+      ),
+    ).toBeVisible();
   });
 
   it("signs a member out everywhere and disables the button at 0 sessions", async () => {
@@ -510,6 +552,7 @@ describe("AccountsPage", () => {
         : undefined,
     );
     renderAccounts();
+    await selectAccount("bob");
     const button = await screen.findByRole("button", {
       name: "Sign out bob everywhere",
     });
@@ -526,6 +569,8 @@ describe("AccountsPage", () => {
         : undefined,
     );
     renderAccounts();
+    await selectAccount("bob");
+    await selectAccount("bob");
     await userEvent.click(
       await screen.findByRole("button", { name: "Sign out bob everywhere" }),
     );

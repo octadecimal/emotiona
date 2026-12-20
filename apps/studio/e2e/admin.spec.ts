@@ -41,9 +41,11 @@ async function addMember(page: Page, username: string, password: string) {
     await page.getByRole("button", { name: "Accounts", exact: true }).click();
     await expect(heading).toBeVisible();
   }
-  await page.getByLabel("Username").fill(username);
-  await page.getByLabel("Initial password").fill(password);
-  await page.getByRole("button", { name: "Add member" }).click();
+  await page.getByRole("button", { name: "Add member", exact: true }).click();
+  const form = page.getByRole("form", { name: "Add a member" });
+  await form.getByLabel("Username").fill(username);
+  await form.getByLabel("Initial password").fill(password);
+  await form.getByRole("button", { name: "Add member" }).click();
   await expect(page.getByText(`Added ${username}.`)).toBeVisible();
 }
 
@@ -82,6 +84,17 @@ test("root creates a member who changes their password and cannot manage account
   await signInAtRoot(page, member, "first-pass");
   await expect(welcome(page)).toBeVisible();
   await expectMemberCannotManage(page);
+  for (const path of ["/accounts", "/operations"]) {
+    await page.goto(path);
+    await expect(page.getByRole("alert")).toHaveText(
+      "Only the root account can manage accounts.",
+    );
+    await expect(
+      page.getByRole("tablist", { name: "Admin sections" }),
+    ).toHaveCount(0);
+    await page.getByRole("button", { name: "Back to Studio" }).click();
+    await expect(welcome(page)).toBeVisible();
+  }
 
   await page.getByRole("button", { name: "Your account" }).click();
   await expect(
@@ -125,6 +138,16 @@ test("root disables a member, who is signed out on the next request", async ({
     const memberPage = await memberContext.newPage();
     await signInAtRoot(memberPage, member, "member-pass");
 
+    const memberTrigger = page.getByRole("button", { name: `View ${member}` });
+    await memberTrigger.click();
+    if ((page.viewportSize()?.width ?? 1280) <= 640) {
+      const sheet = page.getByRole("dialog", { name: "Account", exact: true });
+      await expect(sheet).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(sheet).toHaveCount(0);
+      await expect(memberTrigger).toBeFocused();
+      await memberTrigger.click();
+    }
     await page.getByRole("button", { name: `Disable ${member}` }).click();
     await page.getByRole("button", { name: "Disable account" }).click();
     await expect(page.getByText(`Disabled ${member}.`)).toBeVisible();
@@ -141,4 +164,39 @@ test("root disables a member, who is signed out on the next request", async ({
   } finally {
     await memberContext.close();
   }
+});
+
+test("account pages keep draft context and Back returns to the open game", async ({
+  page,
+}) => {
+  await signInAtRoot(page, "studio-root", "test");
+  await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
+  const shell = page.locator(".studio-shell");
+  const phone = (page.viewportSize()?.width ?? 1280) <= 640;
+  const name = await shell
+    .locator(phone ? ".studio-shell-ptop-name" : ".studio-shell-gsw-name")
+    .textContent();
+  if (!name) throw new Error("The game title is missing");
+  await shell
+    .getByRole("button", {
+      name: phone ? "More" : "Account menu (studio-root)",
+    })
+    .click();
+  await page.getByRole("button", { name: "Accounts", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { name: "Accounts", exact: true }),
+  ).toBeVisible();
+  const bar = page.locator(".studio-account-shell header").first();
+  await expect(bar.getByText(name, { exact: true })).toBeVisible();
+  await expect(
+    bar.getByText("Draft · not saved", { exact: true }),
+  ).toBeVisible();
+  for (const name of ["Undo", "Redo", "Playtest"]) {
+    await expect(bar.getByRole("button", { name, exact: true })).toHaveCount(0);
+  }
+  await page.getByRole("button", { name: "Back to Studio" }).click();
+  await expect(shell.getByText(name, { exact: true }).first()).toBeVisible();
+  await expect(
+    shell.getByRole("button", { name: "Playtest", exact: true }).first(),
+  ).toBeVisible();
 });

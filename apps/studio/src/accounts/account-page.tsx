@@ -76,43 +76,52 @@ export function AccountPage({
   }
 
   return (
-    <AccountPageFrame title="Your account" onBack={onBack}>
-      <p className="account-identity">
-        Signed in as <strong>{account.username}</strong> ·{" "}
-        {account.role === "root" ? "Root" : "Member"}
-      </p>
-      <section className="account-section">
-        <h2>Change password</h2>
+    <AccountPageFrame
+      title="Your account"
+      onBack={onBack}
+      className="account-page-personal"
+      subtitle={
+        <p className="ui-label account-identity">
+          Signed in as <strong>{account.username}</strong> ·{" "}
+          {account.role === "root" ? "Root" : "Member"}
+        </p>
+      }
+    >
+      <section className="ui-panel account-password">
+        <h2 className="ui-heading">Change password</h2>
         <form
           className="account-form"
           onSubmit={(event) => void submit(event)}
           noValidate
         >
-          <div className="name-field">
+          <div className="account-field">
             <label htmlFor="current-password">Current password</label>
             <input
               ref={current}
               id="current-password"
+              className="ui-field"
               type="password"
               autoComplete="current-password"
               aria-invalid={outcome?.kind === "error"}
               aria-describedby={outcome ? messageId : undefined}
             />
           </div>
-          <div className="name-field">
+          <div className="account-field">
             <label htmlFor="new-password">New password</label>
             <input
               ref={next}
               id="new-password"
+              className="ui-field"
               type="password"
               autoComplete="new-password"
             />
           </div>
-          <div className="name-field">
+          <div className="account-field">
             <label htmlFor="confirm-password">Confirm new password</label>
             <input
               ref={confirm}
               id="confirm-password"
+              className="ui-field"
               type="password"
               autoComplete="new-password"
             />
@@ -124,6 +133,11 @@ export function AccountPage({
           )}
           {outcome?.kind === "changed" && (
             <p id={messageId} className="account-status" role="status">
+              <span
+                className="ui-status"
+                aria-hidden="true"
+                data-status="passed"
+              />
               Password changed. Your other sessions were signed out.
             </p>
           )}

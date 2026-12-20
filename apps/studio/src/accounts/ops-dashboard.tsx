@@ -1,3 +1,5 @@
+import { createPortal } from "react-dom";
+import type { MouseEvent, ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchAdminOps } from "./ops-client";
 import type {
@@ -15,6 +17,10 @@ import type {
   OpsStorageSection,
   OpsWorkersSection,
 } from "./ops-client";
+import { AccountInspector } from "./inspector";
+import { OpsRows } from "./ops-rows";
+import { isFull, isSearchShortfall, operationIssues } from "./ops-status";
+import { Icon } from "./views";
 import "./ops.css";
 
 const AUTO_REFRESH_MS = 10_000;
@@ -51,8 +57,12 @@ function formatDuration(totalSeconds: number): string {
   return parts.length > 0 ? parts.join(" ") : "0s";
 }
 
-function formatTimestamp(unixSeconds: number): string {
-  return new Date(unixSeconds * 1000).toLocaleString();
+function formatTimestamp(unixSeconds: number, now?: number): string {
+  const date = new Date(unixSeconds * 1000);
+  const today =
+    now !== undefined &&
+    date.toDateString() === new Date(now * 1000).toDateString();
+  return today ? date.toLocaleTimeString() : date.toLocaleString();
 }
 
 function formatIso(unixSeconds: number): string {
@@ -138,7 +148,33 @@ function bucketTargetLabel(bucket: OpsRateLimitBucketTelemetry): string {
   return bucket.username ?? REDACTED_ACCOUNT;
 }
 
-export function OpsDashboard({ onForbidden }: { onForbidden: () => void }) {
+type Reveal = { id: string };
+
+type OpsSelection =
+  | { type: "server" }
+  | { type: "job"; id: string; owner: string }
+  | { type: "ledger"; username: string };
+
+export function OpsDashboard({
+  onForbidden,
+  phone = false,
+  actionHost,
+  inspectorHost,
+}: {
+  onForbidden: () => void;
+  phone?: boolean;
+  actionHost?: HTMLElement | null;
+  inspectorHost?: HTMLElement | null;
+}) {
+  const [selection, setSelection] = useState<OpsSelection | null>(null);
+  const [reveal, setReveal] = useState<Reveal | null>(null);
+  const trigger = useRef<HTMLElement>(null);
+
+  function select(event: MouseEvent<HTMLElement>, details: OpsSelection) {
+    trigger.current = event.currentTarget;
+    setSelection(details);
+  }
+
   const [snapshot, setSnapshot] = useState<AdminOpsSnapshot | null>(null);
   const [refreshing, setRefreshing] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -221,86 +257,271 @@ export function OpsDashboard({ onForbidden }: { onForbidden: () => void }) {
     };
   }, [autoRefresh, load]);
 
+  const issues = snapshot ? operationIssues(snapshot) : null;
+  const selectedJob =
+    selection?.type === "job"
+      ? snapshot?.workers.jobs.find(
+          ({ id, owner }) => id === selection.id && owner === selection.owner,
+        )
+      : undefined;
+  const selectedLedger =
+    selection?.type === "ledger"
+      ? snapshot?.storage.accounts.find(
+          ({ username }) => username === selection.username,
+        )
+      : undefined;
+  const inspectorTitle = selectedJob
+    ? "Job"
+    : selectedLedger
+      ? "Account"
+      : "Server";
+  const inspectorContent =
+    selectedJob && snapshot ? (
+      <JobDetails job={selectedJob} now={snapshot.server.now} />
+    ) : selectedLedger ? (
+      <LedgerDetails row={selectedLedger} />
+    ) : snapshot ? (
+      <ServerFacts server={snapshot.server} />
+    ) : null;
+
+  function show(
+    event: MouseEvent<HTMLButtonElement>,
+    id: string,
+    job?: OpsJobTelemetry,
+  ) {
+    setReveal({ id });
+    requestAnimationFrame(() => {
+      const section = document.getElementById(id);
+      const target = job
+        ? Array.from(
+            section?.querySelectorAll<HTMLButtonElement>("[data-job-id]") ?? [],
+          ).find(
+            (row) =>
+              row.dataset["jobId"] === job.id &&
+              row.dataset["jobOwner"] === job.owner,
+          )
+        : undefined;
+      const locked = section?.querySelector<HTMLElement>("[data-latest-lock]");
+      const destination = target ?? locked ?? section;
+      destination?.scrollIntoView?.({ block: "nearest" });
+      destination?.focus({ preventScroll: true });
+    });
+    if (job) select(event, { type: "job", id: job.id, owner: job.owner });
+  }
+
+  const controls = (
+    <OpsHeader
+      refreshing={refreshing}
+      autoRefresh={autoRefresh}
+      onAutoRefreshChange={setAutoRefresh}
+      onRefresh={load}
+      phone={phone}
+      serverButton={
+        phone && snapshot ? (
+          <button
+            type="button"
+            className="button button-secondary"
+            onClick={(event) => select(event, { type: "server" })}
+          >
+            Server
+          </button>
+        ) : undefined
+      }
+    />
+  );
+  const inspector = snapshot ? (
+    <AccountInspector
+      title={inspectorTitle}
+      phone={phone}
+      trigger={trigger}
+      onClose={selection ? () => setSelection(null) : undefined}
+    >
+      {inspectorContent}
+    </AccountInspector>
+  ) : null;
+
   return (
-    <div className="ops-dashboard">
-      <OpsHeader
-        server={snapshot?.server ?? null}
-        refreshing={refreshing}
-        autoRefresh={autoRefresh}
-        onAutoRefreshChange={setAutoRefresh}
-        onRefresh={load}
-      />
+    <div className="ops-layout">
+      <div className="ops-dashboard">
+        {!phone && (actionHost ? createPortal(controls, actionHost) : controls)}
 
-      {snapshot === null && error === null && (
-        <p className="account-placeholder" aria-busy="true">
-          Loading operations telemetry…
-        </p>
-      )}
-
-      {snapshot === null && error !== null && (
-        <div className="account-load-failed">
-          <p className="account-error" role="alert">
-            {error}
+        {phone && !snapshot && controls}
+        {snapshot === null && error === null && (
+          <p className="account-placeholder" aria-busy="true">
+            Loading operations telemetry…
           </p>
-          <button
-            className="button button-secondary"
-            type="button"
-            onClick={load}
-          >
-            Retry
-          </button>
-        </div>
-      )}
+        )}
 
-      {snapshot !== null && error !== null && (
-        <div className="ops-alert-bar" role="alert">
-          <span className="ops-alert-text">
-            {error} Showing last loaded snapshot.
-          </span>
-          <button
-            className="button button-secondary"
-            type="button"
-            onClick={load}
-          >
-            Retry
-          </button>
-        </div>
-      )}
+        {snapshot === null && error !== null && (
+          <div className="account-load-failed">
+            <p className="account-error" role="alert">
+              {error}
+            </p>
+            <button
+              className="button button-secondary"
+              type="button"
+              onClick={load}
+            >
+              Try again
+            </button>
+          </div>
+        )}
 
-      {snapshot !== null && (
-        <div className="ops-sections">
-          <WorkersSection
-            workers={snapshot.workers}
-            now={snapshot.server.now}
-          />
-          <StorageSection storage={snapshot.storage} />
-          <AuthSection auth={snapshot.auth} now={snapshot.server.now} />
-        </div>
-      )}
+        {snapshot !== null && error !== null && (
+          <div className="ops-alert-bar" role="alert">
+            <span className="ops-alert-text">
+              {error} Showing last loaded snapshot.
+            </span>
+            <button
+              className="button button-secondary"
+              type="button"
+              onClick={load}
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
+        {snapshot !== null && issues !== null && (
+          <div className="ops-sections">
+            <section
+              className="ui-panel ops-verdict"
+              aria-label="Operations status"
+            >
+              <h2 className="ui-heading">
+                <span
+                  className="ui-status"
+                  aria-hidden="true"
+                  data-status={
+                    issues.failedJob
+                      ? "failed"
+                      : issues.workerLimitFull ||
+                          issues.storageLimitFull ||
+                          issues.lockedSignIn
+                        ? "attention"
+                        : "passed"
+                  }
+                />
+                {issues.failedJob
+                  ? "Failing"
+                  : issues.workerLimitFull ||
+                      issues.storageLimitFull ||
+                      issues.lockedSignIn
+                    ? "Needs attention"
+                    : "Healthy"}
+              </h2>
+              {!issues.failedJob &&
+                !issues.workerLimitFull &&
+                !issues.storageLimitFull &&
+                !issues.lockedSignIn && (
+                  <p className="ui-label">
+                    No limits are full and no jobs have failed.
+                  </p>
+                )}
+              {issues.failedJob && (
+                <Issue
+                  label="A job failed"
+                  status="failed"
+                  onShow={(event) =>
+                    show(
+                      event,
+                      issues.latestFailedJob ? "ops-jobs" : "ops-reasons",
+                      issues.latestFailedJob,
+                    )
+                  }
+                />
+              )}
+              {issues.workerLimitFull && (
+                <Issue
+                  label="A worker or queue limit is full"
+                  onShow={(event) => show(event, "ops-worker-limits")}
+                />
+              )}
+              {issues.storageLimitFull && (
+                <Issue
+                  label="A storage limit is full"
+                  onShow={(event) => show(event, "ops-storage-limits")}
+                />
+              )}
+              {issues.lockedSignIn && (
+                <Issue
+                  label="A sign-in is locked"
+                  onShow={(event) => show(event, "ops-rate-buckets")}
+                />
+              )}
+            </section>
+            {phone && controls}
+            <WorkersSection
+              workers={snapshot.workers}
+              now={snapshot.server.now}
+              reveal={reveal}
+              onSelect={select}
+              phone={phone}
+            />
+            <StorageSection
+              storage={snapshot.storage}
+              onSelect={select}
+              phone={phone}
+            />
+            <AuthSection
+              auth={snapshot.auth}
+              now={snapshot.server.now}
+              reveal={reveal}
+              phone={phone}
+            />
+          </div>
+        )}
+      </div>
+      {inspectorHost ? createPortal(inspector, inspectorHost) : inspector}
+    </div>
+  );
+}
+
+function Issue({
+  label,
+  status = "attention",
+  onShow,
+}: {
+  label: string;
+  status?: "attention" | "failed";
+  onShow: (event: MouseEvent<HTMLButtonElement>) => void;
+}) {
+  return (
+    <div className="ui-row ops-issue">
+      <span className="ui-status" aria-hidden="true" data-status={status} />
+      <span>{label}</span>
+      <button
+        type="button"
+        className="button button-quiet"
+        aria-label={`Show: ${label}`}
+        onClick={onShow}
+      >
+        Show
+      </button>
     </div>
   );
 }
 
 function OpsHeader({
-  server,
+  serverButton,
+  phone,
   refreshing,
   autoRefresh,
   onAutoRefreshChange,
   onRefresh,
 }: {
-  server: OpsServerSection | null;
+  serverButton?: ReactNode;
+  phone: boolean;
   refreshing: boolean;
   autoRefresh: boolean;
   onAutoRefreshChange: (enabled: boolean) => void;
   onRefresh: () => void;
 }) {
-  const release = server ? formatRelease(server.release) : null;
-
   return (
     <header className="ops-header">
       <div className="ops-header-top">
-        <h2>Operations</h2>
         <div className="ops-controls">
+          {serverButton}
           <label className="ops-toggle">
             <input
               type="checkbox"
@@ -309,45 +530,111 @@ function OpsHeader({
             />
             <span>Auto-refresh (10s)</span>
           </label>
-          <button
-            className="button button-secondary ops-refresh-button"
-            type="button"
-            aria-label="Refresh"
-            aria-busy={refreshing}
-            onClick={onRefresh}
-          >
-            {refreshing ? "Refreshing…" : "Refresh"}
-          </button>
+          <div className={phone ? "account-dock" : undefined}>
+            <button
+              className="button button-secondary ops-refresh-button"
+              type="button"
+              aria-label="Refresh"
+              aria-busy={refreshing}
+              onClick={onRefresh}
+            >
+              <Icon size={14}>
+                <path d="M20 5v5h-5M20 10a8 8 0 1 0 .3 4" />
+              </Icon>
+              {refreshing ? "Refreshing…" : "Refresh"}
+            </button>
+          </div>
         </div>
       </div>
+    </header>
+  );
+}
 
-      {server !== null && release !== null && (
-        <div className="ops-status-strip" aria-label="Server status">
-          <span className="ops-status-chip" title={release.title}>
-            <span className="ops-status-label">Release</span>
-            <span className="ops-mono">{release.label}</span>
-          </span>
-          <span className="ops-status-chip">
-            <span className="ops-status-label">Uptime</span>
-            <span>{formatDuration(server.uptimeSeconds)}</span>
-          </span>
-          <span className="ops-status-chip">
-            <span className="ops-status-label">SQLite</span>
-            <span>
-              {formatBytes(server.sqlite.databaseBytes)} DB ·{" "}
-              {formatBytes(server.sqlite.walBytes)} WAL ·{" "}
-              {formatBytes(server.sqlite.freelistBytes)} freelist
-            </span>
-          </span>
-          <span className="ops-status-chip">
-            <span className="ops-status-label">Updated</span>
+function ServerFacts({ server }: { server: OpsServerSection }) {
+  const release = formatRelease(server.release);
+  return (
+    <div aria-label="Server status">
+      <h3 className="ui-heading">Server</h3>
+      <dl className="account-summary-stats">
+        <div>
+          <dt>Release</dt>
+          <dd title={release.title} className="ops-mono">
+            {release.label}
+          </dd>
+        </div>
+        <div>
+          <dt>Uptime</dt>
+          <dd>{formatDuration(server.uptimeSeconds)}</dd>
+        </div>
+        <div>
+          <dt>SQLite</dt>
+          <dd>
+            {formatBytes(server.sqlite.databaseBytes)} DB ·{" "}
+            {formatBytes(server.sqlite.walBytes)} WAL ·{" "}
+            {formatBytes(server.sqlite.freelistBytes)} freelist
+          </dd>
+        </div>
+        <div>
+          <dt>Updated</dt>
+          <dd>
             <time dateTime={formatIso(server.now)}>
               {formatTimestamp(server.now)}
             </time>
-          </span>
+          </dd>
         </div>
+      </dl>
+    </div>
+  );
+}
+function OpsDetails({
+  phone,
+  title,
+  summary,
+  children,
+}: {
+  phone: boolean;
+  title: string;
+  summary: string;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  if (!phone)
+    return (
+      <>
+        <strong className="ops-kind-title">{title}</strong>
+        {children}
+      </>
+    );
+  return (
+    <>
+      <button
+        ref={trigger}
+        type="button"
+        className="ops-row-trigger"
+        aria-expanded={open}
+        onClick={() => setOpen(true)}
+      >
+        <span>
+          <strong className="ops-wrap">{title}</strong>
+          <br />
+          <span className="ui-label">{summary}</span>
+        </span>
+        <Icon size={14}>
+          <path d="m9 6 6 6-6 6" />
+        </Icon>
+      </button>
+      {open && (
+        <AccountInspector
+          phone
+          title={title}
+          trigger={trigger}
+          onClose={() => setOpen(false)}
+        >
+          {children}
+        </AccountInspector>
       )}
-    </header>
+    </>
   );
 }
 
@@ -367,16 +654,14 @@ function CapacityGauge({
   detail?: string;
 }) {
   const pct = fillPercent(used, cap);
-  const warn = cap > 0 && used >= cap;
+  const warn = isFull(used, cap);
   return (
-    <div className="ops-card ops-gauge-card">
-      <div className="ops-gauge-head">
-        <span className="ops-card-label">{label}</span>
-        <strong className="ops-gauge-value">
-          {usedText ?? used.toLocaleString()} /{" "}
-          {capText ?? cap.toLocaleString()}
-        </strong>
-      </div>
+    <div className="ops-gauge-card">
+      <strong className="ops-gauge-label">{label}</strong>
+      <span className="ops-card-detail">{detail}</span>
+      <strong className="ops-gauge-value" data-full={warn}>
+        {usedText ?? used.toLocaleString()} / {capText ?? cap.toLocaleString()}
+      </strong>
       <div
         className="ops-bar"
         role="progressbar"
@@ -390,7 +675,6 @@ function CapacityGauge({
           style={{ width: `${pct}%` }}
         />
       </div>
-      {detail && <p className="ops-card-detail">{detail}</p>}
     </div>
   );
 }
@@ -398,9 +682,15 @@ function CapacityGauge({
 function WorkersSection({
   workers,
   now,
+  reveal,
+  onSelect,
+  phone,
 }: {
   workers: OpsWorkersSection;
   now: number;
+  reveal: Reveal | null;
+  onSelect: (event: MouseEvent<HTMLElement>, selection: OpsSelection) => void;
+  phone: boolean;
 }) {
   const kindEntries: readonly (readonly [OpsJobKind, OpsJobStateCounts])[] = [
     ["generation", workers.countsByKind.generation],
@@ -413,7 +703,12 @@ function WorkersSection({
     <section className="ops-section" aria-labelledby="ops-workers-heading">
       <h3 id="ops-workers-heading">Workers &amp; Queue</h3>
 
-      <div className="ops-gauge-grid">
+      <div
+        id="ops-worker-limits"
+        tabIndex={-1}
+        className="ui-panel ops-gauge-grid"
+      >
+        <h4 className="ui-panel-header ui-heading">Limits</h4>
         <CapacityGauge
           label="Run slots"
           used={workers.runSlots.inUse}
@@ -455,115 +750,221 @@ function WorkersSection({
         />
       </div>
 
-      <div className="ops-subsection">
+      <div className="ui-panel ops-subsection">
         <h4>Jobs by kind</h4>
         <div className="ops-kind-grid">
           {kindEntries.map(([kind, counts]) => (
-            <div key={kind} className="ops-card ops-kind-card">
-              <strong className="ops-kind-title">{jobKindLabel(kind)}</strong>
-              <dl className="ops-dl-compact">
-                <div>
-                  <dt>Queued</dt>
-                  <dd>{counts.queued}</dd>
-                </div>
-                <div>
-                  <dt>Running</dt>
-                  <dd
-                    className={
-                      counts.running > 0 ? "ops-accent-text" : undefined
-                    }
-                  >
-                    {counts.running}
-                  </dd>
-                </div>
-                <div>
-                  <dt>Paused</dt>
-                  <dd>{counts.paused}</dd>
-                </div>
-                <div>
-                  <dt>Succeeded</dt>
-                  <dd>{counts.succeeded}</dd>
-                </div>
-                <div>
-                  <dt>Failed</dt>
-                  <dd
-                    className={counts.failed > 0 ? "ops-warn-text" : undefined}
-                  >
-                    {counts.failed}
-                  </dd>
-                </div>
-                <div>
-                  <dt>Cancelled</dt>
-                  <dd>{counts.cancelled}</dd>
-                </div>
-              </dl>
+            <div key={kind} className="ui-panel ops-card ops-kind-card">
+              <OpsDetails
+                phone={phone}
+                title={jobKindLabel(kind)}
+                summary={`${counts.running} running · ${counts.queued} queued`}
+              >
+                <dl className="ops-dl-compact">
+                  <div>
+                    <dt>Queued</dt>
+                    <dd>{counts.queued}</dd>
+                  </div>
+                  <div>
+                    <dt>Running</dt>
+                    <dd
+                      className={
+                        counts.running > 0 ? "ops-accent-text" : undefined
+                      }
+                    >
+                      {counts.running}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Paused</dt>
+                    <dd>{counts.paused}</dd>
+                  </div>
+                  <div>
+                    <dt>Succeeded</dt>
+                    <dd>{counts.succeeded}</dd>
+                  </div>
+                  <div>
+                    <dt>Failed</dt>
+                    <dd
+                      className={
+                        counts.failed > 0 ? "ops-warn-text" : undefined
+                      }
+                    >
+                      {counts.failed}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Cancelled</dt>
+                    <dd>{counts.cancelled}</dd>
+                  </div>
+                </dl>
+              </OpsDetails>
             </div>
           ))}
         </div>
       </div>
 
-      <div className="ops-subsection">
+      <div className="ops-subsection ui-panel" id="ops-reasons" tabIndex={-1}>
         <h4>Recent failure reasons</h4>
         {workers.recentFailures.length === 0 ? (
           <p className="ops-empty">No recent worker failures.</p>
         ) : (
-          <ul
-            className="ops-failure-chips"
-            aria-label="Recent worker failure reasons"
+          <OpsRows
+            rows={workers.recentFailures}
+            reveal={reveal?.id === "ops-reasons" ? reveal : undefined}
           >
-            {workers.recentFailures.map((failure) => (
-              <li key={failure.reason} className="ops-failure-chip">
-                <span className="ops-failure-reason">{failure.reason}</span>
-                <span className="ops-pill ops-pill-warn">{failure.count}×</span>
-                <time
-                  className="ops-muted-meta"
-                  dateTime={formatIso(failure.latestAt)}
-                >
-                  {formatTimestamp(failure.latestAt)}
-                </time>
-              </li>
-            ))}
-          </ul>
+            {(rows, id) => (
+              <ul
+                id={id}
+                className="ops-failure-chips"
+                aria-label="Recent worker failure reasons"
+              >
+                {rows.map((failure) => (
+                  <li key={failure.reason} className="ops-failure-chip">
+                    <span
+                      className="ui-status"
+                      aria-hidden="true"
+                      data-status={
+                        isSearchShortfall(failure.reason)
+                          ? "attention"
+                          : "failed"
+                      }
+                    />
+                    <span className="ops-failure-reason">{failure.reason}</span>
+                    <span className="ops-pill ops-pill-warn">
+                      {failure.count}×
+                    </span>
+                    <time
+                      className="ops-muted-meta"
+                      dateTime={formatIso(failure.latestAt)}
+                      title={formatTimestamp(failure.latestAt)}
+                    >
+                      {formatTimestamp(failure.latestAt, now)}
+                    </time>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </OpsRows>
         )}
       </div>
 
-      <div className="ops-subsection">
+      <div className="ops-subsection ui-panel" id="ops-jobs" tabIndex={-1}>
         <h4>Recent &amp; active jobs ({workers.jobs.length})</h4>
         {workers.jobs.length === 0 ? (
           <p className="ops-empty">No retained jobs.</p>
         ) : (
-          <ul className="ops-card-list" aria-label="Recent and active jobs">
-            {workers.jobs.map((job) => (
-              <JobRow key={`${job.owner}:${job.id}`} job={job} now={now} />
-            ))}
-          </ul>
+          <OpsRows
+            rows={workers.jobs}
+            reveal={reveal?.id === "ops-jobs" ? reveal : undefined}
+          >
+            {(rows, id) => (
+              <ul
+                id={id}
+                className="ops-card-list"
+                aria-label="Recent and active jobs"
+              >
+                {rows.map((job) => (
+                  <JobRow
+                    key={`${job.owner}:${job.id}`}
+                    job={job}
+                    now={now}
+                    onSelect={(event) =>
+                      onSelect(event, {
+                        type: "job",
+                        id: job.id,
+                        owner: job.owner,
+                      })
+                    }
+                  />
+                ))}
+              </ul>
+            )}
+          </OpsRows>
         )}
       </div>
     </section>
   );
 }
 
-function JobRow({ job, now }: { job: OpsJobTelemetry; now: number }) {
-  const progressPct = fillPercent(job.cursor, job.seedCount);
+function JobRow({
+  job,
+  now,
+  onSelect,
+}: {
+  job: OpsJobTelemetry;
+  now: number;
+  onSelect: (event: MouseEvent<HTMLButtonElement>) => void;
+}) {
   return (
     <li className="ops-card ops-job-row">
-      <div className="ops-job-head">
-        <div className="ops-job-identity">
-          <strong className="ops-wrap">{job.owner}</strong>
-          <span className="ops-mono ops-muted-meta ops-wrap">{job.id}</span>
-        </div>
-        <div className="ops-badges">
-          <span className="ops-pill">{jobKindLabel(job.kind)}</span>
-          <span className={`ops-pill ops-state-${job.state}`}>
-            {jobStateLabel(job.state)}
-          </span>
-          {job.ephemeral && <span className="ops-pill">Ephemeral</span>}
-          {job.bookmarked && (
-            <span className="ops-pill ops-pill-accent">Bookmarked</span>
-          )}
-        </div>
-      </div>
+      <button
+        type="button"
+        className="ops-row-trigger"
+        data-job-id={job.id}
+        data-job-owner={job.owner}
+        onClick={onSelect}
+        aria-label={`View job ${job.id} for ${job.owner}`}
+      >
+        <span>
+          {job.owner} <span className="ops-mono ops-muted-meta">{job.id}</span>
+        </span>
+        <JobStatus job={job} />
+        <Icon size={14}>
+          <path d="m9 6 6 6-6 6" />
+        </Icon>
+      </button>
+      <JobDetails job={job} now={now} summary />
+    </li>
+  );
+}
 
+function JobStatus({ job }: { job: OpsJobTelemetry }) {
+  const shortfall = isSearchShortfall(job.failure);
+  const status = shortfall
+    ? "attention"
+    : job.state === "failed"
+      ? "failed"
+      : job.state === "succeeded"
+        ? "passed"
+        : "skipped";
+  return (
+    <span className="ops-job-status">
+      <span className="ui-status" data-status={status} aria-hidden="true" />
+      {shortfall
+        ? job.failure === "seed_budget"
+          ? "Seed limit reached"
+          : "Retained outcomes limit reached"
+        : jobStateLabel(job.state)}
+    </span>
+  );
+}
+
+function JobDetails({
+  job,
+  now,
+  summary = false,
+}: {
+  job: OpsJobTelemetry;
+  now: number;
+  summary?: boolean;
+}) {
+  const progressPct = fillPercent(job.cursor, job.seedCount);
+  return (
+    <div className="ops-job-details">
+      {!summary && (
+        <div className="ops-job-head">
+          <h3 className="ui-heading">
+            {job.owner} · {job.id}
+          </h3>
+          <JobStatus job={job} />
+        </div>
+      )}
+      <div className="ops-badges">
+        <span className="ui-chip">{jobKindLabel(job.kind)}</span>
+        {job.ephemeral && <span className="ui-chip">Ephemeral</span>}
+        {job.bookmarked && <span className="ui-chip">Bookmarked</span>}
+      </div>
       <div className="ops-job-progress">
         <div
           className="ops-bar"
@@ -573,7 +974,14 @@ function JobRow({ job, now }: { job: OpsJobTelemetry; now: number }) {
           aria-valuemax={job.seedCount}
           aria-valuenow={Math.min(job.cursor, job.seedCount)}
         >
-          <div className="ops-bar-fill" style={{ width: `${progressPct}%` }} />
+          <div
+            className={
+              job.state === "running"
+                ? "ops-bar-fill ops-bar-fill-live"
+                : "ops-bar-fill"
+            }
+            style={{ width: `${progressPct}%` }}
+          />
         </div>
         <span className="ops-job-progress-text">
           {job.cursor.toLocaleString()} / {job.seedCount.toLocaleString()} (
@@ -589,26 +997,46 @@ function JobRow({ job, now }: { job: OpsJobTelemetry; now: number }) {
             {job.ratePerSecond.toLocaleString()} {job.rateUnit}
           </span>
         )}
-        {job.lastHeartbeatAt !== null && (
+        {!summary && job.driver && <span>{job.driver}</span>}
+        {!summary && job.lastClaimAt !== null && (
+          <span>Claimed {formatRelativeTime(job.lastClaimAt, now)}</span>
+        )}
+        {!summary && job.lastHeartbeatAt !== null && (
           <span>Heartbeat {formatRelativeTime(job.lastHeartbeatAt, now)}</span>
         )}
-        {job.leaseUntil !== null && (
+        {!summary && job.leaseUntil !== null && (
           <span>Lease {formatRelativeTime(job.leaseUntil, now)}</span>
         )}
-        <span>Created {formatRelativeTime(job.createdAt, now)}</span>
-        {job.expiresAt !== null && (
+        {!summary && (
+          <span>Created {formatRelativeTime(job.createdAt, now)}</span>
+        )}
+        {!summary && job.expiresAt !== null && (
           <span>Expires {formatRelativeTime(job.expiresAt, now)}</span>
         )}
       </div>
 
       {job.failure !== null && (
-        <p className="ops-job-failure">Failure: {job.failure}</p>
+        <p
+          className={
+            isSearchShortfall(job.failure) ? "ops-warn-text" : "ops-job-failure"
+          }
+        >
+          Failure: {job.failure}
+        </p>
       )}
-    </li>
+    </div>
   );
 }
 
-function StorageSection({ storage }: { storage: OpsStorageSection }) {
+function StorageSection({
+  storage,
+  onSelect,
+  phone,
+}: {
+  storage: OpsStorageSection;
+  onSelect: (event: MouseEvent<HTMLElement>, selection: OpsSelection) => void;
+  phone: boolean;
+}) {
   const {
     realQuota,
     ephemeralQuota,
@@ -624,7 +1052,12 @@ function StorageSection({ storage }: { storage: OpsStorageSection }) {
     <section className="ops-section" aria-labelledby="ops-storage-heading">
       <h3 id="ops-storage-heading">Storage &amp; Retention</h3>
 
-      <div className="ops-quota-grid">
+      <div
+        id="ops-storage-limits"
+        tabIndex={-1}
+        className="ui-panel ops-quota-grid"
+      >
+        <h4 className="ui-panel-header ui-heading">Quotas</h4>
         <CapacityGauge
           label="Real storage quota"
           used={realQuota.reservedBytes}
@@ -644,147 +1077,188 @@ function StorageSection({ storage }: { storage: OpsStorageSection }) {
       </div>
 
       <div className="ops-metric-grid">
-        <div className="ops-card">
-          <span className="ops-card-label">Active leases &amp; exports</span>
-          <dl className="ops-dl">
-            <div>
-              <dt>Read leases</dt>
-              <dd>{leases.activeReadLeases}</dd>
-            </div>
-            <div>
-              <dt>Reservation leases</dt>
-              <dd>{leases.activeReservationLeases}</dd>
-            </div>
-            <div>
-              <dt>Export reservations</dt>
-              <dd>{leases.activeExportReservations}</dd>
-            </div>
-            <div>
-              <dt>Staged exports</dt>
-              <dd>
-                {leases.stagedExports} ({formatBytes(leases.stagedExportBytes)})
-              </dd>
-            </div>
-          </dl>
+        <div className="ui-panel ops-card">
+          <OpsDetails
+            phone={phone}
+            title="Active leases &amp; exports"
+            summary={`${leases.activeReadLeases + leases.activeReservationLeases + leases.activeExportReservations} active`}
+          >
+            <dl className="ops-dl">
+              <div>
+                <dt>Read leases</dt>
+                <dd>{leases.activeReadLeases}</dd>
+              </div>
+              <div>
+                <dt>Reservation leases</dt>
+                <dd>{leases.activeReservationLeases}</dd>
+              </div>
+              <div>
+                <dt>Export reservations</dt>
+                <dd>{leases.activeExportReservations}</dd>
+              </div>
+              <div>
+                <dt>Staged exports</dt>
+                <dd>
+                  {leases.stagedExports} (
+                  {formatBytes(leases.stagedExportBytes)})
+                </dd>
+              </div>
+            </dl>
+          </OpsDetails>
         </div>
 
-        <div className="ops-card">
-          <span className="ops-card-label">Protected (bookmarked)</span>
-          <dl className="ops-dl">
-            <div>
-              <dt>Bookmarked jobs</dt>
-              <dd>{protectedStorage.bookmarkedJobs}</dd>
-            </div>
-            <div>
-              <dt>Protected bytes</dt>
-              <dd>{formatBytes(protectedStorage.bookmarkedBytes)}</dd>
-            </div>
-          </dl>
+        <div className="ui-panel ops-card">
+          <OpsDetails
+            phone={phone}
+            title="Protected (bookmarked)"
+            summary={`${protectedStorage.bookmarkedJobs} bookmarked`}
+          >
+            <dl className="ops-dl">
+              <div>
+                <dt>Bookmarked jobs</dt>
+                <dd>{protectedStorage.bookmarkedJobs}</dd>
+              </div>
+              <div>
+                <dt>Protected bytes</dt>
+                <dd>{formatBytes(protectedStorage.bookmarkedBytes)}</dd>
+              </div>
+            </dl>
+          </OpsDetails>
         </div>
 
-        <div className="ops-card">
-          <span className="ops-card-label">Reclaimable</span>
-          <dl className="ops-dl">
-            <div>
-              <dt>Expired jobs</dt>
-              <dd>
-                {reclaimable.expiredJobs} (
-                {formatBytes(reclaimable.expiredJobBytes)})
-              </dd>
-            </div>
-            <div>
-              <dt>Expired reservations</dt>
-              <dd>
-                {reclaimable.expiredReservations} (
-                {formatBytes(reclaimable.expiredReservationBytes)})
-              </dd>
-            </div>
-            <div>
-              <dt>Deferred by lease</dt>
-              <dd>{reclaimable.deferredByLeaseJobs}</dd>
-            </div>
-          </dl>
+        <div className="ui-panel ops-card">
+          <OpsDetails
+            phone={phone}
+            title="Reclaimable"
+            summary={`${reclaimable.expiredJobs} expired jobs`}
+          >
+            <dl className="ops-dl">
+              <div>
+                <dt>Expired jobs</dt>
+                <dd>
+                  {reclaimable.expiredJobs} (
+                  {formatBytes(reclaimable.expiredJobBytes)})
+                </dd>
+              </div>
+              <div>
+                <dt>Expired reservations</dt>
+                <dd>
+                  {reclaimable.expiredReservations} (
+                  {formatBytes(reclaimable.expiredReservationBytes)})
+                </dd>
+              </div>
+              <div>
+                <dt>Deferred by lease</dt>
+                <dd>{reclaimable.deferredByLeaseJobs}</dd>
+              </div>
+            </dl>
+          </OpsDetails>
         </div>
 
-        <div className="ops-card">
-          <span className="ops-card-label">Saved games</span>
-          <dl className="ops-dl">
-            <div>
-              <dt>Active</dt>
-              <dd>{games.active}</dd>
-            </div>
-            <div>
-              <dt>Archived</dt>
-              <dd>{games.archived}</dd>
-            </div>
-            <div>
-              <dt>Public active</dt>
-              <dd>{games.publicActive}</dd>
-            </div>
-          </dl>
+        <div className="ui-panel ops-card">
+          <OpsDetails
+            phone={phone}
+            title="Saved games"
+            summary={`${games.active} active`}
+          >
+            <dl className="ops-dl">
+              <div>
+                <dt>Active</dt>
+                <dd>{games.active}</dd>
+              </div>
+              <div>
+                <dt>Archived</dt>
+                <dd>{games.archived}</dd>
+              </div>
+              <div>
+                <dt>Public active</dt>
+                <dd>{games.publicActive}</dd>
+              </div>
+            </dl>
+          </OpsDetails>
         </div>
 
-        <div className="ops-card">
-          <span className="ops-card-label">Artwork assets</span>
-          <dl className="ops-dl">
-            <div>
-              <dt>Total stored</dt>
-              <dd>
-                {assets.totalAssets} ({formatBytes(assets.totalBytes)})
-              </dd>
-            </div>
-            <div>
-              <dt>Template assets</dt>
-              <dd>
-                {assets.templateAssets} ({formatBytes(assets.templateBytes)})
-              </dd>
-            </div>
-            <div>
-              <dt>Per-game cap</dt>
-              <dd>
-                {assets.perGameAssetCap} / {formatBytes(assets.perGameByteCap)}
-              </dd>
-            </div>
-            <div>
-              <dt>Per-account cap</dt>
-              <dd>
-                {assets.perAccountAssetCap} /{" "}
-                {formatBytes(assets.perAccountByteCap)}
-              </dd>
-            </div>
-          </dl>
+        <div className="ui-panel ops-card">
+          <OpsDetails
+            phone={phone}
+            title="Artwork assets"
+            summary={`${assets.totalAssets} stored`}
+          >
+            <dl className="ops-dl">
+              <div>
+                <dt>Total stored</dt>
+                <dd>
+                  {assets.totalAssets} ({formatBytes(assets.totalBytes)})
+                </dd>
+              </div>
+              <div>
+                <dt>Template assets</dt>
+                <dd>
+                  {assets.templateAssets} ({formatBytes(assets.templateBytes)})
+                </dd>
+              </div>
+              <div>
+                <dt>Per-game cap</dt>
+                <dd>
+                  {assets.perGameAssetCap} /{" "}
+                  {formatBytes(assets.perGameByteCap)}
+                </dd>
+              </div>
+              <div>
+                <dt>Per-account cap</dt>
+                <dd>
+                  {assets.perAccountAssetCap} /{" "}
+                  {formatBytes(assets.perAccountByteCap)}
+                </dd>
+              </div>
+            </dl>
+          </OpsDetails>
         </div>
       </div>
 
-      <div className="ops-subsection">
+      <div className="ui-panel ops-subsection">
         <h4>Per-account storage &amp; session ledger</h4>
         {accounts.length === 0 ? (
           <p className="ops-empty">No accounts found.</p>
         ) : (
           <div className="ops-table-wrap">
-            <table
-              className="ops-ledger-table"
-              aria-label="Per-account storage and session ledger"
-            >
-              <thead>
-                <tr>
-                  <th scope="col">Account</th>
-                  <th scope="col">Games</th>
-                  <th scope="col">Assets</th>
-                  <th scope="col">Jobs</th>
-                  <th scope="col">Reserved</th>
-                  <th scope="col">Protected</th>
-                  <th scope="col">Reclaimable</th>
-                  <th scope="col">Leases</th>
-                  <th scope="col">Sessions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {accounts.map((row) => (
-                  <AccountLedgerRow key={row.username} row={row} />
-                ))}
-              </tbody>
-            </table>
+            <OpsRows rows={accounts}>
+              {(rows, id) => (
+                <table
+                  id={id}
+                  className="ops-ledger-table"
+                  aria-label="Per-account storage and session ledger"
+                >
+                  <thead>
+                    <tr>
+                      <th scope="col">Account</th>
+                      <th scope="col">Games</th>
+                      <th scope="col">Assets</th>
+                      <th scope="col">Jobs</th>
+                      <th scope="col">Reserved</th>
+                      <th scope="col">Protected</th>
+                      <th scope="col">Reclaimable</th>
+                      <th scope="col">Leases</th>
+                      <th scope="col">Sessions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((row) => (
+                      <AccountLedgerRow
+                        key={row.username}
+                        row={row}
+                        onSelect={(event) =>
+                          onSelect(event, {
+                            type: "ledger",
+                            username: row.username,
+                          })
+                        }
+                      />
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </OpsRows>
           </div>
         )}
       </div>
@@ -792,13 +1266,25 @@ function StorageSection({ storage }: { storage: OpsStorageSection }) {
   );
 }
 
-function AccountLedgerRow({ row }: { row: OpsAccountStorageLedger }) {
+function AccountLedgerRow({
+  row,
+  onSelect,
+}: {
+  row: OpsAccountStorageLedger;
+  onSelect: (event: MouseEvent<HTMLButtonElement>) => void;
+}) {
   return (
     <tr>
       <td data-label="Account" className="ops-ledger-account">
-        <strong className="ops-wrap">{row.username}</strong>
+        <button
+          className="button button-quiet ops-wrap"
+          type="button"
+          onClick={onSelect}
+        >
+          {row.username}
+        </button>
         <span className="ops-badges">
-          <span className="ops-pill">
+          <span className="ui-chip">
             {row.role === "root" ? "Root" : "Member"}
           </span>
           {row.disabled && (
@@ -838,15 +1324,71 @@ function AccountLedgerRow({ row }: { row: OpsAccountStorageLedger }) {
   );
 }
 
-function AuthSection({ auth, now }: { auth: OpsAuthSection; now: number }) {
+function LedgerDetails({ row }: { row: OpsAccountStorageLedger }) {
+  const facts = [
+    [
+      "Reserved",
+      `${formatBytes(row.reservedBytes)} / ${formatBytes(row.quotaCapBytes)}`,
+    ],
+    ["Actual artifacts", formatBytes(row.actualArtifactBytes)],
+    ["Ephemeral reserved", formatBytes(row.ephemeralReservedBytes)],
+    ["Games", `${row.activeGames} active / ${row.archivedGames} archived`],
+    ["Artwork", `${row.assetCount} (${formatBytes(row.assetBytes)})`],
+    ["Jobs", `${row.liveJobs} live (${row.activeJobs} active)`],
+    [
+      "Protected",
+      `${row.bookmarkedJobs} (${formatBytes(row.bookmarkedBytes)})`,
+    ],
+    [
+      "Reclaimable",
+      `${row.reclaimableJobs} (${formatBytes(row.reclaimableBytes)})`,
+    ],
+    ["Leases", row.activeLeases],
+    ["Sessions", row.liveSessions],
+  ];
+  return (
+    <div>
+      <h3 className="ui-heading">{row.username}</h3>
+      <dl className="account-summary-stats">
+        {facts.map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+function AuthSection({
+  auth,
+  now,
+  reveal,
+  phone,
+}: {
+  auth: OpsAuthSection;
+  now: number;
+  reveal: Reveal | null;
+  phone: boolean;
+}) {
   const { rateLimits } = auth;
+  const latestLock = rateLimits.activeBuckets.reduce<
+    (typeof rateLimits.activeBuckets)[number] | undefined
+  >(
+    (latest, bucket) =>
+      bucket.locked && (!latest || bucket.lastFailureAt > latest.lastFailureAt)
+        ? bucket
+        : latest,
+    undefined,
+  );
 
   return (
     <section className="ops-section" aria-labelledby="ops-auth-heading">
       <h3 id="ops-auth-heading">Sessions &amp; Auth</h3>
 
       <div className="ops-metric-grid">
-        <div className="ops-card">
+        <div className="ui-panel ops-card">
           <span className="ops-card-label">Sessions</span>
           <dl className="ops-dl">
             <div>
@@ -860,7 +1402,7 @@ function AuthSection({ auth, now }: { auth: OpsAuthSection; now: number }) {
           </dl>
         </div>
 
-        <div className="ops-card">
+        <div className="ui-panel ops-card">
           <span className="ops-card-label">Session timeouts</span>
           <dl className="ops-dl">
             <div>
@@ -874,7 +1416,7 @@ function AuthSection({ auth, now }: { auth: OpsAuthSection; now: number }) {
           </dl>
         </div>
 
-        <div className="ops-card">
+        <div className="ui-panel ops-card">
           <span className="ops-card-label">Rate limits</span>
           <dl className="ops-dl">
             <div>
@@ -903,82 +1445,119 @@ function AuthSection({ auth, now }: { auth: OpsAuthSection; now: number }) {
       </div>
 
       <div className="ops-two-col">
-        <div className="ops-subsection">
+        <div className="ui-panel ops-subsection">
           <h4>Active sessions ({auth.sessions.length})</h4>
           {auth.sessions.length === 0 ? (
             <p className="ops-empty">No active sessions.</p>
           ) : (
-            <ul className="ops-card-list" aria-label="Active sessions">
-              {auth.sessions.map((session, index) => (
-                <li
-                  key={`${session.username}-${session.createdAt}-${session.client}-${index}`}
-                  className="ops-card ops-compact-row"
+            <OpsRows rows={auth.sessions}>
+              {(rows, id) => (
+                <ul
+                  id={id}
+                  className="ops-card-list"
+                  aria-label="Active sessions"
                 >
-                  <div className="ops-row-head">
-                    <strong className="ops-wrap">{session.username}</strong>
-                    <span className="ops-pill">
-                      {session.role === "root" ? "Root" : "Member"}
-                    </span>
-                    <span className="ops-mono ops-muted-meta ops-wrap">
-                      {session.client}
-                    </span>
-                  </div>
-                  <div className="ops-row-meta">
-                    <span>
-                      Last seen{" "}
-                      <time dateTime={formatIso(session.lastSeenAt)}>
-                        {formatTimestamp(session.lastSeenAt)}
-                      </time>
-                    </span>
-                    <span>
-                      Idle expires{" "}
-                      {formatRelativeTime(session.idleExpiresAt, now)}
-                    </span>
-                    <span>
-                      Absolute expires{" "}
-                      {formatRelativeTime(session.absoluteExpiresAt, now)}
-                    </span>
-                  </div>
-                </li>
-              ))}
-            </ul>
+                  {rows.map((session, index) => (
+                    <li
+                      key={`${session.username}-${session.createdAt}-${session.client}-${index}`}
+                      className="ops-card ops-compact-row"
+                    >
+                      <OpsDetails
+                        phone={phone}
+                        title={session.username}
+                        summary={session.client}
+                      >
+                        <div className="ops-row-head">
+                          <span className="ui-chip">
+                            {session.role === "root" ? "Root" : "Member"}
+                          </span>
+                          <span className="ops-mono ops-muted-meta ops-wrap">
+                            {session.client}
+                          </span>
+                        </div>
+                        <dl className="account-summary-stats">
+                          <div>
+                            <dt>Created</dt>
+                            <dd>{formatTimestamp(session.createdAt)}</dd>
+                          </div>
+                          <div>
+                            <dt>Last seen</dt>
+                            <dd>{formatTimestamp(session.lastSeenAt)}</dd>
+                          </div>
+                          <div>
+                            <dt>Idle expires</dt>
+                            <dd>
+                              {formatRelativeTime(session.idleExpiresAt, now)}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt>Absolute expires</dt>
+                            <dd>
+                              {formatRelativeTime(
+                                session.absoluteExpiresAt,
+                                now,
+                              )}
+                            </dd>
+                          </div>
+                        </dl>
+                      </OpsDetails>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </OpsRows>
           )}
         </div>
 
-        <div className="ops-subsection">
+        <div className="ui-panel ops-subsection">
           <h4>Recent sign-ins ({auth.recentEvents.length})</h4>
           {auth.recentEvents.length === 0 ? (
             <p className="ops-empty">No recent sign-in events.</p>
           ) : (
-            <ul className="ops-card-list" aria-label="Recent sign-ins">
-              {auth.recentEvents.map((event, index) => (
-                <li
-                  key={`${event.username}-${event.loggedInAt}-${event.client}-${index}`}
-                  className="ops-card ops-compact-row"
+            <OpsRows rows={auth.recentEvents}>
+              {(rows, id) => (
+                <ul
+                  id={id}
+                  className="ops-card-list"
+                  aria-label="Recent sign-ins"
                 >
-                  <div className="ops-row-head">
-                    <strong className="ops-wrap">{event.username}</strong>
-                    <span className="ops-pill">
-                      {event.role === "root" ? "Root" : "Member"}
-                    </span>
-                    <span className="ops-mono ops-muted-meta ops-wrap">
-                      {event.client}
-                    </span>
-                  </div>
-                  <div className="ops-row-meta">
-                    <time dateTime={formatIso(event.loggedInAt)}>
-                      {formatTimestamp(event.loggedInAt)}
-                    </time>
-                  </div>
-                </li>
-              ))}
-            </ul>
+                  {rows.map((event, index) => (
+                    <li
+                      key={`${event.username}-${event.loggedInAt}-${event.client}-${index}`}
+                      className="ops-card ops-compact-row"
+                    >
+                      <div className="ops-row-head">
+                        <strong className="ops-wrap">{event.username}</strong>
+                        <span className="ui-chip">
+                          {event.role === "root" ? "Root" : "Member"}
+                        </span>
+                        <span className="ops-mono ops-muted-meta ops-wrap">
+                          {event.client}
+                        </span>
+                      </div>
+                      <div className="ops-row-meta">
+                        <time
+                          dateTime={formatIso(event.loggedInAt)}
+                          title={formatTimestamp(event.loggedInAt)}
+                        >
+                          {formatTimestamp(event.loggedInAt, now)}
+                        </time>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </OpsRows>
           )}
         </div>
       </div>
 
       <div className="ops-two-col">
-        <div className="ops-subsection">
+        <div
+          className="ops-subsection ui-panel"
+          id="ops-rate-buckets"
+          tabIndex={-1}
+        >
           <h4>
             Active rate-limit buckets ({rateLimits.activeBuckets.length} of{" "}
             {rateLimits.activeBucketCount})
@@ -986,89 +1565,122 @@ function AuthSection({ auth, now }: { auth: OpsAuthSection; now: number }) {
           {rateLimits.activeBuckets.length === 0 ? (
             <p className="ops-empty">No active rate-limit buckets.</p>
           ) : (
-            <ul
-              className="ops-card-list"
-              aria-label="Active rate-limit buckets"
+            <OpsRows
+              rows={rateLimits.activeBuckets}
+              reveal={reveal?.id === "ops-rate-buckets" ? reveal : undefined}
             >
-              {rateLimits.activeBuckets.map((bucket, index) => (
-                <li
-                  key={`${bucket.keyType}-${bucket.username ?? bucket.address ?? "unknown"}-${index}`}
-                  className="ops-card ops-compact-row"
+              {(rows, id) => (
+                <ul
+                  id={id}
+                  className="ops-card-list"
+                  aria-label="Active rate-limit buckets"
                 >
-                  <div className="ops-row-head">
-                    <span className="ops-pill">
-                      {bucket.keyType === "username" ? "Username" : "Address"}
-                    </span>
-                    <strong className="ops-wrap">
-                      {bucketTargetLabel(bucket)}
-                    </strong>
-                    <span
-                      className={`ops-pill${bucket.locked ? " ops-pill-warn" : ""}`}
+                  {rows.map((bucket, index) => (
+                    <li
+                      tabIndex={bucket === latestLock ? -1 : undefined}
+                      data-latest-lock={bucket === latestLock ? "" : undefined}
+                      key={`${bucket.keyType}-${bucket.username ?? bucket.address ?? "unknown"}-${index}`}
+                      className="ops-card ops-compact-row"
                     >
-                      {bucket.locked ? "Locked" : "Active"}
-                    </span>
-                  </div>
-                  <div className="ops-row-meta">
-                    <span>
-                      {bucket.failures} / {bucket.limit} failures
-                    </span>
-                    {bucket.locked && (
-                      <span className="ops-warn-text">
-                        Retry in {formatDuration(bucket.retryAfterSeconds)}
-                      </span>
-                    )}
-                    <span>
-                      Last failure{" "}
-                      <time dateTime={formatIso(bucket.lastFailureAt)}>
-                        {formatTimestamp(bucket.lastFailureAt)}
-                      </time>
-                    </span>
-                  </div>
-                </li>
-              ))}
-            </ul>
+                      <div className="ops-row-head">
+                        <span className="ui-chip">
+                          {bucket.keyType === "username"
+                            ? "Username"
+                            : "Address"}
+                        </span>
+                        <strong className="ops-wrap">
+                          {bucketTargetLabel(bucket)}
+                        </strong>
+                        <span className="ops-job-status">
+                          <span
+                            className="ui-status"
+                            aria-hidden="true"
+                            data-status={
+                              bucket.locked ? "attention" : "skipped"
+                            }
+                          />
+                          {bucket.locked ? "Locked" : "Active"}
+                        </span>
+                      </div>
+                      <div className="ops-row-meta">
+                        <span>
+                          {bucket.failures} / {bucket.limit} failures
+                        </span>
+                        {bucket.locked && (
+                          <span className="ops-warn-text">
+                            Retry in {formatDuration(bucket.retryAfterSeconds)}
+                          </span>
+                        )}
+                        <span>
+                          Last failure{" "}
+                          <time
+                            dateTime={formatIso(bucket.lastFailureAt)}
+                            title={formatTimestamp(bucket.lastFailureAt)}
+                          >
+                            {formatTimestamp(bucket.lastFailureAt, now)}
+                          </time>
+                        </span>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </OpsRows>
           )}
         </div>
 
-        <div className="ops-subsection">
+        <div className="ui-panel ops-subsection">
           <h4>Recent auth failures ({rateLimits.recentFailures.length})</h4>
           {rateLimits.recentFailures.length === 0 ? (
             <p className="ops-empty">No recent authentication failures.</p>
           ) : (
-            <ul className="ops-card-list" aria-label="Recent auth failures">
-              {rateLimits.recentFailures.map((failure, index) => (
-                <li
-                  key={`${failure.occurredAt}-${failure.scope}-${failure.client}-${index}`}
-                  className="ops-card ops-compact-row"
+            <OpsRows rows={rateLimits.recentFailures}>
+              {(rows, id) => (
+                <ul
+                  id={id}
+                  className="ops-card-list"
+                  aria-label="Recent auth failures"
                 >
-                  <div className="ops-row-head">
-                    <span className="ops-pill">
-                      {failureScopeLabel(failure.scope)}
-                    </span>
-                    <span
-                      className={`ops-pill${
-                        failure.outcome === "rate_limited"
-                          ? " ops-pill-warn"
-                          : ""
-                      }`}
+                  {rows.map((failure, index) => (
+                    <li
+                      key={`${failure.occurredAt}-${failure.scope}-${failure.client}-${index}`}
+                      className="ops-card ops-compact-row"
                     >
-                      {failureOutcomeLabel(failure.outcome)}
-                    </span>
-                    <strong className="ops-wrap">
-                      {failure.knownAccount && failure.username !== null
-                        ? failure.username
-                        : REDACTED_ACCOUNT}
-                    </strong>
-                  </div>
-                  <div className="ops-row-meta">
-                    <time dateTime={formatIso(failure.occurredAt)}>
-                      {formatTimestamp(failure.occurredAt)}
-                    </time>
-                    <span className="ops-mono ops-wrap">{failure.client}</span>
-                  </div>
-                </li>
-              ))}
-            </ul>
+                      <div className="ops-row-head">
+                        <span className="ui-chip">
+                          {failureScopeLabel(failure.scope)}
+                        </span>
+                        <span
+                          className={`ops-pill${
+                            failure.outcome === "rate_limited"
+                              ? " ops-pill-warn"
+                              : ""
+                          }`}
+                        >
+                          {failureOutcomeLabel(failure.outcome)}
+                        </span>
+                        <strong className="ops-wrap">
+                          {failure.knownAccount && failure.username !== null
+                            ? failure.username
+                            : REDACTED_ACCOUNT}
+                        </strong>
+                      </div>
+                      <div className="ops-row-meta">
+                        <time
+                          dateTime={formatIso(failure.occurredAt)}
+                          title={formatTimestamp(failure.occurredAt)}
+                        >
+                          {formatTimestamp(failure.occurredAt, now)}
+                        </time>
+                        <span className="ops-mono ops-wrap">
+                          {failure.client}
+                        </span>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </OpsRows>
           )}
         </div>
       </div>

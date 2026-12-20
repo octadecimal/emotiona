@@ -95,6 +95,8 @@ function writeRailCollapsed(collapsed: boolean) {
   }
 }
 
+import type { AccountGameContext } from "./account-top-bar";
+
 export function StudioShell<Draft>({
   ref,
   available,
@@ -118,6 +120,7 @@ export function StudioShell<Draft>({
   protectedSaved = false,
   alert = "",
   onDismissAlert,
+  renderCovered,
 }: {
   ref?: Ref<StudioShellHandle>;
   available: readonly Stage[];
@@ -141,6 +144,7 @@ export function StudioShell<Draft>({
   protectedSaved?: boolean;
   alert?: string;
   onDismissAlert?: () => void;
+  renderCovered?: (game: AccountGameContext) => ReactNode;
 }) {
   const tourHost = useTourHost();
   const [visited, setVisited] = useState<readonly Stage[]>(() =>
@@ -1014,6 +1018,13 @@ export function StudioShell<Draft>({
         />
       )}
       {visible && <ToastHost />}
+      {renderCovered?.({
+        name: source.name,
+        saveLabel,
+        saveAttention,
+        stage,
+        onRequestSignOut: requestSignOut,
+      })}
     </StageInspectorHostProvider>
   );
   const { DraftScope } = registry;

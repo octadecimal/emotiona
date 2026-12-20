@@ -68,9 +68,11 @@ async function addMemberUi(page: Page, username: string, password: string) {
     await page.getByRole("button", { name: "Accounts", exact: true }).click();
     await expect(heading).toBeVisible();
   }
-  await page.getByLabel("Username").fill(username);
-  await page.getByLabel("Initial password").fill(password);
-  await page.getByRole("button", { name: "Add member" }).click();
+  await page.getByRole("button", { name: "Add member", exact: true }).click();
+  const form = page.getByRole("form", { name: "Add a member" });
+  await form.getByLabel("Username").fill(username);
+  await form.getByLabel("Initial password").fill(password);
+  await form.getByRole("button", { name: "Add member" }).click();
   await expect(page.getByText(`Added ${username}.`)).toBeVisible();
 }
 
@@ -173,12 +175,21 @@ function assertNoSecretFieldsOrValues(
   }
 }
 
+async function expandList(list: Locator) {
+  await expect(list).toBeVisible();
+  const toggle = list
+    .locator("..")
+    .getByRole("button", { name: "Show all", exact: true });
+  if (await toggle.isVisible()) await toggle.click();
+}
+
 async function waitForOperationsReady(page: Page): Promise<Locator> {
   await expect(
     page.getByRole("heading", { name: "Operations", exact: true }),
   ).toBeVisible();
-  const statusStrip = page.getByLabel("Server status");
-  await expect(statusStrip).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Operations status" }),
+  ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Refresh", exact: true }),
   ).toHaveAttribute("aria-busy", "false");
@@ -521,11 +532,18 @@ test("displays live worker, storage, and auth telemetry, updates on Refresh, and
     await expect(page.getByLabel("Auto-refresh (10s)")).not.toBeChecked();
 
     // Server status strip: Release, Uptime, SQLite DB + WAL, Updated.
+    const serverButton = page.getByRole("button", {
+      name: "Server",
+      exact: true,
+    });
+    if (await serverButton.isVisible()) await serverButton.click();
     const statusStrip = page.getByLabel("Server status");
     await expect(statusStrip).toContainText("Release");
     await expect(statusStrip).toContainText("Uptime");
     await expect(statusStrip).toContainText(/DB · .* WAL ·/u);
     await expect(statusStrip).toContainText("Updated");
+    if (await page.getByRole("dialog", { name: "Server" }).isVisible())
+      await page.getByRole("button", { name: "Close details" }).click();
 
     // Workers & Queue section: gauges + the member's real generation job.
     await expect(
@@ -548,6 +566,12 @@ test("displays live worker, storage, and auth telemetry, updates on Refresh, and
       'table[aria-label="Per-account storage and session ledger"]',
     );
     await expect(ledgerTable).toBeVisible();
+    const showLedger = ledgerTable
+      .locator("../..")
+      .getByRole("button", { name: "Show all", exact: true });
+    await expect(showLedger).toBeVisible();
+    await expect(ledgerTable.locator("tbody tr")).toHaveCount(5);
+    await showLedger.click();
     const memberLedgerRow = ledgerTable
       .locator("tbody tr")
       .filter({ has: page.getByText(member, { exact: true }) });
@@ -570,12 +594,14 @@ test("displays live worker, storage, and auth telemetry, updates on Refresh, and
       page.getByRole("heading", { name: "Sessions & Auth", exact: true }),
     ).toBeVisible();
     const sessionsList = page.getByRole("list", { name: "Active sessions" });
+    await expandList(sessionsList);
     await expect(
       sessionsList
         .getByRole("listitem")
         .filter({ has: page.getByText(member, { exact: true }) }),
     ).toHaveCount(1);
     const signInsList = page.getByRole("list", { name: "Recent sign-ins" });
+    await expandList(signInsList);
     await expect(
       signInsList
         .getByRole("listitem")
@@ -586,6 +612,7 @@ test("displays live worker, storage, and auth telemetry, updates on Refresh, and
     const bucketsList = page.getByRole("list", {
       name: "Active rate-limit buckets",
     });
+    await expandList(bucketsList);
     const ipBucketRow = bucketsList
       .getByRole("listitem")
       .filter({ has: page.getByText(clientIp, { exact: true }) });
@@ -610,6 +637,7 @@ test("displays live worker, storage, and auth telemetry, updates on Refresh, and
     const failuresList = page.getByRole("list", {
       name: "Recent auth failures",
     });
+    await expandList(failuresList);
     await expect(
       failuresList
         .getByRole("listitem")
