@@ -120,11 +120,13 @@ export function RoundTargetControls({
   ledger,
   onAdd,
   disabled,
+  featureName = "Free Spins",
 }: {
   payouts: Payouts;
   ledger?: LinesAllocationLedger;
   onAdd: (request: TargetRequest) => void;
   disabled: boolean;
+  featureName?: string;
 }) {
   const scopes = payoutScopes(payouts, ledger);
   const [metric, setMetric] = useState<string>("chance");
@@ -204,7 +206,7 @@ export function RoundTargetControls({
         {
           label: [
             scopeLabel,
-            label,
+            label.replaceAll("Free Spins", featureName),
             relation,
             entered,
             ...(paired ? ["at " + read("fixed")] : []),
@@ -233,7 +235,7 @@ export function RoundTargetControls({
         >
           {scopes.map(({ label }, index) => (
             <option key={index} value={index}>
-              {label}
+              {label.replaceAll("Free Spins", featureName)}
             </option>
           ))}
           <option value="tail">At or above a payout (tail)</option>
@@ -253,7 +255,7 @@ export function RoundTargetControls({
         >
           {metrics.map(([value, label]) => (
             <option key={value} value={value}>
-              {label}
+              {label.replaceAll("Free Spins", featureName)}
             </option>
           ))}
         </select>
@@ -280,7 +282,7 @@ export function RoundTargetControls({
       </label>
       <p>
         For chances, enter a percentage or a fraction of paid rounds such as
-        1/150. Variance uses wager² and Free Spins mean uses × wager.
+        1/150. Variance uses wager² and {featureName} mean uses × wager.
       </p>
       <div className="studio-preview-actions">
         <button disabled={disabled}>
