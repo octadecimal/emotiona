@@ -223,9 +223,12 @@ async function verifyExportReadiness(
   await expect(
     page.getByRole("table", { name: "Revealed grid" }),
   ).toBeVisible();
-  const retainedRoundInput = page.getByLabel("Retained round");
-  await expect(retainedRoundInput).toHaveValue(/^\d+$/u);
-  const ordinal = await retainedRoundInput.inputValue();
+  const roundLabel = await page
+    .getByRole("button", { name: /^Round #/u })
+    .innerText();
+  const match = /#(\d+)/u.exec(roundLabel)?.[1];
+  if (!match) throw new Error("Expected a retained round number");
+  const ordinal = String(Number(match));
 
   await page
     .getByRole("navigation", { name: "Export views", exact: true })

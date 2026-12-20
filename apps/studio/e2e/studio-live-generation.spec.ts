@@ -805,6 +805,10 @@ test("runs >4,096 seeds with slim progress, per-bucket saturation, and downstrea
     timeout: 15_000,
   });
   await page.getByRole("button", { name: "Package", exact: true }).click();
+  await page
+    .getByRole("group", { name: "Package files" })
+    .getByRole("button", { name: /manifest\.json/u })
+    .click();
   await expect(page.locator(".studio-export-code")).toContainText(
     '"version": 8',
   );

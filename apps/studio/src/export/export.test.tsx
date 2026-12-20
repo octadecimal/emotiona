@@ -466,7 +466,14 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
       screen.queryByRole("button", { name: /math-report\.json/u }),
     ).toBeNull();
     await user.click(screen.getByRole("button", { name: /pool\.ndjson/u }));
-    expect(screen.getByRole("heading", { name: "pool.ndjson" })).toBeVisible();
+    expect(
+      within(
+        screen.getByRole("complementary", { name: "Export settings" }),
+      ).getByRole("heading", { name: "pool.ndjson" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "pool.ndjson", level: 3 }),
+    ).toBeVisible();
   });
 
   it("renders Incomplete and Invalid status headings and blocks invalid downloads", async () => {
@@ -638,7 +645,7 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
     ).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Round replay" }));
     expect(
-      await screen.findByRole("heading", { name: "Round #18,492" }),
+      await screen.findByRole("button", { name: /^Round #18492/u }),
     ).toBeVisible();
 
     // Stepping with Next -> updates active event without opening the phone modal sheet.
@@ -673,12 +680,12 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
       name: "Export settings",
     });
     expect(settingsDialog).toBeVisible();
+    expect(
+      within(settingsDialog).getByRole("heading", { name: "events.ndjson" }),
+    ).toBeVisible();
     await user.click(
       within(settingsDialog).getByRole("button", { name: "Done" }),
     );
-    expect(
-      screen.getByRole("heading", { name: "events.ndjson" }),
-    ).toBeVisible();
   });
 
   it("offers the visual kit only when the run has one, and downloads and previews a v9 package", async () => {
@@ -715,6 +722,11 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
     await user.click(screen.getByRole("button", { name: "Package" }));
     const files = screen.getByRole("group", { name: "Package files" });
     expect(within(files).queryByText("visual-kit.json")).toBeNull();
+    await user.click(
+      within(
+        screen.getByRole("group", { name: "Export inspector view" }),
+      ).getByRole("button", { name: "Package" }),
+    );
     await user.click(screen.getByRole("checkbox", { name: "Visual kit" }));
     expect(within(files).getByText("visual-kit.json")).toBeVisible();
     expect(screen.getByText(/"version": 9/u)).toBeVisible();

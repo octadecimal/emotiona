@@ -335,7 +335,7 @@ async function runPreview(page: Page) {
 
 async function downloadFrom(
   page: Page,
-  scope: Locator,
+  scope: Locator | Page,
   name: string,
   path: string,
 ) {
@@ -605,6 +605,10 @@ test("carries uploaded artwork and a custom theme from Studio to a signed-out /v
     await expect(page.getByLabel("Generation run")).toHaveValue(runId);
     await button(page, "Package").click();
     const settings = await openInspector(page, "Export settings");
+    await settings
+      .getByRole("group", { name: "Export inspector view" })
+      .getByRole("button", { name: "Package", exact: true })
+      .click();
     const visualKit = settings.getByRole("checkbox", { name: "Visual kit" });
     await expect(visualKit).toBeEnabled();
     await expect(visualKit).not.toBeChecked();
@@ -612,8 +616,9 @@ test("carries uploaded artwork and a custom theme from Studio to a signed-out /v
       "Theme, symbol styles and 4 artwork files.",
     );
     await visualKit.check();
+    await closePhonePanelSheet(page);
     expect(
-      await downloadFrom(page, settings, "Verify and download", archivePath),
+      await downloadFrom(page, page, "Verify and download", archivePath),
     ).toBe("emotiona-rounds.tar");
     await closePhonePanelSheet(page);
     await expect(

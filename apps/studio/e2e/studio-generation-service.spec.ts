@@ -247,6 +247,7 @@ test("reviews live runs, replays a round and downloads eligible packages", async
     "round-completed",
   );
   await page.getByRole("button", { name: "Step through →" }).press("Enter");
+  await closePhonePanelSheet(page);
   const position = page.getByRole("slider", { name: "Event position" });
   await expect(position).toHaveAttribute("aria-valuetext", /Event 1 of/u);
   await position.press("End");
@@ -470,7 +471,12 @@ function inspectArchive(
 
 async function openExportSettings(page: Page) {
   await openUtilityPanel(page, "Inspector");
-  return utilityPanel(page, "Export settings");
+  const settings = utilityPanel(page, "Export settings");
+  const tabs = settings.getByRole("group", { name: "Export inspector view" });
+  if (await tabs.isVisible()) {
+    await tabs.getByRole("button", { name: "Package", exact: true }).click();
+  }
+  return settings;
 }
 
 async function downloadInStudio(page: Page, saveTo: string) {
@@ -737,6 +743,8 @@ test("keeps excluded natural observations out of generation and package weights"
   await expect(checks.getByText("Draft not saved")).toBeHidden();
   await page.getByRole("button", { name: "Package", exact: true }).click();
   const code = page.locator(".studio-export-code");
+  const files = page.getByRole("group", { name: "Package files" });
+  const manifestFile = files.getByRole("button", { name: /manifest\.json/u });
   const policySettings = await openExportSettings(page);
   await policySettings.getByRole("checkbox", { name: "Math report" }).uncheck();
   await policySettings
@@ -744,8 +752,9 @@ test("keeps excluded natural observations out of generation and package weights"
     .uncheck();
   await closePhonePanelSheet(page);
   await expect(
-    page.getByText("Manifest field summary", { exact: true }),
+    files.getByText("Manifest field summary", { exact: true }),
   ).toBeVisible();
+  await manifestFile.click();
   await expect(code).toContainText('"version": 4');
   await expect(code).toContainText('"kind": "pool-exclusion"');
   const corePath = testInfo.outputPath("policy-core.tar");
@@ -773,19 +782,26 @@ test("keeps excluded natural observations out of generation and package weights"
     .check();
   await closePhonePanelSheet(page);
   await page.getByRole("button", { name: "Package", exact: true }).click();
+  await manifestFile.click();
   await expect(code).toContainText('"version": 4');
-  const files = page.getByRole("group", { name: "Package files" });
+  await closePhonePanelSheet(page);
   await files.getByRole("button", { name: /math-report\.json/u }).click();
   await expect(
-    page.getByText("Math report field summary", { exact: true }),
+    utilityPanel(page, "Export settings").getByText(
+      /Math report field summary/u,
+    ),
   ).toBeVisible();
+  await closePhonePanelSheet(page);
   await files.getByRole("button", { name: /replay-evidence\.json/u }).click();
   await expect(
-    page.getByText("Replay evidence field summary", { exact: true }),
+    utilityPanel(page, "Export settings").getByText(
+      /Replay evidence field summary/u,
+    ),
   ).toBeVisible();
+  await closePhonePanelSheet(page);
   await files.getByRole("button", { name: /events\.ndjson/u }).click();
   await expect(
-    page.getByText("Sample retained round", { exact: true }),
+    utilityPanel(page, "Export settings").getByText(/Sample retained round/u),
   ).toBeVisible();
   await expect(code).toContainText('"rawAward": "0"');
 
@@ -1149,6 +1165,10 @@ test("refines a real 197-of-200 payout without moving its exact mass", async ({
   ).toBeDisabled();
   await closePhonePanelSheet(page);
   await page.getByRole("button", { name: "Package", exact: true }).click();
+  await page
+    .getByRole("group", { name: "Package files" })
+    .getByRole("button", { name: /manifest\.json/u })
+    .click();
   const fieldSummary = page.locator(".studio-export-code");
   await expect(fieldSummary).toContainText('"version": 5');
   await expect(fieldSummary).toContainText('"distributionHash"');

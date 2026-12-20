@@ -109,7 +109,7 @@ export const exportPackageSteps: readonly TourStepDef[] = [
     kind: "action",
     target: '[data-tour="export-package-files"]',
     title: "Inspect a package file preview",
-    body: "Click any { } package file card (such as definition.json or math-report.json) to inspect its live JSON preview and optional supplements right in Studio without triggering a download.",
+    body: "Select a package file (such as definition.json or math-report.json) to inspect its live JSON preview and optional supplements right in Studio without triggering a download.",
     autoAdvance: false,
     preparingMessage: "Checking frozen run evidence…",
     entry: { stage: "export", exportView: "Package", requiresRun: true },
@@ -145,7 +145,7 @@ export const exportReplaySteps: readonly TourStepDef[] = [
     kind: "action",
     target: '[data-tour="export-replay-board"]',
     title: "Step through a recorded Free Spins round",
-    body: "Click Next → (or drag the event scrubber) to advance through this recorded Free Spins round event by event on the 5×3 SVG symbol grid and inspect the exact wire payload in the right-rail Event inspector.",
+    body: "Click Next → (or drag the event scrubber) to advance through this recorded Free Spins round event by event on the 5×3 SVG symbol grid and inspect the exact wire payload in the Event inspector.",
     autoAdvance: false,
     preparingMessage: "Loading deterministic replay…",
     entry: { stage: "export", exportView: "Round replay", requiresRun: true },
@@ -159,10 +159,9 @@ export const exportReplaySteps: readonly TourStepDef[] = [
       )) as HTMLButtonElement | null;
       if (signal.aborted) return;
       if (nextButton?.disabled) {
-        const board = ctx.resolveTarget('[data-tour="export-replay-board"]');
-        const restart = Array.from(
-          board?.querySelectorAll<HTMLButtonElement>("button") ?? [],
-        ).find((button) => button.textContent?.trim() === "Restart");
+        const restart = ctx.resolveTarget(
+          '[data-tour="export-replay-restart"]',
+        ) as HTMLButtonElement | null;
         if (restart && !restart.disabled) {
           restart.click();
         }

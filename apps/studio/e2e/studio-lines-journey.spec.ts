@@ -327,11 +327,16 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
   await expect(page.getByText(/100% of required probability/u)).toBeVisible();
   await closePhonePanelSheet(page);
   await button(page, "Round replay").click();
-  const rounds = page.getByLabel("Retained round");
-  const three = rounds.getByRole("option", { name: / · 3×$/u }).first();
-  const ordinal = await three.getAttribute("value");
-  if (!ordinal) throw new Error("Expected a retained 3× round");
-  await rounds.selectOption(ordinal);
+  await page.getByRole("button", { name: /^Round #/u }).click();
+  await page.getByLabel("Payout", { exact: true }).selectOption("at-least");
+  const three = page
+    .getByRole("group", { name: "Matching rounds" })
+    .getByRole("button", { name: / 3×$/u })
+    .first();
+  const match = /#(\d+)/u.exec(await three.innerText())?.[1];
+  if (!match) throw new Error("Expected a retained 3× round");
+  const ordinal = String(Number(match));
+  await three.click();
   const trace = await page.request.get(
     jobs + "/" + run.id + "/trace/" + ordinal,
   );

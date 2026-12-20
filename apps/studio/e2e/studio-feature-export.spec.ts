@@ -12,7 +12,6 @@ import {
   openSavedHistory,
   openStage,
   saveDraft,
-  openUtilityPanel,
   utilityPanel,
 } from "./studio-panels";
 
@@ -112,11 +111,6 @@ async function retain(
   return id;
 }
 
-async function openExportSettings(page: Page) {
-  await openUtilityPanel(page, "Inspector");
-  return utilityPanel(page, "Export settings");
-}
-
 async function selectRun(page: Page, id: string, verdict = "Verified") {
   await closePhonePanelSheet(page);
   const menu = await openSavedHistory(page);
@@ -155,7 +149,7 @@ async function download(
   verifyOffline = false,
 ) {
   await closePhonePanelSheet(page);
-  await button(page, "Readiness").click();
+  await button(page, verifyOffline ? "Readiness" : "Round replay").click();
   const [file] = await Promise.all([
     page.waitForEvent("download"),
     downloadAction(page).click(),
@@ -243,11 +237,10 @@ test("replays Free Spins and a capped cascade from signed-in Studio downloads", 
   await expect(checks.getByText("Draft not saved")).toBeVisible();
   await expect(downloadAction(page)).toBeDisabled();
   await button(page, "Package").click();
-  const unsavedOptions = await openExportSettings(page);
+  await expect(downloadAction(page)).toBeDisabled();
   await expect(
-    unsavedOptions.getByRole("button", { name: "Verify and download" }),
-  ).toBeDisabled();
-  await closePhonePanelSheet(page);
+    page.getByRole("heading", { name: "Draft not saved" }),
+  ).toBeVisible();
   await button(page, "Readiness").click();
   await checks.getByRole("button", { name: "Save", exact: true }).click();
   await expect(checks.getByText("Draft not saved")).toBeHidden();
@@ -277,13 +270,29 @@ test("replays Free Spins and a capped cascade from signed-in Studio downloads", 
   await expect(
     page.getByRole("group", { name: "Package files" }),
   ).toBeVisible();
-  const summary = page
-    .getByRole("region", { name: "Export", exact: true })
-    .locator("pre");
+  const files = page.getByRole("group", { name: "Package files" });
+  await files.getByRole("button", { name: /manifest\.json/u }).click();
+  const summary = page.locator(".studio-export-code");
   await expect(summary).toContainText('"version": 7');
   await expect(summary).toContainText('"feature-transitions"');
   await expect(summary).toContainText('"scoped-variables"');
+  await closePhonePanelSheet(page);
   await button(page, "Round replay").click();
+  const roundTrigger = page.getByRole("button", { name: /^Round #/u });
+  await roundTrigger.click();
+  const seed = page.getByRole("searchbox", { name: "Seed number" });
+  const payout = page.getByLabel("Payout", { exact: true });
+  const matches = page.getByRole("group", { name: "Matching rounds" });
+  await seed.fill("999999999");
+  await expect(
+    page.getByText("No rounds match your search and payout filter."),
+  ).toBeVisible();
+  await seed.fill("#00000");
+  await payout.selectOption("zero");
+  await expect(matches.getByRole("button")).toHaveCount(0);
+  await payout.selectOption("at-least");
+  await matches.getByRole("button", { name: "#00000 5×" }).click();
+  await expect(roundTrigger).toContainText("#00000 · 5×");
   // Next -> steps smoothly without opening a modal sheet on phones.
   await button(page, "Next →").click();
   if (isPhoneViewport(page)) {

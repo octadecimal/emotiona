@@ -272,7 +272,7 @@ test("previews Draft and verified v8 Run PAR sheets, downloads formats, and trig
     workspace.getByRole("heading", { name: "Pocket Lines" }),
   ).toBeVisible();
   await expect(
-    workspace.getByRole("button", { name: "Go to Generate" }),
+    page.getByRole("button", { name: "Go to Generate", exact: true }),
   ).toBeVisible();
 
   // Viewport geometry checks on default Draft PAR sheet view
@@ -446,9 +446,8 @@ test("previews Draft and verified v8 Run PAR sheets, downloads formats, and trig
     };
   });
 
-  await runInspector
-    .getByRole("button", { name: "Print / Save PDF", exact: true })
-    .click();
+  await closePhonePanelSheet(page);
+  await button(page, "Print / Save PDF").click();
 
   await expect
     .poll(async () =>

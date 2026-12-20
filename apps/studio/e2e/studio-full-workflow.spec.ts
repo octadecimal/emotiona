@@ -342,7 +342,12 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   await expect(grid).toBeVisible();
   await fitsViewport(page);
 
-  const ordinal = await page.getByLabel("Retained round").inputValue();
+  const roundLabel = await page
+    .getByRole("button", { name: /^Round #/u })
+    .innerText();
+  const match = /#(\d+)/u.exec(roundLabel)?.[1];
+  if (!match) throw new Error("Expected a retained round number");
+  const ordinal = String(Number(match));
   await button(page, "Readiness").click();
   const [download] = await Promise.all([
     page.waitForEvent("download", { timeout: 30_000 }),

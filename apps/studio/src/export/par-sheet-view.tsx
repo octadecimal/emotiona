@@ -1,9 +1,18 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { SavedGenerationRun } from "../runs/selection";
 import { useStudioValue, type StudioDraft } from "../model/draft";
 import { StageInspector, useStageInspector } from "../stage-kit/inspector-slot";
 import type { LinesDraft } from "../model/lines-draft";
-import type { Stage } from "../model/registry";
+import type { Stage, StageActions } from "../model/registry";
+import { exportChrome } from "../model/export-view";
+import { StrokeIcon } from "../stage-kit/icons";
 import { useStudioSavedGameId } from "../stage-kit/saved-game-id";
 import { formatWagerModeBadge } from "../model/wager-modes";
 import {
@@ -43,6 +52,18 @@ const parSheetSections = [
 ] as const;
 
 type ParSheetSection = (typeof parSheetSections)[number];
+const phoneSectionLabels: Record<ParSheetSection, string> = {
+  "Summary & Math": "Summary",
+  "Modes & Reels": "Modes",
+  "Paytable & Rules": "Paytable",
+  "Contributions & Tail": "Tail",
+};
+
+type ParSheetChrome = {
+  readonly chromeDraft?: StudioDraft<LinesDraft>;
+  readonly runSubtitle?: string;
+  readonly desktopAccessory?: NonNullable<StageActions["accessory"]>;
+};
 
 type ParSheetAction = "print" | "markdown" | "csv" | "html" | "copy-markdown";
 
@@ -187,10 +208,11 @@ function paytableCounts(mode: ParSheetModeSpec): readonly number[] {
 export function ParSheetWorkspace({
   source,
   openStage,
+  ...chrome
 }: {
   readonly source: ParSheetSource;
   readonly openStage: (stage: Stage) => void;
-}) {
+} & ParSheetChrome) {
   if (source.kind === "draft") {
     return (
       <DraftParSheetWorkspace
@@ -199,6 +221,7 @@ export function ParSheetWorkspace({
           ? { gameTitle: source.gameTitle }
           : {})}
         openStage={openStage}
+        {...chrome}
       />
     );
   }
@@ -210,6 +233,7 @@ export function ParSheetWorkspace({
         ? { gameTitle: source.gameTitle }
         : {})}
       openStage={openStage}
+      {...chrome}
     />
   );
 }
@@ -218,11 +242,12 @@ function DraftParSheetWorkspace({
   draft,
   gameTitle,
   openStage,
+  ...chrome
 }: {
   readonly draft: StudioDraft<LinesDraft>;
   readonly gameTitle?: string;
   readonly openStage: (stage: Stage) => void;
-}) {
+} & ParSheetChrome) {
   const revision = useStudioValue(draft.revision);
   const gameId = useStudioSavedGameId();
   const serialized = useMemo(
@@ -248,6 +273,7 @@ function DraftParSheetWorkspace({
       {...(!serialized.ok ? { serializationError: serialized.message } : {})}
       requestKey={`draft:${revision.id}:${gameTitle ?? ""}`}
       openStage={openStage}
+      {...chrome}
     />
   );
 }
@@ -257,12 +283,13 @@ function RunParSheetWorkspace({
   owner,
   gameTitle,
   openStage,
+  ...chrome
 }: {
   readonly run: SavedGenerationRun;
   readonly owner: string;
   readonly gameTitle?: string;
   readonly openStage: (stage: Stage) => void;
-}) {
+} & ParSheetChrome) {
   const target = useMemo<ParSheetTarget>(
     () => ({
       kind: "run",
@@ -279,6 +306,7 @@ function RunParSheetWorkspace({
       isDraft={false}
       requestKey={`run:${owner}:${run.id}:${run.inputDigest}:${run.resultDigest}:${gameTitle ?? ""}`}
       openStage={openStage}
+      {...chrome}
     />
   );
 }
@@ -289,13 +317,16 @@ function ParSheetViewBody({
   serializationError,
   requestKey,
   openStage,
+  chromeDraft,
+  runSubtitle,
+  desktopAccessory,
 }: {
   readonly target: ParSheetTarget | null;
   readonly isDraft: boolean;
   readonly serializationError?: string;
   readonly requestKey: string;
   readonly openStage: (stage: Stage) => void;
-}) {
+} & ParSheetChrome) {
   const { openInspector } = useStageInspector();
   const [options, setOptions] = useState<ParSheetOptions>(
     defaultParSheetOptions,
@@ -357,77 +388,127 @@ function ParSheetViewBody({
     );
   }, [sheet, selectedModeId]);
 
-  async function runExportAction(action: ParSheetAction) {
-    if (!target || activeAction !== null) return;
-    actionControllerRef.current?.abort();
-    const controller = new AbortController();
-    actionControllerRef.current = controller;
-    setActiveAction(action);
-    setActionStatus(null);
-    try {
-      if (action === "print") {
-        printCleanupControllerRef.current?.abort();
-        const printController = new AbortController();
-        printCleanupControllerRef.current = printController;
-        const abortPendingPrint = () => printController.abort();
-        controller.signal.addEventListener("abort", abortPendingPrint, {
-          once: true,
-        });
-        try {
-          await printParSheetPdf(target, options, printController.signal);
-        } finally {
-          controller.signal.removeEventListener("abort", abortPendingPrint);
+  const runExportAction = useCallback(
+    async (action: ParSheetAction) => {
+      if (!target || !sheet || actionControllerRef.current) return;
+      const controller = new AbortController();
+      actionControllerRef.current = controller;
+      setActiveAction(action);
+      setActionStatus(null);
+      try {
+        if (action === "print") {
+          printCleanupControllerRef.current?.abort();
+          const printController = new AbortController();
+          printCleanupControllerRef.current = printController;
+          const abortPendingPrint = () => printController.abort();
+          controller.signal.addEventListener("abort", abortPendingPrint, {
+            once: true,
+          });
+          try {
+            await printParSheetPdf(target, options, printController.signal);
+          } finally {
+            controller.signal.removeEventListener("abort", abortPendingPrint);
+          }
+          if (!controller.signal.aborted) {
+            setActionStatus({
+              message: "Print dialog opened for verified PAR sheet.",
+              failed: false,
+            });
+          }
+        } else if (action === "copy-markdown") {
+          await copyParSheetMarkdown(target, options, controller.signal);
+          if (!controller.signal.aborted) {
+            setActionStatus({
+              message: "Verified Markdown copied to clipboard.",
+              failed: false,
+            });
+          }
+        } else {
+          const format: Exclude<ParSheetFormat, "json"> = action;
+          const { filename } = await downloadParSheetFile(
+            target,
+            format,
+            options,
+            controller.signal,
+          );
+          if (!controller.signal.aborted) {
+            setActionStatus({
+              message: `Verified download started (${filename}).`,
+              failed: false,
+            });
+          }
         }
+      } catch (error) {
         if (!controller.signal.aborted) {
           setActionStatus({
-            message: "Print dialog opened for verified PAR sheet.",
-            failed: false,
+            message: parSheetMessage(error),
+            failed: true,
           });
         }
-      } else if (action === "copy-markdown") {
-        await copyParSheetMarkdown(target, options, controller.signal);
+      } finally {
+        if (actionControllerRef.current === controller) {
+          actionControllerRef.current = null;
+        }
         if (!controller.signal.aborted) {
-          setActionStatus({
-            message: "Verified Markdown copied to clipboard.",
-            failed: false,
-          });
-        }
-      } else {
-        const format: Exclude<ParSheetFormat, "json"> = action;
-        const { filename } = await downloadParSheetFile(
-          target,
-          format,
-          options,
-          controller.signal,
-        );
-        if (!controller.signal.aborted) {
-          setActionStatus({
-            message: `Verified download started (${filename}).`,
-            failed: false,
-          });
+          setActiveAction(null);
         }
       }
-    } catch (error) {
-      if (!controller.signal.aborted) {
-        setActionStatus({
-          message: parSheetMessage(error),
-          failed: true,
-        });
-      }
-    } finally {
-      if (actionControllerRef.current === controller) {
-        actionControllerRef.current = null;
-      }
-      if (!controller.signal.aborted) {
-        setActiveAction(null);
-      }
-    }
-  }
+    },
+    [target, sheet, options],
+  );
+
+  const printLabel =
+    activeAction === "print" ? "Preparing print…" : "Print / Save PDF";
+  useLayoutEffect(() => {
+    if (!chromeDraft) return;
+    const chrome = exportChrome(chromeDraft);
+    chrome.set({
+      subtitle: runSubtitle ?? "Draft Math Spec — unverified",
+      actions: {
+        primary: isDraft
+          ? { label: "Go to Generate", onClick: () => openStage("generate") }
+          : {
+              label: printLabel,
+              disabled: !sheet || activeAction !== null,
+              onClick: () => void runExportAction("print"),
+            },
+        accessory: (props) =>
+          props.phone ? (
+            <button
+              type="button"
+              className="button button-secondary button-icon"
+              disabled={props.disabled}
+              onClick={openInspector}
+              aria-label="Export & Print"
+            >
+              <StrokeIcon>
+                <path d="M4 7h16M4 12h16M4 17h10" />
+              </StrokeIcon>
+            </button>
+          ) : (
+            desktopAccessory?.(props)
+          ),
+        running: activeAction !== null,
+      },
+    });
+    return () => chrome.set(undefined);
+  }, [
+    activeAction,
+    chromeDraft,
+    desktopAccessory,
+    isDraft,
+    openInspector,
+    openStage,
+    printLabel,
+    runExportAction,
+    runSubtitle,
+    sheet,
+  ]);
 
   return (
     <div className="studio-par-sheet" data-testid="par-sheet-workspace">
       {serializationError ? (
-        <section className="studio-preview-card studio-par-card">
+        <section className="ui-panel studio-par-card">
           <div className="studio-par-header">
             <div className="studio-par-title-block">
               <span className="studio-par-badge draft">
@@ -435,22 +516,24 @@ function ParSheetViewBody({
               </span>
               <h2>PAR sheet unavailable for current draft</h2>
             </div>
-            <div className="studio-par-header-actions">
-              <button
-                type="button"
-                className="studio-preview-soft studio-par-touch"
-                onClick={() => openStage("generate")}
-              >
-                Go to Generate
-              </button>
-            </div>
+            {!chromeDraft && (
+              <div className="studio-par-header-actions">
+                <button
+                  type="button"
+                  className="button button-primary"
+                  onClick={() => openStage("generate")}
+                >
+                  Go to Generate
+                </button>
+              </div>
+            )}
           </div>
           <p role="alert" className="studio-export-note warn">
             {serializationError}
           </p>
         </section>
       ) : loadState.kind === "loading" ? (
-        <section className="studio-preview-card studio-par-card">
+        <section className="ui-panel studio-par-card">
           <div className="studio-par-header">
             <div className="studio-par-title-block">
               {isDraft && (
@@ -460,11 +543,11 @@ function ParSheetViewBody({
               )}
               <h2>PAR sheet</h2>
             </div>
-            {isDraft && (
+            {isDraft && !chromeDraft && (
               <div className="studio-par-header-actions">
                 <button
                   type="button"
-                  className="studio-preview-soft studio-par-touch"
+                  className="button button-secondary studio-par-touch"
                   onClick={() => openStage("generate")}
                 >
                   Go to Generate
@@ -477,7 +560,7 @@ function ParSheetViewBody({
           </p>
         </section>
       ) : loadState.kind === "error" ? (
-        <section className="studio-preview-card studio-par-card">
+        <section className="ui-panel studio-par-card">
           <div className="studio-par-header">
             <div className="studio-par-title-block">
               {isDraft && (
@@ -488,10 +571,10 @@ function ParSheetViewBody({
               <h2>PAR sheet</h2>
             </div>
             <div className="studio-par-header-actions">
-              {isDraft && (
+              {isDraft && !chromeDraft && (
                 <button
                   type="button"
-                  className="studio-preview-soft studio-par-touch"
+                  className="button button-secondary studio-par-touch"
                   onClick={() => openStage("generate")}
                 >
                   Go to Generate
@@ -499,7 +582,7 @@ function ParSheetViewBody({
               )}
               <button
                 type="button"
-                className="studio-preview-outline studio-par-touch"
+                className="button button-secondary studio-par-touch"
                 onClick={() => setAttempt((prev) => prev + 1)}
               >
                 Retry PAR sheet
@@ -511,7 +594,7 @@ function ParSheetViewBody({
           </p>
         </section>
       ) : (
-        <section className="studio-preview-card studio-par-card">
+        <section className="studio-par-card studio-par-ready">
           <div className="studio-par-header">
             <div className="studio-par-title-block">
               <div className="studio-par-title-row">
@@ -542,40 +625,46 @@ function ParSheetViewBody({
                 {loadState.sheet.modes.length === 1 ? "mode" : "modes"}
               </small>
             </div>
-            <div className="studio-par-header-actions">
-              <button
-                type="button"
-                className="studio-preview-outline studio-export-inspect-btn studio-par-touch"
-                onClick={openInspector}
-              >
-                Export &amp; Print
-              </button>
-              {isDraft && (
+            {!chromeDraft && (
+              <div className="studio-par-header-actions">
                 <button
                   type="button"
-                  className="studio-preview-soft studio-par-touch"
-                  onClick={() => openStage("generate")}
+                  className="button button-secondary studio-export-inspect-btn studio-par-touch"
+                  onClick={openInspector}
                 >
-                  Go to Generate
+                  Export &amp; Print
                 </button>
-              )}
-            </div>
+                {isDraft && !chromeDraft && (
+                  <button
+                    type="button"
+                    className="button button-secondary studio-par-touch"
+                    onClick={() => openStage("generate")}
+                  >
+                    Go to Generate
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           <div
             role="group"
             aria-label="PAR sheet sections"
-            className="studio-par-sections"
+            className="ui-segments studio-par-sections"
           >
             {parSheetSections.map((item) => (
               <button
                 key={item}
                 type="button"
-                className="studio-par-section-btn studio-par-touch"
+                className="button studio-par-section-btn"
+                aria-label={item}
                 aria-pressed={section === item}
                 onClick={() => setSection(item)}
               >
-                {item}
+                <span className="studio-export-desktop-only">{item}</span>
+                <span className="studio-export-phone-only">
+                  {phoneSectionLabels[item]}
+                </span>
               </button>
             ))}
           </div>
@@ -615,6 +704,7 @@ function ParSheetViewBody({
           sheet={sheet}
           isDraft={isDraft}
           disabled={!target || Boolean(serializationError)}
+          showPrint={!chromeDraft || isDraft}
           options={options}
           activeAction={activeAction}
           status={actionStatus}
@@ -641,13 +731,13 @@ function ModePills({
     <div
       role="group"
       aria-label="PAR sheet modes"
-      className="studio-par-mode-pills"
+      className="ui-segments studio-par-mode-pills"
     >
       {modes.map((mode) => (
         <button
           key={mode.modeId}
           type="button"
-          className="studio-par-mode-pill studio-par-touch"
+          className="button studio-par-mode-pill"
           aria-pressed={mode.modeId === activeModeId}
           onClick={() => onSelect(mode.modeId)}
         >
@@ -1438,6 +1528,7 @@ function ParSheetInspector({
   sheet,
   isDraft,
   disabled,
+  showPrint,
   options,
   activeAction,
   status,
@@ -1447,6 +1538,7 @@ function ParSheetInspector({
   readonly sheet: ParSheet | null;
   readonly isDraft: boolean;
   readonly disabled: boolean;
+  readonly showPrint: boolean;
   readonly options: ParSheetOptions;
   readonly activeAction: ParSheetAction | null;
   readonly status: {
@@ -1457,7 +1549,7 @@ function ParSheetInspector({
   readonly onAction: (action: ParSheetAction) => void;
 }) {
   const busy = activeAction !== null;
-  const actionsDisabled = disabled || busy;
+  const actionsDisabled = disabled || busy || !sheet;
   const scopeLabel = sheet
     ? formatParScopeLabel(sheet.scope)
     : isDraft
@@ -1529,7 +1621,10 @@ function ParSheetInspector({
       )}
 
       <div className="studio-export-line">
-        <fieldset className="studio-export-fieldset" disabled={actionsDisabled}>
+        <fieldset
+          className="studio-export-fieldset"
+          disabled={disabled || busy}
+        >
           <legend>Include appendices</legend>
           <label className="studio-export-checkbox studio-par-touch">
             <input
@@ -1574,18 +1669,20 @@ function ParSheetInspector({
       </div>
 
       <div className="studio-export-line studio-par-actions">
-        <button
-          type="button"
-          className="studio-preview-primary studio-export-download studio-par-touch"
-          disabled={actionsDisabled}
-          onClick={() => onAction("print")}
-        >
-          {activeAction === "print" ? "Preparing print…" : "Print / Save PDF"}
-        </button>
+        {showPrint && (
+          <button
+            type="button"
+            className="button button-secondary studio-par-touch"
+            disabled={actionsDisabled}
+            onClick={() => onAction("print")}
+          >
+            {activeAction === "print" ? "Preparing print…" : "Print / Save PDF"}
+          </button>
+        )}
         <div className="studio-par-download-grid">
           <button
             type="button"
-            className="studio-preview-outline studio-par-touch"
+            className="button button-secondary studio-par-touch"
             disabled={actionsDisabled}
             onClick={() => onAction("markdown")}
           >
@@ -1595,7 +1692,7 @@ function ParSheetInspector({
           </button>
           <button
             type="button"
-            className="studio-preview-outline studio-par-touch"
+            className="button button-secondary studio-par-touch"
             disabled={actionsDisabled}
             onClick={() => onAction("csv")}
           >
@@ -1603,7 +1700,7 @@ function ParSheetInspector({
           </button>
           <button
             type="button"
-            className="studio-preview-outline studio-par-touch"
+            className="button button-secondary studio-par-touch"
             disabled={actionsDisabled}
             onClick={() => onAction("html")}
           >
@@ -1611,7 +1708,7 @@ function ParSheetInspector({
           </button>
           <button
             type="button"
-            className="studio-preview-soft studio-par-touch"
+            className="button button-secondary studio-par-touch"
             disabled={actionsDisabled}
             onClick={() => onAction("copy-markdown")}
           >
