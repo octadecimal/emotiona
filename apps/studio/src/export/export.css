@@ -486,6 +486,14 @@
   min-width: 0;
 }
 
+@media (width > 640px) {
+  .studio-export-flow:has(.studio-export-draft-notice) .studio-par-body {
+    max-block-size: max(240px, calc(100dvh - 336px));
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+  }
+}
+
 .studio-par-stack {
   display: grid;
   gap: 10px;

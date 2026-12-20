@@ -348,6 +348,17 @@ test("previews Draft and verified v8 Run PAR sheets, downloads formats, and trig
     expect(metrics.scrollHeight).toBeLessThanOrEqual(800);
   }
 
+  if (!phone) {
+    const preview = workspace.getByRole("region", {
+      name: "PAR sheet preview",
+    });
+    await preview.focus();
+    await preview.press("End");
+    await expect(
+      preview.locator("summary").filter({ hasText: "Exact payout ledger" }),
+    ).toBeInViewport();
+  }
+
   // Mode pills navigation on v8 composed run
   await button(page, "Modes & Reels").click();
   const modeGroup = workspace.getByRole("group", { name: "PAR sheet modes" });

@@ -669,7 +669,12 @@ function ParSheetViewBody({
             ))}
           </div>
 
-          <div className="studio-par-body">
+          <div
+            className="studio-par-body"
+            role="region"
+            aria-label="PAR sheet preview"
+            tabIndex={0}
+          >
             {section === "Summary & Math" && (
               <div className="studio-par-stack">
                 {options.includeVisualKit && (
