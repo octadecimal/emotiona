@@ -22,7 +22,7 @@ test("opts in, opens contextual stages and restores a reopened editor", async ({
 }) => {
   await page.goto("/e2e/studio-shell.html?studio-preview=export");
   await expect(
-    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+    page.getByRole("heading", { name: "Your games", exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole("navigation", { name: "Studio stages" }),
@@ -48,7 +48,7 @@ test("opts in, opens contextual stages and restores a reopened editor", async ({
   ).toBeFocused();
   await clickStudioHome(page);
   await expect(
-    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+    page.getByRole("heading", { name: "Your games", exact: true }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Reopen draft" }).click();
   await expect(
@@ -164,7 +164,7 @@ test("restores panel focus and keeps selection while undoing one grouped edit", 
   await clickStudioHome(page);
   await discard.getByRole("button", { name: "Discard and return" }).click();
   await expect(
-    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+    page.getByRole("heading", { name: "Your games", exact: true }),
   ).toBeVisible();
 });
 
@@ -173,7 +173,7 @@ test("a release deep link lands on the 1.x Studio", async ({ page }) => {
   await page.goto(`${origin}/?studio-preview=game&fixture=1`);
   // Reuse the same stored member session on the API origin.
   await expect(
-    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+    page.getByRole("heading", { name: "Your games", exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole("navigation", { name: "Studio stages" }),
@@ -181,7 +181,7 @@ test("a release deep link lands on the 1.x Studio", async ({ page }) => {
   await page.goto(`${origin}/e2e/studio-shell.html?studio-preview=game`);
   // The release server falls back to the installed Studio for unknown pages.
   await expect(
-    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+    page.getByRole("heading", { name: "Your games", exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole("navigation", { name: "Studio stages" }),
@@ -209,7 +209,7 @@ test("browser Back and Forward restore stages and keep the session draft", async
   await page.goBack();
   await expect(page).toHaveURL(/studio-shell\.html$/);
   await expect(
-    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+    page.getByRole("heading", { name: "Your games", exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole("navigation", { name: "Studio stages" }),

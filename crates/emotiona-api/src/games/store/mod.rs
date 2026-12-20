@@ -1,6 +1,7 @@
 pub(super) mod read;
 mod revisions;
 mod runs;
+mod studio_summary;
 pub(super) use revisions::execute as execute_revision;
 pub(super) use revisions::library;
 mod snapshots;
@@ -66,6 +67,7 @@ pub(super) enum Output {
     Raw(StoredJson),
     Detail(GameView),
     List(GameList),
+    StudioSummaries(studio_summary::Batch),
     Recent(RecentGames),
     Runs(RunPage),
     Position(Position),
@@ -718,6 +720,9 @@ fn read_game(tx: &Transaction<'_>, member: i64, now: i64, operation: Operation) 
             limit,
             after,
         } => read::list(tx, member, scope, &search, limit, after).map(Output::List),
+        Operation::StudioSummaries { scope, games } => {
+            studio_summary::batch(tx, member, now, scope, games).map(Output::StudioSummaries)
+        }
         Operation::Detail { game_id } => read::detail(tx, member, &game_id).map(Output::Detail),
         Operation::Open { game_id } => {
             let game = read::accessible_game(tx, member, &game_id)?;

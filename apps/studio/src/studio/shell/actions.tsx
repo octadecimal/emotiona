@@ -50,6 +50,7 @@ export function resolveStageActions<Draft>(
   const result: StageActions = {
     ...actions,
     primary: disabled(actions.primary),
+    ...(actions.palette ? { palette: actions.palette.map(disabled) } : {}),
   };
   if (!actions.secondary) return result;
   const [first, second] = actions.secondary;
@@ -75,7 +76,7 @@ export function StageActionSlot<Draft>({
   const { draft } = editorProps;
   useStudioValue(draft.mode);
   useStudioValue(draft.selection);
-  useStudioValue(draft.pending);
+  const pending = useStudioValue(draft.pending);
   useStudioValue(draft.revision);
   useStageActionState(
     registry,
@@ -97,7 +98,9 @@ export function StageActionSlot<Draft>({
       root.style.removeProperty("--studio-dock-offset");
     };
   }, [phone, visible, docked]);
-  return actions ? <ActionSlot actions={actions} phone={phone} /> : null;
+  return actions ? (
+    <ActionSlot actions={actions} phone={phone} disabled={pending} />
+  ) : null;
 }
 
 function Secondary({ action, phone }: { action: StageAction; phone: boolean }) {
@@ -119,17 +122,20 @@ function Secondary({ action, phone }: { action: StageAction; phone: boolean }) {
 function ActionSlot({
   actions,
   phone,
+  disabled,
 }: {
   actions: StageActions;
   phone: boolean;
+  disabled: boolean;
 }) {
-  const { primary, secondary, running } = actions;
+  const { primary, secondary, accessory, running } = actions;
   const buttons = secondary?.map(
     (action) =>
       action && <Secondary key={action.label} action={action} phone={phone} />,
   );
   return (
     <div className={phone ? "studio-shell-dock" : "studio-shell-actions"}>
+      {accessory?.({ phone, disabled })}
       {phone && secondary ? (
         <Popover.Root>
           <Popover.Trigger

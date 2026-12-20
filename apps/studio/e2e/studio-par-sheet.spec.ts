@@ -151,7 +151,7 @@ async function createAndSignInMember(
   await page.getByLabel("Password").fill("test");
   await button(page, "Sign in").click();
   await expect(
-    page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+    page.getByRole("heading", { name: "Your games", exact: true }),
   ).toBeVisible();
   return username;
 }

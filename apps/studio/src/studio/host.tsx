@@ -12,9 +12,6 @@ import { Brand } from "../brand";
 import { clearMemoryGenerationState } from "../runs/live-state";
 import { GenerationSelectionProvider } from "../runs/selection";
 import { useSyncMotionAttribute } from "../preferences";
-import { FeatureShowcaseHero } from "../showcase/feature-showcase";
-import { clearShowcaseHandoff, peekShowcaseHandoff } from "../showcase/handoff";
-import type { ShowcasePlaybackSnapshot } from "../showcase/handoff";
 import type { TourController } from "../tour/controller";
 import { cancelAllTourEphemeralJobs } from "../runs/ephemeral-jobs";
 import { ConfirmDialog } from "../stage-kit/confirm-dialog";
@@ -25,7 +22,7 @@ import type { TourHostContextValue, TourLaunchId } from "../stage-kit/signals";
 import { ToastHost } from "../stage-kit/toast";
 import { createStudioDraft } from "../model/draft";
 import type { StudioDraft, StudioSelection } from "../model/draft";
-import { LiveTourIcon, ReturnIcon, StrokeIcon } from "../stage-kit/icons";
+import { ReturnIcon, StrokeIcon } from "../stage-kit/icons";
 import {
   availableStages,
   isOnDemand,
@@ -43,6 +40,7 @@ import type { SavedDraft } from "../games/revision-client";
 import { PreviewViewer } from "../stage-kit/viewer";
 import { onDemand, preloadWhenIdle } from "./on-demand";
 import type { AccountGameContext } from "./account-top-bar";
+import { HomeTourCard, HomeTemplates } from "./home";
 import { StudioShell } from "./shell";
 import type { ShellAccountActions, StudioShellHandle } from "./shell";
 
@@ -109,6 +107,7 @@ export interface PreviewPersistence<Draft> {
     open: (saved: SavedDraft<Draft>) => void;
     archivedDeepLink?: ArchivedDraftInfo | null;
     onClearArchivedDeepLink?: () => void;
+    onActiveCount?: (count: number) => void;
   }>;
   History: ComponentType<PreviewHistoryProps<Draft>>;
 }
@@ -277,36 +276,7 @@ export function StudioHost<Draft>({
   );
   const [loadingSaved, setLoadingSaved] = useState(false);
   const choiceHeading = useRef<HTMLHeadingElement>(null);
-  const initialHandoffRef = useRef<ShowcasePlaybackSnapshot | null | undefined>(
-    undefined,
-  );
-  if (initialHandoffRef.current === undefined) {
-    initialHandoffRef.current =
-      surface === "chooser" ? peekShowcaseHandoff() : null;
-  }
-  const showcaseSnapshotRef = useRef<ShowcasePlaybackSnapshot | null>(
-    initialHandoffRef.current,
-  );
-  const [handoffEntrance, setHandoffEntrance] = useState(
-    () => initialHandoffRef.current !== null,
-  );
-
-  useLayoutEffect(() => {
-    clearShowcaseHandoff();
-  }, []);
-
-  useEffect(() => {
-    if (surface !== "chooser" && handoffEntrance) {
-      setHandoffEntrance(false);
-    }
-  }, [surface, handoffEntrance]);
-
-  const handleShowcaseSnapshotChange = useCallback(
-    (next: ShowcasePlaybackSnapshot) => {
-      showcaseSnapshotRef.current = next;
-    },
-    [],
-  );
+  const [activeGameCount, setActiveGameCount] = useState<number>();
   const stage = opened
     ? landingStage(available, opened.source.kind, opened.requested)
     : undefined;
@@ -717,8 +687,15 @@ export function StudioHost<Draft>({
 
   const recentId = surface === "chooser" ? preference(sourceKey) : null;
   const recent = registry.sources.find(({ id }) => id === recentId);
-  const primarySource = registry.sources[0];
-  const templateSources = registry.sources.slice(1);
+  const quickStart = registry.tourSource
+    ? registry.sources.find((source) => source.kind === "quick")
+    : undefined;
+  const startingSources = registry.sources.filter(
+    (source) => source !== quickStart,
+  );
+  const newGameSource =
+    startingSources.find((source) => source.kind === "template") ??
+    startingSources[0];
   const showDraft = surface === "draft";
   const showTour = surface === "tour" && activeTour !== null;
   const tourStage = activeTour
@@ -968,222 +945,90 @@ export function StudioHost<Draft>({
             </div>
           </header>
           {!covered && <ConnectionStrip hostClassName="studio-container" />}
-          <main
-            className="studio-preview studio-container studio-preview-start"
-            data-handoff-enter={handoffEntrance ? "true" : undefined}
-          >
-            <FeatureShowcaseHero
-              surface="welcome"
-              initialSnapshot={showcaseSnapshotRef.current}
-              onSnapshotChange={handleShowcaseSnapshotChange}
-              onTourStage={registry.tourSource ? startTour : undefined}
-              tourLoading={tourRequest !== null && !liveTourLoading}
-            >
-              <div className="welcome-copy">
-                <p className="studio-welcome-lead">Welcome to</p>
+          <main className="studio-preview studio-home">
+            <div className="studio-home-heading">
+              <div>
                 <h1 ref={choiceHeading} tabIndex={-1}>
-                  Emotiona Studio
+                  Your games
                 </h1>
-                <p className="welcome-purpose">
-                  {persistence
-                    ? "Design a reel game, balance its payouts, and verify every round."
-                    : "Draft changes are session-only."}
+                <p>
+                  {activeGameCount
+                    ? `${activeGameCount} ${activeGameCount === 1 ? "game" : "games"} · pick up where you left off, or start from a template.`
+                    : "Games you save appear here."}
                 </p>
-                {registry.tourSource ? (
-                  <>
-                    <div
-                      className="studio-welcome-tour-card"
-                      role="region"
-                      aria-label="Hands-free live tour"
-                    >
-                      <div className="studio-welcome-tour-card-top">
-                        <span className="studio-welcome-tour-eyebrow">
-                          <span
-                            className="studio-welcome-tour-dot"
-                            aria-hidden="true"
-                          />
-                          Hands-free Tour
-                        </span>
-                        <span className="studio-welcome-tour-meta">
-                          Live in Studio · ~2m
-                        </span>
-                      </div>
-                      <p className="studio-welcome-tour-desc">
-                        Drives a real game across all 6 stages inside Studio.
-                        Pause, step back, or take over anytime.
-                      </p>
-                      <div
-                        className="studio-welcome-tour-stages"
-                        aria-hidden="true"
-                      >
-                        <span>Playtest</span>
-                        <span className="sep">›</span>
-                        <span>Targets</span>
-                        <span className="sep">›</span>
-                        <span>Optimize</span>
-                        <span className="sep">›</span>
-                        <span>Generate</span>
-                        <span className="sep">›</span>
-                        <span>Analyze</span>
-                        <span className="sep">›</span>
-                        <span>Export</span>
-                        <span className="sep">›</span>
-                        <span>Game</span>
-                      </div>
-                      <button
-                        type="button"
-                        className="studio-welcome-tour-quick"
-                        data-tour="welcome-live-tour"
-                        aria-busy={liveTourLoading || undefined}
-                        onClick={() => startTour("quick")}
-                      >
-                        <LiveTourIcon size={15} />
-                        <span>
-                          {liveTourLoading
-                            ? "Loading live tour…"
-                            : "Start live tour"}
-                        </span>
-                        <span
-                          className="studio-welcome-tour-arrow"
-                          aria-hidden="true"
-                        >
-                          →
-                        </span>
-                      </button>
-                    </div>
-                    {(primarySource || recent) && (
-                      <div className="studio-welcome-builder">
-                        <span className="studio-welcome-builder-label">
-                          Or jump in:
-                        </span>
-                        {primarySource && (
-                          <button
-                            type="button"
-                            className="studio-welcome-builder-btn"
-                            onClick={() => start(primarySource)}
-                          >
-                            <StrokeIcon size={15}>
-                              <path d="M6 4 19 12 6 20Z" fill="currentColor" />
-                            </StrokeIcon>
-                            {primarySource.label}
-                          </button>
-                        )}
-                        {recent && (
-                          <button
-                            type="button"
-                            className="studio-welcome-builder-btn"
-                            onClick={() => start(recent, true)}
-                          >
-                            <ReturnIcon />
-                            Reopen draft
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  (primarySource || recent) && (
-                    <div className="welcome-actions">
-                      {primarySource && (
-                        <button
-                          type="button"
-                          className="button studio-preview-primary"
-                          onClick={() => start(primarySource)}
-                        >
-                          <StrokeIcon size={17}>
-                            <path d="M6 4 19 12 6 20Z" fill="currentColor" />
-                          </StrokeIcon>
-                          {primarySource.label}
-                        </button>
-                      )}
-                      {recent && (
-                        <button
-                          type="button"
-                          className="button button-secondary"
-                          onClick={() => start(recent, true)}
-                        >
-                          <ReturnIcon />
-                          Reopen draft
-                        </button>
-                      )}
-                    </div>
-                  )
-                )}
-                {recent && (
-                  <p className="session-note">
-                    Reopen {recent.name} at your last stage. Unsaved edits won’t
-                    carry over.
-                  </p>
-                )}
-                {sourceError && <ErrorState title={sourceError} />}
               </div>
-            </FeatureShowcaseHero>
-            {SavedChooser && (
-              <section
-                className="studio-welcome-saved"
-                aria-label="Saved games"
+              <a
+                className="button button-secondary studio-home-verify"
+                href="/verify"
               >
-                <SavedChooser
-                  onOpening={cancelTourRequest}
-                  open={openSaved}
-                  archivedDeepLink={archivedLink}
-                  onClearArchivedDeepLink={() => {
-                    setArchivedLink(null);
-                    routeSaved(undefined);
-                    writeRoute();
-                  }}
+                Verify an archive offline
+              </a>
+              {newGameSource && (
+                <button
+                  className="button button-primary"
+                  type="button"
+                  onClick={() => start(newGameSource)}
+                >
+                  <StrokeIcon size={16}>
+                    <path d="M12 5v14m-7-7h14" />
+                  </StrokeIcon>
+                  {startingSources.length > 1
+                    ? "New game"
+                    : newGameSource.label}
+                </button>
+              )}
+            </div>
+            {sourceError && <ErrorState title={sourceError} />}
+            <div className="studio-home-grid">
+              {SavedChooser && (
+                <section
+                  className="studio-welcome-saved"
+                  aria-label="Saved games"
+                >
+                  <SavedChooser
+                    onOpening={cancelTourRequest}
+                    open={openSaved}
+                    onActiveCount={setActiveGameCount}
+                    archivedDeepLink={archivedLink}
+                    onClearArchivedDeepLink={() => {
+                      setArchivedLink(null);
+                      routeSaved(undefined);
+                      writeRoute();
+                    }}
+                  />
+                </section>
+              )}
+              {registry.tourSource && (
+                <HomeTourCard
+                  busy={liveTourLoading}
+                  onTour={() => startTour("quick")}
+                  quickStart={quickStart}
+                  onStart={start}
                 />
-              </section>
-            )}
-            {templateSources.length > 0 && (
-              <section
-                className="studio-preview-welcome-section"
-                aria-label="Templates"
+              )}
+            </div>
+            {recent && (
+              <button
+                className="button studio-home-reopen"
+                type="button"
+                onClick={() => start(recent, true)}
               >
-                <div className="studio-welcome-section-head">
-                  <h2>Start from a template</h2>
-                  <p>
-                    {persistence
-                      ? "Each template opens a new draft. Save it to keep your changes."
-                      : "Draft changes are session-only."}
-                  </p>
-                </div>
-                <div className="studio-preview-sources">
-                  {templateSources.map((source) => (
-                    <button
-                      key={source.id}
-                      type="button"
-                      data-category={source.category}
-                      aria-label={source.label}
-                      aria-description={source.description}
-                      onClick={() => start(source)}
-                    >
-                      <span className="studio-preview-source-head">
-                        <span className="studio-preview-source-title">
-                          {source.label}
-                        </span>
-                        <span className="studio-preview-source-meta">
-                          {source.badge && (
-                            <span
-                              className="studio-preview-source-badge"
-                              aria-hidden="true"
-                            >
-                              {source.badge}
-                            </span>
-                          )}
-                          <StrokeIcon>
-                            <path d="M4 12h16m-7-7 7 7-7 7" />
-                          </StrokeIcon>
-                        </span>
-                      </span>
-                      {source.description && (
-                        <small>{source.description}</small>
-                      )}
-                    </button>
-                  ))}
-                </div>
-              </section>
+                <ReturnIcon /> Reopen draft
+              </button>
             )}
+            {startingSources.length > 1 && (
+              <HomeTemplates
+                sources={startingSources}
+                onStart={start}
+                persistent={Boolean(persistence)}
+              />
+            )}
+            <a
+              className="button button-secondary studio-home-verify-phone"
+              href="/verify"
+            >
+              Verify an archive offline
+            </a>
             <footer className="studio-preview-start-footer">
               <div className="studio-welcome-footer-meta">
                 <p className="studio-welcome-copyright">

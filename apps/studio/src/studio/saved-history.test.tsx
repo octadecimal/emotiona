@@ -538,6 +538,260 @@ afterEach(() => {
 });
 
 describe("SavedChooser lifecycle management", () => {
+  it("makes list actions available while summary batches fail or finish out of order", async () => {
+    const user = userEvent.setup();
+    const alpha = makeGame(GAME_1, "Alpha Fruit");
+    const beta = makeGame(GAME_2, "Beta Gems");
+    const noDraft = makeGame(GAME_3, "No download", {
+      hasStudioDraft: false,
+    });
+    const server = createMockGamesServer([alpha, beta, noDraft]);
+    const initial = deferred<Response>();
+    const searched = deferred<Response>();
+    const failed = deferred<Response>();
+    const pending = [initial, searched, failed].values();
+    const summaryRequests: unknown[] = [];
+    server.setIntercept((op) => {
+      if (op.type !== "studioSummaries") return undefined;
+      summaryRequests.push(op.games);
+      return pending.next().value?.promise;
+    });
+    const reference = ({ gameId, savedAt, contentRevision }: GameRecord) => ({
+      gameId,
+      savedAt,
+      contentRevision,
+    });
+    const reply = (game: GameRecord, targetRtp: number, generated: boolean) =>
+      Response.json({
+        games: [
+          {
+            ...reference(game),
+            studioSummary: {
+              reels: 5,
+              rows: 3,
+              winModel: "lines",
+              targetRtp,
+              generated,
+            },
+          },
+        ],
+      });
+    const persistence = createPreviewPersistence(OWNER, () => null);
+    render(<persistence.Chooser onOpening={vi.fn()} open={vi.fn()} />);
+
+    expect(
+      await screen.findByRole("button", { name: "Open Alpha Fruit" }),
+    ).toBeEnabled();
+    const actions = screen.getByRole("button", {
+      name: "Actions for Alpha Fruit",
+    });
+    await user.click(actions);
+    expect(
+      screen.getByRole("button", { name: "Rename Alpha Fruit" }),
+    ).toBeEnabled();
+    await user.keyboard("{Escape}");
+    expect(
+      screen.queryByText("Draft", { exact: true }),
+    ).not.toBeInTheDocument();
+    expect(summaryRequests).toHaveLength(1);
+    expect(summaryRequests[0]).toEqual(
+      expect.arrayContaining([reference(alpha), reference(beta)]),
+    );
+    expect(summaryRequests[0]).toHaveLength(2);
+
+    const search = screen.getByRole("searchbox", {
+      name: "Search saved games",
+    });
+    fireEvent.change(search, { target: { value: "Alpha" } });
+    await waitFor(() => expect(summaryRequests).toHaveLength(2));
+    expect(summaryRequests[1]).toEqual([reference(alpha)]);
+    searched.settle(reply(alpha, 0.92, true));
+    expect(await screen.findByText("92.00%")).toBeVisible();
+    expect(screen.getByText("Generated", { exact: true })).toBeVisible();
+    await act(async () => {
+      initial.settle(reply(alpha, 0.75, false));
+      await initial.promise;
+    });
+    expect(screen.getByText("92.00%")).toBeVisible();
+    expect(screen.queryByText("75.00%")).not.toBeInTheDocument();
+
+    fireEvent.change(search, { target: { value: "Beta" } });
+    expect(
+      await screen.findByRole("button", { name: "Open Beta Gems" }),
+    ).toBeEnabled();
+    expect(summaryRequests[2]).toEqual([reference(beta)]);
+    await act(async () => {
+      failed.settle(new Response(null, { status: 500 }));
+      await failed.promise;
+    });
+    expect(
+      screen.getByRole("button", { name: "Open Beta Gems" }),
+    ).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: "Actions for Beta Gems" }),
+    ).toBeEnabled();
+    expect(
+      screen.queryByText("Draft", { exact: true }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("92.00%")).not.toBeInTheDocument();
+  });
+
+  it("summarizes appended pages independently and discards results from the previous archive scope", async () => {
+    const user = userEvent.setup();
+    const first = makeGame(GAME_1, "Paged active");
+    const second = makeGame(GAME_2, "Another active");
+    const archived = makeGame(GAME_3, "Paged archived", {
+      archivedAt: 1_700_000_500,
+    });
+    const server = createMockGamesServer([first, second, archived]);
+    server.setPageSize(1);
+    const initial = deferred<Response>();
+    const reference = ({ gameId, savedAt, contentRevision }: GameRecord) => ({
+      gameId,
+      savedAt,
+      contentRevision,
+    });
+    const reply = (game: GameRecord, targetRtp: number) =>
+      Response.json({
+        games: [
+          {
+            ...reference(game),
+            studioSummary: {
+              reels: 5,
+              rows: 3,
+              winModel: "lines",
+              targetRtp,
+              generated: false,
+            },
+          },
+        ],
+      });
+    const requests: unknown[] = [];
+    server.setIntercept((op) => {
+      if (op.type !== "studioSummaries") return undefined;
+      requests.push(op.games);
+      if (op.scope === "archived") return reply(archived, 0.84);
+      return requests.length === 1 ? initial.promise : reply(second, 0.93);
+    });
+    const persistence = createPreviewPersistence(OWNER, () => null);
+    render(<persistence.Chooser onOpening={vi.fn()} open={vi.fn()} />);
+
+    await user.click(await screen.findByRole("button", { name: "More games" }));
+    expect(await screen.findByText("93.00%")).toBeVisible();
+    expect(requests).toEqual([[reference(first)], [reference(second)]]);
+    expect(
+      screen.getByRole("button", { name: "Open Paged active" }),
+    ).toBeEnabled();
+
+    await user.click(screen.getByRole("button", { name: /^Archived\s*1$/ }));
+    expect(await screen.findByText("84.00%")).toBeVisible();
+    expect(requests[2]).toEqual([reference(archived)]);
+    await act(async () => {
+      initial.settle(reply(first, 0.75));
+      await initial.promise;
+    });
+    expect(screen.getByText("84.00%")).toBeVisible();
+    expect(screen.queryByText("75.00%")).not.toBeInTheDocument();
+    expect(screen.queryByText("Paged active")).not.toBeInTheDocument();
+  });
+
+  it("refreshes a renamed row without dropping its search, loaded pages or pending siblings", async () => {
+    const user = userEvent.setup();
+    const alpha = makeGame(GAME_1, "Demo Alpha");
+    const beta = makeGame(GAME_2, "Demo Beta");
+    const gamma = makeGame(GAME_3, "Demo Gamma");
+    const renamed = {
+      ...alpha,
+      title: "Demo Renamed",
+      savedAt: alpha.savedAt + 10,
+    };
+    const server = createMockGamesServer([alpha, beta, gamma]);
+    server.setPageSize(2);
+    const initial = deferred<Response>();
+    const reference = ({ gameId, savedAt, contentRevision }: GameRecord) => ({
+      gameId,
+      savedAt,
+      contentRevision,
+    });
+    const summary = (game: GameRecord, targetRtp: number) => ({
+      ...reference(game),
+      studioSummary: {
+        reels: 5,
+        rows: 3,
+        winModel: "lines",
+        targetRtp,
+        generated: false,
+      },
+    });
+    const requests: unknown[] = [];
+    let searching = false;
+    server.setIntercept((op) => {
+      if (op.type === "list") searching = op.search === "Demo";
+      if (op.type !== "studioSummaries") return undefined;
+      if (!searching) return Response.json({ games: [] });
+      requests.push(op.games);
+      if (requests.length === 1) return initial.promise;
+      const games =
+        requests.length === 2
+          ? [summary(gamma, 0.93)]
+          : [summary(renamed, 0.92)];
+      return Response.json({ games });
+    });
+    const persistence = createPreviewPersistence(OWNER, () => null);
+    render(<persistence.Chooser onOpening={vi.fn()} open={vi.fn()} />);
+    const search = await screen.findByRole("searchbox", {
+      name: "Search saved games",
+    });
+    fireEvent.change(search, { target: { value: "Demo" } });
+    await waitFor(() => expect(requests).toHaveLength(1));
+    await user.click(await screen.findByRole("button", { name: "More games" }));
+    expect(await screen.findByText("93.00%")).toBeVisible();
+    const listRequests = server.operations.filter(
+      (op) => op.type === "list",
+    ).length;
+
+    async function renameGame(title: string, newTitle: string) {
+      await user.click(
+        screen.getByRole("button", { name: `Actions for ${title}` }),
+      );
+      await user.click(screen.getByRole("button", { name: `Rename ${title}` }));
+      const dialog = await screen.findByRole("dialog", { name: "Rename game" });
+      const name = within(dialog).getByRole("textbox", { name: "Game name" });
+      await user.clear(name);
+      await user.type(name, newTitle);
+      await user.click(
+        within(dialog).getByRole("button", { name: "Save name" }),
+      );
+      expect(
+        await screen.findByRole("button", { name: `Open ${newTitle}` }),
+      ).toBeEnabled();
+    }
+
+    await renameGame(alpha.title, renamed.title);
+    expect(await screen.findByText("92.00%")).toBeVisible();
+    expect(requests).toEqual([
+      [reference(alpha), reference(beta)],
+      [reference(gamma)],
+      [reference(renamed)],
+    ]);
+    await act(async () => {
+      initial.settle(
+        Response.json({ games: [summary(alpha, 0.75), summary(beta, 0.84)] }),
+      );
+      await initial.promise;
+    });
+    expect(await screen.findByText("84.00%")).toBeVisible();
+    expect(screen.queryByText("75.00%")).not.toBeInTheDocument();
+    await renameGame(renamed.title, "Demo Again");
+    expect(screen.getByText("92.00%")).toBeVisible();
+    expect(screen.getByText("93.00%")).toBeVisible();
+    expect(search).toHaveValue("Demo");
+    expect(server.operations.filter((op) => op.type === "list")).toHaveLength(
+      listRequests,
+    );
+    expect(requests).toHaveLength(3);
+  });
+
   it("supports search, Active/Archived filtering with counts, pagination deduplication, rename, duplicate, archive/restore, and delete", async () => {
     const user = userEvent.setup();
     const server = createMockGamesServer([
@@ -578,6 +832,9 @@ describe("SavedChooser lifecycle management", () => {
     expect(await screen.findByText("Beta Gems")).toBeVisible();
 
     // Rename via Radix Dialog
+    await user.click(
+      screen.getByRole("button", { name: "Actions for Beta Gems" }),
+    );
     await user.click(screen.getByRole("button", { name: "Rename Beta Gems" }));
     const renameDialog = await screen.findByRole("dialog", {
       name: "Rename game",
@@ -602,6 +859,9 @@ describe("SavedChooser lifecycle management", () => {
 
     // Public archive prompts confirmation noting visibility/share revocation
     await user.click(
+      screen.getByRole("button", { name: "Actions for Alpha Fruit" }),
+    );
+    await user.click(
       screen.getByRole("button", { name: "Archive Alpha Fruit" }),
     );
     const archiveDialog = await screen.findByRole("alertdialog");
@@ -622,11 +882,18 @@ describe("SavedChooser lifecycle management", () => {
     expect(
       screen.queryByRole("button", { name: "Open Old Archive" }),
     ).not.toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "Actions for Old Archive" }),
+    );
     expect(
       screen.getByRole("button", { name: "Restore and open Old Archive" }),
     ).toBeVisible();
+    await user.keyboard("{Escape}");
 
     // Restore Alpha Fruit
+    await user.click(
+      screen.getByRole("button", { name: "Actions for Alpha Fruit" }),
+    );
     await user.click(
       screen.getByRole("button", { name: "Restore Alpha Fruit" }),
     );
@@ -642,6 +909,9 @@ describe("SavedChooser lifecycle management", () => {
     localStorage.setItem(
       `emotiona:studio-preview:${OWNER}:stage:${GAME_3}`,
       "targets",
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Actions for Old Archive" }),
     );
     await user.click(
       screen.getByRole("button", { name: "Delete Old Archive" }),
@@ -661,6 +931,9 @@ describe("SavedChooser lifecycle management", () => {
     );
     expect(server.games.has(GAME_3)).toBe(true);
 
+    await user.click(
+      screen.getByRole("button", { name: "Actions for Old Archive" }),
+    );
     await user.click(
       screen.getByRole("button", { name: "Delete Old Archive" }),
     );
@@ -993,31 +1266,44 @@ describe("saved games without a Studio draft", () => {
     const persistence = createPreviewPersistence(OWNER, () => null);
     render(<persistence.Chooser onOpening={vi.fn()} open={vi.fn()} />);
 
-    const active = await screen.findByRole("list", {
+    const active = await screen.findByRole("table", {
       name: "Active saved games",
     });
     expect(within(active).getByText("No Studio draft")).toBeVisible();
     expect(
       within(active).queryByRole("button", { name: "Open Old Reels" }),
     ).toBeNull();
+    await user.click(
+      within(active).getByRole("button", { name: "Actions for Old Reels" }),
+    );
+    const actions = screen.getByRole("dialog", {
+      name: "Actions for Old Reels",
+    });
     for (const action of ["Rename", "Duplicate", "Archive", "Delete"])
       expect(
-        within(active).getByRole("button", { name: `${action} Old Reels` }),
+        within(actions).getByRole("button", { name: `${action} Old Reels` }),
       ).toBeEnabled();
 
+    await user.keyboard("{Escape}");
     await user.click(screen.getByRole("button", { name: /^Archived/u }));
-    const archived = await screen.findByRole("list", {
+    const archived = await screen.findByRole("table", {
       name: "Archived saved games",
     });
     expect(within(archived).getByText("No Studio draft")).toBeVisible();
+    await user.click(
+      within(archived).getByRole("button", { name: "Actions for Old Archive" }),
+    );
+    const archiveActions = screen.getByRole("dialog", {
+      name: "Actions for Old Archive",
+    });
     expect(
-      within(archived).queryByRole("button", {
+      within(archiveActions).queryByRole("button", {
         name: /(?:Restore|Duplicate) and open/u,
       }),
     ).toBeNull();
     for (const action of ["Restore", "Delete"])
       expect(
-        within(archived).getByRole("button", {
+        within(archiveActions).getByRole("button", {
           name: `${action} Old Archive`,
         }),
       ).toBeEnabled();
@@ -1035,9 +1321,7 @@ describe("saved games without a Studio draft", () => {
       "alert",
     );
     expect(draftParam()).toBeNull();
-    expect(
-      screen.getByRole("heading", { name: "Emotiona Studio" }),
-    ).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Your games" })).toBeVisible();
     // Only reads, and one load: the game is left as it was.
     expect(
       server.operations
@@ -1123,13 +1407,11 @@ describe("saved games without a Studio draft", () => {
     expect(
       await screen.findByText("Duplicated “Old Archive (Copy)”."),
     ).toBeVisible();
-    const active = await screen.findByRole("list", {
+    const active = await screen.findByRole("table", {
       name: "Active saved games",
     });
     expect(within(active).getByText("Old Archive (Copy)")).toBeVisible();
-    expect(
-      screen.getByRole("heading", { name: "Emotiona Studio" }),
-    ).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Your games" })).toBeVisible();
   });
 });
 
@@ -1141,6 +1423,11 @@ describe("a tour that is still loading when a saved game opens", () => {
     user.click(screen.getByRole("button", { name }));
   const rowAction = async (user: User, tab: RegExp, name: string) => {
     await user.click(await screen.findByRole("button", { name: tab }));
+    if (tab.source.startsWith("^Archived")) {
+      await user.click(
+        await screen.findByRole("button", { name: "Actions for Old" }),
+      );
+    }
     return screen.findByRole("button", { name });
   };
   const importDraft = async (user: User) => {
@@ -1296,8 +1583,8 @@ describe("a tour that is still loading when a saved game opens", () => {
     "is canceled as soon as the member selects %s",
     async (_name, url, find) => {
       const { user, loadTour, hold, held } = setup(url);
-      const control = await find(user);
       await click(user, "Start live tour");
+      const control = await find(user);
       expect(tourIsLoading()).toBe(true);
       hold();
       await user.click(control);
@@ -1352,8 +1639,8 @@ describe("a tour that is still loading when a saved game opens", () => {
 
   it("keeps loading when the member only restores a game", async () => {
     const { user } = setup("/");
-    const restore = await rowAction(user, /^Archived/u, "Restore Old");
     await click(user, "Start live tour");
+    const restore = await rowAction(user, /^Archived/u, "Restore Old");
     await user.click(restore);
     expect(await screen.findByText(/^Restored/u)).toBeVisible();
     expect(tourIsLoading()).toBe(true);

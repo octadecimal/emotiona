@@ -1,23 +1,43 @@
 import { expect } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
-import { isPhoneViewport, openDraftMenu } from "./studio-panels";
+import {
+  gameMenuDialog,
+  gameMenuTrigger,
+  isPhoneViewport,
+  openDraftMenu,
+} from "./studio-panels";
 
 export function welcomeLiveTourButton(page: Page) {
   return page.locator('button[data-tour="welcome-live-tour"]');
-}
-
-export function welcomeStageTourButton(page: Page, stage?: string) {
-  return stage === undefined
-    ? page.locator("button[data-tour-stage]")
-    : page.locator(`button[data-tour-stage="${stage}"]`);
 }
 
 export async function launchWelcomeLiveTour(page: Page) {
   await welcomeLiveTourButton(page).click();
 }
 
-export async function launchWelcomeStageTour(page: Page, stage?: string) {
-  await welcomeStageTourButton(page, stage).click();
+export async function launchStageTourFromHome(page: Page, stage = /^Game$/u) {
+  await launchWelcomeLiveTour(page);
+  const card = page.locator('[data-tour-card="active"]');
+  await expect(card).toContainText("Spin a verified pool live");
+  await card.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(card).toContainText("Balance exact payout targets");
+  if (isPhoneViewport(page)) {
+    // The live-tour spotlight intercepts pointer input outside its target.
+    // More and Help are still reachable using their keyboard controls.
+    await gameMenuTrigger(page).press("Enter");
+    const more = gameMenuDialog(page);
+    await expect(more).toBeVisible();
+    await more
+      .getByRole("button", { name: "Help for this stage", exact: true })
+      .press("Enter");
+  } else {
+    await openHelpTourPopover(page);
+  }
+  const popover = page.getByRole("dialog", { name: "Live tour" });
+  await popover
+    .getByRole("list", { name: "Switch tour" })
+    .getByRole("button", { name: stage })
+    .press("Enter");
 }
 
 export async function openHelpTourPopover(page: Page) {

@@ -1,11 +1,43 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 
+async function mockOwnedGames(
+  page: import("@playwright/test").Page,
+  games: unknown[],
+  summaries?: () => Promise<readonly unknown[]>,
+) {
+  await page.route("**/api/games", async (route) => {
+    const request = route.request();
+    const payload =
+      request.method() === "POST"
+        ? (request.postDataJSON() as {
+            operation?: { type?: string; scope?: string };
+          } | null)
+        : null;
+    if (
+      payload?.operation?.type === "list" &&
+      payload.operation.scope === "owned"
+    ) {
+      await route.fulfill({
+        json: {
+          games,
+          next: null,
+          counts: { active: games.length, archived: 0 },
+        },
+      });
+    } else if (payload?.operation?.type === "studioSummaries" && summaries) {
+      await route.fulfill({ json: { games: await summaries() } });
+    } else {
+      await route.continue();
+    }
+  });
+}
+
 test("lands on Studio from the root and every retired path", async ({
   page,
 }) => {
   const welcome = page.getByRole("heading", {
-    name: "Emotiona Studio",
+    name: "Your games",
     exact: true,
   });
   for (const path of [
@@ -53,6 +85,7 @@ test("keeps Welcome actions usable on phones and wide desktops", async ({
   await page.emulateMedia({ reducedMotion: "reduce" });
   const width = isMobile ? 320 : 1920;
   await page.setViewportSize({ width, height: isMobile ? 640 : 1080 });
+  await mockOwnedGames(page, []);
   await page.goto("/");
   const liveTour = page.getByRole("button", {
     name: "Start live tour",
@@ -60,20 +93,20 @@ test("keeps Welcome actions usable on phones and wide desktops", async ({
   });
   await expect(liveTour).toHaveAttribute("data-tour", "welcome-live-tour");
   await expect(liveTour).toBeInViewport({ ratio: 1 });
-  const stageTour = page.getByRole("button", {
-    name: "Start tour here →",
-    exact: true,
-  });
-  await expect(stageTour).toHaveAttribute("data-tour-stage", "game");
-  await expect(stageTour).toBeVisible();
-  const quick = page.getByRole("button", { name: "Quick start", exact: true });
-  await expect(quick).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("button", { name: "New game" })).toBeVisible();
+  await expect(page.getByText("No saved games yet")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Start tour here →" }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Quick start", exact: true }),
+  ).toBeVisible();
   const templates = page.getByRole("region", { name: "Templates" });
   const cards = templates.getByRole("button");
   await expect(cards).toHaveCount(8);
   for (const showcase of [
-    { label: "Start 243 Ways", badge: "243 Ways" },
-    { label: "Start Cascade Free Spins", badge: "Cascades + FS" },
+    { label: "Start 243 Ways", badge: "Ways" },
+    { label: "Start Cascade Free Spins", badge: "Cascades" },
     { label: "Start Cluster & Effects", badge: "Clusters" },
     { label: "Start Hold & Spin", badge: "Hold & Spin" },
   ]) {
@@ -82,8 +115,7 @@ test("keeps Welcome actions usable on phones and wide desktops", async ({
       exact: true,
     });
     await expect(button).toBeVisible();
-    await expect(button).toHaveAttribute("data-category", "showcase");
-    await expect(button.locator(".studio-preview-source-badge")).toHaveText(
+    await expect(button.locator(".studio-home-chip")).toHaveText(
       showcase.badge,
     );
   }
@@ -157,62 +189,87 @@ test("keeps Welcome usable with populated Saved Games on desktop and phones", as
   const height = isMobile ? 640 : 955;
   await page.setViewportSize({ width, height });
 
-  await page.route("**/api/games", async (route) => {
-    const request = route.request();
-    if (request.method() === "POST") {
-      const payload = request.postDataJSON() as {
-        operation?: { type?: string; scope?: string };
-      } | null;
-      if (
-        payload?.operation?.type === "list" &&
-        payload?.operation?.scope === "owned"
-      ) {
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({
-            games: [
-              {
-                gameId: "11111111-1111-4111-8111-111111111111",
-                owner: "studio-member",
-                title: "Solar Prototype",
-                access: "owner",
-                visibility: "private",
-                visibilityRevision: 1,
-                contentRevision: 1,
-                createdAt: 1766000000,
-                savedAt: 1766000100,
-                archivedAt: null,
-                hasStudioDraft: true,
-              },
-              {
-                gameId: "22222222-2222-4222-8222-222222222222",
-                owner: "studio-member",
-                title: "Vault Draft",
-                access: "owner",
-                visibility: "private",
-                visibilityRevision: 1,
-                contentRevision: 1,
-                createdAt: 1766000200,
-                savedAt: 1766000300,
-                archivedAt: null,
-                hasStudioDraft: true,
-              },
-            ],
-            next: null,
-            counts: { active: 2, archived: 0 },
-          }),
-        });
-        return;
-      }
-    }
-    await route.continue();
+  const solarId = "11111111-1111-4111-8111-111111111111";
+  let releaseSummaries = () => {};
+  const summaryGate = new Promise<void>((resolve) => {
+    releaseSummaries = resolve;
   });
+  await mockOwnedGames(
+    page,
+    [
+      {
+        gameId: solarId,
+        owner: "studio-member",
+        title: "Solar Prototype",
+        access: "owner",
+        visibility: "private",
+        visibilityRevision: 1,
+        contentRevision: 1,
+        createdAt: 1766000000,
+        savedAt: 1766000100,
+        archivedAt: null,
+        hasStudioDraft: true,
+      },
+      {
+        gameId: "22222222-2222-4222-8222-222222222222",
+        owner: "studio-member",
+        title: "Vault Draft",
+        access: "owner",
+        visibility: "private",
+        visibilityRevision: 1,
+        contentRevision: 1,
+        createdAt: 1766000200,
+        savedAt: 1766000300,
+        archivedAt: null,
+        hasStudioDraft: true,
+      },
+    ],
+    async () => {
+      await summaryGate;
+      return [
+        {
+          gameId: solarId,
+          contentRevision: 1,
+          savedAt: 1766000100,
+          studioSummary: {
+            reels: 5,
+            rows: 3,
+            winModel: "ways",
+            targetRtp: 0.96,
+            generated: true,
+          },
+        },
+      ];
+    },
+  );
 
   await page.goto("/");
   const savedSection = page.locator("section.studio-welcome-saved");
   await expect(savedSection.getByText("Solar Prototype")).toBeVisible();
-  await expect(savedSection.getByText("Vault Draft")).toBeVisible();
+  await expect(savedSection.getByText("Vault Draft")).toBeInViewport({
+    ratio: 1,
+  });
+  const solar = savedSection
+    .getByRole("row")
+    .filter({ hasText: "Solar Prototype" });
+  await expect(solar.getByText("Generated", { exact: true })).toHaveCount(0);
+  await expect(
+    solar.getByRole("button", { name: "Open Solar Prototype" }),
+  ).toBeEnabled();
+  await solar
+    .getByRole("button", { name: "Actions for Solar Prototype" })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Rename Solar Prototype" }),
+  ).toBeEnabled();
+  await page.keyboard.press("Escape");
+  releaseSummaries();
+  await expect(solar.getByText("Generated", { exact: true })).toBeVisible();
+  await expect(solar.getByText("Generate", { exact: true })).toBeVisible();
+  if (!isMobile) {
+    await expect(solar.getByText("5×3 Ways", { exact: true })).toBeVisible();
+    await expect(solar.getByText("96.00%", { exact: true })).toBeVisible();
+  }
 
   const templates = page.getByRole("region", { name: "Templates" });
   const cards = templates.getByRole("button");
@@ -250,73 +307,4 @@ test("keeps Welcome usable with populated Saved Games on desktop and phones", as
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(1920);
   }
-});
-
-test("renders all 5 Feature Showcase slides without clipping and supports auto-cycle + Pause", async ({
-  page,
-  isMobile,
-}) => {
-  await page.emulateMedia({ reducedMotion: "no-preference" });
-  const sizes = isMobile
-    ? [
-        { width: 320, height: 640 },
-        { width: 390, height: 844 },
-      ]
-    : [
-        { width: 1280, height: 800 },
-        { width: 1920, height: 1080 },
-      ];
-
-  for (const size of sizes) {
-    await page.setViewportSize(size);
-    await page.goto("/");
-
-    const deck = page.locator(".showcase-deck-column");
-    await expect(deck).toBeVisible();
-    expect(
-      await page.evaluate(() => document.documentElement.scrollWidth),
-    ).toBeLessThanOrEqual(size.width);
-
-    const tabs = page.locator(".showcase-stage-tab");
-    await expect(tabs).toHaveCount(5);
-
-    for (let i = 0; i < 5; i += 1) {
-      await tabs.nth(i).click();
-      await expect(tabs.nth(i)).toHaveAttribute("aria-selected", "true");
-      const activeCard = page.locator(`.showcase-card[data-index="${i}"]`);
-      await expect(activeCard).toHaveAttribute("data-pos", "0");
-      const metrics = await activeCard.evaluate((el) => ({
-        scrollHeight: el.scrollHeight,
-        clientHeight: el.clientHeight,
-      }));
-      expect(metrics.scrollHeight).toBeLessThanOrEqual(metrics.clientHeight);
-    }
-  }
-
-  // Verify auto-cycling works on Welcome even while choiceHeading (<h1>) is focused.
-  await page.setViewportSize(
-    isMobile ? { width: 320, height: 640 } : { width: 1280, height: 800 },
-  );
-  await page.goto("/");
-  await page.mouse.move(0, 0);
-
-  const heading = page.getByRole("heading", {
-    name: "Emotiona Studio",
-    level: 1,
-  });
-  await expect(heading).toBeFocused();
-  const deck = page.locator(".showcase-deck-column");
-  await expect(deck).toHaveAttribute("data-paused", "false");
-
-  const panel = page.getByRole("tabpanel");
-  await expect(panel).toContainText("Reels, paylines & features");
-  await expect(panel).toContainText("Live payout targets", {
-    timeout: 9000,
-  });
-
-  // Pause stops auto-cycling and sets aria-pressed="true".
-  const pauseBtn = page.getByRole("button", { name: "Pause feature showcase" });
-  await pauseBtn.click();
-  await expect(pauseBtn).toHaveAttribute("aria-pressed", "true");
-  await expect(deck).toHaveAttribute("data-paused", "true");
 });
