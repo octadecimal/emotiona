@@ -10,7 +10,7 @@ export function HomeTourCard({
   onStart,
 }: {
   busy: boolean;
-  onTour: () => void;
+  onTour: (launcher: HTMLButtonElement) => void;
   quickStart: StudioSource | undefined;
   onStart: (source: StudioSource) => void;
 }) {
@@ -34,8 +34,8 @@ export function HomeTourCard({
           data-tour="welcome-live-tour"
           aria-busy={busy || undefined}
           aria-disabled={busy || undefined}
-          onClick={() => {
-            if (!busy) onTour();
+          onClick={(event) => {
+            if (!busy) onTour(event.currentTarget);
           }}
         >
           <StrokeIcon size={16}>

@@ -224,12 +224,15 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
     const step1 = await screen.findByRole("dialog", {
       name: "Spin a verified pool live",
     });
-    expect(
-      within(step1).getByText("Quick tour · Step 1 of 21 · ~124s left"),
-    ).toBeVisible();
+    expect(within(step1).getByText("Playtest · Step 1 of 21")).toBeVisible();
     expect(playtestCabinet()).toBeVisible();
     expect(screen.getByRole("button", { name: "Export" })).toBeVisible();
 
+    expect(within(step1).getByText("about 2 min left")).toBeVisible();
+    expect(within(step1).getByRole("progressbar")).toHaveAttribute(
+      "aria-valuenow",
+      "1",
+    );
     // Pause / Play toggle pauses autoplay cleanly
     const pauseButton = within(step1).getByRole("button", {
       name: "Pause tour autoplay",
@@ -244,9 +247,7 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
     const step2 = await screen.findByRole("dialog", {
       name: "Balance exact payout targets",
     });
-    expect(
-      within(step2).getByText("Quick tour · Step 2 of 21 · ~117s left"),
-    ).toBeVisible();
+    expect(within(step2).getByText("Targets · Step 2 of 21")).toBeVisible();
     expect(
       screen.queryByRole("region", {
         name: "Emotiona Studio Interactive Playtest",
@@ -263,6 +264,7 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
     await waitFor(() => {
       expect(document.querySelector('[data-tour-sandbox="true"]')).toBeNull();
     });
+    expect(getWelcomeLiveTourButton()).toHaveFocus();
     expect(snapshotStorage(localStorage)).toEqual(beforeLocal);
     expect(snapshotStorage(sessionStorage)).toEqual(beforeSession);
   });

@@ -219,6 +219,12 @@ One mint fill per screen. Height `--control-height`, radius 8, side padding 12px
 
 Disabled is 42% opacity and takes no pointer. A disabled primary button is instead raised, with a `--color-line` border and muted text at full opacity.
 
+### Tour steps
+
+A 2px `--color-foreground` outline marks the target against a 60% dim layer. The 340px desktop panel sits beside it. The phone sheet replaces the dock above the 64px stage bar. Reserve its measured height when scrolling a control into view. When a modal inspector opens, keep the card inside its focus trap.
+
+Use a 3px mint line for step progress. The live tour puts the stage and step in the eyebrow and the remaining time beside Pause. Next is the only filled action during playback. End tour stays quiet. Reduced motion starts paused and hides the virtual cursor.
+
 ### Fields
 
 - **Text and number:** `--control-height`, well fill, strong outline, radius 8, side padding 10px, 550.

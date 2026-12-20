@@ -56,7 +56,10 @@ export interface TourHostContextValue {
   /** A tour is loading behind the screen the member started it from. */
   readonly loading: boolean;
   readonly launchId: TourLaunchId | null;
-  readonly startTour: (launchId: TourLaunchId) => void;
+  readonly startTour: (
+    launchId: TourLaunchId,
+    launcher?: HTMLElement | null,
+  ) => void;
   readonly endTour: () => void;
   readonly setSheetDock: (element: HTMLElement | null) => void;
   readonly stickyHeight: number;
