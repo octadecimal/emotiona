@@ -6,6 +6,7 @@ import type {
 import type { LinesAllocationInput } from "../model/lines-allocation";
 import { buildAllocationLedger } from "../model/lines-allocation";
 import { checkedMix, editMix } from "../model/live-mix";
+import { multiplier } from "../model/live-mix-display";
 import { share, zero } from "../model/live-mix-starter";
 import {
   legacyMaxSeedBudget,
@@ -14,6 +15,7 @@ import {
 } from "../runs/client";
 import type { RetentionPolicy } from "../runs/client";
 import type { GenerationReport } from "../runs/report";
+import { presets } from "./generate/presets";
 
 export const legacyMaxRetainedSeeds = 2048;
 
@@ -54,6 +56,19 @@ export function describeGenerationFailure(
   failure: string | null | undefined,
   report: GenerationReport | null,
 ): string | null {
+  const suspectPayouts = report ? unfoundPayoutsAfterLargeSearch(report) : [];
+  if (report && suspectPayouts.length > 0) {
+    const searched = report.searched - report.unclassifiedAttempts;
+    const payouts = suspectPayouts
+      .slice(0, 4)
+      .map((payout) => multiplier(payout));
+    const nMore = suspectPayouts.length - payouts.length;
+    const list = payouts.join(", ") + (nMore > 0 ? ` and ${nMore} more` : "");
+    const message = `No seeds found for ${list} in ${searched.toLocaleString()} classified attempts. The game may be unable to pay ${suspectPayouts.length === 1 ? list : "these payouts"}.`;
+    return failure && failure !== "seed_budget"
+      ? `${baseFailures[failure] ?? "The worker stopped before completion."} ${message}`
+      : message;
+  }
   if (!failure) return null;
   if (
     failure === "retained_outcomes" &&
@@ -325,11 +340,65 @@ export function missingPayoutsFromReport(
   return missing.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
+export function shortfallCount(report: GenerationReport): number {
+  const buckets = report.groups.flatMap((group) => group.buckets);
+  const missing = new Set(missingPayoutsFromReport(report));
+  let count = report.missingKeys;
+  for (const shortfall of report.shortfalls) {
+    const { scope, lower, upper, actual } = shortfall;
+    // A quota with actual coverage is a separate problem. Only merge a quota
+    // when its entire payout scope is a single already-counted missing payout.
+    if (actual.distinctSeeds === 0) {
+      if (scope === "exact" && missing.has(lower)) continue;
+      if (scope === "whole-range") {
+        const covered = buckets.filter(
+          ({ payout }) => lower <= payout && payout <= upper,
+        );
+        if (covered.length === 1 && missing.has(covered[0]!.payout)) continue;
+      }
+      if (scope === "remainder") {
+        const payouts = report.groups.find(
+          (group) => group.id === lower.toString(),
+        )?.remainderPayouts;
+        if (payouts?.length === 1 && missing.has(payouts[0]!)) continue;
+      }
+    }
+    count += 1;
+  }
+  return count;
+}
+
+export function unfoundPayoutsAfterLargeSearch(
+  report: GenerationReport,
+): bigint[] {
+  const classified = report.searched - report.unclassifiedAttempts;
+  if (classified < presets.Standard.seedBudget) return [];
+
+  // Target probability is not the natural hit rate. Ten nominal hits at the
+  // target chance is a reason to inspect the rules, never proof of impossibility.
+  return report.groups.flatMap((group) =>
+    group.buckets
+      .filter(
+        (bucket) =>
+          bucket.payout > 0n &&
+          bucket.diversity.distinctSeeds === 0 &&
+          (classified * bucket.probability) / 100 >= 10,
+      )
+      .map((bucket) => bucket.payout),
+  );
+}
+
 export function firstMissingTargetGroup(
   report: GenerationReport,
+  preferred: readonly bigint[] = [],
 ): GenerationReport["groups"][number] | undefined {
-  return report.groups.find((group) =>
-    group.buckets.some((item) => item.diversity.distinctSeeds === 0),
+  return (
+    report.groups.find((group) =>
+      group.buckets.some((item) => preferred.includes(item.payout)),
+    ) ??
+    report.groups.find((group) =>
+      group.buckets.some((item) => item.diversity.distinctSeeds === 0),
+    )
   );
 }
 

@@ -8,7 +8,9 @@ import {
   dropMissingPayoutsAndRebalance,
   firstMissingTargetGroup,
   lowerMinimaToFoundCounts,
+  missingPayoutsFromReport,
   quickExtendPlan,
+  unfoundPayoutsAfterLargeSearch,
 } from "../recovery";
 import { payoutRange } from "../../runs/report";
 import type { GenerationReport } from "../../runs/report";
@@ -17,11 +19,7 @@ import type { Budget, Extension } from "./presets";
 
 export type RunRecoveryActions = {
   readonly busy: boolean;
-  readonly quickExtend?:
-    { readonly label: string; readonly onClick: () => void } | undefined;
-  readonly lowerMinima?:
-    | { readonly adjustedCount: number; readonly onClick: () => void }
-    | undefined;
+  readonly actions: readonly CommandRecoveryAction[];
   readonly dropMissing?:
     | {
         readonly payouts: readonly bigint[];
@@ -29,7 +27,13 @@ export type RunRecoveryActions = {
         readonly onApply: () => void;
       }
     | undefined;
-  readonly onEditMissing?: (() => void) | undefined;
+};
+
+type RecoveryAction = Pick<
+  CommandRecoveryAction,
+  "label" | "title" | "onClick"
+> & {
+  readonly railLabel?: string;
 };
 
 function formatPayoutList(payouts: readonly bigint[]): string {
@@ -72,13 +76,19 @@ export function buildRecoveryModel({
   ) => void;
   onOpenDropConfirm: () => void;
   onViewTarget?:
-    ((group: GenerationReport["groups"][number]) => void) | undefined;
+    | ((group: GenerationReport["groups"][number], payout?: bigint) => void)
+    | undefined;
 }): {
   railRecovery: RunRecoveryActions | undefined;
   commandActions: readonly CommandRecoveryAction[] | undefined;
+  preferTargetRecovery: boolean;
 } {
   if (!source || !report) {
-    return { railRecovery: undefined, commandActions: undefined };
+    return {
+      railRecovery: undefined,
+      commandActions: undefined,
+      preferTargetRecovery: false,
+    };
   }
 
   const quickPlan = quickExtendPlan(
@@ -108,9 +118,12 @@ export function buildRecoveryModel({
     report.shortfalls.length > 0
       ? lowerMinimaToFoundCounts(targets, report, wager)
       : null;
-  const lowerMinima = lowerPlan
+  const minima = lowerPlan
     ? {
-        adjustedCount: lowerPlan.adjustedCount,
+        label: "Match minima",
+        railLabel: "Match minima & reclassify",
+        title:
+          "Lower unmet diversity minima to found counts and reclassify without changing probabilities or RTP",
         onClick: () => {
           if (isCategoryAudible("generation")) unlockAudio();
           onReclassify(
@@ -143,66 +156,67 @@ export function buildRecoveryModel({
       }
     : undefined;
 
+  const suspectPayouts = unfoundPayoutsAfterLargeSearch(report);
   const missingGroup =
-    report.missingKeys > 0 ? firstMissingTargetGroup(report) : undefined;
-  const onEditMissing =
-    missingGroup && onViewTarget ? () => onViewTarget(missingGroup) : undefined;
-
-  const hasRailAction = Boolean(
-    quickExtend || lowerMinima || dropMissing || onEditMissing,
-  );
-  const railRecovery: RunRecoveryActions | undefined = hasRailAction
+    report.missingKeys > 0
+      ? firstMissingTargetGroup(report, suspectPayouts)
+      : undefined;
+  const missingPayout =
+    missingGroup?.buckets.find(({ payout }) => suspectPayouts.includes(payout))
+      ?.payout ??
+    missingGroup?.buckets.find(({ diversity }) => diversity.distinctSeeds === 0)
+      ?.payout;
+  const edit =
+    missingGroup && onViewTarget
+      ? {
+          label: "Edit in Targets",
+          onClick: () => onViewTarget(missingGroup, missingPayout),
+        }
+      : undefined;
+  const drop = dropMissing
     ? {
-        busy,
-        quickExtend,
-        lowerMinima,
-        dropMissing,
-        onEditMissing,
+        label:
+          dropMissing.payouts.length === 1
+            ? `Drop ${multiplier(dropMissing.payouts[0]!)}…`
+            : `Drop ${dropMissing.payouts.length} unfound…`,
+        railLabel: "Drop unfound payouts",
+        title: "Review unfound payouts to zero out and rebalance to 96% RTP",
+        onClick: onOpenDropConfirm,
       }
     : undefined;
-
-  const commandActions: CommandRecoveryAction[] = [];
-  if (quickExtend) {
-    commandActions.push({
-      label: quickExtend.label,
-      tone: "soft",
+  const preferTargetRecovery =
+    suspectPayouts.length > 0 && Boolean(edit || drop);
+  const orderedActions: readonly (RecoveryAction | undefined)[] =
+    preferTargetRecovery
+      ? [edit, drop, quickExtend]
+      : [quickExtend, minima, drop, edit];
+  const railActions = orderedActions
+    .filter((action) => action !== undefined)
+    .map((action, index): CommandRecoveryAction => ({
+      ...action,
+      label: action.railLabel ?? action.label,
+      tone: index === 0 ? "soft" : "outline",
       disabled: busy,
-      onClick: quickExtend.onClick,
-    });
-  }
-  const secondaryTone: "soft" | "outline" = quickExtend ? "outline" : "soft";
-  if (lowerMinima) {
-    commandActions.push({
-      label: "Match minima",
-      tone: secondaryTone,
-      title:
-        "Lower unmet diversity minima to found counts and reclassify without changing probabilities or RTP",
+    }));
+  const commandActions = (
+    preferTargetRecovery
+      ? orderedActions
+      : [quickExtend, minima ?? drop ?? edit]
+  )
+    .filter((action) => action !== undefined)
+    .map((action, index): CommandRecoveryAction => ({
+      ...action,
+      tone: index === 0 ? "soft" : "outline",
       disabled: busy,
-      onClick: lowerMinima.onClick,
-    });
-  } else if (dropMissing) {
-    commandActions.push({
-      label:
-        dropMissing.payouts.length === 1
-          ? `Drop ${multiplier(dropMissing.payouts[0]!)}…`
-          : `Drop ${dropMissing.payouts.length} unfound…`,
-      tone: secondaryTone,
-      title: "Review unfound payouts to zero out and rebalance to 96% RTP",
-      disabled: busy,
-      onClick: onOpenDropConfirm,
-    });
-  } else if (onEditMissing) {
-    commandActions.push({
-      label: "Edit in Targets",
-      tone: secondaryTone,
-      disabled: busy,
-      onClick: onEditMissing,
-    });
-  }
+    }));
 
   return {
-    railRecovery,
+    railRecovery:
+      railActions.length > 0
+        ? { busy, actions: railActions, dropMissing }
+        : undefined,
     commandActions: commandActions.length > 0 ? commandActions : undefined,
+    preferTargetRecovery,
   };
 }
 
@@ -219,11 +233,7 @@ export function RunShortfallBreakdown({
   confirmDropOpen?: boolean | undefined;
   onConfirmDropChange?: ((open: boolean) => void) | undefined;
 }) {
-  const missingPayouts = report.groups.flatMap((group) =>
-    group.buckets
-      .filter((item) => item.diversity.distinctSeeds === 0)
-      .map((item) => item.payout),
-  );
+  const missingPayouts = missingPayoutsFromReport(report);
   if (
     report.shortfalls.length === 0 &&
     missingPayouts.length === 0 &&
@@ -233,9 +243,6 @@ export function RunShortfallBreakdown({
   }
   const dropMissing = recovery?.dropMissing;
   const showConfirm = Boolean(confirmDropOpen && dropMissing);
-  const escapeTone = recovery?.quickExtend
-    ? "studio-preview-outline"
-    : "studio-preview-soft";
   return (
     <div
       className="generation-rail-gap"
@@ -337,47 +344,18 @@ export function RunShortfallBreakdown({
             </div>
           ) : (
             <div className="generation-rail-recovery-actions">
-              {recovery.quickExtend && (
+              {recovery.actions.map((action) => (
                 <button
+                  key={action.label}
                   type="button"
-                  className="studio-preview-soft"
-                  disabled={recovery.busy}
-                  onClick={recovery.quickExtend.onClick}
+                  className={`studio-preview-${action.tone ?? "outline"}`}
+                  title={action.title}
+                  disabled={action.disabled}
+                  onClick={action.onClick}
                 >
-                  {recovery.quickExtend.label}
+                  {action.label}
                 </button>
-              )}
-              {recovery.lowerMinima && (
-                <button
-                  type="button"
-                  className={escapeTone}
-                  title="Lower unmet diversity minima to found counts and reclassify without changing probabilities or RTP"
-                  disabled={recovery.busy}
-                  onClick={recovery.lowerMinima.onClick}
-                >
-                  Match minima &amp; reclassify
-                </button>
-              )}
-              {dropMissing && (
-                <button
-                  type="button"
-                  className={escapeTone}
-                  disabled={recovery.busy}
-                  onClick={() => onConfirmDropChange?.(true)}
-                >
-                  Drop unfound payouts
-                </button>
-              )}
-              {recovery.onEditMissing && (
-                <button
-                  type="button"
-                  className="studio-preview-outline"
-                  disabled={recovery.busy}
-                  onClick={recovery.onEditMissing}
-                >
-                  Edit in Targets
-                </button>
-              )}
+              ))}
             </div>
           )}
         </div>

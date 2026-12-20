@@ -95,12 +95,14 @@ function mockTerminalJob({
   retentionPolicy,
   state = "failed",
   failure = "seed_budget",
+  reportOverride,
 }: {
   seedCount: number;
   maxRetained: number;
   retentionPolicy: RetentionPolicy;
   state?: GenerationJob["state"];
   failure?: string | null;
+  reportOverride?: GenerationReport;
 }) {
   const report: GenerationReport = {
     snapshotHash: hash,
@@ -132,7 +134,7 @@ function mockTerminalJob({
   };
   vi.mocked(useLiveGeneration).mockReturnValue({
     job,
-    frames: [{ time: 0, segment: 0, report }],
+    frames: [{ time: 0, segment: 0, report: reportOverride ?? report }],
     saved: null,
     connection: "connected",
     ownerVerified: true,
@@ -1460,7 +1462,11 @@ describe("Generate extension bounds and defaults", () => {
       expect(editSpy).not.toHaveBeenCalled();
 
       // Edit in Targets shortcut jumps to the missing payout's band.
-      fireEvent.click(screen.getByRole("button", { name: "Edit in Targets" }));
+      fireEvent.click(
+        within(screen.getByRole("complementary")).getByRole("button", {
+          name: "Edit in Targets",
+        }),
+      );
       expect(selectSpy).toHaveBeenCalled();
       expect(openStage).toHaveBeenCalledWith("targets");
 
@@ -1484,6 +1490,195 @@ describe("Generate extension bounds and defaults", () => {
       reclassifySpy.mockRestore();
     }
   });
+
+  it.each([
+    ["live", 100_000, false, 12, 0, true],
+    ["saved", 100_000, false, 12, 0, true],
+    ["live", 512, false, 12, 0, false],
+    ["live", 100_000, true, 12, 0, false],
+    ["live", 100_000, false, 0.002, 0, false],
+    ["live", 100_000, false, 12, 99_600, false],
+  ] as const)(
+    "orders %s recovery after %i Orchard seeds (hit: %s, target chance: %s%%, unclassified: %i)",
+    (mode, searched, hasHit, targetChance, unclassifiedAttempts, editFirst) => {
+      const targets = orchardFreeSpins.targets;
+      mockState.targets = targets;
+      const [firstRange, ...otherRanges] = targets.ranges;
+      const boundary = 500_000n;
+      const anteTargets = {
+        ...targets,
+        ranges: [
+          {
+            ...firstRange!,
+            upper: boundary,
+            share: firstRange!.remainder.share,
+            minima: {},
+            exacts: [],
+          },
+          { ...firstRange!, lower: boundary },
+          ...otherRanges,
+        ],
+      };
+      const draftValue: LinesDraft = {
+        ...orchardFreeSpins,
+        awards: orchardFreeSpins.awards.map((award) =>
+          award.symbolId === "cherry" && award.count === 3
+            ? { ...award, multiplier: "0.2" }
+            : award,
+        ),
+        ...(mode === "saved"
+          ? {
+              wagerModes: [
+                {
+                  id: "ante",
+                  kind: "ante-bet",
+                  label: "Ante",
+                  enabled: true,
+                  cost: "1500000",
+                },
+              ],
+              activeWagerModeId: "ante",
+              wagerTargets: { ante: anteTargets },
+            }
+          : {}),
+      };
+      const draft = {
+        revision: { get: () => ({ id: 1, value: draftValue }) },
+        edit: vi.fn(),
+        select: vi.fn(),
+      } as unknown as EditorProps<LinesDraft>["draft"];
+      const found = hasHit ? 1 : 0;
+      const actual = {
+        distinctSeeds: found,
+        grids: found,
+        patterns: found,
+        experiences: found,
+      };
+      const report: GenerationReport = {
+        snapshotHash: hash,
+        runHash: hash,
+        sourceJob: null,
+        retentionPolicy: "per-bucket",
+        saturated: false,
+        searched,
+        unclassifiedAttempts,
+        maximumReturn: undefined,
+        seedBudget: searched,
+        maxRetained: 512,
+        retained: 200,
+        missingKeys: hasHit ? 0 : 1,
+        missingProbability: hasHit ? 0 : targetChance,
+        assignedRtp: hasHit ? 96 : 96 - targetChance / 2,
+        shortfalls: [
+          {
+            scope: "whole-range",
+            lower: 1n,
+            upper: 999_999n,
+            required: {
+              distinctSeeds: 8,
+              grids: 0,
+              patterns: 0,
+              experiences: 0,
+            },
+            actual,
+          },
+        ],
+        groups: [
+          {
+            id: "1",
+            rangeSlot: 1,
+            name: "Below 1×",
+            retained: found,
+            minimum: 8,
+            covered: found,
+            chance: targetChance,
+            retentionCap: 8,
+            saturatedCount: 0,
+            saturated: false,
+            buckets: [
+              {
+                payout: 500_000n,
+                probability: targetChance,
+                retentionCap: 8,
+                saturated: false,
+                diversity: actual,
+              },
+            ],
+          },
+        ],
+      };
+      const runRef = {
+        id: "1".repeat(32),
+        inputDigest: hash,
+        resultDigest: hash,
+      };
+      if (mode === "saved") {
+        vi.mocked(readLiveGeneration).mockReturnValue(null);
+        mockState.selection = {
+          ...mockState.selection,
+          current: runRef,
+          report,
+          saved: [runRef],
+        };
+      } else {
+        mockTerminalJob({
+          seedCount: searched,
+          maxRetained: 512,
+          retentionPolicy: "per-bucket",
+          reportOverride: report,
+        });
+      }
+      render(
+        <InspectorShell>
+          <Generate
+            draft={draft}
+            stage="generate"
+            available={["generate", "targets"]}
+            openStage={vi.fn()}
+            inspect={vi.fn()}
+          />
+        </InspectorShell>,
+      );
+
+      const command = within(screen.getByRole("main"));
+      const badge = command.getByRole("button", { name: /shortfall/u });
+      expect.soft(badge).toHaveTextContent("1 shortfall");
+      fireEvent.click(badge);
+      const rail = within(
+        screen.getByRole("region", { name: "Search shortfall" }),
+      );
+      for (const surface of [command, rail]) {
+        const actions = surface.getAllByRole("button", {
+          name: editFirst
+            ? /Edit in Targets|Drop |Extend |Match minima/u
+            : /Edit in Targets|Drop |Extend to |Match minima/u,
+        });
+        if (editFirst) {
+          expect(actions.map((button) => button.textContent)).toEqual([
+            "Edit in Targets",
+            expect.stringMatching(/^Drop /u),
+            expect.stringMatching(/^Extend to /u),
+            ...(surface === command ? ["Extend budget"] : []),
+          ]);
+          expect(
+            surface.getByText(/may be unable to pay 0\.5×/u),
+          ).toBeVisible();
+        } else {
+          expect(actions[0]).toHaveTextContent(/^Extend to /u);
+          expect(surface.queryByText(/may be unable/u)).toBeNull();
+        }
+      }
+      if (editFirst) {
+        fireEvent.click(
+          command.getByRole("button", { name: "Edit in Targets" }),
+        );
+        expect(draft.select).toHaveBeenCalledWith({
+          kind: "target",
+          id: `${mode === "saved" ? 1 : 0}:500000`,
+        });
+      }
+    },
+  );
 
   it("mounts placeholder discovery vessels immediately while a verified live search is running before the first frame arrives", () => {
     const draftValue = { ...orchardFreeSpins, targets: starterMix };

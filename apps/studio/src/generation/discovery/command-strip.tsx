@@ -44,6 +44,7 @@ export type CommandStripProps = {
   onOpenBudget?: (() => void) | undefined;
   failureMessage?: string | null | undefined;
   recoveryActions?: readonly CommandRecoveryAction[] | undefined;
+  preferTargetRecovery?: boolean | undefined;
   issue?: string | undefined;
   canReconnect?: boolean | undefined;
   onReconnect?: (() => void) | undefined;
@@ -138,6 +139,7 @@ export function CommandStrip({
   onOpenBudget,
   failureMessage,
   recoveryActions,
+  preferTargetRecovery = false,
   issue,
   canReconnect = false,
   onReconnect,
@@ -159,6 +161,19 @@ export function CommandStrip({
     searching && cursor && rate
       ? duration(Math.ceil((cursor.budget - cursor.searched) / rate))
       : null;
+  const extendBudget = onExtendBudget && (
+    <button
+      className={
+        preferTargetRecovery
+          ? "studio-preview-outline"
+          : "button button-secondary"
+      }
+      type="button"
+      onClick={onExtendBudget}
+    >
+      Extend budget
+    </button>
+  );
   return (
     <section
       className="generation-cmdbar ui-panel"
@@ -233,15 +248,7 @@ export function CommandStrip({
               ⚠ {shortfallBadge.toLocaleString()} shortfall
             </button>
           )}
-        {onExtendBudget && (
-          <button
-            className="button button-secondary"
-            type="button"
-            onClick={onExtendBudget}
-          >
-            Extend budget
-          </button>
-        )}
+        {!preferTargetRecovery && extendBudget}
       </div>
       {hasSubRow && (
         <div className="generation-cmd-sub">
@@ -269,6 +276,7 @@ export function CommandStrip({
                   {action.label}
                 </button>
               ))}
+              {preferTargetRecovery && extendBudget}
             </div>
           )}
           {canReconnect && (
