@@ -1,6 +1,6 @@
 # Studio redesign
 
-**Status:** active
+**Status:** complete
 
 Proposed on Dec 19, 2026, from the approved design study `studio-redesign@4`. The owner authorized every slice the same day, to merge on green.
 
@@ -92,6 +92,16 @@ The owner confirmed every decision on Dec 19, 2026. Decisions 1 to 16 approve th
 57. A recorded event opens in its own inspector tab. On the phone it takes over the sheet, with a way back. (Slice 18, Dec 19, 2026)
 58. Figures that repeat the rows or the inspector go, such as the feature blocks under the mode table. Their event buttons move to the inspector. (Slice 18, Dec 19, 2026)
 59. Breakdowns show names instead of ids, and two decimals. The exact fraction and the id stay in the tooltip. Experiences keep four decimals. (Slice 18, Dec 19, 2026)
+60. Use the drawn components to resolve the study's conflicting menu and frame tones, radii and chip text. Apply the shared classes and theme in `styles.css` to Studio, sign-in and the verifier. Give check results `.ui-status` with `data-status` set to `passed`, `attention`, `failed` or `skipped`. ([#480](https://github.com/octadecimal/emotiona/pull/480), [#510](https://github.com/octadecimal/emotiona/pull/510))
+61. Pass the full allocation index to `bucketColor(index)`, counting empty ranges. Zero means no win. When colours repeat, start again at blue. ([#510](https://github.com/octadecimal/emotiona/pull/510))
+62. Locate the shell header by `.studio-shell-top` in browser tests because a header inside `main` has no implicit banner role. Keep status text beside submit buttons so their accessible names stay stable. Compose custom hover and focus handlers with the corresponding `preloadOnIntent` handlers. ([#520](https://github.com/octadecimal/emotiona/pull/520))
+63. Portal rail tooltips to the document body and position them against the trigger's bounding rectangle to avoid clipping in scroll containers. Portaled menus, sheets and dialogs carrying `.studio-preview` need the card background and zero minimum height. ([#520](https://github.com/octadecimal/emotiona/pull/520))
+64. Use `stage-kit/` for shared empty, loading, error, confirmation, toast, connection and status states. Below Layer 7 use the shared `.ui-*` classes. Controls are 32px on desktop and 44px at widths up to 640px. Set `--studio-dock-offset` for phone toasts. Mark overlays above the draft menu with `data-studio-dialog=""` and keep the confirm scrim and dialog at z-indices 180 and 181. ([#514](https://github.com/octadecimal/emotiona/pull/514))
+65. Keep the connection observer across signed-in views. Show the strip on offline events, unreachable API requests and HTTP 502, 504 or 520–524. Other responses, including 503, indicate reachability. Clear the strip on a reachable API response or a manual or online health probe without polling. ([#514](https://github.com/octadecimal/emotiona/pull/514))
+66. Shortcuts yield to editing, input composition, tours and open menus, sheets or dialogs. Palette commands use the stage action resolver and its pending-edit and eligibility checks. Keyboard edits can focus a visible, enabled entry in the phone inspector. Otherwise focus the active tab and return focus to the opener on close. ([#535](https://github.com/octadecimal/emotiona/pull/535), [#527](https://github.com/octadecimal/emotiona/pull/527))
+67. When actions or subtitles change independently of edits, expose a stable signal per draft through `StudioEditor.actionState`. Keep stage state private. Read `actions` and `stageSubtitle` in the shared slot with its capability and pending-edit checks. ([#536](https://github.com/octadecimal/emotiona/pull/536), [#534](https://github.com/octadecimal/emotiona/pull/534))
+68. Show Whole round in Payout mix while planned per-range splits are unavailable. Link to Feature contributions for totals. If per-range splits become available, name the views after the game's actual features. ([#537](https://github.com/octadecimal/emotiona/pull/537))
+69. Use shared presentation colours except for symbol art, the landscape and serialized theme palettes. Measure first-load CSS separately from total output. Include lazy and stylesheet-only chunks when measuring the whole app. ([#542](https://github.com/octadecimal/emotiona/pull/542))
 
 ## Supersedes
 

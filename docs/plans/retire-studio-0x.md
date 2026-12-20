@@ -1,6 +1,6 @@
 # Retire Studio 0.x and modularize Studio 1.x
 
-**Status:** active
+**Status:** complete
 
 Studio 1.x is the only Studio members need. This plan removes the 0.x interface, gives the 1.x source a clear folder structure, loads the heavier stages on demand, splits eight oversized modules, and enforces one-way imports between folders. Apart from the retired 0.x screens, Studio looks and behaves as it does today.
 
@@ -27,6 +27,8 @@ All measurements are from `1e001c3`.
 6. **Pure extraction (owner, Dec 19, 2026):** Splitting the eight modules changes structure only. Behavior and React 19 render scoping stay the same.
 7. **Verification (owner, Dec 19, 2026):** Every slice passes `corepack pnpm check` and the relevant Playwright specs.
 8. **One-way layers (owner, Dec 19, 2026):** Break the folder cycle, type-only imports included, and enforce one-way layers with ESLint. Add no Nx projects or packages and change no behavior.
+9. Load deferred stages, tours and account pages through `onDemand()` and render them in `LazyBoundary`. Their styles load after the shell in visit order. Include states such as `:disabled` in stage selectors when an equally specific rule could override the shell. ([#507](https://github.com/octadecimal/emotiona/pull/507))
+10. Maintain folder boundaries, root modules and public entry isolation in `apps/studio/module-layers.mjs`. Give nested folders names distinct from top-level folders so relative import checks can identify their owners. This replaces the temporary lists from [#488](https://github.com/octadecimal/emotiona/pull/488). ([#515](https://github.com/octadecimal/emotiona/pull/515))
 
 ## Proposed design
 
