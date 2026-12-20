@@ -32,7 +32,10 @@ const percentiles = [
   ["Highest", 1],
 ] as const;
 const format = new Intl.NumberFormat(undefined, { maximumFractionDigits: 4 });
-const percent = (value: number) => `${format.format(value * 100)}%`;
+const percentage = new Intl.NumberFormat(undefined, {
+  maximumFractionDigits: 2,
+});
+const percent = (value: number) => `${percentage.format(value * 100)}%`;
 const units = (value: bigint) => {
   const absolute = value < 0n ? -value : value;
   const decimals = (absolute % wager)
@@ -115,6 +118,34 @@ export type CheckpointPlotPoint = {
   readonly upper?: number;
 };
 
+function usePlotSize(defaultHeight: number) {
+  const ref = useRef<SVGSVGElement>(null);
+  const [{ width, height }, setSize] = useState({
+    width: 410,
+    height: defaultHeight,
+  });
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const measure = () => {
+      const next = { width: element.clientWidth, height: element.clientHeight };
+      if (next.width > 0 && next.height > 0) {
+        setSize((current) =>
+          current.width === next.width && current.height === next.height
+            ? current
+            : next,
+        );
+      }
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  return { ref, width, height };
+}
+
 export function CheckpointLinePlot({
   label,
   points,
@@ -130,6 +161,7 @@ export function CheckpointLinePlot({
   onSelect?: (index: number) => void;
   traceKey?: string;
 }) {
+  const { ref, width, height } = usePlotSize(186);
   if (!points.length) return null;
   const allValues = points.flatMap(
     ({ value, lower = value, upper = value }) => [value, lower, upper],
@@ -139,9 +171,14 @@ export function CheckpointLinePlot({
   const rawLo = Math.min(...allValues);
   const hi = rawHi === rawLo ? rawHi + 1 : rawHi;
   const lo = rawHi === rawLo ? rawLo - 1 : rawLo;
+  const start = 48;
+  const end = width - 18;
   const x = (index: number) =>
-    points.length === 1 ? 221.5 : 48 + (index * 344) / (points.length - 1);
-  const y = (value: number) => 165 - ((value - lo) * 140) / (hi - lo);
+    points.length === 1
+      ? (start + end) / 2
+      : start + (index * (end - start)) / (points.length - 1);
+  const base = height - 31;
+  const y = (value: number) => base - ((value - lo) * (base - 14)) / (hi - lo);
   const hasBand = points.some(
     ({ value, lower = value, upper = value }) =>
       upper !== value || lower !== value,
@@ -158,14 +195,15 @@ export function CheckpointLinePlot({
   const ticks = [hi, (hi + lo) / 2, lo];
   return (
     <svg
+      ref={ref}
       className="analysis-plot-deep"
       role="img"
       aria-label={label}
-      viewBox="0 0 410 201"
+      viewBox={`0 0 ${width} ${height}`}
     >
       {ticks.map((tick, index) => (
         <g key={index}>
-          <path d={`M48 ${y(tick)}H395`} stroke="#324054" fill="none" />
+          <path d={`M48 ${y(tick)}H${end}`} stroke="#324054" fill="none" />
           <text
             x="41"
             y={y(tick) + 4}
@@ -173,7 +211,7 @@ export function CheckpointLinePlot({
             fill="#a5b6cc"
             textAnchor="end"
           >
-            {tick.toFixed(1)}
+            {tick.toFixed(1)}%
           </text>
         </g>
       ))}
@@ -187,7 +225,7 @@ export function CheckpointLinePlot({
       {reference !== null && (
         <path
           className="analysis-plot-target"
-          d={`M48 ${y(reference)}H395`}
+          d={`M48 ${y(reference)}H${end}`}
           stroke="#ffca81"
           strokeDasharray="4 4"
           fill="none"
@@ -220,7 +258,7 @@ export function CheckpointLinePlot({
             />
             <text
               x={x(index)}
-              y="188"
+              y={height - 10}
               fontSize="11"
               fill="#bfcadd"
               textAnchor="middle"
@@ -245,29 +283,30 @@ function SessionPlot({
   traceKey: string;
   contextPaths: readonly (readonly bigint[])[];
 }) {
+  const { ref, width } = usePlotSize(112);
   const toUnits = (value: bigint) => Number(value) / Number(wager);
   const values = [path, ...contextPaths].flatMap((trace) => trace.map(toUnits));
   const min = Math.min(-1, ...values);
   const max = Math.max(1, ...values);
   const x = (index: number) =>
-    48 + (356 * index) / Math.max(1, path.length - 1);
+    48 + ((width - 62) * index) / Math.max(1, path.length - 1);
   const y = (value: number) => 104 - (94 * (value - min)) / (max - min);
   const tracePoints = (trace: readonly bigint[]) =>
     trace.map((value, index) => `${x(index)},${y(toUnits(value))}`).join(" ");
   return (
     <svg
+      ref={ref}
       className="analysis-plot analysis-plot-session"
       role="img"
       aria-label="Cumulative net return by paid round"
-      viewBox="0 0 414 112"
-      preserveAspectRatio="none"
+      viewBox={`0 0 ${width} 112`}
     >
       {[max, 0, min].map((tick) => (
         <g key={tick}>
           <line
             className={tick === 0 ? "analysis-plot-zero" : "sample-chart-grid"}
             x1={48}
-            x2={414}
+            x2={width}
             y1={y(tick)}
             y2={y(tick)}
           />
@@ -331,7 +370,25 @@ export function SessionReplayInspector({
   return (
     <div className="analysis-inspector-body">
       <h2>Session #{selected.id}</h2>
-      <p>Drag the chart slider to replay.</p>
+      <p>
+        {percentiles[state.rank]?.[0]} of {state.described.ranked.length} ·{" "}
+        {sample.size} rounds · {sourceLabel(sample.source)}
+      </p>
+      <div className="sample-wells">
+        <KeyValueRows
+          rows={[
+            ["Net", units(selected.net)],
+            ["Largest win", units(selected.largest)],
+            [
+              "RTP",
+              percent(
+                Number(selected.total) / (sample.size * Number(roundWager)),
+              ),
+            ],
+          ]}
+        />
+      </div>
+      <p>At round {round}</p>
       <KeyValueRows
         rows={[
           ["Round", `${round} of ${sample.size}`],
@@ -346,13 +403,6 @@ export function SessionReplayInspector({
         <p>All {sample.size} rounds</p>
         <KeyValueRows
           rows={[
-            [
-              "Realized RTP",
-              percent(
-                Number(selected.total) / (sample.size * Number(roundWager)),
-              ),
-            ],
-            ["Largest win", units(selected.largest)],
             ["Max drawdown", units(selected.drawdown)],
             ["Longest loss run", selected.longestLoss],
             ["Longest profit streak", selected.longestWin],
@@ -399,8 +449,8 @@ function SessionResultsBody({
         <div className="ui-panel-header">
           <h3 className="ui-heading">Net return by round</h3>
           <div className="sample-legend sample-desktop">
-            <span>Session #{selected.id}</span>
-            <span>Other ranks</span>
+            <span data-key="line">Session #{selected.id}</span>
+            <span data-key="faded-line">Other ranks</span>
           </div>
         </div>
         <div className="ui-panel-body">
@@ -413,8 +463,8 @@ function SessionResultsBody({
               .map(({ session }) => session.path)}
           />
           <div className="sample-legend sample-phone">
-            <span>Session #{selected.id}</span>
-            <span>Other ranks</span>
+            <span data-key="line">Session #{selected.id}</span>
+            <span data-key="faded-line">Other ranks</span>
           </div>
           <div className="session-replay-controls">
             <span className="ui-label">
@@ -493,31 +543,60 @@ function SessionResultsBody({
   );
 }
 
-function SessionAggregateCard({ state }: { state: SessionReplayState }) {
+function SessionAggregateCard({
+  state,
+  analysis,
+}: {
+  state: SessionReplayState;
+  analysis: Analysis;
+}) {
   const { sample, described } = state;
   const { ranked, total, ahead, withLargeAward, withFeature } = described;
   const largeLabel = units(100n * sample.wagerCost);
+  const distribution =
+    sample.source === "final"
+      ? analysis.final
+      : analysis.natural.method === "enumerated"
+        ? analysis.natural.summary
+        : null;
+  const figures = [
+    [
+      "Realized RTP",
+      percent(Number(total) / (sample.draws.length * Number(sample.wagerCost))),
+      distribution?.mean
+        ? `known ${percent(approximate(distribution.mean))}`
+        : `${format.format(sample.draws.length)} paid rounds`,
+    ],
+    [
+      "Ended ahead",
+      percent(ahead / ranked.length),
+      `${ahead} of ${ranked.length} sessions`,
+    ],
+    [
+      `Included a ${largeLabel}+ award`,
+      percent(withLargeAward / ranked.length),
+      `${withLargeAward} of ${ranked.length} sessions`,
+    ],
+    [
+      "Included a feature entry",
+      percent(withFeature / ranked.length),
+      `${withFeature} of ${ranked.length} sessions`,
+    ],
+  ] as const;
   return (
     <section
       className="ui-panel session-vitals"
       aria-label={`Across ${ranked.length} simulated sessions`}
     >
-      <KeyValueRows
-        rows={[
-          [
-            "Realized RTP",
-            percent(
-              Number(total) / (sample.draws.length * Number(sample.wagerCost)),
-            ),
-          ],
-          ["Ended ahead", percent(ahead / ranked.length)],
-          [
-            `Included a ${largeLabel}+ award`,
-            percent(withLargeAward / ranked.length),
-          ],
-          ["Included a feature entry", percent(withFeature / ranked.length)],
-        ]}
-      />
+      <div className="analysis-kv-list">
+        {figures.map(([label, figure, context]) => (
+          <div key={label} className="analysis-kv-row">
+            <span>{label}</span>
+            <strong>{figure}</strong>
+            <small className="ui-label">{context}</small>
+          </div>
+        ))}
+      </div>
     </section>
   );
 }
@@ -567,11 +646,17 @@ export function ConvergenceInspector({
       <h2>{format.format(current.rounds)} rounds</h2>
       <p>Estimated {sample.source === "natural" ? "natural" : "final"} RTP</p>
       <div className="analysis-out">{percent(current.mean)}</div>
+      <div className="sample-wells">
+        <KeyValueRows
+          rows={[
+            ["Lower", lower],
+            ["Upper", upper],
+            ["Error", error],
+          ]}
+        />
+      </div>
       <KeyValueRows
         rows={[
-          ["Lower", lower],
-          ["Upper", upper],
-          ["Error", error],
           [
             "Sample standard error",
             current.standardError === null
@@ -654,9 +739,11 @@ function ConvergenceResults({
             traceKey={`${sample.seed}-${sample.source}-${sample.size}`}
           />
           <div className="sample-legend">
-            <span>Estimate</span>
-            <span>Approx. 95% interval</span>
-            {exact !== null && <span>Known {percent(exact)}</span>}
+            <span data-key="line">Estimate</span>
+            <span data-key="faded-swatch">Approx. 95% interval</span>
+            {exact !== null && (
+              <span data-key="dashed-line">Known {percent(exact)}</span>
+            )}
           </div>
         </div>
       </section>
@@ -668,7 +755,7 @@ function ConvergenceResults({
               <th scope="col">Estimated RTP</th>
               <th scope="col">Approx. 95% interval</th>
               <th scope="col">Error</th>
-              <th scope="col">100×+ awards</th>
+              <th scope="col">{units(100n * sample.wagerCost)}+ awards</th>
             </tr>
           </thead>
           <tbody>
@@ -699,7 +786,7 @@ function ConvergenceResults({
                         ? "—"
                         : signedPoints((mean - exact) * 100)}
                     </td>
-                    <td>{largeAwards}</td>
+                    <td>{format.format(largeAwards)}</td>
                   </tr>
                 );
               })
@@ -739,6 +826,7 @@ export function SamplingView({
   onSessionStateChange,
   convergenceState,
   onConvergenceStateChange,
+  onInspectResult,
   studioDraft,
   review,
 }: {
@@ -750,6 +838,7 @@ export function SamplingView({
   onSessionStateChange?: (state: SessionReplayState | null) => void;
   convergenceState?: ConvergenceInspectorState | null;
   onConvergenceStateChange?: (state: ConvergenceInspectorState | null) => void;
+  onInspectResult?: () => void;
   studioDraft?: StudioDraft<unknown> | undefined;
   review?: StageAction | undefined;
 }) {
@@ -877,7 +966,12 @@ export function SamplingView({
   const incomplete = analysis.final.missing.numerator > 0n;
   const ready = !pending && (source !== "final" || !incomplete);
   const validSeed = !seed || seedPattern.test(seed);
-  const sameSeed = Boolean(sample && seed === sample.seed);
+  const repeatSetup = Boolean(
+    sample &&
+    seed.toLowerCase() === sample.seed.toLowerCase() &&
+    source === sample.source &&
+    size === sample.size,
+  );
   const runAgain = useCallback(() => {
     if (!ready || !validSeed) return;
     setEditing(false);
@@ -907,48 +1001,68 @@ export function SamplingView({
       ...(review ? analyzeSecondaryAction(review, "review") : {}),
     };
   }, [pending, ready, validSeed, tourId, runAgain, newSample, review, sample]);
-  useAnalyzeViewActions(studioDraft, view, actions);
+  const badge = incomplete
+    ? "Provisional pool"
+    : sample
+      ? sessions
+        ? "Simulated"
+        : "Estimated"
+      : undefined;
+  const subtitle =
+    sample && sessions ? "100 sessions drawn from this run." : undefined;
+  useAnalyzeViewActions(studioDraft, view, actions, badge, subtitle);
 
   const options = sessions ? sessionLengths : sampleSizes.slice(3);
   const fields = (
     <>
-      <div className="ui-segments" role="group" aria-label="Sample source">
-        <button
-          type="button"
-          aria-pressed={source === "natural"}
-          disabled={pending}
-          onClick={() => setSource("natural")}
-        >
-          Natural
-        </button>
-        <button
-          type="button"
-          aria-pressed={source === "final"}
-          disabled={pending || incomplete}
-          onClick={() => setSource("final")}
-        >
-          Final
-        </button>
+      <div className="sample-field">
+        {phone && <span className="ui-label">Draw from</span>}
+        <div className="ui-segments" role="group" aria-label="Sample source">
+          <button
+            type="button"
+            aria-pressed={source === "natural"}
+            disabled={pending}
+            onClick={() => setSource("natural")}
+          >
+            Natural
+          </button>
+          <button
+            type="button"
+            aria-pressed={source === "final"}
+            disabled={pending || incomplete}
+            onClick={() => setSource("final")}
+          >
+            Final
+          </button>
+        </div>
       </div>
-      <select
-        className="ui-field"
-        aria-label={sessions ? "Rounds per session" : "Maximum sample size"}
-        value={size}
-        disabled={pending}
-        onChange={(event) => setSize(Number(event.currentTarget.value))}
-      >
-        {options.map((rounds) => (
-          <option key={rounds} value={rounds}>
-            {!sessions && "Up to "}
-            {format.format(rounds)} rounds
-          </option>
-        ))}
-      </select>
+      <label className="sample-field">
+        {phone && (
+          <span className="ui-label">
+            {sessions ? "Rounds per session" : "Largest sample"}
+          </span>
+        )}
+        <select
+          className="ui-field"
+          aria-label={sessions ? "Rounds per session" : "Maximum sample size"}
+          value={size}
+          disabled={pending}
+          onChange={(event) => setSize(Number(event.currentTarget.value))}
+        >
+          {options.map((rounds) => (
+            <option key={rounds} value={rounds}>
+              {!sessions && "Up to "}
+              {format.format(rounds)} rounds
+            </option>
+          ))}
+        </select>
+      </label>
       <label className="sample-seed">
-        <span className="ui-label">Sample seed</span>
+        <span className="ui-label">{phone ? "Sample seed" : "Seed"}</span>
         <input
           className="ui-field"
           value={seed}
+          aria-label="Sample seed"
           aria-invalid={!validSeed}
           disabled={pending}
           onChange={(event) => setSeed(event.currentTarget.value)}
@@ -956,6 +1070,9 @@ export function SamplingView({
           maxLength={64}
           placeholder="New each time"
         />
+        {phone && (
+          <small className="ui-label">Clear it to pick a new seed.</small>
+        )}
       </label>
     </>
   );
@@ -971,7 +1088,7 @@ export function SamplingView({
       disabled={!ready || !validSeed}
       data-tour={sample || !studioDraft ? tourId : undefined}
     >
-      {sameSeed ? "Run again" : "Run sample"}
+      {repeatSetup ? "Run again" : "Run sample"}
     </button>
   );
   const submit = (event: React.FormEvent<HTMLFormElement>) => {
@@ -1105,9 +1222,17 @@ export function SamplingView({
           </p>
         </div>
       )}
+      {sample && !phone && (
+        <p className="ui-label sample-recorded" aria-label="Recorded sample">
+          {sessions ? "Simulated" : "Estimated"} · {sourceLabel(sample.source)}{" "}
+          · {format.format(sample.size)}{" "}
+          {sessions ? "rounds per session" : "rounds"} · seed{" "}
+          <code title={sample.seed}>{sample.seed.slice(0, 8)}</code>
+        </p>
+      )}
       {sessions && activeSession && (
         <>
-          <SessionAggregateCard state={activeSession} />
+          <SessionAggregateCard state={activeSession} analysis={analysis} />
           <SessionResultsBody
             state={activeSession}
             onRankChange={(rank) => {
@@ -1116,6 +1241,7 @@ export function SamplingView({
                 rank,
                 round: activeSession.sample.size,
               });
+              onInspectResult?.();
               openInspector();
               emitTourEvent({ type: "analyze:session-scrub" });
             }}
@@ -1131,6 +1257,7 @@ export function SamplingView({
           state={activeConvergence}
           onInspect={(cursor) => {
             setConvergence({ ...activeConvergence, cursor });
+            onInspectResult?.();
             openInspector();
           }}
         />

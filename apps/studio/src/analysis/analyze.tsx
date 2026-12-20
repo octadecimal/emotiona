@@ -141,6 +141,7 @@ function SelectedAnalysis({
   const phone = usePhoneLayout();
   const draftPending = useStudioValue(draft.pending);
   const view = useStudioValue(analyzeView(draft));
+  const [compareInspection, setCompareInspection] = useState(0);
   const [compareState, setCompareState] =
     useState<CompareRunsInspectorState | null>(null);
   const [sweepState, setSweepState] =
@@ -276,9 +277,10 @@ function SelectedAnalysis({
       )}
       {view === "Parameter Sweep" && !run && selection?.settled !== false && (
         <div className="ui-panel sweep-locked-description">
-          <p>
-            Generate or select a result first to unlock analysis of saved runs.
-            You can sweep a parameter or open Compare runs now.
+          <p role="status">
+            <strong>Generate or select a result first</strong> to unlock
+            analysis of saved runs. You can sweep a parameter or open Compare
+            runs now.
           </p>
           {openGenerate && (
             <button
@@ -310,6 +312,7 @@ function SelectedAnalysis({
         phoneControls={phoneResults ? picker : undefined}
         studioDraft={draft}
         compareState={compareState}
+        compareInspection={compareInspection}
         sweepState={sweepState}
         empty={run ? waiting : empty}
         review={review}
@@ -322,6 +325,9 @@ function SelectedAnalysis({
               review={review}
               onOpenGenerate={openGenerate}
               onInspectorStateChange={handleCompareState}
+              onInspectDifferences={() =>
+                setCompareInspection((value) => value + 1)
+              }
             />
           ),
           sweep: (
@@ -329,6 +335,7 @@ function SelectedAnalysis({
               owner={owner}
               draft={draft}
               onInspectorStateChange={handleSweepState}
+              inspectorSettings={shellSections ?? false}
             />
           ),
         }}

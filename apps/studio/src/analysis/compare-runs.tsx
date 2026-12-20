@@ -3,6 +3,8 @@ import { useAnalyzeViewActions } from "../model/analyze-actions";
 import { bucketColor } from "../model/bucket-color";
 import type { StudioDraft } from "../model/draft";
 import type { StageAction, StageActions } from "../model/registry";
+import { ChevronDownIcon } from "../stage-kit/icons";
+import { usePhoneLayout } from "../stage-kit/sticky-chrome";
 import { Skeleton } from "../stage-kit/skeleton";
 import { useStageInspector } from "../stage-kit/inspector-slot";
 import { generationMessage } from "../runs/client";
@@ -25,6 +27,10 @@ const rangeTitles = [
   "20× to <100×",
   "100× and up",
 ] as const;
+
+const axisNumber = new Intl.NumberFormat(undefined, {
+  maximumSignificantDigits: 4,
+});
 
 type SignedDelta = {
   readonly text: string;
@@ -293,6 +299,16 @@ function Comparison({
   const exactA = a.natural.method === "enumerated" ? a.natural.summary : null;
   const exactB = b.natural.method === "enumerated" ? b.natural.summary : null;
   const compatible = match.issues.length === 0;
+  const differences = [
+    match.sameMath ? "" : "math",
+    match.samePlan ? "" : "plan",
+    match.sameSearch ? "" : "search inputs",
+  ].filter(Boolean);
+  const changes = differences.length
+    ? new Intl.ListFormat(undefined, { type: "conjunction" }).format(
+        differences,
+      ) + " changed"
+    : "Same math, plan and search inputs";
   const metrics = [
     {
       name: "Natural RTP",
@@ -353,31 +369,53 @@ function Comparison({
     0.0001,
     ...rangeBars.flatMap(({ leftVal, rightVal }) => [leftVal, rightVal]),
   );
+  const chartMax = maxRangeBar * 1.08;
+  const roughTick = chartMax / 4;
+  const magnitude = 10 ** Math.floor(Math.log10(roughTick));
+  const tickStep = Math.ceil(roughTick / magnitude) * magnitude;
 
   return (
     <>
       <div className="ui-panel comparison-status">
-        {compatible ? (
-          <p role="status">
-            Payout units, execution versions and limit policy align.
-          </p>
-        ) : (
-          <div role="status" className="analysis-provisional-status">
-            <p>Incompatible comparison. Differences are withheld.</p>
-            <ul>
-              {match.issues.map((issue) => (
-                <li key={issue}>{issue}</li>
-              ))}
-            </ul>
-          </div>
-        )}
         <button
           type="button"
-          className="button button-secondary"
+          className="comparison-inspect"
           onClick={onInspect}
+          aria-label="What differs"
         >
-          What differs
+          <span
+            className="ui-status"
+            data-status={compatible ? "passed" : "attention"}
+            aria-hidden="true"
+          />
+          <span className="comparison-status-copy">
+            {compatible ? (
+              <>
+                <span className="sample-desktop">
+                  Payout units, execution versions and limit policy align.
+                </span>
+                <strong className="sample-phone">
+                  These runs can be compared
+                </strong>
+              </>
+            ) : (
+              <strong>
+                Incompatible comparison. Differences are withheld.
+              </strong>
+            )}
+            <small className="ui-label">
+              {changes.charAt(0).toUpperCase() + changes.slice(1)}
+            </small>
+          </span>
+          <ChevronDownIcon className="comparison-inspect-arrow" />
         </button>
+        {!compatible && (
+          <ul className="comparison-issues" role="status">
+            {match.issues.map((issue) => (
+              <li key={issue}>{issue}</li>
+            ))}
+          </ul>
+        )}
       </div>
       {compatible && rangeBars.length > 0 && (
         <section className="ui-panel sample-chart">
@@ -387,6 +425,19 @@ function Comparison({
           </div>
           <div className="ui-panel-body">
             <div className="comparison-bars">
+              <div className="comparison-axis" aria-hidden="true">
+                {Array.from(
+                  { length: Math.floor(chartMax / tickStep) + 1 },
+                  (_, index) => index * tickStep,
+                ).map((tick) => (
+                  <div
+                    key={tick}
+                    style={{ bottom: `${(tick / chartMax) * 100}%` }}
+                  >
+                    <span>{axisNumber.format(tick)}</span>
+                  </div>
+                ))}
+              </div>
               {rangeBars.map(
                 ({
                   index,
@@ -405,13 +456,13 @@ function Comparison({
                     >
                       <i
                         style={{
-                          height: `${(leftVal / maxRangeBar) * 100}%`,
+                          height: `${(leftVal / chartMax) * 100}%`,
                           background: bucketColor(index),
                         }}
                       />
                       <i
                         style={{
-                          height: `${(rightVal / maxRangeBar) * 100}%`,
+                          height: `${(rightVal / chartMax) * 100}%`,
                           background: bucketColor(index),
                         }}
                       />
@@ -425,8 +476,10 @@ function Comparison({
               )}
             </div>
             <div className="sample-legend">
-              <span>Baseline {baseline.run.id.slice(0, 8)}</span>
-              <span>Other {compared.run.id.slice(0, 8)}</span>
+              <span data-key="faded-swatch">
+                Baseline {baseline.run.id.slice(0, 8)}
+              </span>
+              <span data-key="swatch">Other {compared.run.id.slice(0, 8)}</span>
             </div>
           </div>
         </section>
@@ -487,13 +540,17 @@ export function CompareRuns({
   review,
   onOpenGenerate,
   onInspectorStateChange,
+  onInspectDifferences,
 }: {
   baseline: SavedGenerationRun | null;
   draft?: StudioDraft<unknown> | undefined;
   review?: StageAction | undefined;
   onOpenGenerate?: (() => void) | undefined;
   onInspectorStateChange?: (state: CompareRunsInspectorState | null) => void;
+  onInspectDifferences?: () => void;
 }) {
+  const phone = usePhoneLayout();
+  const [changing, setChanging] = useState(false);
   const selection = useGenerationSelection();
   const { openInspector } = useStageInspector();
   const [otherId, setOtherId] = useState("");
@@ -533,6 +590,7 @@ export function CompareRuns({
       if (!signal.aborted) {
         const next = { baseline: left, compared: right };
         setResult(next);
+        setChanging(false);
         onInspectorStateChange?.(next);
       }
     } catch (error) {
@@ -577,53 +635,69 @@ export function CompareRuns({
       className="experiment-stack compare-view"
       aria-label="Compare Runs"
     >
-      <form
-        className="ui-panel sample-setup comparison-setup"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void compare();
-        }}
-      >
-        <span className="ui-label">Compare</span>
-        <strong>{baseline?.id.slice(0, 8) ?? "No baseline"}</strong>
-        <label htmlFor="analyze-other-run" className="ui-label">
-          with
-        </label>
-        <select
-          id="analyze-other-run"
-          className="ui-field"
-          aria-label="Other run"
-          value={otherId}
-          disabled={!baseline || !choices.length || busy}
-          onChange={(event) => {
-            setOtherId(event.currentTarget.value);
-            setIssue("");
-            setResult(null);
-            onInspectorStateChange?.(null);
+      {phone && result && !changing ? (
+        <div className="ui-panel sample-setup comparison-setup comparison-summary">
+          <div className="sample-setup-summary">
+            <span className="ui-label">Compared with</span>
+            <strong>{result.compared.run.id.slice(0, 8)}</strong>
+          </div>
+          <button
+            type="button"
+            className="button button-secondary"
+            onClick={() => setChanging(true)}
+          >
+            Change
+          </button>
+        </div>
+      ) : (
+        <form
+          className="ui-panel sample-setup comparison-setup"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void compare();
           }}
         >
-          <option value="">Choose a saved result</option>
-          {choices.map(({ id }) => (
-            <option key={id} value={id}>
-              {id.slice(0, 8)}
-            </option>
-          ))}
-        </select>
-        {result || !draft ? (
-          <button
-            type="submit"
-            className="button button-secondary"
-            disabled={!other || busy}
+          <span className="ui-label">Compare</span>
+          <strong>{baseline?.id.slice(0, 8) ?? "No baseline"}</strong>
+          <label htmlFor="analyze-other-run" className="ui-label">
+            with
+          </label>
+          <select
+            id="analyze-other-run"
+            className="ui-field"
+            aria-label="Other run"
+            value={otherId}
+            disabled={!baseline || !choices.length || busy}
+            onChange={(event) => {
+              setOtherId(event.currentTarget.value);
+              setIssue("");
+              setResult(null);
+              onInspectorStateChange?.(null);
+            }}
           >
-            {result ? "Compare again" : "Compare"}
-          </button>
-        ) : (
-          <span className="ui-label">
-            {choices.length} other saved{" "}
-            {choices.length === 1 ? "result" : "results"}
-          </span>
-        )}
-      </form>
+            <option value="">Choose a saved result</option>
+            {choices.map(({ id }) => (
+              <option key={id} value={id}>
+                {id.slice(0, 8)}
+              </option>
+            ))}
+          </select>
+          {result || !draft ? (
+            <button
+              type="submit"
+              className="button button-secondary"
+              disabled={!other || busy}
+            >
+              {result ? "Compare again" : "Compare"}
+            </button>
+          ) : (
+            <span className="ui-label">
+              {choices.length} other saved{" "}
+              {choices.length === 1 ? "result" : "results"}
+            </span>
+          )}
+        </form>
+      )}
       {busy && (
         <div className="ui-panel sample-loading" role="status">
           Verifying both runs…
@@ -654,7 +728,10 @@ export function CompareRuns({
         <Comparison
           baseline={result.baseline}
           compared={result.compared}
-          onInspect={openInspector}
+          onInspect={() => {
+            onInspectDifferences?.();
+            openInspector();
+          }}
         />
       )}
     </section>

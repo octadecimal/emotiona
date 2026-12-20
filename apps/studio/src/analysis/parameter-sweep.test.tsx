@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GenerationSelectionProvider } from "../runs/selection";
 import { classicWinRules } from "../round-contract/win-rules";
-import { createStudioDraft, useStudioValue } from "../model/draft";
+import { createStudioDraft, signal, useStudioValue } from "../model/draft";
 import {
   StageInspectorHostProvider,
   StageInspectorPortalHosts,
@@ -1061,3 +1061,100 @@ describe("Decision 3 Feature Entry exactness rules", () => {
     ).toBe(4);
   });
 });
+
+it.each(["running point selection", "reproduction progress"] as const)(
+  "shows %s in the sweep workbench",
+  async (scenario) => {
+    const draft = createStudioDraft(
+      evaluator8DualFeatureDraft(),
+      decodeLinesDraft,
+      "base",
+    );
+    const pointResult = (point: {
+      value: string;
+      valueLabel: string;
+    }): PointResult => ({
+      ...point,
+      status: "succeeded",
+      cursor: 64,
+      id: "1".repeat(32),
+      inputDigest: "a".repeat(64),
+      resultDigest: "b".repeat(64),
+      naturalRtp: 96,
+    });
+    vi.mocked(runSweepPoint).mockImplementation(({ point }) =>
+      Promise.resolve(pointResult(point)),
+    );
+    const user = userEvent.setup();
+    const inspectorState = signal<ParameterSweepInspectorState | null>(null);
+    function Inspector() {
+      const state = useStudioValue(inspectorState);
+      return (
+        <ParameterSweepInspector
+          state={state}
+          draft={draft.revision.get().value}
+          onOpenCompare={noop}
+        />
+      );
+    }
+    render(
+      <>
+        <SweepHarness draft={draft} onState={inspectorState.set} />
+        <Inspector />
+      </>,
+    );
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Parameter" }),
+      "grid-effects:limit",
+    );
+    await user.click(screen.getByRole("button", { name: "Run sweep" }));
+    await screen.findByText("Sweep finished.");
+    const tabs = screen.getByRole("group", { name: "Sweep inspector" });
+    await user.click(within(tabs).getByRole("button", { name: "Sweep" }));
+
+    if (scenario === "running point selection") {
+      await user.click(
+        within(
+          screen.getByRole("table", { name: "Sensitivity comparison" }),
+        ).getByRole("button", { name: /^Lower/u }),
+      );
+      expect(
+        within(
+          screen.getByRole("group", { name: "Sweep inspector" }),
+        ).getByRole("button", { name: "Point" }),
+      ).toHaveAttribute("aria-pressed", "true");
+    } else {
+      let publishProgress: ((result: PointResult) => void) | undefined;
+      let finish: (() => void) | undefined;
+      vi.mocked(runSweepPoint).mockImplementation(
+        ({ point, publish }) =>
+          new Promise((resolve) => {
+            publishProgress = publish;
+            finish = () => resolve(pointResult(point));
+          }),
+      );
+      await user.click(screen.getByRole("button", { name: /^Reproduce/u }));
+      const progress = screen.getByRole("progressbar");
+      try {
+        expect(progress).toHaveAttribute("max", "64");
+        expect(progress).toHaveAttribute("value", "0");
+        await waitFor(() => expect(publishProgress).toBeTypeOf("function"));
+        act(() =>
+          publishProgress?.({
+            value: "3",
+            valueLabel: "3 repeats",
+            status: "running",
+            cursor: 17,
+          }),
+        );
+        expect(progress).toHaveAttribute("value", "17");
+      } finally {
+        await act(() => {
+          finish?.();
+          return Promise.resolve();
+        });
+      }
+      expect(screen.queryByRole("progressbar")).toBeNull();
+    }
+  },
+);

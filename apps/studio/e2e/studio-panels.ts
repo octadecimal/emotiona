@@ -239,3 +239,24 @@ export async function openRuleMatches(page: Page): Promise<Locator> {
   const panel = await openUtilityPanel(page, "Inspector");
   return panel.getByRole("region", { name: "Evaluation trace" });
 }
+
+export async function selectSweepSetting(
+  page: Page,
+  sweep: Locator,
+  name: "Mode" | "Seeds per point",
+  value: string,
+) {
+  if (isPhoneViewport(page)) {
+    const field = sweep.getByRole("combobox", { name, exact: true });
+    if (!(await field.isVisible()))
+      await sweep.getByText("More settings", { exact: true }).tap();
+    await field.selectOption(value);
+    return;
+  }
+  await sweep
+    .getByRole("button", { name: "Sweep settings", exact: true })
+    .click();
+  await utilityPanel(page, "Parameter Sweep")
+    .getByRole("combobox", { name, exact: true })
+    .selectOption(value);
+}

@@ -13,6 +13,7 @@ import {
   openSavedHistory,
   openUtilityPanel,
   redoDraft,
+  selectSweepSetting,
   undoDraft,
   utilityPanel,
 } from "./studio-panels";
@@ -367,7 +368,6 @@ test("sweeps 5-point paytable grids with deduplication, inspection, reproduction
   ).toHaveCount(0);
   await parameter.selectOption({ label: "Cherry · 4 matches" });
   const points = sweep.getByRole("group", { name: "Points", exact: true });
-  const budgetSelect = sweep.getByRole("combobox", { name: "Seeds per point" });
   const lowerInput = sweep.getByLabel(/Lower bound/u);
   const upperInput = sweep.getByLabel(/Upper bound/u);
   const consent = sweep.getByRole("checkbox", {
@@ -384,7 +384,7 @@ test("sweeps 5-point paytable grids with deduplication, inspection, reproduction
 
   // Bounds with fewer distinct multiples than requested show the deduplication notice.
   await points.getByRole("button", { name: "9", exact: true }).click();
-  await budgetSelect.selectOption("64");
+  await selectSweepSetting(page, sweep, "Seeds per point", "64");
   await lowerInput.fill("0.4");
   await upperInput.fill("0.6");
   await expect(
@@ -399,7 +399,7 @@ test("sweeps 5-point paytable grids with deduplication, inspection, reproduction
 
   // Run a full 5-point sweep across 0.3x..0.7x.
   await points.getByRole("button", { name: "5", exact: true }).click();
-  await budgetSelect.selectOption("256");
+  await selectSweepSetting(page, sweep, "Seeds per point", "256");
   await lowerInput.fill("0.3");
   await upperInput.fill("0.7");
   await expect(
@@ -699,13 +699,11 @@ test("sweeps Evaluator 8 families with CRN sensitivity metrics, boundary grids a
     .click();
   const sweep = page.getByRole("region", { name: "Parameter Sweep" });
 
-  const modeSelect = sweep.getByRole("combobox", { name: "Mode", exact: true });
   const parameter = sweep.getByRole("combobox", {
     name: "Parameter",
     exact: true,
   });
   const points = sweep.getByRole("group", { name: "Points", exact: true });
-  const budgetSelect = sweep.getByRole("combobox", { name: "Seeds per point" });
   const lowerInput = sweep.getByLabel(/Lower bound/u);
   const upperInput = sweep.getByLabel(/Upper bound/u);
 
@@ -742,7 +740,7 @@ test("sweeps Evaluator 8 families with CRN sensitivity metrics, boundary grids a
   await lowerInput.fill("3");
   await upperInput.fill("5");
   await points.getByRole("button", { name: "3", exact: true }).click();
-  await budgetSelect.selectOption("64");
+  await selectSweepSetting(page, sweep, "Seeds per point", "64");
   await expect(
     sweep.getByRole("list", { name: "Sweep values" }).locator("li > span"),
   ).toHaveText(["3 stops", "4 stops", "5 stops"]);
@@ -762,7 +760,7 @@ test("sweeps Evaluator 8 families with CRN sensitivity metrics, boundary grids a
   await expect(upperInput).toHaveValue("1");
   await upperInput.fill("2");
   await points.getByRole("button", { name: "3", exact: true }).click();
-  await budgetSelect.selectOption("64");
+  await selectSweepSetting(page, sweep, "Seeds per point", "64");
   await expect(
     sweep.getByRole("list", { name: "Sweep values" }).locator("li > span"),
   ).toHaveText(["+0×", "+1×", "+2×"]);
@@ -919,7 +917,7 @@ test("sweeps Evaluator 8 families with CRN sensitivity metrics, boundary grids a
   await openSweepSetup(page, sweep);
 
   // 3. Child-mode sweep of inherited Grid Effects in Free Spins mode.
-  await modeSelect.selectOption("free-spins");
+  await selectSweepSetting(page, sweep, "Mode", "free-spins");
   await parameter.selectOption({ label: "Grid Effects · Cascade limit" });
   await expect(
     sweep.getByText("Sweeps Free Spins override only; Base stays unchanged"),
@@ -927,7 +925,7 @@ test("sweeps Evaluator 8 families with CRN sensitivity metrics, boundary grids a
   await lowerInput.fill("1");
   await upperInput.fill("3");
   await points.getByRole("button", { name: "3", exact: true }).click();
-  await budgetSelect.selectOption("64");
+  await selectSweepSetting(page, sweep, "Seeds per point", "64");
   await expect(
     sweep.getByRole("list", { name: "Sweep values" }).locator("li > span"),
   ).toHaveText(["1 repeat", "2 repeats", "3 repeats"]);

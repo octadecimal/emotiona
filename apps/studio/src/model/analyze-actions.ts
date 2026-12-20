@@ -6,6 +6,14 @@ import type { EditorProps, StageActions } from "./registry";
 interface AnalyzeActions {
   readonly activeView?: AnalyzeView | undefined;
   readonly fallback?: StageActions | undefined;
+  readonly presentation?: Readonly<
+    Partial<
+      Record<
+        AnalyzeView,
+        { badge: string | undefined; subtitle: string | undefined } | undefined
+      >
+    >
+  >;
   readonly views?: Readonly<
     Partial<Record<AnalyzeView, StageActions | undefined>>
   >;
@@ -45,6 +53,8 @@ export function useAnalyzeViewActions(
   draft: StudioDraft<unknown> | undefined,
   view: AnalyzeView,
   actions: StageActions | undefined,
+  badge?: string,
+  subtitle?: string,
 ) {
   useLayoutEffect(() => {
     if (!draft || !actions) return;
@@ -52,6 +62,10 @@ export function useAnalyzeViewActions(
     state.set({
       ...state.get(),
       views: { ...state.get().views, [view]: actions },
+      presentation: {
+        ...state.get().presentation,
+        [view]: { badge, subtitle },
+      },
     });
     return () => {
       const current = state.get();
@@ -59,8 +73,9 @@ export function useAnalyzeViewActions(
         state.set({
           ...current,
           views: { ...current.views, [view]: undefined },
+          presentation: { ...current.presentation, [view]: undefined },
         });
       }
     };
-  }, [actions, draft, view]);
+  }, [actions, badge, draft, subtitle, view]);
 }

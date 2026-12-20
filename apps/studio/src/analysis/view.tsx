@@ -1577,6 +1577,7 @@ export function AnalysisReport({
   studioDraft,
   experiments,
   compareState,
+  compareInspection,
   sweepState,
   empty,
   review,
@@ -1591,6 +1592,7 @@ export function AnalysisReport({
   studioDraft?: StudioDraft<unknown>;
   experiments?: Experiments;
   compareState?: CompareRunsInspectorState | null;
+  compareInspection?: number;
   sweepState?: ParameterSweepInspectorState | null;
   empty?: ReactNode;
   review?: StageAction | undefined;
@@ -1610,6 +1612,7 @@ export function AnalysisReport({
     },
     [activeViewSignal],
   );
+  const [sampleInspection, setSampleInspection] = useState(0);
   const [metric, setMetric] = useState<Metric>("probability");
   const [selected, setSelected] = useState(0);
   const [selectedPayout, setSelectedPayout] = useState<bigint | null>(null);
@@ -1684,6 +1687,7 @@ export function AnalysisReport({
   const inspectorContent =
     view === "Compare Runs" ? (
       <CompareRunsInspector
+        key={compareInspection}
         state={compareState ?? null}
         onOpenSweep={() => setView("Parameter Sweep")}
       />
@@ -1703,7 +1707,7 @@ export function AnalysisReport({
       </div>
     ) : view === "Sessions" ? (
       <SampleInspector
-        key={view}
+        key={`Sessions-${sampleInspection}`}
         title="Session"
         state={sessionState}
         analysis={analysis}
@@ -1713,7 +1717,7 @@ export function AnalysisReport({
       </SampleInspector>
     ) : view === "Convergence" ? (
       <SampleInspector
-        key={view}
+        key={`Convergence-${sampleInspection}`}
         title="Checkpoint"
         state={convergenceState}
         analysis={analysis}
@@ -1813,6 +1817,7 @@ export function AnalysisReport({
         analysis={analysis}
         view={name}
         hidden={view !== name}
+        onInspectResult={() => setSampleInspection((value) => value + 1)}
         studioDraft={shellSections ? studioDraft : undefined}
         review={review}
         {...(name === "Sessions"

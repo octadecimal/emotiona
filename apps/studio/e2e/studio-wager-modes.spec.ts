@@ -8,6 +8,7 @@ import {
 import {
   closePhonePanelSheet,
   isPhoneViewport,
+  utilityPanel,
   openStage,
   openUtilityPanel,
   playtestTrigger,
@@ -718,7 +719,7 @@ test("carries Buy Free Spins from Preview Generate through Analyze, Export, and 
     (answer) =>
       new URL(answer.url()).pathname === `/api/generation/jobs/${id}/sample`,
   );
-  await sessions.getByRole("button", { name: "Run sample" }).click();
+  await page.getByRole("button", { name: "Run sample", exact: true }).click();
   const answer = await sampled;
   expect(answer.ok(), await answer.text()).toBe(true);
   const { draws } = (await answer.json()) as {
@@ -728,7 +729,7 @@ test("carries Buy Free Spins from Preview Generate through Analyze, Export, and 
   const paid = draws.reduce((sum, { payout }) => sum + BigInt(payout), 0n);
   const realized = Number(paid) / (draws.length * 100 * Number(MICROS));
   const realizedPercent = new Intl.NumberFormat(undefined, {
-    maximumFractionDigits: 4,
+    maximumFractionDigits: 2,
   }).format(realized * 100);
   await expect(
     sessions.getByText(`${realizedPercent}%`, {
@@ -739,6 +740,25 @@ test("carries Buy Free Spins from Preview Generate through Analyze, Export, and 
     sessions.getByText("Included a 10,000×+ award", { exact: true }),
   ).toBeVisible();
   await assertNoHorizontalOverflow(page);
+
+  await page
+    .getByRole("navigation", { name: "Analysis views" })
+    .getByRole("button", { name: "Convergence" })
+    .click();
+  const convergence = analyze.getByRole("region", { name: "Convergence" });
+  await convergence.getByLabel("Maximum sample size").selectOption("1000");
+  await page.getByRole("button", { name: "Run sample", exact: true }).click();
+  const checkpoints = convergence.getByRole("table", {
+    name: "Convergence checkpoints",
+  });
+  await expect(checkpoints.locator("thead")).toContainText("10,000×+ awards");
+  await checkpoints.getByRole("button", { name: /^1,000 rounds/u }).click();
+  await expect(
+    utilityPanel(page, "Convergence").getByText("Awards of 10,000× or more", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await closePhonePanelSheet(page);
 
   // The package and PAR sheet both record the purchase.
   await openStage(page, "Export");

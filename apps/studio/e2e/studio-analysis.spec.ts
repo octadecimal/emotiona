@@ -129,10 +129,8 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   ).toBeVisible();
   await expect(
     page
-      .getByText("Generate or select a result first", {
-        exact: true,
-      })
-      .first(),
+      .locator(".sweep-locked-description")
+      .getByText("Generate or select a result first", { exact: true }),
   ).toBeVisible();
   const navigation = page.getByRole("navigation", { name: "Analysis views" });
   await expect(
@@ -549,7 +547,11 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   await expect(ranks).toBeVisible();
   await expect(review).toHaveClass(/button-primary/u);
   const naturalRanks = await ranks.innerText();
-  await ranks.getByRole("button", { name: /Lowest/u }).click();
+  const lowest = ranks.getByRole("button", { name: /Lowest/u });
+  await lowest.click();
+  if (!isPhoneViewport(page)) {
+    await expect(lowest).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  }
   await expect(utilityPanel(page, "Session replay")).toContainText(
     "Full session",
   );
@@ -568,9 +570,16 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   ).toBeVisible();
   await sessionInspector.getByRole("button", { name: "Run details" }).click();
   await expect(sessionInspector.getByText(seed, { exact: true })).toBeVisible();
-  await sessionInspector
-    .getByRole("button", { name: "Session", exact: true })
-    .click();
+  if (isPhoneViewport(page)) {
+    await sessionInspector
+      .getByRole("button", { name: "Session", exact: true })
+      .click();
+  } else {
+    await ranks.getByRole("button", { name: /Lowest/u }).click();
+    await expect(
+      sessionInspector.getByRole("button", { name: "Session", exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
+  }
   await closePhonePanelSheet(page);
   expect(sampleSeeds).toHaveLength(1);
 
@@ -591,7 +600,7 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
     .getByRole("group", { name: "Sample source" })
     .getByRole("button", { name: "Final", exact: true })
     .click();
-  await setup.getByRole("button", { name: "Run again", exact: true }).click();
+  await setup.getByRole("button", { name: "Run sample", exact: true }).click();
   await expect(ranks.getByRole("row", { name: /Highest/u })).toContainText(
     "30×",
   );
@@ -626,6 +635,18 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   await expect(
     checkpointInspector.getByText("Known RTP", { exact: true }).locator(".."),
   ).toContainText("100%");
+  if (!isPhoneViewport(page)) {
+    await checkpointInspector
+      .getByRole("button", { name: "Run details" })
+      .click();
+    await checkpoint.click();
+    await expect(
+      checkpointInspector.getByRole("button", {
+        name: "Checkpoint",
+        exact: true,
+      }),
+    ).toHaveAttribute("aria-pressed", "true");
+  }
   await closePhonePanelSheet(page);
   expect(sampleSeeds).toHaveLength(4);
   if (isPhoneViewport(page)) {
@@ -665,7 +686,9 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   await compareAction.click();
   await expect(
     comparison.getByText(
-      "Payout units, execution versions and limit policy align.",
+      isPhoneViewport(page)
+        ? "These runs can be compared"
+        : "Payout units, execution versions and limit policy align.",
     ),
   ).toBeVisible();
   await expect(
@@ -693,7 +716,20 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   await expect(
     comparisonInspector.getByText(repeat.id, { exact: true }),
   ).toBeVisible();
+  if (!isPhoneViewport(page)) {
+    await comparison
+      .getByRole("button", { name: "What differs", exact: true })
+      .click();
+    await expect(
+      comparisonInspector.getByRole("button", {
+        name: "Differences",
+        exact: true,
+      }),
+    ).toHaveAttribute("aria-pressed", "true");
+  }
   await closePhonePanelSheet(page);
+  if (isPhoneViewport(page))
+    await comparison.getByRole("button", { name: "Change", exact: true }).tap();
   await comparison
     .getByLabel("Other run", { exact: true })
     .selectOption(secondRun.id);
