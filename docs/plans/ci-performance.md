@@ -1,8 +1,8 @@
 # CI performance
 
-**Status:** active
+**Status:** complete
 
-This plan covers task caching, browser test sharding, and skipping CI work that a change can't affect. Slices 1 to 3 have merged. On Dec 19, 2026 the owner approved building Slices 4 and 6. Slice 5 waits for its gate and isn't authorized.
+This plan covers task caching, browser test sharding, and skipping CI work that a change can't affect. Slices 1–4 and 6 merged. The replay for Slice 5 fell short of its threshold, so CI keeps running the full browser suite.
 
 [Planning index](../plans.md) · [Frontend and Rust build isolation](frontend-rust-isolation.md) · [CI and test reliability](ci-reliability.md) · [Retire Studio 0.x](retire-studio-0x.md)
 
@@ -80,9 +80,11 @@ Rules:
 
 ### Slice 5: Run only the affected browser specs on pull requests
 
-- **Status:** proposed
+- **Status:** not kept
 - **Depends on:** Slice 6, retire-studio-0x/13
 - **Gates:** a replay of the first 20 pull requests that change `apps/studio/` and merge after the whole retire-studio-0x plan, including any that also change Rust, shows that half or more would run a subset
+
+On Dec 20, 2026 we replayed the first 20 Studio changes on the first-parent history after `dedf424d`, through [#536](https://github.com/octadecimal/emotiona/pull/536). Only [#519](https://github.com/octadecimal/emotiona/pull/519) qualified for a subset. The gate required at least 10 of 20.
 
 **Outcome** A pull request that changes only one area of Studio runs that area's browser specs and a core set. Every push to `main` that isn't docs-only still runs the full suite before deployment.
 
