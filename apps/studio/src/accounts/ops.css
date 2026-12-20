@@ -654,10 +654,9 @@
 
 .ops-gauge-card {
   display: grid;
-  grid-template-columns: minmax(110px, auto) minmax(0, 1fr) minmax(
-      120px,
-      200px
-    ) minmax(95px, auto);
+  grid-template-columns:
+    minmax(110px, auto) minmax(0, 1fr) minmax(120px, 200px)
+    minmax(95px, auto);
   grid-template-areas: "name detail bar value";
   gap: 12px;
   align-items: center;
