@@ -7,7 +7,12 @@ import {
   launchWelcomeLiveTour,
   welcomeLiveTourButton,
 } from "./tour-steps";
-import { openStage, saveDraft, undoDraft } from "./studio-panels";
+import {
+  closePhonePanelSheet,
+  openStage,
+  saveDraft,
+  undoDraft,
+} from "./studio-panels";
 
 // Vite's development server has no production chunks, so these tests use the
 // built files that the API serves.
@@ -485,6 +490,13 @@ test("stages look the same whichever order they are first visited in", async ({
   await expect(
     page.getByRole("region", { name: "Live search" }).getByRole("status"),
   ).toContainText("Search complete", { timeout: 60_000 });
+  // Most of Analyze and Export shows only for an opened result.
+  const saved = page.getByRole("region", { name: "Saved results" });
+  if (!(await saved.isVisible())) await button(page, "Budget").click();
+  const result = saved.getByRole("button", { name: /^Result /u });
+  await result.click();
+  await expect(result).toHaveAttribute("aria-pressed", "true");
+  await closePhonePanelSheet(page);
 
   const order = Object.keys(stageChunks) as LazyStage[];
   for (const visits of [order, [...order].reverse()]) {
@@ -495,6 +507,8 @@ test("stages look the same whichever order they are first visited in", async ({
       if (stage === "Playtest") await button(page, "Playtest").click();
       else await openStage(page, stage);
       await expect(page.locator(stageContent[stage]).first()).toBeVisible();
+      if (stage === "Analyze")
+        await expect(button(page, "Pool Diversity")).toBeEnabled();
       await expectStylesInAnyOrder(page, stage);
       if (stage === "Playtest")
         await page.getByRole("button", { name: /^← Back to/u }).click();

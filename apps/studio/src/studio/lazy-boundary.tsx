@@ -61,9 +61,12 @@ export function ViewLoading({ name }: { name: string }) {
 export function ViewFailure({ retry }: { retry: () => void }) {
   return (
     <div className="studio-view-failure">
-      <p role="alert">
-        This part of Studio couldn&apos;t load. Save your game, then reload.
-      </p>
+      <div className="studio-view-failure-message">
+        <span className="ui-status" data-status="failed" aria-hidden="true" />
+        <p role="alert">
+          This part of Studio couldn&apos;t load. Save your game, then reload.
+        </p>
+      </div>
       <div className="studio-view-failure-actions">
         <button
           type="button"
@@ -74,7 +77,7 @@ export function ViewFailure({ retry }: { retry: () => void }) {
         </button>
         <button
           type="button"
-          className="button button-secondary"
+          className="button"
           onClick={() => window.location.reload()}
         >
           Reload

@@ -2830,19 +2830,29 @@ button:hover > .studio-preview-icon-dot {
   /* 180px leaves room for the stage heading and the status bar, so the page
      doesn't gain a scrollbar while a view loads. */
   min-height: calc(100dvh - var(--studio-preview-sticky-height, 0px) - 180px);
-  padding-block: 24px;
-  font-size: 13px;
+  padding-block: var(--space-24);
+  font-size: var(--text-body);
 }
 
 .studio-view-loading {
   color: var(--color-secondary);
 }
 
+.studio-view-failure-message {
+  display: flex;
+  gap: var(--space-8);
+  line-height: 20px;
+}
+
+.studio-view-failure-message p {
+  margin: 0;
+}
+
 .studio-view-failure-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 12px;
+  gap: var(--space-8);
+  margin-top: var(--space-12);
 }
 
 /* The control that raises this alert is in the sticky header, so keep the alert
