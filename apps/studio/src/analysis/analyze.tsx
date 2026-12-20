@@ -261,7 +261,7 @@ function SelectedAnalysis({
     phone && current && (view === "Overview" || view === "Distribution");
   return (
     <>
-      {!phoneResults && picker && (
+      {!phoneResults && view !== "Parameter Sweep" && picker && (
         <div className="analyze-run-field">{picker}</div>
       )}
       {current && !status.matches && (
@@ -299,6 +299,7 @@ function SelectedAnalysis({
               owner={owner}
               draft={draft}
               onInspectorStateChange={handleSweepState}
+              runControls={view === "Parameter Sweep" ? picker : undefined}
             />
           ),
         }}

@@ -200,6 +200,10 @@ const generateEditor = {
 const analyzeEditor = {
   actionState: analyzeActionState,
   actions: analyzeActions,
+  heading: (draft) =>
+    analyzeView(draft).get() === "Parameter Sweep"
+      ? { badge: "Exploration only" }
+      : undefined,
   requires: ["lines-analysis"],
   View: onDemand(async () => (await import("../analysis/analyze")).Analyze),
   sections: {
@@ -485,6 +489,8 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
         return "The retained pool against natural play and your plan.";
       if (view === "Distribution")
         return "Every exact payout in the retained pool, grouped by range.";
+      if (view === "Parameter Sweep")
+        return "One parameter varies; the plan and seed stream stay fixed.";
     }
     if (stage === "export") {
       const chrome = exportChrome(draft).get();

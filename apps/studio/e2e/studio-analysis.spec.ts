@@ -645,7 +645,9 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   await expect(saved).toHaveAttribute("aria-pressed", "true");
   await closePhonePanelSheet(page);
   await openStage(page, "Analyze");
-  await page.getByLabel("Run", { exact: true }).selectOption(secondRun.id);
+  const runPicker = page.getByLabel("Run", { exact: true });
+  await expect(runPicker).toHaveCount(1);
+  await runPicker.selectOption(secondRun.id);
   await expect(
     analyze.locator(".analysis-kpis").getByText("200%", { exact: true }),
   ).toBeVisible();
@@ -659,6 +661,16 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
     "0× per paid round",
   );
   await closePhonePanelSheet(page);
+  await navigation
+    .getByRole("button", { name: "Parameter sweep", exact: true })
+    .click();
+  await expect(runPicker).toHaveCount(1);
+  await expect(runPicker).toHaveValue(secondRun.id);
+  await navigation
+    .getByRole("button", { name: "Overview", exact: true })
+    .click();
+  await expect(runPicker).toHaveCount(1);
+  await expect(runPicker).toHaveValue(secondRun.id);
   await navigation.getByRole("button", { name: "Sessions" }).click();
   await expect(sessions.getByLabel("Sample seed")).toHaveValue("");
   await expect(sessions.getByText("Net return by percentile")).toHaveCount(0);

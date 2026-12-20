@@ -298,6 +298,7 @@ export function StageHeader<Draft>({
   const selection = useGenerationSelection();
   useStageActionState(registry, draft, stage);
   const details = stage ? registry.editors[stage]?.heading?.(draft) : undefined;
+  const goodBadge = Boolean(details?.badge && details.badgeTone === "good");
   const tool =
     !inspectorVisible || phone ? details?.inspectorAction : undefined;
   const baseSubtitle = stage
@@ -315,14 +316,16 @@ export function StageHeader<Draft>({
       : "";
 
   return (
-    <div className="studio-shell-shead" data-badged={Boolean(details?.badge)}>
+    <div className="studio-shell-shead" data-badged={goodBadge}>
       <div className="studio-shell-shead-title">
         <div className="studio-shell-shead-row">
           <h1 ref={heading} tabIndex={-1} className="ui-title">
             {title}
           </h1>
           {details?.badge && (
-            <span className="ui-chip ui-chip-good">{details.badge}</span>
+            <span className={goodBadge ? "ui-chip ui-chip-good" : "ui-chip"}>
+              {details.badge}
+            </span>
           )}
           {sandbox && <span className="ui-chip">Tour sandbox</span>}
           {attention && (
@@ -331,7 +334,7 @@ export function StageHeader<Draft>({
             </span>
           )}
         </div>
-        {!(phone && details?.badge) && (
+        {!(phone && goodBadge) && (
           <div className="studio-shell-shead-sub">
             {baseSubtitle}
             {runSuffix}

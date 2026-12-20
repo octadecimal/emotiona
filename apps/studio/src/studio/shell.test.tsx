@@ -2346,6 +2346,7 @@ describe("StageInspector portal contract, and inspector isolation", () => {
   });
 
   it("refreshes registered actions and the subtitle without editing the draft", async () => {
+    const media = createMediaController(false);
     const draft = createStudioDraft(1, Number, "base");
     const ready = signal(false);
     const revision = draft.revision.get();
@@ -2366,6 +2367,7 @@ describe("StageInspector portal contract, and inspector isolation", () => {
                 ready.get()
                   ? {
                       badge: "Verified",
+                      badgeTone: "good",
                       inspectorAction: {
                         label: "Inspect search",
                         onClick: vi.fn(),
@@ -2400,7 +2402,13 @@ describe("StageInspector portal contract, and inspector isolation", () => {
       "button-primary",
     );
     expect(screen.getByText("Search complete")).toBeVisible();
+    expect(screen.getByText("Verified")).toHaveClass("ui-chip-good");
+    expect(
+      screen.getByRole("button", { name: "Inspect search" }),
+    ).toBeVisible();
+    media.setPhone(true);
     expect(screen.getByText("Verified")).toBeVisible();
+    expect(screen.queryByText("Search complete")).toBeNull();
     expect(
       screen.getByRole("button", { name: "Inspect search" }),
     ).toBeVisible();

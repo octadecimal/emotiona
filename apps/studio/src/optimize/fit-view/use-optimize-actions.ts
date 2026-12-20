@@ -98,7 +98,7 @@ export function useOptimizeActions({
       actions: slot,
       subtitle,
       heading: {
-        ...(verified && { badge: "✓ Holdout verified" }),
+        ...(verified && { badge: "✓ Holdout verified", badgeTone: "good" }),
         inspectorAction: {
           label: "Tuning",
           tourId: "optimize-priorities-trigger",

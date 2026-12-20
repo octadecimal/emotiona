@@ -15,6 +15,7 @@ import { sweepParameters } from "../analysis/sweep";
 import { generateActionState } from "../generation/actions";
 import { Generate } from "../generation/generate";
 import { GenerationSelectionProvider } from "../runs/selection";
+import { analyzeActionState } from "../model/analyze-actions";
 import { createStudioDraft } from "../model/draft";
 import { fitSession } from "../fit/fit-session";
 import { FitView } from "../optimize/fit-view";
@@ -3099,9 +3100,10 @@ describe("component-level useStudioSavedGameId() propagation across Generate, Sw
     await user.clear(upperInput);
     await user.type(upperInput, String(centerAmount + step));
     await user.click(screen.getByRole("button", { name: "Preview sweep" }));
-    await user.click(
-      await screen.findByRole("button", { name: "Start sweep" }),
-    );
+    const action =
+      analyzeActionState(draft).get().views?.["Parameter Sweep"]?.primary;
+    expect(action).toMatchObject({ label: "Run sweep", disabled: false });
+    act(() => action?.onClick());
     await waitFor(() =>
       expect(submittedBodies.length).toBeGreaterThanOrEqual(1),
     );
