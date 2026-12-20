@@ -1,0 +1,88 @@
+import { GamesError } from "../../games/client";
+import type { OwnedEntry } from "../../games/client";
+import type { createRevisionClient } from "../../games/revision-client";
+
+export type Client = ReturnType<typeof createRevisionClient>;
+export type PreviewOpen = (saved: Awaited<ReturnType<Client["load"]>>) => void;
+
+const savedDates = new Intl.DateTimeFormat(undefined, {
+  dateStyle: "medium",
+  timeStyle: "short",
+});
+
+export function formatTimestamp(seconds: number | null) {
+  if (seconds === null || !Number.isFinite(seconds) || seconds <= 0)
+    return null;
+  const date = new Date(seconds * 1000);
+  if (Number.isNaN(date.getTime())) return null;
+  return {
+    iso: date.toISOString(),
+    label: savedDates.format(date),
+  };
+}
+
+export function message(error: unknown) {
+  if (error instanceof GamesError && error.code === "game_revision_conflict")
+    return "A newer draft was saved elsewhere. Your edits are still in this tab.";
+  return error instanceof Error
+    ? error.message
+    : "Studio could not finish the request.";
+}
+
+export function revisionPreference(owner: string, game: string) {
+  return `emotiona:studio:revision:${owner}:${game}`;
+}
+
+export function clearSavedDraftStorage(owner: string, gameId: string) {
+  const previewKey = `emotiona:studio-preview:${owner}`;
+  try {
+    localStorage.removeItem(revisionPreference(owner, gameId));
+    localStorage.removeItem(`${previewKey}:stage:${gameId}`);
+    localStorage.removeItem(`${previewKey}:selection:${gameId}`);
+  } catch {
+    /* Ignore blocked browser storage. */
+  }
+  try {
+    sessionStorage.removeItem(`${previewKey}:stage:${gameId}`);
+  } catch {
+    /* Ignore blocked browser storage. */
+  }
+}
+
+export function dedupeOwnedGames(
+  existing: readonly OwnedEntry[],
+  incoming: readonly OwnedEntry[],
+): OwnedEntry[] {
+  const seen = new Set(existing.map((entry) => entry.gameId));
+  const merged = [...existing];
+  for (const entry of incoming) {
+    if (!seen.has(entry.gameId)) {
+      seen.add(entry.gameId);
+      merged.push(entry);
+    }
+  }
+  return merged;
+}
+
+export function remembered(key: string) {
+  try {
+    return localStorage.getItem(key) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export function remember(key: string, id: string) {
+  try {
+    localStorage.setItem(key, id);
+  } catch {
+    /* The current tab can still select revisions. */
+  }
+}
+
+export function sharedLink(game: string, revision: string) {
+  const url = new URL("/", window.location.origin);
+  url.searchParams.set("studio-share", game);
+  url.searchParams.set("revision", revision);
+  return url.href;
+}

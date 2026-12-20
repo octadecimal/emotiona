@@ -313,26 +313,17 @@ Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/p
 
 ### Slice 11: Split saved games and history
 
-- **Status:** in progress
+- **Status:** merged in #500
 - **Merge:** on green
 - **Depends on:** Slice 3
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/462 (79026bef6a8b33891b5a1b1c0cb46e0efed22862) on Dec 19, 2026.
+`studio/saved-history.tsx` is now a 56-line entry that holds `createPreviewPersistence`. The saved-game list, dialogs, history menu, revision comparison and save logic sit in six files in `studio/saved-history/`. Behavior, rendering and the built CSS are unchanged.
 
-**Outcome** `studio/saved-history.tsx` goes from 2,402 lines to about 100, holding `createPreviewPersistence` under its Slice 3 name.
+Rules:
 
-| File in `studio/saved-history/` | Responsibility | Lines |
-| --- | --- | --- |
-| `helpers.ts` | Messages, storage, timestamps and retry IDs | 140 |
-| `dialogs.tsx` | Rename, delete and archive dialogs | 240 |
-| `saved-chooser.tsx` | Saved-game list on Welcome | 830 |
-| `compare.tsx` | Revision comparison and adoption | 230 |
-| `history.tsx` | History menu | 650 |
-| `use-draft-saves.ts` | Save, autosave, conflict and retry logic | 400 |
-
-`SavedHistory` is about 970 lines, so it needs the save hook as well as file moves. Keep the 750 ms autosave delay, the operation IDs reused on retry, and the order of the busy, conflict and recovery checks. A mistake here can lose work.
-
-**Verify** The shared extraction checks, `corepack pnpm check`, and `corepack pnpm exec nx run studio:e2e -- studio-saved-history.spec.ts saved-game-lifecycle.spec.ts studio-library.spec.ts studio-visual-kit.spec.ts`. Existing tests for save conflicts, a lost response, and archiving or deleting an open game pass unchanged. Profile an edit through its autosave, and typing in the rename dialog.
+- `useDraftSaves` (`use-draft-saves.ts`) owns saving an open game: the 750 ms autosave, operation IDs reused on retry, and the conflict and recovery states. Every save path for an open game goes through it.
+- Any new prompt that must hold autosave back joins the autosave effect's checks and its dependency array, as the archive prompt and delete dialog do.
+- The saved-game list on Welcome (`saved-chooser.tsx`) and the history menu keep separate retry IDs. Both use the dialogs in `dialogs.tsx`.
 
 ### Slice 12: Split the shell
 
