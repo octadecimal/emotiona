@@ -1,8 +1,8 @@
 # Studio redesign
 
-**Status:** complete
+**Status:** active
 
-Proposed on Dec 19, 2026, from the approved design study `studio-redesign@4`. The owner authorized every slice the same day, to merge on green.
+Proposed on Dec 19, 2026, from the approved design study `studio-redesign@4`. All 29 authorized slices through Slice 28 merged. Slice 29 is a separate proposal.
 
 [Planning index](../plans.md) · [Studio design](../studio-design/README.md) · [Retire Studio 0.x](retire-studio-0x.md) · [Visual fidelity](studio-visual-fidelity.md) · [Guided tour](studio-tour.md)
 
@@ -605,6 +605,16 @@ Rules:
 
 - Use the presentation roles in `styles.css`, including violet for ordinary retriggers, expansions and locks. Symbol and landscape artwork and serialized theme-kit palette fields keep their own colours. The Theme field's hex example remains instructional copy.
 - Measure the first-load budget separately from the emitted-CSS total. Include lazy and stylesheet-only chunks in whole-Studio measurements.
+
+### Slice 29: Use the singular for one round in the verifier
+
+- **Status:** proposed
+
+**Outcome** The signed-out verifier shows “1 round” for a single round in a Pool band or entry. Zero and larger counts still use “rounds”.
+
+The Pool view delivered in [#517](https://github.com/octadecimal/emotiona/pull/517) follows the drawing's fixed plural label, so a band with one round reads “1 rounds”. Choose the noun from the underlying count in both places. Keep number formatting, archive contents and replay behaviour unchanged.
+
+**Verify** Open a verified archive with single-round and multi-round bands on desktop and phone. Check both the band and its entries, including their accessible text. Cover zero in a formatter test if the list omits empty bands.
 
 ## Considered and set aside
 
