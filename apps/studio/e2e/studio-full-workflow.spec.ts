@@ -68,7 +68,10 @@ async function startAndPause(page: Page) {
       /^[1-9][\d,]* \/ 4,288$/u,
     );
     if (!id) throw new Error("Expected the submitted job ID.");
-    await button(page, "Pause job").click();
+    await button(
+      page,
+      isPhoneViewport(page) ? "Pause search" : "Pause",
+    ).click();
     await expect(live.getByRole("status")).toContainText("Job paused");
     const before = await page.request.get(`${jobs}/${id}`);
     expect(await before.json()).toMatchObject({
@@ -79,7 +82,10 @@ async function startAndPause(page: Page) {
     await page.reload();
     await expect(live).toContainText(id.slice(0, 8));
     await expect(live.getByRole("status")).toContainText("Job paused");
-    await button(page, "Resume job").click();
+    await button(
+      page,
+      isPhoneViewport(page) ? "Resume search" : "Resume",
+    ).click();
     const savedRegion = page.getByRole("region", { name: "Saved results" });
     if (!(await savedRegion.isVisible().catch(() => false))) {
       const runTab = page

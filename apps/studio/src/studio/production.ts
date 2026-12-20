@@ -1,3 +1,4 @@
+import { generateActionState } from "../generation/actions";
 import { resolveActiveTargets } from "../model/active-targets";
 import { analyzeView } from "../model/analyze-view";
 import type { AnalyzeView } from "../model/analyze-view";
@@ -80,6 +81,8 @@ const optimizeEditor = {
 } satisfies StudioEditor<LinesDraft>;
 
 const generateEditor = {
+  actionState: generateActionState,
+  actions: ({ draft }) => generateActionState(draft).get()?.actions,
   requires: ["lines-generation"],
   View: onDemand(async () => (await import("../generation/generate")).Generate),
 } satisfies StudioEditor<LinesDraft>;
@@ -339,7 +342,8 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
       hitRate: percent(mixHitRate(ledger)),
     };
   },
-  stageSubtitle(draft, source) {
+  stageSubtitle(draft, source, stage) {
+    if (stage === "generate") return generateActionState(draft).get()?.subtitle;
     const value = draft.revision.get().value;
     const dims = draftDimensions(value);
     const featureParts: string[] = [];

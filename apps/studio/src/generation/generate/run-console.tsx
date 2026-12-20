@@ -1,6 +1,6 @@
 import type { GenerationReport } from "../../runs/report";
 import { PoolSummary, Shortfalls } from "../discovery";
-import { presetOrder, presets } from "./presets";
+
 import type { Budget, Extension, PresetName } from "./presets";
 import { RailBudgetForm, RailSavedResults } from "./rail";
 import type { BudgetDraftState } from "./rail";
@@ -13,6 +13,7 @@ const percentFormat = new Intl.NumberFormat(undefined, {
 
 export function RunConsoleContent({
   isIdle,
+  slotStart,
   activeReport,
   hasGap,
   failureMessage,
@@ -30,11 +31,13 @@ export function RunConsoleContent({
   roundTargetsRevision,
   retainedFloor,
   showSavedResults,
+  onSelected,
   refinedId,
   onAnalyze,
   onPlaytest,
 }: {
   isIdle: boolean;
+  slotStart?: boolean;
   activeReport: GenerationReport | null;
   hasGap: boolean;
   failureMessage?: string | null | undefined;
@@ -56,6 +59,7 @@ export function RunConsoleContent({
   roundTargetsRevision?: number | undefined;
   retainedFloor: number;
   showSavedResults: boolean;
+  onSelected?: (run: import("../../runs/selection").SavedGenerationRun) => void;
   refinedId?: string | undefined;
   onAnalyze?: (() => void) | undefined;
   onPlaytest?: (() => void) | undefined;
@@ -86,6 +90,7 @@ export function RunConsoleContent({
       )}
 
       <RailBudgetForm
+        slotStart={slotStart}
         key={extensionSource ? `ext-${extensionSource.id}` : "new-search"}
         source={extensionSource}
         busy={busy}
@@ -163,7 +168,9 @@ export function RunConsoleContent({
         </details>
       )}
 
-      {showSavedResults && <RailSavedResults refinedId={refinedId} />}
+      {showSavedResults && (
+        <RailSavedResults refinedId={refinedId} onSelected={onSelected} />
+      )}
 
       {!isIdle && activeReport && !hasGap && onAnalyze && (
         <button
@@ -183,66 +190,6 @@ export function RunConsoleContent({
           ▶ Playtest run
         </button>
       )}
-    </div>
-  );
-}
-
-export function PhoneLaunchStrip({
-  selectedPreset,
-  onSelectPreset,
-  disabled,
-  payoutOnly,
-  onLaunch,
-}: {
-  selectedPreset: PresetName;
-  onSelectPreset: (preset: PresetName) => void;
-  disabled: boolean;
-  payoutOnly: boolean;
-  onLaunch: () => void;
-}) {
-  const chosen = presets[selectedPreset];
-  return (
-    <div className="generation-phone-launch" aria-label="Quick launch">
-      <div
-        className="generation-p-pills"
-        role="group"
-        aria-label="Phone budget preset"
-      >
-        {presetOrder.map((option) => {
-          const p = presets[option];
-          const active = selectedPreset === option;
-          return (
-            <button
-              key={option}
-              type="button"
-              className={active ? "is-on" : undefined}
-              aria-pressed={active}
-              onClick={() => onSelectPreset(option)}
-            >
-              <span>{option === "Exhaustive" ? "Max" : option}</span>
-              <small>{p.shortSeeds}</small>
-            </button>
-          );
-        })}
-      </div>
-      <button
-        type="button"
-        className="studio-preview-primary generation-phone-start"
-        disabled={disabled}
-        onClick={onLaunch}
-      >
-        {payoutOnly ? (
-          "Review payout-only launch"
-        ) : (
-          <>
-            <span aria-hidden="true">▶ </span>Start search
-            <span aria-hidden="true">
-              {" "}
-              ({chosen.seedBudget.toLocaleString()} seeds)
-            </span>
-          </>
-        )}
-      </button>
     </div>
   );
 }

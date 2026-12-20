@@ -122,6 +122,12 @@ describe("discovery-timeline", () => {
       satDraw: null,
     });
 
+    const atDraw1 = reportAtDraw(report, timeline!, 1);
+    expect(
+      atDraw1.groups[0]?.buckets[0]?.latestKept?.map((seed) => seed.ordinal),
+    ).toEqual([0]);
+    expect(atDraw1.groups[1]?.buckets[0]?.latestKept).toEqual([]);
+
     const atDraw3 = reportAtDraw(report, timeline!, 3);
     expect(atDraw3.searched).toBe(3);
     expect(atDraw3.retained).toBe(2);

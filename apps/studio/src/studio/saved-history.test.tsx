@@ -12,6 +12,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { onUnauthenticated } from "../auth/client";
 import { ParameterSweep } from "../analysis/parameter-sweep";
 import { sweepParameters } from "../analysis/sweep";
+import { generateActionState } from "../generation/actions";
 import { Generate } from "../generation/generate";
 import { GenerationSelectionProvider } from "../runs/selection";
 import { createStudioDraft } from "../model/draft";
@@ -2635,7 +2636,6 @@ describe("component-level useStudioSavedGameId() propagation across Generate, Sw
   }
 
   it("propagates useStudioSavedGameId() from Generate component to /api/generation/jobs", async () => {
-    const user = userEvent.setup();
     const submittedBodies = stubGenerationEndpoint();
     const draft = createStudioDraft(
       decodeLinesDraft(orchardLines),
@@ -2659,10 +2659,9 @@ describe("component-level useStudioSavedGameId() propagation across Generate, Sw
       </GenerationSelectionProvider>,
     );
 
-    const startButtons = await screen.findAllByRole("button", {
-      name: /Start search/i,
-    });
-    await user.click(startButtons[0]!);
+    const start = generateActionState(draft).get()?.actions.primary;
+    expect(start?.label).toBe("Start search");
+    act(() => start?.onClick());
     await waitFor(() =>
       expect(submittedBodies.length).toBeGreaterThanOrEqual(1),
     );

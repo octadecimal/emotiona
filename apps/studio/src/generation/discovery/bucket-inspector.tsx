@@ -1,10 +1,13 @@
 import { baseWager } from "../../round-contract/composed";
 import type { GenerationReport } from "../../runs/report";
 import { groupRtpContribution, percent, vesselShade } from "./format";
+import { KeptSeeds } from "./kept-seeds";
 import { ExactOutcomes } from "./pool";
 
 export function BucketInspectorContent({
   group,
+  runId,
+  snapshot,
   shade = vesselShade(group),
   isIdle = false,
   liveRunning = false,
@@ -14,6 +17,8 @@ export function BucketInspectorContent({
   onViewTarget,
   wager = baseWager,
 }: {
+  runId?: string | undefined;
+  snapshot?: string | undefined;
   group?: GenerationReport["groups"][number] | undefined;
   shade?: string | undefined;
   isIdle?: boolean | undefined;
@@ -43,14 +48,14 @@ export function BucketInspectorContent({
       ? group.covered >= group.buckets.length && group.buckets.length > 0
       : group.retained >= group.minimum);
   const statusSub = group.saturated
-    ? "Retention cap saturated"
+    ? "Full"
     : quotaMet
-      ? "Quota met · filling to cap"
+      ? "Filling · minimum met"
       : isIdle
         ? liveRunning
           ? "Starting discovery"
           : "Waiting for launch"
-        : "Filling diversity quota";
+        : "Filling · below minimum";
   const denom = Math.max(
     1,
     group.retentionCap ?? Math.max(group.minimum, group.retained),
@@ -80,14 +85,44 @@ export function BucketInspectorContent({
   return (
     <div className="generation-bucket-inspector generation-wside">
       <div className="generation-bucket-head">
-        <h3 className="generation-bucket-title">{group.name}</h3>
-        <small className="generation-bucket-sub">{statusSub}</small>
-      </div>
-      <div className="generation-r-rows">
-        <div className="generation-r-row">
-          <span>Planned chance</span>
-          <b>{percent.format(group.chance)}%</b>
+        <i className="ui-swatch" style={{ background: shade }} />
+        <div>
+          <h3 className="generation-bucket-title ui-heading">{group.name}</h3>
+          <span className="ui-label">{statusSub}</span>
         </div>
+      </div>
+      <div className="generation-retention">
+        <div className="generation-r-row">
+          <span>Retained</span>
+          <b>
+            {group.retained.toLocaleString()}
+            {group.retentionCap !== undefined &&
+              " / " + group.retentionCap.toLocaleString()}
+          </b>
+        </div>
+        <div className="ui-progress generation-meter">
+          <i style={{ width: satPct + "%", background: shade }} />
+        </div>
+      </div>
+      <div className="generation-figures">
+        <div className="ui-well">
+          <span className="ui-label">Planned chance</span>
+          <b className="ui-heading">{percent.format(group.chance)}%</b>
+        </div>
+        <div className="ui-well">
+          <span className="ui-label">Distinct payouts</span>
+          <b className="ui-heading">{group.covered.toLocaleString()}</b>
+        </div>
+      </div>
+      {runId && snapshot && (
+        <KeptSeeds
+          key={runId + ":" + group.id}
+          group={group}
+          runId={runId}
+          snapshot={snapshot}
+        />
+      )}
+      <div className="generation-r-rows">
         <div className="generation-r-row">
           <span>RTP contribution</span>
           <b>{percent.format(rtpContribution)}%</b>
@@ -116,26 +151,6 @@ export function BucketInspectorContent({
             )}
           </>
         )}
-        <div className="generation-r-row">
-          <span>Retained</span>
-          <b
-            className={
-              group.saturated
-                ? "generation-gold"
-                : quotaMet
-                  ? "generation-green"
-                  : undefined
-            }
-          >
-            {group.retained.toLocaleString()}
-            {group.saturated && (
-              <>
-                {" · "}
-                <span className="generation-saturated-badge">Saturated</span>
-              </>
-            )}
-          </b>
-        </div>
       </div>
       <div className="generation-div-grid" aria-label="Bucket diversity">
         <div className="generation-div-item">

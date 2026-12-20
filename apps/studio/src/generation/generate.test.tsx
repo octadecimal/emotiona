@@ -1,4 +1,6 @@
+import { generateActionState } from "./actions";
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -50,7 +52,8 @@ const mockState = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("../model/draft", () => ({
+vi.mock("../model/draft", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../model/draft")>()),
   useStudioSelector: (
     _revision: unknown,
     select: (state: {
@@ -380,7 +383,9 @@ describe("Generate extension bounds and defaults", () => {
     expect(screen.getByLabelText("Retained seed limit")).toHaveValue(10_000);
     expect(screen.getByLabelText("Pause after (seconds)")).toHaveValue(600);
     fireEvent.click(screen.getByRole("button", { name: "Preview" }));
-    expect(screen.getByRole("button", { name: "Start search" })).toBeEnabled();
+    expect(generateActionState(draftProp).get()?.actions.primary).toMatchObject(
+      { label: "Start search", disabled: false },
+    );
     expect(
       screen.queryByText(/These diversity minima need at least/u),
     ).toBeNull();
@@ -398,7 +403,9 @@ describe("Generate extension bounds and defaults", () => {
         />
       </InspectorShell>,
     );
-    expect(screen.getByRole("button", { name: "Start search" })).toBeDisabled();
+    expect(generateActionState(draftProp).get()?.actions.primary).toMatchObject(
+      { label: "Start search", disabled: true },
+    );
     expect(
       screen.getByText(
         "These diversity minima need at least 513 retained outcomes. Raise retained outcomes or lower the minima.",
@@ -829,15 +836,14 @@ describe("Generate extension bounds and defaults", () => {
     const events: TourEvent[] = [];
     const unsubscribe = subscribeTourEvent((event) => events.push(event));
 
+    const activeDraft = {
+      revision: { get: () => ({ id: 1, value: orchardFreeSpins }) },
+    } as unknown as EditorProps<LinesDraft>["draft"];
     try {
       render(
         <InspectorShell>
           <Generate
-            draft={
-              {
-                revision: { get: () => ({ id: 1, value: orchardFreeSpins }) },
-              } as unknown as EditorProps<LinesDraft>["draft"]
-            }
+            draft={activeDraft}
             stage="generate"
             available={["generate", "targets"]}
             openStage={vi.fn()}
@@ -845,10 +851,8 @@ describe("Generate extension bounds and defaults", () => {
           />
         </InspectorShell>,
       );
-      fireEvent.click(
-        within(
-          screen.getByRole("complementary", { name: "Search console" }),
-        ).getByRole("button", { name: /Start search/u }),
+      act(() =>
+        generateActionState(activeDraft).get()?.actions.primary.onClick(),
       );
 
       expect(await screen.findByRole("alert")).toBeVisible();

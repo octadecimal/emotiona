@@ -1,5 +1,3 @@
-import { formatRate } from "./format";
-
 export type CommandBarVcr = {
   playing: boolean;
   atEnd: boolean;
@@ -27,15 +25,14 @@ export type CommandStripProps = {
   statusText: string;
   beaconState: "idle" | "live" | "warn" | "done";
   cursor: { searched: number; budget: number } | null;
-  idleSummary?: string | undefined;
+  elapsedMs?: number | undefined;
   wagerBadge?: string | undefined;
   jobIdShort?: string | undefined;
   roundsPerSecond?: number | null | undefined;
   progressPct: number;
-  warnProgress?: boolean | undefined;
   shortfallBadge?: number | undefined;
   onReviewShortfall?: (() => void) | undefined;
-  vcr?: CommandBarVcr | undefined;
+
   onStartDefault?: (() => void) | undefined;
   startDisabled?: boolean | undefined;
   onPauseJob?: (() => void) | undefined;
@@ -54,27 +51,90 @@ export type CommandStripProps = {
   onForget?: (() => void) | undefined;
 };
 
+export function PlaybackControls({ vcr }: { vcr: CommandBarVcr }) {
+  const playLabel =
+    vcr.playing || (vcr.isLiveStreaming && !vcr.isScrubbedBack)
+      ? "⏸ Pause"
+      : vcr.atEnd && !vcr.isLiveStreaming
+        ? "↺ Replay"
+        : "▶ Play";
+  return (
+    <div className="generation-vcr" role="group" aria-label="Playback controls">
+      <button
+        type="button"
+        aria-label="Rewind"
+        title="Rewind"
+        disabled={!vcr.canPlayback}
+        onClick={vcr.onRewind}
+      >
+        ⏮
+      </button>
+      <button
+        type="button"
+        className="button button-secondary generation-play-btn"
+        disabled={!vcr.isLiveStreaming && !vcr.canPlayback}
+        onClick={vcr.onTogglePlay}
+      >
+        {playLabel}
+      </button>
+      <button
+        type="button"
+        className="generation-spd-btn"
+        aria-label="Playback speed"
+        title="Playback speed"
+        disabled={!vcr.canPlayback}
+        onClick={vcr.onCycleSpeed}
+      >
+        {vcr.speedLabel}
+      </button>
+      <button
+        type="button"
+        aria-label={
+          vcr.isLiveStreaming && vcr.isScrubbedBack
+            ? "Follow live"
+            : "Jump to end"
+        }
+        title={
+          vcr.isLiveStreaming && vcr.isScrubbedBack
+            ? "Follow live"
+            : "Jump to end"
+        }
+        disabled={!vcr.canPlayback && !vcr.isScrubbedBack}
+        onClick={vcr.onJumpEnd}
+      >
+        ⏭
+      </button>
+      <button
+        type="button"
+        className={vcr.sound ? "studio-preview-soft" : undefined}
+        aria-label={vcr.sound ? "Chimes on" : "Chimes off"}
+        aria-pressed={vcr.sound}
+        title="Milestone chimes"
+        onClick={vcr.onToggleChimes}
+      >
+        🔔
+      </button>
+    </div>
+  );
+}
+
+function duration(seconds: number) {
+  const whole = Math.round(seconds);
+  return Math.floor(whole / 60) + ":" + String(whole % 60).padStart(2, "0");
+}
+
 export function CommandStrip({
   statusText,
   beaconState,
   cursor,
-  idleSummary,
+  elapsedMs,
   wagerBadge,
   jobIdShort,
   roundsPerSecond,
   progressPct,
-  warnProgress = false,
   shortfallBadge,
   onReviewShortfall,
-  vcr,
-  onStartDefault,
-  startDisabled = false,
-  onPauseJob,
-  onResumeJob,
-  onEndSearch,
-  jobActionsDisabled = false,
   onExtendBudget,
-  onAnalyze,
   onOpenBudget,
   failureMessage,
   recoveryActions,
@@ -85,217 +145,103 @@ export function CommandStrip({
   onForget,
 }: CommandStripProps) {
   const hasSubRow = Boolean(
-    failureMessage ||
-    issue ||
-    canReconnect ||
-    (recoveryActions && recoveryActions.length > 0),
+    failureMessage || issue || canReconnect || recoveryActions?.length,
   );
   const clampedPct = Math.max(0, Math.min(100, progressPct));
-  const beaconClass =
-    beaconState === "idle"
-      ? " is-idle"
-      : beaconState === "warn"
-        ? " is-warn"
-        : beaconState === "live"
-          ? " is-live"
-          : "";
-  const playLabel = vcr
-    ? vcr.playing || (vcr.isLiveStreaming && !vcr.isScrubbedBack)
-      ? "⏸ Pause"
-      : vcr.atEnd && !vcr.isLiveStreaming
-        ? "↺ Replay"
-        : "▶ Play"
-    : "▶ Play";
-
+  const rate =
+    roundsPerSecond && Number.isFinite(roundsPerSecond) && roundsPerSecond > 0
+      ? roundsPerSecond
+      : null;
+  const searching =
+    beaconState === "live" &&
+    Boolean(cursor && cursor.budget > cursor.searched);
+  const eta =
+    searching && cursor && rate
+      ? duration(Math.ceil((cursor.budget - cursor.searched) / rate))
+      : null;
   return (
-    <section className="generation-cmdbar" aria-label="Live search">
-      <div className="generation-cmd-main">
-        <div className="generation-cmd-left">
-          <span
-            className={`generation-beacon${beaconClass}`}
-            aria-hidden="true"
-          />
-          <span className="generation-cmd-phase" role="status">
-            {statusText}
-          </span>
-          {cursor ? (
-            <span className="generation-cmd-cursor">
-              <strong data-testid="live-cursor">
-                {cursor.searched.toLocaleString()} /{" "}
-                {cursor.budget.toLocaleString()}
+    <section
+      className="generation-cmdbar ui-panel"
+      data-searching={searching}
+      aria-label="Live search"
+    >
+      <div className="generation-headline">
+        <div>
+          <span className="ui-label">Seeds evaluated</span>
+          {cursor && (
+            <div data-testid="live-cursor" className="generation-count">
+              <strong className="ui-figure">
+                {cursor.searched.toLocaleString()}
               </strong>{" "}
-              seeds
-            </span>
-          ) : idleSummary ? (
-            <span className="generation-cmd-cursor">{idleSummary}</span>
-          ) : null}
-          {wagerBadge && (
-            <span
-              className="generation-cmd-pill"
-              title={`Wager mode: ${wagerBadge}`}
-            >
-              <b>{wagerBadge}</b>
-            </span>
-          )}
-          {jobIdShort && (
-            <span className="generation-cmd-pill" title={`Job ${jobIdShort}`}>
-              <code>{jobIdShort}</code>
-            </span>
-          )}
-          {roundsPerSecond !== undefined &&
-            roundsPerSecond !== null &&
-            roundsPerSecond > 0 && (
-              <span className="generation-cmd-pill">
-                <b>{formatRate(roundsPerSecond)}</b>
-              </span>
-            )}
-          {shortfallBadge !== undefined &&
-            shortfallBadge > 0 &&
-            onReviewShortfall && (
-              <button
-                type="button"
-                className="generation-warn-pill"
-                onClick={onReviewShortfall}
-              >
-                ⚠ {shortfallBadge.toLocaleString()} shortfall
-              </button>
-            )}
-        </div>
-
-        <div className="generation-cmd-right">
-          {vcr && (
-            <div
-              className="generation-vcr"
-              role="group"
-              aria-label="Playback controls"
-            >
-              <button
-                type="button"
-                aria-label="Rewind"
-                title="Rewind"
-                disabled={!vcr.canPlayback}
-                onClick={vcr.onRewind}
-              >
-                ⏮
-              </button>
-              <button
-                type="button"
-                className="studio-preview-primary generation-play-btn"
-                disabled={!vcr.isLiveStreaming && !vcr.canPlayback}
-                onClick={vcr.onTogglePlay}
-              >
-                {playLabel}
-              </button>
-              <button
-                type="button"
-                className="generation-spd-btn"
-                aria-label="Playback speed"
-                title="Playback speed"
-                disabled={!vcr.canPlayback}
-                onClick={vcr.onCycleSpeed}
-              >
-                {vcr.speedLabel}
-              </button>
-              <button
-                type="button"
-                aria-label={
-                  vcr.isLiveStreaming && vcr.isScrubbedBack
-                    ? "Follow live"
-                    : "Jump to end"
-                }
-                title={
-                  vcr.isLiveStreaming && vcr.isScrubbedBack
-                    ? "Follow live"
-                    : "Jump to end"
-                }
-                disabled={!vcr.canPlayback && !vcr.isScrubbedBack}
-                onClick={vcr.onJumpEnd}
-              >
-                ⏭
-              </button>
-              <button
-                type="button"
-                className={vcr.sound ? "studio-preview-soft" : undefined}
-                aria-label={vcr.sound ? "Chimes on" : "Chimes off"}
-                aria-pressed={vcr.sound}
-                title="Milestone chimes"
-                onClick={vcr.onToggleChimes}
-              >
-                🔔
-              </button>
+              / {cursor.budget.toLocaleString()}
             </div>
           )}
-          {onStartDefault && (
-            <button
-              type="button"
-              className="studio-preview-primary generation-cmd-start"
-              disabled={startDisabled}
-              onClick={onStartDefault}
-            >
-              ▶ Start search
-            </button>
+        </div>
+        <div className="ui-label">
+          <span
+            className={
+              searching && !statusText.includes(" · ")
+                ? "studio-preview-sr-only"
+                : undefined
+            }
+            role="status"
+          >
+            {statusText}
+          </span>
+          {jobIdShort && (
+            <code className="studio-preview-sr-only">{jobIdShort}</code>
           )}
-          {onPauseJob && (
-            <button
-              type="button"
-              className="studio-preview-outline"
-              disabled={jobActionsDisabled}
-              onClick={onPauseJob}
-            >
-              Pause job
-            </button>
+          {wagerBadge && <span> · {wagerBadge}</span>}
+          {searching && rate && (
+            <span className="generation-wide">
+              {Math.round(rate).toLocaleString()} seeds/s ·{" "}
+              {duration((elapsedMs ?? 0) / 1000)} elapsed ·{" "}
+            </span>
           )}
-          {onResumeJob && (
-            <button
-              type="button"
-              className="studio-preview-soft"
-              disabled={jobActionsDisabled}
-              onClick={onResumeJob}
-            >
-              Resume job
-            </button>
-          )}
-          {onEndSearch && (
-            <button
-              type="button"
-              className="studio-preview-outline"
-              disabled={jobActionsDisabled}
-              onClick={onEndSearch}
-            >
-              End search
-            </button>
-          )}
-          {onExtendBudget && (
-            <button
-              type="button"
-              className="studio-preview-soft"
-              onClick={onExtendBudget}
-            >
-              Extend budget
-            </button>
-          )}
-          {onAnalyze && (
-            <button
-              type="button"
-              className="studio-preview-soft"
-              onClick={onAnalyze}
-            >
-              Analyze →
-            </button>
-          )}
-          {onOpenBudget && (
-            <button
-              type="button"
-              className="studio-preview-outline"
-              title="Budget & new search"
-              onClick={onOpenBudget}
-            >
-              Budget
-            </button>
-          )}
+          {eta && <>about {eta} left</>}
+          {searching && !rate && "Estimating…"}
         </div>
       </div>
-
+      <div
+        className="ui-progress generation-meter"
+        role="progressbar"
+        aria-label="Search progress"
+        aria-valuenow={Math.round(clampedPct)}
+      >
+        <i style={{ width: clampedPct + "%" }} />
+      </div>
+      <div className="generation-cmd-options">
+        {onOpenBudget && (
+          <button
+            type="button"
+            title="Budget & new search"
+            className="button button-secondary generation-compact"
+            onClick={onOpenBudget}
+          >
+            Budget
+          </button>
+        )}
+        {shortfallBadge !== undefined &&
+          shortfallBadge > 0 &&
+          onReviewShortfall && (
+            <button
+              className="button button-secondary"
+              type="button"
+              onClick={onReviewShortfall}
+            >
+              ⚠ {shortfallBadge.toLocaleString()} shortfall
+            </button>
+          )}
+        {onExtendBudget && (
+          <button
+            className="button button-secondary"
+            type="button"
+            onClick={onExtendBudget}
+          >
+            Extend budget
+          </button>
+        )}
+      </div>
       {hasSubRow && (
         <div className="generation-cmd-sub">
           <div className="generation-cmd-sub-copy">
@@ -348,13 +294,6 @@ export function CommandStrip({
           )}
         </div>
       )}
-
-      <div
-        className={`generation-cmd-progress${warnProgress ? " is-warn" : ""}`}
-        aria-hidden="true"
-      >
-        <i style={{ width: `${clampedPct}%` }} />
-      </div>
     </section>
   );
 }

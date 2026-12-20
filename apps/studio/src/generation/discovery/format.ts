@@ -160,14 +160,14 @@ export function shortVesselLabel(name: string, isLastGroup: boolean): string {
   if (name === "No win") return "0×";
   if (name === "Below 1×") return "<1×";
   const andUp = /^([^×]+)× and up$/u.exec(name);
-  if (andUp?.[1]) return `${andUp[1]}+`;
+  if (andUp?.[1]) return `${andUp[1]}×+`;
   const openUpper = /^([^×]+)× to <([^×]+)×$/u.exec(name);
-  if (openUpper?.[1] && openUpper[2]) return `${openUpper[1]}–${openUpper[2]}`;
+  if (openUpper?.[1] && openUpper[2]) return `${openUpper[1]}–${openUpper[2]}×`;
   const closedUpper = /^([^×]+)× to ([^×]+)×$/u.exec(name);
   if (closedUpper?.[1] && closedUpper[2]) {
     return isLastGroup
-      ? `${closedUpper[1]}+`
-      : `${closedUpper[1]}–${closedUpper[2]}`;
+      ? `${closedUpper[1]}×+`
+      : `${closedUpper[1]}–${closedUpper[2]}×`;
   }
   return name;
 }

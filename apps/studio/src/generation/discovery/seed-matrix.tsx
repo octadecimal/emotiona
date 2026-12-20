@@ -144,113 +144,122 @@ export function SeedDecisionMatrix({
 
   return (
     <section
-      className={`studio-preview-card generation-card generation-bento-card${isIdle || !activeEntries ? " generation-idle-stage" : ""}${reduced ? " generation-reduced" : ""}`}
+      className={`ui-panel generation-stream${isIdle || !activeEntries ? " generation-idle-stage" : ""}${reduced ? " generation-reduced" : ""}`}
       aria-label="Live seed decision matrix"
     >
-      <div className="generation-b-head">
-        <h3>Seed decision matrix</h3>
-        <small>
-          {activeEntries
-            ? `48-draw window · ${keptWindow} kept · ${discWindow} disc.`
-            : "48-draw window · Standby"}
-        </small>
+      <div className="ui-panel-header">
+        <h2 className="ui-heading">Seed stream</h2>
+        <span
+          className="ui-label"
+          title={`${keptWindow} kept · ${discWindow} discarded`}
+        >
+          {activeEntries ? "last 48 draws" : "Standby"}
+        </span>
       </div>
-
-      <div
-        className="generation-matrix-grid"
-        role="group"
-        aria-label="Latest 48 seed decisions"
-      >
-        {!activeEntries
-          ? matrixSlots.map((slot) => (
-              <button
-                key={slot}
-                type="button"
-                className="generation-s-cell"
-                style={{ animationDelay: `${(slot % 12) * 90}ms` }}
-                disabled
-                aria-label="Standby cell"
-              />
-            ))
-          : matrixSlots.map((slot) => {
-              const entry = entries[slot];
-              if (!entry) {
+      <div className="ui-panel-body">
+        <div
+          className="generation-matrix-grid"
+          role="group"
+          aria-label="Latest 48 seed decisions"
+        >
+          {!activeEntries
+            ? matrixSlots.map((slot) => (
+                <button
+                  key={slot}
+                  type="button"
+                  className="generation-s-cell"
+                  style={{ animationDelay: `${(slot % 12) * 90}ms` }}
+                  disabled
+                  aria-label="Standby cell"
+                />
+              ))
+            : matrixSlots.map((slot) => {
+                const entry = entries[slot];
+                if (!entry) {
+                  return (
+                    <button
+                      key={slot}
+                      type="button"
+                      className="generation-s-cell"
+                      disabled
+                      aria-label="Empty decision cell"
+                    />
+                  );
+                }
+                const pipColor = payoutGroupColor(entry.payout, groups);
+                const isSelected = lockedIndex === slot;
+                const isNewest = slot === 0;
+                const cellTitle = `Draw #${entry.draw.toLocaleString()}${entry.seedTag ? ` · ${entry.seedTag}` : ""} · ${entry.payoutLabel} · ${entry.reasonLabel}`;
                 return (
                   <button
                     key={slot}
+                    ref={(node) => {
+                      cellRefs.current[slot] = node;
+                    }}
                     type="button"
-                    className="generation-s-cell"
-                    disabled
-                    aria-label="Empty decision cell"
+                    className={`generation-s-cell is-${entry.kind}${isNewest ? " is-newest" : ""}${isSelected ? " is-sel" : ""}`}
+                    style={{ "--pip": pipColor } as CSSProperties}
+                    tabIndex={slot === rovingIndex ? 0 : -1}
+                    aria-pressed={isSelected}
+                    aria-label={cellTitle}
+                    title={cellTitle}
+                    onMouseEnter={() => setHoveredIndex(slot)}
+                    onMouseLeave={() =>
+                      setHoveredIndex((prev) => (prev === slot ? null : prev))
+                    }
+                    onFocus={() => {
+                      setFocusedIndex(slot);
+                      setHoveredIndex(slot);
+                    }}
+                    onClick={() => {
+                      const nextLock = lockedIndex === slot ? null : slot;
+                      setLockedIndex(nextLock);
+                      setFocusedIndex(slot);
+                      setAnnouncedText(cellTitle);
+                    }}
+                    onKeyDown={(event) => {
+                      const cols = window.matchMedia("(max-width: 640px)")
+                        .matches
+                        ? 8
+                        : 16;
+                      if (event.key === "ArrowRight") {
+                        event.preventDefault();
+                        moveFocus(slot + 1);
+                      } else if (event.key === "ArrowLeft") {
+                        event.preventDefault();
+                        moveFocus(slot - 1);
+                      } else if (event.key === "ArrowDown") {
+                        event.preventDefault();
+                        moveFocus(slot + cols);
+                      } else if (event.key === "ArrowUp") {
+                        event.preventDefault();
+                        moveFocus(slot - cols);
+                      } else if (event.key === "Home") {
+                        event.preventDefault();
+                        moveFocus(0);
+                      } else if (event.key === "End") {
+                        event.preventDefault();
+                        moveFocus(entries.length - 1);
+                      }
+                    }}
                   />
                 );
-              }
-              const pipColor = payoutGroupColor(entry.payout, groups);
-              const isSelected = lockedIndex === slot;
-              const isNewest = slot === 0;
-              const cellTitle = `Draw #${entry.draw.toLocaleString()}${entry.seedTag ? ` · ${entry.seedTag}` : ""} · ${entry.payoutLabel} · ${entry.reasonLabel}`;
-              return (
-                <button
-                  key={slot}
-                  ref={(node) => {
-                    cellRefs.current[slot] = node;
-                  }}
-                  type="button"
-                  className={`generation-s-cell is-${entry.kind}${isNewest ? " is-newest" : ""}${isSelected ? " is-sel" : ""}`}
-                  style={{ "--pip": pipColor } as CSSProperties}
-                  tabIndex={slot === rovingIndex ? 0 : -1}
-                  aria-pressed={isSelected}
-                  aria-label={cellTitle}
-                  title={cellTitle}
-                  onMouseEnter={() => setHoveredIndex(slot)}
-                  onMouseLeave={() =>
-                    setHoveredIndex((prev) => (prev === slot ? null : prev))
-                  }
-                  onFocus={() => {
-                    setFocusedIndex(slot);
-                    setHoveredIndex(slot);
-                  }}
-                  onClick={() => {
-                    const nextLock = lockedIndex === slot ? null : slot;
-                    setLockedIndex(nextLock);
-                    setFocusedIndex(slot);
-                    setAnnouncedText(cellTitle);
-                  }}
-                  onKeyDown={(event) => {
-                    const cols = window.matchMedia("(max-width: 640px)").matches
-                      ? 8
-                      : 12;
-                    if (event.key === "ArrowRight") {
-                      event.preventDefault();
-                      moveFocus(slot + 1);
-                    } else if (event.key === "ArrowLeft") {
-                      event.preventDefault();
-                      moveFocus(slot - 1);
-                    } else if (event.key === "ArrowDown") {
-                      event.preventDefault();
-                      moveFocus(slot + cols);
-                    } else if (event.key === "ArrowUp") {
-                      event.preventDefault();
-                      moveFocus(slot - cols);
-                    } else if (event.key === "Home") {
-                      event.preventDefault();
-                      moveFocus(0);
-                    } else if (event.key === "End") {
-                      event.preventDefault();
-                      moveFocus(entries.length - 1);
-                    }
-                  }}
-                >
-                  {entry.kept && (
-                    <span className="generation-pip" aria-hidden="true" />
-                  )}
-                </button>
-              );
-            })}
-      </div>
+              })}
+        </div>
 
-      <div className="generation-seed-ticker">
-        {shownEntry ? (
+        <div className="generation-legend ui-label">
+          <span>
+            <i className="ui-swatch" />
+            kept, by bucket
+          </span>
+          <span>
+            <i className="ui-swatch" />
+            discarded{windowOther === 0 ? " (bucket full)" : ""}
+          </span>
+        </div>
+      </div>
+      {shownEntry && (lockedIndex !== null || hoveredIndex !== null) && (
+        <div className="generation-seed-ticker">
           <>
             <span className="generation-s-meta">
               Draw <b>#{shownEntry.draw.toLocaleString()}</b>
@@ -269,41 +278,13 @@ export function SeedDecisionMatrix({
               {shownEntry.reasonLabel}
             </span>
           </>
-        ) : (
-          <>
-            <span className="generation-s-meta">
-              Ready to stream live seed evaluations: <b>Blue = Kept</b>,{" "}
-              <b>Amber = Discarded</b>
-            </span>
-            <span className="generation-s-badge is-kept">Standby</span>
-          </>
-        )}
-      </div>
+        </div>
+      )}
       <span className="studio-preview-sr-only" aria-live="polite">
         {announcedText}
       </span>
 
-      <div className="generation-split-wrap">
-        <div className="generation-split-bar" aria-hidden="true">
-          <i
-            style={{
-              flex: searched > 0 ? Math.max(0, keptPct) : 1,
-              background: "var(--color-bucket-1)",
-            }}
-          />
-          <i
-            style={{
-              flex: searched > 0 ? Math.max(0, satPct) : 1,
-              background: "var(--color-bucket-4)",
-            }}
-          />
-          <i
-            style={{
-              flex: searched > 0 ? Math.max(0, otherPct) : 1,
-              background: "#4e5c72",
-            }}
-          />
-        </div>
+      <div className="studio-preview-sr-only">
         <div className="generation-split-labels">
           <span>
             <b className="generation-green">

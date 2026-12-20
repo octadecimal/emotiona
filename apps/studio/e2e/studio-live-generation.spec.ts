@@ -264,6 +264,7 @@ test("seeks while discovery continues and pauses the owner job without publishin
     info.project.name,
   );
   await openGenerate(page, owner);
+  await openRunRail(page);
   await page.getByRole("button", { name: "Thorough" }).click();
   const dir = process.env.EMOTIONA_DATA_DIR;
   if (!dir || !process.env.EMOTIONA_E2E_AUTH_FILE)
@@ -351,6 +352,27 @@ test("seeks while discovery continues and pauses the owner job without publishin
     const seek = page.getByRole("slider", { name: "Discovery position" });
     const recorded = page.getByTestId("recorded-cursor");
     await expect(recorded).toHaveText(/^[1-9][\d,]* seeds searched$/u);
+    // Replay a real retained round while the worker holds the first checkpoint.
+    const vessels = page.locator(".generation-buckets button");
+    await vessels.first().click();
+    const seeds = page.getByRole("group", { name: "Latest kept seeds" });
+    await expect(seeds.getByRole("button").first()).toContainText("Base 0×");
+    const replay = page.getByRole("button", { name: /^Replay seed #/ });
+    const ordinal = Number((await replay.innerText()).split("#")[1]);
+    const trace = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname ===
+        `${jobs}/${job.id}/trace/${ordinal}`,
+    );
+    await replay.click();
+    expect((await trace).ok()).toBe(true);
+    await expect(page.locator(".generation-replay h4")).toHaveText(
+      "Seed #" + String(ordinal).padStart(5, "0"),
+    );
+    await closePhonePanelSheet(page);
+    await vessels.nth(1).click();
+    await expect(page.locator(".generation-replay")).toHaveCount(0);
+    await closePhonePanelSheet(page);
     const first = await recorded.innerText();
     nextBatch();
     await expect(recorded).not.toHaveText(first);
@@ -369,7 +391,12 @@ test("seeks while discovery continues and pauses the owner job without publishin
       Number(liveCursor?.split(" / ")[0]?.replaceAll(",", "")),
     ).toBeGreaterThan(Number(earlier.split(" ")[0]?.replaceAll(",", "")));
     await expect(recorded).toHaveText(earlier);
-    await page.getByRole("button", { name: "Pause job" }).click();
+    await page
+      .getByRole("button", {
+        name: isPhoneViewport(page) ? "Pause search" : "Pause",
+        exact: true,
+      })
+      .click();
     await expect(
       page.getByRole("region", { name: "Live search" }).getByRole("status"),
     ).toContainText("Job paused");
@@ -422,6 +449,7 @@ test("keeps status available when a Thorough checkpoint waits for a worker slot"
 }, info) => {
   test.setTimeout(60_000);
   await openGenerate(page, generationOwner("slots", info.project.name));
+  await openRunRail(page);
   await page.getByRole("button", { name: "Thorough" }).click();
 
   await page.route(
@@ -533,9 +561,9 @@ test("runs >4,096 seeds with slim progress, per-bucket saturation, and downstrea
   test.setTimeout(90_000);
   const owner = generationOwner("scale", info.project.name);
   await openGenerate(page, owner);
-  // Check idle phone launch touch targets (>= 44px) or desktop zero-scroll before launching.
+  // Check the idle dock and the desktop progress headline before launching.
   if (isPhoneViewport(page)) {
-    const phoneLaunch = page.locator(".generation-phone-launch");
+    const phoneLaunch = page.locator(".studio-shell-dock");
     await expect(phoneLaunch).toBeVisible();
     const launchBtnBoxes = await phoneLaunch
       .locator("button")
@@ -561,7 +589,11 @@ test("runs >4,096 seeds with slim progress, per-bucket saturation, and downstrea
         scrollW: document.documentElement.scrollWidth,
         viewW: window.innerWidth,
       }));
-      expect(idleScroll.scrollH).toBeLessThanOrEqual(idleScroll.viewH);
+      await expect(
+        page
+          .locator(".studio-shell-actions")
+          .getByRole("button", { name: "Start search" }),
+      ).toBeInViewport();
       expect(idleScroll.scrollW).toBeLessThanOrEqual(idleScroll.viewW);
     }
     if (originalViewport) await page.setViewportSize(originalViewport);
@@ -611,7 +643,12 @@ test("runs >4,096 seeds with slim progress, per-bucket saturation, and downstrea
   });
   await expect(saved).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText("Retained / limit")).toBeVisible();
-  await expect(page.getByText(/\/ 2,048/u).first()).toBeVisible();
+  await expect(
+    page
+      .locator(".generation-rail-body")
+      .getByText(/\/ 2,048/u)
+      .first(),
+  ).toBeVisible();
   await closePhonePanelSheet(page);
 
   expect(slimReports.length).toBeGreaterThan(0);
@@ -664,7 +701,7 @@ test("runs >4,096 seeds with slim progress, per-bucket saturation, and downstrea
   await expect(matrixCard).toBeVisible();
   await expect(telemetryCard).toBeVisible();
   await expect(
-    matrixCard.getByRole("heading", { name: "Seed decision matrix" }),
+    matrixCard.getByRole("heading", { name: "Seed stream" }),
   ).toBeVisible();
   await expect(matrixCard.locator(".generation-s-cell")).toHaveCount(48);
   await matrixCard.locator(".generation-s-cell").first().click();
@@ -708,15 +745,13 @@ test("runs >4,096 seeds with slim progress, per-bucket saturation, and downstrea
     expect(cmdBox).not.toBeNull();
     expect(runBox).not.toBeNull();
     expect(bentoBox).not.toBeNull();
-    expect(cmdBox!.height).toBeLessThanOrEqual(52);
-    expect(runBox!.y + runBox!.height - cmdBox!.y).toBeLessThanOrEqual(340);
+    expect(cmdBox!.y).toBeLessThan(runBox!.y);
+    expect(runBox!.y).toBeLessThan(bentoBox!.y);
+    await expect(discovery.locator(".generation-vessel").first()).toHaveCSS(
+      "height",
+      "176px",
+    );
     const viewport = page.viewportSize();
-    if (viewport && viewport.height <= 820) {
-      expect(bentoBox!.y + bentoBox!.height - cmdBox!.y).toBeLessThanOrEqual(
-        548,
-      );
-    }
-    // Zero vertical scroll on completed desktop dashboard at 1280×800 and 1440×900.
     for (const size of [
       { width: 1280, height: 800 },
       { width: 1440, height: 900 },
@@ -728,7 +763,7 @@ test("runs >4,096 seeds with slim progress, per-bucket saturation, and downstrea
         scrollW: document.documentElement.scrollWidth,
         viewW: window.innerWidth,
       }));
-      expect(dims.scrollH).toBeLessThanOrEqual(dims.viewH);
+      await expect(page.locator(".studio-shell-actions")).toBeInViewport();
       expect(dims.scrollW).toBeLessThanOrEqual(dims.viewW);
     }
     if (viewport) await page.setViewportSize(viewport);
@@ -744,7 +779,9 @@ test("runs >4,096 seeds with slim progress, per-bucket saturation, and downstrea
       expect(h).toBeGreaterThanOrEqual(44);
     }
   }
-  await expect(discovery.locator(".generation-m-tick").first()).toBeVisible();
+  await expect(
+    page.locator(".generation-playback .generation-m-tick").first(),
+  ).toBeVisible();
   await discovery.getByRole("button", { name: /No win/u }).click();
   const bucketInspector = utilityPanel(page, "Bucket inspector");
   await expect(bucketInspector).toBeVisible();
