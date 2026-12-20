@@ -362,25 +362,17 @@ Rules:
 
 ### Slice 13: Optimize
 
-- **Status:** in progress
+- **Status:** merged in #536
 - **Merge:** on green
 - **Depends on:** Slice 4, Slice 5 and retire-studio-0x/6
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Optimize shows the selected result against the draft and targets, fitness playback, the population and ranked candidates. The inspector starts on Tuning and shows grouped pending edits for a candidate. Apply makes one undoable change and switches the main action to Continue to Generate.
 
-Mockup: [Optimize](mockups/studio-redesign/13.html)
+Rules:
 
-**Outcome** A finished run says what changed, how the search went, who won and what applying does, with one filled action.
-
-**Changes for members** Six panels become four parts. "Apply Champion A" is the one filled button. After applying, it becomes "Continue to Generate". "Skip to Generate" is secondary. Figures say "was 98.50%, target 96.00%" in words. Tuning moves to an inspector tab, which is open before the first run. Pending edits are amber.
-
-The slice covers:
-
-- The action slot's three states (Decision 10) and tuning as an inspector tab (Decision 11).
-- Candidates as rows with a loss bar, and the candidate inspector with edits grouped by Awards, Reels and feature weights.
-- The fitness and population views in the shared panel and type roles. Playback and Until target keep their behaviour.
-
-**Verify** Standard checks, with `studio-optimize-preview.spec.ts`, `studio-genetic-optimization.spec.ts`, `studio-optimize-real-games.spec.ts`, `studio-diversity-fitting.spec.ts` and `studio-tour.spec.ts`. Run, apply, undo and re-apply. The game stays untouched until Apply. Check a running Until target run and a stopped one.
+- Stages with asynchronous actions or subtitles expose a stable per-draft signal through `StudioEditor.actionState`. Read the current values through `actions` and `stageSubtitle`, keeping pending-edit and capability checks in the shared slot.
+- Keep comparisons separate from the draft until Apply. Undo restores completed playback and the selected candidate only at the original revision, before another search or tuning change supersedes the comparison.
+- Preserve the fixed generation budget during streaming and limit scrubbing to available frames. Until target has no fixed denominator. Use the final ranking to identify the applied champion.
 
 ### Slice 13a: Live kept seeds in generation progress
 

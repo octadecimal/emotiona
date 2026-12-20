@@ -220,12 +220,19 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   await expect(
     page.getByText(/Draft updated in one undoable revision/u),
   ).toBeVisible();
+  await expect(button(page, "Continue to Generate")).toBeVisible();
   await button(page, "Undo fit").click();
   await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
   await fitsViewport(page);
 
-  await button(page, "Continue to Generate").click();
+  await expect(button(page, "Apply Candidate A")).toBeVisible();
+  if (isPhoneViewport(page)) await button(page, "Stage actions").click();
+  await button(page, "Skip to Generate").click();
   await expectStageLoaded(page);
+  await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
+  expect(new URL(page.url()).searchParams.get("studio-draft")).toBe(
+    originalGame,
+  );
   const generateHelp = await openHelpTourPopover(page);
   await expect(
     generateHelp.getByRole("button", { name: /Generate\s+Current/u }),

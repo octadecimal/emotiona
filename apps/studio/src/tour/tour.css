@@ -185,6 +185,12 @@ body:has(.tour-v1-card .button-primary)
     transform: none !important;
     width: 100%;
   }
+  /* Run evolution is itself the phone dock action. Keep its spotlight clear. */
+  .react-joyride__floater:has([data-tour-step="optimize-run"]) {
+    bottom: calc(
+      var(--studio-dock-offset, 64px) + env(safe-area-inset-bottom, 0px)
+    ) !important;
+  }
   .tour-v1-card:not(.tour-v1-card-docked, .tour-v1-status-card) {
     width: 100%;
     max-height: calc(100dvh - 64px - env(safe-area-inset-bottom, 0px) - 120px);

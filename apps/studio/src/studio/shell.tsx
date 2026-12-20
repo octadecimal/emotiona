@@ -908,9 +908,16 @@ export function StudioShell<Draft>({
             />
           )}
 
-          <div className="studio-shell-main">
+          <div
+            className="studio-shell-main"
+            data-scroll-workspace={
+              stage && !playtestOpen && registry.editors[stage]?.scrollWorkspace
+            }
+          >
             {!playtestOpen && (
               <StageHeader
+                phone={phone}
+                inspectorVisible={Boolean(inspector) && panel === "inspector"}
                 draft={draft}
                 registry={registry}
                 source={source}

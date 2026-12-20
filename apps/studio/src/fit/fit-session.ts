@@ -245,6 +245,47 @@ function createFitSession(draft: Draft) {
     geneticState.set({ kind });
   }
 
+  // Suspend the verified comparisons only while traversing this exact undo pair.
+  const appliedChampionIndex = signal<number | undefined>(undefined);
+  let saved:
+    { source: Revision; lattice: State; genetic: GeneticState } | undefined;
+  for (const setting of [state, geneticState, priority, strategy]) {
+    setting.subscribe(() => {
+      saved = undefined;
+    });
+  }
+
+  draft.revision.subscribe(() => {
+    const revision = draft.revision.get();
+    const snapshot = saved;
+    saved = undefined;
+    if (revision === appliedRevision.get()) {
+      // Redo removes the restored preview from the live session as Apply did.
+      if (state.get().kind === "report") state.set({ kind: "idle" });
+      if (geneticState.get().kind === "report")
+        geneticState.set({ kind: "idle" });
+    } else if (snapshot && revision === snapshot.source) {
+      const { lattice, genetic } = snapshot;
+      if (lattice.kind === "report" && lattice.comparison.revision === revision)
+        state.set(lattice);
+      if (genetic.kind === "report" && genetic.comparison.revision === revision)
+        geneticState.set(genetic);
+    } else return;
+    saved = snapshot;
+  });
+
+  function recordApply(source: Revision, championIndex?: number) {
+    const snapshot = {
+      source,
+      lattice: state.get(),
+      genetic: geneticState.get(),
+    };
+    appliedChampionIndex.set(championIndex);
+    appliedRevision.set(draft.revision.get());
+    reset("idle");
+    saved = snapshot;
+  }
+
   async function select(
     current: Extract<State, { kind: "report" }>,
     candidate: FitCandidate,
@@ -379,6 +420,7 @@ function createFitSession(draft: Draft) {
     state,
     geneticState,
     appliedRevision,
+    appliedChampionIndex,
     applying,
     priority,
     setStrategy(next: FitStrategy) {
@@ -883,8 +925,12 @@ function createFitSession(draft: Draft) {
             return;
           }
           draft.edit("Apply candidate fit", () => preview);
-          appliedRevision.set(draft.revision.get());
-          reset("idle");
+          recordApply(
+            revision,
+            current.ranking.findIndex(
+              (row) => row.candidate === current.selected,
+            ),
+          );
         } catch (error) {
           if (geneticState.get() === current)
             geneticState.set({ ...current, problem: errorMessage(error) });
@@ -924,8 +970,7 @@ function createFitSession(draft: Draft) {
           return;
         }
         draft.edit("Apply candidate fit", () => preview);
-        appliedRevision.set(draft.revision.get());
-        reset("idle");
+        recordApply(revision);
       } catch (error) {
         if (state.get() === current)
           state.set({ ...current, problem: errorMessage(error) });
@@ -941,8 +986,6 @@ function createFitSession(draft: Draft) {
       )
         return;
       draft.undo();
-      appliedRevision.set(undefined);
-      reset("idle");
     },
   };
 }

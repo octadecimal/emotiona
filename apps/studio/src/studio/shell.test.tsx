@@ -2361,6 +2361,17 @@ describe("StageInspector portal contract, and inspector isolation", () => {
               requires: [],
               View: () => null,
               actionState: () => ready,
+              scrollWorkspace: true,
+              heading: () =>
+                ready.get()
+                  ? {
+                      badge: "Verified",
+                      inspectorAction: {
+                        label: "Inspect search",
+                        onClick: vi.fn(),
+                      },
+                    }
+                  : undefined,
               actions: () => ({
                 primary: {
                   label: ready.get() ? "Apply result" : "Stop search",
@@ -2389,6 +2400,10 @@ describe("StageInspector portal contract, and inspector isolation", () => {
       "button-primary",
     );
     expect(screen.getByText("Search complete")).toBeVisible();
+    expect(screen.getByText("Verified")).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Inspect search" }),
+    ).toBeVisible();
     expect(draft.revision.get()).toBe(revision);
     expect(draft.selection.get()).toBeNull();
   });

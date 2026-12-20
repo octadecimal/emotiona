@@ -12,6 +12,10 @@ import type { GameView } from "../model/lines-game-view";
 import { mixHitRate } from "../model/live-mix";
 import { percent, targetView } from "../model/live-mix-display";
 import type { TargetView } from "../model/live-mix-display";
+import {
+  optimizeActions,
+  optimizeActionState,
+} from "../fit/optimize-action-state";
 import { LiveMix } from "../targets/live-mix-view";
 import { TargetTools } from "../targets/tools";
 import { targetFeasibilityAction } from "../targets/tools-state";
@@ -134,6 +138,7 @@ const targetsEditor = {
 } satisfies StudioEditor<LinesDraft>;
 
 const optimizeEditor = {
+  ...optimizeActions,
   requires: ["lines-optimizer"],
   View: onDemand(async () => (await import("../optimize/fit-view")).FitView),
 } satisfies StudioEditor<LinesDraft>;
@@ -438,6 +443,7 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
       const readiness = exportReadinessChrome(draft).get();
       if (readiness) return readiness.subtitle;
     }
+    if (stage === "optimize") return optimizeActionState(draft).get()?.subtitle;
     const value = draft.revision.get().value;
     if (stage === "game" && gameView(draft).get() === "Reels") {
       const { draft: active } = resolveModeDraft(

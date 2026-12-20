@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { SymbolGlyph } from "../../stage-kit/symbol-glyph";
 import { multiplier } from "../../model/live-mix-display";
 import type { GeneticCandidateEdits } from "../../fit/fit-candidate";
 import {
@@ -26,8 +28,10 @@ export function CandidateDiffList({
   latticeCandidate?: FitCandidate | undefined;
   latticeVariants?: FitSettings["variants"] | undefined;
 }) {
+  const [showAll, setShowAll] = useState(false);
   const rows: {
     key: string;
+    symbolId?: string;
     kind: "aw" | "rl" | "wt";
     kindLabel: string;
     label: string;
@@ -58,9 +62,10 @@ export function CandidateDiffList({
         )?.multiplier ?? "—";
       rows.push({
         key: `aw:${a.symbolId}:${a.count}`,
+        symbolId: a.symbolId,
         kind: "aw",
         kindLabel: "Award",
-        label: `${symbolName(original, a.symbolId)} ${a.count}×`,
+        label: `${symbolName(original, a.symbolId)} · ${a.count} matches`,
         before: `${before}×`,
         after: `${multiplier(BigInt(a.amount))}`,
       });
@@ -68,9 +73,10 @@ export function CandidateDiffList({
     for (const c of geneticEdits.counts) {
       rows.push({
         key: `rl:${c.reel}:${c.symbolId}`,
+        symbolId: c.symbolId,
         kind: "rl",
         kindLabel: "Reel",
-        label: `R${c.reel + 1} ${symbolName(original, c.symbolId)}`,
+        label: `Reel ${c.reel + 1} · ${symbolName(original, c.symbolId)}`,
         before: `${countStops(baseView.strips[c.reel] ?? [], c.symbolId)} stops`,
         after: `${c.count} stops`,
       });
@@ -81,6 +87,7 @@ export function CandidateDiffList({
       )?.[1];
       rows.push({
         key: `bw:${w.symbolId}`,
+        symbolId: w.symbolId,
         kind: "wt",
         kindLabel: "Base Wt",
         label: `Base ${symbolName(original, w.symbolId)}`,
@@ -94,9 +101,10 @@ export function CandidateDiffList({
       )?.[1];
       rows.push({
         key: `wt:${w.symbolId}`,
+        symbolId: w.symbolId,
         kind: "wt",
         kindLabel: "FS Wt",
-        label: `FS ${symbolName(original, w.symbolId)}`,
+        label: `${symbolName(original, w.symbolId)}`,
         before: `${before ?? "—"}`,
         after: `${w.weight}`,
       });
@@ -131,6 +139,7 @@ export function CandidateDiffList({
       )?.[1];
       rows.push({
         key: `gr:${w.symbolId}`,
+        symbolId: w.symbolId,
         kind: "wt",
         kindLabel: "Refill",
         label: `Refill ${symbolName(original, w.symbolId)}`,
@@ -216,9 +225,10 @@ export function CandidateDiffList({
             )?.multiplier ?? "—";
           rows.push({
             key: `m:${modeId}:aw:${a.symbolId}:${a.count}`,
+            symbolId: a.symbolId,
             kind: "aw",
             kindLabel: `${labelPrefix} Award`,
-            label: `${symbolName(original, a.symbolId)} ${a.count}×`,
+            label: `${symbolName(original, a.symbolId)} · ${a.count} matches`,
             before: `${before}×`,
             after: `${multiplier(BigInt(a.amount))}`,
           });
@@ -226,9 +236,10 @@ export function CandidateDiffList({
         for (const c of me.counts ?? []) {
           rows.push({
             key: `m:${modeId}:rl:${c.reel}:${c.symbolId}`,
+            symbolId: c.symbolId,
             kind: "rl",
             kindLabel: `${labelPrefix} Reel`,
-            label: `R${c.reel + 1} ${symbolName(original, c.symbolId)}`,
+            label: `Reel ${c.reel + 1} · ${symbolName(original, c.symbolId)}`,
             before: `${countStops(modeDraft.strips[c.reel] ?? [], c.symbolId)} stops`,
             after: `${c.count} stops`,
           });
@@ -239,6 +250,7 @@ export function CandidateDiffList({
           )?.[1];
           rows.push({
             key: `m:${modeId}:wt:${w.symbolId}`,
+            symbolId: w.symbolId,
             kind: "wt",
             kindLabel: `${labelPrefix} Wt`,
             label: `${symbolName(original, w.symbolId)}`,
@@ -263,6 +275,7 @@ export function CandidateDiffList({
           )?.[1];
           rows.push({
             key: `m:${modeId}:gr:${w.symbolId}`,
+            symbolId: w.symbolId,
             kind: "wt",
             kindLabel: `${labelPrefix} Refill`,
             label: `${symbolName(original, w.symbolId)}`,
@@ -401,6 +414,7 @@ export function CandidateDiffList({
       )?.find(([id]) => id === latticeVariants.symbolId)?.[1];
       rows.push({
         key: `lw:${latticeVariants.symbolId}`,
+        symbolId: latticeVariants.symbolId,
         kind: "wt",
         kindLabel: latticeVariants.feature ? "FS Wt" : "Base Wt",
         label: `${symbolName(original, latticeVariants.symbolId)} · ${latticeVariants.feature ? "Free Spins" : "Base game"} cell weight`,
@@ -415,6 +429,7 @@ export function CandidateDiffList({
         )?.multiplier ?? "—";
       rows.push({
         key: `law:${a.symbolId}:${a.count}`,
+        symbolId: a.symbolId,
         kind: "aw",
         kindLabel: "Award",
         label: `${symbolName(original, a.symbolId)} · ${a.count} matches`,
@@ -425,6 +440,7 @@ export function CandidateDiffList({
     for (const c of latticeCandidate.edits.counts) {
       rows.push({
         key: `lrl:${c.reel}:${c.symbolId}`,
+        symbolId: c.symbolId,
         kind: "rl",
         kindLabel: "Reel",
         label: `Reel ${c.reel + 1} · ${symbolName(original, c.symbolId)}`,
@@ -434,26 +450,78 @@ export function CandidateDiffList({
     }
   }
 
+  const groups = new Map<string, typeof rows>();
+  for (const row of rows) {
+    const group =
+      row.kindLabel === "Award"
+        ? "Awards"
+        : row.kindLabel === "Reel" || row.kindLabel === "Strip"
+          ? "Reels"
+          : row.kindLabel === "FS Wt"
+            ? "Free Spins weights"
+            : row.kindLabel === "Base Wt"
+              ? "Base weights"
+              : row.kindLabel;
+    const entries = groups.get(group) ?? [];
+    entries.push(row);
+    groups.set(group, entries);
+  }
+  // Keep every changed layer represented in a long comparison.
+  const limit = Math.max(7, groups.size);
+  const visible = new Set([...groups.values()].map((entries) => entries[0]));
+  for (const row of rows) if (showAll || visible.size < limit) visible.add(row);
   return (
     <>
       <div className="opt-diff-list">
-        {rows.length > 0 ? (
-          rows.map((row) => (
-            <div key={row.key} className="opt-diff-row">
-              <span className="opt-dl">
-                <span className={`opt-gene-kind ${row.kind}`}>
-                  {row.kindLabel}
-                </span>
-                {row.label}
-              </span>
-              <span className="opt-dr">
-                {row.before} → <span className="opt-green">{row.after}</span>
-              </span>
-            </div>
-          ))
-        ) : (
+        {[...groups].map(([group, entries]) => (
+          <div key={group}>
+            <h3 className="ui-eyebrow">{group}</h3>
+            {entries
+              .filter((row) => visible.has(row))
+              .map((row) => {
+                const symbol = original.symbols.find(
+                  (item) => item.id === row.symbolId,
+                );
+                return (
+                  <div key={row.key} className="opt-diff-row">
+                    {symbol && (
+                      <span className="opt-symbol" aria-hidden="true">
+                        <SymbolGlyph symbol={symbol} />
+                      </span>
+                    )}
+                    <span className="opt-dl">
+                      <span className="sr-only">{group} </span>
+                      <span>{row.label}</span>
+                    </span>
+                    <span className="opt-dr">
+                      <span>{row.before}</span> → <b>{row.after}</b>
+                    </span>
+                  </div>
+                );
+              })}
+          </div>
+        ))}
+        {!rows.length && (
           <p className="opt-fine">No parameter changes from baseline.</p>
         )}
+        {rows.length > limit && (
+          <button
+            type="button"
+            className="button button-secondary"
+            onClick={() => setShowAll(!showAll)}
+          >
+            {showAll
+              ? "Show fewer edits"
+              : "Show all " + rows.length + " edits"}
+          </button>
+        )}
+        <p className="ui-label">
+          Showing {visible.size} of {rows.length}. Locked values and tied awards
+          were kept.
+        </p>
+        <p className="opt-apply-note">
+          Applying edits the draft in one step. One Undo restores it.
+        </p>
       </div>
       {preview &&
         preview.strips.map((strip, reel) => {
