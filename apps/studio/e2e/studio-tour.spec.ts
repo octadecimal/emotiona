@@ -546,11 +546,8 @@ test("runs Targets, Optimize, and Generate tours against the live API without le
   expect(await readGenerationHistoryIds(page)).toEqual(beforeHistory);
 });
 
-async function walkThroughReelScrubber(
-  page: Page,
-  isMobile: boolean,
-  width: number,
-) {
+async function walkThroughReelScrubber(page: Page, width: number) {
+  const phone = isPhoneViewport(page);
   await launchWelcomeStageTour(page);
 
   const sandbox = page.locator('[data-tour-sandbox="true"]');
@@ -564,7 +561,7 @@ async function walkThroughReelScrubber(
   await expect(card).toContainText("Inspect a symbol from the grid");
   await sandbox.locator('[data-tour="overview-grid"] button').first().click();
   await expect(card).toContainText("Completed ✓");
-  if (isMobile) {
+  if (phone) {
     // Docked card inside InspectorSheet on phones
     await expect(
       page.locator('[data-tour-card="active"][data-tour-docked="true"]'),
@@ -601,7 +598,6 @@ async function walkThroughReelScrubber(
   await expect(card).toContainText("Scrub or step a reel strip");
   const scrubber = sandbox.locator('[data-tour="reels-scrubber"]');
   async function expectScrubberReachable() {
-    if (!isMobile) return;
     await expect
       .poll(() =>
         scrubber.locator("button, input").evaluateAll((controls) =>
@@ -620,18 +616,19 @@ async function walkThroughReelScrubber(
   }
   // Check before Playwright can scroll one button into view and again
   // after the completion message changes the card height.
-  await expectScrubberReachable();
+  if (phone) await expectScrubberReachable();
   const slider = scrubber.getByRole("slider", { name: "Center stop" });
   const previous = await slider.inputValue();
   await scrubber.getByRole("button", { name: "Next center stop" }).click();
   await expect(card).toContainText("Completed ✓");
   await expect(slider).not.toHaveValue(previous);
-  await expectScrubberReachable();
+  if (phone) await expectScrubberReachable();
   await card.getByRole("button", { name: "Next" }).click();
   await expect(card).toContainText("Inspect a stop or reel header");
 }
 
 for (const [width, height, reducedMotion] of [
+  [320, 640, "reduce"],
   [320, 640, "no-preference"],
   [390, 844, "reduce"],
   [390, 844, "no-preference"],
@@ -640,11 +637,10 @@ for (const [width, height, reducedMotion] of [
     page,
     isMobile,
   }) => {
-    test.skip(!isMobile, "Phone dock geometry");
     await page.setViewportSize({ width, height });
     await page.emulateMedia({ reducedMotion });
     await signInTourMember(page, isMobile);
-    await walkThroughReelScrubber(page, isMobile, width);
+    await walkThroughReelScrubber(page, width);
   });
 }
 
@@ -665,7 +661,7 @@ test("walks all 6 stage tours from Welcome via Continue to next stage with zero 
   const sandbox = page.locator('[data-tour-sandbox="true"]');
   const card = page.locator('[data-tour-card="active"]');
   // The narrow-phone project covers 320px with reduced motion.
-  await walkThroughReelScrubber(page, isMobile, width);
+  await walkThroughReelScrubber(page, width);
   await sandbox.locator('[data-tour="reels-stop"]').first().click();
   await expect(card).toContainText("Completed ✓");
   await card.getByRole("button", { name: "Next" }).click();

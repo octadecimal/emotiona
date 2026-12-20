@@ -146,31 +146,31 @@ test("opens Symbols, follows Diamond's references and undoes inspector changes",
 
 test("returns focus after a removed opener and preserves an unapplied name when rotating", async ({
   page,
-  isMobile,
+  hasTouch,
 }) => {
-  test.skip(!isMobile, "Phone sheet and landscape transition");
   await page.setViewportSize({ width: 390, height: 844 });
   await openSymbols(page);
   const diamond = page
     .getByRole("group", { name: "Symbol library" })
     .getByRole("button", { name: "Diamond", exact: true });
-  // Simulate a touch browser that leaves focus on the previously selected
-  // section until the sheet opens. A native tap still dispatches its click.
+  const openDiamond = () => (hasTouch ? diamond.tap() : diamond.click());
+  // Simulate a browser that leaves focus on the previously selected section
+  // until the sheet opens. The tap or click still activates the row.
   await diamond.evaluate((row) =>
     row.addEventListener("mousedown", (event) => event.preventDefault(), {
       once: true,
     }),
   );
-  await diamond.tap();
+  await openDiamond();
   await closePhonePanelSheet(page);
   await expect(diamond).toBeFocused();
-  await diamond.tap();
+  await openDiamond();
   await page.getByRole("button", { name: "Find on reels →" }).click();
   await expect(
     page.getByRole("button", { name: "More", exact: true }),
   ).toBeFocused();
   await page.getByRole("button", { name: "Symbols", exact: true }).click();
-  await diamond.tap();
+  await openDiamond();
   const sheet = utilityPanel(page, "Inspector");
   await sheet.getByText("Symbol settings").click();
   await sheet.getByLabel("Name", { exact: true }).fill("Sapphire");

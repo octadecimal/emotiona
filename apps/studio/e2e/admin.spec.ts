@@ -255,8 +255,11 @@ test("sign-out from an account page opened in a tour confirms the personal draft
   await page.getByRole("button", { name: "Continue to Targets" }).click();
   await page.locator('[data-tour="targets-row-1"]').click();
   await page.locator('[data-tour="targets-lock-button"]').click();
-  const closePanels = page.getByRole("button", { name: "Close panels" });
-  if (await closePanels.isVisible()) await closePanels.click();
+  if (phone) {
+    const sheet = page.getByRole("dialog");
+    await sheet.getByRole("button", { name: "Done", exact: true }).click();
+    await expect(sheet).toHaveCount(0);
+  }
 
   await launchTourFromHelp(page, /^Targets/u);
   const sandbox = page.locator('[data-tour-sandbox="true"]');

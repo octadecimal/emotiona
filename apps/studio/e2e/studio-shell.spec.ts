@@ -529,9 +529,7 @@ for (const viewport of [
 
 test("keeps header controls, connection retry and scrolled targets clear of the inspector", async ({
   page,
-  isMobile,
 }) => {
-  test.skip(isMobile, "Desktop and intermediate layout");
   await page.setViewportSize({ width: 800, height: 720 });
   await page.goto("/");
   await page.getByRole("button", { name: "Start Orchard Free Spins" }).click();
@@ -550,9 +548,12 @@ test("keeps header controls, connection retry and scrolled targets clear of the 
     await page.setViewportSize({ width, height: 720 });
     if (width !== 1280) {
       await expect(panel).toHaveCount(0);
-      await page
-        .getByRole("button", { name: "Inspector", exact: true })
-        .click();
+      const trigger = page.getByRole("button", {
+        name: "Inspector",
+        exact: true,
+      });
+      if (width === 641) await trigger.press("Enter");
+      else await trigger.click();
       await expect(page.getByRole("tab", { name: "Inspector" })).toBeFocused();
     }
     await expect(panel).toBeVisible();
