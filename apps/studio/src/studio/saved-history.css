@@ -401,6 +401,8 @@
 }
 
 .studio-lifecycle-dialog {
+  overflow-wrap: anywhere;
+  grid-template-columns: minmax(0, 1fr);
   z-index: 41;
   display: grid;
   gap: 12px;

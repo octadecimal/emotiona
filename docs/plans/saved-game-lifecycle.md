@@ -146,47 +146,17 @@ Rules:
 
 ### Slice 4: Make a saved game public or private from Studio 1.x
 
-- **Status:** in progress
+- **Status:** merged in #511
 - **Merge:** on green
 - **Depends on:** retire-studio-0x/11
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/465 (c23ef6ad433dff60efdef877b2b10acbf15d652e) on Dec 19, 2026.
+Saved history shows who can open the game. Share revision confirms publication and sharing together for private games, including a warning when original Studio results would become discoverable. Make private revokes every link while preserving other members' copies.
 
-The owner asked for this proposal and chose the single sharing step on Dec 19, 2026 (Decision 5). The rest of the design below is the plan's choice, not an owner decision.
+Rules:
 
-Studio 1.x creates and duplicates every game as private, and **Share revision** works only on a public game. The only control that makes a game public is in the 0.x Game settings, which [retire-studio-0x](retire-studio-0x.md) Slice 1 takes away. From that merge until this slice ships, members can't share a revision of a private game.
-
-This slice waits for that plan's Slice 11, which splits the saved-history file and must prove that nothing changed. New sharing behavior in the same file would break that proof. Slice 11 already follows the 0.x deletion and the folder move, so the paths below are the ones it leaves, under `apps/studio/src/`.
-
-**Outcome** A member can share a revision of a private game in one confirmed step, see whether the open game is public, and make it private again.
-
-**Changes for members** **Share revision** works on a private game. It explains who gets access, then makes the game public and shares the revision. **Saved history** shows whether the game is public or private. **Make private** turns off every shared link.
-
-What "public" means depends on the game, and the copy must say so:
-
-- For a game made in Studio 1.x, other signed-in members can open only the revisions its owner shares. The game isn't listed anywhere. The draft, other revisions and generated runs stay private.
-- A game that also holds completed 0.x runs becomes listed and readable through the API, with those results, even though Studio no longer shows them. This is rare, but a 1.x game could be opened and run in 0.x. `game.detail` doesn't reveal it. The owner's `runs` read does, so ask for one run with the game's current `contentRevision`. Publishing with that same revision makes the API reject the change if a run was added after the check.
-
-The slice covers:
-
-- **Client (`games/revision-client.ts`, `games/client.ts`):** Add one read that returns `archivedAt`, visibility, both revision numbers and whether the game has 0.x runs, and one call for the existing `setVisibility` operation. Restore its request type in `games/client.ts` if the 0.x deletion removed it, but not the run decoders. Check that the receipt names the same game and the requested visibility. `share` takes its operation ID from the caller instead of creating a new one each time. The API doesn't change.
-- **Visibility line (`studio/saved-history/history.tsx`):** At the top of **Saved history**, show "Private. Only you can open this game." or "Public. Signed-in members with a link can copy the revisions you share." with a **Make private** button. If a public game has 0.x runs, add "Other members can also find this game and read its original Studio results through the API." Read the state when the panel opens and again before each sharing action. An archived game still answers the owner's reads and reports itself as private, so check `archivedAt` first and switch to the existing archived recovery. Disable **Make private**, **Try again** and the sharing buttons during archived or deleted recovery. If the read fails, show "Couldn't check who can open this game." with **Try again**, and never assume the game is private.
-- **Share on a private game (`studio/saved-history/dialogs.tsx`):** Open "Share “Baseline”?" with the text "This makes “Game name” public. Any signed-in member with the link can see and copy this revision, including its artwork. Your draft, other revisions and generated runs stay private." For a game with 0.x runs, add "This game also has results from the original Studio. While it is public, other members can find the game and read and copy those results through the API, even without the link." The buttons are **Cancel** and **Make public and share**.
-- **Share on a public game:** Share at once, as today. **Stop sharing revision** also stays as it is and leaves the game public.
-- **Make private:** Open "Make “Game name” private?" with the text "Every shared link to this game stops working. Making the game public again doesn't bring them back. You would need to share each revision again. Copies that other members already made stay theirs." The buttons are **Cancel** and **Make private**. Afterward, read the visibility and the revisions again before updating the panel or announcing anything. Each revision's link then disappears and its button returns to **Share revision**.
-- **Public, but not shared:** If the game becomes public and a fresh read shows that the revision isn't shared, close the dialog, show the game as public, and say "This game is now public, but the revision isn't shared. Select Share revision to try again." Don't make it private automatically, because that change could fail too.
-- **Lost responses:** Until the server gives a definite answer, keep the exact request and operation ID for each step and resend them on retry. While the visibility change is uncertain, keep the dialog open with the error. After canceling, or when the sharing answer is lost, read the visibility and revisions again, because the change may have gone through. If that read fails too after the game became public, close the dialog, show the game as public, keep the pending sharing request, and say "This game is now public, but Studio couldn't confirm whether the revision is shared." with **Try again**. A resent request can return its original receipt even if another tab has changed the game since, so read the state again after every retry and trust that read, not the receipt.
-- **Changed elsewhere:** Compare the read before each action with what the panel shows. If the visibility or its revision number differs, stop, refresh the visibility and revisions, and say "This game changed in another tab. Check who can open it, then try again." This includes **Stop sharing revision** and **Make private** on a game that is already private. A `game_audience_changed` or `game_revision_conflict` reply does the same and closes the dialog. Never resend with new revision numbers without another confirmation. Don't use the saved-history message for `game_revision_conflict`, which talks about a newer draft. An archived or deleted game uses the existing recovery cards.
-- **Unsaved work:** Sharing acts on the named revision, so it stays available with unsaved edits and never saves or changes the draft. Autosave continues. It shares one busy flag, error and status with the rest of **Saved history** today: it would block a sharing action, clear its error, and show "Unsaved edits" over its result. Give visibility and sharing their own pending, error and status state. Unsaved drafts and tours have no saved history, so they get none of these controls.
-- **Focus and announcements:** Announce results in one status region that stays mounted: "Revision shared", "Sharing stopped" and "Game is private". Canceling returns focus to the button that opened the dialog. After sharing from the dialog, focus moves to **Shared revision link**, so a second Enter can't stop sharing. After **Make private**, focus moves to the visibility line because the button is gone.
-- **Layout:** Reuse the lifecycle dialog and button styles, including their stacking above the phone sheet and 44-pixel targets. Long names wrap, and nothing scrolls sideways at 320 or 390 pixels.
-- **Existing copy:** Remove the error "Only a public game can share revisions, and Studio can't make a game public." In the archive dialog, replace "Restoring later keeps it private." with "Restoring keeps it private until you share a revision again."
-
-**Verify** `corepack pnpm check`, then `corepack pnpm exec nx run studio:e2e -- saved-game-lifecycle.spec.ts studio-saved-history.spec.ts`.
-
-- Unit tests cover both dialogs, a game with 0.x runs, a failed visibility read, a public game whose share fails, a lost response at each step with the same operation ID on retry, a failed read after a lost sharing response, both conflicts, each sharing action after another tab changed the visibility, a game archived or deleted elsewhere, an autosave during a sharing action and after a sharing error, and focus.
-- `saved-game-lifecycle.spec.ts` shares through the dialog instead of publishing with an API call, on desktop and phone. A second account opens the link and copies the revision. After **Make private**, the owner sees no **Shared revision link** on that revision, its request returns 404, and the copy still opens. Making the game public by sharing a different revision leaves the first link at 404. `studio-saved-history.spec.ts` covers sharing on a game that is already public. It keeps its API call but makes it before opening **Saved history**, because a change behind an open panel now stops the action.
-- In a preview, repeat the two-account check and look at both dialogs at 320 and 390 pixels.
+- Check the owner's visibility and audience revision before acting. Check for original Studio runs at the same content revision used to publish.
+- Keep each uncertain request and its operation ID for retry. Read visibility and revisions again before reporting results, since a replayed receipt can be stale.
+- Keep sharing independent of autosave. A conflict requires a fresh review of access before another attempt.
 
 ## Considered and set aside
 

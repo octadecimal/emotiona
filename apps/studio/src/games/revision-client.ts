@@ -233,6 +233,59 @@ export function createRevisionClient(owner: string) {
       const context = await games.connect(owner, signal);
       return games.detail(context, gameId, signal);
     },
+    async audience(gameId: string, signal?: AbortSignal) {
+      const context = await games.connect(owner, signal);
+      const game = await games.detail(context, gameId, signal);
+      if (game.access !== "owner")
+        throw new GamesError(
+          "game_not_found",
+          "This Lines draft is private.",
+          404,
+        );
+      if (game.archivedAt !== null) return { ...game, hasRuns: false };
+      const page = readRecord(
+        await games.versioned(
+          context,
+          {
+            type: "runs",
+            gameId,
+            limit: 1,
+            expectedRevision: game.contentRevision,
+          },
+          signal,
+        ),
+      );
+      if (
+        page.gameId !== gameId ||
+        page.revision !== game.contentRevision ||
+        !Array.isArray(page.runs) ||
+        page.runs.length > 1
+      )
+        throw new Error("Invalid run page.");
+      return { ...game, hasRuns: page.runs.length !== 0 };
+    },
+    async setVisibility(game: OwnedEntry, visibility: Visibility, id: string) {
+      const context = await games.connect(owner);
+      const receipt = await games.send(
+        games.prepare(context, {
+          type: "setVisibility",
+          gameId: game.gameId,
+          operationId: id,
+          visibility,
+          expectedVisibilityRevision: game.visibilityRevision,
+          ...(visibility === "public" && {
+            expectedContentRevision: game.contentRevision,
+          }),
+        }),
+      );
+      if (
+        receipt.gameId !== game.gameId ||
+        receipt.visibility !== visibility ||
+        receipt.visibilityRevision !== game.visibilityRevision + 1
+      )
+        throw new Error("Invalid visibility receipt.");
+      return receipt;
+    },
     async load(
       id: string,
       signal?: AbortSignal,
@@ -362,16 +415,24 @@ export function createRevisionClient(owner: string) {
       gameId: string,
       revision: Revision,
       expectedVisibilityRevision: number,
+      id: string,
     ) {
-      await call({
+      const receipt = await call({
         type: "setRevisionSharing",
         gameId,
         revisionId: revision.id,
         expectedShareVersion: revision.shareVersion,
         expectedVisibilityRevision,
         shared: !revision.shared,
-        operationId: operationId(),
+        operationId: id,
       });
+      if (
+        receipt.gameId !== gameId ||
+        receipt.revisionId !== revision.id ||
+        receipt.shared !== !revision.shared ||
+        receipt.shareVersion !== revision.shareVersion + 1
+      )
+        throw new Error("Invalid sharing receipt.");
     },
   };
 }

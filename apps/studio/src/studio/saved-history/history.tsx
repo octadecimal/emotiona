@@ -15,6 +15,7 @@ import {
   ArchiveConfirmDialog,
   DeleteConfirmDialog,
   RenameDialog,
+  SharingDialog,
 } from "./dialogs";
 import {
   clearSavedDraftStorage,
@@ -24,6 +25,7 @@ import {
   sharedLink,
 } from "./helpers";
 import type { Client } from "./helpers";
+import { useSharing } from "./use-sharing";
 import { useDraftSaves } from "./use-draft-saves";
 
 export function SavedHistory({
@@ -48,7 +50,6 @@ export function SavedHistory({
   const [forkTitle, setForkTitle] = useState("");
   const [choices, setChoices] = useState<Group[]>([]);
   const [show, setShow] = useState(false);
-  const [publicVersion, setPublicVersion] = useState<number>();
   const dirty = useStudioValue(draft.dirty);
   const pending = useStudioValue(draft.pending);
   const history = useStudioValue(draft.history);
@@ -77,6 +78,7 @@ export function SavedHistory({
     setConflict,
     recoveryMode,
     setRecoveryMode,
+    handleCrossTabLifecycleError,
     setManual,
     renameOpen,
     setRenameOpen,
@@ -109,10 +111,20 @@ export function SavedHistory({
     dirty,
     pending,
     history,
+    show,
   });
+  const sharing = useSharing(
+    client,
+    gameId,
+    show,
+    recoveryMode !== null,
+    setRevisions,
+    handleCrossTabLifecycleError,
+  );
   const active = revisions.find(({ id }) => id === selected);
 
   function select(value: string) {
+    sharing.selectionChanged();
     setSelected(value);
     setComparison(undefined);
     setChoices([]);
@@ -169,6 +181,8 @@ export function SavedHistory({
         <div
           className="studio-saved-recovery"
           role="region"
+          ref={sharing.recovery}
+          tabIndex={-1}
           aria-label="Archived draft recovery"
         >
           <p className="studio-saved-recovery-copy">
@@ -210,6 +224,8 @@ export function SavedHistory({
         <div
           className="studio-saved-recovery"
           role="region"
+          ref={sharing.recovery}
+          tabIndex={-1}
           aria-label="Deleted draft recovery"
         >
           <p className="studio-saved-recovery-copy">
@@ -380,6 +396,61 @@ export function SavedHistory({
 
       {show && gameId && saved && recoveryMode !== "deleted" && (
         <div className="studio-saved-history">
+          {sharing.game && !recoveryMode && (
+            <>
+              <p tabIndex={-1} ref={sharing.line}>
+                {sharing.game.visibility === "private"
+                  ? "Private. Only you can open this game."
+                  : "Public. Signed-in members with a link can copy the revisions you share."}
+              </p>
+              {sharing.game.visibility === "public" && (
+                <>
+                  {sharing.game.hasRuns && (
+                    <p>
+                      Other members can also find this game and read its
+                      original Studio results through the API.
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    ref={sharing.privateButton}
+                    disabled={sharing.busy}
+                    onClick={() => sharing.begin()}
+                  >
+                    Make private
+                  </button>
+                </>
+              )}
+            </>
+          )}
+          <span role="status">{sharing.status}</span>
+          {!sharing.dialog && sharing.error && (
+            <p role="alert">{sharing.error}</p>
+          )}
+          {sharing.retry && (
+            <button
+              type="button"
+              disabled={sharing.busy}
+              className="button button-secondary"
+              ref={sharing.retryButton}
+              onClick={sharing.tryAgain}
+            >
+              Try again
+            </button>
+          )}
+          {sharing.dialog && (
+            <SharingDialog
+              title={sharing.dialog.game.title}
+              revision={sharing.dialog.revision?.name}
+              hasRuns={sharing.dialog.game.hasRuns}
+              pending={sharing.busy}
+              error={sharing.error}
+              onCancel={sharing.cancel}
+              onConfirm={sharing.confirm}
+              restoreFocus={sharing.restoreFocus}
+            />
+          )}
           <h2>Named revisions</h2>
           <form
             className="studio-saved-controls"
@@ -433,6 +504,7 @@ export function SavedHistory({
                 pending ||
                 conflict ||
                 recoveryMode !== null ||
+                sharing.busy ||
                 !revisionName.trim()
               }
             >
@@ -443,6 +515,7 @@ export function SavedHistory({
             <label>
               Revision
               <select
+                disabled={sharing.busy && !recoveryMode}
                 value={selected}
                 onChange={(event) => select(event.target.value)}
               >
@@ -510,28 +583,20 @@ export function SavedHistory({
               </button>
               <button
                 type="button"
-                disabled={busy || recoveryMode !== null}
-                onClick={() =>
-                  void doWork(async () => {
-                    const game = await client.game(gameId);
-                    if (game.access !== "owner" || game.visibility !== "public")
-                      throw new Error(
-                        "Only a public game can share revisions, and Studio can't make a game public.",
-                      );
-                    setPublicVersion(game.visibilityRevision);
-                    await client.share(gameId, active, game.visibilityRevision);
-                    setRevisions(await client.list(gameId));
-                  })
-                }
+                className="button button-secondary"
+                ref={sharing.shareButton}
+                disabled={sharing.busy || !sharing.verified}
+                onClick={() => sharing.begin(active)}
               >
                 {active.shared ? "Stop sharing revision" : "Share revision"}
               </button>
-              {active.shared && (
-                <a href={sharedLink(gameId, active.id)}>Shared revision link</a>
-              )}
-              {publicVersion !== undefined && active.shared && (
-                <span role="status">Revision shared</span>
-              )}
+              {active.shared &&
+                sharing.verified &&
+                sharing.game?.visibility === "public" && (
+                  <a ref={sharing.link} href={sharedLink(gameId, active.id)}>
+                    Shared revision link
+                  </a>
+                )}
             </div>
           )}
           {comparison && compared && currentParts && (

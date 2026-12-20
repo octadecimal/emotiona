@@ -223,7 +223,7 @@ The original Lines authoring document limit is 256 KiB. The job envelope is capp
 Studio 0.x is retired. These routes have no caller in Studio now. They stay, documented and tested, because the results they serve still exist and they share storage and handlers with operations that Studio uses:
 
 - every `/api/v1/*`, `/api/v2/*` and `/api/v3/*` route
-- on `POST /api/games`, the operations `open`, `recent`, `saveDraft`, `setSelection`, `setVisibility`, `runs`, `run`, `appendRun`, `replaceSwaps`, `copyRun`, `copyConflict` and `position`
+- on `POST /api/games`, the operations `open`, `recent`, `saveDraft`, `setSelection`, `run`, `appendRun`, `replaceSwaps`, `copyRun`, `copyConflict` and `position`
 - on the same route, `list` with the `public` scope
 
 ## Saved games

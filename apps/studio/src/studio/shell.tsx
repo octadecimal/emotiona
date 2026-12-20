@@ -82,12 +82,17 @@ import { WorkflowHelp } from "./workflow-help";
 import "./shell.css";
 
 interface DraftMenuBridgeValue {
+  readonly open: boolean;
   readonly historyNode: ReactNode;
   readonly registerHistorySlot: (mounted: boolean) => void;
   readonly reportConflict: (conflict: boolean, message: string) => void;
 }
 
 const DraftMenuBridgeContext = createContext<DraftMenuBridgeValue | null>(null);
+
+export function useDraftMenuOpen() {
+  return useContext(DraftMenuBridgeContext)?.open ?? true;
+}
 
 export function DraftHistorySlot() {
   const bridge = useContext(DraftMenuBridgeContext);
@@ -279,8 +284,8 @@ function DraftMenu<Draft>({
   );
 
   const bridgeValue = useMemo<DraftMenuBridgeValue>(
-    () => ({ historyNode, registerHistorySlot, reportConflict }),
-    [historyNode, registerHistorySlot, reportConflict],
+    () => ({ open, historyNode, registerHistorySlot, reportConflict }),
+    [open, historyNode, registerHistorySlot, reportConflict],
   );
 
   const statusText = conflict
@@ -343,10 +348,13 @@ function DraftMenu<Draft>({
               }
             }}
             onInteractOutside={(event) => {
+              // Saved history is a separate portal. Its modal receives focus
+              // outside this popover and must be able to return it here.
               if (
                 !phone &&
-                event.target instanceof Node &&
-                triggerRef.current?.contains(event.target)
+                event.target instanceof Element &&
+                (triggerRef.current?.contains(event.target) ||
+                  event.target.closest("[data-sharing-dialog]"))
               ) {
                 event.preventDefault();
               }
