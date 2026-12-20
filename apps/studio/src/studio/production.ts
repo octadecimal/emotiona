@@ -1,11 +1,7 @@
-import {
-  optimizeActions,
-  optimizeActionState,
-} from "../fit/optimize-action-state";
 import { resolveActiveTargets } from "../model/active-targets";
 import { analyzeView } from "../model/analyze-view";
 import type { AnalyzeView } from "../model/analyze-view";
-import { exportView } from "../model/export-view";
+import { exportReadinessChrome, exportView } from "../model/export-view";
 import type { ExportView } from "../model/export-view";
 import { buildAllocationLedger } from "../model/lines-allocation";
 import { gameView } from "../model/lines-game-view";
@@ -13,6 +9,10 @@ import type { GameView } from "../model/lines-game-view";
 import { mixHitRate } from "../model/live-mix";
 import { percent, targetView } from "../model/live-mix-display";
 import type { TargetView } from "../model/live-mix-display";
+import {
+  optimizeActions,
+  optimizeActionState,
+} from "../fit/optimize-action-state";
 import { LiveMix } from "../targets/live-mix-view";
 import { decodeLinesDraft, draftDimensions } from "../model/lines-draft";
 import type { LinesDraft } from "../model/lines-draft";
@@ -171,6 +171,8 @@ const analyzeEditor = {
 const exportEditor = {
   requires: ["lines-export"],
   View: onDemand(async () => (await import("../export/export")).Export),
+  actionState: exportReadinessChrome,
+  actions: ({ draft }) => exportReadinessChrome(draft).get()?.actions,
   sections: {
     navLabel: "Export views",
     navRole: "navigation",
@@ -345,6 +347,10 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
     };
   },
   stageSubtitle(draft, source, stage) {
+    if (stage === "export") {
+      const readiness = exportReadinessChrome(draft).get();
+      if (readiness) return readiness.subtitle;
+    }
     if (stage === "optimize") return optimizeActionState(draft).get()?.subtitle;
     const value = draft.revision.get().value;
     const dims = draftDimensions(value);

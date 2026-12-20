@@ -10,7 +10,6 @@ import {
   isPhoneViewport,
   openSavedHistory,
   openStage,
-  openUtilityPanel,
   saveDraft,
   utilityPanel,
 } from "./studio-panels";
@@ -352,9 +351,6 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
 
   const ordinal = await page.getByLabel("Retained round").inputValue();
   await button(page, "Readiness").click();
-  if (isPhoneViewport(page)) {
-    await openUtilityPanel(page, "Inspector");
-  }
   const [download] = await Promise.all([
     page.waitForEvent("download", { timeout: 30_000 }),
     button(page, "Verify and download").click(),

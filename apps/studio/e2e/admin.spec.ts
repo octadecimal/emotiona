@@ -5,7 +5,7 @@ import { launchTourFromHelp } from "./tour-steps";
 test.use({ storageState: { cookies: [], origins: [] } });
 
 const welcome = (page: Page) =>
-  page.getByRole("heading", { name: "Emotiona Studio", exact: true });
+  page.getByRole("heading", { name: "Your games", exact: true });
 
 async function signIn(page: Page, username: string, password: string) {
   await page.getByLabel("Username").fill(username);

@@ -232,7 +232,7 @@ test("reopens private Lines, reconciles a stale save, adopts with undo and copie
     await reader.getByLabel("Password").fill("test");
     await reader.getByRole("button", { name: "Sign in" }).click();
     await expect(
-      reader.getByRole("heading", { name: "Emotiona Studio", exact: true }),
+      reader.getByRole("heading", { name: "Your games", exact: true }),
     ).toBeVisible();
     await expect(
       reader.getByRole("navigation", { name: "Studio stages" }),

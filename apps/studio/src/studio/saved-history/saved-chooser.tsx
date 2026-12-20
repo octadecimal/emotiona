@@ -1,12 +1,21 @@
-import { useEffect, useRef, useState } from "react";
-import type { GameCounts, GameCursor, OwnedEntry } from "../../games/client";
+import * as Popover from "@radix-ui/react-popover";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type {
+  GameCounts,
+  GameCursor,
+  OwnedEntry,
+  StudioGameSummary,
+} from "../../games/client";
 import { validGameId } from "../../games/ids";
+import type { OwnedGamePage } from "../../games/revision-client";
 import { ArchivedGame, operationId } from "../../games/revision-client";
 import type { LibraryClient } from "../../library/client";
 import { PersonalLibrary } from "../../library/library";
 import { EmptyState } from "../../stage-kit/empty-state";
 import { ErrorState } from "../../stage-kit/error-state";
 import { FieldError } from "../../stage-kit/field-error";
+import { StrokeIcon } from "../../stage-kit/icons";
+import { symbolVectors } from "../../showcase/symbol-vectors";
 import { Skeleton } from "../../stage-kit/skeleton";
 import type { ArchivedDraftInfo } from "../host";
 import {
@@ -22,6 +31,37 @@ import {
 } from "./helpers";
 import type { Client, PreviewOpen } from "./helpers";
 
+const modelNames = {
+  lines: "Lines",
+  ways: "Ways",
+  clusters: "Clusters",
+  patterns: "Patterns",
+  counts: "Counts",
+  mixed: "Mixed rules",
+};
+
+const featureNames = {
+  "free-spins": "Free Spins",
+  "hold-spin": "Hold & Spin",
+  cascades: "Cascades",
+  mixed: "Multiple features",
+};
+
+function gamePicture(model: keyof typeof modelNames | undefined) {
+  switch (model) {
+    case "ways":
+      return "⭐";
+    case "clusters":
+    case "patterns":
+      return "💎";
+    default:
+      return "🍒";
+  }
+}
+
+type HomeGame = OwnedEntry & { readonly studioSummary?: StudioGameSummary };
+type SummaryBatch = Pick<OwnedGamePage, "games" | "readSummaries">;
+
 export function SavedChooser({
   owner,
   client,
@@ -30,6 +70,7 @@ export function SavedChooser({
   open,
   archivedDeepLink = null,
   onClearArchivedDeepLink,
+  onActiveCount,
 }: {
   owner: string;
   client: Client;
@@ -38,11 +79,12 @@ export function SavedChooser({
   open: PreviewOpen;
   archivedDeepLink?: ArchivedDraftInfo | null;
   onClearArchivedDeepLink?: () => void;
+  onActiveCount?: (count: number) => void;
 }) {
   const [scope, setScope] = useState<"owned" | "archived">("owned");
   const [loadedScope, setLoadedScope] = useState<"owned" | "archived">("owned");
   const [search, setSearch] = useState("");
-  const [games, setGames] = useState<OwnedEntry[]>([]);
+  const [games, setGames] = useState<HomeGame[]>([]);
   const [counts, setCounts] = useState<GameCounts | null>(null);
   const [next, setNext] = useState<GameCursor>();
   const [loading, setLoading] = useState(true);
@@ -64,10 +106,22 @@ export function SavedChooser({
   const sharedCopy = useRef<{ title: string; key: string } | null>(null);
   const opRetry = useRef<{ signature: string; key: string } | null>(null);
   const querySeqRef = useRef(0);
+  const summaryRequests = useRef(new Set<AbortController>());
   const moreAbortRef = useRef<AbortController | null>(null);
   const query = new URLSearchParams(window.location.search);
   const sharedGame = query.get("studio-share");
   const sharedRevision = query.get("revision");
+
+  function invalidatePageRequests() {
+    querySeqRef.current += 1;
+    for (const request of summaryRequests.current) request.abort();
+    summaryRequests.current.clear();
+  }
+
+  function reloadGames() {
+    invalidatePageRequests();
+    setReloadToken((n) => n + 1);
+  }
 
   function stableOpId(signature: string) {
     if (opRetry.current?.signature !== signature) {
@@ -82,11 +136,46 @@ export function SavedChooser({
     }
   }
 
+  const loadPageSummaries = useCallback((page: SummaryBatch, seq: number) => {
+    if (!page.games.some((game) => game.hasStudioDraft)) return;
+    const abort = new AbortController();
+    const requests = summaryRequests.current;
+    requests.add(abort);
+    const rows = new Set(page.games);
+    void page
+      .readSummaries(abort.signal)
+      .then(
+        (summaries) => {
+          if (
+            abort.signal.aborted ||
+            seq !== querySeqRef.current ||
+            !summaries.size
+          )
+            return;
+          // Page replacement and lifecycle changes use new row objects. Never
+          // attach an earlier response to a renamed, restored, or reloaded row.
+          setGames((current) =>
+            current.map((row) => {
+              const summary = summaries.get(row.gameId);
+              return rows.has(row) && summary
+                ? { ...row, studioSummary: summary }
+                : row;
+            }),
+          );
+        },
+        () => {
+          // Summary failures leave the list and its actions available.
+        },
+      )
+      .finally(() => requests.delete(abort));
+  }, []);
+
   useEffect(() => {
     moreAbortRef.current?.abort();
     moreAbortRef.current = null;
     setLoadingMore(false);
     const seq = ++querySeqRef.current;
+    const requests = summaryRequests.current;
     const abort = new AbortController();
     const trimmed = search.trim();
     const delay = trimmed ? 150 : 0;
@@ -104,6 +193,7 @@ export function SavedChooser({
             setLoadError("");
             setError("");
             setLoading(false);
+            loadPageSummaries(page, seq);
           },
           (err: unknown) => {
             if (abort.signal.aborted || seq !== querySeqRef.current) return;
@@ -113,10 +203,13 @@ export function SavedChooser({
         );
     }, delay);
     return () => {
+      querySeqRef.current += 1;
       window.clearTimeout(timer);
       abort.abort();
+      for (const request of requests) request.abort();
+      requests.clear();
     };
-  }, [client, scope, search, reloadToken]);
+  }, [client, scope, search, reloadToken, loadPageSummaries]);
 
   useEffect(
     () => () => {
@@ -156,7 +249,7 @@ export function SavedChooser({
       open(await client.load(gameId));
     } catch (err) {
       if (err instanceof ArchivedGame) {
-        setReloadToken((n) => n + 1);
+        reloadGames();
       }
       throw err;
     }
@@ -192,6 +285,9 @@ export function SavedChooser({
 
   async function runRename(game: OwnedEntry, nextTitle: string) {
     const sig = `rename:${game.gameId}:${nextTitle}`;
+    const seq = querySeqRef.current;
+    const row: HomeGame =
+      games.find((item) => item.gameId === game.gameId) ?? game;
     setPending(true);
     setDialogError("");
     setError("");
@@ -204,17 +300,36 @@ export function SavedChooser({
       );
       clearOpRetry(sig);
       setRenameTarget(null);
+      if (seq !== querySeqRef.current) return;
+      const { studioSummary, ...entry } = row;
+      const renamed = {
+        ...entry,
+        title: receipt.title,
+        savedAt: receipt.savedAt,
+        contentRevision: receipt.contentRevision,
+        visibility: receipt.visibility,
+        visibilityRevision: receipt.visibilityRevision,
+      };
       setGames((prev) =>
-        prev.map((item) =>
-          item.gameId === game.gameId
-            ? {
-                ...item,
-                title: receipt.title,
-                savedAt: receipt.savedAt,
-              }
-            : item,
-        ),
+        prev.map((item) => {
+          if (item.gameId !== game.gameId) return item;
+          if (
+            item.contentRevision === renamed.contentRevision &&
+            item.studioSummary
+          )
+            return { ...renamed, studioSummary: item.studioSummary };
+          return renamed;
+        }),
       );
+      if (
+        renamed.hasStudioDraft &&
+        (!studioSummary || row.contentRevision !== renamed.contentRevision)
+      ) {
+        loadPageSummaries(
+          { games: [renamed], readSummaries: receipt.readSummaries },
+          seq,
+        );
+      }
       setStatus(`Renamed to “${receipt.title}”.`);
     } catch (err) {
       setDialogError(message(err));
@@ -242,7 +357,7 @@ export function SavedChooser({
         onClearArchivedDeepLink?.();
       }
       setGames((prev) => prev.filter((item) => item.gameId !== target.gameId));
-      setReloadToken((n) => n + 1);
+      reloadGames();
       setStatus(`Deleted “${target.title}”.`);
     } catch (err) {
       setDialogError(message(err));
@@ -250,6 +365,10 @@ export function SavedChooser({
       setPending(false);
     }
   }
+
+  useEffect(() => {
+    if (counts) onActiveCount?.(counts.active);
+  }, [counts, onActiveCount]);
 
   const totalGames = (counts?.active ?? 0) + (counts?.archived ?? 0);
   const scopeStale = loadedScope !== scope;
@@ -349,7 +468,7 @@ export function SavedChooser({
                   clearOpRetry(sig);
                   onClearArchivedDeepLink?.();
                   if (hasStudioDraft) return openById(gameId);
-                  setReloadToken((n) => n + 1);
+                  reloadGames();
                   setStatus(`Restored “${title}” to Active.`);
                 })
               }
@@ -371,7 +490,7 @@ export function SavedChooser({
                   clearOpRetry(sig);
                   onClearArchivedDeepLink?.();
                   if (receipt.hasStudioDraft) return openById(receipt.gameId);
-                  setReloadToken((n) => n + 1);
+                  reloadGames();
                   setStatus(`Duplicated “${receipt.title}”.`);
                 })
               }
@@ -421,6 +540,7 @@ export function SavedChooser({
               disabled={pending}
               onClick={() => {
                 if (scope !== "owned") {
+                  invalidatePageRequests();
                   setScope("owned");
                   setNext(undefined);
                   setLoadError("");
@@ -441,6 +561,7 @@ export function SavedChooser({
               disabled={pending}
               onClick={() => {
                 if (scope !== "archived") {
+                  invalidatePageRequests();
                   setScope("archived");
                   setNext(undefined);
                   setLoadError("");
@@ -462,9 +583,531 @@ export function SavedChooser({
               placeholder="Search saved games…"
               aria-label="Search saved games"
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => {
+                invalidatePageRequests();
+                setSearch(event.target.value);
+              }}
             />
           </label>
+        </div>
+      )}
+
+      {(showLoadedList || showLoadingSkeleton || showEmptyState) && (
+        <div className="studio-saved-panel">
+          {showLoadedList ? (
+            <div className="studio-saved-list-scroll">
+              <table
+                className="studio-home-games"
+                role="table"
+                aria-label={
+                  loadedScope === "owned"
+                    ? "Active saved games"
+                    : "Archived saved games"
+                }
+              >
+                <thead role="rowgroup">
+                  <tr role="row">
+                    <th scope="col">Game</th>
+                    <th scope="col">Progress</th>
+                    <th scope="col" className="studio-home-game-rtp">
+                      Target RTP
+                    </th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Edited</th>
+                    <th scope="col">
+                      <span className="studio-preview-sr-only">Actions</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody role="rowgroup">
+                  {games.map((game, index) => {
+                    const edited = formatTimestamp(game.savedAt, true);
+                    const summary = game.studioSummary;
+                    const stage = summary?.generated
+                      ? "Generate"
+                      : summary?.targetRtp != null
+                        ? "Targets"
+                        : summary
+                          ? "Game"
+                          : undefined;
+                    const status =
+                      loadedScope === "archived"
+                        ? "Archived"
+                        : summary?.generated
+                          ? "Generated"
+                          : summary
+                            ? "Draft"
+                            : "—";
+                    const rtp =
+                      summary?.targetRtp == null
+                        ? "—"
+                        : `${(summary.targetRtp * 100).toFixed(2)}%`;
+                    const kind = summary
+                      ? `${summary.reels}×${summary.rows} ${modelNames[summary.winModel]}${summary.feature ? ` · ${featureNames[summary.feature]}` : ""}`
+                      : game.hasStudioDraft
+                        ? "Studio draft"
+                        : "No Studio draft";
+                    const name = (
+                      <>
+                        <span
+                          className="studio-home-game-tile"
+                          aria-hidden="true"
+                        >
+                          <svg viewBox="0 0 48 48">
+                            {symbolVectors[gamePicture(summary?.winModel)]}
+                          </svg>
+                        </span>
+                        <span className="studio-home-game-title">
+                          <span className="studio-saved-row-title">
+                            {game.title}
+                          </span>
+                          <span className="studio-home-game-kind">
+                            {kind}
+                            {!game.hasStudioDraft && edited && (
+                              <time
+                                className="studio-home-phone-edited"
+                                dateTime={edited.iso}
+                              >
+                                {" "}
+                                · {edited.label}
+                              </time>
+                            )}
+                          </span>
+                        </span>
+                      </>
+                    );
+                    return (
+                      <tr
+                        key={game.gameId}
+                        className="studio-home-game-row"
+                        role="row"
+                        data-has-draft={game.hasStudioDraft}
+                      >
+                        <td className="studio-home-game-name" role="cell">
+                          {game.hasStudioDraft && loadedScope === "owned" ? (
+                            <button
+                              type="button"
+                              aria-label={`Open ${game.title}`}
+                              disabled={rowsBlocked}
+                              onClick={() =>
+                                void action(() => {
+                                  onOpening();
+                                  return openById(game.gameId);
+                                })
+                              }
+                            >
+                              {name}
+                            </button>
+                          ) : (
+                            <div>{name}</div>
+                          )}
+                        </td>
+                        <td className="studio-home-game-progress" role="cell">
+                          {stage ? (
+                            <>
+                              <span
+                                className="studio-home-progress-bars"
+                                aria-hidden="true"
+                              >
+                                {[
+                                  "Game",
+                                  "Targets",
+                                  "Optimize",
+                                  "Generate",
+                                  "Analyze",
+                                  "Export",
+                                ].map((step) => (
+                                  <span
+                                    key={step}
+                                    data-reached={
+                                      step === "Game" ||
+                                      (step === "Targets" &&
+                                        summary?.targetRtp != null) ||
+                                      (step === "Generate" &&
+                                        summary?.generated === true)
+                                    }
+                                  />
+                                ))}
+                              </span>
+                              <span>{stage}</span>
+                            </>
+                          ) : (
+                            <span className="studio-home-no-progress">—</span>
+                          )}
+                          {edited && (
+                            <time
+                              className="studio-home-phone-edited"
+                              dateTime={edited.iso}
+                            >
+                              {stage ? " · " : ""}
+                              {edited.label}
+                            </time>
+                          )}
+                        </td>
+                        <td className="studio-home-game-rtp" role="cell">
+                          {rtp}
+                        </td>
+                        <td className="studio-home-game-status" role="cell">
+                          <span
+                            className="studio-home-chip"
+                            data-status={status}
+                          >
+                            {status}
+                          </span>
+                        </td>
+                        <td className="studio-home-game-edited" role="cell">
+                          {edited ? (
+                            <time dateTime={edited.iso}>{edited.label}</time>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                        <td className="studio-home-game-actions" role="cell">
+                          {loadedScope === "owned" && game.hasStudioDraft && (
+                            <span
+                              className="studio-home-open-cue"
+                              aria-hidden="true"
+                            >
+                              {index === 0 ? "Open" : "›"}
+                            </span>
+                          )}
+                          <Popover.Root>
+                            <Popover.Trigger asChild>
+                              <button
+                                type="button"
+                                aria-label={`Actions for ${game.title}`}
+                                disabled={rowsBlocked}
+                                className="studio-home-game-menu"
+                              >
+                                <StrokeIcon size={16}>
+                                  <path
+                                    d="M5 12h.01M12 12h.01M19 12h.01"
+                                    strokeWidth="3"
+                                  />
+                                </StrokeIcon>
+                              </button>
+                            </Popover.Trigger>
+                            <Popover.Portal>
+                              <Popover.Content
+                                sideOffset={4}
+                                align="end"
+                                className="studio-home-game-popover"
+                                aria-label={`Actions for ${game.title}`}
+                              >
+                                {summary && (
+                                  <p className="studio-home-phone-details">
+                                    {kind} · Target RTP {rtp}
+                                  </p>
+                                )}
+                                <p>
+                                  {game.visibility === "public"
+                                    ? "Public"
+                                    : "Private"}
+                                </p>
+                                {loadedScope === "owned" ? (
+                                  <>
+                                    <Popover.Close asChild>
+                                      <button
+                                        type="button"
+                                        className="studio-preview-outline"
+                                        aria-label={`Rename ${game.title}`}
+                                        disabled={rowsBlocked}
+                                        onClick={() => {
+                                          setDialogError("");
+                                          setRenameTarget(game);
+                                        }}
+                                      >
+                                        Rename
+                                      </button>
+                                    </Popover.Close>
+                                    <Popover.Close asChild>
+                                      <button
+                                        type="button"
+                                        className="studio-preview-outline"
+                                        aria-label={`Duplicate ${game.title}`}
+                                        disabled={rowsBlocked}
+                                        onClick={() =>
+                                          void action(async () => {
+                                            const sig = `duplicate:${game.gameId}`;
+                                            const receipt =
+                                              await client.duplicateGame(
+                                                game.gameId,
+                                                stableOpId(sig),
+                                              );
+                                            clearOpRetry(sig);
+                                            reloadGames();
+                                            setStatus(
+                                              `Duplicated “${receipt.title}”.`,
+                                            );
+                                          })
+                                        }
+                                      >
+                                        Duplicate
+                                      </button>
+                                    </Popover.Close>
+                                    <Popover.Close asChild>
+                                      <button
+                                        type="button"
+                                        className="studio-preview-outline"
+                                        aria-label={`Archive ${game.title}`}
+                                        disabled={rowsBlocked}
+                                        onClick={() => {
+                                          if (game.visibility === "public") {
+                                            setDialogError("");
+                                            setArchiveTarget(game);
+                                          } else {
+                                            void runArchive(game);
+                                          }
+                                        }}
+                                      >
+                                        Archive
+                                      </button>
+                                    </Popover.Close>
+                                    <Popover.Close asChild>
+                                      <button
+                                        type="button"
+                                        className="studio-preview-outline studio-saved-danger-btn"
+                                        aria-label={`Delete ${game.title}`}
+                                        disabled={rowsBlocked}
+                                        onClick={() => {
+                                          setDialogError("");
+                                          setDeleteTarget({
+                                            gameId: game.gameId,
+                                            title: game.title,
+                                          });
+                                        }}
+                                      >
+                                        Delete
+                                      </button>
+                                    </Popover.Close>
+                                  </>
+                                ) : (
+                                  <>
+                                    {game.hasStudioDraft && (
+                                      <Popover.Close asChild>
+                                        <button
+                                          type="button"
+                                          className="studio-preview-soft"
+                                          aria-label={`Restore and open ${game.title}`}
+                                          disabled={rowsBlocked}
+                                          onClick={() =>
+                                            void action(async () => {
+                                              onOpening();
+                                              const sig = `restore-open:${game.gameId}`;
+                                              await client.setArchived(
+                                                game.gameId,
+                                                false,
+                                                stableOpId(sig),
+                                              );
+                                              clearOpRetry(sig);
+                                              if (
+                                                archivedDeepLink?.gameId ===
+                                                game.gameId
+                                              ) {
+                                                onClearArchivedDeepLink?.();
+                                              }
+                                              await openById(game.gameId);
+                                            })
+                                          }
+                                        >
+                                          Restore &amp; Open
+                                        </button>
+                                      </Popover.Close>
+                                    )}
+                                    <Popover.Close asChild>
+                                      <button
+                                        type="button"
+                                        className="studio-preview-outline"
+                                        aria-label={`Restore ${game.title}`}
+                                        disabled={rowsBlocked}
+                                        onClick={() =>
+                                          void action(async () => {
+                                            const sig = `restore:${game.gameId}`;
+                                            await client.setArchived(
+                                              game.gameId,
+                                              false,
+                                              stableOpId(sig),
+                                            );
+                                            clearOpRetry(sig);
+                                            if (
+                                              archivedDeepLink?.gameId ===
+                                              game.gameId
+                                            ) {
+                                              onClearArchivedDeepLink?.();
+                                            }
+                                            setGames((prev) =>
+                                              prev.filter(
+                                                (item) =>
+                                                  item.gameId !== game.gameId,
+                                              ),
+                                            );
+                                            setCounts((prev) =>
+                                              prev
+                                                ? {
+                                                    active: prev.active + 1,
+                                                    archived: Math.max(
+                                                      0,
+                                                      prev.archived - 1,
+                                                    ),
+                                                  }
+                                                : prev,
+                                            );
+                                            setStatus(
+                                              `Restored “${game.title}” to Active.`,
+                                            );
+                                          })
+                                        }
+                                      >
+                                        Restore
+                                      </button>
+                                    </Popover.Close>
+                                    {game.hasStudioDraft && (
+                                      <Popover.Close asChild>
+                                        <button
+                                          type="button"
+                                          className="studio-preview-outline"
+                                          aria-label={`Duplicate and open ${game.title}`}
+                                          disabled={rowsBlocked}
+                                          onClick={() =>
+                                            void action(async () => {
+                                              onOpening();
+                                              const sig = `duplicate-open:${game.gameId}`;
+                                              const receipt =
+                                                await client.duplicateGame(
+                                                  game.gameId,
+                                                  stableOpId(sig),
+                                                );
+                                              clearOpRetry(sig);
+                                              await openById(receipt.gameId);
+                                            })
+                                          }
+                                        >
+                                          Duplicate &amp; Open
+                                        </button>
+                                      </Popover.Close>
+                                    )}
+                                    <Popover.Close asChild>
+                                      <button
+                                        type="button"
+                                        className="studio-preview-outline studio-saved-danger-btn"
+                                        aria-label={`Delete ${game.title}`}
+                                        disabled={rowsBlocked}
+                                        onClick={() => {
+                                          setDialogError("");
+                                          setDeleteTarget({
+                                            gameId: game.gameId,
+                                            title: game.title,
+                                          });
+                                        }}
+                                      >
+                                        Delete permanently
+                                      </button>
+                                    </Popover.Close>
+                                  </>
+                                )}
+                              </Popover.Content>
+                            </Popover.Portal>
+                          </Popover.Root>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              {next && (
+                <div className="studio-saved-more">
+                  <button
+                    type="button"
+                    className="studio-preview-outline"
+                    disabled={rowsBlocked || loadingMore}
+                    onClick={() => {
+                      const requestSeq = querySeqRef.current;
+                      const activeScope = scope;
+                      const trimmed = search.trim();
+                      const cursor = next;
+                      moreAbortRef.current?.abort();
+                      const abort = new AbortController();
+                      moreAbortRef.current = abort;
+                      setLoadingMore(true);
+                      setError("");
+                      void client
+                        .listGames(
+                          activeScope,
+                          {
+                            ...(trimmed ? { search: trimmed } : {}),
+                            after: cursor,
+                          },
+                          abort.signal,
+                        )
+                        .then(
+                          (page) => {
+                            if (
+                              abort.signal.aborted ||
+                              requestSeq !== querySeqRef.current
+                            )
+                              return;
+                            setGames((prev) =>
+                              dedupeOwnedGames(prev, page.games),
+                            );
+                            setNext(page.next ?? undefined);
+                            setCounts(page.counts);
+                            loadPageSummaries(page, requestSeq);
+                          },
+                          (err: unknown) => {
+                            if (
+                              abort.signal.aborted ||
+                              requestSeq !== querySeqRef.current
+                            )
+                              return;
+                            setError(message(err));
+                          },
+                        )
+                        .finally(() => {
+                          if (moreAbortRef.current === abort) {
+                            moreAbortRef.current = null;
+                            setLoadingMore(false);
+                          }
+                        });
+                    }}
+                  >
+                    More games
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : showLoadingSkeleton ? (
+            <Skeleton
+              className="studio-saved-empty"
+              label="Loading saved games…"
+              rows={2}
+            />
+          ) : (
+            <EmptyState
+              align={showBrowser ? "start" : "center"}
+              className="studio-saved-empty"
+              icon={
+                !showBrowser ? (
+                  <span className="studio-home-game-tile" aria-hidden="true">
+                    <svg viewBox="0 0 48 48">{symbolVectors["🍒"]}</svg>
+                  </span>
+                ) : undefined
+              }
+              description={
+                !showBrowser
+                  ? "Start from a template below, or let the tour build one while you watch."
+                  : undefined
+              }
+              title={
+                !showBrowser
+                  ? "No saved games yet"
+                  : search.trim()
+                    ? "No matching saved games."
+                    : scope === "archived"
+                      ? "No archived games."
+                      : "No active saved games."
+              }
+            />
+          )}
         </div>
       )}
 
@@ -483,348 +1126,13 @@ export function SavedChooser({
           })}
       />
 
-      {showBrowser &&
-        (showLoadedList || showLoadingSkeleton || showEmptyState) && (
-          <div className="studio-saved-panel">
-            {showLoadedList ? (
-              <div className="studio-saved-list-scroll">
-                <ul
-                  className="studio-saved-list"
-                  aria-label={
-                    loadedScope === "owned"
-                      ? "Active saved games"
-                      : "Archived saved games"
-                  }
-                >
-                  {games.map((game) => {
-                    const ts = formatTimestamp(
-                      loadedScope === "archived"
-                        ? game.archivedAt
-                        : game.savedAt,
-                    );
-                    return (
-                      <li key={game.gameId} className="studio-saved-row">
-                        <div className="studio-saved-row-meta">
-                          <span className="studio-saved-row-title">
-                            {game.title}
-                          </span>
-                          <div className="studio-saved-row-badges">
-                            <span className="studio-saved-badge">
-                              {game.hasStudioDraft
-                                ? "Lines"
-                                : "No Studio draft"}
-                            </span>
-                            {loadedScope === "archived" ? (
-                              <span className="studio-saved-badge studio-saved-badge-archived">
-                                Archived
-                              </span>
-                            ) : (
-                              <span className="studio-saved-badge">
-                                {game.visibility === "public"
-                                  ? "Public"
-                                  : "Private"}
-                              </span>
-                            )}
-                            {ts && (
-                              <span className="studio-saved-time">
-                                {loadedScope === "archived"
-                                  ? "Archived"
-                                  : "Saved"}{" "}
-                                <time dateTime={ts.iso}>{ts.label}</time>
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                        <div className="studio-saved-row-actions">
-                          {loadedScope === "owned" ? (
-                            <>
-                              {game.hasStudioDraft && (
-                                <button
-                                  type="button"
-                                  className="studio-preview-soft"
-                                  aria-label={`Open ${game.title}`}
-                                  disabled={rowsBlocked}
-                                  onClick={() =>
-                                    void action(() => {
-                                      onOpening();
-                                      return openById(game.gameId);
-                                    })
-                                  }
-                                >
-                                  Open
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                className="studio-preview-outline"
-                                aria-label={`Rename ${game.title}`}
-                                disabled={rowsBlocked}
-                                onClick={() => {
-                                  setDialogError("");
-                                  setRenameTarget(game);
-                                }}
-                              >
-                                Rename
-                              </button>
-                              <button
-                                type="button"
-                                className="studio-preview-outline"
-                                aria-label={`Duplicate ${game.title}`}
-                                disabled={rowsBlocked}
-                                onClick={() =>
-                                  void action(async () => {
-                                    const sig = `duplicate:${game.gameId}`;
-                                    const receipt = await client.duplicateGame(
-                                      game.gameId,
-                                      stableOpId(sig),
-                                    );
-                                    clearOpRetry(sig);
-                                    setReloadToken((n) => n + 1);
-                                    setStatus(`Duplicated “${receipt.title}”.`);
-                                  })
-                                }
-                              >
-                                Duplicate
-                              </button>
-                              <button
-                                type="button"
-                                className="studio-preview-outline"
-                                aria-label={`Archive ${game.title}`}
-                                disabled={rowsBlocked}
-                                onClick={() => {
-                                  if (game.visibility === "public") {
-                                    setDialogError("");
-                                    setArchiveTarget(game);
-                                  } else {
-                                    void runArchive(game);
-                                  }
-                                }}
-                              >
-                                Archive
-                              </button>
-                              <button
-                                type="button"
-                                className="studio-preview-outline studio-saved-danger-btn"
-                                aria-label={`Delete ${game.title}`}
-                                disabled={rowsBlocked}
-                                onClick={() => {
-                                  setDialogError("");
-                                  setDeleteTarget({
-                                    gameId: game.gameId,
-                                    title: game.title,
-                                  });
-                                }}
-                              >
-                                Delete
-                              </button>
-                            </>
-                          ) : (
-                            <>
-                              {game.hasStudioDraft && (
-                                <button
-                                  type="button"
-                                  className="studio-preview-soft"
-                                  aria-label={`Restore and open ${game.title}`}
-                                  disabled={rowsBlocked}
-                                  onClick={() =>
-                                    void action(async () => {
-                                      onOpening();
-                                      const sig = `restore-open:${game.gameId}`;
-                                      await client.setArchived(
-                                        game.gameId,
-                                        false,
-                                        stableOpId(sig),
-                                      );
-                                      clearOpRetry(sig);
-                                      if (
-                                        archivedDeepLink?.gameId === game.gameId
-                                      ) {
-                                        onClearArchivedDeepLink?.();
-                                      }
-                                      await openById(game.gameId);
-                                    })
-                                  }
-                                >
-                                  Restore &amp; Open
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                className="studio-preview-outline"
-                                aria-label={`Restore ${game.title}`}
-                                disabled={rowsBlocked}
-                                onClick={() =>
-                                  void action(async () => {
-                                    const sig = `restore:${game.gameId}`;
-                                    await client.setArchived(
-                                      game.gameId,
-                                      false,
-                                      stableOpId(sig),
-                                    );
-                                    clearOpRetry(sig);
-                                    if (
-                                      archivedDeepLink?.gameId === game.gameId
-                                    ) {
-                                      onClearArchivedDeepLink?.();
-                                    }
-                                    setGames((prev) =>
-                                      prev.filter(
-                                        (item) => item.gameId !== game.gameId,
-                                      ),
-                                    );
-                                    setCounts((prev) =>
-                                      prev
-                                        ? {
-                                            active: prev.active + 1,
-                                            archived: Math.max(
-                                              0,
-                                              prev.archived - 1,
-                                            ),
-                                          }
-                                        : prev,
-                                    );
-                                    setStatus(
-                                      `Restored “${game.title}” to Active.`,
-                                    );
-                                  })
-                                }
-                              >
-                                Restore
-                              </button>
-                              {game.hasStudioDraft && (
-                                <button
-                                  type="button"
-                                  className="studio-preview-outline"
-                                  aria-label={`Duplicate and open ${game.title}`}
-                                  disabled={rowsBlocked}
-                                  onClick={() =>
-                                    void action(async () => {
-                                      onOpening();
-                                      const sig = `duplicate-open:${game.gameId}`;
-                                      const receipt =
-                                        await client.duplicateGame(
-                                          game.gameId,
-                                          stableOpId(sig),
-                                        );
-                                      clearOpRetry(sig);
-                                      await openById(receipt.gameId);
-                                    })
-                                  }
-                                >
-                                  Duplicate &amp; Open
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                className="studio-preview-outline studio-saved-danger-btn"
-                                aria-label={`Delete ${game.title}`}
-                                disabled={rowsBlocked}
-                                onClick={() => {
-                                  setDialogError("");
-                                  setDeleteTarget({
-                                    gameId: game.gameId,
-                                    title: game.title,
-                                  });
-                                }}
-                              >
-                                Delete permanently
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-                {next && (
-                  <div className="studio-saved-more">
-                    <button
-                      type="button"
-                      className="studio-preview-outline"
-                      disabled={rowsBlocked || loadingMore}
-                      onClick={() => {
-                        const requestSeq = querySeqRef.current;
-                        const activeScope = scope;
-                        const trimmed = search.trim();
-                        const cursor = next;
-                        moreAbortRef.current?.abort();
-                        const abort = new AbortController();
-                        moreAbortRef.current = abort;
-                        setLoadingMore(true);
-                        setError("");
-                        void client
-                          .listGames(
-                            activeScope,
-                            {
-                              ...(trimmed ? { search: trimmed } : {}),
-                              after: cursor,
-                            },
-                            abort.signal,
-                          )
-                          .then(
-                            (page) => {
-                              if (
-                                abort.signal.aborted ||
-                                requestSeq !== querySeqRef.current
-                              )
-                                return;
-                              setGames((prev) =>
-                                dedupeOwnedGames(prev, page.games),
-                              );
-                              setNext(page.next ?? undefined);
-                              setCounts(page.counts);
-                            },
-                            (err: unknown) => {
-                              if (
-                                abort.signal.aborted ||
-                                requestSeq !== querySeqRef.current
-                              )
-                                return;
-                              setError(message(err));
-                            },
-                          )
-                          .finally(() => {
-                            if (moreAbortRef.current === abort) {
-                              moreAbortRef.current = null;
-                              setLoadingMore(false);
-                            }
-                          });
-                      }}
-                    >
-                      More games
-                    </button>
-                  </div>
-                )}
-              </div>
-            ) : showLoadingSkeleton ? (
-              <Skeleton
-                className="studio-saved-empty"
-                label="Loading saved games…"
-                rows={2}
-              />
-            ) : (
-              <EmptyState
-                align="start"
-                className="studio-saved-empty"
-                title={
-                  search.trim()
-                    ? "No matching saved games."
-                    : scope === "archived"
-                      ? "No archived games."
-                      : "No active saved games."
-                }
-              />
-            )}
-          </div>
-        )}
-
       {status && <p role="status">{status}</p>}
       {loadError && (
         <ErrorState
           title={loadError}
           onRetry={() => {
             setLoadError("");
-            setReloadToken((n) => n + 1);
+            reloadGames();
           }}
         />
       )}
