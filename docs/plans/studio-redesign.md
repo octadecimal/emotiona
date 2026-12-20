@@ -702,24 +702,17 @@ The slice covers:
 
 ### Slice 27: Accounts and Operations
 
-- **Status:** in progress
+- **Status:** merged in #522
 - **Merge:** on green
 - **Depends on:** Slice 3 and Slice 5
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Moved Your account, Accounts and Operations under the Studio top bar while preserving the open game and its save state. Accounts now shows member actions, sessions and Add member in a desktop inspector or phone sheet. Operations shows server health, links to the affected telemetry, and expands long lists in place.
 
-Mockup: [Account, Accounts and Operations](mockups/studio-redesign/27.html)
+Rules:
 
-**Outcome** The account pages sit under the shell's top bar and use the shared panels and rows.
-
-The slice covers:
-
-- The gate, which is in `studio/`, renders Slice 3's top bar above each account page. Today it mounts them outside the shell.
-- `accounts/` sits below `stage-kit/` and `studio/` in the layer table and imports neither. Its panels, rows, confirms and status icons come from the shared classes in `styles.css`.
-
-**Changes for members** Accounts lists members as rows, with "Add member" as the one filled action. Selecting a member opens their actions and sessions in the inspector or a sheet (Decisions 33 and 34). Operations opens with an overall status, then shows its telemetry in shared panels with status icons, and long lists start short (Decisions 35 and 36). The top bar follows Decision 32.
-
-**Verify** Standard checks, with `admin.spec.ts`, `admin-ops.spec.ts` and `auth.spec.ts`. Only a root account reaches Accounts and Operations. Back returns to the open game.
+- Keep the account modules below the Studio and stage-kit layers. Reuse the shared surface classes and leave root authorization with the existing account and service checks.
+- Keep the game context and Help on account pages. Add Jump to to these pages when Slice 6 adds it to the shell.
+- Show seed-budget and retained-outcome shortfalls as amber in Operations lists. Exclude them from the overall status.
 
 ### Slice 28: Retire the old look
 
