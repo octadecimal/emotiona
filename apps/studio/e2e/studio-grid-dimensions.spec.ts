@@ -724,25 +724,26 @@ test("spins 7x7 and staggered grids in Interactive Playtest on desktop and 390x8
   expect(grid7x7Bounds.fitsHeight).toBe(true);
 
   await playtest.getByRole("button", { name: "Turbo", exact: true }).click();
-  await playtest.getByRole("button", { name: /SPIN · 1×/u }).click();
+  await playtest.getByRole("button", { name: /Spin · 1×/u }).click();
   await expect(playtest.getByText(/Spin #1 settled/u)).toBeVisible();
   await assertNoHorizontalOverflow(page);
 
   if (phone) {
     const spinBox = await playtest
-      .getByRole("button", { name: /SPIN · 1×/u })
+      .getByRole("button", { name: /Spin · 1×/u })
       .boundingBox();
     expect(spinBox).not.toBeNull();
     expect(spinBox!.height).toBeGreaterThanOrEqual(46);
 
+    await playtest.getByRole("button", { name: "Auto", exact: true }).click();
     for (const label of [
       "Auto 10",
       "Auto 25",
       "Auto 50",
       "Natural",
-      "Final Pool",
+      "Final pool",
       "Session",
-      "Inspect Spin",
+      "Inspect events",
     ]) {
       const box = await playtest
         .getByRole("button", { name: label, exact: true })
@@ -753,7 +754,8 @@ test("spins 7x7 and staggered grids in Interactive Playtest on desktop and 390x8
   }
 
   // 2. Staggered [3, 4, 5, 4, 3] + inactive mask in Playtest
-  await page.getByRole("button", { name: "← Back to Game" }).click();
+  await closePhonePanelSheet(page);
+  await openStage(page, "Game");
   await openGameTab(page, "Win Rules");
   await page.getByRole("button", { name: "Decrease reels" }).click();
   await page.getByRole("button", { name: "Decrease reels" }).click();
@@ -781,11 +783,12 @@ test("spins 7x7 and staggered grids in Interactive Playtest on desktop and 390x8
     "0 0 500 500",
   );
 
-  await playtest.getByRole("button", { name: /SPIN · 1×/u }).click();
+  await playtest.getByRole("button", { name: /Spin · 1×/u }).click();
   await expect(playtest.getByText(/Spin #1 settled/u)).toBeVisible();
   await assertNoHorizontalOverflow(page);
 
   if (phone) {
+    await playtest.getByRole("button", { name: "Auto", exact: true }).click();
     for (const label of ["Auto 10", "Auto 25", "Auto 50"]) {
       const box = await playtest
         .getByRole("button", { name: label, exact: true })

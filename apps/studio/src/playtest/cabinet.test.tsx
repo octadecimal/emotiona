@@ -873,12 +873,11 @@ describe("Playtest source model (Decision 2)", () => {
       />,
     );
 
-    const finalBtn = screen.getByRole("button", { name: "Final Pool" });
+    const finalBtn = screen.getByRole("button", { name: "Final pool" });
     expect(finalBtn).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Natural" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
+    expect(
+      screen.getByRole("button", { name: "Natural draft" }),
+    ).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("status")).toHaveTextContent(
       /6\.5% missing probability coverage/i,
     );
@@ -941,22 +940,22 @@ describe("Live Math Cabinet playback, Auto-Spin, choreography, and reduced motio
 
     // Stop on Feature is checked by default; audio is on by default and toggleable
     expect(screen.getByLabelText(/Stop on Feature/i)).toBeChecked();
-    const audioBtn = screen.getByRole("button", { name: /🔔 On/i });
+    const audioBtn = screen.getByRole("button", { name: /Sound on/i });
     expect(audioBtn).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(audioBtn);
-    expect(screen.getByRole("button", { name: /🔔 Off/i })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: /Sound off/i })).toHaveAttribute(
       "aria-pressed",
       "false",
     );
-    fireEvent.click(screen.getByRole("button", { name: /🔔 Off/i }));
-    expect(screen.getByRole("button", { name: /🔔 On/i })).toHaveAttribute(
+    fireEvent.click(screen.getByRole("button", { name: /Sound off/i }));
+    expect(screen.getByRole("button", { name: /Sound on/i })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
 
     // Inspect events button stays mounted (disabled until a spin settles) to prevent layout shift
     expect(
-      screen.getByRole("button", { name: "Inspect events →" }),
+      screen.getByRole("button", { name: "Inspect events" }),
     ).toBeDisabled();
 
     fireEvent.click(screen.getByRole("button", { name: "Auto 10" }));
@@ -975,7 +974,7 @@ describe("Live Math Cabinet playback, Auto-Spin, choreography, and reduced motio
     expect(screen.getByText(/Spin #2 settled/i)).toBeInTheDocument();
 
     // Start another spin that hangs in-flight, then click New seed to verify AbortController cancellation
-    fireEvent.click(screen.getByRole("button", { name: /SPIN · 1×/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Spin · 1×/i }));
     await waitFor(() => expect(signals).toHaveLength(2));
     expect(signals[1]?.aborted).toBe(false);
 
@@ -1082,7 +1081,7 @@ describe("Live Math Cabinet playback, Auto-Spin, choreography, and reduced motio
     await act(() => Promise.resolve());
 
     await act(() => {
-      fireEvent.click(screen.getByRole("button", { name: /SPIN · 1×/i }));
+      fireEvent.click(screen.getByRole("button", { name: /Spin · 1×/i }));
       return Promise.resolve().then(() => Promise.resolve());
     });
 
@@ -1111,7 +1110,7 @@ describe("Live Math Cabinet playback, Auto-Spin, choreography, and reduced motio
       await Promise.resolve();
     });
     expect(screen.getByText(/Spin #1 settled/i)).toBeInTheDocument();
-    expect(screen.getByText(/Hard cap · 10×/i)).toBeInTheDocument();
+    expect(screen.getByText(/hard stop at 10×/i)).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Skip feature" }),
     ).not.toBeInTheDocument();
@@ -1151,7 +1150,7 @@ describe("Live Math Cabinet playback, Auto-Spin, choreography, and reduced motio
     });
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /SPIN · 1×/i }));
+      fireEvent.click(screen.getByRole("button", { name: /Spin · 1×/i }));
       await Promise.resolve();
       await Promise.resolve();
     });
@@ -1204,7 +1203,7 @@ describe("Live Math Cabinet playback, Auto-Spin, choreography, and reduced motio
     expect(screen.getByText("+2×")).toBeInTheDocument();
   });
 
-  it.each(["SNAP", "Space", "Turbo", "reduced motion"])(
+  it.each(["Snap", "Space", "Turbo", "reduced motion"])(
     "settles once when %s interrupts the clear beat",
     async (action) => {
       mockReducedMotion(false);
@@ -1233,7 +1232,7 @@ describe("Live Math Cabinet playback, Auto-Spin, choreography, and reduced motio
         />,
       );
       await act(async () => {
-        fireEvent.click(screen.getByRole("button", { name: /^SPIN ·/u }));
+        fireEvent.click(screen.getByRole("button", { name: /^Spin ·/u }));
         await Promise.resolve();
       });
       await act(async () => {
@@ -1296,7 +1295,7 @@ describe("Live Math Cabinet playback, Auto-Spin, choreography, and reduced motio
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /SPIN · 1×/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Spin · 1×/i }));
 
     // Immediately settles without waiting for animation timers
     await waitFor(() => {
@@ -1654,7 +1653,7 @@ describe("Live Math Cabinet playback, Auto-Spin, choreography, and reduced motio
       await Promise.resolve();
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /SPIN · 1×/i }));
+      fireEvent.click(screen.getByRole("button", { name: /Spin · 1×/i }));
       await Promise.resolve();
       await Promise.resolve();
     });
@@ -1727,7 +1726,7 @@ describe("Live Math Cabinet playback, Auto-Spin, choreography, and reduced motio
 
     // Open Spin Inspector and verify composed v8 details (feature vs spin holds, collapsed 12 ways)
     vi.useRealTimers();
-    fireEvent.click(screen.getByRole("button", { name: "Inspect events →" }));
+    fireEvent.click(screen.getByRole("button", { name: "Inspect events" }));
     const rail = screen.getByRole("complementary", {
       name: "Playtest session telemetry",
     });
@@ -2028,7 +2027,7 @@ describe("Live Math Cabinet playback, Auto-Spin, choreography, and reduced motio
       await Promise.resolve();
     });
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /SPIN · 1×/i }));
+      fireEvent.click(screen.getByRole("button", { name: /Spin · 1×/i }));
       await Promise.resolve();
       await Promise.resolve();
     });
@@ -2107,7 +2106,7 @@ describe("Live Math Cabinet playback, Auto-Spin, choreography, and reduced motio
 
     // Inspect events -> verify carry-lock, lock, full-grid bonus, and deferred coin credits
     vi.useRealTimers();
-    fireEvent.click(screen.getByRole("button", { name: "Inspect events →" }));
+    fireEvent.click(screen.getByRole("button", { name: "Inspect events" }));
     const rail = screen.getByRole("complementary", {
       name: "Playtest session telemetry",
     });
@@ -2159,7 +2158,7 @@ describe("Live Math Cabinet playback, Auto-Spin, choreography, and reduced motio
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /SPIN · 1×/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Spin · 1×/i }));
 
     await waitFor(() => {
       expect(screen.getByText("+61×")).toBeInTheDocument();
@@ -2328,7 +2327,7 @@ describe("LiveMathCabinet variable dimensions and staggered layouts", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /SPIN · 1×/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Spin · 1×/i }));
     await waitFor(() => {
       expect(screen.getByText(/Spin #1 settled/i)).toBeInTheDocument();
     });
@@ -2388,7 +2387,7 @@ describe("LiveMathCabinet variable dimensions and staggered layouts", () => {
     );
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /SPIN · 1×/i }));
+      fireEvent.click(screen.getByRole("button", { name: /Spin · 1×/i }));
       await Promise.resolve();
       await Promise.resolve();
     });
@@ -2657,7 +2656,7 @@ describe("LiveMathCabinet variable dimensions and staggered layouts", () => {
     });
 
     // 1. Spin diverged Final Pool: live draft staggered layout must NOT mask any cell (not even null [0, 4])
-    fireEvent.click(screen.getByRole("button", { name: /SPIN · 1×/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Spin · 1×/i }));
     await waitFor(() => {
       expect(screen.getByText(/Spin #1 settled/i)).toBeInTheDocument();
     });
@@ -2682,7 +2681,7 @@ describe("LiveMathCabinet variable dimensions and staggered layouts", () => {
 
     // 2. Switch to Frozen Run · Natural on the diverged run: layout must still NOT mask any cell
     fireEvent.click(frozenBtn);
-    fireEvent.click(screen.getByRole("button", { name: /SPIN · 1×/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Spin · 1×/i }));
     await waitFor(() => {
       expect(screen.getByText(/Spin #1 settled/i)).toBeInTheDocument();
     });
@@ -2693,8 +2692,8 @@ describe("LiveMathCabinet variable dimensions and staggered layouts", () => {
     );
 
     // 3. Switch to Natural (live draft): live draft staggered layout IS applied
-    fireEvent.click(screen.getByRole("button", { name: "Natural" }));
-    fireEvent.click(screen.getByRole("button", { name: /SPIN · 1×/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Natural draft" }));
+    fireEvent.click(screen.getByRole("button", { name: /Spin · 1×/i }));
     await waitFor(() => {
       expect(screen.getByText(/Spin #1 settled/i)).toBeInTheDocument();
     });
@@ -2736,7 +2735,7 @@ describe("LiveMathCabinet variable dimensions and staggered layouts", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    fireEvent.click(screen.getByRole("button", { name: /SPIN · 1×/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Spin · 1×/i }));
     await waitFor(() => {
       expect(screen.getByText(/Spin #1 settled/i)).toBeInTheDocument();
     });
@@ -2805,7 +2804,7 @@ describe("LiveMathCabinet variable dimensions and staggered layouts", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /SPIN · 1×/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Spin · 1×/i }));
     await waitFor(() => {
       expect(screen.getByText(/Spin #1 settled/i)).toBeInTheDocument();
     });
@@ -2823,7 +2822,7 @@ describe("LiveMathCabinet variable dimensions and staggered layouts", () => {
     );
 
     // Switching to Natural (live draft) applies the staggered layout immediately even while resolveLines is pending
-    fireEvent.click(screen.getByRole("button", { name: "Natural" }));
+    fireEvent.click(screen.getByRole("button", { name: "Natural draft" }));
     expect(pendingGrid.querySelectorAll('[data-inactive="true"]')).toHaveLength(
       7,
     );
@@ -2854,7 +2853,7 @@ describe("LiveMathCabinet variable dimensions and staggered layouts", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    fireEvent.click(screen.getByRole("button", { name: /SPIN · 1×/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Spin · 1×/i }));
     await waitFor(() => {
       expect(screen.getByText(/Spin #1 settled/i)).toBeInTheDocument();
     });
@@ -2895,7 +2894,7 @@ describe("LiveMathCabinet variable dimensions and staggered layouts", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    fireEvent.click(screen.getByRole("button", { name: /SPIN · 1×/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Spin · 1×/i }));
     await waitFor(() => {
       expect(screen.getByText(/Spin #1 settled/i)).toBeInTheDocument();
     });
@@ -3147,7 +3146,7 @@ describe("LiveMathCabinet variable dimensions and staggered layouts", () => {
     // Toggle Ante Bet ON -> primary spin button updates to 1.25×
     fireEvent.click(anteToggle);
     expect(anteToggle).toHaveAttribute("aria-pressed", "true");
-    const spinBtn = screen.getByRole("button", { name: /SPIN · 1\.25×/i });
+    const spinBtn = screen.getByRole("button", { name: /Spin · 1\.25×/i });
     fireEvent.click(spinBtn);
     await waitFor(() => {
       expect(
@@ -3182,7 +3181,7 @@ describe("LiveMathCabinet variable dimensions and staggered layouts", () => {
     expect(screen.getByText("1.45× cost")).toBeInTheDocument();
 
     // Switch to Final Pool -> alternate wager controls disabled with locked tooltip
-    fireEvent.click(screen.getByRole("button", { name: "Final Pool" }));
+    fireEvent.click(screen.getByRole("button", { name: "Final pool" }));
     expect(screen.getByTestId("playtest-ante-toggle")).toBeDisabled();
     expect(screen.getByTestId(`playtest-buy-${buyFs.id}`)).toBeDisabled();
     expect(screen.getByText(/Run locked/u)).toBeInTheDocument();
@@ -3206,12 +3205,12 @@ describe("LiveMathCabinet variable dimensions and staggered layouts", () => {
       />,
     );
 
-    const audioBtn = screen.getByRole("button", { name: /🔔 On/i });
+    const audioBtn = screen.getByRole("button", { name: /Sound on/i });
     expect(audioBtn).toHaveAttribute("aria-pressed", "true");
 
     // Turning OFF disables playtest category only and persists under unified key.
     fireEvent.click(audioBtn);
-    expect(screen.getByRole("button", { name: /🔔 Off/i })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: /Sound off/i })).toHaveAttribute(
       "aria-pressed",
       "false",
     );
@@ -3231,8 +3230,8 @@ describe("LiveMathCabinet variable dimensions and staggered layouts", () => {
     act(() => {
       updatePreferences({ sound: { enabled: false, volume: 0 } });
     });
-    fireEvent.click(screen.getByRole("button", { name: /🔔 Off/i }));
-    expect(screen.getByRole("button", { name: /🔔 On/i })).toHaveAttribute(
+    fireEvent.click(screen.getByRole("button", { name: /Sound off/i }));
+    expect(screen.getByRole("button", { name: /Sound on/i })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
@@ -3246,12 +3245,12 @@ describe("LiveMathCabinet variable dimensions and staggered layouts", () => {
         sound: { enabled: true, volume: 0, categories: { playtest: true } },
       });
     });
-    expect(screen.getByRole("button", { name: /🔔 Off/i })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: /Sound off/i })).toHaveAttribute(
       "aria-pressed",
       "false",
     );
-    fireEvent.click(screen.getByRole("button", { name: /🔔 Off/i }));
-    expect(screen.getByRole("button", { name: /🔔 On/i })).toHaveAttribute(
+    fireEvent.click(screen.getByRole("button", { name: /Sound off/i }));
+    expect(screen.getByRole("button", { name: /Sound on/i })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
@@ -3290,7 +3289,7 @@ describe("LiveMathCabinet variable dimensions and staggered layouts", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /SPIN · 1×/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Spin · 1×/i }));
     await waitFor(() => {
       expect(screen.getByText(/Spin #1 settled/i)).toBeInTheDocument();
     });
@@ -3315,7 +3314,7 @@ describe("LiveMathCabinet variable dimensions and staggered layouts", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: /SPIN · 1×/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Spin · 1×/i }));
     await act(async () => {
       await Promise.resolve();
       await Promise.resolve();

@@ -309,12 +309,12 @@ test("hands off from Targets to Playtest game (natural-draft live spin) and Opti
   });
   await expect(playtest).toBeVisible();
   await expect(
-    playtest.getByRole("button", { name: "Natural", exact: true }),
+    playtest.getByRole("button", { name: /^Natural( draft)?$/u }),
   ).toHaveAttribute("aria-pressed", "true");
   await playtest.getByRole("button", { name: "Turbo", exact: true }).click();
-  await playtest.getByRole("button", { name: /SPIN · 1×/u }).click();
+  await playtest.getByRole("button", { name: /Spin · 1×/u }).click();
   await expect(playtest.getByText(/Spin #1 settled/u)).toBeVisible();
-  await page.getByRole("button", { name: "← Back to Targets" }).click();
+  await openStage(page, "Targets");
 
   // 2. Optimize to target handoff -> opens Optimize on Genetic with Until target active and starts cleanly
   await expect(synthCard).toBeVisible();

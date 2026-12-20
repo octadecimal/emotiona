@@ -1,15 +1,12 @@
 import { useMemo } from "react";
 import type { Dispatch, ReactNode, RefObject, SetStateAction } from "react";
-import { Brand } from "../../brand";
 import mark from "../../emotiona.svg?no-inline";
 import { useGenerationSelection } from "../../runs/selection";
-import { PreferencesMenu } from "../../stage-kit/preferences-menu";
 import { defaultDimensions } from "../../round-contract/composed";
 import { activeCells, isFullLayout } from "../../round-contract/topology";
 import { useStudioSelector, useStudioValue } from "../../model/draft";
 import type { StudioDraft } from "../../model/draft";
 import type { DraftDimensionShape } from "../../model/grid-dimensions";
-import { stageOrder, stages } from "../../model/registry";
 import type {
   PlaytestLaunchOptions,
   Stage,
@@ -46,7 +43,7 @@ function describeDraftGrid(value: unknown): string {
   return `${base} · ${active}/${total} active`;
 }
 
-function PlaytestGameTag<Draft>({
+export function PlaytestGameTag<Draft>({
   draft,
   name,
 }: {
@@ -57,7 +54,7 @@ function PlaytestGameTag<Draft>({
     describeDraftGrid(value),
   );
   return (
-    <span className="studio-playtest-game-tag">
+    <span className="studio-playtest-game-tag studio-preview-sr-only">
       {name} · {gridTag}
     </span>
   );
@@ -104,93 +101,6 @@ function ModeSelector<Draft>({
         ))}
       </select>
     </label>
-  );
-}
-
-export function PlaytestHeader<Draft>({
-  draft,
-  source,
-  phone,
-  available,
-  registry,
-  openStage,
-  sandbox,
-  wideToggleAvailable,
-  preferencesOpen,
-  handlePreferencesOpenChange,
-  playtestBack,
-  closePlaytest,
-  playtestReturnLabel,
-}: {
-  draft: StudioDraft<Draft>;
-  source: StudioSource;
-  phone: boolean;
-  available: readonly Stage[];
-  registry: StudioRegistry<Draft>;
-  openStage: (next: Stage) => void;
-  sandbox: boolean;
-  wideToggleAvailable: boolean;
-  preferencesOpen: boolean;
-  handlePreferencesOpenChange: (open: boolean) => void;
-  playtestBack: RefObject<HTMLButtonElement | null>;
-  closePlaytest: () => void;
-  playtestReturnLabel: string;
-}) {
-  return (
-    <header className="studio-preview-header studio-playtest-shell-header">
-      <div className="studio-playtest-brand-row">
-        <Brand />
-        <PlaytestGameTag draft={draft} name={source.name} />
-      </div>
-      {!phone && (
-        <nav className="studio-playtest-stage-pills" aria-label="Studio stages">
-          {stageOrder.map((id) => {
-            const ready = available.includes(id);
-            return (
-              <button
-                key={id}
-                type="button"
-                className="studio-playtest-stage-pill"
-                data-stage={id}
-                data-tour={`stage-${id}`}
-                disabled={!ready}
-                {...(ready && preloadOnIntent(registry.editors[id]?.View))}
-                onClick={() => openStage(id)}
-              >
-                {stages[id]}
-              </button>
-            );
-          })}
-          <button
-            type="button"
-            className="studio-playtest-stage-pill active-playtest"
-            aria-current="page"
-            aria-pressed={true}
-          >
-            ▶ Playtest
-          </button>
-        </nav>
-      )}
-      <div className="studio-playtest-header-actions">
-        <PreferencesMenu
-          phone={phone}
-          sandbox={sandbox}
-          wideToggleAvailable={wideToggleAvailable}
-          open={preferencesOpen}
-          onOpenChange={handlePreferencesOpenChange}
-          className="studio-playtest-prefs-trigger"
-        />
-        <button
-          ref={playtestBack}
-          type="button"
-          className="studio-playtest-back-btn"
-          data-tour="playtest-back"
-          onClick={closePlaytest}
-        >
-          ← Back to {playtestReturnLabel}
-        </button>
-      </div>
-    </header>
   );
 }
 

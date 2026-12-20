@@ -348,7 +348,7 @@ describe("navigation shell rail, phone offsets, and stage locking", () => {
     expect(
       screen.getByRole("navigation", { name: "Studio stages" }),
     ).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "← Back to Game" }));
+    await user.click(screen.getByRole("button", { name: "Game" }));
 
     rerender(renderShell(false));
     expect(root.style.scrollPaddingTop).toBe("");
@@ -2569,7 +2569,7 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
     expect(persistedWide.layoutWidth).toBe("wide");
   });
 
-  it("mounts Preferences in Playtest header and marks main inert when phone Preferences sheet is open", async () => {
+  it("opens Preferences from the shared menu during Playtest and marks main inert when phone Preferences sheet is open", async () => {
     const user = userEvent.setup();
     const media = createMediaController(false);
     const playtestRegistry: StudioRegistry<number> = {
@@ -2581,7 +2581,7 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
       playtest: () => <p>Playtest body</p>,
     };
 
-    const { container } = render(
+    render(
       <StudioShell
         available={["game"]}
         draft={createStudioDraft(1, Number, "base")}
@@ -2601,25 +2601,23 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
       }),
     );
     expect(screen.getByText("Playtest body")).toBeVisible();
-    const playtestActions = container.querySelector(
-      ".studio-playtest-header-actions",
+    await user.click(
+      within(screen.getByRole("banner")).getByRole("button", {
+        name: source.name,
+      }),
     );
-    expect(playtestActions).not.toBeNull();
-    const prefsBtn = within(playtestActions as HTMLElement).getByRole(
-      "button",
-      { name: "Preferences" },
-    );
-    await user.click(prefsBtn);
+    await user.click(screen.getByRole("button", { name: "Preferences" }));
     expect(
       screen.getByRole("dialog", { name: "Studio preferences" }),
     ).toBeVisible();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
 
-    // Switch to phone: opening Preferences bottom sheet from Playtest header marks <main> inert and restores focus on close.
+    // Switch to phone: opening Preferences bottom sheet from More marks <main> inert and restores focus on close.
     media.setPhone(true);
-    const phonePrefsBtn = screen.getByRole("button", { name: "Preferences" });
-    await user.click(phonePrefsBtn);
+    const more = screen.getByRole("button", { name: "More" });
+    await user.click(more);
+    await user.click(screen.getByRole("button", { name: "Preferences" }));
     expect(
       screen.getByRole("dialog", { name: "Studio preferences" }),
     ).toBeVisible();
@@ -2627,7 +2625,7 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
     await user.click(screen.getByRole("button", { name: "Close preferences" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByRole("main")).not.toHaveAttribute("inert");
-    expect(phonePrefsBtn).toHaveFocus();
+    expect(more).toHaveFocus();
   });
 
   it("does not write preferences to localStorage in tour sandbox mode even when co-mounted with a hidden personal shell", async () => {

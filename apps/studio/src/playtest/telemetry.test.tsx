@@ -419,9 +419,7 @@ describe("PlaytestTelemetryRail and SpinInspector integration", () => {
     expect(rail.querySelectorAll(".pt-conv-expected")).toHaveLength(5);
 
     // Inspect Spin is disabled before the first spin
-    expect(
-      within(rail).getByRole("button", { name: "Inspect Spin" }),
-    ).toBeDisabled();
+    expect(within(rail).getByRole("tab", { name: "This spin" })).toBeDisabled();
 
     // Run Auto 10 (pauses on spin #3 feature entry because Stop on Feature is checked)
     fireEvent.click(screen.getByRole("button", { name: "Auto 10" }));
@@ -442,12 +440,12 @@ describe("PlaytestTelemetryRail and SpinInspector integration", () => {
     const ribbon = within(rail).getByLabelText("Recent spins");
     const pills = within(ribbon).getAllByRole("button");
     expect(pills).toHaveLength(3);
-    expect(pills[2]).toHaveTextContent("★10×");
+    expect(pills[2]).toHaveTextContent("10×");
 
     // Clicking the feature pill opens Spin Inspector with pool bucket provenance & variable scopes
     fireEvent.click(pills[2]!);
     expect(
-      within(rail).getByRole("heading", { name: "Spin Inspector" }),
+      within(rail).getByRole("tab", { name: "This spin", selected: true }),
     ).toBeInTheDocument();
     expect(within(rail).getByText("Spin #3")).toBeInTheDocument();
     expect(within(rail).getByText(/Pool #14/i)).toBeInTheDocument();
@@ -471,7 +469,7 @@ describe("PlaytestTelemetryRail and SpinInspector integration", () => {
       within(rail).getByRole("button", { name: "← Back to live session" }),
     );
     expect(
-      within(rail).getByRole("heading", { name: "Session Feel" }),
+      within(rail).getByRole("tab", { name: "Session", selected: true }),
     ).toBeInTheDocument();
 
     // Clicking the gold SVG dot for Spin #2 jumps straight to Spin Inspector for Spin #2
@@ -481,15 +479,15 @@ describe("PlaytestTelemetryRail and SpinInspector integration", () => {
     fireEvent.click(spin2Dot);
     expect(within(rail).getByText("Spin #2")).toBeInTheDocument();
 
-    // Back to session, then click cabinet "Inspect events →" chip to inspect latest (Spin #3)
+    // Back to session, then click cabinet "Inspect events" chip to inspect latest (Spin #3)
     fireEvent.click(
       within(rail).getByRole("button", { name: "← Back to live session" }),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Inspect events →" }));
+    fireEvent.click(screen.getByRole("button", { name: "Inspect events" }));
     expect(within(rail).getByText("Spin #3")).toBeInTheDocument();
 
     // Changing starting bankroll resets session and returns rail to Session Feel
-    fireEvent.click(within(rail).getByRole("button", { name: /^Session$/u }));
+    fireEvent.click(within(rail).getByRole("tab", { name: /^Session$/u }));
     fireEvent.change(
       within(rail).getByRole("combobox", { name: "Starting bankroll" }),
       { target: { value: "250" } },
@@ -547,7 +545,7 @@ describe("PlaytestTelemetryRail and SpinInspector integration", () => {
       screen.getByText("Ready · €2.00 wager per paid round"),
     ).toBeVisible();
     expect(
-      screen.getByRole("button", { name: /^SPIN · €2\.00/u }),
+      screen.getByRole("button", { name: /^Spin · €2\.00/u }),
     ).toBeInTheDocument();
     expect(
       within(rail).getByText("€200.00", { selector: "strong" }),
@@ -566,9 +564,9 @@ describe("PlaytestTelemetryRail and SpinInspector integration", () => {
       updatePreferences({ display: { unitMode: "multiplier" } });
     });
     expect(
-      screen.getByRole("button", { name: /^SPIN · 1×/u }),
+      screen.getByRole("button", { name: /^Spin · 1×/u }),
     ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /^SPIN · 1×/u }));
+    fireEvent.click(screen.getByRole("button", { name: /^Spin · 1×/u }));
     await waitFor(() => {
       expect(cabinetText()).toContain("+2.5×");
     });
@@ -647,12 +645,17 @@ describe("PlaytestTelemetryRail and SpinInspector integration", () => {
     expect(rail.querySelectorAll(".pt-conv-expected")).toHaveLength(0);
 
     // Spin once: 0.5x partial return counts as Hit (>0x) and Dry (<1x), not Profit (>1x)
-    fireEvent.click(screen.getByRole("button", { name: /SPIN · 1×/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Spin · 1×/i }));
     await waitFor(() => {
       expect(screen.getByText(/Spin #1 settled/i)).toBeInTheDocument();
     });
     expect(within(rail).getByText("50.0%")).toBeInTheDocument();
-    expect(within(rail).getByText("100.0% · 0.0%")).toBeInTheDocument();
+    expect(within(rail).getByText("Hit rate").parentElement).toHaveTextContent(
+      "100.0%",
+    );
+    expect(
+      within(rail).getByText("Profit rate").parentElement,
+    ).toHaveTextContent("0.0%");
     expect(within(rail).getByText("1 now · 1 max")).toBeInTheDocument();
   });
 });

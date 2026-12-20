@@ -7,7 +7,12 @@ import {
 } from "../src/model/orchard-free-spins";
 import { buildAllocationLedger } from "../src/model/lines-allocation";
 import { feasibilityPlan } from "../src/runs/feasibility-client";
-import { isPhoneViewport, openStage, playtestTrigger } from "./studio-panels";
+import {
+  closePhonePanelSheet,
+  isPhoneViewport,
+  openStage,
+  playtestTrigger,
+} from "./studio-panels";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -25,6 +30,47 @@ async function signIn(page: Page, owner: string): Promise<void> {
   await expect(
     page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
   ).toBeVisible();
+}
+
+async function openSession(page: Page) {
+  if (isPhoneViewport(page))
+    await page.getByRole("button", { name: "Session", exact: true }).click();
+}
+async function startAuto(page: Page) {
+  if (isPhoneViewport(page))
+    await page.getByRole("button", { name: "Auto", exact: true }).click();
+  await page.getByRole("button", { name: "Auto 50" }).click();
+}
+
+// Hold the first real response until Stop is pressed, even with reduced motion.
+async function stopAutoDuringSpin(page: Page, endpoint: string) {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(
+    endpoint,
+    async (route) => {
+      await held;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  try {
+    await startAuto(page);
+    await page.getByRole("button", { name: /^Stop \(/u }).click();
+  } finally {
+    release();
+  }
+  await expect(page.getByText(/Spin #2 settled/u)).toBeVisible();
+}
+
+async function newSeed(page: Page) {
+  if (isPhoneViewport(page))
+    await page.getByRole("button", { name: "Stop rules and seed" }).click();
+  await page.getByRole("button", { name: "New seed" }).click();
+  // Let the closing popover restore focus before pressing Spin on the paused clock.
+  if (isPhoneViewport(page)) await page.clock.runFor(1);
 }
 
 async function withSessionSeed(
@@ -100,7 +146,7 @@ test("Cascade Temple highlights base wins and accelerates gravity chains at 1× 
     phone,
   );
   const grid = playtest.locator(".pt-reel-grid");
-  const spin = playtest.getByRole("button", { name: /^SPIN ·/u });
+  const spin = playtest.getByRole("button", { name: /^Spin ·/u });
   const motionPill = playtest.locator(".pt-beat-pill");
   const clear = grid.locator(".gm-anim-clear").first();
   const [response] = await Promise.all([
@@ -129,9 +175,7 @@ test("Cascade Temple highlights base wins and accelerates gravity chains at 1× 
   await expect(clear).toHaveCSS("animation-duration", "0.155s");
   await page.clock.runFor(600);
   await expect(playtest.getByText(/Spin #1 settled/u)).toBeVisible();
-  await withSessionSeed(page, 220, () =>
-    playtest.getByRole("button", { name: "New seed" }).click(),
-  );
+  await withSessionSeed(page, 220, () => newSeed(page));
   await playtest.getByRole("button", { name: "2×", exact: true }).click();
   await spin.click();
   await expect(grid).toHaveAttribute("data-motion-beat", "initial");
@@ -141,9 +185,9 @@ test("Cascade Temple highlights base wins and accelerates gravity chains at 1× 
   await expect(playtest.getByText(/Spin #1 settled/u)).toBeVisible();
   await expect(grid).toHaveAttribute("data-motion-beat", "idle");
   await expect(grid.locator('[class*="gm-anim-"]')).toHaveCount(0);
-  await expect(
-    playtest.getByLabel("Recent spins").getByRole("button"),
-  ).toHaveCount(1);
+  await expect(page.getByLabel("Recent spins").getByRole("button")).toHaveCount(
+    1,
+  );
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(phone ? 390 : 1280);
@@ -161,7 +205,7 @@ test("Prism Clusters animates mystery, collect and refill before reduced motion 
     info.project.name !== "desktop",
   );
   const grid = playtest.locator(".pt-reel-grid");
-  const spin = playtest.getByRole("button", { name: /^SPIN ·/u });
+  const spin = playtest.getByRole("button", { name: /^Spin ·/u });
   await spin.click();
   await expect(grid).toHaveAttribute("data-motion-beat", "initial");
   await page.clock.runFor(422);
@@ -173,9 +217,7 @@ test("Prism Clusters animates mystery, collect and refill before reduced motion 
   await expect(playtest.getByText(/Spin #1 settled/u)).toBeVisible();
 
   // Seed 4 collects a real coin and refills its empty slot on the first spin.
-  await withSessionSeed(page, 4, () =>
-    playtest.getByRole("button", { name: "New seed" }).click(),
-  );
+  await withSessionSeed(page, 4, () => newSeed(page));
   await spin.click();
   await expect(grid).toHaveAttribute("data-motion-beat", "initial");
   await page.clock.runFor(422);
@@ -282,21 +324,24 @@ test("plays Natural live draft from Game, runs manual + Auto-Spin Stop-on-Featur
 
   // Defaults to Natural live draft, Final Pool disabled with no run, sound on by default, honest Natural expected n/a
   await expect(
-    playtest.getByRole("button", { name: "Natural", exact: true }),
+    playtest.getByRole("button", { name: /^Natural( draft)?$/u }),
   ).toHaveAttribute("aria-pressed", "true");
   await expect(
-    playtest.getByRole("button", { name: "Final Pool", exact: true }),
+    playtest.getByRole("button", { name: "Final pool", exact: true }),
   ).toBeDisabled();
   await expect(
-    playtest.getByRole("button", { name: /🔔 On/u }),
+    playtest.getByRole("button", { name: /Sound on/u }),
   ).toHaveAttribute("aria-pressed", "true");
 
-  const rail = playtest.getByRole("complementary", {
+  const rail = page.getByRole("complementary", {
     name: "Playtest session telemetry",
   });
+  await openSession(page);
+  await rail.getByText("Session details").click();
   await expect(rail.getByText("Natural expected unavailable")).toBeVisible();
   await expect(rail.locator(".pt-conv-expected")).toHaveCount(0);
 
+  await closePhonePanelSheet(page);
   // Desktop 1280x800 zero-scroll check
   if (!isPhoneViewport(page)) {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -310,23 +355,28 @@ test("plays Natural live draft from Game, runs manual + Auto-Spin Stop-on-Featur
 
   // Switch to Turbo and run 1 manual spin
   await playtest.getByRole("button", { name: "Turbo", exact: true }).click();
-  await playtest.getByRole("button", { name: /SPIN · 1×/u }).click();
+  await playtest.getByRole("button", { name: /Spin · 1×/u }).click();
   await expect(playtest.getByText(/Spin #1 settled/u)).toBeVisible();
 
   // Bankroll & ribbon updated for 1 paid spin
-  const ribbon = rail.getByLabel("Recent spins");
+  const ribbon = page.getByLabel("Recent spins");
   await expect(ribbon.getByRole("button")).toHaveCount(1);
 
+  await stopAutoDuringSpin(page, "**/api/studio/playtest/natural");
+
   // Stop on Feature is enabled by default; Auto-Spin pauses on a Free Spins entry
+  const tools = playtest.getByRole("button", { name: "Stop rules and seed" });
+  if (isPhoneViewport(page)) await tools.click();
   await expect(playtest.getByLabel(/Stop on Feature/u)).toBeChecked();
-  await playtest.getByRole("button", { name: "Auto 50" }).click();
+  if (isPhoneViewport(page)) await tools.click();
+  await startAuto(page);
   const paused = playtest.getByText(/Auto-Spin paused on Feature entry/u);
   if (!(await paused.isVisible().catch(() => false))) {
     try {
       await expect(paused).toBeVisible({ timeout: 20_000 });
     } catch {
       // Very rare 50-spin streak without a Star trigger (~0.4%): run one more batch
-      await playtest.getByRole("button", { name: "Auto 50" }).click();
+      await startAuto(page);
       await expect(paused).toBeVisible({ timeout: 20_000 });
     }
   }
@@ -337,7 +387,7 @@ test("plays Natural live draft from Game, runs manual + Auto-Spin Stop-on-Featur
   await featurePill.click();
 
   await expect(
-    rail.getByRole("heading", { name: "Spin Inspector" }),
+    rail.getByRole("tab", { name: "This spin", selected: true }),
   ).toBeVisible();
   await expect(rail.getByText(/Natural draw/u)).toBeVisible();
   const eventsList = rail.getByRole("list", { name: "Seeded round events" });
@@ -356,13 +406,22 @@ test("plays Natural live draft from Game, runs manual + Auto-Spin Stop-on-Featur
   // Return to live session and reset cleanly
   await rail.getByRole("button", { name: "← Back to live session" }).click();
   await expect(
-    rail.getByRole("heading", { name: "Session Feel" }),
+    rail.getByRole("tab", { name: "Session", selected: true }),
   ).toBeVisible();
-  await rail.getByRole("button", { name: "Reset", exact: true }).click();
+  const spins = await rail.locator(".pt-bk-stat strong").last().innerText();
+  await closePhonePanelSheet(page);
+  await openStage(page, "Game");
+  await playtestTrigger(page).click();
+  await openSession(page);
+  await expect(rail.locator(".pt-bk-stat strong").last()).toHaveText(spins);
+  await rail
+    .getByRole("button", { name: "Reset session", exact: true })
+    .click();
   await expect(rail.getByText("No spins yet")).toBeVisible();
 
-  // Return to Game stage via ← Back to Game
-  await page.getByRole("button", { name: "← Back to Game" }).click();
+  // Return through the six-stage navigation.
+  await closePhonePanelSheet(page);
+  await openStage(page, "Game");
   await expect(
     page.getByRole("heading", { name: "Game overview" }),
   ).toBeVisible();
@@ -422,26 +481,44 @@ test("defaults to Final Pool from Analyze with Expected markers, pool provenance
 
   // Complete Final Pool is selected by default with exact Expected 96.0% and 5 gold markers
   await expect(
-    playtest.getByRole("button", { name: "Final Pool", exact: true }),
+    playtest.getByRole("button", { name: "Final pool", exact: true }),
   ).toHaveAttribute("aria-pressed", "true");
-  const rail = playtest.getByRole("complementary", {
+  const rail = page.getByRole("complementary", {
     name: "Playtest session telemetry",
   });
+  await openSession(page);
+  await rail.getByText("Session details").click();
   await expect(rail.getByText("Expected 96.0%")).toBeVisible();
   await expect(rail.getByText("Expected 35.0% hit")).toBeVisible();
   await expect(rail.locator(".pt-conv-expected")).toHaveCount(5);
 
-  // Spin in Final Pool and inspect via the cabinet's "Inspect events →" chip
+  await closePhonePanelSheet(page);
+  // Spin in Final Pool and inspect via the cabinet's "Inspect events" chip
   await playtest.getByRole("button", { name: "Turbo", exact: true }).click();
-  await playtest.getByRole("button", { name: /SPIN · 1×/u }).click();
+  await playtest.getByRole("button", { name: /Spin · 1×/u }).click();
   await expect(playtest.getByText(/Spin #1 settled/u)).toBeVisible();
-  await playtest.getByRole("button", { name: "Inspect events →" }).click();
+  await playtest.getByRole("button", { name: "Inspect events" }).click();
   await expect(
-    rail.getByRole("heading", { name: "Spin Inspector" }),
+    rail.getByRole("tab", { name: "This spin", selected: true }),
   ).toBeVisible();
   await expect(rail.getByText(/Final Pool · Seed/u)).toBeVisible();
   await expect(rail.getByText(/Pool #\d+/u)).toBeVisible();
 
+  await closePhonePanelSheet(page);
+  await playtest.getByRole("button", { name: "1×", exact: true }).click();
+  await stopAutoDuringSpin(page, "**/api/generation/jobs/*/playtest");
+  await expect(
+    playtest.getByRole("button", { name: /^Spin ·/u }),
+  ).toBeVisible();
+  await expect(
+    playtest.getByRole("button", {
+      name: isPhoneViewport(page) ? "Auto" : "Auto 50",
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(
+    playtest.getByRole("button", { name: "Final pool" }),
+  ).toHaveAttribute("aria-pressed", "true");
   // Now select the provisional run and verify Final Pool is disabled with exact missing coverage notice
   await page.evaluate(
     ({ owner, runs, selected }) => {
@@ -463,10 +540,10 @@ test("defaults to Final Pool from Analyze with Expected markers, pool provenance
   await expect(playtest).toBeVisible();
 
   await expect(
-    playtest.getByRole("button", { name: "Final Pool", exact: true }),
+    playtest.getByRole("button", { name: "Final pool", exact: true }),
   ).toBeDisabled();
   await expect(
-    playtest.getByRole("button", { name: "Natural", exact: true }),
+    playtest.getByRole("button", { name: /^Natural( draft)?$/u }),
   ).toHaveAttribute("aria-pressed", "true");
   await expect(playtest.getByRole("status")).toContainText(
     /Final Pool unavailable:/u,
@@ -476,7 +553,7 @@ test("defaults to Final Pool from Analyze with Expected markers, pool provenance
   );
 });
 
-test("enforces 390px phone ergonomics, >=44px touch targets, 46px thumb Spin button, and reduced-motion settlement", async ({
+test("enforces 390px phone ergonomics, >=44px touch targets, 52px docked Spin button, and reduced-motion settlement", async ({
   page,
 }, testInfo) => {
   test.setTimeout(60_000);
@@ -503,15 +580,16 @@ test("enforces 390px phone ergonomics, >=44px touch targets, 46px thumb Spin but
   );
   expect(scrollWidth).toBeLessThanOrEqual(390);
 
-  // Full-width >=46px Spin button
+  // Spin shares the fixed dock with Auto.
   const spinBox = await playtest
-    .getByRole("button", { name: /SPIN · 1×/u })
+    .getByRole("button", { name: /Spin · 1×/u })
     .boundingBox();
   expect(spinBox).not.toBeNull();
-  expect(spinBox!.height).toBeGreaterThanOrEqual(46);
-  expect(spinBox!.width).toBeGreaterThanOrEqual(300);
+  expect(spinBox!.height).toBe(52);
+  expect(spinBox!.width).toBeGreaterThanOrEqual(250);
+  expect(spinBox!.y + spinBox!.height).toBeLessThanOrEqual(844 - 64);
 
-  // 3-column Auto grid with >=44px touch targets on a single row
+  await playtest.getByRole("button", { name: "Auto", exact: true }).click();
   const autoBoxes = await Promise.all(
     ["Auto 10", "Auto 25", "Auto 50"].map((label) =>
       playtest.getByRole("button", { name: label }).boundingBox(),
@@ -522,10 +600,11 @@ test("enforces 390px phone ergonomics, >=44px touch targets, 46px thumb Spin but
     expect(box!.height).toBeGreaterThanOrEqual(44);
   }
   const autoTops = new Set(autoBoxes.map((b) => Math.round(b!.y)));
-  expect(autoTops.size).toBe(1);
+  expect(autoTops.size).toBe(3);
+  await page.keyboard.press("Escape");
 
   // Segmented controls >= 44px touch targets
-  for (const label of ["Natural", "Final Pool", "Session", "Inspect Spin"]) {
+  for (const label of ["Natural", "Final pool", "Session", "Inspect events"]) {
     const box = await playtest
       .getByRole("button", { name: label, exact: true })
       .boundingBox();
@@ -534,7 +613,7 @@ test("enforces 390px phone ergonomics, >=44px touch targets, 46px thumb Spin but
   }
 
   // Instant settlement under prefers-reduced-motion: reduce (even at 1x speed)
-  await playtest.getByRole("button", { name: /SPIN · 1×/u }).click();
+  await playtest.getByRole("button", { name: /Spin · 1×/u }).click();
   await expect(playtest.getByText(/Spin #1 settled/u)).toBeVisible();
   await expect(
     playtest.getByRole("img", { name: "5 by 3 reel grid" }),
@@ -579,11 +658,14 @@ test("keeps cabinet and telemetry geometry rock-solid across idle, spinning, Fre
     playtest.evaluate((root) => {
       const scrollY = window.scrollY;
       const box = (selector: string) => {
-        const el = root.querySelector(selector);
+        const el =
+          root.querySelector(selector) ?? document.querySelector(selector);
         if (!el) return null;
         const rect = el.getBoundingClientRect();
         return {
-          y: Math.round(rect.top + scrollY),
+          y: Math.round(
+            rect.top + (el.closest(".studio-shell-dock") ? 0 : scrollY),
+          ),
           width: Math.round(rect.width),
           height: Math.round(rect.height),
         };
@@ -596,7 +678,7 @@ test("keeps cabinet and telemetry geometry rock-solid across idle, spinning, Fre
         spin: box(".pt-spin-primary"),
         autoGroup: box(".pt-auto-group"),
         cabinet: box(".pt-cabinet"),
-        rail: box(".pt-rail"),
+        rail: box(".pt-rail") ?? box(".pt-session-summary"),
         bankroll: box(".pt-bankroll-card"),
         chart: box(".pt-chart-box"),
         kpis: box(".pt-kpi-grid"),
@@ -613,10 +695,11 @@ test("keeps cabinet and telemetry geometry rock-solid across idle, spinning, Fre
   expect(idle.autoGroup).not.toBeNull();
   expect(idle.cabinet).not.toBeNull();
   expect(idle.rail).not.toBeNull();
+  expect(idle.spin?.height).toBe(phone ? 52 : 48);
 
   // 2. Run Auto-Spin at 2x speed until Free Spins triggers (animated, not reduced-motion!)
   await playtest.getByRole("button", { name: "2×", exact: true }).click();
-  await playtest.getByRole("button", { name: "Auto 50" }).click();
+  await startAuto(page);
 
   // Check geometry while Auto-Spin is actively running (Stop button shown)
   const stopBtn = playtest.getByRole("button", { name: /^Stop \(\d+\)$/u });
@@ -630,7 +713,7 @@ test("keeps cabinet and telemetry geometry rock-solid across idle, spinning, Fre
   let capturedFeature = false;
   for (let attempt = 0; attempt < 2 && !capturedFeature; attempt++) {
     if (attempt > 0) {
-      await playtest.getByRole("button", { name: "Auto 50" }).click();
+      await startAuto(page);
     }
     try {
       await expect(skipBtn).toBeVisible({ timeout: 25_000 });

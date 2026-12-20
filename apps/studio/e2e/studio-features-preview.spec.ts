@@ -650,16 +650,16 @@ test("composes Free Spins + Cascades + overridden Free Spins strips/paytable acr
     expect(metrics.scrollWidth).toBeLessThanOrEqual(1280);
   } else {
     const spinBox = await playtest
-      .getByRole("button", { name: /SPIN · 1×/u })
+      .getByRole("button", { name: /Spin · 1×/u })
       .boundingBox();
     expect(spinBox).not.toBeNull();
     expect(spinBox!.height).toBeGreaterThanOrEqual(44);
   }
   await playtest.getByRole("button", { name: "Turbo", exact: true }).click();
-  await playtest.getByRole("button", { name: /SPIN · 1×/u }).click();
+  await playtest.getByRole("button", { name: /Spin · 1×/u }).click();
   await expect(playtest.getByText(/Spin #1 settled/u)).toBeVisible();
-  await playtest.getByRole("button", { name: "Inspect events →" }).click();
-  const rail = playtest.getByRole("complementary", {
+  await playtest.getByRole("button", { name: "Inspect events" }).click();
+  const rail = page.getByRole("complementary", {
     name: "Playtest session telemetry",
   });
   await expect(
@@ -667,7 +667,8 @@ test("composes Free Spins + Cascades + overridden Free Spins strips/paytable acr
       .getByRole("list", { name: "Seeded round events" })
       .getByRole("button", { name: /Feature entered/u }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "← Back to Game" }).click();
+  await closePhonePanelSheet(page);
+  await openStage(page, "Game");
 
   // 6. Generate -> Analyze -> Export on the composed v8 game.
   const openRunRail = async () => {
@@ -911,14 +912,14 @@ test("authors Hold & Spin alongside Free Spins with priority ordering, forced/se
     expect(metrics.scrollWidth).toBeLessThanOrEqual(1280);
   } else {
     const spinBox = await playtest
-      .getByRole("button", { name: /SPIN · 1×/u })
+      .getByRole("button", { name: /Spin · 1×/u })
       .boundingBox();
     expect(spinBox).not.toBeNull();
     expect(spinBox!.height).toBeGreaterThanOrEqual(44);
   }
   await playtest.getByRole("button", { name: "Turbo", exact: true }).click();
   for (let spin = 1; spin <= 8; spin += 1) {
-    await playtest.getByRole("button", { name: /SPIN · 1×/u }).click();
+    await playtest.getByRole("button", { name: /Spin · 1×/u }).click();
     await expect(
       playtest.getByText(new RegExp(`Spin #${spin} settled`, "u")),
     ).toBeVisible({
@@ -934,8 +935,8 @@ test("authors Hold & Spin alongside Free Spins with priority ordering, forced/se
     }
   }
   await expect(playtest.getByText(/Hold & Spin \(/u)).toBeVisible();
-  await playtest.getByRole("button", { name: "Inspect events →" }).click();
-  const rail = playtest.getByRole("complementary", {
+  await playtest.getByRole("button", { name: "Inspect events" }).click();
+  const rail = page.getByRole("complementary", {
     name: "Playtest session telemetry",
   });
   await expect(
@@ -944,7 +945,8 @@ test("authors Hold & Spin alongside Free Spins with priority ordering, forced/se
       .getByRole("button", { name: /Deferred locked coin/u })
       .first(),
   ).toBeVisible();
-  await page.getByRole("button", { name: "← Back to Game" }).click();
+  await closePhonePanelSheet(page);
+  await openStage(page, "Game");
 
   // 5. Generate -> Analyze Hold & Spin attribution -> Verified Export readiness.
   const openRunRail = async () => {

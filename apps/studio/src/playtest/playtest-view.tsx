@@ -197,10 +197,6 @@ function idleFrame(
   };
 }
 
-function formatSeedChip(seed: string, spinCount: number): string {
-  return `${seed.slice(0, 4)}·${String(spinCount).padStart(4, "0")}`;
-}
-
 /** The theme kit, plus text colors that stay readable on its palette. */
 function playtestStage(themeKit: VisualThemeKit | undefined) {
   if (!themeKit) return {};
@@ -222,6 +218,7 @@ function playtestStage(themeKit: VisualThemeKit | undefined) {
 export function PlaytestView({
   draft,
   returnStage,
+  shell,
   launchOptions,
   openStage,
   renderRightRail,
@@ -276,6 +273,11 @@ export function PlaytestView({
   );
 
   const [sourceChoice, setSourceChoice] = useState<PlaytestSource | null>(null);
+  const [previousLaunch, setPreviousLaunch] = useState(launchOptions);
+  if (launchOptions !== previousLaunch) {
+    setPreviousLaunch(launchOptions);
+    if (launchOptions?.source) setSourceChoice(null);
+  }
   const activeSource: PlaytestSource = useMemo(() => {
     const candidate = sourceChoice ?? sourceResolution.defaultSource;
     if (candidate === "final" && !sourceResolution.finalAvailable) {
@@ -1072,6 +1074,8 @@ export function PlaytestView({
       balanceMicrosRef.current = nextBalance;
       committedCountRef.current += 1;
       setBalanceMicros(nextBalance);
+      // Reopening from a different stage should keep this session’s source.
+      setSourceChoice(activeSourceRef.current);
       setHistory((previous) => [...previous, round]);
 
       const settledAmountTone = choreography.hasAnyFeature
@@ -1180,7 +1184,13 @@ export function PlaytestView({
       ) {
         return;
       }
+      if (event.defaultPrevented || event.repeat) return;
       const active = document.activeElement;
+      if (
+        active instanceof Element &&
+        active.closest('[role="dialog"], [role="button"], [role="menu"]')
+      )
+        return;
       if (
         active instanceof HTMLElement &&
         (active.tagName === "BUTTON" ||
@@ -1248,10 +1258,14 @@ export function PlaytestView({
     [resetSession],
   );
 
-  const handleInspectSpin = useCallback((index: number) => {
-    setInspectedIndex(index);
-    setRailTab("inspect");
-  }, []);
+  const handleInspectSpin = useCallback(
+    (index: number) => {
+      setInspectedIndex(index);
+      setRailTab("inspect");
+      shell?.openInspector();
+    },
+    [shell],
+  );
 
   const handleToggleAnte = useCallback(() => {
     if (activeSourceRef.current !== "natural-draft" || !anteModeRef.current) {
@@ -1292,23 +1306,10 @@ export function PlaytestView({
     [stopAuto],
   );
 
-  const handleInspectLatest = useCallback(() => {
+  const handleInspectLatest = () => {
     const latest = committedCountRef.current - 1;
-    if (latest < 0) return;
-    setInspectedIndex(latest);
-    setRailTab("inspect");
-  }, []);
-
-  const beaconClass =
-    frame.mode === "feature"
-      ? "pt-beacon is-feature"
-      : frame.mode === "cascade" || frame.mode === "hold-spin"
-        ? "pt-beacon is-cascade"
-        : sourceResolution.finalIncomplete && activeSource === "natural-draft"
-          ? "pt-beacon is-warn"
-          : spinning
-            ? "pt-beacon is-spinning"
-            : "pt-beacon";
+    if (latest >= 0) handleInspectSpin(latest);
+  };
 
   const spinDisabled =
     (activeSource === "final" && !sourceResolution.finalAvailable) ||
@@ -1394,6 +1395,76 @@ export function PlaytestView({
     spinCostMicros,
   ]);
 
+  const phone = shell?.phone ?? false;
+  const seedTag = sessionSeed.slice(0, 8);
+  const newSeed = (
+    <button
+      type="button"
+      className="button"
+      title="Generate a fresh deterministic session seed"
+      onClick={() => resetSession({ freshSeed: true })}
+    >
+      New seed
+    </button>
+  );
+  const playback = (
+    <>
+      <div
+        className="ui-segments pt-speed"
+        role="group"
+        aria-label="Playback speed"
+      >
+        {(
+          [
+            [1, "1×"],
+            [2, "2×"],
+            [0, "Turbo"],
+          ] as const
+        ).map(([value, label]) => (
+          <button
+            type="button"
+            key={label}
+            aria-pressed={speed === value}
+            onClick={() => changeSpeed(value)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <button
+        type="button"
+        className="button button-secondary button-icon pt-audio-btn"
+        aria-pressed={audioEnabled}
+        title={audioEnabled ? "Sound on" : "Sound off"}
+        onClick={handleToggleAudio}
+      >
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+          fill="none"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M4 10v4h3l5 4V6l-5 4z" />
+          <path
+            d={
+              audioEnabled
+                ? "M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"
+                : "M16 10l5 5m0-5-5 5"
+            }
+          />
+        </svg>
+      </button>
+    </>
+  );
+  const finalReason = sourceResolution.finalAvailable
+    ? undefined
+    : sourceResolution.missingPercentText
+      ? `Final Pool requires 100% coverage (${sourceResolution.missingPercentText} missing)`
+      : "Generate a pool to unlock Final pool";
+
   return (
     <div
       {...stage}
@@ -1406,108 +1477,46 @@ export function PlaytestView({
         role="region"
         aria-label="Playtest controls"
       >
-        <div className="pt-cmd-group">
-          <span className={beaconClass} aria-hidden="true" />
-          <div
-            className="pt-seg-group"
-            role="group"
-            aria-label="Sampling source"
-          >
-            <button
-              type="button"
-              className="pt-seg-btn"
-              aria-pressed={activeSource === "natural-draft"}
-              onClick={() => handleSelectSource("natural-draft")}
-            >
-              Natural
-            </button>
-            {sourceResolution.showFrozenNatural && (
-              <button
-                type="button"
-                className="pt-seg-btn is-lavender"
-                aria-pressed={activeSource === "natural"}
-                onClick={() => handleSelectSource("natural")}
-              >
-                Frozen Run · Natural
-              </button>
-            )}
-            <button
-              type="button"
-              className="pt-seg-btn"
-              aria-pressed={activeSource === "final"}
-              disabled={!sourceResolution.finalAvailable}
-              title={
-                sourceResolution.finalIncomplete &&
-                sourceResolution.missingPercentText
-                  ? `Final Pool requires 100% coverage (${sourceResolution.missingPercentText} missing)`
-                  : !selectedRun
-                    ? "Generate a completed pool first"
-                    : undefined
-              }
-              onClick={() => handleSelectSource("final")}
-            >
-              Final Pool
-            </button>
-          </div>
-          {sourceResolution.runTag && (
-            <span className="pt-meta-chip">
-              Run <code>{sourceResolution.runTag}</code>
-              {sourceResolution.expectedFinalRtpText && (
-                <>
-                  {" "}
-                  · <strong>{sourceResolution.expectedFinalRtpText}</strong>
-                </>
-              )}
-            </span>
+        <div className="pt-heading">
+          <h1 className="ui-title">Playtest</h1>
+          {!phone && <span className="ui-chip">Exploratory</span>}
+          {!phone && (
+            <div className="ui-label">
+              Seed <code title={sessionSeed}>{seedTag}</code> · never alters
+              generation evidence or pool weights
+            </div>
           )}
-          <span className="pt-meta-chip">
-            Seed <code>{formatSeedChip(sessionSeed, history.length)}</code>
-          </span>
+        </div>
+        <div className="ui-segments" role="group" aria-label="Sampling source">
           <button
             type="button"
-            className="pt-mini-icon-btn"
-            title="Generate a fresh deterministic session seed"
-            onClick={() => resetSession({ freshSeed: true })}
+            aria-pressed={activeSource === "natural-draft"}
+            onClick={() => handleSelectSource("natural-draft")}
           >
-            New seed
+            {phone ? "Natural" : "Natural draft"}
           </button>
-        </div>
-        <div className="pt-cmd-group">
-          <div
-            className="pt-seg-group"
-            role="group"
-            aria-label="Playback speed"
-          >
-            {(
-              [
-                [1, "1×"],
-                [2, "2×"],
-                [0, "Turbo"],
-              ] as const
-            ).map(([value, label]) => (
-              <button
-                key={label}
-                type="button"
-                className="pt-seg-btn"
-                aria-pressed={speed === value}
-                onClick={() => changeSpeed(value)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          {sourceResolution.showFrozenNatural && (
+            <button
+              type="button"
+              aria-pressed={activeSource === "natural"}
+              onClick={() => handleSelectSource("natural")}
+            >
+              {phone ? "Frozen" : "Frozen Run · Natural"}
+            </button>
+          )}
           <button
             type="button"
-            className="pt-mini-icon-btn pt-audio-btn"
-            aria-pressed={audioEnabled}
-            title="Toggle subtle chimes (on by default)"
-            onClick={handleToggleAudio}
+            aria-pressed={activeSource === "final"}
+            disabled={!sourceResolution.finalAvailable}
+            title={finalReason}
+            aria-description={finalReason}
+            onClick={() => handleSelectSource("final")}
           >
-            {audioEnabled ? "🔔 On" : "🔔 Off"}
+            Final pool
           </button>
         </div>
+        {!phone && newSeed}
       </div>
-
       {sourceResolution.notice && (
         <div className="pt-notice" role="status">
           <span>
@@ -1537,50 +1546,44 @@ export function PlaytestView({
         </div>
       )}
 
-      <div className="pt-cockpit">
-        <LiveMathCabinet
-          frame={frame}
-          symbols={draftValue.symbols}
-          layout={cabinetLayout}
-          themeKit={themeKit}
-          spinDisabled={spinDisabled}
-          autoDisabled={spinDisabled}
-          spinning={spinning}
-          autoRemaining={autoRemaining}
-          stopRules={stopRules}
-          wagerDeck={wagerDeck}
-          onSpin={() => void executeSpin()}
-          onSkipFeature={snapPlayback}
-          onStartAuto={handleStartAuto}
-          onStopAuto={() => stopAuto("Auto-Spin stopped")}
-          onToggleStopRule={handleToggleStopRule}
-          onInspectLatest={renderRightRail ? undefined : handleInspectLatest}
+      <LiveMathCabinet
+        frame={frame}
+        phone={phone}
+        spinNumber={history.length + (spinning ? 1 : 0)}
+        seedTag={seedTag}
+        finalReason={finalReason}
+        newSeed={newSeed}
+        playback={playback}
+        symbols={draftValue.symbols}
+        layout={cabinetLayout}
+        themeKit={themeKit}
+        spinDisabled={spinDisabled}
+        autoDisabled={spinDisabled}
+        spinning={spinning}
+        autoRemaining={autoRemaining}
+        stopRules={stopRules}
+        wagerDeck={wagerDeck}
+        onSpin={() => void executeSpin()}
+        onSkipFeature={snapPlayback}
+        onStartAuto={handleStartAuto}
+        onStopAuto={() => stopAuto("Auto-Spin stopped")}
+        onToggleStopRule={handleToggleStopRule}
+        onInspectLatest={renderRightRail ? undefined : handleInspectLatest}
+      />
+
+      {renderRightRail ? (
+        renderRightRail(sessionSnapshot)
+      ) : (
+        <PlaytestTelemetryRail
+          shell={shell}
+          snapshot={sessionSnapshot}
+          naturalReference={naturalReference}
+          activeTab={railTab}
+          inspectedIndex={inspectedIndex}
+          onSelectTab={setRailTab}
+          onInspectSpin={handleInspectSpin}
         />
-
-        {renderRightRail ? (
-          renderRightRail(sessionSnapshot)
-        ) : (
-          <PlaytestTelemetryRail
-            snapshot={sessionSnapshot}
-            naturalReference={naturalReference}
-            activeTab={railTab}
-            inspectedIndex={inspectedIndex}
-            onSelectTab={setRailTab}
-            onInspectSpin={handleInspectSpin}
-          />
-        )}
-      </div>
-
-      <footer className="pt-footer">
-        <span>
-          <strong>1× wager units</strong> · Deterministic{" "}
-          <code>emotiona-playtest-v1</code> stream
-        </span>
-        <span>
-          Exploratory playtest · Never alters generation evidence or pool
-          weights
-        </span>
-      </footer>
+      )}
     </div>
   );
 }

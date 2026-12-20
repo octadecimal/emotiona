@@ -253,7 +253,7 @@ describe("stages that load on demand", () => {
     expect(await screen.findByText(new RegExp(failure, "u"))).toBeVisible();
     expect(unloadIsStopped()).toBe(true);
 
-    const back = screen.getByRole("button", { name: "← Back to Game" });
+    const back = screen.getByRole("button", { name: "Game" });
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(back).toHaveFocus();
     await user.click(back);

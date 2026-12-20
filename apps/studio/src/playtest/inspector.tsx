@@ -1,3 +1,4 @@
+import type { LinesSymbol } from "../model/lines-draft";
 import { memo, useMemo, useState } from "react";
 import { maximumReturnLabels } from "../round-contract/maximum-return";
 import { dispositionLabel } from "../round-contract/win-rules";
@@ -25,6 +26,7 @@ import { sourceHudLabel } from "./source-model";
 
 export interface SpinInspectorProps {
   readonly round: PlaytestRound;
+  readonly symbols: readonly LinesSymbol[];
   readonly source: PlaytestSource;
   readonly onBackToSession: () => void;
 }
@@ -217,6 +219,7 @@ function eventDeltaText(
 
 export const SpinInspector = memo(function SpinInspector({
   round,
+  symbols,
   source,
   onBackToSession,
 }: SpinInspectorProps) {
@@ -386,6 +389,23 @@ export const SpinInspector = memo(function SpinInspector({
             <span>
               Running total: <strong>{fmt(selectedEvent.runningTotal)}</strong>
             </span>
+            {projected.grid && (
+              <div>
+                {projected.grid.columns.map((column, i) => (
+                  <div key={i}>
+                    Reel {i + 1} ·{" "}
+                    {column
+                      .map(
+                        (id) =>
+                          symbols.find((symbol) => symbol.id === id)?.name ??
+                          id ??
+                          "Empty",
+                      )
+                      .join(", ")}
+                  </div>
+                ))}
+              </div>
+            )}
             {projected.grid && "stops" in projected.grid && (
               <span>
                 Stops: <code>{projected.grid.stops.join(", ")}</code>

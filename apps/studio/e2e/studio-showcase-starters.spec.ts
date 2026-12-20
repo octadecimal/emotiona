@@ -168,18 +168,18 @@ async function runPlaytestSmoke(page: Page) {
   await expect(playtest).toBeVisible();
   await playtest.getByRole("button", { name: "Turbo", exact: true }).click();
   await expect(
-    playtest.getByRole("button", { name: "Final Pool", exact: true }),
+    playtest.getByRole("button", { name: "Final pool", exact: true }),
   ).toBeEnabled();
-  await playtest.getByRole("button", { name: /SPIN · 1×/u }).click();
+  await playtest.getByRole("button", { name: /Spin · 1×/u }).click();
   await expect(playtest.getByText(/Spin #1 settled/u)).toBeVisible({
     timeout: 15_000,
   });
-  await playtest.getByRole("button", { name: "Inspect events →" }).click();
-  const rail = playtest.getByRole("complementary", {
+  await playtest.getByRole("button", { name: "Inspect events" }).click();
+  const rail = page.getByRole("complementary", {
     name: "Playtest session telemetry",
   });
   await expect(
-    rail.getByRole("heading", { name: "Spin Inspector" }),
+    rail.getByRole("tab", { name: "This spin", selected: true }),
   ).toBeVisible();
   await expect(
     rail
@@ -187,9 +187,8 @@ async function runPlaytestSmoke(page: Page) {
       .getByRole("button")
       .first(),
   ).toBeVisible();
-  await page
-    .getByRole("button", { name: "← Back to Generate", exact: true })
-    .click();
+  await closePhonePanelSheet(page);
+  await openStage(page, "Generate");
   await expect(playtest).toBeHidden();
 }
 
@@ -800,7 +799,7 @@ test("keeps multi-mode Showcase Starters responsive at 390×844 phone width with
   await expect(playtest).toBeVisible();
   await expectFits390();
   const spinBox = await playtest
-    .getByRole("button", { name: /SPIN · 1×/u })
+    .getByRole("button", { name: /Spin · 1×/u })
     .boundingBox();
   expect(spinBox).not.toBeNull();
   expect(spinBox!.height).toBeGreaterThanOrEqual(44);
