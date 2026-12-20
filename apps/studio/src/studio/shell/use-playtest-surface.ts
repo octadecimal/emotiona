@@ -1,0 +1,116 @@
+import {
+  useCallback,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import type { Ref, RefObject } from "react";
+import type { StudioDraft } from "../../model/draft";
+import type {
+  PlaytestLaunchOptions,
+  Stage,
+  StudioRegistry,
+} from "../../model/registry";
+import type { Dispatch, SetStateAction } from "react";
+
+export interface StudioShellHandle {
+  readonly openPlaytest: (options?: PlaytestLaunchOptions) => void;
+}
+
+interface PlaytestState {
+  readonly open: boolean;
+  readonly launch: PlaytestLaunchOptions | null;
+  readonly returnStage: Stage | undefined;
+  /** Playtest covers this stage only, and closes when another one is shown. */
+  readonly openedForStage: Stage | undefined;
+}
+
+export const closedPlaytest: PlaytestState = {
+  open: false,
+  launch: null,
+  returnStage: undefined,
+  openedForStage: undefined,
+};
+
+export function usePlaytestSurfaceState<Draft>(
+  registry: StudioRegistry<Draft>,
+) {
+  const [playtestState, setPlaytestState] =
+    useState<PlaytestState>(closedPlaytest);
+  const playtestOpen = Boolean(registry.playtest && playtestState.open);
+  const playtestReturnScrollRef = useRef<number | null>(null);
+  const wasPlaytestOpenRef = useRef(false);
+  return {
+    playtestState,
+    setPlaytestState,
+    playtestOpen,
+    playtestReturnScrollRef,
+    wasPlaytestOpenRef,
+  };
+}
+
+export function usePlaytestSurface<Draft>({
+  ref,
+  draft,
+  registry,
+  stage,
+  onOpenPlaytest,
+  setDraftMenuOpen,
+  setPreferencesOpen,
+  setPhoneSheetOpen,
+  playtestState,
+  setPlaytestState,
+  playtestReturnScrollRef,
+}: {
+  ref: Ref<StudioShellHandle> | undefined;
+  draft: StudioDraft<Draft>;
+  registry: StudioRegistry<Draft>;
+  stage: Stage | undefined;
+  onOpenPlaytest: (() => void) | undefined;
+  setDraftMenuOpen: Dispatch<SetStateAction<boolean>>;
+  setPreferencesOpen: Dispatch<SetStateAction<boolean>>;
+  setPhoneSheetOpen: Dispatch<SetStateAction<boolean>>;
+  playtestState: PlaytestState;
+  setPlaytestState: Dispatch<SetStateAction<PlaytestState>>;
+  playtestReturnScrollRef: RefObject<number | null>;
+}) {
+  const openPlaytest = useCallback(
+    (options?: PlaytestLaunchOptions) => {
+      if (!registry.playtest || draft.pending.get()) return;
+      onOpenPlaytest?.();
+      draft.finishEdit();
+      setDraftMenuOpen(false);
+      setPhoneSheetOpen(false);
+      setPreferencesOpen(false);
+      setPlaytestState((previous) => {
+        if (!previous.open) {
+          playtestReturnScrollRef.current = window.scrollY;
+        }
+        const openedForStage = options?.fromStage ?? stage;
+        return {
+          open: true,
+          launch: options ?? null,
+          returnStage: openedForStage,
+          openedForStage,
+        };
+      });
+    },
+    [draft, onOpenPlaytest, registry.playtest, stage],
+  );
+  useImperativeHandle(ref, () => ({ openPlaytest }), [openPlaytest]);
+  // The host can change the stage without openStage. Comparing with the stage
+  // Playtest was opened for keeps it open when both change in one batch.
+  useLayoutEffect(() => {
+    if (!playtestState.open || playtestState.openedForStage === stage) return;
+    playtestReturnScrollRef.current = null;
+    setPlaytestState(closedPlaytest);
+  }, [playtestState, stage]);
+  const closePlaytest = useCallback(() => {
+    setPreferencesOpen(false);
+    setPlaytestState((previous) =>
+      previous.open ? { ...previous, open: false } : previous,
+    );
+  }, []);
+  return { openPlaytest, closePlaytest };
+}

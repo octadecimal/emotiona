@@ -2839,10 +2839,13 @@ button:hover > .studio-preview-icon-dot {
 }
 
 /* The control that raises this alert is in the sticky header, so keep the alert
-   in view at any scroll position. */
+   in view at any scroll position, below the sticky connection strip when shown. */
 .studio-preview-host-alert {
   position: sticky;
-  top: calc(var(--studio-preview-sticky-height, 0px) + 12px);
+  top: calc(
+    var(--studio-preview-sticky-height, 0px) +
+      var(--studio-connection-strip-offset, 0px) + 12px
+  );
   z-index: 4;
 }
 
@@ -2862,7 +2865,7 @@ button:hover > .studio-preview-icon-dot {
   margin: var(--space-12) var(--space-gutter) 0;
 }
 
-.studio-welcome-shell [data-connection-host] .ui-connection-strip {
+.studio-welcome-shell > [data-connection-host] .ui-connection-strip {
   margin-top: var(--space-12);
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { CloseIcon } from "./icons";
 import { StatusIcon } from "./status-row";
 import type { StatusValue } from "./status-row";
@@ -27,10 +27,60 @@ const DEFAULT_DURATION_MS = 6000;
 
 let nextToastId = 1;
 let currentToast: ActiveToast | null = null;
+let remainingMs = 0;
+let startedAt: number | null = null;
+let dismissTimer: number | null = null;
+let pauseCount = 0;
 const listeners = new Set<() => void>();
 
 function notify() {
   for (const listener of [...listeners]) listener();
+}
+
+function clearDismissTimer() {
+  if (dismissTimer !== null && typeof window !== "undefined") {
+    window.clearTimeout(dismissTimer);
+  }
+  dismissTimer = null;
+}
+
+function startDismissTimer() {
+  clearDismissTimer();
+  if (
+    typeof window === "undefined" ||
+    !currentToast ||
+    pauseCount > 0 ||
+    currentToast.durationMs <= 0 ||
+    !Number.isFinite(currentToast.durationMs)
+  ) {
+    return;
+  }
+  const id = currentToast.id;
+  const wait = Math.max(0, remainingMs);
+  startedAt = Date.now();
+  dismissTimer = window.setTimeout(() => {
+    dismissTimer = null;
+    startedAt = null;
+    remainingMs = 0;
+    dismissToast(id);
+  }, wait);
+}
+
+function adjustPause(paused: boolean) {
+  if (paused) {
+    pauseCount += 1;
+    if (pauseCount === 1 && startedAt !== null) {
+      remainingMs = Math.max(0, remainingMs - (Date.now() - startedAt));
+      startedAt = null;
+      clearDismissTimer();
+    }
+    return;
+  }
+  if (pauseCount === 0) return;
+  pauseCount -= 1;
+  if (pauseCount === 0) {
+    startDismissTimer();
+  }
 }
 
 function subscribe(listener: () => void): () => void {
@@ -46,14 +96,20 @@ function getSnapshot(): ActiveToast | null {
 
 /** Shows a single toast, replacing any existing one. Returns its id. */
 export function showToast(input: ToastInput): number {
+  clearDismissTimer();
   const id = nextToastId++;
+  const durationMs = input.durationMs ?? DEFAULT_DURATION_MS;
   currentToast = {
     id,
     message: input.message,
     status: input.status ?? "passed",
     action: input.action,
-    durationMs: input.durationMs ?? DEFAULT_DURATION_MS,
+    durationMs,
   };
+  remainingMs = durationMs;
+  startedAt = null;
+  pauseCount = 0;
+  startDismissTimer();
   notify();
   return id;
 }
@@ -62,13 +118,21 @@ export function showToast(input: ToastInput): number {
 export function dismissToast(id?: number): void {
   if (!currentToast) return;
   if (id !== undefined && currentToast.id !== id) return;
+  clearDismissTimer();
   currentToast = null;
+  remainingMs = 0;
+  startedAt = null;
+  pauseCount = 0;
   notify();
 }
 
 /** Resets toast state between tests. */
 export function resetToasts(): void {
+  clearDismissTimer();
   currentToast = null;
+  remainingMs = 0;
+  startedAt = null;
+  pauseCount = 0;
   notify();
 }
 
@@ -136,40 +200,23 @@ export function ToastHost({
   readonly className?: string | undefined;
 }) {
   const active = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
-  const [paused, setPaused] = useState(false);
-  const remainingRef = useRef(0);
-  const activeIdRef = useRef<number | null>(null);
+  const pausedByHostRef = useRef(false);
+
+  const handlePauseChange = useCallback((paused: boolean) => {
+    if (paused === pausedByHostRef.current) return;
+    pausedByHostRef.current = paused;
+    adjustPause(paused);
+  }, []);
 
   useEffect(() => {
-    setPaused(false);
-    activeIdRef.current = active ? active.id : null;
-    remainingRef.current = active ? active.durationMs : 0;
-  }, [active]);
-
-  useEffect(() => {
-    if (
-      !active ||
-      active.durationMs <= 0 ||
-      !Number.isFinite(active.durationMs)
-    )
-      return;
-    if (paused) return;
-    if (activeIdRef.current !== active.id) {
-      activeIdRef.current = active.id;
-      remainingRef.current = active.durationMs;
-    }
-    const wait = Math.max(0, remainingRef.current);
-    const startedAt = Date.now();
-    const id = active.id;
-    const timer = window.setTimeout(() => {
-      dismissToast(id);
-    }, wait);
+    pausedByHostRef.current = false;
     return () => {
-      window.clearTimeout(timer);
-      const elapsed = Date.now() - startedAt;
-      remainingRef.current = Math.max(0, remainingRef.current - elapsed);
+      if (pausedByHostRef.current) {
+        pausedByHostRef.current = false;
+        adjustPause(false);
+      }
     };
-  }, [active, paused]);
+  }, [active?.id]);
 
   return (
     <div
@@ -186,7 +233,7 @@ export function ToastHost({
           status={active.status}
           action={active.action}
           onDismiss={() => dismissToast(active.id)}
-          onPauseChange={setPaused}
+          onPauseChange={handlePauseChange}
         />
       )}
     </div>

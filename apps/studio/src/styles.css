@@ -926,6 +926,12 @@
   overflow-wrap: anywhere;
 }
 
+.ui-connection-host {
+  position: sticky;
+  top: calc(var(--studio-preview-sticky-height, 0px) + var(--space-8));
+  z-index: 4;
+  pointer-events: none;
+}
 .ui-connection-strip {
   display: flex;
   flex-wrap: wrap;
@@ -940,6 +946,7 @@
   color: var(--color-foreground);
   font-size: var(--text-body);
   line-height: 20px;
+  pointer-events: auto;
 }
 .ui-connection-strip-copy {
   flex: 1 1 160px;
@@ -1252,7 +1259,7 @@ h2[tabindex="-1"]:focus {
   width: 100%;
 }
 
-.name-field p {
+.name-field p:not(.ui-field-error) {
   color: var(--color-warning);
 }
 
@@ -1677,6 +1684,14 @@ h2[tabindex="-1"]:focus {
   color: #2e1c11;
   font-weight: 600;
   text-align: center;
+}
+
+.studio-sign-out-alert {
+  padding-top: var(--space-12);
+}
+
+.studio-account-shell [data-connection-host] .ui-connection-strip {
+  margin-top: var(--space-12);
 }
 
 @media (max-width: 420px) {

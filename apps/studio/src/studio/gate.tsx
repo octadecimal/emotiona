@@ -4,8 +4,11 @@ import { fetchAccount, onUnauthenticated, signOut } from "../auth/client";
 import type { Account } from "../auth/client";
 import { useGenerationSelection } from "../runs/selection";
 import { useSyncMotionAttribute } from "../preferences";
+import {
+  ConnectionStrip,
+  useConnectionObserver,
+} from "../stage-kit/connection-strip";
 import { ErrorState } from "../stage-kit/error-state";
-import { StatusIcon } from "../stage-kit/status-row";
 import { StudioHost } from "./host";
 import { linesStudioPath, linkedGame } from "./entry";
 import { LazyBoundary, ViewFailure, ViewLoading } from "./lazy-boundary";
@@ -111,6 +114,7 @@ function AccountView({
 export function AuthGate() {
   useSyncMotionAttribute();
   const [state, setState] = useState<State>({ kind: "checking" });
+  useConnectionObserver(state.kind === "signed-in");
   const [signOutFailed, setSignOutFailed] = useState(false);
   const signOutPending = useRef(false);
   const [accountView, setAccountView] = useState<
@@ -196,11 +200,10 @@ export function AuthGate() {
   return (
     <>
       {signOutFailed && (
-        <div className="ui-connection-strip">
-          <StatusIcon status="attention" />
-          <p className="ui-connection-strip-copy" role="alert">
-            Sign-out failed. Check the connection and try again.
-          </p>
+        <div className="studio-container studio-sign-out-alert">
+          <div className="ui-panel ui-panel-body">
+            <ErrorState title="Sign-out failed. Check the connection and try again." />
+          </div>
         </div>
       )}
       <div hidden={accountView !== null} inert={accountView !== null}>
@@ -236,12 +239,15 @@ export function AuthGate() {
         />
       </div>
       {accountView !== null && (
-        <AccountView
-          key={accountView}
-          page={accountView}
-          account={state.account}
-          onBack={() => setAccountView(null)}
-        />
+        <div className="studio-account-shell">
+          <ConnectionStrip hostClassName="studio-container" />
+          <AccountView
+            key={accountView}
+            page={accountView}
+            account={state.account}
+            onBack={() => setAccountView(null)}
+          />
+        </div>
       )}
     </>
   );

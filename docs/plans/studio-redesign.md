@@ -280,7 +280,7 @@ Rules:
 - Build empty, skeleton, error, field error, confirm, toast, connection-strip and status-row states from `stage-kit/` components (or their `.ui-*` classes in `styles.css` below Layer 7), keeping controls at 32px desktop and 44px phone (`max-width: 640px`).
 - Mark modal overlays and dialogs opened over the desktop draft menu with `data-studio-dialog=""` and keep confirm scrims/dialogs at `z-index: 180`/`181` so they stack above the draft menu and phone sheets without dismissing the draft menu.
 - Set `--studio-dock-offset` on phone layouts with bottom chrome so `ToastHost` sits above the stage bar and Slice 4's dock.
-- Trigger `ConnectionStrip` only on unreachable `/api/*` network rejections or browser `offline` events (never on HTTP error replies or aborts) and clear it automatically on any `/api/*` HTTP response or a manual/online `/api/health` probe without polling.
+- Trigger `ConnectionStrip` only on unreachable `/api/*` network rejections, proxy/edge unreachable statuses (`502`, `504`, `520`–`524`), or browser `offline` events (keeping `503` and other HTTP replies as ordinary replies), keep the observer installed at app level across signed-in surfaces, and clear it automatically on any reachable `/api/*` response or a manual/online `/api/health` probe without polling.
 
 ### Slice 6: Jump to palette and shortcuts
 

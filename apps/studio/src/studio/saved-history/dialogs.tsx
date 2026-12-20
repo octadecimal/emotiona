@@ -217,7 +217,7 @@ export function SharingDialog({
       title={revision ? `Share “${revision}”?` : `Make “${title}” private?`}
       description={description}
       confirmLabel={revision ? "Make public and share" : "Make private"}
-      confirmTone="primary"
+      confirmTone={revision ? "primary" : "danger"}
       pending={pending}
       error={error}
       onCancel={onCancel}

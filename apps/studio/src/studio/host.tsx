@@ -972,9 +972,7 @@ export function StudioHost<Draft>({
               )}
             </div>
           </header>
-          <div className="studio-container">
-            <ConnectionStrip />
-          </div>
+          {!covered && <ConnectionStrip hostClassName="studio-container" />}
           <main
             className="studio-preview studio-container studio-preview-start"
             data-handoff-enter={handoffEntrance ? "true" : undefined}

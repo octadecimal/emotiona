@@ -5,6 +5,7 @@ import { ArchivedGame, operationId } from "../../games/revision-client";
 import type { LibraryClient } from "../../library/client";
 import { PersonalLibrary } from "../../library/library";
 import { EmptyState } from "../../stage-kit/empty-state";
+import { ErrorState } from "../../stage-kit/error-state";
 import { FieldError } from "../../stage-kit/field-error";
 import { Skeleton } from "../../stage-kit/skeleton";
 import type { ArchivedDraftInfo } from "../host";
@@ -47,6 +48,7 @@ export function SavedChooser({
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [reloadToken, setReloadToken] = useState(0);
+  const [loadError, setLoadError] = useState("");
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const [pending, setPending] = useState(false);
@@ -99,12 +101,13 @@ export function SavedChooser({
             setGames(page.games);
             setNext(page.next ?? undefined);
             setCounts(page.counts);
+            setLoadError("");
             setError("");
             setLoading(false);
           },
           (err: unknown) => {
             if (abort.signal.aborted || seq !== querySeqRef.current) return;
-            setError(message(err));
+            setLoadError(message(err));
             setLoading(false);
           },
         );
@@ -416,6 +419,7 @@ export function SavedChooser({
                 if (scope !== "owned") {
                   setScope("owned");
                   setNext(undefined);
+                  setLoadError("");
                   setError("");
                   setStatus("");
                 }
@@ -435,6 +439,7 @@ export function SavedChooser({
                 if (scope !== "archived") {
                   setScope("archived");
                   setNext(undefined);
+                  setLoadError("");
                   setError("");
                   setStatus("");
                 }
@@ -476,7 +481,7 @@ export function SavedChooser({
 
       {showBrowser && (
         <div className="studio-saved-panel">
-          {!scopeStale && games.length > 0 ? (
+          {games.length > 0 && (!scopeStale || loadError) ? (
             <div className="studio-saved-list-scroll">
               <ul
                 className="studio-saved-list"
@@ -787,7 +792,7 @@ export function SavedChooser({
               label="Loading saved games…"
               rows={2}
             />
-          ) : (
+          ) : !loadError ? (
             <EmptyState
               align="start"
               className="studio-saved-empty"
@@ -799,11 +804,20 @@ export function SavedChooser({
                     : "No active saved games."
               }
             />
-          )}
+          ) : null}
         </div>
       )}
 
       {status && <p role="status">{status}</p>}
+      {loadError && (
+        <ErrorState
+          title={loadError}
+          onRetry={() => {
+            setLoadError("");
+            setReloadToken((n) => n + 1);
+          }}
+        />
+      )}
       <FieldError>{error}</FieldError>
 
       <RenameDialog

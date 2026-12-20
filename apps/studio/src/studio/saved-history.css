@@ -17,6 +17,7 @@
 .studio-preview .studio-saved-browser > .studio-saved-banner,
 .studio-preview .studio-saved-browser > .studio-saved-recovery-card,
 .studio-preview .studio-saved-browser > .studio-saved-panel,
+.studio-preview .studio-saved-browser > .ui-error,
 .studio-preview .studio-saved-browser > [role="status"],
 .studio-preview .studio-saved-browser > [role="alert"],
 .studio-preview .studio-saved-browser > .studio-library[open] {
@@ -358,13 +359,16 @@
   font-size: 0.75rem;
 }
 
-.studio-preview .studio-saved-controls [role="alert"]:not(.ui-field-error) {
+.studio-preview
+  .studio-saved-controls
+  [role="alert"]:not(.ui-field-error, .ui-error-title, .ui-error-copy) {
   margin: 8px 0 0;
   color: var(--color-warning);
   font-size: 12px;
 }
 
-.studio-preview .studio-saved-controls .ui-field-error {
+.studio-preview .studio-saved-controls .ui-field-error,
+.studio-preview .studio-saved-controls .ui-error {
   margin-top: 8px;
 }
 

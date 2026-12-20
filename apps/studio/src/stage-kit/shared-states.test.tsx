@@ -269,6 +269,44 @@ describe("ToastHost", () => {
     act(() => dismissToast());
     expect(screen.getByRole("status")).toBeEmptyDOMElement();
   });
+
+  it("keeps remaining duration when switching hosts and still pauses on hover", () => {
+    vi.useFakeTimers();
+    const first = render(<ToastHost />);
+    act(() => {
+      showToast({ message: "Saved draft", durationMs: 6000 });
+    });
+
+    act(() => {
+      vi.advanceTimersByTime(4000);
+    });
+    expect(screen.getByText("Saved draft")).toBeVisible();
+
+    // Unmounting Host A and mounting Host B keeps only the remaining 2000ms.
+    first.unmount();
+    render(<ToastHost />);
+    expect(screen.getByText("Saved draft")).toBeVisible();
+
+    // Hover on the new host pauses the remaining 2000ms.
+    const toast = document.querySelector("[data-toast]")!;
+    fireEvent.mouseEnter(toast);
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(screen.getByText("Saved draft")).toBeVisible();
+
+    // Leaving resumes with the remaining 2000ms (not a restarted 6000ms).
+    fireEvent.mouseLeave(toast);
+    act(() => {
+      vi.advanceTimersByTime(1999);
+    });
+    expect(screen.getByText("Saved draft")).toBeVisible();
+
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(screen.queryByText("Saved draft")).toBeNull();
+  });
 });
 
 describe("ConnectionStrip", () => {
@@ -366,6 +404,44 @@ describe("ConnectionStrip", () => {
       window.dispatchEvent(new Event("online"));
       await Promise.resolve();
     });
+    expect(
+      screen.queryByRole("region", { name: "Connection status" }),
+    ).toBeNull();
+  });
+
+  it("treats 502, 504, and 520-524 as unreachable while keeping 503 as an ordinary reply", async () => {
+    const fetchMock = vi
+      .fn<typeof window.fetch>()
+      // 503 is an ordinary Emotiona reply and must not raise the strip.
+      .mockResolvedValueOnce(new Response("busy", { status: 503 }))
+      // 502 raises the strip.
+      .mockResolvedValueOnce(new Response("bad gateway", { status: 502 }))
+      // 504 and 520-524 keep the strip up and never clear it.
+      .mockResolvedValueOnce(new Response("timeout", { status: 504 }))
+      .mockResolvedValueOnce(new Response("cf error", { status: 522 }))
+      // 503 proves Emotiona itself answered and clears the strip.
+      .mockResolvedValueOnce(new Response("busy", { status: 503 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<ConnectionStrip />);
+
+    await window.fetch("/api/games");
+    expect(
+      screen.queryByRole("region", { name: "Connection status" }),
+    ).toBeNull();
+
+    await window.fetch("/api/games");
+    expect(
+      await screen.findByRole("region", { name: "Connection status" }),
+    ).toBeVisible();
+
+    await window.fetch("/api/games");
+    await window.fetch("/api/games");
+    expect(
+      screen.getByRole("region", { name: "Connection status" }),
+    ).toBeVisible();
+
+    await window.fetch("/api/games");
     expect(
       screen.queryByRole("region", { name: "Connection status" }),
     ).toBeNull();

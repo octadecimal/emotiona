@@ -1,4 +1,9 @@
-import { useEffect, useSyncExternalStore } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useSyncExternalStore,
+} from "react";
 import { StatusIcon } from "./status-row";
 
 export interface ConnectionSnapshot {
@@ -9,6 +14,8 @@ export interface ConnectionSnapshot {
 const CONNECTION_MESSAGE =
   "Studio lost its connection. Edits are kept in this browser.";
 const HEALTH_PATH = "/api/health";
+const STRIP_OFFSET_VAR = "--studio-connection-strip-offset";
+const STRIP_OFFSET_GAP_PX = 12;
 
 let state: ConnectionSnapshot = { lost: false, checking: false };
 const listeners = new Set<() => void>();
@@ -49,6 +56,11 @@ function isAbortError(
   );
 }
 
+/** Proxy and Cloudflare edge statuses that indicate the upstream server is unreachable. */
+function isUnreachableStatus(status: number): boolean {
+  return status === 502 || status === 504 || (status >= 520 && status <= 524);
+}
+
 function sameOriginApiPath(input: RequestInfo | URL): string | null {
   if (typeof window === "undefined") return null;
   try {
@@ -77,6 +89,9 @@ export function reportConnectionRestored(): void {
 
 export function resetConnectionState(): void {
   state = { lost: false, checking: false };
+  if (typeof document !== "undefined") {
+    document.documentElement.style.removeProperty(STRIP_OFFSET_VAR);
+  }
   for (const listener of [...listeners]) listener();
 }
 
@@ -144,7 +159,9 @@ function attachObserver() {
       if (!apiPath) return baseFetch.call(window, input, init);
       try {
         const response = await baseFetch.call(window, input, init);
-        if (apiPath !== HEALTH_PATH || response.ok) {
+        if (isUnreachableStatus(response.status)) {
+          reportConnectionLost();
+        } else if (apiPath !== HEALTH_PATH || response.ok) {
           reportConnectionRestored();
         }
         return response;
@@ -177,24 +194,75 @@ function detachObserver() {
   wrappedFetch = null;
 }
 
+/** Installs the shared `/api/*` fetch and `online`/`offline` observer while mounted. */
+export function useConnectionObserver(active = true): void {
+  useEffect(() => {
+    if (!active) return;
+    attachObserver();
+    return () => detachObserver();
+  }, [active]);
+}
+
 export function ConnectionStrip({
   onRetry,
   className,
+  hostClassName,
 }: {
   readonly onRetry?: (() => void) | undefined;
   readonly className?: string | undefined;
+  readonly hostClassName?: string | undefined;
 }) {
   const { lost, checking } = useConnectionStatus();
+  const stripRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    attachObserver();
-    return () => detachObserver();
-  }, []);
+  useConnectionObserver(true);
+
+  useLayoutEffect(() => {
+    if (typeof document === "undefined") return;
+    const root = document.documentElement;
+    if (!lost) {
+      root.style.removeProperty(STRIP_OFFSET_VAR);
+      return;
+    }
+    const element = stripRef.current;
+    if (!element) return;
+    const syncOffset = () => {
+      const height = Math.ceil(element.getBoundingClientRect().height);
+      if (height > 0) {
+        root.style.setProperty(
+          STRIP_OFFSET_VAR,
+          `${height + STRIP_OFFSET_GAP_PX}px`,
+        );
+      }
+    };
+    syncOffset();
+    if (typeof ResizeObserver === "undefined") {
+      return () => {
+        root.style.removeProperty(STRIP_OFFSET_VAR);
+      };
+    }
+    const observer = new ResizeObserver(syncOffset);
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty(STRIP_OFFSET_VAR);
+    };
+  }, [lost]);
 
   return (
-    <div aria-live="polite" aria-atomic="true" data-connection-host="">
+    <div
+      className={
+        hostClassName
+          ? `ui-connection-host ${hostClassName}`
+          : "ui-connection-host"
+      }
+      aria-live="polite"
+      aria-atomic="true"
+      data-connection-host=""
+    >
       {lost && (
         <div
+          ref={stripRef}
           className={
             className
               ? `ui-connection-strip ${className}`
