@@ -24,7 +24,11 @@ import {
 } from "../editor/win-rules-editor";
 import { canResetTheme, resetTheme } from "../editor/theme-kit-panel";
 import { orchardLines, orchardQuick } from "../model/lines-starter";
-import { enabledModes } from "../model/mode-overrides";
+import {
+  effectiveModeId,
+  enabledModes,
+  resolveModeDraft,
+} from "../model/mode-overrides";
 import { orchardFreeSpins } from "../model/orchard-free-spins";
 import { pocketFreeSpins, pocketLines } from "../model/pocket-lines";
 import type {
@@ -38,11 +42,12 @@ import {
   solarWays,
   vaultHoldSpin,
 } from "../model/showcase-starters";
-import { SymbolThemeScope } from "../stage-kit/symbol-glyph";
+import { SymbolGlyph, SymbolThemeScope } from "../stage-kit/symbol-glyph";
 import {
   LinesPreview,
   selectGameView,
   SymbolsLibrary,
+  symbolsSubtitle,
 } from "../editor/symbols-library";
 
 const symbolsEditor = {
@@ -412,6 +417,17 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
     async () => (await import("../playtest/playtest-view")).PlaytestView,
   ),
   DraftScope: SymbolThemeScope,
+  jumpSymbols(draft) {
+    const { value } = draft.revision.get();
+    return resolveModeDraft(
+      value,
+      effectiveModeId(value, draft.mode.get()),
+    ).draft.symbols.map((symbol) => ({
+      id: symbol.id,
+      name: symbol.name,
+      icon: createElement(SymbolGlyph, { symbol }),
+    }));
+  },
   footerSummary(draft) {
     const active = resolveActiveTargets(draft.revision.get().value);
     const ledger = buildAllocationLedger(active.mix, active.wager);
@@ -426,6 +442,9 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
       if (readiness) return readiness.subtitle;
     }
     const value = draft.revision.get().value;
+    if (stage === "game" && gameView(draft).get() === "Symbols") {
+      return symbolsSubtitle(draft);
+    }
     const dims = draftDimensions(value);
     const featureParts: string[] = [];
     if (value.freeSpins) {

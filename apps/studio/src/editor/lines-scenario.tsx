@@ -137,6 +137,16 @@ function scenarioView(draft: Draft) {
   return view;
 }
 
+export function selectScenarioRule(
+  draft: Draft,
+  ruleId: string,
+  symbolId: string,
+) {
+  const view = scenarioView(draft);
+  view.selectedRuleId.set(ruleId);
+  view.brush.set(symbolId);
+}
+
 function ruleTitle(
   rule: Rule,
   symbols: ReadonlyMap<string, LinesSymbol>,

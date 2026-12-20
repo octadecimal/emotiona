@@ -30,6 +30,7 @@ import { GameLogo, SymbolGlyph } from "../stage-kit/symbol-glyph";
 import { themePresetLabels, themeKitCssVars } from "../model/theme-kit";
 import { usePhoneLayout } from "../stage-kit/sticky-chrome";
 import { ThemeKitPanel } from "./theme-kit-panel";
+import { symbolPaySummary } from "./symbol-pays";
 import "./symbols.css";
 
 const gameTabSlugs: Record<GameView, string> = {
@@ -42,6 +43,38 @@ const gameTabSlugs: Record<GameView, string> = {
   Features: "features",
   Theme: "theme",
 };
+
+const symbolRuleLabels = {
+  line: "Lines",
+  ways: "Ways",
+  scatter: "Scatter",
+  count: "Symbol count",
+  cluster: "Clusters",
+  pattern: "Patterns",
+} as const;
+
+export function symbolsSubtitle(draft: EditorProps<LinesDraft>["draft"]) {
+  const value = draft.revision.get().value;
+  const {
+    draft: active,
+    isChild,
+    modeLabel,
+  } = resolveModeDraft(value, effectiveModeId(value, draft.mode.get()));
+  const { reels, rows } = draftDimensions(active);
+  const kinds = new Set(
+    active.winRules?.rules.map(({ kind }) => kind) ?? (["line"] as const),
+  );
+  const [kind] = kinds;
+  const rules =
+    kinds.size === 1 && kind ? symbolRuleLabels[kind] : "Mixed win rules";
+  const totalWeight = active.symbols.reduce(
+    (total, symbol) => total + (symbol.enabled ? symbol.weight.value : 0),
+    0,
+  );
+  const count = active.symbols.length;
+  const mode = isChild ? ` · ${modeLabel}` : "";
+  return `${count} ${count === 1 ? "symbol" : "symbols"} · ${totalWeight} total weight · ${reels}×${rows} ${rules}${mode}`;
+}
 
 export function selectGameView(
   draft: EditorProps<LinesDraft>["draft"],
@@ -91,14 +124,12 @@ export function useSelectedSymbol(draft: EditorProps<LinesDraft>["draft"]) {
 const SymbolRow = memo(function SymbolRow({
   symbol,
   pay,
-  maxCount,
   maxWeight,
   draft,
   inspect,
 }: Pick<EditorProps<LinesDraft>, "draft" | "inspect"> & {
   symbol: LinesSymbol;
   pay: string | undefined;
-  maxCount: number;
   maxWeight: number;
 }) {
   const selected = useStudioSelector(
@@ -106,31 +137,43 @@ const SymbolRow = memo(function SymbolRow({
     (selection) => selection?.kind === "symbol" && selection.id === symbol.id,
   );
   const pending = useStudioValue(draft.pending);
-  const hitLabel = maxCount === 1 ? "1 hit" : `${maxCount} hits`;
-  const description = `${symbol.tier}${symbol.enabled ? "" : ", disabled"}, weight ${symbol.weight.value}, clustering ${symbol.clustering.value}%, ${hitLabel} ${pay ? `${pay}×` : "none"}`;
+  const description = `${symbol.tier}${symbol.enabled ? "" : ", disabled"}, weight ${symbol.weight.value}, clustering ${symbol.clustering.value}%, ${pay ?? "No pays"}`;
   return (
-    <button
-      type="button"
-      className="studio-symbol-row"
-      data-tour={`symbol-row-${symbol.id}`}
-      aria-pressed={selected}
-      aria-label={symbol.name}
-      aria-description={description}
-      disabled={pending}
-      onClick={() => inspect({ kind: "symbol", id: symbol.id })}
-    >
-      <span className="studio-symbol-pair">
-        <SymbolGlyph symbol={symbol} />
-        <span>
-          {symbol.name}
-          <small>
-            {symbol.tier}
-            {symbol.enabled ? "" : " · Disabled"}
-          </small>
-        </span>
-      </span>
-      <span>
+    <tr className="studio-symbol-row" data-selected={selected || undefined}>
+      <td className="studio-symbol-name">
+        <button
+          type="button"
+          className="button studio-symbol-pair"
+          data-tour={`symbol-row-${symbol.id}`}
+          aria-pressed={selected}
+          aria-label={symbol.name}
+          aria-description={description}
+          disabled={pending}
+          onClick={() => inspect({ kind: "symbol", id: symbol.id })}
+        >
+          <span className="studio-symbol-tile">
+            <SymbolGlyph symbol={symbol} />
+          </span>
+          <span className="studio-symbol-name-text">
+            {symbol.name}
+            <small className="studio-symbol-mobile">
+              {symbol.tier} · {symbol.clustering.value}% clustering
+              {symbol.enabled ? "" : " · Disabled"}
+            </small>
+          </span>
+        </button>
+      </td>
+      <td className="studio-symbol-tier">
+        {symbol.tier}
+        {symbol.enabled ? "" : " · Disabled"}
+      </td>
+      <td className="studio-symbol-weight">
         {symbol.weight.value}
+        <small className="studio-symbol-mobile">
+          {pay && pay !== "See pays" ? `pays ${pay}` : (pay ?? "No pays")}
+        </small>
+      </td>
+      <td className="studio-symbol-meter-cell" aria-hidden="true">
         <span className="studio-symbol-meter" aria-hidden="true">
           <span
             style={{
@@ -139,15 +182,10 @@ const SymbolRow = memo(function SymbolRow({
             }}
           />
         </span>
-      </span>
-      <span>
-        {symbol.clustering.value}%
-        <span className="studio-symbol-meter" aria-hidden="true">
-          <span style={{ width: `${symbol.clustering.value}%` }} />
-        </span>
-      </span>
-      <span>{pay ? `${pay}×` : "—"}</span>
-    </button>
+      </td>
+      <td className="studio-symbol-clustering">{symbol.clustering.value}%</td>
+      <td className="studio-symbol-pay">{pay ?? "—"}</td>
+    </tr>
   );
 });
 
@@ -453,7 +491,9 @@ export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
     draftValue,
     effectiveModeId(draftValue, storedMode),
   );
-  const { symbols, awards, strips, lines, source } = resolved.draft;
+  const { symbols, strips, lines, source, winRules } = resolved.draft;
+  const linePaysOnly =
+    winRules?.rules.every(({ kind }) => kind === "line") ?? true;
   const dimensions = draftDimensions(resolved.draft);
   const viewing = gameView(draft);
   const view = useStudioValue(viewing);
@@ -514,73 +554,81 @@ export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
           openPaytable={() => open("Paytable")}
         />
       ) : (
-        <div className="studio-preview-card" data-tour="symbols-card">
-          <div className="studio-symbol-section-title">
-            <h2>Symbol library</h2>
-            <small>
-              {symbols.length} {symbols.length === 1 ? "symbol" : "symbols"}
-            </small>
-          </div>
-          <div className="studio-symbol-mix" aria-hidden="true">
-            {enabled.map(({ id, name, color, weight }) => (
-              <span
-                key={id}
-                title={
-                  totalEnabledWeight > 0
-                    ? `${name} ${((100 * weight.value) / totalEnabledWeight).toFixed(1)}%`
-                    : name
-                }
-                style={{ background: color, flex: weight.value }}
-              />
-            ))}
-          </div>
+        <section className="studio-symbol-catalog" data-tour="symbols-card">
+          <header className="studio-symbol-catalog-header">
+            <div className="studio-symbol-section-title">
+              <h2 className="ui-heading">Symbol library</h2>
+              <small className="studio-symbol-share-label">
+                {source === "independent"
+                  ? "Share of weight"
+                  : "Share of reel stops"}
+              </small>
+              <small className="studio-symbol-mobile">
+                {symbols.length} {symbols.length === 1 ? "symbol" : "symbols"} ·
+                weight {totalEnabledWeight}
+              </small>
+            </div>
+            <div className="studio-symbol-mix" aria-hidden="true">
+              {enabled.map(({ id, name, color, weight }) => (
+                <span
+                  key={id}
+                  title={
+                    totalEnabledWeight > 0
+                      ? `${name} ${((100 * weight.value) / totalEnabledWeight).toFixed(1)}%`
+                      : name
+                  }
+                  style={{ background: color, flex: weight.value }}
+                />
+              ))}
+            </div>
+          </header>
           <div
             className="studio-symbol-list"
             role="group"
             aria-label="Symbol library"
             data-tour="symbols-list"
           >
-            <div
-              className="studio-symbol-row studio-symbol-header"
-              aria-hidden="true"
-            >
-              <span>Symbol</span>
-              <span>Weight</span>
-              <span>Clustering</span>
-              <span>
-                {dimensions.reels === 1 ? "1 hit" : `${dimensions.reels} hits`}
-              </span>
-            </div>
-            {symbols.map((symbol) => (
-              <SymbolRow
-                key={symbol.id}
-                symbol={symbol}
-                maxCount={dimensions.reels}
-                maxWeight={maxWeight}
-                pay={
-                  awards.find(
-                    ({ symbolId, count }) =>
-                      symbolId === symbol.id && count === dimensions.reels,
-                  )?.multiplier
-                }
-                draft={draft}
-                inspect={inspect}
-              />
-            ))}
+            <table className="studio-symbol-table" aria-label="Symbol library">
+              <thead>
+                <tr>
+                  <th scope="col">Symbol</th>
+                  <th scope="col">Tier</th>
+                  <th scope="col">Weight</th>
+                  <th aria-hidden="true" />
+                  <th scope="col">Clustering</th>
+                  <th scope="col">
+                    {linePaysOnly ? `${dimensions.reels} of a kind` : "Pays"}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {symbols.map((symbol) => (
+                  <SymbolRow
+                    key={symbol.id}
+                    symbol={symbol}
+                    maxWeight={maxWeight}
+                    pay={symbolPaySummary(
+                      resolved.draft,
+                      symbol.id,
+                      dimensions.reels,
+                    )}
+                    draft={draft}
+                    inspect={inspect}
+                  />
+                ))}
+              </tbody>
+            </table>
           </div>
-          <p className="studio-symbol-note">
+          <p className="studio-symbol-catalog-note ui-label">
             Weights set relative frequency. Clustering changes the order of
-            stops.
+            stops. Select a row to edit it in the inspector.
             {resolved.isChild
               ? " Symbols are shared across all game modes."
               : ""}
           </p>
-        </div>
+        </section>
       )}
-      {(view === "Symbols" ||
-        view === "Reels" ||
-        view === "Paytable" ||
-        view === "Features") && (
+      {(view === "Reels" || view === "Paytable" || view === "Features") && (
         <p className="studio-symbol-note">
           {dimensions.reels}×{dimensions.rows}{" "}
           {source === "independent" ? "independent" : "cyclic"} Lines ·{" "}
