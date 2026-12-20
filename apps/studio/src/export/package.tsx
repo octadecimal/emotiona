@@ -1,3 +1,5 @@
+import { ErrorState } from "../stage-kit/error-state";
+import { Skeleton } from "../stage-kit/skeleton";
 import type { SavedGenerationRun } from "../runs/selection";
 import { useDisplayFormatters } from "../preferences/format";
 import { StrokeIcon } from "../stage-kit/icons";
@@ -340,6 +342,16 @@ export function PackageStatus({
 }) {
   const reason = review.blocked.development;
   const development = review.blocked.verified !== null;
+  if (!pending && !reason && !saveReason && status?.failed) {
+    return (
+      <ErrorState
+        title="The package did not download"
+        description={status.message}
+        details={status.message}
+        onRetry={onRetry}
+      />
+    );
+  }
   const mark = pending
     ? null
     : reason || status?.failed
@@ -383,7 +395,13 @@ export function PackageStatus({
           <p>{details}</p>
         </div>
       </div>
-      {pending && <progress aria-label="Verifying package" />}
+      {pending && (
+        <Skeleton
+          rows={2}
+          showIcon={false}
+          className="studio-export-package-skeleton"
+        />
+      )}
       {!pending &&
         (reason || saveReason ? (
           <button
@@ -392,14 +410,6 @@ export function PackageStatus({
             onClick={onReadiness}
           >
             Open Readiness
-          </button>
-        ) : status?.failed ? (
-          <button
-            type="button"
-            className="button button-secondary"
-            onClick={onRetry}
-          >
-            Try again
           </button>
         ) : status ? (
           <a

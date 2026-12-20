@@ -247,7 +247,8 @@ test("reviews live runs, replays a round and downloads eligible packages", async
     "round-completed",
   );
   await page.getByRole("button", { name: "Step through →" }).press("Enter");
-  await closePhonePanelSheet(page);
+  if (isPhoneViewport(page))
+    await expect(page.getByRole("dialog")).toHaveCount(0);
   const position = page.getByRole("slider", { name: "Event position" });
   await expect(position).toHaveAttribute("aria-valuetext", /Event 1 of/u);
   await position.press("End");
@@ -265,11 +266,21 @@ test("reviews live runs, replays a round and downloads eligible packages", async
         .getByRole("dialog", { name: "Event inspector" })
         .locator(".studio-export-code"),
     ).toContainText('"id": "middle"');
+    await expect(
+      utilityPanel(page, "Event inspector")
+        .getByText("Line", { exact: true })
+        .locator(".."),
+    ).toContainText("Middle");
     await closePhonePanelSheet(page);
   } else {
     await expect(page.locator(".studio-export-code")).toContainText(
       '"id": "middle"',
     );
+    await expect(
+      utilityPanel(page, "Event inspector")
+        .getByText("Line", { exact: true })
+        .locator(".."),
+    ).toContainText("Middle");
   }
 
   const readyArchive = testInfo.outputPath("verified-core.tar");

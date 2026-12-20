@@ -567,8 +567,9 @@ Package lists files as rows, with facts in the inspector and contents below the 
 Rules:
 
 - Package and Round replay use the same Verify and download gate and options as Readiness, including unsaved-draft, frozen-evidence and cancellation checks.
-- A retained PAR sheet offers Print / Save PDF. A draft PAR sheet offers Go to Generate. Appendices and downloads stay in the inspector, and long desktop documents scroll inside their keyboard-accessible preview.
-- Filter the displayed retained rounds without changing the active replay until a result is selected. Replay and package previews stay bound to the selected run, and Step through opens the round shown in the file preview.
+- A retained PAR sheet offers Print / Save PDF. A draft PAR sheet offers Go to Generate with secondary printing. Appendices, downloads and Package settings stay accessible from the inspector.
+- Seed search matches the normalized numeric ordinal exactly. Search and payout filters leave the active replay in place until a result is chosen. Step through opens the round shown in the file preview and dismisses the phone sheet.
+- Round replay keeps the selected event and its mode heading in view. The event inspector derives its award, line and multiplier labels from the recorded replay.
 
 ### Slice 21: Playtest in the shell
 

@@ -1,3 +1,4 @@
+import { Skeleton } from "../stage-kit/skeleton";
 import {
   useCallback,
   useEffect,
@@ -436,9 +437,7 @@ function ReviewRun({
             </div>
           </>
         ) : (
-          <p role="status" className="studio-export-muted">
-            Checking frozen run evidence…
-          </p>
+          <Skeleton label="Checking frozen run evidence…" rows={3} />
         )}
       </section>
       <StageInspector title="Export settings">
@@ -449,8 +448,8 @@ function ReviewRun({
               before packaging.
             </div>
           ) : (
-            <p role="status" className="studio-export-hint">
-              Checking frozen run evidence…
+            <p className="studio-export-hint">
+              Waiting for frozen run evidence.
             </p>
           )}
         </div>
@@ -814,6 +813,22 @@ function RunEvidence({
           openStage={openStage}
           {...(shellSections && { chromeDraft: draft })}
           runSubtitle={`Math ${math} · frozen payout plan ${plan}`}
+          packageSettings={
+            <ReadinessPackage
+              review={review}
+              kind={kind}
+              options={options}
+              pending={pending}
+              onKindChange={changeKind}
+              onOptionsChange={changeOptions}
+              showContents={false}
+              onPlaytest={
+                openPlaytest
+                  ? () => openPlaytest({ fromStage: "export" })
+                  : undefined
+              }
+            />
+          }
           desktopAccessory={({ disabled }) => (
             <RunSelector
               selection={selection}
@@ -902,6 +917,8 @@ function RunEvidence({
           )}
           {view === "Round replay" && activeInspectorTab === "Event" ? (
             <EventInspector
+              review={review}
+              runId={run.id}
               replayState={replayState}
               index={eventIndex}
               ordinal={selectedOrdinal}

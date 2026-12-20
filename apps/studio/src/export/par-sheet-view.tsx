@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+import { usePhoneLayout } from "../stage-kit/sticky-chrome";
 import {
   useCallback,
   useEffect,
@@ -15,6 +17,7 @@ import { exportChrome } from "../model/export-view";
 import { StrokeIcon } from "../stage-kit/icons";
 import { useStudioSavedGameId } from "../stage-kit/saved-game-id";
 import { formatWagerModeBadge } from "../model/wager-modes";
+import { Skeleton } from "../stage-kit/skeleton";
 import {
   PAR_SHEET_ABSENT,
   copyParSheetMarkdown,
@@ -62,6 +65,7 @@ const phoneSectionLabels: Record<ParSheetSection, string> = {
 type ParSheetChrome = {
   readonly chromeDraft?: StudioDraft<LinesDraft>;
   readonly runSubtitle?: string;
+  readonly packageSettings?: ReactNode;
   readonly desktopAccessory?: NonNullable<StageActions["accessory"]>;
 };
 
@@ -319,6 +323,7 @@ function ParSheetViewBody({
   openStage,
   chromeDraft,
   runSubtitle,
+  packageSettings,
   desktopAccessory,
 }: {
   readonly target: ParSheetTarget | null;
@@ -328,6 +333,10 @@ function ParSheetViewBody({
   readonly openStage: (stage: Stage) => void;
 } & ParSheetChrome) {
   const { openInspector } = useStageInspector();
+  const phone = usePhoneLayout();
+  const [inspectorTab, setInspectorTab] = useState<"sheet" | "package">(
+    "sheet",
+  );
   const [options, setOptions] = useState<ParSheetOptions>(
     defaultParSheetOptions,
   );
@@ -472,6 +481,17 @@ function ParSheetViewBody({
               disabled: !sheet || activeAction !== null,
               onClick: () => void runExportAction("print"),
             },
+        ...(isDraft && !phone
+          ? {
+              secondary: [
+                {
+                  label: activeAction === "print" ? printLabel : "Print",
+                  disabled: !sheet || activeAction !== null,
+                  onClick: () => void runExportAction("print"),
+                },
+              ],
+            }
+          : {}),
         accessory: (props) =>
           props.phone ? (
             <button
@@ -499,6 +519,7 @@ function ParSheetViewBody({
     isDraft,
     openInspector,
     openStage,
+    phone,
     printLabel,
     runExportAction,
     runSubtitle,
@@ -558,6 +579,12 @@ function ParSheetViewBody({
           <p role="status" className="studio-export-muted">
             Generating deterministic PAR sheet…
           </p>
+          <Skeleton
+            rows={3}
+            rowWidths={[100]}
+            showIcon={false}
+            className="studio-par-skeleton"
+          />
         </section>
       ) : loadState.kind === "error" ? (
         <section className="ui-panel studio-par-card">
@@ -705,19 +732,51 @@ function ParSheetViewBody({
       )}
 
       <StageInspector title="PAR sheet export">
-        <ParSheetInspector
-          sheet={sheet}
-          isDraft={isDraft}
-          disabled={!target || Boolean(serializationError)}
-          showPrint={!chromeDraft || isDraft}
-          options={options}
-          activeAction={activeAction}
-          status={actionStatus}
-          onOptionsChange={(next) => {
-            setOptions(next);
-          }}
-          onAction={(action) => void runExportAction(action)}
-        />
+        <div
+          role="group"
+          aria-label="Export inspector view"
+          className="ui-segments studio-export-inspector-tabs"
+        >
+          <button
+            type="button"
+            className="button"
+            aria-label="PAR sheet settings"
+            aria-pressed={inspectorTab === "sheet"}
+            onClick={() => setInspectorTab("sheet")}
+          >
+            PAR sheet
+          </button>
+          <button
+            type="button"
+            className="button"
+            aria-label="Package settings"
+            aria-pressed={inspectorTab === "package"}
+            onClick={() => setInspectorTab("package")}
+          >
+            Package
+          </button>
+        </div>
+        {inspectorTab === "package" ? (
+          (packageSettings ?? (
+            <p className="studio-export-hint">
+              Select a retained run to configure package settings.
+            </p>
+          ))
+        ) : (
+          <ParSheetInspector
+            sheet={sheet}
+            isDraft={isDraft}
+            disabled={!target || Boolean(serializationError)}
+            showPrint={!chromeDraft || (isDraft && phone)}
+            options={options}
+            activeAction={activeAction}
+            status={actionStatus}
+            onOptionsChange={(next) => {
+              setOptions(next);
+            }}
+            onAction={(action) => void runExportAction(action)}
+          />
+        )}
       </StageInspector>
     </div>
   );
@@ -754,6 +813,7 @@ function ModePills({
 }
 
 function SummaryMathSection({ sheet }: { readonly sheet: ParSheet }) {
+  const phone = usePhoneLayout();
   const distributions = activeDistributions(sheet);
   const primary = primaryDistribution(sheet);
   const ledgerSource =
@@ -790,7 +850,7 @@ function SummaryMathSection({ sheet }: { readonly sheet: ParSheet }) {
 
       {distributions.length > 0 ? (
         <div className="studio-par-table-wrap">
-          <table className="studio-par-table">
+          <table className="studio-par-table studio-par-metrics">
             <thead>
               <tr>
                 <th scope="col">Metric</th>
@@ -805,7 +865,7 @@ function SummaryMathSection({ sheet }: { readonly sheet: ParSheet }) {
               <tr>
                 <th scope="row">Coverage</th>
                 {distributions.map((dist) => (
-                  <td key={dist.id} className="num">
+                  <td key={dist.id} className="num" data-distribution={dist.id}>
                     {formatParPercent(dist.summary.coverage)}
                   </td>
                 ))}
@@ -813,7 +873,7 @@ function SummaryMathSection({ sheet }: { readonly sheet: ParSheet }) {
               <tr>
                 <th scope="row">RTP</th>
                 {distributions.map((dist) => (
-                  <td key={dist.id} className="num">
+                  <td key={dist.id} className="num" data-distribution={dist.id}>
                     {formatParPercent(dist.summary.rtp, 4)}
                   </td>
                 ))}
@@ -821,7 +881,7 @@ function SummaryMathSection({ sheet }: { readonly sheet: ParSheet }) {
               <tr>
                 <th scope="row">Hit rate</th>
                 {distributions.map((dist) => (
-                  <td key={dist.id} className="num">
+                  <td key={dist.id} className="num" data-distribution={dist.id}>
                     {formatParPercent(dist.summary.hitRate)}
                   </td>
                 ))}
@@ -829,7 +889,7 @@ function SummaryMathSection({ sheet }: { readonly sheet: ParSheet }) {
               <tr>
                 <th scope="row">Std. deviation</th>
                 {distributions.map((dist) => (
-                  <td key={dist.id} className="num">
+                  <td key={dist.id} className="num" data-distribution={dist.id}>
                     {formatParDecimal(dist.summary.standardDeviation, 4)}
                   </td>
                 ))}
@@ -837,7 +897,7 @@ function SummaryMathSection({ sheet }: { readonly sheet: ParSheet }) {
               <tr>
                 <th scope="row">Volatility index (95%)</th>
                 {distributions.map((dist) => (
-                  <td key={dist.id} className="num">
+                  <td key={dist.id} className="num" data-distribution={dist.id}>
                     {formatParDecimal(dist.summary.volatilityIndex, 4)}
                   </td>
                 ))}
@@ -845,7 +905,7 @@ function SummaryMathSection({ sheet }: { readonly sheet: ParSheet }) {
               <tr>
                 <th scope="row">Coeff. of variation</th>
                 {distributions.map((dist) => (
-                  <td key={dist.id} className="num">
+                  <td key={dist.id} className="num" data-distribution={dist.id}>
                     {formatParDecimal(dist.summary.coefficientOfVariation, 4)}
                   </td>
                 ))}
@@ -853,25 +913,48 @@ function SummaryMathSection({ sheet }: { readonly sheet: ParSheet }) {
               <tr>
                 <th scope="row">Skewness</th>
                 {distributions.map((dist) => (
-                  <td key={dist.id} className="num">
+                  <td key={dist.id} className="num" data-distribution={dist.id}>
                     {formatParDecimal(dist.summary.skewness, 4)}
                   </td>
                 ))}
               </tr>
-              <tr>
-                <th scope="row">P50 / P95 / P99</th>
-                {distributions.map((dist) => (
-                  <td key={dist.id} className="num">
-                    {dist.summary.quantiles
-                      ? `${formatParWagerMultiple(dist.summary.quantiles.p50)} / ${formatParWagerMultiple(dist.summary.quantiles.p95)} / ${formatParWagerMultiple(dist.summary.quantiles.p99)}`
-                      : PAR_SHEET_ABSENT}
-                  </td>
-                ))}
-              </tr>
+              {phone ? (
+                (["p50", "p95", "p99"] as const).map((key) => (
+                  <tr key={key}>
+                    <th scope="row">{key.toUpperCase()}</th>
+                    {distributions.map((dist) => (
+                      <td
+                        key={dist.id}
+                        className="num"
+                        data-distribution={dist.id}
+                      >
+                        {dist.summary.quantiles
+                          ? formatParWagerMultiple(dist.summary.quantiles[key])
+                          : PAR_SHEET_ABSENT}
+                      </td>
+                    ))}
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <th scope="row">P50 / P95 / P99</th>
+                  {distributions.map((dist) => (
+                    <td
+                      key={dist.id}
+                      className="num"
+                      data-distribution={dist.id}
+                    >
+                      {dist.summary.quantiles
+                        ? `${formatParWagerMultiple(dist.summary.quantiles.p50)} / ${formatParWagerMultiple(dist.summary.quantiles.p95)} / ${formatParWagerMultiple(dist.summary.quantiles.p99)}`
+                        : PAR_SHEET_ABSENT}
+                    </td>
+                  ))}
+                </tr>
+              )}
               <tr>
                 <th scope="row">Cap frequency</th>
                 {distributions.map((dist) => (
-                  <td key={dist.id} className="num">
+                  <td key={dist.id} className="num" data-distribution={dist.id}>
                     {formatParPercent(dist.summary.capFrequency, 4)}
                   </td>
                 ))}
@@ -1323,7 +1406,20 @@ function PaytableRulesSection({
   );
 }
 
+function featureMetrics(
+  feature: NonNullable<ParSheet["breakdown"]>["featurePerformance"][number],
+) {
+  return [
+    ["Entry", formatParPercent(feature.entryProbability, 3)],
+    ["1 in N", formatParOneIn(feature.oneIn)],
+    ["Visits / rnd", formatParShareDecimal(feature.visitsPerRound, 4)],
+    ["Avg win", formatParShareMultiple(feature.avgWinPerEntry, 2)],
+    ["RTP", formatParPercent(feature.rtp, 4)],
+  ] as const;
+}
+
 function ContributionsTailSection({ sheet }: { readonly sheet: ParSheet }) {
+  const phone = usePhoneLayout();
   const primary = primaryDistribution(sheet);
   return (
     <div className="studio-par-stack">
@@ -1436,51 +1532,62 @@ function ContributionsTailSection({ sheet }: { readonly sheet: ParSheet }) {
           </div>
 
           {sheet.breakdown.featurePerformance.length > 0 && (
-            <div className="studio-par-subcard">
+            <section
+              className="studio-par-subcard"
+              aria-label="Feature performance"
+            >
               <h4>Feature performance</h4>
-              <div className="studio-par-table-wrap">
-                <table className="studio-par-table">
-                  <thead>
-                    <tr>
-                      <th scope="col">Feature</th>
-                      <th scope="col" className="num">
-                        Entry
-                      </th>
-                      <th scope="col" className="num">
-                        1 in N
-                      </th>
-                      <th scope="col" className="num">
-                        Visits / rnd
-                      </th>
-                      <th scope="col" className="num">
-                        Avg win
-                      </th>
-                      <th scope="col" className="num">
-                        RTP
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {sheet.breakdown.featurePerformance.map((feat) => (
-                      <tr key={feat.modePath.join("/")}>
-                        <td>{formatModePath(feat.modePath)}</td>
-                        <td className="num">
-                          {formatParPercent(feat.entryProbability, 3)}
-                        </td>
-                        <td className="num">{formatParOneIn(feat.oneIn)}</td>
-                        <td className="num">
-                          {formatParShareDecimal(feat.visitsPerRound, 4)}
-                        </td>
-                        <td className="num">
-                          {formatParShareMultiple(feat.avgWinPerEntry, 2)}
-                        </td>
-                        <td className="num">{formatParPercent(feat.rtp, 4)}</td>
+              {phone ? (
+                <ul className="studio-par-feature-list">
+                  {sheet.breakdown.featurePerformance.map((feature) => (
+                    <li key={feature.modePath.join("/")}>
+                      <strong>{formatModePath(feature.modePath)}</strong>
+                      <dl>
+                        {featureMetrics(feature).map(([label, value]) => (
+                          <div key={label}>
+                            <dt>{label}</dt>
+                            <dd>{value}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <div className="studio-par-table-wrap">
+                  <table className="studio-par-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">Feature</th>
+                        {[
+                          "Entry",
+                          "1 in N",
+                          "Visits / rnd",
+                          "Avg win",
+                          "RTP",
+                        ].map((label) => (
+                          <th key={label} scope="col" className="num">
+                            {label}
+                          </th>
+                        ))}
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+                    </thead>
+                    <tbody>
+                      {sheet.breakdown.featurePerformance.map((feature) => (
+                        <tr key={feature.modePath.join("/")}>
+                          <td>{formatModePath(feature.modePath)}</td>
+                          {featureMetrics(feature).map(([label, value]) => (
+                            <td key={label} className="num">
+                              {value}
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
           )}
 
           {sheet.breakdown.symbolRtp.length > 0 && (

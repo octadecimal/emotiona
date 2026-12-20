@@ -666,6 +666,28 @@ test("carries uploaded artwork and a custom theme from Studio to a signed-out /v
       .filter({ hasText: accent });
     await expect(swatch.locator("i")).toHaveCSS("background-color", accentRgb);
     await expectNoHorizontalOverflow(page);
+    if (isMobile) {
+      const undersized = await visuals.evaluate((panel) =>
+        Array.from(panel.querySelectorAll<HTMLElement>("*"))
+          .filter((element) => {
+            if (
+              element.closest(
+                ".ui-eyebrow, .ui-sr-only, .studio-preview-sr-only",
+              ) ||
+              !element.getClientRects().length ||
+              !Array.from(element.childNodes).some(
+                (child) =>
+                  child.nodeType === Node.TEXT_NODE &&
+                  child.textContent?.trim(),
+              )
+            )
+              return false;
+            return parseFloat(getComputedStyle(element).fontSize) < 12;
+          })
+          .map((element) => element.textContent),
+      );
+      expect(undersized).toEqual([]);
+    }
 
     inspector = await openInspector(page, "PAR sheet export");
     const assetIds = [...assets.values(), gameLogo].map(

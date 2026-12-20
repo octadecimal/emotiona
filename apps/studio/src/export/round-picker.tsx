@@ -9,10 +9,12 @@ type Round = Readiness["rounds"][number];
 
 function RoundChoices({
   rounds,
+  searched,
   selected,
   onSelect,
 }: {
   rounds: readonly Round[];
+  searched?: number | undefined;
   selected: Round;
   onSelect: (ordinal: number) => void;
 }) {
@@ -20,12 +22,16 @@ function RoundChoices({
   const [query, setQuery] = useState("");
   const [payout, setPayout] = useState("any");
   const [limit, setLimit] = useState(50);
-  const seedNumber = query
+  const normalized = query
     .trim()
     .replace(/^#\s*/u, "")
     .replace(/^0+(?=\d)/u, "");
-  const matches = rounds.filter((round) => {
-    if (!String(round.ordinal).includes(seedNumber)) return false;
+  const validSeed = /^\d+$/u.test(normalized);
+  const found = validSeed
+    ? rounds.find((round) => String(round.ordinal) === normalized)
+    : undefined;
+  const candidates = query.trim() ? (found ? [found] : []) : rounds;
+  const matches = candidates.filter((round) => {
     if (payout === "zero") return round.payout === "0";
     if (payout === "win") return round.payout !== "0";
     if (payout === "under")
@@ -33,6 +39,14 @@ function RoundChoices({
     if (payout === "at-least") return BigInt(round.payout) >= 1_000_000n;
     return true;
   });
+  const count = `${rounds.length.toLocaleString()} retained ${rounds.length === 1 ? "round" : "rounds"}${searched === undefined ? "" : ` · ${searched.toLocaleString()} ${searched === 1 ? "seed" : "seeds"} searched`}`;
+  const emptyMessage = !query.trim()
+    ? "No rounds match the selected payout."
+    : !validSeed
+      ? "Enter a seed number to search."
+      : found
+        ? `Seed ${normalized} is outside the selected payout filter.`
+        : `Seed ${normalized} is not in this run.`;
 
   return (
     <div className="studio-export-round-choices">
@@ -96,22 +110,38 @@ function RoundChoices({
         )}
       </div>
       <div className="studio-export-round-count ui-label" role="status">
-        {matches.length === 0
-          ? "No rounds match your search and payout filter."
-          : query || payout !== "any"
-            ? `${matches.length.toLocaleString()} of ${rounds.length.toLocaleString()} retained rounds`
-            : `${rounds.length.toLocaleString()} retained rounds`}
+        {matches.length === 0 && <p>{emptyMessage}</p>}
+        <span>{count}</span>
+        {matches.length > 0 && payout !== "any" && (
+          <span> · {matches.length.toLocaleString()} matching</span>
+        )}
       </div>
+      {query && (
+        <div className="studio-export-round-clear">
+          <button
+            type="button"
+            className="button button-secondary"
+            onClick={() => {
+              setQuery("");
+              setLimit(50);
+            }}
+          >
+            Clear search
+          </button>
+        </div>
+      )}
     </div>
   );
 }
 
 export function RoundPicker({
   rounds,
+  searched,
   selected,
   onSelect,
 }: {
   rounds: readonly Round[];
+  searched?: number | undefined;
   selected: Round;
   onSelect: (ordinal: number) => void;
 }) {
@@ -133,6 +163,7 @@ export function RoundPicker({
   const choices = (
     <RoundChoices
       rounds={rounds}
+      searched={searched}
       selected={selected}
       onSelect={(ordinal) => {
         onSelect(ordinal);
