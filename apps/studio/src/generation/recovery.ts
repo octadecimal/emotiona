@@ -55,8 +55,12 @@ export function inferredReportFailure(
 export function describeGenerationFailure(
   failure: string | null | undefined,
   report: GenerationReport | null,
+  { adviseOnUnfoundPayouts = true } = {},
 ): string | null {
-  const suspectPayouts = report ? unfoundPayoutsAfterLargeSearch(report) : [];
+  const suspectPayouts =
+    report && adviseOnUnfoundPayouts
+      ? unfoundPayoutsAfterLargeSearch(report)
+      : [];
   if (report && suspectPayouts.length > 0) {
     const searched = report.searched - report.unclassifiedAttempts;
     const payouts = suspectPayouts
@@ -64,7 +68,12 @@ export function describeGenerationFailure(
       .map((payout) => multiplier(payout));
     const nMore = suspectPayouts.length - payouts.length;
     const list = payouts.join(", ") + (nMore > 0 ? ` and ${nMore} more` : "");
-    const message = `No seeds found for ${list} in ${searched.toLocaleString()} classified attempts. The game may be unable to pay ${suspectPayouts.length === 1 ? list : "these payouts"}.`;
+    const remaining = report.missingKeys - suspectPayouts.length;
+    const missingNote =
+      remaining > 0
+        ? ` ${remaining.toLocaleString()} other ${remaining === 1 ? "payout is" : "payouts are"} missing.`
+        : "";
+    const message = `No seeds found for ${list} in ${searched.toLocaleString()} classified attempts. The game may be unable to pay ${suspectPayouts.length === 1 ? list : "these payouts"}.${missingNote}`;
     return failure && failure !== "seed_budget"
       ? `${baseFailures[failure] ?? "The worker stopped before completion."} ${message}`
       : message;

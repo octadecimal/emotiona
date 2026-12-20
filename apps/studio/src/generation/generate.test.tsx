@@ -96,6 +96,7 @@ function mockTerminalJob({
   state = "failed",
   failure = "seed_budget",
   reportOverride,
+  connection = "connected",
 }: {
   seedCount: number;
   maxRetained: number;
@@ -103,6 +104,7 @@ function mockTerminalJob({
   state?: GenerationJob["state"];
   failure?: string | null;
   reportOverride?: GenerationReport;
+  connection?: ReturnType<typeof useLiveGeneration>["connection"];
 }) {
   const report: GenerationReport = {
     snapshotHash: hash,
@@ -136,7 +138,7 @@ function mockTerminalJob({
     job,
     frames: [{ time: 0, segment: 0, report: reportOverride ?? report }],
     saved: null,
-    connection: "connected",
+    connection,
     ownerVerified: true,
     segment: 0,
     pressure: false,
@@ -1494,12 +1496,13 @@ describe("Generate extension bounds and defaults", () => {
   it.each([
     ["live", 100_000, false, 12, 0, true],
     ["saved", 100_000, false, 12, 0, true],
+    ["stopped", 100_000, false, 12, 0, false],
     ["live", 512, false, 12, 0, false],
     ["live", 100_000, true, 12, 0, false],
     ["live", 100_000, false, 0.002, 0, false],
     ["live", 100_000, false, 12, 99_600, false],
   ] as const)(
-    "orders %s recovery after %i Orchard seeds (hit: %s, target chance: %s%%, unclassified: %i)",
+    "orders %s recovery after %i Orchard seeds (hit: %s, target chance in percent: %s, unclassified: %i)",
     (mode, searched, hasHit, targetChance, unclassifiedAttempts, editFirst) => {
       const targets = orchardFreeSpins.targets;
       mockState.targets = targets;
@@ -1626,6 +1629,7 @@ describe("Generate extension bounds and defaults", () => {
           maxRetained: 512,
           retentionPolicy: "per-bucket",
           reportOverride: report,
+          connection: mode === "stopped" ? "stopped" : "connected",
         });
       }
       render(
@@ -1641,6 +1645,18 @@ describe("Generate extension bounds and defaults", () => {
       );
 
       const command = within(screen.getByRole("main"));
+      if (mode === "stopped") {
+        expect(
+          command.getByText(
+            "Seed limit reached: 1 target payout has no seeds yet.",
+          ),
+        ).toBeVisible();
+        expect(
+          command.getByRole("button", { name: "Reconnect" }),
+        ).toBeVisible();
+        expect(command.queryByText(/may be unable/u)).toBeNull();
+        return;
+      }
       const badge = command.getByRole("button", { name: /shortfall/u });
       expect.soft(badge).toHaveTextContent("1 shortfall");
       fireEvent.click(badge);

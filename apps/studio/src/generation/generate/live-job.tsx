@@ -219,7 +219,8 @@ export function LiveJob({
   const canExtend = Boolean(liveSource && canExtendSource(liveSource));
   const failureMessage = describeGenerationFailure(
     job?.failure,
-    terminal ? (last?.report ?? null) : null,
+    last?.report ?? null,
+    { adviseOnUnfoundPayouts: Boolean(terminal) },
   );
   const working = Boolean(job && isWorking(job));
   const showDiscovery =

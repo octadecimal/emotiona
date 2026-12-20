@@ -178,6 +178,49 @@ describe("generation recovery helpers", () => {
     );
   });
 
+  it("counts other missing payouts without warning that the game may be unable to pay them", () => {
+    const empty = { distinctSeeds: 0, grids: 0, patterns: 0, experiences: 0 };
+    const report = makeReport({
+      searched: 100_000,
+      seedBudget: 100_000,
+      missingKeys: 2,
+      groups: [
+        {
+          id: "1",
+          name: "Below 1×",
+          rangeSlot: 1,
+          minimum: 8,
+          retained: 0,
+          covered: 0,
+          chance: 12.002,
+          retentionCap: 16,
+          saturated: false,
+          saturatedCount: 0,
+          buckets: [
+            {
+              payout: 500_000n,
+              probability: 12,
+              diversity: empty,
+              retentionCap: 8,
+              saturated: false,
+            },
+            {
+              payout: 750_000n,
+              probability: 0.002,
+              diversity: empty,
+              retentionCap: 8,
+              saturated: false,
+            },
+          ],
+        },
+      ],
+    });
+    const message = describeGenerationFailure("seed_budget", report);
+    expect(message).toContain("The game may be unable to pay 0.5×.");
+    expect(message).toContain("1 other payout is missing.");
+    expect(message).not.toContain("0.75×");
+  });
+
   it("infers failure kind for saved reports", () => {
     expect(inferredReportFailure(makeReport())).toBeNull();
     expect(inferredReportFailure(makeReport({ missingKeys: 1 }))).toBe(
