@@ -10,6 +10,7 @@ function makeTourHost(
 ): TourHostContextValue {
   return {
     active: false,
+    loading: false,
     launchId: null,
     startTour: vi.fn(),
     endTour: vi.fn(),

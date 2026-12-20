@@ -1,6 +1,14 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { resetPreferences, updatePreferences } from "../preferences/store";
 import { StudioHost } from "../studio/host";
 import { studioRegistry } from "../studio/production";
@@ -14,6 +22,7 @@ import {
   getWelcomeStageTourButton,
   launchLiveTourFromHelp,
   launchTourFromHelp,
+  loadOnDemandCode,
 } from "./test-helpers";
 
 vi.mock("./sandbox-run", async (importOriginal) => ({
@@ -51,6 +60,8 @@ function snapshotStorage(
   entries.sort(([left], [right]) => left.localeCompare(right));
   return entries;
 }
+
+beforeAll(loadOnDemandCode, 60_000);
 
 describe("Studio 1.x interactive tour sandbox integration", () => {
   beforeEach(() => {

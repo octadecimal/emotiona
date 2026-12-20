@@ -1,0 +1,436 @@
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ComponentType } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { EditorProps, StudioRegistry } from "../model/registry";
+import { StudioHost } from "./host";
+import type { PreviewPersistence } from "./host";
+import { onDemand } from "./on-demand";
+
+vi.mock("../tour/controller", () => ({
+  TourController: ({ onEnd }: { onEnd: () => void }) => (
+    <button type="button" onClick={onEnd}>
+      Finish tour
+    </button>
+  ),
+}));
+
+interface Draft {
+  readonly name: string;
+}
+type Stage = ComponentType<EditorProps<Draft>>;
+
+const failure = "This part of Studio couldn't load.";
+const missing = () => Promise.reject<Stage>(new TypeError("404"));
+const Optimize: Stage = () => <p>Optimize body</p>;
+
+function Game({ draft }: EditorProps<Draft>) {
+  return (
+    <>
+      <input aria-label="Scratch" />
+      <button
+        type="button"
+        onClick={() => draft.edit("Rename", () => ({ name: "Renamed" }))}
+      >
+        Edit draft
+      </button>
+      <button type="button" onClick={() => draft.setPending(true, "game")}>
+        Leave an edit unapplied
+      </button>
+    </>
+  );
+}
+
+/** Runs `change`, then lets the promises it settles reach React. */
+const settle = (change: () => void) =>
+  act(() => {
+    change();
+    return Promise.resolve();
+  });
+
+/** A load that the test finishes by hand. */
+function deferred() {
+  let finish: (view: Stage) => void;
+  let fail: (error: Error) => void;
+  const importView = vi.fn(
+    () =>
+      new Promise<Stage>((resolve, reject) => {
+        finish = resolve;
+        fail = reject;
+      }),
+  );
+  return {
+    importView,
+    finish: () => settle(() => finish(Optimize)),
+    fail: () => settle(() => fail(new TypeError("404"))),
+  };
+}
+
+function makeRegistry(
+  importOptimize: () => Promise<Stage>,
+  extra: Partial<StudioRegistry<Draft>> = {},
+): StudioRegistry<Draft> {
+  const source = {
+    id: "test",
+    name: "Test game",
+    label: "Start test",
+    kind: "template" as const,
+    input: () => ({ name: "Test" }),
+  };
+  return {
+    capabilities: new Set(),
+    decode: (input) => input as Draft,
+    modes: () => [],
+    contextualHelp: true,
+    sources: [source],
+    tourSource: { ...source, id: "tour", name: "Tour game" },
+    editors: {
+      game: { requires: [], View: Game },
+      optimize: { requires: [], View: onDemand(importOptimize) },
+    },
+    panels: {},
+    ...extra,
+  };
+}
+
+const user = userEvent.setup();
+const openTest = () =>
+  user.click(screen.getByRole("button", { name: "Start test" }));
+const openOptimize = () =>
+  user.click(screen.getByRole("button", { name: "Optimize" }));
+async function startTourFromHelp() {
+  await user.click(screen.getByRole("button", { name: "Help" }));
+  await user.click(
+    within(screen.getByRole("dialog", { name: "Live tour" })).getByRole(
+      "button",
+      { name: /^Start live tour/u },
+    ),
+  );
+}
+function unloadIsStopped() {
+  const event = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(event);
+  return event.defaultPrevented;
+}
+
+beforeEach(() => {
+  window.history.replaceState(null, "", "/");
+  sessionStorage.clear();
+  localStorage.clear();
+  // No idle time, unless a test asks for it.
+  vi.stubGlobal("requestIdleCallback", () => 0);
+  vi.stubGlobal("cancelIdleCallback", () => undefined);
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe("stages that load on demand", () => {
+  it("keeps the shell, the Save control and the draft when one fails, and recovers with Try again", async () => {
+    const importView = vi
+      .fn<() => Promise<Stage>>()
+      .mockImplementation(missing);
+    render(<StudioHost registry={makeRegistry(importView)} viewer="failure" />);
+    await openTest();
+    await user.type(screen.getByLabelText("Scratch"), "keep me");
+    await user.click(screen.getByRole("button", { name: "Edit draft" }));
+
+    await openOptimize();
+    expect(await screen.findByText(new RegExp(failure, "u"))).toHaveTextContent(
+      `${failure} Save your game, then reload.`,
+    );
+    expect(screen.getByRole("heading", { name: "Optimize" })).toHaveFocus();
+    expect(
+      screen.getByRole("button", { name: "Draft and save" }),
+    ).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Reload" })).toBeEnabled();
+    expect(unloadIsStopped()).toBe(true);
+
+    await user.click(screen.getByRole("button", { name: "Game" }));
+    expect(screen.getByLabelText("Scratch")).toHaveValue("keep me");
+
+    await openOptimize();
+    importView.mockImplementation(() => Promise.resolve(Optimize));
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Optimize body")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Optimize" })).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+  });
+
+  it("keeps heading focus while a slow stage loads and after it arrives", async () => {
+    const load = deferred();
+    render(
+      <StudioHost registry={makeRegistry(load.importView)} viewer="slow" />,
+    );
+    await openTest();
+    await openOptimize();
+    const heading = screen.getByRole("heading", { name: "Optimize" });
+    expect(heading).toHaveFocus();
+    expect(screen.getByText("Loading Optimize…")).toHaveAttribute(
+      "role",
+      "status",
+    );
+    await load.finish();
+    expect(await screen.findByText("Optimize body")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Optimize" })).toBe(heading);
+    expect(heading).toHaveFocus();
+  });
+
+  it.each([
+    ["pointer", (button: HTMLElement) => fireEvent.pointerEnter(button)],
+    ["keyboard focus", (button: HTMLElement) => act(() => button.focus())],
+  ])(
+    "preloads on %s, and a silent failure doesn't break the visit",
+    async (_name, reach) => {
+      const importView = vi
+        .fn<() => Promise<Stage>>()
+        .mockImplementationOnce(missing)
+        .mockResolvedValue(Optimize);
+      render(
+        <StudioHost registry={makeRegistry(importView)} viewer="preload" />,
+      );
+      await openTest();
+      expect(importView).not.toHaveBeenCalled();
+      reach(screen.getByRole("button", { name: "Optimize" }));
+      expect(importView).toHaveBeenCalledOnce();
+      await settle(() => {});
+      expect(screen.queryByRole("alert")).toBeNull();
+
+      await openOptimize();
+      expect(await screen.findByText("Optimize body")).toBeVisible();
+    },
+  );
+
+  it("preloads the stages when the browser is idle, but only once a draft is open", async () => {
+    vi.stubGlobal("requestIdleCallback", (callback: () => void) =>
+      setTimeout(callback),
+    );
+    const importView = vi.fn(() => Promise.resolve(Optimize));
+    render(<StudioHost registry={makeRegistry(importView)} viewer="idle" />);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(importView).not.toHaveBeenCalled();
+    await openTest();
+    await waitFor(() => expect(importView).toHaveBeenCalledOnce());
+  });
+
+  it("keeps the way back and the unsaved-work warning when Playtest fails", async () => {
+    const registry = makeRegistry(() => Promise.resolve(Optimize), {
+      playtest: onDemand(() => Promise.reject(new TypeError("404"))),
+    });
+    render(<StudioHost registry={registry} viewer="playtest" />);
+    await openTest();
+    expect(unloadIsStopped()).toBe(false);
+    await user.click(screen.getByRole("button", { name: "Edit draft" }));
+    await user.click(screen.getByRole("button", { name: "Playtest" }));
+    expect(await screen.findByText(new RegExp(failure, "u"))).toBeVisible();
+    expect(unloadIsStopped()).toBe(true);
+
+    const back = screen.getByRole("button", { name: "← Back to Game" });
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(back).toHaveFocus();
+    await user.click(back);
+    expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled();
+  });
+});
+
+describe("a tour that loads on demand", () => {
+  const tourStarted = () =>
+    screen.queryByRole("button", { name: "Finish tour" }) !== null;
+
+  it("stays on the open game while it loads, then returns focus and scroll to where it started", async () => {
+    const load = deferred();
+    const scrollTo = vi.spyOn(window, "scrollTo");
+    render(
+      <StudioHost registry={makeRegistry(load.importView)} viewer="tour" />,
+    );
+    await openTest();
+    vi.stubGlobal("scrollY", 120);
+    await startTourFromHelp();
+    const help = screen.getByRole("button", { name: "Help" });
+    expect(help).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByText("Loading the tour…")).toHaveAttribute(
+      "role",
+      "status",
+    );
+    expect(screen.getByLabelText("Scratch")).toBeVisible();
+    expect(tourStarted()).toBe(false);
+
+    vi.stubGlobal("scrollY", 0);
+    await load.finish();
+    await user.click(
+      await screen.findByRole("button", { name: "Finish tour" }),
+    );
+    expect(screen.getByRole("button", { name: "Help" })).toHaveFocus();
+    expect(scrollTo).toHaveBeenLastCalledWith(0, 120);
+  });
+
+  it("closes an open menu when the tour starts", async () => {
+    const load = deferred();
+    render(
+      <StudioHost registry={makeRegistry(load.importView)} viewer="menu" />,
+    );
+    await openTest();
+    await startTourFromHelp();
+    await user.click(screen.getByRole("button", { name: "Draft and save" }));
+    expect(screen.getByRole("dialog", { name: "Draft & Save" })).toBeVisible();
+    await load.finish();
+    await screen.findByRole("button", { name: "Finish tour" });
+    expect(screen.queryByRole("dialog", { name: "Draft & Save" })).toBeNull();
+  });
+
+  it("shows an alert on the open game when it fails", async () => {
+    const load = deferred();
+    render(
+      <StudioHost registry={makeRegistry(load.importView)} viewer="failed" />,
+    );
+    await openTest();
+    await startTourFromHelp();
+    await load.fail();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "The tour couldn't load. Save your game, then try again or reload.",
+    );
+    expect(screen.getByLabelText("Scratch")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    await startTourFromHelp();
+    await load.finish();
+    expect(
+      await screen.findByRole("button", { name: "Finish tour" }),
+    ).toBeVisible();
+  });
+
+  it("shows an alert on Welcome when it fails", async () => {
+    const load = deferred();
+    render(
+      <StudioHost registry={makeRegistry(load.importView)} viewer="welcome" />,
+    );
+    await user.click(screen.getByRole("button", { name: "Start live tour" }));
+    const button = screen.getByRole("button", { name: "Loading live tour…" });
+    expect(button).toHaveAttribute("aria-busy", "true");
+    await load.fail();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "The tour couldn't load. Try again, or reload the page.",
+    );
+    expect(
+      screen.getByRole("button", { name: "Start live tour" }),
+    ).toHaveFocus();
+  });
+
+  it("checks again for an unapplied inspector edit when loading ends", async () => {
+    const load = deferred();
+    render(
+      <StudioHost registry={makeRegistry(load.importView)} viewer="pending" />,
+    );
+    await openTest();
+    await startTourFromHelp();
+    await user.click(
+      screen.getByRole("button", { name: "Leave an edit unapplied" }),
+    );
+    await load.finish();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Apply or discard your pending inspector edit before starting a tour.",
+    );
+    expect(tourStarted()).toBe(false);
+  });
+
+  it("is canceled by opening a game", async () => {
+    const load = deferred();
+    render(
+      <StudioHost registry={makeRegistry(load.importView)} viewer="open" />,
+    );
+    await user.click(screen.getByRole("button", { name: "Start live tour" }));
+    await openTest();
+    expect(screen.queryByText("Loading the tour…")).toBeNull();
+    await load.finish();
+    expect(tourStarted()).toBe(false);
+    expect(screen.getByLabelText("Scratch")).toBeVisible();
+  });
+
+  it.each([
+    [
+      "Studio home",
+      () => user.click(screen.getByRole("button", { name: "Studio home" })),
+    ],
+    ["browser Back", () => settle(() => window.history.back())],
+  ])("is canceled by leaving the game with %s", async (_name, leave) => {
+    const load = deferred();
+    render(
+      <StudioHost registry={makeRegistry(load.importView)} viewer="leave" />,
+    );
+    await openTest();
+    await startTourFromHelp();
+    await leave();
+    expect(
+      await screen.findByRole("heading", { name: "Emotiona Studio" }),
+    ).toBeVisible();
+    await load.finish();
+    expect(tourStarted()).toBe(false);
+  });
+
+  it("is canceled by opening or closing a saved game", async () => {
+    const saved = {
+      id: "saved",
+      title: "Saved game",
+      version: 1,
+      value: { name: "Saved" },
+    };
+    const persistence: PreviewPersistence<Draft> = {
+      load: () => Promise.reject(new Error("Not linked")),
+      accessDenied: () => false,
+      Chooser: ({ open }) => (
+        <button type="button" onClick={() => open(saved)}>
+          Open saved game
+        </button>
+      ),
+      History: ({ close }) => (
+        <button type="button" onClick={close}>
+          Close saved game
+        </button>
+      ),
+    };
+    const load = deferred();
+    render(
+      <StudioHost
+        registry={makeRegistry(load.importView)}
+        viewer="saved"
+        persistence={persistence}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: "Start live tour" }));
+    await user.click(screen.getByRole("button", { name: "Open saved game" }));
+    expect(screen.getByLabelText("Scratch")).toBeVisible();
+    expect(screen.queryByText("Loading the tour…")).toBeNull();
+
+    await startTourFromHelp();
+    expect(screen.getByText("Loading the tour…")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Draft and save" }));
+    await user.click(screen.getByRole("button", { name: "Close saved game" }));
+    expect(
+      await screen.findByRole("heading", { name: "Emotiona Studio" }),
+    ).toBeVisible();
+    await load.finish();
+    expect(tourStarted()).toBe(false);
+  });
+
+  it("is canceled when another page covers Studio", async () => {
+    const load = deferred();
+    const registry = makeRegistry(load.importView);
+    const host = render(<StudioHost registry={registry} viewer="covered" />);
+    await user.click(screen.getByRole("button", { name: "Start live tour" }));
+    host.rerender(<StudioHost registry={registry} viewer="covered" covered />);
+    await load.finish();
+    expect(tourStarted()).toBe(false);
+  });
+});

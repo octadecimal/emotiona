@@ -1,7 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { flushSync } from "react-dom";
-import { expect, it } from "vitest";
+import { beforeAll, expect, it } from "vitest";
 import { StudioHost } from "../studio/host";
 import { studioRegistry } from "../studio/production";
 import { decodeLinesDraft } from "../model/lines-draft";
@@ -11,6 +11,9 @@ import { fraction } from "../round-contract/allocation-fraction";
 import { targetSelection } from "../model/live-mix-display";
 import { TargetInspector } from "./live-mix-inspector";
 import { buildVolatilityMix } from "../model/volatility-profiles";
+import { loadOnDemandCode } from "../tour/test-helpers";
+
+beforeAll(loadOnDemandCode, 60_000);
 
 it("opens discovery directly from the unchanged production Targets draft", async () => {
   const user = userEvent.setup();

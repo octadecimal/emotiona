@@ -18,22 +18,50 @@ import { useSyncMotionAttribute } from "../preferences";
 import { FeatureShowcaseHero } from "../showcase/feature-showcase";
 import { clearShowcaseHandoff, peekShowcaseHandoff } from "../showcase/handoff";
 import type { ShowcasePlaybackSnapshot } from "../showcase/handoff";
-import { TourController } from "../tour/controller";
+import type { TourController } from "../tour/controller";
 import { cancelAllTourEphemeralJobs } from "../runs/ephemeral-jobs";
 import { TourHostContext } from "../stage-kit/signals";
 import type { TourHostContextValue, TourLaunchId } from "../stage-kit/signals";
 import { createStudioDraft } from "../model/draft";
 import type { StudioDraft, StudioSelection } from "../model/draft";
 import { LiveTourIcon, ReturnIcon, StrokeIcon } from "../stage-kit/icons";
-import { availableStages, landingStage, readStage } from "../model/registry";
-import type { Stage, StudioRegistry, StudioSource } from "../model/registry";
+import {
+  availableStages,
+  isOnDemand,
+  landingStage,
+  readStage,
+} from "../model/registry";
+import type {
+  OnDemand,
+  Stage,
+  StudioRegistry,
+  StudioSource,
+} from "../model/registry";
 import { StudioSavedGameIdProvider } from "../stage-kit/saved-game-id";
+import { onDemand, preloadWhenIdle } from "./on-demand";
 import { StudioShell } from "./shell";
 import type { StudioShellHandle } from "./shell";
 
 const routeKey = "studio-preview";
 const historyKey = "emotionaStudioPreviewDraft";
 const PreviewViewer = createContext("");
+
+const tourController = onDemand(
+  async () => (await import("../tour/controller")).TourController,
+);
+
+function onDemandStages<Draft>(
+  registry: StudioRegistry<Draft>,
+): readonly OnDemand<unknown>[] {
+  const stages: OnDemand<unknown>[] = [];
+  for (const stage of availableStages(registry)) {
+    const view = registry.editors[stage]?.View;
+    if (view && isOnDemand(view)) stages.push(view);
+  }
+  if (registry.playtest && isOnDemand(registry.playtest))
+    stages.push(registry.playtest);
+  return stages;
+}
 
 export function useStudioViewer() {
   return useContext(PreviewViewer);
@@ -59,8 +87,16 @@ interface OpenDraft<Draft> {
   saved?: SavedDraft<Draft>;
 }
 
+/** A tour the member started, and where to return them when it ends. */
+interface TourRequest {
+  readonly launchId: TourLaunchId;
+  readonly scrollY: number;
+  readonly focus: HTMLElement | null;
+}
+
 interface ActiveTour<Draft> {
   readonly id: string;
+  readonly Controller: typeof TourController;
   readonly launchId: TourLaunchId | null;
   readonly opened: OpenDraft<Draft>;
   readonly priorSurface: "chooser" | "draft";
@@ -148,6 +184,12 @@ function savedPosition(key: string, value?: string | null) {
   }
 }
 
+function focusedElement(): HTMLElement | null {
+  return document.activeElement instanceof HTMLElement
+    ? document.activeElement
+    : null;
+}
+
 function writeRoute(
   stage?: Stage,
   draftId?: string,
@@ -179,6 +221,7 @@ export function StudioHost<Draft>({
   releaseVersion,
   renderReleaseUpdate,
   persistence,
+  covered = false,
 }: {
   registry: StudioRegistry<Draft>;
   viewer: string;
@@ -188,6 +231,8 @@ export function StudioHost<Draft>({
   releaseVersion?: ReactNode;
   renderReleaseUpdate?: (safe: boolean) => ReactNode;
   persistence?: PreviewPersistence<Draft>;
+  /** Another page hides this one. */
+  covered?: boolean;
 }) {
   useSyncMotionAttribute();
   const key = `emotiona:studio-preview:${viewer}`;
@@ -226,6 +271,8 @@ export function StudioHost<Draft>({
     opened ? "draft" : "chooser",
   );
   const [activeTour, setActiveTour] = useState<ActiveTour<Draft> | null>(null);
+  const [tourRequest, setTourRequest] = useState<TourRequest | null>(null);
+  const tourRequestRef = useRef<TourRequest | null>(null);
   const [sheetDock, setSheetDock] = useState<HTMLElement | null>(null);
   const [stickyHeight, setStickyHeight] = useState(0);
   const [pinToolbar, setPinToolbar] = useState(false);
@@ -280,6 +327,13 @@ export function StudioHost<Draft>({
   const lastStageKey = opened && stageKey(opened.source);
   const savedId = opened?.saved?.id;
 
+  // The ref changes at once, so a load that ends before React renders again
+  // can't start a tour that was just canceled.
+  const requestTour = useCallback((request: TourRequest | null) => {
+    tourRequestRef.current = request;
+    setTourRequest(request);
+  }, []);
+
   function routeSaved(id: string | undefined) {
     const url = new URL(window.location.href);
     if (id) url.searchParams.set(savedKey, id);
@@ -302,6 +356,7 @@ export function StudioHost<Draft>({
       readStage(savedPosition(stageKey(source))),
     );
     if (!requested) return;
+    requestTour(null);
     const next = openDraft(registry, source, requested);
     const stored = savedPosition(`${key}:selection:${saved.id}`);
     if (stored) {
@@ -465,22 +520,58 @@ export function StudioHost<Draft>({
     });
   }, [opened, viewer]);
 
+  function tourBlocked() {
+    if (surface !== "draft" || !opened?.draft.pending.get()) return false;
+    setSourceError(
+      "Apply or discard your pending inspector edit before starting a tour.",
+    );
+    return true;
+  }
+
+  // The live tour opens on Export, where its first step shows Playtest.
+  function tourLandingStage(source: StudioSource, launchId: TourLaunchId) {
+    return landingStage(
+      available,
+      source.kind,
+      launchId === "quick" ? "export" : "game",
+    );
+  }
+
+  function openTour(
+    { launchId, scrollY, focus }: TourRequest,
+    Controller: typeof TourController,
+  ) {
+    const tourSource = registry.tourSource;
+    if (!tourSource || tourBlocked()) return;
+    const requested = tourLandingStage(tourSource, launchId);
+    if (!requested) return;
+    try {
+      clearMemoryGenerationState(viewer);
+      const sandboxDraft = openDraft(registry, tourSource, requested);
+      setSourceError("");
+      setSheetDock(null);
+      setPinToolbar(false);
+      setActiveTour({
+        id: crypto.randomUUID(),
+        Controller,
+        launchId,
+        opened: sandboxDraft,
+        priorSurface: surface === "draft" ? "draft" : "chooser",
+        priorScrollY: scrollY,
+        // The control that started the tour can go away while it loads.
+        priorFocus: focus?.isConnected ? focus : focusedElement(),
+      });
+      setSurface("tour");
+    } catch {
+      setSourceError("The guided tour sandbox could not be initialized.");
+    }
+  }
+
   const startTour = useCallback(
     (launchId: TourLaunchId) => {
       const tourSource = registry.tourSource;
-      if (!tourSource || available.length === 0) return;
-      if (surface === "draft" && opened?.draft.pending.get()) {
-        setSourceError(
-          "Apply or discard your pending inspector edit before starting a tour.",
-        );
-        return;
-      }
-      // The live tour opens on Export, where its first step shows Playtest.
-      const requested = landingStage(
-        available,
-        tourSource.kind,
-        launchId === "quick" ? "export" : "game",
-      );
+      if (!tourSource || available.length === 0 || tourBlocked()) return;
+      const requested = tourLandingStage(tourSource, launchId);
       if (!requested) return;
       if (surface === "tour" && activeTour) {
         if (launchId === "full" || launchId === "quick") {
@@ -500,33 +591,61 @@ export function StudioHost<Draft>({
         setActiveTour({ ...activeTour, launchId });
         return;
       }
-      try {
-        clearMemoryGenerationState(viewer);
-        const sandboxDraft = openDraft(registry, tourSource, requested);
-        const priorSurface: "chooser" | "draft" =
-          surface === "draft" ? "draft" : "chooser";
-        const priorFocus =
-          document.activeElement instanceof HTMLElement
-            ? document.activeElement
-            : null;
-        setSourceError("");
-        setSheetDock(null);
-        setPinToolbar(false);
-        setActiveTour({
-          id: crypto.randomUUID(),
-          launchId,
-          opened: sandboxDraft,
-          priorSurface,
-          priorScrollY: window.scrollY,
-          priorFocus,
-        });
-        setSurface("tour");
-      } catch {
-        setSourceError("The guided tour sandbox could not be initialized.");
-      }
+      const request = {
+        launchId,
+        scrollY: window.scrollY,
+        focus: focusedElement(),
+      };
+      setSourceError("");
+      const Controller = tourController.loaded();
+      if (Controller && onDemandStages(registry).every((view) => view.loaded()))
+        openTour(request, Controller);
+      else requestTour(request);
     },
-    [activeTour, available, opened, registry, surface, viewer],
+    [activeTour, available, opened, registry, requestTour, surface, viewer],
   );
+
+  const finishTourRequest = useEffectEvent(
+    (request: TourRequest, Controller: typeof TourController | null) => {
+      if (tourRequestRef.current !== request) return;
+      requestTour(null);
+      if (Controller) openTour(request, Controller);
+      else
+        setSourceError(
+          surface === "draft"
+            ? "The tour couldn't load. Save your game, then try again or reload."
+            : "The tour couldn't load. Try again, or reload the page.",
+        );
+    },
+  );
+  // Everything the tour shows loads before it replaces the current screen.
+  useEffect(() => {
+    if (!tourRequest) return;
+    let stopped = false;
+    void Promise.all([
+      tourController.load(),
+      ...onDemandStages(registry).map((view) => view.load()),
+    ]).then(
+      ([Controller]) => {
+        if (!stopped) finishTourRequest(tourRequest, Controller);
+      },
+      () => {
+        if (!stopped) finishTourRequest(tourRequest, null);
+      },
+    );
+    return () => {
+      stopped = true;
+    };
+  }, [registry, tourRequest]);
+
+  useEffect(() => {
+    if (covered) requestTour(null);
+  }, [covered, requestTour]);
+
+  const draftOpen = opened !== null;
+  useEffect(() => {
+    if (draftOpen) return preloadWhenIdle(onDemandStages(registry));
+  }, [draftOpen, registry]);
 
   const onPopState = useEffectEvent((event: PopStateEvent) => {
     if (surface === "tour") {
@@ -546,9 +665,12 @@ export function StudioHost<Draft>({
     opened?.draft.finishEdit();
     if (opened && requested && historyDraftId === opened.id) {
       setOpened({ ...opened, requested });
+      if (surface !== "draft") requestTour(null);
       setSurface("draft");
       return;
     }
+    requestTour(null);
+    if (surface === "draft") setSourceError("");
     if (
       historyDraftId ||
       (url.pathname === entryPath && url.searchParams.has(routeKey))
@@ -572,6 +694,7 @@ export function StudioHost<Draft>({
       reopen ? readStage(preference(stageKey(source))) : undefined,
     );
     if (!requested) return;
+    requestTour(null);
     try {
       const next = openDraft(registry, source, requested);
       remember(sourceKey, source.id);
@@ -596,6 +719,7 @@ export function StudioHost<Draft>({
   }
 
   function requestExit() {
+    requestTour(null);
     opened?.draft.finishEdit();
     if (opened && (opened.draft.dirty.get() || opened.draft.pending.get()))
       setConfirmExit(true);
@@ -615,6 +739,7 @@ export function StudioHost<Draft>({
         activeTour.opened.requested,
       )
     : undefined;
+  const liveTourLoading = tourRequest?.launchId === "quick";
   const SavedChooser = persistence?.Chooser;
   const SavedHistory = persistence?.History;
   const previewRefreshSafe = surface === "chooser" && !opened && !loadingSaved;
@@ -623,6 +748,7 @@ export function StudioHost<Draft>({
       registry.tourSource
         ? {
             active: showTour,
+            loading: tourRequest !== null,
             launchId: activeTour?.launchId ?? null,
             startTour,
             endTour,
@@ -641,12 +767,18 @@ export function StudioHost<Draft>({
       showTour,
       startTour,
       stickyHeight,
+      tourRequest,
     ],
   );
 
   return (
     <TourHostContext.Provider value={tourHostValue}>
       {renderReleaseUpdate?.(previewRefreshSafe)}
+      {tourRequest && (
+        <p className="studio-preview-sr-only" role="status">
+          Loading the tour…
+        </p>
+      )}
       {opened && (
         <div hidden={!showDraft} inert={!showDraft}>
           <GenerationSelectionProvider key={viewer} owner={viewer}>
@@ -691,6 +823,7 @@ export function StudioHost<Draft>({
                         }}
                         open={openSaved}
                         close={() => {
+                          requestTour(null);
                           routeSaved(undefined);
                           writeRoute();
                           setOpened(null);
@@ -716,6 +849,8 @@ export function StudioHost<Draft>({
                   }
                   {...(releaseVersion !== undefined && { releaseVersion })}
                   saved={savedId !== undefined}
+                  alert={sourceError}
+                  onDismissAlert={() => setSourceError("")}
                 />
               </StudioSavedGameIdProvider>
             </PreviewViewer.Provider>
@@ -809,7 +944,7 @@ export function StudioHost<Draft>({
                 {...(releaseVersion !== undefined && { releaseVersion })}
               />
               {activeTour.launchId !== null && (
-                <TourController
+                <activeTour.Controller
                   launchId={activeTour.launchId}
                   draft={activeTour.opened.draft}
                   canonicalDraft={() =>
@@ -877,6 +1012,7 @@ export function StudioHost<Draft>({
               initialSnapshot={showcaseSnapshotRef.current}
               onSnapshotChange={handleShowcaseSnapshotChange}
               onTourStage={registry.tourSource ? startTour : undefined}
+              tourLoading={tourRequest !== null && !liveTourLoading}
             >
               <div className="welcome-copy">
                 <p className="studio-welcome-lead">Welcome to</p>
@@ -933,10 +1069,15 @@ export function StudioHost<Draft>({
                         type="button"
                         className="studio-welcome-tour-quick"
                         data-tour="welcome-live-tour"
+                        aria-busy={liveTourLoading || undefined}
                         onClick={() => startTour("quick")}
                       >
                         <LiveTourIcon size={15} />
-                        <span>Start live tour</span>
+                        <span>
+                          {liveTourLoading
+                            ? "Loading live tour…"
+                            : "Start live tour"}
+                        </span>
                         <span
                           className="studio-welcome-tour-arrow"
                           aria-hidden="true"

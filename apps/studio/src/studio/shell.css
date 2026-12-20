@@ -2914,3 +2914,43 @@
     padding: 8px 13px;
   }
 }
+
+/* Views that load on demand */
+
+.studio-view-loading,
+.studio-view-failure {
+  margin: 0;
+  min-height: calc(100dvh - var(--studio-preview-sticky-height, 0px) - 24px);
+  padding-block: 24px;
+  font-size: 13px;
+}
+
+.studio-view-loading {
+  color: var(--color-secondary);
+}
+
+.studio-view-failure-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+/* The control that raises this alert is in the sticky header, so keep the alert
+   in view at any scroll position. */
+.studio-preview-host-alert {
+  position: sticky;
+  top: calc(var(--studio-preview-sticky-height, 0px) + 12px);
+  z-index: 4;
+}
+
+.studio-preview-host-alert > button {
+  justify-self: start;
+}
+
+.studio-preview-tool-button[aria-busy="true"],
+.studio-welcome-tour-quick[aria-busy="true"],
+.showcase-cap-tour[aria-busy="true"] {
+  cursor: progress;
+  opacity: 0.7;
+}

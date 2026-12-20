@@ -1,16 +1,12 @@
-import { Analyze } from "../analysis/analyze";
-import { Export } from "../export/export";
-import { Generate } from "../generation/generate";
-import { PlaytestView } from "../playtest/playtest-view";
 import { resolveActiveTargets } from "../model/active-targets";
 import { buildAllocationLedger } from "../model/lines-allocation";
 import { mixHitRate } from "../model/live-mix";
 import { percent } from "../model/live-mix-display";
 import { LiveMix } from "../targets/live-mix-view";
-import { FitView } from "../optimize/fit-view";
 import { decodeLinesDraft } from "../model/lines-draft";
 import type { LinesDraft } from "../model/lines-draft";
 import { LinesInspector } from "./lines-inspector";
+import { onDemand } from "./on-demand";
 import { orchardLines, orchardQuick } from "../model/lines-starter";
 import { enabledModes } from "../model/mode-overrides";
 import { orchardFreeSpins } from "../model/orchard-free-spins";
@@ -37,22 +33,22 @@ const targetsEditor = {
 
 const optimizeEditor = {
   requires: ["lines-optimizer"],
-  View: FitView,
+  View: onDemand(async () => (await import("../optimize/fit-view")).FitView),
 } satisfies StudioEditor<LinesDraft>;
 
 const generateEditor = {
   requires: ["lines-generation"],
-  View: Generate,
+  View: onDemand(async () => (await import("../generation/generate")).Generate),
 } satisfies StudioEditor<LinesDraft>;
 
 const analyzeEditor = {
   requires: ["lines-analysis"],
-  View: Analyze,
+  View: onDemand(async () => (await import("../analysis/analyze")).Analyze),
 } satisfies StudioEditor<LinesDraft>;
 
 const exportEditor = {
   requires: ["lines-export"],
-  View: Export,
+  View: onDemand(async () => (await import("../export/export")).Export),
 } satisfies StudioEditor<LinesDraft>;
 
 export const studioRegistry: StudioRegistry<LinesDraft> = {
@@ -179,7 +175,9 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
   panelCapabilities: {
     preview: symbolsEditor.requires,
   },
-  playtest: PlaytestView,
+  playtest: onDemand(
+    async () => (await import("../playtest/playtest-view")).PlaytestView,
+  ),
   DraftScope: SymbolThemeScope,
   footerSummary(draft) {
     const active = resolveActiveTargets(draft.revision.get().value);

@@ -266,11 +266,15 @@
 [data-tour-target-active="action"] {
   outline: 2px solid var(--preview-warning, #ffc384);
   outline-offset: 3px;
-  border-radius: 8px;
   box-shadow:
     0 0 0 3px rgba(255, 195, 132, 0.22),
     0 0 18px rgba(255, 195, 132, 0.42);
   animation: tour-v1-docked-beacon 2.1s ease-in-out infinite;
+}
+
+/* Replaces the corners every button has, but not those of a card or panel. */
+body :where([data-tour-target-active="action"]) {
+  border-radius: 8px;
 }
 
 @keyframes tour-v1-docked-beacon {

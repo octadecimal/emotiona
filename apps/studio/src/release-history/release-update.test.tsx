@@ -232,7 +232,8 @@ it("waits for Welcome while an account page is open", async () => {
   const user = userEvent.setup();
   render(<AuthGate />);
   await user.click(await screen.findByRole("button", { name: "Your account" }));
-  const back = await screen.findByRole("button", { name: "Back to Studio" });
+  await screen.findByRole("heading", { name: "Change password" });
+  const back = screen.getByRole("button", { name: "Back to Studio" });
   await finishPending(pending, incoming);
   // The notice stays with the hidden host; a prompt would cover the account page.
   expect(screen.queryByRole("alertdialog")).toBeNull();
@@ -255,7 +256,8 @@ it("waits for the open draft even when an account page hid it", async () => {
   // Browser Back keeps the draft mounted behind Welcome.
   act(() => window.history.back());
   await user.click(await screen.findByRole("button", { name: "Your account" }));
-  const back = await screen.findByRole("button", { name: "Back to Studio" });
+  await screen.findByRole("heading", { name: "Change password" });
+  const back = screen.getByRole("button", { name: "Back to Studio" });
   await finishPending(pending, incoming);
   await user.click(back);
   expect(screen.getByText(/after returning to Welcome/)).toBeVisible();

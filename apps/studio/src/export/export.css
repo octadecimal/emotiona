@@ -99,6 +99,10 @@
   white-space: nowrap;
 }
 
+.studio-preview .studio-export-tabs button:disabled {
+  color: #6d7d94;
+}
+
 .studio-preview .studio-export-tabs button[aria-pressed="true"] {
   background: var(--preview-accent-soft);
   color: var(--preview-accent);
@@ -668,11 +672,6 @@
   cursor: pointer;
 }
 
-.studio-export-checkbox input {
-  width: auto;
-  margin: 0;
-}
-
 .studio-export-checkbox:has(input:disabled) {
   color: var(--preview-muted);
   cursor: not-allowed;
@@ -1081,6 +1080,10 @@
   font-size: 12px;
   font-weight: 600;
   color: var(--preview-text);
+}
+
+.studio-par-details summary:hover {
+  color: var(--preview-accent);
 }
 
 .studio-par-details[open] summary {

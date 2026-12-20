@@ -13,7 +13,9 @@ import { payoutRange } from "../runs/report";
 import { useGenerationSelection } from "../runs/selection";
 import type { SavedGenerationRun } from "../runs/selection";
 import { maximumReturnLabels } from "../round-contract/maximum-return";
-import { signal, useStudioValue, type StudioDraft } from "../model/draft";
+import { useStudioValue } from "../model/draft";
+import { exportView, exportViews } from "../model/export-view";
+import type { ExportView } from "../model/export-view";
 import { StageInspector, useStageInspector } from "../stage-kit/inspector-slot";
 import type { LinesDraft } from "../model/lines-draft";
 import type { EditorProps } from "../model/registry";
@@ -35,27 +37,6 @@ import {
 } from "./round";
 import { ParSheetWorkspace } from "./par-sheet-view";
 import "./export.css";
-
-export const exportViews = [
-  "Readiness",
-  "Package",
-  "PAR sheet",
-  "Round replay",
-] as const;
-export type ExportView = (typeof exportViews)[number];
-
-const exportViewSignals = new WeakMap<
-  StudioDraft<unknown>,
-  ReturnType<typeof signal<ExportView>>
->();
-
-export function exportView(draft: StudioDraft<unknown>) {
-  const existing = exportViewSignals.get(draft);
-  if (existing) return existing;
-  const view = signal<ExportView>("Readiness");
-  exportViewSignals.set(draft, view);
-  return view;
-}
 
 const exportTabTourIds: Readonly<Record<ExportView, string>> = {
   Readiness: "export-tab-readiness",

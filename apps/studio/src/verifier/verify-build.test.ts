@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { build } from "vite";
 import type { Manifest } from "vite";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 const REPO_ROOT = resolve(import.meta.dirname, "../../../..").replaceAll(
   "\\",
@@ -18,6 +18,16 @@ const STUDIO_PRIVATE_PACKAGES = [
   "ajv",
 ];
 
+// The whole first load of Studio, uncompressed so the numbers don't depend on a
+// compressor. Raise them deliberately, in the pull request that needs it.
+const STUDIO_JS_BUDGET = 1_250_000;
+const STUDIO_CSS_BUDGET = 240_000;
+
+// Stages, the tour player and the account pages load on demand. The account
+// buttons on Welcome are the exception.
+const STUDIO_ON_DEMAND_PATTERN =
+  /(?:^|\/)src\/(?:(?:optimize|analysis|export|playtest)\/|accounts\/(?!views\.tsx$)|generation\/generate(?:\.tsx$|\/)|tour\/controller\.tsx$)|\/react-joyride\//u;
+
 interface BuiltChunkInfo {
   readonly code: string;
   readonly moduleIds: readonly string[];
@@ -27,6 +37,7 @@ interface BuiltChunkInfo {
 async function buildProductionOutputs(): Promise<{
   manifest: Manifest;
   chunksByFile: ReadonlyMap<string, BuiltChunkInfo>;
+  sizesByFile: ReadonlyMap<string, number>;
 }> {
   const result = await build({
     mode: "production",
@@ -46,7 +57,12 @@ async function buildProductionOutputs(): Promise<{
     throw new Error("Studio build did not emit .vite/manifest.json.");
   }
   const chunksByFile = new Map<string, BuiltChunkInfo>();
+  const sizesByFile = new Map<string, number>();
   for (const item of result.output) {
+    sizesByFile.set(
+      item.fileName,
+      Buffer.byteLength(item.type === "chunk" ? item.code : item.source),
+    );
     if (item.type === "chunk") {
       chunksByFile.set(item.fileName, {
         code: item.code,
@@ -58,35 +74,84 @@ async function buildProductionOutputs(): Promise<{
   return {
     manifest: JSON.parse(manifestAsset.source) as Manifest,
     chunksByFile,
+    sizesByFile,
   };
 }
 
+/** Every manifest key that a page loads before it can run. */
+function staticClosure(manifest: Manifest, entry: string): ReadonlySet<string> {
+  const keys = new Set([entry]);
+  for (const key of keys) {
+    const chunk = manifest[key];
+    if (!chunk) throw new Error(`Missing ${entry} manifest dependency ${key}.`);
+    for (const next of chunk.imports ?? []) keys.add(next);
+  }
+  return keys;
+}
+
+function repoRelative(moduleId: string): string {
+  const normalized = moduleId.replaceAll("\\", "/");
+  return normalized.startsWith(`${REPO_ROOT}/`)
+    ? normalized.slice(REPO_ROOT.length + 1)
+    : normalized;
+}
+
+let outputs: Awaited<ReturnType<typeof buildProductionOutputs>>;
+beforeAll(async () => {
+  // Vitest sets NODE_ENV to "test", which would bundle React's larger
+  // development build instead of the one that ships.
+  vi.stubEnv("NODE_ENV", "production");
+  try {
+    outputs = await buildProductionOutputs();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+}, 60_000);
+
+describe("index.html first load", () => {
+  it("stays within its budget and holds no stage, tour player or account page", () => {
+    const { manifest, chunksByFile, sizesByFile } = outputs;
+    const files = new Set<string>();
+    for (const key of staticClosure(manifest, "index.html")) {
+      const chunk = manifest[key]!;
+      files.add(chunk.file);
+      for (const css of chunk.css ?? []) files.add(css);
+    }
+    const total = (extension: string) =>
+      [...files]
+        .filter((file) => file.endsWith(extension))
+        .reduce((sum, file) => sum + sizesByFile.get(file)!, 0);
+    const modules = [...files].flatMap((file) =>
+      (chunksByFile.get(file)?.moduleIds ?? []).map(repoRelative),
+    );
+
+    // Without these the checks below would pass on an empty closure.
+    expect(modules).toContain("apps/studio/src/studio/shell.tsx");
+    expect(total(".css")).toBeGreaterThan(0);
+
+    expect(modules.filter((id) => STUDIO_ON_DEMAND_PATTERN.test(id))).toEqual(
+      [],
+    );
+    expect(total(".js")).toBeLessThanOrEqual(STUDIO_JS_BUDGET);
+    expect(total(".css")).toBeLessThanOrEqual(STUDIO_CSS_BUDGET);
+  });
+});
+
 describe("verify.html production build isolation", () => {
-  it("emits verify.html as an entry whose static import closure leaks zero Studio private chunks and inlines sample archives", async () => {
-    const { manifest, chunksByFile } = await buildProductionOutputs();
+  it("emits verify.html as an entry whose static import closure leaks zero Studio private chunks and inlines sample archives", () => {
+    const { manifest, chunksByFile } = outputs;
     const verifyEntry = manifest["verify.html"];
     const indexEntry = manifest["index.html"];
     expect(verifyEntry?.isEntry).toBe(true);
     expect(indexEntry?.isEntry).toBe(true);
 
-    const visited = new Set<string>();
-    const closureKeys: string[] = [];
+    const visited = staticClosure(manifest, "verify.html");
     const closureFiles = new Set<string>();
-    const pending = ["verify.html"];
-
-    while (pending.length > 0) {
-      const key = pending.pop()!;
-      if (visited.has(key)) continue;
-      visited.add(key);
-      closureKeys.push(key);
-      const chunk = manifest[key];
-      if (!chunk) {
-        throw new Error(`Missing verify.html manifest dependency ${key}.`);
-      }
+    for (const key of visited) {
+      const chunk = manifest[key]!;
       closureFiles.add(chunk.file);
       for (const css of chunk.css ?? []) closureFiles.add(css);
       for (const asset of chunk.assets ?? []) closureFiles.add(asset);
-      for (const imp of chunk.imports ?? []) pending.push(imp);
     }
 
     // verify.html must never statically import Studio's authenticated entry or its private modules.
@@ -94,7 +159,7 @@ describe("verify.html production build isolation", () => {
     expect(visited.has("sign-in.html")).toBe(false);
     expect(closureFiles.has(indexEntry!.file)).toBe(false);
 
-    for (const key of closureKeys) {
+    for (const key of visited) {
       const chunk = manifest[key]!;
       expect(
         (chunk.dynamicImports ?? []).length,
@@ -121,10 +186,7 @@ describe("verify.html production build isolation", () => {
         `${file} must not emit dynamic imports`,
       ).toEqual([]);
       for (const moduleId of builtChunk.moduleIds) {
-        const normalizedId = moduleId.replaceAll("\\", "/");
-        const repoRelativeId = normalizedId.startsWith(`${REPO_ROOT}/`)
-          ? normalizedId.slice(REPO_ROOT.length + 1)
-          : normalizedId;
+        const repoRelativeId = repoRelative(moduleId);
         expect(
           STUDIO_PRIVATE_SOURCE_PATTERN.test(repoRelativeId),
           `${file} unexpectedly bundled private module ${repoRelativeId}`,

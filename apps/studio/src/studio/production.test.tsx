@@ -1,10 +1,13 @@
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { flushSync } from "react-dom";
-import { expect, it } from "vitest";
+import { beforeAll, expect, it } from "vitest";
 import { buildAllocationLedger } from "../model/lines-allocation";
 import { StudioHost } from "./host";
 import { studioRegistry } from "./production";
+import { loadOnDemandCode } from "../tour/test-helpers";
+
+beforeAll(loadOnDemandCode, 60_000);
 
 it("registers Pocket Lines with a complete 96% planned return", () => {
   const starter = studioRegistry.sources.find(

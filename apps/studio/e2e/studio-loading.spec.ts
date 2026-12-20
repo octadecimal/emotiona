@@ -1,0 +1,436 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, test } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import {
+  launchTourFromHelp,
+  launchWelcomeLiveTour,
+  welcomeLiveTourButton,
+} from "./tour-steps";
+import { openStage, saveDraft, undoDraft } from "./studio-panels";
+
+// Vite's development server has no production chunks, so these tests use the
+// built files that the API serves.
+const staticDir = process.env.EMOTIONA_E2E_STATIC_DIR ?? "";
+const apiPort = Number(process.env.EMOTIONA_E2E_API_PORT ?? 44178);
+test.use({
+  baseURL: `http://127.0.0.1:${apiPort}`,
+  reducedMotion: "reduce",
+});
+
+const failure =
+  "This part of Studio couldn't load. Save your game, then reload.";
+const stageChunks = {
+  Optimize: "src/optimize/fit-view.tsx",
+  Generate: "src/generation/generate.tsx",
+  Analyze: "src/analysis/analyze.tsx",
+  Export: "src/export/export.tsx",
+  Playtest: "src/playtest/playtest-view.tsx",
+} as const;
+type LazyStage = keyof typeof stageChunks;
+const stageContent: Readonly<Record<LazyStage, string>> = {
+  Optimize: "[data-tour='optimize-card']",
+  Generate: ".generation-workspace",
+  Analyze: ".analysis-layout",
+  Export: "[data-tour='export-tab-readiness']",
+  Playtest: "[data-tour='playtest-cabinet']",
+};
+
+interface Chunk {
+  readonly file: string;
+  readonly css?: readonly string[];
+  readonly imports?: readonly string[];
+  readonly isDynamicEntry?: boolean;
+}
+
+const readManifest = () =>
+  JSON.parse(
+    readFileSync(join(staticDir, ".vite", "manifest.json"), "utf8"),
+  ) as Readonly<Record<string, Chunk>>;
+
+function chunkUrl(source: string): string {
+  const chunk = readManifest()[source];
+  if (!chunk?.isDynamicEntry)
+    throw new Error(`${source} does not load on demand.`);
+  return `**/${chunk.file}`;
+}
+
+/** Answers as the server does when a deploy has removed the chunk. */
+async function removeChunk(page: Page, source: string) {
+  const url = chunkUrl(source);
+  await page.route(url, (route) => route.fulfill({ status: 404 }));
+  return () => page.unroute(url);
+}
+
+/** Holds a chunk until the test releases it. */
+async function holdChunk(page: Page, source: string) {
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  await page.route(chunkUrl(source), async (route) => {
+    await released;
+    await route.continue();
+  });
+  return release;
+}
+
+const button = (page: Page, name: string) =>
+  page.getByRole("button", { name, exact: true });
+const stageHeading = (page: Page, name: string) =>
+  page.getByRole("heading", { level: 1, name, exact: true });
+
+async function openGame(page: Page) {
+  await page.goto("/");
+  await button(page, "Start Pocket Lines").click();
+  await expect(stageHeading(page, "Game configuration")).toBeVisible();
+}
+
+const expectUnsaved = (page: Page) =>
+  expect(page.getByText("Unsaved changes", { exact: true })).toBeVisible();
+
+/** Leaves one undoable, unsaved change in the draft. */
+async function editDraft(page: Page) {
+  await openStage(page, "Targets");
+  await page
+    .getByRole("group", { name: "Volatility profiles" })
+    .getByRole("button", { name: /^Low/u })
+    .click();
+  await expectUnsaved(page);
+}
+
+test.beforeEach(async ({ page }) => {
+  // Without idle time, only the test decides when a chunk loads.
+  await page.addInitScript(() => {
+    window.requestIdleCallback = () => 0;
+  });
+});
+
+test("a missing stage keeps the unsaved draft, which can be saved, retried and reloaded", async ({
+  page,
+}, info) => {
+  await openGame(page);
+  await editDraft(page);
+  const restore = await removeChunk(page, stageChunks.Optimize);
+  await openStage(page, "Optimize");
+  await expect(page.getByRole("alert")).toHaveText(failure);
+  await expect(stageHeading(page, "Optimize")).toBeFocused();
+
+  // Reload warns first, so one click can't discard the draft.
+  const dialog = page.waitForEvent("dialog");
+  const reload = button(page, "Reload").click();
+  const warning = await dialog;
+  expect(warning.type()).toBe("beforeunload");
+  await warning.dismiss();
+  await reload;
+  await expectUnsaved(page);
+
+  // The chunk is still missing.
+  await button(page, "Try again").click();
+  await expect(page.getByRole("alert")).toHaveText(failure);
+
+  await saveDraft(page, `Loading ${info.project.name} ${Date.now()}`);
+  await expect(page.getByText("All changes saved")).toBeVisible();
+
+  await restore();
+  await button(page, "Try again").click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(
+    page.getByRole("region", { name: "Optimize", exact: true }),
+  ).toContainText("Optimize");
+  await expect(page.locator(".studio-view-loading")).toHaveCount(0);
+  await expect(stageHeading(page, "Optimize")).toBeFocused();
+  await undoDraft(page);
+  await expectUnsaved(page);
+});
+
+test("Reload recovers a saved game on the stage that failed", async ({
+  page,
+}, info) => {
+  await openGame(page);
+  await saveDraft(page, `Reload ${info.project.name} ${Date.now()}`);
+  const restore = await removeChunk(page, stageChunks.Export);
+  await openStage(page, "Export");
+  await expect(page.getByRole("alert")).toHaveText(failure);
+  await restore();
+  await button(page, "Reload").click();
+  await expect(stageHeading(page, "Export")).toBeVisible();
+  await expect(button(page, "Readiness")).toBeVisible();
+  await expect(page.getByText("All changes saved")).toBeVisible();
+});
+
+test("a stage requested after the session expired keeps the draft open", async ({
+  page,
+  context,
+}) => {
+  await openGame(page);
+  await editDraft(page);
+  await context.clearCookies();
+  const missing = page.waitForResponse(chunkUrl(stageChunks.Analyze));
+  await openStage(page, "Analyze");
+  expect((await missing).status()).toBe(404);
+  await expect(page.getByRole("alert")).toHaveText(failure);
+  await openStage(page, "Targets");
+  await expectUnsaved(page);
+  await expect(button(page, "Draft and save")).toBeEnabled();
+});
+
+test("a failed preload is silent and doesn't break the visit", async ({
+  page,
+}) => {
+  // On a phone, the stage bar appears under the pointer that opened the game,
+  // which already counts as pointing at a stage.
+  const restore = await removeChunk(page, stageChunks.Generate);
+  const missing = page.waitForResponse(chunkUrl(stageChunks.Generate));
+  await openGame(page);
+  await page
+    .getByRole("navigation", { name: "Studio stages" })
+    .getByRole("button", { name: "Generate", exact: true })
+    .focus();
+  expect((await missing).status()).toBe(404);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+
+  await restore();
+  await openStage(page, "Generate");
+  await expect(page.locator(stageContent.Generate)).toBeVisible();
+});
+
+test("preloads the remaining stages one at a time when the browser is idle", async ({
+  page,
+}) => {
+  // The real callback again. Scripts run in the order they were added.
+  await page.addInitScript(() => {
+    window.requestIdleCallback = (callback) =>
+      window.setTimeout(() =>
+        callback({ didTimeout: false, timeRemaining: () => 1 }),
+      );
+    window.cancelIdleCallback = (handle) => window.clearTimeout(handle);
+  });
+  const release = await holdChunk(page, stageChunks.Optimize);
+  const requested: string[] = [];
+  const chunks = Object.values(stageChunks).map((source) =>
+    chunkUrl(source).replace("**", ""),
+  );
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url());
+    if (chunks.includes(pathname)) requested.push(pathname);
+  });
+
+  await page.goto("/");
+  await expect(welcomeLiveTourButton(page)).toBeVisible();
+  expect(requested).toEqual([]);
+  await button(page, "Start Pocket Lines").click();
+  await expect.poll(() => requested.length).toBeGreaterThan(0);
+  expect(new Set(requested)).toEqual(new Set(chunks.slice(0, 1)));
+  release();
+  await expect.poll(() => new Set(requested)).toEqual(new Set(chunks));
+});
+
+test("focus stays on the heading while a delayed stage loads", async ({
+  page,
+}) => {
+  await openGame(page);
+  const release = await holdChunk(page, stageChunks.Analyze);
+  await openStage(page, "Analyze");
+  await expect(stageHeading(page, "Analyze")).toBeFocused();
+  await expect(page.getByText("Loading Analyze…")).toHaveRole("status");
+  release();
+  await expect(page.getByText("Loading Analyze…")).toHaveCount(0);
+  await expect(stageHeading(page, "Analyze")).toBeFocused();
+});
+
+test("a failed account page returns to the game that was open", async ({
+  page,
+}) => {
+  await openGame(page);
+  await editDraft(page);
+  // Browser Back keeps the draft mounted behind Welcome.
+  await page.goBack();
+  await page.goBack();
+  const restore = await removeChunk(page, "src/accounts/account-page.tsx");
+  await button(page, "Your account").click();
+  await expect(page.getByRole("alert")).toHaveText(failure);
+  await expect(button(page, "Reload")).toBeVisible();
+
+  await restore();
+  await button(page, "Try again").click();
+  await expect(
+    page.getByRole("heading", { name: "Change password" }),
+  ).toBeVisible();
+
+  await button(page, "Back to Studio").click();
+  await page.goForward();
+  await page.goForward();
+  await expect(stageHeading(page, "Targets")).toBeVisible();
+  await expectUnsaved(page);
+});
+
+test("a tour that can't load leaves the open game and Welcome in place", async ({
+  page,
+}) => {
+  const restore = await removeChunk(page, "src/tour/controller.tsx");
+  await page.goto("/");
+  await launchWelcomeLiveTour(page);
+  await expect(page.getByRole("alert")).toHaveText(
+    "The tour couldn't load. Try again, or reload the page.",
+  );
+  await expect(welcomeLiveTourButton(page)).toBeFocused();
+
+  await button(page, "Start Pocket Lines").click();
+  await editDraft(page);
+  await launchTourFromHelp(page, /^Start live tour/u);
+  const alert = page.getByRole("alert");
+  await expect(alert).toHaveText(
+    "The tour couldn't load. Save your game, then try again or reload.",
+  );
+  await expect(alert).toBeInViewport();
+  await expect(stageHeading(page, "Targets")).toBeVisible();
+  await expectUnsaved(page);
+
+  await restore();
+  await launchTourFromHelp(page, /^Start live tour/u);
+  await expect(button(page, "End tour").first()).toBeVisible();
+  await button(page, "End tour").first().click();
+  await expect(stageHeading(page, "Targets")).toBeVisible();
+  await expect(button(page, "Help")).toBeFocused();
+  await expectUnsaved(page);
+});
+
+test("opening a game cancels a tour that is still loading", async ({
+  page,
+}) => {
+  const release = await holdChunk(page, "src/tour/controller.tsx");
+  await page.goto("/");
+  await launchWelcomeLiveTour(page);
+  await expect(welcomeLiveTourButton(page)).toHaveAttribute(
+    "aria-busy",
+    "true",
+  );
+  await button(page, "Start Pocket Lines").click();
+  const loaded = page.waitForResponse(chunkUrl("src/tour/controller.tsx"));
+  release();
+  await (await loaded).finished();
+  // Opening another stage proves that the page went on past the loaded tour.
+  await openStage(page, "Targets");
+  await expect(stageHeading(page, "Targets")).toBeVisible();
+  await expect(page.locator("[data-tour-sandbox]")).toHaveCount(0);
+});
+
+/** The stylesheets that load on demand, stages, account pages and tour alike. */
+function onDemandStylesheets(): readonly string[] {
+  const manifest = readManifest();
+  const found = new Set<string>();
+  const collect = (key: string) => {
+    const chunk = manifest[key];
+    for (const imported of chunk?.imports ?? []) collect(imported);
+    for (const file of chunk?.css ?? []) found.add(file);
+  };
+  collect("index.html");
+  const first = new Set(found);
+  for (const [key, chunk] of Object.entries(manifest))
+    if (chunk.isDynamicEntry) collect(key);
+  return [...found].filter((file) => !first.has(file));
+}
+
+/**
+ * Compares the computed styles of everything on screen with the ones it would
+ * have if the on-demand stylesheets had all arrived, in the given order. Both
+ * are read in one task, so nothing but the stylesheets can differ.
+ */
+function styleDifferences(page: Page, stylesheets: readonly string[]) {
+  return page.evaluate(async (files) => {
+    const loaded = [...document.styleSheets].filter((sheet) =>
+      files.some((file) => sheet.href?.endsWith(file)),
+    );
+    const reordered = await Promise.all(
+      files.map(async (file) => {
+        const link = document.createElement("link");
+        link.rel = "stylesheet";
+        link.media = "not all";
+        link.href = `/${file}`;
+        const arrived = new Promise((resolve, reject) => {
+          link.onload = resolve;
+          link.onerror = reject;
+        });
+        document.head.append(link);
+        await arrived;
+        return link;
+      }),
+    );
+    const read = () => {
+      // Transitions and animations depend on the moment they are read.
+      for (const animation of document.getAnimations()) animation.cancel();
+      return [...document.querySelectorAll("body, body *")]
+        .filter((element) => element.checkVisibility())
+        .flatMap((element) =>
+          ["", "::before", "::after"].flatMap((pseudo) => {
+            const computed = getComputedStyle(element, pseudo);
+            if (pseudo && computed.content === "none") return [];
+            const name = `${element.tagName}.${element.getAttribute("class") ?? ""}${pseudo}`;
+            const styles = new Map<string, string>();
+            for (const property of computed)
+              if (!property.startsWith("--"))
+                styles.set(property, computed.getPropertyValue(property));
+            return [{ name, styles }];
+          }),
+        );
+    };
+    const before = read();
+    for (const sheet of loaded) sheet.disabled = true;
+    for (const link of reordered) link.media = "all";
+    const after = read();
+    for (const link of reordered) link.remove();
+    for (const sheet of loaded) sheet.disabled = false;
+
+    if (before.length !== after.length) return ["Different elements show."];
+    const differences = new Set<string>();
+    before.forEach(({ name, styles }, index) => {
+      for (const [property, value] of styles) {
+        const other = after[index]?.styles.get(property);
+        if (value !== other)
+          differences.add(`${name} ${property}: ${value} became ${other}`);
+      }
+    });
+    return [...differences];
+  }, stylesheets);
+}
+
+async function expectStylesInAnyOrder(page: Page, view: string) {
+  const stylesheets = onDemandStylesheets();
+  for (const order of [stylesheets, [...stylesheets].reverse()])
+    expect(await styleDifferences(page, order), `${view} styles`).toEqual([]);
+}
+
+test("stages look the same whichever order they are first visited in", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await openGame(page);
+  await openStage(page, "Generate");
+  await button(page, "Start search").click();
+  await expect(
+    page.getByRole("region", { name: "Live search" }).getByRole("status"),
+  ).toContainText("Search complete", { timeout: 60_000 });
+
+  const order = Object.keys(stageChunks) as LazyStage[];
+  for (const visits of [order, [...order].reverse()]) {
+    await openStage(page, "Game");
+    await page.reload();
+    await expect(stageHeading(page, "Game configuration")).toBeVisible();
+    for (const stage of visits) {
+      if (stage === "Playtest") await button(page, "Playtest").click();
+      else await openStage(page, stage);
+      await expect(page.locator(stageContent[stage]).first()).toBeVisible();
+      await expectStylesInAnyOrder(page, stage);
+      if (stage === "Playtest")
+        await page.getByRole("button", { name: /^← Back to/u }).click();
+    }
+  }
+});
+
+test("a tour looks the same whichever stylesheets came first", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await launchWelcomeLiveTour(page);
+  await expect(button(page, "End tour").first()).toBeVisible();
+  await expectStylesInAnyOrder(page, "Tour");
+});

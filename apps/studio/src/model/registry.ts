@@ -64,9 +64,28 @@ export interface EditorProps<Draft> {
   readonly gameTitle?: string;
 }
 
+/** Code that loads when it is first needed. */
+export interface OnDemand<Value> {
+  /**
+   * Callers share a load in progress. A failed one is forgotten, so the next
+   * call tries again.
+   */
+  readonly load: () => Promise<Value>;
+  readonly loaded: () => Value | undefined;
+}
+
+export type StudioView<Props> =
+  ComponentType<Props> | OnDemand<ComponentType<Props>>;
+
+export function isOnDemand<Props>(
+  view: StudioView<Props>,
+): view is OnDemand<ComponentType<Props>> {
+  return "load" in view;
+}
+
 export interface StudioEditor<Draft> {
   readonly requires: readonly string[];
-  readonly View: ComponentType<EditorProps<Draft>>;
+  readonly View: StudioView<EditorProps<Draft>>;
 }
 
 export interface StudioSource {
@@ -102,7 +121,7 @@ export interface StudioRegistry<Draft> {
   readonly panelCapabilities?: Readonly<
     Partial<Record<Panel, readonly string[]>>
   >;
-  readonly playtest?: ComponentType<PlaytestWorkspaceProps<Draft>>;
+  readonly playtest?: StudioView<PlaytestWorkspaceProps<Draft>>;
   /** Wraps the whole workspace, including phone sheets, with draft-wide context. */
   readonly DraftScope?: ComponentType<{
     readonly draft: StudioDraft<Draft>;
