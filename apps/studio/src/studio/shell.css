@@ -2856,3 +2856,19 @@ button:hover > .studio-preview-icon-dot {
   cursor: progress;
   opacity: 0.7;
 }
+
+.studio-preview > [data-connection-host] .ui-connection-strip {
+  width: auto;
+  margin: var(--space-12) var(--space-gutter) 0;
+}
+
+.studio-welcome-shell [data-connection-host] .ui-connection-strip {
+  margin-top: var(--space-12);
+}
+
+@media (max-width: 640px) {
+  .studio-preview,
+  .studio-preview ~ .ui-toast-host {
+    --studio-dock-offset: 64px;
+  }
+}

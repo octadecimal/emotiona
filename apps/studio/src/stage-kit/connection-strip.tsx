@@ -192,7 +192,7 @@ export function ConnectionStrip({
   }, []);
 
   return (
-    <div aria-live="polite" aria-atomic="true">
+    <div aria-live="polite" aria-atomic="true" data-connection-host="">
       {lost && (
         <div
           className={

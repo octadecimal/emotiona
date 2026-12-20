@@ -902,7 +902,6 @@
 }
 .ui-toast {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   width: 100%;
@@ -918,8 +917,11 @@
   font-weight: var(--font-weight-medium);
   pointer-events: auto;
 }
+.ui-toast > .button {
+  flex: none;
+}
 .ui-toast-message {
-  flex: 1 1 120px;
+  flex: 1 1 0;
   min-width: 0;
   overflow-wrap: anywhere;
 }
