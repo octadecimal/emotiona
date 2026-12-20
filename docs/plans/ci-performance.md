@@ -1,8 +1,10 @@
 # CI performance
 
-**Status:** complete
+**Status:** active
 
 This plan covers task caching, browser test sharding, and skipping CI work that a change can't affect. Slices 1–4 and 6 merged. The replay for Slice 5 fell short of its threshold, so CI keeps running the full browser suite.
+
+The six-shard runs raised two test reliability questions. Slices 7 and 8 are proposals only.
 
 [Planning index](../plans.md) · [Frontend and Rust build isolation](frontend-rust-isolation.md) · [CI and test reliability](ci-reliability.md) · [Retire Studio 0.x](retire-studio-0x.md)
 
@@ -128,6 +130,28 @@ Rules:
 
 - Change the shard count in `browserShards` in `scripts/ci/check.mjs` and in the `browser` and `check` jobs of the workflow together. A test fails when the matrix, the job name, the `--shard` total or the manifest list differs from the constant.
 - Don't add shards beyond six without measuring. The Studio-only workspace job finishes about 30 seconds before the slowest of six shards.
+
+### Slice 7: Make the Prism Clusters browser journey reproducible
+
+- **Status:** proposed
+
+**Outcome** The Prism Clusters journey reliably exercises the required seed diversity or reports enough evidence to reproduce a shortfall.
+
+During [#487](https://github.com/octadecimal/emotiona/pull/487), [one run](https://github.com/octadecimal/emotiona/actions/runs/50560979788) found five distinct seeds where the journey needed six. A retry passed. The cause is unknown.
+
+Record the starter inputs, seed selection and observed counts on failure. Use them to distinguish a fixture problem from a generation defect. Keep the six-seed requirement and report a generation defect separately if the evidence points there.
+
+**Verify** Repeat the journey on both browser projects alongside its shard neighbours. Check that a deliberately insufficient sample still fails with useful evidence.
+
+### Slice 8: Isolate the Evaluator 8 sweep fixture on retry
+
+- **Status:** proposed
+
+**Outcome** A retry can open its own saved game even when the previous attempt stopped just after saving.
+
+The duplicate game reported in [#487](https://github.com/octadecimal/emotiona/pull/487) involved the five-point sweep. [#520](https://github.com/octadecimal/emotiona/pull/520) gave that journey a unique title. The Evaluator 8 journey in the same spec still saves and opens a fixed title. Give each attempt its own title and open that exact game.
+
+**Verify** Leave a game from the first attempt in the account. Retry on desktop and phone, confirm the second game opens, and check that the first is untouched.
 
 ## Considered and set aside
 
