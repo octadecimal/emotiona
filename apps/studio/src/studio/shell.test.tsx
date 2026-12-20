@@ -2406,9 +2406,7 @@ describe("StageInspector portal contract, and inspector isolation", () => {
     expect(
       screen.getByRole("button", { name: "Inspect search" }),
     ).toBeVisible();
-    await act(async () => {
-      media.setPhone(true);
-    });
+    media.setPhone(true);
     expect(screen.getByText("Verified")).toBeVisible();
     expect(screen.queryByText("Search complete")).toBeNull();
     expect(
