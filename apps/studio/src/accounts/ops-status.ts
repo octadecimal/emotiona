@@ -1,4 +1,8 @@
-import type { AdminOpsSnapshot } from "./ops-client";
+import type {
+  AdminOpsSnapshot,
+  OpsAccountStorageLedger,
+  OpsWorkersSection,
+} from "./ops-client";
 
 export function isSearchShortfall(reason: string | null): boolean {
   return reason === "seed_budget" || reason === "retained_outcomes";
@@ -8,28 +12,79 @@ export function isFull(used: number, cap: number): boolean {
   return cap > 0 && used >= cap;
 }
 
+export function workerLimits({
+  queue,
+  budgets,
+  runSlots,
+  workerSlots,
+}: OpsWorkersSection) {
+  return [
+    {
+      label: "Run slots",
+      used: runSlots.inUse,
+      cap: runSlots.capacity,
+      detail: "Shared compute & worker permits",
+    },
+    {
+      label: "Worker slots",
+      used: workerSlots.active,
+      cap: workerSlots.cap,
+      detail: "Active leased workers",
+    },
+    {
+      label: "Work batches / min",
+      used: budgets.workBatchesPerMinute,
+      cap: budgets.workBatchesCap,
+    },
+    {
+      label: "Input submissions / min",
+      used: budgets.inputSubmissionsPerMinute,
+      cap: budgets.inputSubmissionsCap,
+    },
+    {
+      label: "Real queue",
+      used: queue.realActive,
+      cap: queue.realCap,
+      retained: { used: queue.realRetainedRows, cap: queue.realRowsCap },
+    },
+    {
+      label: "Ephemeral queue",
+      used: queue.ephemeralActive,
+      cap: queue.ephemeralCap,
+      retained: {
+        used: queue.ephemeralRetainedRows,
+        cap: queue.ephemeralRowsCap,
+      },
+    },
+    {
+      label: "Warm checkpoints",
+      used: queue.warmCheckpoints,
+      cap: queue.warmCheckpointsCap,
+    },
+  ];
+}
+
+export function fullAccountQuota(
+  row: OpsAccountStorageLedger,
+  ephemeralCap: number,
+) {
+  return (
+    isFull(row.reservedBytes, row.quotaCapBytes) ||
+    isFull(row.ephemeralReservedBytes, ephemeralCap)
+  );
+}
+
 export function operationIssues({ workers, storage, auth }: AdminOpsSnapshot) {
-  const { queue, budgets, runSlots, workerSlots } = workers;
-  const workerLimitFull = [
-    [runSlots.inUse, runSlots.capacity],
-    [workerSlots.active, workerSlots.cap],
-    [budgets.workBatchesPerMinute, budgets.workBatchesCap],
-    [budgets.inputSubmissionsPerMinute, budgets.inputSubmissionsCap],
-    [queue.realActive, queue.realCap],
-    [queue.realRetainedRows, queue.realRowsCap],
-    [queue.ephemeralActive, queue.ephemeralCap],
-    [queue.ephemeralRetainedRows, queue.ephemeralRowsCap],
-    [queue.warmCheckpoints, queue.warmCheckpointsCap],
-  ].some(([used = 0, cap = 0]) => isFull(used, cap));
-  const storageLimitFull =
-    [storage.realQuota, storage.ephemeralQuota].some(
-      ({ reservedBytes, capBytes }) => isFull(reservedBytes, capBytes),
-    ) ||
-    storage.accounts.some(
-      ({ reservedBytes, quotaCapBytes, ephemeralReservedBytes }) =>
-        isFull(reservedBytes, quotaCapBytes) ||
-        isFull(ephemeralReservedBytes, storage.ephemeralQuota.ownerCapBytes),
-    );
+  const workerLimitFull = workerLimits(workers).some(
+    ({ used, cap, retained }) =>
+      isFull(used, cap) || (retained && isFull(retained.used, retained.cap)),
+  );
+  const storageLimitFull = [storage.realQuota, storage.ephemeralQuota].some(
+    ({ reservedBytes, capBytes }) => isFull(reservedBytes, capBytes),
+  );
+  const fullLedgerAccount = storage.accounts.find((row) =>
+    fullAccountQuota(row, storage.ephemeralQuota.ownerCapBytes),
+  );
   const latestFailedJob = workers.jobs.reduce<
     (typeof workers.jobs)[number] | undefined
   >(
@@ -47,6 +102,7 @@ export function operationIssues({ workers, storage, auth }: AdminOpsSnapshot) {
   return {
     workerLimitFull,
     storageLimitFull,
+    fullLedgerAccount,
     lockedSignIn:
       auth.rateLimits.lockedBucketCount > 0 ||
       auth.rateLimits.activeBuckets.some(({ locked }) => locked),

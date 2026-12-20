@@ -124,16 +124,20 @@
 .studio-account-shell .account-row-button {
   min-height: var(--row-height);
   width: 100%;
+  border-radius: 0;
   border-top: 1px solid var(--color-line);
+  background: transparent;
+  color: var(--color-foreground);
   text-align: left;
 }
 
-.account-row-button:hover {
+.studio-account-shell .account-row-button:hover {
   background: var(--color-row-hover);
 }
 
 .studio-account-shell .account-row-button[aria-expanded="true"] {
   background: var(--color-raised);
+  color: var(--color-foreground);
   box-shadow: inset 2px 0 var(--color-action);
 }
 
@@ -189,7 +193,12 @@
   padding: 16px;
 }
 
-.account-inspector-sheet {
+.account-inspector-scrim {
+  z-index: 170;
+}
+
+.ui-dialog-sheet.account-inspector-sheet {
+  z-index: 171;
   gap: 12px;
   max-height: min(80dvh, 100%);
   overflow: auto;
@@ -248,7 +257,7 @@
 }
 
 .account-status {
-  color: var(--color-action);
+  color: var(--color-secondary);
 }
 
 .account-status:has(.ui-status) {

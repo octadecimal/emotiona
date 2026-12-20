@@ -215,6 +215,24 @@ const renderAccounts = (role: "root" | "member" = "root") =>
   );
 
 describe("AccountsPage", () => {
+  it("attributes an invalid initial password to the password field", async () => {
+    stubApi((path, init) =>
+      path === "/api/admin/accounts" && init.method === "POST"
+        ? apiError("invalid_password", 422)
+        : undefined,
+    );
+    renderAccounts();
+    await screen.findByRole("list", { name: "Accounts" });
+    await fillMember("carol", "test");
+    const alert = await screen.findByRole("alert");
+    const password = screen.getByLabelText("Initial password");
+    const username = screen.getByLabelText("Username");
+    expect(password).toHaveFocus();
+    expect(password).toBeInvalid();
+    expect(password).toHaveAttribute("aria-describedby", alert.id);
+    expect(username).not.toBeInvalid();
+    expect(username).not.toHaveAttribute("aria-describedby");
+  });
   it("lists accounts and shows no actions on the root row", async () => {
     stubApi(() => undefined);
     renderAccounts();
@@ -693,6 +711,7 @@ describe("AccountsPage", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Only the root account can manage accounts.",
     );
+    expect(screen.getByRole("heading", { name: "Operations" })).toBeVisible();
     expect(screen.queryByRole("tablist")).toBeNull();
   });
 });
@@ -733,6 +752,17 @@ describe("AccountPage", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       "The new passwords do not match.",
     );
+    const confirm = screen.getByLabelText("Confirm new password");
+    expect(confirm).toHaveFocus();
+    expect(confirm).toBeInvalid();
+    expect(confirm).toHaveAttribute(
+      "aria-describedby",
+      screen.getByRole("alert").id,
+    );
+    expect(screen.getByLabelText("Current password")).not.toBeInvalid();
+    expect(
+      screen.getByLabelText("New password", { exact: true }),
+    ).not.toBeInvalid();
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -743,6 +773,9 @@ describe("AccountPage", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Enter a new password.",
     );
+    expect(
+      screen.getByLabelText("New password", { exact: true }),
+    ).toHaveFocus();
     expect(fetch).not.toHaveBeenCalled();
   });
 

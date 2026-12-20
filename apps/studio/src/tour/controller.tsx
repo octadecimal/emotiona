@@ -51,6 +51,7 @@ import "./tour.css";
 
 export interface TourControllerProps<Draft> {
   readonly launchId: TourLaunchId;
+  readonly covered?: boolean | undefined;
   readonly draft: StudioDraft<Draft>;
   readonly canonicalDraft?: (() => Draft) | undefined;
   readonly stage: Stage | undefined;
@@ -740,6 +741,7 @@ type PrepState =
 
 function TourSession<Draft>({
   launchId,
+  covered = false,
   draft,
   canonicalDraft,
   stage,
@@ -1427,7 +1429,7 @@ function TourSession<Draft>({
         current.step.demoActions.length > 0));
 
   const autoPlayDurationMs = current?.step.autoPlayMs ?? DEFAULT_AUTOPLAY_MS;
-  const autoPlayRunning = autoPlay && stepCanAutoAdvance;
+  const autoPlayRunning = !covered && autoPlay && stepCanAutoAdvance;
 
   const advanceFromAutoPlay = useEffectEvent((fromIndex: number) => {
     setExitingVisitKey(null);
@@ -1554,6 +1556,8 @@ function TourSession<Draft>({
     visit.index,
     visitKey,
   ]);
+
+  if (covered) return null;
 
   if (!current) {
     const unavailable = (

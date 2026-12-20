@@ -104,11 +104,13 @@ function AccountView({
   account,
   onBack,
   phone,
+  onAdminTabChange,
 }: {
   page: AccountRoute;
   account: Account;
   onBack: () => void;
   phone: boolean;
+  onAdminTabChange: (tab: "accounts" | "operations") => void;
 }) {
   const { title: pageTitle, view } =
     accountPages[page === "account" ? page : "accounts"];
@@ -133,6 +135,7 @@ function AccountView({
           onBack={onBack}
           phone={phone}
           initialTab={page === "operations" ? "operations" : "accounts"}
+          onTabChange={onAdminTabChange}
         />
       )}
     </LazyBoundary>
@@ -273,8 +276,9 @@ export function AuthGate() {
         />
         <ConnectionStrip hostClassName="studio-container" />
         <AccountView
-          key={accountView}
+          key={accountView === "account" ? "account" : "admin"}
           page={accountView}
+          onAdminTabChange={openAccountPage}
           account={state.account}
           phone={phone}
           onBack={onBack}

@@ -430,19 +430,24 @@ export function StudioShell<Draft>({
     panelButtons.current[panel]?.focus();
   }
 
-  const requestSignOut = useCallback(() => {
-    if (!account) return;
-    draft.finishEdit();
-    const guardedDraft = sandbox ? protectedDraft : draft;
-    if (guardedDraft) {
-      guardedDraft.finishEdit();
-      if (guardedDraft.dirty.get() || guardedDraft.pending.get()) {
-        setConfirmSignOut(true);
-        return;
+  const signOutReturnFocus = useRef<HTMLElement | null>(null);
+  const requestSignOut = useCallback(
+    (returnFocus?: HTMLElement | null) => {
+      if (!account) return;
+      draft.finishEdit();
+      const guardedDraft = sandbox ? protectedDraft : draft;
+      if (guardedDraft) {
+        guardedDraft.finishEdit();
+        if (guardedDraft.dirty.get() || guardedDraft.pending.get()) {
+          signOutReturnFocus.current = returnFocus ?? null;
+          setConfirmSignOut(true);
+          return;
+        }
       }
-    }
-    account.onSignOut();
-  }, [account, draft, protectedDraft, sandbox]);
+      account.onSignOut();
+    },
+    [account, draft, protectedDraft, sandbox],
+  );
 
   const panelAvailable = (id: Panel) =>
     registry.panelCapabilities?.[id]?.every((capability) =>
@@ -1007,12 +1012,13 @@ export function StudioShell<Draft>({
             account.onSignOut();
           }}
           onCloseAutoFocus={(event) => {
-            const target = phone
-              ? moreButtonRef.current
-              : accountButtonRef.current;
-            if (target?.isConnected) {
+            const target =
+              signOutReturnFocus.current ??
+              (phone ? moreButtonRef.current : accountButtonRef.current);
+            signOutReturnFocus.current = null;
+            if (target?.isConnected && !target.closest("[hidden], [inert]")) {
               event.preventDefault();
-              target.focus();
+              target.focus({ preventScroll: true });
             }
           }}
         />

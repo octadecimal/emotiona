@@ -8,9 +8,15 @@ import "./accounts.css";
 
 const MAX_PASSWORD_BYTES = 1024;
 
+type Field = "current" | "next" | "confirm";
+
 type Outcome =
   | { readonly kind: "changed" }
-  | { readonly kind: "error"; readonly message: string };
+  | {
+      readonly kind: "error";
+      readonly message: string;
+      readonly field?: Field | undefined;
+    };
 
 export function AccountPage({
   account,
@@ -26,8 +32,15 @@ export function AccountPage({
   const [pending, setPending] = useState(false);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
 
-  function fail(message: string) {
-    setOutcome({ kind: "error", message });
+  function fail(message: string, field?: Field) {
+    setOutcome({ kind: "error", message, field });
+    if (field) ({ current, next, confirm })[field].current?.focus();
+  }
+
+  function errorFor(field?: Field) {
+    return outcome?.kind === "error" && outcome.field === field
+      ? outcome.message
+      : null;
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -36,12 +49,12 @@ export function AccountPage({
     const currentPassword = current.current?.value ?? "";
     const newPassword = next.current?.value ?? "";
     const confirmation = confirm.current?.value ?? "";
-    if (newPassword === "") return fail("Enter a new password.");
+    if (newPassword === "") return fail("Enter a new password.", "next");
     if (new TextEncoder().encode(newPassword).length > MAX_PASSWORD_BYTES) {
-      return fail("Use at most 1024 bytes.");
+      return fail("Use at most 1024 bytes.", "next");
     }
     if (newPassword !== confirmation) {
-      return fail("The new passwords do not match.");
+      return fail("The new passwords do not match.", "confirm");
     }
     setPending(true);
     setOutcome(null);
@@ -55,12 +68,11 @@ export function AccountPage({
         setOutcome({ kind: "changed" });
         return;
       case "incorrect":
-        fail("The current password is incorrect.");
-        current.current?.focus();
+        fail("The current password is incorrect.", "current");
         current.current?.select();
         return;
       case "invalid":
-        return fail("Use a password of 1-1024 bytes.");
+        return fail("Use a password of 1-1024 bytes.", "next");
       case "conflict":
         return fail(
           "Your password or account changed elsewhere. Sign in again to continue.",
@@ -103,9 +115,14 @@ export function AccountPage({
               className="ui-field"
               type="password"
               autoComplete="current-password"
-              aria-invalid={outcome?.kind === "error"}
-              aria-describedby={outcome ? messageId : undefined}
+              aria-invalid={Boolean(errorFor("current"))}
+              aria-describedby={errorFor("current") ? messageId : undefined}
             />
+            {errorFor("current") && (
+              <p id={messageId} className="ui-field-error" role="alert">
+                {errorFor("current")}
+              </p>
+            )}
           </div>
           <div className="account-field">
             <label htmlFor="new-password">New password</label>
@@ -115,7 +132,14 @@ export function AccountPage({
               className="ui-field"
               type="password"
               autoComplete="new-password"
+              aria-invalid={Boolean(errorFor("next"))}
+              aria-describedby={errorFor("next") ? messageId : undefined}
             />
+            {errorFor("next") && (
+              <p id={messageId} className="ui-field-error" role="alert">
+                {errorFor("next")}
+              </p>
+            )}
           </div>
           <div className="account-field">
             <label htmlFor="confirm-password">Confirm new password</label>
@@ -125,11 +149,18 @@ export function AccountPage({
               className="ui-field"
               type="password"
               autoComplete="new-password"
+              aria-invalid={Boolean(errorFor("confirm"))}
+              aria-describedby={errorFor("confirm") ? messageId : undefined}
             />
+            {errorFor("confirm") && (
+              <p id={messageId} className="ui-field-error" role="alert">
+                {errorFor("confirm")}
+              </p>
+            )}
           </div>
-          {outcome?.kind === "error" && (
+          {errorFor() && (
             <p id={messageId} className="account-error" role="alert">
-              {outcome.message}
+              {errorFor()}
             </p>
           )}
           {outcome?.kind === "changed" && (

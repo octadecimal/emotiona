@@ -8,39 +8,53 @@ export function AccountInspector({
   phone,
   onClose,
   trigger,
+  fallbackTrigger,
+  focusKey,
   children,
 }: {
   title: string;
   phone: boolean;
   onClose?: (() => void) | undefined;
   trigger: RefObject<HTMLElement | null>;
+  fallbackTrigger?: RefObject<HTMLElement | null>;
+  focusKey?: object | null;
   children: ReactNode;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const interactive = onClose !== undefined;
+
+  function restoreFocus() {
+    const target = trigger.current?.isConnected
+      ? trigger.current
+      : fallbackTrigger?.current;
+    target?.focus({ preventScroll: true });
+  }
   useEffect(() => {
     if (!phone && interactive) {
       heading.current?.focus({ preventScroll: true });
     }
-  }, [interactive, phone, title]);
+  }, [focusKey, interactive, phone, title]);
 
   if (phone) {
-    if (!interactive) return null;
     return (
       <Dialog.Root
-        open
+        open={interactive}
         onOpenChange={(open) => {
-          if (!open) onClose();
+          if (!open) onClose?.();
         }}
       >
         <Dialog.Portal>
-          <Dialog.Overlay className="ui-scrim" />
+          <Dialog.Overlay
+            className="ui-scrim account-inspector-scrim"
+            data-studio-dialog=""
+          />
           <Dialog.Content
             className="ui-dialog ui-dialog-sheet account-inspector-sheet"
+            data-studio-dialog=""
             aria-describedby={undefined}
             onCloseAutoFocus={(event) => {
               event.preventDefault();
-              trigger.current?.focus();
+              restoreFocus();
             }}
           >
             <div className="account-inspector-heading">
@@ -66,7 +80,7 @@ export function AccountInspector({
           <CloseInspector
             onClick={() => {
               onClose();
-              trigger.current?.focus();
+              restoreFocus();
             }}
           />
         )}

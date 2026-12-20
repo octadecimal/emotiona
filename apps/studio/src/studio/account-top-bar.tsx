@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ReactNode } from "react";
 import mark from "../emotiona.svg?no-inline";
 import type { Stage } from "../model/registry";
@@ -13,7 +13,7 @@ export interface AccountGameContext {
   saveLabel: string;
   saveAttention: boolean;
   stage: Stage | undefined;
-  onRequestSignOut: () => void;
+  onRequestSignOut: (returnFocus?: HTMLElement | null) => void;
 }
 
 export function AccountTopBar({
@@ -30,6 +30,7 @@ export function AccountTopBar({
   onBack: () => void;
 }) {
   const tourHost = useTourHost();
+  const accountButton = useRef<HTMLButtonElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   return (
     <header className={phone ? "studio-shell-ptop" : "studio-shell-top"}>
@@ -102,7 +103,11 @@ export function AccountTopBar({
         releaseVersion={releaseVersion}
         open={menuOpen}
         onOpenChange={setMenuOpen}
-        onRequestSignOut={game?.onRequestSignOut ?? account.onSignOut}
+        triggerRef={accountButton}
+        onRequestSignOut={() => {
+          if (game) game.onRequestSignOut(accountButton.current);
+          else account.onSignOut();
+        }}
       />
     </header>
   );

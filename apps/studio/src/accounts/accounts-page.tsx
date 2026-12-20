@@ -64,11 +64,13 @@ export function AccountsPage({
   onBack,
   phone = false,
   initialTab = "accounts",
+  onTabChange,
 }: {
   account: Account;
   onBack: () => void;
   phone?: boolean;
   initialTab?: AdminTab;
+  onTabChange?: (tab: AdminTab) => void;
 }) {
   if (account.role !== "root") {
     return (
@@ -82,7 +84,14 @@ export function AccountsPage({
       </AccountPageFrame>
     );
   }
-  return <RootAccounts onBack={onBack} phone={phone} initialTab={initialTab} />;
+  return (
+    <RootAccounts
+      onBack={onBack}
+      phone={phone}
+      initialTab={initialTab}
+      {...(onTabChange && { onTabChange })}
+    />
+  );
 }
 
 type AdminTab = "accounts" | "operations";
@@ -93,12 +102,15 @@ function RootAccounts({
   onBack,
   phone,
   initialTab,
+  onTabChange,
 }: {
   onBack: () => void;
   phone: boolean;
   initialTab: AdminTab;
+  onTabChange?: (tab: AdminTab) => void;
 }) {
-  const [activeTab, setActiveTab] = useState(initialTab);
+  const [localTab, setLocalTab] = useState(initialTab);
+  const activeTab = onTabChange ? initialTab : localTab;
   const [selection, setSelection] = useState<Selection | null>(null);
   const inspectorTrigger = useRef<HTMLElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
@@ -136,8 +148,15 @@ function RootAccounts({
     setLoad({ kind: "loading" });
     void listAccounts(controller.signal).then((result) => {
       if (controller.signal.aborted) return;
-      if (result.ok) setLoad({ kind: "ready", accounts: result.value });
-      else if (result.error === "forbidden") setForbidden(true);
+      if (result.ok) {
+        setLoad({ kind: "ready", accounts: result.value });
+        setSelection((item) =>
+          item?.kind === "account" &&
+          !result.value.some(({ username }) => username === item.username)
+            ? null
+            : item,
+        );
+      } else if (result.error === "forbidden") setForbidden(true);
       else setLoad({ kind: "failed" });
     });
   }, []);
@@ -216,15 +235,21 @@ function RootAccounts({
     return result.error;
   }
 
-  const selectTab = useCallback((next: AdminTab, focusTab = false) => {
-    setActiveTab(next);
-    setSelection(null);
-    if (focusTab) {
-      const target =
-        next === "accounts" ? accountsTabRef.current : operationsTabRef.current;
-      target?.focus();
-    }
-  }, []);
+  const selectTab = useCallback(
+    (next: AdminTab, focusTab = false) => {
+      if (onTabChange) onTabChange(next);
+      else setLocalTab(next);
+      setSelection(null);
+      if (focusTab) {
+        const target =
+          next === "accounts"
+            ? accountsTabRef.current
+            : operationsTabRef.current;
+        target?.focus();
+      }
+    },
+    [onTabChange],
+  );
 
   const handleTabKeyDown = useCallback(
     (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -253,7 +278,10 @@ function RootAccounts({
 
   if (forbidden) {
     return (
-      <AccountPageFrame title="Accounts" onBack={onBack}>
+      <AccountPageFrame
+        title={activeTab === "operations" ? "Operations" : "Accounts"}
+        onBack={onBack}
+      >
         <p className="account-error" role="alert">
           {FORBIDDEN_MESSAGE}
         </p>
@@ -341,7 +369,7 @@ function RootAccounts({
         <AddMember
           onCancel={() => {
             closeDetails();
-            addButton.current?.focus();
+            if (!phone) addButton.current?.focus();
           }}
           onAdded={(added) => {
             add(added);
@@ -349,7 +377,7 @@ function RootAccounts({
               current?.kind === "add" ? null : current,
             );
             setMessage({ kind: "status", text: `Added ${added.username}.` });
-            addButton.current?.focus();
+            if (!phone) addButton.current?.focus();
           }}
           onForbidden={handleForbidden}
         />
@@ -466,6 +494,11 @@ function RootAccounts({
               }
               role={message.kind === "error" ? "alert" : "status"}
             >
+              <span
+                className="ui-status"
+                aria-hidden="true"
+                data-status={message.kind === "error" ? "failed" : "passed"}
+              />
               {message.text}
             </p>
           )}
@@ -612,7 +645,12 @@ function AddMember({
   const password = useRef<HTMLInputElement>(null);
   const errorId = useId();
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{
+    message: string;
+    field?: "username" | "password" | undefined;
+  } | null>(null);
+  const usernameError = error?.field === "username";
+  const passwordError = error?.field === "password";
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -631,9 +669,19 @@ function AddMember({
     } else if (result.error === "forbidden") {
       onForbidden();
     } else {
-      setError(
-        ADD_ERRORS[result.error] ?? "The member was not added. Try again.",
-      );
+      const field =
+        result.error === "invalid_password"
+          ? "password"
+          : result.error === "invalid_username" ||
+              result.error === "username_taken"
+            ? "username"
+            : undefined;
+      setError({
+        message:
+          ADD_ERRORS[result.error] ?? "The member was not added. Try again.",
+        field,
+      });
+      if (field) (field === "username" ? username : password).current?.focus();
     }
   }
 
@@ -655,9 +703,14 @@ function AddMember({
             autoComplete="off"
             autoCapitalize="none"
             spellCheck={false}
-            aria-invalid={error !== null}
-            aria-describedby={error ? errorId : undefined}
+            aria-invalid={usernameError}
+            aria-describedby={usernameError ? errorId : undefined}
           />
+          {usernameError && (
+            <p id={errorId} className="ui-field-error" role="alert">
+              {error.message}
+            </p>
+          )}
         </div>
         <div className="account-field">
           <label htmlFor="member-password">Initial password</label>
@@ -667,11 +720,18 @@ function AddMember({
             className="ui-field"
             type="password"
             autoComplete="new-password"
+            aria-invalid={passwordError}
+            aria-describedby={passwordError ? errorId : undefined}
           />
+          {passwordError && (
+            <p id={errorId} className="ui-field-error" role="alert">
+              {error.message}
+            </p>
+          )}
         </div>
-        {error && (
-          <p id={errorId} className="account-error" role="alert">
-            {error}
+        {error && !error.field && (
+          <p className="account-error" role="alert">
+            {error.message}
           </p>
         )}
         <div className="account-form-actions">
@@ -879,9 +939,13 @@ function DisableDialog({
       }}
     >
       <AlertDialog.Portal>
-        <AlertDialog.Overlay className="ui-scrim ui-confirm-scrim" />
+        <AlertDialog.Overlay
+          className="ui-scrim ui-confirm-scrim"
+          data-studio-dialog=""
+        />
         <AlertDialog.Content
           className="ui-dialog ui-dialog-sheet"
+          data-studio-dialog=""
           onCloseAutoFocus={onCloseAutoFocus}
         >
           <AlertDialog.Title className="ui-heading ui-dialog-title">
@@ -954,9 +1018,13 @@ function ResetDialog({
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className="ui-scrim ui-confirm-scrim" />
+        <Dialog.Overlay
+          className="ui-scrim ui-confirm-scrim"
+          data-studio-dialog=""
+        />
         <Dialog.Content
           className="ui-dialog ui-dialog-sheet"
+          data-studio-dialog=""
           onCloseAutoFocus={onCloseAutoFocus}
           onEscapeKeyDown={(event) => {
             if (pending) event.preventDefault();

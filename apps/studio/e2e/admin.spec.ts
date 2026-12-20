@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
+import { launchTourFromHelp } from "./tour-steps";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
@@ -47,6 +48,7 @@ async function addMember(page: Page, username: string, password: string) {
   await form.getByLabel("Initial password").fill(password);
   await form.getByRole("button", { name: "Add member" }).click();
   await expect(page.getByText(`Added ${username}.`)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add member" })).toBeFocused();
 }
 
 const row = (page: Page, username: string) =>
@@ -140,7 +142,14 @@ test("root disables a member, who is signed out on the next request", async ({
 
     const memberTrigger = page.getByRole("button", { name: `View ${member}` });
     await memberTrigger.click();
-    if ((page.viewportSize()?.width ?? 1280) <= 640) {
+    const phone = (page.viewportSize()?.width ?? 1280) <= 640;
+    if (!phone) {
+      const neutralColor = await page
+        .getByRole("button", { name: "View studio-root" })
+        .evaluate((root) => getComputedStyle(root).color);
+      await expect(memberTrigger).toHaveCSS("color", neutralColor);
+    }
+    if (phone) {
       const sheet = page.getByRole("dialog", { name: "Account", exact: true });
       await expect(sheet).toBeVisible();
       await page.keyboard.press("Escape");
@@ -149,9 +158,30 @@ test("root disables a member, who is signed out on the next request", async ({
       await memberTrigger.click();
     }
     await page.getByRole("button", { name: `Disable ${member}` }).click();
+    if (phone) {
+      const layers = await page.evaluate(() => {
+        const z = (selector: string) =>
+          Number(getComputedStyle(document.querySelector(selector)!).zIndex);
+        return [
+          z(".studio-account-shell header"),
+          z(".account-inspector-scrim[data-studio-dialog]"),
+          z(".account-inspector-sheet[data-studio-dialog]"),
+          z(".ui-confirm-scrim[data-studio-dialog]"),
+          z("[role=alertdialog][data-studio-dialog]"),
+        ];
+      });
+      expect(
+        layers.every(
+          (layer, index) => index === 0 || layer > layers[index - 1]!,
+        ),
+      ).toBe(true);
+    }
     await page.getByRole("button", { name: "Disable account" }).click();
     await expect(page.getByText(`Disabled ${member}.`)).toBeVisible();
     await expect(row(page, member).getByText("Disabled")).toBeVisible();
+    if (phone) {
+      await expect(memberTrigger).toBeFocused();
+    }
 
     await memberPage.getByRole("button", { name: "Quick start" }).click();
     await memberPage
@@ -194,9 +224,75 @@ test("account pages keep draft context and Back returns to the open game", async
   for (const name of ["Undo", "Redo", "Playtest"]) {
     await expect(bar.getByRole("button", { name, exact: true })).toHaveCount(0);
   }
+  const add = page.getByRole("button", { name: "Add member", exact: true });
+  await add.click();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(add).toBeFocused();
+  await page.getByRole("tab", { name: "Operations" }).click();
+  await expect(page).toHaveURL(/account-page=operations/u);
+  await bar.getByRole("button", { name: "Account menu (studio-root)" }).click();
+  await page.getByRole("button", { name: "Accounts", exact: true }).click();
+  await expect(page.getByRole("tab", { name: "Accounts" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
   await page.getByRole("button", { name: "Back to Studio" }).click();
   await expect(shell.getByText(name, { exact: true }).first()).toBeVisible();
   await expect(
     shell.getByRole("button", { name: "Playtest", exact: true }).first(),
   ).toBeVisible();
+});
+
+test("sign-out from an account page opened in a tour confirms the personal draft", async ({
+  page,
+}) => {
+  await signInAtRoot(page, "studio-root", "test");
+  const phone = (page.viewportSize()?.width ?? 1280) <= 640;
+  await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
+  const name = await page
+    .locator(phone ? ".studio-shell-ptop-name" : ".studio-shell-gsw-name")
+    .textContent();
+  await page.getByRole("button", { name: "Continue to Targets" }).click();
+  await page.locator('[data-tour="targets-row-1"]').click();
+  await page.locator('[data-tour="targets-lock-button"]').click();
+  const closePanels = page.getByRole("button", { name: "Close panels" });
+  if (await closePanels.isVisible()) await closePanels.click();
+
+  await launchTourFromHelp(page, /^Targets/u);
+  const sandbox = page.locator('[data-tour-sandbox="true"]');
+  await expect(sandbox).toBeVisible();
+  await sandbox
+    .getByRole("button", {
+      name: phone ? "More" : "Account menu (studio-root)",
+    })
+    .press("Enter");
+  await page
+    .getByRole("button", { name: "Your account", exact: true })
+    .press("Enter");
+  await expect(
+    page.getByRole("heading", { name: "Change password" }),
+  ).toBeVisible();
+  await expect(page.locator("[data-tour-card]:visible")).toHaveCount(0);
+  const bar = page.locator(".studio-account-shell header").first();
+  await expect(bar.getByText(name ?? "", { exact: true })).toBeVisible();
+  const account = bar.getByRole("button", {
+    name: "Account menu (studio-root)",
+  });
+  const confirm = page.getByRole("alertdialog", {
+    name: "Discard session-only changes?",
+  });
+  async function askToSignOut() {
+    await account.click();
+    await page.getByRole("button", { name: "Sign out", exact: true }).click();
+    await expect(confirm).toBeVisible();
+  }
+  await askToSignOut();
+  await confirm.getByRole("button", { name: "Cancel" }).click();
+  await expect(account).toBeFocused();
+  await expect(
+    page.getByRole("heading", { name: "Your account" }),
+  ).toBeVisible();
+  await askToSignOut();
+  await confirm.getByRole("button", { name: "Discard and sign out" }).click();
+  await expect(page).toHaveURL(/\/sign-in\?signed-out=1$/u);
 });

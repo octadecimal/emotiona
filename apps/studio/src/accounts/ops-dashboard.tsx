@@ -19,7 +19,13 @@ import type {
 } from "./ops-client";
 import { AccountInspector } from "./inspector";
 import { OpsRows } from "./ops-rows";
-import { isFull, isSearchShortfall, operationIssues } from "./ops-status";
+import {
+  fullAccountQuota,
+  isFull,
+  isSearchShortfall,
+  operationIssues,
+  workerLimits,
+} from "./ops-status";
 import { Icon } from "./views";
 import "./ops.css";
 
@@ -169,6 +175,7 @@ export function OpsDashboard({
   const [selection, setSelection] = useState<OpsSelection | null>(null);
   const [reveal, setReveal] = useState<Reveal | null>(null);
   const trigger = useRef<HTMLElement>(null);
+  const refreshButton = useRef<HTMLButtonElement>(null);
 
   function select(event: MouseEvent<HTMLElement>, details: OpsSelection) {
     trigger.current = event.currentTarget;
@@ -177,7 +184,7 @@ export function OpsDashboard({
 
   const [snapshot, setSnapshot] = useState<AdminOpsSnapshot | null>(null);
   const [refreshing, setRefreshing] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<"failed" | "expired" | null>(null);
   const [autoRefresh, setAutoRefresh] = useState(false);
 
   const onForbiddenRef = useRef(onForbidden);
@@ -200,15 +207,34 @@ export function OpsDashboard({
       setRefreshing(false);
       if (result.ok) {
         setSnapshot(result.value);
+        setSelection((current) => {
+          if (
+            current?.type === "job" &&
+            !result.value.workers.jobs.some(
+              ({ id, owner }) => current.id === id && current.owner === owner,
+            )
+          )
+            return null;
+          if (
+            current?.type === "ledger" &&
+            !result.value.storage.accounts.some(
+              ({ username }) => current.username === username,
+            )
+          )
+            return null;
+          return current;
+        });
         setError(null);
       } else if (result.error === "forbidden") {
         setAutoRefresh(false);
         onForbiddenRef.current();
       } else if (result.error === "unauthenticated") {
         setAutoRefresh(false);
-        setError("Your session expired. Sign in again to view operations.");
+        setSnapshot(null);
+        setSelection(null);
+        setError("expired");
       } else {
-        setError("Operations telemetry could not be loaded.");
+        setError("failed");
       }
     });
   }, []);
@@ -285,32 +311,44 @@ export function OpsDashboard({
     ) : null;
 
   function show(
-    event: MouseEvent<HTMLButtonElement>,
     id: string,
-    job?: OpsJobTelemetry,
+    details?: Exclude<OpsSelection, { type: "server" }>,
   ) {
     setReveal({ id });
     requestAnimationFrame(() => {
       const section = document.getElementById(id);
-      const target = job
+      const target = details
         ? Array.from(
-            section?.querySelectorAll<HTMLButtonElement>("[data-job-id]") ?? [],
-          ).find(
-            (row) =>
-              row.dataset["jobId"] === job.id &&
-              row.dataset["jobOwner"] === job.owner,
+            section?.querySelectorAll<HTMLButtonElement>("[data-ops-row]") ??
+              [],
+          ).find(({ dataset }) =>
+            details.type === "job"
+              ? dataset["jobId"] === details.id &&
+                dataset["jobOwner"] === details.owner
+              : dataset["ledgerAccount"] === details.username,
           )
-        : undefined;
-      const locked = section?.querySelector<HTMLElement>("[data-latest-lock]");
-      const destination = target ?? locked ?? section;
+        : section?.querySelector<HTMLElement>("[data-ops-attention]");
+      const destination = target ?? section;
       destination?.scrollIntoView?.({ block: "nearest" });
-      destination?.focus({ preventScroll: true });
+      if (details && target) {
+        trigger.current = target;
+        setSelection(details);
+      } else {
+        destination?.focus({ preventScroll: true });
+      }
     });
-    if (job) select(event, { type: "job", id: job.id, owner: job.owner });
   }
 
+  const errorMessage = "Operations telemetry could not be loaded.";
+  const hasAttention =
+    issues &&
+    (issues.workerLimitFull ||
+      issues.storageLimitFull ||
+      issues.fullLedgerAccount ||
+      issues.lockedSignIn);
   const controls = (
     <OpsHeader
+      refreshButton={refreshButton}
       refreshing={refreshing}
       autoRefresh={autoRefresh}
       onAutoRefreshChange={setAutoRefresh}
@@ -334,7 +372,13 @@ export function OpsDashboard({
       title={inspectorTitle}
       phone={phone}
       trigger={trigger}
-      onClose={selection ? () => setSelection(null) : undefined}
+      fallbackTrigger={refreshButton}
+      focusKey={selection}
+      onClose={
+        selectedJob || selectedLedger || selection?.type === "server"
+          ? () => setSelection(null)
+          : undefined
+      }
     >
       {inspectorContent}
     </AccountInspector>
@@ -343,19 +387,26 @@ export function OpsDashboard({
   return (
     <div className="ops-layout">
       <div className="ops-dashboard">
-        {!phone && (actionHost ? createPortal(controls, actionHost) : controls)}
+        {error !== "expired" &&
+          !phone &&
+          (actionHost ? createPortal(controls, actionHost) : controls)}
 
-        {phone && !snapshot && controls}
+        {error !== "expired" && phone && !snapshot && controls}
+        {error === "expired" && (
+          <p className="account-error" role="alert">
+            Your session expired. Sign in again to view operations.
+          </p>
+        )}
         {snapshot === null && error === null && (
           <p className="account-placeholder" aria-busy="true">
             Loading operations telemetry…
           </p>
         )}
 
-        {snapshot === null && error !== null && (
+        {snapshot === null && error === "failed" && (
           <div className="account-load-failed">
             <p className="account-error" role="alert">
-              {error}
+              {errorMessage}
             </p>
             <button
               className="button button-secondary"
@@ -367,17 +418,17 @@ export function OpsDashboard({
           </div>
         )}
 
-        {snapshot !== null && error !== null && (
+        {snapshot !== null && error === "failed" && (
           <div className="ops-alert-bar" role="alert">
             <span className="ops-alert-text">
-              {error} Showing last loaded snapshot.
+              {errorMessage} Showing last loaded snapshot.
             </span>
             <button
               className="button button-secondary"
               type="button"
               onClick={load}
             >
-              Retry
+              Try again
             </button>
           </div>
         )}
@@ -395,64 +446,74 @@ export function OpsDashboard({
                   data-status={
                     issues.failedJob
                       ? "failed"
-                      : issues.workerLimitFull ||
-                          issues.storageLimitFull ||
-                          issues.lockedSignIn
+                      : hasAttention
                         ? "attention"
                         : "passed"
                   }
                 />
                 {issues.failedJob
                   ? "Failing"
-                  : issues.workerLimitFull ||
-                      issues.storageLimitFull ||
-                      issues.lockedSignIn
+                  : hasAttention
                     ? "Needs attention"
                     : "Healthy"}
               </h2>
-              {!issues.failedJob &&
-                !issues.workerLimitFull &&
-                !issues.storageLimitFull &&
-                !issues.lockedSignIn && (
-                  <p className="ui-label">
-                    No limits are full and no jobs have failed.
-                  </p>
-                )}
+              {!issues.failedJob && !hasAttention && (
+                <p className="ui-label">
+                  No limits are full and no jobs have failed.
+                </p>
+              )}
               {issues.failedJob && (
                 <Issue
                   label="A job failed"
                   status="failed"
-                  onShow={(event) =>
-                    show(
-                      event,
-                      issues.latestFailedJob ? "ops-jobs" : "ops-reasons",
-                      issues.latestFailedJob,
-                    )
-                  }
+                  onShow={() => {
+                    const job = issues.latestFailedJob;
+                    if (job)
+                      show("ops-jobs", {
+                        type: "job",
+                        id: job.id,
+                        owner: job.owner,
+                      });
+                    else show("ops-reasons");
+                  }}
                 />
               )}
               {issues.workerLimitFull && (
                 <Issue
                   label="A worker or queue limit is full"
-                  onShow={(event) => show(event, "ops-worker-limits")}
+                  onShow={() => show("ops-worker-limits")}
                 />
               )}
               {issues.storageLimitFull && (
                 <Issue
                   label="A storage limit is full"
-                  onShow={(event) => show(event, "ops-storage-limits")}
+                  onShow={() => show("ops-storage-limits")}
+                />
+              )}
+              {issues.fullLedgerAccount && (
+                <Issue
+                  label={`Storage quota is full for ${issues.fullLedgerAccount.username}`}
+                  onShow={() => {
+                    const row = issues.fullLedgerAccount;
+                    if (row)
+                      show("ops-ledger", {
+                        type: "ledger",
+                        username: row.username,
+                      });
+                  }}
                 />
               )}
               {issues.lockedSignIn && (
                 <Issue
                   label="A sign-in is locked"
-                  onShow={(event) => show(event, "ops-rate-buckets")}
+                  onShow={() => show("ops-rate-buckets")}
                 />
               )}
             </section>
             {phone && controls}
             <WorkersSection
               workers={snapshot.workers}
+              selected={selectedJob}
               now={snapshot.server.now}
               reveal={reveal}
               onSelect={select}
@@ -460,6 +521,8 @@ export function OpsDashboard({
             />
             <StorageSection
               storage={snapshot.storage}
+              selected={selectedLedger}
+              reveal={reveal}
               onSelect={select}
               phone={phone}
             />
@@ -484,7 +547,7 @@ function Issue({
 }: {
   label: string;
   status?: "attention" | "failed";
-  onShow: (event: MouseEvent<HTMLButtonElement>) => void;
+  onShow: () => void;
 }) {
   return (
     <div className="ui-row ops-issue">
@@ -504,6 +567,7 @@ function Issue({
 
 function OpsHeader({
   serverButton,
+  refreshButton,
   phone,
   refreshing,
   autoRefresh,
@@ -511,6 +575,7 @@ function OpsHeader({
   onRefresh,
 }: {
   serverButton?: ReactNode;
+  refreshButton: React.RefObject<HTMLButtonElement | null>;
   phone: boolean;
   refreshing: boolean;
   autoRefresh: boolean;
@@ -532,6 +597,7 @@ function OpsHeader({
           </label>
           <div className={phone ? "account-dock" : undefined}>
             <button
+              ref={refreshButton}
               className="button button-secondary ops-refresh-button"
               type="button"
               aria-label="Refresh"
@@ -624,16 +690,16 @@ function OpsDetails({
           <path d="m9 6 6 6-6 6" />
         </Icon>
       </button>
-      {open && (
+      {
         <AccountInspector
           phone
           title={title}
           trigger={trigger}
-          onClose={() => setOpen(false)}
+          onClose={open ? () => setOpen(false) : undefined}
         >
           {children}
         </AccountInspector>
-      )}
+      }
     </>
   );
 }
@@ -645,20 +711,33 @@ function CapacityGauge({
   usedText,
   capText,
   detail,
+  retained,
 }: {
   label: string;
   used: number;
   cap: number;
   usedText?: string;
   capText?: string;
-  detail?: string;
+  detail?: string | undefined;
+  retained?: { used: number; cap: number } | undefined;
 }) {
   const pct = fillPercent(used, cap);
   const warn = isFull(used, cap);
+  const retainedFull =
+    retained !== undefined && isFull(retained.used, retained.cap);
+  const full = warn || retainedFull;
   return (
-    <div className="ops-gauge-card">
+    <div
+      className="ops-gauge-card"
+      tabIndex={full ? -1 : undefined}
+      data-ops-attention={full ? "" : undefined}
+    >
       <strong className="ops-gauge-label">{label}</strong>
-      <span className="ops-card-detail">{detail}</span>
+      <span className="ops-card-detail" data-full={retainedFull}>
+        {retained
+          ? `Retained rows: ${retained.used} / ${retained.cap}`
+          : detail}
+      </span>
       <strong className="ops-gauge-value" data-full={warn}>
         {usedText ?? used.toLocaleString()} / {capText ?? cap.toLocaleString()}
       </strong>
@@ -681,12 +760,14 @@ function CapacityGauge({
 
 function WorkersSection({
   workers,
+  selected,
   now,
   reveal,
   onSelect,
   phone,
 }: {
   workers: OpsWorkersSection;
+  selected: OpsJobTelemetry | undefined;
   now: number;
   reveal: Reveal | null;
   onSelect: (event: MouseEvent<HTMLElement>, selection: OpsSelection) => void;
@@ -698,6 +779,13 @@ function WorkersSection({
     ["sweep", workers.countsByKind.sweep],
     ["stub", workers.countsByKind.stub],
   ];
+  const latestFailure = workers.recentFailures
+    .filter(({ reason }) => !isSearchShortfall(reason))
+    .reduce<(typeof workers.recentFailures)[number] | undefined>(
+      (latest, reason) =>
+        !latest || reason.latestAt > latest.latestAt ? reason : latest,
+      undefined,
+    );
 
   return (
     <section className="ops-section" aria-labelledby="ops-workers-heading">
@@ -709,45 +797,9 @@ function WorkersSection({
         className="ui-panel ops-gauge-grid"
       >
         <h4 className="ui-panel-header ui-heading">Limits</h4>
-        <CapacityGauge
-          label="Run slots"
-          used={workers.runSlots.inUse}
-          cap={workers.runSlots.capacity}
-          detail="Shared compute & worker permits"
-        />
-        <CapacityGauge
-          label="Worker slots"
-          used={workers.workerSlots.active}
-          cap={workers.workerSlots.cap}
-          detail="Active leased workers"
-        />
-        <CapacityGauge
-          label="Work batches / min"
-          used={workers.budgets.workBatchesPerMinute}
-          cap={workers.budgets.workBatchesCap}
-        />
-        <CapacityGauge
-          label="Input submissions / min"
-          used={workers.budgets.inputSubmissionsPerMinute}
-          cap={workers.budgets.inputSubmissionsCap}
-        />
-        <CapacityGauge
-          label="Real queue"
-          used={workers.queue.realActive}
-          cap={workers.queue.realCap}
-          detail={`Retained rows: ${workers.queue.realRetainedRows} / ${workers.queue.realRowsCap}`}
-        />
-        <CapacityGauge
-          label="Ephemeral queue"
-          used={workers.queue.ephemeralActive}
-          cap={workers.queue.ephemeralCap}
-          detail={`Retained rows: ${workers.queue.ephemeralRetainedRows} / ${workers.queue.ephemeralRowsCap}`}
-        />
-        <CapacityGauge
-          label="Warm checkpoints"
-          used={workers.queue.warmCheckpoints}
-          cap={workers.queue.warmCheckpointsCap}
-        />
+        {workerLimits(workers).map((limit) => (
+          <CapacityGauge key={limit.label} {...limit} />
+        ))}
       </div>
 
       <div className="ui-panel ops-subsection">
@@ -767,13 +819,7 @@ function WorkersSection({
                   </div>
                   <div>
                     <dt>Running</dt>
-                    <dd
-                      className={
-                        counts.running > 0 ? "ops-accent-text" : undefined
-                      }
-                    >
-                      {counts.running}
-                    </dd>
+                    <dd>{counts.running}</dd>
                   </div>
                   <div>
                     <dt>Paused</dt>
@@ -785,13 +831,7 @@ function WorkersSection({
                   </div>
                   <div>
                     <dt>Failed</dt>
-                    <dd
-                      className={
-                        counts.failed > 0 ? "ops-warn-text" : undefined
-                      }
-                    >
-                      {counts.failed}
-                    </dd>
+                    <dd>{counts.failed}</dd>
                   </div>
                   <div>
                     <dt>Cancelled</dt>
@@ -820,7 +860,14 @@ function WorkersSection({
                 aria-label="Recent worker failure reasons"
               >
                 {rows.map((failure) => (
-                  <li key={failure.reason} className="ops-failure-chip">
+                  <li
+                    key={failure.reason}
+                    className="ops-failure-chip"
+                    tabIndex={failure === latestFailure ? -1 : undefined}
+                    data-ops-attention={
+                      failure === latestFailure ? "" : undefined
+                    }
+                  >
                     <span
                       className="ui-status"
                       aria-hidden="true"
@@ -831,9 +878,7 @@ function WorkersSection({
                       }
                     />
                     <span className="ops-failure-reason">{failure.reason}</span>
-                    <span className="ops-pill ops-pill-warn">
-                      {failure.count}×
-                    </span>
+                    <span className="ui-chip">{failure.count}×</span>
                     <time
                       className="ops-muted-meta"
                       dateTime={formatIso(failure.latestAt)}
@@ -868,6 +913,7 @@ function WorkersSection({
                   <JobRow
                     key={`${job.owner}:${job.id}`}
                     job={job}
+                    selected={job === selected}
                     now={now}
                     onSelect={(event) =>
                       onSelect(event, {
@@ -890,10 +936,12 @@ function WorkersSection({
 function JobRow({
   job,
   now,
+  selected,
   onSelect,
 }: {
   job: OpsJobTelemetry;
   now: number;
+  selected: boolean;
   onSelect: (event: MouseEvent<HTMLButtonElement>) => void;
 }) {
   return (
@@ -901,6 +949,8 @@ function JobRow({
       <button
         type="button"
         className="ops-row-trigger"
+        data-ops-row=""
+        aria-expanded={selected}
         data-job-id={job.id}
         data-job-owner={job.owner}
         onClick={onSelect}
@@ -920,7 +970,18 @@ function JobRow({
 }
 
 function JobStatus({ job }: { job: OpsJobTelemetry }) {
-  const shortfall = isSearchShortfall(job.failure);
+  if (job.state === "running")
+    return (
+      <span className="ops-job-status">
+        <span className="ui-status ops-live" aria-hidden="true">
+          <Icon size={14}>
+            <path d="m9 6 9 6-9 6z" />
+          </Icon>
+        </span>
+        Running
+      </span>
+    );
+  const shortfall = job.state === "failed" && isSearchShortfall(job.failure);
   const status = shortfall
     ? "attention"
     : job.state === "failed"
@@ -993,7 +1054,7 @@ function JobDetails({
         <span>{job.batches} batches</span>
         <span>Reserved {formatBytes(job.reservedBytes)}</span>
         {job.ratePerSecond !== null && job.rateUnit !== null && (
-          <span className="ops-accent-text">
+          <span>
             {job.ratePerSecond.toLocaleString()} {job.rateUnit}
           </span>
         )}
@@ -1016,13 +1077,7 @@ function JobDetails({
       </div>
 
       {job.failure !== null && (
-        <p
-          className={
-            isSearchShortfall(job.failure) ? "ops-warn-text" : "ops-job-failure"
-          }
-        >
-          Failure: {job.failure}
-        </p>
+        <p className="ops-job-failure">Failure: {job.failure}</p>
       )}
     </div>
   );
@@ -1030,10 +1085,14 @@ function JobDetails({
 
 function StorageSection({
   storage,
+  selected,
+  reveal,
   onSelect,
   phone,
 }: {
   storage: OpsStorageSection;
+  selected: OpsAccountStorageLedger | undefined;
+  reveal: Reveal | null;
   onSelect: (event: MouseEvent<HTMLElement>, selection: OpsSelection) => void;
   phone: boolean;
 }) {
@@ -1216,13 +1275,16 @@ function StorageSection({
         </div>
       </div>
 
-      <div className="ui-panel ops-subsection">
+      <div className="ui-panel ops-subsection" id="ops-ledger" tabIndex={-1}>
         <h4>Per-account storage &amp; session ledger</h4>
         {accounts.length === 0 ? (
           <p className="ops-empty">No accounts found.</p>
         ) : (
           <div className="ops-table-wrap">
-            <OpsRows rows={accounts}>
+            <OpsRows
+              rows={accounts}
+              reveal={reveal?.id === "ops-ledger" ? reveal : undefined}
+            >
               {(rows, id) => (
                 <table
                   id={id}
@@ -1247,6 +1309,8 @@ function StorageSection({
                       <AccountLedgerRow
                         key={row.username}
                         row={row}
+                        selected={row === selected}
+                        ephemeralCap={ephemeralQuota.ownerCapBytes}
                         onSelect={(event) =>
                           onSelect(event, {
                             type: "ledger",
@@ -1268,16 +1332,23 @@ function StorageSection({
 
 function AccountLedgerRow({
   row,
+  selected,
+  ephemeralCap,
   onSelect,
 }: {
   row: OpsAccountStorageLedger;
+  selected: boolean;
+  ephemeralCap: number;
   onSelect: (event: MouseEvent<HTMLButtonElement>) => void;
 }) {
   return (
-    <tr>
+    <tr data-selected={selected}>
       <td data-label="Account" className="ops-ledger-account">
         <button
           className="button button-quiet ops-wrap"
+          data-ops-row=""
+          data-ledger-account={row.username}
+          aria-expanded={selected}
           type="button"
           onClick={onSelect}
         >
@@ -1287,9 +1358,7 @@ function AccountLedgerRow({
           <span className="ui-chip">
             {row.role === "root" ? "Root" : "Member"}
           </span>
-          {row.disabled && (
-            <span className="ops-pill ops-pill-warn">Disabled</span>
-          )}
+          {row.disabled && <span className="ui-chip">Disabled</span>}
         </span>
       </td>
       <td data-label="Games">
@@ -1303,12 +1372,17 @@ function AccountLedgerRow({
       </td>
       <td data-label="Reserved">
         <div className="ops-ledger-stack">
-          <div>
+          <div data-full={isFull(row.reservedBytes, row.quotaCapBytes)}>
             {formatBytes(row.reservedBytes)} / {formatBytes(row.quotaCapBytes)}
           </div>
           <div className="ops-muted-meta">
-            Actual {formatBytes(row.actualArtifactBytes)} · Ephemeral{" "}
-            {formatBytes(row.ephemeralReservedBytes)}
+            Actual {formatBytes(row.actualArtifactBytes)} ·{" "}
+            <span data-full={isFull(row.ephemeralReservedBytes, ephemeralCap)}>
+              Ephemeral {formatBytes(row.ephemeralReservedBytes)}
+            </span>
+            {fullAccountQuota(row, ephemeralCap) && (
+              <span className="ops-quota-full"> · Limit full</span>
+            )}
           </div>
         </div>
       </td>
@@ -1578,7 +1652,9 @@ function AuthSection({
                   {rows.map((bucket, index) => (
                     <li
                       tabIndex={bucket === latestLock ? -1 : undefined}
-                      data-latest-lock={bucket === latestLock ? "" : undefined}
+                      data-ops-attention={
+                        bucket === latestLock ? "" : undefined
+                      }
                       key={`${bucket.keyType}-${bucket.username ?? bucket.address ?? "unknown"}-${index}`}
                       className="ops-card ops-compact-row"
                     >
@@ -1650,13 +1726,14 @@ function AuthSection({
                         <span className="ui-chip">
                           {failureScopeLabel(failure.scope)}
                         </span>
-                        <span
-                          className={`ops-pill${
-                            failure.outcome === "rate_limited"
-                              ? " ops-pill-warn"
-                              : ""
-                          }`}
-                        >
+                        <span className="ops-job-status">
+                          {failure.outcome === "rate_limited" && (
+                            <span
+                              className="ui-status"
+                              aria-hidden="true"
+                              data-status="attention"
+                            />
+                          )}
                           {failureOutcomeLabel(failure.outcome)}
                         </span>
                         <strong className="ops-wrap">

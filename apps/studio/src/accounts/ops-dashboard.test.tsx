@@ -518,7 +518,105 @@ describe("OpsDashboard", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Operations telemetry could not be loaded. Showing last loaded snapshot.",
     );
+    expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
     expect(screen.getByText("cf10d99")).toBeVisible();
+  });
+
+  it("reveals a full account quota beyond five rows and clears the vanished selection", async () => {
+    const baseline = makeSnapshot();
+    const account = baseline.storage.accounts[0]!;
+    const accounts = Array.from({ length: 6 }, (_, index) => ({
+      ...account,
+      username: `demo-${index}`,
+      reservedBytes: index === 5 ? account.quotaCapBytes : 0,
+    }));
+    let snapshot = makeSnapshot({
+      storage: { ...baseline.storage, accounts },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.resolve(Response.json(snapshot))),
+    );
+    render(<OpsDashboard onForbidden={() => {}} />);
+
+    const show = await screen.findByRole("button", {
+      name: "Show: Storage quota is full for demo-5",
+    });
+    expect(screen.queryByRole("button", { name: "demo-5" })).toBeNull();
+    await userEvent.click(show);
+    const row = await screen.findByRole("button", { name: "demo-5" });
+    const inspector = await screen.findByRole("complementary", {
+      name: "Account",
+    });
+    expect(row.closest("tr")).toHaveAttribute("data-selected", "true");
+    expect(row.closest("tr")).toHaveTextContent("Limit full");
+    expect(inspector).toHaveTextContent("demo-5");
+
+    snapshot = {
+      ...snapshot,
+      storage: { ...snapshot.storage, accounts: accounts.slice(0, 5) },
+    };
+    await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    const server = await screen.findByRole("complementary", { name: "Server" });
+    expect(
+      within(server).queryByRole("button", { name: "Close details" }),
+    ).toBeNull();
+  });
+
+  it("focuses a full retained-row limit even while its queue has room", async () => {
+    const baseline = makeSnapshot();
+    const snapshot = makeSnapshot({
+      workers: {
+        ...baseline.workers,
+        queue: {
+          ...baseline.workers.queue,
+          realRetainedRows: baseline.workers.queue.realRowsCap,
+        },
+      },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.resolve(Response.json(snapshot))),
+    );
+    render(<OpsDashboard onForbidden={() => {}} />);
+    await userEvent.click(
+      await screen.findByRole("button", {
+        name: "Show: A worker or queue limit is full",
+      }),
+    );
+    const detail = screen.getByText(/Retained rows: 512 \/ 512/u);
+    expect(detail).toHaveAttribute("data-full", "true");
+    await waitFor(() =>
+      expect(detail.closest(".ops-gauge-card")).toHaveFocus(),
+    );
+  });
+
+  it("closes a phone job sheet when auto-refresh removes its row", async () => {
+    vi.useFakeTimers();
+    const baseline = makeSnapshot();
+    let snapshot = baseline;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.resolve(Response.json(snapshot))),
+    );
+    render(<OpsDashboard phone onForbidden={() => {}} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    fireEvent.click(screen.getByLabelText("Auto-refresh (10s)"));
+    fireEvent.click(
+      screen.getByRole("button", { name: "View job job-opt-1 for alice" }),
+    );
+    expect(screen.getByRole("dialog", { name: "Job" })).toBeVisible();
+    snapshot = { ...baseline, workers: { ...baseline.workers, jobs: [] } };
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_001);
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(screen.getByRole("button", { name: "Refresh" })).toHaveFocus();
   });
 
   it("calls onForbidden immediately on 403 forbidden", async () => {
@@ -670,7 +768,14 @@ describe("OpsDashboard", () => {
     });
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(unauthListener).toHaveBeenCalledTimes(1);
-    expect(toggle).not.toBeChecked();
+    expect(screen.queryByLabelText("Auto-refresh (10s)")).toBeNull();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Your session expired. Sign in again to view operations.",
+    );
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    expect(
+      screen.queryByText("Showing last loaded snapshot.", { exact: false }),
+    ).toBeNull();
 
     // No further polling after 401.
     await act(async () => {

@@ -763,7 +763,7 @@ export function StudioHost<Draft>({
   return (
     <TourHostContext.Provider value={tourHostValue}>
       {renderReleaseUpdate?.(previewRefreshSafe)}
-      {covered && !showDraft && renderCovered?.()}
+      {covered && !opened && !showTour && renderCovered?.()}
       {tourRequest && (
         <p className="studio-preview-sr-only" role="status">
           Loading the tour…
@@ -782,7 +782,7 @@ export function StudioHost<Draft>({
                   source={opened.source}
                   stage={stage}
                   visible={showDraft && !covered}
-                  {...(showDraft && renderCovered && { renderCovered })}
+                  {...(renderCovered && { renderCovered })}
                   onOpenPlaytest={cancelTourRequest}
                   onStage={(requested) => {
                     if (requested === stage) return;
@@ -887,7 +887,8 @@ export function StudioHost<Draft>({
                 registry={registry}
                 source={activeTour.opened.source}
                 stage={tourStage}
-                visible
+                visible={!covered}
+                {...(!opened && renderCovered && { renderCovered })}
                 onStage={(requested) => {
                   setActiveTour((current) =>
                     current
@@ -908,6 +909,7 @@ export function StudioHost<Draft>({
               {activeTour.launchId !== null && (
                 <activeTour.Controller
                   launchId={activeTour.launchId}
+                  covered={covered}
                   draft={activeTour.opened.draft}
                   canonicalDraft={() =>
                     registry.decode(activeTour.opened.source.input())
