@@ -127,3 +127,69 @@ export function SampleGlyph({ kind }: { readonly kind: "bell" | "star" }) {
     </svg>
   );
 }
+
+export function FileIcon(props: IconProps) {
+  return (
+    <StrokeIcon {...props}>
+      <path d="M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM14 3v5h5" />
+    </StrokeIcon>
+  );
+}
+
+export function ImageIcon(props: IconProps) {
+  return (
+    <StrokeIcon {...props}>
+      <rect x="4" y="5" width="16" height="14" rx="2" />
+      <circle cx="9" cy="10" r="1.5" />
+      <path d="M4 16l5-4 4 3 3-2 4 3" />
+    </StrokeIcon>
+  );
+}
+
+export function PreviousIcon(props: IconProps) {
+  return (
+    <StrokeIcon {...props}>
+      <path d="M15 6l-6 6 6 6" />
+    </StrokeIcon>
+  );
+}
+
+export function RestartIcon(props: IconProps) {
+  return (
+    <StrokeIcon {...props}>
+      <path d="M5 12a7 7 0 1 0 2.2-5.1L5 9M5 4v5h5" />
+    </StrokeIcon>
+  );
+}
+
+export function StepBackIcon(props: IconProps) {
+  return (
+    <StrokeIcon {...props}>
+      <path d="M17 6l-8 6 8 6zM6 6v12" />
+    </StrokeIcon>
+  );
+}
+
+export function StepForwardIcon(props: IconProps) {
+  return (
+    <StrokeIcon {...props}>
+      <path d="M7 6l8 6-8 6zM18 6v12" />
+    </StrokeIcon>
+  );
+}
+
+export function PauseIcon(props: IconProps) {
+  return (
+    <StrokeIcon {...props}>
+      <path d="M8 5v14M16 5v14" />
+    </StrokeIcon>
+  );
+}
+
+export function ToolsIcon(props: IconProps) {
+  return (
+    <StrokeIcon {...props}>
+      <path d="M4 7h16M4 12h16M4 17h10" />
+    </StrokeIcon>
+  );
+}

@@ -23,7 +23,7 @@ import {
 } from "@emotiona/consumer";
 import { buildCheckFacts, listChecks, summarizeChecks } from "./checks-model";
 import { MAX_VERIFY_ARCHIVE_BYTES } from "./format";
-import { ArchiveFilesPanel } from "./inspector-tabs";
+import { ArchiveFilesPanel } from "./archive-files";
 import { OfflinePlaytest } from "./offline-playtest";
 import { RoundReplay } from "./round-replay";
 import { BUNDLED_SAMPLES } from "./samples";
@@ -413,7 +413,7 @@ describe("Offline Archive Verifier (/verify)", () => {
           "true",
         );
         fireEvent.click(screen.getByRole("button", { name: `${speed}×` }));
-        fireEvent.click(screen.getByRole("button", { name: "Spin (1.00×)" }));
+        fireEvent.click(screen.getByRole("button", { name: "Spin · 1×" }));
         const metrics = within(
           screen.getByLabelText("Playtest session metrics"),
         );
@@ -469,7 +469,7 @@ describe("Offline Archive Verifier (/verify)", () => {
       fireEvent.change(screen.getByLabelText("Deterministic seed value"), {
         target: { value: label },
       });
-      fireEvent.click(screen.getByRole("button", { name: "Spin (1.00×)" }));
+      fireEvent.click(screen.getByRole("button", { name: "Spin · 1×" }));
       const cabinet = screen.getByLabelText("Playtest cabinet grid");
       const cell = (pos: string) =>
         cabinet.querySelector(`[data-pos="${pos}"]`);
@@ -529,7 +529,7 @@ describe("Offline Archive Verifier (/verify)", () => {
     try {
       const { rerender } = render(view(true));
       const spin = () =>
-        fireEvent.click(screen.getByRole("button", { name: "Spin (1.00×)" }));
+        fireEvent.click(screen.getByRole("button", { name: "Spin · 1×" }));
       const space = () =>
         fireEvent.keyDown(window, { key: " ", code: "Space" });
       const expectCount = (value: number) => {
@@ -542,12 +542,17 @@ describe("Offline Archive Verifier (/verify)", () => {
         expect(screen.getByText(`draw #${value}`)).toBeVisible();
       };
       fireEvent.click(screen.getByLabelText("Deterministic seed"));
-      spin();
+      const seedInput = screen.getByLabelText("Deterministic seed value");
+      expect(fireEvent.keyDown(seedInput, { key: " ", code: "Space" })).toBe(
+        true,
+      );
+      expectCount(0);
+      expect(space()).toBe(false);
       expect(screen.getByText("draw #1")).toBeVisible();
       space();
       expectCount(1);
       spin();
-      fireEvent.click(screen.getByRole("button", { name: "Snap (Space)" }));
+      fireEvent.click(screen.getByRole("button", { name: "Snap" }));
       expectCount(2);
       spin();
       rerender(view(false));
@@ -583,7 +588,7 @@ describe("Offline Archive Verifier (/verify)", () => {
         onInspectRound={vi.fn()}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Spin (1.00×)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Spin · 1×" }));
     expect(
       within(screen.getByLabelText("Playtest session metrics")).getByText("1", {
         exact: true,
@@ -734,10 +739,12 @@ describe("Offline Archive Verifier (/verify)", () => {
       "true",
     );
     await user.click(screen.getByRole("tab", { name: "Pool" }));
-    expect(screen.getByText("Seed Shortfalls")).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "Seed shortfalls" }),
+    ).toBeVisible();
     expect(screen.getByRole("tab", { name: "Playtest" })).toBeEnabled();
 
-    // 3. Tampered archive upload -> replaces everything, disables other sections, never looks verified
+    // 3. Tampered archive upload -> replaces everything, explains what failed in other sections, never looks verified
     fireEvent.change(input, {
       target: { files: [makeTarFile(tamperedBytes, "tampered.tar")] },
     });
@@ -748,11 +755,17 @@ describe("Offline Archive Verifier (/verify)", () => {
     expect(alert.textContent).toContain("Verification failed");
     expect(alert.textContent).not.toMatch(/\bverified\b/iu);
     expect(screen.queryByLabelText("Cryptographic identities")).toBeNull();
-    expect(screen.queryByText("Seed Shortfalls")).toBeNull();
-    expect(screen.getByRole("tab", { name: "Pool" })).toBeDisabled();
-    expect(screen.getByRole("tab", { name: "Playtest" })).toBeDisabled();
-    expect(screen.getByRole("tab", { name: "Round replay" })).toBeDisabled();
-    expect(screen.getByRole("tab", { name: "Files" })).toBeDisabled();
+    expect(screen.queryByText("Seed shortfalls")).toBeNull();
+    for (const [name, heading] of [
+      ["Pool", "The pool can't be shown"],
+      ["Playtest", "Playtest can't run"],
+      ["Round replay", "Rounds can't be replayed"],
+      ["Files", "The files can't be shown"],
+    ] as const) {
+      await user.click(screen.getByRole("tab", { name }));
+      expect(screen.getByRole("heading", { name: heading })).toBeVisible();
+      await user.click(screen.getByRole("button", { name: "See the checks" }));
+    }
     expect(
       document.querySelectorAll('.ui-status[data-status="skipped"]').length,
     ).toBeGreaterThan(0);
@@ -847,15 +860,12 @@ describe("Offline Archive Verifier (/verify)", () => {
     await user.clear(seedInput);
     await user.type(seedInput, "determinism-check");
 
-    const spinButton = screen.getByRole("button", { name: "Spin (1.00×)" });
+    const spinButton = screen.getByRole("button", { name: "Spin · 1×" });
     await user.click(spinButton);
     await user.click(spinButton);
     await user.click(spinButton);
 
-    const firstHeading = screen.getByRole("heading", {
-      level: 3,
-      name: /^Spin #3/u,
-    }).textContent;
+    const firstOutcome = screen.getByText(/Round #.*Mode/u).textContent;
     const metricsRegion = screen.getByLabelText("Playtest session metrics");
     const firstBankroll =
       within(metricsRegion).getAllByText(/×$/u)[0]?.textContent;
@@ -866,9 +876,7 @@ describe("Offline Archive Verifier (/verify)", () => {
     await user.click(spinButton);
     await user.click(spinButton);
 
-    expect(
-      screen.getByRole("heading", { level: 3, name: /^Spin #3/u }).textContent,
-    ).toBe(firstHeading);
+    expect(screen.getByText(/Round #.*Mode/u).textContent).toBe(firstOutcome);
     expect(within(metricsRegion).getAllByText(/×$/u)[0]?.textContent).toBe(
       firstBankroll,
     );
@@ -878,9 +886,7 @@ describe("Offline Archive Verifier (/verify)", () => {
     expect(within(metricsRegion).getByText("103")).toBeVisible();
 
     // Jump straight into Round Replay
-    await user.click(
-      screen.getByRole("button", { name: "Inspect in Replay →" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Inspect in Replay" }));
     expect(screen.getByRole("tab", { name: "Round replay" })).toHaveAttribute(
       "aria-selected",
       "true",
@@ -951,7 +957,7 @@ describe("Offline Archive Verifier (/verify)", () => {
     await user.type(seedInput, "preserve-state-seed");
     await user.click(screen.getByRole("button", { name: "Instant" }));
 
-    const spinButton = screen.getByRole("button", { name: "Spin (1.00×)" });
+    const spinButton = screen.getByRole("button", { name: "Spin · 1×" });
     await user.click(spinButton);
     await user.click(spinButton);
 
@@ -962,9 +968,7 @@ describe("Offline Archive Verifier (/verify)", () => {
     expect(screen.getByText("draw #2")).toBeVisible();
 
     // Jump into Round Replay and then switch back to Offline Playtest
-    await user.click(
-      screen.getByRole("button", { name: "Inspect in Replay →" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Inspect in Replay" }));
     expect(screen.getByRole("tab", { name: "Round replay" })).toHaveAttribute(
       "aria-selected",
       "true",
@@ -1078,7 +1082,7 @@ describe("Offline Archive Verifier (/verify)", () => {
           onInspectRound={vi.fn()}
         />,
       );
-      await user.click(screen.getByRole("button", { name: "Spin (1.00×)" }));
+      await user.click(screen.getByRole("button", { name: "Spin · 1×" }));
       expect(screen.getByRole("alert")).toHaveTextContent(
         /Sampling rejection limit exceeded/u,
       );
@@ -1125,7 +1129,7 @@ describe("Offline Archive Verifier (/verify)", () => {
 
       // After 1 spin returning hugePayout on 1 wager, observed RTP preserves all significant digits
       await user.click(screen.getByRole("button", { name: "Instant" }));
-      await user.click(screen.getByRole("button", { name: "Spin (1.00×)" }));
+      await user.click(screen.getByRole("button", { name: "Spin · 1×" }));
       expect(screen.getByText("1000000000000000100.00%")).toBeVisible();
     } finally {
       sampleSpy.mockRestore();
@@ -1170,16 +1174,16 @@ describe("Offline Archive Verifier (/verify)", () => {
 
       const metrics = screen.getByLabelText("Playtest session metrics");
       expect(within(metrics).getByText("125.00×")).toBeVisible();
-      expect(within(metrics).getByText("Net +0.00×")).toBeVisible();
+      expect(within(metrics).getByText("+0.00×")).toBeVisible();
 
       await user.click(screen.getByRole("button", { name: "Instant" }));
-      await user.click(screen.getByRole("button", { name: "Spin (1.25×)" }));
+      await user.click(screen.getByRole("button", { name: "Spin · 1.25×" }));
       expect(within(metrics).getByText("123.75×")).toBeVisible();
-      expect(within(metrics).getByText("Net -1.25×")).toBeVisible();
+      expect(within(metrics).getByText("-1.25×")).toBeVisible();
 
       await user.click(screen.getByRole("button", { name: "Reset session" }));
       expect(within(metrics).getByText("125.00×")).toBeVisible();
-      expect(within(metrics).getByText("Net +0.00×")).toBeVisible();
+      expect(within(metrics).getByText("+0.00×")).toBeVisible();
     } finally {
       sampleSpy.mockRestore();
     }

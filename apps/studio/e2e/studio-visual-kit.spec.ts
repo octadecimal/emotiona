@@ -761,9 +761,14 @@ test("carries uploaded artwork and a custom theme from Studio to a signed-out /v
       const tab = (name: string) => visitor.getByRole("tab", { name });
       await tab("Playtest").click();
       await button(visitor, "Instant").click();
-      await visitor.getByLabel("Deterministic seed", { exact: true }).check();
+      const phoneVerifier = (visitor.viewportSize()?.width ?? 1280) <= 640;
+      if (phoneVerifier) await button(visitor, "Seed").click();
+      await visitor
+        .getByRole("checkbox", { name: "Deterministic seed", exact: true })
+        .check();
       await visitor.getByLabel("Deterministic seed value").fill(round.seed);
-      await button(visitor, "Spin (1.00×)").click();
+      if (phoneVerifier) await button(visitor, "Close details").click();
+      await button(visitor, "Spin · 1×").click();
       await expect(visitor.locator(".verifier-beat")).toHaveText("Settled");
       const expectTheme = async (selector: string) => {
         const stage = visitor.locator(selector);
@@ -775,11 +780,11 @@ test("carries uploaded artwork and a custom theme from Studio to a signed-out /v
         );
         await expectDecoded(stage.locator("img.verifier-kit-logo"), /^blob:/u);
       };
-      await expectTheme(".verifier-playtest-stage");
+      await expectTheme(".verifier-playtest .verifier-cabinet-stage");
       await expectVerifierArtwork(visitor, "Playtest cabinet grid", round.grid);
       await expectNoHorizontalOverflow(visitor);
 
-      await button(visitor, "Inspect in Replay →").click();
+      await button(visitor, "Inspect in Replay").click();
       await expect(tab("Round replay")).toHaveAttribute(
         "aria-selected",
         "true",
@@ -787,7 +792,7 @@ test("carries uploaded artwork and a custom theme from Studio to a signed-out /v
       await visitor
         .getByLabel("Event timeline scrubber")
         .fill(String(round.lastFrame));
-      await expectTheme(".verifier-replay-stage");
+      await expectTheme(".verifier-replay .verifier-cabinet-stage");
       await expectVerifierArtwork(visitor, "Replay frame grid", round.grid);
       await expectNoHorizontalOverflow(visitor);
       expect(requests).toEqual([]);

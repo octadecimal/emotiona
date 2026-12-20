@@ -49,10 +49,6 @@ export function formatWagerMultiplier(amount: bigint, decimals = 2): string {
   return `${negative ? "-" : ""}${whole.toString()}.${frac}×`;
 }
 
-export function formatNumberMultiplier(value: number, decimals = 2): string {
-  return `${value.toFixed(decimals)}×`;
-}
-
 export function formatPercentNumber(value: number, decimals = 2): string {
   return `${(value * 100).toFixed(decimals)}%`;
 }
@@ -88,19 +84,6 @@ export function formatVariableValue(value: VariableValue): string {
 
 export function formatPosition(position: GridPosition): string {
   return `(${position[0]}, ${position[1]})`;
-}
-
-export function symbolBadgeText(symbolId: string): string {
-  const cleaned = symbolId.trim();
-  if (cleaned.length <= 4) return cleaned.toUpperCase();
-  const parts = cleaned.split(/[-_\s]+/u).filter(Boolean);
-  if (parts.length >= 2) {
-    return parts
-      .slice(0, 3)
-      .map((part) => part.charAt(0).toUpperCase())
-      .join("");
-  }
-  return cleaned.slice(0, 4).toUpperCase();
 }
 
 export function symbolPaletteIndex(symbolId: string): number {

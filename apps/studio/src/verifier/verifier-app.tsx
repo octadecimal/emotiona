@@ -21,7 +21,9 @@ import {
 } from "./checks-model";
 import { Dropzone } from "./dropzone";
 import { MAX_VERIFY_ARCHIVE_BYTES, formatBytes } from "./format";
-import { ArchiveFilesPanel, OverviewPanel } from "./inspector-tabs";
+import { ArchiveFilesPanel } from "./archive-files";
+import { PoolPanel } from "./pool";
+import { SectionChrome } from "./section-chrome";
 import { OfflinePlaytest } from "./offline-playtest";
 import { RoundReplay } from "./round-replay";
 import { BUNDLED_SAMPLES, type BundledSample } from "./samples";
@@ -49,6 +51,13 @@ const SECTIONS: readonly {
   { id: "playtest", label: "Playtest" },
   { id: "files", label: "Files" },
 ];
+
+const UNAVAILABLE_HEADINGS = {
+  pool: "The pool can't be shown",
+  replay: "Rounds can't be replayed",
+  playtest: "Playtest can't run",
+  files: "The files can't be shown",
+};
 
 const DEFAULT_TITLE = "Offline Archive Verifier — Emotiona";
 
@@ -96,6 +105,11 @@ export function VerifierApp() {
 
   const isPhone = useIsPhone();
   const [loaded, setLoaded] = useState<LoadedArchiveState | null>(null);
+  const [sectionInspector, setSectionInspector] = useState<HTMLElement | null>(
+    null,
+  );
+  const [playtestDock, setPlaytestDock] = useState<HTMLElement | null>(null);
+  const [hasPlaytestControls, setHasPlaytestControls] = useState(false);
   const [reading, setReading] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [activeSection, setActiveSection] =
@@ -300,22 +314,8 @@ export function VerifierApp() {
     setActiveSection("replay");
   }
 
-  function jumpToPayout(payout: bigint): void {
-    if (!loaded || !loaded.result.ok) return;
-    const archive = loaded.result.archive;
-    const index =
-      archive.kind === "v1-illustrative"
-        ? archive.pool.findIndex((row) => row.grossReturn === payout)
-        : archive.pool.findIndex((row) => row.payout === payout);
-    jumpToReplay(index >= 0 ? index : 0);
-  }
-
   function handleTabListKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
-    const enabled = SECTIONS.filter(
-      (section) =>
-        section.id === "checks" || (loaded !== null && loaded.result.ok),
-    );
-    if (enabled.length <= 1) return;
+    const enabled = SECTIONS;
     const currentIndex = enabled.findIndex(
       (section) => section.id === activeSection,
     );
@@ -347,8 +347,21 @@ export function VerifierApp() {
     loaded?.sampleId !== null && loaded?.sampleId !== undefined
       ? BUNDLED_SAMPLES.find((sample) => sample.id === loaded.sampleId)
       : undefined;
-  const showDesktopInspector =
-    !isPhone && loaded !== null && activeSection === "checks" && inspectorOpen;
+  const showDesktopInspector = !isPhone && loaded !== null && inspectorOpen;
+  const checkDetails =
+    activeSection === "checks" || loaded?.result.ok === false;
+  const showPlaytestDock =
+    isPhone &&
+    activeSection === "playtest" &&
+    loaded?.result.ok === true &&
+    hasPlaytestControls;
+  const chrome = {
+    isPhone,
+    inspector: showDesktopInspector && !checkDetails ? sectionInspector : null,
+    dock: showPlaytestDock ? playtestDock : null,
+    openInspector: () => setInspectorOpen(true),
+    closeInspector: () => setInspectorOpen(false),
+  };
   const phoneSheetVisible =
     isPhone &&
     loaded !== null &&
@@ -431,7 +444,6 @@ export function VerifierApp() {
   }
 
   function renderSectionTabs() {
-    const canInspect = loaded !== null && loaded.result.ok;
     return (
       <div
         className={
@@ -444,8 +456,7 @@ export function VerifierApp() {
         onKeyDown={handleTabListKeyDown}
       >
         {SECTIONS.map((section) => {
-          const disabled = section.id !== "checks" && !canInspect;
-          const selected = !disabled && activeSection === section.id;
+          const selected = activeSection === section.id;
           return (
             <button
               key={section.id}
@@ -457,7 +468,6 @@ export function VerifierApp() {
               role="tab"
               aria-selected={selected}
               aria-controls={`verifier-panel-${section.id}`}
-              disabled={disabled}
               onClick={() => {
                 setPhoneSheetOpen(false);
                 setActiveSection(section.id);
@@ -571,7 +581,7 @@ export function VerifierApp() {
               {!isPhone && (
                 <div className="verifier-section-bar">
                   {renderSectionTabs()}
-                  {activeSection === "checks" && !inspectorOpen && (
+                  {!inspectorOpen && (
                     <button
                       type="button"
                       className="button verifier-reopen-insp"
@@ -604,82 +614,87 @@ export function VerifierApp() {
                       : undefined
                   }
                 >
-                  {activeSection === "checks" && (
-                    <div
-                      id="verifier-panel-checks"
-                      role="tabpanel"
-                      aria-labelledby="verifier-tab-checks"
-                      className="verifier-tabpanel"
-                    >
-                      <Scorecard
-                        filename={loaded.filename}
-                        byteLength={loaded.byteLength}
-                        result={loaded.result}
-                        stats={loaded.stats}
-                        selectedStage={selectedStage}
-                        onSelectStage={handleSelectStage}
-                        isPhone={isPhone}
-                      />
-                    </div>
-                  )}
+                  <SectionChrome.Provider value={chrome}>
+                    {activeSection === "checks" && (
+                      <div
+                        id="verifier-panel-checks"
+                        role="tabpanel"
+                        aria-labelledby="verifier-tab-checks"
+                        className="verifier-tabpanel"
+                      >
+                        <Scorecard
+                          filename={loaded.filename}
+                          byteLength={loaded.byteLength}
+                          result={loaded.result}
+                          stats={loaded.stats}
+                          selectedStage={selectedStage}
+                          onSelectStage={handleSelectStage}
+                          isPhone={isPhone}
+                        />
+                      </div>
+                    )}
 
-                  {activeSection === "pool" && (
+                    {activeSection === "pool" && (
+                      <div
+                        id="verifier-panel-pool"
+                        role="tabpanel"
+                        aria-labelledby="verifier-tab-pool"
+                        className="verifier-tabpanel"
+                      >
+                        <PoolPanel
+                          archive={loaded.result.archive}
+                          stats={loaded.stats}
+                          onInspectRound={jumpToReplay}
+                        />
+                      </div>
+                    )}
+
+                    {activeSection === "replay" && (
+                      <div
+                        id="verifier-panel-replay"
+                        role="tabpanel"
+                        aria-labelledby="verifier-tab-replay"
+                        className="verifier-tabpanel"
+                      >
+                        <RoundReplay
+                          archive={loaded.result.archive}
+                          selectedPoolIndex={selectedPoolIndex}
+                          onSelectPoolIndex={setSelectedPoolIndex}
+                        />
+                      </div>
+                    )}
+
                     <div
-                      id="verifier-panel-pool"
+                      id="verifier-panel-playtest"
                       role="tabpanel"
-                      aria-labelledby="verifier-tab-pool"
+                      aria-labelledby="verifier-tab-playtest"
                       className="verifier-tabpanel"
+                      hidden={activeSection !== "playtest"}
                     >
-                      <OverviewPanel
+                      <OfflinePlaytest
                         archive={loaded.result.archive}
                         stats={loaded.stats}
-                        onInspectPayout={jumpToPayout}
+                        onInspectRound={jumpToReplay}
+                        visible={activeSection === "playtest"}
+                        onControlsAvailable={setHasPlaytestControls}
                       />
                     </div>
-                  )}
 
-                  {activeSection === "replay" && (
-                    <div
-                      id="verifier-panel-replay"
-                      role="tabpanel"
-                      aria-labelledby="verifier-tab-replay"
-                      className="verifier-tabpanel"
-                    >
-                      <RoundReplay
-                        archive={loaded.result.archive}
-                        selectedPoolIndex={selectedPoolIndex}
-                        onSelectPoolIndex={setSelectedPoolIndex}
-                      />
-                    </div>
-                  )}
-
-                  <div
-                    id="verifier-panel-playtest"
-                    role="tabpanel"
-                    aria-labelledby="verifier-tab-playtest"
-                    className="verifier-tabpanel"
-                    hidden={activeSection !== "playtest"}
-                  >
-                    <OfflinePlaytest
-                      archive={loaded.result.archive}
-                      stats={loaded.stats}
-                      onInspectRound={jumpToReplay}
-                      visible={activeSection === "playtest"}
-                    />
-                  </div>
-
-                  {activeSection === "files" && (
-                    <div
-                      id="verifier-panel-files"
-                      role="tabpanel"
-                      aria-labelledby="verifier-tab-files"
-                      className="verifier-tabpanel"
-                    >
-                      <ArchiveFilesPanel files={loaded.result.archive.files} />
-                    </div>
-                  )}
+                    {activeSection === "files" && (
+                      <div
+                        id="verifier-panel-files"
+                        role="tabpanel"
+                        aria-labelledby="verifier-tab-files"
+                        className="verifier-tabpanel"
+                      >
+                        <ArchiveFilesPanel
+                          files={loaded.result.archive.files}
+                        />
+                      </div>
+                    )}
+                  </SectionChrome.Provider>
                 </VisualKitProvider>
-              ) : (
+              ) : activeSection === "checks" ? (
                 <div
                   id="verifier-panel-checks"
                   role="tabpanel"
@@ -697,11 +712,45 @@ export function VerifierApp() {
                     isPhone={isPhone}
                   />
                 </div>
+              ) : (
+                <div
+                  id={"verifier-panel-" + activeSection}
+                  role="tabpanel"
+                  aria-labelledby={"verifier-tab-" + activeSection}
+                  className="verifier-tabpanel verifier-unavailable"
+                >
+                  <div className="ui-panel verifier-failed-panel">
+                    <div className="ui-empty">
+                      <span
+                        className="ui-status verifier-verdict-status"
+                        data-status="failed"
+                        aria-hidden="true"
+                      />
+                      <h2 className="ui-heading">
+                        {UNAVAILABLE_HEADINGS[activeSection]}
+                      </h2>
+                      <p className="verifier-text-secondary">
+                        {checks.find((check) => check.status === "fail")
+                          ?.message ?? "Verification failed for this archive."}
+                      </p>
+                      <button
+                        type="button"
+                        className="button button-secondary"
+                        onClick={() => {
+                          setActiveSection("checks");
+                          tabRefs.current.checks?.focus();
+                        }}
+                      >
+                        See the checks
+                      </button>
+                    </div>
+                  </div>
+                </div>
               )}
             </div>
           </main>
 
-          {showDesktopInspector && selectedCheck !== null && (
+          {showDesktopInspector && checkDetails && selectedCheck !== null && (
             <aside
               className="verifier-inspector"
               aria-label="Verification check details"
@@ -721,7 +770,21 @@ export function VerifierApp() {
             </aside>
           )}
 
-          {isPhone && (
+          {showDesktopInspector && !checkDetails && (
+            <aside
+              ref={setSectionInspector}
+              className="verifier-inspector"
+              aria-label="Section details"
+            />
+          )}
+
+          {isPhone && showPlaytestDock && (
+            <div
+              ref={setPlaytestDock}
+              className="verifier-dock verifier-spin-dock"
+            />
+          )}
+          {isPhone && !showPlaytestDock && (
             <div className="verifier-dock">
               <button
                 type="button"
