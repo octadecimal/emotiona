@@ -12,8 +12,11 @@ import {
   resetMotionSyncForTests,
   resetPreferences,
 } from "../preferences";
-import { peekShowcaseHandoff, SHOWCASE_HANDOFF_KEY } from "../showcase/handoff";
-import { SHOWCASE_SLIDES } from "../showcase/feature-showcase";
+import { SHOWCASE_HANDOFF_KEY } from "../showcase/handoff";
+import {
+  DEFAULT_SIGN_IN_CYCLE_MS,
+  SIGN_IN_CAROUSEL_SLIDES,
+} from "../showcase/sign-in-carousel";
 import { stubLocation } from "./location-stub";
 import { SignIn } from "./sign-in";
 
@@ -98,7 +101,7 @@ describe("sign-in page", () => {
       ),
     ).toBeVisible();
     const verifyLink = screen.getByRole("link", {
-      name: "Verify an archive offline →",
+      name: "Verify an archive offline",
     });
     expect(verifyLink).toBeVisible();
     expect(verifyLink).toHaveAttribute("href", "/verify");
@@ -214,15 +217,13 @@ describe("sign-in page", () => {
     );
   });
 
-  it("renders FeatureShowcase without Start tour here and auto-cycles while heading or Username is focused", () => {
+  it("renders the sign-in carousel without Start tour here and auto-cycles while heading or Username is focused", () => {
     vi.useFakeTimers();
     stubLocation("/sign-in");
     stubApi(() => unauthenticated());
 
     const { container } = render(<SignIn />);
-    expect(
-      container.querySelector('.showcase-frame[data-surface="sign-in"]'),
-    ).not.toBeNull();
+    expect(container.querySelector(".sign-in-carousel")).not.toBeNull();
     expect(
       screen.queryByRole("button", { name: /Start tour here/i }),
     ).toBeNull();
@@ -232,7 +233,7 @@ describe("sign-in page", () => {
     });
     expect(heading).toHaveFocus();
     expect(screen.getByRole("tabpanel")).toHaveTextContent(
-      SHOWCASE_SLIDES[0]!.title,
+      SIGN_IN_CAROUSEL_SLIDES[0]!.title,
     );
 
     act(() => {
@@ -241,24 +242,15 @@ describe("sign-in page", () => {
     expect(screen.getByLabelText("Username")).toHaveFocus();
 
     act(() => {
-      vi.advanceTimersByTime(6000);
+      vi.advanceTimersByTime(DEFAULT_SIGN_IN_CYCLE_MS);
     });
     expect(screen.getByRole("tabpanel")).toHaveTextContent(
-      SHOWCASE_SLIDES[1]!.title,
+      SIGN_IN_CAROUSEL_SLIDES[1]!.title,
     );
   });
 
-  it("saves showcase handoff on explicit Welcome login only (not deep links or mount-time redirects)", async () => {
-    // 1. Mount-time already-signed-in redirect to "/" must NOT save handoff.
-    const firstNav = stubLocation("/sign-in");
-    stubApi(() => Response.json(me));
-    const firstRender = render(<SignIn />);
-    await waitFor(() => expect(firstNav.replace).toHaveBeenCalledWith("/"));
-    expect(sessionStorage.getItem(SHOWCASE_HANDOFF_KEY)).toBeNull();
-    firstRender.unmount();
-
-    // 2. Explicit deep-link login must NOT save handoff.
-    const deepNav = stubLocation("/sign-in?next=%2F%3Fstudio-draft%3Dabc");
+  it("does not write a showcase handoff on login", async () => {
+    const rootNav = stubLocation("/sign-in");
     const user = userEvent.setup();
     let signedIn = false;
     stubApi((path) => {
@@ -268,36 +260,11 @@ describe("sign-in page", () => {
       }
       return signedIn ? Response.json(me) : unauthenticated();
     });
-    const deepRender = render(<SignIn />);
-    fireEvent.click(screen.getByRole("tab", { name: /Genetic/i }));
-    await fillAndSubmit(user);
-    await waitFor(() =>
-      expect(deepNav.replace).toHaveBeenCalledWith("/?studio-draft=abc"),
-    );
-    expect(sessionStorage.getItem(SHOWCASE_HANDOFF_KEY)).toBeNull();
-    deepRender.unmount();
-
-    // 3. Explicit Welcome login DOES save the active slide and pause state.
-    const rootNav = stubLocation("/sign-in");
-    signedIn = false;
-    stubApi((path) => {
-      if (path === "/api/auth/login") {
-        signedIn = true;
-        return Response.json(me);
-      }
-      return signedIn ? Response.json(me) : unauthenticated();
-    });
     render(<SignIn />);
     fireEvent.click(screen.getByRole("tab", { name: /Generate/i }));
-    fireEvent.click(
-      screen.getByRole("button", { name: "Pause feature showcase" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Pause carousel" }));
     await fillAndSubmit(user);
     await waitFor(() => expect(rootNav.replace).toHaveBeenCalledWith("/"));
-
-    const saved = peekShowcaseHandoff();
-    expect(saved).not.toBeNull();
-    expect(saved?.activeSlide).toBe(3);
-    expect(saved?.userPaused).toBe(true);
+    expect(sessionStorage.getItem(SHOWCASE_HANDOFF_KEY)).toBeNull();
   });
 });

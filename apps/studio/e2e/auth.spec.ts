@@ -143,10 +143,11 @@ test("returns to sign-in when the session expires", async ({
   ).toBeVisible();
 });
 
-test("renders Sign-in Feature Showcase responsively across phone and desktop widths without clipping or overflow", async ({
+test("renders the sign-in form and carousel across phone and desktop widths with pause, keyboard and reduced motion", async ({
   page,
   isMobile,
 }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   const sizes = isMobile
     ? [
         { width: 320, height: 640 },
@@ -161,9 +162,10 @@ test("renders Sign-in Feature Showcase responsively across phone and desktop wid
     await page.setViewportSize(size);
     await page.goto("/sign-in");
 
-    await expect(
-      page.locator('.showcase-frame[data-surface="sign-in"]'),
-    ).toBeVisible();
+    const panel = page.locator(".sign-in-panel");
+    const carousel = page.locator(".sign-in-carousel");
+    await expect(panel).toBeVisible();
+    await expect(carousel).toBeVisible();
     await expect(
       page.getByRole("button", { name: /Start tour here/i }),
     ).toHaveCount(0);
@@ -175,82 +177,67 @@ test("renders Sign-in Feature Showcase responsively across phone and desktop wid
     );
     expect(overflow).toBeLessThanOrEqual(0);
 
-    if (size.width <= 760) {
-      const [panelTop, deckTop] = await Promise.all([
-        page
-          .locator(".sign-in-panel")
-          .evaluate((el) => el.getBoundingClientRect().top),
-        page
-          .locator(".showcase-deck-column")
-          .evaluate((el) => el.getBoundingClientRect().top),
+    if (size.width <= 640) {
+      const [panelBox, carouselTop] = await Promise.all([
+        panel.evaluate((el) => {
+          const rect = el.getBoundingClientRect();
+          return { top: rect.top, bottom: rect.bottom };
+        }),
+        carousel.evaluate((el) => el.getBoundingClientRect().top),
       ]);
-      expect(panelTop).toBeLessThan(deckTop);
+      expect(panelBox.top).toBeLessThan(carouselTop);
+      if (size.width === 390 && size.height === 844) {
+        expect(panelBox.bottom).toBeLessThanOrEqual(size.height);
+      }
     }
 
-    const tabs = page.locator(".showcase-stage-tab");
+    const tabs = carousel.getByRole("tab");
     await expect(tabs).toHaveCount(5);
     for (let i = 0; i < 5; i += 1) {
       await tabs.nth(i).click();
-      const activeCard = page.locator(`.showcase-card[data-index="${i}"]`);
-      await expect(activeCard).toHaveAttribute("data-pos", "0");
-      const metrics = await activeCard.evaluate((el) => ({
-        scrollHeight: el.scrollHeight,
-        clientHeight: el.clientHeight,
-      }));
-      expect(metrics.scrollHeight).toBeLessThanOrEqual(metrics.clientHeight);
+      await expect(tabs.nth(i)).toHaveAttribute("aria-selected", "true");
+      const activeSlide = carousel.locator(`.car-slide[data-slide="${i}"]`);
+      await expect(activeSlide).toHaveClass(/\bon\b/u);
     }
   }
-});
 
-test("hands off active slide and elapsed progress from Sign-in to Welcome and clears handoff storage", async ({
-  page,
-}) => {
-  await page.emulateMedia({ reducedMotion: "no-preference" });
-  await page.setViewportSize({ width: 1280, height: 800 });
+  // Keyboard navigation, pause and auto-advance on the active viewport.
+  await page.setViewportSize(
+    isMobile ? { width: 390, height: 844 } : { width: 1280, height: 800 },
+  );
   await page.goto("/sign-in");
-
-  // Select Slide 03 (Genetic) and let progress run briefly while typing credentials.
-  await page.getByRole("tab", { name: /Genetic/i }).click();
   await page.mouse.move(0, 0);
-  await page.waitForTimeout(800);
 
-  await signIn(page, "studio-member", "test");
-  await expect(welcome(page)).toBeVisible();
+  const carousel = page.locator(".sign-in-carousel");
+  const panel = carousel.getByRole("tabpanel");
+  await expect(panel).toContainText("Reels, paylines & features");
+  await expect(panel).toContainText("Live payout targets", { timeout: 8000 });
 
-  // Welcome opens on the exact saved slide with negative animationDelay and handoff already cleared.
-  const geneticTab = page.getByRole("tab", { name: /Genetic/i });
-  await expect(geneticTab).toHaveAttribute("aria-selected", "true");
-  const delay = await geneticTab
-    .locator(".showcase-tab-fill")
-    .evaluate((el) => (el as HTMLElement).style.animationDelay);
-  expect(delay).toMatch(/^-\d+ms$/u);
+  const pauseButton = carousel.getByRole("button", { name: "Pause carousel" });
+  await pauseButton.click();
+  await expect(carousel).toHaveAttribute("data-stopped", "true");
+  await expect(
+    carousel.getByRole("button", { name: "Play carousel" }),
+  ).toBeVisible();
 
-  const leftover = await page.evaluate(() =>
-    sessionStorage.getItem("emotiona:showcase:handoff"),
+  const targetsTab = carousel.getByRole("tab", { name: /Targets/i });
+  await targetsTab.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(carousel.getByRole("tab", { name: /Genetic/i })).toBeFocused();
+  await expect(panel).toContainText("Genetic math search");
+
+  // Reduced motion rests on slide 1 with nothing moving.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/sign-in");
+  await expect(carousel).toHaveAttribute("data-stopped", "true");
+  await expect(panel).toContainText("Reels, paylines & features");
+  const runningAnimations = await carousel.evaluate(
+    (el) =>
+      el
+        .getAnimations({ subtree: true })
+        .filter((anim) => anim.playState === "running").length,
   );
-  expect(leftover).toBeNull();
-});
-
-test("does not replay a stale handoff on Welcome after a deep-link sign-in", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto("/sign-in?next=%2F%3Fstudio-preview%3Dgame");
-  await page.getByRole("tab", { name: /Generate/i }).click();
-  await signIn(page, "studio-member", "test");
-  await expect(page).toHaveURL(/\/\?studio-preview=game$/u);
-
-  const stored = await page.evaluate(() =>
-    sessionStorage.getItem("emotiona:showcase:handoff"),
-  );
-  expect(stored).toBeNull();
-
-  await page.goto("/");
-  await expect(welcome(page)).toBeVisible();
-  await expect(page.getByRole("tab", { name: /Reels/i })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
+  expect(runningAnimations).toBe(0);
 });
 
 test.describe("release server", () => {
