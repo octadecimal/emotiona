@@ -9,9 +9,78 @@ import {
   openStage,
   openUtilityPanel,
   redoDraft,
+  saveDraft,
   undoDraft,
   utilityPanel,
 } from "./studio-panels";
+
+test("edits a stop in the inspector and keeps it after reopening the saved game", async ({
+  page,
+}, testInfo) => {
+  const bank = await openReels(page);
+  const phone = isPhoneViewport(page);
+  const stop = bank.getByRole("button", { name: /^Reel 1, stop 2,/u });
+  const height = phone ? 48 : 40;
+  for (const width of phone ? [320, 390] : [1280]) {
+    await page.setViewportSize({ width, height: phone ? 844 : 800 });
+    const target = await stop.boundingBox();
+    expect(target?.height).toBe(height);
+    expect(target?.width).toBeGreaterThanOrEqual(height);
+    await expect(bank.locator(".studio-reel-window")).toHaveCount(1);
+  }
+  const original = await stop.getAttribute("aria-label");
+  await stop.click();
+  const inspector = utilityPanel(page, "Inspector");
+  await expect(
+    inspector.getByRole("heading", { name: "Reel 1 · stop 2" }),
+  ).toBeVisible();
+  await inspector.getByLabel("Symbol", { exact: true }).selectOption("seven");
+  await closePhonePanelSheet(page);
+  await expect(stop).toHaveAccessibleName(/Seven/u);
+  await undoDraft(page);
+  await expect(stop).toHaveAccessibleName(original ?? "");
+  await redoDraft(page);
+  await expect(stop).toHaveAccessibleName(/Seven/u);
+
+  const name = `Redesign Reels ${testInfo.project.name}`;
+  await saveDraft(page, name);
+  const savedId = new URL(page.url()).searchParams.get("studio-draft");
+  expect(savedId).toBeTruthy();
+  await page.goto(`/?studio-draft=${savedId}&studio-preview=game`);
+  await page.getByRole("button", { name: "Reels", exact: true }).click();
+  await expect(stop).toHaveAccessibleName(/Seven/u);
+});
+
+test("keeps the last of eight reels reachable without scrolling the page sideways", async ({
+  page,
+  hasTouch,
+}) => {
+  const bank = await openReels(page);
+  await page.locator('[data-tour="game-tab-win-rules"]').click();
+  const increase = page.getByRole("button", { name: "Increase reels" });
+  for (let index = 0; index < 3; index += 1) await increase.click();
+  await page.getByRole("button", { name: "Reels", exact: true }).click();
+  const last = bank.getByRole("button", { name: /^Reel 8, stop 2,/u });
+  for (const width of hasTouch ? [320, 390] : [1280]) {
+    await page.setViewportSize({ width, height: hasTouch ? 844 : 800 });
+    await last.scrollIntoViewIfNeeded();
+    const target = await last.boundingBox();
+    expect(target?.x).toBeGreaterThanOrEqual(0);
+    expect(target?.height).toBe(hasTouch ? 48 : 40);
+    expect(target?.width).toBeGreaterThanOrEqual(hasTouch ? 48 : 40);
+    if (hasTouch) await last.tap();
+    else await last.click();
+    await expect(
+      utilityPanel(page, "Inspector").getByRole("heading", {
+        name: "Reel 8 · stop 2",
+      }),
+    ).toBeVisible();
+    await closePhonePanelSheet(page);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+  }
+});
 
 async function openReels(page: Page) {
   await page.goto("/");

@@ -1,4 +1,10 @@
-import { useRef, useState, type CSSProperties } from "react";
+import {
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type PointerEvent,
+} from "react";
 import { isActive } from "../round-contract/topology";
 import { useStudioValue } from "../model/draft";
 import { StageInspector } from "../stage-kit/inspector-slot";
@@ -14,7 +20,7 @@ import {
   wrap,
 } from "../model/reel-viewing";
 import { draftDimensions, reelHeightFor } from "../model/lines-draft";
-import type { LinesDraft, ReelStop } from "../model/lines-draft";
+import type { LinesDraft, LinesSymbol, ReelStop } from "../model/lines-draft";
 import { ModeInheritanceBar } from "../stage-kit/mode-inheritance-bar";
 import {
   editModeSection,
@@ -29,6 +35,64 @@ import "./reels.css";
 
 const windowRows = ["top", "middle", "bottom"];
 const dragStep = 24;
+
+function ReelComposition({
+  strips,
+  symbols,
+}: Pick<LinesDraft, "strips" | "symbols">) {
+  return (
+    <section
+      className="ui-panel studio-reel-composition"
+      aria-label="Composition"
+    >
+      <header>
+        <h2 className="ui-heading">Composition</h2>
+        <span>stops per symbol on each reel</span>
+      </header>
+      <div className="studio-reel-composition-rows">
+        {strips.map((strip, reel) => {
+          const counts = new Map<string, number>();
+          for (const symbol of strip)
+            counts.set(symbol, (counts.get(symbol) ?? 0) + 1);
+          const entries = symbols
+            .filter((symbol) => symbol.enabled || counts.has(symbol.id))
+            .map((symbol: LinesSymbol) => ({
+              ...symbol,
+              count: counts.get(symbol.id) ?? 0,
+            }));
+          const missing = entries.filter(({ count }) => count === 0);
+          return (
+            <div className="studio-reel-composition-row" key={reel}>
+              <b>R{reel + 1}</b>
+              <div
+                className="studio-reel-composition-bar"
+                role="img"
+                aria-label={`Reel ${reel + 1} composition: ${entries.map(({ name, count }) => `${name} ${count} of ${strip.length}`).join(", ")}`}
+              >
+                {entries
+                  .filter(({ count }) => count > 0)
+                  .map(({ id, name, color, count }) => (
+                    <span
+                      key={id}
+                      style={{ flexGrow: count, backgroundColor: color }}
+                      title={`${name}: ${count} of ${strip.length} stops`}
+                    />
+                  ))}
+              </div>
+              <span title={missing.map(({ name }) => name).join(", ")}>
+                {missing.length === 0
+                  ? `all ${entries.length === 6 ? "six" : entries.length} symbols`
+                  : missing.length === 1
+                    ? `no ${missing[0]?.name}`
+                    : `${missing.length} symbols absent`}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
 
 function visibleRowLabel(visibleIndex: number, visibleRows: number): string {
   if (visibleRows === 3) {
@@ -56,9 +120,15 @@ export function ReelsEditor(props: EditorProps<LinesDraft>) {
     tool: typeof tool;
     message: string;
   }>();
-  const drag = useRef<{ pointer: number; y: number; steps: number } | null>(
-    null,
-  );
+  const drag = useRef<{
+    pointer: number;
+    reel: number;
+    x: number;
+    y: number;
+    steps: number;
+    moved: boolean;
+  } | null>(null);
+  const suppressClick = useRef(false);
   const dimensions = draftDimensions(active);
   const layout = active.winRules?.layout;
   const visibleRows = dimensions.rows;
@@ -68,12 +138,18 @@ export function ReelsEditor(props: EditorProps<LinesDraft>) {
     { length: visibleRows + contextRows * 2 },
     (_, index) => index - contextRows - centerRow,
   );
-  const denseBank = dimensions.reels >= 6 || dimensions.rows >= 5;
-  const bankStyle = { "--grid-reels": dimensions.reels } as CSSProperties;
+  const bankStyle = {
+    "--grid-reels": dimensions.reels,
+    "--window-offset": contextRows,
+    "--window-rows": visibleRows,
+  } as CSSProperties;
   const lengths = active.strips.map((strip) => strip.length);
   const length = lengths[reel] ?? 1;
   const center = wrap(centers[reel] ?? 1, length);
-  const symbols = new Map(active.symbols.map((symbol) => [symbol.id, symbol]));
+  const symbols = useMemo(
+    () => new Map(active.symbols.map((symbol) => [symbol.id, symbol])),
+    [active.symbols],
+  );
   const locked = new Set(active.lockedStops?.map(stopId));
   const selected = selection?.kind === "reel-stop" ? selection.id : undefined;
   const position = selectedStop(active, selection);
@@ -87,6 +163,46 @@ export function ReelsEditor(props: EditorProps<LinesDraft>) {
   const sourceSetupKey = `${resolved.modeId}:${id}`;
   const settingUpIndependent =
     !readOnly && sourceSetupRevision === sourceSetupKey;
+
+  function beginDrag(event: PointerEvent<HTMLElement>, column: number) {
+    if (event.button !== 0 || !event.isPrimary) return;
+    suppressClick.current = false;
+    drag.current = {
+      pointer: event.pointerId,
+      reel: column,
+      x: event.clientX,
+      y: event.clientY,
+      steps: 0,
+      moved: false,
+    };
+  }
+
+  function moveDrag(event: PointerEvent<HTMLElement>) {
+    const current = drag.current;
+    if (current?.pointer !== event.pointerId || (event.buttons & 1) === 0)
+      return;
+    const dy = current.y - event.clientY;
+    if (!current.moved) {
+      if (
+        Math.abs(dy) < dragStep ||
+        Math.abs(dy) < Math.abs(current.x - event.clientX)
+      )
+        return;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      current.moved = true;
+      suppressClick.current = true;
+      view.activeReel.set(current.reel);
+    }
+    const steps = Math.trunc(dy / dragStep);
+    const delta = steps - current.steps;
+    view.shift(current.reel, delta);
+    if (delta !== 0) emitTourEvent({ type: "reels:scrub" });
+    current.steps = steps;
+  }
+
+  function endDrag() {
+    drag.current = null;
+  }
 
   function changeSource(rawSource: string) {
     if (readOnly) return;
@@ -163,12 +279,27 @@ export function ReelsEditor(props: EditorProps<LinesDraft>) {
           resolved={resolved}
           reel={reel}
           position={position}
+          stopInWindow={
+            position !== undefined &&
+            rowOffsets.some((row) => {
+              const index = row + centerRow;
+              return (
+                index >= 0 &&
+                index < visibleRows &&
+                (!layout || isActive(layout, [position.reel, index])) &&
+                wrap(
+                  (centers[position.reel] ?? 1) + row,
+                  lengths[position.reel] ?? 1,
+                ) === position.stop
+              );
+            })
+          }
           settingUpIndependent={settingUpIndependent}
           onChangeSource={changeSource}
         />
       </StageInspector>
       <section
-        className="studio-preview-card studio-reels"
+        className="studio-reels"
         aria-label="Reels"
         data-tour="reels-workspace"
       >
@@ -210,7 +341,14 @@ export function ReelsEditor(props: EditorProps<LinesDraft>) {
         ) : (
           <>
             <div className="studio-reels-header">
-              <h2>Reel strips</h2>
+              <h2 className="ui-heading">Reel strips</h2>
+              <p className="studio-reel-bank-summary">
+                {dimensions.reels} reels ·{" "}
+                {lengths.every((item) => item === lengths[0])
+                  ? `${lengths[0]} stops each`
+                  : "mixed lengths"}{" "}
+                · cyclic
+              </p>
               <div
                 className="studio-reels-mode"
                 role="group"
@@ -218,7 +356,6 @@ export function ReelsEditor(props: EditorProps<LinesDraft>) {
               >
                 <button
                   type="button"
-                  className={!linked ? "studio-preview-soft" : undefined}
                   aria-pressed={!linked}
                   onClick={() => view.linked.set(false)}
                 >
@@ -226,7 +363,6 @@ export function ReelsEditor(props: EditorProps<LinesDraft>) {
                 </button>
                 <button
                   type="button"
-                  className={linked ? "studio-preview-soft" : undefined}
                   aria-pressed={linked}
                   onClick={() => view.linked.set(true)}
                 >
@@ -235,111 +371,142 @@ export function ReelsEditor(props: EditorProps<LinesDraft>) {
               </div>
             </div>
 
-            <div className="studio-reel-bank-scroll">
-              <div
-                className="studio-reel-bank"
-                style={bankStyle}
-                data-dense={denseBank ? "true" : undefined}
-                role="group"
-                aria-label="Reel bank"
-                data-tour="reels-bank"
-              >
-                {active.strips.map((strip, column) => {
-                  const colHeight = reelHeightFor(active, column);
-                  const heightNote =
-                    layout && colHeight !== visibleRows
-                      ? ` · ${colHeight}r`
-                      : "";
-                  return (
-                    <div className="studio-reel-column" key={column}>
-                      <button
-                        type="button"
-                        className="studio-reel-heading"
-                        data-tour={`reels-header-${column}`}
-                        aria-label={`Reel ${column + 1}, ${strip.length} stops${layout && colHeight !== visibleRows ? `, ${colHeight} visible rows` : ""}`}
-                        aria-pressed={column === reel}
-                        onClick={() => selectReelHeader(column)}
-                      >
-                        R{column + 1}
-                        <small>
-                          {strip.length} stops{heightNote}
-                        </small>
-                      </button>
-                      {rowOffsets.map((row) => {
-                        const stop = wrap(
-                          (centers[column] ?? 1) + row,
-                          strip.length,
-                        );
-                        const key = stopId({ reel: column, stop });
-                        const symbolId = strip[stop];
-                        const symbol =
-                          symbolId === undefined
-                            ? undefined
-                            : symbols.get(symbolId);
-                        if (!symbol) return null;
-                        const visibleIndex = row + centerRow;
-                        const inWindow =
-                          visibleIndex >= 0 && visibleIndex < visibleRows;
-                        const cellActive =
-                          !inWindow ||
-                          !layout ||
-                          isActive(layout, [column, visibleIndex]);
-                        const visible = inWindow
-                          ? visibleRowLabel(visibleIndex, visibleRows)
-                          : undefined;
-                        const isLocked = locked.has(key);
-                        return (
-                          <button
-                            className="studio-reel-stop"
-                            key={row}
-                            type="button"
-                            data-tour="reels-stop"
-                            aria-label={`Reel ${column + 1}, stop ${stop + 1}, ${symbol.name}${visible ? `, visible ${visible}` : strip.length < rowOffsets.length ? `, offset ${row}` : ""}${inWindow && !cellActive ? ", inactive" : ""}${stop === 0 ? ", wrap" : ""}${isLocked ? ", locked" : ""}`}
-                            aria-pressed={selected === key}
-                            data-visible={inWindow && cellActive}
-                            data-inactive={
-                              inWindow && !cellActive ? "true" : undefined
-                            }
-                            data-current={column === reel}
-                            data-wrap={stop === 0}
-                            data-match={matchingSymbol === symbol.id}
-                            disabled={pending}
-                            onClick={() => choose({ reel: column, stop }, row)}
-                          >
-                            <SymbolGlyph symbol={symbol} />
-                            <span
-                              className="studio-reel-stop-number"
-                              aria-hidden="true"
+            <div className="ui-panel studio-reel-strip-panel">
+              <div className="studio-reel-bank-scroll">
+                <div
+                  className="studio-reel-bank"
+                  style={bankStyle}
+                  role="group"
+                  aria-label="Reel bank"
+                  data-tour="reels-bank"
+                >
+                  <div className="studio-reel-window" aria-hidden="true" />
+                  {active.strips.map((strip, column) => {
+                    const colHeight = reelHeightFor(active, column);
+                    const heightNote =
+                      layout && colHeight !== visibleRows
+                        ? ` · ${colHeight}r`
+                        : "";
+                    return (
+                      <div className="studio-reel-column" key={column}>
+                        <button
+                          type="button"
+                          className="studio-reel-heading"
+                          data-tour={`reels-header-${column}`}
+                          aria-label={`Reel ${column + 1}, ${strip.length} stops${layout && colHeight !== visibleRows ? `, ${colHeight} visible rows` : ""}`}
+                          aria-pressed={column === reel}
+                          onClick={() => selectReelHeader(column)}
+                        >
+                          <b>R{column + 1}</b>
+                          <small>
+                            {strip.length}
+                            <span> stops</span>
+                            {heightNote}
+                          </small>
+                        </button>
+                        {rowOffsets.map((row) => {
+                          const stop = wrap(
+                            (centers[column] ?? 1) + row,
+                            strip.length,
+                          );
+                          const key = stopId({ reel: column, stop });
+                          const symbolId = strip[stop];
+                          const symbol =
+                            symbolId === undefined
+                              ? undefined
+                              : symbols.get(symbolId);
+                          if (!symbol) return null;
+                          const visibleIndex = row + centerRow;
+                          const inWindow =
+                            visibleIndex >= 0 && visibleIndex < visibleRows;
+                          const cellActive =
+                            !inWindow ||
+                            !layout ||
+                            isActive(layout, [column, visibleIndex]);
+                          const visible = inWindow
+                            ? visibleRowLabel(visibleIndex, visibleRows)
+                            : undefined;
+                          const isLocked = locked.has(key);
+                          return (
+                            <button
+                              className="studio-reel-stop"
+                              key={row}
+                              type="button"
+                              data-tour="reels-stop"
+                              aria-label={`Reel ${column + 1}, stop ${stop + 1}, ${symbol.name}${visible ? `, visible ${visible}` : strip.length < rowOffsets.length ? `, offset ${row}` : ""}${inWindow && !cellActive ? ", inactive" : ""}${stop === 0 ? ", wrap" : ""}${isLocked ? ", locked" : ""}`}
+                              aria-pressed={selected === key}
+                              data-visible={inWindow && cellActive}
+                              data-inactive={
+                                inWindow && !cellActive ? "true" : undefined
+                              }
+                              data-wrap={stop === 0}
+                              data-match={
+                                selection?.kind === "symbol" &&
+                                matchingSymbol === symbol.id
+                              }
+                              disabled={pending}
+                              onPointerDown={(event) => {
+                                if (!tool) beginDrag(event, column);
+                              }}
+                              onPointerMove={moveDrag}
+                              onPointerUp={endDrag}
+                              onPointerCancel={endDrag}
+                              onLostPointerCapture={endDrag}
+                              onClick={(event) => {
+                                if (event.detail > 0 && suppressClick.current)
+                                  return;
+                                choose({ reel: column, stop }, row);
+                              }}
                             >
-                              {stop + 1}
-                            </span>
-                            {inWindow && !cellActive && (
                               <span
-                                className="studio-reel-stop-inactive"
+                                className="studio-reel-stop-number"
                                 aria-hidden="true"
                               >
-                                ×
+                                {stop + 1}
                               </span>
-                            )}
-                            {isLocked && (
-                              <span
-                                className="studio-reel-stop-lock"
-                                aria-hidden="true"
-                              >
-                                ◆
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  );
-                })}
+                              <SymbolGlyph symbol={symbol} />
+                              {inWindow && !cellActive && (
+                                <span
+                                  className="studio-reel-stop-inactive"
+                                  aria-hidden="true"
+                                >
+                                  ×
+                                </span>
+                              )}
+                              {isLocked && (
+                                <span
+                                  className="studio-reel-stop-lock"
+                                  aria-hidden="true"
+                                >
+                                  <svg
+                                    width="12"
+                                    height="12"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="2"
+                                  >
+                                    <rect
+                                      x="5"
+                                      y="11"
+                                      width="14"
+                                      height="9"
+                                      rx="2"
+                                    />
+                                    <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+                                  </svg>
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
 
-            <div className="studio-reel-scrubber" data-tour="reels-scrubber">
-              <div className="studio-reel-controls">
+              <div className="studio-reel-scrubber" data-tour="reels-scrubber">
                 <button
                   type="button"
                   className="studio-preview-outline"
@@ -351,9 +518,65 @@ export function ReelsEditor(props: EditorProps<LinesDraft>) {
                 >
                   ↑
                 </button>
-                <small className="studio-reel-center-label">
-                  R{reel + 1} · Center stop <b>{center + 1}</b> / {length}
-                </small>
+                <div className="studio-reel-scrubber-center">
+                  <div className="studio-reel-scrubber-label">
+                    <span>
+                      Reel {reel + 1} · stop {center + 1} of {length} at centre
+                    </span>
+                    {!tool && (
+                      <button
+                        type="button"
+                        className="studio-reel-drag"
+                        aria-label="Drag to scroll"
+                        onKeyDown={(event) => {
+                          if (
+                            event.key !== "ArrowUp" &&
+                            event.key !== "ArrowDown"
+                          )
+                            return;
+                          event.preventDefault();
+                          view.shift(reel, event.key === "ArrowUp" ? -1 : 1);
+                          emitTourEvent({ type: "reels:scrub" });
+                        }}
+                        onPointerDown={(event) => {
+                          if (event.button === 0 && event.isPrimary) {
+                            beginDrag(event, reel);
+                            event.currentTarget.setPointerCapture(
+                              event.pointerId,
+                            );
+                          }
+                        }}
+                        onPointerMove={moveDrag}
+                        onPointerUp={endDrag}
+                        onPointerCancel={endDrag}
+                        onLostPointerCapture={endDrag}
+                      >
+                        <span>Drag a strip or use ↑ ↓</span>
+                        <span>Drag</span>
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    className="studio-reel-slider"
+                    aria-label="Center stop"
+                    type="range"
+                    min={1}
+                    max={length}
+                    value={center + 1}
+                    style={
+                      {
+                        "--reel-progress": `${length > 1 ? (100 * center) / (length - 1) : 0}%`,
+                      } as CSSProperties
+                    }
+                    disabled={length === 1}
+                    onChange={(event) => {
+                      const delta =
+                        event.currentTarget.valueAsNumber - center - 1;
+                      view.shift(reel, delta);
+                      if (delta !== 0) emitTourEvent({ type: "reels:scrub" });
+                    }}
+                  />
+                </div>
                 <button
                   type="button"
                   className="studio-preview-outline"
@@ -366,20 +589,6 @@ export function ReelsEditor(props: EditorProps<LinesDraft>) {
                   ↓
                 </button>
               </div>
-              <input
-                className="studio-reel-slider"
-                aria-label="Center stop"
-                type="range"
-                min={1}
-                max={length}
-                value={center + 1}
-                disabled={length === 1}
-                onChange={(event) => {
-                  const delta = event.currentTarget.valueAsNumber - center - 1;
-                  view.shift(reel, delta);
-                  if (delta !== 0) emitTourEvent({ type: "reels:scrub" });
-                }}
-              />
             </div>
             {tool ? (
               <div className="studio-preview-actions">
@@ -398,58 +607,11 @@ export function ReelsEditor(props: EditorProps<LinesDraft>) {
                   Cancel {tool.action}
                 </button>
               </div>
-            ) : (
-              <div className="studio-reel-note-row">
-                <p className="studio-symbol-note">
-                  <span className="studio-reel-seam-key" aria-hidden="true">
-                    ━
-                  </span>{" "}
-                  Start of strip ·{" "}
-                  {linked
-                    ? "Each reel advances by the same number of stops."
-                    : "Select a reel header to move it independently."}
-                </p>
-                <button
-                  type="button"
-                  className="studio-reel-drag"
-                  onKeyDown={(event) => {
-                    if (event.key !== "ArrowUp" && event.key !== "ArrowDown")
-                      return;
-                    event.preventDefault();
-                    view.shift(reel, event.key === "ArrowUp" ? -1 : 1);
-                    emitTourEvent({ type: "reels:scrub" });
-                  }}
-                  onPointerDown={(event) => {
-                    if (event.button !== 0 || !event.isPrimary) return;
-                    event.currentTarget.setPointerCapture(event.pointerId);
-                    drag.current = {
-                      pointer: event.pointerId,
-                      y: event.clientY,
-                      steps: 0,
-                    };
-                  }}
-                  onPointerMove={(event) => {
-                    const current = drag.current;
-                    if (current?.pointer !== event.pointerId) return;
-                    const steps = Math.trunc(
-                      (current.y - event.clientY) / dragStep,
-                    );
-                    const delta = steps - current.steps;
-                    view.shift(reel, delta);
-                    if (delta !== 0) emitTourEvent({ type: "reels:scrub" });
-                    current.steps = steps;
-                  }}
-                  onLostPointerCapture={() => {
-                    drag.current = null;
-                  }}
-                >
-                  Drag to scroll
-                </button>
-              </div>
-            )}
+            ) : null}
             {tool && problem?.tool === tool && (
               <p role="alert">{problem.message}</p>
             )}
+            <ReelComposition strips={active.strips} symbols={active.symbols} />
           </>
         )}
       </section>
