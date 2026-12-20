@@ -617,14 +617,16 @@ describe("Offline Archive Verifier (/verify)", () => {
     render(<VerifierApp />);
 
     expect(
-      screen.getByText("100% offline — processed locally in your browser"),
+      screen.getByRole("heading", { name: "Verify an Emotiona archive" }),
+    ).toBeVisible();
+    expect(
+      screen.getByText("Runs in this browser · nothing is uploaded"),
     ).toBeVisible();
 
-    await user.click(
-      screen.getByRole("button", { name: /Classic Lines \(v2\)/i }),
-    );
+    await user.click(screen.getByRole("button", { name: /Classic Lines/i }));
 
-    expect(screen.getByText("Verified Archive")).toBeVisible();
+    expect(screen.getByText("Every offline check passed")).toBeVisible();
+    expect(document.title).toContain("Verified archive");
     const stages = screen.getByLabelText("Verification stages");
     expect(within(stages).getByText("USTAR Container")).toBeVisible();
     expect(within(stages).getByText("SHA-256 Digests")).toBeVisible();
@@ -632,61 +634,166 @@ describe("Offline Archive Verifier (/verify)", () => {
     expect(within(stages).getByText("Cryptographic Identities")).toBeVisible();
     expect(within(stages).getByText("Exact Rational Math")).toBeVisible();
     expect(within(stages).getByText("Event Ledger")).toBeVisible();
+    expect(
+      within(stages).getByRole("button", { name: /Optional Supplements/i }),
+    ).toHaveAttribute("data-status", "skipped");
+    expect(
+      stages.querySelector(
+        '[data-stage="supplements"] .ui-status[data-status="skipped"]',
+      ),
+    ).not.toBeNull();
     expect(screen.getByText("mathHash")).toBeVisible();
     expect(screen.getByText("planHash")).toBeVisible();
     expect(screen.getByText("runHash")).toBeVisible();
-    expect(screen.getByText("Offline Verification Boundary")).toBeVisible();
 
+    // Inspector Scope tab exposes the offline verification boundary.
+    await user.click(screen.getByRole("tab", { name: "Scope" }));
+    expect(screen.getByText("Verified offline in this browser")).toBeVisible();
+
+    // Clear and load Composed Features (v8)
+    await user.click(screen.getByRole("button", { name: "Clear" }));
     await user.click(
-      screen.getByRole("button", { name: /Composed Features \(v8\)/i }),
+      screen.getByRole("button", { name: /Composed Features/i }),
     );
 
-    expect(screen.getByText("Verified Archive")).toBeVisible();
+    expect(screen.getByText("Every offline check passed")).toBeVisible();
+    await user.click(screen.getByRole("tab", { name: "Pool" }));
     expect(screen.getByText("feature-transitions")).toBeVisible();
     expect(screen.getByText("locked-coins")).toBeVisible();
     expect(screen.getByText("per-bucket")).toBeVisible();
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it("handles valid, development, and tampered .tar file uploads and disables workspace tabs on failure", async () => {
+  it("handles valid, development, tampered, and non-archive uploads, replacing all state and never appearing verified on failure", async () => {
     const v2Bytes = BUNDLED_SAMPLES[0]!.getBytes();
     const devBytes = buildValidDevelopmentTar(v2Bytes);
     const tamperedBytes = new Uint8Array(v2Bytes);
     tamperedBytes[512 + 20] = (tamperedBytes[512 + 20]! ^ 0xff) & 0xff;
+    const nonArchiveBytes = encodeUtf8("plain text is not a tar archive");
 
+    const user = userEvent.setup();
     render(<VerifierApp />);
     const input = screen.getByLabelText("Choose an Emotiona .tar archive");
 
-    // 1. Valid archive upload
+    // 1. Valid archive upload -> switch to Pool tab
     fireEvent.change(input, {
       target: { files: [makeTarFile(v2Bytes, "valid-v2.tar")] },
     });
-    expect(await screen.findByText("Verified Archive")).toBeVisible();
-    expect(screen.getByRole("tab", { name: "Offline Playtest" })).toBeEnabled();
-    expect(screen.getByRole("tab", { name: "Round Replay" })).toBeEnabled();
+    expect(await screen.findByText("Every offline check passed")).toBeVisible();
+    expect(screen.getByRole("tab", { name: "Playtest" })).toBeEnabled();
+    expect(screen.getByRole("tab", { name: "Round replay" })).toBeEnabled();
+    await user.click(screen.getByRole("tab", { name: "Pool" }));
+    expect(screen.getByRole("tab", { name: "Pool" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
 
-    // 2. Development archive upload with disclosed seedShortfalls
+    // 2. Development archive upload with disclosed seedShortfalls -> resets to Checks
     fireEvent.change(input, {
       target: { files: [makeTarFile(devBytes, "dev-shortfall.tar")] },
     });
     expect(
-      await screen.findByText("Development Archive — Shortfalls Disclosed"),
+      await screen.findByText("Development archive — shortfalls disclosed"),
     ).toBeVisible();
+    expect(screen.getByRole("tab", { name: "Checks" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await user.click(screen.getByRole("tab", { name: "Pool" }));
     expect(screen.getByText("Seed Shortfalls")).toBeVisible();
-    expect(screen.getByRole("tab", { name: "Offline Playtest" })).toBeEnabled();
+    expect(screen.getByRole("tab", { name: "Playtest" })).toBeEnabled();
 
-    // 3. Tampered archive upload -> structured failure diagnostics + disabled tabs
+    // 3. Tampered archive upload -> replaces everything, disables other sections, never looks verified
     fireEvent.change(input, {
       target: { files: [makeTarFile(tamperedBytes, "tampered.tar")] },
     });
-    expect(await screen.findByText("Verification Failed")).toBeVisible();
-    expect(screen.getByRole("tab", { name: "Overview & Pool" })).toBeDisabled();
+    expect(await screen.findByText("Verification failed")).toBeVisible();
+    expect(document.title).toContain("Verification failed");
+    expect(document.title).not.toMatch(/Verified archive/iu);
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("Verification failed");
+    expect(alert.textContent).not.toMatch(/\bverified\b/iu);
+    expect(screen.queryByLabelText("Cryptographic identities")).toBeNull();
+    expect(screen.queryByText("Seed Shortfalls")).toBeNull();
+    expect(screen.getByRole("tab", { name: "Pool" })).toBeDisabled();
+    expect(screen.getByRole("tab", { name: "Playtest" })).toBeDisabled();
+    expect(screen.getByRole("tab", { name: "Round replay" })).toBeDisabled();
+    expect(screen.getByRole("tab", { name: "Files" })).toBeDisabled();
     expect(
-      screen.getByRole("tab", { name: "Offline Playtest" }),
-    ).toBeDisabled();
-    expect(screen.getByRole("tab", { name: "Round Replay" })).toBeDisabled();
-    expect(screen.getByRole("tab", { name: "Archive Files" })).toBeDisabled();
+      document.querySelectorAll('.ui-status[data-status="skipped"]').length,
+    ).toBeGreaterThan(0);
+
+    // 4. Non-archive file -> container fails, remaining checks are grey dashes (skipped)
+    fireEvent.change(input, {
+      target: { files: [makeTarFile(nonArchiveBytes, "notes.txt")] },
+    });
+    expect(await screen.findByText("notes.txt")).toBeVisible();
+    expect(screen.getByText("Verification failed")).toBeVisible();
+    expect(
+      document.querySelector(
+        '[data-stage="container"] .ui-status[data-status="failed"]',
+      ),
+    ).not.toBeNull();
+    expect(
+      document.querySelectorAll(
+        '[data-stage] .ui-status[data-status="skipped"]',
+      ),
+    ).toHaveLength(6);
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("supports keyboard navigation across the five sections and opens check details in a phone sheet with Escape focus return", async () => {
+    const user = userEvent.setup();
+    render(<VerifierApp />);
+
+    await user.click(screen.getByRole("button", { name: /Classic Lines/i }));
+    const checksTab = screen.getByRole("tab", { name: "Checks" });
+    checksTab.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByRole("tab", { name: "Pool" })).toHaveFocus();
+    expect(screen.getByRole("tab", { name: "Pool" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await user.keyboard("{End}");
+    expect(screen.getByRole("tab", { name: "Files" })).toHaveFocus();
+    await user.keyboard("{Home}");
+    expect(checksTab).toHaveFocus();
+
+    // Replay round 1 action in desktop Event Ledger inspector switches to Round replay
+    await user.click(screen.getByRole("button", { name: /Replay round 1/i }));
+    expect(screen.getByRole("tab", { name: "Round replay" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+  });
+
+  it("opens check details in a phone bottom sheet and restores focus on Escape", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(max-width: 640px)",
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    const user = userEvent.setup();
+    render(<VerifierApp />);
+
+    await user.click(screen.getByRole("button", { name: /Classic Lines/i }));
+    const digestsButton = screen.getByRole("button", {
+      name: /SHA-256 Digests/i,
+    });
+    await user.click(digestsButton);
+
+    const dialog = screen.getByRole("dialog", { name: "SHA-256 Digests" });
+    expect(dialog).toBeVisible();
+    await user.click(within(dialog).getByRole("tab", { name: "Scope" }));
+    expect(
+      within(dialog).getByText("Verified offline in this browser"),
+    ).toBeVisible();
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(digestsButton).toHaveFocus();
   });
 
   it("runs deterministic and auto-100 Offline Playtest spins and jumps directly to Round Replay", async () => {
@@ -694,9 +801,9 @@ describe("Offline Archive Verifier (/verify)", () => {
     render(<VerifierApp />);
 
     await user.click(
-      screen.getByRole("button", { name: /Composed Features \(v8\)/i }),
+      screen.getByRole("button", { name: /Composed Features/i }),
     );
-    await user.click(screen.getByRole("tab", { name: "Offline Playtest" }));
+    await user.click(screen.getByRole("tab", { name: "Playtest" }));
 
     // Enable deterministic seed and spin 3 times
     await user.click(screen.getByRole("button", { name: "Instant" }));
@@ -740,7 +847,7 @@ describe("Offline Archive Verifier (/verify)", () => {
     await user.click(
       screen.getByRole("button", { name: "Inspect in Replay →" }),
     );
-    expect(screen.getByRole("tab", { name: "Round Replay" })).toHaveAttribute(
+    expect(screen.getByRole("tab", { name: "Round replay" })).toHaveAttribute(
       "aria-selected",
       "true",
     );
@@ -753,11 +860,11 @@ describe("Offline Archive Verifier (/verify)", () => {
     render(<VerifierApp />);
 
     await user.click(
-      screen.getByRole("button", { name: /Composed Features \(v8\)/i }),
+      screen.getByRole("button", { name: /Composed Features/i }),
     );
 
     // Round Replay stepping + scrubbing + speed toggle
-    await user.click(screen.getByRole("tab", { name: "Round Replay" }));
+    await user.click(screen.getByRole("tab", { name: "Round replay" }));
     const scrubber = screen.getByLabelText<HTMLInputElement>(
       "Event timeline scrubber",
     );
@@ -784,7 +891,7 @@ describe("Offline Archive Verifier (/verify)", () => {
     expect(scrubber.value).toBe("0");
 
     // Archive Files tab inspection
-    await user.click(screen.getByRole("tab", { name: "Archive Files" }));
+    await user.click(screen.getByRole("tab", { name: "Files" }));
     const filesList = screen.getByLabelText("Verified archive files");
     expect(within(filesList).getByText("manifest.json")).toBeVisible();
     expect(within(filesList).getByText("pool.ndjson")).toBeVisible();
@@ -800,9 +907,9 @@ describe("Offline Archive Verifier (/verify)", () => {
     render(<VerifierApp />);
 
     await user.click(
-      screen.getByRole("button", { name: /Composed Features \(v8\)/i }),
+      screen.getByRole("button", { name: /Composed Features/i }),
     );
-    await user.click(screen.getByRole("tab", { name: "Offline Playtest" }));
+    await user.click(screen.getByRole("tab", { name: "Playtest" }));
 
     await user.click(screen.getByLabelText("Deterministic seed"));
     const seedInput = screen.getByLabelText("Deterministic seed value");
@@ -824,12 +931,12 @@ describe("Offline Archive Verifier (/verify)", () => {
     await user.click(
       screen.getByRole("button", { name: "Inspect in Replay →" }),
     );
-    expect(screen.getByRole("tab", { name: "Round Replay" })).toHaveAttribute(
+    expect(screen.getByRole("tab", { name: "Round replay" })).toHaveAttribute(
       "aria-selected",
       "true",
     );
 
-    await user.click(screen.getByRole("tab", { name: "Offline Playtest" }));
+    await user.click(screen.getByRole("tab", { name: "Playtest" }));
     const metricsAfter = screen.getByLabelText("Playtest session metrics");
     expect(within(metricsAfter).getAllByText(/×$/u)[0]?.textContent).toBe(
       bankrollBefore,
@@ -1045,7 +1152,6 @@ describe("Offline Archive Verifier (/verify)", () => {
   });
 
   it("displays the real size of oversized rejected files and ignores stale async file.arrayBuffer() completions", async () => {
-    const user = userEvent.setup();
     render(<VerifierApp />);
     const input = screen.getByLabelText("Choose an Emotiona .tar archive");
 
@@ -1057,14 +1163,16 @@ describe("Offline Archive Verifier (/verify)", () => {
     Object.defineProperty(oversizedFile, "size", { value: oversizedBytes });
     fireEvent.change(input, { target: { files: [oversizedFile] } });
 
-    const scorecard = screen.getByLabelText("Verification scorecard");
-    expect(within(scorecard).getByText("Verification Failed")).toBeVisible();
-    expect(within(scorecard).getByText("151.00 MiB")).toBeVisible();
-    expect(within(scorecard).queryByText("0 B")).toBeNull();
+    expect(screen.getByText("Verification failed")).toBeVisible();
+    expect(
+      screen.getByText("151.00 MiB · checked in this browser"),
+    ).toBeVisible();
+    expect(screen.queryByText("0 B")).toBeNull();
 
-    // 2. Stale slow file.arrayBuffer() resolution after loading a bundled sample is ignored
+    // 2. Stale slow file.arrayBuffer() resolution after picking a second file is ignored
     let resolveSlowRead: ((buffer: ArrayBuffer) => void) | undefined;
     const v2Bytes = BUNDLED_SAMPLES[0]!.getBytes();
+    const v8Bytes = BUNDLED_SAMPLES[1]!.getBytes();
     const slowFile = new File([new Uint8Array(16)], "stale-slow.tar", {
       type: "application/x-tar",
     });
@@ -1077,25 +1185,27 @@ describe("Offline Archive Verifier (/verify)", () => {
 
     fireEvent.change(input, { target: { files: [slowFile] } });
     expect(screen.getByText("Reading archive locally…")).toBeVisible();
+    // Nothing from oversizedFile remains while slowFile is being read.
+    expect(screen.queryByText("huge-export.tar")).toBeNull();
 
-    // Before slowFile resolves, user loads bundled v8 sample
-    await user.click(
-      screen.getByRole("button", { name: /Composed Features \(v8\)/i }),
-    );
+    // Before slowFile resolves, user picks a second file directly
+    fireEvent.change(input, {
+      target: {
+        files: [makeTarFile(v8Bytes, "run-v8-composed-per-bucket.tar")],
+      },
+    });
     expect(
-      screen.getByText("Loaded: run-v8-composed-per-bucket.tar"),
+      await screen.findByText("run-v8-composed-per-bucket.tar"),
     ).toBeVisible();
 
-    // Now the stale read resolves with v2 bytes -> must NOT overwrite the active v8 sample
+    // Now the stale read resolves with v2 bytes -> must NOT overwrite the active v8 archive
     const copy = new Uint8Array(v2Bytes.byteLength);
     copy.set(v2Bytes);
     resolveSlowRead?.(copy.buffer);
     await Promise.resolve();
     await Promise.resolve();
 
-    expect(
-      screen.getByText("Loaded: run-v8-composed-per-bucket.tar"),
-    ).toBeVisible();
-    expect(screen.queryByText("Loaded: stale-slow.tar")).toBeNull();
+    expect(screen.getByText("run-v8-composed-per-bucket.tar")).toBeVisible();
+    expect(screen.queryByText("stale-slow.tar")).toBeNull();
   });
 });

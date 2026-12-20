@@ -1,4 +1,4 @@
-import { SkylineArt } from "./skyline-art";
+import { SkylineArt } from "../skyline-art";
 
 type LandscapeVariant = "c2" | "skyline" | "particles" | "mountains";
 

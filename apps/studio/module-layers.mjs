@@ -1,5 +1,12 @@
 const layers = [
-  ["round-contract", "grid-motion", "brand.tsx", "emotiona.svg", "styles.css"],
+  [
+    "round-contract",
+    "grid-motion",
+    "brand.tsx",
+    "skyline-art.tsx",
+    "emotiona.svg",
+    "styles.css",
+  ],
   ["preferences"],
   ["showcase", "release-history"],
   ["auth"],
@@ -35,7 +42,7 @@ export const studioPrivatePackages = [
 ];
 
 const verifierPolicy = {
-  allowed: ["brand.tsx", "grid-motion"],
+  allowed: ["brand.tsx", "skyline-art.tsx", "grid-motion"],
   blockedPackages: studioPrivatePackages,
   message:
     "Public /verify code must stay strictly isolated from private Studio modules and Studio-only runtime packages so verify.html never leaks authenticated Studio code.",
@@ -59,7 +66,7 @@ export const isolatedModules = new Map([
   [
     "showcase",
     {
-      allowed: ["preferences"],
+      allowed: ["preferences", "skyline-art.tsx"],
       blockedPackages: [],
       message:
         "src/showcase must stay isolated from Studio workspace, tour, math, export, games, accounts, and auth modules so sign-in.html never bundles private Studio code.",

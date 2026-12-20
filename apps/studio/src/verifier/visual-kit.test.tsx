@@ -66,7 +66,7 @@ async function loadV9() {
     view.container.querySelector<HTMLInputElement>('input[type="file"]')!,
     file,
   );
-  await screen.findByText("Verified Archive");
+  await screen.findByText("Every offline check passed");
   return { ...view, user };
 }
 
@@ -75,13 +75,14 @@ const stage = (container: HTMLElement) =>
 
 describe("Visual kits in the offline verifier", () => {
   it("shows the Visual Kit check and the themed overview of a v9 archive offline", async () => {
-    const { container } = await loadV9();
+    const { container, user } = await loadV9();
     const check = stage(container);
     expect(check).toHaveAttribute("data-status", "pass");
     expect(check).toHaveTextContent(/Visual Kit/u);
     expect(check).toHaveTextContent(/4 content-addressed assets/u);
     expect(check).toHaveTextContent(/SHA-256/u);
 
+    await user.click(screen.getByRole("tab", { name: "Pool" }));
     const kit = screen.getByRole("region", { name: "Visual kit" });
     const themed = kit.querySelector<HTMLElement>("[data-symbol-frame]")!;
     expect(themed).toHaveAttribute("data-symbol-frame", "rounded");
@@ -106,7 +107,7 @@ describe("Visual kits in the offline verifier", () => {
 
   it("renders theme, logo and artwork in Playtest and Replay, and falls back when artwork fails", async () => {
     const { container, user } = await loadV9();
-    await user.click(screen.getByRole("tab", { name: "Offline Playtest" }));
+    await user.click(screen.getByRole("tab", { name: "Playtest" }));
     await user.click(screen.getByRole("button", { name: "Instant" }));
     await user.click(screen.getByRole("button", { name: /^Spin \(/u }));
     const playtest = container.querySelector<HTMLElement>(
@@ -129,7 +130,7 @@ describe("Visual kits in the offline verifier", () => {
       /^[A$◆]$/u,
     );
 
-    await user.click(screen.getByRole("tab", { name: "Round Replay" }));
+    await user.click(screen.getByRole("tab", { name: "Round replay" }));
     const replay = container.querySelector<HTMLElement>(
       ".verifier-replay-stage",
     )!;
@@ -148,7 +149,7 @@ describe("Visual kits in the offline verifier", () => {
 
   it("lists asset metadata and previews assets as images in Archive Files", async () => {
     const { container, user } = await loadV9();
-    await user.click(screen.getByRole("tab", { name: "Archive Files" }));
+    await user.click(screen.getByRole("tab", { name: "Files" }));
     const list = screen.getByLabelText("Verified archive files");
     await user.click(within(list).getByText("visual-kit.json"));
     expect(container.querySelector(".verifier-file-viewer")).toHaveTextContent(
@@ -176,9 +177,9 @@ describe("Visual kits in the offline verifier", () => {
   it("revokes every object URL when the archive is swapped or the page unmounts", async () => {
     const { container, user, unmount } = await loadV9();
     expect(live.size).toBe(4);
-    await user.click(
-      screen.getByRole("button", { name: /Classic Lines \(v2\)/u }),
-    );
+    await user.click(screen.getByRole("button", { name: "Clear" }));
+    expect(live.size).toBe(0);
+    await user.click(screen.getByRole("button", { name: /Classic Lines/u }));
     expect(await screen.findByText("run-v2-core.tar")).toBeVisible();
     expect(live.size).toBe(0);
     expect(stage(container)).toBeNull();
