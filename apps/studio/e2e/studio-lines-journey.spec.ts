@@ -264,16 +264,21 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
   await expect(totals.getByText("Final RTP", { exact: true })).toBeVisible();
   await expect(totals.getByText("96%", { exact: true })).toBeVisible();
   await expect(totals.getByText("35%", { exact: true })).toBeVisible();
-  await analyze.getByRole("button", { name: "Run details" }).click();
+  await openUtilityPanel(page, "Inspector");
+  const rangeInspector = utilityPanel(page, "Range inspector");
+  await rangeInspector.getByRole("button", { name: "Run details" }).click();
   await expect(
-    analyze.getByText(/Exact enumeration of 1,024 possibilities/u),
+    rangeInspector.getByText(/Exact enumeration of 1,024 possibilities/u),
   ).toBeVisible();
   await expect(
-    analyze
+    rangeInspector
       .locator("code:visible")
       .filter({ hasText: new RegExp("^" + run.id + "$", "u") }),
   ).toBeVisible();
-  await analyze.getByRole("button", { name: "Run details" }).click();
+  await rangeInspector
+    .getByRole("button", { name: "Range", exact: true })
+    .click();
+  await closePhonePanelSheet(page);
   await analyze
     .locator("summary")
     .filter({ hasText: "Round statistics and limits" })

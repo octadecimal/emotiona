@@ -387,6 +387,7 @@ export function StageHeader<Draft>({
     registry.contextualHelp &&
     stage !== "generate" &&
     stage !== "optimize" &&
+    stage !== "analyze" &&
     selection?.report &&
     selection.current
       ? ` · Selected run ${selection.current.id.slice(0, 8)}`

@@ -1,5 +1,6 @@
 import { createElement } from "react";
 import { resolveActiveTargets } from "../model/active-targets";
+import { analyzeActions, analyzeActionState } from "../model/analyze-actions";
 import { analyzeView } from "../model/analyze-view";
 import type { AnalyzeView } from "../model/analyze-view";
 import { exportReadinessChrome, exportView } from "../model/export-view";
@@ -112,6 +113,8 @@ const generateEditor = {
 } satisfies StudioEditor<LinesDraft>;
 
 const analyzeEditor = {
+  actionState: analyzeActionState,
+  actions: analyzeActions,
   requires: ["lines-analysis"],
   View: onDemand(async () => (await import("../analysis/analyze")).Analyze),
   sections: {
@@ -380,6 +383,13 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
     };
   },
   stageSubtitle(draft, source, stage) {
+    if (stage === "analyze") {
+      const view = analyzeView(draft).get();
+      if (view === "Overview")
+        return "The retained pool against natural play and your plan.";
+      if (view === "Distribution")
+        return "Every exact payout in the retained pool, grouped by range.";
+    }
     if (stage === "export") {
       const readiness = exportReadinessChrome(draft).get();
       if (readiness) return readiness.subtitle;

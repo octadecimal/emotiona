@@ -670,17 +670,18 @@ test("carries Buy Free Spins from Preview Generate through Analyze, Export, and 
   await openStage(page, "Analyze");
   const analyze = page.getByRole("region", { name: "Analyze", exact: true });
   await expect(
-    analyze.getByText(
-      new RegExp(`^100× Buy Free Spins · .*Run ${id.slice(0, 8)}$`, "u"),
-    ),
+    analyze.getByText("100× Buy Free Spins", { exact: true }),
   ).toBeVisible();
+  await expect(
+    page.getByRole("combobox", { name: "Run", exact: true }),
+  ).toHaveValue(id);
   for (const range of ["<1× cost", "1–5× cost", "100×+ cost"]) {
     await expect(
       analyze.getByRole("button", { name: `Payout range ${range}` }),
     ).toBeVisible();
   }
   await expect(
-    analyze.getByText("Profit requires more than 100×."),
+    analyze.getByRole("rowheader", { name: "Profit (over 100×)", exact: true }),
   ).toBeVisible();
   await assertNoHorizontalOverflow(page);
 
