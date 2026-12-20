@@ -1,13 +1,28 @@
 import * as Popover from "@radix-ui/react-popover";
 import { useLayoutEffect } from "react";
-import { useStudioValue } from "../../model/draft";
+import { signal, useStudioValue } from "../../model/draft";
+import type { StudioDraft } from "../../model/draft";
 import type {
   EditorProps,
+  Stage,
   StudioRegistry,
   StageAction,
   StageActions,
 } from "../../model/registry";
 import { ShellArrowIcon, ShellMoreIcon } from "./icons";
+
+const noActionState = signal(undefined);
+
+export function useStageActionState<Draft>(
+  registry: StudioRegistry<Draft>,
+  draft: StudioDraft<Draft>,
+  stage: Stage | undefined,
+) {
+  const source = stage
+    ? registry.editors[stage]?.actionState?.(draft)
+    : undefined;
+  useStudioValue(source ?? noActionState);
+}
 
 /** The slot and command palette share capability checks and shell navigation. */
 export function resolveStageActions<Draft>(
@@ -63,6 +78,11 @@ export function StageActionSlot<Draft>({
   useStudioValue(draft.selection);
   const pending = useStudioValue(draft.pending);
   useStudioValue(draft.revision);
+  useStageActionState(
+    registry,
+    draft,
+    playtest ? undefined : editorProps.stage,
+  );
   const actions = playtest
     ? undefined
     : resolveStageActions(registry, editorProps);
