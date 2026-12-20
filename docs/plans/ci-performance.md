@@ -104,26 +104,26 @@ Stages share one game, so an editor change can break Generate or Export. The cor
 
 ### Slice 6: Benchmark six browser shards
 
-- **Status:** in progress
+- **Status:** merged in #487
 - **Merge:** on green
 - **Depends on:** Slice 4, retire-studio-0x/2
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/467 (50282f321b09a064d29b9b0bef02f253bf24985e) on Dec 19, 2026.
+The browser suite runs in six shards instead of four. Over three runs of each on the same 300 tests, the median time to a finished `check` on a Studio-only pull request fell from 377 to 294 seconds. That time is computed from the measured jobs without their Rust work, because a pull request that changes CI files always runs the Rust checks.
 
-**Outcome** The browser suite runs in six shards if that measurably shortens CI. Otherwise it stays at four and the result is recorded.
+| Median of three runs | Four shards | Six shards |
+| --- | --- | --- |
+| Finished `check`, Studio-only (computed) | 377 s | 294 s |
+| Finished `check`, as measured with Rust checks | 1,007 s | 818 s |
+| Slowest shard | 301 s | 214 s |
+| Runner time of all shards | 1,037 s | 1,095 s |
+| Tests that needed a retry, all three runs | 1 | 1 |
 
-Modeled from one run's test durations, six shards cut the slowest by about 70 seconds, with the same tests. That would help every Studio pull request, and `main` once Slice 4 has landed. It costs two more jobs per run, each with about a minute of setup. The workspace job, at about 214 seconds on a Studio-only pull request, limits how much more shards can help.
+The Rust tests decide the measured `check` time and vary by minutes between runs, so its difference doesn't show a gain from sharding. Eleven Studio-only pull request runs with four shards on the same day took 348 to 404 seconds, with a median of 365. Runs with four shards: [1](https://github.com/octadecimal/emotiona/actions/runs/50545245863/attempts/1), [2](https://github.com/octadecimal/emotiona/actions/runs/50548592298/attempts/1), [3](https://github.com/octadecimal/emotiona/actions/runs/50548592298/attempts/2). Runs with six: [1](https://github.com/octadecimal/emotiona/actions/runs/50543704160/attempts/1), [2](https://github.com/octadecimal/emotiona/actions/runs/50546761809/attempts/1), [3](https://github.com/octadecimal/emotiona/actions/runs/50546761809/attempts/2).
 
-The slice waits for retire-studio-0x/2 because that slice deletes five specs, so a benchmark before it would measure a different suite. It follows Slice 4 because both change the workflow and `check.mjs`.
+Rules:
 
-The slice covers:
-
-- **Workflow:** Change the browser matrix, job names, `--shard` total and the manifests passed to `check` from four to six.
-- **Guard:** `checkShardJobs` and `checkBrowser` in `scripts/ci/check.mjs` read one shard-count constant instead of repeating four, and a test fails if the workflow's matrix differs from it. Complete coverage, empty shards, duplicates and undocumented skips are still checked as they are today.
-- **Benchmark:** On the pull request, run the same suite three times with four shards and three times with six, one run at a time. Compare the median time from the start of the run to a finished `check`, the slowest shard, total runner time, and tests that needed a retry.
-- **Decision rule:** Keep six if the median time to a finished `check` falls by at least 30 seconds, no shard is empty, and no more tests need a retry than with four. If not, restore the matrix to four, keep the shared constant, and record the figures.
-
-**Verify** `corepack pnpm check` and `node --test scripts/ci/check.test.mjs`. Put links to all six runs and the comparison in the pull request. After merging, confirm that the next full run on `main` passes with the chosen count.
+- Change the shard count in `browserShards` in `scripts/ci/check.mjs` and in the `browser` and `check` jobs of the workflow together. A test fails when the matrix, the job name, the `--shard` total or the manifest list differs from the constant.
+- Don't add shards beyond six without measuring. The Studio-only workspace job finishes about 30 seconds before the slowest of six shards.
 
 ## Considered and set aside
 
