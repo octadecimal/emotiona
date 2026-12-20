@@ -533,26 +533,17 @@ Mockup: [Export › Package, PAR sheet and Round replay](mockups/studio-redesign
 
 ### Slice 21: Playtest in the shell
 
-- **Status:** in progress
+- **Status:** merged in #532
 - **Merge:** on green
 - **Depends on:** Slice 4 and Slice 5
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Playtest now shares Studio’s navigation, inspector and phone dock. Spin is the only mint action, and selecting a recent result opens This spin. Returning to editing stops playback and keeps the settled session.
 
-Mockup: [Playtest](mockups/studio-redesign/21.html)
+Rules:
 
-**Outcome** Playtest uses the shell like every other screen, and Spin is its only mint.
-
-**Changes for members** Playtest loses its own header and Back button and sits in the rail under the stages. One panel holds the reels, the result in words and the controls. Speed, auto-spin and sound are neutral. A win is a white outline with the rest dimmed. Session figures, the bankroll trace and recent spins are in the inspector, which switches to "This spin" on selection. On the phone, the reels start 120px from the top, and Spin and Auto are in the dock. Symbol names under each glyph are removed and stay available to screen readers. Final pool is disabled with a reason when the game has no result.
-
-The slice covers:
-
-- Rendering inside the shell, with the session panel as inspector content (Decision 7, Rule 5a).
-- Spin at 48px on desktop with Space, and 52px in the phone dock.
-- Cascade, grid-effect and free-spin playback, sound cues and the theme kit keep their behaviour.
-- The two tour steps this breaks. The step that clicks `playtest-back` is re-pointed to the rail or stage bar item for the stage it returns to. On the phone, Auto 10, 25 and 50 fold into one Auto menu, so the 50 item keeps `data-tour="playtest-auto-50"` and the quick tour opens the menu before it clicks.
-
-**Verify** Standard checks, with `studio-playtest.spec.ts`, `studio-grid-effects.spec.ts`, `studio-visual-kit.spec.ts`, `studio-preferences.spec.ts` and `studio-tour.spec.ts`. Spin, auto-spin and stop on natural and final pools. Leaving and returning to Playtest keeps the session and returns to the stage the member came from. Reduced motion still shows each result.
+- Keep Space available for Spin and use the shell stage buttons for return navigation.
+- Open the phone Auto menu before targeting `playtest-auto-50` in the tour.
+- Keep symbol names available to screen readers and give the disabled Final pool control a reason.
 
 ### Slice 22: Sign-in and the carousel
 

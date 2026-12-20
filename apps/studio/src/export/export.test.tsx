@@ -594,9 +594,7 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
           );
           expect(screen.getByText("Playtest workspace")).toBeVisible();
           expect(signal.aborted).toBe(true);
-          await user.click(
-            screen.getByRole("button", { name: /Back to Export/u }),
-          );
+          await user.click(screen.getByRole("button", { name: "Export" }));
         } else {
           rerender(renderElement("generate"));
           expect(signal.aborted).toBe(true);

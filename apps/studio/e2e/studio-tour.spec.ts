@@ -1280,13 +1280,22 @@ test("walks the 21-step (~2m) Live Tour from the Playtest cold open through a 10
   await expect(
     card.getByRole("button", { name: "Resume tour autoplay" }),
   ).toHaveAttribute("aria-pressed", "false");
-  await sandbox.locator('[data-tour="playtest-auto-50"]').click();
-  await expect.poll(() => played.length).toBeGreaterThan(0);
+  if (isMobile) {
+    // The phone card covers the dock. Run the actual two-click Auto demo.
+    await card.getByRole("button", { name: "Resume tour autoplay" }).click();
+    await expect
+      .poll(() => played.length, { timeout: 10_000 })
+      .toBeGreaterThan(0);
+    await card.getByRole("button", { name: "Pause tour autoplay" }).click();
+  } else {
+    await sandbox.locator('[data-tour="playtest-auto-50"]').click();
+    await expect.poll(() => played.length).toBeGreaterThan(0);
+  }
 
   // Next closes Playtest, and Back opens it again.
   await next();
   await expectLiveTourStep(page, 2);
-  await expect(cabinet).toHaveCount(0);
+  await expect(cabinet).toBeHidden();
   await expect(sandbox.locator('[data-tour="targets-mix"]')).toBeVisible();
   await back();
   await expectLiveTourStep(page, 1);
@@ -1360,7 +1369,7 @@ test("walks the 21-step (~2m) Live Tour from the Playtest cold open through a 10
   await expect(cabinet).toContainText("Final Pool");
   await sandbox.locator('[data-tour="playtest-spin"]').click();
   await expect.poll(() => played.at(-1)).toBe(standard);
-  await sandbox.getByRole("button", { name: "← Back to Game" }).click();
+  await sandbox.locator('[data-tour="stage-game"]').click();
   const sandboxMenuTrigger = isPhoneViewport(page)
     ? sandbox.getByRole("button", { name: "More", exact: true })
     : sandbox.locator(".studio-shell-gsw");
@@ -1447,8 +1456,7 @@ test("auto-advances the Live Tour from Playtest to Targets on desktop with no-pr
   await signInTourMember(page, isMobile);
   const beforeWelcome = await readStorageEntries(page);
 
-  // Below 860px the Playtest header hides its stage pills, so the exit click has
-  // nothing to press and the stage change alone must close Playtest.
+  // The full and compact rails both close Playtest through the Targets item.
   for (const width of [1280, 760]) {
     await page.setViewportSize({ width, height: 840 });
     const scrollY = await scrollHomeToTour(page);
@@ -1459,7 +1467,7 @@ test("auto-advances the Live Tour from Playtest to Targets on desktop with no-pr
     await expect(pauseAutoplay).toHaveAttribute("aria-pressed", "true");
 
     await expectLiveTourStep(page, 2);
-    await expect(cabinet).toHaveCount(0);
+    await expect(cabinet).toBeHidden();
     await expect(sandbox.locator('[data-tour="targets-mix"]')).toBeVisible();
     await pauseAutoplay.click();
     await expect(resumeAutoplay).toHaveAttribute("aria-pressed", "false");

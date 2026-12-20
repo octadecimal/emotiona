@@ -19,6 +19,7 @@ export interface StudioShellHandle {
 }
 
 interface PlaytestState {
+  readonly visited: boolean;
   readonly open: boolean;
   readonly launch: PlaytestLaunchOptions | null;
   readonly returnStage: Stage | undefined;
@@ -27,6 +28,7 @@ interface PlaytestState {
 }
 
 export const closedPlaytest: PlaytestState = {
+  visited: false,
   open: false,
   launch: null,
   returnStage: undefined,
@@ -89,6 +91,7 @@ export function usePlaytestSurface<Draft>({
         }
         const openedForStage = options?.fromStage ?? stage;
         return {
+          visited: true,
           open: true,
           launch: options ?? null,
           returnStage: openedForStage,
@@ -104,7 +107,7 @@ export function usePlaytestSurface<Draft>({
   useLayoutEffect(() => {
     if (!playtestState.open || playtestState.openedForStage === stage) return;
     playtestReturnScrollRef.current = null;
-    setPlaytestState(closedPlaytest);
+    setPlaytestState((previous) => ({ ...previous, open: false }));
   }, [playtestState, stage]);
   const closePlaytest = useCallback(() => {
     setPreferencesOpen(false);

@@ -326,6 +326,18 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
         { type: "wait", ms: 500 },
         {
           type: "click",
+          selector: '[data-tour="playtest-auto-menu"]',
+          when: (ctx) =>
+            Boolean(
+              ctx.resolveTarget(
+                '[data-tour="playtest-auto-menu"][aria-expanded="false"]',
+              ),
+            ),
+          moveMs: 240,
+          afterMs: 160,
+        },
+        {
+          type: "click",
           selector: '[data-tour="playtest-auto-50"]',
           moveMs: 460,
           afterMs: 4200,
@@ -1064,7 +1076,9 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
       preparingMessage: "Checking frozen run evidence…",
       entry: { stage: "export", exportView: "Package", requiresRun: true },
       before: async (ctx, signal) => {
-        ctx.resolveTarget('[data-tour="playtest-back"]')?.click();
+        if (ctx.resolveTarget('[data-tour="playtest-cabinet"]')) {
+          ctx.resolveTarget('[data-tour="stage-export"]')?.click();
+        }
         await ctx.closeSheet?.(signal);
         await waitForSelector(
           ctx,

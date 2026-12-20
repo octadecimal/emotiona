@@ -42,12 +42,6 @@ async function openPlaytest(page: Page): Promise<Locator> {
   return playtest;
 }
 
-function playtestPreferencesTrigger(page: Page): Locator {
-  return page
-    .locator(".studio-playtest-header-actions")
-    .getByRole("button", { name: "Preferences", exact: true });
-}
-
 function preferencesDialog(page: Page): Locator {
   return page.getByRole("dialog", { name: "Studio preferences" });
 }
@@ -55,15 +49,8 @@ function preferencesDialog(page: Page): Locator {
 async function openPreferences(page: Page): Promise<Locator> {
   const dialog = preferencesDialog(page);
   if (await dialog.isVisible()) return dialog;
-  const playtestBtn = playtestPreferencesTrigger(page);
-  if (await playtestBtn.isVisible().catch(() => false)) {
-    await playtestBtn.click();
-  } else {
-    const menu = await openDraftMenu(page);
-    await menu
-      .getByRole("button", { name: "Preferences", exact: true })
-      .click();
-  }
+  const menu = await openDraftMenu(page);
+  await menu.getByRole("button", { name: "Preferences", exact: true }).click();
   await expect(dialog).toBeVisible();
   return dialog;
 }
@@ -136,7 +123,7 @@ async function expectPreferencesSurface(
   await expect(returnFocusTarget).toBeFocused();
 }
 
-test("opens Preferences from the Game menu / More sheet and Playtest header on desktop and phone widths", async ({
+test("opens Preferences from the Game menu / More sheet in Game and Playtest on desktop and phone widths", async ({
   page,
   isMobile,
 }, testInfo) => {
@@ -167,7 +154,7 @@ test("opens Preferences from the Game menu / More sheet and Playtest header on d
   }
 
   await openPlaytest(page);
-  const playtestBtn = playtestPreferencesTrigger(page);
+  const playtestBtn = gameMenuTrigger(page);
   await expect(playtestBtn).toBeVisible();
   await expectNoHorizontalOverflow(page);
   await expectPreferencesSurface(page, isMobile, playtestBtn);
@@ -204,7 +191,7 @@ test("syncs master sound, volume, and stage bells with Playtest, Generate, and O
 
   // Playtest bell reflects the category and turns it back on.
   const playtest = await openPlaytest(page);
-  const bell = playtest.getByRole("button", { name: /🔔 (On|Off)/u });
+  const bell = playtest.getByRole("button", { name: /Sound (on|off)/u });
   await expect(bell).toHaveAttribute("aria-pressed", "false");
   await bell.click();
   await expect(bell).toHaveAttribute("aria-pressed", "true");
@@ -213,7 +200,7 @@ test("syncs master sound, volume, and stage bells with Playtest, Generate, and O
     dialog.getByRole("switch", { name: "Playtest spins & wins" }),
   ).toHaveAttribute("aria-checked", "true");
   await closePreferences(page);
-  await page.getByRole("button", { name: /^← Back to/u }).click();
+  await playtestTrigger(page).click();
   await expect(playtest).toBeHidden();
 
   // Optimize bell starts off and follows its category switch.
@@ -334,7 +321,7 @@ test("applies the Reduced Motion override across Studio, Welcome, sign-in, and P
       () => (window as unknown as { droppingSeen: string[] }).droppingSeen,
     );
   await watchDropping();
-  await playtest.getByRole("button", { name: /^SPIN · /u }).click();
+  await playtest.getByRole("button", { name: /^Spin · /u }).click();
   await expect(playtest.getByText(/Spin #1 settled/u)).toBeVisible();
   expect(await droppingSeen()).not.toContain("true");
 
@@ -342,7 +329,7 @@ test("applies the Reduced Motion override across Studio, Welcome, sign-in, and P
   await radio(dialog, "Motion", "Full").click();
   await closePreferences(page);
   await watchDropping();
-  await playtest.getByRole("button", { name: /^SPIN · /u }).click();
+  await playtest.getByRole("button", { name: /^Spin · /u }).click();
   await expect(playtest.getByText(/Spin #2 settled/u)).toBeVisible({
     timeout: 20_000,
   });
@@ -466,11 +453,22 @@ test("formats Playtest and stage readouts in currency and high precision live wh
   await openOrchard(page);
   const playtest = await openPlaytest(page);
   const cabinet = playtest.locator(".pt-cabinet");
-  const rail = playtest.getByRole("complementary", {
+  const rail = page.getByRole("complementary", {
     name: "Playtest session telemetry",
   });
-  const bandLabels = () =>
-    rail.locator(".pt-conv-col > span").allTextContents();
+  const openSession = async () => {
+    if (isPhoneViewport(page))
+      await playtest
+        .getByRole("button", { name: "Session", exact: true })
+        .click();
+    await expect(rail).toBeVisible();
+  };
+  const bandLabels = async () => {
+    await openSession();
+    const labels = await rail.locator(".pt-conv-col > span").allTextContents();
+    await closePhonePanelSheet(page);
+    return labels;
+  };
 
   await expect(
     playtest.getByText("Ready · 1× wager per paid round"),
@@ -489,7 +487,7 @@ test("formats Playtest and stage readouts in currency and high precision live wh
     playtest.getByText("Ready · €2.00 wager per paid round"),
   ).toBeVisible();
   await expect(
-    playtest.getByRole("button", { name: /^SPIN · €2\.00/u }),
+    playtest.getByRole("button", { name: /^Spin · €2\.00/u }),
   ).toBeVisible();
   const capReadout = playtest.locator(".pt-hud-meta");
   await expect(capReadout).toHaveText(/^Cap €[\d,]+\.\d{2}$/u);
@@ -497,12 +495,14 @@ test("formats Playtest and stage readouts in currency and high precision live wh
   const euroBands = await bandLabels();
   expect(euroBands[0]).toBe("€0.00");
   expect(euroBands.at(-1)).toMatch(/^€[\d,]+\.\d{2}\+$/u);
+  await openSession();
   await expect(
     rail.getByRole("combobox", { name: "Starting bankroll" }),
   ).toContainText("€200.00");
 
+  await closePhonePanelSheet(page);
   // Settled cabinet re-formats live when precision changes.
-  await playtest.getByRole("button", { name: /^SPIN · /u }).click();
+  await playtest.getByRole("button", { name: /^Spin · /u }).click();
   await expect(
     playtest.getByText(/Spin #1 settled · Cost €2\.00/u),
   ).toBeVisible();
@@ -512,12 +512,14 @@ test("formats Playtest and stage readouts in currency and high precision live wh
   await expect(
     playtest.getByText(/Spin #1 settled · Cost €2\.0000/u),
   ).toBeVisible();
+  await openSession();
   await expect(rail.locator(".pt-bankroll-card strong").first()).toHaveText(
     /^−?€[\d,]+\.\d{4}$/u,
   );
   await expect(rail.locator(".pt-kpi strong").first()).toHaveText(
     /^\d+\.\d{4}%$/u,
   );
+  await closePhonePanelSheet(page);
   expect((await bandLabels())[0]).toBe("€0.0000");
   const outcomeAmount = cabinet.locator(".pt-outcome-amount");
   await expect(outcomeAmount).toHaveText(/^\+?€[\d,]+\.\d{4}$/u);
@@ -525,7 +527,7 @@ test("formats Playtest and stage readouts in currency and high precision live wh
 
   // With Currency (EUR) and High both active, Targets readouts follow the
   // display while its editable inputs keep their exact values.
-  await page.getByRole("button", { name: /^← Back to/u }).click();
+  await playtestTrigger(page).click();
   await page
     .getByRole("navigation", { name: "Studio stages" })
     .getByRole("button", { name: "Targets", exact: true })
@@ -572,7 +574,7 @@ test("formats Playtest and stage readouts in currency and high precision live wh
   expect(await readInputs()).toEqual(displayedInputs);
   await closePhonePanelSheet(page);
 
-  // A fresh Playtest session shows byte-identical default readouts.
+  // Returning to Playtest shows byte-identical default readouts.
   await openPlaytest(page);
   await expect(
     playtest.getByText(
@@ -580,7 +582,7 @@ test("formats Playtest and stage readouts in currency and high precision live wh
     ),
   ).toBeVisible();
   await expect(
-    playtest.getByRole("button", { name: /^SPIN · 1×/u }),
+    playtest.getByRole("button", { name: /^Spin · 1×/u }),
   ).toBeVisible();
   expect((await bandLabels())[0]).toBe("0×");
 });
@@ -609,9 +611,12 @@ test("isolates Live Tour preference changes from localStorage and restores persi
   const pause = card.getByRole("button", { name: "Pause tour autoplay" });
   if (await pause.isVisible().catch(() => false)) await pause.click();
 
-  const trigger = playtestPreferencesTrigger(page);
+  const trigger = gameMenuTrigger(page);
   await expect(trigger).toBeVisible();
   await trigger.dispatchEvent("click");
+  await page
+    .getByRole("button", { name: "Preferences", exact: true })
+    .dispatchEvent("click");
   dialog = preferencesDialog(page);
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText("Tour sandbox · session only")).toBeVisible();
@@ -637,7 +642,7 @@ test("isolates Live Tour preference changes from localStorage and restores persi
       .getByRole("button", { name: "Close preferences" })
       .dispatchEvent("click");
   } else {
-    await trigger.dispatchEvent("click");
+    await closePreferences(page);
   }
   await expect(dialog).toBeHidden();
   expect(await readStoredPreferences(page)).toBe(persisted);

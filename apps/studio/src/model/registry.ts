@@ -46,6 +46,13 @@ export interface PlaytestLaunchOptions {
 }
 
 export interface PlaytestWorkspaceProps<Draft> {
+  /** Playtest owns its two tabs inside the shell's column or phone sheet. */
+  readonly shell?: {
+    readonly phone: boolean;
+    readonly inspector: HTMLElement | null;
+    readonly openInspector: () => void;
+    readonly closeInspector: () => void;
+  };
   readonly shortcutsSuspended?: boolean;
   readonly draft: StudioDraft<Draft>;
   readonly source: StudioSource;
