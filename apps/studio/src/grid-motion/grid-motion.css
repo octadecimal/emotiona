@@ -12,9 +12,9 @@
 :root {
   --gm-glint-color: color-mix(in srgb, var(--color-action) 24%, transparent);
   --gm-burst-color: var(--color-action);
-  --gm-expand-color: var(--color-danger);
+  --gm-expand-color: var(--color-feature-effect);
   --gm-collect-color: var(--color-warning);
-  --gm-lock-color: var(--color-danger);
+  --gm-lock-color: var(--color-feature-effect);
 }
 
 /* Layering: falling tiles pass behind held, sticky, and inactive barriers. */

@@ -730,7 +730,7 @@
   min-width: 0;
   min-height: 0;
   aspect-ratio: 1;
-  font-size: var(--text-figure);
+  font-size: clamp(var(--text-glyph-standard), 2.4vw, var(--text-glyph-large));
 }
 
 .studio-overview-grid[data-dense="true"]
@@ -738,7 +738,8 @@
   .studio-symbol-glyph {
   width: 70%;
   max-width: 34px;
-  font-size: var(--text-figure);
+  padding: 0;
+  font-size: clamp(var(--text-glyph-compact), 1.8vw, var(--text-glyph-dense));
 }
 
 .studio-overview-footer {

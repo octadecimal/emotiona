@@ -20,6 +20,10 @@
   --text-label: 12px;
   --text-eyebrow: 11px;
   --text-figure: 22px;
+  --text-glyph-compact: 10px;
+  --text-glyph-dense: 14px;
+  --text-glyph-standard: 16px;
+  --text-glyph-large: 24px;
   --control-height: 32px;
   --control-height-phone: 44px;
   --row-height-phone: 56px;
@@ -86,6 +90,8 @@
   --color-warning-line: #5a4030;
   --color-danger: #ff8f9c;
   --color-danger-soft: #3a2228;
+  --color-feature-retrigger: #cab4ff;
+  --color-feature-effect: #ab97f8;
   --color-skeleton-sheen: #263143;
   --color-scrim: rgba(5, 8, 13, 0.62);
   --color-tour-scrim: rgba(5, 8, 13, 0.6);

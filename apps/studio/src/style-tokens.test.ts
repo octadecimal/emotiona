@@ -52,7 +52,13 @@ it("keeps hard-coded presentation colours in styles.css", () => {
       );
       for (const match of source.matchAll(pattern)) {
         const preceding = source.slice(0, match.index);
+        const themeHexExample =
+          path === "src/editor/theme-kit-panel.tsx" &&
+          match[0] === "#22e5ff" &&
+          preceding.endsWith("<FieldError>Enter # and six digits, such as ") &&
+          source.startsWith(".</FieldError>", match.index + match[0].length);
         if (
+          themeHexExample ||
           (starterSymbols.has(path) && /\bcolor:\s*"$/u.test(preceding)) ||
           (path === "src/model/theme-kit.ts" &&
             /\b(?:cabinetBg|cabinetBorder|reelBg|cellBg|cellBorder|accentColor|winGlowColor|featureAccentColor):\s*"$/u.test(

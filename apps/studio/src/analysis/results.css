@@ -283,6 +283,10 @@
   font-weight: var(--font-weight-medium);
 }
 
+.result-n2f {
+  overflow-wrap: anywhere;
+}
+
 .result-table tbody [data-series="Natural"],
 .result-table .result-count,
 .result-table .result-delta {
@@ -547,6 +551,10 @@
   .result-n2f-arrow {
     margin-inline-end: 6px;
     color: var(--color-muted);
+  }
+
+  .result-n2f td[data-series="Final"] {
+    min-width: 4rem;
   }
 
   .result-table :is(th, td) {

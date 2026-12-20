@@ -13,6 +13,7 @@
 
 .analysis-overview-panels {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   gap: 12px;
 }
@@ -234,6 +235,7 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
   gap: 12px;
   margin-top: 10px;
+  overflow-wrap: anywhere;
 }
 
 /* Deep breakdown & convergence visuals matching 12.html */

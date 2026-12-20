@@ -149,6 +149,9 @@ describe("ThemeKitPanel", () => {
     await user.clear(hex);
     await user.type(hex, "#FF00");
     expect(hex).toHaveAttribute("aria-invalid", "true");
+    expect(
+      screen.getByText("Enter # and six digits, such as #22e5ff."),
+    ).toBeVisible();
     expect(kit()).toBeUndefined();
     await user.type(hex, "Aa");
     expect(kit()).toMatchObject({

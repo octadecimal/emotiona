@@ -136,6 +136,8 @@ All colour tokens are in the `--color-*` family. Use the role that matches the e
 | `--color-warning-line` | Connection strip border | `#5a4030` |
 | `--color-danger` | Failed icon, field error outline, destructive button | `#ff8f9c` |
 | `--color-danger-soft` | Behind failed icons | `#3a2228` |
+| `--color-feature-retrigger` | Retrigger labels on the feature canvas | `#cab4ff` |
+| `--color-feature-effect` | Default expand and lock effects in the reel grid | `#ab97f8` |
 | `--color-skeleton-sheen` | Moving highlight over `--color-raised` in a skeleton | `#263143` |
 | `--color-scrim` | Dim behind a sheet or dialog | `rgba(5, 8, 13, 0.62)` |
 | `--color-shadow` | Menu, toast, dialog and sheet shadows | `rgba(4, 8, 14, 0.6)` |
@@ -143,7 +145,7 @@ All colour tokens are in the `--color-*` family. Use the role that matches the e
 
 A toggle that is on has a `--color-secondary` track and a `--color-canvas` knob. That is what "white, not mint" means in Rule 5a.
 
-The hex-colour check covers Studio's stylesheets and presentation code, including lazy views. Symbol art and starter symbol colours, serialized theme-kit defaults, and the landscape artwork own their palettes. A theme or verified visual kit can supply its own `--tk-*` values inside the game preview. Studio's chrome keeps the shared colour roles.
+The hex-colour check covers Studio's stylesheets and presentation code, including lazy views. Symbol art and starter symbol colours, serialized theme-kit defaults, and the landscape artwork own their palettes. The Theme field's literal hex example is instructional copy. A theme or verified visual kit can supply its own `--tk-*` values inside the game preview, including the expand and lock accent. Studio's chrome keeps the shared colour roles.
 
 ### Bucket ramp
 
@@ -163,6 +165,8 @@ Sampling uses a neutral estimate line, a dashed reference and a translucent conf
 ## Type roles
 
 Type, radius and size tokens have their own prefixes, so that Tailwind does not read them as colours. Use the corresponding `.ui-display`, `.ui-title`, `.ui-heading`, `.ui-body`, `.ui-label`, `.ui-eyebrow` and `.ui-figure` classes.
+
+Text symbols in reel tiles scale between `--text-glyph-compact` (10px), `--text-glyph-standard` (16px) and `--text-glyph-large` (24px). Dense grids cap text glyphs at `--text-glyph-dense` (14px) and give wrapped glyphs the full height of their badge. Symbol artwork fills its own glyph box.
 
 | Token | Role | Size / line | Weight | Also |
 | --- | --- | --- | --- | --- |

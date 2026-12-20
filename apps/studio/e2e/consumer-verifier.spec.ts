@@ -425,6 +425,15 @@ test("runs offline verification, Playtest, Round Replay, and Archive Files with 
       .first();
     await expect(held).toBeVisible();
     await expect(held).toContainText("Hold");
+    expect(
+      await held.evaluate((tile) => ({
+        hasKit: tile.closest("[data-symbol-frame]") !== null,
+        lock: getComputedStyle(tile).getPropertyValue("--gm-lock-color").trim(),
+        expand: getComputedStyle(tile)
+          .getPropertyValue("--gm-expand-color")
+          .trim(),
+      })),
+    ).toEqual({ hasKit: false, lock: "#ab97f8", expand: "#ab97f8" });
   }
 
   // Switch to Archive Files tab and inspect paginated pool.ndjson.

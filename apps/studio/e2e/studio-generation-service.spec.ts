@@ -689,6 +689,15 @@ test("keeps excluded natural observations out of generation and package weights"
   await analyze
     .getByText("Round statistics and limits", { exact: true })
     .click();
+  const naturalSpread = analyze
+    .getByRole("region", { name: "Natural to final" })
+    .getByRole("cell", { name: "18,446,744,073,709.562×", exact: true });
+  await expect(naturalSpread).toBeVisible();
+  expect(
+    await naturalSpread.evaluate(
+      (cell) => cell.scrollWidth <= cell.clientWidth + 1,
+    ),
+  ).toBe(true);
   await expect(
     analyze.getByText("Reachable maximum", { exact: true }),
   ).toBeVisible();
