@@ -188,27 +188,17 @@ The slice covers:
 
 ### Slice 5: Split the Lines draft model
 
-- **Status:** in progress
+- **Status:** merged in #509
 - **Merge:** on green
 - **Depends on:** Slice 3
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/462 (79026bef6a8b33891b5a1b1c0cb46e0efed22862) on Dec 19, 2026.
+The Lines draft model is split into seven focused modules behind the existing entry point. The explicit facade preserves the public value and type exports and every existing caller path.
 
-**Outcome** `model/lines-draft.ts` (2,652 lines, 144 importers) becomes an explicit list of exports over focused files.
+Rules:
 
-| File in `model/lines-draft/` | Responsibility | Lines |
-| --- | --- | --- |
-| `types.ts` | Types, limits and constants | 220 |
-| `decode-game.ts` | Symbols, reels, awards and paths | 450 |
-| `decode-modes.ts` | Feature, override and wager-mode decoders | 530 |
-| `decode.ts` | `decodeLinesDraft` | 250 |
-| `authoring.ts` | `linesAuthoringJson` | 240 |
-| `references.ts` | References and participation | 250 |
-| `resize.ts` | Migration and dimension changes | 620 |
-
-These are pure functions, so whole functions move. Several model files already import each other in loops. Keep constants that run during module loading in `types.ts`, which has no runtime imports from those files, and keep the order of validation checks because it decides which error appears first.
-
-**Verify** Extraction checks 1 and 2, `corepack pnpm check`, and `corepack pnpm exec nx run studio:e2e -- auth.spec.ts studio-lines-journey.spec.ts studio-grid-dimensions.spec.ts studio-full-workflow.spec.ts`. `auth.spec.ts` opens the built Studio after sign-in. That catches a constant read before it is initialized, which can happen in a bundle of looping modules even when unit tests pass. The set of exported names matches the base.
+- The public entry point stays at `model/lines-draft.ts`. Only that entry imports the split modules from outside their folder.
+- Keep module-load constants in `types.ts` with type-only imports. The override decoder creates its section allowlist after the model has initialized.
+- Preserve validation order so the same error appears first.
 
 ### Slice 6: Split the Optimize view
 
