@@ -1231,8 +1231,8 @@
 }
 
 .studio-preview .studio-shell-more-save-btn {
-  height: 40px;
-  min-height: 40px;
+  height: 44px;
+  min-height: 44px;
   padding: 0 14px;
   font-weight: var(--font-weight-bold);
 }

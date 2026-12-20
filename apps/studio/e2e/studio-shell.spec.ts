@@ -627,14 +627,54 @@ test("locks Analyze and Export result-only sections without a result, keeps Para
     ).toBeVisible();
     await page.keyboard.press("Escape");
   } else {
-    const more = await openDraftMenu(page);
-    await expect(
-      more.getByRole("button", { name: "Your account", exact: true }),
-    ).toBeVisible();
-    await expect(
-      more.getByRole("button", { name: "Sign out", exact: true }),
-    ).toBeVisible();
-    await closeDraftMenu(page);
+    const initialViewport = page.viewportSize();
+    try {
+      for (const viewport of [
+        { width: 390, height: 844 },
+        { width: 320, height: 640 },
+      ]) {
+        await page.setViewportSize(viewport);
+        const more = await openDraftMenu(page);
+        const saveBtn = more.getByRole("button", {
+          name: "Save draft",
+          exact: true,
+        });
+        const yourAccount = more.getByRole("button", {
+          name: "Your account",
+          exact: true,
+        });
+        const signOut = more.getByRole("button", {
+          name: "Sign out",
+          exact: true,
+        });
+        await expect(saveBtn).toBeVisible();
+        await expect(yourAccount).toBeVisible();
+        await expect(signOut).toBeVisible();
+
+        const saveBox = await saveBtn.boundingBox();
+        const accountBox = await yourAccount.boundingBox();
+        const signOutBox = await signOut.boundingBox();
+        expect(saveBox).not.toBeNull();
+        expect(accountBox).not.toBeNull();
+        expect(signOutBox).not.toBeNull();
+        expect(saveBox!.height).toBeGreaterThanOrEqual(44);
+        expect(saveBox!.y).toBeGreaterThanOrEqual(0);
+        expect(accountBox!.y + accountBox!.height).toBeLessThanOrEqual(
+          viewport.height,
+        );
+        expect(signOutBox!.y + signOutBox!.height).toBeLessThanOrEqual(
+          viewport.height,
+        );
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+          ),
+        ).toBe(true);
+        await closeDraftMenu(page);
+      }
+    } finally {
+      if (initialViewport) await page.setViewportSize(initialViewport);
+    }
   }
 
   // Without a result, Analyze opens on Parameter sweep and locked sections announce their reason.
