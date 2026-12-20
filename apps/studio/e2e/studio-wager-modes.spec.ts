@@ -753,10 +753,17 @@ test("carries Buy Free Spins from Preview Generate through Analyze, Export, and 
     .getByRole("navigation", { name: "Export views", exact: true })
     .getByRole("button", { name: "Package", exact: true })
     .click();
-  const manifest = exportView.locator("pre");
+  await exportView
+    .getByRole("group", { name: "Package files" })
+    .getByRole("button", { name: /manifest\.json/u })
+    .click();
+  const manifest = isPhoneViewport(page)
+    ? page.getByRole("dialog", { name: "Export settings" }).locator("pre")
+    : exportView.locator("pre");
   await expect(manifest).toContainText('"alternate-wager"');
   await expect(manifest).toContainText('"wager": "100000000"');
   await assertNoHorizontalOverflow(page);
+  await closePhonePanelSheet(page);
 
   const delivered = page.waitForResponse(
     (sheet) =>

@@ -335,7 +335,7 @@ async function runPreview(page: Page) {
 
 async function downloadFrom(
   page: Page,
-  scope: Locator,
+  scope: Locator | Page,
   name: string,
   path: string,
 ) {
@@ -605,6 +605,10 @@ test("carries uploaded artwork and a custom theme from Studio to a signed-out /v
     await expect(page.getByLabel("Generation run")).toHaveValue(runId);
     await button(page, "Package").click();
     const settings = await openInspector(page, "Export settings");
+    await settings
+      .getByRole("group", { name: "Export inspector view" })
+      .getByRole("button", { name: "Package", exact: true })
+      .click();
     const visualKit = settings.getByRole("checkbox", { name: "Visual kit" });
     await expect(visualKit).toBeEnabled();
     await expect(visualKit).not.toBeChecked();
@@ -612,8 +616,9 @@ test("carries uploaded artwork and a custom theme from Studio to a signed-out /v
       "Theme, symbol styles and 4 artwork files.",
     );
     await visualKit.check();
+    await closePhonePanelSheet(page);
     expect(
-      await downloadFrom(page, settings, "Verify and download", archivePath),
+      await downloadFrom(page, page, "Verify and download", archivePath),
     ).toBe("emotiona-rounds.tar");
     await closePhonePanelSheet(page);
     await expect(
@@ -661,6 +666,28 @@ test("carries uploaded artwork and a custom theme from Studio to a signed-out /v
       .filter({ hasText: accent });
     await expect(swatch.locator("i")).toHaveCSS("background-color", accentRgb);
     await expectNoHorizontalOverflow(page);
+    if (isMobile) {
+      const undersized = await visuals.evaluate((panel) =>
+        Array.from(panel.querySelectorAll<HTMLElement>("*"))
+          .filter((element) => {
+            if (
+              element.closest(
+                ".ui-eyebrow, .ui-sr-only, .studio-preview-sr-only",
+              ) ||
+              !element.getClientRects().length ||
+              !Array.from(element.childNodes).some(
+                (child) =>
+                  child.nodeType === Node.TEXT_NODE &&
+                  child.textContent?.trim(),
+              )
+            )
+              return false;
+            return parseFloat(getComputedStyle(element).fontSize) < 12;
+          })
+          .map((element) => element.textContent),
+      );
+      expect(undersized).toEqual([]);
+    }
 
     inspector = await openInspector(page, "PAR sheet export");
     const assetIds = [...assets.values(), gameLogo].map(

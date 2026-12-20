@@ -263,16 +263,36 @@ test("previews Draft and verified v8 Run PAR sheets, downloads formats, and trig
   }
 
   // 2. Open Draft PAR sheet tab
+  const draftSheetPath = "**/api/studio/par-sheet";
+  let releaseDraftSheetReply: () => void = () => undefined;
+  const draftSheetReply = new Promise<void>((resolve) => {
+    releaseDraftSheetReply = resolve;
+  });
+  await page.route(draftSheetPath, async (route) => {
+    await draftSheetReply;
+    await route.continue();
+  });
   await button(page, "PAR sheet").click();
   const workspace = page.getByTestId("par-sheet-workspace");
+  try {
+    await expect(workspace.getByRole("status")).toContainText(
+      "Generating deterministic PAR sheet",
+    );
+    await expect(
+      workspace.locator(".studio-par-skeleton .ui-skeleton-rows"),
+    ).toBeVisible();
+  } finally {
+    releaseDraftSheetReply();
+  }
   await expect(
     workspace.getByText("Draft Math Spec — unverified"),
   ).toBeVisible();
   await expect(
     workspace.getByRole("heading", { name: "Pocket Lines" }),
   ).toBeVisible();
+  await page.unroute(draftSheetPath);
   await expect(
-    workspace.getByRole("button", { name: "Go to Generate" }),
+    page.getByRole("button", { name: "Go to Generate", exact: true }),
   ).toBeVisible();
 
   // Viewport geometry checks on default Draft PAR sheet view
@@ -292,6 +312,7 @@ test("previews Draft and verified v8 Run PAR sheets, downloads formats, and trig
   }
 
   // Navigate sections on Draft PAR sheet
+  if (!phone) await expect(button(page, "Print")).toBeEnabled();
   await button(page, "Modes & Reels").click();
   await expect(workspace.getByText(/Total cycle:/u)).toBeVisible();
   await button(page, "Paytable & Rules").click();
@@ -348,7 +369,29 @@ test("previews Draft and verified v8 Run PAR sheets, downloads formats, and trig
     expect(metrics.scrollHeight).toBeLessThanOrEqual(800);
   }
 
+  if (!phone) {
+    const preview = workspace.getByRole("region", {
+      name: "PAR sheet preview",
+    });
+    await preview.focus();
+    await preview.press("End");
+    await expect(
+      preview.locator("summary").filter({ hasText: "Exact payout ledger" }),
+    ).toBeInViewport();
+  }
+
   // Mode pills navigation on v8 composed run
+  if (phone) {
+    for (const quantile of ["P50", "P95", "P99"]) {
+      await expect(
+        workspace.getByRole("rowheader", { name: quantile, exact: true }),
+      ).toBeVisible();
+    }
+    const metrics = workspace.locator(".studio-par-metrics").locator("..");
+    expect(
+      await metrics.evaluate((panel) => panel.scrollWidth - panel.clientWidth),
+    ).toBeLessThanOrEqual(0);
+  }
   await button(page, "Modes & Reels").click();
   const modeGroup = workspace.getByRole("group", { name: "PAR sheet modes" });
   await modeGroup.getByRole("button", { name: "Hold & Spin" }).click();
@@ -358,9 +401,30 @@ test("previews Draft and verified v8 Run PAR sheets, downloads formats, and trig
   // Feature performance in Contributions & Tail
   await button(page, "Contributions & Tail").click();
   await expect(workspace.getByText("base → hold-spin").first()).toBeVisible();
+  if (phone) {
+    const feature = workspace.getByRole("region", {
+      name: "Feature performance",
+    });
+    await expect(feature.getByRole("listitem")).toHaveCount(1);
+    expect(
+      await feature.evaluate((panel) => panel.scrollWidth - panel.clientWidth),
+    ).toBeLessThanOrEqual(0);
+  }
 
   // 4. Verify SHA-256 verified Markdown, CSV, and HTML downloads
   const runInspector = await openParSheetInspector(page);
+  await runInspector
+    .getByRole("button", { name: "Package settings", exact: true })
+    .click();
+  const reportOption = runInspector.getByRole("checkbox", {
+    name: "Math report",
+  });
+  await reportOption.uncheck();
+  await expect(reportOption).not.toBeChecked();
+  await reportOption.check();
+  await runInspector
+    .getByRole("button", { name: "PAR sheet settings" })
+    .click();
 
   const [mdDownload] = await Promise.all([
     page.waitForEvent("download"),
@@ -446,9 +510,8 @@ test("previews Draft and verified v8 Run PAR sheets, downloads formats, and trig
     };
   });
 
-  await runInspector
-    .getByRole("button", { name: "Print / Save PDF", exact: true })
-    .click();
+  await closePhonePanelSheet(page);
+  await button(page, "Print / Save PDF").click();
 
   await expect
     .poll(async () =>
