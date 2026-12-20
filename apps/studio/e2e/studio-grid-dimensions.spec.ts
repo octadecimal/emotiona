@@ -1,3 +1,4 @@
+import { openRulesGrid, applyWinRules } from "./studio-panels";
 import { expect, test, type Page, type Response } from "@playwright/test";
 import { randomBytes } from "node:crypto";
 import {
@@ -69,6 +70,7 @@ async function openGameTab(
 ): Promise<void> {
   await closePhonePanelSheet(page);
   await page.locator(`[data-tour="game-tab-${gameTabSlug[name]}"]`).click();
+  if (name === "Win Rules") await openRulesGrid(page);
 }
 
 const staggered5x5Heights = [3, 4, 5, 4, 3] as const;
@@ -145,10 +147,7 @@ async function configureStaggered5x5Layout(
   page: Page,
   options?: { readonly verifyPendingLock?: boolean },
 ) {
-  const winRulesDetails = page.locator("details.studio-win-editor");
-  if ((await winRulesDetails.getAttribute("open")) === null) {
-    await winRulesDetails.locator("summary").first().click();
-  }
+  await openRulesGrid(page);
   const enableLayout = page.getByRole("button", {
     name: "Enable custom layout",
   });
@@ -187,12 +186,14 @@ async function configureStaggered5x5Layout(
     const payload = readScenarioRequestPayload(response);
     return payload !== undefined && hasStaggered5x5Layout(payload);
   });
-  await page.getByRole("button", { name: "Apply win rules" }).click();
+  await applyWinRules(page);
   const response = await scenarioResponse;
 
+  await openRulesGrid(page);
   await expect(page.getByLabel("18 of 64 active cells")).toContainText(
     "18 / 64 cells · custom layout",
   );
+  await closePhonePanelSheet(page);
   return response;
 }
 
@@ -284,10 +285,12 @@ test("authors presets, custom steppers, staggered [3,4,5,4,3] layout, all Game v
   );
   // Single-step Undo/Redo across resize
   await undoDraft(page);
+  await openRulesGrid(page);
   await expect(page.getByLabel("9 of 64 active cells")).toHaveText(
     "9 / 64 cells",
   );
   await redoDraft(page);
+  await openRulesGrid(page);
   await expect(page.getByLabel("24 of 64 active cells")).toHaveText(
     "24 / 64 cells",
   );
@@ -305,6 +308,8 @@ test("authors presets, custom steppers, staggered [3,4,5,4,3] layout, all Game v
 
   // 2. Paylines on 7x7: non-blocking layout-aware generation without browser stall
   await openGameTab(page, "Paylines");
+  if (isPhoneViewport(page))
+    await page.getByRole("button", { name: "Change set" }).click();
   const paylinesInspector = await openUtilityPanel(page, "Inspector");
   await paylinesInspector
     .getByRole("spinbutton", { name: "Unique lines" })
@@ -400,10 +405,12 @@ test("authors presets, custom steppers, staggered [3,4,5,4,3] layout, all Game v
 
   // Single-step Undo/Redo on custom layout commit
   await undoDraft(page);
+  await openRulesGrid(page);
   await expect(page.getByLabel("25 of 64 active cells")).toHaveText(
     "25 / 64 cells",
   );
   await redoDraft(page);
+  await openRulesGrid(page);
   await expect(page.getByLabel("18 of 64 active cells")).toContainText(
     "18 / 64 cells · custom layout",
   );
@@ -471,6 +478,8 @@ test("authors presets, custom steppers, staggered [3,4,5,4,3] layout, all Game v
 
   // 7. Paylines on staggered layout: inactive coverage + layout-aware generation
   await openGameTab(page, "Paylines");
+  if (isPhoneViewport(page))
+    await page.getByRole("button", { name: "Change set" }).click();
   const staggeredPaylinesInspector = await openUtilityPanel(page, "Inspector");
   await expect(
     staggeredPaylinesInspector.getByLabel("Reel 3, row 5: inactive"),
@@ -550,6 +559,7 @@ test("authors presets, custom steppers, staggered [3,4,5,4,3] layout, all Game v
   await expect(page.getByLabel("18 of 64 active cells")).toContainText(
     "18 / 64 cells · custom layout",
   );
+  await closePhonePanelSheet(page);
   await expect(
     page.getByRole("img", { name: "Inactive reel 3, row 5" }),
   ).toBeVisible();
@@ -573,6 +583,8 @@ test("blocks legacy v1 Lattice on non-5x3, runs Genetic v2 cleanly, and executes
   await expect(page.getByLabel("24 of 64 active cells")).toHaveText(
     "24 / 64 cells",
   );
+
+  await closePhonePanelSheet(page);
 
   // 1. Optimize: legacy v1 Lattice blocked on non-5x3, Genetic v2 runs cleanly
   await openStage(page, "Optimize");
@@ -677,6 +689,7 @@ test("spins 7x7 and staggered grids in Interactive Playtest on desktop and 390x8
     "49 / 64 cells",
   );
 
+  await closePhonePanelSheet(page);
   await playtestTrigger(page).click();
   const playtest = page.getByRole("region", {
     name: "Emotiona Studio Interactive Playtest",
@@ -759,6 +772,7 @@ test("spins 7x7 and staggered grids in Interactive Playtest on desktop and 390x8
   await page.getByRole("button", { name: "Decrease rows" }).click();
   await configureStaggered5x5Layout(page);
 
+  await closePhonePanelSheet(page);
   await playtestTrigger(page).click();
   await expect(playtest).toBeVisible();
   await expect(page.locator(".studio-playtest-game-tag")).toContainText(

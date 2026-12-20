@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createStudioDraft } from "../model/draft";
@@ -10,6 +10,7 @@ import {
 } from "../model/lines-draft";
 import * as scenarioClient from "./lines-scenario-client";
 import { orchardLines } from "../model/lines-starter";
+import { prismClusters } from "../model/showcase-starters";
 import { orchardFreeSpins } from "../model/orchard-free-spins";
 import { studioRegistry } from "../studio/production";
 import { StudioShell } from "../studio/shell";
@@ -38,6 +39,7 @@ async function renderWinRules(initial = decodeLinesDraft(orchardLines)) {
     />,
   );
   await user.click(screen.getByRole("button", { name: "Win rules" }));
+  await screen.findByRole("region", { name: "Painted scenario" });
   return { user, draft };
 }
 
@@ -48,6 +50,7 @@ afterEach(() => {
 describe("WinRulesEditor Grid Dimensions and buffer synchronization", () => {
   it("resizes via presets and steppers as single undoable edits and omits full layout", async () => {
     const { user, draft } = await renderWinRules();
+    await user.click(screen.getByRole("button", { name: /Grid and layout/u }));
     const panel = screen.getByRole("region", { name: "Grid dimensions" });
 
     expect(within(panel).getByText("15 / 64 cells")).toBeVisible();
@@ -102,6 +105,7 @@ describe("WinRulesEditor Grid Dimensions and buffer synchronization", () => {
 
   it("disables Grid Dimensions while winRulesBuffer has uncommitted edits and resets buffer on Undo/Redo", async () => {
     const { user, draft } = await renderWinRules();
+    await user.click(screen.getByRole("button", { name: /Grid and layout/u }));
     const panel = screen.getByRole("region", { name: "Grid dimensions" });
 
     // Commit a non-default resize first so Undo has a previous revision.
@@ -111,8 +115,10 @@ describe("WinRulesEditor Grid Dimensions and buffer synchronization", () => {
       rows: 4,
     });
 
-    await user.click(screen.getByText("Configure win rules"));
-    await user.selectOptions(screen.getByLabelText("Between rules"), "highest");
+    await user.selectOptions(
+      screen.getByLabelText("Award resolution"),
+      "highest",
+    );
 
     expect(
       within(panel).getByText(
@@ -151,7 +157,7 @@ describe("WinRulesEditor Grid Dimensions and buffer synchronization", () => {
       ],
     });
     const { user, draft } = await renderWinRules(initial);
-    await user.click(screen.getByText("Configure win rules"));
+    await user.click(screen.getByRole("button", { name: /Grid and layout/u }));
     await user.click(
       screen.getByRole("button", { name: "Enable custom layout" }),
     );
@@ -161,6 +167,7 @@ describe("WinRulesEditor Grid Dimensions and buffer synchronization", () => {
     expect(draft.revision.get().value.winRules?.layout).toBeUndefined();
 
     // Shrinking Reel 2 to 2 rows and masking [2, 2] atomically migrates paylines and maxVisible.
+    await user.click(screen.getByRole("button", { name: /Grid and layout/u }));
     await user.click(
       screen.getByRole("button", { name: "Enable custom layout" }),
     );
@@ -182,11 +189,16 @@ describe("WinRulesEditor Grid Dimensions and buffer synchronization", () => {
 
   it("allows ways/pattern/cluster without custom layout on non-5×3 and hides Restore classic line wins", async () => {
     const { user, draft } = await renderWinRules();
+    await user.click(screen.getByRole("button", { name: /Grid and layout/u }));
     const panel = screen.getByRole("region", { name: "Grid dimensions" });
 
     await user.click(within(panel).getByRole("button", { name: "6×4" }));
-    await user.click(screen.getByText("Configure win rules"));
-    await user.click(screen.getByText("rule-1 · Line"));
+    await user.click(
+      within(screen.getByRole("group", { name: "Win rules" })).getByRole(
+        "button",
+        { name: /Line wins/u },
+      ),
+    );
 
     const matchType = screen.getByLabelText("Match type");
     expect(
@@ -245,6 +257,7 @@ describe("WinRulesEditor Grid Dimensions and buffer synchronization", () => {
       },
     });
     const { user, draft } = await renderWinRules(initial);
+    await user.click(screen.getByRole("button", { name: /Grid and layout/u }));
     const panel = screen.getByRole("region", { name: "Grid dimensions" });
     const revBefore = draft.revision.get().id;
 
@@ -259,11 +272,12 @@ describe("WinRulesEditor Grid Dimensions and buffer synchronization", () => {
 
   it("shows a game-wide read-only notice for Grid Dimensions in child modes", async () => {
     const initial = decodeLinesDraft(orchardFreeSpins);
-    const { draft } = await renderWinRules(initial);
+    const { draft, user } = await renderWinRules(initial);
 
     act(() => {
       draft.setMode("free-spins");
     });
+    await user.click(screen.getByRole("button", { name: /Grid and layout/u }));
     const panel = screen.getByRole("region", { name: "Grid dimensions" });
     expect(
       within(panel).getByText(
@@ -283,13 +297,13 @@ describe("WinRulesEditor Grid Dimensions and buffer synchronization", () => {
       { heights: [3, 4, 5, 5, 4, 3], inactive: [[2, 2]] },
     );
     const { user } = await renderWinRules(staggered);
+    await user.click(screen.getByRole("button", { name: /Grid and layout/u }));
     const panel = screen.getByRole("region", { name: "Grid dimensions" });
 
     expect(
       within(panel).getByText("23 / 64 cells · custom layout"),
     ).toBeVisible();
 
-    await user.click(screen.getByText("Configure win rules"));
     await user.click(
       screen.getByRole("button", { name: "Use full 6×5 layout" }),
     );
@@ -309,6 +323,7 @@ describe("WinRulesEditor Grid Dimensions and buffer synchronization", () => {
 
   it("allows clearing the Reels input with Backspace and typing 6 without clamping 56 to 8", async () => {
     const { user, draft } = await renderWinRules();
+    await user.click(screen.getByRole("button", { name: /Grid and layout/u }));
     const panel = screen.getByRole("region", { name: "Grid dimensions" });
     const reelsInput = within(panel).getByLabelText("Reels");
 
@@ -343,4 +358,180 @@ describe("WinRulesEditor Grid Dimensions and buffer synchronization", () => {
       rows: 3,
     });
   });
+});
+
+describe("Win rules review regressions", () => {
+  async function openRubyRule() {
+    const fixture = await renderWinRules(decodeLinesDraft(prismClusters));
+    await fixture.user.click(
+      within(screen.getByRole("group", { name: "Win rules" })).getByRole(
+        "button",
+        { name: /Ruby Shard cluster/u },
+      ),
+    );
+    return fixture;
+  }
+
+  it.each([false, true])(
+    "commits a corrected award once and retains other changes only if present (%s)",
+    async (hasOtherSettings) => {
+      const { user, draft } = await openRubyRule();
+      if (hasOtherSettings)
+        await user.selectOptions(
+          screen.getByLabelText("Award resolution"),
+          "highest",
+        );
+      const changeAward = async (amount: string) => {
+        const field = screen.getByLabelText(/^Award × \(4 hits\)/u);
+        await user.clear(field);
+        await user.type(field, amount);
+        await user.tab();
+      };
+      await changeAward("0");
+      expect(draft.revision.get().id).toBe(0);
+      expect(draft.pending.get()).toBe(true);
+      await changeAward("2");
+      const ruby = draft.revision
+        .get()
+        .value.winRules?.rules.find(({ id }) => id === "cluster-ruby");
+      expect(ruby?.awards.find(({ count }) => count === 4)?.amount).toBe(
+        "2000000",
+      );
+      expect(draft.history.get().labels).toEqual([
+        "Opened draft",
+        "Update grid award",
+      ]);
+      expect(draft.pending.get()).toBe(hasOtherSettings);
+      if (hasOtherSettings) {
+        expect(screen.getByLabelText("Award resolution")).toHaveValue(
+          "highest",
+        );
+        expect(draft.revision.get().value.winRules?.between).toBe("sum");
+        await user.click(
+          screen.getByRole("button", { name: "Discard rule edits" }),
+        );
+      }
+      const undo = screen.getByRole("button", { name: "Undo" });
+      expect(undo).toBeEnabled();
+      await user.click(undo);
+      expect(screen.getByLabelText(/^Award × \(4 hits\)/u)).toHaveValue("0.5");
+    },
+  );
+
+  it("keeps an intermediate award count and focuses its field on Apply from another rule", async () => {
+    const { user, draft } = await renderWinRules();
+    await user.click(screen.getByRole("button", { name: "Add rule" }));
+    const count = screen.getByRole("spinbutton", { name: /Award count/u });
+    await user.clear(count);
+    await user.type(count, "0");
+    await user.tab();
+    await user.click(
+      within(screen.getByRole("group", { name: "Win rules" })).getByRole(
+        "button",
+        { name: /Line wins/u },
+      ),
+    );
+    await user.click(screen.getByRole("button", { name: "Apply win rules" }));
+    const invalid = await screen.findByRole("spinbutton", {
+      name: /Award count/u,
+    });
+    await waitFor(() => expect(invalid).toHaveFocus());
+    expect(invalid).toHaveAttribute("aria-invalid", "true");
+    expect(draft.revision.get().id).toBe(0);
+    await user.clear(invalid);
+    await user.type(invalid, "10");
+    expect(invalid).toHaveValue(10);
+  });
+
+  it("explains crossing the minimum and removing the final award", async () => {
+    const { user, draft } = await openRubyRule();
+    await user.selectOptions(screen.getByLabelText("Minimum matches"), "5");
+    expect(screen.getByText(/Award counts must be at least 5/u)).toBeVisible();
+    expect(draft.revision.get().id).toBe(0);
+    await user.click(
+      screen.getByRole("button", { name: "Discard rule edits" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Add rule" }));
+    await user.click(screen.getByRole("button", { name: /^Remove award$/u }));
+    expect(screen.getByText("Add at least one grid award.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Apply win rules" }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Add grid award" }),
+      ).toHaveFocus(),
+    );
+    expect(draft.revision.get().id).toBe(0);
+  });
+
+  it("reports duplicate counts and retains invalid input on a committed rule", async () => {
+    const { user, draft } = await openRubyRule();
+    const count = screen.getAllByRole("spinbutton", {
+      name: /Award count/u,
+    })[0]!;
+    await user.clear(count);
+    expect(count).toHaveValue(null);
+    await user.type(count, "10");
+    await user.tab();
+    expect(count).toHaveValue(10);
+    expect(count).toHaveAttribute("aria-invalid", "true");
+    expect(draft.revision.get().id).toBe(0);
+    expect(
+      screen.getAllByText("Use each award count once.").length,
+    ).toBeGreaterThan(0);
+  });
+
+  it("reveals the offending multiplier and symbol from another pane", async () => {
+    const { user, draft } = await renderWinRules();
+    await user.click(screen.getByRole("button", { name: /Symbol behavior/u }));
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Symbol" }),
+      "lemon",
+    );
+    await user.click(
+      screen.getByRole("checkbox", { name: "Award multiplier" }),
+    );
+    const multiplier = screen.getByRole("spinbutton", { name: /Multiplier/u });
+    await user.clear(multiplier);
+    await user.type(multiplier, "19");
+    await user.click(screen.getByRole("button", { name: /Grid and layout/u }));
+    await user.click(screen.getByRole("button", { name: "Apply win rules" }));
+    const invalid = await screen.findByRole("spinbutton", {
+      name: /Multiplier/u,
+    });
+    await waitFor(() => expect(invalid).toHaveFocus());
+    expect(invalid).toHaveValue(19);
+    expect(screen.getByRole("combobox", { name: "Symbol" })).toHaveValue(
+      "lemon",
+    );
+    expect(draft.revision.get().id).toBe(0);
+  });
+
+  it.each(["targets", "game"] as const)(
+    "guards grid and classic restoration during another %s edit",
+    async (owner) => {
+      const { user, draft } = await renderWinRules();
+      await user.click(
+        screen.getByRole("button", { name: /Grid and layout/u }),
+      );
+      await user.click(
+        screen.getByRole("button", { name: "Enable custom layout" }),
+      );
+      await user.click(screen.getByRole("button", { name: "Apply win rules" }));
+      const committed = draft.revision.get();
+      act(() => draft.setPending(true, owner));
+      expect(
+        screen.getByRole("button", { name: "Restore classic line wins" }),
+      ).toBeDisabled();
+      expect(
+        screen.getByRole("button", { name: "Enable custom layout" }),
+      ).toBeDisabled();
+      expect(
+        screen.getByText("Finish the other pending edit before resizing."),
+      ).toBeVisible();
+      expect(
+        screen.queryByRole("button", { name: "Apply win rules" }),
+      ).not.toBeInTheDocument();
+      expect(draft.revision.get()).toBe(committed);
+    },
+  );
 });

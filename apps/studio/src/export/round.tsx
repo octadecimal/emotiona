@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { generationMessage, isCount } from "../runs/client";
 import type { SavedGenerationRun } from "../runs/selection";
@@ -11,7 +11,11 @@ import "../stage-kit/theme-kit.css";
 import { useDisplayFormatters } from "../preferences/format";
 import { formatWagerModeName } from "../model/wager-modes";
 import { emitTourEvent } from "../stage-kit/signals";
-import { readReplay } from "./client";
+import { StrokeIcon } from "../stage-kit/icons";
+import { RoundPicker } from "./round-picker";
+import { ErrorState } from "../stage-kit/error-state";
+import { Skeleton } from "../stage-kit/skeleton";
+import { percentage, readReplay, searchedRoundCount } from "./client";
 import type { Readiness, Replay } from "./client";
 
 type Event = Replay["events"][number];
@@ -97,6 +101,7 @@ function frame(review: Readiness, events: Replay["events"], event: Event) {
   let grid: Grid | undefined;
   let wins:
     Extract<Event["payload"], { kind: "win-rules-evaluated" }> | undefined;
+  let spinMultiplier: bigint | undefined;
   let lockedValues = new Map<string, bigint>();
   for (let index = 0; index <= event.sequence; index++) {
     const payload = events[index]?.payload;
@@ -105,11 +110,21 @@ function frame(review: Readiness, events: Replay["events"], event: Event) {
       case "feature-entered":
         grid = undefined;
         wins = undefined;
+        spinMultiplier = undefined;
         break;
       case "feature-exited":
         grid = undefined;
         wins = undefined;
+        spinMultiplier = undefined;
         lockedValues = new Map();
+        break;
+      case "variable-set":
+        if (payload.scope === "spin" && payload.id === "current-multiplier") {
+          spinMultiplier =
+            payload.value.type === "counter"
+              ? BigInt(payload.value.value)
+              : undefined;
+        }
         break;
       case "grid-revealed":
       case "cells-revealed":
@@ -144,12 +159,16 @@ function frame(review: Readiness, events: Replay["events"], event: Event) {
   const accepted = wins?.candidates.filter(
     ({ disposition }) => disposition === "accepted",
   );
+  const award =
+    payload.kind === "award-applied"
+      ? accepted?.find(({ id }) => id === payload.id)
+      : undefined;
   const positions =
     payload.kind === "win-rules-evaluated"
       ? accepted?.flatMap(({ positions }) => positions)
       : payload.kind === "award-applied" && grid
         ? accepted
-          ? accepted.find(({ id }) => id === payload.id)?.positions
+          ? award?.positions
           : classicPositions(
               review.baseDefinition,
               grid,
@@ -159,6 +178,12 @@ function frame(review: Readiness, events: Replay["events"], event: Event) {
         : [];
   return {
     grid,
+    award,
+    spinMultiplier,
+    line:
+      payload.kind === "award-applied" && (!accepted || award?.lineId)
+        ? positions
+        : undefined,
     positions: new Set(positions?.map((position) => position.join(","))),
     lockedValues,
   };
@@ -214,9 +239,10 @@ export function useExportRound(
   owner: string,
   review: Readiness,
   round: Readiness["rounds"][number] | undefined,
+  attempt = 0,
 ): ExportRoundState {
   const key = round
-    ? `${owner}/${run.id}/${run.resultDigest}/${round.ordinal}`
+    ? `${owner}/${run.id}/${run.inputDigest}/${run.resultDigest}/${round.ordinal}/${attempt}`
     : null;
   const [loaded, setLoaded] = useState<{
     key: string;
@@ -267,11 +293,13 @@ function ReplayGrid({
   draft,
   grid,
   positions,
+  line,
   lockedValues,
 }: {
   draft: EditorProps<LinesDraft>["draft"];
   grid: Grid | undefined;
   positions: ReadonlySet<string>;
+  line: readonly (readonly number[])[] | undefined;
   lockedValues: ReadonlyMap<string, bigint>;
 }) {
   const { formatPayout: multiplier } = useDisplayFormatters();
@@ -302,6 +330,7 @@ function ReplayGrid({
       {...stage}
       className="studio-export-grid"
       style={{ ...stage.style, "--export-grid-cols": columns } as CSSProperties}
+      data-has-win={positions.size > 0 || undefined}
       role="table"
       aria-label="Revealed grid"
     >
@@ -359,7 +388,144 @@ function ReplayGrid({
           })}
         </div>
       ))}
+      {line && line.length > 1 && (
+        <svg
+          className="studio-export-replay-line"
+          viewBox={`0 0 ${columns} ${rows}`}
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <polyline
+            points={line
+              .map(([column = 0, row = 0]) => `${column + 0.5},${row + 0.5}`)
+              .join(" ")}
+            fill="none"
+            vectorEffect="non-scaling-stroke"
+          />
+        </svg>
+      )}
     </div>
+  );
+}
+
+function eventLabel(id: string): string {
+  if (id === "hold-spin") return "Hold & Spin";
+  if (id === "base") return "Base game";
+  return id
+    .replace(/[-_]+/gu, " ")
+    .replace(/\b\w/gu, (letter) => letter.toUpperCase());
+}
+
+function awardEvidence(
+  event: Event,
+  replayFrame: ReturnType<typeof frame>,
+  format: (amount: bigint) => string,
+) {
+  if (event.payload.kind !== "award-applied") return null;
+  const { award, line, spinMultiplier } = replayFrame;
+  const lineId = award?.lineId ?? (line?.length ? event.payload.id : undefined);
+  const match = award
+    ? `${eventLabel(award.symbolId)} · ${award.positions.length} matched cells`
+    : null;
+  return {
+    match,
+    line: lineId ? eventLabel(lineId) : null,
+    multiplier: award
+      ? spinMultiplier !== undefined &&
+        spinMultiplier > 1n &&
+        event.payload.requested === award.amount * spinMultiplier
+        ? `${award.multiplier * spinMultiplier}×`
+        : `${award.multiplier}×`
+      : null,
+    amount: format(event.delta),
+    requested:
+      event.delta !== event.payload.requested
+        ? format(event.payload.requested)
+        : null,
+  };
+}
+
+function ReplayEventStream({
+  events,
+  index,
+  format,
+  onSelect,
+}: {
+  events: Replay["events"];
+  index: number;
+  format: (amount: bigint) => string;
+  onSelect: (index: number) => void;
+}) {
+  const list = useRef<HTMLDivElement>(null);
+  const selected = useRef<HTMLButtonElement>(null);
+  const groups: { mode: string; rows: { event: Event; index: number }[] }[] =
+    [];
+  for (const [position, event] of events.entries()) {
+    const mode = event.modePath.at(-1) ?? "base";
+    const previous = groups.at(-1);
+    if (previous?.mode === mode) previous.rows.push({ event, index: position });
+    else groups.push({ mode, rows: [{ event, index: position }] });
+  }
+
+  useLayoutEffect(() => {
+    const viewport = list.current;
+    const active = selected.current;
+    if (!viewport || !active) return;
+    const heading = active.parentElement?.firstElementChild;
+    const top = viewport.getBoundingClientRect().top + viewport.clientTop;
+    const bottom = top + viewport.clientHeight;
+    const row = active.getBoundingClientRect();
+    const safeTop = top + (heading?.getBoundingClientRect().height ?? 0);
+    if (row.top < safeTop) viewport.scrollTop += row.top - safeTop;
+    else if (row.bottom > bottom) viewport.scrollTop += row.bottom - bottom;
+  }, [events, index]);
+
+  return (
+    <section className="ui-panel studio-export-event-panel">
+      <div className="ui-panel-header">
+        <h2 className="ui-heading">Event stream</h2>
+        <span className="ui-label">{events.length} events</span>
+      </div>
+      <div
+        ref={list}
+        className="studio-export-events"
+        role="group"
+        aria-label="Event stream"
+      >
+        {groups.map(({ mode, rows }) => (
+          <div key={rows[0]?.event.sequence}>
+            <div className="ui-eyebrow studio-export-event-mode">
+              {eventLabel(mode)}
+            </div>
+            {rows.map(({ event, index: position }) => {
+              const active = position === index;
+              const delta = eventDeltaLabel(event, format);
+              return (
+                <button
+                  key={event.sequence}
+                  ref={active ? selected : undefined}
+                  type="button"
+                  className={`studio-export-event${active ? " selected" : ""}`}
+                  aria-pressed={active}
+                  onClick={() => {
+                    onSelect(position);
+                    if (!active) emitTourEvent({ type: "export:replay-step" });
+                  }}
+                >
+                  <span className="studio-export-event-num">
+                    {String(position + 1).padStart(2, "0")}
+                  </span>
+                  <span className="studio-export-event-name">
+                    {eventName(event)}
+                  </span>
+                  {delta && <small>{delta}</small>}
+                </button>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -371,6 +537,7 @@ export function RoundReplay({
   index,
   onSelectIndex,
   onInspectEvent,
+  onRetry,
   replayState,
 }: {
   review: Readiness;
@@ -380,15 +547,16 @@ export function RoundReplay({
   index: number;
   onSelectIndex: (index: number) => void;
   onInspectEvent: (index: number) => void;
+  onRetry: () => void;
   replayState: ExportRoundState;
 }) {
   const { formatPayout: multiplier } = useDisplayFormatters();
   const round = review.rounds.find((item) => item.ordinal === ordinal);
   if (!round) {
     return (
-      <section className="studio-preview-card">
-        <h2>Round replay</h2>
-        <p className="studio-export-hint">No retained rounds.</p>
+      <section className="ui-panel studio-export-replay-empty">
+        <h2 className="ui-heading">No retained rounds</h2>
+        <p>This run kept no rounds, so there is nothing to replay.</p>
       </section>
     );
   }
@@ -401,184 +569,213 @@ export function RoundReplay({
   const title = event ? eventName(event) : null;
   const frameState = events && event ? frame(review, events, event) : undefined;
 
+  const award =
+    event && frameState ? awardEvidence(event, frameState, multiplier) : null;
   return (
-    <>
-      <section className="studio-preview-card" data-tour="export-replay-board">
-        <div className="studio-export-row">
-          <h2>Round #{round.ordinal.toLocaleString()}</h2>
+    <div className="studio-export-replay">
+      <section
+        className="ui-panel studio-export-replay-board"
+        data-tour="export-replay-board"
+      >
+        <div className="ui-panel-header studio-export-replay-header">
+          <RoundPicker
+            rounds={review.rounds}
+            searched={searchedRoundCount(review.targets.checkpoint)}
+            selected={round}
+            onSelect={onSelectOrdinal}
+          />
           {events && (
-            <small>
+            <span className="ui-label">
               Event {safeIndex + 1} / {events.length}
-            </small>
+            </span>
           )}
         </div>
-        <div className="studio-export-replay-meta">
-          <select
-            aria-label="Retained round"
-            className="studio-export-select"
-            value={round.ordinal}
-            onChange={(change) =>
-              onSelectOrdinal(Number(change.currentTarget.value))
-            }
-          >
-            {review.rounds.map(({ ordinal: id, payout }) => (
-              <option key={id} value={id}>
-                Seed {id} · {multiplier(BigInt(payout))}
-              </option>
-            ))}
-          </select>
-        </div>
-        {!replayState && (
-          <p role="status" className="studio-export-hint">
-            Loading deterministic replay…
-          </p>
-        )}
-        {replayState && "error" in replayState && (
-          <p role="alert">{replayState.error}</p>
-        )}
-        {events && event && title && frameState && (
-          <>
-            <ReplayGrid
-              draft={draft}
-              grid={frameState.grid}
-              positions={frameState.positions}
-              lockedValues={frameState.lockedValues}
+        <div className="ui-panel-body studio-export-replay-body">
+          {!replayState && (
+            <>
+              <p role="status" className="studio-export-hint">
+                Loading deterministic replay…
+              </p>
+              <Skeleton
+                rows={15}
+                rowWidths={[100]}
+                showIcon={false}
+                className="studio-export-replay-skeleton"
+              />
+            </>
+          )}
+          {replayState && "error" in replayState && (
+            <ErrorState
+              title={`Could not replay round #${String(round.ordinal).padStart(5, "0")}`}
+              description={replayState.error}
+              details={replayState.error}
+              onRetry={onRetry}
+              retryLabel="Retry round"
             />
-            <div className="studio-export-row" role="status">
-              <strong>{title}</strong>
-              <span className="studio-export-green">
-                <span className="studio-preview-sr-only">
-                  Running total {multiplier(event.runningTotal)}
-                </span>
-                <span aria-hidden="true">
-                  {multiplier(event.runningTotal)} total
-                </span>
-              </span>
-            </div>
-            {event.modePath.length > 1 && (
-              <small className="studio-export-mode">
-                Mode {event.modePath.join(" / ")}
-              </small>
-            )}
-            <input
-              className="studio-export-range"
-              type="range"
-              aria-label="Event position"
-              min={0}
-              max={Math.max(0, events.length - 1)}
-              value={safeIndex}
-              aria-valuetext={`Event ${safeIndex + 1} of ${events.length}: ${title}`}
-              onChange={(change) => {
-                onSelectIndex(change.currentTarget.valueAsNumber);
-                emitTourEvent({ type: "export:replay-step" });
-              }}
-            />
-            <div className="studio-export-bar">
-              <button
-                type="button"
-                className="studio-preview-outline"
-                disabled={safeIndex === 0}
-                onClick={() => onSelectIndex(safeIndex - 1)}
-              >
-                ← Back
-              </button>
-              <button
-                type="button"
-                className="studio-preview-soft"
-                disabled={safeIndex === 0}
-                onClick={() => onSelectIndex(0)}
-              >
-                Restart
-              </button>
-              <button
-                type="button"
-                className="studio-preview-primary"
-                data-tour="export-replay-next"
-                disabled={safeIndex >= events.length - 1}
-                onClick={() => {
-                  onSelectIndex(safeIndex + 1);
-                  emitTourEvent({ type: "export:replay-step" });
-                }}
-              >
-                Next →
-              </button>
-            </div>
-          </>
-        )}
-      </section>
-      {events && (
-        <section className="studio-preview-card">
-          <div className="studio-export-row">
-            <h2>Event stream</h2>
-            <button
-              type="button"
-              className="studio-preview-outline studio-export-small-btn studio-export-inspect-btn"
-              onClick={() => onInspectEvent(safeIndex)}
-            >
-              Inspect event
-            </button>
-          </div>
-          <div
-            className="studio-export-events"
-            role="group"
-            aria-label="Event stream"
-          >
-            {events.map((item, position) => {
-              const active = position === safeIndex;
-              const delta = eventDeltaLabel(item, multiplier);
-              return (
+          )}
+          {events && event && title && frameState && (
+            <>
+              <ReplayGrid
+                draft={draft}
+                grid={frameState.grid}
+                positions={frameState.positions}
+                line={frameState.line}
+                lockedValues={frameState.lockedValues}
+              />
+              <div className="studio-export-replay-result">
+                <div className="studio-export-replay-result-text" role="status">
+                  {event.delta > 0n && (
+                    <span className="ui-figure">
+                      +{multiplier(event.delta)}
+                    </span>
+                  )}
+                  <div>
+                    <strong>{title}</strong>
+                    {award && (
+                      <p className="ui-label">
+                        {[award.match, award.line ? `${award.line} line` : null]
+                          .filter(Boolean)
+                          .join(" · ") || `Award ${award.amount}`}
+                      </p>
+                    )}
+                  </div>
+                  <div className="studio-export-replay-total">
+                    <span className="studio-preview-sr-only">
+                      Running total {multiplier(event.runningTotal)}
+                    </span>
+                    <strong aria-hidden="true">
+                      {multiplier(event.runningTotal)}
+                    </strong>
+                    <span className="ui-label" aria-hidden="true">
+                      total
+                    </span>
+                  </div>
+                </div>
                 <button
-                  key={item.sequence}
                   type="button"
-                  className={`studio-export-event${active ? " selected" : ""}`}
-                  aria-pressed={active}
+                  className="button button-icon studio-export-inspect-btn"
+                  aria-label="Inspect event"
+                  onClick={() => onInspectEvent(safeIndex)}
+                >
+                  <span aria-hidden="true">›</span>
+                </button>
+              </div>
+              <div className="studio-export-bar">
+                <button
+                  type="button"
+                  className="button button-secondary button-icon studio-export-restart"
+                  aria-label="Restart"
+                  title="Restart"
+                  data-tour="export-replay-restart"
+                  disabled={safeIndex === 0}
+                  onClick={() => onSelectIndex(0)}
+                >
+                  <StrokeIcon size={16}>
+                    <path d="M5 9a7 7 0 1 1 0 6M5 4v5h5" />
+                  </StrokeIcon>
+                </button>
+                <button
+                  type="button"
+                  className="button button-secondary studio-export-back"
+                  disabled={safeIndex === 0}
+                  onClick={() => onSelectIndex(safeIndex - 1)}
+                >
+                  ← Back
+                </button>
+                <input
+                  className="studio-export-range"
+                  type="range"
+                  aria-label="Event position"
+                  min={0}
+                  max={Math.max(0, events.length - 1)}
+                  value={safeIndex}
+                  aria-valuetext={`Event ${safeIndex + 1} of ${events.length}: ${title}`}
+                  onChange={(change) => {
+                    onSelectIndex(change.currentTarget.valueAsNumber);
+                    emitTourEvent({ type: "export:replay-step" });
+                  }}
+                />
+                <button
+                  type="button"
+                  className="button button-secondary studio-export-next"
+                  data-tour="export-replay-next"
+                  disabled={safeIndex >= events.length - 1}
                   onClick={() => {
-                    onInspectEvent(position);
-                    if (position !== safeIndex) {
-                      emitTourEvent({ type: "export:replay-step" });
-                    }
+                    onSelectIndex(safeIndex + 1);
+                    emitTourEvent({ type: "export:replay-step" });
                   }}
                 >
-                  <span className="studio-export-event-num">
-                    {String(position + 1).padStart(2, "0")}
-                  </span>
-                  <span className="studio-export-event-name">
-                    {eventName(item)}
-                  </span>
-                  {delta && <small>{delta}</small>}
+                  Next →
                 </button>
-              );
-            })}
-          </div>
-        </section>
+              </div>
+            </>
+          )}
+        </div>
+      </section>
+      {events && (
+        <ReplayEventStream
+          events={events}
+          index={safeIndex}
+          format={multiplier}
+          onSelect={onInspectEvent}
+        />
       )}
-    </>
+    </div>
   );
 }
 
 export function EventInspector({
+  review,
+  runId,
   replayState,
   index,
+  ordinal,
   onViewPackage,
 }: {
+  review: Readiness;
+  runId: string;
   replayState: ExportRoundState;
   index: number;
+  ordinal: number | undefined;
   onViewPackage: () => void;
 }) {
   const { formatPayout } = useDisplayFormatters();
+  if (ordinal === undefined) {
+    return <p className="studio-export-hint">No retained rounds.</p>;
+  }
   if (!replayState) {
     return (
       <div className="studio-export-inspector">
-        <p role="status" className="studio-export-hint">
-          Loading deterministic replay…
-        </p>
+        <p className="studio-export-hint">Waiting for replay evidence.</p>
       </div>
     );
   }
   if ("error" in replayState) {
     return (
       <div className="studio-export-inspector">
-        <p role="alert">{replayState.error}</p>
+        <h3 className="ui-heading">No event selected</h3>
+        <p className="ui-label">Try the round again, or choose another one.</p>
+        <h4 className="ui-eyebrow">Selected run</h4>
+        <dl className="studio-export-file-facts">
+          <div>
+            <dt>Run</dt>
+            <dd>
+              <code>{runId.slice(0, 12)}</code>
+            </dd>
+          </div>
+          <div>
+            <dt>Weighted RTP</dt>
+            <dd>{percentage(review.assignedRtp)}</dd>
+          </div>
+          <div>
+            <dt>Hit rate</dt>
+            <dd>{percentage(review.assignedHitRate)}</dd>
+          </div>
+          <div>
+            <dt>Retained rounds</dt>
+            <dd>{review.rounds.length.toLocaleString()}</dd>
+          </div>
+        </dl>
       </div>
     );
   }
@@ -592,6 +789,10 @@ export function EventInspector({
     Math.max(0, events.length - 1),
   );
   const event = events[safeIndex];
+  const award =
+    event?.payload.kind === "award-applied"
+      ? awardEvidence(event, frame(review, events, event), formatPayout)
+      : null;
   const rawEvents: unknown = raw.events;
   const wire: unknown = Array.isArray(rawEvents)
     ? rawEvents[safeIndex]
@@ -613,7 +814,57 @@ export function EventInspector({
       )}
       {event && (
         <>
-          <h3>{eventName(event)}</h3>
+          <div>
+            <h3 className="ui-heading">{eventName(event)}</h3>
+            <p className="ui-label">
+              Event {safeIndex + 1} of {events.length}
+              {ordinal !== undefined && ` · round #${ordinal}`}
+            </p>
+          </div>
+          <dl className="studio-export-event-facts">
+            <div className="ui-well">
+              <dt>Mode</dt>
+              <dd>{eventLabel(event.modePath.at(-1) ?? "base")}</dd>
+            </div>
+            <div className="ui-well">
+              <dt>Change</dt>
+              <dd>{formatPayout(event.delta)}</dd>
+            </div>
+            <div className="ui-well">
+              <dt>Total</dt>
+              <dd>{formatPayout(event.runningTotal)}</dd>
+            </div>
+          </dl>
+          {award && (
+            <dl className="studio-export-file-facts">
+              <div>
+                <dt>Award</dt>
+                <dd>
+                  {award.match ? `${award.match} · ` : ""}
+                  {award.amount}
+                </dd>
+              </div>
+              {award.requested && (
+                <div>
+                  <dt>Requested</dt>
+                  <dd>{award.requested}</dd>
+                </div>
+              )}
+              {award.line && (
+                <div>
+                  <dt>Line</dt>
+                  <dd>{award.line}</dd>
+                </div>
+              )}
+              {award.multiplier && (
+                <div>
+                  <dt>Multiplier</dt>
+                  <dd>{award.multiplier}</dd>
+                </div>
+              )}
+            </dl>
+          )}
+          <h4 className="ui-eyebrow">Event record</h4>
           <JsonPreview value={wire} />
           <p className="studio-export-hint">
             Deterministic event stream. Grid positions are zero-based by reel
@@ -623,7 +874,7 @@ export function EventInspector({
       )}
       <button
         type="button"
-        className="studio-preview-outline studio-preview-full"
+        className="button button-secondary"
         onClick={onViewPackage}
       >
         View package

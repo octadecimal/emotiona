@@ -1,3 +1,4 @@
+import { openWinRule } from "./studio-panels";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { spawnSync } from "node:child_process";
 import { decodeGenerationReport } from "../src/runs/report";
@@ -223,9 +224,12 @@ async function verifyExportReadiness(
   await expect(
     page.getByRole("table", { name: "Revealed grid" }),
   ).toBeVisible();
-  const retainedRoundInput = page.getByLabel("Retained round");
-  await expect(retainedRoundInput).toHaveValue(/^\d+$/u);
-  const ordinal = await retainedRoundInput.inputValue();
+  const roundLabel = await page
+    .getByRole("button", { name: /^Round #/u })
+    .innerText();
+  const match = /#(\d+)/u.exec(roundLabel)?.[1];
+  if (!match) throw new Error("Expected a retained round number");
+  const ordinal = String(Number(match));
 
   await page
     .getByRole("navigation", { name: "Export views", exact: true })
@@ -284,7 +288,7 @@ async function runQuickGeneticOptimization(page: Page) {
     .first();
   await expect(champA).toBeVisible({ timeout: 60_000 });
   await expect(
-    page.locator('[data-tour="optimize-card"]').getByText(/Holdout verified/u),
+    page.getByText("✓ Holdout verified", { exact: true }),
   ).toBeVisible({ timeout: 60_000 });
 
   await champA.click();
@@ -322,16 +326,9 @@ test("Solar 243 Ways: Game modes, undo/redo, Targets 96%, Optimize genes, 512-se
 
   // Win Rules: Ways rules + Wild substitution + 2x substitution multiplier
   await button(page, "Win rules").click();
-  await page.getByText("Configure win rules", { exact: true }).click();
-  await expect(
-    page.getByText("ways-high · Consecutive reel ways", { exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByText("ways-mid · Consecutive reel ways", { exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByText("ways-low · Consecutive reel ways", { exact: true }),
-  ).toBeVisible();
+  const ways = page.getByRole("group", { name: "Win rules", exact: true });
+  await expect(ways.getByRole("button", { name: /ways/u })).toHaveCount(3);
+  await page.getByRole("button", { name: /Symbol behavior/u }).click();
   const symbolBehavior = page.getByRole("group", { name: "Symbol behavior" });
   await symbolBehavior
     .getByRole("combobox", { name: "Symbol", exact: true })
@@ -343,6 +340,7 @@ test("Solar 243 Ways: Game modes, undo/redo, Targets 96%, Optimize genes, 512-se
     symbolBehavior.getByRole("checkbox", { name: "Award multiplier" }),
   ).toBeChecked();
 
+  await closePhonePanelSheet(page);
   // ModeSelector switching Base <-> Free Spins with overridden Reels & sticky Grid Effects + undo/redo safety
   const modeSelect = page.getByRole("combobox", {
     name: "Game mode",
@@ -548,25 +546,13 @@ test("Prism Clusters: Cluster Pays & Mystery/Collect/Refill/Cascade effects, Tar
 
   // Win Rules: orthogonal Cluster Pays rules
   await button(page, "Win rules").click();
-  await page.getByText("Configure win rules", { exact: true }).click();
-  await expect(
-    page.getByText("cluster-prism · Connected clusters", { exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByText("cluster-sapphire · Connected clusters", { exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByText("cluster-emerald · Connected clusters", { exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByText("cluster-ruby · Connected clusters", { exact: true }),
-  ).toBeVisible();
-  await page
-    .getByText("cluster-prism · Connected clusters", { exact: true })
-    .click();
-  const adjacencySelects = page.getByLabel("Cluster adjacency");
-  await expect(adjacencySelects).toHaveCount(4);
-  await expect(adjacencySelects.first()).toHaveValue("orthogonal");
+  const clusters = page.getByRole("group", { name: "Win rules", exact: true });
+  await expect(clusters.getByRole("button", { name: /cluster/u })).toHaveCount(
+    4,
+  );
+  await openWinRule(page, /Prism cluster/u);
+  await expect(page.getByLabel("Cluster adjacency")).toHaveValue("orthogonal");
+  await closePhonePanelSheet(page);
 
   // Features: Cascade + Mystery -> Collect -> Refill ordered actions
   await button(page, "Features").click();

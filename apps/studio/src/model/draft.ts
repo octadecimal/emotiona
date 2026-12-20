@@ -145,6 +145,7 @@ export function createStudioDraft<Draft>(
     dirty: dirty as Signal<boolean>,
     pending: pending as Signal<boolean>,
     pendingEditor: () => pendingEditor,
+    ownsPending: (discard: () => void) => discardInput === discard,
     setPending,
     discardPending() {
       finishEdit?.();

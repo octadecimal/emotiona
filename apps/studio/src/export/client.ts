@@ -49,6 +49,35 @@ function path(run: SavedGenerationRun) {
   return `/api/generation/jobs/${run.id}`;
 }
 
+// Checkpoint ranges describe the seeds actually searched, including gaps.
+export function searchedRoundCount(checkpoint: unknown): number | undefined {
+  if (
+    !checkpoint ||
+    typeof checkpoint !== "object" ||
+    !("ranges" in checkpoint)
+  )
+    return;
+  const ranges: unknown = checkpoint.ranges;
+  if (!Array.isArray(ranges)) return;
+  let searched = 0;
+  let previousEnd = 0;
+  for (const range of ranges as unknown[]) {
+    if (
+      !range ||
+      typeof range !== "object" ||
+      !("start" in range) ||
+      !("end" in range)
+    )
+      return;
+    const { start, end } = range;
+    if (!isCount(start) || !isCount(end) || start < previousEnd || end <= start)
+      return;
+    searched += end - start;
+    previousEnd = end;
+  }
+  return searched;
+}
+
 function list(value: unknown, limit: number): unknown[] {
   if (!Array.isArray(value) || value.length > limit) invalidGeneration();
   return value;

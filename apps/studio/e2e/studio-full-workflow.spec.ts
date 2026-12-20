@@ -220,12 +220,19 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   await expect(
     page.getByText(/Draft updated in one undoable revision/u),
   ).toBeVisible();
+  await expect(button(page, "Continue to Generate")).toBeVisible();
   await button(page, "Undo fit").click();
   await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
   await fitsViewport(page);
 
-  await button(page, "Continue to Generate").click();
+  await expect(button(page, "Apply Candidate A")).toBeVisible();
+  if (isPhoneViewport(page)) await button(page, "Stage actions").click();
+  await button(page, "Skip to Generate").click();
   await expectStageLoaded(page);
+  await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
+  expect(new URL(page.url()).searchParams.get("studio-draft")).toBe(
+    originalGame,
+  );
   const generateHelp = await openHelpTourPopover(page);
   await expect(
     generateHelp.getByRole("button", { name: /Generate\s+Current/u }),
@@ -314,13 +321,17 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
     .getByLabel("Sweep payout targets only for this draft revision")
     .check();
   await button(page, "Preview sweep").click();
-  await button(page, "Start sweep").click();
+  await button(page, "Run sweep").click();
   await expect(sweep.getByText("Sweep finished.", { exact: true })).toBeVisible(
     { timeout: 30_000 },
   );
   await expect(
-    sweep.getByText(/^succeeded · 256 seeds searched$/u),
+    sweep
+      .getByRole("table", { name: "Sensitivity comparison" })
+      .locator("[data-state=succeeded]"),
   ).toHaveCount(3);
+  await sweep.getByRole("button", { name: "Upper 1.5×", exact: true }).click();
+  await closePhonePanelSheet(page);
   await button(page, "Adopt 1.5×").click();
   await expect(
     sweep.getByText("Adopted 1.5×. Use Undo to restore the draft."),
@@ -329,6 +340,7 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
   await fitsViewport(page);
 
+  await analysis.getByRole("button", { name: "Overview", exact: true }).click();
   await button(page, "Review for export").click();
   await page.reload();
   await expect(page.getByLabel("Generation run")).toHaveValue(id);
@@ -352,7 +364,12 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
   await expect(grid).toBeVisible();
   await fitsViewport(page);
 
-  const ordinal = await page.getByLabel("Retained round").inputValue();
+  const roundLabel = await page
+    .getByRole("button", { name: /^Round #/u })
+    .innerText();
+  const match = /#(\d+)/u.exec(roundLabel)?.[1];
+  if (!match) throw new Error("Expected a retained round number");
+  const ordinal = String(Number(match));
   await button(page, "Readiness").click();
   const [download] = await Promise.all([
     page.waitForEvent("download", { timeout: 30_000 }),

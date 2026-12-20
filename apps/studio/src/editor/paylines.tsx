@@ -1,14 +1,15 @@
 import { useState, type CSSProperties } from "react";
 import { isActive } from "../round-contract/topology";
 import { signal, useStudioValue } from "../model/draft";
-import { StageInspector } from "../stage-kit/inspector-slot";
+import { StageInspector, useStageInspector } from "../stage-kit/inspector-slot";
 import {
   activeLines,
   draftDimensions,
   maxComposedLines,
 } from "../model/lines-draft";
 import type { DraftLine, LinesDraft } from "../model/lines-draft";
-import { gameView } from "../model/lines-game-view";
+import { usePhoneLayout } from "../stage-kit/sticky-chrome";
+import { classicWinRules } from "../round-contract/win-rules";
 import { ModeInheritanceBar } from "../stage-kit/mode-inheritance-bar";
 import {
   editModeSection,
@@ -32,6 +33,7 @@ import {
 import { reelViewing, wrap } from "../model/reel-viewing";
 import type { EditorProps } from "../model/registry";
 import { emitTourEvent } from "../stage-kit/signals";
+import { showDraftEditToast } from "../stage-kit/toast";
 import { SymbolGlyph } from "../stage-kit/symbol-glyph";
 
 type Draft = EditorProps<LinesDraft>["draft"];
@@ -64,47 +66,56 @@ function replacePaths(
 ) {
   draft.edit(
     modeEditLabel(draft.revision.get().value, modeId, label),
-    (value) =>
-      editModeSection(value, modeId, "lines", (modeDraft) => ({
-        ...modeDraft,
-        lines,
-      })),
+    (value) => {
+      const previous = resolveModeDraft(value, modeId).draft.lines;
+      const same =
+        previous.length === lines.length &&
+        previous.every((line, index) => {
+          const next = lines[index];
+          return (
+            next &&
+            line.id === next.id &&
+            (line.enabled !== false) === (next.enabled !== false) &&
+            sameRows(line.rows, next.rows)
+          );
+        });
+      return same
+        ? value
+        : editModeSection(value, modeId, "lines", (modeDraft) => ({
+            ...modeDraft,
+            lines,
+          }));
+    },
   );
 }
 
 function heatStyle(count: number, max: number) {
   return {
-    backgroundColor: `rgb(51 192 163 / ${0.06 + (0.56 * count) / Math.max(1, max)})`,
+    backgroundColor: `rgb(188 199 216 / ${0.04 + (0.3 * count) / Math.max(1, max)})`,
   };
 }
 
-function PaylinesStageInspector({
+function LineSetSettings({
   draft,
   resolved,
-  selectedIndex,
-  canRemove,
-  onRemoveSelected,
-  testRules,
 }: {
   draft: Draft;
-  resolved?: ResolvedModeDraft;
-  selectedIndex?: number;
-  canRemove?: boolean;
-  onRemoveSelected?: () => void;
-  testRules?: () => void;
+  resolved: ResolvedModeDraft;
 }) {
-  const { value: rootValue } = useStudioValue(draft.revision);
-  const storedMode = useStudioValue(draft.mode);
-  const activeResolved =
-    resolved ??
-    resolveModeDraft(rootValue, effectiveModeId(rootValue, storedMode));
-  const value = activeResolved.draft;
-  const readOnly = activeResolved.isChild && activeResolved.inherited.lines;
+  const value = resolved.draft;
+  const readOnly = resolved.isChild && resolved.inherited.lines;
   const dimensions = draftDimensions(value);
   const layout = value.winRules?.layout;
   const maxGeneratable = maxLineSetCount(dimensions, layout);
-  const [count, setCount] = useState("20");
+  const [count, setCount] = useState(() =>
+    String(Math.min(20, Math.max(1, maxGeneratable))),
+  );
   const [generateError, setGenerateError] = useState("");
+  const requested = Number(count);
+  const validCount =
+    Number.isInteger(requested) &&
+    requested >= 1 &&
+    requested <= maxGeneratable;
   const coverage = pathCoverage(value.lines, dimensions);
   const activeCoverage = layout
     ? coverage.filter((_, index) =>
@@ -147,39 +158,25 @@ function PaylinesStageInspector({
         <small>Min {min}</small>
         <small>Max {max}</small>
       </div>
-      {testRules && (
-        <div className="studio-preview-line">
-          <h3>Used by</h3>
-          <button
-            type="button"
-            className="studio-preview-soft studio-preview-full"
-            onClick={testRules}
-          >
-            Line wins ↗
-          </button>
-          <p>Ways and scatters use the grid directly.</p>
-        </div>
-      )}
       <div className="studio-preview-line">
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            if (readOnly) return;
-            const requested = Number(count);
-            if (
-              !Number.isInteger(requested) ||
-              requested < 1 ||
-              requested > maxGeneratable
-            )
-              return;
+            if (readOnly || !validCount || draft.pending.get()) return;
+            const before = draft.revision.get();
             try {
               replacePaths(
                 draft,
-                activeResolved.modeId,
+                resolved.modeId,
                 "Generate distinct lines",
                 generatePaths(requested, dimensions, layout),
               );
               setGenerateError("");
+              showDraftEditToast(
+                draft,
+                before,
+                `Generated ${requested} ${requested === 1 ? "line" : "lines"}`,
+              );
             } catch (error) {
               setGenerateError(
                 error instanceof Error
@@ -189,7 +186,7 @@ function PaylinesStageInspector({
             }
           }}
         >
-          <h3>Generate a set</h3>
+          <h3 className="ui-eyebrow">Generate a set</h3>
           <label>
             Unique lines
             <input
@@ -199,6 +196,7 @@ function PaylinesStageInspector({
               step={1}
               required
               disabled={readOnly}
+              aria-invalid={!validCount}
               value={count}
               onChange={(event) => {
                 setCount(event.currentTarget.value);
@@ -209,10 +207,15 @@ function PaylinesStageInspector({
           <button
             type="submit"
             className="studio-preview-outline studio-preview-full"
-            disabled={readOnly}
+            disabled={readOnly || !validCount}
           >
             Generate lines
           </button>
+          {!validCount && (
+            <p className="studio-path-warning">
+              Enter a whole number from 1 to {maxGeneratable}.
+            </p>
+          )}
           {generateError && (
             <p role="alert" className="studio-path-warning">
               {generateError}
@@ -220,29 +223,13 @@ function PaylinesStageInspector({
           )}
           <p>
             {readOnly
-              ? `Inherited from Base game. Override ${activeResolved.modeLabel} paylines to edit.`
+              ? `Inherited from Base game. Override ${resolved.modeLabel} paylines to edit.`
               : "Replaces this set. Favors even coverage and shorter steps. Undo restores the previous set."}
           </p>
         </form>
       </div>
-      {canRemove && selectedIndex !== undefined && onRemoveSelected && (
-        <button
-          type="button"
-          className="studio-preview-outline studio-preview-full"
-          disabled={readOnly}
-          onClick={onRemoveSelected}
-        >
-          Remove line {selectedIndex}
-        </button>
-      )}
     </div>
   );
-}
-
-export function PathInspector({ draft }: { draft: Draft }) {
-  const view = useStudioValue(gameView(draft));
-  if (view === "Paylines") return null;
-  return <PaylinesStageInspector draft={draft} />;
 }
 
 export function Paylines({
@@ -270,6 +257,9 @@ export function Paylines({
   const selectedId = useStudioValue(view.selected);
   const lens = useStudioValue(view.lens);
   const [error, setError] = useState("");
+  const [setSheet, setSetSheet] = useState(false);
+  const phone = usePhoneLayout();
+  const { openInspector, stageId } = useStageInspector();
   const selected =
     value.lines.find((line) => line.id === selectedId) ?? value.lines[0];
   const enabled = activeLines(value.lines);
@@ -297,7 +287,7 @@ export function Paylines({
   );
 
   function change(label: string, lines: readonly DraftLine[]) {
-    if (readOnly) return false;
+    if (readOnly || draft.pending.get()) return false;
     try {
       replacePaths(draft, resolved.modeId, label, lines);
       setError("");
@@ -336,293 +326,484 @@ export function Paylines({
     );
   }
 
-  return (
-    <>
-      <section
-        className="studio-preview-card studio-paths"
-        data-tour="paylines-editor"
-        aria-label="Payline editor"
-      >
-        <ModeInheritanceBar
-          draft={draft}
-          resolved={resolved}
-          section="lines"
-          onTransition={() => setError("")}
-        />
-        <header className="studio-path-heading">
-          <h2>
-            {selected ? (
-              <>
-                Line {selectedIndex}{" "}
-                <span
-                  className={
-                    selected.enabled === false
-                      ? "studio-path-status studio-path-status-off"
-                      : "studio-path-status studio-path-status-on"
-                  }
-                >
-                  {selected.enabled === false ? "Off" : "● Enabled"}
-                </span>
-              </>
-            ) : (
-              "Paylines"
-            )}
-          </h2>
-          <div
-            className="studio-preview-actions studio-path-segment"
-            role="group"
-            aria-label="Path overlay"
-          >
-            {lenses.map((name) => (
-              <button
-                key={name}
-                type="button"
-                data-tour={
-                  name === "All"
-                    ? "paylines-overlay-toggle"
-                    : name === "Coverage"
-                      ? "paylines-coverage-toggle"
-                      : undefined
-                }
-                className={lens === name ? "studio-preview-soft" : undefined}
-                aria-pressed={lens === name}
-                onClick={() => {
-                  view.lens.set(name);
-                  emitTourEvent({ type: "paylines:overlay" });
-                }}
-              >
-                {name}
-              </button>
-            ))}
-          </div>
-        </header>
-        <PathBoard
-          label="Payline positions"
-          tourTarget="paylines-board"
-          dimensions={dimensions}
-          overlay={
-            lens !== "Coverage" && (
-              <PathOverlay
-                dimensions={dimensions}
-                lines={
-                  lens === "All"
-                    ? enabled
-                        .filter((line) => line !== selected)
-                        .map(({ rows }) => pathPositions(rows))
-                    : []
-                }
-                {...(selected && {
-                  selected: pathPositions(selected.rows),
-                  traceKey: `${selected.id}:${selected.rows.join("")}`,
-                })}
-              />
-            )
-          }
-          cell={(reel, row, index) => {
-            if (layout && !isActive(layout, [reel, row])) {
-              return (
-                <span
-                  key={index}
-                  className="studio-inactive-cell"
-                  role="img"
-                  aria-label={`Inactive reel ${reel + 1}, row ${row + 1}`}
-                />
-              );
-            }
-            const strip = independent ? undefined : value.strips[reel];
-            const id =
-              strip?.[
-                wrap((centers[reel] ?? 1) + row - centerRow, strip.length)
-              ];
-            const symbol = value.symbols.find((symbol) => symbol.id === id);
-            const count = coverage[index] ?? 0;
-            const onPath = selected?.rows[reel] === row;
+  function lineBoard(boardLens: Lens, sheet = false) {
+    return (
+      <PathBoard
+        label={sheet ? "Edit selected payline positions" : "Payline positions"}
+        {...(!sheet && { tourTarget: "paylines-board" })}
+        dimensions={dimensions}
+        overlay={
+          boardLens !== "Coverage" && (
+            <PathOverlay
+              dimensions={dimensions}
+              lines={
+                boardLens === "All"
+                  ? enabled
+                      .filter((line) => line !== selected)
+                      .map(({ rows }) => pathPositions(rows))
+                  : []
+              }
+              {...(selected && {
+                selected: pathPositions(selected.rows),
+                traceKey: `${selected.id}:${selected.rows.join("")}`,
+              })}
+            />
+          )
+        }
+        cell={(reel, row, index) => {
+          if (layout && !isActive(layout, [reel, row])) {
             return (
-              <button
+              <span
                 key={index}
-                type="button"
-                disabled={readOnly || !selected}
-                aria-pressed={onPath}
-                data-muted={!onPath && lens !== "Coverage" ? "true" : undefined}
-                aria-label={`Reel ${reel + 1}, row ${row + 1}${lens === "Coverage" ? `, ${count} enabled paths` : ""}`}
-                style={lens === "Coverage" ? heatStyle(count, max) : undefined}
-                onClick={() => {
-                  if (readOnly || !selected || selected.rows[reel] === row)
-                    return;
-                  update(
-                    {
-                      ...selected,
-                      rows: selected.rows.map((previous, index) =>
-                        index === reel ? row : previous,
-                      ),
-                    },
-                    "Move line position",
-                  );
-                }}
-              >
-                {lens === "Coverage" ? (
-                  <span className="studio-path-heatval">{count}</span>
-                ) : symbol ? (
-                  <SymbolGlyph symbol={symbol} />
-                ) : (
-                  <span aria-hidden="true">·</span>
-                )}
-              </button>
+                className="studio-inactive-cell"
+                role="img"
+                aria-label={`Inactive reel ${reel + 1}, row ${row + 1}`}
+              />
             );
-          }}
-        />
-        <p className="studio-path-tip">
-          {lens === "Coverage"
-            ? `Counts include enabled lines.${selected ? ` Select a position to move line ${selectedIndex}.` : ""}`
-            : "Select a position on each reel to redraw the highlighted path."}
-          {independent && " Each position draws an independent cell."}
-        </p>
-        {matching ? (
-          <p className="studio-path-warning">
-            Same path as enabled line {value.lines.indexOf(matching) + 1}.
-            Change this path before enabling it.
-          </p>
-        ) : hasEnabledDuplicates ? (
-          <p className="studio-path-warning">
-            Duplicate lines are marked in amber.
-          </p>
-        ) : null}
-        {error && (
-          <p className="studio-path-warning" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="studio-path-heading">
-          <h3>
-            {resolved.modeId === linesMode.id
-              ? "Base lines"
-              : `${resolved.modeLabel} lines`}
-          </h3>
-          <small>
-            {enabled.length} / {value.lines.length} enabled ·{" "}
-            {totalPossible.toLocaleString("en-US")} possible
-          </small>
-        </div>
-        <div className="studio-preview-actions studio-path-tools">
-          <select
-            aria-label="Load preset"
-            disabled={readOnly}
-            value=""
-            onChange={(event) => {
-              const count = Number(event.currentTarget.value);
-              if (count === 5 || count === 10 || count === 20)
-                change(
-                  `Load ${count}-line preset`,
-                  pathPreset(count, dimensions, layout),
+          }
+          const strip = independent ? undefined : value.strips[reel];
+          const id =
+            strip?.[wrap((centers[reel] ?? 1) + row - centerRow, strip.length)];
+          const symbol = value.symbols.find((symbol) => symbol.id === id);
+          const count = coverage[index] ?? 0;
+          const onPath = selected?.rows[reel] === row;
+          return (
+            <button
+              key={index}
+              type="button"
+              disabled={readOnly || !selected}
+              aria-pressed={onPath}
+              data-muted={
+                !onPath && boardLens !== "Coverage" ? "true" : undefined
+              }
+              aria-label={`Reel ${reel + 1}, row ${row + 1}${boardLens === "Coverage" ? `, ${count} enabled paths` : ""}`}
+              style={
+                boardLens === "Coverage" ? heatStyle(count, max) : undefined
+              }
+              onClick={() => {
+                if (readOnly || !selected || selected.rows[reel] === row)
+                  return;
+                update(
+                  {
+                    ...selected,
+                    rows: selected.rows.map((previous, index) =>
+                      index === reel ? row : previous,
+                    ),
+                  },
+                  "Move line position",
                 );
-            }}
-          >
-            <option value="" disabled>
-              Load preset…
-            </option>
-            {[5, 10, 20].map((count) => (
-              <option
-                key={count}
-                value={count}
-                disabled={count > 5 && totalPossible < count}
-              >
-                {count} lines
-              </option>
-            ))}
-          </select>
+              }}
+            >
+              {boardLens === "Coverage" ? (
+                <span className="studio-path-heatval">{count}</span>
+              ) : symbol ? (
+                <SymbolGlyph symbol={symbol} />
+              ) : null}
+            </button>
+          );
+        }}
+      />
+    );
+  }
+
+  const loadPreset = (
+    <select
+      aria-label="Load preset"
+      className="ui-field"
+      disabled={readOnly}
+      value=""
+      onChange={(event) => {
+        const count = Number(event.currentTarget.value);
+        if (count === 5 || count === 10 || count === 20) {
+          const before = draft.revision.get();
+          if (
+            change(
+              `Load ${count}-line preset`,
+              pathPreset(count, dimensions, layout),
+            )
+          ) {
+            showDraftEditToast(draft, before, `Loaded ${count}-line preset`);
+          }
+        }
+      }}
+    >
+      <option value="" disabled>
+        Load preset
+      </option>
+      {[5, 10, 20].map((count) => (
+        <option
+          key={count}
+          value={count}
+          disabled={count > 5 && totalPossible < count}
+        >
+          {count} lines
+        </option>
+      ))}
+    </select>
+  );
+  const addLine = (inInspector = false) => (
+    <button
+      type="button"
+      className="button button-secondary"
+      data-tour={inInspector ? undefined : "paylines-add-line"}
+      disabled={!canAdd || !availablePath}
+      onClick={() => {
+        if (availablePath) add(availablePath);
+      }}
+    >
+      <span aria-hidden="true">+</span> Add line
+    </button>
+  );
+  const test = (
+    <button
+      type="button"
+      className={
+        stageId
+          ? "studio-game-detail-row studio-game-phone"
+          : "button button-secondary"
+      }
+      onClick={testRules}
+    >
+      Test in Win rules <span aria-hidden="true">›</span>
+    </button>
+  );
+  const description = `${enabled.length} of ${value.lines.length} on · ${totalPossible.toLocaleString("en-US")} possible`;
+  const duplicate = matching ? value.lines.indexOf(matching) + 1 : undefined;
+  const noLines = value.lines.length === 0;
+  const payRules = (value.winRules ?? classicWinRules).rules;
+  const pays = (
+    <section className="studio-path-payment">
+      <h2 className="ui-heading">How this game pays</h2>
+      <p>Ways, clusters and scatters use the grid directly.</p>
+      {payRules.map((rule) => {
+        const symbol = value.symbols.find(({ id }) => id === rule.symbols[0]);
+        return (
           <button
             type="button"
-            data-tour="paylines-add-line"
-            className="studio-preview-outline"
-            disabled={readOnly || !canAdd || !availablePath}
-            onClick={() => {
-              if (availablePath) add(availablePath);
-            }}
+            key={rule.id}
+            className="studio-game-detail-row"
+            onClick={testRules}
           >
-            Add line
+            {symbol && <SymbolGlyph symbol={symbol} />}
+            <b>
+              {symbol?.name ? `${symbol.name} ` : ""}
+              {rule.kind === "line" ? "Line wins" : rule.kind}
+            </b>
+            <span className="studio-game-spacer" />
+            <span aria-hidden="true">›</span>
           </button>
-          {selected && (
+        );
+      })}
+    </section>
+  );
+  const changeSet = (
+    <button
+      type="button"
+      className="button button-secondary"
+      onClick={() => {
+        setSetSheet(true);
+        openInspector();
+      }}
+    >
+      Change set
+    </button>
+  );
+  const moveError = error && (
+    <p className="studio-path-warning" role="alert">
+      {error}
+    </p>
+  );
+
+  return (
+    <section
+      className="studio-game-section studio-paths studio-paylines"
+      data-tour="paylines-editor"
+      aria-label="Payline editor"
+    >
+      <ModeInheritanceBar
+        draft={draft}
+        resolved={resolved}
+        section="lines"
+        onTransition={() => setError("")}
+      />
+      {phone && !noLines && (
+        <div className="studio-paylines-change-set">{changeSet}</div>
+      )}
+      {selected ? (
+        <>
+          <div className="ui-panel">
+            <header className="studio-game-panel-heading studio-paylines-board-heading">
+              <h2 className="ui-heading">Line {selectedIndex}</h2>
+              <span className="ui-chip">
+                {selected.enabled === false ? "Off" : "On"}
+              </span>
+              <span className="studio-game-spacer" />
+              <div
+                className="studio-preview-actions studio-path-segment"
+                role="group"
+                aria-label="Path overlay"
+                data-tour="paylines-overlay-controls"
+              >
+                {lenses.map((name) => (
+                  <button
+                    key={name}
+                    type="button"
+                    data-tour={
+                      name === "All"
+                        ? "paylines-overlay-toggle"
+                        : name === "Coverage"
+                          ? "paylines-coverage-toggle"
+                          : undefined
+                    }
+                    aria-pressed={lens === name}
+                    onClick={() => {
+                      view.lens.set(name);
+                      emitTourEvent({ type: "paylines:overlay" });
+                    }}
+                  >
+                    {name}
+                  </button>
+                ))}
+              </div>
+            </header>
+            <div className="studio-game-panel-body">
+              {lineBoard(lens)}
+              <p className="studio-path-tip">
+                {lens === "Coverage"
+                  ? `Counts include enabled lines. Select a position to move line ${selectedIndex}.`
+                  : "Select a position on each reel to redraw the path."}
+                {independent && " Each position draws an independent cell."}
+              </p>
+              {(!phone || !setSheet) && moveError}
+              {hasEnabledDuplicates && (
+                <p className="studio-path-warning">
+                  Some enabled lines share the same path.
+                </p>
+              )}
+            </div>
+          </div>
+          <div className="ui-panel studio-paylines-list">
+            <header className="studio-game-panel-heading">
+              <h3 className="ui-heading">
+                {resolved.modeId === linesMode.id
+                  ? "Base lines"
+                  : `${resolved.modeLabel} lines`}
+              </h3>
+              <small>{description}</small>
+              <span className="studio-game-spacer" />
+              {!phone && loadPreset}
+              {addLine()}
+            </header>
+            <div
+              className="studio-payline-list-header studio-game-desktop"
+              aria-hidden="true"
+            >
+              <span>Line</span>
+              <span>Path</span>
+              <span>Row on each reel</span>
+              <span>Status</span>
+            </div>
+            <div
+              className="studio-path-list"
+              role="group"
+              aria-label="Base lines"
+            >
+              {value.lines.map((line, index) => {
+                const off = line.enabled === false;
+                const duplicateOf = duplicateIds.has(line.id)
+                  ? value.lines.findIndex(
+                      (other) =>
+                        other.id !== line.id &&
+                        other.enabled !== false &&
+                        sameRows(other.rows, line.rows),
+                    ) + 1
+                  : 0;
+                return (
+                  <button
+                    type="button"
+                    key={line.id}
+                    aria-pressed={line === selected}
+                    data-disabled={off}
+                    data-duplicate={duplicateOf > 0 || undefined}
+                    aria-label={`Line ${index + 1} ${off ? "disabled" : "enabled"}`}
+                    onClick={() => {
+                      view.selected.set(line.id);
+                      setSetSheet(false);
+                      setError("");
+                      emitTourEvent({ type: "paylines:overlay" });
+                      openInspector();
+                    }}
+                  >
+                    <b>Line {index + 1}</b>
+                    <PathOverlay
+                      dimensions={dimensions}
+                      lines={[]}
+                      selected={pathPositions(line.rows)}
+                      mini
+                    />
+                    <span className="studio-game-desktop">
+                      {line.rows.map((row) => row + 1).join(" · ")}
+                    </span>
+                    <span>
+                      {duplicateOf > 0 && (
+                        <small className="studio-game-desktop">
+                          <i className="ui-status" data-status="attention" />{" "}
+                          Same as line {duplicateOf}{" "}
+                        </small>
+                      )}
+                      {off ? "Off" : "On"}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            {(phone || !stageId) && test}
+          </div>
+        </>
+      ) : (
+        <div className="ui-panel studio-paylines-empty">
+          <h2 className="ui-heading">This game has no paylines</h2>
+          <p>
+            {payRules.some(({ kind }) => kind === "ways")
+              ? `It pays matching symbols on consecutive reels, in ${totalPossible.toLocaleString("en-US")} ways.`
+              : "The win rules pay using positions on the grid."}{" "}
+            Add lines only if a win rule needs them.
+          </p>
+          <div className="studio-preview-actions">
+            {addLine()}
+            {phone ? changeSet : loadPreset}
+          </div>
+          {moveError}
+        </div>
+      )}
+      {phone && noLines && (
+        <div className="ui-panel studio-game-panel-body">{pays}</div>
+      )}
+      <StageInspector title="Inspector">
+        <div className="studio-path-inspector studio-paylines-inspector">
+          {phone && setSheet ? (
             <>
-              <button
-                type="button"
-                className="studio-preview-outline"
-                disabled={readOnly || !canAdd}
-                onClick={() => add(selected.rows, true)}
-              >
-                Duplicate
-              </button>
-              <button
-                type="button"
-                className="studio-preview-outline"
-                disabled={readOnly}
-                onClick={() => {
-                  const rows = mirrorPath(selected.rows, dimensions, layout);
-                  if (rows.some((row, index) => row !== selected.rows[index]))
-                    update({ ...selected, rows }, "Mirror line");
-                }}
-              >
-                Mirror ↕
-              </button>
-              <button
-                type="button"
-                className="studio-preview-outline"
-                disabled={readOnly}
-                onClick={() => {
-                  update(
-                    { ...selected, enabled: selected.enabled === false },
-                    selected.enabled === false ? "Enable line" : "Disable line",
-                  );
-                  emitTourEvent({ type: "paylines:overlay" });
-                }}
-              >
-                {selected.enabled === false ? "Enable" : "Disable"}
-              </button>
+              <h2 className="ui-heading">Change the set</h2>
+              <p>{description}</p>
+              {loadPreset}
+              <LineSetSettings draft={draft} resolved={resolved} />
+              {moveError}
+            </>
+          ) : (
+            <>
+              {selected ? (
+                <>
+                  <div className="studio-path-row">
+                    <div className="studio-payline-icon">
+                      <PathOverlay
+                        dimensions={dimensions}
+                        lines={[]}
+                        selected={pathPositions(selected.rows)}
+                        mini
+                      />
+                    </div>
+                    <div className="studio-game-spacer">
+                      <h2 className="ui-heading">Line {selectedIndex}</h2>
+                      <p>
+                        {selected.enabled === false ? "Off" : "On"} ·{" "}
+                        {resolved.modeLabel}
+                      </p>
+                    </div>
+                  </div>
+                  {phone && lineBoard("Selected", true)}
+                  {phone && (
+                    <p>Select a position on each reel to redraw the path.</p>
+                  )}
+                  <label className="studio-line-toggle">
+                    On
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      checked={selected.enabled !== false}
+                      disabled={
+                        readOnly ||
+                        (duplicate !== undefined && selected.enabled === false)
+                      }
+                      onChange={(event) => {
+                        const enabled = event.currentTarget.checked;
+                        update(
+                          { ...selected, enabled },
+                          enabled ? "Enable line" : "Disable line",
+                        );
+                        emitTourEvent({ type: "paylines:overlay" });
+                      }}
+                    />
+                  </label>
+                  {duplicate !== undefined && (
+                    <p className="studio-path-warning">
+                      Same path as enabled line {duplicate}. Change this path
+                      before enabling it.
+                    </p>
+                  )}
+                  {!phone && (
+                    <div className="studio-payline-positions">
+                      {selected.rows.map((row, index) => (
+                        <span key={index}>
+                          R{index + 1}
+                          <b>{row + 1}</b>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  <div className="studio-preview-actions">
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      disabled={!canAdd}
+                      onClick={() => add(selected.rows, true)}
+                    >
+                      Duplicate
+                    </button>
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      disabled={readOnly}
+                      onClick={() => {
+                        const rows = mirrorPath(
+                          selected.rows,
+                          dimensions,
+                          layout,
+                        );
+                        if (!sameRows(rows, selected.rows))
+                          update({ ...selected, rows }, "Mirror line");
+                      }}
+                    >
+                      Mirror
+                    </button>
+                    <button
+                      type="button"
+                      className="button button-secondary"
+                      disabled={readOnly || value.lines.length <= 1}
+                      onClick={removeSelected}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                  {phone && moveError}
+                </>
+              ) : (
+                <>
+                  {pays}
+                  {phone && (
+                    <div className="studio-preview-actions">
+                      {addLine(true)}
+                      {loadPreset}
+                    </div>
+                  )}
+                </>
+              )}
+              {(!phone || !selected) && (
+                <LineSetSettings draft={draft} resolved={resolved} />
+              )}
             </>
           )}
         </div>
-        <div className="studio-path-list" role="group" aria-label="Base lines">
-          {value.lines.map((line, index) => (
-            <button
-              type="button"
-              key={line.id}
-              aria-pressed={line === selected}
-              data-disabled={line.enabled === false}
-              data-duplicate={duplicateIds.has(line.id) || undefined}
-              aria-label={`Line ${index + 1} ${line.enabled === false ? "disabled" : "enabled"}`}
-              onClick={() => {
-                view.selected.set(line.id);
-                setError("");
-                emitTourEvent({ type: "paylines:overlay" });
-              }}
-            >
-              <span>{String(index + 1).padStart(2, "0")}</span>
-              <PathOverlay
-                dimensions={dimensions}
-                lines={[]}
-                selected={pathPositions(line.rows)}
-                mini
-              />
-            </button>
-          ))}
-        </div>
-        <button
-          className="studio-preview-primary studio-preview-full studio-path-cta"
-          type="button"
-          onClick={testRules}
-        >
-          Test in Win Rules →
-        </button>
-      </section>
-      <StageInspector title="Inspector">
-        <PaylinesStageInspector
-          draft={draft}
-          resolved={resolved}
-          selectedIndex={selectedIndex}
-          canRemove={Boolean(selected && value.lines.length > 1)}
-          onRemoveSelected={removeSelected}
-          testRules={testRules}
-        />
       </StageInspector>
-    </>
+    </section>
   );
 }

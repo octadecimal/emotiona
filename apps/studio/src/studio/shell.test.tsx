@@ -2346,6 +2346,7 @@ describe("StageInspector portal contract, and inspector isolation", () => {
   });
 
   it("refreshes registered actions and the subtitle without editing the draft", async () => {
+    const media = createMediaController(false);
     const draft = createStudioDraft(1, Number, "base");
     const ready = signal(false);
     const revision = draft.revision.get();
@@ -2361,6 +2362,18 @@ describe("StageInspector portal contract, and inspector isolation", () => {
               requires: [],
               View: () => null,
               actionState: () => ready,
+              scrollWorkspace: true,
+              heading: () =>
+                ready.get()
+                  ? {
+                      badge: "Verified",
+                      badgeTone: "good",
+                      inspectorAction: {
+                        label: "Inspect search",
+                        onClick: vi.fn(),
+                      },
+                    }
+                  : undefined,
               actions: () => ({
                 primary: {
                   label: ready.get() ? "Apply result" : "Stop search",
@@ -2389,6 +2402,16 @@ describe("StageInspector portal contract, and inspector isolation", () => {
       "button-primary",
     );
     expect(screen.getByText("Search complete")).toBeVisible();
+    expect(screen.getByText("Verified")).toHaveClass("ui-chip-good");
+    expect(
+      screen.getByRole("button", { name: "Inspect search" }),
+    ).toBeVisible();
+    media.setPhone(true);
+    expect(screen.getByText("Verified")).toBeVisible();
+    expect(screen.queryByText("Search complete")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Inspect search" }),
+    ).toBeVisible();
     expect(draft.revision.get()).toBe(revision);
     expect(draft.selection.get()).toBeNull();
   });
@@ -2639,7 +2662,9 @@ describe("status footerSummary hook, Overview Shuffle grid, and header draft con
       />,
     );
 
-    const grid = screen.getByRole("group", { name: "Game overview grid" });
+    const grid = await screen.findByRole("group", {
+      name: "Game overview grid",
+    });
     const tilesBefore = within(grid)
       .getAllByRole("button")
       .map((button) => button.getAttribute("aria-label"));

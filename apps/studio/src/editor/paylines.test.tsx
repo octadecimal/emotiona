@@ -1,8 +1,11 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createStudioDraft } from "../model/draft";
 import { decodeLinesDraft, resizeDraftDimensions } from "../model/lines-draft";
+import { resetToasts } from "../stage-kit/toast";
+import { phoneMediaQuery } from "../stage-kit/sticky-chrome";
+import { solarWays, prismClusters } from "../model/showcase-starters";
 import { orchardLines } from "../model/lines-starter";
 import { studioRegistry } from "../studio/production";
 import { StudioShell } from "../studio/shell";
@@ -25,6 +28,7 @@ async function renderPaylines(initial = decodeLinesDraft(orchardLines)) {
     />,
   );
   await user.click(screen.getByRole("button", { name: "Paylines" }));
+  await screen.findByRole("region", { name: "Payline editor" });
   return { user, draft };
 }
 
@@ -50,7 +54,7 @@ describe("Paylines variable dimensions and staggered layouts", () => {
     await user.click(
       within(editor).getByRole("button", { name: "Line 2 enabled" }),
     );
-    await user.click(within(editor).getByRole("button", { name: "Mirror ↕" }));
+    await user.click(screen.getByRole("button", { name: /^Mirror$/u }));
     expect(draft.revision.get().value.lines[1]?.rows).toEqual([
       3, 3, 3, 3, 3, 3,
     ]);
@@ -96,7 +100,7 @@ describe("Paylines variable dimensions and staggered layouts", () => {
     await user.click(
       within(editor).getByRole("button", { name: "Line 2 enabled" }),
     );
-    await user.click(within(editor).getByRole("button", { name: "Mirror ↕" }));
+    await user.click(screen.getByRole("button", { name: /^Mirror$/u }));
     const mirrored = draft.revision.get().value.lines[1]?.rows;
     expect(mirrored).toEqual([2, 3, 4, 3, 2]);
   });
@@ -130,4 +134,61 @@ describe("Paylines variable dimensions and staggered layouts", () => {
     );
     expect(draft.revision.get().value.lines).toHaveLength(10);
   });
+});
+
+afterEach(() => {
+  resetToasts();
+  vi.unstubAllGlobals();
+});
+
+it.each([solarWays, prismClusters])(
+  "fills the phone inspector for a game without paylines",
+  async (template) => {
+    vi.stubGlobal("matchMedia", (media: string) => ({
+      media,
+      matches: media === phoneMediaQuery,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    const { user } = await renderPaylines(decodeLinesDraft(template));
+    await user.click(screen.getByRole("button", { name: /^More$/u }));
+    await user.click(screen.getByRole("button", { name: /^Inspector$/u }));
+    const sheet = await screen.findByRole("dialog", { name: "Inspector" });
+    expect(
+      within(sheet).getByRole("heading", { name: "How this game pays" }),
+    ).toBeVisible();
+    expect(
+      within(sheet).getByRole("combobox", { name: "Load preset" }),
+    ).toBeEnabled();
+    expect(
+      within(sheet).getByRole("button", { name: "Add line" }),
+    ).toBeEnabled();
+    expect(
+      within(sheet).getByRole("button", { name: "Generate lines" }),
+    ).toBeEnabled();
+  },
+);
+
+it("offers revision-specific Undo for presets and generation", async () => {
+  const { user, draft } = await renderPaylines();
+  await user.selectOptions(screen.getByLabelText("Load preset"), "10");
+  expect(screen.getByText("Loaded 10-line preset")).toBeVisible();
+  const toast = screen
+    .getByText("Loaded 10-line preset")
+    .closest("[data-toast]")!;
+  await user.click(
+    within(toast as HTMLElement).getByRole("button", { name: "Undo" }),
+  );
+  expect(draft.revision.get().value.lines).toHaveLength(5);
+
+  await user.click(screen.getByRole("button", { name: "Generate lines" }));
+  expect(screen.getByText("Generated 20 lines")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Add line" }));
+  const generated = screen
+    .getByText("Generated 20 lines")
+    .closest("[data-toast]")!;
+  await user.click(
+    within(generated as HTMLElement).getByRole("button", { name: "Undo" }),
+  );
+  expect(draft.revision.get().value.lines).toHaveLength(21);
 });

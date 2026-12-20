@@ -23,20 +23,20 @@ export function exportView(draft: StudioDraft<unknown>) {
   return view;
 }
 
-type ReadinessChrome = {
+type ExportChrome = {
   readonly actions: StageActions;
   readonly subtitle: string;
 };
 
-const readinessChromeSignals = new WeakMap<
+const exportChromeSignals = new WeakMap<
   StudioDraft<unknown>,
-  ReturnType<typeof signal<ReadinessChrome | undefined>>
+  ReturnType<typeof signal<ExportChrome | undefined>>
 >();
 
-export function exportReadinessChrome(draft: StudioDraft<unknown>) {
-  const existing = readinessChromeSignals.get(draft);
+export function exportChrome(draft: StudioDraft<unknown>) {
+  const existing = exportChromeSignals.get(draft);
   if (existing) return existing;
-  const chrome = signal<ReadinessChrome | undefined>(undefined);
-  readinessChromeSignals.set(draft, chrome);
+  const chrome = signal<ExportChrome | undefined>(undefined);
+  exportChromeSignals.set(draft, chrome);
   return chrome;
 }

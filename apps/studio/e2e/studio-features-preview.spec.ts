@@ -1,3 +1,4 @@
+import { applyWinRules, openRulesGrid } from "./studio-panels";
 import { expect, test } from "@playwright/test";
 import { readSeededLedger } from "../src/round-contract/seeded";
 import {
@@ -298,8 +299,11 @@ test("disabling Free Spins preserves explicitly authored classic Win Rules", asy
 
   await open("Game");
   await open("Win rules");
-  await page.getByText("Configure win rules", { exact: true }).click();
-  await page.getByRole("button", { name: "Apply win rules" }).click();
+  await openRulesGrid(page);
+  await page
+    .getByRole("button", { name: "Enable custom layout", exact: true })
+    .click();
+  await applyWinRules(page);
   await features.click();
   await enable.click();
   await disable.click();
@@ -384,8 +388,11 @@ test("adopts feature and payout revisions without losing Win Rules ownership", a
   await expect(hash).toHaveText(baseHash ?? "");
 
   await page.getByRole("button", { name: "Win rules", exact: true }).click();
-  await page.getByText("Configure win rules", { exact: true }).click();
-  await page.getByRole("button", { name: "Apply win rules" }).click();
+  await openRulesGrid(page);
+  await page
+    .getByRole("button", { name: "Enable custom layout", exact: true })
+    .click();
+  await applyWinRules(page);
   await features.click();
   const explicitHash = await identity();
   expect(explicitHash).not.toBe(baseHash);
@@ -516,10 +523,12 @@ test("composes Free Spins + Cascades + overridden Free Spins strips/paytable acr
 
   // 1. Verify no mutual-exclusion lock between Free Spins and custom Topology layout.
   await page.getByRole("button", { name: "Win rules", exact: true }).click();
-  await page.getByText("Configure win rules", { exact: true }).click();
+  await openRulesGrid(page);
   await expect(
     page.getByRole("button", { name: "Enable custom layout", exact: true }),
   ).toBeEnabled();
+
+  await closePhonePanelSheet(page);
 
   // 2. Compose Base Cascades + Free Spins Sticky Holds + cascade-stepped multiplier in Features.
   await page.getByRole("button", { name: "Features", exact: true }).click();

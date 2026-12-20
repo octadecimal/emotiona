@@ -318,19 +318,17 @@ Rules:
 
 ### Slice 10: Game › Overview, Paylines, Win rules and Theme
 
-- **Status:** in progress
+- **Status:** merged in #530
 - **Merge:** on green
 - **Depends on:** Slice 4 and Slice 5
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Overview shows themed reels and a linked game summary. Paylines, Win rules and Theme use rows and the shared inspector, with a sheet for phone edits.
 
-Mockup: [Game › Overview, Paylines, Win rules and Theme](mockups/studio-redesign/10.html)
+Rules:
 
-**Outcome** The four remaining Game sections follow the list-and-inspector pattern. Features is unchanged (Decision 18).
-
-**Changes for members** Overview as a full page, the paylines board and editor, the win-rules grid and the theme-kit panel take the layout of Symbols, Reels and Paytable: one panel of content, with the selection in the inspector or a sheet. A win rule has one editor (Decision 42). Paylines says how the game pays when it has no lines (Decision 43). Four duplicate controls go (Decision 44), and deleting artwork asks first (Decision 45).
-
-**Verify** Standard checks, with `studio-paths-preview.spec.ts`, `studio-topology-preview.spec.ts`, `studio-visual-kit.spec.ts` and `studio-tour.spec.ts`. Disable a payline, change a win rule and a theme colour, then undo, redo, save and reopen.
+- Keep line-set actions with the list and edits to a selected line in the inspector. Games without paylines explain how their rules pay and keep Add line and Load preset.
+- Edit each win rule in one inspector. Valid direction, minimum-match and award edits apply immediately to committed rules. A buffered rule change owns Apply win rules and Discard until it is settled.
+- Edit each theme color or the game logo through its inspector. Confirm permanent deletion of unused artwork.
 
 ### Slice 11: Targets › Payout mix
 
@@ -362,25 +360,17 @@ Rules:
 
 ### Slice 13: Optimize
 
-- **Status:** in progress
+- **Status:** merged in #536
 - **Merge:** on green
 - **Depends on:** Slice 4, Slice 5 and retire-studio-0x/6
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Optimize shows the selected result against the draft and targets, fitness playback, the population and ranked candidates. The inspector starts on Tuning and shows grouped pending edits for a candidate. Apply makes one undoable change and switches the main action to Continue to Generate.
 
-Mockup: [Optimize](mockups/studio-redesign/13.html)
+Rules:
 
-**Outcome** A finished run says what changed, how the search went, who won and what applying does, with one filled action.
-
-**Changes for members** Six panels become four parts. "Apply Champion A" is the one filled button. After applying, it becomes "Continue to Generate". "Skip to Generate" is secondary. Figures say "was 98.50%, target 96.00%" in words. Tuning moves to an inspector tab, which is open before the first run. Pending edits are amber.
-
-The slice covers:
-
-- The action slot's three states (Decision 10) and tuning as an inspector tab (Decision 11).
-- Candidates as rows with a loss bar, and the candidate inspector with edits grouped by Awards, Reels and feature weights.
-- The fitness and population views in the shared panel and type roles. Playback and Until target keep their behaviour.
-
-**Verify** Standard checks, with `studio-optimize-preview.spec.ts`, `studio-genetic-optimization.spec.ts`, `studio-optimize-real-games.spec.ts`, `studio-diversity-fitting.spec.ts` and `studio-tour.spec.ts`. Run, apply, undo and re-apply. The game stays untouched until Apply. Check a running Until target run and a stopped one.
+- Stages with asynchronous actions or subtitles expose a stable per-draft signal through `StudioEditor.actionState`. Read the current values through `actions` and `stageSubtitle`, keeping pending-edit and capability checks in the shared slot.
+- Keep comparisons separate from the draft until Apply. Undo restores completed playback and the selected candidate only at the original revision, before another search or tuning change supersedes the comparison.
+- Preserve the fixed generation budget during streaming and limit scrubbing to available frames. Until target has no fixed denominator. Use the final ranking to identify the applied champion.
 
 ### Slice 13a: Live kept seeds in generation progress
 
@@ -426,25 +416,16 @@ Rules:
 
 ### Slice 16: Analyze › Parameter sweep
 
-- **Status:** in progress
+- **Status:** merged in #540
 - **Merge:** on green
 - **Depends on:** Slice 15
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Redesigned Parameter sweep with inline settings, a chart against the plan target, selectable result rows and a point inspector. The desktop header and phone dock carry the sweep action.
 
-Mockup: [Analyze › Parameter sweep](mockups/studio-redesign/16.html)
+Rules:
 
-**Outcome** A finished sweep shows its setup, its result and one action of its own.
-
-**Changes for members** The setup is one row above the result. The result is a line of natural RTP against the dashed target, then the same points as rows. The header action is "Adopt 1.25×", named for the selected point. An "Exploration only" chip replaces the paragraph.
-
-The slice covers:
-
-- The setup row, chart, point rows and point inspector in `analysis/parameter-sweep.tsx`.
-- "Adopt" calls `adoptSweepPoint` unchanged (Decision 12). It still refuses a stale revision and the centre point, and says why.
-- Before a sweep runs, the setup row and a filled "Run sweep" sit above today's explanatory content. The drawn empty state is Slice 17's.
-
-**Verify** Standard checks, with `studio-sweep.spec.ts` and `studio-tour.spec.ts`. Adopt a point, undo once to restore the draft, and redo. Adopting after the draft changed is refused.
+- Adopt through `adoptSweepPoint` in one undoable draft edit. The center and stale points remain ineligible for adoption.
+- Keep final RTP, volatility, feature entry, coverage and current-value reproduction available until Slice 17 moves their controls.
 
 ### Slice 17: Analyze › Sessions, Convergence and Compare runs
 
@@ -499,19 +480,18 @@ Rules:
 
 ### Slice 20: Export › Package, PAR sheet and Round replay
 
-- **Status:** in progress
+- **Status:** merged in #538
 - **Merge:** on green
 - **Depends on:** Slice 19
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Package lists files as rows, with facts in the inspector and contents below the list on desktop or together in the phone sheet. PAR sheet uses the shared panels and offers printing from the stage action, and Round replay adds seed search and payout filters alongside its event inspector.
 
-Mockup: [Export › Package, PAR sheet and Round replay](mockups/studio-redesign/20.html)
+Rules:
 
-**Outcome** The remaining Export sections follow the checks-and-rows pattern.
-
-**Changes for members** Package files are rows with an inspector, and a file's contents open under the list (Decision 54). The PAR sheet preview and Round replay use the shared panels and type roles. Each section has the filled button of Decision 52, and Round replay's list can be filtered and searched (Decision 55).
-
-**Verify** Standard checks, with `studio-par-sheet.spec.ts`, `studio-feature-export.spec.ts`, `studio-visual-kit.spec.ts` and `studio-tour.spec.ts`. Step through a round, and compare a PAR sheet with the one from before the change.
+- Package and Round replay use the same Verify and download gate and options as Readiness, including unsaved-draft, frozen-evidence and cancellation checks.
+- A retained PAR sheet offers Print / Save PDF. A draft PAR sheet offers Go to Generate with secondary printing. Appendices, downloads and Package settings stay accessible from the inspector.
+- Seed search matches the normalized numeric ordinal exactly. Search and payout filters leave the active replay in place until a result is chosen. Step through opens the round shown in the file preview and dismisses the phone sheet.
+- Round replay keeps the selected event and its mode heading in view. The event inspector derives its award, line and multiplier labels from the recorded replay.
 
 ### Slice 21: Playtest in the shell
 

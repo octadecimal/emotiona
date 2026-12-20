@@ -1,3 +1,4 @@
+import { applyWinRules, openRulesGrid, openWinRule } from "./studio-panels";
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import {
@@ -80,7 +81,7 @@ test("optimizes Free Spins under Pool exclusion via inspector shortcut, verifies
     .first();
   await expect(champA).toBeVisible({ timeout: 60_000 });
   await expect(
-    page.locator('[data-tour="optimize-card"]').getByText(/Holdout verified/u),
+    page.getByText("✓ Holdout verified", { exact: true }),
   ).toBeVisible({ timeout: 60_000 });
 
   await champA.click();
@@ -111,11 +112,11 @@ test("co-evolves Ways Win Rules and Grid Effects refill + Collect coin weights c
 
   // Configure Ways win rule.
   await page.getByRole("button", { name: "Win rules", exact: true }).click();
-  await page.getByText("Configure win rules", { exact: true }).click();
+  await openRulesGrid(page);
   await page.getByRole("button", { name: "Enable custom layout" }).click();
-  await page.getByText("rule-1 · Line", { exact: true }).click();
+  await openWinRule(page, /Line wins/u);
   await page.getByLabel("Match type").selectOption("ways");
-  await page.getByRole("button", { name: "Apply win rules" }).click();
+  await applyWinRules(page);
 
   // Enable Grid Effects and add a Collect coin action.
   await page.getByRole("button", { name: "Features", exact: true }).click();
@@ -182,10 +183,10 @@ test("preserves zero-scroll desktop height budgets and 44px phone touch targets 
     const metrics = await page.evaluate(() => {
       const overflowX = document.documentElement.scrollWidth > innerWidth;
       const runBtn = document.querySelector<HTMLElement>(
-        ".opt-phone-launch button.studio-preview-primary",
+        ".studio-shell-dock button.button-primary",
       );
       const tuningBtn = document.querySelector<HTMLElement>(
-        ".opt-phone-launch button.studio-preview-outline",
+        "[data-tour=optimize-priorities-trigger]",
       );
       return {
         overflowX,
@@ -198,9 +199,7 @@ test("preserves zero-scroll desktop height budgets and 44px phone touch targets 
     expect(metrics.tuningHeight).toBeGreaterThanOrEqual(44);
 
     // M4: Verify Tuning gene checkbox labels themselves meet the 44px touch target on 390px phone.
-    await page
-      .locator(".opt-phone-launch button.studio-preview-outline")
-      .click();
+    await page.locator("[data-tour=optimize-priorities-trigger]").click();
     const labelHeights = await page.evaluate(() =>
       Array.from(
         document.querySelectorAll<HTMLElement>(".opt-check-item label"),
@@ -329,7 +328,7 @@ test("co-evolves Hold & Spin and overridden Free Spins per-mode genes, shows per
     .first();
   await expect(champA).toBeVisible({ timeout: 60_000 });
   await expect(
-    page.locator('[data-tour="optimize-card"]').getByText(/Holdout verified/u),
+    page.getByText("✓ Holdout verified", { exact: true }),
   ).toBeVisible({ timeout: 60_000 });
 
   await champA.click();

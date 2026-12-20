@@ -12,7 +12,6 @@ import {
   openSavedHistory,
   openStage,
   saveDraft,
-  openUtilityPanel,
   utilityPanel,
 } from "./studio-panels";
 
@@ -112,11 +111,6 @@ async function retain(
   return id;
 }
 
-async function openExportSettings(page: Page) {
-  await openUtilityPanel(page, "Inspector");
-  return utilityPanel(page, "Export settings");
-}
-
 async function selectRun(page: Page, id: string, verdict = "Verified") {
   await closePhonePanelSheet(page);
   const menu = await openSavedHistory(page);
@@ -155,7 +149,7 @@ async function download(
   verifyOffline = false,
 ) {
   await closePhonePanelSheet(page);
-  await button(page, "Readiness").click();
+  await button(page, verifyOffline ? "Readiness" : "Round replay").click();
   const [file] = await Promise.all([
     page.waitForEvent("download"),
     downloadAction(page).click(),
@@ -243,11 +237,10 @@ test("replays Free Spins and a capped cascade from signed-in Studio downloads", 
   await expect(checks.getByText("Draft not saved")).toBeVisible();
   await expect(downloadAction(page)).toBeDisabled();
   await button(page, "Package").click();
-  const unsavedOptions = await openExportSettings(page);
+  await expect(downloadAction(page)).toBeDisabled();
   await expect(
-    unsavedOptions.getByRole("button", { name: "Verify and download" }),
-  ).toBeDisabled();
-  await closePhonePanelSheet(page);
+    page.getByRole("heading", { name: "Draft not saved" }),
+  ).toBeVisible();
   await button(page, "Readiness").click();
   await checks.getByRole("button", { name: "Save", exact: true }).click();
   await expect(checks.getByText("Draft not saved")).toBeHidden();
@@ -277,13 +270,144 @@ test("replays Free Spins and a capped cascade from signed-in Studio downloads", 
   await expect(
     page.getByRole("group", { name: "Package files" }),
   ).toBeVisible();
-  const summary = page
-    .getByRole("region", { name: "Export", exact: true })
-    .locator("pre");
+  const files = page.getByRole("group", { name: "Package files" });
+  await files.getByRole("button", { name: /manifest\.json/u }).click();
+  const summary = page.locator(".studio-export-code");
   await expect(summary).toContainText('"version": 7');
   await expect(summary).toContainText('"feature-transitions"');
   await expect(summary).toContainText('"scoped-variables"');
+  await closePhonePanelSheet(page);
+  await page.evaluate(() => {
+    let copiedText = "";
+    let denyNextCopy = true;
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText(text: string) {
+          if (denyNextCopy) {
+            denyNextCopy = false;
+            return Promise.reject(new Error("Clipboard unavailable"));
+          }
+          copiedText = text;
+          return Promise.resolve();
+        },
+        readText: () => Promise.resolve(copiedText),
+      },
+    });
+  });
+  const packagePattern = "**/packages";
+  let releasePackageReply: () => void = () => undefined;
+  const packageReply = new Promise<void>((resolve) => {
+    releasePackageReply = resolve;
+  });
+  await page.route(packagePattern, async (route) => {
+    await packageReply;
+    await route.fulfill({
+      status: 503,
+      json: { error: { message: "Package service unavailable." } },
+    });
+  });
+  await downloadAction(page).click();
+  try {
+    await expect(
+      page.getByRole("status").filter({ hasText: "Verifying package…" }),
+    ).toBeVisible();
+    await expect(
+      page.locator(".studio-export-package-skeleton .ui-skeleton-rows"),
+    ).toBeVisible();
+  } finally {
+    releasePackageReply();
+  }
+  await expect(page.getByRole("alert")).toContainText(
+    "Package service unavailable.",
+  );
+  await expect(button(page, "Try again")).toBeEnabled();
+  await button(page, "Copy details").click();
+  await expect(button(page, "Copy details")).toBeEnabled();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("");
+  await button(page, "Copy details").click();
+  await expect(button(page, "Copied")).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    "Package service unavailable.",
+  );
+  await page.unroute(packagePattern);
+  await Promise.all([
+    page.waitForEvent("download"),
+    button(page, "Try again").click(),
+  ]);
+  await expect(
+    page.getByRole("heading", { name: "Package download started" }),
+  ).toBeVisible();
+  const tracePattern = "**/trace/*";
+  let releaseTraceReply: () => void = () => undefined;
+  const traceReply = new Promise<void>((resolve) => {
+    releaseTraceReply = resolve;
+  });
+  await page.route(tracePattern, async (route) => {
+    await traceReply;
+    await route.fulfill({
+      status: 503,
+      json: { error: { message: "Trace temporarily unavailable." } },
+    });
+  });
   await button(page, "Round replay").click();
+  try {
+    await expect(
+      page
+        .locator('[data-tour="export-replay-board"]')
+        .getByRole("status")
+        .filter({ hasText: "Loading deterministic replay…" }),
+    ).toBeVisible();
+    await expect(
+      page.locator(".studio-export-replay-skeleton .ui-skeleton-rows"),
+    ).toBeVisible();
+  } finally {
+    releaseTraceReply();
+  }
+  await expect(page.getByRole("alert")).toHaveCount(1);
+  await expect(page.getByRole("alert")).toContainText(
+    "Could not replay round #00000",
+  );
+  if (!isPhoneViewport(page)) {
+    await page
+      .getByRole("group", { name: "Export inspector view" })
+      .getByRole("button", { name: "Event", exact: true })
+      .click();
+    await expect(page.getByText("No event selected")).toBeVisible();
+  }
+  await button(page, "Copy details").click();
+  await expect(button(page, "Copied")).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+    "Trace temporarily unavailable.",
+  );
+  await page.unroute(tracePattern);
+  await button(page, "Retry round").click();
+  await expect(
+    page.getByRole("slider", { name: "Event position" }),
+  ).toBeEnabled();
+  const roundTrigger = page.getByRole("button", { name: /^Round #/u });
+  await roundTrigger.click();
+  const seed = page.getByRole("searchbox", { name: "Seed number" });
+  const payout = page.getByLabel("Payout", { exact: true });
+  const matches = page.getByRole("group", { name: "Matching rounds" });
+  await seed.fill("999999999");
+  await expect(
+    page.getByText("Seed 999999999 is not in this run."),
+  ).toBeVisible();
+  await expect(
+    page.getByText("1 retained round · 1 seed searched"),
+  ).toBeVisible();
+  await button(page, "Clear search").click();
+  await expect(seed).toHaveValue("");
+  await seed.fill("#00000");
+  await payout.selectOption("zero");
+  await expect(matches.getByRole("button")).toHaveCount(0);
+  await expect(
+    page.getByText("Seed 0 is outside the selected payout filter."),
+  ).toBeVisible();
+  await payout.selectOption("at-least");
+  await matches.getByRole("button", { name: "#00000 5×" }).click();
+  await expect(roundTrigger).toContainText("#00000 · 5×");
   // Next -> steps smoothly without opening a modal sheet on phones.
   await button(page, "Next →").click();
   if (isPhoneViewport(page)) {
@@ -291,6 +415,15 @@ test("replays Free Spins and a capped cascade from signed-in Studio downloads", 
   }
   for (const [occurrence, total] of [2, 3, 5].entries()) {
     await event(page, /Award applied/u, occurrence);
+    if (total === 5) {
+      const details = utilityPanel(page, "Event inspector");
+      await expect(
+        details.getByText("Free Spins", { exact: true }),
+      ).toBeVisible();
+      await expect(
+        details.getByText("Multiplier", { exact: true }).locator(".."),
+      ).toContainText("2×");
+    }
     await closePhonePanelSheet(page);
     await expect(
       page.getByText(`Running total ${total}×`, { exact: false }),
@@ -308,7 +441,18 @@ test("replays Free Spins and a capped cascade from signed-in Studio downloads", 
       '"scope": "spin"',
     );
   }
-  await expect(page.getByText("Mode base / free-spins")).toBeVisible();
+  if (!isPhoneViewport(page)) {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const position = page.getByRole("slider", { name: "Event position" });
+    await position.press("End");
+    const stream = page.getByRole("group", { name: "Event stream" });
+    const selected = stream.getByRole("button", { pressed: true });
+    await expect(selected).toContainText("Round completed");
+    await expect(selected).toBeInViewport();
+    await expect(
+      selected.locator("..").getByText("Base game", { exact: true }),
+    ).toBeInViewport();
+  }
   await button(page, "Readiness").click();
   if (isPhoneViewport(page)) await button(page, "Package settings").click();
   const freeSettings = utilityPanel(page, "Export settings");

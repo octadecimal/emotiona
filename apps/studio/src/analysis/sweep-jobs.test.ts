@@ -131,7 +131,30 @@ function setupBasicMocks(analysis: Analysis) {
     assignedRtp: 96.25,
     missingProbability: 0,
   } as never);
-  vi.mocked(decodeAnalysis).mockReturnValue(analysis);
+  vi.mocked(decodeAnalysis).mockReturnValue({
+    ...analysis,
+    final: { ...analysis.final, rtp: { numerator: 385n, denominator: 400n } },
+    planned: { ...analysis.planned, rtp: { numerator: 24n, denominator: 25n } },
+    retained: 2,
+    outcomesByOrdinal: new Map([
+      [
+        0,
+        {
+          payout: 0n,
+          traceHash: null,
+          probability: { numerator: 3n, denominator: 4n },
+        },
+      ],
+      [
+        1,
+        {
+          payout: 3_850_000n,
+          traceHash: null,
+          probability: { numerator: 1n, denominator: 4n },
+        },
+      ],
+    ]),
+  });
 }
 
 afterEach(() => {
@@ -251,6 +274,9 @@ describe("runSweepPoint sensitivity metrics pipeline", () => {
 
     expect(result.status).toBe("succeeded");
     expect(result.assignedRtp).toBe(96.25);
+    expect(result.targetRtp).toBe(96);
+    expect(result.rtpTargetDelta).toBeCloseTo(0.25);
+    expect(result.largestWeight).toBe(75);
     expect(result.coverage).toBe(100);
     expect(result.finalHitRate).toBeCloseTo(25, 10);
     expect(result.finalVolatility).toBeCloseTo(2.5, 10);

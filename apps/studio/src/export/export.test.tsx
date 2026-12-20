@@ -10,6 +10,8 @@ import type { Stage, StudioRegistry, StudioSource } from "../model/registry";
 import { StudioShell } from "../studio/shell";
 import { phoneMediaQuery } from "../stage-kit/sticky-chrome";
 import { themePresets, withThemeKit } from "../model/theme-kit";
+import type { TourStepContext } from "../stage-kit/signals";
+import { exportReplaySteps } from "../tour/export-tours";
 import type { Readiness, Replay } from "./client";
 import { Export } from "./export";
 import type { ParSheet } from "./par-sheet-client";
@@ -466,7 +468,14 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
       screen.queryByRole("button", { name: /math-report\.json/u }),
     ).toBeNull();
     await user.click(screen.getByRole("button", { name: /pool\.ndjson/u }));
-    expect(screen.getByRole("heading", { name: "pool.ndjson" })).toBeVisible();
+    expect(
+      within(
+        screen.getByRole("complementary", { name: "Export settings" }),
+      ).getByRole("heading", { name: "pool.ndjson" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "pool.ndjson", level: 3 }),
+    ).toBeVisible();
   });
 
   it("renders Incomplete and Invalid status headings and blocks invalid downloads", async () => {
@@ -626,6 +635,52 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
     },
   );
 
+  it("rewinds a finished replay when the tour opens", async () => {
+    const user = userEvent.setup();
+    renderExportShell();
+    await screen.findByRole("heading", { name: "Verified" });
+    await user.click(screen.getByRole("button", { name: "Round replay" }));
+    const slider = await screen.findByRole("slider", {
+      name: "Event position",
+    });
+    const next = screen.getByRole("button", { name: "Next →" });
+    for (let step = 1; step < makeReplay().events.length; step++)
+      await user.click(next);
+    const ctx = {
+      resolveTarget: (selector: string) =>
+        document.querySelector<HTMLElement>(selector),
+    } as TourStepContext;
+    await act(async () => {
+      await exportReplaySteps[0]?.before?.(ctx, new AbortController().signal);
+    });
+    expect(slider).toHaveValue("0");
+    expect(next).toBeEnabled();
+  });
+
+  it("looks up an exact seed and distinguishes it from a payout exclusion", async () => {
+    const user = userEvent.setup();
+    renderExportShell();
+    await screen.findByRole("heading", { name: "Verified" });
+    await user.click(screen.getByRole("button", { name: "Round replay" }));
+    await user.click(
+      await screen.findByRole("button", { name: /^Round #18492/u }),
+    );
+    const search = screen.getByRole("searchbox", { name: "Seed number" });
+    await user.type(search, "8492");
+    expect(screen.getByText("Seed 8492 is not in this run.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Clear search" }));
+    await user.type(search, "#00018492");
+    const matches = screen.getByRole("group", { name: "Matching rounds" });
+    expect(within(matches).getAllByRole("button")).toHaveLength(1);
+    await user.selectOptions(
+      screen.getByLabelText("Payout", { exact: true }),
+      "zero",
+    );
+    expect(
+      screen.getByText("Seed 18492 is outside the selected payout filter."),
+    ).toBeVisible();
+  });
+
   it("renders SVG Round Replay grid, numbered events, and steps smoothly on phones without modal lockup", async () => {
     setPhoneViewport(true);
     const user = userEvent.setup();
@@ -636,7 +691,7 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
     ).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Round replay" }));
     expect(
-      await screen.findByRole("heading", { name: "Round #18,492" }),
+      await screen.findByRole("button", { name: /^Round #18492/u }),
     ).toBeVisible();
 
     // Stepping with Next -> updates active event without opening the phone modal sheet.
@@ -661,6 +716,10 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
     const dialog = screen.getByRole("dialog", { name: "Event inspector" });
     expect(dialog).toBeVisible();
     expect(within(dialog).getByText(/"award-applied"/u)).toBeVisible();
+    expect(within(dialog).getByText("Middle", { exact: true })).toBeVisible();
+    expect(
+      within(dialog).getByText("Diamond · 3 matched cells · 5×"),
+    ).toBeVisible();
 
     // View package button switches to Package (updating the sheet to Export settings);
     // closing the sheet reveals events.ndjson selected in Package contents.
@@ -671,12 +730,12 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
       name: "Export settings",
     });
     expect(settingsDialog).toBeVisible();
+    expect(
+      within(settingsDialog).getByRole("heading", { name: "events.ndjson" }),
+    ).toBeVisible();
     await user.click(
       within(settingsDialog).getByRole("button", { name: "Done" }),
     );
-    expect(
-      screen.getByRole("heading", { name: "events.ndjson" }),
-    ).toBeVisible();
   });
 
   it("offers the visual kit only when the run has one, and downloads and previews a v9 package", async () => {
@@ -713,6 +772,11 @@ describe("Export single right-rail, Readiness split, Package cards, and SVG Roun
     await user.click(screen.getByRole("button", { name: "Package" }));
     const files = screen.getByRole("group", { name: "Package files" });
     expect(within(files).queryByText("visual-kit.json")).toBeNull();
+    await user.click(
+      within(
+        screen.getByRole("group", { name: "Export inspector view" }),
+      ).getByRole("button", { name: "Package" }),
+    );
     await user.click(screen.getByRole("checkbox", { name: "Visual kit" }));
     expect(within(files).getByText("visual-kit.json")).toBeVisible();
     expect(screen.getByText(/"version": 9/u)).toBeVisible();

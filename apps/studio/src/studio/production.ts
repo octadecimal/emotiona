@@ -4,7 +4,7 @@ import { resolveActiveTargets } from "../model/active-targets";
 import { analyzeActions, analyzeActionState } from "../model/analyze-actions";
 import { analyzeView } from "../model/analyze-view";
 import type { AnalyzeView } from "../model/analyze-view";
-import { exportReadinessChrome, exportView } from "../model/export-view";
+import { exportChrome, exportView } from "../model/export-view";
 import type { ExportView } from "../model/export-view";
 import { buildAllocationLedger } from "../model/lines-allocation";
 import { gameView } from "../model/lines-game-view";
@@ -12,6 +12,10 @@ import type { GameView } from "../model/lines-game-view";
 import { mixHitRate } from "../model/live-mix";
 import { percent, targetView } from "../model/live-mix-display";
 import type { TargetView } from "../model/live-mix-display";
+import {
+  optimizeActions,
+  optimizeActionState,
+} from "../fit/optimize-action-state";
 import { LiveMix } from "../targets/live-mix-view";
 import { TargetTools } from "../targets/tools";
 import { targetFeasibilityAction } from "../targets/tools-state";
@@ -21,6 +25,11 @@ import { LinesInspector } from "./lines-inspector";
 import { onDemand } from "./on-demand";
 import { ReelScrollMode } from "../editor/reel-scroll-mode";
 import { ShellArrowIcon } from "./shell/icons";
+import {
+  applyPendingWinRules,
+  ownsPendingWinRules,
+} from "../editor/win-rules-editor";
+import { canResetTheme, resetTheme } from "../editor/theme-kit-panel";
 import { orchardLines, orchardQuick } from "../model/lines-starter";
 import {
   effectiveModeId,
@@ -34,7 +43,11 @@ import {
 } from "../model/paytable-model";
 import { orchardFreeSpins } from "../model/orchard-free-spins";
 import { pocketFreeSpins, pocketLines } from "../model/pocket-lines";
-import type { StudioEditor, StudioRegistry } from "../model/registry";
+import type {
+  StageAction,
+  StudioEditor,
+  StudioRegistry,
+} from "../model/registry";
 import {
   cascadeTemple,
   prismClusters,
@@ -51,17 +64,55 @@ import {
 
 const symbolsEditor = {
   requires: ["lines-symbols"],
-  View: SymbolsLibrary,
+  View: onDemand(async () => {
+    await import("../editor/game-sections.css");
+    return SymbolsLibrary;
+  }),
+  ownsPendingEdit: (draft) =>
+    gameView(draft).get() === "Win Rules" && ownsPendingWinRules(draft),
   actions: ({ draft, available, openStage }) => {
+    const view = gameView(draft).get();
+    if (view === "Win Rules" && ownsPendingWinRules(draft)) {
+      return {
+        primary: {
+          label: "Apply win rules",
+          onClick: () => applyPendingWinRules(draft),
+        },
+        secondary: [
+          {
+            label: "Discard rule edits",
+            onClick: () => {
+              if (ownsPendingWinRules(draft)) draft.discardPending();
+            },
+          },
+        ],
+      };
+    }
     if (!available.includes("targets")) return;
+    let secondary: StageAction | undefined;
+    if (view === "Paylines") {
+      secondary = {
+        label: "Test in Win rules",
+        desktopOnly: true,
+        onClick: () => selectGameView(draft, "Win Rules"),
+      };
+    } else if (view === "Theme") {
+      secondary = {
+        label: "Reset to Studio Slate",
+        desktopOnly: true,
+        disabled: !canResetTheme(draft.revision.get().value.themeKit),
+        onClick: () => resetTheme(draft),
+      };
+    }
     return {
       primary: {
         label: "Continue to Targets",
         icon: createElement(ShellArrowIcon),
         onClick: () => openStage("targets"),
       },
+      ...(secondary && { secondary: [secondary] }),
       accessory: ({ phone, disabled }) => {
-        if (phone || gameView(draft).get() !== "Reels") return null;
+        if (phone || view !== "Reels") return null;
         const { value } = draft.revision.get();
         const { draft: active } = resolveModeDraft(
           value,
@@ -134,6 +185,7 @@ const targetsEditor = {
 } satisfies StudioEditor<LinesDraft>;
 
 const optimizeEditor = {
+  ...optimizeActions,
   requires: ["lines-optimizer"],
   View: onDemand(async () => (await import("../optimize/fit-view")).FitView),
 } satisfies StudioEditor<LinesDraft>;
@@ -148,6 +200,10 @@ const generateEditor = {
 const analyzeEditor = {
   actionState: analyzeActionState,
   actions: analyzeActions,
+  heading: (draft) =>
+    analyzeView(draft).get() === "Parameter Sweep"
+      ? { badge: "Exploration only" }
+      : undefined,
   requires: ["lines-analysis"],
   View: onDemand(async () => (await import("../analysis/analyze")).Analyze),
   sections: {
@@ -229,8 +285,8 @@ const analyzeEditor = {
 const exportEditor = {
   requires: ["lines-export"],
   View: onDemand(async () => (await import("../export/export")).Export),
-  actionState: exportReadinessChrome,
-  actions: ({ draft }) => exportReadinessChrome(draft).get()?.actions,
+  actionState: exportChrome,
+  actions: ({ draft }) => exportChrome(draft).get()?.actions,
   sections: {
     navLabel: "Export views",
     navRole: "navigation",
@@ -438,11 +494,14 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
       if (view === "Features") return "How much of the return each mode pays.";
       if (view === "Pool Diversity")
         return "How varied the retained rounds are.";
+      if (view === "Parameter Sweep")
+        return "One parameter varies; the plan and seed stream stay fixed.";
     }
     if (stage === "export") {
-      const readiness = exportReadinessChrome(draft).get();
-      if (readiness) return readiness.subtitle;
+      const chrome = exportChrome(draft).get();
+      if (chrome) return chrome.subtitle;
     }
+    if (stage === "optimize") return optimizeActionState(draft).get()?.subtitle;
     const value = draft.revision.get().value;
     if (stage === "game" && gameView(draft).get() === "Reels") {
       const { draft: active } = resolveModeDraft(

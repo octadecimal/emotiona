@@ -12,7 +12,8 @@ import type {
   GeneticTargetStop,
 } from "../../fit/fit-service";
 import { fractionNumber } from "./policy";
-import type { LatticeReportState } from "./policy";
+import { geneticCandidateMetrics } from "../../fit/fit-ranking";
+import type { GeneticReportState, LatticeReportState } from "./policy";
 
 function originTagClass(origin: GeneticOrigin, isVerifiedLeader: boolean) {
   if (isVerifiedLeader) return "holdout";
@@ -29,19 +30,10 @@ function originTagLabel(origin: GeneticOrigin, isVerifiedLeader: boolean) {
   return "Baseline";
 }
 
-function originDotColor(origin: GeneticOrigin) {
-  if (origin === "elite") return "var(--color-bucket-5)";
-  if (origin === "crossover") return "#60d3ee";
-  if (origin === "mutation" || origin === "immigrant") return "#b79cf9";
-  return "#a5b6cc";
-}
-
 interface SwarmPointDisplay {
   readonly id: string;
   readonly rtpPct: number;
   readonly hitPct: number;
-  readonly prevRtpPct?: number | undefined;
-  readonly prevHitPct?: number | undefined;
   readonly loss: number;
   readonly origin: GeneticOrigin;
   readonly isLeader: boolean;
@@ -49,7 +41,6 @@ interface SwarmPointDisplay {
   readonly ariaLabel: string;
   readonly tagClass: string;
   readonly tagLabel: string;
-  readonly color: string;
 }
 
 export function SwarmPanel({
@@ -60,7 +51,7 @@ export function SwarmPanel({
   reducedMotion,
   targetRtpPct,
   targetHitPct,
-  isVerified,
+  champion,
   totalRejections,
   latticeReport,
   latticeRanking,
@@ -74,7 +65,7 @@ export function SwarmPanel({
   reducedMotion: boolean;
   targetRtpPct: number | null;
   targetHitPct: number;
-  isVerified: boolean;
+  champion: GeneticReportState["ranking"][number]["candidate"] | undefined;
   totalRejections: number;
   latticeReport: FitReport | undefined;
   latticeRanking: LatticeReportState["ranking"] | undefined;
@@ -99,7 +90,6 @@ export function SwarmPanel({
             ariaLabel: `Baseline draft, ${timeline.baselineRtpPct.toFixed(2)}% RTP, ${timeline.baselineHitPct.toFixed(1)}% hit`,
             tagClass: "baseline",
             tagLabel: "Baseline",
-            color: "#a5b6cc",
           },
         ];
       }
@@ -118,7 +108,6 @@ export function SwarmPanel({
           ariaLabel: `Baseline, ${bRtp.toFixed(2)}% RTP, ${bHit.toFixed(1)}% hit`,
           tagClass: "baseline",
           tagLabel: "Baseline",
-          color: "#a5b6cc",
         });
       }
       const leaderHash = latticeRanking?.[0]?.candidate.snapshotHash;
@@ -144,7 +133,6 @@ export function SwarmPanel({
           ariaLabel: `Trial ${cand.iteration}, ${cRtp.toFixed(2)}% RTP, ${cHit.toFixed(1)}% hit, loss ${cLoss.toFixed(3)}`,
           tagClass: isLeader ? "elite" : "crossover",
           tagLabel: isLeader ? "Best trial" : "Trial",
-          color: isLeader ? "var(--color-bucket-5)" : "#60d3ee",
         });
       }
       return list;
@@ -163,7 +151,6 @@ export function SwarmPanel({
           ariaLabel: `Baseline draft, ${timeline.baselineRtpPct.toFixed(2)}% RTP, ${timeline.baselineHitPct.toFixed(1)}% hit`,
           tagClass: "baseline",
           tagLabel: "Baseline",
-          color: "#a5b6cc",
         },
       ];
     }
@@ -174,34 +161,33 @@ export function SwarmPanel({
       reducedMotion,
     );
     return interpolated.map((pt, idx) => {
-      const verifiedLeader = isVerified && pt.isLeader;
+      const verifiedLeader = Boolean(
+        champion?.holdoutMetrics && pt.snapshotHash === champion.snapshotHash,
+      );
       return {
         id: `${activeFrame.generation}:${idx}:${pt.snapshotHash}`,
         rtpPct: pt.rtpPct,
         hitPct: pt.hitPct,
-        prevRtpPct: pt.prevRtpPct,
-        prevHitPct: pt.prevHitPct,
         loss: pt.loss,
         origin: pt.origin,
-        isLeader: pt.isLeader,
-        title: pt.isLeader
-          ? verifiedLeader
-            ? "Champion A"
-            : `Gen ${activeFrame.generation} Leader`
-          : pt.origin === "baseline"
-            ? "Current Draft"
-            : `Genome #${idx + 1}`,
+        isLeader: !champion && pt.isLeader,
+        title: verifiedLeader
+          ? "Champion A"
+          : pt.isLeader
+            ? `Gen ${activeFrame.generation} Leader`
+            : pt.origin === "baseline"
+              ? "Current Draft"
+              : `Genome #${idx + 1}`,
         ariaLabel: `Genome ${idx + 1} (${pt.origin}), ${pt.rtpPct.toFixed(2)}% RTP, ${pt.hitPct.toFixed(1)}% hit, loss ${pt.loss.toFixed(3)}`,
         tagClass: originTagClass(pt.origin, verifiedLeader),
         tagLabel: originTagLabel(pt.origin, verifiedLeader),
-        color: originDotColor(pt.origin),
       };
     });
   }, [
     activeFrame,
     blend,
     isLattice,
-    isVerified,
+    champion,
     latticeRanking,
     latticeReport,
     reducedMotion,
@@ -271,23 +257,7 @@ export function SwarmPanel({
     [hitLo, hitHi],
   );
 
-  // Place interior ticks with generous margins away from `RTP →` and top tip overlay
-  const rtpTicks = useMemo(
-    () =>
-      [0.12, 0.34, 0.56, 0.78].map((f) =>
-        Math.round(rtpLo + (rtpHi - rtpLo) * f),
-      ),
-    [rtpLo, rtpHi],
-  );
-
-  const hitTicks = useMemo(
-    () =>
-      [0.14, 0.4, 0.66, 0.88].map((f) =>
-        Math.round(hitLo + (hitHi - hitLo) * f),
-      ),
-    [hitLo, hitHi],
-  );
-
+  const winner = champion ? geneticCandidateMetrics(champion) : undefined;
   const tx = sx(targetRtpPct ?? timeline.baselineRtpPct);
   const ty = sy(targetHitPct);
   const bx = sx(
@@ -300,16 +270,6 @@ export function SwarmPanel({
       ? metricsToHitPct(latticeReport.baseline)
       : timeline.baselineHitPct,
   );
-
-  const championPathPoints = useMemo(() => {
-    if (isLattice || !activeFrame || activeFrame.generation <= 0) return "";
-    return timeline.frames
-      .filter((f) => f.generation <= activeFrame.generation)
-      .map(
-        (f) => `${sx(f.bestRtpPct).toFixed(1)},${sy(f.bestHitPct).toFixed(1)}`,
-      )
-      .join(" ");
-  }, [activeFrame, isLattice, sx, sy, timeline.frames]);
 
   const handleDotKeyDown = (
     event: KeyboardEvent<SVGGElement>,
@@ -348,44 +308,13 @@ export function SwarmPanel({
 
   return (
     <section
-      className="opt-panel-card"
+      className="opt-panel-card ui-panel"
       aria-label={isLattice ? "Trial space" : "Population swarm"}
       data-tour="optimize-swarm"
     >
       <div className="opt-panel-head">
-        <h2>
-          {isLattice ? "Trial space" : "Population swarm"}{" "}
-          <small>{subtitle}</small>
-        </h2>
-        <div className="opt-legend-row">
-          {isLattice ? (
-            <>
-              <span className="opt-lg">
-                <i style={{ background: "var(--color-bucket-5)" }} />
-                Best
-              </span>
-              <span className="opt-lg">
-                <i style={{ background: "#60d3ee" }} />
-                Trial
-              </span>
-            </>
-          ) : (
-            <>
-              <span className="opt-lg">
-                <i style={{ background: "var(--color-bucket-5)" }} />
-                Elite
-              </span>
-              <span className="opt-lg">
-                <i style={{ background: "#60d3ee" }} />
-                Cross
-              </span>
-              <span className="opt-lg">
-                <i style={{ background: "#b79cf9" }} />
-                Mutate
-              </span>
-            </>
-          )}
-        </div>
+        <h2 title={subtitle}>{isLattice ? "Trial space" : "Population"}</h2>
+        <span className="ui-label">RTP across, hit rate up</span>
       </div>
       <div className="opt-swarm-wrap">
         {activePoint && (
@@ -406,7 +335,7 @@ export function SwarmPanel({
         <svg
           className="opt-swarm-svg"
           viewBox="0 0 460 196"
-          preserveAspectRatio="xMidYMid meet"
+          preserveAspectRatio="none"
           role="img"
           aria-label={
             isLattice
@@ -414,99 +343,34 @@ export function SwarmPanel({
               : "Population swarm plotting RTP versus hit rate"
           }
         >
-          {rtpTicks.map((tick) => {
-            const x = sx(tick);
-            return (
-              <g key={`r:${tick}`}>
-                <line
-                  x1={x}
-                  y1={14}
-                  x2={x}
-                  y2={174}
-                  stroke="#1b2637"
-                  strokeWidth={1}
-                />
-                <text
-                  x={x}
-                  y={189}
-                  textAnchor="middle"
-                  fill="#6f8099"
-                  fontSize="9.5"
-                >
-                  {tick}%
-                </text>
-              </g>
-            );
-          })}
-          {hitTicks.map((tick) => {
-            const y = sy(tick);
-            return (
-              <g key={`h:${tick}`}>
-                <line
-                  x1={36}
-                  y1={y}
-                  x2={446}
-                  y2={y}
-                  stroke="#1b2637"
-                  strokeWidth={1}
-                />
-                <text
-                  x={31}
-                  y={y + 3}
-                  textAnchor="end"
-                  fill="#6f8099"
-                  fontSize="9.5"
-                >
-                  {tick}%
-                </text>
-              </g>
-            );
-          })}
-          <text x={444} y={189} textAnchor="end" fill="#7d8aa0" fontSize="9">
-            RTP →
-          </text>
-          <text
-            x={12}
-            y={170}
-            fill="#7d8aa0"
-            fontSize="8.5"
-            transform="rotate(-90 12 170)"
-          >
-            Hit Rate ↑
-          </text>
-
-          {reachableCeilingHitPct !== null && (
-            <g>
-              <rect
-                x={36}
-                y={14}
-                width={410}
-                height={Math.max(0, sy(reachableCeilingHitPct) - 14)}
-                fill="#ffbd75"
-                fillOpacity={0.04}
-              />
-              <line
-                x1={36}
-                y1={sy(reachableCeilingHitPct)}
-                x2={446}
-                y2={sy(reachableCeilingHitPct)}
-                stroke="#ffbd75"
-                strokeOpacity={0.55}
-                strokeDasharray="4 3"
-              />
-              <text
-                x={442}
-                y={Math.max(24, sy(reachableCeilingHitPct) - 5)}
-                textAnchor="end"
-                fill="#ffbd75"
-                fontSize="9"
-              >
-                Scope ceiling ≈ {reachableCeilingHitPct.toFixed(1)}% hit (base
-                strips locked)
-              </text>
-            </g>
+          {targetRtpPct !== null && (
+            <line
+              x1={tx}
+              x2={tx}
+              y1={0}
+              y2={196}
+              stroke="var(--color-line-strong)"
+              strokeDasharray="4 4"
+            />
           )}
-
+          <line
+            x1={0}
+            x2={460}
+            y1={ty}
+            y2={ty}
+            stroke="var(--color-line-strong)"
+            strokeDasharray="4 4"
+          />
+          {reachableCeilingHitPct !== null && (
+            <line
+              x1={0}
+              x2={460}
+              y1={sy(reachableCeilingHitPct)}
+              y2={sy(reachableCeilingHitPct)}
+              stroke="var(--color-warning)"
+              strokeDasharray="4 4"
+            />
+          )}
           {/* Target tolerance zone (Until target mode) */}
           {!isLattice && targetStop && (
             <g className="opt-target-zone" aria-hidden="true">
@@ -540,9 +404,9 @@ export function SwarmPanel({
                     width={w}
                     height={h}
                     rx={3}
-                    fill="var(--color-bucket-5)"
+                    fill="var(--color-foreground)"
                     fillOpacity={0.1}
-                    stroke="var(--color-bucket-5)"
+                    stroke="var(--color-foreground)"
                     strokeOpacity={0.62}
                     strokeWidth={1.1}
                     strokeDasharray="3 2"
@@ -551,113 +415,14 @@ export function SwarmPanel({
               })()}
             </g>
           )}
-
-          {/* Target crosshair & rings */}
-          <g>
-            <circle
-              cx={tx}
-              cy={ty}
-              r={54}
-              fill="none"
-              stroke="#ffbd75"
-              strokeOpacity={0.11}
-              strokeDasharray="3 3"
-            />
-            <circle
-              cx={tx}
-              cy={ty}
-              r={28}
-              fill="none"
-              stroke="#ffbd75"
-              strokeOpacity={0.2}
-              strokeDasharray="2 2"
-            />
-            <line
-              x1={tx - 11}
-              y1={ty}
-              x2={tx + 11}
-              y2={ty}
-              stroke="#ffbd75"
-              strokeWidth={1.3}
-              strokeOpacity={0.85}
-            />
-            <line
-              x1={tx}
-              y1={ty - 11}
-              x2={tx}
-              y2={ty + 11}
-              stroke="#ffbd75"
-              strokeWidth={1.3}
-              strokeOpacity={0.85}
-            />
-            <circle
-              cx={tx}
-              cy={ty}
-              r={4.5}
-              fill="none"
-              stroke="#ffbd75"
-              strokeWidth={1.5}
-            />
-            <text
-              x={Math.min(410, tx + 9)}
-              y={Math.max(24, ty - 9)}
-              fill="#ffbd75"
-              fontSize="9.5"
-              fontWeight="650"
-            >
-              Target
-            </text>
-          </g>
-
-          {/* Baseline marker */}
-          <g>
-            <circle
-              cx={bx}
-              cy={by}
-              r={4.5}
-              fill="#182233"
-              stroke="#899bb4"
-              strokeWidth={1.4}
-              strokeDasharray="2 1.5"
-            />
-            <text x={bx + 7} y={by + 11} fill="#899bb4" fontSize="9">
-              Baseline
-            </text>
-          </g>
-
-          {/* Champion path */}
-          {championPathPoints && (
-            <polyline
-              points={championPathPoints}
-              fill="none"
-              stroke="var(--color-bucket-5)"
-              strokeOpacity={0.42}
-              strokeWidth={1.5}
-              strokeDasharray="3 2"
-            />
-          )}
-
-          {/* Parent-child lineage lines */}
-          {!isLattice &&
-            activeFrame &&
-            activeFrame.generation > 0 &&
-            points.map((pt) => {
-              if (pt.prevRtpPct === undefined || pt.prevHitPct === undefined)
-                return null;
-              return (
-                <line
-                  key={`line:${pt.id}`}
-                  x1={sx(pt.prevRtpPct).toFixed(1)}
-                  y1={sy(pt.prevHitPct).toFixed(1)}
-                  x2={sx(pt.rtpPct).toFixed(1)}
-                  y2={sy(pt.hitPct).toFixed(1)}
-                  stroke={pt.color}
-                  strokeOpacity={pt.origin === "elite" ? 0.32 : 0.14}
-                  strokeWidth={1}
-                />
-              );
-            })}
-
+          <circle
+            cx={bx}
+            cy={by}
+            r={6}
+            fill="none"
+            stroke="var(--color-muted)"
+            strokeWidth={2}
+          />
           {/* Interactive population dots with roving tabindex */}
           {points.map((pt, idx) => {
             const x = sx(pt.rtpPct);
@@ -683,7 +448,7 @@ export function SwarmPanel({
                     cx={x}
                     cy={y}
                     r={11}
-                    fill="var(--color-bucket-5)"
+                    fill="var(--color-foreground)"
                     fillOpacity={0.14}
                   />
                 )}
@@ -699,15 +464,63 @@ export function SwarmPanel({
                   cx={x}
                   cy={y}
                   r={r}
-                  fill={pt.color}
-                  fillOpacity={pt.isLeader ? 1 : 0.82}
-                  stroke={pt.isLeader ? "#ffffff" : undefined}
+                  fill={
+                    pt.isLeader
+                      ? "var(--color-foreground)"
+                      : "var(--color-muted)"
+                  }
+                  fillOpacity={pt.isLeader ? 1 : 0.6}
+                  stroke={pt.isLeader ? "var(--color-foreground)" : undefined}
                   strokeWidth={pt.isLeader ? 1.6 : undefined}
                 />
               </g>
             );
           })}
         </svg>
+        {winner && (
+          <span
+            aria-hidden="true"
+            className="opt-leader-label"
+            style={{
+              left: sx(metricsToRtpPct(winner)) / 4.6 + "%",
+              top: sy(metricsToHitPct(winner)) / 1.96 + "%",
+            }}
+          >
+            A
+          </span>
+        )}
+        {targetRtpPct !== null && (
+          <span
+            className="opt-rtp-label ui-label"
+            style={{ left: Math.min(63, tx / 4.6 + 2) + "%" }}
+          >
+            target {Number(targetRtpPct.toFixed(2))}%
+          </span>
+        )}
+        <span
+          className="opt-hit-label ui-label"
+          style={{
+            top: Math.max(10, ty / 1.96 - 12) + "%",
+            ...(Math.abs(by - ty) < 46 && bx > 220
+              ? { left: 8, right: "auto" }
+              : {}),
+          }}
+        >
+          {Number(targetHitPct.toFixed(2))}% hits
+        </span>
+        <span
+          className="opt-base-label ui-label"
+          style={{
+            left: bx / 4.6 + "%",
+            top: by / 1.96 + "%",
+            transform:
+              bx > 230
+                ? "translate(calc(-100% - 10px),-50%)"
+                : "translate(10px,-50%)",
+          }}
+        >
+          Baseline
+        </span>
       </div>
     </section>
   );

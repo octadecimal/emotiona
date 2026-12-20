@@ -269,6 +269,8 @@ export function DesktopTopBar<Draft>({
 }
 
 export function StageHeader<Draft>({
+  phone,
+  inspectorVisible,
   draft,
   registry,
   source,
@@ -284,6 +286,8 @@ export function StageHeader<Draft>({
   source: StudioSource;
   sandbox: boolean;
   actions: ReactNode;
+  phone: boolean;
+  inspectorVisible: boolean;
   heading: RefObject<HTMLHeadingElement | null>;
   title: string;
   stage: Stage | undefined;
@@ -293,6 +297,10 @@ export function StageHeader<Draft>({
   useStudioValue(draft.mode);
   const selection = useGenerationSelection();
   useStageActionState(registry, draft, stage);
+  const details = stage ? registry.editors[stage]?.heading?.(draft) : undefined;
+  const goodBadge = Boolean(details?.badge && details.badgeTone === "good");
+  const tool =
+    !inspectorVisible || phone ? details?.inspectorAction : undefined;
   const baseSubtitle = stage
     ? (registry.stageSubtitle?.(draft, source, stage) ?? source.name)
     : source.name;
@@ -308,12 +316,17 @@ export function StageHeader<Draft>({
       : "";
 
   return (
-    <div className="studio-shell-shead">
+    <div className="studio-shell-shead" data-badged={goodBadge}>
       <div className="studio-shell-shead-title">
         <div className="studio-shell-shead-row">
           <h1 ref={heading} tabIndex={-1} className="ui-title">
             {title}
           </h1>
+          {details?.badge && (
+            <span className={goodBadge ? "ui-chip ui-chip-good" : "ui-chip"}>
+              {details.badge}
+            </span>
+          )}
           {sandbox && <span className="ui-chip">Tour sandbox</span>}
           {attention && (
             <span className="ui-chip ui-chip-attention studio-shell-shead-attention">
@@ -321,11 +334,25 @@ export function StageHeader<Draft>({
             </span>
           )}
         </div>
-        <div className="studio-shell-shead-sub">
-          {baseSubtitle}
-          {runSuffix}
-        </div>
+        {!(phone && goodBadge) && (
+          <div className="studio-shell-shead-sub">
+            {baseSubtitle}
+            {runSuffix}
+          </div>
+        )}
       </div>
+      {tool && (
+        <button
+          type="button"
+          className="button button-secondary"
+          disabled={tool.disabled}
+          data-tour={tool.tourId}
+          onClick={tool.onClick}
+        >
+          {tool.label}
+          {tool.icon}
+        </button>
+      )}
       {stage === "game" && (
         <ModeSelector
           draft={draft}

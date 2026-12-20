@@ -11,6 +11,7 @@ import {
   closePhonePanelSheet,
   isPhoneViewport,
   openSavedHistory,
+  redoDraft,
   undoDraft,
   utilityPanel,
 } from "./studio-panels";
@@ -211,26 +212,20 @@ async function assertPhoneSweepResponsive(page: Page, sweep: Locator) {
         `expected zero horizontal overflow at ${width}px`,
       ).toBeLessThanOrEqual(width);
 
-      const tableScrollIssues = await sweep.evaluate((root, maxWidth) => {
-        const problems: string[] = [];
-        for (const container of root.querySelectorAll(
-          ".experiment-table-scroll",
-        )) {
-          const style = getComputedStyle(container);
-          if (style.overflowX !== "auto" && style.overflowX !== "scroll") {
-            problems.push(`overflow-x=${style.overflowX}`);
-          }
-          const rect = container.getBoundingClientRect();
-          if (rect.width > maxWidth + 0.5) {
-            problems.push(`width=${rect.width.toFixed(1)}px>${maxWidth}px`);
-          }
-        }
-        return problems;
-      }, width);
-      expect(
-        tableScrollIssues,
-        `expected contained comparison table scroll at ${width}px`,
-      ).toEqual([]);
+      const table = sweep.getByRole("table", {
+        name: "Sensitivity comparison",
+      });
+      const rowBounds = await table.locator("tbody tr").evaluateAll((rows) =>
+        rows.map((row) => {
+          const { left, right } = row.getBoundingClientRect();
+          return { left, right };
+        }),
+      );
+      expect(rowBounds.length).toBeGreaterThan(0);
+      for (const { left, right } of rowBounds) {
+        expect(left).toBeGreaterThanOrEqual(0);
+        expect(right).toBeLessThanOrEqual(width);
+      }
 
       const undersized = await sweep.evaluate((root) => {
         const selectors = [
@@ -266,6 +261,18 @@ async function assertPhoneSweepResponsive(page: Page, sweep: Locator) {
   } finally {
     if (original) await page.setViewportSize(original);
   }
+}
+
+async function openSweepSetup(page: Page, sweep: Locator) {
+  if (isPhoneViewport(page)) {
+    await sweep.getByRole("button", { name: "Edit", exact: true }).click();
+    return;
+  }
+  const edit = sweep.getByRole("button", { name: "Edit setup", exact: true });
+  if (!(await edit.isVisible())) {
+    await sweep.getByText("Sweep evidence", { exact: true }).click();
+  }
+  await edit.click();
 }
 
 test("sweeps 5-point paytable grids with deduplication, inspection, reproduction, undo, cancellation and history provenance", async ({
@@ -315,6 +322,18 @@ test("sweeps 5-point paytable grids with deduplication, inspection, reproduction
   const nav = page.getByRole("navigation", { name: "Analysis views" });
   await nav.getByRole("button", { name: "Parameter sweep" }).click();
   const sweep = page.getByRole("region", { name: "Parameter Sweep" });
+  await expect(
+    page.getByRole("heading", { name: "Parameter sweep", level: 1 }),
+  ).toBeVisible();
+  const exploration = page.getByText("Exploration only", { exact: true });
+  await expect(exploration).toBeVisible();
+  await expect(exploration).not.toHaveClass(/ui-chip-good/u);
+  await expect(
+    page.getByText(
+      "One parameter varies; the plan and seed stream stay fixed.",
+      { exact: true },
+    ),
+  ).toBeVisible();
   if (!isPhoneViewport(page)) {
     const original = page.viewportSize();
     await page.setViewportSize({ width: 1100, height: 800 });
@@ -346,7 +365,7 @@ test("sweeps 5-point paytable grids with deduplication, inspection, reproduction
     parameter.getByRole("option", { name: "Cherry · 3 matches" }),
   ).toHaveCount(0);
   await parameter.selectOption({ label: "Cherry · 4 matches" });
-  const pointsSelect = sweep.getByRole("combobox", { name: "Points" });
+  const points = sweep.getByRole("group", { name: "Points", exact: true });
   const budgetSelect = sweep.getByRole("combobox", { name: "Seeds per point" });
   const lowerInput = sweep.getByLabel(/Lower bound/u);
   const upperInput = sweep.getByLabel(/Upper bound/u);
@@ -358,13 +377,13 @@ test("sweeps 5-point paytable grids with deduplication, inspection, reproduction
 
   await expect(consent).not.toBeChecked();
   await expect(preview).toBeDisabled();
-  await expect(sweep.getByRole("button", { name: "Start sweep" })).toHaveCount(
-    0,
-  );
+  await expect(
+    page.getByRole("button", { name: "Run sweep", exact: true }),
+  ).toBeDisabled();
   await consent.check();
 
   // Bounds with fewer distinct multiples than requested show the deduplication notice.
-  await pointsSelect.selectOption("9");
+  await points.getByRole("button", { name: "9", exact: true }).click();
   await budgetSelect.selectOption("64");
   await lowerInput.fill("0.4");
   await upperInput.fill("0.6");
@@ -378,7 +397,7 @@ test("sweeps 5-point paytable grids with deduplication, inspection, reproduction
   ).toBeVisible();
 
   // Run a full 5-point sweep across 0.3x..0.7x.
-  await pointsSelect.selectOption("5");
+  await points.getByRole("button", { name: "5", exact: true }).click();
   await budgetSelect.selectOption("256");
   await lowerInput.fill("0.3");
   await upperInput.fill("0.7");
@@ -391,50 +410,65 @@ test("sweeps 5-point paytable grids with deduplication, inspection, reproduction
   ).toBeVisible();
   await expect(sweep.getByText(/bounds yield/u)).toHaveCount(0);
 
-  await sweep.getByRole("button", { name: "Start sweep" }).click();
+  await page.getByRole("button", { name: "Run sweep", exact: true }).click();
   await expect(sweep.getByText("Sweep finished.", { exact: true })).toBeVisible(
     { timeout: 30_000 },
   );
-  const chart = sweep.locator("svg.analysis-plot-deep");
+  const chart = sweep.getByRole("group", {
+    name: "Natural RTP (exact) by value",
+  });
   await expect(chart).toBeVisible();
-  await expect(chart.locator(".analysis-plot-dot")).toHaveCount(5);
+  await expect(chart.getByRole("button")).toHaveCount(5);
 
   // Inspect Lower point by clicking directly on the interactive chart dot.
-  await chart.locator(".analysis-plot-dot").first().click();
+  await chart.getByRole("button").first().click();
   const inspector = utilityPanel(page, "Parameter Sweep");
   await expect(
-    inspector.getByRole("heading", { name: "0.3×", exact: true }),
+    inspector.getByRole("heading", {
+      name: "Cherry · 4 matches = 0.3×",
+      exact: true,
+    }),
   ).toBeVisible();
-  await expect(inspector.getByText("Lower · Relative to 0.5×")).toBeVisible();
-  await expect(inspector.getByText("(−0.625 pp)")).toBeVisible();
+  await expect(
+    inspector.getByText("Point 1 of 5 · currently 0.5×"),
+  ).toBeVisible();
+  await expect(inspector.getByText("−0.6 pts")).toBeVisible();
   await closePhonePanelSheet(page);
 
-  // Inspect Upper point via the keyboard-accessible slider.
-  const sweepSlider = sweep.getByRole("slider", {
-    name: "Inspect sweep point",
+  const upperPoint = chart.getByRole("button", {
+    name: "Inspect 0.7×",
+    exact: true,
   });
-  await expect(sweepSlider).toBeVisible();
-  await sweepSlider.press("End");
-  await expect(sweepSlider).toHaveAttribute("aria-valuetext", "Upper 0.7×");
+  await upperPoint.focus();
+  await upperPoint.press("Enter");
   await expect(
-    sweep.getByText(
-      /Upper \(0\.7×\) · Natural RTP \(exact\) 18\.4375% \(\+0\.625 pp vs Center\)/u,
-    ),
+    inspector.getByRole("heading", { name: "Cherry · 4 matches = 0.7×" }),
   ).toBeVisible();
+  await closePhonePanelSheet(page);
+  await expect(upperPoint).toHaveAttribute("aria-pressed", "true");
 
   // Inspect Point 4 via the Sensitivity comparison table and verify right-rail deltas.
   const table = sweep.getByRole("table", { name: "Sensitivity comparison" });
   await expect(table.locator("tbody tr")).toHaveCount(5);
-  const point4Btn = table.getByRole("button", { name: "Point 4", exact: true });
+  const point4Btn = table.getByRole("button", {
+    name: "Point 4 0.6×",
+    exact: true,
+  });
   await point4Btn.click();
   await expect(
-    inspector.getByRole("heading", { name: "0.6×", exact: true }),
+    inspector.getByRole("heading", {
+      name: "Cherry · 4 matches = 0.6×",
+      exact: true,
+    }),
   ).toBeVisible();
-  await expect(inspector.getByText("Point 4 · Relative to 0.5×")).toBeVisible();
-  await expect(inspector.getByText("(+0.3125 pp)")).toBeVisible();
+  await expect(
+    inspector.getByText("Point 4 of 5 · currently 0.5×"),
+  ).toBeVisible();
+  await expect(inspector.getByText("+0.3 pts")).toBeVisible();
   await closePhonePanelSheet(page);
   await expect(point4Btn).toHaveAttribute("aria-pressed", "true");
 
+  await sweep.getByText("Sweep evidence", { exact: true }).click();
   for (const [name, rtp] of [
     ["Lower", "17.1875%"],
     ["Point 2", "17.5%"],
@@ -468,13 +502,25 @@ test("sweeps 5-point paytable grids with deduplication, inspection, reproduction
   await expect(
     page.getByRole("heading", { level: 1, name: "Compare runs" }),
   ).toBeVisible();
+  await expect(exploration).toHaveCount(0);
   await nav.getByRole("button", { name: "Parameter sweep" }).click();
   await expect(
     sweep.getByRole("heading", { name: "Center reproduction · 0.5×" }),
   ).toBeVisible();
   expect(await readSource()).toEqual(source);
 
-  await sweep.getByRole("button", { name: "Adopt 0.7×" }).click();
+  await table.getByRole("button", { name: "Center 0.5×", exact: true }).click();
+  await expect(
+    inspector.getByText("This point is the current value."),
+  ).toBeVisible();
+  await closePhonePanelSheet(page);
+  await expect(
+    page.getByRole("button", { name: "Current value", exact: true }),
+  ).toBeDisabled();
+  await table.getByRole("button", { name: "Upper 0.7×", exact: true }).click();
+  await closePhonePanelSheet(page);
+  const adopt = page.getByRole("button", { name: "Adopt 0.7×", exact: true });
+  await adopt.click();
   const readEditor = async () => (await readSource()).editor;
   const adopted = encodeEditor({
     ...fixture,
@@ -485,6 +531,13 @@ test("sweeps 5-point paytable grids with deduplication, inspection, reproduction
     ),
   });
   await expect.poll(readEditor).toBe(adopted);
+  await expect(adopt).toBeDisabled();
+  await expect(
+    sweep.getByText(
+      "The draft changed. Run a new sweep to adopt another value.",
+    ),
+  ).toBeVisible();
+  await openSweepSetup(page, sweep);
   await expect(consent).not.toBeChecked();
   await expect(preview).toBeDisabled();
   await expect(reproduce).toBeDisabled();
@@ -494,10 +547,15 @@ test("sweeps 5-point paytable grids with deduplication, inspection, reproduction
   await expect(preview).toBeDisabled();
   await expect(reproduce).toBeDisabled();
 
+  await redoDraft(page);
+  await expect.poll(readEditor).toBe(adopted);
+  await undoDraft(page);
+  await expect.poll(readEditor).toBe(source.editor);
+
   // Re-preview a 3-point sweep and cancel mid-flight on point 2.
   await consent.check();
   await expect(reproduce).toBeEnabled();
-  await pointsSelect.selectOption("3");
+  await points.getByRole("button", { name: "3", exact: true }).click();
   await lowerInput.fill("0.4");
   await upperInput.fill("0.6");
   await preview.click();
@@ -523,12 +581,12 @@ test("sweeps 5-point paytable grids with deduplication, inspection, reproduction
     expect(paused.ok(), await paused.text()).toBeTruthy();
     await route.fulfill({ response: paused });
   });
-  await sweep.getByRole("button", { name: "Start sweep" }).click();
+  await page.getByRole("button", { name: "Run sweep", exact: true }).click();
   // The second job starts only after the first one finishes.
   await expect(sweep.getByText(/^paused ·/u)).toBeVisible({
     timeout: 30_000,
   });
-  await sweep.getByRole("button", { name: "Cancel sweep" }).click();
+  await page.getByRole("button", { name: "Cancel sweep", exact: true }).click();
   await expect(
     sweep.getByText("Sweep cancelled. Started jobs remain in run history."),
   ).toBeVisible();
@@ -635,7 +693,7 @@ test("sweeps Evaluator 8 families with CRN sensitivity metrics, boundary grids a
     name: "Parameter",
     exact: true,
   });
-  const pointsSelect = sweep.getByRole("combobox", { name: "Points" });
+  const points = sweep.getByRole("group", { name: "Points", exact: true });
   const budgetSelect = sweep.getByRole("combobox", { name: "Seeds per point" });
   const lowerInput = sweep.getByLabel(/Lower bound/u);
   const upperInput = sweep.getByLabel(/Upper bound/u);
@@ -673,24 +731,26 @@ test("sweeps Evaluator 8 families with CRN sensitivity metrics, boundary grids a
   await parameter.selectOption({ label: "Reel 1 · Cherry stops" });
   await lowerInput.fill("3");
   await upperInput.fill("5");
-  await pointsSelect.selectOption("3");
+  await points.getByRole("button", { name: "3", exact: true }).click();
   await budgetSelect.selectOption("64");
   await preview.click();
   await expect(sweep.getByText("3 stops · 4 stops · 5 stops")).toBeVisible();
-  await sweep.getByRole("button", { name: "Start sweep" }).click();
+  await page.getByRole("button", { name: "Run sweep", exact: true }).click();
   await expect(sweep.getByText("Sweep finished.", { exact: true })).toBeVisible(
     { timeout: 45_000 },
   );
-  await expect(sweep.getByText(/^succeeded · 64 seeds searched$/u)).toHaveCount(
-    3,
-  );
+  await expect(
+    sweep.getByRole("table").locator("tbody tr [data-state=succeeded]"),
+  ).toHaveCount(3);
+
+  await openSweepSetup(page, sweep);
 
   // 2. Boundary sweep on Free Spins multiplierIncrement starting at 0 (centerIndex = 0).
   await parameter.selectOption({ label: "Free Spins · Multiplier increment" });
   await expect(lowerInput).toHaveValue("0");
   await expect(upperInput).toHaveValue("1");
   await upperInput.fill("2");
-  await pointsSelect.selectOption("3");
+  await points.getByRole("button", { name: "3", exact: true }).click();
   await budgetSelect.selectOption("64");
   await preview.click();
   await expect(sweep.getByText("+0× · +1× · +2×")).toBeVisible();
@@ -700,12 +760,19 @@ test("sweeps Evaluator 8 families with CRN sensitivity metrics, boundary grids a
   await expect(
     sweep.getByText(/1,000-round shared-seed Common Random Numbers sample/u),
   ).toBeVisible();
-  await sweep.getByRole("button", { name: "Start sweep" }).click();
+  await page.getByRole("button", { name: "Run sweep", exact: true }).click();
   await expect(sweep.getByText("Sweep finished.", { exact: true })).toBeVisible(
     { timeout: 45_000 },
   );
 
   // Center must be anchored at index 0 (+0x), with no Lower point.
+  if (
+    !(await sweep
+      .getByRole("group", { name: "Additional sweep metrics" })
+      .isVisible())
+  ) {
+    await sweep.getByText("Sweep evidence", { exact: true }).click();
+  }
   const pointCards = sweep.getByRole("listitem");
   await expect(pointCards).toHaveCount(3);
   await expect(
@@ -726,81 +793,82 @@ test("sweeps Evaluator 8 families with CRN sensitivity metrics, boundary grids a
   // Verify Natural (sampled) RTP + 95% CI band, and switch across all metrics & sources.
   const metricGroup = sweep.getByRole("group", { name: "Sweep chart metric" });
   const naturalRtpBtn = metricGroup.getByRole("button", {
-    name: /Natural RTP/u,
+    name: "RTP",
+    exact: true,
   });
   await expect(naturalRtpBtn).toHaveAttribute("aria-pressed", "true");
-  await expect(naturalRtpBtn).toContainText("sampled");
   await expect(
-    sweep.locator("svg.analysis-plot-deep .analysis-plot-band"),
+    sweep.getByRole("group", { name: "Natural RTP (sampled) by value" }),
   ).toBeVisible();
+  await expect(sweep.locator(".sweep-chart-band")).toBeVisible();
 
-  const summaryCallout = sweep.locator(
-    ".experiment-sweep-chart .analysis-call",
-  );
-  await metricGroup.getByRole("button", { name: "Final RTP" }).click();
+  const summaryCallout = sweep.locator(".sweep-evidence .analysis-call");
+  const extraMetrics = sweep.getByRole("group", {
+    name: "Additional sweep metrics",
+  });
+  async function selectExtraMetric(name: string) {
+    const button = extraMetrics.getByRole("button", { name, exact: true });
+    if (isPhoneViewport(page)) await button.tap();
+    else await button.click();
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+  }
+  await selectExtraMetric("Final RTP");
   await expect(summaryCallout).toContainText("Center (+0×) · Final RTP");
 
-  await metricGroup.getByRole("button", { name: "Hit Rate" }).click();
+  await metricGroup.getByRole("button", { name: "Hit rate" }).click();
   const sourceGroup = sweep.getByRole("group", { name: "Metric source" });
   await expect(sourceGroup).toBeVisible();
   await expect(summaryCallout).toContainText("Natural Hit Rate (sampled)");
   await sourceGroup.getByRole("button", { name: "Final", exact: true }).click();
   await expect(summaryCallout).toContainText("Final Hit Rate");
 
-  await metricGroup.getByRole("button", { name: "Volatility (SD)" }).click();
+  await selectExtraMetric("Volatility (SD)");
   await expect(summaryCallout).toContainText("Final Volatility (SD)");
   await sourceGroup
     .getByRole("button", { name: "Natural", exact: true })
     .click();
   await expect(summaryCallout).toContainText("Natural Volatility SD (sampled)");
 
-  await metricGroup.getByRole("button", { name: "Feature Entry" }).click();
+  await selectExtraMetric("Feature entry");
   await expect(summaryCallout).toContainText("Natural Feature Entry (sampled)");
   await sourceGroup.getByRole("button", { name: "Final", exact: true }).click();
   await expect(summaryCallout).toContainText("Final Feature Entry");
 
-  await metricGroup.getByRole("button", { name: "Coverage" }).click();
+  await selectExtraMetric("Coverage");
   await expect(summaryCallout).toContainText("Coverage");
 
   // Check Sensitivity comparison table populates all columns for all 3 points.
   const table = sweep.getByRole("table", { name: "Sensitivity comparison" });
   await expect(table.locator("tbody tr")).toHaveCount(3);
-  const tableTexts = await table
-    .locator("tbody tr")
-    .evaluateAll((rows) =>
-      rows.map((row) =>
-        Array.from(row.querySelectorAll("th, td")).map(
-          (cell) => cell.textContent?.trim() ?? "",
-        ),
-      ),
-    );
-  expect(tableTexts.map((cells) => cells[0])).toEqual([
-    "Center",
-    "Point 2",
-    "Upper",
-  ]);
-  for (const cells of tableTexts) {
-    // Value, Natural RTP, Final RTP, Hit Rate, Volatility (SD), Feature Entry, Coverage, Status
-    expect(cells.slice(1)).not.toContain("—");
-    expect(cells[8]).toBe("Done");
-  }
+  await expect(table.getByRole("button", { name: "Center +0×" })).toBeVisible();
+  await expect(
+    table.getByRole("button", { name: "Point 2 +1×" }),
+  ).toBeVisible();
+  await expect(table.getByRole("button", { name: "Upper +2×" })).toBeVisible();
+  await expect(table.locator("[data-state=succeeded]")).toHaveCount(3);
 
   // Inspect Upper (+2x) in the right-rail ParameterSweepInspector.
-  await table.getByRole("button", { name: "Upper", exact: true }).click();
+  await table.getByRole("button", { name: "Upper +2×", exact: true }).click();
   const inspector = utilityPanel(page, "Parameter Sweep");
   await expect(
-    inspector.getByRole("heading", { name: "+2×", exact: true }),
+    inspector.getByRole("heading", {
+      name: "Free Spins · Multiplier increment = +2×",
+      exact: true,
+    }),
   ).toBeVisible();
-  await expect(inspector.getByText("Upper · Relative to +0×")).toBeVisible();
+  await expect(
+    inspector.getByText("Point 3 of 3 · currently +0×"),
+  ).toBeVisible();
   await expect(
     inspector.getByText("Free Spins", { exact: true }),
   ).toBeVisible();
   await expect(
     inspector.getByText("Game-level", { exact: true }),
   ).toBeVisible();
+  await inspector.getByText("Point evidence", { exact: true }).click();
   for (const label of [
     "Natural RTP",
-    "Final assigned RTP",
+    "Final RTP",
     "Natural hit rate",
     "Final hit rate",
     "Natural volatility (SD)",
@@ -836,6 +904,8 @@ test("sweeps Evaluator 8 families with CRN sensitivity metrics, boundary grids a
   // Assert phone responsiveness with metric source pills + comparison table visible.
   await assertPhoneSweepResponsive(page, sweep);
 
+  await openSweepSetup(page, sweep);
+
   // 3. Child-mode sweep of inherited Grid Effects in Free Spins mode.
   await modeSelect.selectOption("free-spins");
   await parameter.selectOption({ label: "Grid Effects · Cascade limit" });
@@ -844,13 +914,13 @@ test("sweeps Evaluator 8 families with CRN sensitivity metrics, boundary grids a
   ).toBeVisible();
   await lowerInput.fill("1");
   await upperInput.fill("3");
-  await pointsSelect.selectOption("3");
+  await points.getByRole("button", { name: "3", exact: true }).click();
   await budgetSelect.selectOption("64");
   await preview.click();
   await expect(
     sweep.getByText("1 repeat · 2 repeats · 3 repeats"),
   ).toBeVisible();
-  await sweep.getByRole("button", { name: "Start sweep" }).click();
+  await page.getByRole("button", { name: "Run sweep", exact: true }).click();
   await expect(sweep.getByText("Sweep finished.", { exact: true })).toBeVisible(
     { timeout: 45_000 },
   );
@@ -859,14 +929,18 @@ test("sweeps Evaluator 8 families with CRN sensitivity metrics, boundary grids a
   expect(await readEditor()).toBe(source.editor);
 
   // Inspector displays override badge for inherited child-mode sweep.
-  await table.getByRole("button", { name: "Upper", exact: true }).click();
+  await table
+    .getByRole("button", { name: "Upper 3 repeats", exact: true })
+    .click();
   await expect(
     inspector.getByText("Override only · Base unchanged"),
   ).toBeVisible();
   await closePhonePanelSheet(page);
 
   // Adopt Upper (3 repeats) -> creates Free Spins override while leaving Base limit at 2.
-  await sweep.getByRole("button", { name: "Adopt 3 repeats" }).click();
+  await page
+    .getByRole("button", { name: "Adopt 3 repeats", exact: true })
+    .click();
   const expectedAdopted = encodeEditor(
     decodeLinesDraft({
       ...evaluator8Fixture,
@@ -885,6 +959,11 @@ test("sweeps Evaluator 8 families with CRN sensitivity metrics, boundary grids a
   // Single atomic Undo restores exact inherited state with no Free Spins override.
   await undoDraft(page);
   await expect.poll(readEditor).toBe(source.editor);
+
+  await redoDraft(page);
+  await expect.poll(readEditor).toBe(expectedAdopted);
+  await page.reload();
+  await expect.poll(readEditor).toBe(expectedAdopted);
 
   // Verify generalized history provenance for all three Evaluator 8 sweeps.
   const history = await page.request.get("/api/generation/history");

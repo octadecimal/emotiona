@@ -77,6 +77,8 @@ Every stage declares one primary action and at most two secondary ones. The shel
 
 Use `StudioEditor.actions` in `model/registry.ts` as a pure function without hooks. Return a primary action and up to two secondary actions. Set `running` for an unfilled primary or return `undefined` for no slot. The action slot subscribes to the draft revision, mode, selection and pending state. Use `resolveStageActions` in `studio/shell/actions.tsx` for other consumers. It excludes unavailable stages and includes the shell's Continue action when Game has no declaration and Targets is available. An unapplied edit disables the primary and secondary actions until it is applied or discarded. Stage navigation remains available to return to the editor.
 
+For live results, expose a stable per-draft signal through `StudioEditor.actionState`. The shell reads `actions`, `heading` and `stageSubtitle` again when the signal changes. Use `quiet` on a lower-priority secondary action. An editor's `heading` can supply a status badge and an inspector action. A badge with `badgeTone: "good"` uses the positive status style and replaces the subtitle on phones. A neutral badge keeps the subtitle on phones. The inspector action opens the phone sheet. Set `scrollWorkspace` for a desktop stage whose content scrolls below its heading. Keep shell layout and button styles in the shell.
+
 The shell reserves `--studio-dock-height` only when the dock is present. The phone stage bar and dock together set `--studio-dock-offset`. Add the bottom safe area once when positioning content or toasts.
 
 ### Rule 5a: Playtest's one mint button is Spin
