@@ -192,9 +192,10 @@ These classes live in `styles.css` so sign-in and the verifier can use them with
 | Chip | `.ui-chip` with optional `.ui-chip-good`, `.ui-chip-attention` or `.ui-chip-win`. Add `.ui-dot` and, for live progress, `.ui-dot-live`. |
 | Panel | `.ui-panel` with `.ui-panel-header`, `.ui-panel-body` and `.ui-well`. |
 | Rows | `.ui-table` with `.ui-number` on numeric cells, or `.ui-row` for a list. Use `aria-selected="true"` for selection. |
-| Overlays | `.ui-menu` with `.ui-menu-item`, `.ui-key` and `.ui-menu-divider`. Pair `.ui-dialog` or `.ui-sheet` with `.ui-scrim`. |
+| Overlays | `.ui-menu` with `.ui-menu-item`, `.ui-key` and `.ui-menu-divider`. Pair `.ui-dialog` or `.ui-sheet` with `.ui-scrim`. Add `.ui-dialog-sheet` and `.ui-confirm-scrim` for a desktop dialog that becomes a phone bottom sheet with `.ui-dialog-actions`. |
 | Data | `.ui-swatch`, `.ui-stack`, `.ui-progress` and `.ui-tile` with `.ui-tile-win` or `.ui-tile-dim`. Get the CSS colour from `bucketColor(index)` in `model/bucket-color.ts`, with zero for no win. |
-| Status | `.ui-status` with `data-status` set to `passed`, `attention`, `failed` or `skipped`. Give the icon an accessible name or hide it from assistive technology when adjacent text already announces the state. |
+| Status | `.ui-status` with `data-status` set to `passed`, `attention`, `failed` or `skipped`, and `.ui-status-row` for Rule 3a rows (`StatusIcon`, `StatusRow` in `stage-kit/status-row.tsx`). Give the icon an accessible name or hide it from assistive technology when adjacent text already announces the state. |
+| States | `.ui-empty` (`EmptyState`), `.ui-skeleton` and `.ui-skeleton-rows` (`Skeleton`), `.ui-error` (`ErrorState`), `.ui-field-error` (`FieldError`), `.ui-toast` and `.ui-toast-host` (`Toast`, `ToastHost`), and `.ui-connection-strip` (`ConnectionStrip`) in `stage-kit/`. On the phone, `.ui-toast-host` offsets above `--studio-dock-offset` (default `0px`). |
 
 ### Buttons
 

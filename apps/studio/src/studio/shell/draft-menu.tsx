@@ -288,7 +288,9 @@ export function DraftMenu<Draft>({
                 !phone &&
                 event.target instanceof Element &&
                 (triggerRef.current?.contains(event.target) ||
-                  event.target.closest("[data-sharing-dialog]"))
+                  event.target.closest(
+                    "[data-sharing-dialog], [data-studio-dialog]",
+                  ))
               ) {
                 event.preventDefault();
               }

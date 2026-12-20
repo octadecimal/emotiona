@@ -269,25 +269,18 @@ The slice covers:
 
 ### Slice 5: Shared states
 
-- **Status:** in progress
+- **Status:** merged in #514
 - **Merge:** on green
 - **Depends on:** Slice 2, retire-studio-0x/4, retire-studio-0x/11 and saved-game-lifecycle/4
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Added shared state CSS classes in `styles.css` and `stage-kit/` components for empty states, 300ms-delayed skeletons, load errors, field errors, responsive confirmations (dialog on desktop, bottom sheet on phone), one-at-a-time toasts, the connection strip, and four-value Rule 3a status rows. Migrated saved-history dialogs (rename, archive, delete, share, make-private), exit confirmation, account dialogs, welcome empty/loading/error states, and `LazyBoundary` onto them, and mounted `ConnectionStrip` and `ToastHost` in the shell and host.
 
-Mockup: [Shared states](mockups/studio-redesign/5.html)
+Rules:
 
-**Outcome** Empty, loading, error and confirmation states look and behave the same on every screen.
-
-**Changes for members** Confirmations are a dialog on desktop and a bottom sheet with full-width buttons on the phone. Errors say what happened and what to do. Loading shows a skeleton of the content. A lost connection shows one strip under the top bar.
-
-The slice covers:
-
-- Components for empty, skeleton, error, field error, confirm, toast and the connection strip, in `stage-kit/`. Their look comes from shared classes in `styles.css`, so the account pages, sign-in and the verifier, which sit below `stage-kit/`, can match them.
-- Existing dialogs, alerts and the loading and failed-load states from `retire-studio-0x/4`, moved onto them. This includes the rename, archive and delete dialogs in `studio/saved-history/dialogs.tsx`, and the share and make-private dialogs that `saved-game-lifecycle/4` adds there. Their wording and behaviour stay.
-- Status rows with the four values (Rule 3a, Decision 16).
-
-**Verify** Standard checks, with `studio-saved-history.spec.ts`, `saved-game-lifecycle.spec.ts`, `studio-loading.spec.ts` and `studio-shell.spec.ts`. Each state is reached in the preview at both widths. Confirm and toast are announced to assistive technology, and Escape closes a confirm.
+- Build empty, skeleton, error, field error, confirm, toast, connection-strip and status-row states from `stage-kit/` components (or their `.ui-*` classes in `styles.css` below Layer 7), keeping controls at 32px desktop and 44px phone (`max-width: 640px`).
+- Mark modal overlays and dialogs opened over the desktop draft menu with `data-studio-dialog=""` and keep confirm scrims/dialogs at `z-index: 180`/`181` so they stack above the draft menu and phone sheets without dismissing the draft menu.
+- Set `--studio-dock-offset` on phone layouts with bottom chrome so `ToastHost` sits above the stage bar and Slice 4's dock.
+- Trigger `ConnectionStrip` only on unreachable `/api/*` network rejections, proxy/edge unreachable statuses (`502`, `504`, `520`–`524`), or browser `offline` events (keeping `503` and other HTTP replies as ordinary replies), keep the observer installed at app level across signed-in surfaces, and clear it automatically on any reachable `/api/*` response or a manual/online `/api/health` probe without polling.
 
 ### Slice 6: Jump to palette and shortcuts
 

@@ -37,7 +37,9 @@ import {
   useStickyChrome,
   useWideToggleAvailable,
 } from "../stage-kit/sticky-chrome";
+import { ConnectionStrip } from "../stage-kit/connection-strip";
 import { useTourHost } from "../stage-kit/signals";
+import { ToastHost } from "../stage-kit/toast";
 import { WagerModeSwitcher } from "../stage-kit/wager-mode-switcher";
 import { WAGER_MODES_UI_ENABLED } from "../model/wager-modes";
 import { DraftMenu } from "./shell/draft-menu";
@@ -393,6 +395,7 @@ export function StudioShell<Draft>({
             />
           </div>
         </div>
+        {visible && <ConnectionStrip />}
         {!playtestOpen && (
           <StudioHero
             draft={draft}
@@ -685,6 +688,7 @@ export function StudioShell<Draft>({
           }}
         />
       )}
+      {visible && <ToastHost />}
     </StageInspectorHostProvider>
   );
   const { DraftScope } = registry;

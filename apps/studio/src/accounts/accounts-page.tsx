@@ -617,16 +617,16 @@ function DisableDialog({
       }}
     >
       <AlertDialog.Portal>
-        <AlertDialog.Overlay className="dialog-overlay" />
-        <AlertDialog.Content className="dialog-card">
-          <AlertDialog.Title className="dialog-title">
+        <AlertDialog.Overlay className="ui-scrim ui-confirm-scrim" />
+        <AlertDialog.Content className="ui-dialog ui-dialog-sheet">
+          <AlertDialog.Title className="ui-heading ui-dialog-title">
             Disable {username}?
           </AlertDialog.Title>
-          <AlertDialog.Description className="dialog-description">
+          <AlertDialog.Description className="ui-dialog-description">
             {username} is signed out everywhere and cannot sign in until you
             enable the account.
           </AlertDialog.Description>
-          <div className="dialog-actions">
+          <div className="ui-dialog-actions">
             <AlertDialog.Cancel asChild>
               <button className="button button-secondary" type="button">
                 Cancel
@@ -687,12 +687,17 @@ function ResetDialog({
       }}
     >
       <Dialog.Portal>
-        <Dialog.Overlay className="dialog-overlay" />
-        <Dialog.Content className="dialog-card">
-          <Dialog.Title className="dialog-title">
+        <Dialog.Overlay className="ui-scrim ui-confirm-scrim" />
+        <Dialog.Content
+          className="ui-dialog ui-dialog-sheet"
+          onEscapeKeyDown={(event) => {
+            if (pending) event.preventDefault();
+          }}
+        >
+          <Dialog.Title className="ui-heading ui-dialog-title">
             Reset password for {username}
           </Dialog.Title>
-          <Dialog.Description className="dialog-description">
+          <Dialog.Description className="ui-dialog-description">
             {username} is signed out everywhere and signs in with the new
             password.
           </Dialog.Description>
@@ -706,18 +711,19 @@ function ResetDialog({
               <input
                 ref={password}
                 id="reset-password"
+                className="ui-field"
                 type="password"
                 autoComplete="new-password"
                 aria-invalid={invalid}
                 aria-describedby={invalid ? errorId : undefined}
               />
               {invalid && (
-                <p id={errorId} role="alert">
+                <p id={errorId} className="ui-field-error" role="alert">
                   Use a password of 1-1024 bytes.
                 </p>
               )}
             </div>
-            <div className="dialog-actions">
+            <div className="ui-dialog-actions">
               <Dialog.Close asChild>
                 <button
                   className="button button-secondary"
