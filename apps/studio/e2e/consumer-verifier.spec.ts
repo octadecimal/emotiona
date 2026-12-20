@@ -148,7 +148,7 @@ test("plays Prism Clusters effects and cascade beats in the signed-out verifier"
     mimeType: "application/x-tar",
     buffer: bytes,
   });
-  await page.getByRole("tab", { name: "Offline Playtest" }).click();
+  await page.getByRole("tab", { name: "Playtest" }).click();
   const speed = page.getByRole("group", { name: "Playback speed" });
   const spin = page.getByRole("button", { name: "Spin (1.00×)" });
   const cabinet = page.getByLabel("Playtest cabinet grid");
@@ -206,7 +206,7 @@ test("plays Prism Clusters effects and cascade beats in the signed-out verifier"
       .locator(".gm-anim-drop")
       .first(),
   ).toBeAttached();
-  await page.getByRole("tab", { name: "Offline Playtest" }).click();
+  await page.getByRole("tab", { name: "Playtest" }).click();
   await speed.getByRole("button", { name: "2×" }).click();
   await spin.click();
   await expect(beat).toHaveText("Initial Drop");
@@ -243,10 +243,10 @@ test("serves /verify publicly without authentication on the Rust release server 
   expect(response).not.toBeNull();
   expect(response!.status()).toBe(200);
   await expect(
-    page.getByRole("heading", { name: "Drop an Emotiona archive to verify" }),
+    page.getByRole("heading", { name: "Verify an Emotiona archive" }),
   ).toBeVisible();
   await expect(
-    page.getByText("100% offline — processed locally in your browser"),
+    page.getByText(/Runs in this browser.*nothing is uploaded/i),
   ).toBeVisible();
 
   // Studio private routes and API stay strictly gated when unauthenticated.
@@ -270,7 +270,7 @@ test("runs offline verification, Playtest, Round Replay, and Archive Files with 
   await page.setViewportSize(viewportForProject(isMobile));
   await page.goto(verifyUrl(), { waitUntil: "networkidle" });
   await expect(
-    page.getByRole("heading", { name: "Drop an Emotiona archive to verify" }),
+    page.getByRole("heading", { name: "Verify an Emotiona archive" }),
   ).toBeVisible();
 
   const observedRequests: Array<{
@@ -285,9 +285,11 @@ test("runs offline verification, Playtest, Round Replay, and Archive Files with 
   });
 
   // Load bundled Composed Features (v8) sample inline with zero network requests.
-  await page.getByRole("button", { name: /Composed Features \(v8\)/i }).click();
+  await page.getByRole("button", { name: /Composed Features/i }).click();
 
-  await expect(page.getByText("Verified Archive")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Every offline check passed" }),
+  ).toBeVisible();
 
   const expectedStages = [
     "container",
@@ -311,7 +313,7 @@ test("runs offline verification, Playtest, Round Replay, and Archive Files with 
   await expect(identities.getByText("checkpointSha256")).toBeVisible();
 
   // Offline Playtest: run spins and verify metrics + cabinet render.
-  await page.getByRole("tab", { name: "Offline Playtest" }).click();
+  await page.getByRole("tab", { name: "Playtest" }).click();
   await page.getByRole("button", { name: "Instant", exact: true }).click();
   const spinButton = page.getByRole("button", { name: "Spin (1.00×)" });
   await spinButton.click();
@@ -331,7 +333,7 @@ test("runs offline verification, Playtest, Round Replay, and Archive Files with 
 
   // Jump directly into Round Replay and step forward, back, and seek.
   await page.getByRole("button", { name: "Inspect in Replay →" }).click();
-  await expect(page.getByRole("tab", { name: "Round Replay" })).toHaveAttribute(
+  await expect(page.getByRole("tab", { name: "Round replay" })).toHaveAttribute(
     "aria-selected",
     "true",
   );
@@ -381,7 +383,7 @@ test("runs offline verification, Playtest, Round Replay, and Archive Files with 
   }
 
   // Switch to Archive Files tab and inspect paginated pool.ndjson.
-  await page.getByRole("tab", { name: "Archive Files" }).click();
+  await page.getByRole("tab", { name: "Files" }).click();
   const filesList = page.getByLabel("Verified archive files");
   await expect(filesList.getByText("manifest.json")).toBeVisible();
   await expect(filesList.getByText("pool.ndjson")).toBeVisible();
@@ -411,11 +413,11 @@ test("verifies uploaded valid v8 .tar and rejects tampered .tar with structured 
 
   // 1. Upload real Rust-generated v8 golden archive.
   await fileInput.setInputFiles(V8_FIXTURE_PATH);
-  await expect(page.getByText("Verified Archive")).toBeVisible();
   await expect(
-    page.getByRole("tab", { name: "Offline Playtest" }),
-  ).toBeEnabled();
-  await expect(page.getByRole("tab", { name: "Round Replay" })).toBeEnabled();
+    page.getByRole("heading", { name: "Every offline check passed" }),
+  ).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Playtest" })).toBeEnabled();
+  await expect(page.getByRole("tab", { name: "Round replay" })).toBeEnabled();
 
   // 2. Upload an in-memory tampered archive (flip a byte inside manifest.json).
   const validBytes = new Uint8Array(readFileSync(V8_FIXTURE_PATH));
@@ -428,16 +430,19 @@ test("verifies uploaded valid v8 .tar and rejects tampered .tar with structured 
     buffer: tamperedBytes,
   });
 
-  await expect(page.getByText("Verification Failed")).toBeVisible();
-  await expect(page.locator('[data-status="fail"]').first()).toBeVisible();
   await expect(
-    page.getByRole("tab", { name: "Offline Playtest" }),
-  ).toBeDisabled();
-  await expect(page.getByRole("tab", { name: "Round Replay" })).toBeDisabled();
+    page.getByRole("heading", { name: "Verification failed" }),
+  ).toBeVisible();
   await expect(
-    page.getByRole("tab", { name: "Overview & Pool" }),
-  ).toBeDisabled();
-  await expect(page.getByRole("tab", { name: "Archive Files" })).toBeDisabled();
+    page.locator('[data-stage][data-status="fail"]').first(),
+  ).toBeVisible();
+  await expect(
+    page.locator('.ui-status[data-status="skipped"]').first(),
+  ).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Playtest" })).toBeDisabled();
+  await expect(page.getByRole("tab", { name: "Round replay" })).toBeDisabled();
+  await expect(page.getByRole("tab", { name: "Pool" })).toBeDisabled();
+  await expect(page.getByRole("tab", { name: "Files" })).toBeDisabled();
 });
 
 test("keeps the verifier within the viewport with 32px desktop controls and at least 44px phone targets", async ({
@@ -456,30 +461,70 @@ test("keeps the verifier within the viewport with 32px desktop controls and at l
   await page.goto(verifyUrl(), { waitUntil: "networkidle" });
   await expectNoHorizontalOverflow(page);
 
-  const sampleButtons = page.locator(".verifier-sample-button");
+  await expectControlHeight(
+    page.getByRole("button", { name: "Choose file" }),
+    "Choose file button",
+  );
+  await expectControlHeight(
+    page.locator(".verifier-signin-link"),
+    "Sign in link",
+  );
+
+  const sampleButtons = page.locator(".verifier-sample-card");
   const sampleCount = await sampleButtons.count();
   expect(sampleCount).toBeGreaterThanOrEqual(2);
   for (let i = 0; i < sampleCount; i += 1) {
-    await expectControlHeight(sampleButtons.nth(i), `sample button #${i}`);
+    const box = await sampleButtons.nth(i).boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.height).toBeGreaterThanOrEqual(isMobile ? 56 : 52);
   }
 
-  await page.getByRole("button", { name: /Composed Features \(v8\)/i }).click();
-  await expect(page.getByText("Verified Archive")).toBeVisible();
+  await page.getByRole("button", { name: /Composed Features/i }).click();
+  await expect(
+    page.getByRole("heading", { name: "Every offline check passed" }),
+  ).toBeVisible();
   await expectNoHorizontalOverflow(page);
 
   await expectControlHeight(
-    page.locator(".verifier-boundary-summary"),
-    "Offline Verification Boundary summary",
+    page.getByRole("button", { name: "Load another" }),
+    "Load another button",
+  );
+  await expectControlHeight(
+    page.getByRole("button", { name: "Clear" }),
+    "Clear button",
   );
 
-  const tabs = page.getByRole("tab");
-  const tabCount = await tabs.count();
-  expect(tabCount).toBe(4);
-  for (let i = 0; i < tabCount; i += 1) {
-    await expectControlHeight(tabs.nth(i), `workspace tab #${i}`);
+  const sectionTablist = page.getByRole("tablist", {
+    name: "Verifier sections",
+  });
+  const sectionTabs = sectionTablist.getByRole("tab");
+  await expect(sectionTabs).toHaveCount(5);
+  if (isMobile) {
+    for (let i = 0; i < 5; i += 1) {
+      await expectControlHeight(sectionTabs.nth(i), `section tab #${i}`);
+    }
+    await page.getByRole("button", { name: /Event Ledger/i }).click();
+    const sheet = page.getByRole("dialog", { name: "Event Ledger" });
+    await expect(sheet).toBeVisible();
+    await expectControlHeight(
+      sheet.getByRole("tab", { name: "Check" }),
+      "Phone sheet Check tab",
+    );
+    await expectControlHeight(
+      sheet.getByRole("tab", { name: "Scope" }),
+      "Phone sheet Scope tab",
+    );
+    await expectControlHeight(
+      sheet.getByRole("button", { name: "Close details" }),
+      "Phone sheet Close details button",
+    );
+    await sheet.getByRole("button", { name: "Close details" }).click();
+    await expect(sheet).toBeHidden();
+  } else {
+    await expectControlHeight(sectionTablist, "Verifier sections control");
   }
 
-  await page.getByRole("tab", { name: "Offline Playtest" }).click();
+  await page.getByRole("tab", { name: "Playtest" }).click();
   await expectNoHorizontalOverflow(page);
   const spinButton = page.getByRole("button", { name: "Spin (1.00×)" });
   await expectControlHeight(spinButton, "Spin button");
@@ -548,7 +593,7 @@ test("navigates from signed-in Studio Export Open Offline Verifier handoff link 
   ]);
   await expect(popup).toHaveURL(/\/verify$/u);
   await expect(
-    popup.getByRole("heading", { name: "Drop an Emotiona archive to verify" }),
+    popup.getByRole("heading", { name: "Verify an Emotiona archive" }),
   ).toBeVisible();
   await popup.close();
 });

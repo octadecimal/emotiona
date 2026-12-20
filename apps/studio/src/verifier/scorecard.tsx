@@ -1,143 +1,48 @@
 import { useEffect, useRef, useState } from "react";
+import type { PoolStats, VerificationResult } from "@emotiona/consumer";
 import {
-  VISUAL_KIT_ARCHIVE_VERSION,
-  type CheckStatus,
-  type VerificationReport,
-  type VerificationResult,
-  type VerifiedArchive,
-} from "@emotiona/consumer";
-import { STAGE_LABELS, STAGE_ORDER, formatBytes } from "./format";
+  defaultSelectedCheck,
+  extractHashes,
+  formatShortHash,
+  getVerdict,
+  listChecks,
+  summarizeChecks,
+  type CheckStageId,
+} from "./checks-model";
+import { formatBytes, formatSharePercentExact } from "./format";
+import { CheckIcon, ChevronRightIcon, CopyIcon } from "./verifier-icons";
 
 export interface ScorecardProps {
   readonly filename: string;
   readonly byteLength: number;
   readonly result: VerificationResult;
+  readonly stats?: PoolStats | null;
+  readonly selectedStage?: CheckStageId;
+  readonly onSelectStage?: (
+    stage: CheckStageId,
+    trigger: HTMLButtonElement,
+  ) => void;
+  readonly isPhone?: boolean;
 }
 
-interface VerdictInfo {
-  readonly tone: "verified" | "development" | "illustrative" | "failed";
-  readonly title: string;
-  readonly subtitle: string;
-}
-
-function getVerdict(result: VerificationResult): VerdictInfo {
-  if (!result.ok) {
-    return {
-      tone: "failed",
-      title: "Verification Failed",
-      subtitle: `${STAGE_LABELS[result.error.stage]}: ${result.error.message}`,
-    };
-  }
-  const archive = result.archive;
-  if (archive.kind === "v1-illustrative") {
-    return {
-      tone: "illustrative",
-      title: "Illustrative v1 Archive",
-      subtitle:
-        "All v1 USTAR framing, digests, canonical JSON, pool weights, and event ledgers passed offline checks.",
-    };
-  }
-  if (archive.packageKind === "development") {
-    return {
-      tone: "development",
-      title: "Development Archive — Shortfalls Disclosed",
-      subtitle: `Archive v${archive.version} passed all cryptographic checks with ${archive.seedShortfalls.length} disclosed seed shortfall${archive.seedShortfalls.length === 1 ? "" : "s"}.`,
-    };
-  }
-  return {
-    tone: "verified",
-    title: "Verified Archive",
-    subtitle: `Archive v${archive.version} passed all offline cryptographic, rational math, and event ledger checks.`,
-  };
-}
-
-interface HashRow {
-  readonly key: string;
-  readonly label: string;
-  readonly value: string;
-}
-
-function extractHashes(archive: VerifiedArchive): readonly HashRow[] {
-  if (archive.kind === "v1-illustrative") {
-    return [
-      { key: "runId", label: "runId", value: archive.provenance.runId },
-      {
-        key: "snapshotId",
-        label: "snapshotId",
-        value: archive.provenance.snapshotId,
-      },
-      {
-        key: "definitionId",
-        label: "definitionId",
-        value: archive.provenance.definitionId,
-      },
-    ];
-  }
-  const rows: HashRow[] = [
-    { key: "mathHash", label: "mathHash", value: archive.mathHash },
-    { key: "planHash", label: "planHash", value: archive.planHash },
-    { key: "runHash", label: "runHash", value: archive.runHash },
-  ];
-  if (archive.distributionHash !== undefined) {
-    rows.push({
-      key: "distributionHash",
-      label: "distributionHash",
-      value: archive.distributionHash,
-    });
-  }
-  if (archive.supplements.replayEvidence) {
-    rows.push({
-      key: "checkpointSha256",
-      label: "checkpointSha256",
-      value: archive.checkpointSha256,
-    });
-  }
-  return rows;
-}
-
-function statusSymbol(status: CheckStatus): string {
-  switch (status) {
-    case "pass":
-      return "✓";
-    case "fail":
-      return "✕";
-    case "skipped":
-      return "–";
-  }
-}
-
-/** Every stage, plus the visual kit for the archive version that carries one. */
-function listChecks({ archiveVersion, checks }: VerificationReport) {
-  const rows: {
-    readonly id: string;
-    readonly label: string;
-    readonly status: CheckStatus;
-    readonly message: string;
-  }[] = STAGE_ORDER.map((stage) => ({
-    id: stage,
-    label: STAGE_LABELS[stage],
-    ...checks[stage],
-  }));
-  const kit = checks["visual-kit"];
-  if (kit || archiveVersion === VISUAL_KIT_ARCHIVE_VERSION)
-    rows.push({
-      id: "visual-kit",
-      label: "Visual Kit",
-      status: kit?.status ?? "skipped",
-      message:
-        kit?.status === "pass"
-          ? `${kit.message}. Artwork bytes match their SHA-256 IDs.`
-          : (kit?.message ?? "not reached"),
-    });
-  return rows;
-}
-
-export function Scorecard({ filename, byteLength, result }: ScorecardProps) {
+export function Scorecard({
+  filename,
+  byteLength,
+  result,
+  stats = null,
+  selectedStage,
+  onSelectStage,
+  isPhone = false,
+}: ScorecardProps) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
   const mountedRef = useRef(true);
+
   const verdict = getVerdict(result);
+  const checks = listChecks(result.report);
+  const activeStage = selectedStage ?? defaultSelectedCheck(checks, result.ok);
   const hashes = result.ok ? extractHashes(result.archive) : [];
+  const checksSummary = summarizeChecks(checks, result.ok);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -149,6 +54,14 @@ export function Scorecard({ filename, byteLength, result }: ScorecardProps) {
       }
     };
   }, []);
+
+  useEffect(() => {
+    setCopiedKey(null);
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+  }, [filename, result]);
 
   function handleCopy(key: string, value: string): void {
     const clipboard = navigator.clipboard as Clipboard | undefined;
@@ -173,103 +86,176 @@ export function Scorecard({ filename, byteLength, result }: ScorecardProps) {
     }
   }
 
+  const versionPart =
+    result.report.archiveVersion !== undefined
+      ? ` · archive v${result.report.archiveVersion}`
+      : "";
+
   return (
-    <section className="verifier-scorecard" aria-label="Verification scorecard">
+    <section
+      className="verifier-checks-stack"
+      aria-label="Verification scorecard"
+    >
       <div
-        className={`verifier-verdict verifier-verdict-${verdict.tone}`}
-        role={verdict.tone === "failed" ? "alert" : "status"}
+        className={`ui-panel verifier-verdict-panel${isPhone ? " is-phone" : ""}`}
+        data-verdict={verdict.tone}
       >
-        <div className="verifier-verdict-main">
-          <span className="verifier-verdict-icon" aria-hidden="true">
-            {verdict.tone === "failed"
-              ? "!"
-              : verdict.tone === "development"
-                ? "▲"
-                : "✓"}
-          </span>
-          <div className="verifier-verdict-text">
-            <h2>{verdict.title}</h2>
-            <p>{verdict.subtitle}</p>
+        <div className="verifier-verdict-top">
+          <span
+            className="ui-status verifier-verdict-status"
+            data-status={verdict.uiStatus}
+            aria-hidden="true"
+          />
+          <div className="verifier-verdict-copy">
+            {isPhone ? (
+              <h1 className="verifier-verdict-title">{verdict.title}</h1>
+            ) : (
+              <h2 className="verifier-verdict-title">{verdict.title}</h2>
+            )}
+            <p className="verifier-text-secondary verifier-verdict-sub">
+              {verdict.subtitle}
+            </p>
           </div>
-        </div>
-        <div className="verifier-verdict-meta">
-          <span className="verifier-meta-chip">{filename}</span>
-          <span className="verifier-meta-chip">{formatBytes(byteLength)}</span>
-          {result.report.archiveVersion !== undefined && (
-            <span className="verifier-meta-chip">
-              v{result.report.archiveVersion}
-            </span>
+          {!isPhone && result.ok && stats !== null && (
+            <div
+              className="verifier-verdict-stats"
+              aria-label="Archive summary"
+            >
+              <div className="verifier-verdict-stat">
+                <span className="ui-label">Rounds</span>
+                <strong>{stats.roundCount.toLocaleString("en-US")}</strong>
+              </div>
+              <div className="verifier-verdict-stat">
+                <span className="ui-label">Events</span>
+                <strong>{stats.eventCount.toLocaleString("en-US")}</strong>
+              </div>
+              <div className="verifier-verdict-stat">
+                <span className="ui-label">Exact RTP</span>
+                <strong>{formatSharePercentExact(stats.rtp, 2)}</strong>
+              </div>
+            </div>
           )}
         </div>
+
+        {isPhone && (
+          <div className="ui-label verifier-verdict-meta">
+            {filename} · {formatBytes(byteLength)}
+            {versionPart}
+          </div>
+        )}
+
+        {isPhone && result.ok && stats !== null && (
+          <div
+            className="verifier-verdict-phone-stats"
+            aria-label="Archive summary"
+          >
+            <div>
+              <span className="ui-label">Rounds</span>
+              <strong>{stats.roundCount.toLocaleString("en-US")}</strong>
+            </div>
+            <div>
+              <span className="ui-label">Events</span>
+              <strong>{stats.eventCount.toLocaleString("en-US")}</strong>
+            </div>
+            <div>
+              <span className="ui-label">Exact RTP</span>
+              <strong>{formatSharePercentExact(stats.rtp, 2)}</strong>
+            </div>
+          </div>
+        )}
       </div>
 
-      <div className="verifier-checks-grid" aria-label="Verification stages">
-        {listChecks(result.report).map(({ id, label, status, message }) => (
-          <div
-            key={id}
-            className={`verifier-check-badge verifier-check-${status}`}
-            data-stage={id}
-            data-status={status}
-          >
-            <div className="verifier-check-header">
-              <span className="verifier-check-icon" aria-hidden="true">
-                {statusSymbol(status)}
-              </span>
-              <span className="verifier-check-name">{label}</span>
-              <span className="verifier-check-status">{status}</span>
-            </div>
-            <p className="verifier-check-message">{message}</p>
-          </div>
-        ))}
+      <div className="ui-panel verifier-checks-panel">
+        <div className="verifier-panel-head">
+          <h2 className="ui-heading">Checks</h2>
+          {isPhone && <span className="verifier-spacer" />}
+          <span className="ui-label">{checksSummary}</span>
+        </div>
+
+        <div className="verifier-check-list" aria-label="Verification stages">
+          {checks.map((check) => {
+            const selected = !isPhone && check.id === activeStage;
+            const failedHighlight = isPhone && check.status === "fail";
+            return (
+              <button
+                key={check.id}
+                type="button"
+                className={`verifier-check-row${selected || failedHighlight ? " is-selected" : ""}`}
+                data-stage={check.id}
+                data-status={check.status}
+                aria-current={selected ? "true" : undefined}
+                onClick={(event) =>
+                  onSelectStage?.(check.id, event.currentTarget)
+                }
+              >
+                <span
+                  className="ui-status"
+                  data-status={check.uiStatus}
+                  aria-hidden="true"
+                />
+                <span className="verifier-check-row-body">
+                  <span className="verifier-check-row-name">{check.label}</span>
+                  <span className="verifier-sr-only">
+                    , {check.statusLabel}.{" "}
+                  </span>
+                  <span className="ui-label verifier-check-row-message">
+                    {check.message}
+                  </span>
+                </span>
+                <ChevronRightIcon size={14} className="verifier-row-chevron" />
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {hashes.length > 0 && (
         <div
-          className="verifier-identities"
+          className="ui-panel verifier-identities-panel"
           aria-label="Cryptographic identities"
         >
-          <h3>Cryptographic Identities</h3>
-          <div className="verifier-hash-list">
-            {hashes.map((item) => (
-              <div key={item.key} className="verifier-hash-row">
-                <span className="verifier-hash-label">{item.label}</span>
-                <code className="verifier-hash-value">{item.value}</code>
-                <button
-                  type="button"
-                  className="button button-secondary verifier-copy-button"
-                  onClick={() => handleCopy(item.key, item.value)}
-                  aria-label={`Copy ${item.label}`}
-                >
-                  {copiedKey === item.key ? "Copied" : "Copy"}
-                </button>
-              </div>
-            ))}
+          <div className="verifier-panel-head">
+            <h2 className="ui-heading">Identities</h2>
+            <span className="ui-label verifier-identities-note">
+              Compare these with the ones the studio published.
+            </span>
+          </div>
+          <div
+            className="verifier-hash-rows"
+            data-wide-labels={
+              hashes.some((item) => item.label.length > 10) ? "true" : undefined
+            }
+          >
+            {hashes.map((item) => {
+              const copied = copiedKey === item.key;
+              return (
+                <div key={item.key} className="verifier-hash-row">
+                  <span className="ui-label verifier-hash-label">
+                    {item.label}
+                  </span>
+                  <code
+                    className="ui-mono verifier-hash-value"
+                    title={item.value}
+                  >
+                    {formatShortHash(item.value)}
+                  </code>
+                  <button
+                    type="button"
+                    className="button button-icon verifier-hash-copy"
+                    onClick={() => handleCopy(item.key, item.value)}
+                    title={copied ? "Copied" : `Copy ${item.label}`}
+                    aria-label={
+                      copied ? `${item.label} copied` : `Copy ${item.label}`
+                    }
+                  >
+                    {copied ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
+                  </button>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
-
-      <details className="verifier-boundary">
-        <summary className="verifier-boundary-summary">
-          <span>Offline Verification Boundary</span>
-          <span className="verifier-boundary-note">
-            What this browser check proves vs. the Rust release gate
-          </span>
-        </summary>
-        <div className="verifier-boundary-body">
-          <div className="verifier-boundary-col">
-            <h4>Cryptographically verified offline</h4>
-            <ul>
-              {result.report.offlineBoundary.verifiedOffline.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-          </div>
-          <div className="verifier-boundary-gate">
-            <h4>Rust release gate only</h4>
-            <p>{result.report.offlineBoundary.rustReleaseGateOnly}</p>
-          </div>
-        </div>
-      </details>
     </section>
   );
 }

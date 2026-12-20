@@ -666,26 +666,17 @@ The slice covers:
 
 ### Slice 24: Offline verifier: frame and Checks
 
-- **Status:** in progress
+- **Status:** merged in #517
 - **Merge:** on green
 - **Depends on:** Slice 2 and retire-studio-0x/13
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Redesigned the offline verifier (`/verify`) with the shared top bar, stage header, five-section navigation (`Checks`, `Pool`, `Round replay`, `Playtest`, `Files`), 320px desktop inspector (`Check` and `Scope` tabs), and phone bottom sheet and dock, plus the empty dropzone over `SkylineArt` moved to `apps/studio/src/skyline-art.tsx`. Archive checks keep their exact logic and wording, skipped/unreached checks render as neutral grey dashes, failed archives never appear verified, and loading another file replaces all previous state atomically while keeping Pool, Round replay, Playtest, and Files intact inside the new frame for Slice 25.
 
-Mockup: [Offline verifier](mockups/studio-redesign/24.html)
+Rules:
 
-**Outcome** The verifier reads as the same product, and a result is five sections with the verdict first.
-
-**Changes for members** Before a file, "Choose file" is the one filled button, over the landscape. After a file, a verdict panel leads, then the checks as rows with status icons. Nothing is filled, and "Load another" is secondary. The result has five sections: Checks, Pool, Round replay, Playtest and Files. "Nothing is uploaded" is a chip in the top bar. A failed archive shows a red cross on the icon, a sentence on what to do, and grey dashes for checks that could not run.
-
-The slice covers:
-
-- The top bar, stage header, panels and inspector without the rail (Decision 15), built in `verifier/` from the shared classes. `verifier/` keeps importing no Studio code and no dynamic imports.
-- The Checks section and the empty state. The other four sections keep today's content inside the new frame until Slice 25.
-- The landscape behind "Choose file". `verifier/` may import only `brand.tsx` and `grid-motion/`, and the art sits in `showcase/` after the retirement move. This slice moves `skyline-art.tsx`, which imports only React, to the root beside `brand.tsx`. It adds that one module to the verifier's allow-list in the layer table, which the ESLint rule and `verify-build.test.ts` read. `showcase/landscape.tsx` imports it from there.
-- The four status values (Decision 16).
-
-**Verify** Standard checks, with `consumer-verifier.spec.ts` and `auth.spec.ts`. `verify-build.test.ts` still passes with no private module bundled, and a temporary import of `showcase/` from `verifier/` still fails lint. Verify the bundled sample and a tampered archive at both widths, offline, and confirm that no request leaves the page.
+- Keep `apps/studio/src/verifier/` strictly isolated from Studio code and dynamic imports; its only allowed local imports in `apps/studio/module-layers.mjs` are `brand.tsx`, `skyline-art.tsx`, and `grid-motion`.
+- Announce each loaded archive's verdict once from a single root live region, reset all archive state immediately when another file starts loading or fails, and keep Playtest/Round replay stopped whenever their section is left.
+- Use `.ui-status` with `data-status` set to `passed`, `attention`, `failed`, or `skipped` for verifier check rows and verdict badges, with neutral text beside the icon and no filled mint action once an archive is loaded.
 
 ### Slice 25: Offline verifier › Pool, Round replay, Playtest and Files
 

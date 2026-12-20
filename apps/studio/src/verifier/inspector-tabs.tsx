@@ -84,7 +84,7 @@ function VisualKitFileDetails({ path }: { readonly path: string }) {
   );
 }
 
-function OverviewPanel({
+export function OverviewPanel({
   archive,
   stats,
   onInspectPayout,

@@ -744,7 +744,9 @@ test("carries uploaded artwork and a custom theme from Studio to a signed-out /v
       await visitor
         .getByLabel("Choose an Emotiona .tar archive")
         .setInputFiles(archivePath);
-      await expect(visitor.getByText("Verified Archive")).toBeVisible();
+      await expect(
+        visitor.getByRole("heading", { name: "Every offline check passed" }),
+      ).toBeVisible();
       const stages = visitor
         .getByLabel("Verification stages")
         .locator("[data-stage]");
@@ -757,7 +759,7 @@ test("carries uploaded artwork and a custom theme from Studio to a signed-out /v
 
       const round = findArtworkRound(archive);
       const tab = (name: string) => visitor.getByRole("tab", { name });
-      await tab("Offline Playtest").click();
+      await tab("Playtest").click();
       await button(visitor, "Instant").click();
       await visitor.getByLabel("Deterministic seed", { exact: true }).check();
       await visitor.getByLabel("Deterministic seed value").fill(round.seed);
@@ -778,7 +780,7 @@ test("carries uploaded artwork and a custom theme from Studio to a signed-out /v
       await expectNoHorizontalOverflow(visitor);
 
       await button(visitor, "Inspect in Replay →").click();
-      await expect(tab("Round Replay")).toHaveAttribute(
+      await expect(tab("Round replay")).toHaveAttribute(
         "aria-selected",
         "true",
       );

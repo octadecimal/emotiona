@@ -1,215 +1,115 @@
-import { useEffect, useId, useRef, useState } from "react";
-import type { ChangeEvent, DragEvent } from "react";
-import { MAX_VERIFY_ARCHIVE_BYTES, formatBytes } from "./format";
+import type { DragEvent } from "react";
+import { SkylineArt } from "../skyline-art";
 import { BUNDLED_SAMPLES, type BundledSample } from "./samples";
+import {
+  ChevronRightIcon,
+  OfflineIcon,
+  SampleGlyph,
+  UploadIcon,
+} from "./verifier-icons";
 
 export interface DropzoneProps {
-  readonly loadedFilename: string | null;
-  readonly loadedBytes: number | null;
-  readonly activeSampleId: string | null;
-  readonly onLoadBytes: (
-    bytes: Uint8Array,
-    filename: string,
-    sampleId?: string,
-  ) => void;
-  readonly onRejectFile: (
-    filename: string,
-    byteLength: number,
-    message: string,
-  ) => void;
-  readonly onClear: () => void;
+  readonly isPhone: boolean;
+  readonly reading: boolean;
+  readonly dragging: boolean;
+  readonly onChooseFile: () => void;
+  readonly onLoadSample: (sample: BundledSample) => void;
+  readonly onDragOver: (event: DragEvent<HTMLElement>) => void;
+  readonly onDragLeave: (event: DragEvent<HTMLElement>) => void;
+  readonly onDrop: (event: DragEvent<HTMLElement>) => void;
 }
 
 export function Dropzone({
-  loadedFilename,
-  loadedBytes,
-  activeSampleId,
-  onLoadBytes,
-  onRejectFile,
-  onClear,
+  isPhone,
+  reading,
+  dragging,
+  onChooseFile,
+  onLoadSample,
+  onDragOver,
+  onDragLeave,
+  onDrop,
 }: DropzoneProps) {
-  const inputId = useId();
-  const inputRef = useRef<HTMLInputElement>(null);
-  const readTokenRef = useRef(0);
-  const [dragging, setDragging] = useState(false);
-  const [reading, setReading] = useState(false);
-
-  useEffect(() => {
-    return () => {
-      readTokenRef.current += 1;
-    };
-  }, []);
-
-  async function processFile(file: File): Promise<void> {
-    const token = readTokenRef.current + 1;
-    readTokenRef.current = token;
-    if (file.size === 0) {
-      setReading(false);
-      onRejectFile(file.name, file.size, "Selected file is empty (0 bytes).");
-      return;
-    }
-    if (file.size > MAX_VERIFY_ARCHIVE_BYTES) {
-      setReading(false);
-      onRejectFile(
-        file.name,
-        file.size,
-        `Archive (${formatBytes(file.size)}) exceeds the ${formatBytes(MAX_VERIFY_ARCHIVE_BYTES)} offline verifier limit.`,
-      );
-      return;
-    }
-    setReading(true);
-    try {
-      const buffer = await file.arrayBuffer();
-      if (token !== readTokenRef.current) return;
-      onLoadBytes(new Uint8Array(buffer), file.name);
-    } catch {
-      if (token !== readTokenRef.current) return;
-      onRejectFile(
-        file.name,
-        file.size,
-        "Could not read the selected file from disk.",
-      );
-    } finally {
-      if (token === readTokenRef.current) {
-        setReading(false);
-      }
-      if (inputRef.current) {
-        inputRef.current.value = "";
-      }
-    }
-  }
-
-  function handleInputChange(event: ChangeEvent<HTMLInputElement>): void {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
-    void processFile(file);
-  }
-
-  function handleDragOver(event: DragEvent<HTMLDivElement>): void {
-    event.preventDefault();
-    event.dataTransfer.dropEffect = "copy";
-    if (!dragging) setDragging(true);
-  }
-
-  function handleDragLeave(event: DragEvent<HTMLDivElement>): void {
-    if (event.currentTarget.contains(event.relatedTarget as Node | null)) {
-      return;
-    }
-    setDragging(false);
-  }
-
-  function handleDrop(event: DragEvent<HTMLDivElement>): void {
-    event.preventDefault();
-    setDragging(false);
-    const file = event.dataTransfer.files[0];
-    if (!file) return;
-    void processFile(file);
-  }
-
-  function handleLoadSample(sample: BundledSample): void {
-    readTokenRef.current += 1;
-    setReading(false);
-    const bytes = sample.getBytes();
-    onLoadBytes(bytes, sample.filename, sample.id);
-  }
-
-  function handleClear(): void {
-    readTokenRef.current += 1;
-    setReading(false);
-    onClear();
-  }
-
   return (
-    <section className="verifier-drop-panel" aria-label="Load Emotiona archive">
-      <div className="verifier-drop-top">
-        <div className="verifier-drop-heading">
-          <h1>Drop an Emotiona archive to verify</h1>
-          <p className="verifier-subtitle">
-            Inspect USTAR framing, SHA-256 digests, cryptographic identities,
-            exact rational weights, and full event ledgers — plus playtest and
-            replay every round.
+    <main
+      className="verifier-empty-main"
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
+    >
+      {!isPhone && (
+        <div className="verifier-empty-landscape" aria-hidden="true">
+          <SkylineArt variant="c2" layout="compact" />
+        </div>
+      )}
+
+      <div className="verifier-empty-content">
+        <div className="verifier-empty-intro">
+          <h1 className="ui-display verifier-empty-title">
+            Verify an Emotiona archive
+          </h1>
+          <p className="verifier-empty-lead">
+            {isPhone
+              ? "Checks an exported archive, then lets you replay what is inside."
+              : "Checks the container, digests, identities, exact math and every round's event ledger, then lets you replay and playtest what is inside."}
           </p>
         </div>
-        <div className="verifier-offline-pill" role="status">
-          <span className="verifier-offline-dot" aria-hidden="true" />
-          <span>100% offline — processed locally in your browser</span>
-        </div>
-      </div>
 
-      <div
-        className={`verifier-dropzone${dragging ? " is-dragging" : ""}${loadedFilename ? " is-compact" : ""}`}
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
-        onDrop={handleDrop}
-      >
-        <input
-          ref={inputRef}
-          id={inputId}
-          type="file"
-          accept=".tar,application/x-tar"
-          className="verifier-file-input"
-          onChange={handleInputChange}
-          aria-label="Choose an Emotiona .tar archive"
-        />
-
-        <div className="verifier-dropzone-body">
-          <div className="verifier-dropzone-copy">
-            <p className="verifier-dropzone-title">
-              {reading
-                ? "Reading archive locally…"
-                : loadedFilename
-                  ? `Loaded: ${loadedFilename}`
-                  : "Drag and drop a .tar export archive here"}
-            </p>
-            <p className="verifier-dropzone-hint">
-              {loadedFilename && loadedBytes !== null
-                ? `${formatBytes(loadedBytes)} verified in memory · Drop another .tar file to replace`
-                : `Supports v1 illustrative and v2–v8 run packages up to ${formatBytes(MAX_VERIFY_ARCHIVE_BYTES)}`}
-            </p>
+        {isPhone && (
+          <div className="verifier-phone-offline ui-label">
+            <OfflineIcon size={14} />
+            <span>Runs in this browser. Nothing is uploaded.</span>
           </div>
-          <div className="verifier-dropzone-actions">
-            <label
-              htmlFor={inputId}
-              className="button button-primary verifier-pick-button"
-            >
-              {loadedFilename ? "Load another .tar" : "Choose .tar file"}
-            </label>
-            {loadedFilename && (
-              <button
-                type="button"
-                className="button button-secondary"
-                onClick={handleClear}
-              >
-                Clear archive
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
+        )}
 
-      <div className="verifier-sample-bar" aria-label="Bundled sample archives">
-        <span className="verifier-sample-label">
-          Try a bundled sample (zero network requests):
-        </span>
-        <div className="verifier-sample-buttons">
-          {BUNDLED_SAMPLES.map((sample) => {
-            const active = activeSampleId === sample.id;
-            return (
+        <section
+          className={`verifier-drop${dragging ? " is-dragging" : ""}`}
+          aria-label="Load Emotiona archive"
+        >
+          <span className="verifier-drop-icon" aria-hidden="true">
+            <UploadIcon size={28} />
+          </span>
+          <b className="ui-heading verifier-drop-title">
+            {reading ? "Reading archive locally…" : "Drop a .tar export here"}
+          </b>
+          <span className="ui-label">
+            Archive versions 1 to 9, up to 150 MB
+          </span>
+          <button
+            type="button"
+            className="button button-primary verifier-choose-button"
+            onClick={onChooseFile}
+          >
+            Choose file
+          </button>
+        </section>
+
+        <section
+          className="verifier-samples-section"
+          aria-label="Bundled sample archives"
+        >
+          <div className="ui-eyebrow">Or try a bundled sample</div>
+          <div className="verifier-samples-grid">
+            {BUNDLED_SAMPLES.map((sample) => (
               <button
                 key={sample.id}
                 type="button"
-                className={`button verifier-sample-button${active ? " is-active" : ""}`}
-                onClick={() => handleLoadSample(sample)}
+                className="ui-panel verifier-sample-card"
+                onClick={() => onLoadSample(sample)}
                 title={sample.description}
               >
-                <span className="verifier-sample-badge">{sample.badge}</span>
-                <span>{sample.label}</span>
+                <span className="ui-tile verifier-sample-tile">
+                  <SampleGlyph kind={sample.icon} />
+                </span>
+                <span className="verifier-sample-copy">
+                  <b className="verifier-sample-name">{sample.label}</b>
+                  <span className="ui-label">{sample.subtitle}</span>
+                </span>
+                <ChevronRightIcon size={14} className="verifier-row-chevron" />
               </button>
-            );
-          })}
-        </div>
+            ))}
+          </div>
+        </section>
       </div>
-    </section>
+    </main>
   );
 }
