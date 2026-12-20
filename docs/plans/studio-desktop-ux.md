@@ -135,20 +135,16 @@ Keep pending input mounted under Rule 6. Even when the [shell](../../apps/studio
 
 ### Slice 4: Identify saved-game runs reliably
 
-- **Status:** in progress
+- **Status:** merged in #550
 - **Merge:** on green
 
-Contract: [Saved-game history · Draft 1](evidence/studio-desktop-ux/history-contract.md)
+Authenticated generation history returns the stored nullable game ID on live and expired runs. Studio uses one validated reader for load, refresh and the pre-selection reread.
 
-**Outcome** J1, X8 ([45-generate-run-tab](evidence/studio-desktop-ux/shots/45-generate-run-tab.png), [72-saved-history](evidence/studio-desktop-ux/shots/72-saved-history.png)). Studio can tell which retained results belong to a saved game. This contract PR has no visual changes.
+Rules:
 
-[History storage](../../crates/emotiona-api/src/jobs/history.sql) has `game_id`. Expose it as a lowercase UUID v4 or explicit null on every live and expired row in the [authenticated history response](../../crates/emotiona-api/src/jobs/history.rs). Keep the account-wide query scoped to the signed-in owner, ordered by creation time then ID, both descending. Preserve availability, digest suppression, quotas and retention. No migration, backfill, permission change or artifact rewrite.
-
-Use one validated `runs` reader for initial load, refresh and the pre-selection reread in `studio/run-history.tsx`. Keep the stored link separate from `revisionGameId` and `revisionId` (desktop Decision 5). A linked draft needs no revision. Missing legacy links, null links and conflicts are distinct cases that all yield a null `associatedGameId`. Reject malformed data. Never infer a link from matching math, a source job or client state. Decode queued, running, paused, succeeded, cancelled and failed history states.
-
-Keep the existing null-or-current-game filter and Account run label based on revision provenance. Preserve manual access and all account and artifact checks. A link alone cannot select, verify or unlock a result. The client association rule is deliberately narrower than the server’s existing revision fallback. The server’s behavior for continuation, PAR titles, visual kit and purge stays in effect. Slices 5, 8 and 11 own selection, history presentation and names respectively and must account for the two rules disagreeing.
-
-**Verify** Run the [contract evidence checks](evidence/studio-desktop-ux/history-contract.md#evidence-required-before-acceptance). Cover two owners, identical drafts in different games, every association case, live and archived ties, expiry, malformed input and older responses in Cargo and client tests. Trace save → generate → authenticated history with `generation-service` and `saved-history`. Confirm exact links, unchanged manual behavior and no automatic selection. Cover a revision-only source whose continuation is linked, unchanged PAR titles and visual kit for revision-only runs, and purge of revision-only rows.
+- Trust only the stored game link for association. A missing, null or conflicting link yields no associated game.
+- Keep revision provenance for the existing history filter, account-run label and manual selection. The server still uses its existing revision fallback for continuation, PAR titles, visual kits and purge.
+- Keep history account-wide and owner-only. Preserve ordering, expiry, availability, digest suppression, quotas and retention.
 
 ### Slice 5: Reopen on a usable result
 
