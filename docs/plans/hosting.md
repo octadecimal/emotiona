@@ -363,30 +363,15 @@ The manual Promote workflow reuses the release artifact from a verified dev acti
 
 ### Slice 18: Stop deploying main to production
 
-- **Status:** proposed
+- **Status:** merged in #504
+- **Merge:** after testing
 - **Depends on:** Slice 17
-- **Gates:** Slice 17's two Promote runs passed on production.
 
-**Outcome** A merge to `main` deploys only dev. Production changes only through Promote.
+Pushes to main deploy only dev. CI compares docs-only pushes against dev's live release. Production moves through the manual Promote workflow, which can also roll back to an explicit verified SHA with `allow_older` while its artifacts are retained.
 
-**Changes for members** A merge no longer reaches emotiona.app until the owner promotes it. dev.emotiona.app shows the newest `main`, with its own accounts.
+Merge after the production queue drains and the latest main release is live on both dev and production. After merge, delete the `EMOTIONA_DEPLOY_ENABLED` repository variable. The production ordering floor carries over.
 
-The slice:
-
-- removes the `deploy` job from `.github/workflows/ci.yml`;
-- points the `hygiene` job's `DEPLOY_ENABLED` and `PUBLIC_URL` at `EMOTIONA_DEV_DEPLOY_ENABLED` and `https://dev.emotiona.app`, so `scripts/ci/changes.sh` compares a docs-only push with dev's live release. The script itself does not change;
-- updates `rerun-main.yml`'s comments to speak of the dev deploy;
-- documents in `deploy/ci/README.md` the dev deploy, the `dev` environment, Promote, the 90-day limit on promotable builds and how to roll production back with `allow_older`.
-
-The production manifest and forced command are unchanged. After merging, the owner deletes the repository variable `EMOTIONA_DEPLOY_ENABLED`.
-
-Rules:
-
-- Merge this slice only after the production queue has drained and the latest `main` release is live on both dev and production, so no undeployed change is stranded.
-- `production` accepts `main` alone and is read only by Promote.
-- Production's `/opt/emotiona/active-order` floor carries over unchanged.
-
-**Verify** `bash deploy/ci/test-deploy.sh` and the contract tests, which now assert that no `main` push job uses `production` and that `hygiene` reads dev's URL. After merging, one `main` push deploys dev and leaves production on its release, and the next Promote moves production forward.
+**Verify** After merging, confirm a main push deploys dev while production stays on its current release. Confirm the next Promote moves production to the verified dev release.
 
 ## Considered and set aside
 

@@ -1,0 +1,480 @@
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import type { FormEvent } from "react";
+import {
+  GamesError,
+  isGameArchivedError,
+  isGameNotFoundError,
+} from "../../games/client";
+import { operationId } from "../../games/revision-client";
+import type { Revision } from "../../games/revision-client";
+import type { StudioDraft } from "../../model/draft";
+import type { LinesDraft } from "../../model/lines-draft";
+import {
+  extractDraftAssetIds,
+  stripMissingAssetRefs,
+} from "../../model/theme-kit";
+import { copyReferencedAssetsOrStrip } from "../../stage-kit/asset-client";
+import type { PreviewHistoryProps } from "../host";
+import {
+  clearSavedDraftStorage,
+  message,
+  remembered,
+  revisionPreference,
+} from "./helpers";
+import type { Client } from "./helpers";
+
+export function useDraftSaves({
+  owner,
+  client,
+  draft,
+  saved,
+  name,
+  attach,
+  close,
+  dirty,
+  pending,
+  history,
+}: Pick<
+  PreviewHistoryProps<LinesDraft>,
+  "draft" | "saved" | "name" | "attach" | "close"
+> & {
+  owner: string;
+  client: Client;
+  dirty: boolean;
+  pending: boolean;
+  history: ReturnType<StudioDraft<LinesDraft>["history"]["get"]>;
+}) {
+  const [title, setTitle] = useState(name);
+  const [revisions, setRevisions] = useState<Revision[]>([]);
+  const [selected, setSelected] = useState(() =>
+    saved ? remembered(revisionPreference(owner, saved.id)) : "",
+  );
+  const [comparison, setComparison] =
+    useState<Awaited<ReturnType<Client["revision"]>>>();
+  const [error, setError] = useState("");
+  const [status, setStatus] = useState("");
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const [conflict, setConflict] = useState(false);
+  const [recoveryMode, setRecoveryMode] = useState<
+    "archived" | "deleted" | null
+  >(null);
+  const [manual, setManual] = useState(false);
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [archivePrompt, setArchivePrompt] = useState<{
+    readonly dirty: boolean;
+    readonly isPublic: boolean;
+  } | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [dialogError, setDialogError] = useState("");
+  const gameId = saved?.id;
+  const saveRetry = useRef<{
+    id: string;
+    title: string;
+    gameId: string | undefined;
+    version: number;
+    value: LinesDraft;
+  } | null>(null);
+  const saveAsNewRetry = useRef<{
+    id: string;
+    title: string;
+    gameId: string | undefined;
+    value: LinesDraft;
+    artworkCopied: boolean;
+    artworkRemoved: boolean;
+  } | null>(null);
+  const lifecycleRetry = useRef<{ signature: string; key: string } | null>(
+    null,
+  );
+
+  function stableLifecycleOpId(signature: string) {
+    if (lifecycleRetry.current?.signature !== signature) {
+      lifecycleRetry.current = { signature, key: operationId() };
+    }
+    return lifecycleRetry.current.key;
+  }
+
+  function clearLifecycleRetry(signature?: string) {
+    if (!signature || lifecycleRetry.current?.signature === signature) {
+      lifecycleRetry.current = null;
+    }
+  }
+
+  function handleCrossTabLifecycleError(err: unknown): boolean {
+    if (!gameId) return false;
+    if (isGameArchivedError(err)) {
+      saveRetry.current = null;
+      setConflict(false);
+      setRecoveryMode("archived");
+      return true;
+    }
+    if (isGameNotFoundError(err)) {
+      saveRetry.current = null;
+      setConflict(false);
+      setRecoveryMode("deleted");
+      return true;
+    }
+    return false;
+  }
+
+  useEffect(() => {
+    setTitle(saved?.title ?? name);
+  }, [saved?.title, name]);
+
+  useEffect(() => {
+    if (!gameId || recoveryMode === "deleted") return;
+    const abort = new AbortController();
+    void client
+      .list(gameId, abort.signal)
+      .then(setRevisions, (err: unknown) => {
+        if (abort.signal.aborted) return;
+        if (isGameNotFoundError(err)) {
+          saveRetry.current = null;
+          setConflict(false);
+          setRecoveryMode("deleted");
+        }
+        setError(message(err));
+      });
+    return () => abort.abort();
+  }, [gameId, client, recoveryMode]);
+
+  async function doWork(work: () => Promise<void>) {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      await work();
+    } catch (err) {
+      handleCrossTabLifecycleError(err);
+      setError(message(err));
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function save() {
+    draft.finishEdit();
+    const value = draft.revision.get().value;
+    const previous = saveRetry.current;
+    let attempt =
+      previous && previous.value === value
+        ? previous
+        : {
+            id: operationId(),
+            title: saved?.title ?? title.trim(),
+            gameId: previous?.gameId ?? gameId,
+            version: saved?.version ?? 0,
+            value,
+          };
+    saveRetry.current = attempt;
+    try {
+      const id =
+        attempt.gameId ?? (await client.create(attempt.title, attempt.id));
+      attempt = { ...attempt, gameId: id };
+      saveRetry.current = attempt;
+      const version = await client.save(
+        id,
+        attempt.version,
+        attempt.value,
+        attempt.id,
+      );
+      draft.markSaved(attempt.value);
+      attach({ id, title: attempt.title, value: attempt.value, version });
+      saveRetry.current = null;
+      setRecoveryMode(null);
+      setStatus("Draft saved");
+      setManual(false);
+    } catch (err) {
+      if (handleCrossTabLifecycleError(err)) {
+        throw err;
+      }
+      if (err instanceof GamesError && err.code === "game_revision_conflict") {
+        saveRetry.current = null;
+        setConflict(true);
+      }
+      throw err;
+    }
+  }
+
+  async function saveEditsAsNewGame() {
+    draft.finishEdit();
+    const value = draft.revision.get().value;
+    const baseTitle = (saved?.title ?? title).trim() || "Untitled";
+    const copyTitle = baseTitle.endsWith(" (Copy)")
+      ? baseTitle
+      : `${baseTitle.slice(0, 73)} (Copy)`;
+    let attempt = saveAsNewRetry.current ?? {
+      id: operationId(),
+      title: copyTitle,
+      gameId: undefined,
+      value,
+      artworkCopied: false,
+      artworkRemoved: false,
+    };
+    saveAsNewRetry.current = attempt;
+    const newId =
+      attempt.gameId ?? (await client.create(attempt.title, attempt.id));
+    attempt = { ...attempt, gameId: newId };
+    saveAsNewRetry.current = attempt;
+    if (!attempt.artworkCopied) {
+      const recovered = await copyReferencedAssetsOrStrip(
+        saved?.id,
+        newId,
+        attempt.value,
+      );
+      const artworkRemoved = recovered !== attempt.value;
+      let copied = recovered;
+      if (artworkRemoved) {
+        const kept = extractDraftAssetIds(recovered);
+        const unchanged = draft.revision.get().value === attempt.value;
+        draft.edit("Remove unavailable artwork", (value) =>
+          stripMissingAssetRefs(value, kept),
+        );
+        if (unchanged) copied = draft.revision.get().value;
+      }
+      // The save below keeps one operation ID, so a retry must send this value.
+      attempt = {
+        ...attempt,
+        value: copied,
+        artworkCopied: true,
+        artworkRemoved,
+      };
+      saveAsNewRetry.current = attempt;
+    }
+    const version = await client.save(newId, 0, attempt.value, attempt.id);
+    draft.markSaved(attempt.value);
+    attach({
+      id: newId,
+      title: attempt.title,
+      value: attempt.value,
+      version,
+    });
+    saveAsNewRetry.current = null;
+    saveRetry.current = null;
+    setRecoveryMode(null);
+    setConflict(false);
+    setRevisions([]);
+    setSelected("");
+    setComparison(undefined);
+    setStatus(
+      attempt.artworkRemoved
+        ? "Saved as new game without artwork that could not be copied"
+        : "Saved as new game",
+    );
+    setManual(false);
+  }
+
+  const autosave = useEffectEvent(() => {
+    if (!busyRef.current) void doWork(save);
+  });
+  useEffect(() => {
+    if (
+      !gameId ||
+      !dirty ||
+      pending ||
+      conflict ||
+      recoveryMode !== null ||
+      archivePrompt !== null ||
+      deleteOpen ||
+      manual ||
+      saveRetry.current ||
+      busy
+    )
+      return;
+    const timer = window.setTimeout(autosave, 750);
+    return () => window.clearTimeout(timer);
+  }, [
+    gameId,
+    dirty,
+    pending,
+    conflict,
+    recoveryMode,
+    archivePrompt,
+    deleteOpen,
+    history,
+    busy,
+    manual,
+  ]);
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!conflict && recoveryMode === null && !pending) void doWork(save);
+  }
+
+  async function beginArchiveFlow() {
+    if (!gameId || !saved || pending) return;
+    draft.finishEdit();
+    const isDirtyNow = draft.dirty.get();
+    await doWork(async () => {
+      let detail;
+      try {
+        detail = await client.game(gameId);
+      } catch (err) {
+        if (handleCrossTabLifecycleError(err)) throw err;
+        throw new Error(
+          "Could not verify this game’s sharing status before archiving. Try again.",
+          { cause: err },
+        );
+      }
+      const isPublic =
+        detail.access === "owner" && detail.visibility === "public";
+      if (isDirtyNow || isPublic) {
+        setDialogError("");
+        setArchivePrompt({ dirty: isDirtyNow, isPublic });
+        return;
+      }
+      const sig = `archive:${gameId}`;
+      await client.setArchived(gameId, true, stableLifecycleOpId(sig));
+      clearLifecycleRetry(sig);
+      close();
+    });
+  }
+
+  async function confirmArchive(saveFirst: boolean) {
+    if (!gameId || !saved) return;
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    setDialogError("");
+    setError("");
+    try {
+      if (saveFirst) {
+        draft.finishEdit();
+        if (
+          saveRetry.current &&
+          saveRetry.current.value !== draft.revision.get().value
+        ) {
+          saveRetry.current = null;
+        }
+        await save();
+        if (draft.dirty.get() || draft.pending.get()) {
+          setDialogError(
+            "Edits changed while saving. Save your latest changes before archiving.",
+          );
+          return;
+        }
+      }
+      const sig = `archive:${gameId}`;
+      await client.setArchived(gameId, true, stableLifecycleOpId(sig));
+      clearLifecycleRetry(sig);
+      setArchivePrompt(null);
+      close();
+    } catch (err) {
+      if (
+        handleCrossTabLifecycleError(err) ||
+        (err instanceof GamesError && err.code === "game_revision_conflict")
+      ) {
+        setArchivePrompt(null);
+        setError(message(err));
+      } else {
+        setDialogError(message(err));
+      }
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function confirmRename(nextTitle: string) {
+    if (!gameId || !saved) return;
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    setDialogError("");
+    setError("");
+    try {
+      const sig = `rename:${gameId}:${nextTitle}`;
+      const receipt = await client.renameGame(
+        gameId,
+        nextTitle,
+        stableLifecycleOpId(sig),
+      );
+      clearLifecycleRetry(sig);
+      attach({ ...saved, title: receipt.title });
+      setTitle(receipt.title);
+      setRenameOpen(false);
+      setStatus("Game renamed");
+    } catch (err) {
+      if (handleCrossTabLifecycleError(err)) {
+        setRenameOpen(false);
+        setError(message(err));
+      } else {
+        setDialogError(message(err));
+      }
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function confirmDelete() {
+    if (!gameId) return;
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    setDialogError("");
+    setError("");
+    try {
+      const sig = `delete:${gameId}`;
+      await client.deleteGame(gameId, stableLifecycleOpId(sig));
+      clearLifecycleRetry(sig);
+      clearSavedDraftStorage(owner, gameId);
+      setDeleteOpen(false);
+      close();
+    } catch (err) {
+      if (isGameNotFoundError(err)) {
+        clearSavedDraftStorage(owner, gameId);
+        setDeleteOpen(false);
+        close();
+      } else {
+        setDialogError(message(err));
+      }
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  }
+
+  return {
+    title,
+    setTitle,
+    revisions,
+    setRevisions,
+    selected,
+    setSelected,
+    comparison,
+    setComparison,
+    error,
+    setError,
+    status,
+    setStatus,
+    busy,
+    conflict,
+    setConflict,
+    recoveryMode,
+    setRecoveryMode,
+    setManual,
+    renameOpen,
+    setRenameOpen,
+    archivePrompt,
+    setArchivePrompt,
+    deleteOpen,
+    setDeleteOpen,
+    dialogError,
+    setDialogError,
+    gameId,
+    saveRetry,
+    stableLifecycleOpId,
+    clearLifecycleRetry,
+    doWork,
+    save,
+    saveEditsAsNewGame,
+    submit,
+    beginArchiveFlow,
+    confirmArchive,
+    confirmRename,
+    confirmDelete,
+  };
+}

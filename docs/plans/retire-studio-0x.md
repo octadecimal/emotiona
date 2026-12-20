@@ -177,170 +177,99 @@ Rules:
 
 ### Slice 5: Split the Lines draft model
 
-- **Status:** in progress
+- **Status:** merged in #509
 - **Merge:** on green
 - **Depends on:** Slice 3
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/462 (79026bef6a8b33891b5a1b1c0cb46e0efed22862) on Dec 19, 2026.
+The Lines draft model is split into seven focused modules behind the existing entry point. The explicit facade preserves the public value and type exports and every existing caller path.
 
-**Outcome** `model/lines-draft.ts` (2,652 lines, 144 importers) becomes an explicit list of exports over focused files.
+Rules:
 
-| File in `model/lines-draft/` | Responsibility | Lines |
-| --- | --- | --- |
-| `types.ts` | Types, limits and constants | 220 |
-| `decode-game.ts` | Symbols, reels, awards and paths | 450 |
-| `decode-modes.ts` | Feature, override and wager-mode decoders | 530 |
-| `decode.ts` | `decodeLinesDraft` | 250 |
-| `authoring.ts` | `linesAuthoringJson` | 240 |
-| `references.ts` | References and participation | 250 |
-| `resize.ts` | Migration and dimension changes | 620 |
-
-These are pure functions, so whole functions move. Several model files already import each other in loops. Keep constants that run during module loading in `types.ts`, which has no runtime imports from those files, and keep the order of validation checks because it decides which error appears first.
-
-**Verify** Extraction checks 1 and 2, `corepack pnpm check`, and `corepack pnpm exec nx run studio:e2e -- auth.spec.ts studio-lines-journey.spec.ts studio-grid-dimensions.spec.ts studio-full-workflow.spec.ts`. `auth.spec.ts` opens the built Studio after sign-in. That catches a constant read before it is initialized, which can happen in a bundle of looping modules even when unit tests pass. The set of exported names matches the base.
+- The public entry point stays at `model/lines-draft.ts`. Only that entry imports the split modules from outside their folder.
+- Keep module-load constants in `types.ts` with type-only imports. The override decoder creates its section allowlist after the model has initialized.
+- Preserve validation order so the same error appears first.
 
 ### Slice 6: Split the Optimize view
 
-- **Status:** in progress
+- **Status:** merged in #498
 - **Merge:** on green
 - **Depends on:** Slice 3
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/462 (79026bef6a8b33891b5a1b1c0cb46e0efed22862) on Dec 19, 2026.
+`optimize/fit-view.tsx` went from 6,813 lines to 606. Its panels, helpers, three hooks and five screen sections now sit in `optimize/fit-view/`, with no file above 855 lines. Optimize looks and behaves as before: the rendered HTML, the built CSS and the render counts all match.
 
-**Outcome** `optimize/fit-view.tsx` goes from 6,808 lines to at most 900.
+Rules:
 
-| File in `optimize/fit-view/` | Responsibility | Lines |
-| --- | --- | --- |
-| `policy.ts` | Scope, policy and protected-setting helpers | 390 |
-| `genome-tiles.tsx` | `buildGenomeTiles` | 820 |
-| `swarm-panel.tsx`, `ribbon-panel.tsx`, `genome-panel.tsx` | The three evolution panels | 670, 540, 160 |
-| `candidate-diff.tsx`, `lattice-scope.tsx` | Candidate differences and lattice scope controls | 520, 250 |
-| `command-strip.tsx`, `leaderboard.tsx` | Run controls with the phone launch strip, and the ranked list | 350, 370 |
-| `settings-rail.tsx`, `run-rail.tsx` | The two halves of the inspector rail | 700, 650 |
-| `candidate-inspector.tsx` | Genetic and lattice inspectors and loss bars | 380 |
-| `use-evolution-playback.ts` | Playback state, refs and its four effects | 150 |
-| `use-run-view.ts`, `use-scope-actions.ts` | Derived run data, and scope and setting handlers | 450, 230 |
-
-The panels are already separate components and move whole. `FitView` is not: about 1,000 lines of state, derived values and handlers feed 2,000 lines of JSX. Extract the three hooks first, in their current order, then the JSX sections as components that take props. Session state stays in `fit/fit-session.ts`. Playback state stays inside the playback hook, so its timer still re-renders the same component. Commit the moves, hooks and JSX sections separately.
-
-**Verify** The shared extraction checks, `corepack pnpm check`, and `corepack pnpm exec nx run studio:e2e -- studio-optimize-preview.spec.ts studio-genetic-optimization.spec.ts studio-diversity-fitting.spec.ts studio-optimize-real-games.spec.ts`. Profile a playback tick and a slider drag.
+- `fit-view.tsx` stays the only entry. Files in `optimize/fit-view/` never import it, and nothing else imports them.
+- Playback state, its timer and its four effects live in `use-evolution-playback.ts`. Call it before `useRunView`, with the effect that switches the inspector between them, so the effects keep their order.
+- `use-run-view.ts` holds derived run data and `use-scope-actions.ts` holds the scope and setting handlers. Neither keeps state.
+- The command strip, leaderboard and rail components take props and hold no state or effects. Session state stays in `fit/fit-session.ts`.
 
 ### Slice 7: Split the feature editor
 
-- **Status:** in progress
+- **Status:** merged in #506
 - **Merge:** on green
 - **Depends on:** Slice 3
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/462 (79026bef6a8b33891b5a1b1c0cb46e0efed22862) on Dec 19, 2026.
+The 710-line feature editor entry delegates to eight modules under `editor/feature-editor/`, each below 900 lines. Components moved whole, preserving their state, hooks, and render behavior.
 
-**Outcome** `editor/feature-editor.tsx` goes from 3,810 lines to about 700, which is the `FeatureEditor` component itself.
+Rules:
 
-| File in `editor/feature-editor/` | Responsibility | Lines |
-| --- | --- | --- |
-| `presets.ts` | Presets and labels | 200 |
-| `controls.tsx` | Option pills, custom values and scoped state | 200 |
-| `flows.tsx` | Free Spins, Hold & Spin and sibling flows, with rule lists | 660 |
-| `part-inspector.tsx` | Free Spins part and test inspectors | 600 |
-| `hold-spin-inspector.tsx` | Hold & Spin part inspector | 570 |
-| `mode-grid-effects.tsx` | Per-mode grid effects card | 280 |
-| `wager-modes.tsx` | Wager cost control and modes panel | 500 |
-| `summary.tsx` | Math identity and feature distribution | 140 |
-
-These are existing components, so whole components move.
-
-**Verify** The shared extraction checks, `corepack pnpm check`, and `corepack pnpm exec nx run studio:e2e -- studio-features-preview.spec.ts studio-grid-effects.spec.ts studio-wager-modes.spec.ts studio-feature-export.spec.ts`. Profile typing a custom value and switching the selected feature.
+- Import `FeatureEditor`, `WagerModesPanel` and `WagerModesPanelProps` through `editor/feature-editor.tsx`. The sibling modules are private to the feature editor.
 
 ### Slice 8: Split Discovery
 
-- **Status:** in progress
+- **Status:** merged in #499
 - **Merge:** on green
 - **Depends on:** Slice 3
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/462 (79026bef6a8b33891b5a1b1c0cb46e0efed22862) on Dec 19, 2026.
+`generation/discovery.tsx` now holds `Discovery` and re-exports its former names, with the command strip, pool, bucket inspector, seed matrix, telemetry card, shortfall views, helpers and playback hook in `generation/discovery/`. Only file boundaries changed: markup, built CSS and render counts are the same.
 
-**Outcome** `generation/discovery.tsx` goes from 2,980 lines to about 750.
+Rules:
 
-| File in `generation/discovery/` | Responsibility | Lines |
-| --- | --- | --- |
-| `format.ts` | Helpers and view types | 200 |
-| `command-strip.tsx` | Run and playback controls | 370 |
-| `pool.tsx` | Pool summary, paging and exact outcomes | 260 |
-| `bucket-inspector.tsx` | Bucket inspector content | 200 |
-| `seed-matrix.tsx` | Shortfalls and the seed decision matrix | 330 |
-| `telemetry-card.tsx` | Telemetry card | 400 |
-| `shortfall-inspector.tsx` | Shortfall card and inspector | 340 |
-| `use-discovery-playback.ts` | Timeline playback state, timers and cues | 250 |
-
-`Discovery` keeps its `memo` wrapper and props. Its playback moves into one hook with effect order intact. The existing names that Generate and the weight inspector import stay exported from the entry.
-
-**Verify** The shared extraction checks, `corepack pnpm check`, and `corepack pnpm exec nx run studio:e2e -- studio-live-generation.spec.ts studio-generation-service.spec.ts studio-round-targets-active.spec.ts`. Profile a live progress update and a bucket selection.
+- Outside the folder, import from `generation/discovery.tsx`. Files in `generation/discovery/` never import it.
+- `use-discovery-playback.ts` owns the timeline and frame playback state, its effects in their original order, and the command strip's playback controls. Bucket selection, the vessel page and the scrub reset count stay in `Discovery`.
+- Helpers that more than one of these files uses live in `format.ts`.
 
 ### Slice 9: Split Generate
 
-- **Status:** in progress
+- **Status:** merged in #497
 - **Merge:** on green
 - **Depends on:** Slice 3
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/462 (79026bef6a8b33891b5a1b1c0cb46e0efed22862) on Dec 19, 2026.
+`generation/generate.tsx` went from 2,406 lines to 841, holding `retainedOutcomesFloor`, `GenerateWorkspace` and `Generate`. The presets, recovery model, rail forms, run console and `LiveJob` moved unchanged into `generation/generate/`.
 
-**Outcome** `generation/generate.tsx` goes from 2,406 lines to about 800, holding `GenerateWorkspace` and `Generate`.
+Rules:
 
-| File in `generation/generate/` | Responsibility | Lines |
-| --- | --- | --- |
-| `presets.tsx` | Presets, viewport hooks and the rail switcher | 180 |
-| `recovery-model.tsx` | Recovery model and shortfall breakdown | 350 |
-| `rail.tsx` | Budget form and saved results | 390 |
-| `run-console.tsx` | Console content and phone launch strip | 250 |
-| `live-job.tsx` | `LiveJob` | 470 |
-
-`LiveJob` keeps its polling effects and key. Live run state stays in `generation/live-run.ts` and `runs/live-state.ts`.
-
-**Verify** The shared extraction checks, `corepack pnpm check`, and `corepack pnpm exec nx run studio:e2e -- studio-live-generation.spec.ts studio-generation-service.spec.ts studio-full-workflow.spec.ts`. Profile typing a budget and a job progress poll.
+- `generation/generate.tsx` is the entry and keeps the `Generate` and `retainedOutcomesFloor` exports. Only it imports from `generation/generate/`, and those files never import it.
+- `GenerateWorkspace` owns the preset, budget draft and rail mode, and passes them down as props.
+- Live run state stays in `generation/live-run.ts` and `runs/live-state.ts`.
 
 ### Slice 10: Split the Analyze breakdowns
 
-- **Status:** in progress
+- **Status:** merged in #508
 - **Merge:** on green
 - **Depends on:** Slice 3
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/462 (79026bef6a8b33891b5a1b1c0cb46e0efed22862) on Dec 19, 2026.
+The 238-line `analysis/breakdown-view.tsx` entry keeps `BreakdownView` and the original exports. Its seven sibling modules hold grouping, shared parts, Symbols, Features, comparison and diversity, the recorded-event inspector, and the breakdown inspector, with matching HTML, CSS, and render counts.
 
-**Outcome** `analysis/breakdown-view.tsx` goes from 2,448 lines to about 250, holding `BreakdownView`.
+Rules:
 
-| File in `analysis/breakdown-view/` | Responsibility | Lines |
-| --- | --- | --- |
-| `grouping.ts` | Grouping and formatting helpers | 300 |
-| `parts.tsx` | Badges, event buttons and the payline heatmap | 220 |
-| `symbols.tsx` | Symbols view | 390 |
-| `features.tsx` | Features view | 320 |
-| `comparison.tsx` | Natural comparison, experience and diversity | 350 |
-| `event-inspector.tsx` | Event inspector | 240 |
-| `inspector.tsx` | Draft layout matching and breakdown inspector | 450 |
-
-**Verify** The shared extraction checks, `corepack pnpm check`, and `corepack pnpm exec nx run studio:e2e -- studio-analysis.spec.ts studio-sweep.spec.ts`. Profile selecting a symbol and stepping through events.
+- Import the breakdown view, inspector, and their types through the original entry path.
+- Keep selection state in its existing owner and recorded-event navigation in the event inspector.
 
 ### Slice 11: Split saved games and history
 
-- **Status:** in progress
+- **Status:** merged in #500
 - **Merge:** on green
 - **Depends on:** Slice 3
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/462 (79026bef6a8b33891b5a1b1c0cb46e0efed22862) on Dec 19, 2026.
+`studio/saved-history.tsx` is now a 56-line entry that holds `createPreviewPersistence`. The saved-game list, dialogs, history menu, revision comparison and save logic sit in six files in `studio/saved-history/`. Behavior, rendering and the built CSS are unchanged.
 
-**Outcome** `studio/saved-history.tsx` goes from 2,402 lines to about 100, holding `createPreviewPersistence` under its Slice 3 name.
+Rules:
 
-| File in `studio/saved-history/` | Responsibility | Lines |
-| --- | --- | --- |
-| `helpers.ts` | Messages, storage, timestamps and retry IDs | 140 |
-| `dialogs.tsx` | Rename, delete and archive dialogs | 240 |
-| `saved-chooser.tsx` | Saved-game list on Welcome | 830 |
-| `compare.tsx` | Revision comparison and adoption | 230 |
-| `history.tsx` | History menu | 650 |
-| `use-draft-saves.ts` | Save, autosave, conflict and retry logic | 400 |
-
-`SavedHistory` is about 970 lines, so it needs the save hook as well as file moves. Keep the 750 ms autosave delay, the operation IDs reused on retry, and the order of the busy, conflict and recovery checks. A mistake here can lose work.
-
-**Verify** The shared extraction checks, `corepack pnpm check`, and `corepack pnpm exec nx run studio:e2e -- studio-saved-history.spec.ts saved-game-lifecycle.spec.ts studio-library.spec.ts studio-visual-kit.spec.ts`. Existing tests for save conflicts, a lost response, and archiving or deleting an open game pass unchanged. Profile an edit through its autosave, and typing in the rename dialog.
+- `useDraftSaves` (`use-draft-saves.ts`) owns saving an open game: the 750 ms autosave, operation IDs reused on retry, and the conflict and recovery states. Every save path for an open game goes through it.
+- Any new prompt that must hold autosave back joins the autosave effect's checks and its dependency array, as the archive prompt and delete dialog do.
+- The saved-game list on Welcome (`saved-chooser.tsx`) and the history menu keep separate retry IDs. Both use the dialogs in `dialogs.tsx`.
 
 ### Slice 12: Split the shell
 

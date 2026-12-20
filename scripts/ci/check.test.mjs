@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { checkBrowser, checkJobs, checkShardJobs, selectWorkspace, skipExceptions } from './check.mjs';
+import { browserShards, checkBrowser, checkJobs, checkShardJobs, selectWorkspace, skipExceptions } from './check.mjs';
 
 test('only configured protected main pushes in Emotiona select the trusted workspace', () => {
   const trusted = {
@@ -201,7 +201,9 @@ test('ci.yml workflow contract keeps release clean from source and isolates rele
   assert.match(check, /RELEASE_STUDIO_PREVIEW:\s*\$\{\{\s*needs\.release_studio_preview\.result\s*\}\}/);
   assert.match(check, /"\$RELEASE"\s+"\$RELEASE_STUDIO_PREVIEW"/);
 
-  const deploy = jobBlock('deploy');
+  const deploy = jobBlock('deploy_dev');
+  assert.doesNotMatch(workflow, /^  deploy:$/m);
+  assert.deepEqual(workflow.match(/^    environment:.*$/gm), ['    environment: dev']);
   assert.match(deploy, /^    needs:\s*\[check,\s*release\]$/m);
   assert.doesNotMatch(deploy, /\brelease_studio_preview\b/);
 });
@@ -219,26 +221,44 @@ test('ci.yml gives hygiene and check the same deployment switch and the read acc
     assert.match(job, /^          GH_TOKEN: \$\{\{ github\.token \}\}$/m);
   }
   // One value for both jobs, so pointing hygiene at another instance moves check too.
-  assert.match(hygiene, /^          DEPLOY_ENABLED: &deploy-enabled \$\{\{ vars\.\w+ \}\}$/m);
+  assert.match(hygiene, /^          DEPLOY_ENABLED: &deploy-enabled \$\{\{ vars\.EMOTIONA_DEV_DEPLOY_ENABLED \}\}$/m);
+  assert.match(hygiene, /^          PUBLIC_URL: https:\/\/dev\.emotiona\.app$/m);
   assert.match(check, /^          DEPLOY_ENABLED: \*deploy-enabled$/m);
   assert.match(hygiene, /^      rust_reference: \$\{\{ steps\.changes\.outputs\.rust_reference \}\}$/m);
   assert.match(check, /^          RUST_REFERENCE: \$\{\{ needs\.hygiene\.outputs\.rust_reference \}\}$/m);
   assert.match(check, /"\$GITHUB_EVENT_NAME" "\$RUST_REFERENCE"$/m);
 });
 
+test('ci.yml runs, names and verifies exactly the browser shards that the guard expects', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const only = (pattern) => {
+    const matches = [...workflow.matchAll(pattern)];
+    assert.equal(matches.length, 1, `expected one match for ${pattern} in .github/workflows/ci.yml`);
+    return matches[0][1];
+  };
+  const shards = Array.from({ length: browserShards }, (_, index) => index + 1);
+  assert.equal(only(/^        shard: \[(.*)\]$/gm), shards.join(', '));
+  assert.equal(only(/^    name: browser \(\$\{\{ matrix\.shard \}\}\/(.*)\)$/gm), String(browserShards));
+  assert.equal(only(/ --shard="\$SHARD\/(.*?)"/g), String(browserShards));
+  assert.equal(
+    only(/check\.mjs" browser studio-inventory\.json (.*)$/gm),
+    shards.map((shard) => `studio-shard-${shard}.json`).join(' '),
+  );
+});
+
 test('individual shard jobs must have a successful latest result, including after a partial rerun', () => {
   const job = (shard, attempt, conclusion) => ({
-    name: `browser (${shard}/4)`, run_attempt: attempt, status: 'completed', conclusion,
+    name: `browser (${shard}/${browserShards})`, run_attempt: attempt, status: 'completed', conclusion,
   });
   const first = job(1, 1, 'success');
-  const others = [job(3, 1, 'success'), job(4, 1, 'success')];
+  const others = Array.from({ length: browserShards - 2 }, (_, index) => job(index + 3, 1, 'success'));
   const second = job(2, 1, 'success');
   checkShardJobs([...others, first, second, job(2, 2, 'success')]);
   checkShardJobs([...others, first, job(2, 2, 'success'), job(2, 1, 'failure')]);
   for (const conclusion of ['cancelled', 'skipped', 'failure', null]) {
-    assert.throws(() => checkShardJobs([...others, first, second, job(2, 2, conclusion)]), /browser \(2\/4\).*success/);
+    assert.throws(() => checkShardJobs([...others, first, second, job(2, 2, conclusion)]), /browser \(2\/\d\).*success/);
   }
-  assert.throws(() => checkShardJobs([...others, first]), /browser \(2\/4\).*missing/);
+  assert.throws(() => checkShardJobs([...others, first]), /browser \(2\/\d\).*missing/);
 });
 
 const setup = { project: 'setup', id: 'auth', status: 'passed', file: 'auth.setup.ts', title: 'sign in' };
@@ -256,12 +276,13 @@ skipExceptions.set(
   `${phoneException.project}:${phoneException.file}:${phoneException.title}`,
   phoneException.skipReason,
 );
-const third = { ...desktop, id: 'third' };
-const fourth = { ...phone, id: 'fourth' };
-const inventory = [setup, desktop, phone, phoneException, third, fourth];
+// One journey for each shard after the second.
+const otherJourneys = Array.from({ length: browserShards - 2 }, (_, index) => ({ ...desktop, id: `shard-${index + 3}` }));
+const otherShards = otherJourneys.map((journey) => [setup, journey]);
+const inventory = [setup, desktop, phone, phoneException, ...otherJourneys];
 
 test('browser guard compares exact IDs by project and accepts documented skips alongside executed journeys', () => {
-  checkBrowser(inventory, [setup, desktop], [setup, phone, phoneException], [setup, third], [setup, fourth]);
+  checkBrowser(inventory, [setup, desktop], [setup, phone, phoneException], ...otherShards);
 });
 
 test('browser guard rejects incomplete, duplicate, empty, skipped or failed shard results', () => {
@@ -276,6 +297,10 @@ test('browser guard rejects incomplete, duplicate, empty, skipped or failed shar
     [[setup, phone, { ...phoneException, skipReason: 'different reason' }], /Unexpected skip/],
     [[setup, { ...phone, status: 'failed' }, phoneException], /Browser test did not pass/],
   ]) {
-    assert.throws(() => checkBrowser(inventory, [setup, desktop], otherShard, [setup, third], [setup, fourth]), diagnostic);
+    assert.throws(() => checkBrowser(inventory, [setup, desktop], otherShard, ...otherShards), diagnostic);
+  }
+  const complete = [[setup, desktop], [setup, phone, phoneException], ...otherShards];
+  for (const shards of [complete.slice(0, -1), [...complete, [setup]]]) {
+    assert.throws(() => checkBrowser(inventory, ...shards), /Expected \d browser shards/);
   }
 });
