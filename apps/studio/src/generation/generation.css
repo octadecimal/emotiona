@@ -1657,12 +1657,6 @@
   border-radius: 0;
 }
 .studio-shell[data-stage="generate"]
-  .studio-shell-actions
-  > button:first-child:not(:last-child) {
-  background: none;
-  border-color: transparent;
-}
-.studio-shell[data-stage="generate"]
   :is(.studio-shell-actions, .studio-shell-dock)
   button
   svg.generation-control-icon {
