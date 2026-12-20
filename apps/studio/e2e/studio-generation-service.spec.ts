@@ -111,6 +111,14 @@ test("reviews live runs, replays a round and downloads eligible packages", async
       status: 200,
       data: { state: "failed", cursor: 1, failure: "seed_budget" },
     });
+  expect(await request(page, "/api/generation/history")).toMatchObject({
+    status: 200,
+    data: {
+      runs: expect.arrayContaining([
+        expect.objectContaining({ id, gameId: null }),
+      ]),
+    },
+  });
   await expect(
     requestPackage(page, owner, id, "verified"),
   ).resolves.toMatchObject({

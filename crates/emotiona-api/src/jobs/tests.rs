@@ -1681,8 +1681,17 @@ fn history_replay_survives_cleanup_and_then_keeps_summary_only() {
     let other = fixtures.reopen();
     real(auth, &account, 1, 1).unwrap();
     real(auth, &account, 2, 1).unwrap();
+    real(auth, &account, 3, 1).unwrap();
     worker::tick(auth, false, || true).unwrap();
     worker::tick(auth, false, || true).unwrap();
+    worker::tick(auth, false, || true).unwrap();
+    let game = "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa";
+    auth.db()
+        .execute(
+            "UPDATE generation_jobs SET game_id = ?1 WHERE owner = ?2 AND id = ?3",
+            (game, account.account_id, id(1)),
+        )
+        .unwrap();
     super::history::bookmark(auth, &account, &id(2), true).unwrap();
     fixtures.advance(RETENTION_SECONDS - 1);
     let account = self::account(auth);
@@ -1690,6 +1699,15 @@ fn history_replay_survives_cleanup_and_then_keeps_summary_only() {
     let checkpoints = worker::Checkpoints::default();
     let replay = store::with_replay_lease(auth, &account, &id(1), |evidence| {
         fixtures.advance(1);
+        let elapsed = serde_json::to_value(super::history::list(&other, &account)?).unwrap();
+        assert_eq!(elapsed["runs"][2]["gameId"], game);
+        assert_eq!(elapsed["runs"][2]["available"], false);
+        assert_eq!(elapsed["runs"][2]["inputDigest"], Value::Null);
+        assert_eq!(elapsed["runs"][2]["resultDigest"], Value::Null);
+        assert!(elapsed["runs"][2]["bytes"].as_i64().unwrap() > 0);
+        assert_eq!(elapsed["runs"][1]["available"], true);
+        assert_eq!(elapsed["runs"][1]["bookmarked"], true);
+        assert!(elapsed["runs"][1]["resultDigest"].is_string());
         worker::tick(&other, false, || true)?;
         let retained: i64 = other.db().query_row(
             "SELECT count(*) FROM generation_artifacts WHERE owner = ?1 AND job_id = ?2",
@@ -1707,8 +1725,34 @@ fn history_replay_survives_cleanup_and_then_keeps_summary_only() {
     let trace: Value = serde_json::from_slice(&replay).unwrap();
     assert!(trace.is_object());
     let history = serde_json::to_value(super::history::list(&other, &account).unwrap()).unwrap();
-    let archived = &history["runs"][1];
+    assert_eq!(
+        history["runs"][0]["createdAt"],
+        history["runs"][2]["createdAt"]
+    );
+    assert_eq!(history["runs"][0]["id"], id(3));
+    assert_eq!(history["runs"][0]["available"], false);
+    assert_eq!(history["runs"][1]["id"], id(2));
+    assert_eq!(history["runs"][1]["available"], true);
+    assert_eq!(history["retentionSeconds"], RETENTION_SECONDS);
+    let surviving_reservation: i64 = other
+        .db()
+        .query_row(
+            "SELECT reserved_bytes FROM generation_jobs WHERE owner = ?1 AND id = ?2",
+            (account.account_id, id(2)),
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(history["reservedBytes"], surviving_reservation);
+    assert_eq!(history["ownerQuotaBytes"], super::retention::OWNER_BYTES);
+    assert_eq!(
+        history["installationQuotaBytes"],
+        super::retention::TOTAL_BYTES
+    );
+    assert_eq!(history["measuredBytes"], history["runs"][1]["bytes"]);
+    let archived = &history["runs"][2];
     assert_eq!(archived["id"], id(1));
+    assert_eq!(archived["gameId"], game);
+    assert_eq!(history["runs"][0].get("gameId"), Some(&Value::Null));
     assert_eq!(archived["available"], false);
     assert_eq!(archived["cursor"], 1);
     assert_eq!(archived["bytes"], 0);
@@ -4764,10 +4808,76 @@ async fn job_submissions_and_followups_enforce_game_id_ownership_and_archived_gu
             .unwrap();
         assert_eq!(stored_gid.as_deref(), Some(owned_game));
     }
-    // Tick followup_active and rev_job to completion, leave inflight_job? Wait: tick claims FIFO;
-    // let's archive owned_game now while inflight_job is still queued/in-flight!
-    // First finish rev_job and leave inflight_job queued by ticking just what we need — actually
-    // let's archive right now: all 3 queued jobs (inflight_job, followup_active, rev_job) are in-flight!
+    // Identical math under another owner's game ID and the very same run ID.
+    let other_session = auth.sign_in("other", "test", "127.0.0.1").unwrap();
+    let other_cookie = format!("__Host-emotiona_session={}", other_session.token);
+    let (status, _) = api_call(
+        &router,
+        &other_cookie,
+        "POST",
+        "/api/generation/jobs",
+        Some(json!({
+            "version": 1,
+            "driver": "lines-generation-v1",
+            "id": draft_job,
+            "owner": "other",
+            "gameId": foreign_game,
+            "draft": draft_json,
+            "plan": plan,
+            "settings": gen_settings
+        })),
+    )
+    .await;
+    assert_eq!(status, 202);
+
+    // Conflicting creation evidence still fails before enqueue.
+    let (status, _) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        "/api/generation/jobs",
+        Some(json!({
+            "version": 1,
+            "driver": "lines-generation-v1",
+            "id": id(711),
+            "owner": "a",
+            "gameId": foreign_game,
+            "revision": {
+                "gameId": owned_game,
+                "revisionId": revision_id,
+                "mathHash": math_hash
+            },
+            "plan": plan,
+            "settings": gen_settings
+        })),
+    )
+    .await;
+    assert_eq!(status, 400);
+
+    let history_path = "/api/generation/history";
+    let (status, _) = api_call(&router, "", "GET", history_path, None).await;
+    assert_eq!(status, 401);
+    let (status, other_history) = api_call(&router, &other_cookie, "GET", history_path, None).await;
+    assert_eq!(status, 200);
+    let other_rows = other_history["runs"].as_array().unwrap();
+    assert_eq!(other_rows.len(), 1);
+    assert_eq!(other_rows[0]["id"], draft_job);
+    assert_eq!(other_rows[0]["gameId"], foreign_game);
+    assert_eq!(other_rows[0]["resultDigest"], Value::Null);
+
+    let (status, owner_history) = api_call(&router, &cookie, "GET", history_path, None).await;
+    assert_eq!(status, 200);
+    let owner_rows = owner_history["runs"].as_array().unwrap();
+    assert_eq!(owner_rows.len(), 4);
+    assert!(owner_rows.iter().all(|row| row["gameId"] == owned_game));
+    let named = owner_rows.iter().find(|row| row["id"] == rev_job).unwrap();
+    assert_eq!(named["provenance"]["revision"]["revisionId"], revision_id);
+    let source_derived = owner_rows
+        .iter()
+        .find(|row| row["id"] == followup_active)
+        .unwrap();
+    assert_eq!(source_derived["provenance"]["sourceJob"], draft_job);
+
     {
         let db = auth.db();
         db.execute(
@@ -5028,6 +5138,31 @@ async fn job_submissions_and_followups_enforce_game_id_ownership_and_archived_gu
         )
         .unwrap();
     }
+    // The archived-game check above left the old revision-only row in place.
+    // After restoring its game, a continuation inherits the server-side fallback.
+    let legacy_followup = id(712);
+    let (status, result) = api_call(
+        &router,
+        &cookie,
+        "POST",
+        &format!("/api/generation/jobs/{rev_job}/extend"),
+        Some(json!({"owner": "a", "id": legacy_followup, "seedBudget": 128})),
+    )
+    .await;
+    assert_eq!(status, 202, "{result}");
+    let (status, owner_history) = api_call(&router, &cookie, "GET", history_path, None).await;
+    assert_eq!(status, 200);
+    let owner_rows = owner_history["runs"].as_array().unwrap();
+    let legacy = owner_rows.iter().find(|row| row["id"] == rev_job).unwrap();
+    assert_eq!(legacy.get("gameId"), Some(&Value::Null));
+    assert_eq!(legacy["provenance"]["revision"]["gameId"], owned_game);
+    let inherited = owner_rows
+        .iter()
+        .find(|row| row["id"] == legacy_followup)
+        .unwrap();
+    assert_eq!(inherited["gameId"], owned_game);
+    assert_eq!(inherited["provenance"]["sourceJob"], rev_job);
+
     let opt_job = id(711);
     let opt_req = json!({
         "version": 1,

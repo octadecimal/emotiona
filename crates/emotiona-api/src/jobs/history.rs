@@ -27,6 +27,7 @@ pub(super) struct Run {
     bytes: i64,
     bookmarked: bool,
     available: bool,
+    game_id: Option<String>,
 }
 
 fn summary(row: &Row<'_>) -> rusqlite::Result<Run> {
@@ -50,6 +51,7 @@ fn summary(row: &Row<'_>) -> rusqlite::Result<Run> {
         bytes: row.get(11)?,
         bookmarked: row.get(12)?,
         available,
+        game_id: row.get(14)?,
     })
 }
 
@@ -88,11 +90,11 @@ pub(super) fn list(auth: &Auth, account: &CurrentAccount) -> Result<History> {
         let mut query = tx.prepare(
             "SELECT id, created_at, expires_at, state, snapshot_hash, seed_count, cursor, failure, provenance,
                     artifact_input_digest, result_digest, bytes, bookmarked,
-                    expires_at IS NULL OR expires_at > ?2 OR bookmarked
+                    expires_at IS NULL OR expires_at > ?2 OR bookmarked, game_id
              FROM generation_live_history WHERE owner = ?1
              UNION ALL
              SELECT id, created_at, expires_at, state, snapshot_hash, seed_count, cursor, failure, provenance,
-                    NULL, NULL, 0, 0, 0
+                    NULL, NULL, 0, 0, 0, game_id
              FROM generation_expired_history WHERE owner = ?1
              ORDER BY created_at DESC, id DESC",
         )?;

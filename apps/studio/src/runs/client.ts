@@ -11,7 +11,7 @@ export const maxOrdinal = maxSeedBudget - 1;
 export const maxArtifactBytes = 64 * 1024 * 1024;
 export const jobIdPattern = /^[a-f0-9]{32}$/u;
 export const digestPattern = /^[a-f0-9]{64}$/u;
-const states = [
+export const generationStates = [
   "queued",
   "running",
   "paused",
@@ -173,7 +173,7 @@ async function jobRequest(
     failure,
     roundsPerSecond,
   } = generationRecord(await readGenerationJson(response));
-  const phase = states.find((value) => value === state);
+  const phase = generationStates.find((value) => value === state);
   if (
     id !== expectedId ||
     !phase ||

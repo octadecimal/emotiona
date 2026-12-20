@@ -54,6 +54,15 @@ it.each([
     expected: "changed or expired",
   },
   {
+    label: "malformed history during selection",
+    status: 200,
+    etag: "strong",
+    username: "owner",
+    available: true,
+    malformedReread: true,
+    expected: "Invalid history response",
+  },
+  {
     label: "changed account",
     status: 200,
     etag: "strong",
@@ -89,6 +98,11 @@ it.each([
                   bytes: available ? 500 : 0,
                   cursor: 1,
                   seedCount: 1,
+                  gameId,
+                  createdAt:
+                    historyReads > 1 && scenario.malformedReread
+                      ? undefined
+                      : 1700000000,
                   expiresAt: 1800000000,
                   snapshotHash,
                   inputDigest: available ? sha(input) : null,
@@ -129,6 +143,7 @@ it.each([
       />,
     );
     await user.click(await screen.findByText(/aaaaaaaa · succeeded/));
+    expect(onVerifiedRun).not.toHaveBeenCalled();
     await user.click(
       screen.getByRole("button", { name: "Select verified run" }),
     );
@@ -183,6 +198,7 @@ function baseHistoryRun(
     bytes: 500,
     cursor: 64,
     seedCount: 64,
+    createdAt: 1700000000,
     expiresAt: 1800000000,
     snapshotHash,
     inputDigest: sha(input),
@@ -392,3 +408,11 @@ it.each([
     );
   },
 );
+
+it("rejects history without a creation timestamp", async () => {
+  mockHistoryResponse([baseHistoryRun({ createdAt: undefined })]);
+  render(<RunHistory owner="owner" draft={orchardLines} gameId={gameId} />);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Run history could not be loaded.",
+  );
+});
