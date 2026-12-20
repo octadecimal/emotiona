@@ -1,8 +1,8 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { analyzeView } from "../analysis/view";
-import { exportView } from "../export/export";
+import { analyzeView } from "../model/analyze-view";
+import { exportView } from "../model/export-view";
 import * as generationClient from "../runs/client";
 import type { GenerationReport } from "../runs/report";
 import * as generationSelection from "../runs/selection";

@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AccountPage } from "../accounts/account-page";
-import { AccountsPage } from "../accounts/accounts-page";
 import { fetchAccount, onUnauthenticated, signOut } from "../auth/client";
 import type { Account } from "../auth/client";
 import { useGenerationSelection } from "../runs/selection";
 import { useSyncMotionAttribute } from "../preferences";
 import { StudioHost } from "./host";
 import { linesStudioPath, linkedGame } from "./entry";
+import { LazyBoundary, ViewFailure, ViewLoading } from "./lazy-boundary";
+import { onDemand } from "./on-demand";
 import { studioRegistry } from "./production";
 import { RunHistory } from "./run-history";
 import type { RunHistoryProps } from "./run-history";
@@ -15,9 +15,25 @@ import { ReleaseUpdate } from "../release-history/release-update";
 import { ReleaseVersion } from "../release-history/release-version";
 import {
   AccountButton,
+  AccountPageFrame,
   AccountsButton,
   SignOutButton,
 } from "../accounts/views";
+
+const accountPages = {
+  account: {
+    title: "Your account",
+    view: onDemand(
+      async () => (await import("../accounts/account-page")).AccountPage,
+    ),
+  },
+  accounts: {
+    title: "Accounts",
+    view: onDemand(
+      async () => (await import("../accounts/accounts-page")).AccountsPage,
+    ),
+  },
+};
 
 type State =
   | { readonly kind: "checking" }
@@ -60,14 +76,43 @@ function PreviewRunHistory(props: RunHistoryProps) {
   return <RunHistory {...props} onVerifiedRun={selection.select} />;
 }
 
+function AccountView({
+  page,
+  account,
+  onBack,
+}: {
+  page: keyof typeof accountPages;
+  account: Account;
+  onBack: () => void;
+}) {
+  const { title, view } = accountPages[page];
+  return (
+    <LazyBoundary
+      view={view}
+      loading={
+        <AccountPageFrame title={title} onBack={onBack}>
+          <ViewLoading name={title} />
+        </AccountPageFrame>
+      }
+      failure={(retry) => (
+        <AccountPageFrame title={title} onBack={onBack}>
+          <ViewFailure retry={retry} />
+        </AccountPageFrame>
+      )}
+    >
+      {(Page) => <Page account={account} onBack={onBack} />}
+    </LazyBoundary>
+  );
+}
+
 export function AuthGate() {
   useSyncMotionAttribute();
   const [state, setState] = useState<State>({ kind: "checking" });
   const [signOutFailed, setSignOutFailed] = useState(false);
   const signOutPending = useRef(false);
-  const [accountView, setAccountView] = useState<"account" | "accounts" | null>(
-    null,
-  );
+  const [accountView, setAccountView] = useState<
+    keyof typeof accountPages | null
+  >(null);
   const [changelogOpen, setChangelogOpen] = useState(false);
   const viewer = state.kind === "signed-in" ? state.account.username : null;
   const persistence = useMemo(
@@ -141,6 +186,7 @@ export function AuthGate() {
           key={state.account.username}
           registry={studioRegistry}
           viewer={state.account.username}
+          covered={accountView !== null}
           entryPath={window.location.pathname}
           directPath={linesStudioPath}
           releaseVersion={<ReleaseVersion onOpenChange={setChangelogOpen} />}
@@ -167,14 +213,10 @@ export function AuthGate() {
           {...(persistence && { persistence })}
         />
       </div>
-      {accountView === "account" && (
-        <AccountPage
-          account={state.account}
-          onBack={() => setAccountView(null)}
-        />
-      )}
-      {accountView === "accounts" && (
-        <AccountsPage
+      {accountView !== null && (
+        <AccountView
+          key={accountView}
+          page={accountView}
           account={state.account}
           onBack={() => setAccountView(null)}
         />

@@ -39,6 +39,32 @@ export function PageHeading({ children }: { children: ReactNode }) {
   );
 }
 
+export function AccountPageFrame({
+  title,
+  onBack,
+  className,
+  children,
+}: {
+  title: string;
+  onBack: () => void;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <main
+      className={`studio-container account-page${className ? ` ${className}` : ""}`}
+    >
+      <div className="account-page-top">
+        <button className="button button-quiet" type="button" onClick={onBack}>
+          Back to Studio
+        </button>
+      </div>
+      <PageHeading>{title}</PageHeading>
+      {children}
+    </main>
+  );
+}
+
 export function SignOutButton({
   username,
   onClick,

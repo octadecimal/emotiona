@@ -91,6 +91,10 @@
   line-height: 1.3;
 }
 
+.studio-preview .analysis-nav-group button:disabled {
+  color: #6d7d94;
+}
+
 .studio-preview .analysis-nav-group button:focus-visible {
   outline-offset: 0;
 }
@@ -117,9 +121,14 @@
   color: inherit;
 }
 
+/* A card spaces its own paragraphs. */
+.analysis-layout p:not(:where(.studio-preview-card > *)),
+.analysis-inspector-body p:not(:where(.studio-preview-card > *)) {
+  margin: 4px 0 0;
+}
+
 .analysis-layout p,
 .analysis-inspector-body p {
-  margin: 4px 0 0;
   color: var(--color-muted);
   font-size: 12px;
 }

@@ -1,7 +1,7 @@
 import * as Popover from "@radix-ui/react-popover";
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
-import { tourCatalog } from "../tour/catalog";
+import { tourMenu } from "../tour/menu";
 import { useTourHost } from "../stage-kit/signals";
 import type { TourLaunchId } from "../stage-kit/signals";
 import { ChevronDownIcon, HelpIcon, LiveTourIcon } from "../stage-kit/icons";
@@ -28,6 +28,7 @@ export function WorkflowHelp({
     () => ({ [stage]: true }),
   );
   const contentRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (open) {
@@ -36,11 +37,14 @@ export function WorkflowHelp({
   }, [open, stage]);
 
   const tourActive = tourHost?.active === true;
+  const tourLoading = tourHost?.loading === true;
   const canLaunch = Boolean(tourHost) && !pendingBlocked;
 
   function launch(id: TourLaunchId) {
     if (!tourHost || pendingBlocked) return;
     setOpen(false);
+    // The tour returns focus to where it started, and this menu will be gone.
+    triggerRef.current?.focus();
     tourHost.startTour(id);
   }
 
@@ -80,14 +84,18 @@ export function WorkflowHelp({
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
         <button
+          ref={triggerRef}
           type="button"
           className="studio-preview-tool-button"
+          aria-busy={tourLoading || undefined}
           aria-label="Help"
           data-tooltip="Help"
           data-tour="help-trigger"
         >
           <HelpIcon className="studio-preview-tool-icon" />
-          <span className="studio-preview-tool-label">Help</span>
+          <span className="studio-preview-tool-label">
+            {tourLoading ? "Loading tour…" : "Help"}
+          </span>
         </button>
       </Popover.Trigger>
       <Popover.Portal>
@@ -131,7 +139,7 @@ export function WorkflowHelp({
               </div>
               <p className="studio-help-section-label">Jump to a stage</p>
               <ul className="studio-help-stage-list" aria-label="Switch tour">
-                {tourCatalog
+                {tourMenu
                   .filter((node) => node.available)
                   .map((node) => (
                     <li key={node.id}>
@@ -214,7 +222,7 @@ export function WorkflowHelp({
               )}
               <p className="studio-help-section-label">Jump to a stage</p>
               <ul className="studio-help-stage-list" aria-label="Stage tours">
-                {tourCatalog.map((stageNode) => {
+                {tourMenu.map((stageNode) => {
                   const hasChildren = stageNode.children.length > 0;
                   const isCurrent = stageNode.id === stage;
                   const isOpen = Boolean(expanded[stageNode.id]);

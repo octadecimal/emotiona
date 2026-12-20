@@ -2,7 +2,8 @@ import { useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import type { Account } from "../auth/client";
 import { changePassword } from "./client";
-import { AccountPageFrame, minutes } from "./shared";
+import { minutes } from "./shared";
+import { AccountPageFrame } from "./views";
 
 const MAX_PASSWORD_BYTES = 1024;
 

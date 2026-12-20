@@ -65,6 +65,8 @@ function DraftLibrary({
 
 interface LibraryPanelProps {
   client: LibraryClient;
+  /** The member chose a new draft to open. Runs before it is created. */
+  onOpening: () => void;
   open: (id: string) => Promise<void>;
   shared?: LibraryRevision;
   name?: string;
@@ -96,6 +98,7 @@ export function PersonalLibrary(
 
 function LibraryPanel({
   client,
+  onOpening,
   open,
   shared,
   name,
@@ -440,6 +443,7 @@ function LibraryPanel({
               disabled={blocked || dirty || !draftName.trim()}
               onClick={() =>
                 void action(async () => {
+                  onOpening();
                   const title = draftName.trim();
                   const id = keyFor(`copy:${title}`, operationId);
                   const game =

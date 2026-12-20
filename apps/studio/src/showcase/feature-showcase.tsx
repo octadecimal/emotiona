@@ -88,6 +88,7 @@ export interface FeatureShowcaseHeroProps {
   readonly surface: "welcome" | "sign-in";
   readonly children: ReactNode;
   readonly onTourStage?: ((tourId: ShowcaseTourStageId) => void) | undefined;
+  readonly tourLoading?: boolean | undefined;
   readonly initialSnapshot?: ShowcasePlaybackSnapshot | null | undefined;
   readonly snapshotRef?:
     RefObject<(() => ShowcasePlaybackSnapshot) | null> | undefined;
@@ -582,12 +583,14 @@ const SlideVisuals = memo(function SlideVisuals({
 
 function FeatureShowcaseDeck({
   onTourStage,
+  tourLoading = false,
   initialSnapshot,
   snapshotRef,
   onSnapshotChange,
   cycleMs,
 }: {
   readonly onTourStage?: ((tourId: ShowcaseTourStageId) => void) | undefined;
+  readonly tourLoading?: boolean | undefined;
   readonly initialSnapshot?: ShowcasePlaybackSnapshot | null | undefined;
   readonly snapshotRef?:
     RefObject<(() => ShowcasePlaybackSnapshot) | null> | undefined;
@@ -927,9 +930,10 @@ function FeatureShowcaseDeck({
                   type="button"
                   className="showcase-cap-tour"
                   data-tour-stage={currentSlide.tourId}
+                  aria-busy={tourLoading || undefined}
                   onClick={() => onTourStage(currentSlide.tourId)}
                 >
-                  Start tour here →
+                  {tourLoading ? "Loading tour…" : "Start tour here →"}
                 </button>
               )}
             </div>
@@ -996,6 +1000,7 @@ export function FeatureShowcaseHero({
   surface,
   children,
   onTourStage,
+  tourLoading,
   initialSnapshot,
   snapshotRef,
   onSnapshotChange,
@@ -1017,6 +1022,7 @@ export function FeatureShowcaseHero({
       <div className="showcase-left-slot">{children}</div>
       <FeatureShowcaseDeck
         onTourStage={onTourStage}
+        tourLoading={tourLoading}
         initialSnapshot={initialSnapshot}
         snapshotRef={snapshotRef}
         onSnapshotChange={onSnapshotChange}

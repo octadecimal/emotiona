@@ -34,12 +34,14 @@ export function useDraftSaves({
   dirty,
   pending,
   history,
+  show,
 }: Pick<
   PreviewHistoryProps<LinesDraft>,
   "draft" | "saved" | "name" | "attach" | "close"
 > & {
   owner: string;
   client: Client;
+  show: boolean;
   dirty: boolean;
   pending: boolean;
   history: ReturnType<StudioDraft<LinesDraft>["history"]["get"]>;
@@ -122,11 +124,14 @@ export function useDraftSaves({
   }, [saved?.title, name]);
 
   useEffect(() => {
-    if (!gameId || recoveryMode === "deleted") return;
+    if (!gameId || recoveryMode === "deleted" || (show && !recoveryMode))
+      return;
     const abort = new AbortController();
-    void client
-      .list(gameId, abort.signal)
-      .then(setRevisions, (err: unknown) => {
+    void client.list(gameId, abort.signal).then(
+      (rows) => {
+        if (!abort.signal.aborted) setRevisions(rows);
+      },
+      (err: unknown) => {
         if (abort.signal.aborted) return;
         if (isGameNotFoundError(err)) {
           saveRetry.current = null;
@@ -134,9 +139,10 @@ export function useDraftSaves({
           setRecoveryMode("deleted");
         }
         setError(message(err));
-      });
+      },
+    );
     return () => abort.abort();
-  }, [gameId, client, recoveryMode]);
+  }, [gameId, client, recoveryMode, show]);
 
   async function doWork(work: () => Promise<void>) {
     if (busyRef.current) return;
@@ -455,6 +461,7 @@ export function useDraftSaves({
     setConflict,
     recoveryMode,
     setRecoveryMode,
+    handleCrossTabLifecycleError,
     setManual,
     renameOpen,
     setRenameOpen,

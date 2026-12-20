@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react";
 import type { Placement } from "react-joyride";
-import type { AnalyzeView } from "../analysis/view";
-import type { ExportView } from "../export/export";
+import type { AnalyzeView } from "../model/analyze-view";
+import type { ExportView } from "../model/export-view";
 import type { GenerationReport } from "../runs/report";
 import type { SavedGenerationRun } from "../runs/selection";
 import type { StudioDraft, StudioSelection } from "../model/draft";
@@ -53,6 +53,8 @@ export type TourEvent =
 
 export interface TourHostContextValue {
   readonly active: boolean;
+  /** A tour is loading behind the screen the member started it from. */
+  readonly loading: boolean;
   readonly launchId: TourLaunchId | null;
   readonly startTour: (launchId: TourLaunchId) => void;
   readonly endTour: () => void;

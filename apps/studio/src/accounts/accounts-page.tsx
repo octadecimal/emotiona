@@ -7,7 +7,7 @@ import { createMember, listAccounts } from "./client";
 import type { AdminError, AdminResult, ManagedAccount } from "./client";
 import { resetPassword, revokeSessions, setAccountDisabled } from "./client";
 import { OpsDashboard } from "./ops-dashboard";
-import { AccountPageFrame } from "./shared";
+import { AccountPageFrame } from "./views";
 
 const FORBIDDEN_MESSAGE = "Only the root account can manage accounts.";
 

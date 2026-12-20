@@ -18,8 +18,8 @@ import type {
 import { createPortal } from "react-dom";
 import { EVENTS, Joyride } from "react-joyride";
 import type { Step, TooltipRenderProps } from "react-joyride";
-import { analyzeView } from "../analysis/view";
-import { exportView } from "../export/export";
+import { analyzeView } from "../model/analyze-view";
+import { exportView } from "../model/export-view";
 import { useGenerationSelection } from "../runs/selection";
 import { useReducedMotion } from "../preferences/motion";
 import {

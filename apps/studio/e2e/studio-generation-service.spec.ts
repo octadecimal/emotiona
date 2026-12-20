@@ -7,6 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import {
   closeDraftMenu,
   closePhonePanelSheet,
+  expectStageLoaded,
   isPhoneViewport,
   openStage,
   utilityPanel,
@@ -659,6 +660,7 @@ test("keeps excluded natural observations out of generation and package weights"
   await page.reload();
   await page.getByRole("button", { name: "Quick start", exact: true }).click();
   await page.getByRole("button", { name: "Continue to Generate" }).click();
+  await expectStageLoaded(page);
   const saved = page.getByRole("region", { name: "Saved results" });
   if (!(await saved.isVisible().catch(() => false))) {
     await page
