@@ -305,7 +305,8 @@ A stage name under a phone bar icon is 11px at 550.
 
 - **Swatch:** 10px (phone 12px), radius 3.
 - **Stacked bar:** 14px tall, radius 4, 2px gaps on a well.
-- **Progress bar:** 6px tall, radius 3, mint fill on a well.
+- **Progress bar:** 6px tall, radius 3, mint fill on a well. Generate uses 8px for its headline. Keep the live count and estimate independent of playback.
+- **Payout vessels:** 176px tall on desktop and 150px on the phone. Fill from the bottom in the bucket colour, mark the minimum with a dashed line and the cap at the top. Outline the selected vessel with `--color-secondary`. Stop the drops and fill transitions under reduced motion.
 
 ### Win highlight
 

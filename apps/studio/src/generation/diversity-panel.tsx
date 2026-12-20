@@ -305,7 +305,7 @@ export function DiversityPanel({
             </button>
             <button
               type="button"
-              className="studio-preview-primary"
+              className="button button-secondary"
               disabled={blocked || !preview}
               onClick={() => {
                 if (preview) onSave(preview);

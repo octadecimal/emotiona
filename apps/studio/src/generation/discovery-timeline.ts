@@ -265,6 +265,16 @@ export function reportAtDraw(
       groupRetained += count;
       return {
         ...bucket,
+        // A scrubbed frame may precede all eight seeds in the final list.
+        latestKept: (bucket.outcomes ?? [])
+          .slice(Math.max(0, count - 8), count)
+          .reverse()
+          .map(
+            (match) =>
+              bucket.latestKept?.find(
+                (seed) => seed.ordinal === match.ordinal,
+              ) ?? { ...match, payout: bucket.payout },
+          ),
         saturated,
         diversity: {
           distinctSeeds: count,

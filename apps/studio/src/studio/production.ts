@@ -1,4 +1,5 @@
 import { createElement } from "react";
+import { generateActionState } from "../generation/actions";
 import { resolveActiveTargets } from "../model/active-targets";
 import { analyzeActions, analyzeActionState } from "../model/analyze-actions";
 import { analyzeView } from "../model/analyze-view";
@@ -130,6 +131,8 @@ const optimizeEditor = {
 } satisfies StudioEditor<LinesDraft>;
 
 const generateEditor = {
+  actionState: generateActionState,
+  actions: ({ draft }) => generateActionState(draft).get()?.actions,
   requires: ["lines-generation"],
   View: onDemand(async () => (await import("../generation/generate")).Generate),
 } satisfies StudioEditor<LinesDraft>;
@@ -405,6 +408,7 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
     };
   },
   stageSubtitle(draft, source, stage) {
+    if (stage === "generate") return generateActionState(draft).get()?.subtitle;
     if (stage === "analyze") {
       const view = analyzeView(draft).get();
       if (view === "Overview")

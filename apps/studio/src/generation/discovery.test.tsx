@@ -1,4 +1,11 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { activateSuccessChime, playBucketChime } from "./success-chime";
@@ -15,7 +22,8 @@ import {
   useStageInspectorHost,
 } from "../stage-kit/inspector-slot";
 import { emitTourEvent } from "../stage-kit/signals";
-import { Discovery } from "./discovery";
+import { GenerationSelectionProvider } from "../runs/selection";
+import { BucketInspectorContent, Discovery } from "./discovery";
 import type { Frame } from "./live-run";
 import type { GenerationReport } from "../runs/report";
 
@@ -187,6 +195,158 @@ describe("Discovery", () => {
     }));
   });
 
+  it("keeps the active wager visible alongside live and completed searches", () => {
+    const view = (running: boolean) => (
+      <InspectorHarness openInspector={vi.fn()}>
+        <Discovery
+          frames={[]}
+          liveRunning={running}
+          commandBar={{
+            statusText: running ? "Discovering outcomes" : "Search complete",
+            beaconState: running ? "live" : "done",
+            cursor: { searched: running ? 256 : 512, budget: 512 },
+            roundsPerSecond: 100,
+            wagerBadge: "100× Buy Free Spins",
+          }}
+        />
+      </InspectorHarness>
+    );
+    const { rerender } = render(view(true));
+    const headline = within(
+      screen.getByRole("region", { name: "Live search" }),
+    );
+    expect(headline.getByText("100× Buy Free Spins")).toBeVisible();
+    expect(headline.getByText(/100 seeds\/s/)).toBeVisible();
+    rerender(view(false));
+    expect(headline.getByText("Search complete")).toBeVisible();
+    expect(headline.getByText("100× Buy Free Spins")).toBeVisible();
+  });
+
+  it("shows the newest kept seeds across payouts and fills in late splits without changing the selection", () => {
+    const group = makeGroup(0, { retained: 2, minimum: 1 });
+    const bucket = group.buckets[0]!;
+    const view = (withSplit: boolean) => {
+      const report = makeReport({
+        retained: 2,
+        minimum: 1,
+        groups: [
+          {
+            ...group,
+            buckets: [
+              {
+                ...bucket,
+                latestKept: [
+                  { ordinal: 2, seedTag: "12345678", payout: bucket.payout },
+                ],
+              },
+              {
+                ...bucket,
+                payout: 2500000n,
+                latestKept: [
+                  {
+                    ordinal: 7,
+                    seedTag: "87654321",
+                    payout: 2500000n,
+                    ...(withSplit
+                      ? { split: { base: 2000000n, feature: 500000n } }
+                      : {}),
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      });
+      return (
+        <InspectorHarness openInspector={vi.fn()}>
+          <Discovery
+            runId={"1".repeat(32)}
+            frames={[{ report, time: 0, segment: 0 }]}
+          />
+        </InspectorHarness>
+      );
+    };
+    const { rerender } = render(view(false));
+    expect(screen.getByText("Seeds evaluated")).toBeVisible();
+    const list = screen.getByRole("group", { name: "Latest kept seeds" });
+    expect(within(list).getAllByRole("button")[0]).toHaveTextContent("#00007");
+    expect(within(list).queryByText(/Base/)).toBeNull();
+    fireEvent.click(within(list).getByText("#00002"));
+    rerender(view(true));
+    expect(screen.getByText("Base 2× · Feature +0.5×")).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Replay seed #00002" }),
+    ).toBeVisible();
+  });
+
+  it("drops late replay errors on a bucket switch and lets a busy replay be retried", async () => {
+    let resolveTrace!: (response: Response) => void;
+    const trace = new Promise<Response>((resolve) => {
+      resolveTrace = resolve;
+    });
+    const fetcher = vi.spyOn(globalThis, "fetch");
+    fetcher
+      .mockResolvedValueOnce(
+        Response.json({ username: "test", role: "member" }),
+      )
+      .mockReturnValueOnce(trace)
+      .mockResolvedValueOnce(
+        Response.json({ username: "test", role: "member" }),
+      )
+      .mockResolvedValueOnce(new Response(null, { status: 429 }));
+    const view = (index: number) => {
+      const group = makeGroup(index, { retained: 1, minimum: 1 });
+      const bucket = group.buckets[0]!;
+      return (
+        <GenerationSelectionProvider owner="test" storage="memory">
+          <BucketInspectorContent
+            runId={"a".repeat(32)}
+            snapshot={hash}
+            group={{
+              ...group,
+              buckets: [
+                {
+                  ...bucket,
+                  latestKept: [
+                    {
+                      ordinal: index,
+                      seedTag: "12345678",
+                      payout: bucket.payout,
+                    },
+                  ],
+                },
+              ],
+            }}
+          />
+        </GenerationSelectionProvider>
+      );
+    };
+    try {
+      const { rerender } = render(view(0));
+      fireEvent.click(
+        screen.getByRole("button", { name: "Replay seed #00000" }),
+      );
+      await waitFor(() =>
+        expect(fetcher.mock.calls[1]?.[0]).toMatch(/trace\/0$/),
+      );
+      rerender(view(1));
+      expect(fetcher.mock.calls[1]?.[1]?.signal?.aborted).toBe(true);
+      await act(async () => {
+        resolveTrace(new Response(null, { status: 429 }));
+        await trace;
+      });
+      expect(screen.queryByRole("alert")).toBeNull();
+      const replay = screen.getByRole("button", { name: "Replay seed #00001" });
+      fireEvent.click(replay);
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Replay queue full",
+      );
+      expect(replay).toBeEnabled();
+    } finally {
+      fetcher.mockRestore();
+    }
+  });
+
   it("chimes only on automatic fills and stays silent during scrubbing or Follow live", () => {
     const startFrame: Frame = {
       time: 0,
@@ -339,7 +499,7 @@ describe("Discovery", () => {
     }
   });
 
-  it("shows ✓ 100% on full vessels, freezes droplets when paused, and hides them under reduced motion", () => {
+  it("shows 100% on full vessels, freezes droplets when paused, and hides them under reduced motion", () => {
     const incomplete: Frame[] = [
       {
         time: 0,
@@ -382,7 +542,11 @@ describe("Discovery", () => {
       </InspectorHarness>,
     );
     expect(screen.getAllByText(/Quotas filled/u).length).toBeGreaterThan(0);
-    expect(screen.getByText("✓ 100%")).toBeTruthy();
+    expect(
+      within(
+        screen.getByRole("region", { name: "Recorded discovery" }),
+      ).getByText("100%"),
+    ).toBeTruthy();
     expect(container.querySelectorAll(".generation-vessel em")).toHaveLength(0);
 
     vi.stubGlobal("matchMedia", (media: string) => ({
@@ -452,7 +616,7 @@ describe("Discovery", () => {
     expect(runbox.contains(telemetryCard)).toBe(false);
     expect(screen.queryByRole("region", { name: "Pool summary" })).toBeNull();
 
-    expect(within(runbox).getByText(/All buckets saturated/u)).toBeTruthy();
+    expect(within(runbox).getByText("Full")).toBeTruthy();
 
     // Switch discovery curve metrics via the compact pill switcher.
     const missingPill = within(telemetryCard).getByRole("button", {
@@ -533,7 +697,7 @@ describe("Discovery", () => {
     }
   });
 
-  it("renders dual-layer quota + saturation vessels, milestone diamonds, and idle pre-flight vessels", () => {
+  it("renders dashed minimum and cap vessels, milestone diamonds, and idle pre-flight vessels", () => {
     const idleRender = render(
       <InspectorHarness openInspector={vi.fn()}>
         <Discovery
@@ -563,7 +727,7 @@ describe("Discovery", () => {
     expect(
       idleRender.container.querySelector(".generation-cap-desktop")
         ?.textContent,
-    ).toBe("Min 120 · Cap 480");
+    ).toBe("0 / 480");
     idleRender.unmount();
 
     const withOutcomes: GenerationReport = {
@@ -621,12 +785,12 @@ describe("Discovery", () => {
         />
       </InspectorHarness>,
     );
-    expect(container.querySelector(".generation-quota-fill")).not.toBeNull();
+    expect(container.querySelector(".generation-quota-line")).not.toBeNull();
     expect(container.querySelector(".generation-sat-fill")).not.toBeNull();
     expect(container.querySelectorAll(".generation-m-tick")).toHaveLength(1);
-    expect(container.querySelector(".generation-cap-phone")?.textContent).toBe(
-      "SAT",
-    );
+    expect(
+      container.querySelector(".generation-cap-desktop")?.textContent,
+    ).toBe("2 / 2");
   });
 
   it("formats idle KPI percentages and payout targets with display preferences", () => {
@@ -700,9 +864,7 @@ describe("Discovery", () => {
       name: "Live seed decision matrix",
     });
     expect(idleMatrix.querySelectorAll(".generation-s-cell")).toHaveLength(48);
-    expect(
-      within(idleMatrix).getByText("48-draw window · Standby"),
-    ).toBeTruthy();
+    expect(within(idleMatrix).getByText("Standby")).toBeTruthy();
     const idleTelemetry = screen.getByRole("region", {
       name: "Telemetry and discovery curve",
     });
@@ -796,11 +958,10 @@ describe("Discovery", () => {
     expect(cells[0]?.classList.contains("is-newest")).toBe(true);
     expect(cells[0]?.tabIndex).toBe(0);
     expect(cells[1]?.tabIndex).toBe(-1);
-    expect(matrix.querySelectorAll(".generation-pip")).toHaveLength(
+    expect(matrix.querySelectorAll(".generation-s-cell.is-kept")).toHaveLength(
       outcomes.length,
     );
-    const ticker = matrix.querySelector(".generation-seed-ticker");
-    expect(ticker?.getAttribute("role")).toBeNull();
+    expect(matrix.querySelector(".generation-seed-ticker")).toBeNull();
     cells[0]?.focus();
     fireEvent.keyDown(cells[0]!, { key: "ArrowRight" });
     expect(document.activeElement).toBe(cells[1]);
@@ -837,6 +998,7 @@ describe("Discovery", () => {
     const legacyMatrix = screen.getByRole("region", {
       name: "Live seed decision matrix",
     });
+    fireEvent.click(legacyMatrix.querySelector("button")!);
     expect(
       legacyMatrix.querySelector(".generation-seed-ticker")?.textContent,
     ).toContain("Discarded · reason unavailable");
@@ -1065,7 +1227,7 @@ describe("Discovery", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("Starting discovery")).toBeInTheDocument();
     const progressFill = container.querySelector<HTMLElement>(
-      ".generation-cmd-progress > i",
+      "[role=progressbar] > i",
     );
     expect(progressFill?.style.width).toBe("40.96%");
 

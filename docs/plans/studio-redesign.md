@@ -405,26 +405,17 @@ Rules:
 
 ### Slice 14: Generate
 
-- **Status:** in progress
+- **Status:** merged in #534
 - **Merge:** on green
 - **Depends on:** Slice 4, Slice 5, Slice 13a, retire-studio-0x/8 and retire-studio-0x/9
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Generate shows one live progress headline above the payout vessels, seed stream and retained pool. Bucket, Run and Weights share the inspector. Members can replay a kept seed during search and save a new result with a pinned conditional share.
 
-Mockup: [Generate](mockups/studio-redesign/14.html)
+Rules:
 
-**Outcome** One figure says how far along a run is, the vessels are the centrepiece, and nothing is filled while a run is in progress.
-
-**Changes for members** Seeds evaluated, rate and time left are one headline. The vessels are taller and use the Targets colours. "Start search" is in the header slot before a run. During a run, Pause is secondary and "Analyze result" waits there disabled. The search console becomes three inspector tabs: Bucket, Run and Weights. On the phone, a tapped bucket opens a sheet and the dock holds Pause.
-
-The slice covers:
-
-- The progress headline, with seeds per second and a time estimate.
-- The Bucket tab, with each bucket's latest kept seeds, their base and feature split and "Replay seed", live during a search (Decision 25). The data comes from Slice 13a. A result saved before Slice 13a shows its kept seeds without the split.
-- The vessels, the seed matrix and the pool panel in shared panels (Rule 4).
-- The run settings, saved results and conditional weights as inspector tabs. Playback, pause and resume keep their behaviour.
-
-**Verify** Standard checks, with `studio-live-generation.spec.ts`, `studio-generation-service.spec.ts`, `studio-round-targets-active.spec.ts`, `studio-full-workflow.spec.ts` and `studio-tour.spec.ts`. Run, pause, resume and finish a Standard run. During the run, select a bucket, watch its kept seeds arrive and replay one. Pin a conditional share and save the result. Vessels keep animating, and stop under reduced motion.
+- Keep the live count and estimate independent of playback. Start in the header or phone dock, keep Pause and Resume secondary and enable Analyze result only for a usable result.
+- Show the newest kept seeds even when splits are unavailable. Accept late splits for the matching run and cancel stale replay requests when the run, bucket or seed changes.
+- Use the Targets colours for vessels and kept seeds. Stop the drops and fill transitions under reduced motion.
 
 ### Slice 15: Analyze › Overview and Distribution
 

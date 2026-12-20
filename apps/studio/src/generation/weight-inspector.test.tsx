@@ -281,7 +281,7 @@ it("renders stacked color bar, colored-dot sliders, Balance/Reset, primary Save 
 
   // Save as new result has primary styling and starts disabled when clean
   const saveButton = screen.getByRole("button", { name: "Save as new result" });
-  expect(saveButton.classList.contains("studio-preview-primary")).toBe(true);
+  expect(saveButton.classList.contains("button-secondary")).toBe(true);
   expect(saveButton).toBeDisabled();
 
   // Dragging slider pins and updates stacked band + Pool impact snapshot
