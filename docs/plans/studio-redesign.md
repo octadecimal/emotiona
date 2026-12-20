@@ -355,25 +355,17 @@ Mockup: [Game › Overview, Paylines, Win rules and Theme](mockups/studio-redesi
 
 ### Slice 11: Targets › Payout mix
 
-- **Status:** in progress
+- **Status:** merged in #531
 - **Merge:** on green
 - **Depends on:** Slice 4 and Slice 5
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Put planned RTP, hit rate, volatility and minimum seeds above the live payout mix. Align the chance and RTP bars, show the average pay for each range, and use the shared inspector and phone sheet for edits. Tools holds synthesis, Optimize to target, maximum return policy and Playtest.
 
-Mockup: [Targets › Payout mix](mockups/studio-redesign/11.html)
+Rules:
 
-**Outcome** Targets reads in decision order on one screen: the four figures, the shape, then the mix.
-
-**Changes for members** Six stacked panels become three and a one-line feasibility row. The two bars share one label column. Each range's row has its own small bar and an average-pay column. The last rebalance is listed in the inspector with one Undo. Synthesize matching game, Optimize to target and the maximum-return policy move into Tools.
-
-The slice covers:
-
-- The figures, shape row, stacked bars and mix table, with average pay per range (RTP ÷ chance).
-- The range inspector with the before and after of the last rebalance, which the live mix already tracks.
-- The Tools menu, and the phone's summary row and mix list.
-
-**Verify** Standard checks, with `studio-targets-preview.spec.ts`, `studio-round-targets.spec.ts`, `studio-targets-volatility-synthesis.spec.ts`, `maximum-return.spec.ts` and `studio-tour.spec.ts`. Edit 2× from 7% to 8%, check the amber marks, and undo once to restore the whole gesture. Save and reopen. Mix totals still match known inputs from the [symbol model](../symbol-model/README.md).
+- Show the planned distribution for the whole round. Feature contributions holds aggregate feature targets. Decision 47 keeps Complete-round partitions on Payout mix until Slice 12 moves it.
+- Derive each average from its RTP contribution and chance in units of the active wager. Use a dash for zero chance or missing return.
+- Group each edit into one undoable rebalance and use the prior and current ledger values for its amber marks.
 
 ### Slice 12: Targets › Feature contributions
 

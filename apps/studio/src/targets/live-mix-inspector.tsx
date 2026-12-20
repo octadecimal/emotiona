@@ -44,6 +44,7 @@ import {
 import type { TargetDraft } from "../model/live-mix-display";
 import { wagerUnits } from "../model/live-mix-starter";
 import { decodeRoundTargets } from "../model/round-target-intent";
+import { UndoIcon } from "../stage-kit/icons";
 
 type InputName = "allocation" | "seeds";
 type Invalid = { field: InputName; message: string };
@@ -128,13 +129,22 @@ function TargetControls<Draft extends TargetDraft>({
     const prior =
       position === 0 ? previous.zero : previous.ranges[position - 1];
     if (!prior) return [];
-    const label = rangeLabel(ledger, position - 1);
-    const rows = [];
+    const bucketRange = position - 1;
+    const label = rangeLabel(ledger, bucketRange);
+    const rows: {
+      label: string;
+      before: string;
+      after: string;
+      range: number;
+      moved: boolean;
+    }[] = [];
     if (!sameValue(prior.probability, entry.probability)) {
       rows.push({
         label,
         before: percent(prior.probability),
         after: percent(entry.probability),
+        range: bucketRange,
+        moved: bucketRange !== range,
       });
     }
     const beforeSeeds = prior.minima.distinctSeeds ?? 0;
@@ -144,7 +154,25 @@ function TargetControls<Draft extends TargetDraft>({
         label: label + " minimum seeds",
         before: beforeSeeds.toLocaleString(),
         after: afterSeeds.toLocaleString(),
+        range: bucketRange,
+        moved: bucketRange !== range,
       });
+    }
+    if (bucketRange === range && "exacts" in entry) {
+      for (const leaf of entry.exacts) {
+        const oldLeaf = previous.ranges[bucketRange]?.exacts.find(
+          (candidate) => candidate.payout === leaf.payout,
+        );
+        if (oldLeaf && !sameValue(oldLeaf.probability, leaf.probability)) {
+          rows.push({
+            label: multiplier(leaf.payout) + " payout",
+            before: percent(oldLeaf.probability),
+            after: percent(leaf.probability),
+            range: bucketRange,
+            moved: bucketRange !== range || payout !== leaf.payout,
+          });
+        }
+      }
     }
     return rows;
   });
@@ -257,10 +285,14 @@ function TargetControls<Draft extends TargetDraft>({
           ? percent(quotient(bucket.probability, parent.probability))
           : "—"
       } of ${rangeLabel(ledger, range)}`
-    : `Mean return ${bucket.mean ? decimalText(bucket.mean) + "×" : "—"}`;
+    : `Bucket ${range + 2} of ${ledger.ranges.length + 1}${
+        parent
+          ? ` · ${parent.exacts.length} exact payout${parent.exacts.length === 1 ? "" : "s"}`
+          : ""
+      }`;
   return (
     <div
-      className="studio-mix-inspector"
+      className="studio-mix-inspector studio-payout-inspector"
       data-tour="targets-inspector-controls"
       onKeyDown={(event) => {
         if (event.key === "Escape" && invalid) {
@@ -271,9 +303,11 @@ function TargetControls<Draft extends TargetDraft>({
     >
       <div className="studio-mix-heading">
         <i style={{ backgroundColor: rangeColor(range) }} />
-        <h3>{name}</h3>
+        <div>
+          <h3 className="ui-heading">{name}</h3>
+          <p className="ui-label">{subtitle}</p>
+        </div>
       </div>
-      <p className="studio-mix-expl">{subtitle}</p>
       <div
         className="studio-mix-mode"
         role="group"
@@ -315,90 +349,104 @@ function TargetControls<Draft extends TargetDraft>({
           </button>
         )}
       </div>
-      <label>
-        {numericLabel}
-        <input
-          type="text"
-          inputMode="decimal"
-          value={
-            raw?.field === "allocation"
-              ? raw.text
-              : displayed.replace(/^</u, "")
-          }
-          aria-invalid={invalid?.field === "allocation"}
-          disabled={controlsLocked || invalid?.field === "seeds"}
-          onChange={(event) => update("allocation", event.currentTarget.value)}
-          onBlur={blur}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") event.currentTarget.blur();
-          }}
-        />
-      </label>
-      {showSlider && (
-        <input
-          type="range"
-          aria-label={
-            "Adjust " + (quantity === "chance" ? "chance" : "RTP share")
-          }
-          min="0"
-          max={sliderMax}
-          step="0.01"
-          value={displayed.replace(/^</u, "")}
-          disabled={invalid?.field === "seeds"}
-          onPointerDown={(event) => {
-            if (event.button !== 0 || slide.current) return;
-            // A pointer drag starts after any focused text edit is committed.
-            finish();
-            slide.current = {
-              pointerId: event.pointerId,
-              raw: invalid ? raw : undefined,
-              invalid,
-            };
-            event.currentTarget.setPointerCapture(event.pointerId);
-          }}
-          onPointerUp={(event) => completeSlide(event.pointerId, false)}
-          onPointerCancel={(event) => completeSlide(event.pointerId, true)}
-          onLostPointerCapture={(event) => completeSlide(event.pointerId, true)}
-          onBlur={() => {
-            if (!slide.current) blur();
-          }}
-          onChange={(event) => {
-            update("allocation", event.currentTarget.value);
-            if (!slide.current) finish();
-          }}
-        />
-      )}
+      <div className="studio-payout-allocation-edit">
+        <label className="studio-payout-field">
+          {quantity === "chance" ? "Chance" : "RTP share"}
+          <input
+            aria-label={numericLabel}
+            type="text"
+            inputMode="decimal"
+            value={
+              raw?.field === "allocation"
+                ? raw.text
+                : displayed.replace(/^</u, "")
+            }
+            aria-invalid={invalid?.field === "allocation"}
+            disabled={controlsLocked || invalid?.field === "seeds"}
+            onChange={(event) =>
+              update("allocation", event.currentTarget.value)
+            }
+            onBlur={blur}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") event.currentTarget.blur();
+            }}
+          />
+        </label>
+        {showSlider && (
+          <input
+            type="range"
+            aria-label={
+              "Adjust " + (quantity === "chance" ? "chance" : "RTP share")
+            }
+            min="0"
+            max={sliderMax}
+            step="0.01"
+            value={displayed.replace(/^</u, "")}
+            disabled={invalid?.field === "seeds"}
+            onPointerDown={(event) => {
+              if (event.button !== 0 || slide.current) return;
+              // A pointer drag starts after any focused text edit is committed.
+              finish();
+              slide.current = {
+                pointerId: event.pointerId,
+                raw: invalid ? raw : undefined,
+                invalid,
+              };
+              event.currentTarget.setPointerCapture(event.pointerId);
+            }}
+            onPointerUp={(event) => completeSlide(event.pointerId, false)}
+            onPointerCancel={(event) => completeSlide(event.pointerId, true)}
+            onLostPointerCapture={(event) =>
+              completeSlide(event.pointerId, true)
+            }
+            onBlur={() => {
+              if (!slide.current) blur();
+            }}
+            onChange={(event) => {
+              update("allocation", event.currentTarget.value);
+              if (!slide.current) finish();
+            }}
+          />
+        )}
+      </div>
       {range < 0 ? (
         <p className="studio-mix-expl">
           Fixed by the {percent(hitRate)} hit target.
         </p>
       ) : (
-        <button
-          type="button"
-          className="studio-preview-outline studio-preview-full studio-mix-lock"
-          data-tour="targets-lock-button"
-          disabled={!!invalid}
-          aria-pressed={locked}
-          onClick={() => {
-            restore();
-            draft.edit((locked ? "Unlock " : "Lock ") + name, (value) => {
-              const resolved = resolveActiveTargets(value);
-              return withActiveTargets(
-                value,
-                lockMix(resolved.mix, selection, resolved.wager),
-              );
-            });
-          }}
-        >
-          {locked && <span aria-hidden="true">◆ </span>}
-          {(locked ? "Unlock " : "Lock ") +
-            (exact ? "conditional chance" : "range chance")}
-        </button>
+        <div className="studio-payout-lock-control">
+          <span className="ui-label">Lock chance</span>
+          <button
+            type="button"
+            className="studio-preview-outline studio-preview-full studio-mix-lock"
+            data-tour="targets-lock-button"
+            disabled={!!invalid}
+            aria-pressed={locked}
+            aria-label={
+              (locked ? "Unlock " : "Lock ") +
+              (exact ? "conditional chance" : "range chance")
+            }
+            onClick={() => {
+              restore();
+              draft.edit((locked ? "Unlock " : "Lock ") + name, (value) => {
+                const resolved = resolveActiveTargets(value);
+                return withActiveTargets(
+                  value,
+                  lockMix(resolved.mix, selection, resolved.wager),
+                );
+              });
+            }}
+          >
+            {locked && <span aria-hidden="true">◆ </span>}
+            {locked ? "Locked" : "Free"}
+          </button>
+        </div>
       )}
       {!exact ? (
-        <label>
-          Minimum unique seeds
+        <label className="studio-payout-field">
+          Seeds minimum
           <input
+            aria-label="Minimum unique seeds"
             type="text"
             inputMode="numeric"
             value={raw?.field === "seeds" ? raw.text : seeds}
@@ -416,6 +464,13 @@ function TargetControls<Draft extends TargetDraft>({
           Other exact payouts in this range stay fixed.
         </p>
       )}
+      <div className="studio-payout-readout">
+        <span className="ui-label">RTP share</span>
+        <b>{decimalText(bucket.contribution, 100n)} pts</b>
+        <span className="ui-label">
+          of {decimalText(ledger.contribution, 100n)}
+        </span>
+      </div>
       <p className="studio-mix-expl">
         Auto-balance keeps {percent(ledger.contribution)} RTP and{" "}
         {percent(hitRate)} hits.{" "}
@@ -439,12 +494,25 @@ function TargetControls<Draft extends TargetDraft>({
           </>
         ) : changes.length > 0 ? (
           <>
+            <div className="ui-eyebrow">Rebalanced by your last edit</div>
             <dl className="studio-mix-changes" aria-label="Changes to mix">
               {changes.map((change) => (
                 <div key={change.label}>
-                  <dt>{change.label}</dt>
+                  <dt>
+                    <i
+                      style={{ backgroundColor: rangeColor(change.range) }}
+                      aria-hidden="true"
+                    />
+                    {change.label}
+                  </dt>
                   <dd>
-                    {change.before} → {change.after}
+                    <span>{change.before}</span>
+                    {" → "}
+                    <strong
+                      className={change.moved ? "studio-mix-moved" : undefined}
+                    >
+                      {change.after}
+                    </strong>
                   </dd>
                 </div>
               ))}
@@ -452,13 +520,13 @@ function TargetControls<Draft extends TargetDraft>({
             {canUndo && (
               <button
                 type="button"
-                className="studio-preview-outline studio-preview-full"
+                className="button button-secondary"
                 onClick={() => {
                   restore();
                   draft.undo();
                 }}
               >
-                <span aria-hidden="true">↶ </span>Undo last edit
+                <UndoIcon /> Undo edit
               </button>
             )}
           </>

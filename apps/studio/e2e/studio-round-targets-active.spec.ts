@@ -15,6 +15,7 @@ import {
   openStage,
   openUtilityPanel,
 } from "./studio-panels";
+import { setMaximumReturnPolicy } from "./targets-controls";
 
 function scatter(id: string, symbol: string, count: number, amount: string) {
   return {
@@ -122,8 +123,7 @@ test("keeps excluded rounds and above-range natural returns out of target reconc
   const gameId = await saveAttainableGame(page, "12000000");
   await page.goto("/?studio-preview=game&studio-draft=" + gameId);
   await openStage(page, "Targets");
-  const policy = page.getByLabel("Maximum return policy");
-  await policy.selectOption("pool-exclusion");
+  await setMaximumReturnPolicy(page, "pool-exclusion");
   const panel = page.getByRole("region", { name: "Complete-round partitions" });
   await panel
     .getByText("Current game's round targets", { exact: true })
@@ -149,7 +149,7 @@ test("keeps excluded rounds and above-range natural returns out of target reconc
     panel.getByText(/rounds? exceed.*the planned payout range/u),
   ).toHaveCount(0);
 
-  await policy.selectOption("natural-limit");
+  await setMaximumReturnPolicy(page, "natural-limit");
   await expect(observed).toHaveCount(0);
   await expect(panel.getByText(/Showing replays at/u)).toHaveCount(0);
   await seeds.fill(selection);
