@@ -1,3 +1,4 @@
+import { optimizeActions } from "../fit/optimize-action-state";
 import { readFileSync } from "node:fs";
 import { webcrypto } from "node:crypto";
 import { act, render, screen, within } from "@testing-library/react";
@@ -77,7 +78,7 @@ function makeRegistry(): StudioRegistry<LinesDraft> {
     modes: () => [],
     sources: [source],
     editors: {
-      optimize: { View: FitView, requires: [] },
+      optimize: { ...optimizeActions, View: FitView, requires: [] },
     },
     panels: {
       inspector: () => <p>Fallback inspector</p>,
@@ -628,7 +629,7 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
     // Holdout-verified leaderboard row opens Candidate A inspector with verified diffs
     const leaderboard = screen.getByRole("region", { name: "Top champions" });
     const champRow = within(leaderboard).getByRole("button", {
-      name: /Champ A/u,
+      name: /Champion A/u,
     });
     await user.click(champRow);
 
@@ -636,11 +637,11 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
     expect(
       within(rail).getByText(/Champion A · Holdout verified/u),
     ).toBeInTheDocument();
-    expect(within(rail).getByText(/Cherry 3×/u)).toBeInTheDocument();
-    expect(within(rail).getByText(/FS Bell/u)).toBeInTheDocument();
+    expect(within(rail).getByText(/Cherry · 3 matches/u)).toBeInTheDocument();
+    expect(within(rail).getByText("Bell")).toBeInTheDocument();
 
     // Apply Champion A and verify Undo fit reverts cleanly
-    const applyBtn = within(rail).getByRole("button", {
+    const applyBtn = screen.getByRole("button", {
       name: "Apply Champion A",
     });
     expect(applyBtn).not.toBeDisabled();
@@ -654,6 +655,25 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
 
     await user.click(undoBtn);
     expect(draft.revision.get().value.awards).toEqual(orchardFreeSpins.awards);
+    // Global Redo restores the applied state. Undo restores the same verified report.
+    act(() => draft.redo());
+    expect(screen.queryByText(/no longer matches/u)).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Continue to Generate" }),
+    ).toBeEnabled();
+    act(() => draft.undo());
+    act(() => draft.setPending(true, "optimize"));
+    expect(
+      screen.getByRole("button", { name: "Apply Champion A" }),
+    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Run again" })).toBeDisabled();
+    act(() => draft.setPending(false));
+    const reapply = screen.getByRole("button", { name: "Apply Champion A" });
+    await user.click(reapply);
+    expect(
+      await screen.findByRole("button", { name: "Continue to Generate" }),
+    ).toBeEnabled();
+    expect(draft.revision.get().value.awards).toEqual(expectedNext.awards);
   });
 
   it("preserves clean Lattice (BFS) coexistence with Trial space, Convergence, clickable Candidate rows, and diffs", async () => {
@@ -694,22 +714,22 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
     ).toBeInTheDocument();
   });
 
-  it("opens the phone modal sheet on explicit tap, never passively, and hides the idle phone launch bar once a report loads", async () => {
+  it("keeps the phone sheet closed until a tap and changes the dock action when a report loads", async () => {
     setPhoneViewport(true);
     const user = userEvent.setup();
     const { draft } = renderOptimize();
 
-    // Sheet is closed on mount and idle launch bar is marked active
+    // The dock starts with Run and the sheet stays closed.
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(
-      document.querySelector(".opt-phone-launch.is-idle"),
+      screen.queryByRole("button", { name: "Run evolution" }),
     ).toBeInTheDocument();
 
     await seedLatticeReport(draft);
-    // Sheet stays closed passively when report finishes, and idle launch bar hides
+    // The dock switches to Apply without opening a sheet.
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(
-      document.querySelector(".opt-phone-launch.is-idle"),
+      screen.queryByRole("button", { name: "Run evolution" }),
     ).not.toBeInTheDocument();
 
     // Tapping a candidate opens the phone modal sheet directly to Candidate A
@@ -934,7 +954,7 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
 
     // Candidate inspector displays policy badge, Excluded diagnostic, and Rule/FS Rule diffs
     await user.click(
-      within(leaderboard).getByRole("button", { name: /Champ A/u }),
+      within(leaderboard).getByRole("button", { name: /Champion A/u }),
     );
     const candRail = screen.getByRole("complementary", { name: "Candidate A" });
     expect(within(candRail).getByText("Pool exclusion")).toBeInTheDocument();

@@ -1,3 +1,7 @@
+import {
+  optimizeActions,
+  optimizeActionState,
+} from "../fit/optimize-action-state";
 import { resolveActiveTargets } from "../model/active-targets";
 import { analyzeView } from "../model/analyze-view";
 import type { AnalyzeView } from "../model/analyze-view";
@@ -75,6 +79,7 @@ const targetsEditor = {
 } satisfies StudioEditor<LinesDraft>;
 
 const optimizeEditor = {
+  ...optimizeActions,
   requires: ["lines-optimizer"],
   View: onDemand(async () => (await import("../optimize/fit-view")).FitView),
 } satisfies StudioEditor<LinesDraft>;
@@ -339,7 +344,8 @@ export const studioRegistry: StudioRegistry<LinesDraft> = {
       hitRate: percent(mixHitRate(ledger)),
     };
   },
-  stageSubtitle(draft, source) {
+  stageSubtitle(draft, source, stage) {
+    if (stage === "optimize") return optimizeActionState(draft).get()?.subtitle;
     const value = draft.revision.get().value;
     const dims = draftDimensions(value);
     const featureParts: string[] = [];

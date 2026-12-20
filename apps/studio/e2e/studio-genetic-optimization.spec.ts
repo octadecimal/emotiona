@@ -25,7 +25,9 @@ test("verifies Evolution Cockpit live GA + Holdout Verification, Apply + Undo, a
     await openOrchardOptimize(page);
 
     // Idle phone launch bar visible with zero horizontal overflow
-    await expect(page.locator(".opt-phone-launch.is-idle")).toBeVisible();
+    await expect(
+      page.locator(".studio-shell-dock [data-tour=optimize-run]"),
+    ).toBeVisible();
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(320);
@@ -40,13 +42,17 @@ test("verifies Evolution Cockpit live GA + Holdout Verification, Apply + Undo, a
 
     // Run GA evolution and verify idle launch bar hides while active/reported
     await page.locator('[data-tour="optimize-run"]').click();
-    await expect(page.locator(".opt-phone-launch.is-idle")).toHaveCount(0);
+    await expect(
+      page.locator(".studio-shell-dock [data-tour=optimize-run]"),
+    ).toHaveCount(0);
 
     await expect(page.locator(".opt-cmd-phase")).toHaveText(
       /Verified|Best in scope/u,
       { timeout: 60_000 },
     );
-    await expect(page.locator(".opt-phone-launch.is-idle")).toHaveCount(0);
+    await expect(
+      page.locator(".studio-shell-dock [data-tour=optimize-run]"),
+    ).toHaveCount(0);
 
     // Every visible interactive control inside the cockpit meets >= 44px touch target height
     const phoneAudit = await page.evaluate(() => {
@@ -93,6 +99,10 @@ test("verifies Evolution Cockpit live GA + Holdout Verification, Apply + Undo, a
     ).toBeVisible();
     await page.getByRole("button", { name: "Undo fit", exact: true }).click();
     await expectUndoDisabled(page);
+    await page.getByRole("button", { name: "Apply Champion A" }).click();
+    await expect(
+      page.getByRole("button", { name: "Continue to Generate" }),
+    ).toBeVisible();
     return;
   }
 
@@ -183,7 +193,7 @@ test("verifies Evolution Cockpit live GA + Holdout Verification, Apply + Undo, a
   const scrubber = page.getByRole("slider", { name: "Scrub generation" });
   await expect(scrubber).toBeVisible();
   await scrubber.fill("0");
-  await expect(page.locator(".opt-cmd-cursor")).toContainText("Gen 0");
+  await expect(page.locator(".opt-cmd-cursor")).toContainText("Generation 0");
   await page.getByRole("button", { name: "Jump to end" }).click();
 
   // 4. Inspect holdout-verified Champion A + check 1280×800 & 1440×900 zero scroll
@@ -196,7 +206,7 @@ test("verifies Evolution Cockpit live GA + Holdout Verification, Apply + Undo, a
     candRail.getByText(/Champion A · Holdout verified/u),
   ).toBeVisible();
   await expect(candRail.getByText(/Holdout RTP \(95% CI\)/u)).toBeVisible();
-  await expect(candRail.locator('[data-tour="optimize-apply"]')).toBeEnabled();
+  await expect(page.locator('[data-tour="optimize-apply"]')).toBeEnabled();
 
   const inspect1280 = await page.evaluate(
     () => document.documentElement.scrollHeight,
@@ -211,13 +221,24 @@ test("verifies Evolution Cockpit live GA + Holdout Verification, Apply + Undo, a
   expect(holdout1440.scrollW).toBeLessThanOrEqual(1440);
   expect(holdout1440.scrollH).toBeLessThanOrEqual(900);
 
+  await expectUndoDisabled(page);
+  await expect(
+    page.locator(".studio-shell-actions .button-primary"),
+  ).toHaveText("Apply Champion A");
+  await expect(page.locator(".opt-figures")).toContainText("was ");
+  await expect(page.locator(".opt-figures")).toContainText("target ");
   // 5. Apply Champion A & Undo fit round-trip
-  await candRail.locator('[data-tour="optimize-apply"]').click();
+  await page.locator('[data-tour="optimize-apply"]').click();
   await expect(
     page.getByText(/Draft updated in one undoable revision/u),
   ).toBeVisible();
   await page.getByRole("button", { name: "Undo fit", exact: true }).click();
   await expectUndoDisabled(page);
+
+  await page.getByRole("button", { name: "Apply Champion A" }).click();
+  await expect(
+    page.getByRole("button", { name: "Continue to Generate" }),
+  ).toBeVisible();
 
   // 6. Stage-switch non-regression: Optimize compaction does not leak to Game/Targets/Generate
   await page.setViewportSize({ width: 1280, height: 800 });

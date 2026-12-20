@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useReducedMotion } from "../preferences/motion";
 import { usePreference } from "../preferences/store";
 import { useTourHost } from "../stage-kit/signals";
@@ -20,7 +20,10 @@ import {
   GeneticCandidateInspector,
   LatticeCandidateInspector,
 } from "./fit-view/candidate-inspector";
-import { CommandStrip, PhoneLaunchBar } from "./fit-view/command-strip";
+import { useOptimizeActions } from "./fit-view/use-optimize-actions";
+import { maximumReturnLabels } from "../round-contract/maximum-return";
+import { usePhoneLayout } from "../stage-kit/sticky-chrome";
+import { formatSpeedLabel } from "./evolution-timeline";
 import { GenomePanel } from "./fit-view/genome-panel";
 import { emptyGeneticEdits, buildGenomeTiles } from "./fit-view/genome-tiles";
 import { Leaderboard } from "./fit-view/leaderboard";
@@ -40,6 +43,12 @@ export function FitView({
   available,
   openStage,
 }: EditorProps<LinesDraft>) {
+  const phone = usePhoneLayout();
+  const [sheetApply, setSheetApply] = useState(false);
+  const mountApply = useCallback(() => {
+    setSheetApply(true);
+    return () => setSheetApply(false);
+  }, []);
   const kpi = useKpiPercents();
   const viewer = useStudioViewer();
   const savedGameId = useStudioSavedGameId();
@@ -53,9 +62,24 @@ export function FitView({
   const scope = useStudioValue(actions.scope);
   const geneticScope = useStudioValue(actions.geneticScope);
   const geneticConfig = useStudioValue(actions.geneticConfig);
-  const latticeState = useStudioValue(actions.state);
-  const geneticState = useStudioValue(actions.geneticState);
   const appliedRevision = useStudioValue(actions.appliedRevision);
+  // A redo returns to the applied revision, while an unrelated edit invalidates the preview.
+  const inactive =
+    appliedRevision === revision
+      ? { kind: "idle" as const }
+      : { kind: "stale" as const };
+  const latticeResult = useStudioValue(actions.state);
+  const latticeState =
+    latticeResult.kind === "report" &&
+    latticeResult.comparison.revision !== revision
+      ? inactive
+      : latticeResult;
+  const geneticResult = useStudioValue(actions.geneticState);
+  const geneticState =
+    geneticResult.kind === "report" &&
+    geneticResult.comparison.revision !== revision
+      ? inactive
+      : geneticResult;
   const applying = useStudioValue(actions.applying);
   const priority = useStudioValue(actions.priority);
 
@@ -150,17 +174,12 @@ export function FitView({
     chimesEnabled,
   });
 
-  // Auto-open candidate inspector when a Lattice report completes (matching existing workflow)
-  const prevLatticeKindRef = useRef(latticeState.kind);
+  const comparison = isLattice
+    ? latticeState.kind === "report" && latticeState.comparison
+    : geneticState.kind === "report" && geneticState.comparison;
   useEffect(() => {
-    const prev = prevLatticeKindRef.current;
-    prevLatticeKindRef.current = latticeState.kind;
-    if (latticeState.kind === "report" && prev !== "report") {
-      setInspectorMode("candidate");
-    } else if (latticeState.kind !== "report" && isLattice) {
-      setInspectorMode("tuning");
-    }
-  }, [isLattice, latticeState.kind]);
+    setInspectorMode(comparison ? "candidate" : "tuning");
+  }, [comparison]);
 
   const {
     activeFrame,
@@ -178,7 +197,6 @@ export function FitView({
     isStale,
     isCancelled,
     activeError,
-    isIdle,
     reachableGap,
     reachableCeilingHitPct,
     selectedGeneticRow,
@@ -197,7 +215,6 @@ export function FitView({
     activeTargetStop,
     isUntilTargetRunning,
     strategyPillText,
-    strategyPillClass,
     evalsPerSecond,
     inspectorTitle,
     activePresetLabel,
@@ -359,8 +376,6 @@ export function FitView({
     targetHitPct,
   ]);
 
-  const showGenerateCta = available.includes("generate") && !activeRunning;
-
   const activePolicyKind =
     activeGeneticReport?.comparison.report.maximumReturnPolicy?.kind ??
     currentDraft.maximumReturnPolicy?.kind;
@@ -368,67 +383,123 @@ export function FitView({
   const leaderboardBaseline =
     activeGeneticReport?.comparison.report.baseline ?? baselineMetrics;
 
+  const report = activeGeneticReport?.comparison.report;
+  const verified = isVerifiedGenetic && report;
+  const subtitle = verified
+    ? report.generationsCompleted +
+      " generations · ranked on " +
+      report.holdoutRounds.toLocaleString("en-US") +
+      " fresh rounds"
+    : strategyPillText;
+  useOptimizeActions({
+    draft,
+    available,
+    openStage,
+    actions,
+    startRun,
+    canStart,
+    canApply: canApplySelected,
+    applying,
+    applied: isApplied,
+    candidate: hasSelectedCandidate
+      ? (isLattice ? "Candidate " : "Champion ") + selectedRankCode
+      : undefined,
+    running: activeRunning,
+    untilTarget: isUntilTargetRunning,
+    stopping: geneticState.kind === "running" && Boolean(geneticState.stopping),
+    isLattice,
+    subtitle,
+    sheetApply,
+  });
+  const jump = (generation: number) => {
+    setPlaying(false);
+    setPlayCursor(generation);
+    setBlend(1);
+  };
   return (
     <div className="studio-fit" data-tour="optimize-card">
-      {/* 1. Unified Single-Row Command Strip */}
-      <CommandStrip
-        actions={actions}
-        openStage={openStage}
-        openInspector={openInspector}
-        setInspectorMode={setInspectorMode}
-        isLattice={isLattice}
-        latticeState={latticeState}
-        geneticState={geneticState}
-        activeReport={activeReport}
-        activeGeneticReport={activeGeneticReport}
-        phaseInfo={phaseInfo}
-        strategyPillClass={strategyPillClass}
-        strategyPillText={strategyPillText}
-        activePolicyKind={activePolicyKind}
-        evalsPerSecond={evalsPerSecond}
-        progressPct={progressPct}
-        subrow={subrow}
-        activeRunning={activeRunning}
-        isUntilTargetRunning={isUntilTargetRunning}
-        isVerifiedGenetic={isVerifiedGenetic}
-        isApplied={isApplied}
-        isStale={isStale}
-        applying={applying}
-        pending={pending}
-        canStart={canStart}
-        canApplySelected={canApplySelected}
-        showGenerateCta={showGenerateCta}
-        selectedRankCode={selectedRankCode}
-        startRun={startRun}
-        playing={playing}
-        setPlaying={setPlaying}
-        playCursor={playCursor}
-        setPlayCursor={setPlayCursor}
-        setBlend={setBlend}
-        speed={speed}
-        maxAvailableGen={maxAvailableGen}
-        totalConfigGens={totalConfigGens}
-        chimesEnabled={chimesEnabled}
-        handlePlayToggle={handlePlayToggle}
-        handleCycleSpeed={handleCycleSpeed}
-        handleToggleChimes={handleToggleChimes}
-      />
-
-      {/* Phone quick launch bar (visible ONLY when <= 640px AND idle) */}
-      <PhoneLaunchBar
-        isIdle={isIdle}
-        isLattice={isLattice}
-        currentDraft={currentDraft}
-        scope={scope}
-        geneticScope={geneticScope}
-        geneticConfig={geneticConfig}
-        canStart={canStart}
-        startRun={startRun}
-        setInspectorMode={setInspectorMode}
-        openInspector={openInspector}
-      />
-
-      {/* 2. Evolution Hero Row */}
+      <div
+        className={
+          "opt-status" +
+          (verified &&
+          phaseInfo.label === "Verified" &&
+          !activePolicyKind &&
+          !tourHost?.active
+            ? " opt-finished"
+            : "")
+        }
+      >
+        <span
+          role="status"
+          className={
+            "opt-cmd-phase" +
+            (verified && phaseInfo.label === "Verified" ? " sr-only" : "")
+          }
+        >
+          {phaseInfo.label}
+        </span>
+        {verified && (
+          <span className="ui-chip ui-chip-good opt-verified">
+            ✓ Holdout verified
+          </span>
+        )}
+        {!isLattice && activePolicyKind && (
+          <span className="ui-chip">
+            {maximumReturnLabels[activePolicyKind]}
+          </span>
+        )}
+        {evalsPerSecond !== undefined && (
+          <span>{evalsPerSecond.toLocaleString("en-US")} evals/s</span>
+        )}
+        {isUntilTargetRunning && geneticState.kind === "running" && (
+          <span>Gen {geneticState.generationsCompleted}</span>
+        )}
+        {activeRunning && (
+          <progress
+            max="100"
+            value={progressPct}
+            aria-label="Search progress"
+          />
+        )}
+        {isApplied && (
+          <button
+            className="button button-secondary"
+            type="button"
+            disabled={pending || applying}
+            onClick={actions.undo}
+          >
+            Undo fit
+          </button>
+        )}
+        <button
+          className="button button-secondary opt-tuning"
+          type="button"
+          data-tour="optimize-priorities-trigger"
+          onClick={() => {
+            setInspectorMode("tuning");
+            openInspector();
+          }}
+        >
+          Tuning
+        </button>
+      </div>
+      {subrow && (
+        <div
+          className={"opt-notice " + subrow.kind}
+          role={subrow.kind === "err" ? "alert" : undefined}
+        >
+          {subrow.text}
+          {"onCta" in subrow && (
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={subrow.onCta}
+            >
+              {subrow.ctaLabel}
+            </button>
+          )}
+        </div>
+      )}
       <div className="opt-evo-row">
         <SwarmPanel
           isLattice={isLattice}
@@ -438,7 +509,11 @@ export function FitView({
           reducedMotion={reducedMotion}
           targetRtpPct={targetRtpPct}
           targetHitPct={targetHitPct}
-          isVerified={isVerifiedGenetic}
+          champion={
+            playCursor === maxAvailableGen
+              ? activeGeneticReport?.ranking[0]?.candidate
+              : undefined
+          }
           totalRejections={totalRejections}
           latticeReport={activeReport?.comparison.report}
           latticeRanking={activeReport?.ranking}
@@ -453,11 +528,9 @@ export function FitView({
           activeFrame={activeFrame}
           playCursor={playCursor}
           maxScrubGen={maxAvailableGen}
-          onScrub={(gen) => {
-            setPlaying(false);
-            setPlayCursor(gen);
-            setBlend(1);
-          }}
+          onScrub={jump}
+          playing={playing}
+          onPlay={handlePlayToggle}
           targetRtpPct={targetRtpPct}
           targetHitPct={targetHitPct}
           latticeReport={activeReport?.comparison.report}
@@ -466,38 +539,74 @@ export function FitView({
         />
       </div>
 
-      {/* 3. Bottom Bento Row */}
-      <div className="opt-bento-row">
-        <GenomePanel
-          draft={currentDraft}
-          scope={geneticScope}
-          edits={displayedGenomeEdits}
-          flashedGenes={activeFrame?.flashedGenes}
-          snapshotHash={displayedGenomeHash}
-          isLattice={isLattice}
-          protectedCount={protectedItems.length}
-        />
-
-        {/* 3B. Top Champions / Ranked Trials Leaderboard */}
-        <Leaderboard
-          actions={actions}
-          openInspector={openInspector}
-          setInspectorMode={setInspectorMode}
-          kpi={kpi}
-          isLattice={isLattice}
-          activeReport={activeReport}
-          activeGeneticReport={activeGeneticReport}
-          activeFrame={activeFrame}
-          geneticConfig={geneticConfig}
-          priority={priority}
-          activePresetLabel={activePresetLabel}
-          isVerifiedGenetic={isVerifiedGenetic}
-          selectedGeneticRow={selectedGeneticRow}
-          leaderboardBaseline={leaderboardBaseline}
-          latticeBaselineLoss={latticeBaselineLoss}
-          geneticBaselineLoss={geneticBaselineLoss}
-        />
-      </div>
+      <Leaderboard
+        unlocked={scopePillCount}
+        targetRtpPct={targetRtpPct}
+        targetHitPct={targetHitPct}
+        actions={actions}
+        openInspector={openInspector}
+        setInspectorMode={setInspectorMode}
+        kpi={kpi}
+        isLattice={isLattice}
+        activeReport={activeReport}
+        activeGeneticReport={activeGeneticReport}
+        activeFrame={activeFrame}
+        geneticConfig={geneticConfig}
+        activePresetLabel={activePresetLabel}
+        isVerifiedGenetic={isVerifiedGenetic}
+        selectedGeneticRow={selectedGeneticRow}
+        leaderboardBaseline={leaderboardBaseline}
+        latticeBaselineLoss={latticeBaselineLoss}
+        geneticBaselineLoss={geneticBaselineLoss}
+      />
+      {!isLattice && (
+        <div className="opt-extra">
+          <div className="opt-vcr" role="group" aria-label="Playback controls">
+            <button
+              type="button"
+              className="button button-secondary"
+              disabled={!maxAvailableGen}
+              onClick={() => jump(0)}
+            >
+              Jump to baseline
+            </button>
+            <button
+              type="button"
+              className="button button-secondary"
+              aria-label={"Playback speed " + formatSpeedLabel(speed)}
+              onClick={handleCycleSpeed}
+            >
+              {formatSpeedLabel(speed)}
+            </button>
+            <button
+              type="button"
+              className="button button-secondary"
+              disabled={!maxAvailableGen}
+              onClick={() => jump(maxAvailableGen)}
+            >
+              Jump to end
+            </button>
+            <button
+              type="button"
+              className="button button-secondary"
+              aria-pressed={chimesEnabled}
+              aria-label="Toggle chimes"
+              onClick={handleToggleChimes}
+            >
+              Chimes {chimesEnabled ? "on" : "off"}
+            </button>
+          </div>
+          <GenomePanel
+            draft={currentDraft}
+            scope={geneticScope}
+            edits={displayedGenomeEdits}
+            flashedGenes={activeFrame?.flashedGenes}
+            snapshotHash={displayedGenomeHash}
+            isLattice={isLattice}
+            protectedCount={protectedItems.length}
+          />
+        </div>
+      )}
 
       {/* 4. Active Right Rail Inspector (<StageInspector> Tuning | Candidate) */}
       <StageInspector title={inspectorTitle} width="default">
@@ -522,7 +631,7 @@ export function FitView({
               disabled={!hasSelectedCandidate}
               onClick={() => setInspectorMode("candidate")}
             >
-              Candidate {selectedRankCode}
+              Candidate
             </button>
           </div>
 
@@ -569,6 +678,19 @@ export function FitView({
             </div>
           ) : (
             <div className="opt-rail-body">
+              {phone && (
+                <button
+                  type="button"
+                  ref={mountApply}
+                  className="button button-primary"
+                  data-tour="optimize-apply"
+                  disabled={!canApplySelected}
+                  onClick={() => void actions.apply()}
+                >
+                  Apply {isLattice ? "Candidate" : "Champion"}{" "}
+                  {selectedRankCode}
+                </button>
+              )}
               {isLattice && selectedLatticeRow && activeReport ? (
                 <LatticeCandidateInspector
                   draft={currentDraft}
@@ -576,9 +698,6 @@ export function FitView({
                   reportState={activeReport}
                   selectedRow={selectedLatticeRow}
                   weights={priority.weights}
-                  applying={applying}
-                  canApply={canApplySelected}
-                  onApply={() => void actions.apply()}
                   onBack={() => setInspectorMode("tuning")}
                 />
               ) : (
@@ -590,9 +709,7 @@ export function FitView({
                     reportState={activeGeneticReport}
                     selectedRow={selectedGeneticRow}
                     weights={priority.weights}
-                    applying={applying}
-                    canApply={canApplySelected}
-                    onApply={() => void actions.apply()}
+                    unlocked={scopePillCount}
                     onBack={() => setInspectorMode("tuning")}
                   />
                 )

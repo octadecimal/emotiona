@@ -33,9 +33,7 @@ export function GeneticCandidateInspector({
   reportState,
   selectedRow,
   weights,
-  applying,
-  canApply,
-  onApply,
+  unlocked,
   onBack,
 }: {
   draft: LinesDraft;
@@ -43,9 +41,7 @@ export function GeneticCandidateInspector({
   reportState: GeneticReportState;
   selectedRow: GeneticReportState["ranking"][number];
   weights: FitWeights;
-  applying: boolean;
-  canApply: boolean;
-  onApply: () => void;
+  unlocked: number;
   onBack: () => void;
 }) {
   const kpi = useKpiPercents();
@@ -88,7 +84,7 @@ export function GeneticCandidateInspector({
         </div>
         <small className="opt-muted">
           {verified
-            ? `${reportState.comparison.report.holdoutRounds.toLocaleString("en-US")} fresh holdout rounds · canonical hash verified`
+            ? `${reportState.comparison.report.holdoutRounds.toLocaleString("en-US")} fresh holdout rounds`
             : `${reportState.comparison.report.trainingRounds} shared training rounds`}
         </small>
         {(policy || diagnostics.length > 0) && (
@@ -154,22 +150,25 @@ export function GeneticCandidateInspector({
       </div>
 
       {reportState.problem && (
-        <p className="opt-disclosure-note" role="alert">
+        <p className="opt-disclosure-note opt-problem" role="alert">
           {reportState.problem}
         </p>
       )}
 
       <div
-        className="opt-rail-sec"
+        className="opt-rail-sec opt-edits"
         role="region"
         aria-label="Candidate changes"
       >
-        <h3>
-          Verified parameter diff{" "}
-          <span className="opt-green">
-            {cand.editCount} {cand.editCount === 1 ? "edit" : "edits"}
-          </span>
-        </h3>
+        <div className="opt-edit-title">
+          <span className="ui-chip">{rankLabel}</span>
+          <div>
+            <h2 className="ui-heading">Champion {rankLabel}</h2>
+            <div className="ui-label">
+              {cand.editCount} of {unlocked} unlocked values change
+            </div>
+          </div>
+        </div>
         <CandidateDiffList
           original={draft}
           preview={reportState.preview}
@@ -202,24 +201,10 @@ export function GeneticCandidateInspector({
         );
       })()}
 
-      <div style={{ display: "grid", gap: "6px" }}>
+      <div>
         <button
           type="button"
-          className="studio-preview-primary"
-          data-tour="optimize-apply"
-          style={{ width: "100%", minHeight: "34px" }}
-          disabled={!canApply}
-          onClick={onApply}
-        >
-          {applying
-            ? "Applying…"
-            : reportState.preview
-              ? `Apply Champion ${rankLabel}`
-              : "Verifying canonical hash…"}
-        </button>
-        <button
-          type="button"
-          className="studio-preview-outline"
+          className="button button-secondary"
           style={{ width: "100%" }}
           onClick={onBack}
         >
@@ -236,9 +221,6 @@ export function LatticeCandidateInspector({
   reportState,
   selectedRow,
   weights,
-  applying,
-  canApply,
-  onApply,
   onBack,
 }: {
   draft: LinesDraft;
@@ -246,9 +228,6 @@ export function LatticeCandidateInspector({
   reportState: LatticeReportState;
   selectedRow: LatticeReportState["ranking"][number];
   weights: FitWeights;
-  applying: boolean;
-  canApply: boolean;
-  onApply: () => void;
   onBack: () => void;
 }) {
   const cand = selectedRow.candidate;
@@ -305,22 +284,23 @@ export function LatticeCandidateInspector({
       </div>
 
       {reportState.problem && (
-        <p className="opt-disclosure-note" role="alert">
+        <p className="opt-disclosure-note opt-problem" role="alert">
           {reportState.problem}
         </p>
       )}
 
       <div
-        className="opt-rail-sec"
+        className="opt-rail-sec opt-edits"
         role="region"
         aria-label="Candidate changes"
       >
-        <h3>
-          Verified parameter diff{" "}
-          <span className="opt-green">
-            {editCount} {editCount === 1 ? "edit" : "edits"}
-          </span>
-        </h3>
+        <div className="opt-edit-title">
+          <span className="ui-chip">{rankLabel}</span>
+          <div>
+            <h2 className="ui-heading">Candidate {rankLabel}</h2>
+            <div className="ui-label">{editCount} edits in this trial</div>
+          </div>
+        </div>
         <CandidateDiffList
           original={draft}
           preview={reportState.preview}
@@ -337,24 +317,10 @@ export function LatticeCandidateInspector({
         <LossBreakdownBars losses={selectedRow.losses} weights={weights} />
       </div>
 
-      <div style={{ display: "grid", gap: "6px" }}>
+      <div>
         <button
           type="button"
-          className="studio-preview-primary"
-          data-tour="optimize-apply"
-          style={{ width: "100%", minHeight: "34px" }}
-          disabled={!canApply}
-          onClick={onApply}
-        >
-          {applying
-            ? "Applying…"
-            : reportState.preview
-              ? `Apply Candidate ${rankLabel}`
-              : "Verifying canonical hash…"}
-        </button>
-        <button
-          type="button"
-          className="studio-preview-outline"
+          className="button button-secondary"
           style={{ width: "100%" }}
           onClick={onBack}
         >

@@ -245,6 +245,37 @@ function createFitSession(draft: Draft) {
     geneticState.set({ kind });
   }
 
+  // Keep the verified preview only for Undo to the exact source revision.
+  // Starting another search or changing tuning supersedes this comparison.
+  function recordApply() {
+    const previous = state.get();
+    const previousGenetic = geneticState.get();
+    appliedRevision.set(draft.revision.get());
+    reset("idle");
+    const clear = () => {
+      for (const unsubscribe of subscriptions) unsubscribe();
+    };
+    const subscriptions = [state, geneticState, priority, strategy].map(
+      (source) => source.subscribe(clear),
+    );
+    subscriptions.push(
+      draft.revision.subscribe(() => {
+        clear();
+        const restored = draft.revision.get();
+        if (
+          previous.kind === "report" &&
+          previous.comparison.revision === restored
+        )
+          state.set(previous);
+        if (
+          previousGenetic.kind === "report" &&
+          previousGenetic.comparison.revision === restored
+        )
+          geneticState.set(previousGenetic);
+      }),
+    );
+  }
+
   async function select(
     current: Extract<State, { kind: "report" }>,
     candidate: FitCandidate,
@@ -883,8 +914,7 @@ function createFitSession(draft: Draft) {
             return;
           }
           draft.edit("Apply candidate fit", () => preview);
-          appliedRevision.set(draft.revision.get());
-          reset("idle");
+          recordApply();
         } catch (error) {
           if (geneticState.get() === current)
             geneticState.set({ ...current, problem: errorMessage(error) });
@@ -924,8 +954,7 @@ function createFitSession(draft: Draft) {
           return;
         }
         draft.edit("Apply candidate fit", () => preview);
-        appliedRevision.set(draft.revision.get());
-        reset("idle");
+        recordApply();
       } catch (error) {
         if (state.get() === current)
           state.set({ ...current, problem: errorMessage(error) });
@@ -941,8 +970,6 @@ function createFitSession(draft: Draft) {
       )
         return;
       draft.undo();
-      appliedRevision.set(undefined);
-      reset("idle");
     },
   };
 }

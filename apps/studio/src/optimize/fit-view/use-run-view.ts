@@ -200,7 +200,11 @@ export function useRunView({
     ? fitBlockReason(currentDraft, scope)
     : geneticBlockReason(currentDraft, geneticScope);
   const weightTotal = fitWeightTotal(priority.weights, targets.rtp !== null);
-  const isApplied = appliedRevision === revision && !activeRunning;
+  const isApplied =
+    appliedRevision === revision &&
+    !activeRunning &&
+    !activeReport &&
+    !activeGeneticReport;
   const canStart =
     Boolean(viewer) &&
     !activeRunning &&
@@ -520,12 +524,6 @@ export function useRunView({
             ? `Until target · ${activeTargetStop.rtpTolerancePpm !== undefined ? `±${(activeTargetStop.rtpTolerancePpm / 10_000).toFixed(2)}pp` : ""}${activeTargetStop.rtpTolerancePpm !== undefined && activeTargetStop.hitTolerancePpm !== undefined ? " / " : ""}${activeTargetStop.hitTolerancePpm !== undefined ? `±${(activeTargetStop.hitTolerancePpm / 10_000).toFixed(2)}pp hit` : ""}`
             : `Genetic · ${geneticConfig.populationSize} pop · ${geneticConfig.trainingRounds}r`;
 
-  const strategyPillClass = isLattice
-    ? "bfs"
-    : isVerifiedGenetic
-      ? "holdout"
-      : "ga";
-
   const evalsPerSecond =
     !isLattice && geneticState.kind === "running"
       ? geneticState.evalsPerSecond
@@ -576,7 +574,7 @@ export function useRunView({
     activeTargetStop,
     isUntilTargetRunning,
     strategyPillText,
-    strategyPillClass,
+
     evalsPerSecond,
     inspectorTitle,
     activePresetLabel,

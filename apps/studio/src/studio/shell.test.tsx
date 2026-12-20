@@ -11,7 +11,7 @@ import { useState } from "react";
 import type { ReactElement } from "react";
 import { flushSync } from "react-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createStudioDraft } from "../model/draft";
+import { createStudioDraft, signal } from "../model/draft";
 import { StudioHost } from "./host";
 import { ConfirmDialog } from "../stage-kit/confirm-dialog";
 import { StageInspector, useStageInspector } from "../stage-kit/inspector-slot";
@@ -2071,6 +2071,54 @@ describe("StageInspector portal contract, and inspector isolation", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "More" })).toHaveFocus(),
     );
+  });
+
+  it("refreshes registered actions and the subtitle without editing the draft", async () => {
+    const draft = createStudioDraft(1, Number, "base");
+    const ready = signal(false);
+    const revision = draft.revision.get();
+    render(
+      <StudioShell
+        available={["game"]}
+        draft={draft}
+        registry={{
+          ...registry,
+          stageSubtitle: () => (ready.get() ? "Search complete" : "Searching"),
+          editors: {
+            game: {
+              requires: [],
+              View: () => null,
+              actionState: () => ready,
+              actions: () => ({
+                primary: {
+                  label: ready.get() ? "Apply result" : "Stop search",
+                  onClick: vi.fn(),
+                },
+                running: !ready.get(),
+              }),
+            },
+          },
+        }}
+        source={source}
+        stage="game"
+        visible
+        onStage={() => undefined}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "Stop search" })).toHaveClass(
+      "button-secondary",
+    );
+    expect(screen.getByText("Searching")).toBeVisible();
+    await act(async () => {
+      await Promise.resolve();
+      ready.set(true);
+    });
+    expect(screen.getByRole("button", { name: "Apply result" })).toHaveClass(
+      "button-primary",
+    );
+    expect(screen.getByText("Search complete")).toBeVisible();
+    expect(draft.revision.get()).toBe(revision);
+    expect(draft.selection.get()).toBeNull();
   });
 
   it("places registered actions in one slot and leaves running work unfilled", async () => {

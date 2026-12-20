@@ -183,11 +183,9 @@ test("preserves zero-scroll desktop height budgets and 44px phone touch targets 
     const metrics = await page.evaluate(() => {
       const overflowX = document.documentElement.scrollWidth > innerWidth;
       const runBtn = document.querySelector<HTMLElement>(
-        ".opt-phone-launch button.studio-preview-primary",
+        ".studio-shell-dock button.button-primary",
       );
-      const tuningBtn = document.querySelector<HTMLElement>(
-        ".opt-phone-launch button.studio-preview-outline",
-      );
+      const tuningBtn = document.querySelector<HTMLElement>(".opt-tuning");
       return {
         overflowX,
         runHeight: runBtn?.getBoundingClientRect().height ?? 0,
@@ -199,9 +197,7 @@ test("preserves zero-scroll desktop height budgets and 44px phone touch targets 
     expect(metrics.tuningHeight).toBeGreaterThanOrEqual(44);
 
     // M4: Verify Tuning gene checkbox labels themselves meet the 44px touch target on 390px phone.
-    await page
-      .locator(".opt-phone-launch button.studio-preview-outline")
-      .click();
+    await page.locator(".opt-tuning").click();
     const labelHeights = await page.evaluate(() =>
       Array.from(
         document.querySelectorAll<HTMLElement>(".opt-check-item label"),

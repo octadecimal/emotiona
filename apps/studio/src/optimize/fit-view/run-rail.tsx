@@ -485,7 +485,7 @@ export function RunRail({
 
       <button
         type="button"
-        className="studio-preview-primary"
+        className="button button-secondary opt-run-from-tuning"
         style={{ width: "100%", minHeight: "34px" }}
         disabled={!canStart}
         onClick={startRun}
