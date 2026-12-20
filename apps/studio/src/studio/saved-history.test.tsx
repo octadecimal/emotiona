@@ -1,7 +1,14 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { onUnauthenticated } from "../auth/client";
 import { ParameterSweep } from "../analysis/parameter-sweep";
 import { sweepParameters } from "../analysis/sweep";
@@ -26,7 +33,9 @@ import {
   resizeDraftDimensions,
 } from "../model/lines-draft";
 import { orchardLines } from "../model/lines-starter";
+import { onDemand } from "./on-demand";
 import { studioRegistry } from "./production";
+import { loadOnDemandCode } from "../tour/test-helpers";
 import { decodeEditorJson, encodeEditor } from "../games/revision-client";
 import {
   adoptRevisionParts,
@@ -134,13 +143,16 @@ function requestUrl(input: RequestInfo | URL): string {
   return input.url;
 }
 
+type Intercept = (
+  op: ApiOp,
+) => Response | Promise<Response | undefined> | undefined;
+
 function createMockGamesServer(initial: GameRecord[]) {
   const games = new Map<string, GameRecord>(
     initial.map((item) => [item.gameId, { ...item }]),
   );
   const operations: ApiOp[] = [];
-  let intercept:
-    ((op: ApiOp) => Response | Promise<Response> | undefined) | undefined;
+  let intercept: Intercept | undefined;
   let listPageSize = 20;
   let duplicateId = GAME_NEW;
   let createdId = GAME_NEW;
@@ -181,9 +193,9 @@ function createMockGamesServer(initial: GameRecord[]) {
     const { operation } = JSON.parse(init.body) as { operation: ApiOp };
     operations.push(operation);
     const custom = intercept?.(operation);
-    if (custom) return Promise.resolve(custom);
-
-    return Promise.resolve(handleOperation(operation));
+    return Promise.resolve(custom).then(
+      (response) => response ?? handleOperation(operation),
+    );
   });
 
   function handleOperation(operation: ApiOp): Response {
@@ -498,9 +510,7 @@ function createMockGamesServer(initial: GameRecord[]) {
     operations,
     fetchMock,
     handleOperation,
-    setIntercept: (
-      fn?: (op: ApiOp) => Response | Promise<Response> | undefined,
-    ) => {
+    setIntercept: (fn?: Intercept) => {
       intercept = fn;
     },
     setAssets: (handler: AssetHandler) => {
@@ -538,7 +548,7 @@ describe("SavedChooser lifecycle management", () => {
 
     render(
       <div className="studio-preview">
-        <persistence.Chooser open={open} />
+        <persistence.Chooser onOpening={vi.fn()} open={open} />
       </div>,
     );
 
@@ -697,7 +707,7 @@ describe("SavedChooser lifecycle management", () => {
     const persistence = createPreviewPersistence(OWNER, () => null);
     render(
       <div className="studio-preview">
-        <persistence.Chooser open={vi.fn()} />
+        <persistence.Chooser onOpening={vi.fn()} open={vi.fn()} />
       </div>,
     );
     expect(await screen.findByText("First")).toBeVisible();
@@ -782,7 +792,7 @@ describe("SavedChooser lifecycle management", () => {
     const persistence = createPreviewPersistence(OWNER, () => null);
     render(
       <div className="studio-preview">
-        <persistence.Chooser open={vi.fn()} />
+        <persistence.Chooser onOpening={vi.fn()} open={vi.fn()} />
       </div>,
     );
 
@@ -868,7 +878,7 @@ describe("saved games without a Studio draft", () => {
       }),
     ]);
     const persistence = createPreviewPersistence(OWNER, () => null);
-    render(<persistence.Chooser open={vi.fn()} />);
+    render(<persistence.Chooser onOpening={vi.fn()} open={vi.fn()} />);
 
     const active = await screen.findByRole("list", {
       name: "Active saved games",
@@ -1010,6 +1020,229 @@ describe("saved games without a Studio draft", () => {
   });
 });
 
+describe("a tour that is still loading when a saved game opens", () => {
+  beforeAll(loadOnDemandCode, 60_000);
+  type User = ReturnType<typeof userEvent.setup>;
+  const REVISION = "66666666-6666-4666-8666-666666666666";
+  const click = (user: User, name: string | RegExp) =>
+    user.click(screen.getByRole("button", { name }));
+  const rowAction = async (user: User, tab: RegExp, name: string) => {
+    await user.click(await screen.findByRole("button", { name: tab }));
+    return screen.findByRole("button", { name });
+  };
+  const importDraft = async (user: User) => {
+    await user.click(screen.getByText("Personal library"));
+    await user.click(screen.getByText("Import definition or table"));
+    fireEvent.change(screen.getByLabelText("Import text"), {
+      target: { value: linesAuthoringJson(orchardLines) },
+    });
+    await click(user, "Preview import");
+    return screen.findByRole("button", { name: "Create imported draft" });
+  };
+  const draftMenu = (user: User) => click(user, "Draft and save");
+
+  const fromWelcome: [string, string, (user: User) => Promise<HTMLElement>][] =
+    [
+      ["Open", "/", (user) => rowAction(user, /^Active/u, "Open Alpha")],
+      [
+        "Restore & Open",
+        "/",
+        (user) => rowAction(user, /^Archived/u, "Restore and open Old"),
+      ],
+      [
+        "Duplicate & Open",
+        "/",
+        (user) => rowAction(user, /^Archived/u, "Duplicate and open Old"),
+      ],
+      [
+        "Restore & Open on an archived link",
+        `/?studio-draft=${GAME_3}`,
+        () => screen.findByRole("button", { name: "Restore & Open" }),
+      ],
+      [
+        "Duplicate on an archived link",
+        `/?studio-draft=${GAME_3}`,
+        () => screen.findByRole("button", { name: "Duplicate" }),
+      ],
+      [
+        "Copy shared revision",
+        `/?studio-share=${GAME_1}&revision=${REVISION}`,
+        () => screen.findByRole("button", { name: "Copy shared revision" }),
+      ],
+      ["Create imported draft", "/", importDraft],
+    ];
+  const fromGame: [string, (user: User) => Promise<HTMLElement>][] = [
+    [
+      "Duplicate",
+      async (user) => {
+        await draftMenu(user);
+        return screen.findByRole("button", { name: "Duplicate" });
+      },
+    ],
+    [
+      "Fork revision",
+      async (user) => {
+        await draftMenu(user);
+        await click(user, "Saved history");
+        await user.selectOptions(
+          await screen.findByRole("combobox", { name: "Revision" }),
+          REVISION,
+        );
+        return screen.findByRole("button", { name: "Fork revision" });
+      },
+    ],
+    [
+      "Create imported draft",
+      async (user) => {
+        await draftMenu(user);
+        return importDraft(user);
+      },
+    ],
+  ];
+
+  /** The tour waits for Optimize, which the test delivers by hand. */
+  function setup(url: string, { holding = false } = {}) {
+    window.history.replaceState(null, "", url);
+    const user = userEvent.setup();
+    const server = createMockGamesServer([
+      makeGame(GAME_1, "Alpha"),
+      makeGame(GAME_3, "Old", { archivedAt: 1_700_000_500 }),
+    ]);
+    let held: ApiOp | undefined;
+    const answer = deferred<undefined>();
+    server.setIntercept((op) => {
+      if (holding && op.type !== "list" && op.type !== "listStudioTemplates") {
+        held ??= op;
+        return answer.promise;
+      }
+      if (op.type === "revision")
+        return Response.json({
+          gameId: op.gameId,
+          revisionId: REVISION,
+          name: "Shared",
+          definition: linesAuthoringJson(orchardLines),
+          editor: encodeEditor(orchardLines),
+        });
+      if (op.type === "revisions")
+        return Response.json({
+          revisions: [
+            {
+              revisionId: REVISION,
+              gameId: op.gameId,
+              name: "First",
+              draftVersion: 1,
+              shareVersion: 0,
+              shared: false,
+            },
+          ],
+          next: null,
+        });
+      return undefined;
+    });
+    const optimize = deferred<typeof FitView>();
+    render(
+      <StudioHost
+        registry={{
+          ...studioRegistry,
+          editors: {
+            ...studioRegistry.editors,
+            optimize: {
+              ...studioRegistry.editors.optimize!,
+              View: onDemand(() => optimize.promise),
+            },
+          },
+        }}
+        viewer={OWNER}
+        persistence={createPreviewPersistence(OWNER, () => null)}
+      />,
+    );
+    const loadTour = () =>
+      act(async () => {
+        optimize.settle(FitView);
+        await new Promise((resolve) => window.setTimeout(resolve));
+      });
+    return {
+      user,
+      loadTour,
+      hold: () => {
+        holding = true;
+      },
+      held: () => held,
+      answer,
+    };
+  }
+  const tourIsLoading = () => screen.queryByText("Loading the tour…") !== null;
+  const tourIsOpen = () =>
+    document.querySelector("[data-tour-sandbox]") !== null;
+
+  it.each(fromWelcome)(
+    "is canceled as soon as the member selects %s",
+    async (_name, url, find) => {
+      const { user, loadTour, hold, held } = setup(url);
+      const control = await find(user);
+      await click(user, "Start live tour");
+      expect(tourIsLoading()).toBe(true);
+      hold();
+      await user.click(control);
+      // The server hasn't answered yet, and the tour's files arrive first.
+      await waitFor(() => expect(held()).toBeDefined());
+      await loadTour();
+      expect(tourIsOpen()).toBe(false);
+      expect(tourIsLoading()).toBe(false);
+    },
+  );
+
+  it.each(fromGame)(
+    "is canceled as soon as the member selects %s in an open game",
+    async (_name, find) => {
+      const { user, loadTour, hold, held } = setup(`/?studio-draft=${GAME_1}`);
+      await user.click(await screen.findByRole("button", { name: "Help" }));
+      await user.click(
+        within(screen.getByRole("dialog", { name: "Live tour" })).getByRole(
+          "button",
+          { name: /^Start live tour/u },
+        ),
+      );
+      const control = await find(user);
+      expect(tourIsLoading()).toBe(true);
+      hold();
+      await user.click(control);
+      await waitFor(() => expect(held()).toBeDefined());
+      await loadTour();
+      expect(tourIsOpen()).toBe(false);
+      expect(tourIsLoading()).toBe(false);
+    },
+  );
+
+  it("isn't replaced by a linked game that arrives after it", async () => {
+    const { user, loadTour, held, answer } = setup(`/?studio-draft=${GAME_1}`, {
+      holding: true,
+    });
+    await waitFor(() => expect(held()).toBeDefined());
+    await click(user, "Start live tour");
+    await loadTour();
+    expect(tourIsOpen()).toBe(true);
+    await act(async () => {
+      answer.settle(undefined);
+      await new Promise((resolve) => window.setTimeout(resolve));
+    });
+    expect(tourIsOpen()).toBe(true);
+
+    await user.click(screen.getAllByRole("button", { name: "End tour" })[0]!);
+    expect(await screen.findByRole("button", { name: "Help" })).toBeVisible();
+    expect(tourIsOpen()).toBe(false);
+  });
+
+  it("keeps loading when the member only restores a game", async () => {
+    const { user } = setup("/");
+    const restore = await rowAction(user, /^Archived/u, "Restore Old");
+    await click(user, "Start live tour");
+    await user.click(restore);
+    expect(await screen.findByText(/^Restored/u)).toBeVisible();
+    expect(tourIsLoading()).toBe(true);
+  });
+});
+
 describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
   function renderHistory(initialDraft = orchardLines) {
     const draft = createStudioDraft(
@@ -1038,6 +1271,7 @@ describe("SavedHistory in-draft lifecycle and cross-tab recovery", () => {
               attach(next);
               setSaved(next);
             }}
+            onOpening={vi.fn()}
             open={open}
             close={close}
           />

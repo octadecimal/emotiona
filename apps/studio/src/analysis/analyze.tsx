@@ -14,6 +14,7 @@ import {
 } from "../runs/selection";
 import { useStudioValue } from "../model/draft";
 import { StageInspector } from "../stage-kit/inspector-slot";
+import { analyzeView } from "../model/analyze-view";
 import type { LinesDraft } from "../model/lines-draft";
 import type { EditorProps } from "../model/registry";
 import { useTourHost } from "../stage-kit/signals";
@@ -24,7 +25,7 @@ import {
   type ParameterSweepInspectorState,
 } from "./parameter-sweep";
 import { readAnalysisRun } from "./read-run";
-import { AnalysisReport, analyzeView } from "./view";
+import { AnalysisReport } from "./view";
 import "./experiments.css";
 
 function SelectedAnalysis({

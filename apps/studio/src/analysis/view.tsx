@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 import { useDisplayFormatters } from "../preferences/format";
 import { maximumReturnLabels } from "../round-contract/maximum-return";
 import { signal, useStudioValue, type StudioDraft } from "../model/draft";
+import { analyzeView } from "../model/analyze-view";
+import type { AnalyzeView } from "../model/analyze-view";
 import { StageInspector, useStageInspector } from "../stage-kit/inspector-slot";
 import type { LinesDraft } from "../model/lines-draft";
 import { formatWagerModeBadge } from "../model/wager-modes";
@@ -98,32 +100,7 @@ const sourceColors = {
 type Metric = (typeof metrics)[number]["key"];
 type ResultView = "Overview" | "Distribution";
 const sampleViews = ["Sessions", "Convergence"] as const;
-export const analyzeViews = [
-  "Overview",
-  "Distribution",
-  "Sessions",
-  "Symbols & Lines",
-  "Features",
-  "Pool Diversity",
-  "Convergence",
-  "Compare Runs",
-  "Parameter Sweep",
-] as const;
-export type AnalyzeView = (typeof analyzeViews)[number];
 type View = AnalyzeView;
-
-const analyzeViewSignals = new WeakMap<
-  StudioDraft<unknown>,
-  ReturnType<typeof signal<AnalyzeView>>
->();
-
-export function analyzeView(draft: StudioDraft<unknown>) {
-  const existing = analyzeViewSignals.get(draft);
-  if (existing) return existing;
-  const view = signal<AnalyzeView>("Overview");
-  analyzeViewSignals.set(draft, view);
-  return view;
-}
 
 const navTourIds: Readonly<Record<AnalyzeView, string>> = {
   Overview: "analyze-nav-overview",

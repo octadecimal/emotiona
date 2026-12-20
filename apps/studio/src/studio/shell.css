@@ -2821,3 +2821,55 @@ button:hover > .studio-preview-icon-dot {
     padding: 8px 13px;
   }
 }
+
+/* Views that load on demand */
+
+.studio-view-loading,
+.studio-view-failure {
+  margin: 0;
+  /* 180px leaves room for the stage heading and the status bar, so the page
+     doesn't gain a scrollbar while a view loads. */
+  min-height: calc(100dvh - var(--studio-preview-sticky-height, 0px) - 180px);
+  padding-block: var(--space-24);
+  font-size: var(--text-body);
+}
+
+.studio-view-loading {
+  color: var(--color-secondary);
+}
+
+.studio-view-failure-message {
+  display: flex;
+  gap: var(--space-8);
+  line-height: 20px;
+}
+
+.studio-view-failure-message p {
+  margin: 0;
+}
+
+.studio-view-failure-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  margin-top: var(--space-12);
+}
+
+/* The control that raises this alert is in the sticky header, so keep the alert
+   in view at any scroll position. */
+.studio-preview-host-alert {
+  position: sticky;
+  top: calc(var(--studio-preview-sticky-height, 0px) + 12px);
+  z-index: 4;
+}
+
+.studio-preview-host-alert > button {
+  justify-self: start;
+}
+
+.studio-preview-tool-button[aria-busy="true"],
+.studio-welcome-tour-quick[aria-busy="true"],
+.showcase-cap-tour[aria-busy="true"] {
+  cursor: progress;
+  opacity: 0.7;
+}

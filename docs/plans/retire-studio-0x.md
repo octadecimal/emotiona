@@ -162,29 +162,18 @@ Rules:
 
 ### Slice 4: Load stages and account pages on demand
 
-- **Status:** in progress
+- **Status:** merged in #507
 - **Merge:** on green
 - **Depends on:** Slice 3
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/462 (79026bef6a8b33891b5a1b1c0cb46e0efed22862) on Dec 19, 2026.
+Opening Studio downloads Welcome, the shell, Game and Targets; Optimize, Generate, Analyze, Export, Playtest, the tour player and both account pages load separately. The first load went from 1,939,902 to 1,132,734 bytes of JavaScript and from 363,882 to 209,161 bytes of CSS. A view that can't load keeps the open game and Save in place and offers **Try again** and **Reload**.
 
-**Outcome** Opening Studio downloads Welcome, the shell, Game and Targets. Optimize, Generate, Analyze, Export, Playtest, the tour player, and the account pages load separately.
+Rules:
 
-**Changes for members** Studio opens faster. If part of it can't load, the open game stays on screen with a way to recover.
-
-The slice covers:
-
-- **Boundaries:** `studio/production.ts` supplies lazy views for Optimize, Generate, Analyze, Export and Playtest. In `shell.tsx`, each stage's Suspense boundary goes inside its `<section>`, so `Activity`, the inspector scope, the heading and its focus stay mounted. Playtest gets its own boundary. `gate.tsx` lazy-loads the Account page and the Accounts page, which includes Admin Ops. Fallbacks use the content area's height and announce loading politely.
-- **What keeps stages in the first load today:** The tour catalog, the tour controller and the Help menu import `analyzeView` and `exportView` as values from the stage views, so lazy stages alone leave Analyze and Export in the main chunk. Move those signals to `model/analyze-view.ts` and `model/export-view.ts`, beside `lines-game-view.ts`. Move the tour menu's IDs, labels and availability to `tour/menu.ts` for Help, and load the controller when a tour starts.
-- **Shared loader:** Every lazy view, preload and tour start uses one loader per chunk. It shares a load in progress but forgets a failed one, so a silent preload failure never breaks a later visit. **Try again** remounts the boundary with a new lazy component because React remembers a rejected one.
-- **Preloading:** Load a stage's chunk when its button gets pointer or keyboard focus. Once a draft is open and the browser is idle, load the remaining stage chunks one at a time. This also covers a tab that stays open across a deploy, which removes old chunks from the server.
-- **Tours:** The host loads every stage chunk and the controller before it leaves the current screen. Otherwise the draft would be hidden during a slow download, and the controller's 2.5-second wait for a target could expire. The tour control shows that it is loading. Opening or leaving a game cancels the start. Repeat the check for an unapplied inspector edit when loading ends. When the tour ends, focus and scroll return to where the member started it, as today. If loading fails, stay on the current screen and show an alert there. Today's `sourceError` alert renders only on Welcome, so an open draft needs its own.
-- **Failed loads:** A missing chunk, including one requested after the session expired, returns a 404. Wrap each boundary in an error boundary that keeps the shell, its Save control and the draft mounted and says: "This part of Studio couldn't load. Save your game, then reload." Offer **Try again** and **Reload**. Never reload automatically. While an account page is open, the gate hides the host, so its loading and error states also need a **Back** button that returns to the open game. Keep the existing warning about unsaved work. If a browser test shows that a failed import can't be retried in the same page, ship **Reload** alone.
-- **Styles:** Stage CSS now loads after the shell's, in visit order. No stage-only class, variable or animation is used by another stage today. Keep it that way, and compare computed styles after two opposite visit orders. Where a rule depends on load order, make its selector specific enough.
-- **`/verify`:** It is already a separate page that shares no Studio code. It satisfies the decision as it stands and must keep having no dynamic imports.
-- **Budget:** Extend the production build in `verify-build.test.ts`, without adding another build, to walk the static imports of `index.html`. Fail if its JavaScript exceeds 1,250,000 bytes, if its CSS exceeds 240,000 bytes, or if it contains a module from `optimize/`, `analysis/`, `export/`, `playtest/` or `accounts/`, the Generate view, or `react-joyride`. `accounts/views.tsx` is the exception. Use uncompressed sizes because they don't depend on the compressor.
-
-**Verify** `corepack pnpm check`, then `corepack pnpm exec nx run studio:e2e -- studio-loading.spec.ts studio-tour.spec.ts studio-shell.spec.ts studio-playtest.spec.ts studio-full-workflow.spec.ts studio-analysis.spec.ts studio-par-sheet.spec.ts admin-ops.spec.ts admin.spec.ts consumer-verifier.spec.ts`. A new `studio-loading.spec.ts` runs against the built release server, as the last test in `auth.spec.ts` does, because the Vite development server has no production chunks. It covers a stage chunk that returns 404 with an unsaved draft open, recovery from it, a failed preload followed by a successful visit, a failed account page, a tour that fails to load and one that is canceled, focus after a delayed chunk, and the two style visit orders. Record `vite build` sizes for base and head in the pull request.
+- Views outside the first load go through `onDemand()` in `studio/on-demand.ts` and render in `LazyBoundary`. `verify-build.test.ts` fails if a direct import brings one back or the first load exceeds its budget.
+- Code in the first load reads the Analyze and Export view from `model/analyze-view.ts` and `model/export-view.ts`, and tour names from `tour/menu.ts`.
+- Stage, tour and account styles load after the shell's, in visit order. A rule that depends on load order needs a more specific selector.
+- `studio-loading.spec.ts` runs against the built files that the API serves, not the Vite development server.
 
 ### Slice 5: Split the Lines draft model
 

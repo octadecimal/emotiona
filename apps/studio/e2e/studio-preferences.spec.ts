@@ -1,5 +1,9 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { closePhonePanelSheet, isPhoneViewport } from "./studio-panels";
+import {
+  closePhonePanelSheet,
+  expectStageLoaded,
+  isPhoneViewport,
+} from "./studio-panels";
 import { launchWelcomeLiveTour, welcomeLiveTourButton } from "./tour-steps";
 
 test.use({ storageState: { cookies: [], origins: [] } });
@@ -229,9 +233,7 @@ test("syncs master sound, volume, and stage bells with Playtest, Generate, and O
     await page.goto("/");
     await page.getByRole("button", { name: "Quick start" }).click();
     await page.getByRole("button", { name: "Continue to Generate" }).click();
-    await expect(
-      page.getByRole("heading", { name: "Generate", exact: true }),
-    ).toBeVisible();
+    await expectStageLoaded(page);
     const budgetPreset = page.getByRole("group", { name: "Budget preset" });
     if (!(await budgetPreset.isVisible().catch(() => false))) {
       await page

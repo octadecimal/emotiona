@@ -33,11 +33,17 @@ export function createPreviewPersistence(
       (error instanceof GamesError && error.status === 404),
     archived: (error) => (error instanceof ArchivedGame ? error.game : null),
     noDraft: (error) => error instanceof LegacyGame,
-    Chooser: ({ open, archivedDeepLink, onClearArchivedDeepLink }) => (
+    Chooser: ({
+      onOpening,
+      open,
+      archivedDeepLink,
+      onClearArchivedDeepLink,
+    }) => (
       <SavedChooser
         owner={owner}
         client={client}
         library={library}
+        onOpening={onOpening}
         open={open}
         archivedDeepLink={archivedDeepLink ?? null}
         {...(onClearArchivedDeepLink ? { onClearArchivedDeepLink } : {})}

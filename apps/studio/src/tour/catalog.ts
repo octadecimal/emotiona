@@ -1,5 +1,5 @@
-import { analyzeView, type AnalyzeView } from "../analysis/view";
-import { exportView, type ExportView } from "../export/export";
+import { analyzeView, type AnalyzeView } from "../model/analyze-view";
+import { exportView, type ExportView } from "../model/export-view";
 import type { StudioDraft } from "../model/draft";
 import type { LinesDraft } from "../model/lines-draft";
 import { gameView } from "../model/lines-game-view";
@@ -24,6 +24,8 @@ import {
   gameWinRulesSteps,
 } from "./game-tours";
 import { generateSteps } from "./generate-tour";
+import { tourMenu } from "./menu";
+import type { TourMenuLeaf } from "./menu";
 import { optimizeSteps } from "./optimize-tour";
 import { quickTourEntries } from "./quick-tour";
 import { targetsSteps } from "./targets-tour";
@@ -80,187 +82,87 @@ export interface CompiledStep {
   readonly nextLabel: string | null;
 }
 
-export const tourCatalog: readonly TourStageNode[] = [
-  {
-    id: "game",
-    label: "Game",
-    available: true,
-    children: [
-      {
-        id: "game:overview",
-        stage: "game",
-        label: "Overview",
-        available: true,
-        entry: { stage: "game", gameView: "Overview" },
-        steps: gameOverviewSteps,
-      },
-      {
-        id: "game:symbols",
-        stage: "game",
-        label: "Symbols",
-        available: true,
-        entry: { stage: "game", gameView: "Symbols" },
-        steps: gameSymbolsSteps,
-      },
-      {
-        id: "game:reels",
-        stage: "game",
-        label: "Reels",
-        available: true,
-        entry: { stage: "game", gameView: "Reels" },
-        steps: gameReelsSteps,
-      },
-      {
-        id: "game:paytable",
-        stage: "game",
-        label: "Paytable",
-        available: true,
-        entry: { stage: "game", gameView: "Paytable" },
-        steps: gamePaytableSteps,
-      },
-      {
-        id: "game:paylines",
-        stage: "game",
-        label: "Paylines",
-        available: true,
-        entry: { stage: "game", gameView: "Paylines" },
-        steps: gamePaylinesSteps,
-      },
-      {
-        id: "game:win-rules",
-        stage: "game",
-        label: "Win Rules",
-        available: true,
-        entry: { stage: "game", gameView: "Win Rules" },
-        steps: gameWinRulesSteps,
-      },
-      {
-        id: "game:features",
-        stage: "game",
-        label: "Features",
-        available: true,
-        entry: { stage: "game", gameView: "Features" },
-        steps: gameFeaturesSteps,
-      },
-    ],
+type LeafTour = Pick<TourLeafNode, "entry" | "steps">;
+
+const leafTours: Readonly<Record<TourLeafId, LeafTour>> = {
+  "game:overview": {
+    entry: { stage: "game", gameView: "Overview" },
+    steps: gameOverviewSteps,
   },
-  {
-    id: "targets",
-    label: "Targets",
-    available: true,
-    directLeaf: {
-      id: "targets:overview",
-      stage: "targets",
-      label: "Targets",
-      available: true,
-      entry: { stage: "targets" },
-      steps: targetsSteps,
+  "game:symbols": {
+    entry: { stage: "game", gameView: "Symbols" },
+    steps: gameSymbolsSteps,
+  },
+  "game:reels": {
+    entry: { stage: "game", gameView: "Reels" },
+    steps: gameReelsSteps,
+  },
+  "game:paytable": {
+    entry: { stage: "game", gameView: "Paytable" },
+    steps: gamePaytableSteps,
+  },
+  "game:paylines": {
+    entry: { stage: "game", gameView: "Paylines" },
+    steps: gamePaylinesSteps,
+  },
+  "game:win-rules": {
+    entry: { stage: "game", gameView: "Win Rules" },
+    steps: gameWinRulesSteps,
+  },
+  "game:features": {
+    entry: { stage: "game", gameView: "Features" },
+    steps: gameFeaturesSteps,
+  },
+  "targets:overview": { entry: { stage: "targets" }, steps: targetsSteps },
+  "optimize:overview": { entry: { stage: "optimize" }, steps: optimizeSteps },
+  "generate:overview": {
+    entry: { stage: "generate", resetCanonicalDraft: true },
+    steps: generateSteps,
+  },
+  "analyze:results": {
+    entry: { stage: "analyze", analyzeView: "Overview", requiresRun: true },
+    steps: analyzeResultsSteps,
+  },
+  "analyze:breakdowns": {
+    entry: {
+      stage: "analyze",
+      analyzeView: "Symbols & Lines",
+      requiresRun: true,
     },
-    children: [],
+    steps: analyzeBreakdownsSteps,
   },
-  {
-    id: "optimize",
-    label: "Optimize",
-    available: true,
-    directLeaf: {
-      id: "optimize:overview",
-      stage: "optimize",
-      label: "Optimize",
-      available: true,
-      entry: { stage: "optimize" },
-      steps: optimizeSteps,
-    },
-    children: [],
+  "analyze:experiments": {
+    entry: { stage: "analyze", analyzeView: "Convergence", requiresRun: true },
+    steps: analyzeExperimentsSteps,
   },
-  {
-    id: "generate",
-    label: "Generate",
-    available: true,
-    directLeaf: {
-      id: "generate:overview",
-      stage: "generate",
-      label: "Generate",
-      available: true,
-      entry: { stage: "generate", resetCanonicalDraft: true },
-      steps: generateSteps,
-    },
-    children: [],
+  "export:readiness": {
+    entry: { stage: "export", exportView: "Readiness", requiresRun: true },
+    steps: exportReadinessSteps,
   },
-  {
-    id: "analyze",
-    label: "Analyze",
-    available: true,
-    children: [
-      {
-        id: "analyze:results",
-        stage: "analyze",
-        label: "Results",
-        available: true,
-        entry: { stage: "analyze", analyzeView: "Overview", requiresRun: true },
-        steps: analyzeResultsSteps,
-      },
-      {
-        id: "analyze:breakdowns",
-        stage: "analyze",
-        label: "Breakdowns",
-        available: true,
-        entry: {
-          stage: "analyze",
-          analyzeView: "Symbols & Lines",
-          requiresRun: true,
-        },
-        steps: analyzeBreakdownsSteps,
-      },
-      {
-        id: "analyze:experiments",
-        stage: "analyze",
-        label: "Experiments",
-        available: true,
-        entry: {
-          stage: "analyze",
-          analyzeView: "Convergence",
-          requiresRun: true,
-        },
-        steps: analyzeExperimentsSteps,
-      },
-    ],
+  "export:package": {
+    entry: { stage: "export", exportView: "Package", requiresRun: true },
+    steps: exportPackageSteps,
   },
-  {
-    id: "export",
-    label: "Export",
-    available: true,
-    children: [
-      {
-        id: "export:readiness",
-        stage: "export",
-        label: "Readiness",
-        available: true,
-        entry: { stage: "export", exportView: "Readiness", requiresRun: true },
-        steps: exportReadinessSteps,
-      },
-      {
-        id: "export:package",
-        stage: "export",
-        label: "Package",
-        available: true,
-        entry: { stage: "export", exportView: "Package", requiresRun: true },
-        steps: exportPackageSteps,
-      },
-      {
-        id: "export:replay",
-        stage: "export",
-        label: "Round replay",
-        available: true,
-        entry: {
-          stage: "export",
-          exportView: "Round replay",
-          requiresRun: true,
-        },
-        steps: exportReplaySteps,
-      },
-    ],
+  "export:replay": {
+    entry: { stage: "export", exportView: "Round replay", requiresRun: true },
+    steps: exportReplaySteps,
   },
-];
+};
+
+export const tourCatalog: readonly TourStageNode[] = tourMenu.map(
+  ({ directLeaf, children, ...stage }) => {
+    const leaf = (item: TourMenuLeaf): TourLeafNode => ({
+      ...item,
+      stage: stage.id,
+      ...leafTours[item.id],
+    });
+    return {
+      ...stage,
+      ...(directLeaf && { directLeaf: leaf(directLeaf) }),
+      children: children.map(leaf),
+    };
+  },
+);
 
 interface IndexedLeaf {
   readonly stageNode: TourStageNode;

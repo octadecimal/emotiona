@@ -1,3 +1,7 @@
+// These come before the shell's styles, which win over them at equal specificity.
+import "../stage-kit/theme-kit.css";
+import "../stage-kit/mode-inheritance-bar.css";
+import "../editor/paytable.css";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   Activity,
@@ -48,7 +52,13 @@ import {
   StageInspectorScopeProvider,
   useStageInspectorHost,
 } from "../stage-kit/inspector-slot";
-import { panelOrder, panels, stageOrder, stages } from "../model/registry";
+import {
+  isOnDemand,
+  panelOrder,
+  panels,
+  stageOrder,
+  stages,
+} from "../model/registry";
 import type {
   EditorProps,
   Panel,
@@ -56,6 +66,7 @@ import type {
   Stage,
   StudioRegistry,
   StudioSource,
+  StudioView,
 } from "../model/registry";
 import {
   usePhoneLayout,
@@ -65,6 +76,8 @@ import {
 import { useTourHost } from "../stage-kit/signals";
 import { WagerModeSwitcher } from "../stage-kit/wager-mode-switcher";
 import { WAGER_MODES_UI_ENABLED } from "../model/wager-modes";
+import { LazyBoundary, ViewFailure, ViewLoading } from "./lazy-boundary";
+import { preload } from "./on-demand";
 import { WorkflowHelp } from "./workflow-help";
 import "./shell.css";
 
@@ -424,6 +437,21 @@ function DraftMenu<Draft>({
   );
 }
 
+/** Stays mounted in Playtest, where a failed load also offers Reload. */
+function UnsavedWorkWarning<Draft>({ draft }: { draft: StudioDraft<Draft> }) {
+  const dirty = useStudioValue(draft.dirty);
+  const pending = useStudioValue(draft.pending);
+  useEffect(() => {
+    if (!dirty && !pending) return;
+    function warn(event: BeforeUnloadEvent) {
+      if (draft.dirty.get() || draft.pending.get()) event.preventDefault();
+    }
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [draft, dirty, pending]);
+  return null;
+}
+
 function DraftStatus<Draft>({
   draft,
   registry,
@@ -439,14 +467,6 @@ function DraftStatus<Draft>({
   const stale = useStudioValue(draft.estimatesStale);
   const dirty = useStudioValue(draft.dirty);
   const pending = useStudioValue(draft.pending);
-  useEffect(() => {
-    if (sandbox || (!dirty && !pending)) return;
-    function warn(event: BeforeUnloadEvent) {
-      if (draft.dirty.get() || draft.pending.get()) event.preventDefault();
-    }
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [draft, dirty, pending, sandbox]);
   const summary = registry.footerSummary?.(draft);
   const saveStatus = sandbox
     ? undefined
@@ -888,6 +908,48 @@ const BannerArt = memo(function BannerArt() {
   );
 });
 
+/** Renders a view, behind its own boundary when its code loads on demand. */
+function ViewSlot<Props extends object>({
+  view,
+  name,
+  props,
+  onRetry,
+}: {
+  view: StudioView<Props>;
+  name: string;
+  props: Props;
+  /** Moves focus off Try again, which goes away. */
+  onRetry: () => void;
+}) {
+  if (!isOnDemand(view)) {
+    const View = view;
+    return <View {...props} />;
+  }
+  return (
+    <LazyBoundary
+      view={view}
+      loading={<ViewLoading name={name} />}
+      failure={(retry) => (
+        <ViewFailure
+          retry={() => {
+            onRetry();
+            retry();
+          }}
+        />
+      )}
+    >
+      {(View) => <View {...props} />}
+    </LazyBoundary>
+  );
+}
+
+/** Starts loading a view when the member points at or focuses its button. */
+function preloadOnIntent<Props>(view: StudioView<Props> | undefined) {
+  if (!view || !isOnDemand(view)) return undefined;
+  const load = () => void preload(view);
+  return { onPointerEnter: load, onFocus: load };
+}
+
 export interface StudioShellHandle {
   readonly openPlaytest: (options?: PlaytestLaunchOptions) => void;
 }
@@ -916,12 +978,15 @@ export function StudioShell<Draft>({
   modes,
   stage,
   visible,
+  onOpenPlaytest,
   onStage,
   exitButton,
   releaseVersion,
   savedHistory,
   saved = false,
   sandbox = false,
+  alert = "",
+  onDismissAlert,
 }: {
   ref?: Ref<StudioShellHandle>;
   available: readonly Stage[];
@@ -931,12 +996,15 @@ export function StudioShell<Draft>({
   modes?: readonly { id: string; label: string }[];
   stage: Stage | undefined;
   visible: boolean;
+  onOpenPlaytest?: () => void;
   onStage: (stage: Stage) => void;
   exitButton: ReactNode;
   releaseVersion?: ReactNode;
   savedHistory?: ReactNode;
   saved?: boolean;
   sandbox?: boolean;
+  alert?: string;
+  onDismissAlert?: () => void;
 }) {
   const tourHost = useTourHost();
   const [visited, setVisited] = useState<readonly Stage[]>(() =>
@@ -1060,6 +1128,7 @@ export function StudioShell<Draft>({
     tourHost.setStickyHeight(sticky.stickyHeight);
   }, [sandbox, sticky.stickyHeight, tourHost, visible]);
   const heading = useRef<HTMLHeadingElement>(null);
+  const playtestBack = useRef<HTMLButtonElement>(null);
   const panelHeading = useRef<HTMLHeadingElement>(null);
   const panelsButtonRef = useRef<HTMLButtonElement>(null);
   const panelButtons = useRef<Partial<Record<Panel, HTMLButtonElement | null>>>(
@@ -1085,6 +1154,7 @@ export function StudioShell<Draft>({
   const openPlaytest = useCallback(
     (options?: PlaytestLaunchOptions) => {
       if (!registry.playtest || draft.pending.get()) return;
+      onOpenPlaytest?.();
       draft.finishEdit();
       setDraftMenuOpen(false);
       setPhoneSheetOpen(false);
@@ -1102,7 +1172,7 @@ export function StudioShell<Draft>({
         };
       });
     },
-    [draft, registry.playtest, stage],
+    [draft, onOpenPlaytest, registry.playtest, stage],
   );
   useImperativeHandle(ref, () => ({ openPlaytest }), [openPlaytest]);
   // The host can change the stage without openStage. Comparing with the stage
@@ -1198,6 +1268,16 @@ export function StudioShell<Draft>({
     stageButtons.current[stageToFocus]?.focus();
   }, [phone]);
 
+  // The menus render outside this tree, so one left open would cover a tour that
+  // starts when it finishes loading.
+  useEffect(() => {
+    if (visible || draft.pending.get()) return;
+    setDraftMenuOpen(false);
+    setPreferencesOpen(false);
+    setPhoneSheetOpen(false);
+    if (phone) setPanel(null);
+  }, [draft, phone, visible]);
+
   useEffect(() => {
     if (!stage) return;
     setVisited((previous) =>
@@ -1285,6 +1365,8 @@ export function StudioShell<Draft>({
                           data-stage={id}
                           data-tour={`stage-${id}`}
                           disabled={!ready}
+                          {...(ready &&
+                            preloadOnIntent(registry.editors[id]?.View))}
                           onClick={() => openStage(id)}
                         >
                           {stages[id]}
@@ -1311,6 +1393,7 @@ export function StudioShell<Draft>({
                     className="studio-playtest-prefs-trigger"
                   />
                   <button
+                    ref={playtestBack}
                     type="button"
                     className="studio-playtest-back-btn"
                     data-tour="playtest-back"
@@ -1347,6 +1430,8 @@ export function StudioShell<Draft>({
                           data-tour={`stage-${id}`}
                           aria-current={stage === id ? "page" : undefined}
                           disabled={!ready}
+                          {...(ready &&
+                            preloadOnIntent(registry.editors[id]?.View))}
                           onClick={() => openStage(id)}
                         >
                           {stages[id]}
@@ -1486,6 +1571,7 @@ export function StudioShell<Draft>({
                       aria-pressed={false}
                       data-tooltip="Open Interactive Playtest"
                       disabled={pending}
+                      {...preloadOnIntent(PlaytestView)}
                       onClick={() => openPlaytest()}
                     >
                       <span aria-hidden="true">▶</span>
@@ -1502,6 +1588,7 @@ export function StudioShell<Draft>({
                       aria-pressed={false}
                       data-tooltip="Playtest"
                       disabled={pending}
+                      {...preloadOnIntent(PlaytestView)}
                       onClick={() => openPlaytest()}
                     >
                       <PlaytestIcon />
@@ -1598,6 +1685,21 @@ export function StudioShell<Draft>({
         {!playtestOpen && WAGER_MODES_UI_ENABLED && (
           <WagerModeSwitcher draft={draft} />
         )}
+        {alert && (
+          <div className="studio-preview-card studio-preview-notice studio-preview-host-alert">
+            <p role="alert">{alert}</p>
+            <button
+              type="button"
+              className="studio-preview-soft"
+              onClick={() => {
+                heading.current?.focus();
+                onDismissAlert?.();
+              }}
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
         {!playtestOpen && conflictState.conflict && !draftMenuOpen && (
           <div className="studio-preview-card studio-preview-notice studio-preview-conflict-notice">
             <p role="alert">
@@ -1670,7 +1772,12 @@ export function StudioShell<Draft>({
                       closeInspector={closeInspector}
                     >
                       <section aria-label={stages[id]}>
-                        <View {...editorProps} />
+                        <ViewSlot
+                          view={View}
+                          name={stages[id]}
+                          props={editorProps}
+                          onRetry={() => heading.current?.focus()}
+                        />
                       </section>
                     </StageInspectorScopeProvider>
                   </Activity>
@@ -1678,14 +1785,23 @@ export function StudioShell<Draft>({
               );
             })}
             {playtestOpen && PlaytestView && (
-              <PlaytestView
-                draft={draft}
-                source={source}
-                returnStage={playtestReturnStage}
-                launchOptions={playtestState.launch}
-                onClose={closePlaytest}
-                openStage={openStage}
-              />
+              // Playtest listens to the whole window, so it stops while Welcome
+              // or a tour covers this game.
+              <Activity mode={visible ? "visible" : "hidden"}>
+                <ViewSlot
+                  view={PlaytestView}
+                  name="Playtest"
+                  props={{
+                    draft,
+                    source,
+                    returnStage: playtestReturnStage,
+                    launchOptions: playtestState.launch,
+                    onClose: closePlaytest,
+                    openStage,
+                  }}
+                  onRetry={() => playtestBack.current?.focus()}
+                />
+              </Activity>
             )}
             {!playtestOpen &&
               registry.contextualHelp &&
@@ -1749,6 +1865,7 @@ export function StudioShell<Draft>({
             </aside>
           )}
         </div>
+        {!sandbox && <UnsavedWorkWarning draft={draft} />}
         {!playtestOpen && (
           <DraftStatus
             draft={draft}
@@ -1779,6 +1896,7 @@ export function StudioShell<Draft>({
                     !playtestOpen && stage === id ? "page" : undefined
                   }
                   disabled={!ready}
+                  {...(ready && preloadOnIntent(registry.editors[id]?.View))}
                   onClick={() => openStage(id)}
                 >
                   <StageIcon stage={id} />

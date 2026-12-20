@@ -1,4 +1,4 @@
-import { analyzeView } from "../analysis/view";
+import { analyzeView } from "../model/analyze-view";
 import {
   emitTourEvent,
   subscribeTourEvent,

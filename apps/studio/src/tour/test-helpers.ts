@@ -1,5 +1,17 @@
 import { screen, within } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
+import { isOnDemand } from "../model/registry";
+import { studioRegistry } from "../studio/production";
+
+/** Loads the stages and the tour once, so tests don't wait for their modules. */
+export async function loadOnDemandCode(): Promise<void> {
+  const { editors, playtest } = studioRegistry;
+  const loads: Promise<unknown>[] = [import("./controller")];
+  for (const { View } of Object.values(editors))
+    if (isOnDemand(View)) loads.push(View.load());
+  if (playtest && isOnDemand(playtest)) loads.push(playtest.load());
+  await Promise.all(loads);
+}
 
 export function getWelcomeLiveTourButton(
   root: ParentNode = document,
