@@ -3,7 +3,7 @@
 }
 
 @media (min-width: 1040px) {
-  .experiment-panel {
+  .analysis-layout:not(.analysis-layout-shell) .experiment-panel {
     grid-column: 2 / -1;
   }
 }

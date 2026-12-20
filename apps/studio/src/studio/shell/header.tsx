@@ -207,6 +207,7 @@ export function DesktopTopBar<Draft>({
   saveLabel,
   saveAttention,
   gameButtonRef,
+  accountButtonRef,
   gameMenuOpen,
   setGameMenuOpen,
   accountMenuOpen,
@@ -235,6 +236,7 @@ export function DesktopTopBar<Draft>({
   saveLabel: string;
   saveAttention: boolean;
   gameButtonRef: RefObject<HTMLButtonElement | null>;
+  accountButtonRef: RefObject<HTMLButtonElement | null>;
   gameMenuOpen: boolean;
   setGameMenuOpen: Dispatch<SetStateAction<boolean>>;
   accountMenuOpen: boolean;
@@ -380,6 +382,7 @@ export function DesktopTopBar<Draft>({
         account={account}
         releaseVersion={releaseVersion}
         open={accountMenuOpen}
+        triggerRef={accountButtonRef}
         onOpenChange={(nextOpen) => {
           if (nextOpen) {
             setGameMenuOpen(false);

@@ -7,7 +7,7 @@ import { orchardLines } from "../src/model/lines-starter";
 import { decodeEditorJson } from "../src/games/revision-client";
 import {
   closeDraftMenu,
-  openDraftMenu,
+  openSavedHistory,
   redoDraft,
   undoDraft,
 } from "./studio-panels";
@@ -77,7 +77,7 @@ test("maps disabled symbol settings without exposing disabled reel destinations"
   await expect(page).toHaveURL(/studio-draft=/u);
   const gameId = draftId(page);
 
-  const draftMenu = await openDraftMenu(page);
+  const draftMenu = await openSavedHistory(page);
   await draftMenu.getByText("Personal library", { exact: true }).click();
   await draftMenu
     .getByText("Import definition or table", { exact: true })
@@ -201,7 +201,7 @@ test("previews imports and forks authorized templates as independent private dra
     modes: [{ strips: mixed }],
   });
 
-  const draftMenu = await openDraftMenu(page);
+  const draftMenu = await openSavedHistory(page);
   await draftMenu.getByText("Personal library", { exact: true }).click();
   await library.getByRole("button", { name: "Save draft as template" }).click();
   await expect(library.getByRole("status")).toHaveText("Template saved");
@@ -250,7 +250,7 @@ test("previews imports and forks authorized templates as independent private dra
   await redoDraft(page);
   await expect.poll(definition).toBe(adopted.definition);
 
-  const importMenu = await openDraftMenu(page);
+  const importMenu = await openSavedHistory(page);
   await importMenu
     .getByText("Import definition or table", { exact: true })
     .click();
@@ -264,7 +264,7 @@ test("previews imports and forks authorized templates as independent private dra
     .click();
   await expect(library.getByRole("status")).toHaveText("Import applied");
   await expect(
-    importMenu.getByText("Draft saved", { exact: true }),
+    importMenu.getByText(/^(Draft saved|Saved)$/u).first(),
   ).toBeVisible();
   const table = await read(page, original);
   expect(JSON.parse(table.definition ?? "{}")).toMatchObject({
@@ -281,7 +281,7 @@ test("previews imports and forks authorized templates as independent private dra
   await expect.poll(definition).toBe(table.definition);
   const edited = await read(page, original);
 
-  await openDraftMenu(page);
+  await openSavedHistory(page);
   await library.getByRole("button", { name: "Preview template" }).click();
   await library.getByLabel("New draft name").fill(`${title} fork`);
   await library.getByRole("button", { name: "Fork template" }).click();

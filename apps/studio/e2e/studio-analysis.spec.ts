@@ -225,18 +225,37 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
     } else {
       await expect(page.locator("aside:visible")).toHaveCount(0);
     }
-    const navBox = await navigation.boundingBox();
-    expect(navBox).not.toBeNull();
     if (width > 640) {
-      expect(navBox!.width).toBeGreaterThanOrEqual(170);
-      expect(navBox!.width).toBeLessThanOrEqual(216);
-      const asideBox = await page.locator("aside:visible").boundingBox();
-      expect(asideBox).not.toBeNull();
-      expect(Math.round(asideBox!.width)).toBe(width >= 1040 ? 235 : 300);
+      await expect
+        .poll(async () =>
+          Math.round((await navigation.boundingBox())?.width ?? 0),
+        )
+        .toBeGreaterThanOrEqual(170);
+      await expect
+        .poll(async () =>
+          Math.round((await navigation.boundingBox())?.width ?? 0),
+        )
+        .toBeLessThanOrEqual(216);
+      const expectedAsideWidth = width >= 1040 ? 235 : width >= 900 ? 300 : 218;
+      await expect
+        .poll(async () =>
+          Math.round(
+            (await page.locator("aside:visible").boundingBox())?.width ?? 0,
+          ),
+        )
+        .toBe(expectedAsideWidth);
     } else {
       // Phone renders sections as the horizontal scrolling pill strip.
-      expect(Math.round(navBox!.height)).toBeGreaterThanOrEqual(48);
-      expect(Math.round(navBox!.height)).toBeLessThanOrEqual(64);
+      await expect
+        .poll(async () =>
+          Math.round((await navigation.boundingBox())?.height ?? 0),
+        )
+        .toBeGreaterThanOrEqual(48);
+      await expect
+        .poll(async () =>
+          Math.round((await navigation.boundingBox())?.height ?? 0),
+        )
+        .toBeLessThanOrEqual(64);
     }
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),

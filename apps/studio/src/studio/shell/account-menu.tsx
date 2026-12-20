@@ -1,6 +1,6 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useLayoutEffect, useRef, useState } from "react";
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, ReactNode, RefObject } from "react";
 
 export interface ShellAccountActions {
   readonly username: string;
@@ -16,14 +16,17 @@ export function AccountMenu({
   open,
   onOpenChange,
   onRequestSignOut,
+  triggerRef: externalTriggerRef,
 }: {
   account: ShellAccountActions | undefined;
   releaseVersion: ReactNode;
   open: boolean;
   onOpenChange: (nextOpen: boolean) => void;
   onRequestSignOut: () => void;
+  triggerRef?: RefObject<HTMLButtonElement | null> | undefined;
 }) {
-  const triggerRef = useRef<HTMLButtonElement>(null);
+  const internalTriggerRef = useRef<HTMLButtonElement>(null);
+  const triggerRef = externalTriggerRef ?? internalTriggerRef;
   const [anchorStyle, setAnchorStyle] = useState<CSSProperties | undefined>();
 
   useLayoutEffect(() => {

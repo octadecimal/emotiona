@@ -1447,6 +1447,8 @@ export function AnalysisReport({
       />
     ));
   const showResults = view === "Overview" || view === "Distribution";
+  const isExperimentView =
+    view === "Compare Runs" || view === "Parameter Sweep";
 
   const chooseRange = (index: number) => {
     setSelected(index);
@@ -1464,7 +1466,9 @@ export function AnalysisReport({
       <StageInspector width="narrow" title={inspectorTitle}>
         {inspectorContent}
       </StageInspector>
-      <div className="analysis-layout">
+      <div
+        className={`analysis-layout${shellSections ? " analysis-layout-shell" : ""}`}
+      >
         {navigation}
         {experimentPanels}
         {samplingPanels}
@@ -1481,7 +1485,7 @@ export function AnalysisReport({
             onInspectorStateChange={handleBreakdownInspector}
           />
         )}
-        {showResults && !analysis && (
+        {!isExperimentView && !analysis && (
           <div className="analysis-main">{empty}</div>
         )}
         {showResults && analysis && sources && (

@@ -10,6 +10,7 @@ import {
 import {
   closePhonePanelSheet,
   gameMenuTrigger,
+  isPhoneViewport,
   openStage,
   playtestTrigger,
   saveDraft,
@@ -300,15 +301,17 @@ test("a tour that can't load leaves the open game and Welcome in place", async (
     "The tour couldn't load. Save your game, then try again or reload.",
   );
   await expect(alert).toBeInViewport();
-  await expect(stageHeading(page, "Targets")).toBeVisible();
+  await expect(stageHeading(page, "Payout mix")).toBeVisible();
   await expectUnsaved(page);
 
   await restore();
   await launchTourFromHelp(page, /^Start live tour/u);
   await expect(button(page, "End tour").first()).toBeVisible();
   await button(page, "End tour").first().click();
-  await expect(stageHeading(page, "Targets")).toBeVisible();
-  await expect(button(page, "Help")).toBeFocused();
+  await expect(stageHeading(page, "Payout mix")).toBeVisible();
+  await expect(
+    button(page, isPhoneViewport(page) ? "More" : "Help"),
+  ).toBeFocused();
   await expectUnsaved(page);
 });
 
@@ -328,7 +331,7 @@ test("opening a game cancels a tour that is still loading", async ({
   await (await loaded).finished();
   // Opening another stage proves that the page went on past the loaded tour.
   await openStage(page, "Targets");
-  await expect(stageHeading(page, "Targets")).toBeVisible();
+  await expect(stageHeading(page, "Payout mix")).toBeVisible();
   await expect(page.locator("[data-tour-sandbox]")).toHaveCount(0);
 });
 

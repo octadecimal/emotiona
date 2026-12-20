@@ -26,8 +26,11 @@ import {
 
 interface DraftMenuBridgeValue {
   readonly open: boolean;
+  readonly phone: boolean;
+  readonly headerSaveSlot: HTMLDivElement | null;
   readonly historyNode: ReactNode;
   readonly registerHistorySlot: (mounted: boolean) => void;
+  readonly registerHistoryControl: (controlled: boolean) => void;
   readonly reportConflict: (conflict: boolean, message: string) => void;
 }
 
@@ -35,6 +38,22 @@ const DraftMenuBridgeContext = createContext<DraftMenuBridgeValue | null>(null);
 
 export function useDraftMenuOpen() {
   return useContext(DraftMenuBridgeContext)?.open ?? true;
+}
+
+export function useDraftMenuLayout() {
+  const bridge = useContext(DraftMenuBridgeContext);
+  const registerHistoryControl = bridge?.registerHistoryControl;
+  useLayoutEffect(() => {
+    registerHistoryControl?.(true);
+    return () => {
+      registerHistoryControl?.(false);
+    };
+  }, [registerHistoryControl]);
+  return {
+    inMenu: bridge !== null,
+    phone: bridge?.phone ?? false,
+    headerSaveSlot: bridge?.headerSaveSlot ?? null,
+  };
 }
 
 export function DraftHistorySlot() {
@@ -187,7 +206,11 @@ export function DraftMenu<Draft>({
   );
   const [hiddenSlot, setHiddenSlot] = useState<HTMLDivElement | null>(null);
   const [openSlot, setOpenSlot] = useState<HTMLDivElement | null>(null);
+  const [headerSaveSlot, setHeaderSaveSlot] = useState<HTMLDivElement | null>(
+    null,
+  );
   const [hasInlineHistorySlot, setHasInlineHistorySlot] = useState(false);
+  const [hasControlledHistory, setHasControlledHistory] = useState(false);
   const [sheetDockNode, setSheetDockNode] = useState<HTMLDivElement | null>(
     null,
   );
@@ -202,6 +225,10 @@ export function DraftMenu<Draft>({
 
   const registerHistorySlot = useCallback((mounted: boolean) => {
     setHasInlineHistorySlot(mounted);
+  }, []);
+
+  const registerHistoryControl = useCallback((controlled: boolean) => {
+    setHasControlledHistory(controlled);
   }, []);
 
   useLayoutEffect(() => {
@@ -263,8 +290,24 @@ export function DraftMenu<Draft>({
   );
 
   const bridgeValue = useMemo<DraftMenuBridgeValue>(
-    () => ({ open, historyNode, registerHistorySlot, reportConflict }),
-    [open, historyNode, registerHistorySlot, reportConflict],
+    () => ({
+      open,
+      phone,
+      headerSaveSlot,
+      historyNode,
+      registerHistorySlot,
+      registerHistoryControl,
+      reportConflict,
+    }),
+    [
+      open,
+      phone,
+      headerSaveSlot,
+      historyNode,
+      registerHistorySlot,
+      registerHistoryControl,
+      reportConflict,
+    ],
   );
 
   const accountInitial =
@@ -355,6 +398,10 @@ export function DraftMenu<Draft>({
                       {saveLabel}
                     </span>
                   </div>
+                  <div
+                    ref={setHeaderSaveSlot}
+                    className="studio-shell-more-save-slot"
+                  />
                   <button
                     type="button"
                     className="button button-icon studio-shell-more-close"
@@ -395,9 +442,11 @@ export function DraftMenu<Draft>({
                   />
                 )}
                 {savedHistory ? (
-                  <div className="studio-shell-menu-saved">
+                  <div className="studio-shell-menu-saved studio-shell-menu-saved-phone">
                     <div ref={setOpenSlot} />
-                    {!hasInlineHistorySlot && historyNode}
+                    {!hasControlledHistory &&
+                      !hasInlineHistorySlot &&
+                      historyNode}
                   </div>
                 ) : sandbox ? (
                   <p className="ui-label studio-shell-sandbox-note">
@@ -406,7 +455,6 @@ export function DraftMenu<Draft>({
                 ) : (
                   <div className="studio-shell-menu-saved">{historyNode}</div>
                 )}
-                <div className="ui-menu-divider" />
                 <div className="studio-shell-more-list">
                   {hasPanels && (
                     <button
@@ -566,7 +614,9 @@ export function DraftMenu<Draft>({
                 {savedHistory ? (
                   <div className="studio-shell-menu-saved">
                     <div ref={setOpenSlot} />
-                    {!hasInlineHistorySlot && historyNode}
+                    {!hasControlledHistory &&
+                      !hasInlineHistorySlot &&
+                      historyNode}
                   </div>
                 ) : sandbox ? (
                   <p className="ui-label studio-shell-sandbox-note">

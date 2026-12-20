@@ -252,11 +252,12 @@ async function verifyExportReadiness(
   await expect(retainedRoundInput).toHaveValue(/^\d+$/u);
   const ordinal = await retainedRoundInput.inputValue();
 
-  await exportRegion
+  await page
+    .getByRole("navigation", { name: "Export views", exact: true })
     .getByRole("button", { name: "Package", exact: true })
     .click();
   await expect(
-    page.getByRole("group", { name: "Package files" }),
+    exportRegion.getByRole("group", { name: "Package files" }),
   ).toBeVisible();
 
   if (options?.downloadAndVerify) {

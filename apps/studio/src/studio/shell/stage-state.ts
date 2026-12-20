@@ -152,7 +152,9 @@ export function useStageState<Draft>({
       (item) => item.id === activeSectionId,
     );
     if (activeItem?.requiresResult) {
-      currentSections.select(draft, currentSections.defaultUnlockedId);
+      currentSections.select(draft, currentSections.defaultUnlockedId, {
+        automatic: true,
+      });
       setRedirectNotice(LOCKED_STAGE_REASON);
     }
   }, [activeSectionId, currentSections, draft, hasResult, lockActive, stage]);

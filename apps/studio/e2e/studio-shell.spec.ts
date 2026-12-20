@@ -651,6 +651,23 @@ test("locks Analyze and Export result-only sections without a result, keeps Para
   await expect(lockedOverview).toHaveAccessibleDescription(
     /Generate or select a result first/u,
   );
+  if (!isPhoneViewport(page)) {
+    // Expanded rail tooltips render outside the scrolling rail with zero horizontal scroll.
+    await lockedOverview.hover();
+    const tip = page.getByRole("tooltip");
+    await expect(tip).toHaveText("Generate or select a result first");
+    const tipBox = await tip.boundingBox();
+    expect(tipBox).not.toBeNull();
+    expect(tipBox!.x + tipBox!.width).toBeLessThanOrEqual(
+      page.viewportSize()!.width,
+    );
+    expect(
+      await page
+        .locator(".studio-shell-rail")
+        .evaluate((el) => el.scrollWidth - el.clientWidth),
+    ).toBeLessThanOrEqual(0);
+    await lockedOverview.blur();
+  }
   await expect(
     analyzeNav.getByRole("button", { name: "Parameter sweep", exact: true }),
   ).toBeEnabled();

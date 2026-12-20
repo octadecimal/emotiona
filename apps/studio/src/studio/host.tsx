@@ -844,9 +844,16 @@ export function StudioHost<Draft>({
             onCancel={() => setConfirmExit(false)}
             onConfirm={exit}
             onCloseAutoFocus={(event) => {
-              const target = document.querySelector<HTMLElement>(
+              const candidates = document.querySelectorAll<HTMLElement>(
                 '.studio-shell-gsw, .studio-shell-ptop button[aria-label="More"]',
               );
+              const target =
+                Array.from(candidates).find(
+                  (el) =>
+                    el.isConnected &&
+                    !el.closest("[hidden]") &&
+                    !el.closest("[data-tour-sandbox]"),
+                ) ?? candidates[0];
               if (target) {
                 event.preventDefault();
                 target.focus();
@@ -870,6 +877,8 @@ export function StudioHost<Draft>({
                 sandbox
                 available={available}
                 draft={activeTour.opened.draft}
+                protectedDraft={opened?.draft}
+                protectedSaved={Boolean(opened?.saved)}
                 registry={registry}
                 source={activeTour.opened.source}
                 stage={tourStage}

@@ -172,12 +172,15 @@ export async function saveDraft(
   name?: string,
   options?: { keepOpen?: boolean },
 ): Promise<Locator> {
-  const menu = await openDraftMenu(page);
+  const menu =
+    name !== undefined
+      ? await openSavedHistory(page)
+      : await openDraftMenu(page);
   if (name !== undefined) {
     await menu.getByLabel("Draft name").fill(name);
   }
   await menu.getByRole("button", { name: "Save draft", exact: true }).click();
-  await expect(menu.getByText("Draft saved", { exact: true })).toBeVisible();
+  await expect(menu.getByText(/^(Draft saved|Saved)$/u).first()).toBeVisible();
   if (!options?.keepOpen) await closeDraftMenu(page);
   return menu;
 }

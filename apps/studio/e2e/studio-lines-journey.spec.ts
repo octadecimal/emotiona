@@ -270,7 +270,9 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
   await closePhonePanelSheet(page);
   const analyze = page.getByRole("region", { name: "Analyze", exact: true });
   await expect(
-    analyze.getByRole("button", { name: "Overview", exact: true }),
+    page
+      .getByRole("navigation", { name: "Analysis views", exact: true })
+      .getByRole("button", { name: "Overview", exact: true }),
   ).toHaveAttribute("aria-current", "page");
   const totals = analyze.locator(".analysis-kpis:visible");
   await expect(totals.getByText("Final RTP", { exact: true })).toBeVisible();

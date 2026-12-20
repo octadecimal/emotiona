@@ -155,8 +155,10 @@ const analyzeEditor = {
       },
     ],
     read: (draft) => analyzeView(draft),
-    select: (draft, id) => {
-      if (!draft.pending.get()) analyzeView(draft).set(id as AnalyzeView);
+    select: (draft, id, options) => {
+      if (options?.automatic || !draft.pending.get()) {
+        analyzeView(draft).set(id as AnalyzeView);
+      }
     },
   },
 } satisfies StudioEditor<LinesDraft>;
@@ -193,8 +195,10 @@ const exportEditor = {
       },
     ],
     read: (draft) => exportView(draft),
-    select: (draft, id) => {
-      if (!draft.pending.get()) exportView(draft).set(id as ExportView);
+    select: (draft, id, options) => {
+      if (options?.automatic || !draft.pending.get()) {
+        exportView(draft).set(id as ExportView);
+      }
     },
   },
 } satisfies StudioEditor<LinesDraft>;

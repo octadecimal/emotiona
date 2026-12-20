@@ -726,7 +726,8 @@ test("carries Buy Free Spins from Preview Generate through Analyze, Export, and 
     exportView.locator("dd", { hasText: "100× Buy Free Spins" }),
   ).toBeVisible();
   await assertNoHorizontalOverflow(page);
-  await exportView
+  await page
+    .getByRole("navigation", { name: "Export views", exact: true })
     .getByRole("button", { name: "Package", exact: true })
     .click();
   const manifest = exportView.locator("pre");

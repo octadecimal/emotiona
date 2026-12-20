@@ -163,13 +163,15 @@ export function Analyze({
   const selection = useGenerationSelection();
   const tourHost = useTourHost();
   const run = selection?.current ?? null;
+  const settled = selection?.settled ?? true;
   const runKey = selection
     ? run
       ? `${selection.owner}/${run.id}/${run.inputDigest}/${run.resultDigest}`
       : selection.owner
     : null;
-  const previousRunKey = useRef<string | null>(runKey);
+  const previousRunKey = useRef<string | null>(settled ? runKey : null);
   useLayoutEffect(() => {
+    if (!settled) return;
     if (
       !tourHost?.active &&
       previousRunKey.current !== null &&
@@ -179,7 +181,7 @@ export function Analyze({
       analyzeView(draft).set(run ? "Overview" : "Parameter Sweep");
     }
     previousRunKey.current = runKey;
-  }, [draft, run, runKey, tourHost?.active]);
+  }, [draft, run, runKey, settled, tourHost?.active]);
   const empty = (
     <section className="studio-preview-card">
       <h2>Choose a generation result</h2>

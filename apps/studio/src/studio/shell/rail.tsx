@@ -1,5 +1,6 @@
-import { Fragment, useId, useState } from "react";
-import type { RefObject } from "react";
+import { Fragment, useEffect, useId, useState } from "react";
+import type { CSSProperties, ReactNode, RefObject } from "react";
+import { createPortal } from "react-dom";
 import type { StudioDraft } from "../../model/draft";
 import { stageOrder, stages } from "../../model/registry";
 import type {
@@ -76,10 +77,43 @@ export function DesktopRail<Draft>({
   onOpenPlaytest: (options?: PlaytestLaunchOptions) => void;
 }) {
   const lockedReasonId = useId();
-  const [hoveredTip, setHoveredTip] = useState<string | null>(null);
+  const [hoveredTip, setHoveredTip] = useState<{
+    readonly key: string;
+    readonly anchor: HTMLElement;
+  } | null>(null);
   const PlaytestView = registry.playtest;
 
+  useEffect(() => {
+    if (!hoveredTip) return;
+    const clear = () => setHoveredTip(null);
+    window.addEventListener("scroll", clear, true);
+    window.addEventListener("resize", clear);
+    return () => {
+      window.removeEventListener("scroll", clear, true);
+      window.removeEventListener("resize", clear);
+    };
+  }, [hoveredTip]);
+
   let lastGroup: string | undefined;
+  let tooltipContent: ReactNode = null;
+
+  function showTooltip(key: string, anchor: HTMLElement) {
+    setHoveredTip({ key, anchor });
+  }
+
+  function hideTooltip(key: string) {
+    setHoveredTip((cur) => (cur?.key === key ? null : cur));
+  }
+
+  function tooltipStyle(): CSSProperties | undefined {
+    if (!hoveredTip || !hoveredTip.anchor.isConnected) return undefined;
+    const rect = hoveredTip.anchor.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) return undefined;
+    const centerY = Math.round(rect.top + rect.height / 2);
+    const top = Math.max(20, Math.min(window.innerHeight - 20, centerY));
+    const left = Math.round(rect.right + 8);
+    return { top, left };
+  }
 
   return (
     <div className={`studio-shell-rail${slim ? " is-slim" : ""}`}>
@@ -98,7 +132,21 @@ export function DesktopRail<Draft>({
           const isLocked = ready && mark === "lock";
           const meta = stageMetas[id];
           const tipKey = `stage:${id}`;
-          const showTip = hoveredTip === tipKey && (slim || isLocked);
+          const showTip = hoveredTip?.key === tipKey && (slim || isLocked);
+          if (showTip) {
+            tooltipContent = slim ? (
+              <>
+                <b>{stages[id]}</b>
+                <span className="ui-label">
+                  {stageTooltipStatus(id, isCurrent, ready, mark, meta)}
+                </span>
+                <span className="ui-key">G</span>
+                <span className="ui-key">{index + 1}</span>
+              </>
+            ) : (
+              <span className="ui-label">{LOCKED_STAGE_REASON}</span>
+            );
+          }
 
           const badge = isCurrent ? (
             index + 1
@@ -144,20 +192,18 @@ export function DesktopRail<Draft>({
                 aria-description={meta}
                 aria-describedby={isLocked ? lockedReasonId : undefined}
                 disabled={!ready}
-                onPointerEnter={() => {
+                onPointerEnter={(event) => {
                   preload?.onPointerEnter();
-                  setHoveredTip(tipKey);
+                  if (slim || isLocked)
+                    showTooltip(tipKey, event.currentTarget);
                 }}
-                onPointerLeave={() =>
-                  setHoveredTip((cur) => (cur === tipKey ? null : cur))
-                }
-                onFocus={() => {
+                onPointerLeave={() => hideTooltip(tipKey)}
+                onFocus={(event) => {
                   preload?.onFocus();
-                  setHoveredTip(tipKey);
+                  if (slim || isLocked)
+                    showTooltip(tipKey, event.currentTarget);
                 }}
-                onBlur={() =>
-                  setHoveredTip((cur) => (cur === tipKey ? null : cur))
-                }
+                onBlur={() => hideTooltip(tipKey)}
                 onClick={() => onOpenStage(id)}
               >
                 <span className="studio-shell-stage-badge" aria-hidden="true">
@@ -185,25 +231,6 @@ export function DesktopRail<Draft>({
                   </>
                 )}
               </button>
-              {showTip && (
-                <div
-                  role="tooltip"
-                  className="ui-menu studio-shell-rail-tooltip"
-                >
-                  {slim ? (
-                    <>
-                      <b>{stages[id]}</b>
-                      <span className="ui-label">
-                        {stageTooltipStatus(id, isCurrent, ready, mark, meta)}
-                      </span>
-                      <span className="ui-key">G</span>
-                      <span className="ui-key">{index + 1}</span>
-                    </>
-                  ) : (
-                    <span className="ui-label">{LOCKED_STAGE_REASON}</span>
-                  )}
-                </div>
-              )}
               {!slim && isCurrent && currentSections && (
                 <div
                   className="studio-shell-kids"
@@ -219,7 +246,12 @@ export function DesktopRail<Draft>({
                     const locked = sectionLocked(section);
                     const active = !locked && activeSectionId === section.id;
                     const secTipKey = `sec:${id}:${section.id}`;
-                    const showSecTip = locked && hoveredTip === secTipKey;
+                    const showSecTip = locked && hoveredTip?.key === secTipKey;
+                    if (showSecTip) {
+                      tooltipContent = (
+                        <span className="ui-label">{LOCKED_STAGE_REASON}</span>
+                      );
+                    }
                     return (
                       <Fragment key={section.id}>
                         {groupHeader && (
@@ -240,22 +272,18 @@ export function DesktopRail<Draft>({
                             aria-describedby={
                               locked ? lockedReasonId : undefined
                             }
-                            onPointerEnter={() => {
-                              if (locked) setHoveredTip(secTipKey);
+                            onPointerEnter={(event) => {
+                              if (locked) {
+                                showTooltip(secTipKey, event.currentTarget);
+                              }
                             }}
-                            onPointerLeave={() =>
-                              setHoveredTip((cur) =>
-                                cur === secTipKey ? null : cur,
-                              )
-                            }
-                            onFocus={() => {
-                              if (locked) setHoveredTip(secTipKey);
+                            onPointerLeave={() => hideTooltip(secTipKey)}
+                            onFocus={(event) => {
+                              if (locked) {
+                                showTooltip(secTipKey, event.currentTarget);
+                              }
                             }}
-                            onBlur={() =>
-                              setHoveredTip((cur) =>
-                                cur === secTipKey ? null : cur,
-                              )
-                            }
+                            onBlur={() => hideTooltip(secTipKey)}
                             onClick={() => {
                               if (locked) {
                                 onLockedAttempt();
@@ -277,16 +305,6 @@ export function DesktopRail<Draft>({
                               </span>
                             )}
                           </button>
-                          {showSecTip && (
-                            <div
-                              role="tooltip"
-                              className="ui-menu studio-shell-rail-tooltip"
-                            >
-                              <span className="ui-label">
-                                {LOCKED_STAGE_REASON}
-                              </span>
-                            </div>
-                          )}
                         </div>
                       </Fragment>
                     );
@@ -310,24 +328,16 @@ export function DesktopRail<Draft>({
                   aria-label={slim ? "Playtest" : undefined}
                   aria-pressed={playtestOpen}
                   disabled={pending}
-                  onPointerEnter={() => {
+                  onPointerEnter={(event) => {
                     playtestPreload?.onPointerEnter();
-                    setHoveredTip("tool:playtest");
+                    if (slim) showTooltip("tool:playtest", event.currentTarget);
                   }}
-                  onPointerLeave={() =>
-                    setHoveredTip((cur) =>
-                      cur === "tool:playtest" ? null : cur,
-                    )
-                  }
-                  onFocus={() => {
+                  onPointerLeave={() => hideTooltip("tool:playtest")}
+                  onFocus={(event) => {
                     playtestPreload?.onFocus();
-                    setHoveredTip("tool:playtest");
+                    if (slim) showTooltip("tool:playtest", event.currentTarget);
                   }}
-                  onBlur={() =>
-                    setHoveredTip((cur) =>
-                      cur === "tool:playtest" ? null : cur,
-                    )
-                  }
+                  onBlur={() => hideTooltip("tool:playtest")}
                   onClick={() => onOpenPlaytest()}
                 >
                   <span
@@ -348,20 +358,32 @@ export function DesktopRail<Draft>({
                     </>
                   )}
                 </button>
-                {slim && hoveredTip === "tool:playtest" && (
-                  <div
-                    role="tooltip"
-                    className="ui-menu studio-shell-rail-tooltip"
-                  >
-                    <b>Playtest</b>
-                    <span className="ui-label">rail tool</span>
-                    <span className="ui-key">P</span>
-                  </div>
-                )}
               </div>
             </>
           );
         })()}
+      {slim &&
+        hoveredTip?.key === "tool:playtest" &&
+        ((tooltipContent = (
+          <>
+            <b>Playtest</b>
+            <span className="ui-label">rail tool</span>
+            <span className="ui-key">P</span>
+          </>
+        )),
+        null)}
+      {tooltipContent &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            role="tooltip"
+            className="studio-preview ui-menu studio-shell-rail-tooltip"
+            style={tooltipStyle()}
+          >
+            {tooltipContent}
+          </div>,
+          document.body,
+        )}
       <div className={`studio-shell-rail-foot${slim ? " is-slim" : ""}`}>
         {!slim && summary && (
           <>

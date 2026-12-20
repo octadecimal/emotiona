@@ -115,7 +115,7 @@ test("reopens private Lines, reconciles a stale save, adopts with undo and copie
     .getByRole("button", { name: "Save draft", exact: true })
     .click();
   await expect(
-    conflictMenu.getByText("Draft saved", { exact: true }),
+    conflictMenu.getByText(/^(Draft saved|Saved)$/u).first(),
   ).toBeVisible();
 
   await conflictMenu
@@ -203,7 +203,7 @@ test("reopens private Lines, reconciles a stale save, adopts with undo and copie
   );
   await rename(page, "Diamond", "Fork Diamond");
   await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
-  const switchMenu = await openDraftMenu(page);
+  const switchMenu = await openSavedHistory(page);
   await switchMenu
     .getByRole("button", { name: "Open another Lines draft" })
     .click();

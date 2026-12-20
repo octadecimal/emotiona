@@ -83,7 +83,11 @@ export interface StudioStageSections<Draft> {
     readonly get: () => string;
     readonly subscribe: (listener: () => void) => () => void;
   };
-  readonly select: (draft: StudioDraft<Draft>, id: string) => void;
+  readonly select: (
+    draft: StudioDraft<Draft>,
+    id: string,
+    options?: { readonly automatic?: boolean },
+  ) => void;
 }
 
 /** Code that loads when it is first needed. */

@@ -449,7 +449,9 @@ test("completes full Studio 1.x saved-game lifecycle with bookmark reclamation a
         page.getByRole("navigation", { name: "Studio stages" }),
       ).toBeVisible();
 
-      const draftMenu = await openDraftMenu(page);
+      const draftMenu = isPhoneViewport(page)
+        ? await openSavedHistory(page)
+        : await openDraftMenu(page);
       const manageGroup = draftMenu.getByRole("group", {
         name: "Manage saved game",
       });

@@ -69,6 +69,7 @@ import "./shell.css";
 
 export {
   DraftHistorySlot,
+  useDraftMenuLayout,
   useDraftMenuOpen,
   useReportDraftConflict,
 } from "./shell/draft-menu";
@@ -113,6 +114,8 @@ export function StudioShell<Draft>({
   savedHistory,
   saved = false,
   sandbox = false,
+  protectedDraft,
+  protectedSaved = false,
   alert = "",
   onDismissAlert,
 }: {
@@ -134,6 +137,8 @@ export function StudioShell<Draft>({
   savedHistory?: ReactNode;
   saved?: boolean;
   sandbox?: boolean;
+  protectedDraft?: StudioDraft<Draft> | undefined;
+  protectedSaved?: boolean;
   alert?: string;
   onDismissAlert?: () => void;
 }) {
@@ -147,6 +152,7 @@ export function StudioShell<Draft>({
   const estimatesStale = useStudioValue(draft.estimatesStale);
   const pendingStage = pending ? draft.pendingEditor() : undefined;
   const gameButtonRef = useRef<HTMLButtonElement>(null);
+  const accountButtonRef = useRef<HTMLButtonElement>(null);
   const moreButtonRef = useRef<HTMLButtonElement>(null);
   const stageButtons = useRef<Partial<Record<Stage, HTMLButtonElement | null>>>(
     {},
@@ -289,11 +295,25 @@ export function StudioShell<Draft>({
       );
       if (phone) setPanel(null);
       if (stageMarks[next] === "lock") {
+        const nextSections = registry.editors[next]?.sections;
+        if (nextSections?.defaultUnlockedId) {
+          nextSections.select(draft, nextSections.defaultUnlockedId, {
+            automatic: true,
+          });
+        }
         setRedirectNotice(LOCKED_STAGE_REASON);
       }
       onStage(next);
     },
-    [available, draft, onStage, phone, setRedirectNotice, stageMarks],
+    [
+      available,
+      draft,
+      onStage,
+      phone,
+      registry.editors,
+      setRedirectNotice,
+      stageMarks,
+    ],
   );
 
   const { openPlaytest, closePlaytest } = usePlaytestSurface({
@@ -409,12 +429,16 @@ export function StudioShell<Draft>({
   const requestSignOut = useCallback(() => {
     if (!account) return;
     draft.finishEdit();
-    if (!sandbox && (draft.dirty.get() || draft.pending.get())) {
-      setConfirmSignOut(true);
-    } else {
-      account.onSignOut();
+    const guardedDraft = sandbox ? protectedDraft : draft;
+    if (guardedDraft) {
+      guardedDraft.finishEdit();
+      if (guardedDraft.dirty.get() || guardedDraft.pending.get()) {
+        setConfirmSignOut(true);
+        return;
+      }
     }
-  }, [account, draft, sandbox]);
+    account.onSignOut();
+  }, [account, draft, protectedDraft, sandbox]);
 
   const panelAvailable = (id: Panel) =>
     registry.panelCapabilities?.[id]?.every((capability) =>
@@ -565,6 +589,7 @@ export function StudioShell<Draft>({
             saveLabel={saveLabel}
             saveAttention={saveAttention}
             gameButtonRef={gameButtonRef}
+            accountButtonRef={accountButtonRef}
             gameMenuOpen={draftMenuOpen}
             setGameMenuOpen={setDraftMenuOpen}
             accountMenuOpen={accountMenuOpen}
@@ -965,7 +990,9 @@ export function StudioShell<Draft>({
         <ConfirmDialog
           open={confirmSignOut}
           title={
-            saved ? "Discard unsaved changes?" : "Discard session-only changes?"
+            (sandbox ? protectedSaved : saved)
+              ? "Discard unsaved changes?"
+              : "Discard session-only changes?"
           }
           description="Signing out clears unsaved changes in this tab."
           confirmLabel="Discard and sign out"
@@ -974,6 +1001,15 @@ export function StudioShell<Draft>({
           onConfirm={() => {
             setConfirmSignOut(false);
             account.onSignOut();
+          }}
+          onCloseAutoFocus={(event) => {
+            const target = phone
+              ? moreButtonRef.current
+              : accountButtonRef.current;
+            if (target?.isConnected) {
+              event.preventDefault();
+              target.focus();
+            }
           }}
         />
       )}

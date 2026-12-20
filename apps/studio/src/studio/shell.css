@@ -444,7 +444,7 @@
 .studio-preview-sheet-scrim {
   position: fixed;
   inset: 0;
-  z-index: 20;
+  z-index: 40;
   backdrop-filter: blur(2px);
   -webkit-backdrop-filter: blur(2px);
 }
@@ -452,15 +452,15 @@
 .studio-preview.studio-preview-sheet {
   position: fixed;
   inset: auto 0 0;
-  z-index: 21;
+  z-index: 41;
   display: flex;
   flex-direction: column;
   width: 100%;
   min-height: 0;
-  max-height: 72dvh;
+  max-height: 76dvh;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 6px 10px calc(10px + env(safe-area-inset-bottom, 0px));
+  padding: 6px 10px calc(16px + env(safe-area-inset-bottom, 0px));
   border-top: 1px solid var(--color-line-strong);
   border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
   background: var(--color-card);
@@ -772,13 +772,14 @@
   border-right: 1px solid var(--color-line);
   background: var(--color-chrome);
   overflow-y: auto;
-  overflow-x: visible;
+  overflow-x: hidden;
 }
 
 .studio-shell-rail.is-slim {
   align-items: center;
   padding: var(--space-16) var(--space-8) var(--space-12);
-  overflow: visible;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 
 .studio-shell-rail-eyebrow {
@@ -1040,10 +1041,8 @@
 }
 
 .studio-shell-rail-tooltip {
-  position: absolute;
-  top: 50%;
-  left: calc(100% + 10px);
-  z-index: 40;
+  position: fixed;
+  z-index: 45;
   flex-direction: row;
   align-items: center;
   gap: var(--space-8);
@@ -1156,7 +1155,7 @@
 .studio-preview.studio-shell-game-menu {
   position: fixed;
   z-index: 35;
-  width: min(304px, calc(100vw - 24px));
+  width: min(280px, calc(100vw - 24px));
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -1171,7 +1170,71 @@
 }
 
 .studio-shell-menu-saved {
-  padding: 6px 6px 4px;
+  padding: 0;
+}
+
+.studio-shell-menu-saved-phone .studio-draft-saved-section {
+  gap: 0;
+}
+
+.studio-saved-form-compact {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.studio-saved-menu-save {
+  flex: 1 1 0;
+}
+
+.studio-saved-status-inline {
+  flex: none;
+  padding-right: 10px;
+  color: var(--color-muted);
+  font-size: var(--text-label);
+  font-weight: var(--font-weight-normal);
+  white-space: nowrap;
+}
+
+.studio-saved-manage-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.studio-saved-danger-row {
+  color: var(--color-danger);
+}
+
+.studio-saved-history-drawer {
+  display: grid;
+  gap: 10px;
+  padding: 10px 8px;
+  border-top: 1px solid var(--color-line);
+}
+
+.studio-saved-draft-name {
+  display: grid;
+  gap: 4px;
+  color: var(--color-secondary);
+  font-size: var(--text-label);
+}
+
+.studio-shell-more-save-slot {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+
+.studio-shell-more-save-slot:empty {
+  display: none;
+}
+
+.studio-preview .studio-shell-more-save-btn {
+  height: 40px;
+  min-height: 40px;
+  padding: 0 14px;
+  font-weight: var(--font-weight-bold);
 }
 
 .studio-shell-sandbox-note {
@@ -1405,7 +1468,7 @@
 
 /* Phone More sheet (phoneMore + Decision 37) */
 .studio-preview.studio-shell-more-sheet {
-  z-index: 35;
+  z-index: 41;
   min-height: 0;
   max-height: 86dvh;
   overflow-y: auto;
@@ -2924,11 +2987,28 @@
 .studio-view-loading,
 .studio-view-failure {
   margin: 0;
-  /* 180px leaves room for the stage heading and the status bar, so the page
-     doesn't gain a scrollbar while a view loads. */
-  min-height: calc(100dvh - var(--studio-preview-sticky-height, 0px) - 180px);
+  /* 196px leaves room for the stage heading, optional notice and padding, so
+     the page doesn't gain a scrollbar while a view loads. */
+  min-height: max(
+    0px,
+    calc(100dvh - var(--studio-preview-sticky-height, 0px) - 196px)
+  );
   padding-block: var(--space-24);
   font-size: var(--text-body);
+}
+
+.studio-shell.is-phone .studio-view-loading,
+.studio-shell.is-phone .studio-view-failure {
+  /* Leave room for the stage header, optional notice banner, bottom stage bar
+     and safe area so a loading stage stays within the phone viewport without
+     adding a scrollbar. */
+  min-height: max(
+    0px,
+    calc(
+      100dvh - var(--studio-preview-sticky-height, 0px) -
+        var(--studio-dock-offset, 64px) - 210px
+    )
+  );
 }
 
 .studio-view-loading {

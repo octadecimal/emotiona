@@ -14,6 +14,7 @@ import { orchardLines } from "../model/lines-starter";
 import { studioRegistry } from "./production";
 import type {
   EditorProps,
+  Stage,
   StudioRegistry,
   StudioSource,
 } from "../model/registry";
@@ -506,6 +507,436 @@ describe("navigation shell rail, phone offsets, and stage locking", () => {
     window.localStorage.removeItem(key);
   });
 
+  it("preserves Distribution on Analyze and Package on Export during a delayed successful restore and shows loading/error states on Sessions and Features", async () => {
+    const owner = "settled-ok-owner";
+    const key = `emotiona:generation-results:${owner}`;
+    const storedRun = {
+      id: "2".repeat(32),
+      inputDigest: "c".repeat(64),
+      resultDigest: "d".repeat(64),
+    };
+    window.localStorage.setItem(
+      key,
+      JSON.stringify({ runs: [storedRun], selected: storedRun.id }),
+    );
+    let resolveAuth!: (response: Response) => void;
+    let resolveEvidence!: (response: Response) => void;
+    let authCalls = 0;
+    const hashes = { snapshotHash: "a".repeat(64), runHash: "b".repeat(64) };
+    const one = { numerator: "1", denominator: "1" };
+    const zero = { numerator: "0", denominator: "1" };
+    const sampleJob = {
+      id: storedRun.id,
+      state: "succeeded",
+      cursor: 4,
+      seedCount: 4,
+      inputDigest: storedRun.inputDigest,
+      snapshotHash: hashes.snapshotHash,
+      expiresAt: 1_900_000_000,
+      failure: null,
+    };
+    const sampleInput = {
+      digest: storedRun.inputDigest,
+      data: { driver: "lines-generation-v1", ...hashes, seedBudget: 4 },
+    };
+    const sampleResult = {
+      digest: storedRun.resultDigest,
+      data: {
+        version: 1,
+        driver: "lines-generation-v1",
+        snapshotHash: hashes.snapshotHash,
+        sourceJob: null,
+        settings: { seedBudget: 4, maxRetained: 4 },
+        allocation: { exacts: [], ranges: [] },
+        pool: {
+          searched: 4,
+          seedBudget: 4,
+          runHash: hashes.runHash,
+          buckets: [
+            {
+              payout: "17000000",
+              probability: one,
+              diversity: {
+                distinctSeeds: 1,
+                grids: 1,
+                patterns: 1,
+                experiences: 1,
+              },
+              outcomes: [{ ordinal: 3, seed: [0, 0, 0, 1] }],
+            },
+          ],
+          shortfalls: [],
+          missingProbability: zero,
+          assignedRtp: one,
+        },
+      },
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: string | URL | Request) => {
+        const url =
+          typeof input === "string"
+            ? input
+            : input instanceof URL
+              ? input.toString()
+              : input.url;
+        if (url.endsWith("/api/auth/me")) {
+          authCalls += 1;
+          if (authCalls === 1) {
+            return new Promise<Response>((resolve) => {
+              resolveAuth = resolve;
+            });
+          }
+          return Promise.resolve(
+            new Response(JSON.stringify({ username: owner, role: "member" }), {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            }),
+          );
+        }
+        if (url.endsWith(`/api/generation/jobs/${storedRun.id}`)) {
+          return Promise.resolve(
+            new Response(JSON.stringify(sampleJob), {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            }),
+          );
+        }
+        if (url.endsWith(`/api/generation/jobs/${storedRun.id}/input`)) {
+          return Promise.resolve(
+            new Response(JSON.stringify(sampleInput.data), {
+              status: 200,
+              headers: {
+                "Content-Type": "application/json",
+                ETag: `"${storedRun.inputDigest}"`,
+              },
+            }),
+          );
+        }
+        if (url.endsWith(`/api/generation/jobs/${storedRun.id}/result`)) {
+          return Promise.resolve(
+            new Response(JSON.stringify(sampleResult.data), {
+              status: 200,
+              headers: {
+                "Content-Type": "application/json",
+                ETag: `"${storedRun.resultDigest}"`,
+              },
+            }),
+          );
+        }
+        if (url.endsWith(`/api/generation/jobs/${storedRun.id}/analysis`)) {
+          return new Promise<Response>((resolve) => {
+            resolveEvidence = resolve;
+          });
+        }
+        return Promise.resolve(new Response(null, { status: 404 }));
+      }),
+    );
+
+    const initial = decodeLinesDraft(orchardLines);
+    const draft = createStudioDraft(initial, decodeLinesDraft, "base");
+    studioRegistry.editors.analyze!.sections!.select(draft, "Distribution");
+    studioRegistry.editors.export!.sections!.select(draft, "Package");
+
+    const { rerender } = render(
+      <GenerationSelectionProvider owner={owner} storage="persistent">
+        <StudioShell
+          available={[
+            "game",
+            "targets",
+            "optimize",
+            "generate",
+            "analyze",
+            "export",
+          ]}
+          draft={draft}
+          registry={studioRegistry}
+          source={studioRegistry.sources[1]!}
+          modes={studioRegistry.modes(initial)}
+          stage="analyze"
+          visible
+          onStage={() => undefined}
+          exitButton={null}
+        />
+      </GenerationSelectionProvider>,
+    );
+
+    expect(
+      screen.getByRole("heading", { name: "Distribution", level: 1 }),
+    ).toBeVisible();
+
+    await waitFor(() => expect(resolveAuth).toBeTypeOf("function"));
+    await act(async () => {
+      resolveAuth(
+        new Response(JSON.stringify({ username: owner, role: "member" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+      await Promise.resolve();
+    });
+
+    // Wait for Analyze view to load and settle; Distribution MUST remain selected (not reset to Overview).
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Distribution" }),
+      ).toHaveAttribute("aria-current", "page");
+    });
+    expect(
+      screen.getByRole("heading", { name: "Distribution", level: 1 }),
+    ).toBeVisible();
+
+    // Finding 7: switch to Sessions while evidence is pending -> shows loading status, then on error shows alert + Retry analysis.
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Sessions" }));
+    await waitFor(() => {
+      expect(screen.getByText("Loading generation evidence…")).toBeVisible();
+    });
+    await waitFor(() => expect(resolveEvidence).toBeTypeOf("function"));
+    await act(async () => {
+      resolveEvidence(new Response("boom", { status: 500 }));
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Retry analysis" }),
+      ).toBeVisible();
+    });
+    // Also verify breakdown section (Features) shows error + Retry analysis rather than blank content.
+    await user.click(screen.getByRole("button", { name: "Features" }));
+    expect(
+      screen.getByRole("button", { name: "Retry analysis" }),
+    ).toBeVisible();
+    // Parameter sweep remains usable independently of evidence failure.
+    await user.click(screen.getByRole("button", { name: "Parameter sweep" }));
+    expect(
+      screen.getByRole("region", { name: "Parameter Sweep" }),
+    ).toBeVisible();
+
+    rerender(
+      <GenerationSelectionProvider owner={owner} storage="persistent">
+        <StudioShell
+          available={[
+            "game",
+            "targets",
+            "optimize",
+            "generate",
+            "analyze",
+            "export",
+          ]}
+          draft={draft}
+          registry={studioRegistry}
+          source={studioRegistry.sources[1]!}
+          modes={studioRegistry.modes(initial)}
+          stage="export"
+          visible
+          onStage={() => undefined}
+          exitButton={null}
+        />
+      </GenerationSelectionProvider>,
+    );
+    expect(
+      screen.getByRole("heading", { name: "Package", level: 1 }),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Package" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    window.localStorage.removeItem(key);
+  });
+
+  it("re-entering locked Analyze/Export opens Parameter sweep/Readiness even after Compare runs/PAR sheet, and redirects even with draft.pending", async () => {
+    const user = userEvent.setup();
+    const initial = decodeLinesDraft(orchardLines);
+    const draft = createStudioDraft(initial, decodeLinesDraft, "base");
+
+    function StatefulShell() {
+      const [stage, setStage] = useState<Stage>("analyze");
+      return (
+        <GenerationSelectionProvider owner="locked-reentry" storage="memory">
+          <StudioShell
+            available={[
+              "game",
+              "targets",
+              "optimize",
+              "generate",
+              "analyze",
+              "export",
+            ]}
+            draft={draft}
+            registry={studioRegistry}
+            source={studioRegistry.sources[1]!}
+            modes={studioRegistry.modes(initial)}
+            stage={stage}
+            visible
+            onStage={setStage}
+            exitButton={null}
+          />
+        </GenerationSelectionProvider>
+      );
+    }
+
+    render(<StatefulShell />);
+    expect(
+      screen.getByRole("heading", { name: "Parameter sweep", level: 1 }),
+    ).toBeVisible();
+
+    // Switch to unlocked Compare runs, leave for Game, re-enter Analyze via rail -> resets to Parameter sweep.
+    await user.click(screen.getByRole("button", { name: "Compare runs" }));
+    expect(
+      screen.getByRole("heading", { name: "Compare runs", level: 1 }),
+    ).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Game" }));
+    await user.click(screen.getByRole("button", { name: "Analyze" }));
+    expect(
+      screen.getByRole("heading", { name: "Parameter sweep", level: 1 }),
+    ).toBeVisible();
+
+    // Same for Export -> PAR sheet -> Game -> Export resets to Readiness.
+    await user.click(screen.getByRole("button", { name: "Export" }));
+    expect(
+      screen.getByRole("heading", { name: "Readiness", level: 1 }),
+    ).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "PAR sheet" }));
+    expect(
+      screen.getByRole("heading", { name: "PAR sheet", level: 1 }),
+    ).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Game" }));
+    await user.click(screen.getByRole("button", { name: "Export" }));
+    expect(
+      screen.getByRole("heading", { name: "Readiness", level: 1 }),
+    ).toBeVisible();
+
+    // Leave an unapplied pending edit and enter locked Analyze -> pending edit survives AND Analyze opens Parameter sweep.
+    await user.click(screen.getByRole("button", { name: "Game" }));
+    act(() => {
+      studioRegistry.editors.analyze!.sections!.select(draft, "Overview", {
+        automatic: true,
+      });
+      draft.setPending(true, "game", () => undefined);
+    });
+    expect(draft.pending.get()).toBe(true);
+    await user.click(screen.getByRole("button", { name: "Analyze" }));
+    expect(
+      screen.getByRole("heading", { name: "Parameter sweep", level: 1 }),
+    ).toBeVisible();
+    expect(draft.pending.get()).toBe(true);
+    // Ordinary user click on Compare runs remains blocked while draft.pending is true.
+    await user.click(screen.getByRole("button", { name: "Compare runs" }));
+    expect(
+      screen.getByRole("heading", { name: "Parameter sweep", level: 1 }),
+    ).toBeVisible();
+  });
+
+  it("renders expanded rail tooltips in a portal outside the rail on hover and keyboard focus", async () => {
+    const user = userEvent.setup();
+    const initial = decodeLinesDraft(orchardLines);
+    const draft = createStudioDraft(initial, decodeLinesDraft, "base");
+
+    render(
+      <GenerationSelectionProvider owner="tooltip-portal" storage="memory">
+        <StudioShell
+          available={[
+            "game",
+            "targets",
+            "optimize",
+            "generate",
+            "analyze",
+            "export",
+          ]}
+          draft={draft}
+          registry={studioRegistry}
+          source={studioRegistry.sources[1]!}
+          modes={studioRegistry.modes(initial)}
+          stage="analyze"
+          visible
+          onStage={() => undefined}
+          exitButton={null}
+        />
+      </GenerationSelectionProvider>,
+    );
+
+    const rail = document.querySelector(".studio-shell-rail")!;
+    const overviewBtn = screen.getByRole("button", { name: "Overview" });
+    await user.hover(overviewBtn);
+    const hoverTip = screen.getByRole("tooltip");
+    expect(hoverTip).toHaveTextContent("Generate or select a result first");
+    expect(rail.contains(hoverTip)).toBe(false);
+    await user.unhover(overviewBtn);
+
+    act(() => overviewBtn.focus());
+    const focusTip = screen.getByRole("tooltip");
+    expect(focusTip).toHaveTextContent("Generate or select a result first");
+    expect(rail.contains(focusTip)).toBe(false);
+  });
+
+  it("guards dirty or pending personal draft edits when signing out from a tour sandbox", async () => {
+    const user = userEvent.setup();
+    const onSignOut = vi.fn();
+    const realDraft = createStudioDraft(1, Number, "base");
+    const sandboxDraft = createStudioDraft(1, Number, "base");
+    act(() => realDraft.edit("Unsaved personal edit", () => 2));
+
+    render(
+      <StudioShell
+        sandbox
+        available={["game"]}
+        draft={sandboxDraft}
+        protectedDraft={realDraft}
+        registry={registry}
+        source={source}
+        modes={[]}
+        stage="game"
+        visible
+        onStage={() => undefined}
+        account={{
+          username: "member",
+          role: "member",
+          onOpenAccount: () => undefined,
+          onSignOut,
+        }}
+      />,
+    );
+
+    const accountBtn = screen.getByRole("button", {
+      name: "Account menu (member)",
+    });
+    await user.click(accountBtn);
+    await user.click(
+      within(screen.getByRole("dialog", { name: "Account" })).getByRole(
+        "button",
+        { name: "Sign out" },
+      ),
+    );
+    const confirm = screen.getByRole("alertdialog");
+    expect(confirm).toBeVisible();
+    await user.click(within(confirm).getByRole("button", { name: "Cancel" }));
+    expect(onSignOut).not.toHaveBeenCalled();
+    expect(realDraft.revision.get().value).toBe(2);
+    expect(accountBtn).toHaveFocus();
+
+    // Also guards pending-only personal draft edits.
+    act(() => {
+      realDraft.undo();
+      realDraft.setPending(true, "game", () => undefined);
+    });
+    await user.click(accountBtn);
+    await user.click(
+      within(screen.getByRole("dialog", { name: "Account" })).getByRole(
+        "button",
+        { name: "Sign out" },
+      ),
+    );
+    expect(screen.getByRole("alertdialog")).toBeVisible();
+    await user.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", {
+        name: "Cancel",
+      }),
+    );
+    expect(onSignOut).not.toHaveBeenCalled();
+    expect(realDraft.pending.get()).toBe(true);
+  });
+
   it("renders Account menu on desktop, Decision 37 rows on phone More sheet, and confirms Sign out when dirty", async () => {
     const user = userEvent.setup();
     const media = createMediaController(false);
@@ -553,7 +984,10 @@ describe("navigation shell rail, phone offsets, and stage locking", () => {
       within(accountDialog).getByRole("button", { name: "Accounts" }),
     ).toBeVisible();
 
-    // Dirty draft confirms before signing out.
+    // Dirty draft confirms before signing out and restores focus to Account menu trigger on Cancel.
+    const accountBtn = screen.getByRole("button", {
+      name: "Account menu (rootuser)",
+    });
     act(() => draft.edit("Unsaved change", () => 2));
     await user.click(
       within(accountDialog).getByRole("button", { name: "Sign out" }),
@@ -562,11 +996,10 @@ describe("navigation shell rail, phone offsets, and stage locking", () => {
     expect(confirm).toBeVisible();
     await user.click(within(confirm).getByRole("button", { name: "Cancel" }));
     expect(onSignOut).not.toHaveBeenCalled();
+    expect(accountBtn).toHaveFocus();
 
     // Confirming invokes onSignOut.
-    await user.click(
-      screen.getByRole("button", { name: "Account menu (rootuser)" }),
-    );
+    await user.click(accountBtn);
     await user.click(
       within(screen.getByRole("dialog", { name: "Account" })).getByRole(
         "button",
@@ -580,9 +1013,10 @@ describe("navigation shell rail, phone offsets, and stage locking", () => {
     );
     expect(onSignOut).toHaveBeenCalledTimes(1);
 
-    // Phone More sheet shows Decision 37 rows: Your account, Accounts (root only), release version, Sign out.
+    // Phone More sheet shows Decision 37 rows and restores focus to More on dirty Sign out cancel.
     media.setPhone(true);
-    await user.click(screen.getByRole("button", { name: "More" }));
+    const moreBtn = screen.getByRole("button", { name: "More" });
+    await user.click(moreBtn);
     const moreSheet = screen.getByRole("dialog", { name: "Status test" });
     expect(
       within(moreSheet).getByRole("button", { name: "Your account" }),
@@ -593,9 +1027,17 @@ describe("navigation shell rail, phone offsets, and stage locking", () => {
     expect(
       within(moreSheet).getByRole("button", { name: "v0.9.0 changelog" }),
     ).toBeVisible();
-    expect(
-      within(moreSheet).getByRole("button", { name: "Sign out" }),
-    ).toBeVisible();
+    const phoneSignOut = within(moreSheet).getByRole("button", {
+      name: "Sign out",
+    });
+    expect(phoneSignOut).toBeVisible();
+    await user.click(phoneSignOut);
+    await user.click(
+      within(screen.getByRole("alertdialog")).getByRole("button", {
+        name: "Cancel",
+      }),
+    );
+    expect(moreBtn).toHaveFocus();
 
     // Non-root member hides Accounts on phone More sheet.
     rerender(
@@ -618,6 +1060,7 @@ describe("navigation shell rail, phone offsets, and stage locking", () => {
         releaseVersion={<button type="button">v0.9.0 changelog</button>}
       />,
     );
+    await user.click(screen.getByRole("button", { name: "More" }));
     expect(
       within(screen.getByRole("dialog", { name: "Status test" })).getByRole(
         "button",
@@ -1172,6 +1615,7 @@ describe("Help and Return focus restoration across desktop and phone states", ()
     expect(screen.getByRole("alertdialog")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(gameMenuBtn).toHaveFocus();
 
     // Phone: Help and Studio home inside More sheet restore focus cleanly to More.
     media.setPhone(true);
@@ -1189,6 +1633,7 @@ describe("Help and Return focus restoration across desktop and phone states", ()
     expect(screen.getByRole("alertdialog")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(moreBtn).toHaveFocus();
   });
 });
 
