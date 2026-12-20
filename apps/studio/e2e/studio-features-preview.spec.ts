@@ -558,16 +558,19 @@ test("composes Free Spins + Cascades + overridden Free Spins strips/paytable acr
   await expect(gridCard).toContainText("Sticky across Free Spins");
 
   if (isPhoneViewport(page)) {
-    const heights = await gridCard.evaluate((el) => {
-      const buttons = Array.from(
-        el.querySelectorAll<HTMLElement>(
-          ".studio-feature-head [role=tab], .studio-grid-mode-policy button",
-        ),
-      );
-      return buttons.map((btn) => btn.getBoundingClientRect().height);
-    });
-    for (const h of heights) {
-      expect(h).toBeGreaterThanOrEqual(44);
+    const modeButtons = gridCard
+      .getByRole("group", { name: "Grid Effects mode" })
+      .getByRole("button");
+    const policyButtons = gridCard
+      .getByRole("group", { name: "Free Spins Grid Effects policy" })
+      .getByRole("button");
+    await expect(modeButtons).toHaveCount(2);
+    await expect(policyButtons).toHaveCount(3);
+    for (const control of [
+      ...(await modeButtons.all()),
+      ...(await policyButtons.all()),
+    ]) {
+      expect((await control.boundingBox())?.height).toBeGreaterThanOrEqual(44);
     }
   }
 

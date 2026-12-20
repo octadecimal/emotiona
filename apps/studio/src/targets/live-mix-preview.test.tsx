@@ -322,6 +322,10 @@ it("keeps locked inspector controls mounted, highlights chance edits, and offers
   expect(rtpToggle).toBeVisible();
   expect(chanceToggle).toBeDisabled();
   expect(rtpToggle).toBeDisabled();
+  expect(chanceToggle).toBeChecked();
+  expect(rtpToggle).not.toBeChecked();
+  expect(chanceToggle).toHaveAttribute("tabindex", "-1");
+  expect(rtpToggle).toHaveAttribute("tabindex", "-1");
   expect(chanceInput).toBeVisible();
   expect(chanceInput).toBeDisabled();
 

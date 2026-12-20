@@ -215,7 +215,7 @@ These classes live in `styles.css` so sign-in and the verifier can use them with
 | --- | --- |
 | Button | `.button` is quiet. Add `.button-primary`, `.button-secondary` or `.button-danger` and optionally `.button-icon`. |
 | Field | `.ui-field` with `aria-invalid="true"` for an error. Use a labelled native range input for a slider. A switch uses `.ui-toggle` with `aria-checked`. |
-| Selection | Segmented values use `.ui-segmented` with radio `aria-checked`. Segmented panel tabs use `aria-selected`. Navigation strips use `aria-current="page"`. |
+| Selection | Studio-only `.ui-segmented` uses `aria-checked` for segmented values and `aria-selected` for panel tabs. Existing `.ui-segments` controls can use `aria-pressed` for the active button. Navigation strips use `aria-current="page"`. |
 | Chip | `.ui-chip` with optional `.ui-chip-good`, `.ui-chip-attention` or `.ui-chip-win`. Add `.ui-dot` and, for live progress, `.ui-dot-live`. |
 | Panel | `.ui-panel` with `.ui-panel-header`, `.ui-panel-body` and `.ui-well`. |
 | Rows | `.ui-table` with `.ui-number` on numeric cells, or `.ui-row` for a list. Use `aria-selected="true"` for selection. |
