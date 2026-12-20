@@ -280,8 +280,12 @@ it("opens Game overview with a 5×3 grid and Symbols editor through the producti
   expect(screen.queryByRole("heading", { name: "Game overview" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Start 5×3 Lines" }));
   expect(screen.getByRole("heading", { name: "Game overview" })).toBeVisible();
-  expect(screen.getByText(/Target RTP/u)).toBeVisible();
-  expect(screen.getByText(/Hit rate/u)).toBeVisible();
+  // Both the rail and the unselected inspector show these figures.
+  for (const label of ["Target RTP", "Hit rate"]) {
+    const figures = screen.getAllByText(label);
+    expect(figures).toHaveLength(2);
+    for (const figure of figures) expect(figure).toBeVisible();
+  }
   await user.click(screen.getByRole("button", { name: "Symbols" }));
   expect(screen.getByRole("heading", { name: "Symbol library" })).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Diamond" }));

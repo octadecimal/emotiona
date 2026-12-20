@@ -11,6 +11,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import type { ReactNode, Ref } from "react";
 import {
   acquirePreferencesSandbox,
@@ -22,7 +23,6 @@ import { useStudioValue } from "../model/draft";
 import type { StudioDraft } from "../model/draft";
 import {
   StageInspectorHostProvider,
-  StageInspectorPortalHosts,
   StageInspectorScopeProvider,
 } from "../stage-kit/inspector-slot";
 import { panelOrder, panels, stageOrder, stages } from "../model/registry";
@@ -54,7 +54,9 @@ import {
   PhoneStageBar,
   PhoneTopBar,
 } from "./shell/phone-bars";
-import { PhonePanelsSheet } from "./shell/phone-panels";
+import { InspectorHost, InspectorSheet } from "./shell/inspector";
+import { StageActionSlot } from "./shell/actions";
+import { CloseIcon } from "../stage-kit/icons";
 import { DesktopRail } from "./shell/rail";
 import { LOCKED_STAGE_REASON, useStageState } from "./shell/stage-state";
 import { useInspectorPanels, usePanels } from "./shell/use-panels";
@@ -199,22 +201,27 @@ export function StudioShell<Draft>({
     );
   }, []);
 
+  const panelAvailable = (id: Panel) =>
+    registry.panelCapabilities?.[id]?.every((capability) =>
+      registry.capabilities.has(capability),
+    ) ?? true;
+  const registeredPanels = panelOrder.filter((id) => registry.panels[id]);
+  const firstPanel = registeredPanels.find(panelAvailable);
   const {
     phone,
     panel,
     setPanel,
-    lastPanel,
-    setLastPanel,
+    returnFocus,
+    clickTarget,
     phoneSheetOpen,
     setPhoneSheetOpen,
     pendingStageFocus,
     contentRef,
-    desktopPanelRef,
-    phoneSheetBodyRef,
+    inspectorRoot,
+    mountInspector,
   } = usePanels({
     draft,
-    registry,
-    stage,
+    firstPanel,
     pending,
     setDraftMenuOpen,
     setPreferencesOpen,
@@ -240,49 +247,26 @@ export function StudioShell<Draft>({
     sandbox,
   });
 
-  // Publish sticky top bar and phone stage bar offsets so strip, focus & toasts stay clear.
+  const mainRef = useRef<HTMLElement>(null);
+  const focusPanel = useRef(false);
   useLayoutEffect(() => {
-    if (!visible) return;
-    const root = document.documentElement;
-    const topOffset = playtestOpen
-      ? 48
-      : phone
-        ? currentSections
-          ? 108
-          : 52
-        : 48;
-    root.style.setProperty("--studio-preview-sticky-height", `${topOffset}px`);
-    root.style.setProperty("scroll-padding-top", `${topOffset + 8}px`);
-    if (phone && !playtestOpen) {
-      root.style.setProperty(
-        "--studio-dock-offset",
-        "calc(64px + env(safe-area-inset-bottom, 0px))",
-      );
-      root.style.setProperty(
-        "scroll-padding-bottom",
-        "calc(64px + env(safe-area-inset-bottom, 0px) + 8px)",
-      );
+    if (panel && focusPanel.current) {
+      focusPanel.current = false;
+      inspectorRoot
+        .querySelector<HTMLButtonElement>('[role="tab"][tabindex="0"]')
+        ?.focus();
     }
-    return () => {
-      root.style.removeProperty("--studio-preview-sticky-height");
-      root.style.removeProperty("scroll-padding-top");
-      root.style.removeProperty("--studio-dock-offset");
-      root.style.removeProperty("scroll-padding-bottom");
-    };
-  }, [currentSections, phone, playtestOpen, visible]);
-
-  useEffect(() => {
-    if (!sandbox || !visible || !tourHost) return;
-    const topHeight = phone ? 52 + (currentSections ? 56 : 0) : 48;
-    tourHost.setStickyHeight(topHeight);
-  }, [currentSections, phone, sandbox, tourHost, visible]);
-
+  }, [panel, inspectorRoot]);
   const heading = useRef<HTMLHeadingElement>(null);
   const playtestBack = useRef<HTMLButtonElement>(null);
-  const panelHeading = useRef<HTMLHeadingElement>(null);
-  const panelButtons = useRef<Partial<Record<Panel, HTMLButtonElement | null>>>(
-    {},
-  );
+  const reopenButton = useRef<HTMLButtonElement>(null);
+  const [focusReopen, setFocusReopen] = useState(false);
+  useLayoutEffect(() => {
+    if (focusReopen) {
+      reopenButton.current?.focus();
+      setFocusReopen(false);
+    }
+  }, [focusReopen]);
 
   const openStage = useCallback(
     (next: Stage) => {
@@ -362,7 +346,8 @@ export function StudioShell<Draft>({
     phone,
     panel,
     setPanel,
-    setLastPanel,
+    returnFocus,
+    clickTarget,
     setPhoneSheetOpen,
     setDraftMenuOpen,
     setPreferencesOpen,
@@ -427,7 +412,7 @@ export function StudioShell<Draft>({
     if (!panel || draft.pending.get()) return;
     draft.finishEdit();
     setPanel(null);
-    panelButtons.current[panel]?.focus();
+    setFocusReopen(true);
   }
 
   const signOutReturnFocus = useRef<HTMLElement | null>(null);
@@ -449,17 +434,11 @@ export function StudioShell<Draft>({
     [account, draft, protectedDraft, sandbox],
   );
 
-  const panelAvailable = (id: Panel) =>
-    registry.panelCapabilities?.[id]?.every((capability) =>
-      registry.capabilities.has(capability),
-    ) ?? true;
-  const registeredPanels = panelOrder.filter((id) => registry.panels[id]);
   const issueCount = useRegisteredIssueCount(
     registry,
     draft,
     panelAvailable("issues"),
   );
-  const PanelView = panel && registry.panels[panel];
   const activeInspectorMeta = stage ? metadataByStage[stage] : undefined;
   const hasCustomInspector = Boolean(activeInspectorMeta);
   const activePanelTitle =
@@ -468,17 +447,12 @@ export function StudioShell<Draft>({
       : panel
         ? panels[panel]
         : "";
-  const isNarrowInspector =
-    panel === "inspector" && activeInspectorMeta?.width === "narrow";
   const inspectorStages = useMemo(() => {
     const list: Stage[] = [...visited];
     if (stage && !list.includes(stage)) list.push(stage);
     if (pendingStage && !list.includes(pendingStage)) list.push(pendingStage);
     return list;
   }, [visited, stage, pendingStage]);
-  const showDesktopFallback = Boolean(
-    PanelView && !(panel === "inspector" && hasCustomInspector),
-  );
   const title = activeSection
     ? activeSection.label
     : stage === "game"
@@ -521,9 +495,108 @@ export function StudioShell<Draft>({
 
   const menuTriggerRef = phone ? moreButtonRef : gameButtonRef;
 
+  const inspector = !playtestOpen &&
+    panel &&
+    registeredPanels.includes(panel) && (
+      <InspectorHost
+        panel={panel}
+        registeredPanels={registeredPanels}
+        panelAvailable={panelAvailable}
+        issueCount={issueCount}
+        selectPanel={(id) => {
+          if (!draft.pending.get()) draft.finishEdit();
+          setPanel(id);
+        }}
+        activeStage={stage}
+        inspectorStages={inspectorStages}
+        setStageHost={setStageHost}
+        hasCustomInspector={hasCustomInspector}
+        registry={registry}
+        editorProps={baseEditorProps}
+        closeButton={
+          !phone && (
+            <button
+              type="button"
+              className="button button-icon"
+              aria-label={`Close ${activePanelTitle}`}
+              disabled={pending}
+              onClick={closePanel}
+            >
+              <CloseIcon />
+            </button>
+          )
+        }
+      />
+    );
+  const actionSlot = (
+    <StageActionSlot
+      registry={registry}
+      editorProps={baseEditorProps}
+      phone={phone}
+      visible={visible}
+      playtest={playtestOpen}
+    />
+  );
+
+  // The strip sticks to the top bar. Only stage content clears the heading too.
+  useLayoutEffect(() => {
+    if (!visible) return;
+    const root = document.documentElement;
+    const topOffset = playtestOpen
+      ? 48
+      : phone
+        ? currentSections
+          ? 108
+          : 52
+        : 48;
+    const header = phone
+      ? null
+      : mainRef.current?.querySelector<HTMLElement>(".studio-shell-shead");
+    const strip = mainRef.current?.querySelector<HTMLElement>(
+      "[data-connection-host]",
+    );
+    function measure() {
+      const headerHeight = Math.ceil(
+        header?.getBoundingClientRect().height ?? 0,
+      );
+      const stripOffset =
+        parseFloat(
+          getComputedStyle(root).getPropertyValue(
+            "--studio-connection-strip-offset",
+          ),
+        ) || 0;
+      const sticky = topOffset + headerHeight + stripOffset;
+      root.style.setProperty("--studio-shead-height", `${headerHeight}px`);
+      root.style.setProperty("scroll-padding-top", `${sticky + 8}px`);
+      if (sandbox) tourHost?.setStickyHeight(sticky);
+    }
+    root.style.setProperty("--studio-preview-sticky-height", `${topOffset}px`);
+    if (phone) {
+      root.style.setProperty(
+        "scroll-padding-bottom",
+        "calc(var(--studio-dock-offset) + env(safe-area-inset-bottom, 0px) + 8px)",
+      );
+    }
+    measure();
+    const observer =
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver(measure);
+    if (header) observer?.observe(header);
+    if (strip) observer?.observe(strip);
+    return () => {
+      observer?.disconnect();
+      root.style.removeProperty("--studio-preview-sticky-height");
+      root.style.removeProperty("--studio-shead-height");
+      root.style.removeProperty("scroll-padding-top");
+      root.style.removeProperty("scroll-padding-bottom");
+    };
+  }, [currentSections, phone, playtestOpen, visible, sandbox, tourHost]);
+
   const workspace = (
     <StageInspectorHostProvider store={inspectorHostStore}>
       <main
+        ref={mainRef}
         className={`studio-preview studio-shell${phone ? " is-phone" : " is-desktop"}${!phone && railSlim ? " is-slim" : ""}`}
         data-stage={stage ?? undefined}
         data-workspace={playtestOpen ? "playtest" : undefined}
@@ -604,12 +677,26 @@ export function StudioShell<Draft>({
             accountMenuOpen={accountMenuOpen}
             setAccountMenuOpen={setAccountMenuOpen}
             setPreferencesOpen={setPreferencesOpen}
-            registeredPanels={registeredPanels}
-            panelButtons={panelButtons}
-            panel={panel}
-            panelAvailable={panelAvailable}
-            setPanel={setPanel}
-            setLastPanel={setLastPanel}
+            reopenInspector={
+              !panel &&
+              firstPanel && (
+                <button
+                  type="button"
+                  className="button"
+                  ref={reopenButton}
+                  data-inspector-trigger=""
+                  disabled={pending}
+                  onClick={() => {
+                    if (draft.pending.get()) return;
+                    draft.finishEdit();
+                    focusPanel.current = true;
+                    setPanel(firstPanel);
+                  }}
+                >
+                  {panels[firstPanel]}
+                </button>
+              )
+            }
             PlaytestView={PlaytestView}
             openPlaytest={openPlaytest}
             account={account}
@@ -657,6 +744,7 @@ export function StudioShell<Draft>({
                 source={source}
                 sandbox={sandbox}
                 heading={heading}
+                actions={!phone && actionSlot}
                 title={title}
                 stage={stage}
                 modes={modes}
@@ -744,14 +832,23 @@ export function StudioShell<Draft>({
               className="studio-preview-work"
               data-stage={stage ?? undefined}
               data-workspace={playtestOpen ? "playtest" : undefined}
-              data-panel-open={!playtestOpen && !phone && panel !== null}
-              data-inspector-width={
-                !playtestOpen && !phone && isNarrowInspector
-                  ? "narrow"
-                  : undefined
-              }
             >
-              <div ref={contentRef} className="studio-preview-content">
+              <div
+                ref={contentRef}
+                className="studio-preview-content"
+                onClickCapture={(event) => {
+                  if (!phone || !(event.target instanceof Element)) return;
+                  // Touch browsers need not focus a button before its click handler.
+                  clickTarget.current = event.target.closest<HTMLElement>(
+                    "button, a[href], input, [tabindex], [role=button]",
+                  );
+                }}
+                onClick={() => {
+                  // A native tap can flush microtasks between capture and bubble.
+                  // Clear only after the row's click handler has run.
+                  clickTarget.current = null;
+                }}
+              >
                 {!playtestOpen && !stage && (
                   <p role="status">
                     No preview editor is currently available. This draft is
@@ -810,70 +907,18 @@ export function StudioShell<Draft>({
                     />
                   </Activity>
                 )}
-                {!playtestOpen &&
-                  registry.contextualHelp &&
-                  stage === "game" &&
-                  available.includes("targets") && (
-                    <div className="studio-preview-actions studio-preview-next">
-                      <button
-                        type="button"
-                        className="studio-preview-primary"
-                        onClick={() => openStage("targets")}
-                      >
-                        Continue to Targets
-                      </button>
-                    </div>
-                  )}
               </div>
-              {!playtestOpen && !phone && panel && (
-                <aside
-                  ref={desktopPanelRef}
-                  id="studio-utility-panel"
-                  aria-label={activePanelTitle}
-                  className="studio-preview-card studio-preview-panel"
-                  onKeyDown={(event) => {
-                    if (event.key === "Escape" && !event.defaultPrevented)
-                      closePanel();
-                  }}
-                >
-                  <div className="studio-preview-panel-header">
-                    <h2 ref={panelHeading} tabIndex={-1}>
-                      {activePanelTitle}
-                    </h2>
-                    <button
-                      type="button"
-                      aria-label={`Close ${activePanelTitle}`}
-                      disabled={pending}
-                      onClick={closePanel}
-                    >
-                      ×
-                    </button>
-                  </div>
-                  {((!PanelView && panel !== "inspector") ||
-                    !panelAvailable(panel)) && (
-                    <p>{panels[panel]} is unavailable in this preview.</p>
-                  )}
-                  {panel === "inspector" && (
-                    <StageInspectorPortalHosts
-                      stages={inspectorStages}
-                      activeStage={stage}
-                      available={panelAvailable("inspector")}
-                      setStageHost={setStageHost}
-                    />
-                  )}
-                  {PanelView && (
-                    <div
-                      hidden={!panelAvailable(panel) || !showDesktopFallback}
-                      inert={!panelAvailable(panel) || !showDesktopFallback}
-                    >
-                      <PanelView {...baseEditorProps} />
-                    </div>
-                  )}
-                </aside>
-              )}
             </div>
           </div>
+          {!phone && inspector && (
+            <aside
+              ref={mountInspector}
+              aria-label={activePanelTitle}
+              className="studio-preview-panel"
+            />
+          )}
         </div>
+        {phone && actionSlot}
 
         {!sandbox && <UnsavedWorkWarning draft={draft} />}
 
@@ -890,6 +935,20 @@ export function StudioShell<Draft>({
         )}
       </main>
 
+      {inspector &&
+        (!phone || phoneSheetOpen) &&
+        createPortal(
+          <div
+            style={{ display: "contents" }}
+            onKeyDown={(event) => {
+              if (!phone && event.key === "Escape" && !event.defaultPrevented)
+                closePanel();
+            }}
+          >
+            {inspector}
+          </div>,
+          inspectorRoot,
+        )}
       <DraftMenu
         open={draftMenuOpen}
         phone={phone}
@@ -913,14 +972,15 @@ export function StudioShell<Draft>({
           setPreferencesOpen(false);
           setHelpOpen(true);
         }}
-        hasPanels={registeredPanels.length > 0}
+        inspectorLabel={firstPanel && panels[firstPanel]}
         issueCount={issueCount}
-        onOpenPanels={() => {
+        onOpenInspector={() => {
           if (draft.pending.get()) return;
           draft.finishEdit();
           setPreferencesOpen(false);
           setHelpOpen(false);
-          setPanel(null);
+          returnFocus.current = moreButtonRef.current;
+          setPanel(firstPanel ?? null);
           setPhoneSheetOpen(true);
         }}
         onExit={onExit}
@@ -957,43 +1017,22 @@ export function StudioShell<Draft>({
         />
       )}
 
-      {phone && registeredPanels.length > 0 && (
-        <PhonePanelsSheet
-          open={phoneSheetOpen}
+      {phone && phoneSheetOpen && inspector && (
+        <InspectorSheet
           sandbox={sandbox}
-          panel={panel}
-          panelTitle={activePanelTitle}
-          hasCustomInspector={hasCustomInspector}
-          inspectorStages={inspectorStages}
-          activeStage={stage}
-          setStageHost={setStageHost}
-          lastPanel={lastPanel}
-          registeredPanels={registeredPanels}
-          panelAvailable={panelAvailable}
-          registry={registry}
-          draft={draft}
-          editorProps={baseEditorProps}
+          title={activePanelTitle}
+          returnFocus={returnFocus}
+          fallbackFocus={moreButtonRef}
           pending={pending}
-          panelsButtonRef={moreButtonRef}
-          sheetBodyRef={phoneSheetBodyRef}
-          onSelectPanel={(id) => {
-            if (draft.pending.get() || !panelAvailable(id)) return;
-            draft.finishEdit();
-            setLastPanel(id);
-            setPanel(id);
-          }}
-          onBack={() => {
-            if (panel !== null && draft.pending.get()) return;
-            draft.finishEdit();
-            setPanel(null);
-          }}
           onClose={() => {
-            if (panel !== null && draft.pending.get()) return;
+            if (draft.pending.get()) return;
             draft.finishEdit();
             setPhoneSheetOpen(false);
             setPanel(null);
           }}
-        />
+        >
+          <div className="studio-preview-sheet-body" ref={mountInspector} />
+        </InspectorSheet>
       )}
       {account && (
         <ConfirmDialog

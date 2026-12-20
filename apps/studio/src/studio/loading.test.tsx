@@ -491,7 +491,7 @@ describe("a tour that loads on demand", () => {
     pressSpace();
     await user.click(finish);
     await settle(() => window.history.forward());
-    expect(await screen.findByText("1 spin")).toBeVisible();
+    await waitFor(() => expect(screen.getByText("1 spin")).toBeVisible());
     pressSpace();
     expect(screen.getByText("2 spin")).toBeVisible();
   });

@@ -96,6 +96,13 @@ test("opens Symbols, follows Diamond's references and undoes inspector changes",
   if (phone) await openUtilityPanel(page, "Inspector");
   await inspector.getByText("Symbol settings").click();
   await inspector.getByLabel("Name", { exact: true }).fill("Sapphire");
+  await inspector.getByRole("tab", { name: "Preview" }).click();
+  await utilityPanel(page, "Preview")
+    .getByRole("tab", { name: "Inspector" })
+    .click();
+  await expect(inspector.getByLabel("Name", { exact: true })).toHaveValue(
+    "Sapphire",
+  );
   await inspector
     .getByLabel("Groups", { exact: true })
     .fill("Classic, Top pays, Blue");
@@ -137,6 +144,53 @@ test("opens Symbols, follows Diamond's references and undoes inspector changes",
   ).toBe(true);
 });
 
+test("returns focus after a removed opener and preserves an unapplied name when rotating", async ({
+  page,
+  hasTouch,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openSymbols(page);
+  const diamond = page
+    .getByRole("group", { name: "Symbol library" })
+    .getByRole("button", { name: "Diamond", exact: true });
+  const openDiamond = () => (hasTouch ? diamond.tap() : diamond.click());
+  // Simulate a browser that leaves focus on the previously selected section
+  // until the sheet opens. The tap or click still activates the row.
+  await diamond.evaluate((row) =>
+    row.addEventListener("mousedown", (event) => event.preventDefault(), {
+      once: true,
+    }),
+  );
+  await openDiamond();
+  await closePhonePanelSheet(page);
+  await expect(diamond).toBeFocused();
+  await openDiamond();
+  await page.getByRole("button", { name: "Find on reels →" }).click();
+  await expect(
+    page.getByRole("button", { name: "More", exact: true }),
+  ).toBeFocused();
+  await page.getByRole("button", { name: "Symbols", exact: true }).click();
+  await openDiamond();
+  const sheet = utilityPanel(page, "Inspector");
+  await sheet.getByText("Symbol settings").click();
+  await sheet.getByLabel("Name", { exact: true }).fill("Sapphire");
+  await expect(
+    sheet.getByRole("button", { name: "Done", exact: true }),
+  ).toBeDisabled();
+  await page.setViewportSize({ width: 844, height: 390 });
+  const column = utilityPanel(page, "Inspector");
+  await expect(column.getByLabel("Name", { exact: true })).toHaveValue(
+    "Sapphire",
+  );
+  await expect(
+    column.getByRole("button", { name: "Close Inspector" }),
+  ).toBeDisabled();
+  await column.getByRole("button", { name: "Apply changes" }).click();
+  await expect(
+    column.getByRole("heading", { name: "Sapphire", exact: true }),
+  ).toBeVisible();
+});
+
 test("previews constrained pay rows and applies or undoes one revision", async ({
   page,
 }) => {
@@ -155,7 +209,7 @@ test("previews constrained pay rows and applies or undoes one revision", async (
   await expect(inspector.getByRole("alert")).toContainText("multiple of 0.1×");
   if (phone) {
     await expect(
-      inspector.getByRole("button", { name: "Close panels" }),
+      inspector.getByRole("button", { name: "Done", exact: true }),
     ).toBeDisabled();
   } else {
     await expect(undo).toBeDisabled();
@@ -404,7 +458,7 @@ test("requires explicit remapping and keeps edits out of the legacy workspace", 
   await inspector.getByLabel("Name", { exact: true }).fill("Unapplied name");
   if (phone) {
     await expect(
-      inspector.getByRole("button", { name: "Close panels" }),
+      inspector.getByRole("button", { name: "Done", exact: true }),
     ).toBeDisabled();
     await inspector.getByRole("button", { name: "Apply changes" }).click();
     await closePhonePanelSheet(page);
@@ -514,7 +568,7 @@ test("reviews exact bounds and can undo opting out of an existing award tie", as
   );
   if (phone) {
     await expect(
-      inspector.getByRole("button", { name: "Close panels" }),
+      inspector.getByRole("button", { name: "Done", exact: true }),
     ).toBeDisabled();
   } else {
     await expect(diamond5).toHaveText("25×");

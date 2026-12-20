@@ -9,7 +9,6 @@ import {
   closeDraftMenu,
   closePhonePanelSheet,
   isPhoneViewport,
-  openDraftMenu,
   openSavedHistory,
   openStage,
   openUtilityPanel,
@@ -28,26 +27,8 @@ const inspector = (page: Page) => utilityPanel(page, "Inspector");
 const downloadButton = (page: Page) => button(page, "Verify and download");
 
 async function openExportSettings(page: Page) {
-  if (isPhoneViewport(page)) {
-    const dialog = page.getByRole("dialog", { name: "Export settings" });
-    if (await dialog.isVisible()) return dialog;
-    await closePhonePanelSheet(page);
-    const more = await openDraftMenu(page);
-    await more.getByRole("button", { name: /^Panels(?:,|$)/u }).click();
-    await page
-      .getByRole("dialog", { name: "Panels" })
-      .getByRole("button", { name: /^Inspector(?:\s|$)/u })
-      .click();
-    await dialog.waitFor({ state: "visible" });
-    return dialog;
-  }
-  const toggle = page
-    .getByRole("group", { name: "Utility panels" })
-    .getByRole("button", { name: "Inspector", exact: true });
-  if ((await toggle.getAttribute("aria-expanded")) === "false") {
-    await toggle.click();
-  }
-  return page.getByRole("complementary", { name: "Export settings" });
+  await openUtilityPanel(page, "Inspector");
+  return utilityPanel(page, "Export settings");
 }
 const expectSaved = (page: Page) =>
   expect(page.getByText("Saved", { exact: true }).first()).toBeVisible({

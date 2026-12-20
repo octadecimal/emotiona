@@ -9,9 +9,8 @@ import { activeCells, isFullLayout } from "../../round-contract/topology";
 import { useStudioSelector, useStudioValue } from "../../model/draft";
 import type { StudioDraft } from "../../model/draft";
 import type { DraftDimensionShape } from "../../model/grid-dimensions";
-import { panels, stageOrder, stages } from "../../model/registry";
+import { stageOrder, stages } from "../../model/registry";
 import type {
-  Panel,
   PlaytestLaunchOptions,
   Stage,
   StudioRegistry,
@@ -213,12 +212,7 @@ export function DesktopTopBar<Draft>({
   accountMenuOpen,
   setAccountMenuOpen,
   setPreferencesOpen,
-  registeredPanels,
-  panelButtons,
-  panel,
-  panelAvailable,
-  setPanel,
-  setLastPanel,
+  reopenInspector,
   PlaytestView,
   openPlaytest,
   account,
@@ -242,12 +236,7 @@ export function DesktopTopBar<Draft>({
   accountMenuOpen: boolean;
   setAccountMenuOpen: Dispatch<SetStateAction<boolean>>;
   setPreferencesOpen: Dispatch<SetStateAction<boolean>>;
-  registeredPanels: readonly Panel[];
-  panelButtons: RefObject<Partial<Record<Panel, HTMLButtonElement | null>>>;
-  panel: Panel | null;
-  panelAvailable: (id: Panel) => boolean;
-  setPanel: Dispatch<SetStateAction<Panel | null>>;
-  setLastPanel: Dispatch<SetStateAction<Panel | null>>;
+  reopenInspector: ReactNode;
   PlaytestView: StudioRegistry<Draft>["playtest"];
   openPlaytest: (options?: PlaytestLaunchOptions) => void;
   account: ShellAccountActions | undefined;
@@ -323,41 +312,7 @@ export function DesktopTopBar<Draft>({
           <ShellRedoIcon size={18} />
         </button>
       </div>
-      {registeredPanels.length > 0 && (
-        <>
-          <div className="studio-shell-sep" aria-hidden="true" />
-          <div
-            className="studio-shell-top-group"
-            role="group"
-            aria-label="Utility panels"
-          >
-            {registeredPanels.map((id) => (
-              <button
-                key={id}
-                ref={(element) => {
-                  panelButtons.current[id] = element;
-                }}
-                type="button"
-                className={`button studio-shell-panel-btn${panel === id ? " is-active" : ""}`}
-                aria-expanded={panel === id}
-                aria-controls={
-                  panel === id ? "studio-utility-panel" : undefined
-                }
-                disabled={pending || !panelAvailable(id)}
-                onClick={() => {
-                  if (draft.pending.get()) return;
-                  draft.finishEdit();
-                  const next = panel === id ? null : id;
-                  setPanel(next);
-                  if (next) setLastPanel(next);
-                }}
-              >
-                {panels[id]}
-              </button>
-            ))}
-          </div>
-        </>
-      )}
+      {reopenInspector}
       {PlaytestView && (
         <button
           type="button"
@@ -402,6 +357,7 @@ export function StageHeader<Draft>({
   source,
   sandbox,
   heading,
+  actions,
   title,
   stage,
   modes,
@@ -410,6 +366,7 @@ export function StageHeader<Draft>({
   registry: StudioRegistry<Draft>;
   source: StudioSource;
   sandbox: boolean;
+  actions: ReactNode;
   heading: RefObject<HTMLHeadingElement | null>;
   title: string;
   stage: Stage | undefined;
@@ -450,6 +407,7 @@ export function StageHeader<Draft>({
           {...(modes !== undefined && { fallbackModes: modes })}
         />
       )}
+      {actions}
     </div>
   );
 }
