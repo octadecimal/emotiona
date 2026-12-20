@@ -274,11 +274,11 @@ interface ConfettiPiece {
 }
 
 const CONFETTI_COLORS = [
-  "#68e5ca",
-  "#ffcb82",
-  "#ab97f8",
-  "#7dd3fc",
-  "#f1f5fc",
+  "var(--color-action)",
+  "var(--color-bucket-4)",
+  "var(--color-bucket-2)",
+  "var(--color-bucket-1)",
+  "var(--color-foreground)",
 ] as const;
 
 const CONFETTI_PIECES: readonly ConfettiPiece[] = Array.from(
@@ -295,7 +295,9 @@ const CONFETTI_PIECES: readonly ConfettiPiece[] = Array.from(
     const isRibbon = index % 3 !== 0;
     return {
       id: index,
-      color: CONFETTI_COLORS[index % CONFETTI_COLORS.length] ?? "#68e5ca",
+      color:
+        CONFETTI_COLORS[index % CONFETTI_COLORS.length] ??
+        "var(--color-action)",
       dx: `${dx}px`,
       peakY: `${peakY}px`,
       fallY: `${fallY}px`,
@@ -1860,7 +1862,7 @@ function TourSession<Draft>({
             dismissKeyAction: false,
             offset: 16,
             overlayClickAction: false,
-            overlayColor: "rgba(5, 8, 13, 0.6)",
+            overlayColor: "var(--color-tour-scrim)",
             scrollDuration: reduceMotion ? 0 : 280,
             scrollOffset: stickyHeight + 16,
             skipBeacon: true,

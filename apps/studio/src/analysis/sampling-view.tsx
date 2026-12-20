@@ -172,7 +172,12 @@ export function CheckpointLinePlot({
   const rawLo = Math.min(...allValues);
   const hi = rawHi === rawLo ? rawHi + 1 : rawHi;
   const lo = rawHi === rawLo ? rawLo - 1 : rawLo;
-  const start = 48;
+  const ticks = [hi, (hi + lo) / 2, lo].map((value) => ({
+    value,
+    label: `${value.toFixed(1)}%`,
+  }));
+  // Reserve space for the tabular axis labels and the gap before the plot.
+  const start = Math.max(48, ...ticks.map((tick) => tick.label.length * 8 + 8));
   const end = width - 18;
   const x = (index: number) =>
     points.length === 1
@@ -193,7 +198,6 @@ export function CheckpointLinePlot({
   const polyPoints = points
     .map((point, index) => `${x(index)},${y(point.value)}`)
     .join(" ");
-  const ticks = [hi, (hi + lo) / 2, lo];
   return (
     <svg
       ref={ref}
@@ -204,15 +208,19 @@ export function CheckpointLinePlot({
     >
       {ticks.map((tick, index) => (
         <g key={index}>
-          <path d={`M48 ${y(tick)}H${end}`} stroke="#324054" fill="none" />
+          <path
+            d={`M${start} ${y(tick.value)}H${end}`}
+            stroke="var(--color-line-strong)"
+            fill="none"
+          />
           <text
-            x="41"
-            y={y(tick) + 4}
-            fontSize="11"
-            fill="#a5b6cc"
+            x={start - 7}
+            y={y(tick.value) + 4}
+            fontSize="var(--text-label)"
+            fill="var(--color-muted)"
             textAnchor="end"
           >
-            {tick.toFixed(1)}%
+            {tick.label}
           </text>
         </g>
       ))}
@@ -220,14 +228,14 @@ export function CheckpointLinePlot({
         <polygon
           className="analysis-plot-band"
           points={upperBand.concat(lowerBand).join(" ")}
-          fill="#ab97f82c"
+          fill="var(--color-foreground)"
         />
       )}
       {reference !== null && (
         <path
           className="analysis-plot-target"
-          d={`M48 ${y(reference)}H${end}`}
-          stroke="#ffca81"
+          d={`M${start} ${y(reference)}H${end}`}
+          stroke="var(--color-foreground)"
           strokeDasharray="4 4"
           fill="none"
         />
@@ -237,7 +245,7 @@ export function CheckpointLinePlot({
         className="analysis-plot-trajectory"
         points={polyPoints}
         fill="none"
-        stroke="#68e5ca"
+        stroke="var(--color-foreground)"
         strokeWidth="2.7"
       />
       {points.map((point, index) => {
@@ -253,15 +261,15 @@ export function CheckpointLinePlot({
               cx={x(index)}
               cy={y(point.value)}
               r={active ? 6 : 3.5}
-              fill={active ? "#ffca81" : "#68e5ca"}
+              fill="var(--color-foreground)"
               style={onSelect ? { cursor: "pointer" } : undefined}
               onClick={onSelect ? () => onSelect(index) : undefined}
             />
             <text
               x={x(index)}
               y={height - 10}
-              fontSize="11"
-              fill="#bfcadd"
+              fontSize="var(--text-label)"
+              fill="var(--color-secondary)"
               textAnchor="middle"
             >
               {point.label}

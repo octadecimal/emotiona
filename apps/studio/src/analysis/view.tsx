@@ -340,9 +340,9 @@ function Navigation({
   enabledViews: ReadonlySet<string>;
 }) {
   return (
-    <nav className="analysis-navigation" aria-label="Analysis views">
+    <nav aria-label="Analysis views">
       {groups.map((group) => (
-        <div key={group.title} className="analysis-nav-group">
+        <div key={group.title}>
           <h2>{group.title}</h2>
           <ul>
             {group.views.map((name) => (
@@ -1852,9 +1852,7 @@ export function AnalysisReport({
       <StageInspector width="narrow" title={inspectorTitle}>
         {inspectorContent}
       </StageInspector>
-      <div
-        className={`analysis-layout${shellSections ? " analysis-layout-shell" : ""}`}
-      >
+      <div className="analysis-layout">
         {navigation}
         {experimentPanels}
         {samplingPanels}

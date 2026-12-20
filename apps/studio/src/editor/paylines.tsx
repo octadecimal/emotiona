@@ -91,7 +91,7 @@ function replacePaths(
 
 function heatStyle(count: number, max: number) {
   return {
-    backgroundColor: `rgb(188 199 216 / ${0.04 + (0.3 * count) / Math.max(1, max)})`,
+    backgroundColor: `color-mix(in srgb, var(--color-secondary) ${4 + (30 * count) / Math.max(1, max)}%, transparent)`,
   };
 }
 

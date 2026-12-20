@@ -9,7 +9,7 @@
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--color-line);
-  border-radius: 14px;
+  border-radius: var(--radius-panel);
   background: var(--color-card);
   color: var(--color-foreground);
   font: var(--font-weight-normal) var(--text-body)/20px var(--font-sans);
@@ -37,7 +37,7 @@
   position: relative;
   height: var(--car-h);
   margin: 0 16px;
-  border-radius: 10px;
+  border-radius: var(--radius-overlay);
   background: var(--color-input);
   overflow: hidden;
 }
@@ -284,7 +284,7 @@
   width: 14px;
   height: 14px;
   margin: -7px;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   background: var(--color-foreground);
   box-shadow: 0 0 0 3px var(--color-input);
 }
@@ -421,7 +421,7 @@
 
 .car-genes i {
   height: 12px;
-  border-radius: 3px;
+  border-radius: var(--radius-swatch);
   background: var(--color-secondary);
   opacity: var(--v);
 }
@@ -490,7 +490,7 @@
   top: -8px;
   width: 6px;
   height: 6px;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   margin-left: -3px;
   opacity: 0;
   background: var(--color-foreground);
@@ -522,7 +522,7 @@
 
 .car-matrix i {
   aspect-ratio: 1;
-  border-radius: 3px;
+  border-radius: var(--radius-swatch);
   background: var(--color-card);
   box-shadow: inset 0 0 0 1px var(--color-line);
 }
@@ -544,7 +544,7 @@
 
 .car-gen-bar {
   height: 4px;
-  border-radius: 3px;
+  border-radius: var(--radius-swatch);
 }
 
 .car-gen-prog {
@@ -639,7 +639,7 @@
   align-items: center;
   height: 22px;
   padding: 0 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-menu-item);
   border: 1px solid var(--color-line);
   background: var(--color-card);
   color: var(--color-secondary);
@@ -970,13 +970,13 @@
   .car-xrow {
     height: 30px;
     gap: 6px;
-    font-size: 11px;
+    font-size: var(--text-label);
   }
 
   .car-replay {
     gap: 4px;
     margin-top: 8px;
-    font-size: 11px;
+    font-size: var(--text-label);
   }
 
   .car-replay span {
@@ -988,7 +988,7 @@
   }
 
   .car-tab {
-    font-size: 11px;
+    font-size: var(--text-label);
   }
 }
 

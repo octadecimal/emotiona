@@ -16,17 +16,11 @@ import { maxReelLength } from "../../model/reel-constraints";
 import { reelHeightFor } from "../../model/grid-dimensions";
 import { hasArrangementLimits } from "../../model/reel-weighting";
 
-export const rankBadgeColors = [
-  "var(--color-bucket-5)",
-  "#b79cf9",
-  "#ffbd75",
-  "#77c5fa",
-] as const;
 export const goalPalette: Record<(typeof fitGoals)[number]["key"], string> = {
   rtp: "var(--color-bucket-5)",
-  hit: "#77c5fa",
-  edits: "#c1a3ff",
-  diversity: "#ffc17b",
+  hit: "var(--color-bucket-1)",
+  edits: "var(--color-bucket-2)",
+  diversity: "var(--color-bucket-4)",
 };
 
 export const percent = (value: ReturnType<typeof fraction> | null) =>

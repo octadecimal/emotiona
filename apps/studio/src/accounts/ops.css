@@ -1,7 +1,6 @@
 .ops-dashboard {
   display: grid;
   min-width: 0;
-  gap: 24px;
   margin-top: 22px;
   font-variant-numeric: tabular-nums;
 }
@@ -10,10 +9,7 @@
   display: grid;
   min-width: 0;
   gap: 12px;
-  border: 1px solid var(--color-line);
-  border-radius: 14px;
-  background: var(--color-card);
-  padding: 16px;
+  border-radius: var(--radius-panel);
 }
 
 .ops-header-top {
@@ -21,7 +17,6 @@
   min-width: 0;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
 }
 
@@ -39,7 +34,7 @@
   gap: 8px;
   min-height: 36px;
   color: var(--color-secondary);
-  font-size: 13px;
+  font-size: var(--text-body);
   cursor: pointer;
   user-select: none;
 }
@@ -59,7 +54,6 @@
   justify-content: space-between;
   gap: 10px 14px;
   border: 1px solid var(--color-warning);
-  border-radius: 12px;
   background: var(--color-card);
   padding: 12px 14px;
   color: var(--color-warning);
@@ -83,8 +77,8 @@
 }
 
 .ops-section h3 {
-  font-size: 18px;
-  font-weight: 640;
+  font-size: var(--text-title);
+  font-weight: var(--font-weight-bold);
   letter-spacing: -0.02em;
   color: var(--color-foreground);
 }
@@ -96,20 +90,18 @@
 }
 
 .ops-subsection h4 {
-  font-size: 14px;
-  font-weight: 620;
+  font-size: var(--text-body);
+  font-weight: var(--font-weight-medium);
   color: var(--color-secondary);
 }
 
 .ops-gauge-grid {
-  display: grid;
   min-width: 0;
   grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
   gap: 12px;
 }
 
 .ops-quota-grid {
-  display: grid;
   min-width: 0;
   grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
   gap: 12px;
@@ -142,14 +134,13 @@
   min-width: 0;
   gap: 8px;
   border: 1px solid var(--color-line);
-  border-radius: 12px;
   background: var(--color-card);
   padding: 12px 14px;
 }
 
 .ops-card-label {
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--text-label);
+  font-weight: var(--font-weight-medium);
   color: var(--color-muted);
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -157,23 +148,13 @@
 
 .ops-card-detail {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--text-label);
   color: var(--color-muted);
   overflow-wrap: anywhere;
 }
 
-.ops-gauge-head {
-  display: flex;
-  min-width: 0;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 6px 10px;
-}
-
 .ops-gauge-value {
-  font-size: 15px;
-  font-weight: 640;
+  font-size: var(--text-heading);
   color: var(--color-foreground);
 }
 
@@ -181,14 +162,14 @@
   height: 7px;
   width: 100%;
   overflow: hidden;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--color-input);
   border: 1px solid var(--color-line);
 }
 
 .ops-bar-fill {
   height: 100%;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--color-muted);
   transition: width 160ms ease;
 }
@@ -198,8 +179,8 @@
 }
 
 .ops-kind-title {
-  font-size: 14px;
-  font-weight: 620;
+  font-size: var(--text-body);
+  font-weight: var(--font-weight-medium);
   color: var(--color-foreground);
 }
 
@@ -218,7 +199,7 @@
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 4px 10px;
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 
 .ops-dl dt,
@@ -230,7 +211,7 @@
 .ops-dl-compact dd {
   margin: 0;
   color: var(--color-foreground);
-  font-weight: 560;
+  font-weight: var(--font-weight-medium);
   text-align: right;
   overflow-wrap: anywhere;
 }
@@ -253,22 +234,21 @@
   align-items: center;
   gap: 6px 8px;
   border: 1px solid var(--color-line);
-  border-radius: 10px;
+  border-radius: var(--radius-overlay);
   background: var(--color-card);
   padding: 7px 10px;
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 
 .ops-failure-reason {
   color: var(--color-foreground);
-  font-weight: 560;
+  font-weight: var(--font-weight-medium);
   overflow-wrap: anywhere;
 }
 
 .ops-card-list {
   display: grid;
   min-width: 0;
-  gap: 10px;
   list-style: none;
   margin: 0;
   padding: 0;
@@ -288,14 +268,6 @@
   justify-content: flex-start;
 }
 
-.ops-job-identity {
-  display: flex;
-  min-width: 0;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 10px;
-}
-
 .ops-badges {
   display: inline-flex;
   min-width: 0;
@@ -313,7 +285,7 @@
 }
 
 .ops-job-progress-text {
-  font-size: 12px;
+  font-size: var(--text-label);
   color: var(--color-secondary);
   white-space: nowrap;
 }
@@ -324,14 +296,14 @@
   min-width: 0;
   flex-wrap: wrap;
   gap: 4px 14px;
-  font-size: 12px;
+  font-size: var(--text-label);
   color: var(--color-muted);
   overflow-wrap: anywhere;
 }
 
 .ops-job-failure {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--text-label);
   color: var(--color-secondary);
   overflow-wrap: anywhere;
 }
@@ -339,9 +311,9 @@
 .ops-empty {
   margin: 0;
   border: 1px dashed var(--color-line);
-  border-radius: 10px;
+  border-radius: var(--radius-overlay);
   padding: 12px 14px;
-  font-size: 13px;
+  font-size: var(--text-body);
   color: var(--color-muted);
 }
 
@@ -350,7 +322,7 @@
 }
 
 .ops-muted-meta {
-  font-size: 12px;
+  font-size: var(--text-label);
   color: var(--color-muted);
 }
 
@@ -375,10 +347,9 @@
   border-collapse: separate;
   border-spacing: 0;
   border: 1px solid var(--color-line);
-  border-radius: 12px;
   background: var(--color-card);
   overflow: hidden;
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 
 .ops-ledger-table th,
@@ -393,8 +364,8 @@
 .ops-ledger-table thead th {
   background: var(--color-input);
   color: var(--color-muted);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--text-label);
+  font-weight: var(--font-weight-medium);
 }
 
 .ops-ledger-table tbody tr:last-child td {
@@ -410,10 +381,6 @@
 }
 
 @media (max-width: 719px) {
-  .ops-header {
-    padding: 12px;
-  }
-
   .ops-job-progress {
     grid-template-columns: minmax(0, 1fr);
     gap: 6px;
@@ -430,7 +397,6 @@
   .ops-ledger-table {
     display: block;
     border: 0;
-    border-radius: 0;
     background: transparent;
     overflow: visible;
   }
@@ -454,7 +420,7 @@
     min-width: 0;
     gap: 6px;
     border: 1px solid var(--color-line);
-    border-radius: 12px;
+    border-radius: var(--radius-panel);
     background: var(--color-card);
     padding: 12px;
   }
@@ -473,8 +439,8 @@
   .ops-ledger-table td::before {
     content: attr(data-label);
     color: var(--color-muted);
-    font-size: 12px;
-    font-weight: 560;
+    font-size: var(--text-label);
+    font-weight: var(--font-weight-medium);
     text-align: left;
   }
 
@@ -673,10 +639,6 @@
   border: 0;
   border-top: 1px solid var(--color-line);
   padding-inline: 0;
-}
-
-.ops-board .ops-card {
-  border-radius: var(--radius-panel);
 }
 
 @media (max-width: 800px) {

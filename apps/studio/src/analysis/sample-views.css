@@ -96,7 +96,7 @@
 
 .sample-chart-tick {
   fill: var(--color-muted);
-  font-size: 10px;
+  font-size: var(--text-label);
 }
 
 .sample-replay-dot {
@@ -124,7 +124,6 @@
   stroke-width: 1.5;
 }
 
-.sample-chart .analysis-plot-cursor,
 .sample-chart .analysis-plot-dot {
   fill: var(--color-foreground);
 }
@@ -159,7 +158,7 @@
 .sample-legend {
   flex-wrap: wrap;
   color: var(--color-muted);
-  font-size: 12px;
+  font-size: var(--text-label);
   margin-top: 6px;
 }
 
@@ -190,7 +189,7 @@
 }
 
 .session-vitals strong {
-  font-size: 22px;
+  font-size: var(--text-figure);
 }
 
 .sample-rows {
@@ -224,9 +223,9 @@
 
 .sample-rows thead th,
 .sample-rows small {
-  font-size: 12px;
+  font-size: var(--text-label);
   color: var(--color-muted);
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
 }
 
 .sample-rows tbody tr:last-child td,
@@ -290,7 +289,7 @@
   inset-block-start: 0;
   height: var(--comparison-plot-height);
   color: var(--color-muted);
-  font-size: 11px;
+  font-size: var(--text-label);
   pointer-events: none;
 }
 
@@ -311,7 +310,7 @@
   flex: 1;
   min-width: 0;
   text-align: center;
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 
 .comparison-range-bars {
@@ -326,7 +325,7 @@
 .comparison-range-bars i {
   display: block;
   width: min(36px, 38%);
-  border-radius: 3px 3px 0 0;
+  border-radius: var(--radius-swatch) var(--radius-swatch) 0 0;
 }
 
 .comparison-range-bars i:first-child {
@@ -397,7 +396,7 @@
   width: 8px;
   height: 8px;
   border: 1px solid var(--color-muted);
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   background: var(--color-card);
 }
 
@@ -489,7 +488,7 @@
   }
 
   .session-vitals strong {
-    font-size: 20px;
+    font-size: var(--text-title);
   }
 
   .session-replay-controls {
@@ -578,7 +577,7 @@
   width: 10px;
   height: 10px;
   border: 0;
-  border-radius: 3px;
+  border-radius: var(--radius-swatch);
   background: var(--color-secondary);
 }
 
@@ -617,24 +616,24 @@
   padding: 8px;
   margin: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--color-canvas);
 }
 
 .sample-wells strong {
-  font-size: 15px;
+  font-size: var(--text-heading);
 }
 
 .comparison-summary + .comparison-status,
 .comparison-setup:has(+ .comparison-status) {
-  border-radius: 12px 12px 0 0;
+  border-radius: var(--radius-panel) var(--radius-panel) 0 0;
 }
 
 .comparison-setup + .comparison-status {
   margin-block-start: -12px;
   padding: 0;
   border-block-start: 0;
-  border-radius: 0 0 12px 12px;
+  border-radius: 0 0 var(--radius-panel) var(--radius-panel);
 }
 
 .comparison-status-empty {
@@ -671,7 +670,7 @@
 }
 
 .comparison-status-copy > .sample-desktop {
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
 }
 
 .comparison-inspect-arrow {

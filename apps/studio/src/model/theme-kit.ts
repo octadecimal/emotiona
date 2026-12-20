@@ -347,8 +347,8 @@ export function inkOn(background: string) {
       : ((channel + 0.055) / 1.055) ** 2.4;
   });
   return 0.2126 * red + 0.7152 * green + 0.0722 * blue > 0.18
-    ? "#0b0f16"
-    : "#ffffff";
+    ? "var(--color-canvas)"
+    : "var(--color-white)";
 }
 
 /**

@@ -529,7 +529,7 @@ export function PaylineHeatmap({
             style={{
               background:
                 value > 0
-                  ? `rgba(188, 199, 216, ${intensity.toFixed(3)})`
+                  ? `color-mix(in srgb, var(--color-secondary) ${(intensity * 100).toFixed(1)}%, transparent)`
                   : undefined,
             }}
             title={`Reel ${col + 1}, row ${row + 1}: ${compact.format(value)} pp`}

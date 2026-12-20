@@ -129,7 +129,7 @@ function PaletteField({
         />
       </label>
       {text !== null && (
-        <FieldError>Enter # and six digits, such as #22e5ff.</FieldError>
+        <FieldError>Enter # followed by six hexadecimal digits.</FieldError>
       )}
     </div>
   );

@@ -110,38 +110,40 @@ Six stages with state (done, current, optional, locked) are the only primary nav
 
 ## Colour roles
 
-All colour tokens are in the `--color-*` family. The last column records the migration in [Slice 2](../plans/studio-redesign.md#slice-2-one-token-set-and-shared-components).
+All colour tokens are in the `--color-*` family. Use the role that matches the element. Use `color-mix()` with the same token for translucent fills, chart bands and overlays.
 
-| Token | Role | Value | Name |
-| --- | --- | --- | --- |
-| `--color-canvas` | Surface: page | `#0b0f16` | Kept |
-| `--color-card` | Surface: panel, sheet, dialog, menu | `#131923` | Kept |
-| `--color-input` | Surface: well (inputs, plots, reel windows) | `#0c111a` | Kept |
-| `--color-raised` | Hover and selection, including the hovered menu item. Also the fill of toasts, secondary buttons, neutral chips, key caps, skeletons, the grey status circle and a disabled primary button | `#1a2230` | Replaces `--color-hover` |
-| `--color-raised-hover` | Hovered secondary button | `#232d3d` | New |
-| `--color-row-hover` | Hovered table row or stage | `#161d29` | New |
-| `--color-chrome` | Shell frame: top bar, rail, inspector, dock, stage bar | `#0e131b` | New |
-| `--color-line` | The one border and hairline | `#252d39` | Kept |
-| `--color-line-strong` | Control, menu and dialog outlines, slider track | `#364557` | New |
-| `--color-foreground` | Text | `#f1f5fc` | Kept |
-| `--color-secondary` | Supporting text, toggle "on" track | `#bcc7d8` | Kept |
-| `--color-muted` | Labels and eyebrows | `#a5b6cc` | Kept, value changes |
-| `--color-locked` | Locked stage labels only, never other text | `#7d8aa0` | New |
-| `--color-action` | Mint: main action fill, position marks, live progress, good or live chip text | `#68e5ca` | Kept |
-| `--color-action-ink` | Text on mint | `#092622` | Kept |
-| `--color-action-hover` | Hovered main action | `#86ecd6` | New |
-| `--color-action-soft` | Behind passed icons, done stages and live chips | `#203b3d` | New |
-| `--color-warning` | Attention icon, changed or attention value | `#ffc384` | Kept, value changes |
-| `--color-warning-soft` | Behind attention icons, chips and the connection strip | `#382925` | New |
-| `--color-warning-line` | Connection strip border | `#5a4030` | New |
-| `--color-danger` | Failed icon, field error outline, destructive button | `#ff8f9c` | New |
-| `--color-danger-soft` | Behind failed icons | `#3a2228` | New |
-| `--color-skeleton-sheen` | Moving highlight over `--color-raised` in a skeleton | `#263143` | New |
-| `--color-scrim` | Dim behind a sheet or dialog | `rgba(5, 8, 13, 0.62)` | New |
-| `--color-shadow` | Menu, toast, dialog and sheet shadows | `rgba(4, 8, 14, 0.6)` | New |
-| `--color-win` | Fill of a winning tile, inside its white outline | `#202b3c` | New |
+| Token | Role | Value |
+| --- | --- | --- |
+| `--color-canvas` | Surface: page | `#0b0f16` |
+| `--color-card` | Surface: panel, sheet, dialog, menu | `#131923` |
+| `--color-input` | Surface: well (inputs, plots, reel windows) | `#0c111a` |
+| `--color-raised` | Hover and selection, including the hovered menu item. Also the fill of toasts, secondary buttons, neutral chips, key caps, skeletons, the grey status circle and a disabled primary button | `#1a2230` |
+| `--color-raised-hover` | Hovered secondary button | `#232d3d` |
+| `--color-row-hover` | Hovered table row or stage | `#161d29` |
+| `--color-chrome` | Shell frame: top bar, rail, inspector, dock, stage bar | `#0e131b` |
+| `--color-line` | The one border and hairline | `#252d39` |
+| `--color-line-strong` | Control, menu and dialog outlines, slider track | `#364557` |
+| `--color-foreground` | Text | `#f1f5fc` |
+| `--color-secondary` | Supporting text, toggle "on" track | `#bcc7d8` |
+| `--color-muted` | Labels and eyebrows | `#a5b6cc` |
+| `--color-locked` | Locked stage labels only, never other text | `#7d8aa0` |
+| `--color-action` | Mint: main action fill, position marks, live progress, good or live chip text | `#68e5ca` |
+| `--color-action-ink` | Text on mint | `#092622` |
+| `--color-action-hover` | Hovered main action | `#86ecd6` |
+| `--color-action-soft` | Behind passed icons, done stages and live chips | `#203b3d` |
+| `--color-warning` | Attention icon, changed or attention value | `#ffc384` |
+| `--color-warning-soft` | Behind attention icons, chips and the connection strip | `#382925` |
+| `--color-warning-line` | Connection strip border | `#5a4030` |
+| `--color-danger` | Failed icon, field error outline, destructive button | `#ff8f9c` |
+| `--color-danger-soft` | Behind failed icons | `#3a2228` |
+| `--color-skeleton-sheen` | Moving highlight over `--color-raised` in a skeleton | `#263143` |
+| `--color-scrim` | Dim behind a sheet or dialog | `rgba(5, 8, 13, 0.62)` |
+| `--color-shadow` | Menu, toast, dialog and sheet shadows | `rgba(4, 8, 14, 0.6)` |
+| `--color-win` | Fill of a winning tile, inside its white outline | `#202b3c` |
 
 A toggle that is on has a `--color-secondary` track and a `--color-canvas` knob. That is what "white, not mint" means in Rule 5a.
+
+The hex-colour check covers Studio's stylesheets and presentation code, including lazy views. Symbol art and starter symbol colours, serialized theme-kit defaults, and the landscape artwork own their palettes. A theme or verified visual kit can supply its own `--tk-*` values inside the game preview. Studio's chrome keeps the shared colour roles.
 
 ### Bucket ramp
 
@@ -155,6 +157,8 @@ A toggle that is on has a `--color-secondary` track and a `--color-canvas` knob.
 | `--color-bucket-5` | Sixth, indigo | `#6789fd` |
 
 Later ranges cycle from the second colour: the seventh range takes `--color-bucket-1`.
+
+Sampling uses a neutral estimate line, a dashed reference and a translucent confidence band. Export and the offline verifier keep the symbol artwork colours when they render recorded rounds.
 
 ## Type roles
 
@@ -183,6 +187,11 @@ Weights are `--font-weight-normal` (400), `--font-weight-medium` (550) and `--fo
 | `--radius-chip` | Chips, key caps | 4px | 4px |
 | `--radius-overlay` | Menus, toasts, connection strip | 10px | 10px |
 | `--radius-sheet` | Top corners of a sheet | | 20px |
+| `--radius-menu-item` | Menu items and other compact controls | 6px | 6px |
+| `--radius-swatch` | Swatches and small plot marks | 3px | 3px |
+| `--radius-hairline` | Thin marks and sheet handles | 2px | 2px |
+| `--radius-pill` | Fully rounded pills and tracks | Fully rounded | Fully rounded |
+| `--radius-circle` | Round dots and markers | 50% | 50% |
 | `--space-4` | Spacing step | 4px | 4px |
 | `--space-8` | Spacing step | 8px | 8px |
 | `--space-12` | Spacing step | 12px | 12px |
@@ -201,7 +210,7 @@ These classes live in `styles.css` so sign-in and the verifier can use them with
 | Part | Classes and state |
 | --- | --- |
 | Button | `.button` is quiet. Add `.button-primary`, `.button-secondary` or `.button-danger` and optionally `.button-icon`. |
-| Field | `.ui-field` with `aria-invalid="true"` for an error. For custom sliders, use `.ui-slider` with `.ui-slider-fill` and `.ui-slider-thumb`. A switch uses `.ui-toggle` with `aria-checked`. |
+| Field | `.ui-field` with `aria-invalid="true"` for an error. Use a labelled native range input for a slider. A switch uses `.ui-toggle` with `aria-checked`. |
 | Selection | `.ui-segments` or `.ui-strip` with `aria-selected`, `aria-pressed` or `aria-current="page"` on the chosen child. |
 | Chip | `.ui-chip` with optional `.ui-chip-good`, `.ui-chip-attention` or `.ui-chip-win`. Add `.ui-dot` and, for live progress, `.ui-dot-live`. |
 | Panel | `.ui-panel` with `.ui-panel-header`, `.ui-panel-body` and `.ui-well`. |
@@ -234,7 +243,7 @@ Use a 3px mint line for step progress. The live tour puts the stage and step in 
 ### Fields
 
 - **Text and number:** `--control-height`, well fill, strong outline, radius 8, side padding 10px, 550.
-- **Slider:** 4px strong-line track, secondary-colour fill, 14px round thumb (phone 22px).
+- **Slider:** Secondary-coloured control with a visible focus ring. Keep the native keyboard interaction and give the input a visible label.
 - **Toggle:** 36×20px (phone 44×26px). Off is a strong-line track with a muted knob.
 - **Error:** see [field error](#shared-states).
 

@@ -693,6 +693,16 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   await expect(
     convergence.locator("svg.analysis-plot-deep circle.analysis-plot-dot"),
   ).toHaveCount(4);
+  await page.evaluate(() => document.fonts.ready);
+  const plot = convergence.locator("svg.analysis-plot-deep");
+  expect(
+    await plot.evaluate((svg: SVGSVGElement) =>
+      [...svg.querySelectorAll("text")].every((label) => {
+        const { x, width } = label.getBBox();
+        return x >= 0 && x + width <= svg.viewBox.baseVal.width;
+      }),
+    ),
+  ).toBe(true);
   await expect(convergence.getByRole("slider")).toHaveCount(0);
   const checkpoint = convergence.getByRole("button", { name: /^100 rounds/u });
   await checkpoint.click();

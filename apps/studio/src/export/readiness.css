@@ -141,7 +141,7 @@
 
 .studio-export-check-arrow {
   color: var(--color-muted);
-  font-size: 18px;
+  font-size: var(--text-title);
   line-height: 1;
 }
 
@@ -284,7 +284,7 @@
   flex: none;
   width: 36px;
   height: 20px;
-  border-radius: 99px;
+  border-radius: var(--radius-pill);
   background: var(--color-line-strong);
 }
 
@@ -292,7 +292,7 @@
   position: absolute;
   inset: 2px auto 2px 2px;
   aspect-ratio: 1;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   background: var(--color-muted);
   content: "";
 }
@@ -374,7 +374,7 @@
   }
 
   .studio-export-readiness-figures dd {
-    font-size: 20px;
+    font-size: var(--text-title);
   }
 
   .studio-export-readiness-panel :is(.ui-panel-header, .ui-panel-body) {

@@ -131,9 +131,7 @@ export function GenomePanel({
                       {formatGeneDelta(tile)}
                     </span>
                   ) : (
-                    <span className="opt-dim" style={{ fontSize: "9.5px" }}>
-                      base
-                    </span>
+                    <span className="opt-dim ui-label">base</span>
                   )}
                 </div>
                 <div className="opt-gene-bar">

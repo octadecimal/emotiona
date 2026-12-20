@@ -81,8 +81,12 @@ describe("Playtest visual kit", () => {
     expect(root.style.getPropertyValue("--tk-cabinet-bg")).toBe("#0e1924");
     expect(root.style.getPropertyValue("--tk-accent")).toBe("#6ed3ff");
     // Dark text on the pale accent, light text on the dark cabinet.
-    expect(root.style.getPropertyValue("--pt-accent-ink")).toBe("#0b0f16");
-    expect(root.style.getPropertyValue("--pt-cabinet-ink")).toBe("#ffffff");
+    expect(root.style.getPropertyValue("--pt-accent-ink")).toBe(
+      "var(--color-canvas)",
+    );
+    expect(root.style.getPropertyValue("--pt-cabinet-ink")).toBe(
+      "var(--color-white)",
+    );
 
     expect(logo()).toHaveAttribute(
       "src",

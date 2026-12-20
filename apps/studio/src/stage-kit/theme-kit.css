@@ -26,7 +26,7 @@
 
 .studio-symbol-artwork h4,
 .studio-theme-panel h3 {
-  font-size: 13px;
+  font-size: var(--text-body);
 }
 
 .studio-symbol-artwork-current {
@@ -40,7 +40,7 @@
   height: 56px;
   min-width: 56px;
   min-height: 56px;
-  font-size: 26px;
+  font-size: var(--text-display);
 }
 
 .studio-asset-drop {
@@ -49,7 +49,7 @@
   gap: 6px;
   padding: 12px;
   border: 1px dashed var(--color-line-strong);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   text-align: center;
 }
 
@@ -67,7 +67,7 @@
   align-items: center;
   gap: 8px;
   color: var(--color-secondary);
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 
 .studio-asset-progress progress {
@@ -78,9 +78,9 @@
 .studio-asset-progress progress:indeterminate {
   background: linear-gradient(
     90deg,
-    #263447 30%,
+    var(--color-raised-hover) 30%,
     var(--color-action) 50%,
-    #263447 70%
+    var(--color-raised-hover) 70%
   );
   background-size: 200% 100%;
   animation: studio-asset-progress 1.2s linear infinite;
@@ -109,7 +109,7 @@
 .studio-asset-error {
   margin: 0;
   color: var(--color-warning);
-  font-size: 12px;
+  font-size: var(--text-label);
   overflow-wrap: anywhere;
 }
 
@@ -142,7 +142,7 @@
   height: 16px;
   overflow: hidden;
   border: 1px solid var(--color-line-strong);
-  border-radius: 4px;
+  border-radius: var(--radius-chip);
 }
 
 .studio-theme-swatches span {
@@ -161,7 +161,7 @@
   align-items: center;
   gap: 8px;
   color: var(--color-secondary);
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 
 .studio-preview .studio-theme-color input {
@@ -181,7 +181,7 @@
   justify-content: space-between;
   gap: 8px;
   color: var(--color-secondary);
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 
 .studio-theme-choices {
@@ -198,7 +198,7 @@
   gap: 10px;
   padding: 14px;
   border: 1px solid var(--tk-cabinet-border);
-  border-radius: 12px;
+  border-radius: var(--radius-panel);
   background: var(--tk-cabinet-bg);
 }
 
@@ -209,7 +209,7 @@
   width: 100%;
   max-width: 420px;
   padding: 8px;
-  border-radius: 9px;
+  border-radius: var(--radius-control);
   background: var(--tk-reel-bg);
 }
 
@@ -219,7 +219,7 @@
   min-width: 0;
   aspect-ratio: 1.3;
   border: 1px solid var(--tk-cell-border);
-  border-radius: var(--tk-symbol-frame, 6px);
+  border-radius: var(--tk-symbol-frame, var(--radius-menu-item));
   background: var(--tk-cell-bg);
 }
 
@@ -253,11 +253,11 @@
 
   padding: 4px 10px;
   border: 1px solid var(--badge);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--badge);
   color: var(--theme-accent-ink);
-  font-size: 11px;
-  font-weight: 700;
+  font-size: var(--text-label);
+  font-weight: var(--font-weight-bold);
 }
 
 .studio-theme-badge[data-feature="true"] {
@@ -290,50 +290,17 @@
   margin: 0;
 }
 
-.studio-theme-tokens {
-  display: grid;
-  gap: 0;
-  margin: 0;
-}
-
-.studio-theme-tokens div {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 5px 0;
-  border-bottom: 1px solid var(--color-line);
-}
-
-.studio-theme-tokens dd {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-  font-size: 12px;
-}
-
 .studio-theme-swatch {
   width: 14px;
   height: 14px;
   border: 1px solid var(--color-line-strong);
-  border-radius: 4px;
-}
-
-.studio-theme-purity {
-  margin: 0;
-  padding: 8px 10px;
-  border-radius: 7px;
-  background: var(--color-action-soft);
-  color: var(--color-action);
-  font-size: 12px;
-  font-weight: 550;
+  border-radius: var(--radius-chip);
 }
 
 .studio-theme-usage {
   display: grid;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 
 .studio-theme-usage progress {
@@ -358,7 +325,7 @@
 .studio-theme-assets img {
   width: 36px;
   height: 36px;
-  border-radius: 5px;
+  border-radius: var(--radius-chip);
   background: var(--color-input);
   object-fit: contain;
 }

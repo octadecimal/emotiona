@@ -61,7 +61,7 @@
   content: "";
   width: 6px;
   height: 6px;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   background: var(--color-warning);
 }
 
@@ -82,7 +82,7 @@
   margin-left: auto;
   padding: 4px 8px;
   border: 1px solid var(--color-line);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--color-input);
 }
 
@@ -102,7 +102,7 @@
 .studio-payout-bar strong {
   min-width: 52px;
   text-align: right;
-  font-weight: 550;
+  font-weight: var(--font-weight-medium);
 }
 
 .studio-payout-bar ul {
@@ -112,7 +112,7 @@
   margin: 0;
   padding: 0;
   overflow: hidden;
-  border-radius: 4px;
+  border-radius: var(--radius-chip);
   background: var(--color-input);
   list-style: none;
 }
@@ -139,7 +139,7 @@
   background: transparent;
   color: var(--color-foreground);
   text-align: right;
-  font-weight: 400;
+  font-weight: var(--font-weight-normal);
   font-size: var(--text-body);
 }
 
@@ -147,8 +147,8 @@
   min-height: 32px;
   border-top: 0;
   color: var(--color-muted);
-  font-size: 12px;
-  font-weight: 550;
+  font-size: var(--text-label);
+  font-weight: var(--font-weight-medium);
 }
 
 .studio-preview .studio-payout-table button.studio-payout-row:hover {
@@ -178,7 +178,7 @@
 
 .studio-payout-range b,
 .studio-payout-chance {
-  font-weight: 550;
+  font-weight: var(--font-weight-medium);
 }
 
 .studio-payout-range > i,
@@ -187,7 +187,7 @@
   flex: none;
   width: 10px;
   height: 10px;
-  border-radius: 3px;
+  border-radius: var(--radius-swatch);
 }
 
 .studio-payout-average,
@@ -205,7 +205,7 @@
   width: 72px;
   max-width: 100%;
   height: 4px;
-  border-radius: 2px;
+  border-radius: var(--radius-hairline);
   background: var(--color-line);
 }
 
@@ -244,7 +244,7 @@
   flex-wrap: wrap;
   gap: 2px;
   padding: 2px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   border: 1px solid var(--color-line);
   background: var(--color-input);
 }
@@ -264,12 +264,12 @@
   min-width: 0;
   min-height: var(--control-height);
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-menu-item);
   padding: 0 6px;
   background: transparent;
   color: var(--color-muted);
-  font-size: 12px;
-  font-weight: 550;
+  font-size: var(--text-label);
+  font-weight: var(--font-weight-medium);
   white-space: nowrap;
 }
 
@@ -302,7 +302,7 @@
 }
 
 .studio-payout-shape-summary b {
-  font-weight: 550;
+  font-weight: var(--font-weight-medium);
 }
 
 .studio-target-tool-head {
@@ -402,7 +402,7 @@
   display: grid;
   gap: 6px;
   padding: 10px 12px;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--color-input);
 }
 
@@ -425,7 +425,7 @@
 
 .studio-payout-inspector .studio-mix-changes dd {
   color: var(--color-foreground);
-  font-weight: 550;
+  font-weight: var(--font-weight-medium);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -461,7 +461,7 @@
       .studio-mix-add-disclosure summary
     ) {
     min-height: var(--control-height-phone);
-    font-size: 12px;
+    font-size: var(--text-label);
   }
 
   .studio-payout-inspector .studio-mix-add-disclosure summary {
@@ -478,7 +478,7 @@
       .studio-mix-changes dt,
       .ui-eyebrow
     ) {
-    font-size: 12px;
+    font-size: var(--text-label);
   }
 
   .studio-payout-inspector .studio-payout-allocation-edit input[type="range"] {
@@ -499,7 +499,7 @@
   }
 
   .studio-payout-vitals .ui-figure {
-    font-size: 20px;
+    font-size: var(--text-title);
   }
 
   .studio-preview .studio-payout-mix .studio-payout-shape {
@@ -532,7 +532,7 @@
   }
 
   .studio-payout-bar strong {
-    font-size: 12px;
+    font-size: var(--text-label);
   }
 
   .studio-preview .studio-payout-table .studio-payout-row {
@@ -577,8 +577,8 @@
   }
 
   .studio-payout-chance {
-    font-size: 16px;
-    font-weight: 700;
+    font-size: var(--text-heading);
+    font-weight: var(--font-weight-bold);
     overflow-wrap: anywhere;
   }
 

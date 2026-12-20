@@ -80,19 +80,19 @@ export function FeatureFlow({
           <path
             d={flowConnectorPath}
             fill="none"
-            stroke="#38536a"
+            stroke="var(--color-line-strong)"
             strokeWidth="2"
           />
           <path
             d={flowConnectorPath}
             fill="none"
-            stroke="#7edcc8"
+            stroke="var(--color-bucket-1)"
             className="studio-feature-tracepath"
             strokeWidth="1.6"
           />
           <path
             d="M195 147l5 6 5-6M195 322l5 6 5-6"
-            stroke="#78dfc5"
+            stroke="var(--color-bucket-1)"
             strokeWidth="2"
             fill="none"
           />
@@ -231,19 +231,19 @@ export function HoldSpinFlow({
           <path
             d={flowConnectorPath}
             fill="none"
-            stroke="#38536a"
+            stroke="var(--color-line-strong)"
             strokeWidth="2"
           />
           <path
             d={flowConnectorPath}
             fill="none"
-            stroke="#f2c078"
+            stroke="var(--color-warning)"
             className="studio-feature-tracepath"
             strokeWidth="1.6"
           />
           <path
             d="M195 147l5 6 5-6M195 322l5 6 5-6"
-            stroke="#f2c078"
+            stroke="var(--color-warning)"
             strokeWidth="2"
             fill="none"
           />

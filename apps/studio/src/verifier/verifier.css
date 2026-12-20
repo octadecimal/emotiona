@@ -140,13 +140,13 @@
   mask-image: linear-gradient(
     to bottom,
     transparent 0%,
-    rgba(0, 0, 0, 0.9) 42%,
+    color-mix(in srgb, var(--color-black) 90%, transparent) 42%,
     black 100%
   );
   -webkit-mask-image: linear-gradient(
     to bottom,
     transparent 0%,
-    rgba(0, 0, 0, 0.9) 42%,
+    color-mix(in srgb, var(--color-black) 90%, transparent) 42%,
     black 100%
   );
 }
@@ -168,7 +168,7 @@
 .verifier-empty-lead {
   margin: 6px 0 0;
   color: var(--color-secondary);
-  font-size: 15px;
+  font-size: var(--text-heading);
   line-height: 22px;
 }
 
@@ -180,7 +180,7 @@
 
 .verifier-drop {
   border: 1.5px dashed var(--color-line-strong);
-  border-radius: 14px;
+  border-radius: var(--radius-panel);
   background: color-mix(in srgb, var(--color-input) 82%, transparent);
   padding: 28px 20px;
   display: flex;
@@ -360,7 +360,7 @@
 .verifier-phone-strip > * {
   height: var(--control-height-phone);
   min-height: var(--control-height-phone);
-  border-radius: 22px;
+  border-radius: var(--radius-pill);
 }
 
 .verifier-phone-file-bar {
@@ -449,7 +449,7 @@
 .verifier-verdict-title {
   margin: 0;
   font-weight: var(--font-weight-bold);
-  font-size: 17px;
+  font-size: var(--text-heading);
   line-height: 22px;
   letter-spacing: -0.1px;
   color: var(--color-foreground);
@@ -481,7 +481,7 @@
 
 .verifier-verdict-stat strong {
   font-weight: var(--font-weight-bold);
-  font-size: 18px;
+  font-size: var(--text-title);
   line-height: 24px;
   color: var(--color-foreground);
 }
@@ -555,8 +555,8 @@
 }
 
 .verifier-check-row:last-child {
-  border-radius: 0 0 calc(var(--radius-panel) - 1px)
-    calc(var(--radius-panel) - 1px);
+  border-radius: 0 0 calc(var(--radius-panel) - var(--radius-hairline))
+    calc(var(--radius-panel) - var(--radius-hairline));
 }
 
 .verifier-check-row:focus-visible {
@@ -656,7 +656,7 @@
   height: 28px;
   padding: 0 10px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-menu-item);
   background: transparent;
   color: var(--color-muted);
   font-weight: var(--font-weight-medium);
@@ -826,7 +826,7 @@
 .verifier-grid-cabinet {
   --gm-gap: 8px;
   border: 1px solid var(--color-line);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--color-input);
   padding: 8px;
   overflow: hidden;
@@ -854,7 +854,7 @@
   display: grid;
   gap: var(--gm-gap);
   overflow: hidden;
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   isolation: isolate;
 }
 
@@ -866,7 +866,7 @@
   justify-content: center;
   min-height: 92px;
   border: 1px solid var(--color-line);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: linear-gradient(
     180deg,
     var(--color-tile-top),
@@ -883,7 +883,7 @@
 
 .verifier-grid-cell.is-inactive {
   border-style: dashed;
-  border-color: #1f2836;
+  border-color: var(--color-line);
   background: var(--color-input);
   opacity: 0.4;
 }
@@ -909,34 +909,34 @@
 }
 
 .verifier-sym-0 {
-  --cell-accent: #f5ad84;
+  --cell-accent: var(--color-symbol-coral);
 }
 .verifier-sym-1 {
   --cell-accent: var(--color-warning);
 }
 .verifier-sym-2 {
-  --cell-accent: #7cc4fa;
+  --cell-accent: var(--color-symbol-blue);
 }
 .verifier-sym-3 {
-  --cell-accent: #c4b5fd;
+  --cell-accent: var(--color-symbol-lavender);
 }
 .verifier-sym-4 {
-  --cell-accent: #f9a8d4;
+  --cell-accent: var(--color-symbol-pink);
 }
 .verifier-sym-5 {
-  --cell-accent: #fcd34d;
+  --cell-accent: var(--color-symbol-gold);
 }
 .verifier-sym-6 {
-  --cell-accent: #a5cfff;
+  --cell-accent: var(--color-symbol-ice);
 }
 .verifier-sym-7 {
-  --cell-accent: #fda4af;
+  --cell-accent: var(--color-symbol-rose);
 }
 
 .verifier-cell-symbol {
   color: var(--cell-accent, var(--color-foreground));
-  font-size: 15px;
-  font-weight: 700;
+  font-size: var(--text-heading);
+  font-weight: var(--font-weight-bold);
   line-height: 20px;
   white-space: nowrap;
   overflow: hidden;
@@ -947,7 +947,7 @@
 .verifier-cell-id {
   margin-top: 2px;
   color: var(--color-muted);
-  font-size: 10px;
+  font-size: var(--text-label);
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -956,30 +956,30 @@
 
 .verifier-cell-coin {
   color: var(--color-foreground);
-  font-size: 13px;
-  font-weight: 700;
+  font-size: var(--text-body);
+  font-weight: var(--font-weight-bold);
   margin: 0;
   line-height: 16px;
 }
 
 .verifier-cell-hold {
   color: var(--color-secondary);
-  font-size: 11px;
-  font-weight: 550;
+  font-size: var(--text-label);
+  font-weight: var(--font-weight-medium);
   position: absolute;
   right: 5px;
   top: 5px;
   margin: 0;
   padding: 0 5px;
-  border-radius: 4px;
+  border-radius: var(--radius-chip);
   border: 1px solid var(--color-line-strong);
   background: var(--color-raised);
   line-height: 16px;
 }
 
 .verifier-cell-masked {
-  color: #3a4658;
-  font-size: 18px;
+  color: var(--color-line-strong);
+  font-size: var(--text-title);
 }
 
 /* ---- Visual Kit (v9 archives) ---- */
@@ -1009,14 +1009,17 @@
   display: block;
   width: 34px;
   height: 34px;
-  border-radius: min(var(--tk-symbol-frame, 6px), 17px);
+  border-radius: min(
+    var(--tk-symbol-frame, var(--radius-menu-item)),
+    var(--radius-sheet)
+  );
 }
 
 .verifier-kit-stage {
   display: grid;
   gap: 6px;
   border: 1px solid var(--tk-cabinet-border);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--tk-cabinet-bg);
   padding: 8px;
   margin: 12px 0 16px;
@@ -1026,7 +1029,7 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
-  border-radius: 9px;
+  border-radius: var(--radius-control);
   background: var(--tk-reel-bg);
   padding: 8px;
   max-height: 260px;
@@ -1041,7 +1044,7 @@
   min-width: 0;
   min-height: 76px;
   border: 1px solid var(--tk-cell-border);
-  border-radius: min(var(--tk-symbol-frame), 24px);
+  border-radius: min(var(--tk-symbol-frame), var(--space-24));
   background: var(--tk-cell-bg);
   padding: 6px 8px;
 }
@@ -1054,7 +1057,7 @@
   display: block;
   grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
   gap: 6px 16px;
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 
 .verifier-kit-palette li {
@@ -1069,8 +1072,8 @@
 
 .verifier-kit-palette i {
   height: 16px;
-  border: 1px solid #314252;
-  border-radius: 4px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-chip);
 }
 
 .verifier-asset-preview {
@@ -1095,17 +1098,17 @@
 }
 
 [data-symbol-frame] .verifier-grid-matrix {
-  border-radius: 9px;
+  border-radius: var(--radius-control);
   background: var(--tk-reel-bg);
   padding: 8px;
 }
 
 [data-symbol-frame] .verifier-grid-track {
-  border-radius: min(var(--tk-symbol-frame), 8px);
+  border-radius: min(var(--tk-symbol-frame), var(--radius-control));
 }
 
 [data-symbol-frame] .verifier-grid-cell {
-  border-radius: min(var(--tk-symbol-frame), 24px);
+  border-radius: min(var(--tk-symbol-frame), var(--space-24));
 }
 
 [data-symbol-frame] .verifier-grid-cell.is-active {
@@ -1176,7 +1179,7 @@
   }
 
   .verifier-empty-title {
-    font-size: 24px;
+    font-size: var(--text-figure);
     line-height: 30px;
   }
 
@@ -1537,7 +1540,7 @@
 
 .verifier-scrubber::-webkit-slider-runnable-track {
   height: 4px;
-  border-radius: 2px;
+  border-radius: var(--radius-hairline);
   background: linear-gradient(
     to right,
     var(--color-secondary) var(--replay-progress),
@@ -1551,20 +1554,20 @@
   height: 14px;
   margin-top: -5px;
   background: var(--color-foreground);
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   box-shadow: 0 0 0 3px var(--color-card);
 }
 
 .verifier-scrubber::-moz-range-track {
   height: 4px;
   background: var(--color-line-strong);
-  border-radius: 2px;
+  border-radius: var(--radius-hairline);
 }
 
 .verifier-scrubber::-moz-range-progress {
   height: 4px;
   background: var(--color-secondary);
-  border-radius: 2px;
+  border-radius: var(--radius-hairline);
 }
 
 .verifier-scrubber::-moz-range-thumb {
@@ -1572,7 +1575,7 @@
   height: 14px;
   background: var(--color-foreground);
   border: 0;
-  border-radius: 50%;
+  border-radius: var(--radius-circle);
   box-shadow: 0 0 0 3px var(--color-card);
 }
 
@@ -1601,11 +1604,11 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
   background: var(--color-input);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   padding: 10px 12px;
   color: var(--color-secondary);
   font:
-    400 12px/18px ui-monospace,
+    var(--font-weight-normal) var(--text-label)/18px ui-monospace,
     Menlo,
     Consolas,
     monospace;
@@ -1615,7 +1618,7 @@
   flex: 1;
   height: 48px;
   min-height: 48px;
-  font-size: 15px;
+  font-size: var(--text-heading);
 }
 
 .verifier-spin-dock .button {
@@ -1623,13 +1626,13 @@
 }
 
 .verifier-spin-dock .verifier-spin-button {
-  font-size: 16px;
+  font-size: var(--text-heading);
 }
 
 .verifier-spin-button.button-primary .ui-key {
   color: var(--color-action-ink);
-  background: rgb(9 38 34 / 14%);
-  border-color: rgb(9 38 34 / 25%);
+  background: color-mix(in srgb, var(--color-action-ink) 14%, transparent);
+  border-color: color-mix(in srgb, var(--color-action-ink) 25%, transparent);
 }
 
 .verifier-seed-controls {
@@ -1683,7 +1686,7 @@
 }
 
 .verifier-session-wells dd {
-  font-size: 15px;
+  font-size: var(--text-heading);
   font-weight: var(--font-weight-bold);
   overflow-wrap: anywhere;
 }
@@ -1731,7 +1734,7 @@
 }
 
 .verifier-session-summary strong {
-  font-size: 16px;
+  font-size: var(--text-heading);
   font-weight: var(--font-weight-bold);
 }
 
@@ -1815,7 +1818,7 @@
 
 .verifier-cabinet-stage[data-symbol-frame] {
   border: 1px solid var(--tk-cabinet-border);
-  border-radius: 8px;
+  border-radius: var(--radius-control);
   background: var(--tk-cabinet-bg);
   padding: 4px 8px 8px;
 }
@@ -1839,7 +1842,7 @@
 }
 
 .verifier-kit-stage .verifier-cell-id {
-  font-size: 12px;
+  font-size: var(--text-label);
 }
 
 @media (max-width: 640px) {
@@ -1884,7 +1887,7 @@
     border-top: 1px solid var(--color-line);
   }
   .verifier-pool-vitals .ui-figure {
-    font-size: 20px;
+    font-size: var(--text-title);
   }
   .verifier-payouts {
     order: 1;
@@ -1997,13 +2000,13 @@
     min-height: 64px;
   }
   .verifier-cell-symbol {
-    font-size: 13px;
+    font-size: var(--text-body);
   }
   .verifier-cell-hold {
     right: 2px;
     top: 2px;
     padding: 0 3px;
-    font-size: 12px;
+    font-size: var(--text-label);
   }
   .verifier-grid-cell:is(.is-feature-held, .is-spin-held) {
     justify-content: end;
