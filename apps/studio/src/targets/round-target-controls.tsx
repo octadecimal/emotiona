@@ -282,7 +282,7 @@ export function RoundTargetControls({
       </label>
       <p>
         For chances, enter a percentage or a fraction of paid rounds such as
-        1/150. Variance uses wager² and Free Spins mean uses × wager.
+        1/150. Variance uses wager² and {featureName} mean uses × wager.
       </p>
       <div className="studio-preview-actions">
         <button disabled={disabled}>

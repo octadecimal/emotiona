@@ -10,6 +10,8 @@ import {
   decimalText,
   featureContributionSummary,
 } from "../model/live-mix-display";
+import { sameValue } from "../model/live-mix";
+import { activeWagerMode } from "../model/wager-modes";
 import type { LinesDraft } from "../model/lines-draft";
 import type { AllocationFraction } from "../round-contract/allocation-fraction";
 import { lessThan } from "../round-contract/allocation-fraction";
@@ -43,17 +45,27 @@ export function clearFeatureTarget(draft: StudioDraft<LinesDraft>) {
 }
 
 export function targetFeatures(value: LinesDraft) {
-  const describe = (
-    name: string,
-    config: { entryThreshold: number; symbolId: string },
-  ) => ({
-    name,
-    entry: `Starts on ${config.entryThreshold}+ ${value.symbols.find(({ id }) => id === config.symbolId)?.name ?? config.symbolId}`,
-  });
-  return [
-    ...(value.freeSpins ? [describe("Free Spins", value.freeSpins)] : []),
-    ...(value.holdSpin ? [describe("Hold & Spin", value.holdSpin)] : []),
+  const wager = activeWagerMode(value);
+  const configs = [
+    { name: "Free Spins", config: value.freeSpins },
+    { name: "Hold & Spin", config: value.holdSpin },
   ];
+  return configs.flatMap(({ name, config }) => {
+    if (!config) return [];
+    if (wager?.kind === "buy-bonus") {
+      return wager.featureModeId === config.modeId
+        ? [{ name, entry: "Starts with a feature purchase" }]
+        : [];
+    }
+    const threshold =
+      wager?.kind === "ante-bet"
+        ? (wager.triggerOverrides?.[config.modeId] ?? config.entryThreshold)
+        : config.entryThreshold;
+    const symbol =
+      value.symbols.find(({ id }) => id === config.symbolId)?.name ??
+      config.symbolId;
+    return [{ name, entry: `Starts on ${threshold}+ ${symbol}` }];
+  });
 }
 
 export function featureTargetName(features: ReturnType<typeof targetFeatures>) {
@@ -86,7 +98,7 @@ export function FeatureContributions({
   previous: Summary;
   total: AllocationFraction | null;
   formatPercent: (value: AllocationFraction | null) => string;
-  selected: string;
+  selected: string | null;
   onSelect: (id: "base" | "feature") => void;
   onAddFeature: () => void;
   canAddFeature: boolean;
@@ -128,8 +140,14 @@ export function FeatureContributions({
       entry: "Every round",
       award: "—",
       moved:
-        previous.base && summary.base && lessThan(summary.base, previous.base),
-      detail: noFeatures ? "Every paid round" : "Takes what is left",
+        previous.base &&
+        summary.base &&
+        !sameValue(summary.base, previous.base),
+      detail: noFeatures
+        ? "Every paid round"
+        : over
+          ? "No RTP left"
+          : "Takes what is left",
     },
     ...(!noFeatures || summary.targeted
       ? [
@@ -174,7 +192,11 @@ export function FeatureContributions({
           [
             "Base game",
             vital(summary.base),
-            summary.targeted ? "takes what is left" : "takes all of it",
+            over
+              ? "no RTP left"
+              : summary.targeted
+                ? "takes what is left"
+                : "takes all of it",
           ],
           [
             "Feature entry",
@@ -183,7 +205,11 @@ export function FeatureContributions({
               ? `${award} average award`
               : noFeatures
                 ? "no features"
-                : "no target yet",
+                : summary.visits
+                  ? "entry target only"
+                  : summary.targeted
+                    ? "no entry target"
+                    : "no target yet",
           ],
         ].map(([label, value, note]) => (
           <div key={String(label)}>
@@ -292,10 +318,8 @@ export function FeatureContributions({
               type="button"
               className="studio-feature-row"
               key={id}
-              aria-pressed={
-                selected === id ||
-                (noFeatures && !summary.targeted && id === "base")
-              }
+              data-tour={id === "feature" ? "targets-feature-row" : undefined}
+              aria-pressed={selected === id}
               onClick={() => onSelect(id)}
             >
               <span className="studio-feature-name">

@@ -27,15 +27,22 @@ function inspectorOutlet(draft: StudioDraft<LinesDraft>) {
 
 export function RoundInspectorOutlet({
   draft,
+  fallback,
 }: {
   draft: StudioDraft<LinesDraft>;
+  fallback: string;
 }) {
   const outlet = inspectorOutlet(draft);
   const set = useCallback(
     (host: HTMLDivElement | null) => outlet.set(host),
     [outlet],
   );
-  return <div ref={set} className="studio-round-inspector" />;
+  return (
+    <>
+      <div ref={set} className="studio-round-inspector" />
+      <p className="ui-label studio-round-inspector-fallback">{fallback}</p>
+    </>
+  );
 }
 
 export function RoundInspectorPortal({

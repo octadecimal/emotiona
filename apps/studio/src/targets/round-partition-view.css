@@ -498,6 +498,7 @@
 
 .studio-round-target-facts dd {
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .studio-round-check .studio-round-stats {
@@ -584,4 +585,8 @@
   border-top: 1px solid var(--color-line);
   border-radius: 0;
   background: transparent;
+}
+
+.studio-round-inspector:not(:empty) + .studio-round-inspector-fallback {
+  display: none;
 }

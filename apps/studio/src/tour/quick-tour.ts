@@ -431,8 +431,7 @@ export const quickTourEntries: readonly QuickTourStepEntry[] = [
         { type: "wait", ms: 600 },
         {
           type: "click",
-          selector:
-            '[data-tour="targets-features-card"] .studio-mix-table button:nth-child(2)',
+          selector: '[data-tour="targets-feature-row"]',
           moveMs: 440,
           hoverMs: 100,
           afterMs: 320,

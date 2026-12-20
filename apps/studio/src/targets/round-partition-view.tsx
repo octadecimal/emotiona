@@ -23,6 +23,7 @@ import {
 } from "./round-evidence";
 import { exampleAuthoring } from "./round-partition-example";
 import {
+  compositions,
   equalRoundWeights,
   matchesRound,
   mixConstraints,
@@ -31,7 +32,10 @@ import {
   reconcileRoundTargets,
 } from "../model/round-partitions";
 import { maxAssistedSeeds, retainedRoundSeeds } from "./round-run-evidence";
-import type { TargetRound } from "../model/round-partitions";
+import type {
+  RoundTargetConstraint,
+  TargetRound,
+} from "../model/round-partitions";
 import { rareVisitExample, RoundTargetControls } from "./round-target-controls";
 import { maxRoundTargets } from "../model/round-target-intent";
 import type { TargetRequest } from "../model/round-target-intent";
@@ -341,6 +345,8 @@ function RoundTargets({
     if (inspector) inspector.inspect({ kind: "feature-target", id: "feature" });
   }
 
+  const inspectedRow = request && roundTargetRow(request, featureName);
+  const inspectedScope = request?.constraints[0]?.scope;
   return (
     <>
       <section
@@ -439,24 +445,40 @@ function RoundTargets({
         {inspector ? (
           <RoundInspectorPortal draft={inspector.draft}>
             {controls}
-            {request && (
+            {inspectedRow && (
               <>
-                <h3 className="ui-heading">
-                  {roundTargetRow(request, featureName).label}
-                </h3>
+                <h3 className="ui-heading">{inspectedRow.label}</h3>
                 <p className="ui-label">
                   Round target {requestIndex + 1} of {trial.requests.length}
                 </p>
                 <dl className="studio-round-target-facts">
                   <div>
                     <dt>Target scope</dt>
-                    <dd>{roundTargetRow(request, featureName).scope}</dd>
+                    <dd>
+                      {inspectedRow.details
+                        ? inspectedRow.scope
+                        : roundConstraintScope(
+                            inspectedScope,
+                            featureName,
+                            true,
+                          )}
+                    </dd>
                   </div>
-                  {roundTargetRow(request, featureName).value && (
+                  {inspectedRow.value && (
                     <div>
                       <dt>Target value</dt>
-                      <dd>{roundTargetRow(request, featureName).value}</dd>
+                      <dd>{inspectedRow.value}</dd>
                     </div>
+                  )}
+                  {inspectedRow.details?.map(
+                    ({ label, scope, value }, index) => (
+                      <div key={index}>
+                        <dt>{label}</dt>
+                        <dd>
+                          {scope} · {value}
+                        </dd>
+                      </div>
+                    ),
                   )}
                 </dl>
                 <button
@@ -545,7 +567,15 @@ function RoundTargets({
   );
 }
 
-function roundTargetRow(request: TargetRequest, name: string) {
+type RoundTargetDisplay = ReturnType<typeof roundConstraintRow> & {
+  featureTarget?: boolean;
+  details?: readonly ReturnType<typeof roundConstraintRow>[];
+};
+
+function roundTargetRow(
+  request: TargetRequest,
+  name: string,
+): RoundTargetDisplay {
   const visits = request.constraints.find(
     (c) => !c.scope && c.metric === "visits" && c.relation === "=",
   )?.value;
@@ -560,26 +590,79 @@ function roundTargetRow(request: TargetRequest, name: string) {
       value: `1 in ${decimalText(quotient({ numerator: 1n, denominator: 1n }, visits), 1n, 4)} · ${decimalText(quotient(bonus, visits))}×`,
     };
   }
-  const label = request.label.replaceAll("Free Spins", name);
-  const parts = label.split(" · ");
-  const [first, metric, relation, number, ...paired] = parts;
-  if (first && metric && relation && number) {
-    const comparison =
-      relation === "=" ? "exactly" : relation === ">=" ? "at least" : "at most";
-    return {
-      label: metric,
-      scope: first,
-      value: [comparison, number, ...paired].join(" "),
-    };
+  const [first] = request.constraints;
+  if (first && request.constraints.length === 1) {
+    return roundConstraintRow(first, name);
   }
-  const scope = request.constraints[0]?.scope;
+  return {
+    label: request.label.replaceAll("Free Spins", name),
+    scope: request.constraints.every(({ scope }) => !scope)
+      ? "All paid rounds"
+      : "Selected rounds",
+    value: "",
+    details: request.constraints.map((constraint) =>
+      roundConstraintRow(constraint, name, true),
+    ),
+  };
+}
+
+function roundConstraintRow(
+  { scope, metric, relation, value }: RoundTargetConstraint,
+  featureName: string,
+  includeFullPattern = false,
+) {
+  const label = {
+    chance: "Round chance (%)",
+    payout: "Round RTP points",
+    base: "Base RTP points",
+    bonus: `${featureName} RTP points`,
+    visits: `${featureName} entry chance (%)`,
+    extensions: "Extensions per paid round",
+    secondMoment: "Payout second moment (wager²)",
+  }[metric];
+  const comparison = { "=": "exactly", ">=": "at least", "<=": "at most" }[
+    relation
+  ];
+  const pct = metric === "chance" || metric === "visits";
+  const scale =
+    pct || metric === "payout" || metric === "base" || metric === "bonus"
+      ? 100n
+      : 1n;
   return {
     label,
-    scope: scope
-      ? (payoutScopeLabel(scope) ?? "Selected rounds")
-      : "All paid rounds",
-    value: "",
+    scope: roundConstraintScope(scope, featureName, includeFullPattern),
+    value: `${comparison} ${decimalText(value, scale)}${pct ? "%" : ""}`,
   };
+}
+
+function roundConstraintScope(
+  scope: RoundTargetConstraint["scope"],
+  featureName: string,
+  includeFullPattern: boolean,
+) {
+  if (!scope) return "All paid rounds";
+  const { lower, upper, composition, pattern } = scope;
+  const payout =
+    lower === undefined
+      ? upper === undefined
+        ? undefined
+        : `${multiplier(upper)} or less`
+      : upper === undefined
+        ? `${multiplier(lower)} or more`
+        : lower === upper
+          ? `${multiplier(lower)} payout`
+          : `${multiplier(lower)}–${multiplier(upper)}`;
+  return (
+    [
+      payout,
+      composition &&
+        compositions[composition].replaceAll("Free Spins", featureName),
+      pattern &&
+        `Pattern ${includeFullPattern ? pattern : pattern.slice(0, 8)}`,
+    ]
+      .filter(Boolean)
+      .join(" · ") || "All paid rounds"
+  );
 }
 
 function requestKey(request: TargetRequest, index: number) {

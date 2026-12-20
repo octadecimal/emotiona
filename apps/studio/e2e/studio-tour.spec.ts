@@ -1286,3 +1286,36 @@ test("switches from the Home live tour to the Targets tour and returns with zero
   await expect(welcomeLiveTourButton(page)).toBeVisible();
   expect(await readStorageEntries(page)).toEqual(before);
 });
+
+test("autoplays the Features contribution edit through its inspector", async ({
+  page,
+  isMobile,
+}) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize(
+    isMobile ? { width: 390, height: 844 } : { width: 1280, height: 840 },
+  );
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await signInTourMember(page, isMobile);
+  await launchWelcomeLiveTour(page);
+  await expectLiveTourStep(page, 1);
+  const card = page.locator('[data-tour-card="active"]');
+  const resume = card.getByRole("button", { name: "Resume tour autoplay" });
+  if (await resume.isVisible()) await resume.click();
+  await expectLiveTourStep(page, 3);
+
+  const inspector = isMobile
+    ? page.getByRole("dialog", { name: "Inspector" })
+    : page.getByRole("complementary", { name: "Inspector" });
+  await expect(
+    inspector.getByRole("spinbutton", { name: "One entry per N rounds" }),
+  ).toHaveValue("10", { timeout: 5_000 });
+  await expect(
+    inspector.getByRole("spinbutton", { name: "Mean feature award ×" }),
+  ).toHaveValue("4");
+  const feature = page.locator('[data-tour="targets-feature-row"]');
+  await expect(feature).toContainText("1 in 10 rounds");
+  await expect(feature).toContainText("40");
+  await card.getByRole("button", { name: "End tour" }).click();
+  await expect(page.locator('[data-tour-sandbox="true"]')).toHaveCount(0);
+});

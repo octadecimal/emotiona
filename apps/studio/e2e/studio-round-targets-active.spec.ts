@@ -292,6 +292,13 @@ test("replays an attainable editable Free Spins mix from a verified selected gen
     await expect(
       payout.getByRole("button", { name: /^exactly 2×/u }),
     ).toBeVisible();
+  } else {
+    await panel
+      .getByRole("textbox", { name: "Seeds", exact: true })
+      .fill("0, 1");
+    await expect(
+      payout.getByText("Replay seeds to inspect a payout."),
+    ).toBeVisible();
   }
   await closePhonePanelSheet(page);
 

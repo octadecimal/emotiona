@@ -305,6 +305,11 @@ export function LiveMix({
       );
     });
   }
+  const features = targetFeatures(revision.value);
+  const summary = featureContributionSummary(
+    activeTarget.mix,
+    ledger.contribution,
+  );
   return (
     <div className="studio-mix">
       {activeTarget.active && (
@@ -360,11 +365,8 @@ export function LiveMix({
       {view === "features" ? (
         <div className="studio-feature-contributions">
           <FeatureContributions
-            features={targetFeatures(revision.value)}
-            summary={featureContributionSummary(
-              activeTarget.mix,
-              ledger.contribution,
-            )}
+            features={features}
+            summary={summary}
             previous={featureContributionSummary(
               beforeTarget.mix,
               before.contribution,
@@ -372,7 +374,13 @@ export function LiveMix({
             total={ledger.contribution}
             formatPercent={percent}
             selected={
-              inspected?.kind === "feature-target" ? inspected.id : "feature"
+              inspected
+                ? inspected.kind === "feature-target"
+                  ? inspected.id
+                  : null
+                : features.length === 0 && !summary.targeted
+                  ? "base"
+                  : "feature"
             }
             onSelect={(id) => inspect({ kind: "feature-target", id })}
             onAddFeature={() => {
@@ -391,7 +399,7 @@ export function LiveMix({
               change: changeRoundTargets,
             }}
             revisionKey={authoring + JSON.stringify(feasibilityPlan(ledger))}
-            featureName={featureTargetName(targetFeatures(revision.value))}
+            featureName={featureTargetName(features)}
             draft={draft}
             inspect={inspect}
             disabled={pending}

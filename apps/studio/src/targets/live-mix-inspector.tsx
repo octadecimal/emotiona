@@ -635,7 +635,8 @@ function FeatureTargetControls({
     previousLedger.contribution,
   );
   const rebalanced =
-    revision.label === "Set feature contribution" &&
+    (revision.label === "Set feature contribution" ||
+      revision.label === "Clear feature contribution") &&
     !sameValue(before.freeSpins, summary.freeSpins);
 
   function editRules() {
@@ -849,7 +850,18 @@ function FeatureTargetControls({
               />
               Base game
               <span>
-                {percent(before.base)} → <b>{percent(summary.base)}</b>
+                {percent(before.base)} →{" "}
+                <b
+                  className={
+                    before.base &&
+                    summary.base &&
+                    !sameValue(before.base, summary.base)
+                      ? "studio-mix-moved"
+                      : undefined
+                  }
+                >
+                  {percent(summary.base)}
+                </b>
               </span>
             </p>
           </div>
@@ -952,7 +964,17 @@ export function TargetInspector({
       : `${modeScope}:initial:${defaultRange}`;
   if (view === "features") {
     if (selection?.kind.startsWith("round-"))
-      return <RoundInspectorOutlet draft={draft} />;
+      return (
+        <RoundInspectorOutlet
+          draft={draft}
+          fallback={
+            selection.kind === "round-payout" ||
+            selection.kind === "round-range"
+              ? "Replay seeds to inspect a payout."
+              : "Choose a round target or check seeds to see details."
+          }
+        />
+      );
     const summary = featureContributionSummary(
       currentTarget.mix,
       ledger.contribution,
