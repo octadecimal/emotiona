@@ -602,17 +602,27 @@ test("scales Targets to each wager cost and applies a discovered Buy Free Spins 
     .first()
     .click();
   const changes = page.getByRole("region", { name: "Candidate changes" });
-  await expect(changes).toContainText(/1 edit/iu);
-  await expect(changes).toContainText("Buy Free Spins cost");
-  const price = /100× → (\d+)×/u.exec(await changes.innerText())?.[1];
+  await expect(changes).toContainText("Showing 1 of 1.");
+  const edit = changes.locator(".opt-diff-row");
+  await expect(edit).toHaveCount(1);
+  await expect(edit).toContainText("Buy Free Spins cost");
+  const price = /100×\s*→\s*(\d+)×/u.exec(await edit.innerText())?.[1];
   expect(Number(price)).toBeGreaterThan(2);
   expect(Number(price)).toBeLessThan(100);
 
-  await page.locator('[data-tour="optimize-apply"]').click();
+  const apply = page.getByRole("button", {
+    name: "Apply Champion A",
+    exact: true,
+  });
+  await expect(apply).toBeVisible();
+  await apply.click();
+  await closePhonePanelSheet(page);
   await expect(
     page.getByText(/Draft updated in one undoable revision/u),
   ).toBeVisible();
-  await closePhonePanelSheet(page);
+  await expect(
+    page.getByRole("button", { name: "Continue to Generate", exact: true }),
+  ).toBeEnabled();
   const prices = wagerSwitcher(page).getByRole("button");
   await expect(prices).toHaveText([
     "Base · 1×",

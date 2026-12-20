@@ -234,7 +234,19 @@ test("verifies Evolution Cockpit live GA + Holdout Verification, Apply + Undo, a
   ).toBeVisible();
   await page.getByRole("button", { name: "Undo fit", exact: true }).click();
   await expectUndoDisabled(page);
-
+  await expect(page.locator(".opt-cmd-cursor")).toHaveText(
+    "Generation 16 of 16",
+  );
+  await expect(page.locator(".opt-leader-label")).toHaveText("A");
+  await page
+    .locator('[data-tour="optimize-candidates"] [data-rank="2"]')
+    .click();
+  await page.getByRole("button", { name: "Apply Champion B" }).click();
+  await expect(page.locator(".opt-cmd-phase")).toHaveText("Applied Champion B");
+  await page.getByRole("button", { name: "Undo fit" }).click();
+  await page
+    .locator('[data-tour="optimize-candidates"] [data-rank="1"]')
+    .click();
   await page.getByRole("button", { name: "Apply Champion A" }).click();
   await expect(
     page.getByRole("button", { name: "Continue to Generate" }),
@@ -323,6 +335,18 @@ test("supports Until target mode with editable tolerances, Swarm target zone, an
   const hitTol = rail.getByLabel("Hit rate tolerance in percentage points");
   await expect(rtpTol).toHaveValue("0.2");
   await expect(hitTol).toHaveValue("0.5");
+  if (isPhoneViewport(page)) {
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      const toggles = rail.locator(".opt-threshold-toggle");
+      await expect(toggles).toHaveCount(2);
+      for (const toggle of await toggles.all()) {
+        const box = await toggle.boundingBox();
+        expect(box?.height).toBeGreaterThanOrEqual(44);
+        expect(box?.width).toBeGreaterThanOrEqual(44);
+      }
+    }
+  }
 
   await closePhonePanelSheet(page);
   await expect(page.locator(".opt-target-zone")).toBeVisible();

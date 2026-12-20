@@ -53,14 +53,16 @@ export function useEvolutionPlayback({
       }
     } else if (
       geneticState.kind === "report" &&
-      geneticState.comparison !== lastReportRef.current
+      (prev !== "report" || geneticState.comparison !== lastReportRef.current)
     ) {
-      lastReportRef.current = geneticState.comparison;
-      if (reducedMotion || !Number.isFinite(speed)) {
+      // Undo restores a completed comparison without replaying its animation or chime.
+      if (prev !== "running" || reducedMotion || !Number.isFinite(speed)) {
         setPlayCursor(maxAvailableGen);
         setBlend(1);
         setPlaying(false);
       }
+      if (geneticState.comparison === lastReportRef.current) return;
+      lastReportRef.current = geneticState.comparison;
       const report = geneticState.comparison.report;
       if (
         report.stopReason === "target-reached" &&

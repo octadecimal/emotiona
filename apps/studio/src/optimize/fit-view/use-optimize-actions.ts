@@ -25,6 +25,8 @@ export function useOptimizeActions({
   isLattice,
   subtitle,
   sheetApply,
+  openTuning,
+  verified,
 }: Pick<EditorProps<LinesDraft>, "draft" | "available" | "openStage"> & {
   actions: FitSession;
   startRun: () => void;
@@ -39,6 +41,8 @@ export function useOptimizeActions({
   isLattice: boolean;
   subtitle: string;
   sheetApply: boolean;
+  openTuning: () => void;
+  verified: boolean;
 }) {
   const generate = available.includes("generate");
   useLayoutEffect(() => {
@@ -50,6 +54,7 @@ export function useOptimizeActions({
           : isLattice
             ? "Run comparison"
             : "Run evolution",
+      quiet: Boolean(candidate && generate),
       onClick: startRun,
       disabled: !canStart,
       tourId: "optimize-run",
@@ -89,7 +94,18 @@ export function useOptimizeActions({
     } else {
       slot = { primary: run, ...(generate && { secondary: [next] as const }) };
     }
-    state.set({ actions: slot, subtitle });
+    state.set({
+      actions: slot,
+      subtitle,
+      heading: {
+        ...(verified && { badge: "✓ Holdout verified" }),
+        inspectorAction: {
+          label: "Tuning",
+          tourId: "optimize-priorities-trigger",
+          onClick: openTuning,
+        },
+      },
+    });
     return () => state.set(undefined);
   }, [
     draft,
@@ -108,5 +124,7 @@ export function useOptimizeActions({
     isLattice,
     subtitle,
     sheetApply,
+    openTuning,
+    verified,
   ]);
 }

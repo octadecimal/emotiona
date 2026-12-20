@@ -104,7 +104,13 @@ function Secondary({ action, phone }: { action: StageAction; phone: boolean }) {
   const button = (
     <button
       type="button"
-      className={phone ? "ui-menu-item" : "button button-secondary"}
+      className={
+        phone
+          ? "ui-menu-item"
+          : action.quiet
+            ? "button studio-action-quiet"
+            : "button button-secondary"
+      }
       disabled={action.disabled}
       data-tour={action.tourId}
       onClick={action.onClick}

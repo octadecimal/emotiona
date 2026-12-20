@@ -57,6 +57,7 @@ export function useRunView({
   latticeState,
   geneticState,
   appliedRevision,
+  appliedChampionIndex,
   applying,
   priority,
   inspectorMode,
@@ -83,6 +84,7 @@ export function useRunView({
   geneticConfig: GeneticConfigInput;
   latticeState: FitSessionValue<"state">;
   geneticState: GeneticState;
+  appliedChampionIndex: number | undefined;
   appliedRevision: FitSessionValue<"appliedRevision">;
   applying: boolean;
   priority: FitSessionValue<"priority">;
@@ -401,9 +403,10 @@ export function useRunView({
     if (isStale) return { label: "Stale comparison", beacon: "err" };
     if (isApplied)
       return {
-        label: isLattice
-          ? "Applied candidate"
-          : `Applied Champion ${selectedRankCode}`,
+        label:
+          appliedChampionIndex === undefined || appliedChampionIndex < 0
+            ? "Applied candidate"
+            : `Applied Champion ${rankCode(appliedChampionIndex)}`,
         beacon: "",
       };
     if (activeRunning) {
@@ -462,7 +465,7 @@ export function useRunView({
     playing,
     reachableGap,
     reducedMotion,
-    selectedRankCode,
+    appliedChampionIndex,
   ]);
 
   const progressPct = useMemo(() => {

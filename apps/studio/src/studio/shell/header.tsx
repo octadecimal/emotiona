@@ -353,6 +353,8 @@ export function DesktopTopBar<Draft>({
 }
 
 export function StageHeader<Draft>({
+  phone,
+  inspectorVisible,
   draft,
   registry,
   source,
@@ -368,6 +370,8 @@ export function StageHeader<Draft>({
   source: StudioSource;
   sandbox: boolean;
   actions: ReactNode;
+  phone: boolean;
+  inspectorVisible: boolean;
   heading: RefObject<HTMLHeadingElement | null>;
   title: string;
   stage: Stage | undefined;
@@ -376,6 +380,9 @@ export function StageHeader<Draft>({
   useStudioValue(draft.revision);
   const selection = useGenerationSelection();
   useStageActionState(registry, draft, stage);
+  const details = stage ? registry.editors[stage]?.heading?.(draft) : undefined;
+  const tool =
+    !inspectorVisible || phone ? details?.inspectorAction : undefined;
   const baseSubtitle = stage
     ? (registry.stageSubtitle?.(draft, source, stage) ?? source.name)
     : source.name;
@@ -389,19 +396,36 @@ export function StageHeader<Draft>({
       : "";
 
   return (
-    <div className="studio-shell-shead">
+    <div className="studio-shell-shead" data-badged={Boolean(details?.badge)}>
       <div className="studio-shell-shead-title">
         <div className="studio-shell-shead-row">
           <h1 ref={heading} tabIndex={-1} className="ui-title">
             {title}
           </h1>
+          {details?.badge && (
+            <span className="ui-chip ui-chip-good">{details.badge}</span>
+          )}
           {sandbox && <span className="ui-chip">Tour sandbox</span>}
         </div>
-        <div className="studio-shell-shead-sub">
-          {baseSubtitle}
-          {runSuffix}
-        </div>
+        {!(phone && details?.badge) && (
+          <div className="studio-shell-shead-sub">
+            {baseSubtitle}
+            {runSuffix}
+          </div>
+        )}
       </div>
+      {tool && (
+        <button
+          type="button"
+          className="button button-secondary"
+          disabled={tool.disabled}
+          data-tour={tool.tourId}
+          onClick={tool.onClick}
+        >
+          {tool.label}
+          {tool.icon}
+        </button>
+      )}
       {stage === "game" && (
         <ModeSelector
           draft={draft}

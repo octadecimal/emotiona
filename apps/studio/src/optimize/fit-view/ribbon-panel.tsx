@@ -13,6 +13,7 @@ export function RibbonPanel({
   activeFrame,
   playCursor,
   maxScrubGen,
+  openEnded,
   onScrub,
   playing,
   onPlay,
@@ -29,6 +30,7 @@ export function RibbonPanel({
   activeFrame: EvolutionFrame | undefined;
   playCursor: number;
   maxScrubGen: number;
+  openEnded: boolean;
   playing: boolean;
   onPlay: () => void;
   onScrub: (gen: number) => void;
@@ -40,7 +42,7 @@ export function RibbonPanel({
 }) {
   const end = isLattice
     ? (latticeReport?.pointsInBudget ?? 64)
-    : maxScrubGen || timeline.totalGenerations;
+    : timeline.totalGenerations;
   const target =
     metric === "rtp" ? targetRtpPct : metric === "hit" ? targetHitPct : null;
   const trace = useMemo(() => {
@@ -237,7 +239,8 @@ export function RibbonPanel({
             onChange={(event) => onScrub(event.currentTarget.valueAsNumber)}
           />
           <span className="opt-cmd-cursor ui-label">
-            Generation {activeFrame?.generation ?? playCursor} of {end}
+            Generation {activeFrame?.generation ?? playCursor}
+            {!openEnded && " of " + end}
           </span>
         </div>
       )}

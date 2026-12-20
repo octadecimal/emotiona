@@ -286,7 +286,7 @@ async function runQuickGeneticOptimization(page: Page) {
     .first();
   await expect(champA).toBeVisible({ timeout: 60_000 });
   await expect(
-    page.locator('[data-tour="optimize-card"]').getByText(/Holdout verified/u),
+    page.getByText("✓ Holdout verified", { exact: true }),
   ).toBeVisible({ timeout: 60_000 });
 
   await champA.click();

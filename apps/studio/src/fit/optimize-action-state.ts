@@ -1,9 +1,10 @@
 import { signal } from "../model/draft";
 import type { StudioDraft } from "../model/draft";
 import type { LinesDraft } from "../model/lines-draft";
-import type { StageActions } from "../model/registry";
+import type { StageActions, StageHeading } from "../model/registry";
 
 interface OptimizeState {
+  readonly heading: StageHeading;
   readonly actions: StageActions;
   readonly subtitle: string;
 }
@@ -23,6 +24,9 @@ export function optimizeActionState(draft: StudioDraft<LinesDraft>) {
 }
 
 export const optimizeActions = {
+  scrollWorkspace: true,
+  heading: (draft: StudioDraft<LinesDraft>) =>
+    optimizeActionState(draft).get()?.heading,
   actionState: optimizeActionState,
   actions: ({ draft }: { draft: StudioDraft<LinesDraft> }) =>
     optimizeActionState(draft).get()?.actions,

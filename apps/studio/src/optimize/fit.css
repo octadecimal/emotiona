@@ -42,8 +42,8 @@
   flex: 1;
   min-width: 60px;
 }
-.opt-status .opt-tuning {
-  margin-left: auto;
+.opt-finished {
+  display: contents;
 }
 .opt-notice,
 .opt-apply-note {
@@ -1201,6 +1201,7 @@
   }
   .studio-preview .opt-metric-tabs button,
   .studio-preview .opt-rail button,
+  .opt-threshold-toggle,
   .opt-check-item label {
     min-height: 44px;
     font-size: 13px;
@@ -1228,17 +1229,6 @@
   }
 }
 
-.studio-shell.is-desktop[data-stage="optimize"]
-  .studio-shell-frame:not(.is-playtest)
-  .studio-shell-main {
-  max-height: calc(100dvh - 48px - var(--studio-connection-strip-offset, 0px));
-}
-.studio-shell.is-desktop[data-stage="optimize"]
-  .studio-preview-work:not([data-workspace="playtest"]) {
-  min-height: 0;
-  overflow-y: auto;
-  scrollbar-width: thin;
-}
 .studio-fit .opt-gridline span,
 .studio-fit .opt-axis,
 .opt-swarm-wrap .ui-label {
@@ -1272,63 +1262,9 @@
 .studio-preview .studio-fit .opt-champ-row[aria-pressed="true"] .ui-chip {
   color: var(--color-canvas);
 }
-.studio-shell.is-desktop[data-stage="optimize"]:has(
-    .studio-inspector-body:not([hidden]) .opt-rail
-  )
-  .opt-tuning {
-  display: none;
-}
-.studio-shell.is-desktop[data-stage="optimize"]
-  .studio-shell-actions
-  button:first-child:nth-last-child(3) {
-  background: transparent;
-  border-color: transparent;
-  color: var(--color-secondary);
-  font-weight: 550;
-}
-.studio-shell.is-desktop[data-stage="optimize"]
-  .studio-shell-actions
-  button:first-child:nth-last-child(3):hover {
-  background: var(--color-raised);
-}
-.studio-shell.is-desktop[data-stage="optimize"] .opt-run-from-tuning {
-  display: none;
-}
-/* Reserve the badge's width so the shell can wrap actions below the title. */
-.studio-shell.is-desktop[data-stage="optimize"] .studio-shell-shead-title {
-  min-width: 220px;
-}
-@supports (position-anchor: --opt-title) {
-  .studio-shell[data-stage="optimize"] .studio-shell-shead h1 {
-    anchor-name: --opt-title;
-  }
 
-  .studio-shell[data-stage="optimize"] .opt-finished {
-    display: contents;
-  }
-  .studio-shell[data-stage="optimize"] .opt-finished .opt-verified {
-    position: fixed;
-    position-anchor: --opt-title;
-    left: calc(anchor(right) + 10px);
-    top: anchor(center);
-    transform: translateY(-50%);
-    z-index: 11;
-    pointer-events: none;
-  }
-  .studio-shell.is-phone[data-stage="optimize"]:has(.opt-finished)
-    .studio-shell-shead-sub {
+@media (width > 640px) {
+  .opt-rail .opt-run-from-tuning {
     display: none;
-  }
-  .studio-shell.is-phone[data-stage="optimize"]:has(.opt-finished)
-    .studio-shell-shead {
-    padding-block: 14px;
-  }
-  .studio-shell.is-phone[data-stage="optimize"] .opt-finished .opt-tuning {
-    position: absolute;
-    right: 14px;
-    position-anchor: --opt-title;
-    top: anchor(center);
-    transform: translateY(-50%);
-    z-index: 11;
   }
 }

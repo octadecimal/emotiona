@@ -1917,6 +1917,38 @@
   background: var(--color-canvas);
   flex-wrap: wrap;
 }
+.studio-shell.is-desktop .studio-shell-main[data-scroll-workspace="true"] {
+  max-height: calc(100dvh - 48px - var(--studio-connection-strip-offset, 0px));
+}
+.studio-shell.is-desktop
+  .studio-shell-main[data-scroll-workspace="true"]
+  > .studio-preview-work {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.studio-shell.is-desktop
+  .studio-shell-shead[data-badged="true"]
+  .studio-shell-shead-title {
+  min-width: 220px;
+}
+.studio-shell.is-phone .studio-shell-shead[data-badged="true"] {
+  padding-block: 5px;
+}
+@media (max-width: 340px) {
+  .studio-shell-shead[data-badged="true"] > button {
+    padding-inline: 10px;
+  }
+}
+.studio-shell-actions .studio-action-quiet {
+  background: transparent;
+  border-color: transparent;
+  color: var(--color-secondary);
+  font-weight: 550;
+}
+.studio-shell-actions .studio-action-quiet:hover {
+  background: var(--color-raised);
+}
 .studio-shell-actions,
 .studio-shell-dock {
   display: flex;

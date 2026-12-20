@@ -110,6 +110,7 @@ export function isOnDemand<Props>(
 }
 
 export interface StageAction {
+  readonly quiet?: boolean;
   readonly label: string;
   readonly onClick: () => void;
   readonly disabled?: boolean;
@@ -123,7 +124,14 @@ export interface StageActions {
   readonly running?: boolean;
 }
 
+export interface StageHeading {
+  readonly badge?: string;
+  readonly inspectorAction?: StageAction;
+}
+
 export interface StudioEditor<Draft> {
+  readonly heading?: (draft: StudioDraft<Draft>) => StageHeading | undefined;
+  readonly scrollWorkspace?: boolean;
   /** Stable per-draft source for actions and subtitles that change between edits. */
   readonly actionState?: (draft: StudioDraft<Draft>) => {
     readonly get: () => unknown;

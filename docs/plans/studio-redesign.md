@@ -410,8 +410,8 @@ Optimize shows the selected result against the draft and targets, fitness playba
 Rules:
 
 - Stages with asynchronous actions or subtitles expose a stable per-draft signal through `StudioEditor.actionState`. Read the current values through `actions` and `stageSubtitle`, keeping pending-edit and capability checks in the shared slot.
-- Keep the comparison separate from the draft until Apply. Undo fit can restore it only at its original revision, before another search or tuning change supersedes it.
-- Preserve playback and Until target controls during a search. Only the final ranking determines Champion A.
+- Keep comparisons separate from the draft until Apply. Undo restores completed playback and the selected candidate only at the original revision, before another search or tuning change supersedes the comparison.
+- Preserve the fixed generation budget during streaming and limit scrubbing to available frames. Until target has no fixed denominator. Use the final ranking to identify the applied champion.
 
 ### Slice 13a: Live kept seeds in generation progress
 

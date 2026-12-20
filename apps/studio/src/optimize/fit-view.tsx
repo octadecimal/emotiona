@@ -63,22 +63,18 @@ export function FitView({
   const geneticScope = useStudioValue(actions.geneticScope);
   const geneticConfig = useStudioValue(actions.geneticConfig);
   const appliedRevision = useStudioValue(actions.appliedRevision);
-  // A redo returns to the applied revision, while an unrelated edit invalidates the preview.
-  const inactive =
-    appliedRevision === revision
-      ? { kind: "idle" as const }
-      : { kind: "stale" as const };
+  const appliedChampionIndex = useStudioValue(actions.appliedChampionIndex);
   const latticeResult = useStudioValue(actions.state);
   const latticeState =
     latticeResult.kind === "report" &&
     latticeResult.comparison.revision !== revision
-      ? inactive
+      ? { kind: "stale" as const }
       : latticeResult;
   const geneticResult = useStudioValue(actions.geneticState);
   const geneticState =
     geneticResult.kind === "report" &&
     geneticResult.comparison.revision !== revision
-      ? inactive
+      ? { kind: "stale" as const }
       : geneticResult;
   const applying = useStudioValue(actions.applying);
   const priority = useStudioValue(actions.priority);
@@ -127,11 +123,16 @@ export function FitView({
     return null;
   }, [geneticState]);
 
-  const totalConfigGens =
+  const openEnded =
     geneticState.kind === "running"
+      ? Boolean(geneticState.untilTarget)
+      : geneticState.kind !== "report" && Boolean(geneticConfig.targetStop);
+  const totalConfigGens = openEnded
+    ? (rawGenerations.at(-1)?.generation ?? 0)
+    : geneticState.kind === "running"
       ? geneticState.totalGenerations
       : geneticState.kind === "report"
-        ? geneticState.comparison.report.totalGenerations
+        ? geneticState.comparison.report.generationsCompleted
         : geneticConfig.generations;
 
   const timeline = useMemo(
@@ -231,6 +232,7 @@ export function FitView({
     latticeState,
     geneticState,
     appliedRevision,
+    appliedChampionIndex,
     applying,
     priority,
     inspectorMode,
@@ -391,7 +393,19 @@ export function FitView({
       report.holdoutRounds.toLocaleString("en-US") +
       " fresh rounds"
     : strategyPillText;
+  const openTuning = useCallback(() => {
+    setInspectorMode("tuning");
+    openInspector();
+  }, [openInspector]);
+  const showBadge = Boolean(
+    verified &&
+    phaseInfo.label === "Verified" &&
+    !activePolicyKind &&
+    !tourHost?.active,
+  );
   useOptimizeActions({
+    openTuning,
+    verified: showBadge,
     draft,
     available,
     openStage,
@@ -418,17 +432,7 @@ export function FitView({
   };
   return (
     <div className="studio-fit" data-tour="optimize-card">
-      <div
-        className={
-          "opt-status" +
-          (verified &&
-          phaseInfo.label === "Verified" &&
-          !activePolicyKind &&
-          !tourHost?.active
-            ? " opt-finished"
-            : "")
-        }
-      >
+      <div className={showBadge ? "opt-finished" : "opt-status"}>
         <span
           role="status"
           className={
@@ -438,7 +442,7 @@ export function FitView({
         >
           {phaseInfo.label}
         </span>
-        {verified && (
+        {verified && !showBadge && (
           <span className="ui-chip ui-chip-good opt-verified">
             ✓ Holdout verified
           </span>
@@ -471,17 +475,6 @@ export function FitView({
             Undo fit
           </button>
         )}
-        <button
-          className="button button-secondary opt-tuning"
-          type="button"
-          data-tour="optimize-priorities-trigger"
-          onClick={() => {
-            setInspectorMode("tuning");
-            openInspector();
-          }}
-        >
-          Tuning
-        </button>
       </div>
       {subrow && (
         <div
@@ -527,6 +520,7 @@ export function FitView({
           timeline={timeline}
           activeFrame={activeFrame}
           playCursor={playCursor}
+          openEnded={openEnded}
           maxScrubGen={maxAvailableGen}
           onScrub={jump}
           playing={playing}

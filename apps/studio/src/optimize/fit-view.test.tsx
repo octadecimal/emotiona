@@ -654,6 +654,12 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
     );
 
     await user.click(undoBtn);
+    expect(scrubber).toHaveValue("1");
+    expect(within(swarm).getAllByRole("button")).toHaveLength(3);
+    expect(within(swarm).getByText("A")).toBeVisible();
+    expect(
+      screen.getByRole("region", { name: "Champion genome" }),
+    ).toHaveTextContent("2 evolved");
     expect(draft.revision.get().value.awards).toEqual(orchardFreeSpins.awards);
     // Global Redo restores the applied state. Undo restores the same verified report.
     act(() => draft.redo());
@@ -662,6 +668,7 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
       screen.getByRole("button", { name: "Continue to Generate" }),
     ).toBeEnabled();
     act(() => draft.undo());
+    expect(scrubber).toHaveValue("1");
     act(() => draft.setPending(true, "optimize"));
     expect(
       screen.getByRole("button", { name: "Apply Champion A" }),
@@ -674,6 +681,103 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
       await screen.findByRole("button", { name: "Continue to Generate" }),
     ).toBeEnabled();
     expect(draft.revision.get().value.awards).toEqual(expectedNext.awards);
+  });
+
+  it.each(["priority", "strategy", "edit"] as const)(
+    "discards the restored comparison after redo followed by a change (%s)",
+    async (change) => {
+      const draft = createStudioDraft(
+        decodeLinesDraft(orchardFreeSpins),
+        decodeLinesDraft,
+        "base",
+      );
+      await seedGeneticReport(draft);
+      const session = fitSession(draft);
+      await session.apply();
+      draft.undo();
+      expect(session.geneticState.get().kind).toBe("report");
+      draft.redo();
+      if (change === "priority") session.setWeight("rtp", 7);
+      if (change === "strategy") {
+        session.setStrategy("lattice");
+        session.setStrategy("genetic");
+      }
+      if (change === "edit") {
+        draft.edit("New draft", (value) => ({ ...value }));
+        expect(session.geneticState.get().kind).toBe("idle");
+        draft.undo();
+      }
+      session.undo();
+      expect(session.geneticState.get().kind).toBe("idle");
+    },
+  );
+
+  it("restores a lattice comparison on repeated undo until another priority supersedes it", async () => {
+    const draft = createStudioDraft(orchardLines, decodeLinesDraft, "base");
+    await seedLatticeReport(draft);
+    const session = fitSession(draft);
+    const initial = session.state.get();
+    await session.apply();
+    draft.undo();
+    expect(session.state.get()).toBe(initial);
+    draft.redo();
+    expect(session.state.get().kind).toBe("idle");
+    session.undo();
+    expect(session.state.get()).toBe(initial);
+    draft.redo();
+    session.setWeight("hit", 11);
+    draft.undo();
+    expect(session.state.get().kind).toBe("idle");
+  });
+
+  it("keeps the configured budget as frames arrive and limits scrubbing to available history", async () => {
+    const { draft } = renderOptimize(decodeLinesDraft(orchardFreeSpins));
+    await seedGeneticReport(draft);
+    const session = fitSession(draft);
+    const result = session.geneticState.get();
+    if (result.kind !== "report") throw Error("Missing report");
+    const progress = {
+      kind: "running",
+      cursor: 1,
+      phase: "queued",
+      totalGenerations: 24,
+      generationsCompleted: 1,
+      trainingRounds: 256,
+      holdoutRounds: 8192,
+      totalEvaluated: 17,
+      uniqueEvaluated: 14,
+      baselineTraining: null,
+      rejections: [],
+      generations: result.comparison.report.generations,
+    } as const;
+    act(() => session.geneticState.set(progress));
+    const slider = screen.getByRole("slider", { name: "Scrub generation" });
+    expect(slider).toHaveAttribute("max", "1");
+    expect(screen.getByText("G24")).toBeVisible();
+    expect(screen.getByText(/Generation \d+ of 24/u)).toBeVisible();
+    act(() =>
+      session.geneticState.set({
+        ...progress,
+        untilTarget: true,
+        totalGenerations: 200,
+      }),
+    );
+    expect(screen.queryByText(/Generation \d+ of/u)).not.toBeInTheDocument();
+    expect(slider).toHaveAttribute("max", "1");
+    act(() =>
+      session.geneticState.set({
+        ...result,
+        comparison: {
+          ...result.comparison,
+          report: {
+            ...result.comparison.report,
+            totalGenerations: 200,
+            stopReason: "user-stopped",
+          },
+        },
+      }),
+    );
+    expect(screen.getByText(/Generation \d+ of 1$/u)).toBeVisible();
   });
 
   it("preserves clean Lattice (BFS) coexistence with Trial space, Convergence, clickable Candidate rows, and diffs", async () => {
