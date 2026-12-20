@@ -295,6 +295,28 @@ test("resizes mixed reels, wraps them by the same delta and protects each reel's
       }),
     ).toBeVisible();
   }
+  if (phone) {
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 640 });
+      const targets = await bank
+        .getByRole("button", { name: /visible middle/u })
+        .evaluateAll((stops) =>
+          stops.map((stop) => {
+            const { width, height } = stop.getBoundingClientRect();
+            return { width, height };
+          }),
+        );
+      expect(targets).toHaveLength(lengths.length);
+      for (const target of targets) {
+        expect(target.width).toBeGreaterThanOrEqual(48);
+        expect(target.height).toBe(48);
+      }
+    }
+  } else {
+    await expect(
+      page.getByRole("img", { name: /^Reel 1 composition: .*Diamond 1 of 6/u }),
+    ).toBeVisible();
+  }
 
   const previous = page.getByRole("button", { name: "Previous center stop" });
   await previous.click();
