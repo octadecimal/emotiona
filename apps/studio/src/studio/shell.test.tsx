@@ -683,7 +683,11 @@ describe("navigation shell rail, phone offsets, and stage locking", () => {
       await Promise.resolve();
     });
 
-    // Wait for Analyze view to load and settle; Distribution MUST remain selected (not reset to Overview).
+    // The shell renders its heading and nav before the lazy Analyze view has
+    // mounted and requested evidence for the restored run.
+    await waitFor(() => expect(resolveEvidence).toBeTypeOf("function"), {
+      timeout: 5_000,
+    });
     await waitFor(() => {
       expect(
         screen.getByRole("button", { name: "Distribution" }),
@@ -699,7 +703,6 @@ describe("navigation shell rail, phone offsets, and stage locking", () => {
     await waitFor(() => {
       expect(screen.getByText("Loading generation evidence…")).toBeVisible();
     });
-    await waitFor(() => expect(resolveEvidence).toBeTypeOf("function"));
     await act(async () => {
       resolveEvidence(new Response("boom", { status: 500 }));
       await Promise.resolve();

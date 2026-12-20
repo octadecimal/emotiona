@@ -317,12 +317,11 @@
   gap: 12px;
 }
 
-.studio-preview .studio-payout-shape-dialog .studio-mix-vol-profiles {
+.studio-preview.studio-payout-shape-dialog .studio-mix-vol-profiles {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-.studio-preview
-  .studio-payout-shape-dialog
+.studio-preview.studio-payout-shape-dialog
   :is(.studio-mix-vol-profile, .studio-mix-vol-rtp-btn) {
   min-height: var(--control-height);
 }
@@ -441,6 +440,15 @@
 }
 
 @media (max-width: 640px) {
+  .studio-preview.studio-payout-shape-dialog
+    :is(.studio-mix-vol-profile, .studio-mix-vol-rtp-btn) {
+    min-height: var(--control-height-phone);
+  }
+
+  .studio-payout-inspector .studio-payout-allocation-edit input[type="range"] {
+    flex-basis: 100%;
+  }
+
   .studio-payout-vitals {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }

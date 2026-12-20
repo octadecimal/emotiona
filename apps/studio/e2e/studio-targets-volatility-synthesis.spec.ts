@@ -9,6 +9,7 @@ import {
   undoDraft,
   utilityPanel,
 } from "./studio-panels";
+import { openTargetShape, openTargetTool } from "./targets-controls";
 
 async function openSource(page: Page, sourceLabel: string) {
   await page.goto("/");
@@ -16,22 +17,6 @@ async function openSource(page: Page, sourceLabel: string) {
     page.getByRole("heading", { name: "Emotiona Studio", exact: true }),
   ).toBeVisible();
   await page.getByRole("button", { name: sourceLabel, exact: true }).click();
-}
-
-async function openShape(page: Page) {
-  if (isPhoneViewport(page)) {
-    await page.getByRole("button", { name: "Change", exact: true }).tap();
-    return page.getByRole("dialog", { name: "Volatility & Target RTP" });
-  }
-  return page.getByRole("region", { name: "Volatility & Target RTP" });
-}
-
-async function openToolsAction(page: Page, name: string) {
-  await page.getByRole("button", { name: "Tools", exact: true }).click();
-  await page
-    .getByRole("dialog", { name: "Targets tools" })
-    .getByRole("button", { name, exact: true })
-    .click();
 }
 
 async function auditPhoneTouchTargetsAndOverflow(
@@ -74,7 +59,7 @@ test("applies Volatility Profiles and custom Target RTP with dynamic inspector b
   await openSource(page, "Quick start");
   const phone = isPhoneViewport(page);
 
-  const volCard = await openShape(page);
+  const volCard = await openTargetShape(page);
   await expect(volCard).toBeVisible();
 
   const profilesGroup = volCard.getByRole("group", {
@@ -113,7 +98,7 @@ test("applies Volatility Profiles and custom Target RTP with dynamic inspector b
   await closePhonePanelSheet(page);
 
   // Switch to Low volatility (44% hits, preserves 96% RTP)
-  if (phone) await openShape(page);
+  if (phone) await openTargetShape(page);
   await profilesGroup.getByRole("button", { name: /^Low/u }).click();
   await expect(
     profilesGroup.getByRole("button", { name: /^Low/u }),
@@ -145,7 +130,7 @@ test("applies Volatility Profiles and custom Target RTP with dynamic inspector b
   await undoDraft(page);
 
   // Custom exact decimal Target RTP (94.5%) + out-of-range validation without mutating draft
-  if (phone) await openShape(page);
+  if (phone) await openTargetShape(page);
   else
     await volCard.getByRole("button", { name: "Custom", exact: true }).click();
   const custom = page.getByRole("dialog", {
@@ -176,7 +161,7 @@ test("applies Volatility Profiles and custom Target RTP with dynamic inspector b
 
   // Single-gesture Undo restores Low (44% hits), Redo restores High (25% hits)
   await undoDraft(page);
-  if (phone) await openShape(page);
+  if (phone) await openTargetShape(page);
   await expect(
     profilesGroup.getByRole("button", { name: /^Low/u }),
   ).toHaveAttribute("aria-pressed", "true");
@@ -184,7 +169,7 @@ test("applies Volatility Profiles and custom Target RTP with dynamic inspector b
   await closePhonePanelSheet(page);
 
   await redoDraft(page);
-  if (phone) await openShape(page);
+  if (phone) await openTargetShape(page);
   await expect(
     profilesGroup.getByRole("button", { name: /^High/u }),
   ).toHaveAttribute("aria-pressed", "true");
@@ -227,14 +212,14 @@ test("previews game synthesis without mutating the draft, applies with Undo/Redo
 
   // Switch to Targets, choose High volatility, and preview game synthesis
   await openStage(page, "Targets");
-  const volCard = await openShape(page);
+  const volCard = await openTargetShape(page);
   await volCard
     .getByRole("group", { name: "Volatility profiles" })
     .getByRole("button", { name: /^High/u })
     .click();
   await closePhonePanelSheet(page);
 
-  await openToolsAction(page, "Synthesize matching game");
+  await openTargetTool(page, "Synthesize matching game");
   const synthesis = page.getByRole("dialog", {
     name: "Synthesize matching game",
   });
@@ -275,7 +260,7 @@ test("previews game synthesis without mutating the draft, applies with Undo/Redo
 
   // Return to Targets, synthesize, and explicitly Apply
   await openStage(page, "Targets");
-  await openToolsAction(page, "Synthesize matching game");
+  await openTargetTool(page, "Synthesize matching game");
   await synthCard
     .getByRole("button", { name: "Apply synthesized game", exact: true })
     .click();
@@ -316,14 +301,14 @@ test("hands off from Targets to Playtest game (natural-draft live spin) and Opti
   await openSource(page, "Quick start");
   const phone = isPhoneViewport(page);
 
-  const volCard = await openShape(page);
+  const volCard = await openTargetShape(page);
   await volCard
     .getByRole("group", { name: "Volatility profiles" })
     .getByRole("button", { name: /^High/u })
     .click();
   await closePhonePanelSheet(page);
 
-  await openToolsAction(page, "Synthesize matching game");
+  await openTargetTool(page, "Synthesize matching game");
   const synthCard = page.getByRole("region", {
     name: "Math-first game synthesis",
   });
@@ -348,7 +333,7 @@ test("hands off from Targets to Playtest game (natural-draft live spin) and Opti
   await page.getByRole("button", { name: "← Back to Targets" }).click();
 
   // 2. Optimize to target handoff -> opens Optimize on Genetic with Until target active and starts cleanly
-  await openToolsAction(page, "Optimize to target");
+  await openTargetTool(page, "Optimize to target");
   await expect(page.locator('[data-tour="optimize-card"]')).toBeVisible();
   await expect(
     page.getByRole("region", { name: "Population swarm" }),

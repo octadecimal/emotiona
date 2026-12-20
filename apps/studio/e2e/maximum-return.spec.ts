@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { redoDraft, saveDraft, undoDraft } from "./studio-panels";
+import { openMaximumReturnPolicy } from "./targets-controls";
 
 test("edits, undoes, and reopens the member's maximum return policy", async ({
   page,
@@ -12,18 +13,9 @@ test("edits, undoes, and reopens the member's maximum return policy", async ({
     .getByRole("navigation", { name: "Studio stages" })
     .getByRole("button", { name: "Targets", exact: true });
   await targets.click();
-  const tools = page.getByRole("dialog", {
-    name: "Maximum return",
-    exact: true,
-  });
-  const openPolicy = async () => {
-    await page.getByRole("button", { name: "Tools", exact: true }).click();
-    await page
-      .getByRole("button", { name: "Maximum return policy", exact: true })
-      .click();
-  };
+  const tools = await openMaximumReturnPolicy(page);
+  const openPolicy = () => openMaximumReturnPolicy(page);
   const closePolicy = () => tools.getByRole("button", { name: "Done" }).click();
-  await openPolicy();
   const policy = tools.getByLabel("Maximum return policy", { exact: true });
   await expect(policy).toHaveValue("hard-stop");
   await policy.selectOption("capped-continuation");

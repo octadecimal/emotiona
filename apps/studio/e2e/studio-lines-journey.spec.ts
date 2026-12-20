@@ -158,7 +158,12 @@ test("edits, saves, reconnects and verifies a real Lines package", async ({
   await openUtilityPanel(page, "Inspector");
   await expect(chance).toHaveValue("10");
   await closePhonePanelSheet(page);
-  await expect(page.getByText("100% allocated")).toBeVisible();
+  await expect(
+    page
+      .locator(".studio-payout-bar")
+      .filter({ hasText: "Share of rounds" })
+      .getByText("100%", { exact: true }),
+  ).toBeVisible();
   await expectSaved(page);
   await page.reload();
   await expect(page).toHaveURL(/studio-preview=targets/u);
