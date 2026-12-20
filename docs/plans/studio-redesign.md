@@ -203,27 +203,17 @@ Rules:
 
 ### Slice 2: One token set and shared components
 
-- **Status:** in progress
+- **Status:** merged in #510
 - **Merge:** on green
 - **Depends on:** Slice 1, retire-studio-0x/3 and retire-studio-0x/8
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Studio, sign-in and the verifier now share the theme and component classes in `styles.css`. The [style guide](../studio-design/style-guide.md#components) lists the classes and their states. Targets, Generate and the weight inspector use one payout colour ramp.
 
-Mockup: [Tokens and components](mockups/studio-redesign/2.html)
+Rules:
 
-**Outcome** Studio, sign-in and the verifier read one token set, and the shared classes exist for every later slice.
-
-**Changes for members** Borders, muted text, hover and warning colours become consistent across Studio. Corners and control heights become uniform. Payout ranges change colour: the mint range becomes violet, and the ramp runs from slate through blue, violet and pink to amber on Targets and Generate.
-
-The slice covers:
-
-- The tokens Slice 1 names, defined in `styles.css` with the study's values. Every `--preview-*` use is re-pointed and that set is removed from `studio/shell.css`.
-- The shared classes from the component sheet in `styles.css`, with the existing shared control classes (`studio-preview-primary`, `-outline`, `-soft`, `-icon-button`, `-eyebrow`) expressed through them. Class names don't change.
-- One bucket ramp in `model/`, used by `live-mix-display.ts`, `generation/discovery.tsx` and the weight inspector (Decision 4). Symbol art and theme-kit colours are not touched.
-- The status icon set with its neutral value (Decision 16). Pages adopt it in their own slices.
-- Every unit and browser assertion that names a changed colour. Layouts, type sizes on pages and Analyze's series colours wait for their slices.
-
-**Verify** Standard checks, with `studio-targets-preview.spec.ts`, `studio-live-generation.spec.ts`, `studio-shell.spec.ts`, `auth.spec.ts` and `consumer-verifier.spec.ts`. A search finds no `--preview-` variable. A computed-style check on one button, field, panel and chip in Studio, on sign-in and on `/verify` matches the mockup's values. Walk all six stages, Playtest, sign-in and `/verify` at both widths and confirm nothing is unreadable or misplaced.
+- Use the shared CSS classes at all three entry points. Keep token values in the `@theme` block of `styles.css`.
+- Get payout colours from `bucketColor(index)` in `model/bucket-color.ts`. Zero is no win. Paying ranges cycle from blue through indigo.
+- Use `.ui-status` with `data-status` set to `passed`, `attention`, `failed` or `skipped` for checks.
 
 ### Slice 3: Navigation shell
 
