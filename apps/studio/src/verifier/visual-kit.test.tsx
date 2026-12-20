@@ -83,7 +83,11 @@ describe("Visual kits in the offline verifier", () => {
     expect(check).toHaveTextContent(/SHA-256/u);
 
     await user.click(screen.getByRole("tab", { name: "Pool" }));
+    await user.click(screen.getByRole("tab", { name: "Visual kit" }));
     const kit = screen.getByRole("region", { name: "Visual kit" });
+    expect(kit).toHaveTextContent(
+      "emerald-velvet theme · rounded frames · glass badges",
+    );
     const themed = kit.querySelector<HTMLElement>("[data-symbol-frame]")!;
     expect(themed).toHaveAttribute("data-symbol-frame", "rounded");
     expect(themed).toHaveAttribute("data-badge-style", "glass");
@@ -109,9 +113,9 @@ describe("Visual kits in the offline verifier", () => {
     const { container, user } = await loadV9();
     await user.click(screen.getByRole("tab", { name: "Playtest" }));
     await user.click(screen.getByRole("button", { name: "Instant" }));
-    await user.click(screen.getByRole("button", { name: /^Spin \(/u }));
+    await user.click(screen.getByRole("button", { name: /^Spin ·/u }));
     const playtest = container.querySelector<HTMLElement>(
-      ".verifier-playtest-stage",
+      ".verifier-playtest .verifier-cabinet-stage",
     )!;
     expect(playtest).toHaveAttribute("data-symbol-frame", "rounded");
     expect(playtest.style.getPropertyValue("--tk-win-glow")).toBe("#f7d06b");
@@ -127,12 +131,12 @@ describe("Visual kits in the offline verifier", () => {
     fireEvent.error(image);
     expect(cell.querySelector("img")).toBeNull();
     expect(cell.querySelector(".verifier-cell-symbol")).toHaveTextContent(
-      /^[A$◆]$/u,
+      /^(Ace|Coin|Gem)$/u,
     );
 
     await user.click(screen.getByRole("tab", { name: "Round replay" }));
     const replay = container.querySelector<HTMLElement>(
-      ".verifier-replay-stage",
+      ".verifier-replay .verifier-cabinet-stage",
     )!;
     expect(replay).toHaveAttribute("data-symbol-frame", "rounded");
     expect(replay.querySelector("img.verifier-kit-logo")).not.toBeNull();
@@ -152,18 +156,19 @@ describe("Visual kits in the offline verifier", () => {
     await user.click(screen.getByRole("tab", { name: "Files" }));
     const list = screen.getByLabelText("Verified archive files");
     await user.click(within(list).getByText("visual-kit.json"));
-    expect(container.querySelector(".verifier-file-viewer")).toHaveTextContent(
-      /3 symbols · 4 assets/u,
-    );
+    const details = screen.getByRole("complementary", {
+      name: "Section details",
+    });
+    expect(details).toHaveTextContent(/3 symbols · 4 assets/u);
 
-    const logo = within(list).getByText(/^assets\/0ced965a[0-9a-f]+\.svg$/u);
+    const logo = within(list).getByTitle(/^assets\/0ced965a[0-9a-f]+\.svg$/u);
     await user.click(logo);
     const viewer = container.querySelector<HTMLElement>(
-      ".verifier-file-viewer",
+      ".verifier-file-contents",
     )!;
-    expect(viewer).toHaveTextContent("image/svg+xml");
-    expect(viewer).toHaveTextContent("96 × 32");
-    expect(viewer).toHaveTextContent("Game logo");
+    expect(details).toHaveTextContent("image/svg+xml");
+    expect(details).toHaveTextContent("96 × 32");
+    expect(details).toHaveTextContent("Game logo");
     expect(viewer.querySelector("img")).toHaveAttribute(
       "src",
       expect.stringMatching(/^blob:image\/svg/u),
@@ -172,6 +177,19 @@ describe("Visual kits in the offline verifier", () => {
     expect(
       within(viewer).queryByRole("button", { name: /raw canonical/iu }),
     ).toBeNull();
+
+    fireEvent.error(viewer.querySelector("img")!);
+    const warning = within(viewer).getByRole("alert");
+    expect(
+      warning.querySelector('.ui-status[data-status="failed"]'),
+    ).toHaveAttribute("aria-hidden", "true");
+    const heading = within(warning).getByText("No picture");
+    const detail = within(warning).getByText(
+      "This browser could not display the image.",
+    );
+    expect(heading.parentElement).toBe(detail.parentElement);
+    expect(details).toHaveTextContent("96 × 32");
+    expect(details).toHaveTextContent("SHA-256");
   });
 
   it("revokes every object URL when the archive is swapped or the page unmounts", async () => {

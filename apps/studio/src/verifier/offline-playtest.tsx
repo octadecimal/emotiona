@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   PoolSampler,
@@ -11,6 +12,14 @@ import {
   type VerifiedArchive,
 } from "@emotiona/consumer";
 import { formatSharePercentExact, formatWagerMultiplier } from "./format";
+import {
+  Fact,
+  SectionInspector,
+  SectionSheet,
+  useSectionChrome,
+  useSectionSheet,
+} from "./section-chrome";
+import { ChevronRightIcon } from "./verifier-icons";
 import { GridCabinet } from "./grid-cabinet";
 import { useVerifierReducedMotion } from "./reduced-motion";
 import { playtestBeats, type MotionBeat } from "./round-motion";
@@ -21,6 +30,7 @@ export interface OfflinePlaytestProps {
   readonly stats: PoolStats;
   readonly onInspectRound: (poolIndex: number) => void;
   readonly visible?: boolean;
+  readonly onControlsAvailable?: (available: boolean) => void;
 }
 
 interface SpinRecord {
@@ -59,7 +69,7 @@ function roundLabel(
   ordinal: number | undefined,
   roundId: string | undefined,
 ): string {
-  if (ordinal !== undefined) return `Ordinal #${ordinal}`;
+  if (ordinal !== undefined) return `#${ordinal}`;
   if (roundId !== undefined) return roundId;
   return `Round #${poolIndex}`;
 }
@@ -104,7 +114,11 @@ export function OfflinePlaytest({
   stats,
   onInspectRound,
   visible = true,
+  onControlsAvailable,
 }: OfflinePlaytestProps) {
+  const chrome = useSectionChrome();
+  const phone = chrome?.isPhone ?? false;
+  const sheet = useSectionSheet<"Session" | "Seed">();
   const samplerResult = useMemo<
     | { readonly sampler: PoolSampler; readonly error: null }
     | { readonly sampler: null; readonly error: string }
@@ -199,46 +213,24 @@ export function OfflinePlaytest({
   }, [visible, prefersReducedMotion, snap]);
 
   const isPlaying = playback !== null;
+  const sampler = samplerResult.sampler;
+  useEffect(() => {
+    onControlsAvailable?.(sampler !== null);
+    return () => onControlsAvailable?.(false);
+  }, [sampler, onControlsAvailable]);
+
   useEffect(() => {
     if (!visible || !isPlaying) return;
     function onVisibilityChange() {
       if (document.hidden) snap();
     }
-    function onSpace(event: KeyboardEvent) {
-      if (event.code !== "Space" && event.key !== " ") return;
-      if (event.defaultPrevented || event.repeat || document.hidden) return;
-      const target = event.target;
-      if (
-        target instanceof Element &&
-        target.closest(
-          'input, textarea, select, [contenteditable]:not([contenteditable="false"]), button:not([data-verifier-snap])',
-        )
-      )
-        return;
-      if (snap()) event.preventDefault();
-    }
-    window.addEventListener("keydown", onSpace);
     document.addEventListener("visibilitychange", onVisibilityChange);
-    return () => {
-      window.removeEventListener("keydown", onSpace);
+    return () =>
       document.removeEventListener("visibilitychange", onVisibilityChange);
-    };
   }, [visible, isPlaying, snap]);
 
-  if (samplerResult.sampler === null) {
-    return (
-      <div className="verifier-playtest">
-        <div className="verifier-inline-alert" role="alert">
-          <strong>Offline playtest unavailable</strong>
-          <p>{samplerResult.error}</p>
-        </div>
-      </div>
-    );
-  }
-
-  const sampler = samplerResult.sampler;
-
   function executeSpins(count: number): void {
+    if (!sampler) return;
     setSpinError(null);
     const snapped = snap();
     if (snapped && count === 1) return;
@@ -307,6 +299,36 @@ export function OfflinePlaytest({
     }
   }
 
+  useEffect(() => {
+    if (!visible || !sampler || (phone && sheet.view)) return;
+    function onSpace(event: KeyboardEvent) {
+      if (event.code !== "Space" && event.key !== " ") return;
+      if (
+        event.defaultPrevented ||
+        event.repeat ||
+        event.isComposing ||
+        document.hidden ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey
+      )
+        return;
+      const target = event.target;
+      if (
+        target instanceof Element &&
+        target.closest(
+          'input, textarea, select, a[href], summary, [role="button"], [role="tab"], [contenteditable]:not([contenteditable="false"]), button:not([data-verifier-spin])',
+        )
+      )
+        return;
+      event.preventDefault();
+      executeSpins(1);
+    }
+    window.addEventListener("keydown", onSpace);
+    return () => window.removeEventListener("keydown", onSpace);
+  });
+
   function handleReset(): void {
     cancelSpin();
     setPlayback(null);
@@ -342,240 +364,374 @@ export function OfflinePlaytest({
   const settledSpin = playback === null ? lastSpin : null;
   const displayedRecord = playback?.record ?? lastSpin?.record;
 
-  return (
-    <div className="verifier-playtest">
-      {spinError !== null && (
-        <div className="verifier-inline-alert" role="alert">
-          <strong>Sampling failed</strong>
-          <p>{spinError}</p>
-        </div>
-      )}
-      <div className="verifier-playtest-controls">
-        <div className="verifier-playtest-actions">
-          <button
-            type="button"
-            className="button button-primary"
-            data-verifier-snap={isPlaying ? "" : undefined}
-            onClick={() => executeSpins(1)}
-          >
-            {isPlaying
-              ? "Snap (Space)"
-              : `Spin (${formatWagerMultiplier(wager)})`}
-          </button>
-          <button
-            type="button"
-            className="button button-secondary"
-            onClick={() => executeSpins(100)}
-          >
-            Auto 100 spins
-          </button>
-          <button
-            type="button"
-            className="button button-secondary"
-            onClick={handleReset}
-            disabled={spins === 0 && !isPlaying}
-          >
-            Reset session
-          </button>
-        </div>
-
-        <div
-          className="verifier-playtest-speed"
-          role="group"
-          aria-label="Playback speed"
-        >
-          {SPEEDS.map((option) => (
-            <button
-              key={option}
-              type="button"
-              aria-pressed={option === speed}
-              onClick={() => {
-                setSpeed(option);
-                if (option === 0) snap();
-              }}
-            >
-              {option === 0 ? "Instant" : `${option}×`}
-            </button>
-          ))}
-        </div>
-
-        <div className="verifier-seed-controls">
-          <label className="verifier-checkbox-label">
-            <input
-              type="checkbox"
-              checked={deterministic}
-              onChange={(event) => {
-                setDeterministic(event.target.checked);
-                setSeedCounter(0);
-              }}
-            />
-            <span>Deterministic seed</span>
-          </label>
-          {deterministic && (
-            <div className="verifier-seed-input-wrap">
-              <label htmlFor="verifier-playtest-seed" className="sr-only">
-                Deterministic seed value
-              </label>
-              <input
-                id="verifier-playtest-seed"
-                type="text"
-                value={seedText}
-                onChange={(event) => {
-                  setSeedText(event.target.value);
-                  setSeedCounter(0);
-                }}
-                placeholder="Enter seed label…"
-                className="verifier-text-input"
-              />
-              <span className="verifier-seed-counter">draw #{seedCounter}</span>
-            </div>
-          )}
+  if (!sampler)
+    return (
+      <div className="verifier-inline-alert ui-panel" role="alert">
+        <span className="ui-status" data-status="failed" aria-hidden="true" />
+        <div>
+          <strong>Offline playtest unavailable</strong>
+          <p>{samplerResult.error}</p>
         </div>
       </div>
+    );
 
-      <div
-        className="verifier-metrics-strip"
+  const wagerLabel = formatWagerMultiplier(wager).replace(/\.00×$/u, "×");
+  const net = (netDelta >= 0n ? "+" : "") + formatWagerMultiplier(netDelta);
+  const speedControl = (
+    <div
+      className="ui-segments verifier-playtest-speed"
+      role="group"
+      aria-label="Playback speed"
+    >
+      {SPEEDS.map((option) => (
+        <button
+          key={option}
+          type="button"
+          aria-pressed={option === speed}
+          onClick={() => {
+            setSpeed(option);
+            if (option === 0) snap();
+          }}
+        >
+          {option === 0 ? "Instant" : option + "×"}
+        </button>
+      ))}
+    </div>
+  );
+  const spin = (
+    <button
+      type="button"
+      className={
+        "button verifier-spin-button " +
+        (isPlaying ? "button-secondary" : "button-primary")
+      }
+      data-verifier-spin=""
+      onClick={() => executeSpins(1)}
+    >
+      {isPlaying ? "Snap" : "Spin · " + wagerLabel}
+      {!phone && (
+        <kbd className="ui-key" aria-hidden="true">
+          Space
+        </kbd>
+      )}
+    </button>
+  );
+  const auto = (
+    <button
+      type="button"
+      className="button button-secondary"
+      onClick={() => executeSpins(100)}
+    >
+      {phone ? "Auto 100" : "Auto 100 spins"}
+    </button>
+  );
+  const seedSwitch = (
+    <label className="verifier-seed-switch">
+      <input
+        type="checkbox"
+        className="ui-toggle"
+        checked={deterministic}
+        onChange={(event) => {
+          setDeterministic(event.target.checked);
+          setSeedCounter(0);
+        }}
+      />
+      <strong>Deterministic seed</strong>
+    </label>
+  );
+  const seedInput = (
+    <label className="verifier-seed-input">
+      <span className={phone ? "ui-label" : "sr-only"}>Seed</span>
+      <input
+        type="text"
+        value={seedText}
+        onChange={(event) => {
+          setSeedText(event.target.value);
+          setSeedCounter(0);
+        }}
+        className="ui-field"
+        aria-label="Deterministic seed value"
+      />
+    </label>
+  );
+
+  const session = (
+    <>
+      <dl
+        className="verifier-session-wells"
         aria-label="Playtest session metrics"
       >
-        <div className="verifier-metric-card">
-          <span className="verifier-metric-label">Virtual Bankroll</span>
-          <strong className="verifier-metric-value">
-            {formatWagerMultiplier(bankroll)}
-          </strong>
-          <span
-            className={`verifier-metric-sub ${netDelta >= 0n ? "is-positive" : "is-negative"}`}
-          >
-            Net {netDelta >= 0n ? "+" : ""}
-            {formatWagerMultiplier(netDelta)}
-          </span>
-        </div>
-        <div className="verifier-metric-card">
-          <span className="verifier-metric-label">Spins</span>
-          <strong className="verifier-metric-value">{spins}</strong>
-          <span className="verifier-metric-sub">
-            Best win {formatWagerMultiplier(bestWin)}
-          </span>
-        </div>
-        <div className="verifier-metric-card">
-          <span className="verifier-metric-label">
-            Observed vs. Theoretical RTP
-          </span>
-          <strong className="verifier-metric-value">{observedRtpText}</strong>
-          <span className="verifier-metric-sub">
-            Target {formatSharePercentExact(stats.rtp, 2)}
-          </span>
-        </div>
-        <div className="verifier-metric-card">
-          <span className="verifier-metric-label">
-            Observed vs. Theoretical Hit Rate
-          </span>
-          <strong className="verifier-metric-value">
-            {observedHitRateText}
-          </strong>
-          <span className="verifier-metric-sub">
-            Target {formatSharePercentExact(stats.hitRate, 2)}
-          </span>
-        </div>
-      </div>
-
-      <div className="verifier-playtest-stage" {...stage}>
-        <div className="verifier-stage-header">
-          <div className="verifier-stage-title-group">
-            <h3>
-              {displayedRecord
-                ? `Spin #${displayedRecord.spinNumber} · ${displayedRecord.label}`
-                : "Ready to playtest offline"}
-            </h3>
-            {settledSpin && (
-              <div className="verifier-stage-badges">
-                <span className="verifier-pill">
-                  Mode: {settledSpin.finalFrame.modePath.join(" → ")}
-                </span>
-                <span
-                  className={`verifier-pill${settledSpin.record.payout > 0n ? " is-mint" : ""}`}
-                >
-                  Payout: {formatWagerMultiplier(settledSpin.record.payout)}
-                </span>
-                {settledSpin.finalFrame.settlement.isCapped && (
-                  <span className="verifier-pill is-warning">
-                    Max Return Capped
-                  </span>
-                )}
-                {settledSpin.record.seedCounter !== null && (
-                  <span className="verifier-pill">
-                    Seed draw #{settledSpin.record.seedCounter}
-                  </span>
-                )}
-              </div>
-            )}
+        {[
+          ["Bankroll", formatWagerMultiplier(bankroll)],
+          ["Net", net],
+          ["Spins", spins],
+        ].map(([label, value]) => (
+          <div key={label} className="ui-well">
+            <dt className="ui-label">{label}</dt>
+            <dd>{value}</dd>
           </div>
-          {settledSpin && (
-            <button
-              type="button"
-              className="button button-secondary"
-              onClick={() => onInspectRound(settledSpin.record.poolIndex)}
-            >
-              Inspect in Replay →
-            </button>
+        ))}
+      </dl>
+      <div>
+        <div className="verifier-session-return">
+          <span className="ui-eyebrow">Return</span>
+          <span className="ui-label">Observed</span>
+          <span className="ui-label">Exact</span>
+        </div>
+        {[
+          ["RTP", observedRtpText, formatSharePercentExact(stats.rtp, 2)],
+          [
+            "Hit rate",
+            observedHitRateText,
+            formatSharePercentExact(stats.hitRate, 2),
+          ],
+        ].map(([label, observed, exact]) => (
+          <div key={label} className="verifier-session-return">
+            <span className="ui-label">{label}</span>
+            <strong>{observed}</strong>
+            <span>{exact}</span>
+          </div>
+        ))}
+        <dl className="verifier-insp-facts">
+          <Fact label="Best win">{formatWagerMultiplier(bestWin)}</Fact>
+        </dl>
+      </div>
+      <div className="verifier-session-history">
+        <div className="verifier-vrow">
+          <span className="ui-eyebrow">Recent spins</span>
+          <span className="verifier-spacer" />
+          {history.length > 0 && (
+            <span className="ui-label">select one to replay it</span>
           )}
         </div>
-
-        <KitLogo />
-        <GridCabinet
-          dimensions={displayFrame?.dimensions ?? dimensions}
-          layout={displayFrame?.layout ?? layout}
-          grid={displayFrame?.grid}
-          winningCellKeys={
-            activeBeat?.frame.winningCellKeys ?? settledSpin?.highlightKeys
-          }
-          spinHeld={displayFrame?.spinHeld}
-          featureHeld={displayFrame?.featureHeld}
-          lockedValues={displayFrame?.lockedValues}
-          cellMotions={activeBeat?.cells}
-          motionKey={playback?.key}
-          highlight={activeBeat?.kind === "highlight"}
-          ariaLabel="Playtest cabinet grid"
-        />
-        <span
-          className="verifier-beat"
-          role="status"
-          data-motion-beat={activeBeat?.kind ?? "idle"}
-        >
-          {activeBeat?.label ?? (settledSpin ? "Settled" : "Ready")}
-        </span>
-
-        {!displayedRecord && (
-          <p className="verifier-stage-empty-note">
-            Draws use exact BigInt bit-masked rejection sampling over all{" "}
-            {sampler.poolSize} verified pool rounds (theoretical max{" "}
-            {formatWagerMultiplier(stats.maxPayout)}). Click{" "}
-            <strong>Spin</strong> or <strong>Auto 100 spins</strong> to test
-            locally.
-          </p>
-        )}
-      </div>
-
-      {history.length > 0 && (
-        <div className="verifier-spin-history">
-          <h4>Recent Spins</h4>
+        {history.length > 0 ? (
           <div className="verifier-spin-chips">
-            {history.map((item) => (
+            {history.map((item, index) => (
               <button
                 key={item.spinNumber}
                 type="button"
-                className={`verifier-spin-chip${item.payout > 0n ? " is-win" : ""}`}
-                onClick={() => onInspectRound(item.poolIndex)}
-                title={`Inspect ${item.label} in Round Replay`}
+                className={
+                  "ui-chip " +
+                  (index === 0
+                    ? "ui-chip-win"
+                    : item.payout > 0n
+                      ? "verifier-recent-win"
+                      : "")
+                }
+                onClick={() => {
+                  if (phone) sheet.close();
+                  onInspectRound(item.poolIndex);
+                }}
+                title={"Inspect " + item.label + " in Round replay"}
               >
-                <span className="verifier-spin-chip-num">
-                  #{item.spinNumber}
-                </span>
+                <span>#{item.spinNumber}</span>
                 <strong>{formatWagerMultiplier(item.payout)}</strong>
               </button>
             ))}
           </div>
+        ) : (
+          <p className="verifier-text-secondary">None yet.</p>
+        )}
+      </div>
+      <button
+        type="button"
+        className="button button-secondary verifier-insp-action"
+        onClick={handleReset}
+        disabled={spins === 0 && !isPlaying}
+      >
+        Reset session
+      </button>
+    </>
+  );
+  return (
+    <div className="verifier-section-stack verifier-playtest">
+      {spinError !== null && (
+        <div className="verifier-inline-alert ui-panel" role="alert">
+          <span className="ui-status" data-status="failed" aria-hidden="true" />
+          <div>
+            <strong>Sampling failed</strong>
+            <p>{spinError}</p>
+          </div>
         </div>
       )}
+      <section className="ui-panel verifier-playtest-panel">
+        <div className="ui-panel-header verifier-round-heading">
+          <h2 className="ui-heading">
+            {displayedRecord
+              ? "Spin " + displayedRecord.spinNumber
+              : "Ready to playtest"}
+          </h2>
+          <span
+            className="ui-chip verifier-beat"
+            role="status"
+            data-motion-beat={activeBeat?.kind ?? "idle"}
+          >
+            {activeBeat && <span className="ui-dot ui-dot-live" />}
+            {activeBeat?.label ?? (settledSpin ? "Settled" : "Ready")}
+          </span>
+          <span className="verifier-spacer" />
+          <span className="ui-label verifier-nowrap">
+            {phone
+              ? displayedRecord && "Round " + displayedRecord.label
+              : "Wager " + wagerLabel + " per round"}
+          </span>
+        </div>
+        <div className="ui-panel-body verifier-round-body">
+          <div className="verifier-cabinet-stage" {...stage}>
+            <KitLogo />
+            <GridCabinet
+              dimensions={displayFrame?.dimensions ?? dimensions}
+              layout={displayFrame?.layout ?? layout}
+              grid={displayFrame?.grid}
+              winningCellKeys={
+                activeBeat?.frame.winningCellKeys ?? settledSpin?.highlightKeys
+              }
+              spinHeld={displayFrame?.spinHeld}
+              featureHeld={displayFrame?.featureHeld}
+              lockedValues={displayFrame?.lockedValues}
+              cellMotions={activeBeat?.cells}
+              motionKey={playback?.key}
+              highlight={activeBeat?.kind === "highlight"}
+              ariaLabel="Playtest cabinet grid"
+            />
+          </div>
+          {settledSpin && (
+            <div className="verifier-vrow verifier-event-summary">
+              <span className="ui-figure">
+                {settledSpin.record.payout > 0n ? "+" : ""}
+                {formatWagerMultiplier(settledSpin.record.payout)}
+              </span>
+              {settledSpin.finalFrame.settlement.isCapped && (
+                <span className="ui-chip ui-chip-attention">
+                  <span className="ui-dot" />
+                  Capped
+                </span>
+              )}
+              <div className="verifier-detail-label">
+                <strong>
+                  {settledSpin.record.payout > 0n ? "Win" : "No win"}
+                </strong>
+                <span className="ui-label">
+                  {!phone && "Round " + settledSpin.record.label + " · "}
+                  Mode {settledSpin.finalFrame.modePath.join(" → ")}
+                  {settledSpin.record.seedCounter !== null &&
+                    " · seed draw #" + settledSpin.record.seedCounter}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="button verifier-detail-open"
+                aria-label="Inspect in Replay"
+                onClick={() => onInspectRound(settledSpin.record.poolIndex)}
+              >
+                {phone ? "Replay" : "Inspect in Replay"} <ChevronRightIcon />
+              </button>
+            </div>
+          )}
+          {!displayedRecord && (
+            <p className="verifier-text-secondary verifier-playtest-ready">
+              Each spin draws from all{" "}
+              {sampler.poolSize.toLocaleString("en-US")} verified rounds by
+              their exact weights. The largest payout is{" "}
+              {formatWagerMultiplier(stats.maxPayout)}.
+            </p>
+          )}
+          {!phone && (
+            <>
+              <div className="verifier-vrow verifier-spin-actions">
+                {spin}
+                {auto}
+                {speedControl}
+              </div>
+              <div className="verifier-vrow verifier-seed-controls">
+                {seedSwitch}
+                {deterministic ? (
+                  <>
+                    {seedInput}
+                    <span className="ui-label">draw #{seedCounter}</span>
+                  </>
+                ) : (
+                  <span className="ui-label">off · each spin is random</span>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      </section>
+
+      {phone && (
+        <>
+          <button
+            type="button"
+            className="ui-panel verifier-session-summary"
+            aria-label="Open session"
+            onClick={(event) => sheet.open("Session", event.currentTarget)}
+          >
+            {[
+              ["Net", net],
+              ["RTP", observedRtpText],
+              ["Spins", spins],
+            ].map(([label, value]) => (
+              <span key={label} className="verifier-detail-label">
+                <span className="ui-label">{label}</span>
+                <strong>{value}</strong>
+              </span>
+            ))}
+            <span className="ui-label">Session</span>
+            <ChevronRightIcon />
+          </button>
+          <div className="verifier-vrow verifier-phone-play-options">
+            {speedControl}
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={(event) => sheet.open("Seed", event.currentTarget)}
+            >
+              Seed
+            </button>
+          </div>
+          {visible &&
+            chrome?.dock &&
+            createPortal(
+              <>
+                {auto}
+                {spin}
+              </>,
+              chrome.dock,
+            )}
+          {visible && sheet.view === "Session" && (
+            <SectionSheet label="Session" onClose={sheet.close}>
+              <h3 className="ui-heading">Session</h3>
+              {session}
+            </SectionSheet>
+          )}
+          {visible && sheet.view === "Seed" && (
+            <SectionSheet label="Deterministic seed" onClose={sheet.close}>
+              {seedSwitch}
+              <p className="ui-label">The same seed gives the same spins.</p>
+              {deterministic && (
+                <>
+                  {seedInput}
+                  <p className="ui-label">
+                    At draw #{seedCounter}. A new seed starts again at draw #0.
+                  </p>
+                </>
+              )}
+            </SectionSheet>
+          )}
+        </>
+      )}
+      {!chrome
+        ? session
+        : visible && (
+            <SectionInspector
+              tabs={["Session"]}
+              active="Session"
+              onChange={() => undefined}
+            >
+              {session}
+            </SectionInspector>
+          )}
     </div>
   );
 }

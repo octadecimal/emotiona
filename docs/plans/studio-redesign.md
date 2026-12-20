@@ -680,19 +680,17 @@ Rules:
 
 ### Slice 25: Offline verifier › Pool, Round replay, Playtest and Files
 
-- **Status:** in progress
+- **Status:** merged in #521
 - **Merge:** on green
 - **Depends on:** Slice 24
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Pool shows the exact figures, payout bands and a link to the first round for each payout, and Round replay opens event facts and raw JSON in the inspector. Playtest puts the session in the inspector and Spin in the phone dock, while Files opens contents below the desktop list or with metadata in one phone sheet. All four sections explain the failing check on rejected packages and use the offline consumer for archive verification, replay projection, weighted sampling and file bytes.
 
-Mockup: [Offline verifier › Pool, Round replay, Playtest and Files](mockups/studio-redesign/25.html)
+Rules:
 
-**Outcome** The four remaining verifier sections match Checks.
-
-**Changes for members** Pool and Files are rows with an inspector, and a file's contents open under the list (Decision 39). Round replay and Playtest use the shared panels, with Spin as the only mint. Symbols without artwork show by name (Decision 40), and Space starts a spin (Decision 41). With a failed package, the four sections open and say why they are empty (Decision 38).
-
-**Verify** Standard checks, with `consumer-verifier.spec.ts`. Replay a round and play the sample offline at both widths. Open each section with a tampered archive.
+- Keep the desktop inspector and phone sheet in the verifier shell. A selected file displays its contents under the list on desktop and beside its metadata in the same sheet on a phone.
+- Render a symbol with its archive artwork or one name. Only Spin uses the filled action style. Space starts or settles a spin when focus permits it.
+- Keep all five sections available after a failed load. Use that package's failing check to explain the four empty sections, and discard the previous archive's selections, session and playback on replacement.
 
 ### Slice 26: Live tour
 

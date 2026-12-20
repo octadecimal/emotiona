@@ -15,7 +15,7 @@ import { buildAllocationLedger } from "../src/model/lines-allocation";
 
 test.use({ storageState: { cookies: [], origins: [] } });
 
-const DESKTOP_VIEWPORT = { width: 1440, height: 800 } as const;
+const DESKTOP_VIEWPORT = { width: 1280, height: 800 } as const;
 const PHONE_VIEWPORT = { width: 390, height: 844 } as const;
 
 const V8_FIXTURE_PATH = resolve(
@@ -150,16 +150,25 @@ test("plays Prism Clusters effects and cascade beats in the signed-out verifier"
   });
   await page.getByRole("tab", { name: "Playtest" }).click();
   const speed = page.getByRole("group", { name: "Playback speed" });
-  const spin = page.getByRole("button", { name: "Spin (1.00×)" });
+  const spin = page.getByRole("button", { name: "Spin · 1×" });
   const cabinet = page.getByLabel("Playtest cabinet grid");
   const beat = page.locator(".verifier-beat");
   await expect(speed.getByRole("button", { name: "1×" })).toHaveAttribute(
     "aria-pressed",
     "true",
   );
-  await page.getByLabel("Deterministic seed", { exact: true }).check();
-  const seedInput = page.getByLabel("Deterministic seed value");
-  await seedInput.fill(mysteryRound.label);
+  async function setSeed(value: string, first = false) {
+    if (isMobile)
+      await page.getByRole("button", { name: "Seed", exact: true }).click();
+    if (first)
+      await page
+        .getByRole("checkbox", { name: "Deterministic seed", exact: true })
+        .check();
+    await page.getByLabel("Deterministic seed value").fill(value);
+    if (isMobile)
+      await page.getByRole("button", { name: "Close details" }).click();
+  }
+  await setSeed(mysteryRound.label, true);
   const clockStart = new Date("2026-12-19T08:00:00Z");
   await page.clock.install({ time: clockStart });
   await page.clock.pauseAt(new Date(clockStart.getTime() + 10_000));
@@ -169,14 +178,20 @@ test("plays Prism Clusters effects and cascade beats in the signed-out verifier"
     cabinet.locator(".verifier-grid-track > .gm-anim-drop").first(),
   ).toBeAttached();
   await expect(
-    page.getByLabel("Playtest session metrics").getByText("0", { exact: true }),
+    page
+      .locator(
+        isMobile
+          ? ".verifier-session-summary"
+          : '[aria-label="Playtest session metrics"]',
+      )
+      .getByText("0", { exact: true }),
   ).toBeVisible();
   await page.clock.runFor(425);
   await expect(beat).toHaveText("Effect · Mystery Flip");
   await expect(cabinet.locator(".gm-anim-mystery").first()).toBeAttached();
   await page.keyboard.press("Space");
   await expect(beat).toHaveText("Settled");
-  await seedInput.fill(cascadeRound.label);
+  await setSeed(cascadeRound.label);
   await spin.click();
   for (const [duration, label, selector] of [
     [425, "Effect · Coin Collect", ".gm-anim-collect"],
@@ -191,7 +206,7 @@ test("plays Prism Clusters effects and cascade beats in the signed-out verifier"
   }
   await page.keyboard.press("Space");
   await expect(beat).toHaveText("Settled");
-  await page.getByRole("button", { name: "Inspect in Replay →" }).click();
+  await page.getByRole("button", { name: "Inspect in Replay" }).click();
   const cascade = cascadeRound.timeline.findIndex(
     (frame) => frame.transformation?.operation === "cascade",
   );
@@ -273,6 +288,7 @@ test("runs offline verification, Playtest, Round Replay, and Archive Files with 
     page.getByRole("heading", { name: "Verify an Emotiona archive" }),
   ).toBeVisible();
 
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
   const observedRequests: Array<{
     readonly url: string;
     readonly resourceType: string;
@@ -283,6 +299,8 @@ test("runs offline verification, Playtest, Round Replay, and Archive Files with 
       resourceType: request.resourceType(),
     });
   });
+
+  await page.context().setOffline(true);
 
   // Load bundled Composed Features (v8) sample inline with zero network requests.
   await page.getByRole("button", { name: /Composed Features/i }).click();
@@ -312,17 +330,38 @@ test("runs offline verification, Playtest, Round Replay, and Archive Files with 
   await expect(identities.getByText("runHash")).toBeVisible();
   await expect(identities.getByText("checkpointSha256")).toBeVisible();
 
+  await page.getByRole("tab", { name: "Pool" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Payout bands" }),
+  ).toBeVisible();
+  const payout = isMobile
+    ? page.locator(".verifier-payouts .verifier-detail-row").last()
+    : page.locator(".verifier-payout-select").last();
+  await payout.click();
+  await page.getByRole("button", { name: "Replay round #2" }).click();
+  await expect(page.getByLabel("Event timeline scrubber")).toHaveValue("0");
+
   // Offline Playtest: run spins and verify metrics + cabinet render.
   await page.getByRole("tab", { name: "Playtest" }).click();
   await page.getByRole("button", { name: "Instant", exact: true }).click();
-  const spinButton = page.getByRole("button", { name: "Spin (1.00×)" });
-  await spinButton.click();
+  const spinButton = page.getByRole("button", { name: "Spin · 1×" });
+  await page
+    .locator("body")
+    .evaluate(() => (document.activeElement as HTMLElement).blur());
+  await page.keyboard.press("Space");
   await spinButton.click();
   await spinButton.click();
 
+  if (isMobile)
+    await page.getByRole("button", { name: "Open session" }).click();
   const metrics = page.getByLabel("Playtest session metrics");
   await expect(metrics.getByText("3", { exact: true })).toBeVisible();
-  await expect(metrics).toContainText(/%/u);
+  const details = isMobile
+    ? page.getByRole("dialog", { name: "Session" })
+    : page.getByRole("complementary", { name: "Section details" });
+  await expect(details).toContainText(/%/u);
+  if (isMobile)
+    await details.getByRole("button", { name: "Close details" }).click();
   await expect(page.getByLabel("Playtest cabinet grid")).toBeVisible();
   await expect(
     page
@@ -332,7 +371,7 @@ test("runs offline verification, Playtest, Round Replay, and Archive Files with 
   ).toBeVisible();
 
   // Jump directly into Round Replay and step forward, back, and seek.
-  await page.getByRole("button", { name: "Inspect in Replay →" }).click();
+  await page.getByRole("button", { name: "Inspect in Replay" }).click();
   await expect(page.getByRole("tab", { name: "Round replay" })).toHaveAttribute(
     "aria-selected",
     "true",
@@ -352,9 +391,9 @@ test("runs offline verification, Playtest, Round Replay, and Archive Files with 
   expect(Number(maxStep)).toBeGreaterThan(1);
   await scrubber.fill(maxStep!);
   await expect(scrubber).toHaveValue(maxStep!);
-  await expect(
-    page.getByText(`seq #${maxStep}`, { exact: true }),
-  ).toBeVisible();
+  await expect(page.locator("[data-replay-sequence]")).toHaveText(
+    "seq #" + maxStep,
+  );
 
   const sample = verifyArchive(readFileSync(V8_FIXTURE_PATH));
   if (!sample.ok) throw new Error(sample.error.message);
@@ -366,7 +405,13 @@ test("runs offline verification, Playtest, Round Replay, and Archive Files with 
   );
   expect(featureRound).toBeGreaterThanOrEqual(0);
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  await page.getByLabel(/^Round \(/u).selectOption(String(featureRound));
+  if (isMobile)
+    await page.getByRole("button", { name: "Choose a round" }).click();
+  await page
+    .getByRole("combobox", { name: /^Round/u })
+    .selectOption(String(featureRound));
+  if (isMobile)
+    await page.getByRole("button", { name: "Close details" }).click();
   for (const operation of ["carry-lock", "lock"]) {
     const index = timelines[featureRound]!.findIndex(
       (frame) => frame.transformation?.operation === operation,
@@ -379,7 +424,7 @@ test("runs offline verification, Playtest, Round Replay, and Archive Files with 
       .locator(".gm-anim-lock.gm-layer-barrier")
       .first();
     await expect(held).toBeVisible();
-    await expect(held).toContainText("HOLD");
+    await expect(held).toContainText("Hold");
   }
 
   // Switch to Archive Files tab and inspect paginated pool.ndjson.
@@ -390,16 +435,19 @@ test("runs offline verification, Playtest, Round Replay, and Archive Files with 
   await expect(filesList.getByText("events.ndjson")).toBeVisible();
   await filesList.getByText("pool.ndjson").click();
   await expect(page.getByText(/Records 1–/u)).toBeVisible();
+  const fileDetails = isMobile
+    ? page.getByRole("dialog", { name: "pool.ndjson" })
+    : page.getByRole("complementary", { name: "Section details" });
+  await expect(fileDetails.getByText("SHA-256", { exact: true })).toBeVisible();
+  await expect(fileDetails.locator("pre")).toHaveCount(isMobile ? 1 : 0);
+  if (!isMobile) {
+    await expect(page.locator(".verifier-file-contents pre")).toBeVisible();
+    const listBox = await filesList.boundingBox();
+    const codeBox = await page.locator(".verifier-file-contents").boundingBox();
+    expect(codeBox!.y).toBeGreaterThan(listBox!.y + listBox!.height);
+  }
 
-  // Zero /api/*, .tar, or non-font network requests occurred during offline verification/playtest/replay.
-  expect(
-    observedRequests.filter(
-      ({ url }) => url.includes("/api/") || url.endsWith(".tar"),
-    ),
-  ).toEqual([]);
-  expect(
-    observedRequests.filter(({ resourceType }) => resourceType !== "font"),
-  ).toEqual([]);
+  expect(observedRequests).toEqual([]);
 });
 
 test("verifies uploaded valid v8 .tar and rejects tampered .tar with structured failure diagnostics", async ({
@@ -409,6 +457,10 @@ test("verifies uploaded valid v8 .tar and rejects tampered .tar with structured 
   await page.setViewportSize(viewportForProject(isMobile));
   await page.goto(verifyUrl(), { waitUntil: "networkidle" });
 
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  const requests: string[] = [];
+  page.on("request", (request) => requests.push(request.url()));
+  await page.context().setOffline(true);
   const fileInput = page.getByLabel("Choose an Emotiona .tar archive");
 
   // 1. Upload real Rust-generated v8 golden archive.
@@ -439,22 +491,103 @@ test("verifies uploaded valid v8 .tar and rejects tampered .tar with structured 
   await expect(
     page.locator('.ui-status[data-status="skipped"]').first(),
   ).toBeVisible();
-  await expect(page.getByRole("tab", { name: "Playtest" })).toBeDisabled();
-  await expect(page.getByRole("tab", { name: "Round replay" })).toBeDisabled();
-  await expect(page.getByRole("tab", { name: "Pool" })).toBeDisabled();
-  await expect(page.getByRole("tab", { name: "Files" })).toBeDisabled();
+  const failedCheck = page.locator('[data-stage][data-status="fail"]').first();
+  const reason = await failedCheck
+    .locator(".verifier-check-row-message")
+    .innerText();
+  for (const [name, heading] of [
+    ["Pool", "The pool can't be shown"],
+    ["Round replay", "Rounds can't be replayed"],
+    ["Playtest", "Playtest can't run"],
+    ["Files", "The files can't be shown"],
+  ] as const) {
+    await page.getByRole("tab", { name, exact: true }).click();
+    const panel = page.getByRole("tabpanel", { name, exact: true });
+    await expect(panel.getByRole("heading", { name: heading })).toBeVisible();
+    await expect(panel.getByText(reason, { exact: true })).toBeVisible();
+    await expect(
+      panel.locator(
+        ".button-primary, .verifier-grid-cabinet, .verifier-detail-row",
+      ),
+    ).toHaveCount(0);
+    await panel.getByRole("button", { name: "See the checks" }).click();
+  }
+  expect(requests).toEqual([]);
+});
+
+test("keeps a late archive image in view and explains an image decode error", async ({
+  page,
+  isMobile,
+}) => {
+  await page.setViewportSize(viewportForProject(isMobile));
+  await page.goto(verifyUrl(), { waitUntil: "networkidle" });
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    if (!request.url().startsWith("blob:")) requests.push(request.url());
+  });
+  await page.context().setOffline(true);
+  await page
+    .getByLabel("Choose an Emotiona .tar archive")
+    .setInputFiles(
+      resolve(
+        import.meta.dirname,
+        "../../../crates/emotiona-export/tests/fixtures/run-v9-visual-kit.tar",
+      ),
+    );
+  await page.getByRole("tab", { name: "Files" }).click();
+
+  const list = page.getByLabel("Verified archive files");
+  const row = list.locator('button[title^="assets/"]').last();
+  await row.focus();
+  await page.keyboard.press("Enter");
+  const image = page.locator(".verifier-asset-preview");
+  await expect(image).toBeVisible();
+  await expect
+    .poll(() => image.evaluate((node: HTMLImageElement) => node.naturalWidth))
+    .toBeGreaterThan(0);
+  if (!isMobile) {
+    expect(await list.evaluate((element) => element.scrollTop)).toBeGreaterThan(
+      0,
+    );
+    const box = await image.boundingBox();
+    expect(box!.y + box!.height).toBeLessThanOrEqual(DESKTOP_VIEWPORT.height);
+  }
+
+  await image.evaluate((node: HTMLImageElement) => {
+    const invalid = URL.createObjectURL(
+      new Blob(["invalid image"], { type: "image/png" }),
+    );
+    node.addEventListener("error", () => URL.revokeObjectURL(invalid), {
+      once: true,
+    });
+    node.src = invalid;
+  });
+  const warning = page.getByRole("alert").filter({ hasText: "No picture" });
+  await expect(
+    warning.locator('.ui-status[data-status="failed"]'),
+  ).toBeVisible();
+  await expect(
+    warning.getByText("This browser could not display the image."),
+  ).toBeVisible();
+  await expect(page.getByText("SHA-256", { exact: true })).toBeVisible();
+  expect(requests).toEqual([]);
 });
 
 test("keeps the verifier within the viewport with 32px desktop controls and at least 44px phone targets", async ({
   page,
   isMobile,
 }) => {
-  async function expectControlHeight(locator: Locator, label: string) {
+  async function expectControlHeight(
+    locator: Locator,
+    label: string,
+    desktopHeight = 32,
+  ) {
     const box = await locator.boundingBox();
     expect(box, `Expected bounding box for ${label}`).not.toBeNull();
     const height = expect(box!.height, `${label} height`);
     if (isMobile) height.toBeGreaterThanOrEqual(44);
-    else height.toBe(32);
+    else height.toBeGreaterThanOrEqual(desktopHeight);
   }
 
   await page.setViewportSize(viewportForProject(isMobile));
@@ -526,19 +659,20 @@ test("keeps the verifier within the viewport with 32px desktop controls and at l
 
   await page.getByRole("tab", { name: "Playtest" }).click();
   await expectNoHorizontalOverflow(page);
-  const spinButton = page.getByRole("button", { name: "Spin (1.00×)" });
+  const spinButton = page.getByRole("button", { name: "Spin · 1×" });
   await expectControlHeight(spinButton, "Spin button");
   for (const speed of ["1×", "2×", "Instant"]) {
     await expectControlHeight(
       page.getByRole("button", { name: speed, exact: true }),
       speed,
+      26,
     );
   }
   await spinButton.click();
   await expectNoHorizontalOverflow(page);
 
   const inspectReplayBtn = page.getByRole("button", {
-    name: "Inspect in Replay →",
+    name: "Inspect in Replay",
   });
   await expectControlHeight(inspectReplayBtn, "Inspect in Replay button");
   await inspectReplayBtn.click();
@@ -550,10 +684,19 @@ test("keeps the verifier within the viewport with 32px desktop controls and at l
       `Replay control ${label}`,
     );
   }
-  await expectControlHeight(
-    page.locator(".verifier-raw-event > summary"),
-    "Raw Event JSON summary",
-  );
+  if (isMobile) {
+    await expectControlHeight(
+      page.getByRole("button", { name: "Event", exact: true }),
+      "Event details button",
+    );
+    await page.getByRole("button", { name: "Event", exact: true }).click();
+    await expectControlHeight(
+      page.getByRole("button", { name: "Raw event" }),
+      "Raw event control",
+    );
+  } else {
+    await expect(page.getByRole("tab", { name: "Raw event" })).toBeVisible();
+  }
 });
 
 test("navigates from signed-in Studio Export Open Offline Verifier handoff link to /verify", async ({

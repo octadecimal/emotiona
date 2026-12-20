@@ -13,7 +13,7 @@ import {
 } from "../grid-motion";
 import "../grid-motion/grid-motion.css";
 import { formatWagerMultiplier, symbolPaletteIndex } from "./format";
-import { SymbolArt, useVisualKit } from "./visual-kit";
+import { SymbolArt } from "./visual-kit";
 
 export interface GridCabinetProps {
   readonly dimensions: GridDimensions;
@@ -46,7 +46,6 @@ export function GridCabinet({
   compact = false,
   ariaLabel = "Slot grid",
 }: GridCabinetProps) {
-  const symbols = useVisualKit()?.symbols;
   const changedKeys = new Set<string>();
   if (changedPositions) {
     for (const [reel, row] of changedPositions) {
@@ -100,8 +99,6 @@ export function GridCabinet({
                 const isSpinHeld = active && (spinHeld?.has(key) ?? false);
                 const isChanged = active && changedKeys.has(key);
                 const lockedValue = active ? lockedValues?.get(key) : undefined;
-                const name =
-                  symbol !== null ? symbols?.get(symbol)?.name : undefined;
                 const palette =
                   symbol !== null ? symbolPaletteIndex(symbol) : undefined;
                 const motion = cellMotions?.get(key);
@@ -122,6 +119,8 @@ export function GridCabinet({
                       "verifier-grid-cell",
                       active ? "is-active" : "is-inactive",
                       isWin ? "is-win" : "",
+                      active && !symbol ? "is-blank" : "",
+                      active && !isWin && winningCellKeys?.size ? "is-dim" : "",
                       isFeatureHeld
                         ? "is-feature-held"
                         : isSpinHeld
@@ -155,12 +154,6 @@ export function GridCabinet({
                         ) : (
                           <span className="verifier-cell-symbol">—</span>
                         )}
-                        {symbol !== null &&
-                          (name !== undefined || symbol.length > 4) && (
-                            <span className="verifier-cell-id">
-                              {name ?? symbol}
-                            </span>
-                          )}
                         {lockedValue !== undefined && (
                           <span className="verifier-cell-coin">
                             {formatWagerMultiplier(lockedValue)}
@@ -168,7 +161,7 @@ export function GridCabinet({
                         )}
                         {(isFeatureHeld || isSpinHeld) && (
                           <span className="verifier-cell-hold">
-                            {isFeatureHeld ? "HOLD" : "SPIN"}
+                            {isFeatureHeld ? "Hold" : "Spin"}
                           </span>
                         )}
                       </>

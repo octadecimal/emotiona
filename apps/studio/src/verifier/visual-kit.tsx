@@ -14,7 +14,6 @@ import {
   type VerifiedVisualKit,
   type VisualKitSymbol,
 } from "@emotiona/consumer";
-import { symbolBadgeText } from "./format";
 
 interface LoadedVisualKit {
   readonly kit: VerifiedVisualKit;
@@ -101,23 +100,30 @@ function KitImage({
   className,
   style,
   fallback = null,
+  alt = "",
+  caption,
 }: {
   readonly url: string;
   readonly className: string;
   readonly style?: CSSProperties;
   readonly fallback?: ReactNode;
+  readonly alt?: string;
+  readonly caption?: ReactNode;
 }) {
   const [failed, setFailed] = useState(false);
   if (failed) return fallback;
   return (
-    <img
-      className={className}
-      src={url}
-      alt=""
-      decoding="async"
-      style={style}
-      onError={() => setFailed(true)}
-    />
+    <>
+      <img
+        className={className}
+        src={url}
+        alt={alt}
+        decoding="async"
+        style={style}
+        onError={() => setFailed(true)}
+      />
+      {caption}
+    </>
   );
 }
 
@@ -138,21 +144,31 @@ export function KitAssetImage({ assetId }: { readonly assetId: string }) {
       key={url}
       url={url}
       className="verifier-asset-preview"
-      fallback={<p role="alert">This browser could not display the image.</p>}
+      fallback={
+        <div role="alert" className="verifier-inline-alert">
+          <span className="ui-status" data-status="failed" aria-hidden="true" />
+          <div>
+            <strong>No picture</strong>
+            <p>This browser could not display the image.</p>
+          </div>
+        </div>
+      }
     />
   ) : null;
 }
 
-/** A symbol's artwork, or its icon or short ID when there is none to show. */
-export function SymbolArt({ symbolId }: { readonly symbolId: string }) {
+/** An archive symbol shows its artwork or its name. */
+export function SymbolArt({
+  symbolId,
+  showCaption = false,
+}: {
+  readonly symbolId: string;
+  readonly showCaption?: boolean;
+}) {
   const loaded = useVisualKit();
   const symbol = loaded?.symbols.get(symbolId);
-  const { artwork, icon } = symbol ?? {};
-  // Studio icon names such as "cherry" are not text to display.
-  const text =
-    icon !== undefined && [...icon].length <= 3
-      ? icon
-      : symbolBadgeText(symbolId);
+  const artwork = symbol?.artwork;
+  const text = symbol?.name ?? symbolId;
   const label = (
     <span
       className="verifier-cell-symbol"
@@ -168,6 +184,14 @@ export function SymbolArt({ symbolId }: { readonly symbolId: string }) {
       key={url}
       url={url}
       className="verifier-symbol-art"
+      alt={text}
+      caption={
+        showCaption && (
+          <span className="verifier-cell-id" aria-hidden="true">
+            {text}
+          </span>
+        )
+      }
       style={{
         objectFit:
           artwork.fit ?? loaded.kit.manifest.themeKit.defaultArtworkFit,
@@ -194,26 +218,25 @@ export function VisualKitCard() {
   if (!loaded) return null;
   const { symbols, themeKit } = loaded.kit.manifest;
   return (
-    <section
-      className="verifier-section-card verifier-kit-card"
-      aria-labelledby="verifier-kit-title"
-    >
-      <h3 id="verifier-kit-title">Visual kit</h3>
+    <section className="verifier-kit-card" aria-labelledby="verifier-kit-title">
+      <h3 className="ui-heading" id="verifier-kit-title">
+        Visual kit
+      </h3>
+      <p className="ui-label">
+        {themeKit.presetId} theme · {themeKit.symbolFrame} frames ·{" "}
+        {themeKit.badgeStyle} badges
+      </p>
       <div className="verifier-kit-stage" {...stage}>
         <KitLogo />
         <ul aria-label="Symbol artwork">
-          {symbols.map(({ id, name }) => (
+          {symbols.map(({ id }) => (
             <li key={id}>
-              <SymbolArt symbolId={id} />
-              <span className="verifier-cell-id">{name}</span>
+              <SymbolArt symbolId={id} showCaption />
             </li>
           ))}
         </ul>
       </div>
-      <p className="verifier-muted-block">
-        {themeKit.presetId} theme · {themeKit.symbolFrame} symbol frames ·{" "}
-        {themeKit.badgeStyle} badges
-      </p>
+      <h4 className="ui-eyebrow">Palette</h4>
       <ul className="verifier-kit-palette" aria-label="Theme palette">
         {paletteLabels.map(([key, label]) => (
           <li key={key}>

@@ -1,7 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import {
   RoundPlayerController,
-  WAGER_UNITS,
+  getArchiveWager,
+  type PayoutBandId,
   projectRoundTimeline,
   type RoundPlayerState,
   type VariableValue,
@@ -12,6 +19,24 @@ import {
   formatVariableValue,
   formatWagerMultiplier,
 } from "./format";
+import { PAYOUT_BANDS, payoutBand, payoutBandLabel } from "./payout-bands";
+import {
+  Fact,
+  SectionInspector,
+  SectionSheet,
+  useSectionChrome,
+  useSectionSheet,
+} from "./section-chrome";
+import {
+  ChevronRightIcon,
+  PauseIcon,
+  PlayIcon,
+  PreviousIcon,
+  RestartIcon,
+  StepBackIcon,
+  StepForwardIcon,
+  ToolsIcon,
+} from "./verifier-icons";
 import { GridCabinet } from "./grid-cabinet";
 import {
   useVerifierReducedMotion,
@@ -26,29 +51,20 @@ export interface RoundReplayProps {
   readonly onSelectPoolIndex: (poolIndex: number) => void;
 }
 
-type PayoutFilter =
-  | "all"
-  | "winners"
-  | "zero"
-  | "sub-1x"
-  | "1x-2x"
-  | "2x-5x"
-  | "5x-20x"
-  | "20x-plus";
-
-const PAYOUT_FILTERS: readonly {
-  readonly id: PayoutFilter;
-  readonly label: string;
-}[] = [
-  { id: "all", label: "All rounds" },
-  { id: "winners", label: "Winners (> 0×)" },
-  { id: "zero", label: "0×" },
-  { id: "sub-1x", label: "< 1×" },
-  { id: "1x-2x", label: "1×–<2×" },
-  { id: "2x-5x", label: "2×–<5×" },
-  { id: "5x-20x", label: "5×–<20×" },
-  { id: "20x-plus", label: "20×+" },
+type PayoutFilter = "all" | "winners" | PayoutBandId;
+const FILTERS: readonly PayoutFilter[] = [
+  "all",
+  "winners",
+  ...(Object.keys(PAYOUT_BANDS) as PayoutBandId[]),
 ];
+
+function payoutFilterLabel(filter: PayoutFilter, wager: bigint): string {
+  if (filter === "all") return "All rounds";
+  if (filter === "winners") return "Winners (> 0×)";
+  return payoutBandLabel(filter, wager);
+}
+
+type ReplayTab = "Event" | "Raw event";
 
 const SPEEDS = [0.5, 1, 2, 4] as const;
 
@@ -58,25 +74,14 @@ interface RoundOption {
   readonly idLabel: string;
 }
 
-function matchesFilter(payout: bigint, filter: PayoutFilter): boolean {
-  switch (filter) {
-    case "all":
-      return true;
-    case "winners":
-      return payout > 0n;
-    case "zero":
-      return payout === 0n;
-    case "sub-1x":
-      return payout > 0n && payout < WAGER_UNITS;
-    case "1x-2x":
-      return payout >= WAGER_UNITS && payout < 2n * WAGER_UNITS;
-    case "2x-5x":
-      return payout >= 2n * WAGER_UNITS && payout < 5n * WAGER_UNITS;
-    case "5x-20x":
-      return payout >= 5n * WAGER_UNITS && payout < 20n * WAGER_UNITS;
-    case "20x-plus":
-      return payout >= 20n * WAGER_UNITS;
-  }
+function matchesFilter(
+  payout: bigint,
+  filter: PayoutFilter,
+  wager: bigint,
+): boolean {
+  if (filter === "all") return true;
+  if (filter === "winners") return payout > 0n;
+  return payoutBand(payout, wager) === filter;
 }
 
 function ScopeVariableTable({
@@ -88,14 +93,13 @@ function ScopeVariableTable({
 }) {
   if (entries === undefined || entries.size === 0) return null;
   return (
-    <div className="verifier-var-group">
-      <h4>{title}</h4>
-      <dl className="verifier-var-list">
+    <div>
+      <h4 className="ui-eyebrow">{title}</h4>
+      <dl className="verifier-insp-facts">
         {[...entries.entries()].map(([key, value]) => (
-          <div key={key} className="verifier-var-row">
-            <dt>{key}</dt>
-            <dd>{formatVariableValue(value)}</dd>
-          </div>
+          <Fact key={key} label={key}>
+            {formatVariableValue(value)}
+          </Fact>
         ))}
       </dl>
     </div>
@@ -107,6 +111,11 @@ export function RoundReplay({
   selectedPoolIndex,
   onSelectPoolIndex,
 }: RoundReplayProps) {
+  const chrome = useSectionChrome();
+  const phone = chrome?.isPhone ?? false;
+  const sheet = useSectionSheet<"event" | "round">();
+  const [tab, setTab] = useState<ReplayTab>("Event");
+  const wager = getArchiveWager(archive);
   const [filter, setFilter] = useState<PayoutFilter>("all");
   const [speed, setSpeed] = useState<number>(1);
   const controllerRef = useRef<RoundPlayerController | null>(null);
@@ -124,13 +133,16 @@ export function RoundReplay({
     return archive.pool.map((row, idx) => ({
       poolIndex: idx,
       payout: row.payout,
-      idLabel: `Ordinal #${row.ordinal}`,
+      idLabel: `#${row.ordinal}`,
     }));
   }, [archive]);
 
   const filteredOptions = useMemo(
-    () => allOptions.filter((option) => matchesFilter(option.payout, filter)),
-    [allOptions, filter],
+    () =>
+      allOptions.filter((option) =>
+        matchesFilter(option.payout, filter, wager),
+      ),
+    [allOptions, filter, wager],
   );
 
   const safePoolIndex =
@@ -201,7 +213,7 @@ export function RoundReplay({
   function handleFilterChange(nextFilter: PayoutFilter): void {
     setFilter(nextFilter);
     const matching = allOptions.filter((option) =>
-      matchesFilter(option.payout, nextFilter),
+      matchesFilter(option.payout, nextFilter, wager),
     );
     const first = matching[0];
     if (
@@ -255,262 +267,125 @@ export function RoundReplay({
     };
   }, [forward, reducedMotion, frames, frame, index, playerState.speed]);
   const previousFrame = playerState.frames[index - 1];
-  const hasVariables =
-    frame.variables.round.size > 0 ||
-    (frame.variables.feature?.size ?? 0) > 0 ||
-    (frame.variables.spin?.size ?? 0) > 0;
-
-  return (
-    <div className="verifier-replay">
-      <div className="verifier-replay-selector">
-        <div className="verifier-field">
-          <label htmlFor="verifier-replay-filter">Payout filter</label>
-          <select
-            id="verifier-replay-filter"
-            className="verifier-select"
-            value={filter}
-            onChange={(event) =>
-              handleFilterChange(event.target.value as PayoutFilter)
-            }
-          >
-            {PAYOUT_FILTERS.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.label}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="verifier-field verifier-field-grow">
-          <label htmlFor="verifier-replay-round">
-            Round ({filteredOptions.length} matching)
-          </label>
-          <select
-            id="verifier-replay-round"
-            className="verifier-select"
-            value={safePoolIndex}
-            onChange={(event) => onSelectPoolIndex(Number(event.target.value))}
-          >
-            {visibleOptions.map((option) => (
-              <option key={option.poolIndex} value={option.poolIndex}>
-                {option.idLabel} · {formatWagerMultiplier(option.payout)}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="verifier-round-nav-buttons">
-          <button
-            type="button"
-            className="button button-secondary"
-            disabled={prevRound === undefined}
-            onClick={() => {
-              if (prevRound !== undefined) {
-                onSelectPoolIndex(prevRound.poolIndex);
-              }
-            }}
-          >
-            Prev round
-          </button>
-          <button
-            type="button"
-            className="button button-secondary"
-            disabled={nextRound === undefined}
-            onClick={() => {
-              if (nextRound !== undefined) {
-                onSelectPoolIndex(nextRound.poolIndex);
-              }
-            }}
-          >
-            Next round
-          </button>
-        </div>
-      </div>
-
-      <div
-        className="verifier-transport"
-        role="region"
-        aria-label="Replay transport controls"
-      >
-        <div className="verifier-transport-buttons">
-          <button
-            type="button"
-            className="button button-primary"
-            onClick={() => {
-              if (playerState.playing) {
-                controllerRef.current?.pause();
-              } else {
-                controllerRef.current?.play();
-              }
-            }}
-            disabled={playerState.totalFrames <= 1}
-          >
-            {playerState.playing ? "Pause" : "Play"}
-          </button>
-          <button
-            type="button"
-            className="button button-secondary"
-            onClick={() => controllerRef.current?.stepBackward()}
-            disabled={playerState.atStart}
-          >
-            Step Back
-          </button>
-          <button
-            type="button"
-            className="button button-secondary"
-            onClick={() => controllerRef.current?.stepForward()}
-            disabled={playerState.atEnd}
-          >
-            Step Forward
-          </button>
-          <button
-            type="button"
-            className="button button-secondary"
-            onClick={() => {
-              controllerRef.current?.pause();
-              seek(0);
-            }}
-            disabled={playerState.atStart && !playerState.playing}
-          >
-            Restart
-          </button>
-        </div>
-
-        <div
-          className="verifier-speed-group"
-          role="group"
-          aria-label="Playback speed"
+  const mode = frame.modePath.join(" → ");
+  const delta =
+    (frame.delta >= 0n ? "+" : "") + formatWagerMultiplier(frame.delta);
+  const total = formatWagerMultiplier(frame.runningTotal);
+  const matching = filteredOptions.length.toLocaleString("en-US") + " matching";
+  const filterLabel = payoutFilterLabel(filter, wager);
+  const fields = (
+    <>
+      <label className="verifier-field">
+        <span className="ui-label">{phone ? "Payout filter" : "Payout"}</span>
+        <select
+          className="ui-field verifier-filter-select"
+          value={filter}
+          onChange={(event) =>
+            handleFilterChange(event.target.value as PayoutFilter)
+          }
         >
-          {SPEEDS.map((mult) => (
-            <button
-              key={mult}
-              type="button"
-              className={`button verifier-speed-button${speed === mult ? " is-active" : ""}`}
-              onClick={() => handleSpeedChange(mult)}
-              aria-pressed={speed === mult}
-            >
-              {mult}×
-            </button>
+          {FILTERS.map((id) => (
+            <option key={id} value={id}>
+              {payoutFilterLabel(id, wager)}
+            </option>
           ))}
-        </div>
-      </div>
-
-      <div className="verifier-scrubber-row">
-        <label
-          htmlFor="verifier-event-scrubber"
-          className="verifier-scrubber-label"
+        </select>
+      </label>
+      <label className="verifier-field">
+        <span className="ui-label">
+          {phone ? "Round · " + matching : "Round"}
+        </span>
+        <select
+          className="ui-field verifier-round-select"
+          value={safePoolIndex}
+          onChange={(event) => onSelectPoolIndex(Number(event.target.value))}
         >
-          Event {playerState.index + 1} / {playerState.totalFrames}
-        </label>
-        <input
-          id="verifier-event-scrubber"
-          type="range"
-          min={0}
-          max={Math.max(0, playerState.totalFrames - 1)}
-          value={playerState.index}
-          onChange={(event) => seek(Number(event.target.value))}
-          className="verifier-scrubber"
-          aria-label="Event timeline scrubber"
-        />
-        <span className="verifier-scrubber-seq">seq #{frame.sequence}</span>
-      </div>
+          {visibleOptions.map((option) => (
+            <option key={option.poolIndex} value={option.poolIndex}>
+              {option.idLabel} · {formatWagerMultiplier(option.payout)}
+            </option>
+          ))}
+        </select>
+      </label>
+    </>
+  );
+  function roundButtons(iconOnly: boolean) {
+    const className =
+      "button button-secondary" + (iconOnly ? " button-icon" : "");
+    return (
+      <>
+        <button
+          type="button"
+          className={className}
+          aria-label="Prev round"
+          disabled={!prevRound}
+          onClick={() => prevRound && onSelectPoolIndex(prevRound.poolIndex)}
+        >
+          <PreviousIcon />
+          {!iconOnly && "Prev round"}
+        </button>
+        <button
+          type="button"
+          className={className}
+          aria-label="Next round"
+          disabled={!nextRound}
+          onClick={() => nextRound && onSelectPoolIndex(nextRound.poolIndex)}
+        >
+          {!iconOnly && "Next round"}
+          <ChevronRightIcon />
+        </button>
+      </>
+    );
+  }
 
-      <div className="verifier-replay-stage" {...stage}>
-        <div className="verifier-frame-banner">
-          <div className="verifier-frame-headline">
-            <span className="verifier-pill is-accent">{frame.kind}</span>
-            <h3>{frame.title}</h3>
-          </div>
-          <div className="verifier-frame-stats">
-            <span className="verifier-pill">
-              Mode: {frame.modePath.join(" → ")}
-            </span>
-            <span
-              className={`verifier-pill${frame.delta > 0n ? " is-mint" : ""}`}
-            >
-              Delta: +{formatWagerMultiplier(frame.delta)}
-            </span>
-            <span className="verifier-pill">
-              Running Total: {formatWagerMultiplier(frame.runningTotal)}
-            </span>
-            {frame.collected > 0n && (
-              <span className="verifier-pill is-mint">
-                Collected: {formatWagerMultiplier(frame.collected)}
-              </span>
-            )}
-            {frame.settlement.isCapped && (
-              <span className="verifier-pill is-warning">
-                Capped ({frame.settlement.completionReason ?? "limit"} · Raw{" "}
-                {formatWagerMultiplier(frame.settlement.rawAwardTotal)}, Clipped{" "}
-                {formatWagerMultiplier(frame.settlement.clippedAmount)})
-              </span>
-            )}
+  const eventPanel =
+    tab === "Raw event" ? (
+      <>
+        <div>
+          <h3 className="ui-heading">Raw event JSON</h3>
+          <div className="ui-label">seq #{frame.sequence}</div>
+        </div>
+        <pre className="verifier-code-block" tabIndex={0}>
+          {JSON.stringify(frame.rawEvent, null, 2)}
+        </pre>
+      </>
+    ) : (
+      <>
+        <div>
+          <h3 className="ui-heading">{frame.title}</h3>
+          <div className="ui-label">
+            {frame.kind} · seq #{frame.sequence}
           </div>
         </div>
-
-        <KitLogo />
-        <div className="verifier-replay-grid-area">
-          {frame.transformation ? (
-            <div className="verifier-transform-compare">
-              <div className="verifier-transform-pane">
-                <h4>Before · {frame.transformation.operation}</h4>
-                <GridCabinet
-                  dimensions={frame.dimensions}
-                  layout={frame.layout}
-                  grid={frame.transformation.before}
-                  winningCellKeys={motion.before?.frame.winningCellKeys}
-                  spinHeld={previousFrame?.spinHeld}
-                  featureHeld={previousFrame?.featureHeld}
-                  lockedValues={previousFrame?.lockedValues}
-                  changedPositions={frame.transformation.positions}
-                  cellMotions={motion.before?.cells}
-                  motionKey={index}
-                  compact
-                  ariaLabel="Grid before transformation"
-                />
-              </div>
-              <div className="verifier-transform-pane">
-                <h4>
-                  After · {frame.transformation.action} (
-                  {frame.transformation.positions.length} cell
-                  {frame.transformation.positions.length === 1 ? "" : "s"})
-                </h4>
-                <GridCabinet
-                  dimensions={frame.dimensions}
-                  layout={frame.layout}
-                  grid={frame.transformation.after}
-                  winningCellKeys={frame.winningCellKeys}
-                  spinHeld={frame.spinHeld}
-                  featureHeld={frame.featureHeld}
-                  lockedValues={frame.lockedValues}
-                  changedPositions={frame.transformation.positions}
-                  cellMotions={motion.after?.cells}
-                  motionKey={index}
-                  compact
-                  ariaLabel="Grid after transformation"
-                />
-              </div>
-            </div>
-          ) : (
-            <GridCabinet
-              dimensions={frame.dimensions}
-              layout={frame.layout}
-              grid={frame.grid}
-              winningCellKeys={frame.winningCellKeys}
-              spinHeld={frame.spinHeld}
-              featureHeld={frame.featureHeld}
-              lockedValues={frame.lockedValues}
-              cellMotions={motion.after?.cells}
-              motionKey={index}
-              ariaLabel="Replay frame grid"
-            />
+        <dl className="verifier-insp-facts">
+          <Fact label="Mode">{mode}</Fact>
+          <Fact label="Delta">{delta}</Fact>
+          <Fact label="Running total">{total}</Fact>
+          {frame.collected > 0n && (
+            <Fact label="Collected">
+              {formatWagerMultiplier(frame.collected)}
+            </Fact>
           )}
-        </div>
-
+          {frame.settlement.isCapped && (
+            <>
+              <Fact label="Reason">
+                {frame.settlement.completionReason ?? "limit"}
+              </Fact>
+              <Fact label="Raw">
+                {formatWagerMultiplier(frame.settlement.rawAwardTotal)}
+              </Fact>
+              <Fact label="Clipped">
+                {formatWagerMultiplier(frame.settlement.clippedAmount)}
+              </Fact>
+            </>
+          )}
+        </dl>
         {frame.acceptedWinCandidates.length > 0 && (
-          <div className="verifier-wins-box">
-            <h4>Accepted Win Rules ({frame.acceptedWinCandidates.length})</h4>
-            <ul className="verifier-wins-list">
+          <div>
+            <h4 className="ui-eyebrow">
+              Accepted Win Rules ({frame.acceptedWinCandidates.length})
+            </h4>
+            <ul className="verifier-event-wins">
               {frame.acceptedWinCandidates.map((win) => (
                 <li key={win.id}>
                   <strong>{win.symbolId}</strong> · {win.ruleId}
@@ -524,9 +399,11 @@ export function RoundReplay({
         )}
 
         {frame.v1Wins.length > 0 && (
-          <div className="verifier-wins-box">
-            <h4>Accepted Wins ({frame.v1Wins.length})</h4>
-            <ul className="verifier-wins-list">
+          <div>
+            <h4 className="ui-eyebrow">
+              Accepted Wins ({frame.v1Wins.length})
+            </h4>
+            <ul className="verifier-event-wins">
               {frame.v1Wins.map((win, idx) => (
                 <li key={`${win.lineId}-${idx}`}>
                   <strong>{win.symbolId}</strong> · {win.lineId} ·{" "}
@@ -537,30 +414,300 @@ export function RoundReplay({
           </div>
         )}
 
-        {hasVariables && (
-          <div className="verifier-variables-panel">
-            <ScopeVariableTable
-              title="Round variables"
-              entries={frame.variables.round}
-            />
-            <ScopeVariableTable
-              title="Feature variables"
-              entries={frame.variables.feature}
-            />
-            <ScopeVariableTable
-              title="Spin variables"
-              entries={frame.variables.spin}
-            />
-          </div>
-        )}
+        <ScopeVariableTable
+          title="Round variables"
+          entries={frame.variables.round}
+        />
+        <ScopeVariableTable
+          title="Feature variables"
+          entries={frame.variables.feature}
+        />
+        <ScopeVariableTable
+          title="Spin variables"
+          entries={frame.variables.spin}
+        />
+      </>
+    );
 
-        <details className="verifier-raw-event">
-          <summary>Raw Event JSON (seq #{frame.sequence})</summary>
-          <pre className="verifier-code-block">
-            {JSON.stringify(frame.rawEvent, null, 2)}
-          </pre>
-        </details>
+  return (
+    <div className="verifier-section-stack verifier-replay">
+      <div className="ui-panel verifier-replay-selector">
+        {phone ? (
+          <div className="verifier-detail-label">
+            <strong>
+              Round {currentOption?.idLabel}{" "}
+              <span className="ui-label">
+                {currentOption && formatWagerMultiplier(currentOption.payout)}
+              </span>
+            </strong>
+            <span className="ui-label">
+              {matching} · {filterLabel.toLowerCase()}
+            </span>
+          </div>
+        ) : (
+          <>
+            {fields}
+            <span className="ui-label verifier-match-count">{matching}</span>
+            <span className="verifier-spacer" />
+          </>
+        )}
+        {roundButtons(phone)}
+        {phone && (
+          <button
+            type="button"
+            className="button button-secondary button-icon"
+            aria-label="Choose a round"
+            onClick={(event) => sheet.open("round", event.currentTarget)}
+          >
+            <ToolsIcon />
+          </button>
+        )}
       </div>
+      <section className="ui-panel verifier-replay-panel">
+        <div className="ui-panel-header verifier-round-heading">
+          <h2 className="ui-heading verifier-trunc">{frame.title}</h2>
+          {!phone && <span className="ui-chip">{frame.kind}</span>}
+          <span className="verifier-spacer" />
+          <span className="ui-label verifier-nowrap" data-replay-sequence>
+            seq #{frame.sequence}
+          </span>
+        </div>
+        <div className="ui-panel-body verifier-round-body">
+          <div className="verifier-cabinet-stage" {...stage}>
+            <KitLogo />
+            {frame.transformation ? (
+              <div className="verifier-transform-compare">
+                <div className="verifier-transform-pane">
+                  <div className="verifier-vrow">
+                    <strong>Before</strong>
+                    <span className="ui-label">
+                      {frame.transformation.operation}
+                    </span>
+                  </div>
+                  <GridCabinet
+                    dimensions={frame.dimensions}
+                    layout={frame.layout}
+                    grid={frame.transformation.before}
+                    winningCellKeys={motion.before?.frame.winningCellKeys}
+                    spinHeld={previousFrame?.spinHeld}
+                    featureHeld={previousFrame?.featureHeld}
+                    lockedValues={previousFrame?.lockedValues}
+                    cellMotions={motion.before?.cells}
+                    motionKey={index}
+                    compact
+                    ariaLabel="Grid before transformation"
+                  />
+                </div>
+                <div className="verifier-transform-pane">
+                  <div className="verifier-vrow">
+                    <strong>After</strong>
+                    <span className="ui-label">
+                      {" "}
+                      {frame.transformation.action} ·{" "}
+                      {frame.transformation.positions.length} cell
+                      {frame.transformation.positions.length === 1 ? "" : "s"}
+                    </span>
+                  </div>
+                  <GridCabinet
+                    dimensions={frame.dimensions}
+                    layout={frame.layout}
+                    grid={frame.transformation.after}
+                    winningCellKeys={frame.winningCellKeys}
+                    spinHeld={frame.spinHeld}
+                    featureHeld={frame.featureHeld}
+                    lockedValues={frame.lockedValues}
+                    changedPositions={frame.transformation.positions}
+                    cellMotions={motion.after?.cells}
+                    motionKey={index}
+                    compact
+                    ariaLabel="Grid after transformation"
+                  />
+                </div>
+              </div>
+            ) : (
+              <GridCabinet
+                dimensions={frame.dimensions}
+                layout={frame.layout}
+                grid={frame.grid}
+                winningCellKeys={frame.winningCellKeys}
+                spinHeld={frame.spinHeld}
+                featureHeld={frame.featureHeld}
+                lockedValues={frame.lockedValues}
+                cellMotions={motion.after?.cells}
+                motionKey={index}
+                ariaLabel="Replay frame grid"
+              />
+            )}
+          </div>
+          <div className="verifier-vrow verifier-event-summary">
+            <span className="ui-figure">{delta}</span>
+            {frame.settlement.isCapped && (
+              <span className="ui-chip ui-chip-attention">
+                <span className="ui-dot" />
+                Capped
+              </span>
+            )}
+            <div className="verifier-detail-label">
+              <strong>Running total {total}</strong>
+              <span className="ui-label">{mode}</span>
+            </div>
+            {phone && (
+              <button
+                type="button"
+                className="button verifier-detail-open"
+                onClick={(event) => {
+                  setTab("Event");
+                  sheet.open("event", event.currentTarget);
+                }}
+              >
+                Event <ChevronRightIcon />
+              </button>
+            )}
+          </div>
+          <div
+            className="verifier-transport"
+            role="region"
+            aria-label="Replay transport controls"
+          >
+            <div className="verifier-transport-buttons">
+              <button
+                type="button"
+                className="button button-secondary button-icon"
+                aria-label="Restart"
+                title="Restart"
+                onClick={() => {
+                  controllerRef.current?.pause();
+                  seek(0);
+                }}
+                disabled={playerState.atStart && !playerState.playing}
+              >
+                <RestartIcon />
+              </button>
+              <button
+                type="button"
+                className="button button-secondary button-icon"
+                aria-label="Step Back"
+                title="Step back"
+                onClick={() => controllerRef.current?.stepBackward()}
+                disabled={playerState.atStart}
+              >
+                <StepBackIcon />
+              </button>
+              <button
+                type="button"
+                className="button button-secondary verifier-replay-play"
+                onClick={() => {
+                  if (playerState.playing) controllerRef.current?.pause();
+                  else controllerRef.current?.play();
+                }}
+                disabled={playerState.totalFrames <= 1}
+              >
+                {playerState.playing ? (
+                  <>
+                    <PauseIcon />
+                    Pause
+                  </>
+                ) : (
+                  <>
+                    <PlayIcon />
+                    Play
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                className="button button-secondary button-icon"
+                aria-label="Step Forward"
+                title="Step forward"
+                onClick={() => controllerRef.current?.stepForward()}
+                disabled={playerState.atEnd}
+              >
+                <StepForwardIcon />
+              </button>
+            </div>
+            <div className="verifier-scrubber-row">
+              <label
+                htmlFor="verifier-event-scrubber"
+                className="ui-label verifier-nowrap"
+              >
+                Event {index + 1} of {playerState.totalFrames}
+              </label>
+              <input
+                id="verifier-event-scrubber"
+                className="verifier-scrubber"
+                type="range"
+                min={0}
+                max={Math.max(0, playerState.totalFrames - 1)}
+                value={index}
+                style={
+                  {
+                    "--replay-progress":
+                      (100 * index) / Math.max(1, playerState.totalFrames - 1) +
+                      "%",
+                  } as CSSProperties
+                }
+                onChange={(event) => seek(Number(event.target.value))}
+                aria-label="Event timeline scrubber"
+              />
+            </div>
+            <div
+              className="ui-segments verifier-replay-speeds"
+              role="group"
+              aria-label="Playback speed"
+            >
+              {SPEEDS.map((mult) => (
+                <button
+                  key={mult}
+                  type="button"
+                  onClick={() => handleSpeedChange(mult)}
+                  aria-pressed={speed === mult}
+                >
+                  {mult}×
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+      <SectionInspector
+        tabs={["Event", "Raw event"]}
+        active={tab}
+        onChange={setTab}
+      >
+        {eventPanel}
+      </SectionInspector>
+      {phone && sheet.view === "event" && (
+        <SectionSheet label="Event details" onClose={sheet.close}>
+          <div
+            className="ui-segments verifier-file-format"
+            role="group"
+            aria-label="Event view"
+          >
+            <button
+              type="button"
+              aria-pressed={tab === "Event"}
+              onClick={() => setTab("Event")}
+            >
+              Event
+            </button>
+            <button
+              type="button"
+              aria-pressed={tab === "Raw event"}
+              onClick={() => setTab("Raw event")}
+            >
+              Raw event
+            </button>
+          </div>
+          {eventPanel}
+        </SectionSheet>
+      )}
+      {phone && sheet.view === "round" && (
+        <SectionSheet label="Choose a round" onClose={sheet.close}>
+          <h3 className="ui-heading">Choose a round</h3>
+          <div className="verifier-round-fields">{fields}</div>
+          <div className="verifier-file-paging">{roundButtons(false)}</div>
+        </SectionSheet>
+      )}
     </div>
   );
 }
