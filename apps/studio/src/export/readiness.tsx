@@ -5,6 +5,7 @@ import { formatWagerModeBadge } from "../model/wager-modes";
 import { maximumReturnLabels } from "../round-contract/maximum-return";
 import type { EditorProps } from "../model/registry";
 import { payoutRange } from "../runs/report";
+import { StrokeIcon } from "../stage-kit/icons";
 import { emitTourEvent, useTourHost } from "../stage-kit/signals";
 import {
   StatusIcon,
@@ -375,7 +376,10 @@ export function ReadinessChecks({
           className="button button-secondary"
           onClick={onInspectPackage}
         >
-          Inspect package →
+          Inspect package
+          <StrokeIcon size={15}>
+            <path d="M4 12h16m-7-7 7 7-7 7" />
+          </StrokeIcon>
         </button>
         {developmentOnly && (
           <button type="button" className="button" onClick={onReviewMissing}>

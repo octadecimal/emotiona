@@ -554,9 +554,7 @@ function ParSheetViewBody({
         <section className="ui-panel studio-par-card">
           <div className="studio-par-header">
             <div className="studio-par-title-block">
-              <span className="studio-par-badge draft">
-                Draft Math Spec — unverified
-              </span>
+              <ParEvidenceChip sheet={null} isDraft />
               <h2>PAR sheet unavailable for current draft</h2>
             </div>
             {!chromeDraft && (
@@ -579,11 +577,7 @@ function ParSheetViewBody({
         <section className="ui-panel studio-par-card">
           <div className="studio-par-header">
             <div className="studio-par-title-block">
-              {isDraft && (
-                <span className="studio-par-badge draft">
-                  Draft Math Spec — unverified
-                </span>
-              )}
+              {isDraft && <ParEvidenceChip sheet={null} isDraft />}
               <h2>PAR sheet</h2>
             </div>
             {isDraft && !chromeDraft && (
@@ -612,11 +606,7 @@ function ParSheetViewBody({
         <section className="ui-panel studio-par-card">
           <div className="studio-par-header">
             <div className="studio-par-title-block">
-              {isDraft && (
-                <span className="studio-par-badge draft">
-                  Draft Math Spec — unverified
-                </span>
-              )}
+              {isDraft && <ParEvidenceChip sheet={null} isDraft />}
               <h2>PAR sheet</h2>
             </div>
             <div className="studio-par-header-actions">
