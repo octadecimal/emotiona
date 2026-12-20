@@ -11,7 +11,12 @@ import {
   formatSharePercentExact,
   formatWagerMultiplier,
 } from "./format";
-import { PAYOUT_BANDS, payoutBand, PayoutSwatch } from "./payout-bands";
+import {
+  PAYOUT_BANDS,
+  payoutBand,
+  payoutBandLabel,
+  PayoutSwatch,
+} from "./payout-bands";
 import {
   DetailRow,
   Fact,
@@ -242,7 +247,7 @@ function PoolBands({ stats }: { readonly stats: PoolStats }) {
           <div key={band.id} className="verifier-band-item">
             <span className="verifier-band-name">
               <PayoutSwatch band={band.id} />
-              {PAYOUT_BANDS[band.id].label}
+              {payoutBandLabel(band.id, stats.wager)}
             </span>
             <strong>{formatSharePercentExact(band.probability, 2)}</strong>
             <span className="ui-label">{count(band.roundCount)} rounds</span>
@@ -314,7 +319,7 @@ export function PoolPanel({
           <div className="ui-figure">{payout}</div>
           <div className="verifier-vrow ui-label">
             <PayoutSwatch band={band} />
-            In the {PAYOUT_BANDS[band].label} band
+            In the {payoutBandLabel(band, stats.wager)} band
           </div>
         </div>
         <dl className="verifier-insp-facts">

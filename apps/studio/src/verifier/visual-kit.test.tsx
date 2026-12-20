@@ -85,6 +85,9 @@ describe("Visual kits in the offline verifier", () => {
     await user.click(screen.getByRole("tab", { name: "Pool" }));
     await user.click(screen.getByRole("tab", { name: "Visual kit" }));
     const kit = screen.getByRole("region", { name: "Visual kit" });
+    expect(kit).toHaveTextContent(
+      "emerald-velvet theme · rounded frames · glass badges",
+    );
     const themed = kit.querySelector<HTMLElement>("[data-symbol-frame]")!;
     expect(themed).toHaveAttribute("data-symbol-frame", "rounded");
     expect(themed).toHaveAttribute("data-badge-style", "glass");
@@ -174,6 +177,19 @@ describe("Visual kits in the offline verifier", () => {
     expect(
       within(viewer).queryByRole("button", { name: /raw canonical/iu }),
     ).toBeNull();
+
+    fireEvent.error(viewer.querySelector("img")!);
+    const warning = within(viewer).getByRole("alert");
+    expect(
+      warning.querySelector('.ui-status[data-status="failed"]'),
+    ).toHaveAttribute("aria-hidden", "true");
+    const heading = within(warning).getByText("No picture");
+    const detail = within(warning).getByText(
+      "This browser could not display the image.",
+    );
+    expect(heading.parentElement).toBe(detail.parentElement);
+    expect(details).toHaveTextContent("96 × 32");
+    expect(details).toHaveTextContent("SHA-256");
   });
 
   it("revokes every object URL when the archive is swapped or the page unmounts", async () => {

@@ -1,4 +1,4 @@
-import type { PayoutBandId } from "@emotiona/consumer";
+import { WAGER_UNITS, type PayoutBandId } from "@emotiona/consumer";
 
 export const PAYOUT_BANDS: Record<
   PayoutBandId,
@@ -11,6 +11,11 @@ export const PAYOUT_BANDS: Record<
   "5x-20x": { label: "5× to 20×", color: "var(--color-bucket-4)" },
   "20x-plus": { label: "20× or more", color: "var(--color-bucket-5)" },
 };
+
+export function payoutBandLabel(band: PayoutBandId, wager: bigint): string {
+  const label = PAYOUT_BANDS[band].label;
+  return band !== "zero" && wager !== WAGER_UNITS ? `${label} cost` : label;
+}
 
 export function payoutBand(payout: bigint, wager: bigint): PayoutBandId {
   if (payout === 0n) return "zero";

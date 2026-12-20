@@ -1735,6 +1735,11 @@
   font-weight: var(--font-weight-bold);
 }
 
+.verifier-shell:not(.is-phone) .verifier-file-list {
+  max-height: calc(7 * var(--row-height));
+  overflow-y: auto;
+}
+
 .verifier-file-row {
   min-height: 40px;
   padding: 0 16px;

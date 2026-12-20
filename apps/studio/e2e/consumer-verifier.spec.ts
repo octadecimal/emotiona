@@ -515,6 +515,65 @@ test("verifies uploaded valid v8 .tar and rejects tampered .tar with structured 
   expect(requests).toEqual([]);
 });
 
+test("keeps a late archive image in view and explains an image decode error", async ({
+  page,
+  isMobile,
+}) => {
+  await page.setViewportSize(viewportForProject(isMobile));
+  await page.goto(verifyUrl(), { waitUntil: "networkidle" });
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    if (!request.url().startsWith("blob:")) requests.push(request.url());
+  });
+  await page.context().setOffline(true);
+  await page
+    .getByLabel("Choose an Emotiona .tar archive")
+    .setInputFiles(
+      resolve(
+        import.meta.dirname,
+        "../../../crates/emotiona-export/tests/fixtures/run-v9-visual-kit.tar",
+      ),
+    );
+  await page.getByRole("tab", { name: "Files" }).click();
+
+  const list = page.getByLabel("Verified archive files");
+  const row = list.locator('button[title^="assets/"]').last();
+  await row.focus();
+  await page.keyboard.press("Enter");
+  const image = page.locator(".verifier-asset-preview");
+  await expect(image).toBeVisible();
+  await expect
+    .poll(() => image.evaluate((node: HTMLImageElement) => node.naturalWidth))
+    .toBeGreaterThan(0);
+  if (!isMobile) {
+    expect(await list.evaluate((element) => element.scrollTop)).toBeGreaterThan(
+      0,
+    );
+    const box = await image.boundingBox();
+    expect(box!.y + box!.height).toBeLessThanOrEqual(DESKTOP_VIEWPORT.height);
+  }
+
+  await image.evaluate((node: HTMLImageElement) => {
+    const invalid = URL.createObjectURL(
+      new Blob(["invalid image"], { type: "image/png" }),
+    );
+    node.addEventListener("error", () => URL.revokeObjectURL(invalid), {
+      once: true,
+    });
+    node.src = invalid;
+  });
+  const warning = page.getByRole("alert").filter({ hasText: "No picture" });
+  await expect(
+    warning.locator('.ui-status[data-status="failed"]'),
+  ).toBeVisible();
+  await expect(
+    warning.getByText("This browser could not display the image."),
+  ).toBeVisible();
+  await expect(page.getByText("SHA-256", { exact: true })).toBeVisible();
+  expect(requests).toEqual([]);
+});
+
 test("keeps the verifier within the viewport with 32px desktop controls and at least 44px phone targets", async ({
   page,
   isMobile,

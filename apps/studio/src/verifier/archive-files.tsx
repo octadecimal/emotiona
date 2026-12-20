@@ -288,7 +288,12 @@ export function ArchiveFilesPanel({
           </span>
         </div>
 
-        <div aria-label="Verified archive files">
+        <div
+          aria-label="Verified archive files"
+          className="verifier-file-list"
+          role="region"
+          tabIndex={phone ? undefined : 0}
+        >
           {files.map((entry) => (
             <button
               key={entry.path}

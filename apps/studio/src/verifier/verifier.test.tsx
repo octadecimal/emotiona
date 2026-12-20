@@ -25,8 +25,10 @@ import { buildCheckFacts, listChecks, summarizeChecks } from "./checks-model";
 import { MAX_VERIFY_ARCHIVE_BYTES } from "./format";
 import { ArchiveFilesPanel } from "./archive-files";
 import { OfflinePlaytest } from "./offline-playtest";
+import { PoolPanel } from "./pool";
 import { RoundReplay } from "./round-replay";
 import { BUNDLED_SAMPLES } from "./samples";
+import { SectionChrome } from "./section-chrome";
 import { VerifierApp } from "./verifier-app";
 
 interface TarPart {
@@ -1135,6 +1137,83 @@ describe("Offline Archive Verifier (/verify)", () => {
       sampleSpy.mockRestore();
     }
   });
+
+  it.each([
+    { wager: WAGER_UNITS, bandLabel: "1× to 2×", bandId: "1x-2x" },
+    { wager: 1_250_000n, bandLabel: "under 1× cost", bandId: "sub-1x" },
+  ])(
+    "labels the 1.00× payout relative to the $wager round wager",
+    async ({ wager, bandLabel, bandId }) => {
+      const user = userEvent.setup();
+      const verified = verifyArchive(BUNDLED_SAMPLES[0]!.getBytes());
+      if (!verified.ok || verified.archive.kind !== "run-package")
+        throw new Error("Expected verified v2 sample archive");
+
+      const archive: VerifiedRunArchive = { ...verified.archive, wager };
+      const stats = computePoolStats(archive);
+      const inspector = document.createElement("aside");
+      document.body.append(inspector);
+      const chrome = {
+        isPhone: false,
+        inspector,
+        dock: null,
+        openInspector: vi.fn(),
+        closeInspector: vi.fn(),
+      };
+      const onInspectRound = vi.fn();
+      try {
+        const view = render(
+          <SectionChrome.Provider value={chrome}>
+            <PoolPanel
+              archive={archive}
+              stats={stats}
+              onInspectRound={onInspectRound}
+            />
+          </SectionChrome.Provider>,
+        );
+        expect(within(view.container).getByText(bandLabel)).toBeVisible();
+        await user.click(screen.getByRole("button", { name: "1.00×" }));
+        expect(
+          within(inspector).getByText("In the " + bandLabel + " band"),
+        ).toBeVisible();
+        await user.click(
+          within(inspector).getByRole("button", { name: "Replay round #0" }),
+        );
+        expect(onInspectRound).toHaveBeenCalledWith(3);
+
+        view.rerender(
+          <RoundReplay
+            archive={archive}
+            selectedPoolIndex={3}
+            onSelectPoolIndex={vi.fn()}
+          />,
+        );
+        const filter = screen.getByRole("combobox", { name: "Payout" });
+        const label = (id: string) =>
+          within(filter).getByText(id, { exact: true });
+        expect(label("0×")).toBeInTheDocument();
+        for (const suffix of [
+          "under 1×",
+          "1× to 2×",
+          "2× to 5×",
+          "5× to 20×",
+          "20× or more",
+        ]) {
+          expect(
+            label(suffix + (wager === WAGER_UNITS ? "" : " cost")),
+          ).toBeInTheDocument();
+        }
+        await user.selectOptions(filter, bandLabel);
+        expect(filter).toHaveValue(bandId);
+        expect(screen.getByText("2 matching")).toBeVisible();
+        expect(screen.getByRole("combobox", { name: "Round" })).toHaveValue(
+          "3",
+        );
+      } finally {
+        inspector.remove();
+      }
+    },
+  );
 
   it("scales OfflinePlaytest starting virtual bankroll to 100× archive wager on AlternateWager archives", async () => {
     const user = userEvent.setup();

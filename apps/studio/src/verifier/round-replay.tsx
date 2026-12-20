@@ -19,7 +19,7 @@ import {
   formatVariableValue,
   formatWagerMultiplier,
 } from "./format";
-import { PAYOUT_BANDS, payoutBand } from "./payout-bands";
+import { PAYOUT_BANDS, payoutBand, payoutBandLabel } from "./payout-bands";
 import {
   Fact,
   SectionInspector,
@@ -52,13 +52,18 @@ export interface RoundReplayProps {
 }
 
 type PayoutFilter = "all" | "winners" | PayoutBandId;
-const FILTERS = [
-  ["all", "All rounds"],
-  ["winners", "Winners (> 0×)"],
-  ...Object.entries(PAYOUT_BANDS).map(
-    ([id, band]) => [id, band.label] as const,
-  ),
-] as const;
+const FILTERS: readonly PayoutFilter[] = [
+  "all",
+  "winners",
+  ...(Object.keys(PAYOUT_BANDS) as PayoutBandId[]),
+];
+
+function payoutFilterLabel(filter: PayoutFilter, wager: bigint): string {
+  if (filter === "all") return "All rounds";
+  if (filter === "winners") return "Winners (> 0×)";
+  return payoutBandLabel(filter, wager);
+}
+
 type ReplayTab = "Event" | "Raw event";
 
 const SPEEDS = [0.5, 1, 2, 4] as const;
@@ -267,7 +272,7 @@ export function RoundReplay({
     (frame.delta >= 0n ? "+" : "") + formatWagerMultiplier(frame.delta);
   const total = formatWagerMultiplier(frame.runningTotal);
   const matching = filteredOptions.length.toLocaleString("en-US") + " matching";
-  const filterLabel = FILTERS.find(([id]) => id === filter)?.[1];
+  const filterLabel = payoutFilterLabel(filter, wager);
   const fields = (
     <>
       <label className="verifier-field">
@@ -279,9 +284,9 @@ export function RoundReplay({
             handleFilterChange(event.target.value as PayoutFilter)
           }
         >
-          {FILTERS.map(([id, label]) => (
+          {FILTERS.map((id) => (
             <option key={id} value={id}>
-              {label}
+              {payoutFilterLabel(id, wager)}
             </option>
           ))}
         </select>
@@ -436,7 +441,7 @@ export function RoundReplay({
               </span>
             </strong>
             <span className="ui-label">
-              {matching} · {filterLabel?.toLowerCase()}
+              {matching} · {filterLabel.toLowerCase()}
             </span>
           </div>
         ) : (
@@ -498,7 +503,7 @@ export function RoundReplay({
                     <strong>After</strong>
                     <span className="ui-label">
                       {" "}
-                      {frame.transformation.action} ·
+                      {frame.transformation.action} ·{" "}
                       {frame.transformation.positions.length} cell
                       {frame.transformation.positions.length === 1 ? "" : "s"}
                     </span>

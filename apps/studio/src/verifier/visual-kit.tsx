@@ -146,8 +146,11 @@ export function KitAssetImage({ assetId }: { readonly assetId: string }) {
       className="verifier-asset-preview"
       fallback={
         <div role="alert" className="verifier-inline-alert">
-          <strong>No picture</strong>
-          <p>This browser could not display the image.</p>
+          <span className="ui-status" data-status="failed" aria-hidden="true" />
+          <div>
+            <strong>No picture</strong>
+            <p>This browser could not display the image.</p>
+          </div>
         </div>
       }
     />
@@ -220,7 +223,7 @@ export function VisualKitCard() {
         Visual kit
       </h3>
       <p className="ui-label">
-        {themeKit.presetId} theme � {themeKit.symbolFrame} frames �{" "}
+        {themeKit.presetId} theme · {themeKit.symbolFrame} frames ·{" "}
         {themeKit.badgeStyle} badges
       </p>
       <div className="verifier-kit-stage" {...stage}>
