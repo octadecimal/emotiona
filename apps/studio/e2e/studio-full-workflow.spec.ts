@@ -1,3 +1,4 @@
+import { openFeatureContributions } from "./targets-controls";
 import { expect, test, type Page } from "@playwright/test";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
@@ -166,19 +167,15 @@ test("fits, forks, resumes, sweeps and exports the original feature run", async 
     ),
   ).toBe("none");
   await button(page, "Continue to Targets").click();
-  const partitions = page.getByRole("region", {
-    name: "Complete-round partitions",
-  });
-  await partitions
-    .getByText("Current game's round targets", { exact: true })
+  await openFeatureContributions(page);
+  await page
+    .getByRole("region", { name: "Round targets" })
+    .getByRole("button", { name: "Add target", exact: true })
     .click();
-  await partitions
-    .locator("summary")
-    .filter({ hasText: "Joint round targets" })
-    .click();
-  await partitions.getByLabel("Target metric").selectOption("visits");
-  await partitions.getByLabel("Target value").fill("1");
+  await page.getByLabel("Target metric").selectOption("visits");
+  await page.getByLabel("Target value").fill("1");
   await button(page, "Apply target to planned mix").click();
+  await closePhonePanelSheet(page);
   await saveDraft(page);
   await expect(page.getByText("Saved", { exact: true }).first()).toBeVisible();
   const originalGame = new URL(page.url()).searchParams.get("studio-draft");

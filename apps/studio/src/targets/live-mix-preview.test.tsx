@@ -1,10 +1,11 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { flushSync } from "react-dom";
 import { beforeAll, expect, it } from "vitest";
 import { StudioHost } from "../studio/host";
 import { studioRegistry } from "../studio/production";
 import { decodeLinesDraft } from "../model/lines-draft";
+import { orchardFreeSpins } from "../model/orchard-free-spins";
 import { orchardLines } from "../model/lines-starter";
 import { createStudioDraft } from "../model/draft";
 import { fraction } from "../round-contract/allocation-fraction";
@@ -79,12 +80,10 @@ it("requires fresh payout-only approval after a round target edit while preservi
 
   await user.click(screen.getByRole("button", { name: /^Targets$/u }));
   await user.click(
-    screen.getByText("Current game's round targets", { exact: true }),
+    screen.getByRole("button", { name: /^Feature contributions$/u }),
   );
-  await user.click(
-    screen.getByText("Joint round targets · 2", { exact: true }),
-  );
-  await user.click(screen.getByRole("button", { name: "Remove target 1" }));
+  await user.click(screen.getByRole("button", { name: /^Entry chance/u }));
+  await user.click(screen.getByRole("button", { name: /^Remove target$/u }));
   await user.click(
     screen.getByRole("button", { name: "Continue to Generate" }),
   );
@@ -329,7 +328,16 @@ it("keeps locked inspector controls mounted, highlights chance edits, and offers
 it("switches to Feature contributions and applies a Free Spins target", async () => {
   const user = userEvent.setup();
   render(
-    <StudioHost registry={studioRegistry} viewer="targets-feature-tab-test" />,
+    <StudioHost
+      registry={{
+        ...studioRegistry,
+        sources: studioRegistry.sources.map((source) => ({
+          ...source,
+          input: () => ({ ...orchardFreeSpins, targets: orchardLines.targets }),
+        })),
+      }}
+      viewer="targets-feature-tab-test"
+    />,
   );
   await user.click(screen.getByRole("button", { name: "Quick start" }));
   await user.click(
@@ -338,6 +346,11 @@ it("switches to Feature contributions and applies a Free Spins target", async ()
   expect(
     screen.getByRole("heading", { name: "Feature contributions", level: 1 }),
   ).toBeVisible();
+  const featurePanel = within(
+    screen.getByRole("region", { name: "Feature contributions" }),
+  );
+  const feature = featurePanel.getByRole("button", { name: /^Free Spins/u });
+  await user.click(feature);
   const cadence = screen.getByRole("spinbutton", {
     name: "One entry per N rounds",
   });
@@ -348,11 +361,12 @@ it("switches to Feature contributions and applies a Free Spins target", async ()
   await user.type(cadence, "100");
   await user.clear(mean);
   await user.type(mean, "20");
-  expect(screen.getByText("Free spins 20% · Base game 76%")).toBeVisible();
+  expect(screen.getByText("20 pts")).toBeVisible();
+  expect(screen.getByText("76 pts")).toBeVisible();
   await user.click(
     screen.getByRole("button", { name: "Apply feature target" }),
   );
-  expect(screen.getByText("1 in 100 rounds · 20× average")).toBeVisible();
+  expect(feature).toHaveTextContent("1 in 100 rounds");
   await user.click(
     screen.getByRole("button", { name: "Clear feature target" }),
   );

@@ -63,10 +63,13 @@ const targetsEditor = {
   actionState: targetFeasibilityAction,
   actions: (props) => {
     const { draft, available, openStage } = props;
-    if (targetView(draft).get() !== "mix" || !available.includes("generate")) {
+    if (!available.includes("generate")) {
       return undefined;
     }
-    const feasibility = targetFeasibilityAction(draft).get();
+    const feasibility =
+      targetView(draft).get() === "mix"
+        ? targetFeasibilityAction(draft).get()
+        : undefined;
     return {
       primary: {
         label: "Continue to Generate",

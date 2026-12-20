@@ -1,7 +1,7 @@
 import { useId, useMemo, useState } from "react";
 import { usePreference } from "../preferences/store";
 import { useStudioValue } from "../model/draft";
-import { useStageInspector } from "../stage-kit/inspector-slot";
+import { gameView } from "../model/lines-game-view";
 import { linesAuthoringJson } from "../model/lines-draft";
 import type { LinesDraft } from "../model/lines-draft";
 import type { EditorProps } from "../model/registry";
@@ -22,6 +22,11 @@ import { buildAllocationLedger } from "../model/lines-allocation";
 import type { LinesAllocationLedger } from "../model/lines-allocation";
 import { mixHitRate, sameValue } from "../model/live-mix";
 import { MaximumReturnControl } from "./maximum-return-control";
+import {
+  FeatureContributions,
+  featureTargetName,
+  targetFeatures,
+} from "./feature-contributions";
 import { RoundPartitionView } from "./round-partition-view";
 import type { TargetRequest } from "../model/round-target-intent";
 import { VolatilityProfileBar } from "./volatility-profile-bar";
@@ -232,13 +237,12 @@ export function LiveMix({
 }: EditorProps<LinesDraft>) {
   const { percent, multiplier } = useMixDisplay();
   const revision = useStudioValue(draft.revision);
-  const history = useStudioValue(draft.history);
   const pending = useStudioValue(draft.pending);
   const viewSignal = targetView(draft);
   const view = useStudioValue(viewSignal);
   const phone = usePhoneLayout();
-  const { openInspector } = useStageInspector();
-  const selection = selectedTarget(useStudioValue(draft.selection));
+  const inspected = useStudioValue(draft.selection);
+  const selection = selectedTarget(inspected);
   const activeTarget = useMemo(
     () => resolveActiveTargets(revision.value),
     [revision.value],
@@ -261,7 +265,6 @@ export function LiveMix({
     [revision.value],
   );
   const title = useId();
-  const featuresTitle = useId();
   const seedTotal = [ledger.zero, ...ledger.ranges].reduce(
     (total, bucket) => total + (bucket.minima.distinctSeeds ?? 0),
     0,
@@ -282,7 +285,6 @@ export function LiveMix({
         : largest,
     zero,
   );
-  const canUndo = history.position > 0;
   const pendingTargets = pending && draft.pendingEditor() === "targets";
   const balanced =
     !pendingTargets &&
@@ -291,18 +293,6 @@ export function LiveMix({
   const defaultRange =
     ledger.ranges.length > 1 ? 1 : ledger.ranges.length > 0 ? 0 : -1;
   const activeRange = selection ? selection.range : defaultRange;
-  const features = useMemo(
-    () => featureContributionSummary(activeTarget.mix, ledger.contribution),
-    [activeTarget.mix, ledger.contribution],
-  );
-  const freePct = fractionRatioPercent(features.freeSpins, ledger.contribution);
-  const basePct = fractionRatioPercent(features.base, ledger.contribution);
-  const freeSymbolName = revision.value.freeSpins
-    ? (revision.value.symbols.find(
-        (s) => s.id === revision.value.freeSpins?.symbolId,
-      )?.name ?? revision.value.freeSpins.symbolId)
-    : undefined;
-
   function changeRoundTargets(requests: readonly TargetRequest[]) {
     draft.edit("Edit complete-round targets", (value) => {
       const currentMix = resolveActiveTargets(value).mix;
@@ -358,119 +348,54 @@ export function LiveMix({
           </button>
         </div>
       )}
+      {shellSections && !available.includes("generate") && (
+        <TargetTools
+          {...{ draft, inspect, available, openStage, phone }}
+          stage="targets"
+          {...(openPlaytest && { openPlaytest })}
+          disabled={pending}
+        />
+      )}
       {view === "features" ? (
-        <>
-          <dl
-            className="studio-mix-kpis"
-            aria-label="Feature contribution totals"
-          >
-            <div>
-              <dt>Overall RTP</dt>
-              <dd>{percent(ledger.contribution)}</dd>
-            </div>
-            <div>
-              <dt>Free spins</dt>
-              <dd>{percent(features.freeSpins)}</dd>
-            </div>
-            <div>
-              <dt>Base game</dt>
-              <dd>{percent(features.base)}</dd>
-            </div>
-          </dl>
-          <section
-            className="studio-preview-card studio-mix-card"
-            data-tour="targets-features-card"
-            aria-labelledby={featuresTitle}
-          >
-            <div className="studio-mix-card-head">
-              <h2 id={featuresTitle}>Feature contributions</h2>
-              {canUndo && (
-                <div className="studio-mix-card-tools">
-                  <button
-                    type="button"
-                    className="studio-preview-outline"
-                    aria-label="Undo target edit"
-                    disabled={pending}
-                    onClick={draft.undo}
-                  >
-                    <span aria-hidden="true">↶ </span>Undo
-                  </button>
-                </div>
-              )}
-            </div>
-            <p className="studio-mix-subtitle">
-              Award each return to the mode that earned it.
-            </p>
-            <div className="studio-mix-table">
-              <button
-                type="button"
-                className="studio-mix-fbox"
-                onClick={() => openInspector()}
-              >
-                <span className="studio-mix-fbox-row">
-                  <span>Base game</span>
-                  <strong>{percent(features.base)}</strong>
-                </span>
-                <span className="studio-mix-mini" aria-hidden="true">
-                  <i
-                    style={{
-                      width: `${basePct}%`,
-                      backgroundColor: "var(--color-bucket-0)",
-                    }}
-                  />
-                </span>
-                <small>Residual after features</small>
-              </button>
-              <button
-                type="button"
-                className="studio-mix-fbox"
-                onClick={() => openInspector()}
-              >
-                <span className="studio-mix-fbox-row">
-                  <span>Free spins</span>
-                  <strong>{percent(features.freeSpins)}</strong>
-                </span>
-                <span className="studio-mix-mini" aria-hidden="true">
-                  <i
-                    style={{
-                      width: `${freePct}%`,
-                      backgroundColor: "var(--color-bucket-5)",
-                    }}
-                  />
-                </span>
-                <small>
-                  {features.targeted
-                    ? `${
-                        features.frequency
-                          ? `1 in ${Number(features.frequency.toFixed(2))} rounds`
-                          : "Targeted"
-                      } · ${
-                        features.meanAward
-                          ? `${decimalText(features.meanAward)}× average`
-                          : `${percent(features.freeSpins)} RTP`
-                      }`
-                    : revision.value.freeSpins
-                      ? `${revision.value.freeSpins.entryThreshold}+ ${freeSymbolName ?? "trigger"} · set a round target in the inspector`
-                      : "No round target set · plan in the inspector or Game → Features"}
-                </small>
-              </button>
-            </div>
-            <div className="studio-mix-feedback">
-              Each feature includes its own retriggers. The base game absorbs
-              changes.
-            </div>
-          </section>
-        </>
+        <div className="studio-feature-contributions">
+          <FeatureContributions
+            features={targetFeatures(revision.value)}
+            summary={featureContributionSummary(
+              activeTarget.mix,
+              ledger.contribution,
+            )}
+            previous={featureContributionSummary(
+              beforeTarget.mix,
+              before.contribution,
+            )}
+            total={ledger.contribution}
+            formatPercent={percent}
+            selected={
+              inspected?.kind === "feature-target" ? inspected.id : "feature"
+            }
+            onSelect={(id) => inspect({ kind: "feature-target", id })}
+            onAddFeature={() => {
+              gameView(draft).set("Features");
+              openStage("game");
+            }}
+            canAddFeature={available.includes("game")}
+          />
+          <RoundPartitionView
+            authoring={authoring}
+            applied={{
+              ledger,
+              requests: activeTarget.mix.roundTargets ?? [],
+              change: changeRoundTargets,
+            }}
+            revisionKey={authoring + JSON.stringify(feasibilityPlan(ledger))}
+            featureName={featureTargetName(targetFeatures(revision.value))}
+            draft={draft}
+            inspect={inspect}
+            disabled={pending}
+          />
+        </div>
       ) : (
         <div className="studio-payout-mix">
-          {shellSections && !available.includes("generate") && (
-            <TargetTools
-              {...{ draft, inspect, available, openStage, phone }}
-              stage="targets"
-              {...(openPlaytest && { openPlaytest })}
-              disabled={pending}
-            />
-          )}
           <dl
             className="ui-panel studio-payout-vitals"
             aria-label="Planned totals"
@@ -540,6 +465,14 @@ export function LiveMix({
                 </span>
               )}
               <span className="ui-label studio-payout-whole">Whole round</span>
+              <button
+                type="button"
+                className="button button-secondary studio-feature-link"
+                disabled={pending}
+                onClick={() => viewSignal.set("features")}
+              >
+                View feature contributions
+              </button>
             </div>
             <div className="studio-payout-bars">
               <MixBar
@@ -723,18 +656,9 @@ export function LiveMix({
             ledger={ledger}
             payoutOnly={Boolean(activeTarget.mix.roundTargets?.length)}
           />
-          <RoundPartitionView
-            authoring={authoring}
-            applied={{
-              ledger,
-              requests: activeTarget.mix.roundTargets ?? [],
-              change: changeRoundTargets,
-            }}
-            revisionKey={authoring + JSON.stringify(feasibilityPlan(ledger))}
-          />
         </div>
       )}
-      {(!shellSections || view === "features") &&
+      {!shellSections &&
         (available.includes("optimize") || available.includes("generate")) && (
           <div className="studio-preview-actions studio-preview-next">
             {available.includes("optimize") && (

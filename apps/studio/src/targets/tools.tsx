@@ -6,7 +6,15 @@ import type { EditorProps } from "../model/registry";
 import { ChevronDownIcon, StrokeIcon } from "../stage-kit/icons";
 import { GameSynthesisPanel } from "./game-synthesis-panel";
 import { MaximumReturnControl } from "./maximum-return-control";
+import { FreeSpinsRoundExample } from "./round-partition-view";
 import { prepareTargetOptimization } from "./tools-state";
+
+const toolTitles = {
+  synthesis: "Synthesize matching game",
+  "maximum-return": "Maximum return",
+  example: "Free Spins example",
+};
+type Tool = keyof typeof toolTitles;
 
 export function TargetTools({
   draft,
@@ -16,13 +24,11 @@ export function TargetTools({
   phone,
   disabled,
 }: EditorProps<LinesDraft> & { phone: boolean; disabled: boolean }) {
-  const [active, setActive] = useState<"synthesis" | "maximum-return" | null>(
-    null,
-  );
+  const [active, setActive] = useState<Tool | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const openingDialog = useRef(false);
 
-  function openTool(next: "synthesis" | "maximum-return") {
+  function openTool(next: Tool) {
     openingDialog.current = true;
     setActive(next);
   }
@@ -99,6 +105,12 @@ export function TargetTools({
                 Playtest game
               </Popover.Close>
             )}
+            <Popover.Close
+              className="ui-menu-item"
+              onClick={() => openTool("example")}
+            >
+              Free Spins example
+            </Popover.Close>
           </Popover.Content>
         </Popover.Portal>
       </Popover.Root>
@@ -125,12 +137,10 @@ export function TargetTools({
           >
             <div className="studio-target-tool-head">
               <Dialog.Title className="ui-heading">
-                {active === "synthesis"
-                  ? "Synthesize matching game"
-                  : "Maximum return"}
+                {active && toolTitles[active]}
               </Dialog.Title>
               <Dialog.Close className="button button-secondary">
-                Done
+                {active === "example" ? "Close example" : "Done"}
               </Dialog.Close>
             </div>
             {active === "synthesis" ? (
@@ -153,6 +163,8 @@ export function TargetTools({
               />
             ) : active === "maximum-return" ? (
               <MaximumReturnControl draft={draft} disabled={disabled} />
+            ) : active === "example" ? (
+              <FreeSpinsRoundExample />
             ) : null}
           </Dialog.Content>
         </Dialog.Portal>
