@@ -366,7 +366,7 @@ export const gamePaylinesSteps: readonly TourStepDef[] = [
   {
     id: "game-paylines-toggle-overlay",
     kind: "action",
-    target: '[data-tour="paylines-editor"]',
+    target: '[data-tour="paylines-overlay-controls"]',
     title: "Toggle the All overlay or a payline",
     body: "Click All to overlay every enabled payline on the grid at once, or switch to Coverage / toggle a line below to compare how often each cell pays.",
     autoAdvance: false,

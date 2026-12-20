@@ -25,6 +25,7 @@ import { ModeInheritanceBar } from "../stage-kit/mode-inheritance-bar";
 import { effectiveModeId, resolveModeDraft } from "../model/mode-overrides";
 import type { EditorProps } from "../model/registry";
 import { emitTourEvent } from "../stage-kit/signals";
+import { ChevronDownIcon } from "../stage-kit/icons";
 import { GameLogo, SymbolGlyph } from "../stage-kit/symbol-glyph";
 import { themePresetLabels, themeKitCssVars } from "../model/theme-kit";
 import { usePhoneLayout } from "../stage-kit/sticky-chrome";
@@ -371,7 +372,7 @@ function GameOverview({
           >
             {dimensions.reels}×{dimensions.rows}
             {hasCustomLayout ? ` (${activeCount} cells)` : ""}
-            <span aria-hidden="true">›</span>
+            <ChevronDownIcon className="studio-overview-grid-chevron" />
           </button>
         </div>
         <div className="studio-game-panel-body">

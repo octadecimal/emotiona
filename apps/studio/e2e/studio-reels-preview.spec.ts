@@ -489,7 +489,10 @@ test("recovers an all-zero dormant source after remapping its last weighted symb
     name: "Reel 1, row 1",
     exact: true,
   });
-  await expect(position).toHaveText("·");
+  await expect(position).toBeEmpty();
+  await expect(
+    page.getByText(/Each position draws an independent cell/u),
+  ).toBeVisible();
   await view("Symbols").click();
   await view("Cherry").click();
   await closePhonePanelSheet(page);

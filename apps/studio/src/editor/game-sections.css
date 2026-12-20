@@ -77,6 +77,10 @@ button.studio-game-phone {
   display: none;
 }
 
+.studio-overview-grid-chevron {
+  rotate: -90deg;
+}
+
 .studio-overview-summary {
   display: grid;
   gap: 4px;

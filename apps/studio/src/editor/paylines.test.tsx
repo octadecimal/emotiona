@@ -25,6 +25,7 @@ async function renderPaylines(initial = decodeLinesDraft(orchardLines)) {
     />,
   );
   await user.click(screen.getByRole("button", { name: "Paylines" }));
+  await screen.findByRole("region", { name: "Payline editor" });
   return { user, draft };
 }
 

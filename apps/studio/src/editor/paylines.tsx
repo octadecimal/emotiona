@@ -515,6 +515,7 @@ export function Paylines({
                 className="studio-preview-actions studio-path-segment"
                 role="group"
                 aria-label="Path overlay"
+                data-tour="paylines-overlay-controls"
               >
                 {lenses.map((name) => (
                   <button

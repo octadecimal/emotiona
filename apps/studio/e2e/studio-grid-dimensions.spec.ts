@@ -409,6 +409,7 @@ test("authors presets, custom steppers, staggered [3,4,5,4,3] layout, all Game v
 
   // Single-step Undo/Redo on custom layout commit
   await undoDraft(page);
+  await openRulesGrid(page);
   await expect(page.getByLabel("25 of 64 active cells")).toHaveText(
     "25 / 64 cells",
   );
@@ -481,6 +482,8 @@ test("authors presets, custom steppers, staggered [3,4,5,4,3] layout, all Game v
 
   // 7. Paylines on staggered layout: inactive coverage + layout-aware generation
   await openGameTab(page, "Paylines");
+  if (isPhoneViewport(page))
+    await page.getByRole("button", { name: "Change set" }).click();
   const staggeredPaylinesInspector = await openUtilityPanel(page, "Inspector");
   await expect(
     staggeredPaylinesInspector.getByLabel("Reel 3, row 5: inactive"),
@@ -560,6 +563,7 @@ test("authors presets, custom steppers, staggered [3,4,5,4,3] layout, all Game v
   await expect(page.getByLabel("18 of 64 active cells")).toContainText(
     "18 / 64 cells · custom layout",
   );
+  await closePhonePanelSheet(page);
   await expect(
     page.getByRole("img", { name: "Inactive reel 3, row 5" }),
   ).toBeVisible();

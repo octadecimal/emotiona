@@ -38,7 +38,7 @@ async function renderReelsInShell(initial = decodeLinesDraft(orchardLines)) {
 it("resizes a mixed bank atomically and shows a two-stop strip in all three rows", async () => {
   const { user, draft, initial } = await renderReelsInShell();
   const inspector = screen.getByRole("complementary", { name: "Inspector" });
-  await user.click(within(inspector).getByText("Configure lengths"));
+  await user.click(await within(inspector).findByText("Configure lengths"));
   await user.selectOptions(
     within(inspector).getByLabelText("Resize scope"),
     "all",

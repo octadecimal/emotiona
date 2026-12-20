@@ -219,6 +219,7 @@ test("composes grid and line awards and explains rejected overlap", async ({
   await scatter
     .getByRole("checkbox", { name: "Allow shared positions" })
     .uncheck();
+  await closePhonePanelSheet(page);
   await expect(award).toHaveText("31×");
   await applyWinRules(page);
   await expect(award).toHaveText("26×");
