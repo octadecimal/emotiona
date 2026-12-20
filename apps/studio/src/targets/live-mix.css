@@ -164,25 +164,7 @@
 }
 
 .studio-mix-mode {
-  display: flex;
-  gap: 4px;
-}
-
-.studio-mix-mode[data-locked="true"] {
-  opacity: 0.5;
-}
-
-.studio-preview .studio-mix-mode button {
-  flex: 1 1 0;
-  min-height: 28px;
-  padding: 6px;
-  font-size: var(--text-label);
-}
-
-.studio-preview .studio-mix-mode button[aria-pressed="true"]:disabled {
-  background: var(--color-action-soft);
-  color: var(--color-action);
-  opacity: 1;
+  width: 100%;
 }
 
 .studio-mix-inspector label,

@@ -1,7 +1,9 @@
+import { SegmentedRadioGroup } from "./segmented";
+import type { SegmentOption } from "./segmented";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Popover from "@radix-ui/react-popover";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import type { KeyboardEvent, RefObject } from "react";
+import type { RefObject } from "react";
 import { CloseIcon, PreferencesIcon } from "./icons";
 import { CURRENCY_SPECS } from "../preferences/format";
 import { playTestChime, unlockAudio } from "../preferences/sound-engine";
@@ -35,28 +37,23 @@ export interface PreferencesMenuProps {
   readonly returnFocusRef?: RefObject<HTMLElement | null> | undefined;
 }
 
-interface RadioOption<T extends string> {
-  readonly value: T;
-  readonly label: string;
-}
-
-const MOTION_OPTIONS: readonly RadioOption<MotionPreference>[] = [
+const MOTION_OPTIONS: readonly SegmentOption<MotionPreference>[] = [
   { value: "system", label: "System" },
   { value: "reduced", label: "Reduced" },
   { value: "full", label: "Full" },
 ];
 
-const LAYOUT_WIDTH_OPTIONS: readonly RadioOption<LayoutWidthPreference>[] = [
+const LAYOUT_WIDTH_OPTIONS: readonly SegmentOption<LayoutWidthPreference>[] = [
   { value: "wide", label: "Full width" },
   { value: "centered", label: "Centered" },
 ];
 
-const PAYOUT_UNIT_OPTIONS: readonly RadioOption<PayoutUnitMode>[] = [
+const PAYOUT_UNIT_OPTIONS: readonly SegmentOption<PayoutUnitMode>[] = [
   { value: "multiplier", label: "Multipliers (×)" },
   { value: "currency", label: "Currency" },
 ];
 
-const PRECISION_OPTIONS: readonly RadioOption<MetricPrecision>[] = [
+const PRECISION_OPTIONS: readonly SegmentOption<MetricPrecision>[] = [
   { value: "standard", label: "Standard" },
   { value: "high", label: "High (4 dec.)" },
 ];
@@ -98,71 +95,6 @@ function formatPresetLabel(currency: CurrencyCode, amount: number): string {
     return `${spec.symbol}${amount}`;
   }
   return `${spec.symbol}${amount.toFixed(2)}`;
-}
-
-function SegmentedRadioGroup<T extends string>({
-  ariaLabel,
-  value,
-  options,
-  onChange,
-}: {
-  readonly ariaLabel: string;
-  readonly value: T;
-  readonly options: readonly RadioOption<T>[];
-  readonly onChange: (next: T) => void;
-}) {
-  const buttonRefs = useRef<(HTMLButtonElement | null)[]>([]);
-
-  const handleKeyDown = (
-    event: KeyboardEvent<HTMLButtonElement>,
-    index: number,
-  ) => {
-    let nextIndex: number | null = null;
-    if (event.key === "ArrowRight" || event.key === "ArrowDown") {
-      nextIndex = (index + 1) % options.length;
-    } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
-      nextIndex = (index - 1 + options.length) % options.length;
-    } else if (event.key === "Home") {
-      nextIndex = 0;
-    } else if (event.key === "End") {
-      nextIndex = options.length - 1;
-    }
-    if (nextIndex === null) return;
-    event.preventDefault();
-    const nextOption = options[nextIndex];
-    if (!nextOption) return;
-    onChange(nextOption.value);
-    buttonRefs.current[nextIndex]?.focus();
-  };
-
-  return (
-    <div
-      role="radiogroup"
-      aria-label={ariaLabel}
-      className="studio-prefs-segmented"
-    >
-      {options.map((option, index) => {
-        const checked = option.value === value;
-        return (
-          <button
-            key={option.value}
-            ref={(node) => {
-              buttonRefs.current[index] = node;
-            }}
-            type="button"
-            role="radio"
-            aria-checked={checked}
-            tabIndex={checked ? 0 : -1}
-            className="studio-prefs-segment"
-            onClick={() => onChange(option.value)}
-            onKeyDown={(event) => handleKeyDown(event, index)}
-          >
-            {option.label}
-          </button>
-        );
-      })}
-    </div>
-  );
 }
 
 function SwitchRow({
@@ -294,6 +226,7 @@ function MotionSection() {
     <section className="studio-prefs-section" aria-label="Motion">
       <h3 className="studio-prefs-section-title">Motion</h3>
       <SegmentedRadioGroup
+        className="studio-prefs-segmented"
         ariaLabel="Motion"
         value={motion}
         options={MOTION_OPTIONS}
@@ -313,6 +246,7 @@ function LayoutSection({
     <section className="studio-prefs-section" aria-label="Layout">
       <h3 className="studio-prefs-section-title">Layout</h3>
       <SegmentedRadioGroup
+        className="studio-prefs-segmented"
         ariaLabel="Desktop layout width"
         value={layoutWidth}
         options={LAYOUT_WIDTH_OPTIONS}
@@ -366,6 +300,7 @@ function DisplaySection() {
       <div className="studio-prefs-field-group">
         <span className="studio-prefs-field-label">Payout units</span>
         <SegmentedRadioGroup
+          className="studio-prefs-segmented"
           ariaLabel="Payout units"
           value={unitMode}
           options={PAYOUT_UNIT_OPTIONS}
@@ -476,6 +411,7 @@ function DisplaySection() {
       <div className="studio-prefs-field-group">
         <span className="studio-prefs-field-label">Metric precision</span>
         <SegmentedRadioGroup
+          className="studio-prefs-segmented"
           ariaLabel="Metric precision"
           value={precision}
           options={PRECISION_OPTIONS}

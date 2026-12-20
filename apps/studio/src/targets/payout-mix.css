@@ -456,7 +456,6 @@
   .studio-preview
     .studio-payout-inspector
     :is(
-      .studio-mix-mode button,
       .studio-payout-allocation-edit input[type="range"],
       .studio-mix-add-disclosure summary
     ) {

@@ -734,15 +734,8 @@ button.studio-game-phone {
     justify-self: end;
   }
 
-  .studio-paylines-board-heading > .studio-path-segment {
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    width: 100%;
+  .studio-paylines-board-heading > .studio-paylines-overlay {
     margin-bottom: 10px;
-  }
-
-  .studio-preview .studio-paths .studio-path-segment button {
-    min-height: 44px;
   }
 
   .studio-preview .studio-paylines .studio-path-list button {

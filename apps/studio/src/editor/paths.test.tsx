@@ -57,7 +57,13 @@ describe("Paylines and Win Rules visual fidelity", () => {
       within(lines).getByRole("button", { name: "Line 4 enabled" }),
     ).toHaveTextContent("Line 4");
 
-    await user.click(within(editor).getByRole("button", { name: "All" }));
+    const overlay = within(editor).getByRole("radiogroup", {
+      name: "Path overlay",
+    });
+    within(overlay).getByRole("radio", { name: "Selected" }).focus();
+    await user.keyboard("{ArrowRight}");
+    expect(within(overlay).getByRole("radio", { name: "All" })).toHaveFocus();
+    expect(within(overlay).getByRole("radio", { name: "All" })).toBeChecked();
     const board = within(editor).getByRole("group", {
       name: "Payline positions",
     });
@@ -79,7 +85,7 @@ describe("Paylines and Win Rules visual fidelity", () => {
     expect(duplicateThumb).toHaveTextContent("Line 6");
     expect(duplicateThumb).toHaveAttribute("data-duplicate", "true");
 
-    await user.click(within(editor).getByRole("button", { name: "Coverage" }));
+    await user.click(within(editor).getByRole("radio", { name: "Coverage" }));
     expect(board.querySelectorAll(".studio-path-heatval")).toHaveLength(15);
 
     expect(

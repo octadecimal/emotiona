@@ -38,7 +38,7 @@ test("authors, tests and reopens a Free Spins definition", async ({ page }) => {
   );
   expect(afterHoverBg).toContain("linear-gradient");
 
-  await page.getByRole("button", { name: "Rules", exact: true }).click();
+  await page.getByRole("tab", { name: "Rules", exact: true }).click();
   const rules = page.getByRole("list", { name: "Ordered feature rules" });
   const ruleCards = rules.getByRole("button");
   await expect(ruleCards).toHaveCount(5);
@@ -67,12 +67,12 @@ test("authors, tests and reopens a Free Spins definition", async ({ page }) => {
   await ruleCards.nth(2).click();
   const multiplierInspector = await openUtilityPanel(page, "Inspector");
   await multiplierInspector
-    .getByRole("group", { name: "Increase by presets" })
-    .getByRole("button", { name: "2×", exact: true })
+    .getByRole("radiogroup", { name: "Increase by presets" })
+    .getByRole("radio", { name: "2×", exact: true })
     .click();
   await closePhonePanelSheet(page);
 
-  await page.getByRole("button", { name: "Flow", exact: true }).click();
+  await page.getByRole("tab", { name: "Flow", exact: true }).click();
   await expect(flow).toContainText("15+ Star");
   await flow.getByRole("button", { name: /Entry trigger/ }).click();
   const entryInspector = await openUtilityPanel(page, "Inspector");
@@ -81,7 +81,7 @@ test("authors, tests and reopens a Free Spins definition", async ({ page }) => {
   await expect(hash).not.toHaveText(original ?? "");
   await expect(hash).toHaveText(/^[0-9a-f]{64}$/);
   const changed = await hash.textContent();
-  await page.getByRole("button", { name: "Test", exact: true }).click();
+  await page.getByRole("tab", { name: "Test", exact: true }).click();
   const replay = page.getByRole("region", {
     name: "Free Spins sample replay",
   });
@@ -152,7 +152,7 @@ test("authors, tests and reopens a Free Spins definition", async ({ page }) => {
   await redoDraft(page);
   await expect(hash).toHaveText(changed ?? "");
 
-  await page.getByRole("button", { name: "Flow", exact: true }).click();
+  await page.getByRole("tab", { name: "Flow", exact: true }).click();
   await page
     .getByRole("group", { name: "Feature flow" })
     .getByRole("button", { name: /^Free Spins/ })
@@ -169,7 +169,7 @@ test("authors, tests and reopens a Free Spins definition", async ({ page }) => {
   await closePhonePanelSheet(page);
   await expect(hash).toHaveText(/^[0-9a-f]{64}$/);
   await expect(hash).not.toHaveText(changed ?? "");
-  await page.getByRole("button", { name: "Test", exact: true }).click();
+  await page.getByRole("tab", { name: "Test", exact: true }).click();
   const weighted = page.waitForResponse((response) =>
     response.url().endsWith("/api/studio/feature-test"),
   );
@@ -190,7 +190,7 @@ test("authors, tests and reopens a Free Spins definition", async ({ page }) => {
       }),
     ]),
   });
-  await page.getByRole("button", { name: "Flow", exact: true }).click();
+  await page.getByRole("tab", { name: "Flow", exact: true }).click();
   await page
     .getByRole("group", { name: "Feature flow" })
     .getByRole("button", { name: /^Free Spins/ })
@@ -257,8 +257,8 @@ test("replays Free Spins immediately and steps without opening the phone modal s
     inspector.getByRole("heading", { name: "Test scenario" }),
   ).toBeVisible();
   await inspector
-    .getByRole("group", { name: "Stars on paid spin presets" })
-    .getByRole("button", { name: "2", exact: true })
+    .getByRole("radiogroup", { name: "Stars on paid spin presets" })
+    .getByRole("radio", { name: "2", exact: true })
     .click();
   await closePhonePanelSheet(page);
   await expect(replay).toContainText("Trigger needs 3 Stars");
@@ -561,7 +561,7 @@ test("composes Free Spins + Cascades + overridden Free Spins strips/paytable acr
     const heights = await gridCard.evaluate((el) => {
       const buttons = Array.from(
         el.querySelectorAll<HTMLElement>(
-          ".studio-feature-switch button, .studio-grid-mode-policy button",
+          ".studio-feature-head [role=tab], .studio-grid-mode-policy button",
         ),
       );
       return buttons.map((btn) => btn.getBoundingClientRect().height);
@@ -621,7 +621,7 @@ test("composes Free Spins + Cascades + overridden Free Spins strips/paytable acr
 
   // 4. Features Test: verify composed forced grid + Free Spins entry & forced retrigger on v8.
   await page.getByRole("button", { name: "Features", exact: true }).click();
-  await page.getByRole("button", { name: "Test", exact: true }).click();
+  await page.getByRole("tab", { name: "Test", exact: true }).click();
   await page.getByLabel("Enter Free Spins on forced grid").check();
   await page.getByLabel("Forced grid symbol").selectOption("cherry");
   const forcedGridResponse = page.waitForResponse((response) =>
@@ -853,7 +853,7 @@ test("authors Hold & Spin alongside Free Spins with priority ordering, forced/se
 
   // 3. Features Test: forced Hold & Spin reset, forced full-grid bonus, and simultaneous both-features test.
   await page.getByRole("button", { name: "Features", exact: true }).click();
-  await page.getByRole("button", { name: "Test", exact: true }).click();
+  await page.getByRole("tab", { name: "Test", exact: true }).click();
 
   const hsResetPromise = page.waitForResponse((response) =>
     response.url().endsWith("/api/studio/feature-test"),

@@ -34,21 +34,6 @@
   margin-bottom: 13px;
 }
 
-.studio-feature-switch {
-  display: flex;
-  gap: 2px;
-  padding: 3px;
-  border-radius: var(--radius-control);
-  background: var(--color-input);
-}
-
-.studio-preview .studio-feature-switch button {
-  min-height: 28px;
-  padding: 6px 10px;
-  border: 0;
-  font-size: var(--text-label);
-}
-
 /* SVG Flow Diagram */
 
 .studio-feature-flow {
@@ -756,6 +741,11 @@
   font-weight: var(--font-weight-medium);
 }
 
+.studio-feature-field > .ui-segmented {
+  display: flex;
+  margin: 8px 0 12px;
+}
+
 .studio-feature-options {
   display: flex;
   gap: 4px;
@@ -1056,7 +1046,6 @@
   .studio-preview .studio-sibling-flow .studio-feature-token,
   .studio-preview .studio-sibling-flow .studio-feature-node.is-end,
   .studio-preview .studio-grid-mode-policy button,
-  .studio-preview .studio-feature-switch button,
   .studio-preview .studio-wager-panel button,
   .studio-preview .studio-wager-panel input:not([type="checkbox"]) {
     min-height: 44px;

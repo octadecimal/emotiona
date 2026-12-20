@@ -112,7 +112,7 @@ test("fits authored text glyphs inside dense Overview and Features Test tiles", 
         await retrigger.hover();
         await expect(retrigger).toHaveCSS("color", "rgb(202, 180, 255)");
       }
-      await page.getByRole("button", { name: "Test", exact: true }).click();
+      await page.getByRole("tab", { name: "Test", exact: true }).click();
       await page
         .getByRole("button", { name: "Force final-spin retrigger" })
         .click();
@@ -585,12 +585,12 @@ test("authors presets, custom steppers, staggered [3,4,5,4,3] layout, all Game v
     .click();
   const fsInspector = await openUtilityPanel(page, "Inspector");
   await fsInspector
-    .getByRole("group", { name: "Minimum Stars presets" })
-    .getByRole("button", { name: "3", exact: true })
+    .getByRole("radiogroup", { name: "Minimum Stars presets" })
+    .getByRole("radio", { name: "3", exact: true })
     .click();
   await closePhonePanelSheet(page);
 
-  await page.getByRole("button", { name: "Test", exact: true }).click();
+  await page.getByRole("tab", { name: "Test", exact: true }).click();
   const forcedRequest = page.waitForResponse(
     (response) =>
       new URL(response.url()).pathname === "/api/studio/feature-test" &&

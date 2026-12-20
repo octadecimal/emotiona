@@ -202,12 +202,12 @@ it("portals the reel inspector on header selection, toggles scroll modes, and re
   );
 
   // Header shows One reel / Move together without Draw source clutter.
-  expect(screen.getByRole("button", { name: "Move together" })).toHaveAttribute(
-    "aria-pressed",
+  expect(screen.getByRole("radio", { name: "Move together" })).toHaveAttribute(
+    "aria-checked",
     "true",
   );
-  expect(screen.getByRole("button", { name: "One reel" })).toHaveAttribute(
-    "aria-pressed",
+  expect(screen.getByRole("radio", { name: "One reel" })).toHaveAttribute(
+    "aria-checked",
     "false",
   );
 
@@ -222,7 +222,7 @@ it("portals the reel inspector on header selection, toggles scroll modes, and re
   ).toHaveAttribute("aria-pressed", "false");
 
   // One reel shifts only the active reel.
-  await user.click(screen.getByRole("button", { name: "One reel" }));
+  await user.click(screen.getByRole("radio", { name: "One reel" }));
   await user.click(screen.getByRole("button", { name: "Next center stop" }));
   expect(screen.getByText(/Reel 3 · stop 3 of 10 at centre/)).toBeVisible();
   expect(

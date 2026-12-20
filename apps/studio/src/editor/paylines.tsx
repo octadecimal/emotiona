@@ -1,3 +1,4 @@
+import { SegmentedRadioGroup } from "../stage-kit/segmented";
 import { useState, type CSSProperties } from "react";
 import { isActive } from "../round-contract/topology";
 import { signal, useStudioValue } from "../model/draft";
@@ -538,33 +539,26 @@ export function Paylines({
                 {selected.enabled === false ? "Off" : "On"}
               </span>
               <span className="studio-game-spacer" />
-              <div
-                className="studio-preview-actions studio-path-segment"
-                role="group"
-                aria-label="Path overlay"
-                data-tour="paylines-overlay-controls"
-              >
-                {lenses.map((name) => (
-                  <button
-                    key={name}
-                    type="button"
-                    data-tour={
-                      name === "All"
-                        ? "paylines-overlay-toggle"
-                        : name === "Coverage"
-                          ? "paylines-coverage-toggle"
-                          : undefined
-                    }
-                    aria-pressed={lens === name}
-                    onClick={() => {
-                      view.lens.set(name);
-                      emitTourEvent({ type: "paylines:overlay" });
-                    }}
-                  >
-                    {name}
-                  </button>
-                ))}
-              </div>
+              <SegmentedRadioGroup
+                className="studio-paylines-overlay"
+                ariaLabel="Path overlay"
+                tourTarget="paylines-overlay-controls"
+                value={lens}
+                options={lenses.map((name) => ({
+                  value: name,
+                  label: name,
+                  tourTarget:
+                    name === "All"
+                      ? "paylines-overlay-toggle"
+                      : name === "Coverage"
+                        ? "paylines-coverage-toggle"
+                        : undefined,
+                }))}
+                onChange={(name) => {
+                  view.lens.set(name);
+                  emitTourEvent({ type: "paylines:overlay" });
+                }}
+              />
             </header>
             <div className="studio-game-panel-body">
               {lineBoard(lens)}
