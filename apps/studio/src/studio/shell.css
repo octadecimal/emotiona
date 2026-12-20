@@ -95,7 +95,10 @@
 
 /* Controls */
 
-:where(.studio-preview) button {
+:where(.studio-preview)
+  button:where(
+    :not(.ui-toggle, .ui-field, .ui-menu-item, .ui-segments > *, .ui-strip > *)
+  ) {
   min-height: 32px;
   padding: 7px 10px;
   border: 0;
@@ -112,11 +115,16 @@
     color 120ms ease;
 }
 
-:where(.studio-preview) :is(input, select, textarea):hover:not(:disabled) {
+:where(.studio-preview)
+  :is(input, select, textarea):where(:not(.ui-field)):hover:not(
+    :disabled,
+    [aria-invalid="true"]
+  ) {
   border-color: #4c6280;
 }
 
-:where(.studio-preview) :is(input, select, textarea):disabled {
+:where(.studio-preview)
+  :is(input, select, textarea):where(:not(.ui-field)):disabled {
   color: var(--color-muted);
   opacity: 0.55;
 }
@@ -172,6 +180,7 @@
 .studio-preview
   button:where(
     :not(
+      .ui-field,
       .ui-toggle,
       .ui-menu-item,
       .ui-segments > *,
@@ -182,17 +191,32 @@
       .studio-preview-soft,
       .studio-preview-icon-button
     )
-  ):hover:not(
-    :disabled,
-    [aria-current],
-    [aria-expanded="true"],
-    [aria-pressed="true"]
   ) {
-  background-color: var(--color-raised);
-  color: #fff;
+  &:hover:not(
+      :disabled,
+      [aria-current],
+      [aria-expanded="true"],
+      [aria-pressed="true"]
+    ) {
+    background-color: var(--color-raised);
+    color: #fff;
+  }
+
+  &:is([aria-current], [aria-expanded="true"], [aria-pressed="true"]) {
+    background: var(--color-action-soft);
+    color: var(--color-action);
+  }
+
+  &:disabled {
+    cursor: default;
+    background: transparent;
+    color: #6d7d94;
+    opacity: 0.45;
+  }
 }
 
-.studio-preview select:hover:not(:disabled) {
+.studio-preview
+  select:where(:not(.ui-field)):hover:not(:disabled, [aria-invalid="true"]) {
   border-color: #4f6580;
   background-color: var(--color-raised);
   color: #fff;
@@ -201,32 +225,6 @@
 .studio-preview :is(button, select, input, textarea, summary):focus-visible {
   outline: 2px solid var(--color-action);
   outline-offset: 2px;
-}
-
-.studio-preview
-  button:where(:not(.ui-segments > *, .ui-strip > *)):is(
-    [aria-current],
-    [aria-expanded="true"],
-    [aria-pressed="true"]
-  ) {
-  background: var(--color-action-soft);
-  color: var(--color-action);
-}
-
-.studio-preview
-  button:disabled:where(
-    :not(
-      .button,
-      .studio-preview-primary,
-      .studio-preview-outline,
-      .studio-preview-soft,
-      .studio-preview-icon-button
-    )
-  ) {
-  cursor: default;
-  background: transparent;
-  color: #6d7d94;
-  opacity: 0.45;
 }
 
 .studio-preview .studio-preview-full {
@@ -466,7 +464,15 @@
   height: 7px;
   border-radius: 99px;
   background: var(--color-warning);
+  box-shadow: 0 0 0 2px var(--color-chrome);
+}
+
+button:hover > .studio-preview-icon-dot {
   box-shadow: 0 0 0 2px var(--color-raised);
+}
+
+.studio-preview-draft-trigger[aria-expanded="true"] > .studio-preview-icon-dot {
+  box-shadow: 0 0 0 2px var(--color-action-soft);
 }
 
 .studio-preview-panels-group {
@@ -642,7 +648,7 @@
 }
 
 .studio-preview .studio-preview-stages button:disabled {
-  color: var(--color-muted);
+  color: var(--color-locked);
   opacity: 1;
 }
 
@@ -967,7 +973,7 @@
 }
 
 .studio-preview .studio-preview-bottom-toolbar button:disabled {
-  color: var(--color-muted);
+  color: var(--color-locked);
   opacity: 1;
 }
 

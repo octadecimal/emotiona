@@ -469,7 +469,7 @@
   cursor: pointer;
   font-weight: 640;
   font-size: 13.5px;
-  min-height: 44px;
+  min-height: var(--control-height);
 }
 
 .verifier-boundary-note {
@@ -533,11 +533,11 @@
 }
 
 .verifier-tab {
-  min-height: 44px;
+  min-height: var(--control-height);
   border: 1px solid #303e4f;
   border-radius: 9px;
   background: var(--color-card);
-  padding: 9px 16px;
+  padding-inline: 16px;
   color: var(--color-secondary);
   font-size: 14px;
   font-weight: 620;
@@ -881,7 +881,7 @@
 
 .verifier-playtest-speed button {
   min-width: 44px;
-  min-height: 44px;
+  min-height: var(--control-height);
   padding-inline: 8px;
   color: var(--color-secondary);
   border-radius: 6px;
@@ -1596,7 +1596,7 @@
   color: var(--color-secondary);
   font-size: 13px;
   font-weight: 620;
-  min-height: 44px;
+  min-height: var(--control-height);
   display: flex;
   align-items: center;
 }

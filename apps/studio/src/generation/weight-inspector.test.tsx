@@ -1,12 +1,39 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
+import { rangeColor } from "../model/live-mix-display";
+import { Discovery } from "./discovery";
 import { decodeGenerationReport } from "../runs/report";
 import { verifyGenerationArtifacts } from "../runs/selection";
 import { WeightInspector } from "./weight-inspector";
 import type { WeightInspectorSnapshot } from "./weight-inspector";
 
 vi.mock("../runs/selection", () => ({ verifyGenerationArtifacts: vi.fn() }));
+
+function expectRangeColor(
+  result: unknown,
+  payoutButton: HTMLElement,
+  range: number,
+) {
+  const report = decodeGenerationReport(result);
+  const { container, unmount } = render(
+    <Discovery
+      frames={[{ time: 0, segment: 0, report }]}
+      renderInspector={() => null}
+    />,
+  );
+  const vessel = container.querySelector<HTMLElement>(
+    ".generation-buckets button:last-child",
+  );
+  const bar = payoutButton.querySelector<HTMLElement>(
+    ".generation-wpayout-bar i",
+  );
+  expect(vessel?.style.getPropertyValue("--vessel-color")).toBe(
+    rangeColor(range),
+  );
+  expect(bar?.style.background).toBe(rangeColor(range));
+  unmount();
+}
 
 it("returns to the selected payout on page two of the chosen range and supports inline payout select", async () => {
   const snapshotHash = "a".repeat(64);
@@ -49,6 +76,19 @@ it("returns to the selected payout on page two of the chosen range and supports 
     allocation: {
       exacts: [],
       ranges: [
+        // Below 1× has zero probability and no vessel, but keeps its ledger slot.
+        {
+          target: {
+            lower: "1",
+            upper: "999999",
+            rangeMinima: {
+              distinctSeeds: 0,
+              grids: 0,
+              patterns: 0,
+              experiences: 0,
+            },
+          },
+        },
         {
           target: {
             lower: "1000000",
@@ -89,6 +129,7 @@ it("returns to the selected payout on page two of the chosen range and supports 
   expect(screen.getByText("2 / 2")).toBeVisible();
   const selected = screen.getByRole("button", { name: "14× payout" });
   expect(selected).toHaveFocus();
+  expectRangeColor(result, selected, 1);
   expect(selected).toHaveAttribute("aria-current", "true");
   expect(
     screen.queryByRole("button", { name: /^1× payout$/u }),
@@ -172,7 +213,20 @@ it("renders stacked color bar, colored-dot sliders, Balance/Reset, primary Save 
           },
         },
       ],
-      ranges: [],
+      ranges: [
+        {
+          target: {
+            lower: "1",
+            upper: "5000000",
+            rangeMinima: {
+              distinctSeeds: 0,
+              grids: 0,
+              patterns: 0,
+              experiences: 0,
+            },
+          },
+        },
+      ],
     },
   };
   vi.mocked(verifyGenerationArtifacts).mockResolvedValue({
@@ -210,7 +264,8 @@ it("renders stacked color bar, colored-dot sliders, Balance/Reset, primary Save 
   const user = userEvent.setup();
   const payoutBtn = await screen.findByRole("button", { name: "5× payout" });
   expect(payoutBtn).toHaveTextContent("Weighted");
-  expect(payoutBtn.querySelector(".generation-wpayout-bar i")).not.toBeNull();
+  // No "No win" bucket. The first paying range still starts at blue.
+  expectRangeColor(result, payoutBtn, 0);
 
   await user.click(payoutBtn);
 
@@ -219,6 +274,7 @@ it("renders stacked color bar, colored-dot sliders, Balance/Reset, primary Save 
     ".generation-wband i",
   );
   expect(bandSegments).toHaveLength(3);
+  expect(bandSegments[0]?.style.background).toBe(rangeColor(0));
   expect(bandSegments[0]?.style.width).toBe("60%");
   expect(bandSegments[1]?.style.width).toBe("20%");
   expect(bandSegments[2]?.style.width).toBe("20%");

@@ -582,6 +582,7 @@ describe("Generate extension bounds and defaults", () => {
       groups: [
         {
           id: "900000000",
+          rangeSlot: 5,
           name: "900×",
           retained: 197,
           minimum: 200,
@@ -1309,6 +1310,7 @@ describe("Generate extension bounds and defaults", () => {
       groups: [
         {
           id: "100000000-5000000000",
+          rangeSlot: 5,
           name: "100× to 5,000×",
           retained: 0,
           minimum: 2,

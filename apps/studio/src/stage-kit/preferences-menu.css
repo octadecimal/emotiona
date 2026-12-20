@@ -11,7 +11,15 @@
   height: 6px;
   border-radius: 999px;
   background: var(--color-warning);
+  box-shadow: 0 0 0 1.5px var(--color-chrome);
+}
+
+.studio-prefs-trigger:hover .studio-prefs-muted-dot {
   box-shadow: 0 0 0 1.5px var(--color-raised);
+}
+
+.studio-prefs-trigger[aria-expanded="true"] .studio-prefs-muted-dot {
+  box-shadow: 0 0 0 1.5px var(--color-action-soft);
 }
 
 /* Position muted dot in corner when trigger is icon-only (condensed desktop, phone, playtest) */
@@ -38,6 +46,10 @@
   top: 4px;
   right: 4px;
   box-shadow: 0 0 0 1.5px #141c28;
+}
+
+.studio-playtest-prefs-trigger:hover .studio-prefs-muted-dot {
+  box-shadow: 0 0 0 1.5px #1d293a;
 }
 
 @media (max-width: 640px) {
@@ -272,7 +284,7 @@
 
 .studio-preview button.studio-prefs-test-btn:hover:not(:disabled) {
   border-color: var(--color-action);
-  background: var(--color-raised);
+  background: var(--color-raised-hover);
   color: #fff;
 }
 
@@ -408,7 +420,7 @@
 
 .studio-preview button.studio-prefs-reset-btn:hover:not(:disabled) {
   border-color: var(--color-action);
-  background: var(--color-raised);
+  background: var(--color-raised-hover);
   color: #fff;
 }
 

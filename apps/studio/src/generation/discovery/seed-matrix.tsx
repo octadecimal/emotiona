@@ -56,11 +56,10 @@ function payoutGroupColor(
   payout: bigint | null,
   groups: GenerationReport["groups"],
 ): string {
-  if (payout === null) return vesselShade(0);
-  const groupIndex = groups.findIndex((group) =>
+  const matched = groups.find((group) =>
     group.buckets.some((bucket) => bucket.payout === payout),
   );
-  return groupIndex >= 0 ? vesselShade(groupIndex) : vesselShade(0);
+  return vesselShade(matched);
 }
 
 export function SeedDecisionMatrix({

@@ -704,13 +704,6 @@
   font-weight: 600;
 }
 
-.studio-preview .studio-export-download:disabled {
-  width: 100%;
-  background: var(--color-action);
-  color: var(--color-action-ink);
-  opacity: 0.45;
-}
-
 /* Compact draft comparison notice */
 
 .studio-export-draft-notice > .studio-preview-card {

@@ -264,12 +264,12 @@ export function TelemetryBentoCard({
               className="generation-split-bar generation-split-bar-tall"
               aria-hidden="true"
             >
-              {groups.map((item, index) => (
+              {groups.map((item) => (
                 <i
                   key={item.id}
                   style={{
                     flex: Math.max(1.5, item.chance),
-                    background: vesselShade(index),
+                    background: vesselShade(item),
                   }}
                 />
               ))}
@@ -285,10 +285,10 @@ export function TelemetryBentoCard({
               aria-hidden="true"
             >
               {groups
-                .map((item, index) => ({
+                .map((item) => ({
                   id: item.id,
                   rtp: groupRtpContribution(item, wager),
-                  color: vesselShade(index),
+                  color: vesselShade(item),
                 }))
                 .filter((item) => item.rtp > 0)
                 .map((item) => (

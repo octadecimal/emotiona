@@ -5,7 +5,7 @@ import { ExactOutcomes } from "./pool";
 
 export function BucketInspectorContent({
   group,
-  shade = vesselShade(0),
+  shade = vesselShade(group),
   isIdle = false,
   liveRunning = false,
   weightedPayouts,

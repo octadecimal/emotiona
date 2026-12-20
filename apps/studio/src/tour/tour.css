@@ -170,7 +170,7 @@
 }
 
 .tour-v1-playback-btn[aria-pressed="false"]:hover {
-  background: var(--color-raised);
+  background: var(--color-raised-hover);
   color: var(--color-foreground);
 }
 
@@ -415,7 +415,7 @@
 }
 
 .tour-v1-btn-secondary:hover {
-  background: var(--color-raised);
+  background: var(--color-raised-hover);
 }
 
 .tour-v1-btn-quiet {

@@ -249,6 +249,7 @@ describe("generation recovery helpers", () => {
       groups: [
         {
           id: "100000000-5000000000",
+          rangeSlot: 5,
           name: "100× to 5,000×",
           retained: 0,
           minimum: 2,
@@ -299,6 +300,7 @@ describe("generation recovery helpers", () => {
       groups: [
         {
           id: "5000000-19999999",
+          rangeSlot: 3,
           name: "5× to 20×",
           retained: 25,
           minimum: 36,
@@ -361,6 +363,7 @@ describe("generation recovery helpers", () => {
       groups: [
         {
           id: "0",
+          rangeSlot: 0,
           name: "No win",
           retained: 0,
           minimum: 180,
@@ -397,6 +400,7 @@ describe("generation recovery helpers", () => {
       groups: [
         {
           id: "20000000-99999999",
+          rangeSlot: 4,
           name: "20× to 100×",
           retained: 0,
           minimum: 6,
@@ -422,6 +426,7 @@ describe("generation recovery helpers", () => {
         },
         {
           id: "100000000-5000000000",
+          rangeSlot: 5,
           name: "100× to 5,000×",
           retained: 0,
           minimum: 2,

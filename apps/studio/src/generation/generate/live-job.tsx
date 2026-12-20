@@ -470,7 +470,7 @@ export function LiveJob({
         <>
           {renderRail({
             group: fallbackGroup,
-            shade: vesselShade(0),
+            shade: vesselShade(fallbackGroup),
             isIdle: !activeReport,
             displayReport: activeReport ?? undefined,
           })}

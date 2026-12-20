@@ -210,6 +210,11 @@
   padding: 0;
 }
 :is(
+  .ui-field,
+  .ui-toggle,
+  .ui-menu-item,
+  .ui-segments > *,
+  .ui-strip > *,
   .button,
   .studio-preview-primary,
   .studio-preview-outline,

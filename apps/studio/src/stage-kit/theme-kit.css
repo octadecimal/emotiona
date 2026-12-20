@@ -174,10 +174,6 @@
   padding: 3px 4px;
 }
 
-.studio-preview .studio-theme-color input[aria-invalid="true"] {
-  border-color: var(--color-warning);
-}
-
 .studio-theme-choice {
   display: flex;
   flex-wrap: wrap;

@@ -690,10 +690,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.studio-mix-vol-rtp-input-wrap input[aria-invalid="true"] {
-  border-color: var(--color-warning);
-}
-
 .studio-mix-vol-card .studio-mix-feedback,
 .studio-synth-card .studio-mix-feedback {
   margin-top: 0;
