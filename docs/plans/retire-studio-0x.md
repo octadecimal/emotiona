@@ -227,28 +227,15 @@ Rules:
 
 ### Slice 7: Split the feature editor
 
-- **Status:** in progress
+- **Status:** merged in #506
 - **Merge:** on green
 - **Depends on:** Slice 3
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/462 (79026bef6a8b33891b5a1b1c0cb46e0efed22862) on Dec 19, 2026.
+The 710-line feature editor entry delegates to eight modules under `editor/feature-editor/`, each below 900 lines. Components moved whole, preserving their state, hooks, and render behavior.
 
-**Outcome** `editor/feature-editor.tsx` goes from 3,810 lines to about 700, which is the `FeatureEditor` component itself.
+Rules:
 
-| File in `editor/feature-editor/` | Responsibility | Lines |
-| --- | --- | --- |
-| `presets.ts` | Presets and labels | 200 |
-| `controls.tsx` | Option pills, custom values and scoped state | 200 |
-| `flows.tsx` | Free Spins, Hold & Spin and sibling flows, with rule lists | 660 |
-| `part-inspector.tsx` | Free Spins part and test inspectors | 600 |
-| `hold-spin-inspector.tsx` | Hold & Spin part inspector | 570 |
-| `mode-grid-effects.tsx` | Per-mode grid effects card | 280 |
-| `wager-modes.tsx` | Wager cost control and modes panel | 500 |
-| `summary.tsx` | Math identity and feature distribution | 140 |
-
-These are existing components, so whole components move.
-
-**Verify** The shared extraction checks, `corepack pnpm check`, and `corepack pnpm exec nx run studio:e2e -- studio-features-preview.spec.ts studio-grid-effects.spec.ts studio-wager-modes.spec.ts studio-feature-export.spec.ts`. Profile typing a custom value and switching the selected feature.
+- Import `FeatureEditor`, `WagerModesPanel` and `WagerModesPanelProps` through `editor/feature-editor.tsx`. The sibling modules are private to the feature editor.
 
 ### Slice 8: Split Discovery
 
