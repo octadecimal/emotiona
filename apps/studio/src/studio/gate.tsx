@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Brand } from "../brand";
 import { fetchAccount, onUnauthenticated, signOut } from "../auth/client";
 import type { Account } from "../auth/client";
 import { useGenerationSelection } from "../runs/selection";
@@ -164,11 +165,25 @@ export function AuthGate() {
 
   if (state.kind === "unreachable") {
     return (
-      <main className="sign-in">
-        <p className="sign-in-error" role="alert">
-          Emotiona could not be reached. Check the connection and reload.
-        </p>
-      </main>
+      <div className="sign-in-page">
+        <header className="sign-in-top">
+          <Brand />
+        </header>
+        <main className="sign-in">
+          <div className="ui-panel sign-in-panel">
+            <p className="sign-in-error" role="alert">
+              <span
+                className="ui-status"
+                data-status="failed"
+                aria-hidden="true"
+              />
+              <span>
+                Emotiona could not be reached. Check the connection and reload.
+              </span>
+            </p>
+          </div>
+        </main>
+      </div>
     );
   }
   if (state.kind === "checking") {
