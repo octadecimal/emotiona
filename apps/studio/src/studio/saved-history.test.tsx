@@ -607,7 +607,10 @@ describe("SavedChooser lifecycle management", () => {
     searched.settle(reply(alpha, 0.92, true));
     expect(await screen.findByText("92.00%")).toBeVisible();
     expect(screen.getByText("Generated", { exact: true })).toBeVisible();
-    await act(async () => initial.settle(reply(alpha, 0.75, false)));
+    await act(async () => {
+      initial.settle(reply(alpha, 0.75, false));
+      await initial.promise;
+    });
     expect(screen.getByText("92.00%")).toBeVisible();
     expect(screen.queryByText("75.00%")).not.toBeInTheDocument();
 
@@ -616,7 +619,10 @@ describe("SavedChooser lifecycle management", () => {
       await screen.findByRole("button", { name: "Open Beta Gems" }),
     ).toBeEnabled();
     expect(summaryRequests[2]).toEqual([reference(beta)]);
-    await act(async () => failed.settle(new Response(null, { status: 500 })));
+    await act(async () => {
+      failed.settle(new Response(null, { status: 500 }));
+      await failed.promise;
+    });
     expect(
       screen.getByRole("button", { name: "Open Beta Gems" }),
     ).toBeEnabled();
@@ -627,6 +633,65 @@ describe("SavedChooser lifecycle management", () => {
       screen.queryByText("Draft", { exact: true }),
     ).not.toBeInTheDocument();
     expect(screen.queryByText("92.00%")).not.toBeInTheDocument();
+  });
+
+  it("summarizes appended pages independently and discards results from the previous archive scope", async () => {
+    const user = userEvent.setup();
+    const first = makeGame(GAME_1, "Paged active");
+    const second = makeGame(GAME_2, "Another active");
+    const archived = makeGame(GAME_3, "Paged archived", {
+      archivedAt: 1_700_000_500,
+    });
+    const server = createMockGamesServer([first, second, archived]);
+    server.setPageSize(1);
+    const initial = deferred<Response>();
+    const reference = ({ gameId, savedAt, contentRevision }: GameRecord) => ({
+      gameId,
+      savedAt,
+      contentRevision,
+    });
+    const reply = (game: GameRecord, targetRtp: number) =>
+      Response.json({
+        games: [
+          {
+            ...reference(game),
+            studioSummary: {
+              reels: 5,
+              rows: 3,
+              winModel: "lines",
+              targetRtp,
+              generated: false,
+            },
+          },
+        ],
+      });
+    const requests: unknown[] = [];
+    server.setIntercept((op) => {
+      if (op.type !== "studioSummaries") return undefined;
+      requests.push(op.games);
+      if (op.scope === "archived") return reply(archived, 0.84);
+      return requests.length === 1 ? initial.promise : reply(second, 0.93);
+    });
+    const persistence = createPreviewPersistence(OWNER, () => null);
+    render(<persistence.Chooser onOpening={vi.fn()} open={vi.fn()} />);
+
+    await user.click(await screen.findByRole("button", { name: "More games" }));
+    expect(await screen.findByText("93.00%")).toBeVisible();
+    expect(requests).toEqual([[reference(first)], [reference(second)]]);
+    expect(
+      screen.getByRole("button", { name: "Open Paged active" }),
+    ).toBeEnabled();
+
+    await user.click(screen.getByRole("button", { name: /^Archived\s*1$/ }));
+    expect(await screen.findByText("84.00%")).toBeVisible();
+    expect(requests[2]).toEqual([reference(archived)]);
+    await act(async () => {
+      initial.settle(reply(first, 0.75));
+      await initial.promise;
+    });
+    expect(screen.getByText("84.00%")).toBeVisible();
+    expect(screen.queryByText("75.00%")).not.toBeInTheDocument();
+    expect(screen.queryByText("Paged active")).not.toBeInTheDocument();
   });
 
   it("supports search, Active/Archived filtering with counts, pagination deduplication, rename, duplicate, archive/restore, and delete", async () => {

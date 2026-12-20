@@ -625,8 +625,8 @@ mod tests {
         assert_eq!(read(fully_exact), None);
 
         let mut big = valid;
-        let zeros = "0".repeat(310);
-        big["zero"]["share"] = share("locked", &format!("1{zeros}"), &format!("2{zeros}"));
+        let zeros = "0".repeat(309);
+        big["zero"]["share"] = share("locked", &format!("1{zeros}1"), &format!("2{zeros}1"));
         assert_eq!(read(big.clone()), Some(0.75));
         big["zero"]["share"] = share("locked", &"1".repeat(1025), "2");
         assert_eq!(read(big), None);
