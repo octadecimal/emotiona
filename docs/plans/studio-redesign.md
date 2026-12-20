@@ -558,19 +558,17 @@ Rules:
 
 ### Slice 20: Export › Package, PAR sheet and Round replay
 
-- **Status:** in progress
+- **Status:** merged in #538
 - **Merge:** on green
 - **Depends on:** Slice 19
 
-Picked for a build from merged Plan PR https://github.com/octadecimal/emotiona/pull/474 (100feeaccb53beabe04d49b4f7a9c78ca47b82f1) on Dec 19, 2026.
+Package lists files as rows, with facts in the inspector and contents below the list on desktop or together in the phone sheet. PAR sheet uses the shared panels and offers printing from the stage action, and Round replay adds seed search and payout filters alongside its event inspector.
 
-Mockup: [Export › Package, PAR sheet and Round replay](mockups/studio-redesign/20.html)
+Rules:
 
-**Outcome** The remaining Export sections follow the checks-and-rows pattern.
-
-**Changes for members** Package files are rows with an inspector, and a file's contents open under the list (Decision 54). The PAR sheet preview and Round replay use the shared panels and type roles. Each section has the filled button of Decision 52, and Round replay's list can be filtered and searched (Decision 55).
-
-**Verify** Standard checks, with `studio-par-sheet.spec.ts`, `studio-feature-export.spec.ts`, `studio-visual-kit.spec.ts` and `studio-tour.spec.ts`. Step through a round, and compare a PAR sheet with the one from before the change.
+- Package and Round replay use the same Verify and download gate and options as Readiness, including unsaved-draft, frozen-evidence and cancellation checks.
+- A retained PAR sheet offers Print / Save PDF. A draft PAR sheet offers Go to Generate. Appendices and downloads stay in the inspector, and long desktop documents scroll inside their keyboard-accessible preview.
+- Filter the displayed retained rounds without changing the active replay until a result is selected. Replay and package previews stay bound to the selected run, and Step through opens the round shown in the file preview.
 
 ### Slice 21: Playtest in the shell
 
