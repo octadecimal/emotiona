@@ -356,6 +356,10 @@
   appearance: textfield;
 }
 
+.studio-symbol-inspector .studio-symbol-readout input[aria-invalid="true"] {
+  border-color: var(--color-danger);
+}
+
 .studio-symbol-readout input::-webkit-inner-spin-button {
   appearance: none;
 }
@@ -414,6 +418,7 @@
 
 .studio-symbol-slider-meta,
 .studio-symbol-reference-head {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -792,7 +797,51 @@
   font-size: 12px;
 }
 
+@media (min-width: 641px) {
+  .studio-symbol-catalog {
+    container-type: inline-size;
+  }
+
+  @container (max-width: 455px) {
+    .studio-symbol-table :is(th, td) {
+      padding-inline: 6px;
+      overflow-wrap: anywhere;
+    }
+
+    .studio-symbol-table :is(th, td):first-child {
+      padding-left: 8px;
+    }
+
+    .studio-symbol-table :is(th, td):last-child {
+      padding-right: 8px;
+    }
+
+    .studio-symbol-table .studio-symbol-meter-cell {
+      width: 40px;
+    }
+
+    .studio-symbol-meter {
+      width: 32px;
+      margin-left: 0;
+    }
+  }
+}
+
 @media (max-width: 640px) {
+  .studio-preview
+    .studio-symbol-inspector
+    :is(button, select, input:not([type="file"]), summary) {
+    min-height: 44px;
+    font-size: max(12px, 1em);
+  }
+
+  .studio-preview
+    .studio-symbol-inspector
+    .studio-symbol-form
+    input[type="color"] {
+    height: 44px;
+  }
+
   .studio-symbol-library .studio-preview-card {
     padding: 11px;
   }

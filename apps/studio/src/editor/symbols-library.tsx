@@ -28,6 +28,7 @@ import { emitTourEvent } from "../stage-kit/signals";
 import { GameLogo, SymbolGlyph } from "../stage-kit/symbol-glyph";
 import { themeKitCssVars } from "../model/theme-kit";
 import { ThemeKitPanel } from "./theme-kit-panel";
+import { symbolPaySummary } from "./symbol-pays";
 import "./symbols.css";
 
 const gameTabSlugs: Record<GameView, string> = {
@@ -121,14 +122,12 @@ export function useSelectedSymbol(draft: EditorProps<LinesDraft>["draft"]) {
 const SymbolRow = memo(function SymbolRow({
   symbol,
   pay,
-  maxCount,
   maxWeight,
   draft,
   inspect,
 }: Pick<EditorProps<LinesDraft>, "draft" | "inspect"> & {
   symbol: LinesSymbol;
   pay: string | undefined;
-  maxCount: number;
   maxWeight: number;
 }) {
   const selected = useStudioSelector(
@@ -136,8 +135,7 @@ const SymbolRow = memo(function SymbolRow({
     (selection) => selection?.kind === "symbol" && selection.id === symbol.id,
   );
   const pending = useStudioValue(draft.pending);
-  const hitLabel = maxCount === 1 ? "1 hit" : `${maxCount} hits`;
-  const description = `${symbol.tier}${symbol.enabled ? "" : ", disabled"}, weight ${symbol.weight.value}, clustering ${symbol.clustering.value}%, ${hitLabel} ${pay ? `${pay}×` : "none"}`;
+  const description = `${symbol.tier}${symbol.enabled ? "" : ", disabled"}, weight ${symbol.weight.value}, clustering ${symbol.clustering.value}%, ${pay ?? "No pays"}`;
   return (
     <tr className="studio-symbol-row" data-selected={selected || undefined}>
       <td className="studio-symbol-name">
@@ -170,7 +168,7 @@ const SymbolRow = memo(function SymbolRow({
       <td className="studio-symbol-weight">
         {symbol.weight.value}
         <small className="studio-symbol-mobile">
-          {pay ? `pays ${pay}×` : "pays —"}
+          {pay && pay !== "See pays" ? `pays ${pay}` : (pay ?? "No pays")}
         </small>
       </td>
       <td className="studio-symbol-meter-cell" aria-hidden="true">
@@ -184,7 +182,7 @@ const SymbolRow = memo(function SymbolRow({
         </span>
       </td>
       <td className="studio-symbol-clustering">{symbol.clustering.value}%</td>
-      <td className="studio-symbol-pay">{pay ? `${pay}×` : "—"}</td>
+      <td className="studio-symbol-pay">{pay ?? "—"}</td>
     </tr>
   );
 });
@@ -414,7 +412,9 @@ export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
     draftValue,
     effectiveModeId(draftValue, storedMode),
   );
-  const { symbols, awards, strips, lines, source } = resolved.draft;
+  const { symbols, strips, lines, source, winRules } = resolved.draft;
+  const linePaysOnly =
+    winRules?.rules.every(({ kind }) => kind === "line") ?? true;
   const dimensions = draftDimensions(resolved.draft);
   const viewing = gameView(draft);
   const view = useStudioValue(viewing);
@@ -518,7 +518,9 @@ export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
                   <th scope="col">Weight</th>
                   <th aria-hidden="true" />
                   <th scope="col">Clustering</th>
-                  <th scope="col">{dimensions.reels} of a kind</th>
+                  <th scope="col">
+                    {linePaysOnly ? `${dimensions.reels} of a kind` : "Pays"}
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -526,14 +528,12 @@ export function SymbolsLibrary(props: EditorProps<LinesDraft>) {
                   <SymbolRow
                     key={symbol.id}
                     symbol={symbol}
-                    maxCount={dimensions.reels}
                     maxWeight={maxWeight}
-                    pay={
-                      awards.find(
-                        ({ symbolId, count }) =>
-                          symbolId === symbol.id && count === dimensions.reels,
-                      )?.multiplier
-                    }
+                    pay={symbolPaySummary(
+                      resolved.draft,
+                      symbol.id,
+                      dimensions.reels,
+                    )}
                     draft={draft}
                     inspect={inspect}
                   />

@@ -24,6 +24,9 @@ import type { EditorProps } from "../model/registry";
 import { SymbolGlyph } from "../stage-kit/symbol-glyph";
 import { useSelectedSymbol } from "./symbols-library";
 import { AssetUpload } from "./asset-upload";
+import { selectScenarioRule } from "./lines-scenario";
+import { symbolPays } from "./symbol-pays";
+import { winRuleLabels } from "./win-rules-editor";
 import type { GameAsset } from "../stage-kit/asset-client";
 import {
   assetFormatLabels,
@@ -441,6 +444,10 @@ function SymbolSlider({
 }) {
   const sliderId = useId();
   const [typedValue, setTypedValue] = useState<string | null>(null);
+  const [numericError, setNumericError] = useState(false);
+  const policyButton = useRef<HTMLButtonElement>(null);
+  const numericInput = useRef<HTMLInputElement>(null);
+  const rangeInput = useRef<HTMLInputElement>(null);
   const editRef = useRef<ReturnType<Draft["beginEdit"]> | null>(null);
   const slideRef = useRef<{ pointerId: number } | null>(null);
 
@@ -463,7 +470,10 @@ function SymbolSlider({
     finish(canceled);
   }
 
-  function updateValue(nextValue: number) {
+  function updateValue(
+    nextValue: number,
+    policy: SymbolSetting["policy"] = "Locked",
+  ) {
     if (draft.pending.get()) return;
     if (!editRef.current?.active()) {
       editRef.current = draft.beginEdit(`Adjust ${symbol.name} ${field}`);
@@ -473,7 +483,7 @@ function SymbolSlider({
       if (
         target &&
         target[field].value === nextValue &&
-        target[field].policy === "Locked"
+        target[field].policy === policy
       ) {
         return current;
       }
@@ -486,7 +496,7 @@ function SymbolSlider({
                 [field]: {
                   ...item[field],
                   value: nextValue,
-                  policy: "Locked",
+                  policy,
                 },
               }
             : item,
@@ -512,6 +522,26 @@ function SymbolSlider({
         ? "studio-preview-soft studio-symbol-pill"
         : "studio-preview-outline studio-symbol-pill";
 
+  function commitTyped(policy?: SymbolSetting["policy"]) {
+    if (draft.pending.get()) return;
+    const input = numericInput.current;
+    if (typedValue !== null && input) {
+      if (input.value === "" || !input.validity.valid) {
+        setNumericError(true);
+        return;
+      }
+      if (input.valueAsNumber !== setting.value || policy !== undefined) {
+        updateValue(input.valueAsNumber, policy);
+        finish();
+      }
+      setTypedValue(null);
+      setNumericError(false);
+    } else if (policy !== undefined) {
+      updateValue(setting.value, policy);
+      finish();
+    }
+  }
+
   return (
     <div className="studio-symbol-slider">
       <div className="studio-symbol-control-row">
@@ -520,33 +550,49 @@ function SymbolSlider({
         </label>
         <span className="studio-symbol-readout">
           <input
+            ref={numericInput}
             type="number"
             aria-label={`${label} value`}
+            aria-invalid={numericError || undefined}
+            aria-describedby={`${sliderId}-limits`}
+            data-cancel-on-escape={typedValue !== null || undefined}
             {...range}
             step={1}
             value={typedValue ?? setting.value}
             disabled={pending}
-            onChange={(event) => setTypedValue(event.currentTarget.value)}
-            onBlur={(event) => {
-              const input = event.currentTarget;
+            onChange={(event) => {
+              setTypedValue(event.currentTarget.value);
               if (
-                typedValue !== null &&
-                input.validity.valid &&
-                input.value !== "" &&
-                input.valueAsNumber !== setting.value
+                numericError &&
+                event.currentTarget.value !== "" &&
+                event.currentTarget.validity.valid
               ) {
-                updateValue(input.valueAsNumber);
-                finish();
+                setNumericError(false);
               }
-              setTypedValue(null);
+            }}
+            onBlur={(event) => {
+              if (
+                event.relatedTarget !== policyButton.current &&
+                event.relatedTarget !== rangeInput.current
+              ) {
+                commitTyped();
+              } else if (
+                typedValue !== null &&
+                (event.currentTarget.value === "" ||
+                  !event.currentTarget.validity.valid)
+              ) {
+                setNumericError(true);
+              }
             }}
             onKeyDown={(event) => {
               if (event.key === "Enter") {
                 event.preventDefault();
-                event.currentTarget.blur();
+                commitTyped();
               } else if (event.key === "Escape" && typedValue !== null) {
+                event.preventDefault();
                 event.stopPropagation();
                 setTypedValue(null);
+                setNumericError(false);
               }
             }}
           />
@@ -566,6 +612,7 @@ function SymbolSlider({
         </span>
         <input
           id={sliderId}
+          ref={rangeInput}
           type="range"
           data-tour={
             field === "weight"
@@ -592,44 +639,58 @@ function SymbolSlider({
           onPointerUp={(event) => completeSlide(event.pointerId, false)}
           onPointerCancel={(event) => completeSlide(event.pointerId, true)}
           onLostPointerCapture={(event) => completeSlide(event.pointerId, true)}
-          onBlur={() => {
+          onBlur={(event) => {
             if (!slideRef.current) finish();
+            if (
+              event.relatedTarget !== policyButton.current &&
+              event.relatedTarget !== numericInput.current
+            ) {
+              commitTyped();
+            }
           }}
           onChange={(event) => {
+            setTypedValue(null);
+            setNumericError(false);
             updateValue(Number(event.currentTarget.value));
             if (!slideRef.current) finish();
           }}
         />
       </div>
+      <p
+        id={`${sliderId}-limits`}
+        className={numericError ? "ui-field-error" : "studio-preview-sr-only"}
+        role={numericError ? "alert" : undefined}
+      >
+        Enter a whole number from {range.min} to {range.max}
+        {unit}.
+      </p>
       <div className="studio-symbol-slider-meta">
         <small>{meta}</small>
         <button
+          ref={policyButton}
           type="button"
           className={pillClass}
           aria-label={`${label}: ${pillText}`}
           aria-pressed={locked}
           disabled={pending}
-          onClick={() => {
-            if (draft.pending.get()) return;
-            finish();
-            draft.edit(
-              `${nextPolicy === "Locked" ? "Lock" : "Unlock"} ${symbol.name} ${field}`,
-              (current) => ({
-                ...current,
-                symbols: current.symbols.map((item) =>
-                  item.id === symbol.id
-                    ? {
-                        ...item,
-                        [field]: {
-                          ...item[field],
-                          policy: nextPolicy,
-                        },
-                      }
-                    : item,
-                ),
-              }),
-            );
+          onPointerDown={(event) => {
+            if (
+              event.button === 0 &&
+              document.activeElement === numericInput.current
+            ) {
+              event.preventDefault();
+              event.currentTarget.focus();
+            }
           }}
+          onBlur={(event) => {
+            if (
+              event.relatedTarget !== numericInput.current &&
+              event.relatedTarget !== rangeInput.current
+            ) {
+              commitTyped();
+            }
+          }}
+          onClick={() => commitTyped(nextPolicy)}
         >
           {pillText}
         </button>
@@ -766,9 +827,13 @@ function SymbolDetailsBody({
   );
   const dimensions = draftDimensions(active);
   const maxMatches = dimensions.reels;
-  const symbolAwards = active.awards.filter(
-    ({ symbolId }) => symbolId === symbol.id,
+  const payGroups = symbolPays(active, symbol.id);
+  const linePays = payGroups.filter(
+    ({ rule }) => !rule || rule.kind === "line",
   );
+  const gridPays = payGroups.filter(({ rule }) => rule && rule.kind !== "line");
+  const symbolAwards = linePays.flatMap(({ pays }) => pays);
+  const gridRule = gridPays[0]?.rule;
   const stops = active.strips.map(
     (strip) => strip.filter((id) => id === symbol.id).length,
   );
@@ -878,28 +943,57 @@ function SymbolDetailsBody({
         <section className="studio-symbol-reference">
           <div className="studio-symbol-reference-head">
             <h4 className="ui-eyebrow">Pays</h4>
-            <button
-              type="button"
-              className="button"
-              disabled={pending}
-              onClick={editAwards}
-            >
-              Open in Paytable →
-            </button>
+            {linePays.length > 0 && (
+              <button
+                type="button"
+                className="button"
+                disabled={pending}
+                onClick={editAwards}
+              >
+                Open in Paytable →
+              </button>
+            )}
+            {gridRule && (
+              <button
+                type="button"
+                className="button"
+                disabled={pending}
+                onClick={() => {
+                  if (draft.pending.get()) return;
+                  selectScenarioRule(draft, gridRule.id, symbol.id);
+                  gameView(draft).set("Win Rules");
+                  openStage("game");
+                }}
+              >
+                Open in Win Rules →
+              </button>
+            )}
           </div>
-          {symbolAwards.length > 0 ? (
-            <dl className="studio-symbol-awards">
-              {[...symbolAwards]
-                .sort((a, b) => a.count - b.count)
-                .map(({ count, multiplier }) => (
-                  <div key={count}>
-                    <dt className="ui-label">
-                      {count} {count === 1 ? "match" : "matches"}
-                    </dt>
-                    <dd>{multiplier}×</dd>
-                  </div>
-                ))}
-            </dl>
+          {payGroups.length > 0 ? (
+            payGroups.map(({ rule, pays }) => (
+              <div
+                key={rule?.id ?? "classic"}
+                className="studio-symbol-reference"
+              >
+                {rule && (rule.kind !== "line" || payGroups.length > 1) && (
+                  <p className="ui-label">
+                    {winRuleLabels[rule.kind]} · {rule.id}
+                  </p>
+                )}
+                <dl className="studio-symbol-awards">
+                  {[...pays]
+                    .sort((a, b) => a.count - b.count)
+                    .map(({ count, pay }) => (
+                      <div key={count}>
+                        <dt className="ui-label">
+                          {count} {count === 1 ? "match" : "matches"}
+                        </dt>
+                        <dd>{pay}</dd>
+                      </div>
+                    ))}
+                </dl>
+              </div>
+            ))
           ) : (
             <p className="ui-label">No pays</p>
           )}
