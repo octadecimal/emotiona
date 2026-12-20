@@ -1,3 +1,4 @@
+import { createElement } from "react";
 import { generateActionState } from "../generation/actions";
 import { resolveActiveTargets } from "../model/active-targets";
 import { analyzeView } from "../model/analyze-view";
@@ -11,10 +12,13 @@ import { mixHitRate } from "../model/live-mix";
 import { percent, targetView } from "../model/live-mix-display";
 import type { TargetView } from "../model/live-mix-display";
 import { LiveMix } from "../targets/live-mix-view";
+import { TargetTools } from "../targets/tools";
+import { targetFeasibilityAction } from "../targets/tools-state";
 import { decodeLinesDraft, draftDimensions } from "../model/lines-draft";
 import type { LinesDraft } from "../model/lines-draft";
 import { LinesInspector } from "./lines-inspector";
 import { onDemand } from "./on-demand";
+import { ShellArrowIcon } from "./shell/icons";
 import { orchardLines, orchardQuick } from "../model/lines-starter";
 import { enabledModes } from "../model/mode-overrides";
 import { orchardFreeSpins } from "../model/orchard-free-spins";
@@ -57,6 +61,24 @@ const symbolsEditor = {
 const targetsEditor = {
   requires: ["lines-targets"],
   View: LiveMix,
+  actionState: targetFeasibilityAction,
+  actions: (props) => {
+    const { draft, available, openStage } = props;
+    if (targetView(draft).get() !== "mix" || !available.includes("generate")) {
+      return undefined;
+    }
+    const feasibility = targetFeasibilityAction(draft).get();
+    return {
+      primary: {
+        label: "Continue to Generate",
+        icon: createElement(ShellArrowIcon),
+        onClick: () => openStage("generate"),
+      },
+      accessory: ({ phone, disabled }) =>
+        createElement(TargetTools, { ...props, phone, disabled }),
+      ...(feasibility ? { palette: [feasibility] } : {}),
+    };
+  },
   sections: {
     navLabel: "Target views",
     navRole: "group",

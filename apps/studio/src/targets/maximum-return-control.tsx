@@ -20,8 +20,10 @@ const descriptions = {
 
 export function MaximumReturnControl({
   draft,
+  disabled = false,
 }: {
   draft: StudioDraft<LinesDraft>;
+  disabled?: boolean;
 }) {
   const { value } = useStudioValue(draft.revision);
   const kind = value.maximumReturnPolicy?.kind ?? "hard-stop";
@@ -32,6 +34,7 @@ export function MaximumReturnControl({
       <select
         id={id}
         aria-describedby={`${id}-description`}
+        disabled={disabled}
         value={kind}
         onChange={(event) => {
           const selected = event.currentTarget.value;

@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { openStage, redoDraft, saveDraft, undoDraft } from "./studio-panels";
+import { setMaximumReturnPolicy } from "./targets-controls";
 
 test("authors ordered grid actions, replays a real round and reopens the same math", async ({
   page,
@@ -80,9 +81,7 @@ test("authors ordered grid actions, replays a real round and reopens the same ma
   ).toBeLessThanOrEqual(page.viewportSize()?.width ?? 0);
 
   await openStage(page, "Targets");
-  await page
-    .getByLabel("Maximum return policy")
-    .selectOption("capped-continuation");
+  await setMaximumReturnPolicy(page, "capped-continuation");
   await openStage(page, "Game");
   await open("Features");
   await open("Test");

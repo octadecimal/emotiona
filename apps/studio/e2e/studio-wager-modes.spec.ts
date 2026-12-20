@@ -15,6 +15,7 @@ import {
   saveDraft,
   undoDraft,
 } from "./studio-panels";
+import { openTargetShape } from "./targets-controls";
 
 test.use({
   storageState: { cookies: [], origins: [] },
@@ -523,7 +524,7 @@ test("scales Targets to each wager cost and applies a discovered Buy Free Spins 
     .locator(".studio-mix-feedback")
     .filter({ hasText: /targets for this wager mode/u });
   const totals = page.locator('dl[aria-label="Planned totals"]');
-  const mix = page.locator(".studio-mix-table").first();
+  const mix = page.locator('[data-tour="targets-table"]');
 
   await expect(feedback).toHaveCount(0);
   await expect(mix).toContainText("Below 1×");
@@ -554,10 +555,9 @@ test("scales Targets to each wager cost and applies a discovered Buy Free Spins 
   expect(new Set(hashes.map(({ math }) => math)).size).toBe(3);
 
   // An edit on Buy Free Spins becomes its own targets and leaves Base alone.
-  await page
-    .getByRole("region", { name: "Volatility & Target RTP" })
-    .getByRole("button", { name: /^High/u })
-    .click();
+  const shape = await openTargetShape(page);
+  await shape.getByRole("button", { name: /^High/u }).click();
+  await closePhonePanelSheet(page);
   await expect(feedback).toContainText("Editing dedicated targets");
   const buyTotals = await totals.innerText();
   await selectWagerMode(page, "Base · 1×");
