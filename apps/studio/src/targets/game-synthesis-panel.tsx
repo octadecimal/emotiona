@@ -2,6 +2,10 @@ import { useId, useMemo, useState } from "react";
 import { useStudioValue } from "../model/draft";
 import type { StudioDraft } from "../model/draft";
 import { fitSession } from "../fit/fit-session";
+import {
+  ApplyPayoutWarningDialog,
+  applyPayoutWarnings,
+} from "../fit/apply-payout-warnings";
 import type { LinesDraft } from "../model/lines-draft";
 import type { PlaytestLaunchOptions, Stage } from "../model/registry";
 import { synthesizeMatchingGame } from "./game-synthesizer";
@@ -52,10 +56,13 @@ export function GameSynthesisPanel({
   const [appliedRevision, setAppliedRevision] = useState<
     typeof revision | null
   >(null);
+  const [checkingPayouts, setCheckingPayouts] = useState(false);
+  const [payoutWarnings, setPayoutWarnings] = useState<readonly string[]>([]);
 
   if (prevRevision !== revision) {
     setPrevRevision(revision);
     setActiveProposal(null);
+    setPayoutWarnings([]);
     if (appliedRevision !== revision) {
       setAppliedRevision(null);
     }
@@ -67,20 +74,35 @@ export function GameSynthesisPanel({
   const canOptimize = available.includes("optimize");
 
   function handleSynthesize() {
-    if (pending) return;
+    if (pending || checkingPayouts) return;
     const proposal = synthesizeMatchingGame(revision.value);
     setAppliedRevision(null);
     setActiveProposal(proposal);
   }
 
-  function handleApply() {
-    if (pending || !activeProposal || !activeProposal.changed) return;
-    draft.edit("Synthesize matching game", () => activeProposal.candidate);
+  function commitProposal(candidate: LinesDraft) {
+    draft.edit("Synthesize matching game", () => candidate);
     setActiveProposal(null);
+    setPayoutWarnings([]);
     setAppliedRevision(draft.revision.get());
   }
 
+  async function handleApply() {
+    if (pending || checkingPayouts || !activeProposal?.changed) return;
+    const { candidate } = activeProposal;
+    setCheckingPayouts(true);
+    try {
+      const warnings = await applyPayoutWarnings(candidate);
+      if (draft.revision.get() !== revision || draft.pending.get()) return;
+      if (warnings.length) setPayoutWarnings(warnings);
+      else commitProposal(candidate);
+    } finally {
+      setCheckingPayouts(false);
+    }
+  }
+
   function handleDismiss() {
+    setPayoutWarnings([]);
     setActiveProposal(null);
   }
 
@@ -103,6 +125,19 @@ export function GameSynthesisPanel({
       className="studio-preview-card studio-synth-card"
       aria-labelledby={headingId}
     >
+      <ApplyPayoutWarningDialog
+        warnings={payoutWarnings}
+        applying={checkingPayouts}
+        onConfirm={() => {
+          if (
+            activeProposal &&
+            draft.revision.get() === revision &&
+            !draft.pending.get()
+          )
+            commitProposal(activeProposal.candidate);
+        }}
+        onCancel={() => setPayoutWarnings([])}
+      />
       <div className="studio-synth-head">
         <div>
           <h2 id={headingId}>Math-first game synthesis</h2>
@@ -116,7 +151,7 @@ export function GameSynthesisPanel({
             <button
               type="button"
               className="studio-preview-outline"
-              disabled={pending}
+              disabled={pending || checkingPayouts}
               onClick={handleSynthesize}
             >
               Synthesize matching game
@@ -126,7 +161,7 @@ export function GameSynthesisPanel({
             <button
               type="button"
               className="studio-preview-outline"
-              disabled={pending}
+              disabled={pending || checkingPayouts}
               onClick={handleOptimizeToTarget}
             >
               Optimize to target
@@ -136,7 +171,7 @@ export function GameSynthesisPanel({
             <button
               type="button"
               className="studio-preview-outline"
-              disabled={pending}
+              disabled={pending || checkingPayouts}
               onClick={handlePlaytestGame}
             >
               Playtest game
@@ -336,14 +371,15 @@ export function GameSynthesisPanel({
             <button
               type="button"
               className="studio-preview-primary"
-              disabled={pending || !activeProposal.changed}
-              onClick={handleApply}
+              disabled={pending || checkingPayouts || !activeProposal.changed}
+              onClick={() => void handleApply()}
             >
-              Apply synthesized game
+              {checkingPayouts ? "Checking payouts…" : "Apply synthesized game"}
             </button>
             <button
               type="button"
               className="studio-preview-outline"
+              disabled={checkingPayouts}
               onClick={handleDismiss}
             >
               Dismiss preview

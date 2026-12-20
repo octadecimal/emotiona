@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 import {
   closePhonePanelSheet,
+  confirmCandidatePayoutWarning,
   expectUndoDisabled,
   isPhoneViewport,
   openStage,
@@ -93,6 +94,10 @@ test("verifies Evolution Cockpit live GA + Holdout Verification, Apply + Undo, a
       candSheet.locator('[data-tour="optimize-apply"]'),
     ).toBeEnabled();
     await candSheet.locator('[data-tour="optimize-apply"]').click();
+    await confirmCandidatePayoutWarning(
+      page,
+      page.getByText(/Draft updated in one undoable revision/u),
+    );
     await closePhonePanelSheet(page);
     await expect(
       page.getByText(/Draft updated in one undoable revision/u),
@@ -100,9 +105,10 @@ test("verifies Evolution Cockpit live GA + Holdout Verification, Apply + Undo, a
     await page.getByRole("button", { name: "Undo fit", exact: true }).click();
     await expectUndoDisabled(page);
     await page.getByRole("button", { name: "Apply Champion A" }).click();
-    await expect(
+    await confirmCandidatePayoutWarning(
+      page,
       page.getByRole("button", { name: "Continue to Generate" }),
-    ).toBeVisible();
+    );
     return;
   }
 
@@ -229,9 +235,10 @@ test("verifies Evolution Cockpit live GA + Holdout Verification, Apply + Undo, a
   await expect(page.locator(".opt-figures")).toContainText("target ");
   // 5. Apply Champion A & Undo fit round-trip
   await page.locator('[data-tour="optimize-apply"]').click();
-  await expect(
+  await confirmCandidatePayoutWarning(
+    page,
     page.getByText(/Draft updated in one undoable revision/u),
-  ).toBeVisible();
+  );
   await page.getByRole("button", { name: "Undo fit", exact: true }).click();
   await expectUndoDisabled(page);
   await expect(page.locator(".opt-cmd-cursor")).toHaveText(
@@ -242,15 +249,20 @@ test("verifies Evolution Cockpit live GA + Holdout Verification, Apply + Undo, a
     .locator('[data-tour="optimize-candidates"] [data-rank="2"]')
     .click();
   await page.getByRole("button", { name: "Apply Champion B" }).click();
+  await confirmCandidatePayoutWarning(
+    page,
+    page.getByText(/Draft updated in one undoable revision/u),
+  );
   await expect(page.locator(".opt-cmd-phase")).toHaveText("Applied Champion B");
   await page.getByRole("button", { name: "Undo fit" }).click();
   await page
     .locator('[data-tour="optimize-candidates"] [data-rank="1"]')
     .click();
   await page.getByRole("button", { name: "Apply Champion A" }).click();
-  await expect(
+  await confirmCandidatePayoutWarning(
+    page,
     page.getByRole("button", { name: "Continue to Generate" }),
-  ).toBeVisible();
+  );
 
   // 6. Stage-switch non-regression: Optimize compaction does not leak to Game/Targets/Generate
   await page.setViewportSize({ width: 1280, height: 800 });

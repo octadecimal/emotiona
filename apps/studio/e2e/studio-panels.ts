@@ -195,6 +195,20 @@ export async function expectStageLoaded(page: Page): Promise<void> {
   await expect(page.locator(".studio-view-loading")).toHaveCount(0);
 }
 
+export async function confirmCandidatePayoutWarning(
+  page: Page,
+  applied: Locator,
+) {
+  const warning = page.getByRole("alertdialog", {
+    name: "Planned payouts at risk",
+  });
+  await expect(warning.or(applied).first()).toBeVisible();
+  if (await warning.isVisible()) {
+    await warning.getByRole("button", { name: "Apply anyway" }).click();
+  }
+  await expect(applied).toBeVisible();
+}
+
 export async function openStage(page: Page, name: string): Promise<void> {
   await closeDraftMenu(page);
   const button = page

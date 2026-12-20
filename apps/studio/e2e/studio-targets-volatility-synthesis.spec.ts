@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 import {
   closePhonePanelSheet,
+  confirmCandidatePayoutWarning,
   isPhoneViewport,
   openStage,
   openUtilityPanel,
@@ -344,9 +345,10 @@ test("previews game synthesis without mutating the draft, applies with Undo/Redo
   await synthCard
     .getByRole("button", { name: "Apply synthesized game", exact: true })
     .click();
-  await expect(
+  await confirmCandidatePayoutWarning(
+    page,
     synthCard.getByText(/Synthesized game applied in one undoable step\./u),
-  ).toBeVisible();
+  );
 
   // Confirm locked Seven 5-match (100×) survived synthesis while unlocked awards updated
   await synthesis.getByRole("button", { name: "Done" }).click();
@@ -395,6 +397,10 @@ test("hands off from Targets to Playtest game (natural-draft live spin) and Opti
   await synthCard
     .getByRole("button", { name: "Apply synthesized game", exact: true })
     .click();
+  await confirmCandidatePayoutWarning(
+    page,
+    synthCard.getByText(/Synthesized game applied in one undoable step\./u),
+  );
 
   // 1. Playtest game handoff -> opens Interactive Playtest on Natural draft and settles a live spin
   await synthCard

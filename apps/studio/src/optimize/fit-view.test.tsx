@@ -232,6 +232,7 @@ async function seedLatticeReport(
 
 async function seedGeneticReport(
   draft: ReturnType<typeof createStudioDraft<LinesDraft>>,
+  exactPayoutEvidence?: unknown,
 ) {
   const original = draft.revision.get().value;
   const identity = await fitIdentity(original);
@@ -382,6 +383,12 @@ async function seedGeneticReport(
   vi.stubGlobal(
     "fetch",
     vi.fn((path: string, init?: RequestInit) => {
+      if (
+        path === "/api/studio/lines-feasibility" &&
+        exactPayoutEvidence !== undefined
+      ) {
+        return Promise.resolve(Response.json({ exactPayoutEvidence }));
+      }
       if (path === "/api/generation/jobs") {
         const body =
           typeof init?.body === "string"
@@ -503,6 +510,26 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
     if (originalMatchMedia) {
       Object.defineProperty(window, "matchMedia", originalMatchMedia);
     }
+  });
+
+  it("warns before applying a candidate that cannot pay a planned exact return", async () => {
+    const user = userEvent.setup();
+    const { draft } = renderOptimize(decodeLinesDraft(orchardFreeSpins));
+    const { expectedNext } = await seedGeneticReport(draft, [
+      { payout: "500000", method: "impossible" },
+    ]);
+    await user.click(
+      await screen.findByRole("button", { name: "Jump to end" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Apply Champion A" }));
+
+    expect(await screen.findByText(/0\.5×.*impossible/u)).toBeVisible();
+    expect(draft.revision.get().value.awards).toEqual(orchardFreeSpins.awards);
+    await user.click(screen.getByRole("button", { name: "Apply anyway" }));
+    expect(
+      await screen.findByRole("button", { name: "Undo fit" }),
+    ).toBeVisible();
+    expect(draft.revision.get().value.awards).toEqual(expectedNext.awards);
   });
 
   it("mounts the Genetic Evolution Cockpit by default with single status region, chimes off, mutual-exclusion scope, colored sliders, and Protected values", async () => {

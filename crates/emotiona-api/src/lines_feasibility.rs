@@ -5,11 +5,11 @@ use axum::{
 };
 use emotiona_contract::{
     feasibility::{
-        Assessment, NaturalSupport, PlanInput, SnapshotIdentity, SupportError, assess,
-        inspect_support,
+        Assessment, ExactPayoutEvidence, NaturalSupport, PlanInput, SnapshotIdentity, SupportError,
+        SupportEvidence, assess, inspect_support,
     },
     lines::EnumerationError,
-    resolution::resolve_lines,
+    resolution::{ResolvedSnapshot, resolve_lines},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
@@ -22,11 +22,13 @@ use crate::{
 const MAX_PREVIEW_COMBINATIONS: u64 = 100_000;
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Input<'a> {
     #[serde(borrow)]
     draft: &'a RawValue,
     plan: PlanInput,
+    #[serde(default)]
+    check_exact_payouts: bool,
 }
 
 #[derive(Serialize)]
@@ -48,6 +50,12 @@ struct Report<'a> {
     support: Support,
     plan_hash: Option<String>,
     assessment: Assessment,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ExactPayoutReport {
+    exact_payout_evidence: Vec<ExactPayoutEvidence>,
 }
 
 pub(super) async fn check(
@@ -83,6 +91,26 @@ fn calculate(bytes: &[u8]) -> Result<Response, ApiError> {
             }
             _ => ApiError::internal(),
         })?;
+    let mut response = if input.check_exact_payouts {
+        encode(&ExactPayoutReport {
+            exact_payout_evidence: evidence
+                .exact_payouts(&snapshot, &input.plan.exacts)
+                .map_err(|_| ApiError::internal())?,
+        })?
+    } else {
+        feasibility_report(&snapshot, &input.plan, &evidence)?
+    };
+    response
+        .headers_mut()
+        .insert(CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
+    Ok(response)
+}
+
+fn feasibility_report(
+    snapshot: &ResolvedSnapshot,
+    plan: &PlanInput,
+    evidence: &SupportEvidence,
+) -> Result<Response, ApiError> {
     let support = match evidence.natural() {
         NaturalSupport::Enumerated { combinations, .. } => Support::Enumerated {
             combinations: combinations.to_string(),
@@ -97,19 +125,15 @@ fn calculate(bytes: &[u8]) -> Result<Response, ApiError> {
         },
         NaturalSupport::Seeded => Support::Seeded,
     };
-    let assessment = assess(&snapshot, &input.plan, &evidence);
+    let assessment = assess(snapshot, plan, evidence);
     let plan_hash = assessment
         .allocation
         .as_ref()
         .map(|allocation| allocation.plan_hash());
-    let mut response = encode(&Report {
+    encode(&Report {
         identity: evidence.identity(),
         support,
         plan_hash,
         assessment,
-    })?;
-    response
-        .headers_mut()
-        .insert(CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
-    Ok(response)
+    })
 }

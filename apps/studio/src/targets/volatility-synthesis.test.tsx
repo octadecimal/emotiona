@@ -509,6 +509,38 @@ it("shows base-lines-estimate disclosure on feature-bearing drafts and disables 
   expect(screen.getByText(/No active paylines are enabled/u)).toBeVisible();
 });
 
+it("shows Match game to targets payout evidence before committing a revision", async () => {
+  const user = userEvent.setup();
+  const { draft } = renderLiveMix(decodeLinesDraft(orchardFreeSpins));
+  const original = draft.revision.get();
+  const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    Response.json({
+      exactPayoutEvidence: [
+        { payout: "500000", method: "sampled", hits: 0, trials: 512 },
+      ],
+    }),
+  );
+  try {
+    await user.click(
+      screen.getByRole("button", { name: "Synthesize matching game" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Apply synthesized game" }),
+    );
+    expect(
+      await screen.findByText(/0\.5× was not observed in 512 sampled rounds/u),
+    ).toBeVisible();
+    expect(draft.revision.get()).toBe(original);
+    await user.click(screen.getByRole("button", { name: "Apply anyway" }));
+    expect(
+      await screen.findByRole("button", { name: "Undo synthesized game" }),
+    ).toBeVisible();
+    expect(draft.revision.get().value.targets).toEqual(original.value.targets);
+  } finally {
+    fetch.mockRestore();
+  }
+});
+
 it("wires Optimize to target to Genetic Until target with customTargetStop reset, and preserves active jobs when busy", async () => {
   const user = userEvent.setup();
   const openStage = vi.fn<(stage: Stage) => void>();
