@@ -1037,6 +1037,7 @@ export function StudioShell<Draft>({
           }}
         >
           <div className="studio-preview-sheet-body" ref={mountInspector} />
+          {visible && <ToastHost className="studio-inspector-toast" />}
         </InspectorSheet>
       )}
       {account && (
@@ -1067,7 +1068,7 @@ export function StudioShell<Draft>({
           }}
         />
       )}
-      {visible && <ToastHost />}
+      {visible && !(phone && phoneSheetOpen && inspector) && <ToastHost />}
       {renderCovered?.({
         name: source.name,
         saveLabel,

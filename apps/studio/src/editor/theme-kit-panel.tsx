@@ -5,6 +5,7 @@ import { usePhoneLayout } from "../stage-kit/sticky-chrome";
 import { useStudioSavedGameId } from "../stage-kit/saved-game-id";
 import { FieldError } from "../stage-kit/field-error";
 import { AssetStorage } from "./theme-kit-inspector";
+import { showDraftEditToast } from "../stage-kit/toast";
 import { AssetUpload } from "./asset-upload";
 import { useStudioSelector, useStudioValue } from "../model/draft";
 import type { StudioDraft } from "../model/draft";
@@ -234,6 +235,8 @@ export function canResetTheme(kit: VisualThemeKit | undefined) {
 }
 
 export function resetTheme(draft: Draft) {
+  const before = draft.revision.get();
+  if (draft.pending.get() || !canResetTheme(before.value.themeKit)) return;
   draft.edit(
     "Reset to Studio Slate",
     changeThemeKit(({ logoAssetId }) => ({
@@ -241,6 +244,7 @@ export function resetTheme(draft: Draft) {
       ...(logoAssetId && { logoAssetId }),
     })),
   );
+  showDraftEditToast(draft, before, "Theme reset to Studio Slate");
 }
 
 function PaletteSwatches({ palette }: { palette: ThemePalette }) {

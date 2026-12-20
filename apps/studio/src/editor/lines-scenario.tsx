@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { GridDimensions } from "../round-contract/composed";
 import { isActive } from "../round-contract/topology";
 import type { Layout } from "../round-contract/topology";
@@ -24,7 +24,11 @@ import { usePhoneLayout } from "../stage-kit/sticky-chrome";
 import { evaluateScenario } from "./lines-scenario-client";
 import type { ScenarioResult } from "./lines-scenario-client";
 import { ModeInheritanceBar } from "../stage-kit/mode-inheritance-bar";
-import { effectiveModeId, resolveModeDraft } from "../model/mode-overrides";
+import {
+  effectiveModeId,
+  linesMode,
+  resolveModeDraft,
+} from "../model/mode-overrides";
 import { PathBoard, PathOverlay } from "./path-board";
 import type { EditorProps } from "../model/registry";
 import { emitTourEvent } from "../stage-kit/signals";
@@ -35,13 +39,15 @@ import {
   winRuleLabels,
   winRulesBuffer,
   addWinRule,
-  awardError,
+  firstRuleFieldIssue,
+  ownsPendingWinRules,
   RulesCandidateBudget,
   RulesGridSettings,
   RuleFields,
   stageWinRules,
   SymbolEffects,
   winRulesError,
+  winRulesKey,
 } from "./win-rules-editor";
 
 type Draft = EditorProps<LinesDraft>["draft"];
@@ -234,7 +240,10 @@ export function LinesScenario({
   const phone = usePhoneLayout();
   const views = scenarioView(draft);
   const buffer = winRulesBuffer(draft);
-  const pendingRules = useStudioValue(buffer);
+  const bufferedRules = useStudioValue(buffer);
+  const draftPending = useStudioValue(draft.pending);
+  const ownsPending = ownsPendingWinRules(draft);
+  const pendingRules = ownsPending ? bufferedRules : undefined;
   const settings = editableWinRules(
     value.winRules,
     readOnly ? undefined : pendingRules,
@@ -246,24 +255,43 @@ export function LinesScenario({
   const [attempt, setAttempt] = useState(0);
   const [evaluation, setEvaluation] = useState<Evaluation>();
   const [ruleError, setRuleError] = useState("");
+  const [selectedSymbol, selectSymbol] = useState<string>();
   const [pane, setPane] = useState<"rule" | "grid" | "symbols" | "matches">(
     "rule",
   );
   const applyError = useStudioValue(winRulesError(draft));
   const inspectorRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!applyError?.ruleId) return;
-    views.selectedRuleId.set(applyError.ruleId);
-    setPane("rule");
+  const revealApplyError = useEffectEvent(() => {
+    if (!applyError?.field) return;
+    if (applyError.ruleId) {
+      views.selectedRuleId.set(applyError.ruleId);
+      setPane("rule");
+    } else if (applyError.symbolId) {
+      selectSymbol(applyError.symbolId);
+      setPane("symbols");
+    }
     openInspector();
-    const frame = requestAnimationFrame(() => {
-      inspectorRef.current
-        ?.querySelector<HTMLElement>('[aria-invalid="true"]')
-        ?.focus();
-    });
+    let frame: number;
+    let attempts = 0;
+    function focusError() {
+      const input = inspectorRef.current?.querySelector<HTMLElement>(
+        `[data-win-field="${field}"]`,
+      );
+      if (input && input === document.activeElement) return;
+      if (input?.isConnected) {
+        const details = input.closest("details");
+        if (details) details.open = true;
+        input.focus();
+      }
+      // The shell moves the inspector into the phone dialog, whose tabs receive initial focus.
+      if (++attempts < 12) frame = requestAnimationFrame(focusError);
+    }
+    const field = applyError.field;
+    frame = requestAnimationFrame(focusError);
     return () => cancelAnimationFrame(frame);
-  }, [applyError, openInspector, views]);
+  });
+  useEffect(() => revealApplyError(), [applyError]);
   const palette = value.symbols.filter(({ enabled }) => enabled);
   const fallback = palette[0]?.id ?? "";
   const symbols = new Map(palette.map((symbol) => [symbol.id, symbol]));
@@ -345,6 +373,10 @@ export function LinesScenario({
   const activeRule =
     settings.rules.find((rule) => rule.id === selectedRuleId) ??
     settings.rules[0];
+  const committed = editableWinRules(value.winRules, undefined);
+  const committedRule = committed.rules.find(
+    ({ id, kind }) => id === activeRule?.id && kind === activeRule.kind,
+  );
   const committedRuleIds = new Set(
     value.winRules?.rules.map((rule) => rule.id) ?? [],
   );
@@ -420,8 +452,7 @@ export function LinesScenario({
     : [...overlays, ...scopedRuleWinners.map(({ positions }) => positions)];
   const overlayLines = pickedPositions ? [] : overlays.slice(0, -1);
   const overlaySelected = pickedPositions ?? overlays.at(-1);
-  const modeLocked =
-    readOnly || (draft.pending.get() && pendingRules === undefined);
+  const modeLocked = readOnly || (draftPending && !ownsPending);
 
   function openPane(next: typeof pane) {
     setPane(next);
@@ -451,22 +482,49 @@ export function LinesScenario({
   }
 
   function immediate(label: string, patch: Partial<Rule>) {
-    if (modeLocked || !activeRule) return;
-    const next = nextRule(settings, patch);
-    const committed = editableWinRules(value.winRules, undefined);
-    const committedRule = committed.rules.find(
-      ({ id }) => id === activeRule.id,
-    );
     if (
-      committedRule?.kind !== activeRule.kind ||
-      patch.awards?.some(({ amount }) => awardError(amount))
+      modeLocked ||
+      !activeRule ||
+      (draft.pending.get() && !ownsPendingWinRules(draft))
+    )
+      return;
+    const next = nextRule(settings, patch);
+    const updated = nextRule(committed, patch);
+    const pendingRule = next.rules.find(({ id }) => id === activeRule.id);
+    const updatedRule = updated.rules.find(({ id }) => id === activeRule.id);
+    const pendingIssue =
+      pendingRule &&
+      firstRuleFieldIssue(
+        pendingRule,
+        dimensions,
+        next.layout,
+        committedRule?.minimum,
+      );
+    if (
+      !committedRule ||
+      !updatedRule ||
+      !pendingRule ||
+      firstRuleFieldIssue(
+        updatedRule,
+        dimensions,
+        committed.layout,
+        committedRule.minimum,
+      ) ||
+      ((patch.awards || patch.minimum !== undefined) &&
+        pendingIssue &&
+        pendingIssue.field !== "priority")
     ) {
       changeSettings(next);
       return;
     }
     try {
-      commitWinRules(draft, label, nextRule(committed, patch), resolved.modeId);
-      if (pendingRules !== undefined) stageWinRules(draft, next);
+      const updatedKey = winRulesKey(updated);
+      if (updatedKey !== winRulesKey(committed))
+        commitWinRules(draft, label, updated, resolved.modeId);
+      if (pendingRules !== undefined) {
+        if (winRulesKey(next) !== updatedKey) stageWinRules(draft, next);
+        else if (ownsPendingWinRules(draft)) draft.discardPending();
+      }
       setRuleError("");
     } catch (cause) {
       setRuleError(
@@ -661,7 +719,9 @@ export function LinesScenario({
         </section>
         {applyError && (
           <p role="alert" className="studio-path-warning">
-            {applyError.message}
+            {applyError.field
+              ? "Check the highlighted fields before applying win rules."
+              : applyError.message}
           </p>
         )}
         <section className="ui-panel">
@@ -681,8 +741,13 @@ export function LinesScenario({
                 <button
                   type="button"
                   className="button button-secondary"
-                  disabled={pendingRules !== undefined}
+                  disabled={draftPending}
                   onClick={() => {
+                    if (
+                      draft.pending.get() ||
+                      draft.mode.get() !== linesMode.id
+                    )
+                      return;
                     draft.edit("Restore classic line wins", (current) => ({
                       ...current,
                       winRules: undefined,
@@ -877,6 +942,8 @@ export function LinesScenario({
                 symbols={palette}
                 settings={settings}
                 change={changeSettings}
+                selected={selectedSymbol}
+                select={selectSymbol}
               />
             </fieldset>
           ) : pane === "matches" ? (
@@ -1014,7 +1081,7 @@ export function LinesScenario({
                       })
                     }
                     canRemove={settings.rules.length > 1}
-                    showError={applyError?.ruleId === activeRule.id}
+                    committedMinimum={committedRule?.minimum}
                   >
                     <div className="studio-win-result">
                       <span>On the test grid</span>

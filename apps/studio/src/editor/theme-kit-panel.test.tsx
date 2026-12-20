@@ -9,6 +9,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createStudioDraft } from "../model/draft";
+import { resetToasts, ToastHost } from "../stage-kit/toast";
 import { StudioSavedGameIdProvider } from "../stage-kit/saved-game-id";
 import { decodeLinesDraft, linesAuthoringJson } from "../model/lines-draft";
 import { gameView } from "../model/lines-game-view";
@@ -27,6 +28,7 @@ const assetBytes = 131_072;
 const fetchMock = vi.fn<typeof fetch>();
 beforeEach(() => vi.stubGlobal("fetch", fetchMock));
 afterEach(() => {
+  resetToasts();
   fetchMock.mockReset();
   vi.unstubAllGlobals();
 });
@@ -82,6 +84,7 @@ function open({
   const view = render(
     <StudioSavedGameIdProvider gameId={gameId}>
       <SymbolsLibrary {...props} />
+      <ToastHost />
     </StudioSavedGameIdProvider>,
   );
   return {
@@ -445,4 +448,19 @@ describe("ThemeKitInspector", () => {
     await user.click(button("Delete artwork"));
     expect(await screen.findByRole("alert")).toHaveTextContent(message);
   });
+});
+
+it("offers Undo for theme reset and leaves later changes alone", async () => {
+  const user = userEvent.setup();
+  const { kit } = open();
+  await user.click(button("Obsidian Gold"));
+  await user.click(button("Reset to Studio Slate"));
+  expect(screen.getByText("Theme reset to Studio Slate")).toBeVisible();
+  await user.click(button("Undo"));
+  expect(kit()?.presetId).toBe("obsidian-gold");
+
+  await user.click(button("Reset to Studio Slate"));
+  await user.click(button("Neon Arcade"));
+  await user.click(button("Undo"));
+  expect(kit()?.presetId).toBe("neon-arcade");
 });

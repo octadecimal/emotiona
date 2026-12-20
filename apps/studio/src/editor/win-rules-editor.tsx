@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { FieldError } from "../stage-kit/field-error";
 import { usePhoneLayout } from "../stage-kit/sticky-chrome";
 import {
@@ -51,6 +51,13 @@ import {
 } from "./topology-editor";
 
 type Rule = WinRules["rules"][number];
+type FieldIssue = { field: string; message: string };
+type ApplyError = {
+  message: string;
+  field?: string;
+  ruleId?: string;
+  symbolId?: string;
+};
 
 export const gridDimensionPresets: readonly GridDimensions[] = [
   { reels: 3, rows: 3 },
@@ -111,17 +118,16 @@ function newRule(
 
 function createWinRulesState(draft: StudioDraft<LinesDraft>) {
   const buffer = signal<WinRules | undefined>(undefined);
-  const error = signal<{ message: string; ruleId?: string } | undefined>(
-    undefined,
-  );
-  draft.revision.subscribe(() => {
-    if (buffer.get() !== undefined) {
-      buffer.set(undefined);
-      if (draft.pendingEditor() === "game") draft.setPending(false);
-    }
+  const error = signal<ApplyError | undefined>(undefined);
+  function discard() {
+    buffer.set(undefined);
     error.set(undefined);
+  }
+  draft.revision.subscribe(() => {
+    discard();
+    if (draft.ownsPending(discard)) draft.setPending(false);
   });
-  return { buffer, error };
+  return { buffer, error, discard };
 }
 
 const states = new WeakMap<
@@ -149,22 +155,15 @@ export function stageWinRules(
   draft: StudioDraft<LinesDraft>,
   settings: WinRules,
 ) {
-  const { buffer, error } = winRulesState(draft);
-  if (draft.pending.get() && !ownsPendingWinRules(draft)) return;
+  const { buffer, error, discard } = winRulesState(draft);
+  if (draft.pending.get() && !draft.ownsPending(discard)) return;
   buffer.set(settings);
   error.set(undefined);
-  draft.setPending(true, "game", () => {
-    buffer.set(undefined);
-    error.set(undefined);
-  });
+  draft.setPending(true, "game", discard);
 }
 
 export function ownsPendingWinRules(draft: StudioDraft<LinesDraft>) {
-  return (
-    draft.pending.get() &&
-    draft.pendingEditor() === "game" &&
-    winRulesBuffer(draft).get() !== undefined
-  );
+  return draft.ownsPending(winRulesState(draft).discard);
 }
 
 export function awardError(value: string) {
@@ -176,33 +175,130 @@ export function awardError(value: string) {
   }
 }
 
+/** Compare editable rules without treating different valid spellings of an award as edits. */
+export function winRulesKey(settings: WinRules) {
+  return JSON.stringify({
+    ...settings,
+    rules: settings.rules.map((rule) => ({
+      ...rule,
+      awards: rule.awards
+        .map(({ count, amount }) => ({
+          count,
+          amount: awardError(amount) ? amount : awardUnits([amount], "exact"),
+        }))
+        .sort((a, b) => a.count - b.count),
+    })),
+  });
+}
+
+function wholeError(value: number, min: number, max: number) {
+  if (!Number.isInteger(value) || value < min || value > max)
+    return `Enter a whole number from ${min.toLocaleString("en-US")} to ${max.toLocaleString("en-US")}.`;
+}
+
+function ruleCountLimit(
+  rule: Rule,
+  dimensions: GridDimensions,
+  layout: Layout | undefined,
+) {
+  return rule.kind === "line" || rule.kind === "ways"
+    ? dimensions.reels
+    : activeCells(layout ?? fullLayoutFor(dimensions)).length;
+}
+
+function awardCountError(
+  rule: Rule,
+  index: number,
+  count: number,
+  max: number,
+) {
+  return (
+    wholeError(count, rule.minimum, max) ??
+    (rule.awards.some(
+      (award, offset) => offset !== index && award.count === count,
+    )
+      ? "Use each award count once."
+      : undefined)
+  );
+}
+
+function minimumError(
+  rule: Rule,
+  max: number,
+  committedMinimum: number | undefined,
+) {
+  return (
+    wholeError(rule.minimum, 1, max) ??
+    (committedMinimum !== undefined &&
+    rule.minimum > committedMinimum &&
+    rule.awards.some(
+      ({ count }) => count >= committedMinimum && count < rule.minimum,
+    )
+      ? `Award counts must be at least ${rule.minimum}.`
+      : undefined)
+  );
+}
+
+const emptyAwards = "Add at least one grid award.";
+
+export function firstRuleFieldIssue(
+  rule: Rule,
+  dimensions: GridDimensions,
+  layout: Layout | undefined,
+  committedMinimum: number | undefined,
+): FieldIssue | undefined {
+  const max = ruleCountLimit(rule, dimensions, layout);
+  const minimum = minimumError(rule, max, committedMinimum);
+  if (minimum) return { field: "minimum", message: minimum };
+  if (rule.kind !== "line" && rule.awards.length === 0)
+    return { field: "add-award", message: emptyAwards };
+  for (const [index, award] of rule.awards.entries()) {
+    const count = awardCountError(rule, index, award.count, max);
+    if (count) return { field: `award-count-${index}`, message: count };
+    const amount = awardError(award.amount);
+    if (amount) return { field: `award-amount-${index}`, message: amount };
+  }
+  const priority = wholeError(rule.priority, 0, 65535);
+  if (priority) return { field: "priority", message: priority };
+}
+
 export function applyPendingWinRules(draft: StudioDraft<LinesDraft>) {
   const { buffer, error } = winRulesState(draft);
   const settings = buffer.get();
   if (!settings || !ownsPendingWinRules(draft)) return;
-  const invalidRule = settings.rules.find(
-    (rule) =>
-      !Number.isInteger(rule.priority) ||
-      rule.priority < 0 ||
-      rule.priority > 65535 ||
-      rule.awards.some(({ amount }) => awardError(amount) !== undefined),
-  );
-  if (invalidRule) {
-    error.set({
-      message: "Check the highlighted fields before applying win rules.",
-      ruleId: invalidRule.id,
-    });
-    return;
-  }
   const { value } = draft.revision.get();
   const resolved = resolveModeDraft(
     value,
     effectiveModeId(value, draft.mode.get()),
   );
   if (resolved.isChild && resolved.inherited.winRules) return;
+  const committed = editableWinRules(resolved.draft.winRules, undefined);
+  const dimensions = draftDimensions(resolved.draft);
+  for (const rule of settings.rules) {
+    const previous = committed.rules.find(
+      ({ id, kind }) => id === rule.id && kind === rule.kind,
+    );
+    const issue = firstRuleFieldIssue(
+      rule,
+      dimensions,
+      settings.layout,
+      previous?.minimum,
+    );
+    if (issue) {
+      error.set({ ...issue, ruleId: rule.id });
+      return;
+    }
+  }
+  for (const { symbolId, factor } of settings.multipliers) {
+    const message = wholeError(factor, 2, 16);
+    if (message) {
+      error.set({ field: "multiplier", message, symbolId });
+      return;
+    }
+  }
   try {
     commitWinRules(draft, "Apply win rules", settings, resolved.modeId);
-    draft.discardPending();
+    if (ownsPendingWinRules(draft)) draft.discardPending();
   } catch (cause) {
     error.set({
       message:
@@ -328,35 +424,57 @@ function Mode<const T extends string>({
 
 function Whole({
   label,
+  field,
   value,
   min,
   max,
   change,
+  validate,
+  commitOnBlur = false,
 }: {
   label: string;
+  field: string;
   value: number;
   min: number;
   max: number;
   change: (value: number) => void;
+  validate?: (value: number) => string | undefined;
+  commitOnBlur?: boolean;
 }) {
-  const invalid = !Number.isInteger(value) || value < min || value > max;
+  const errorId = useId();
+  const [text, setText] = useState<string>();
+  const number = text === undefined ? value : text === "" ? NaN : Number(text);
+  const error = validate ? validate(number) : wholeError(number, min, max);
+  function commit() {
+    if (text === undefined) return;
+    setText(undefined);
+    if (!Object.is(number, value)) change(number);
+  }
   return (
     <label>
       {label}
       <input
         type="number"
-        aria-invalid={invalid}
-        value={Number.isFinite(value) ? value : ""}
+        aria-label={label}
+        aria-invalid={error !== undefined}
+        aria-describedby={error ? errorId : undefined}
+        data-win-field={field}
+        value={text ?? (Number.isFinite(value) ? value : "")}
         min={min}
         max={max}
-        onChange={(event) => change(event.currentTarget.valueAsNumber)}
+        onChange={(event) => {
+          if (commitOnBlur) setText(event.currentTarget.value);
+          else change(event.currentTarget.valueAsNumber);
+        }}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (commitOnBlur && event.key === "Enter") {
+            event.preventDefault();
+            commit();
+          }
+        }}
       />
-      {invalid && (
-        <FieldError>
-          Enter a whole number from {min.toLocaleString("en-US")} to{" "}
-          {max.toLocaleString("en-US")}.
-        </FieldError>
-      )}
+      <FieldError id={errorId}>{error}</FieldError>
     </label>
   );
 }
@@ -417,13 +535,16 @@ function Symbols({
 function AwardInput({
   value,
   label,
+  field,
   onCommit,
 }: {
   value: string;
   label: string;
+  field: string;
   onCommit: (value: string) => void;
 }) {
   const [text, setText] = useState(value);
+  const errorId = useId();
   const error = awardError(text);
   function commit() {
     if (text !== value) onCommit(text.trim());
@@ -434,7 +555,10 @@ function AwardInput({
       <input
         inputMode="decimal"
         value={text}
+        aria-label={label}
         aria-invalid={error !== undefined}
+        aria-describedby={error ? errorId : undefined}
+        data-win-field={field}
         onChange={(event) => setText(event.currentTarget.value)}
         onBlur={commit}
         onKeyDown={(event) => {
@@ -444,7 +568,7 @@ function AwardInput({
           }
         }}
       />
-      {error && <FieldError>{error}</FieldError>}
+      <FieldError id={errorId}>{error}</FieldError>
     </label>
   );
 }
@@ -460,7 +584,7 @@ export function RuleFields({
   children,
   onRemove,
   canRemove,
-  showError,
+  committedMinimum,
 }: {
   rule: Rule;
   symbols: readonly LinesSymbol[];
@@ -472,14 +596,17 @@ export function RuleFields({
   children: React.ReactNode;
   onRemove: () => void;
   canRemove: boolean;
-  showError: boolean;
+  committedMinimum: number | undefined;
 }) {
   const phone = usePhoneLayout();
+  const minimumErrorId = useId();
+  const emptyAwardsId = useId();
   const line = rule.kind === "line";
   const ways = rule.kind === "ways";
   const effectiveLayout = layout ?? fullLayoutFor(dimensions);
   const activeCount = activeCells(effectiveLayout).length;
-  const maxCount = line || ways ? dimensions.reels : activeCount;
+  const maxCount = ruleCountLimit(rule, dimensions, layout);
+  const minimumIssue = minimumError(rule, maxCount, committedMinimum);
   const isTopologyRule = topologyKinds.some((kind) => kind === rule.kind);
   const availableKinds =
     layout || allowTopologyRules || isTopologyRule
@@ -502,6 +629,10 @@ export function RuleFields({
         <label>
           Minimum matches
           <select
+            aria-label="Minimum matches"
+            aria-invalid={minimumIssue !== undefined}
+            aria-describedby={minimumIssue ? minimumErrorId : undefined}
+            data-win-field="minimum"
             value={rule.minimum}
             onChange={(event) =>
               immediate("Change minimum matches", {
@@ -517,6 +648,7 @@ export function RuleFields({
               ),
             )}
           </select>
+          <FieldError id={minimumErrorId}>{minimumIssue}</FieldError>
         </label>
       </div>
       {!line && (
@@ -533,14 +665,20 @@ export function RuleFields({
               <div className="studio-win-fields" key={index}>
                 <Whole
                   label="Award count"
+                  field={`award-count-${index}`}
                   value={award.count}
                   min={rule.minimum}
                   max={maxCount}
                   change={(count) => update({ count })}
+                  validate={(count) =>
+                    awardCountError(rule, index, count, maxCount)
+                  }
+                  commitOnBlur
                 />
                 <AwardInput
                   key={`${rule.id}:${index}:${award.amount}`}
                   value={award.amount}
+                  field={`award-amount-${index}`}
                   label={
                     rule.awards.length > 1
                       ? `Award × (${award.count} hits)`
@@ -565,6 +703,10 @@ export function RuleFields({
           })}
           <button
             type="button"
+            data-win-field="add-award"
+            aria-describedby={
+              rule.awards.length === 0 ? emptyAwardsId : undefined
+            }
             disabled={rule.awards.length >= maxCount}
             onClick={() => {
               const count = Array.from(
@@ -583,6 +725,9 @@ export function RuleFields({
           >
             Add grid award
           </button>
+          <FieldError id={emptyAwardsId}>
+            {rule.awards.length === 0 && emptyAwards}
+          </FieldError>
         </fieldset>
       )}
       {children}
@@ -592,10 +737,7 @@ export function RuleFields({
           let those ways pay together.
         </p>
       )}
-      <details
-        className="studio-win-more"
-        open={!phone || showError || undefined}
-      >
+      <details className="studio-win-more" open={!phone || undefined}>
         <summary>More settings</summary>
         <div className="studio-win-fields">
           <Mode
@@ -623,6 +765,7 @@ export function RuleFields({
           )}
           <Whole
             label="Priority"
+            field="priority"
             min={0}
             max={65535}
             value={rule.priority}
@@ -691,12 +834,15 @@ export function SymbolEffects({
   symbols,
   settings,
   change,
+  selected,
+  select,
 }: {
   symbols: readonly LinesSymbol[];
   settings: WinRules;
   change: (next: WinRules) => void;
+  selected: string | undefined;
+  select: (symbol: string) => void;
 }) {
-  const [selected, setSelected] = useState("");
   const symbolId = symbols.some(({ id }) => id === selected)
     ? selected
     : symbols[0]?.id;
@@ -718,7 +864,7 @@ export function SymbolEffects({
         Symbol
         <select
           value={symbolId}
-          onChange={(event) => setSelected(event.currentTarget.value)}
+          onChange={(event) => select(event.currentTarget.value)}
         >
           {symbols.map(({ id, name }) => (
             <option key={id} value={id}>
@@ -782,6 +928,7 @@ export function SymbolEffects({
         <div className="studio-win-fields">
           <Whole
             label="Multiplier (×)"
+            field="multiplier"
             value={bonus.factor}
             min={2}
             max={16}
@@ -842,7 +989,12 @@ function GridDimensionsPanel({
   const controlsDisabled = isChild || hasPendingWinRules || draftPending;
 
   function commitResize(nextDimensions: GridDimensions): boolean {
-    if (controlsDisabled || sameDimensions(dimensions, nextDimensions))
+    if (
+      controlsDisabled ||
+      draft.pending.get() ||
+      draft.mode.get() !== linesMode.id ||
+      sameDimensions(dimensions, nextDimensions)
+    )
       return false;
     const clamped: GridDimensions = {
       reels: Math.max(
@@ -917,6 +1069,11 @@ function GridDimensionsPanel({
       {!isChild && hasPendingWinRules && (
         <p className="studio-path-warning" role="status">
           Apply or cancel pending win rule changes before resizing.
+        </p>
+      )}
+      {!isChild && draftPending && !hasPendingWinRules && (
+        <p className="studio-path-warning" role="status">
+          Finish the other pending edit before resizing.
         </p>
       )}
       <div
@@ -1091,12 +1248,21 @@ export function RulesGridSettings({
   settings: WinRules;
 }) {
   const draftPending = useStudioValue(draft.pending);
+  const pendingRules = ownsPendingWinRules(draft);
   const dimensions = draftDimensions(value);
   const activeCellCount = activeCells(
     settings.layout ?? fullLayoutFor(dimensions),
   ).length;
   const hasCustomLayout =
     settings.layout !== undefined && !isFullLayout(settings.layout, dimensions);
+
+  function changeLayout(layout: Layout | undefined) {
+    if (draft.mode.get() !== linesMode.id) return;
+    const next = { ...settings };
+    if (layout) next.layout = layout;
+    else delete next.layout;
+    stageWinRules(draft, next);
+  }
   return (
     <>
       <GridDimensionsPanel
@@ -1105,28 +1271,22 @@ export function RulesGridSettings({
         activeCellCount={activeCellCount}
         hasCustomLayout={hasCustomLayout}
         isChild={resolved.isChild}
-        hasPendingWinRules={draftPending}
+        hasPendingWinRules={pendingRules}
         draftPending={draftPending}
       />
       {!resolved.isChild && (
-        <>
+        <fieldset disabled={draftPending && !pendingRules}>
           {settings.layout ? (
             <>
               <LayoutFields
                 dimensions={dimensions}
                 layout={settings.layout}
-                change={(layout) =>
-                  stageWinRules(draft, { ...settings, layout })
-                }
+                change={changeLayout}
               />
               <button
                 type="button"
                 className="button button-secondary"
-                onClick={() => {
-                  const next = { ...settings };
-                  delete next.layout;
-                  stageWinRules(draft, next);
-                }}
+                onClick={() => changeLayout(undefined)}
               >
                 {isDefaultDimensions(dimensions)
                   ? "Use classic 5×3 layout"
@@ -1137,17 +1297,12 @@ export function RulesGridSettings({
             <button
               type="button"
               className="button button-secondary"
-              onClick={() =>
-                stageWinRules(draft, {
-                  ...settings,
-                  layout: fullLayoutFor(dimensions),
-                })
-              }
+              onClick={() => changeLayout(fullLayoutFor(dimensions))}
             >
               Enable custom layout
             </button>
           )}
-        </>
+        </fieldset>
       )}
     </>
   );

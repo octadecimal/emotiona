@@ -130,7 +130,10 @@ export async function undoDraft(page: Page): Promise<void> {
     await closeDraftMenu(page);
     return;
   }
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await page
+    .locator(".studio-shell-top")
+    .getByRole("button", { name: "Undo", exact: true })
+    .click();
 }
 
 export async function redoDraft(page: Page): Promise<void> {
@@ -153,7 +156,9 @@ export async function expectUndoDisabled(page: Page): Promise<void> {
     return;
   }
   await expect(
-    page.getByRole("button", { name: "Undo", exact: true }),
+    page
+      .locator(".studio-shell-top")
+      .getByRole("button", { name: "Undo", exact: true }),
   ).toBeDisabled();
 }
 

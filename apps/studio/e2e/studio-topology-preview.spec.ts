@@ -2,12 +2,52 @@ import { expect, test } from "@playwright/test";
 import { readPlayback } from "../src/round-player/source";
 import {
   applyWinRules,
+  closePhonePanelSheet,
   openRuleMatches,
   openRulesGrid,
+  openUtilityPanel,
   openWinRule,
   redoDraft,
   undoDraft,
 } from "./studio-panels";
+
+test("Apply reopens the first invalid rule field and the corrected count commits once", async ({
+  page,
+}) => {
+  await page.goto("/?studio-preview=game");
+  await page.getByRole("button", { name: "Start 5×3 Lines" }).click();
+  await page.getByRole("button", { name: "Win rules", exact: true }).click();
+  await page.getByRole("button", { name: "Add rule" }).click();
+  const inspector = await openUtilityPanel(page, "Inspector");
+  await applyWinRules(page);
+
+  await openWinRule(page, /Cherry scatter/u);
+  const count = inspector.getByRole("spinbutton", { name: "Award count" });
+  await count.fill("0");
+  await count.press("Tab");
+  await openWinRule(page, /Line wins/u);
+  await applyWinRules(page);
+  await expect(count).toHaveValue("0");
+  await expect(count).toBeFocused();
+  await expect(count).toHaveAccessibleDescription(
+    "Enter a whole number from 3 to 15.",
+  );
+
+  await closePhonePanelSheet(page);
+  await applyWinRules(page);
+  await expect(count).toBeFocused();
+  await count.fill("");
+  await count.pressSequentially("10");
+  await count.press("Enter");
+  await expect(count).toHaveValue("10");
+  await closePhonePanelSheet(page);
+  await expect(
+    page.getByRole("button", { name: "Apply win rules" }),
+  ).toHaveCount(0);
+  await undoDraft(page);
+  await openWinRule(page, /Cherry scatter/u);
+  await expect(count).toHaveValue("3");
+});
 
 test("a member authors bounded ways, overlapping patterns and diagonal clusters", async ({
   page,

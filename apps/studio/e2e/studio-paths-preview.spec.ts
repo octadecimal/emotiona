@@ -100,6 +100,12 @@ test("edits geometry, rejects duplicates and generates all 243 paths in one revi
     await editor.getByRole("button", { name: "Change set" }).click();
   await count.fill("243");
   await inspector.getByRole("button", { name: "Generate lines" }).click();
+  const generated = (isPhoneViewport(page) ? inspector : page).locator(
+    "[data-toast]",
+  );
+  await expect(generated).toContainText("Generated 243 lines");
+  await expect(generated).toBeInViewport();
+  await expect(generated.getByRole("button", { name: "Undo" })).toBeEnabled();
   await expect(inspector.getByText("Min 81", { exact: true })).toBeVisible();
   await expect(inspector.getByText("Max 81", { exact: true })).toBeVisible();
   await closePhonePanelSheet(page);
@@ -118,6 +124,36 @@ test("edits geometry, rejects duplicates and generates all 243 paths in one revi
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
+});
+
+test("explains a no-payline game in the inspector and lets the member undo a preset", async ({
+  page,
+}) => {
+  await page.goto("/?studio-preview=paylines");
+  await page.getByRole("button", { name: "Start 243 Ways" }).click();
+  await page.getByRole("button", { name: "Paylines", exact: true }).click();
+  const inspector = await openUtilityPanel(page, "Inspector");
+  await expect(
+    inspector.getByRole("heading", { name: "How this game pays" }),
+  ).toBeVisible();
+  const editor = page.getByRole("region", { name: "Payline editor" });
+  const actions = isPhoneViewport(page) ? inspector : editor;
+  await expect(actions.getByRole("button", { name: "Add line" })).toBeEnabled();
+  await actions
+    .getByRole("combobox", { name: "Load preset" })
+    .selectOption("10");
+  const toast = (isPhoneViewport(page) ? inspector : page).locator(
+    "[data-toast]",
+  );
+  await expect(toast).toContainText("Loaded 10-line preset");
+  await toast.getByRole("button", { name: "Undo" }).click();
+  await expect(
+    inspector.getByRole("heading", { name: "How this game pays" }),
+  ).toBeVisible();
+  await closePhonePanelSheet(page);
+  await expect(
+    editor.getByRole("heading", { name: "This game has no paylines" }),
+  ).toBeVisible();
 });
 
 test("paints a scenario and compares the same grid before and after disabling a line", async ({

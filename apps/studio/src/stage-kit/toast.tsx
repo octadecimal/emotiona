@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
+import type { StudioDraft } from "../model/draft";
 import { CloseIcon } from "./icons";
 import { StatusIcon } from "./status-row";
 import type { StatusValue } from "./status-row";
@@ -112,6 +113,31 @@ export function showToast(input: ToastInput): number {
   startDismissTimer();
   notify();
   return id;
+}
+
+/** Offers Undo only for the revision created by the completed edit. */
+export function showDraftEditToast<Draft>(
+  draft: StudioDraft<Draft>,
+  before: ReturnType<StudioDraft<Draft>["revision"]["get"]>,
+  message: string,
+) {
+  const applied = draft.revision.get();
+  if (before === applied) return;
+  const history = draft.history.get();
+  showToast({
+    message,
+    action: {
+      label: "Undo",
+      onClick: () => {
+        if (
+          !draft.pending.get() &&
+          draft.revision.get() === applied &&
+          draft.history.get() === history
+        )
+          draft.undo();
+      },
+    },
+  });
 }
 
 /** Dismisses the active toast, or only if its id matches. */

@@ -33,6 +33,7 @@ import {
 import { reelViewing, wrap } from "../model/reel-viewing";
 import type { EditorProps } from "../model/registry";
 import { emitTourEvent } from "../stage-kit/signals";
+import { showDraftEditToast } from "../stage-kit/toast";
 import { SymbolGlyph } from "../stage-kit/symbol-glyph";
 
 type Draft = EditorProps<LinesDraft>["draft"];
@@ -65,11 +66,26 @@ function replacePaths(
 ) {
   draft.edit(
     modeEditLabel(draft.revision.get().value, modeId, label),
-    (value) =>
-      editModeSection(value, modeId, "lines", (modeDraft) => ({
-        ...modeDraft,
-        lines,
-      })),
+    (value) => {
+      const previous = resolveModeDraft(value, modeId).draft.lines;
+      const same =
+        previous.length === lines.length &&
+        previous.every((line, index) => {
+          const next = lines[index];
+          return (
+            next &&
+            line.id === next.id &&
+            (line.enabled !== false) === (next.enabled !== false) &&
+            sameRows(line.rows, next.rows)
+          );
+        });
+      return same
+        ? value
+        : editModeSection(value, modeId, "lines", (modeDraft) => ({
+            ...modeDraft,
+            lines,
+          }));
+    },
   );
 }
 
@@ -146,7 +162,8 @@ function LineSetSettings({
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            if (readOnly || !validCount) return;
+            if (readOnly || !validCount || draft.pending.get()) return;
+            const before = draft.revision.get();
             try {
               replacePaths(
                 draft,
@@ -155,6 +172,11 @@ function LineSetSettings({
                 generatePaths(requested, dimensions, layout),
               );
               setGenerateError("");
+              showDraftEditToast(
+                draft,
+                before,
+                `Generated ${requested} ${requested === 1 ? "line" : "lines"}`,
+              );
             } catch (error) {
               setGenerateError(
                 error instanceof Error
@@ -265,7 +287,7 @@ export function Paylines({
   );
 
   function change(label: string, lines: readonly DraftLine[]) {
-    if (readOnly) return false;
+    if (readOnly || draft.pending.get()) return false;
     try {
       replacePaths(draft, resolved.modeId, label, lines);
       setError("");
@@ -393,10 +415,15 @@ export function Paylines({
       onChange={(event) => {
         const count = Number(event.currentTarget.value);
         if (count === 5 || count === 10 || count === 20) {
-          change(
-            `Load ${count}-line preset`,
-            pathPreset(count, dimensions, layout),
-          );
+          const before = draft.revision.get();
+          if (
+            change(
+              `Load ${count}-line preset`,
+              pathPreset(count, dimensions, layout),
+            )
+          ) {
+            showDraftEditToast(draft, before, `Loaded ${count}-line preset`);
+          }
         }
       }}
     >
@@ -414,11 +441,11 @@ export function Paylines({
       ))}
     </select>
   );
-  const addLine = (
+  const addLine = (inInspector = false) => (
     <button
       type="button"
       className="button button-secondary"
-      data-tour="paylines-add-line"
+      data-tour={inInspector ? undefined : "paylines-add-line"}
       disabled={!canAdd || !availablePath}
       onClick={() => {
         if (availablePath) add(availablePath);
@@ -565,7 +592,7 @@ export function Paylines({
               <small>{description}</small>
               <span className="studio-game-spacer" />
               {!phone && loadPreset}
-              {addLine}
+              {addLine()}
             </header>
             <div
               className="studio-payline-list-header studio-game-desktop"
@@ -643,7 +670,7 @@ export function Paylines({
             Add lines only if a win rule needs them.
           </p>
           <div className="studio-preview-actions">
-            {addLine}
+            {addLine()}
             {phone ? changeSet : loadPreset}
           </div>
           {moveError}
@@ -760,9 +787,19 @@ export function Paylines({
                   {phone && moveError}
                 </>
               ) : (
-                !phone && pays
+                <>
+                  {pays}
+                  {phone && (
+                    <div className="studio-preview-actions">
+                      {addLine(true)}
+                      {loadPreset}
+                    </div>
+                  )}
+                </>
               )}
-              {!phone && <LineSetSettings draft={draft} resolved={resolved} />}
+              {(!phone || !selected) && (
+                <LineSetSettings draft={draft} resolved={resolved} />
+              )}
             </>
           )}
         </div>
