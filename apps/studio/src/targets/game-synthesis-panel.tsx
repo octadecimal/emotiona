@@ -2,11 +2,11 @@ import { useId, useMemo, useState } from "react";
 import { useStudioValue } from "../model/draft";
 import type { StudioDraft } from "../model/draft";
 import { fitSession } from "../fit/fit-session";
-import { geneticPresets } from "../fit/fit-settings";
 import type { LinesDraft } from "../model/lines-draft";
 import type { PlaytestLaunchOptions, Stage } from "../model/registry";
 import { synthesizeMatchingGame } from "./game-synthesizer";
 import type { SynthesisProposal } from "./game-synthesizer";
+import { prepareTargetOptimization } from "./tools-state";
 
 function formatPercent(value: number | null): string {
   return value === null ? "—" : `${(value * 100).toFixed(2)}%`;
@@ -22,12 +22,14 @@ export function GameSynthesisPanel({
   available,
   openStage,
   openPlaytest,
+  startWithProposal = false,
 }: {
   draft: StudioDraft<LinesDraft>;
   pending: boolean;
   available: readonly Stage[];
   openStage: (stage: Stage) => void;
   openPlaytest?: ((options?: PlaytestLaunchOptions) => void) | undefined;
+  startWithProposal?: boolean;
 }) {
   const revision = useStudioValue(draft.revision);
   const history = useStudioValue(draft.history);
@@ -44,7 +46,9 @@ export function GameSynthesisPanel({
 
   const [prevRevision, setPrevRevision] = useState(revision);
   const [activeProposal, setActiveProposal] =
-    useState<SynthesisProposal | null>(null);
+    useState<SynthesisProposal | null>(() =>
+      startWithProposal ? synthesizeMatchingGame(revision.value) : null,
+    );
   const [appliedRevision, setAppliedRevision] = useState<
     typeof revision | null
   >(null);
@@ -82,16 +86,7 @@ export function GameSynthesisPanel({
 
   function handleOptimizeToTarget() {
     if (pending || !canOptimize) return;
-    const busy =
-      session.applying.get() ||
-      session.state.get().kind === "running" ||
-      session.geneticState.get().kind === "running";
-    if (!busy) {
-      session.setStrategy("genetic");
-      session.setGeneticConfig(geneticPresets["until-target"], {
-        customTargetStop: false,
-      });
-    }
+    prepareTargetOptimization(draft);
     openStage("optimize");
   }
 
@@ -117,14 +112,16 @@ export function GameSynthesisPanel({
           </p>
         </div>
         <div className="studio-preview-actions studio-synth-actions">
-          <button
-            type="button"
-            className="studio-preview-primary"
-            disabled={pending}
-            onClick={handleSynthesize}
-          >
-            Synthesize matching game
-          </button>
+          {(!startWithProposal || (!activeProposal && !showAppliedBanner)) && (
+            <button
+              type="button"
+              className="studio-preview-outline"
+              disabled={pending}
+              onClick={handleSynthesize}
+            >
+              Synthesize matching game
+            </button>
+          )}
           {canOptimize && (
             <button
               type="button"
