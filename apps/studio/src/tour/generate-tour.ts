@@ -126,62 +126,26 @@ async function waitForSelectedGeneration(
   });
 }
 
-const BUDGET_BTN_SELECTOR =
-  '[aria-label="Live search"] button[title="Budget & new search"]';
-
-async function openRunConsole(
+export async function openRunConsole(
   ctx: TourStepContext,
   desiredSelector: string,
   signal: AbortSignal,
 ): Promise<void> {
-  if (signal.aborted || ctx.resolveTarget(desiredSelector) !== null) return;
-  const findReadyControl = () =>
-    ctx.resolveTarget(desiredSelector) ??
-    ctx.resolveTarget('[data-tour="generate-run-tab"]') ??
-    ctx.sandboxRoot()?.querySelector<HTMLButtonElement>(BUDGET_BTN_SELECTOR) ??
-    null;
-
-  if (!findReadyControl()) {
-    await new Promise<void>((resolve) => {
-      const deadline = Date.now() + 5000;
-      let timerId: number | null = null;
-      const finish = () => {
-        if (timerId !== null) window.clearTimeout(timerId);
-        signal.removeEventListener("abort", finish);
-        resolve();
-      };
-      const poll = () => {
-        if (
-          signal.aborted ||
-          findReadyControl() !== null ||
-          Date.now() >= deadline
-        ) {
-          finish();
-          return;
-        }
-        timerId = window.setTimeout(poll, 30);
-      };
-      signal.addEventListener("abort", finish, { once: true });
-      poll();
-    });
+  const runTab = '[data-tour="generate-run-tab"]';
+  const budget = '[data-tour="generate-open-budget"]';
+  await waitForSelector(
+    ctx,
+    desiredSelector + ", " + runTab + ", " + budget,
+    signal,
+  );
+  if (signal.aborted || ctx.resolveTarget(desiredSelector)) return;
+  const tab = ctx.resolveTarget(runTab);
+  if (tab) {
+    if (tab.getAttribute("aria-pressed") !== "true") tab.click();
+  } else {
+    ctx.resolveTarget(budget)?.click();
   }
-
-  if (signal.aborted || ctx.resolveTarget(desiredSelector) !== null) return;
-  const runTab = ctx.resolveTarget('[data-tour="generate-run-tab"]');
-  if (runTab) {
-    if (runTab.getAttribute("aria-pressed") !== "true") {
-      runTab.click();
-    }
-    await waitForSelector(ctx, desiredSelector, signal);
-    return;
-  }
-  const budgetBtn = ctx
-    .sandboxRoot()
-    ?.querySelector<HTMLButtonElement>(BUDGET_BTN_SELECTOR);
-  if (budgetBtn) {
-    budgetBtn.click();
-    await waitForSelector(ctx, desiredSelector, signal);
-  }
+  await waitForSelector(ctx, desiredSelector, signal);
 }
 
 export const generateSteps: readonly TourStepDef[] = [

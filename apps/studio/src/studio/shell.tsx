@@ -48,7 +48,7 @@ import {
   UnsavedWorkWarning,
   useRegisteredIssueCount,
 } from "./shell/draft-status";
-import { DesktopTopBar, PlaytestHeader, StageHeader } from "./shell/header";
+import { DesktopTopBar, PlaytestGameTag, StageHeader } from "./shell/header";
 import {
   PhoneSectionStrip,
   PhoneStageBar,
@@ -63,7 +63,6 @@ import { DesktopRail } from "./shell/rail";
 import { LOCKED_STAGE_REASON, useStageState } from "./shell/stage-state";
 import { useInspectorPanels, usePanels } from "./shell/use-panels";
 import {
-  closedPlaytest,
   usePlaytestSurface,
   usePlaytestSurfaceState,
 } from "./shell/use-playtest-surface";
@@ -272,7 +271,7 @@ export function StudioShell<Draft>({
     }
   }, [panel, inspectorRoot]);
   const heading = useRef<HTMLHeadingElement>(null);
-  const playtestBack = useRef<HTMLButtonElement>(null);
+  const playtestToggle = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     if (!jumpFocus) return;
     const target =
@@ -302,11 +301,12 @@ export function StudioShell<Draft>({
       setPhoneSheetOpen(false);
       setPreferencesOpen(false);
       setHelpOpen(false);
-      playtestReturnScrollRef.current = null;
-      setPlaytestState((previous) =>
-        previous.open ? closedPlaytest : previous,
-      );
       if (phone) setPanel(null);
+      if (playtestOpen) {
+        setPlaytestState((previous) => ({ ...previous, open: false }));
+        if (next === stage) return;
+        playtestReturnScrollRef.current = null;
+      }
       if (stageMarks[next] === "lock") {
         const nextSections = registry.editors[next]?.sections;
         if (nextSections?.defaultUnlockedId) {
@@ -323,6 +323,8 @@ export function StudioShell<Draft>({
       draft,
       onStage,
       phone,
+      playtestOpen,
+      stage,
       registry.editors,
       setRedirectNotice,
       stageMarks,
@@ -493,8 +495,9 @@ export function StudioShell<Draft>({
   );
   const activeInspectorMeta = stage ? metadataByStage[stage] : undefined;
   const hasCustomInspector = Boolean(activeInspectorMeta);
-  const activePanelTitle =
-    panel === "inspector" && activeInspectorMeta?.title
+  const activePanelTitle = playtestOpen
+    ? "Session"
+    : panel === "inspector" && activeInspectorMeta?.title
       ? activeInspectorMeta.title
       : panel
         ? panels[panel]
@@ -514,9 +517,6 @@ export function StudioShell<Draft>({
         : "Editors unavailable";
   const PlaytestView = registry.playtest;
   const playtestReturnStage = playtestState.returnStage ?? stage;
-  const playtestReturnLabel = playtestReturnStage
-    ? stages[playtestReturnStage]
-    : "Studio";
 
   const saveLabel = sandbox
     ? "Tour sandbox"
@@ -571,7 +571,7 @@ export function StudioShell<Draft>({
       trigger.focus({ preventScroll: true });
       if (document.activeElement === trigger) return;
     }
-    (heading.current ?? playtestBack.current)?.focus({ preventScroll: true });
+    (heading.current ?? playtestToggle.current)?.focus({ preventScroll: true });
   }
 
   function finishShortcutDialog(run?: () => void) {
@@ -686,39 +686,40 @@ export function StudioShell<Draft>({
     />
   );
 
-  const inspector = !playtestOpen &&
-    panel &&
-    registeredPanels.includes(panel) && (
-      <InspectorHost
-        panel={panel}
-        registeredPanels={registeredPanels}
-        panelAvailable={panelAvailable}
-        issueCount={issueCount}
-        selectPanel={(id) => {
-          if (!draft.pending.get()) draft.finishEdit();
-          setPanel(id);
-        }}
-        activeStage={stage}
-        inspectorStages={inspectorStages}
-        setStageHost={setStageHost}
-        hasCustomInspector={hasCustomInspector}
-        registry={registry}
-        editorProps={baseEditorProps}
-        closeButton={
-          !phone && (
-            <button
-              type="button"
-              className="button button-icon"
-              aria-label={`Close ${activePanelTitle}`}
-              disabled={pending}
-              onClick={closePanel}
-            >
-              <CloseIcon />
-            </button>
-          )
-        }
-      />
-    );
+  const inspector = playtestOpen
+    ? Boolean(panel)
+    : panel &&
+      registeredPanels.includes(panel) && (
+        <InspectorHost
+          panel={panel}
+          registeredPanels={registeredPanels}
+          panelAvailable={panelAvailable}
+          issueCount={issueCount}
+          selectPanel={(id) => {
+            if (!draft.pending.get()) draft.finishEdit();
+            setPanel(id);
+          }}
+          activeStage={stage}
+          inspectorStages={inspectorStages}
+          setStageHost={setStageHost}
+          hasCustomInspector={hasCustomInspector}
+          registry={registry}
+          editorProps={baseEditorProps}
+          closeButton={
+            !phone && (
+              <button
+                type="button"
+                className="button button-icon"
+                aria-label={`Close ${activePanelTitle}`}
+                disabled={pending}
+                onClick={closePanel}
+              >
+                <CloseIcon />
+              </button>
+            )
+          }
+        />
+      );
   const actionSlot = (
     <StageActionSlot
       registry={registry}
@@ -733,13 +734,11 @@ export function StudioShell<Draft>({
   useLayoutEffect(() => {
     if (!visible) return;
     const root = document.documentElement;
-    const topOffset = playtestOpen
-      ? 48
-      : phone
-        ? currentSections
-          ? 108
-          : 52
-        : 48;
+    const topOffset = phone
+      ? currentSections && !playtestOpen
+        ? 108
+        : 52
+      : 48;
     const header = phone
       ? null
       : mainRef.current?.querySelector<HTMLElement>(".studio-shell-shead");
@@ -791,33 +790,13 @@ export function StudioShell<Draft>({
         className={`studio-preview studio-shell${phone ? " is-phone" : " is-desktop"}${!phone && railSlim ? " is-slim" : ""}`}
         data-stage={stage ?? undefined}
         data-workspace={playtestOpen ? "playtest" : undefined}
-        data-wide={!playtestOpen && wideLayout ? "true" : undefined}
+        data-wide={wideLayout ? "true" : undefined}
         inert={
           phone &&
           (phoneSheetOpen || draftMenuOpen || preferencesOpen || helpOpen)
         }
       >
-        {playtestOpen ? (
-          <div className="studio-preview-chrome-slot">
-            <div className="studio-preview-chrome">
-              <PlaytestHeader
-                draft={draft}
-                source={source}
-                phone={phone}
-                available={available}
-                registry={registry}
-                openStage={openStage}
-                sandbox={sandbox}
-                wideToggleAvailable={wideToggleAvailable}
-                preferencesOpen={preferencesOpen}
-                handlePreferencesOpenChange={handlePreferencesOpenChange}
-                playtestBack={playtestBack}
-                closePlaytest={closePlaytest}
-                playtestReturnLabel={playtestReturnLabel}
-              />
-            </div>
-          </div>
-        ) : phone ? (
+        {phone ? (
           <>
             <PhoneTopBar
               gameName={source.name}
@@ -826,16 +805,17 @@ export function StudioShell<Draft>({
               pending={pending}
               jumpButton={jumpButton}
               PlaytestView={PlaytestView}
+              playtestToggle={playtestToggle}
               moreButtonRef={moreButtonRef}
               moreOpen={draftMenuOpen}
-              onOpenPlaytest={openPlaytest}
+              onOpenPlaytest={playtestOpen ? closePlaytest : openPlaytest}
               onToggleMore={() => {
                 setPreferencesOpen(false);
                 setHelpOpen(false);
                 setDraftMenuOpen((open) => !open);
               }}
             />
-            {currentSections && (
+            {!playtestOpen && currentSections && (
               <PhoneSectionStrip
                 sections={currentSections}
                 activeSectionId={activeSectionId}
@@ -886,12 +866,13 @@ export function StudioShell<Draft>({
                     setPanel(firstPanel);
                   }}
                 >
-                  {panels[firstPanel]}
+                  {playtestOpen ? "Session" : panels[firstPanel]}
                 </button>
               )
             }
             PlaytestView={PlaytestView}
-            openPlaytest={openPlaytest}
+            playtestToggle={playtestToggle}
+            openPlaytest={playtestOpen ? closePlaytest : openPlaytest}
             account={account}
             releaseVersion={releaseVersion}
             onRequestSignOut={requestSignOut}
@@ -899,10 +880,8 @@ export function StudioShell<Draft>({
         )}
         {visible && <ConnectionStrip />}
 
-        <div
-          className={`studio-shell-frame${playtestOpen ? " is-playtest" : ""}`}
-        >
-          {!phone && !playtestOpen && (
+        <div className="studio-shell-frame">
+          {!phone && (
             <DesktopRail
               slim={railSlim}
               onToggleSlim={toggleRailSlim}
@@ -925,13 +904,20 @@ export function StudioShell<Draft>({
                 currentSections?.select(draft, section.id);
               }}
               onLockedAttempt={() => setRedirectNotice(LOCKED_STAGE_REASON)}
-              onOpenPlaytest={openPlaytest}
+              onOpenPlaytest={playtestOpen ? closePlaytest : openPlaytest}
             />
           )}
 
-          <div className="studio-shell-main">
+          <div
+            className="studio-shell-main"
+            data-scroll-workspace={
+              stage && !playtestOpen && registry.editors[stage]?.scrollWorkspace
+            }
+          >
             {!playtestOpen && (
               <StageHeader
+                phone={phone}
+                inspectorVisible={Boolean(inspector) && panel === "inspector"}
                 draft={draft}
                 registry={registry}
                 source={source}
@@ -1081,23 +1067,35 @@ export function StudioShell<Draft>({
                     )
                   );
                 })}
-                {playtestOpen && PlaytestView && (
+                {playtestState.visited && PlaytestView && (
                   // Playtest listens to the whole window, so it stops while Welcome
                   // or a tour covers this game.
-                  <Activity mode={visible ? "visible" : "hidden"}>
+                  <Activity
+                    mode={visible && playtestOpen ? "visible" : "hidden"}
+                  >
+                    <PlaytestGameTag draft={draft} name={source.name} />
                     <ViewSlot
                       view={PlaytestView}
                       name="Playtest"
                       props={{
                         draft,
                         source,
+                        shell: {
+                          phone,
+                          inspector:
+                            playtestOpen && panel && (!phone || phoneSheetOpen)
+                              ? inspectorRoot
+                              : null,
+                          openInspector,
+                          closeInspector: closePanel,
+                        },
                         returnStage: playtestReturnStage,
                         launchOptions: playtestState.launch,
                         shortcutsSuspended: shortcutDialog !== null,
                         onClose: closePlaytest,
                         openStage,
                       }}
-                      onRetry={() => playtestBack.current?.focus()}
+                      onRetry={() => playtestToggle.current?.focus()}
                     />
                   </Activity>
                 )}
@@ -1129,7 +1127,8 @@ export function StudioShell<Draft>({
         )}
       </main>
 
-      {inspector &&
+      {!playtestOpen &&
+        inspector &&
         (!phone || phoneSheetOpen) &&
         createPortal(
           <div
@@ -1168,7 +1167,9 @@ export function StudioShell<Draft>({
           setPreferencesOpen(false);
           setHelpOpen(true);
         }}
-        inspectorLabel={firstPanel && panels[firstPanel]}
+        inspectorLabel={
+          playtestOpen ? "Session" : firstPanel && panels[firstPanel]
+        }
         issueCount={issueCount}
         onOpenInspector={() => {
           if (draft.pending.get()) return;
@@ -1189,19 +1190,17 @@ export function StudioShell<Draft>({
         onClose={() => setDraftMenuOpen(false)}
       />
 
-      {!playtestOpen && (
-        <PreferencesMenu
-          phone={phone}
-          sandbox={sandbox}
-          wideToggleAvailable={wideToggleAvailable}
-          open={preferencesOpen}
-          onOpenChange={handlePreferencesOpenChange}
-          hideTrigger
-          returnFocusRef={menuTriggerRef}
-        />
-      )}
+      <PreferencesMenu
+        phone={phone}
+        sandbox={sandbox}
+        wideToggleAvailable={wideToggleAvailable}
+        open={preferencesOpen}
+        onOpenChange={handlePreferencesOpenChange}
+        hideTrigger
+        returnFocusRef={menuTriggerRef}
+      />
 
-      {phone && !playtestOpen && stage && registry.contextualHelp && (
+      {phone && stage && registry.contextualHelp && (
         <WorkflowHelp
           stage={stage}
           phone

@@ -77,6 +77,8 @@ Every stage declares one primary action and at most two secondary ones. The shel
 
 Use `StudioEditor.actions` in `model/registry.ts` as a pure function without hooks. Return a primary action and up to two secondary actions. Set `running` for an unfilled primary or return `undefined` for no slot. The action slot subscribes to the draft revision, mode, selection and pending state. Use `resolveStageActions` in `studio/shell/actions.tsx` for other consumers. It excludes unavailable stages and includes the shell's Continue action when Game has no declaration and Targets is available. An unapplied edit disables the primary and secondary actions until it is applied or discarded. Stage navigation remains available to return to the editor.
 
+For live results, expose a stable per-draft signal through `StudioEditor.actionState`. The shell reads `actions`, `heading` and `stageSubtitle` again when the signal changes. Use `quiet` on a lower-priority secondary action. An editor's `heading` can supply a status badge and an inspector action. On phones the badge replaces the subtitle and the inspector action opens the sheet. Set `scrollWorkspace` for a desktop stage whose content scrolls below its heading. Keep shell layout and button styles in the shell.
+
 The shell reserves `--studio-dock-height` only when the dock is present. The phone stage bar and dock together set `--studio-dock-offset`. Add the bottom safe area once when positioning content or toasts.
 
 ### Rule 5a: Playtest's one mint button is Spin
@@ -96,6 +98,8 @@ Collections are hairline-divided rows inside a single panel, never a card per it
 Symbols pairs a read-only weight table with a share bar in the symbols' art colours. The phone row keeps weight as the figure and puts tier and clustering beneath the name and payout beneath the weight. The inspector shows pays and stops with links that carry the selected symbol to Paytable or Reels.
 
 Register panel views through `StudioRegistry.panels` and stage-specific editors through `StageInspector`. Switching tabs keeps inspector input mounted, including unapplied changes. Arrow keys, Home and End move among available tabs. Finish or discard an unapplied edit before dismissing the sheet. Rotating an open sheet into the desktop inspector retains the editor and its unapplied input. Between 641px and 1000px the inspector opens on demand below the stage header so stage actions and connection recovery remain accessible.
+
+When a phone inspector sheet opens, focus starts on the active utility tab. A keyboard command that explicitly enters editing can set `data-inspector-focus-request` on its inspector content and `data-inspector-entry` on the intended native control. Clear the request after focus arrives. The sheet uses the first visible, enabled entry in the request and falls back to the active tab if none is eligible. Closing the sheet returns focus to its opener.
 
 ### Rule 7: The workflow is the navigation
 
@@ -305,7 +309,8 @@ A stage name under a phone bar icon is 11px at 550.
 
 - **Swatch:** 10px (phone 12px), radius 3.
 - **Stacked bar:** 14px tall, radius 4, 2px gaps on a well.
-- **Progress bar:** 6px tall, radius 3, mint fill on a well.
+- **Progress bar:** 6px tall, radius 3, mint fill on a well. Generate uses 8px for its headline. Keep the live count and estimate independent of playback.
+- **Payout vessels:** 176px tall on desktop and 150px on the phone. Fill from the bottom in the bucket colour, mark the minimum with a dashed line and the cap at the top. Outline the selected vessel with `--color-secondary`. Stop the drops and fill transitions under reduced motion.
 
 ### Win highlight
 

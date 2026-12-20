@@ -91,8 +91,12 @@ function StubPlaytestWorkspace({
   launchOptions,
   onClose,
 }: PlaytestWorkspaceProps<number>) {
+  const [n, increment] = useState(0);
   return (
     <section aria-label="Playtest stub workspace">
+      <button type="button" onClick={() => increment(n + 1)}>
+        Spins {n}
+      </button>
       <p data-testid="playtest-return-stage">{returnStage ?? "none"}</p>
       <p data-testid="playtest-requested-source">
         {launchOptions?.source ?? "auto"}
@@ -195,7 +199,7 @@ describe("StudioShell Playtest workspace integration", () => {
     }
   });
 
-  it("exposes tour selectors on the desktop Playtest stage pills", () => {
+  it("keeps the rail and the same session when returning via a stage", () => {
     mockPhone(false);
     vi.spyOn(window, "scrollTo").mockImplementation(() => undefined);
     render(<ExternallyStagedShell />);
@@ -203,8 +207,12 @@ describe("StudioShell Playtest workspace integration", () => {
       screen.getByRole("button", { name: "Host opens Playtest" }),
     );
 
+    fireEvent.click(screen.getByRole("button", { name: "Spins 0" }));
+    expect(
+      screen.queryByRole("button", { name: /Back to Export/ }),
+    ).not.toBeInTheDocument();
     const pill = document.querySelector<HTMLButtonElement>(
-      '.studio-playtest-stage-pill[data-tour="stage-targets"]',
+      'nav [data-tour="stage-targets"]',
     );
     expect(pill).toHaveTextContent("Targets");
     fireEvent.click(pill!);
@@ -212,9 +220,18 @@ describe("StudioShell Playtest workspace integration", () => {
       screen.queryByRole("region", { name: "Playtest stub workspace" }),
     ).not.toBeInTheDocument();
     expect(screen.getByText("Targets view")).toBeVisible();
+    fireEvent.click(
+      within(screen.getByRole("banner")).getByRole("button", {
+        name: "Playtest",
+      }),
+    );
+    expect(screen.getByRole("button", { name: "Spins 1" })).toBeVisible();
+    expect(screen.getByTestId("playtest-return-stage")).toHaveTextContent(
+      "targets",
+    );
   });
 
-  it("preserves 6-stage nav, keeps hidden <Activity> editor state, and restores scroll position on Back", () => {
+  it("preserves 6-stage nav, keeps hidden <Activity> editor state, and restores scroll position on return", () => {
     mockPhone(false);
     const scrollToSpy = vi
       .spyOn(window, "scrollTo")
@@ -277,8 +294,8 @@ describe("StudioShell Playtest workspace integration", () => {
     );
     expect(scrollToSpy).toHaveBeenCalledWith(0, 0);
 
-    // Return via ← Back to Game
-    fireEvent.click(screen.getByRole("button", { name: "← Back to Game" }));
+    // Return via the Game rail item
+    fireEvent.click(screen.getByRole("button", { name: "Game" }));
     expect(
       screen.queryByRole("region", { name: "Playtest stub workspace" }),
     ).not.toBeInTheDocument();
@@ -347,7 +364,7 @@ describe("StudioShell Playtest workspace integration", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("displays dynamic grid dimensions and staggered active-cell indicator in the Playtest shell header", () => {
+  it("displays dynamic grid dimensions and staggered active-cell indicator for screen readers", () => {
     mockPhone(false);
     const initial = resizeDraftDimensions(decodeLinesDraft(orchardLines), {
       reels: 6,

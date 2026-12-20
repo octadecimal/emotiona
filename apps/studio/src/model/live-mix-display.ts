@@ -162,16 +162,16 @@ export function featureContributionSummary(
   )?.value;
   const zeroFraction = fraction(0n);
   const freeSpins = bonus ?? zeroFraction;
-  const base =
-    totalContribution &&
-    freeSpins.numerator * totalContribution.denominator <=
-      totalContribution.numerator * freeSpins.denominator
-      ? fraction(
-          totalContribution.numerator * freeSpins.denominator -
-            freeSpins.numerator * totalContribution.denominator,
-          totalContribution.denominator * freeSpins.denominator,
-        )
-      : totalContribution;
+  const base = totalContribution
+    ? fraction(
+        freeSpins.numerator * totalContribution.denominator <=
+          totalContribution.numerator * freeSpins.denominator
+          ? totalContribution.numerator * freeSpins.denominator -
+              freeSpins.numerator * totalContribution.denominator
+          : 0n,
+        totalContribution.denominator * freeSpins.denominator,
+      )
+    : null;
   const frequency =
     visits && visits.numerator > 0n
       ? Number(visits.denominator) / Number(visits.numerator)

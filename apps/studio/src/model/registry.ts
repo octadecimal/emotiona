@@ -46,6 +46,13 @@ export interface PlaytestLaunchOptions {
 }
 
 export interface PlaytestWorkspaceProps<Draft> {
+  /** Playtest owns its two tabs inside the shell's column or phone sheet. */
+  readonly shell?: {
+    readonly phone: boolean;
+    readonly inspector: HTMLElement | null;
+    readonly openInspector: () => void;
+    readonly closeInspector: () => void;
+  };
   readonly shortcutsSuspended?: boolean;
   readonly draft: StudioDraft<Draft>;
   readonly source: StudioSource;
@@ -116,6 +123,7 @@ export function isOnDemand<Props>(
 }
 
 export interface StageAction {
+  readonly quiet?: boolean;
   readonly label: string;
   readonly onClick: () => void;
   readonly disabled?: boolean;
@@ -137,10 +145,12 @@ export interface StageActions {
 export interface StageHeading {
   readonly badge?: string;
   readonly badgeTone?: "good";
+  readonly inspectorAction?: StageAction;
 }
 
 export interface StudioEditor<Draft> {
   readonly heading?: (draft: StudioDraft<Draft>) => StageHeading | undefined;
+  readonly scrollWorkspace?: boolean;
   /** Stable per-draft source for actions and subtitles that change between edits. */
   readonly actionState?: (draft: StudioDraft<Draft>) => {
     readonly get: () => unknown;
@@ -203,6 +213,10 @@ export interface StudioRegistry<Draft> {
   readonly stageSubtitle?: (
     draft: StudioDraft<Draft>,
     source: StudioSource,
+    stage: Stage,
+  ) => string | undefined;
+  readonly stageAttention?: (
+    draft: StudioDraft<Draft>,
     stage: Stage,
   ) => string | undefined;
 }

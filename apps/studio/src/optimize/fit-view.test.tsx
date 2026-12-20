@@ -1,3 +1,4 @@
+import { optimizeActions } from "../fit/optimize-action-state";
 import { readFileSync } from "node:fs";
 import { webcrypto } from "node:crypto";
 import { act, render, screen, within } from "@testing-library/react";
@@ -77,7 +78,7 @@ function makeRegistry(): StudioRegistry<LinesDraft> {
     modes: () => [],
     sources: [source],
     editors: {
-      optimize: { View: FitView, requires: [] },
+      optimize: { ...optimizeActions, View: FitView, requires: [] },
     },
     panels: {
       inspector: () => <p>Fallback inspector</p>,
@@ -628,7 +629,7 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
     // Holdout-verified leaderboard row opens Candidate A inspector with verified diffs
     const leaderboard = screen.getByRole("region", { name: "Top champions" });
     const champRow = within(leaderboard).getByRole("button", {
-      name: /Champ A/u,
+      name: /Champion A/u,
     });
     await user.click(champRow);
 
@@ -636,11 +637,11 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
     expect(
       within(rail).getByText(/Champion A · Holdout verified/u),
     ).toBeInTheDocument();
-    expect(within(rail).getByText(/Cherry 3×/u)).toBeInTheDocument();
-    expect(within(rail).getByText(/FS Bell/u)).toBeInTheDocument();
+    expect(within(rail).getByText(/Cherry · 3 matches/u)).toBeInTheDocument();
+    expect(within(rail).getByText("Bell")).toBeInTheDocument();
 
     // Apply Champion A and verify Undo fit reverts cleanly
-    const applyBtn = within(rail).getByRole("button", {
+    const applyBtn = screen.getByRole("button", {
       name: "Apply Champion A",
     });
     expect(applyBtn).not.toBeDisabled();
@@ -653,7 +654,130 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
     );
 
     await user.click(undoBtn);
+    expect(scrubber).toHaveValue("1");
+    expect(within(swarm).getAllByRole("button")).toHaveLength(3);
+    expect(within(swarm).getByText("A")).toBeVisible();
+    expect(
+      screen.getByRole("region", { name: "Champion genome" }),
+    ).toHaveTextContent("2 evolved");
     expect(draft.revision.get().value.awards).toEqual(orchardFreeSpins.awards);
+    // Global Redo restores the applied state. Undo restores the same verified report.
+    act(() => draft.redo());
+    expect(screen.queryByText(/no longer matches/u)).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Continue to Generate" }),
+    ).toBeEnabled();
+    act(() => draft.undo());
+    expect(scrubber).toHaveValue("1");
+    act(() => draft.setPending(true, "optimize"));
+    expect(
+      screen.getByRole("button", { name: "Apply Champion A" }),
+    ).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Run again" })).toBeDisabled();
+    act(() => draft.setPending(false));
+    const reapply = screen.getByRole("button", { name: "Apply Champion A" });
+    await user.click(reapply);
+    expect(
+      await screen.findByRole("button", { name: "Continue to Generate" }),
+    ).toBeEnabled();
+    expect(draft.revision.get().value.awards).toEqual(expectedNext.awards);
+  });
+
+  it.each(["priority", "strategy", "edit"] as const)(
+    "discards the restored comparison after redo followed by a change (%s)",
+    async (change) => {
+      const draft = createStudioDraft(
+        decodeLinesDraft(orchardFreeSpins),
+        decodeLinesDraft,
+        "base",
+      );
+      await seedGeneticReport(draft);
+      const session = fitSession(draft);
+      await session.apply();
+      draft.undo();
+      expect(session.geneticState.get().kind).toBe("report");
+      draft.redo();
+      if (change === "priority") session.setWeight("rtp", 7);
+      if (change === "strategy") {
+        session.setStrategy("lattice");
+        session.setStrategy("genetic");
+      }
+      if (change === "edit") {
+        draft.edit("New draft", (value) => ({ ...value }));
+        expect(session.geneticState.get().kind).toBe("idle");
+        draft.undo();
+      }
+      session.undo();
+      expect(session.geneticState.get().kind).toBe("idle");
+    },
+  );
+
+  it("restores a lattice comparison on repeated undo until another priority supersedes it", async () => {
+    const draft = createStudioDraft(orchardLines, decodeLinesDraft, "base");
+    await seedLatticeReport(draft);
+    const session = fitSession(draft);
+    const initial = session.state.get();
+    await session.apply();
+    draft.undo();
+    expect(session.state.get()).toBe(initial);
+    draft.redo();
+    expect(session.state.get().kind).toBe("idle");
+    session.undo();
+    expect(session.state.get()).toBe(initial);
+    draft.redo();
+    session.setWeight("hit", 11);
+    draft.undo();
+    expect(session.state.get().kind).toBe("idle");
+  });
+
+  it("keeps the configured budget as frames arrive and limits scrubbing to available history", async () => {
+    const { draft } = renderOptimize(decodeLinesDraft(orchardFreeSpins));
+    await seedGeneticReport(draft);
+    const session = fitSession(draft);
+    const result = session.geneticState.get();
+    if (result.kind !== "report") throw Error("Missing report");
+    const progress = {
+      kind: "running",
+      cursor: 1,
+      phase: "queued",
+      totalGenerations: 24,
+      generationsCompleted: 1,
+      trainingRounds: 256,
+      holdoutRounds: 8192,
+      totalEvaluated: 17,
+      uniqueEvaluated: 14,
+      baselineTraining: null,
+      rejections: [],
+      generations: result.comparison.report.generations,
+    } as const;
+    act(() => session.geneticState.set(progress));
+    const slider = screen.getByRole("slider", { name: "Scrub generation" });
+    expect(slider).toHaveAttribute("max", "1");
+    expect(screen.getByText("G24")).toBeVisible();
+    expect(screen.getByText(/Generation \d+ of 24/u)).toBeVisible();
+    act(() =>
+      session.geneticState.set({
+        ...progress,
+        untilTarget: true,
+        totalGenerations: 200,
+      }),
+    );
+    expect(screen.queryByText(/Generation \d+ of/u)).not.toBeInTheDocument();
+    expect(slider).toHaveAttribute("max", "1");
+    act(() =>
+      session.geneticState.set({
+        ...result,
+        comparison: {
+          ...result.comparison,
+          report: {
+            ...result.comparison.report,
+            totalGenerations: 200,
+            stopReason: "user-stopped",
+          },
+        },
+      }),
+    );
+    expect(screen.getByText(/Generation \d+ of 1$/u)).toBeVisible();
   });
 
   it("preserves clean Lattice (BFS) coexistence with Trial space, Convergence, clickable Candidate rows, and diffs", async () => {
@@ -694,22 +818,22 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
     ).toBeInTheDocument();
   });
 
-  it("opens the phone modal sheet on explicit tap, never passively, and hides the idle phone launch bar once a report loads", async () => {
+  it("keeps the phone sheet closed until a tap and changes the dock action when a report loads", async () => {
     setPhoneViewport(true);
     const user = userEvent.setup();
     const { draft } = renderOptimize();
 
-    // Sheet is closed on mount and idle launch bar is marked active
+    // The dock starts with Run and the sheet stays closed.
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(
-      document.querySelector(".opt-phone-launch.is-idle"),
+      screen.queryByRole("button", { name: "Run evolution" }),
     ).toBeInTheDocument();
 
     await seedLatticeReport(draft);
-    // Sheet stays closed passively when report finishes, and idle launch bar hides
+    // The dock switches to Apply without opening a sheet.
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(
-      document.querySelector(".opt-phone-launch.is-idle"),
+      screen.queryByRole("button", { name: "Run evolution" }),
     ).not.toBeInTheDocument();
 
     // Tapping a candidate opens the phone modal sheet directly to Candidate A
@@ -934,7 +1058,7 @@ describe("FitView (Slice 3 Evolution Cockpit + Lattice coexistence)", () => {
 
     // Candidate inspector displays policy badge, Excluded diagnostic, and Rule/FS Rule diffs
     await user.click(
-      within(leaderboard).getByRole("button", { name: /Champ A/u }),
+      within(leaderboard).getByRole("button", { name: /Champion A/u }),
     );
     const candRail = screen.getByRole("complementary", { name: "Candidate A" });
     expect(within(candRail).getByText("Pool exclusion")).toBeInTheDocument();

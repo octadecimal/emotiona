@@ -213,7 +213,7 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
     expect(window.location.href).toBe(beforeHref);
   });
 
-  it("opens the Quick Tour on live Playtest, closes it on the way to Targets, and reopens it on Back", async () => {
+  it("opens the Quick Tour on live Playtest, closes it on the way to Targets, and reopens it on return", async () => {
     const user = userEvent.setup();
     renderHost("quick-tour-welcome");
     const beforeLocal = snapshotStorage(localStorage);
@@ -226,9 +226,7 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
     });
     expect(within(step1).getByText("Playtest · Step 1 of 21")).toBeVisible();
     expect(playtestCabinet()).toBeVisible();
-    expect(
-      screen.getByRole("button", { name: "← Back to Export" }),
-    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Export" })).toBeVisible();
 
     expect(within(step1).getByText("about 2 min left")).toBeVisible();
     expect(within(step1).getByRole("progressbar")).toHaveAttribute(
@@ -250,7 +248,11 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
       name: "Balance exact payout targets",
     });
     expect(within(step2).getByText("Targets · Step 2 of 21")).toBeVisible();
-    expect(playtestCabinet()).toBeNull();
+    expect(
+      screen.queryByRole("region", {
+        name: "Emotiona Studio Interactive Playtest",
+      }),
+    ).toBeNull();
 
     await user.click(within(step2).getByRole("button", { name: "Back" }));
     expect(
@@ -295,7 +297,9 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
     const step1 = await screen.findByRole("dialog", {
       name: "Spin a verified pool live",
     });
-    expect(playtestCabinet()).toHaveTextContent(/Natural/u);
+    expect(
+      screen.getByRole("button", { name: "Natural draft" }),
+    ).toHaveAttribute("aria-pressed", "true");
     expect(screen.queryByText("Too many active searches.")).toBeNull();
     await user.click(within(step1).getByRole("button", { name: "Next" }));
     expect(
@@ -361,7 +365,7 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
     );
     expect(document.querySelector("[data-tour-card]")).toBeNull();
     expect(playtestCabinet()).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "← Back to Game" }));
+    await user.click(screen.getByRole("button", { name: "Game" }));
     expect(
       screen.getByRole("heading", { name: "Features", level: 1 }),
     ).toBeVisible();
@@ -398,7 +402,11 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
       within(choices).getByRole("button", { name: "Explore sandbox" }),
     );
     expect(document.querySelector("[data-tour-card]")).toBeNull();
-    expect(playtestCabinet()).toBeNull();
+    expect(
+      screen.queryByRole("region", {
+        name: "Emotiona Studio Interactive Playtest",
+      }),
+    ).toBeNull();
     await user.click(
       screen.getByRole("button", { name: "Orchard Free Spins" }),
     );
@@ -469,7 +477,11 @@ describe("Studio 1.x interactive tour sandbox integration", () => {
       const step2 = await screen.findByRole("dialog", {
         name: "Balance exact payout targets",
       });
-      expect(playtestCabinet()).toBeNull();
+      expect(
+        screen.queryByRole("region", {
+          name: "Emotiona Studio Interactive Playtest",
+        }),
+      ).toBeNull();
 
       // Clicking Back pauses autoplay so the user stays on Step 1
       await user.click(within(step2).getByRole("button", { name: "Back" }));

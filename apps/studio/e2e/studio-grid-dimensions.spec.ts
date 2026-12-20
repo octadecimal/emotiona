@@ -262,11 +262,20 @@ test("authors presets, custom steppers, staggered [3,4,5,4,3] layout, all Game v
   );
   await openGameTab(page, "Paytable");
   const paytable = page.getByRole("table", { name: "Paytable" });
-  await expect(paytable.locator("thead th")).toHaveText([
-    "Symbol",
-    "2 matches",
-    "3 matches",
-  ]);
+  async function expectMatchColumns(counts: readonly number[]) {
+    const phone = isPhoneViewport(page);
+    const headers = [
+      phone ? "Symbol · matches" : "Symbol",
+      ...counts.map((count) => (phone ? String(count) : `${count} matches`)),
+      ...(phone ? [] : ["Shape", "Status"]),
+    ];
+    const columns = paytable.getByRole("columnheader");
+    await expect(columns).toHaveCount(headers.length);
+    for (const [index, label] of headers.entries()) {
+      await expect(columns.nth(index)).toHaveAccessibleName(label);
+    }
+  }
+  await expectMatchColumns([2, 3]);
 
   await openGameTab(page, "Win Rules");
   await presets.getByRole("button", { name: "6×4", exact: true }).click();
@@ -284,13 +293,7 @@ test("authors presets, custom steppers, staggered [3,4,5,4,3] layout, all Game v
   );
 
   await openGameTab(page, "Paytable");
-  await expect(paytable.locator("thead th")).toHaveText([
-    "Symbol",
-    "3 matches",
-    "4 matches",
-    "5 matches",
-    "6 matches",
-  ]);
+  await expectMatchColumns([3, 4, 5, 6]);
 
   await openGameTab(page, "Win Rules");
   await presets.getByRole("button", { name: "7×7", exact: true }).click();
@@ -298,14 +301,7 @@ test("authors presets, custom steppers, staggered [3,4,5,4,3] layout, all Game v
     "49 / 64 cells",
   );
   await openGameTab(page, "Paytable");
-  await expect(paytable.locator("thead th")).toHaveText([
-    "Symbol",
-    "3 matches",
-    "4 matches",
-    "5 matches",
-    "6 matches",
-    "7 matches",
-  ]);
+  await expectMatchColumns([3, 4, 5, 6, 7]);
 
   // 2. Paylines on 7x7: non-blocking layout-aware generation without browser stall
   await openGameTab(page, "Paylines");
@@ -724,25 +720,26 @@ test("spins 7x7 and staggered grids in Interactive Playtest on desktop and 390x8
   expect(grid7x7Bounds.fitsHeight).toBe(true);
 
   await playtest.getByRole("button", { name: "Turbo", exact: true }).click();
-  await playtest.getByRole("button", { name: /SPIN · 1×/u }).click();
+  await playtest.getByRole("button", { name: /Spin · 1×/u }).click();
   await expect(playtest.getByText(/Spin #1 settled/u)).toBeVisible();
   await assertNoHorizontalOverflow(page);
 
   if (phone) {
     const spinBox = await playtest
-      .getByRole("button", { name: /SPIN · 1×/u })
+      .getByRole("button", { name: /Spin · 1×/u })
       .boundingBox();
     expect(spinBox).not.toBeNull();
     expect(spinBox!.height).toBeGreaterThanOrEqual(46);
 
+    await playtest.getByRole("button", { name: "Auto", exact: true }).click();
     for (const label of [
       "Auto 10",
       "Auto 25",
       "Auto 50",
       "Natural",
-      "Final Pool",
+      "Final pool",
       "Session",
-      "Inspect Spin",
+      "Inspect events",
     ]) {
       const box = await playtest
         .getByRole("button", { name: label, exact: true })
@@ -753,7 +750,8 @@ test("spins 7x7 and staggered grids in Interactive Playtest on desktop and 390x8
   }
 
   // 2. Staggered [3, 4, 5, 4, 3] + inactive mask in Playtest
-  await page.getByRole("button", { name: "← Back to Game" }).click();
+  await closePhonePanelSheet(page);
+  await openStage(page, "Game");
   await openGameTab(page, "Win Rules");
   await page.getByRole("button", { name: "Decrease reels" }).click();
   await page.getByRole("button", { name: "Decrease reels" }).click();
@@ -781,11 +779,12 @@ test("spins 7x7 and staggered grids in Interactive Playtest on desktop and 390x8
     "0 0 500 500",
   );
 
-  await playtest.getByRole("button", { name: /SPIN · 1×/u }).click();
+  await playtest.getByRole("button", { name: /Spin · 1×/u }).click();
   await expect(playtest.getByText(/Spin #1 settled/u)).toBeVisible();
   await assertNoHorizontalOverflow(page);
 
   if (phone) {
+    await playtest.getByRole("button", { name: "Auto", exact: true }).click();
     for (const label of ["Auto 10", "Auto 25", "Auto 50"]) {
       const box = await playtest
         .getByRole("button", { name: label, exact: true })

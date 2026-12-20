@@ -103,7 +103,7 @@ function FeasibilityCheck({
       {payoutOnly && (
         <p>
           This check covers payout support and coverage. Check applied
-          composition and patterns under Complete-round partitions.
+          composition and patterns under Feature contributions → Round check.
         </p>
       )}
       <div role="status">

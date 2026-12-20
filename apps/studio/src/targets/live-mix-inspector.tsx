@@ -3,7 +3,7 @@ import { useStudioValue } from "../model/draft";
 import type { StudioDraft } from "../model/draft";
 import type { LinesDraft } from "../model/lines-draft";
 import { gameView } from "../model/lines-game-view";
-import type { EditorProps, Stage } from "../model/registry";
+import type { EditorProps } from "../model/registry";
 import {
   resolveActiveTargets,
   withActiveTargets,
@@ -43,7 +43,18 @@ import {
 } from "../model/live-mix-display";
 import type { TargetDraft } from "../model/live-mix-display";
 import { wagerUnits } from "../model/live-mix-starter";
-import { decodeRoundTargets } from "../model/round-target-intent";
+import {
+  decodeRoundTargets,
+  maxRoundTargets,
+} from "../model/round-target-intent";
+import {
+  clearFeatureTarget,
+  contributionColor,
+  featureTargetName,
+  isFeatureMixRequest,
+  targetFeatures,
+} from "./feature-contributions";
+import { RoundInspectorOutlet } from "./round-inspector";
 import { UndoIcon } from "../stage-kit/icons";
 
 type InputName = "allocation" | "seeds";
@@ -590,28 +601,17 @@ function TargetControls<Draft extends TargetDraft>({
   );
 }
 
-function isFeatureMixRequest(request: {
-  constraints: readonly { scope?: unknown; metric: string; relation: string }[];
-}) {
-  return (
-    request.constraints.length > 0 &&
-    request.constraints.every(
-      (c) =>
-        !c.scope &&
-        c.relation === "=" &&
-        (c.metric === "visits" || c.metric === "bonus"),
-    )
-  );
-}
-
-function FeatureTargetControls<Draft extends TargetDraft>({
+function FeatureTargetControls({
   draft,
   available,
   openStage,
-}: {
-  draft: StudioDraft<Draft>;
-  available: readonly Stage[];
-  openStage: (stage: Stage) => void;
+  selection,
+  inspect,
+}: Pick<
+  EditorProps<LinesDraft>,
+  "draft" | "available" | "openStage" | "inspect"
+> & {
+  selection: "base" | "feature";
 }) {
   const revision = useStudioValue(draft.revision);
   const currentTarget = resolveActiveTargets(revision.value);
@@ -620,6 +620,30 @@ function FeatureTargetControls<Draft extends TargetDraft>({
     currentTarget.mix,
     ledger.contribution,
   );
+  const pending = useStudioValue(draft.pending);
+  const history = useStudioValue(draft.history);
+  const features = targetFeatures(revision.value);
+  const name = featureTargetName(features);
+  const noFeatures = features.length === 0;
+  const requests = currentTarget.mix.roundTargets ?? [];
+  const full =
+    requests.length >= maxRoundTargets && !requests.some(isFeatureMixRequest);
+  const previous = resolveActiveTargets(revision.before);
+  const previousLedger = buildAllocationLedger(previous.mix, previous.wager);
+  const before = featureContributionSummary(
+    previous.mix,
+    previousLedger.contribution,
+  );
+  const rebalanced =
+    (revision.label === "Set feature contribution" ||
+      revision.label === "Clear feature contribution") &&
+    !sameValue(before.freeSpins, summary.freeSpins);
+
+  function editRules() {
+    gameView(draft).set("Features");
+    openStage("game");
+  }
+
   const [frequencyText, setFrequencyText] = useState(() =>
     summary.frequency !== undefined
       ? String(Number(summary.frequency.toFixed(4)))
@@ -645,7 +669,7 @@ function FeatureTargetControls<Draft extends TargetDraft>({
       if (total && lessThan(total, bonus)) {
         return {
           ok: false as const,
-          message: `Use valid inputs. Free spins cannot consume more than ${decimalText(total, 100n)} RTP points.`,
+          message: `${name} cannot take more than ${decimalText(total, 100n)} RTP points. 1 in ${frequencyText} rounds at ${meanText}× takes ${decimalText(bonus, 100n)}.`,
         };
       }
       const base = total
@@ -659,7 +683,7 @@ function FeatureTargetControls<Draft extends TargetDraft>({
         ok: true as const,
         visits,
         bonus,
-        label: `Free spins ${percent(bonus)} · Base game ${percent(base)}`,
+        base,
       };
     } catch {
       return {
@@ -670,7 +694,7 @@ function FeatureTargetControls<Draft extends TargetDraft>({
   })();
 
   function applyFeatureTarget() {
-    if (!calculation.ok) return;
+    if (!calculation.ok || noFeatures || pending || full) return;
     const [request] = decodeRoundTargets([
       {
         label: `1/${frequencyText.trim()} entry chance · ${meanText.trim()}× average`,
@@ -681,7 +705,7 @@ function FeatureTargetControls<Draft extends TargetDraft>({
       },
     ]);
     if (!request) return;
-    draft.edit("Set Free Spins contribution", (value) => {
+    draft.edit("Set feature contribution", (value) => {
       const currentMix = resolveActiveTargets(value).mix;
       const remaining = (currentMix.roundTargets ?? []).filter(
         (entry) => !isFeatureMixRequest(entry),
@@ -693,97 +717,235 @@ function FeatureTargetControls<Draft extends TargetDraft>({
     });
   }
 
-  function clearFeatureTarget() {
-    draft.edit("Clear Free Spins contribution", (value) => {
-      const currentMix = resolveActiveTargets(value).mix;
-      const remaining = (currentMix.roundTargets ?? []).filter(
-        (entry) => !isFeatureMixRequest(entry),
-      );
-      const { cap, zero, ranges } = currentMix;
-      return withActiveTargets(value, {
-        cap,
-        zero,
-        ranges,
-        ...(remaining.length ? { roundTargets: remaining } : {}),
-      });
-    });
+  const rulesAvailable = available.includes("game");
+  if (selection === "base" || (noFeatures && !summary.targeted)) {
+    return (
+      <div className="studio-mix-inspector studio-feature-inspector">
+        <FeatureInspectorHeading name="Base game" detail="Every paid round" />
+        <FeaturePoints label="RTP share" value={summary.base} />
+        <p className="studio-mix-expl">
+          {noFeatures
+            ? "With no features, the base game earns every return."
+            : "The base game takes what the features leave. Change the feature target or the overall RTP to move it."}
+        </p>
+        {(!noFeatures || summary.targeted) && (
+          <button
+            type="button"
+            className="button button-secondary"
+            onClick={() => inspect({ kind: "feature-target", id: "feature" })}
+          >
+            Edit {name} target
+          </button>
+        )}
+        <button
+          type="button"
+          className="button button-secondary"
+          disabled={pending}
+          onClick={() => targetView(draft).set("mix")}
+        >
+          Change overall RTP in Payout mix
+        </button>
+      </div>
+    );
   }
 
   return (
-    <div className="studio-mix-inspector">
-      <h3>Free spins</h3>
-      <p className="studio-mix-expl">
-        Change one input and see the required base game contribution.
-      </p>
-      <label>
-        One entry per N rounds
-        <input
-          type="number"
-          data-tour="targets-feature-frequency"
-          min="1"
-          step="1"
-          value={frequencyText}
-          onChange={(event) => setFrequencyText(event.currentTarget.value)}
-        />
-      </label>
-      <label>
-        Mean feature award ×
-        <input
-          type="number"
-          data-tour="targets-feature-mean"
-          min="0"
-          step="any"
-          value={meanText}
-          onChange={(event) => setMeanText(event.currentTarget.value)}
-        />
-      </label>
-      <div
-        className={`studio-mix-feedback${calculation.ok ? "" : " bad"}`}
-        role="status"
-      >
-        {calculation.ok ? calculation.label : calculation.message}
-      </div>
-      <button
-        type="button"
-        data-tour="targets-feature-apply"
-        className="studio-preview-outline studio-preview-full"
-        disabled={!calculation.ok}
-        onClick={applyFeatureTarget}
-      >
-        Apply feature target
-      </button>
+    <div className="studio-mix-inspector studio-feature-inspector">
+      <FeatureInspectorHeading
+        name={name}
+        feature
+        detail={
+          features.length > 1
+            ? features.map(({ name: label }) => label).join(" and ") +
+              " together"
+            : features[0]?.entry
+        }
+      />
+      {noFeatures ? (
+        <>
+          <p className="studio-mix-feedback bad" role="status">
+            This game has no features.
+          </p>
+          <FeaturePoints label="Saved RTP target" value={summary.freeSpins} />
+        </>
+      ) : (
+        <>
+          <div className="studio-feature-inspector-fields">
+            <label>
+              <span>One entry per</span>
+              <input
+                aria-label="One entry per N rounds"
+                type="number"
+                data-tour="targets-feature-frequency"
+                min="1"
+                step="any"
+                value={frequencyText}
+                disabled={pending}
+                onChange={(event) =>
+                  setFrequencyText(event.currentTarget.value)
+                }
+              />
+              <span>rounds</span>
+            </label>
+            <label>
+              <span>Average award</span>
+              <input
+                aria-label="Mean feature award ×"
+                type="number"
+                data-tour="targets-feature-mean"
+                min="0"
+                step="any"
+                value={meanText}
+                disabled={pending}
+                aria-invalid={!calculation.ok}
+                onChange={(event) => setMeanText(event.currentTarget.value)}
+              />
+            </label>
+          </div>
+          {calculation.ok ? (
+            <div role="status">
+              <FeaturePoints label="RTP share" value={calculation.bonus} />
+              <FeaturePoints label="Base game" value={calculation.base} />
+            </div>
+          ) : (
+            <p className="studio-mix-feedback bad" role="status">
+              {calculation.message}
+            </p>
+          )}
+          {full && (
+            <p className="ui-label">
+              Remove a round target to add a feature target.
+            </p>
+          )}
+          <button
+            type="button"
+            data-tour="targets-feature-apply"
+            className="button button-secondary"
+            disabled={!calculation.ok || pending || full}
+            onClick={applyFeatureTarget}
+          >
+            Apply feature target
+          </button>
+        </>
+      )}
+      {rebalanced && (
+        <div className="studio-feature-inspector-fields">
+          <h4 className="ui-eyebrow">Rebalanced by your last edit</h4>
+          <div className="studio-feature-rebalance">
+            <p>
+              <i
+                style={{ backgroundColor: contributionColor(true) }}
+                aria-hidden="true"
+              />
+              {name}
+              <span>
+                {percent(before.freeSpins)} →{" "}
+                <b>{percent(summary.freeSpins)}</b>
+              </span>
+            </p>
+            <p>
+              <i
+                style={{ backgroundColor: contributionColor(false) }}
+                aria-hidden="true"
+              />
+              Base game
+              <span>
+                {percent(before.base)} →{" "}
+                <b
+                  className={
+                    before.base &&
+                    summary.base &&
+                    !sameValue(before.base, summary.base)
+                      ? "studio-mix-moved"
+                      : undefined
+                  }
+                >
+                  {percent(summary.base)}
+                </b>
+              </span>
+            </p>
+          </div>
+          <div className="studio-feature-undo">
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={draft.undo}
+              disabled={pending || history.position === 0}
+            >
+              Undo edit
+            </button>
+            <span className="ui-label">Overall RTP did not move.</span>
+          </div>
+        </div>
+      )}
+      {rulesAvailable && (
+        <button
+          type="button"
+          className="button button-secondary"
+          onClick={editRules}
+        >
+          {noFeatures ? "Add a feature" : "Edit feature rules"}
+        </button>
+      )}
       {summary.targeted && (
         <button
           type="button"
-          className="studio-preview-outline studio-preview-full"
-          onClick={clearFeatureTarget}
+          className="button button-secondary"
+          disabled={pending}
+          onClick={() => clearFeatureTarget(draft)}
         >
           Clear feature target
-        </button>
-      )}
-      {available.includes("game") && (
-        <button
-          type="button"
-          className="studio-preview-outline studio-preview-full"
-          onClick={() => {
-            gameView(draft as unknown as StudioDraft<LinesDraft>).set(
-              "Features",
-            );
-            openStage("game");
-          }}
-        >
-          Edit feature rules
         </button>
       )}
     </div>
   );
 }
 
-export function TargetInspector<Draft extends TargetDraft>({
+function FeatureInspectorHeading({
+  name,
+  detail,
+  feature = false,
+}: {
+  name: string;
+  detail?: string | undefined;
+  feature?: boolean;
+}) {
+  return (
+    <div className="studio-feature-inspector-head">
+      <i
+        className="studio-feature-inspector-swatch"
+        aria-hidden="true"
+        style={{ backgroundColor: contributionColor(feature) }}
+      />
+      <div>
+        <h3 className="ui-heading">{name}</h3>
+        {detail && <p className="ui-label">{detail}</p>}
+      </div>
+    </div>
+  );
+}
+
+function FeaturePoints({
+  label,
+  value,
+}: {
+  label: string;
+  value: AllocationFraction | null;
+}) {
+  return (
+    <div className="studio-feature-inspector-total">
+      <span className="ui-label">{label}</span>
+      <strong>{decimalText(value, 100n)} pts</strong>
+    </div>
+  );
+}
+
+export function TargetInspector({
   draft,
   available,
   openStage,
-}: EditorProps<Draft>) {
+  inspect,
+}: EditorProps<LinesDraft>) {
   const view = useStudioValue(targetView(draft));
   const selection = useStudioValue(draft.selection);
   const revision = useStudioValue(draft.revision);
@@ -801,8 +963,31 @@ export function TargetInspector<Draft extends TargetDraft>({
       ? `${modeScope}:${selection.id}`
       : `${modeScope}:initial:${defaultRange}`;
   if (view === "features") {
+    if (selection?.kind.startsWith("round-"))
+      return (
+        <RoundInspectorOutlet
+          draft={draft}
+          fallback={
+            selection.kind === "round-payout" ||
+            selection.kind === "round-range"
+              ? "Replay seeds to inspect a payout."
+              : "Choose a round target or check seeds to see details."
+          }
+        />
+      );
+    const summary = featureContributionSummary(
+      currentTarget.mix,
+      ledger.contribution,
+    );
     return (
       <FeatureTargetControls
+        key={`${modeScope}:${summary.visits?.numerator}/${summary.visits?.denominator}:${summary.freeSpins.numerator}/${summary.freeSpins.denominator}`}
+        selection={
+          selection?.kind === "feature-target" && selection.id === "base"
+            ? "base"
+            : "feature"
+        }
+        inspect={inspect}
         draft={draft}
         available={available}
         openStage={openStage}

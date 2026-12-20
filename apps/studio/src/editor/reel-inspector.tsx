@@ -22,12 +22,23 @@ import {
   resizeReels,
   setReelConstraints,
 } from "../model/reel-constraints";
-import { isLocked, toggleStopLock } from "../model/reel-edits";
+import {
+  changeStop,
+  isLocked,
+  stopId,
+  toggleStopLock,
+} from "../model/reel-edits";
 import type { StopEdit } from "../model/reel-edits";
 import { ReelFrequencyControls } from "./reel-frequency-controls";
 import { ReelLengthControls } from "./reel-length-controls";
 import { reelWeightRows, regenerateReel } from "../model/reel-weighting";
-import { findOnReel, reelViewing, selectedStop } from "../model/reel-viewing";
+import {
+  findOnReel,
+  reelViewing,
+  selectedStop,
+  stopSelection,
+  wrap,
+} from "../model/reel-viewing";
 import type { EditorProps } from "../model/registry";
 import { SymbolGlyph } from "../stage-kit/symbol-glyph";
 import { SymbolDetails } from "./symbol-inspector";
@@ -82,7 +93,7 @@ function RebuildReelForm({
       </label>
       <button
         type="submit"
-        className="studio-preview-primary studio-preview-full"
+        className="studio-preview-outline studio-preview-full"
         disabled={pending}
       >
         Rebuild this reel
@@ -121,6 +132,228 @@ function DrawSourceDisclosure({
   );
 }
 
+function StopControls({
+  draft,
+  resolved,
+  position,
+  symbol,
+  inWindow,
+  pending,
+}: {
+  draft: EditorProps<LinesDraft>["draft"];
+  resolved: ResolvedModeDraft;
+  position: ReelStop;
+  symbol: LinesSymbol;
+  inWindow: boolean;
+  pending: boolean;
+}) {
+  const { reel, stop } = position;
+  const value = resolved.draft;
+  const [problem, setProblem] = useState("");
+  const strip = value.strips[reel] ?? [];
+  const rules = reelConstraints(value, reel);
+  const locked = isLocked(value, position);
+  const readOnly = resolved.isChild && resolved.inherited.reels;
+  const disabled = pending || readOnly;
+
+  function edit(
+    label: string,
+    change: (current: LinesDraft) => LinesDraft,
+    nextStop = stop,
+  ) {
+    if (readOnly || draft.pending.get()) return;
+    const before = draft.revision.get();
+    try {
+      draft.edit(
+        modeEditLabel(before.value, resolved.modeId, label),
+        (current) => editModeSection(current, resolved.modeId, "reels", change),
+      );
+      if (draft.revision.get() !== before)
+        draft.select(stopSelection({ reel, stop: nextStop }));
+      setProblem("");
+    } catch (error) {
+      if (!(error instanceof Error)) throw error;
+      setProblem(error.message);
+    }
+  }
+
+  function insert(side: "above" | "below") {
+    edit(
+      `Insert reel stop ${side}`,
+      (current) => changeStop(current, position, { kind: "insert", side }),
+      side === "above" ? stop + 1 : stop,
+    );
+  }
+
+  return (
+    <div className="studio-reel-stop-editor">
+      <div className="studio-reel-stop-title">
+        <span className="studio-reel-stop-tile">
+          <SymbolGlyph symbol={symbol} />
+        </span>
+        <div>
+          <h2 className="ui-heading">
+            Reel {reel + 1} · stop {stop + 1}
+          </h2>
+          <small>
+            {symbol.name} ·{" "}
+            {inWindow ? "in the visible window" : "outside the visible window"}
+          </small>
+        </div>
+      </div>
+      <label className="studio-reel-stop-field">
+        <span>Symbol</span>
+        <span className="studio-reel-symbol-field">
+          <SymbolGlyph symbol={symbol} />
+          <select
+            aria-label="Symbol"
+            value={symbol.id}
+            disabled={disabled || locked}
+            onChange={(event) => {
+              const symbolId = event.currentTarget.value;
+              edit("Change reel stop symbol", (current) =>
+                changeStop(current, position, { kind: "replace", symbolId }),
+              );
+            }}
+          >
+            {value.symbols
+              .filter(({ id, enabled }) => enabled || id === symbol.id)
+              .map(({ id, name }) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+          </select>
+        </span>
+      </label>
+      <label className="studio-reel-stop-field">
+        <span>Lock stop</span>
+        <button
+          type="button"
+          className="ui-toggle"
+          role="switch"
+          aria-label="Lock stop"
+          aria-checked={locked}
+          disabled={disabled}
+          onClick={() =>
+            edit(locked ? "Unlock reel stop" : "Lock reel stop", (current) =>
+              toggleStopLock(current, position),
+            )
+          }
+        />
+      </label>
+      <div className="studio-reel-stop-field">
+        <span>Neighbours</span>
+        <div className="studio-reel-neighbours">
+          {([-1, 1] as const).map((delta) => {
+            const neighbour = value.symbols.find(
+              ({ id }) => id === strip[wrap(stop + delta, strip.length)],
+            );
+            const side = delta === -1 ? "above" : "below";
+            return (
+              neighbour && (
+                <span key={side} title={`${neighbour.name} ${side}`}>
+                  <SymbolGlyph symbol={neighbour} />
+                  {side}
+                </span>
+              )
+            );
+          })}
+        </div>
+      </div>
+      <div className="studio-reel-stop-actions">
+        <button
+          type="button"
+          className="studio-preview-outline"
+          disabled={
+            disabled ||
+            rules.fixed !== undefined ||
+            strip.length >= (rules.max ?? maxReelLength)
+          }
+          onClick={() => insert("above")}
+        >
+          <span aria-hidden="true">+</span> Insert above
+        </button>
+        <button
+          type="button"
+          className="studio-preview-outline"
+          disabled={
+            disabled ||
+            rules.fixed !== undefined ||
+            strip.length >= (rules.max ?? maxReelLength)
+          }
+          onClick={() => insert("below")}
+        >
+          <span aria-hidden="true">+</span> Insert below
+        </button>
+        <button
+          type="button"
+          className="studio-preview-outline"
+          disabled={
+            disabled ||
+            locked ||
+            rules.fixed !== undefined ||
+            strip.length <= (rules.min ?? 1)
+          }
+          onClick={() =>
+            edit(
+              "Remove reel stop",
+              (current) => changeStop(current, position, { kind: "remove" }),
+              Math.min(stop, strip.length - 2),
+            )
+          }
+        >
+          Remove
+        </button>
+      </div>
+      {problem && (
+        <p role="alert" className="studio-reel-notice-error">
+          {problem}
+        </p>
+      )}
+      <div className="studio-reel-stop-settings">
+        <p className="ui-eyebrow">Reel {reel + 1}</p>
+        <div className="studio-reel-stop-field">
+          <span>Length</span>
+          <span className="studio-reel-length-value">
+            <output>{strip.length}</output>
+            <span>
+              bounds {rules.min ?? 1} to {rules.max ?? maxReelLength}
+            </span>
+          </span>
+        </div>
+        <label className="studio-reel-stop-field">
+          <span>Lock reel</span>
+          <button
+            type="button"
+            className="ui-toggle"
+            role="switch"
+            aria-label="Lock reel"
+            aria-checked={rules.fixed !== undefined}
+            disabled={disabled}
+            onClick={() =>
+              edit(
+                rules.fixed === undefined
+                  ? "Lock reel length"
+                  : "Unlock reel length",
+                (current) => {
+                  const { fixed, ...bounds } = reelConstraints(current, reel);
+                  return setReelConstraints(
+                    current,
+                    fixed === undefined
+                      ? { ...bounds, fixed: strip.length }
+                      : bounds,
+                  );
+                },
+              )
+            }
+          />
+        </label>
+      </div>
+    </div>
+  );
+}
+
 function ReelSymbolSummary({
   draft,
   inspect,
@@ -132,6 +365,7 @@ function ReelSymbolSummary({
   reel,
   position,
   symbol,
+  stopControls = false,
 }: {
   draft: EditorProps<LinesDraft>["draft"];
   inspect: EditorProps<LinesDraft>["inspect"];
@@ -143,6 +377,7 @@ function ReelSymbolSummary({
   reel: number;
   position: ReelStop | undefined;
   symbol: LinesSymbol;
+  stopControls?: boolean;
 }) {
   const value = resolved.draft;
   const readOnly = resolved.isChild && resolved.inherited.reels;
@@ -282,31 +517,33 @@ function ReelSymbolSummary({
             >
               Copy this stop
             </button>
-            <button
-              type="button"
-              className="studio-preview-outline"
-              disabled={readOnly || pending}
-              onClick={() => {
-                if (readOnly || draft.pending.get()) return;
-                view.tool.set(null);
-                draft.edit(
-                  modeEditLabel(
-                    draft.revision.get().value,
-                    resolved.modeId,
-                    locked ? "Unlock reel stop" : "Lock reel stop",
-                  ),
-                  (current) =>
-                    editModeSection(
-                      current,
+            {!stopControls && (
+              <button
+                type="button"
+                className="studio-preview-outline"
+                disabled={readOnly || pending}
+                onClick={() => {
+                  if (readOnly || draft.pending.get()) return;
+                  view.tool.set(null);
+                  draft.edit(
+                    modeEditLabel(
+                      draft.revision.get().value,
                       resolved.modeId,
-                      "reels",
-                      (modeDraft) => toggleStopLock(modeDraft, position),
+                      locked ? "Unlock reel stop" : "Lock reel stop",
                     ),
-                );
-              }}
-            >
-              {locked ? "Unlock stop" : "Lock stop"}
-            </button>
+                    (current) =>
+                      editModeSection(
+                        current,
+                        resolved.modeId,
+                        "reels",
+                        (modeDraft) => toggleStopLock(modeDraft, position),
+                      ),
+                  );
+                }}
+              >
+                {locked ? "Unlock stop" : "Lock stop"}
+              </button>
+            )}
             <button
               type="button"
               className="studio-preview-outline"
@@ -403,6 +640,7 @@ export function ReelsStageInspector(
     resolved: ResolvedModeDraft;
     reel: number;
     position: ReelStop | undefined;
+    stopInWindow: boolean;
     settingUpIndependent: boolean;
     onChangeSource: (source: string) => void;
   },
@@ -415,6 +653,7 @@ export function ReelsStageInspector(
     resolved,
     reel,
     position,
+    stopInWindow,
     settingUpIndependent,
     onChangeSource,
   } = props;
@@ -509,7 +748,19 @@ export function ReelsStageInspector(
 
   return (
     <div className="studio-reel-inspector">
-      <h2>Reel {activeReel + 1}</h2>
+      {position && symbol ? (
+        <StopControls
+          key={`${resolved.modeId}:${stopId(position)}`}
+          draft={draft}
+          resolved={resolved}
+          position={position}
+          symbol={symbol}
+          inWindow={stopInWindow}
+          pending={pending}
+        />
+      ) : (
+        <h2>Reel {activeReel + 1}</h2>
+      )}
       <RebuildReelForm
         key={`${resolved.modeId}:${id}:${activeReel}:${strip.length}`}
         length={strip.length}
@@ -545,6 +796,7 @@ export function ReelsStageInspector(
           reel={activeReel}
           position={position}
           symbol={symbol}
+          stopControls
         />
       )}
       <div className="studio-reel-disclosures">

@@ -5,10 +5,11 @@ test("reconciles complete-round feature targets and keeps overlapping tags as fi
 }) => {
   await page.goto("/?studio-preview=targets");
   await page.getByRole("button", { name: "Quick start", exact: true }).click();
-  const partitions = page.getByRole("region", {
-    name: "Complete-round partitions",
-  });
-  await partitions.getByText("Free Spins example", { exact: true }).click();
+  await page.getByRole("button", { name: "Tools", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Free Spins example", exact: true })
+    .click();
+  const partitions = page.getByRole("dialog", { name: "Free Spins example" });
   await partitions.getByRole("button", { name: "Replay seeds" }).click();
   await expect(
     partitions.getByText("3 complete rounds. 0 interrupted and excluded."),
@@ -57,14 +58,19 @@ test("reconciles complete-round feature targets and keeps overlapping tags as fi
   await expect(summary("39.5× payout")).toContainText("0.666667% chance");
   await expect(metrics).toHaveText(rareVisit);
 
-  await partitions.getByText("Joint round targets").click();
+  await partitions
+    .getByRole("button", { name: "Add target", exact: true })
+    .click();
   await partitions
     .getByLabel("Target scope")
     .selectOption({ label: "At or above a payout (tail)" });
   await partitions.getByLabel("At least (× wager)").fill("39.5");
   await partitions.getByLabel("Comparison").selectOption({ label: "At least" });
   await partitions.getByLabel("Target value").fill("1");
-  await partitions.getByRole("button", { name: "Add target" }).click();
+  await partitions
+    .getByRole("button", { name: "Add target", exact: true })
+    .last()
+    .click();
   await expect(
     partitions.getByText(/No allocation on these complete seeds/),
   ).toBeVisible();
@@ -77,9 +83,6 @@ test("reconciles complete-round feature targets and keeps overlapping tags as fi
   await expect(
     partitions.getByText(/No allocation on these complete seeds/),
   ).toBeVisible();
-  await expect(page.locator('dl[aria-label="Planned totals"]')).toContainText(
-    "96%",
-  );
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
@@ -118,4 +121,11 @@ test("reconciles complete-round feature targets and keeps overlapping tags as fi
   await expect(
     partitions.getByText("0 complete rounds. 0 interrupted and excluded."),
   ).toBeVisible();
+  await partitions.getByRole("button", { name: "Close example" }).click();
+  await expect(
+    page.getByRole("button", { name: "Tools", exact: true }),
+  ).toBeFocused();
+  await expect(page.locator('dl[aria-label="Planned totals"]')).toContainText(
+    "96%",
+  );
 });

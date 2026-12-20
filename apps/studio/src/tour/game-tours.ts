@@ -163,7 +163,7 @@ export const gameReelsSteps: readonly TourStepDef[] = [
     kind: "explain",
     target: '[data-tour="reels-bank"]',
     title: "Read cyclic reel strips and seams",
-    body: "Each column shows a cyclic strip centered on the visible 3-row window. The amber bar marks stop 1, the wrap seam where the strip loops.",
+    body: "The outline marks the visible window across the reels. Each strip loops from its last numbered stop back to stop 1.",
     entry: { stage: "game", gameView: "Reels" },
   },
   {
@@ -266,7 +266,7 @@ export const gamePaytableSteps: readonly TourStepDef[] = [
     kind: "explain",
     target: '[data-tour="paytable-matrix"]',
     title: "Explore the paytable matrix",
-    body: "Compare 3-, 4-, and 5-match line multipliers across every enabled symbol, with Gentle, Standard, and Steep progression previews underneath.",
+    body: "Compare award multipliers across enabled symbols. Select a cell to preview Gentle, Standard, and Steep row suggestions in the Inspector.",
     entry: { stage: "game", gameView: "Paytable" },
   },
   {
@@ -303,7 +303,7 @@ export const gamePaytableSteps: readonly TourStepDef[] = [
     kind: "action",
     target: '[data-tour="paytable-inspector"]',
     title: "Edit or lock an award",
-    body: "Click Enter exact award and Apply & lock (or change Optimizer control) to update this cell.",
+    body: "Turn on Lock, enter the award, then choose Apply & lock. To leave the draft unchanged, choose Cancel edit.",
     autoAdvance: false,
     entry: { stage: "game", gameView: "Paytable" },
     before: (ctx) => {
