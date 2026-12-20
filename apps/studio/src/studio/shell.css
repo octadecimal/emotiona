@@ -2838,23 +2838,6 @@ button:hover > .studio-preview-icon-dot {
   color: var(--color-secondary);
 }
 
-.studio-view-failure-message {
-  display: flex;
-  gap: var(--space-8);
-  line-height: 20px;
-}
-
-.studio-view-failure-message p {
-  margin: 0;
-}
-
-.studio-view-failure-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-8);
-  margin-top: var(--space-12);
-}
-
 /* The control that raises this alert is in the sticky header, so keep the alert
    in view at any scroll position. */
 .studio-preview-host-alert {

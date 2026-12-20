@@ -1,4 +1,10 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfirmDialog } from "./confirm-dialog";
@@ -101,7 +107,9 @@ describe("EmptyState", () => {
 describe("Skeleton", () => {
   it("announces status immediately and reveals skeleton bars after 300ms", () => {
     vi.useFakeTimers();
-    const { container } = render(<Skeleton label="Loading Analyze…" rows={3} />);
+    const { container } = render(
+      <Skeleton label="Loading Analyze…" rows={3} />,
+    );
 
     expect(screen.getByText("Loading Analyze…")).toHaveAttribute(
       "role",
@@ -280,17 +288,23 @@ describe("ConnectionStrip", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     render(<ConnectionStrip />);
-    expect(screen.queryByRole("region", { name: "Connection status" })).toBeNull();
+    expect(
+      screen.queryByRole("region", { name: "Connection status" }),
+    ).toBeNull();
 
     await window.fetch("/api/games");
-    expect(screen.queryByRole("region", { name: "Connection status" })).toBeNull();
+    expect(
+      screen.queryByRole("region", { name: "Connection status" }),
+    ).toBeNull();
 
     const controller = new AbortController();
     controller.abort();
     await expect(
       window.fetch("/api/games", { signal: controller.signal }),
     ).rejects.toThrow();
-    expect(screen.queryByRole("region", { name: "Connection status" })).toBeNull();
+    expect(
+      screen.queryByRole("region", { name: "Connection status" }),
+    ).toBeNull();
 
     await expect(window.fetch("/api/games")).rejects.toThrow("Failed to fetch");
     expect(
@@ -332,5 +346,28 @@ describe("ConnectionStrip", () => {
       "/api/health",
       expect.objectContaining({ method: "GET", cache: "no-store" }),
     );
+  });
+
+  it("shows on browser offline and clears on online when /api/health answers", async () => {
+    const fetchMock = vi
+      .fn<typeof window.fetch>()
+      .mockResolvedValueOnce(new Response("ok", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<ConnectionStrip />);
+    act(() => {
+      window.dispatchEvent(new Event("offline"));
+    });
+    expect(
+      screen.getByRole("region", { name: "Connection status" }),
+    ).toBeVisible();
+
+    await act(async () => {
+      window.dispatchEvent(new Event("online"));
+      await Promise.resolve();
+    });
+    expect(
+      screen.queryByRole("region", { name: "Connection status" }),
+    ).toBeNull();
   });
 });

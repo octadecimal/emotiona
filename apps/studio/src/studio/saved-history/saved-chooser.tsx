@@ -4,6 +4,9 @@ import { validGameId } from "../../games/ids";
 import { ArchivedGame, operationId } from "../../games/revision-client";
 import type { LibraryClient } from "../../library/client";
 import { PersonalLibrary } from "../../library/library";
+import { EmptyState } from "../../stage-kit/empty-state";
+import { FieldError } from "../../stage-kit/field-error";
+import { Skeleton } from "../../stage-kit/skeleton";
 import type { ArchivedDraftInfo } from "../host";
 import {
   ArchiveConfirmDialog,
@@ -779,21 +782,29 @@ export function SavedChooser({
               )}
             </div>
           ) : loading || scopeStale ? (
-            <p className="studio-saved-empty">Loading saved games…</p>
+            <Skeleton
+              className="studio-saved-empty"
+              label="Loading saved games…"
+              rows={2}
+            />
           ) : (
-            <p className="studio-saved-empty">
-              {search.trim()
-                ? "No matching saved games."
-                : scope === "archived"
-                  ? "No archived games."
-                  : "No active saved games."}
-            </p>
+            <EmptyState
+              align="start"
+              className="studio-saved-empty"
+              title={
+                search.trim()
+                  ? "No matching saved games."
+                  : scope === "archived"
+                    ? "No archived games."
+                    : "No active saved games."
+              }
+            />
           )}
         </div>
       )}
 
       {status && <p role="status">{status}</p>}
-      {error && <p role="alert">{error}</p>}
+      <FieldError>{error}</FieldError>
 
       <RenameDialog
         open={renameTarget !== null}

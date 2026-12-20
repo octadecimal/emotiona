@@ -73,7 +73,9 @@ import {
   useStickyChrome,
   useWideToggleAvailable,
 } from "../stage-kit/sticky-chrome";
+import { ConnectionStrip } from "../stage-kit/connection-strip";
 import { useTourHost } from "../stage-kit/signals";
+import { ToastHost } from "../stage-kit/toast";
 import { WagerModeSwitcher } from "../stage-kit/wager-mode-switcher";
 import { WAGER_MODES_UI_ENABLED } from "../model/wager-modes";
 import { LazyBoundary, ViewFailure, ViewLoading } from "./lazy-boundary";
@@ -354,7 +356,9 @@ function DraftMenu<Draft>({
                 !phone &&
                 event.target instanceof Element &&
                 (triggerRef.current?.contains(event.target) ||
-                  event.target.closest("[data-sharing-dialog]"))
+                  event.target.closest(
+                    "[data-sharing-dialog], [data-studio-dialog]",
+                  ))
               ) {
                 event.preventDefault();
               }
@@ -1656,6 +1660,7 @@ export function StudioShell<Draft>({
             )}
           </div>
         </div>
+        {visible && !sandbox && <ConnectionStrip />}
         {!playtestOpen && (
           <div className="studio-preview-hero">
             <BannerArt />
@@ -1962,6 +1967,7 @@ export function StudioShell<Draft>({
           }}
         />
       )}
+      {visible && <ToastHost />}
     </StageInspectorHostProvider>
   );
   const { DraftScope } = registry;

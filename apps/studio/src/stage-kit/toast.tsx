@@ -147,7 +147,11 @@ export function ToastHost({
   }, [active]);
 
   useEffect(() => {
-    if (!active || active.durationMs <= 0 || !Number.isFinite(active.durationMs))
+    if (
+      !active ||
+      active.durationMs <= 0 ||
+      !Number.isFinite(active.durationMs)
+    )
       return;
     if (paused) return;
     if (activeIdRef.current !== active.id) {

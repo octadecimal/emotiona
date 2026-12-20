@@ -76,9 +76,7 @@ export function Skeleton({
               rowWidths[index % rowWidths.length] ?? DEFAULT_WIDTHS[0];
             return (
               <div key={index} className="ui-skeleton-row">
-                {showIcon && (
-                  <span className="ui-skeleton ui-skeleton-icon" />
-                )}
+                {showIcon && <span className="ui-skeleton ui-skeleton-icon" />}
                 <span
                   className="ui-skeleton ui-skeleton-bar"
                   style={{ width: `${width}%` }}
