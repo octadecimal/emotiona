@@ -1713,7 +1713,7 @@ export function AnalysisReport({
         analysis={analysis}
         runId={runId}
       >
-        <SessionReplayInspector state={sessionState} />
+        <SessionReplayInspector state={sessionState} analysis={analysis} />
       </SampleInspector>
     ) : view === "Convergence" ? (
       <SampleInspector

@@ -4,6 +4,7 @@ import { useAnalyzeViewActions } from "../model/analyze-actions";
 import type { StudioDraft } from "../model/draft";
 import type { StageAction, StageActions } from "../model/registry";
 import { Skeleton } from "../stage-kit/skeleton";
+import { ChevronDownIcon } from "../stage-kit/icons";
 import { usePhoneLayout } from "../stage-kit/sticky-chrome";
 import { useStageInspector } from "../stage-kit/inspector-slot";
 import { emitTourEvent } from "../stage-kit/signals";
@@ -343,10 +344,44 @@ function SessionPlot({
   );
 }
 
+function SelectedRunFacts({ analysis }: { analysis: Analysis }) {
+  const { final, natural, retained } = analysis;
+  const naturalRtp =
+    natural.method === "enumerated" ? natural.summary.rtp : null;
+  const deviation = final.standardDeviation;
+  return (
+    <section aria-label="Selected run">
+      <h3 className="ui-label">Selected run</h3>
+      <KeyValueRows
+        rows={[
+          [
+            final.mean ? "Final RTP" : "Assigned RTP",
+            percent(approximate(final.rtp)),
+          ],
+          ["Natural RTP", naturalRtp ? percent(approximate(naturalRtp)) : "—"],
+          [
+            final.mean ? "Hit rate" : "Assigned hit probability",
+            final.hit ? percent(approximate(final.hit)) : "—",
+          ],
+          [
+            "Std. deviation",
+            deviation
+              ? `${percentage.format(deviation.coefficient * 10 ** deviation.exponent)}×`
+              : "—",
+          ],
+          ["Retained seeds", format.format(retained)],
+        ]}
+      />
+    </section>
+  );
+}
+
 export function SessionReplayInspector({
   state,
+  analysis,
 }: {
   state: SessionReplayState | null;
+  analysis: Analysis;
 }) {
   if (!state) {
     return (
@@ -356,6 +391,7 @@ export function SessionReplayInspector({
           Run a session sample to replay individual rounds and inspect
           drawdowns, streaks, and largest awards.
         </p>
+        <SelectedRunFacts analysis={analysis} />
       </div>
     );
   }
@@ -528,6 +564,12 @@ function SessionResultsBody({
                   </th>
                   <td>
                     <strong>{units(session.net)}</strong>
+                    <span
+                      className="sample-phone session-row-arrow"
+                      aria-hidden="true"
+                    >
+                      <ChevronDownIcon />
+                    </span>
                   </td>
                   <td>{rtp}</td>
                   <td>{units(session.largest)}</td>
@@ -618,6 +660,7 @@ export function ConvergenceInspector({
           Run a cumulative sample to inspect checkpoint RTP estimates and
           approximate 95% confidence intervals.
         </p>
+        <SelectedRunFacts analysis={analysis} />
       </div>
     );
   }
@@ -661,7 +704,7 @@ export function ConvergenceInspector({
             "Sample standard error",
             current.standardError === null
               ? "—"
-              : `${format.format(current.standardError * 100)} pp`,
+              : `${(current.standardError * 100).toFixed(2)} pp`,
           ],
         ]}
       />
@@ -1095,6 +1138,7 @@ export function SamplingView({
     event.preventDefault();
     runAgain();
   };
+  const roundCost = `${units(analysis.wager)} a round`;
 
   return (
     <section
@@ -1147,12 +1191,7 @@ export function SamplingView({
             {sample || !studioDraft ? (
               sampleButton
             ) : (
-              <span className="ui-label sample-cost">
-                {sessions
-                  ? "100 independent sessions"
-                  : "One cumulative sample of independent rounds"}{" "}
-                · {units(analysis.wager)} per paid round
-              </span>
+              <span className="ui-label sample-cost">{roundCost}</span>
             )}
             {sample && (
               <button
@@ -1164,14 +1203,7 @@ export function SamplingView({
               </button>
             )}
           </form>
-          {!studioDraft && (
-            <p>
-              {sessions
-                ? "100 independent sessions"
-                : "One cumulative sample of independent rounds"}{" "}
-              · {units(analysis.wager)} per paid round
-            </p>
-          )}
+          {!studioDraft && <p className="ui-label">{roundCost}</p>}
           {invalidSeed}
           {incomplete && (
             <p className="ui-label">

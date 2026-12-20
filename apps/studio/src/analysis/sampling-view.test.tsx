@@ -80,9 +80,7 @@ it.each([
       hidden={false}
     />,
   );
-  expect(
-    screen.getByText(`100 independent sessions · ${label} per paid round`),
-  ).toBeVisible();
+  expect(screen.getByText(`${label} a round`)).toBeVisible();
 
   rerender(
     <SamplingView
@@ -92,11 +90,7 @@ it.each([
       hidden={false}
     />,
   );
-  expect(
-    screen.getByText(
-      `One cumulative sample of independent rounds · ${label} per paid round`,
-    ),
-  ).toBeVisible();
+  expect(screen.getByText(`${label} a round`)).toBeVisible();
 });
 
 it("keeps the recorded setup visible while preparing a different sample", async () => {

@@ -284,31 +284,101 @@ export function CompareRunsInspector({
   );
 }
 
-function Comparison({
-  baseline,
-  compared,
+function ComparisonStatus({
+  match,
   onInspect,
 }: {
-  baseline: Verified;
-  compared: Verified;
+  match: ReturnType<typeof compatibility> | null;
   onInspect: () => void;
 }) {
-  const { analysis: a } = baseline;
-  const { analysis: b } = compared;
-  const match = compatibility(baseline.identity, compared.identity, a, b);
-  const exactA = a.natural.method === "enumerated" ? a.natural.summary : null;
-  const exactB = b.natural.method === "enumerated" ? b.natural.summary : null;
-  const compatible = match.issues.length === 0;
-  const differences = [
-    match.sameMath ? "" : "math",
-    match.samePlan ? "" : "plan",
-    match.sameSearch ? "" : "search inputs",
-  ].filter(Boolean);
+  const compatible = match?.issues.length === 0;
+  const differences = match
+    ? [
+        match.sameMath ? "" : "math",
+        match.samePlan ? "" : "plan",
+        match.sameSearch ? "" : "search inputs",
+      ].filter(Boolean)
+    : [];
   const changes = differences.length
     ? new Intl.ListFormat(undefined, { type: "conjunction" }).format(
         differences,
       ) + " changed"
     : "Same math, plan and search inputs";
+
+  return (
+    <div
+      className={
+        match ? "ui-panel comparison-status" : "comparison-status-empty"
+      }
+    >
+      <div role="status">
+        {match && (
+          <>
+            <div className="comparison-status-line">
+              <span
+                className="ui-status"
+                data-status={compatible ? "passed" : "attention"}
+                aria-hidden="true"
+              />
+              <div className="comparison-status-copy">
+                {compatible ? (
+                  <>
+                    <span className="sample-desktop">
+                      Payout units, execution versions and limit policy align.
+                    </span>
+                    <strong className="sample-phone">
+                      These runs can be compared
+                    </strong>
+                  </>
+                ) : (
+                  <strong>
+                    Incompatible comparison. Differences are withheld.
+                  </strong>
+                )}
+                <small className="ui-label">
+                  {changes.charAt(0).toUpperCase() + changes.slice(1)}
+                </small>
+              </div>
+            </div>
+            {!compatible && (
+              <ul className="comparison-issues">
+                {match.issues.map((issue) => (
+                  <li key={issue}>{issue}</li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+      </div>
+      {match && (
+        <button
+          type="button"
+          className="comparison-inspect"
+          onClick={onInspect}
+          aria-label="What differs"
+          title="What differs"
+        >
+          <ChevronDownIcon className="comparison-inspect-arrow" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Comparison({
+  baseline,
+  compared,
+  match,
+}: {
+  baseline: Verified;
+  compared: Verified;
+  match: ReturnType<typeof compatibility>;
+}) {
+  const { analysis: a } = baseline;
+  const { analysis: b } = compared;
+  const exactA = a.natural.method === "enumerated" ? a.natural.summary : null;
+  const exactB = b.natural.method === "enumerated" ? b.natural.summary : null;
+  const compatible = match.issues.length === 0;
   const metrics = [
     {
       name: "Natural RTP",
@@ -376,47 +446,6 @@ function Comparison({
 
   return (
     <>
-      <div className="ui-panel comparison-status">
-        <button
-          type="button"
-          className="comparison-inspect"
-          onClick={onInspect}
-          aria-label="What differs"
-        >
-          <span
-            className="ui-status"
-            data-status={compatible ? "passed" : "attention"}
-            aria-hidden="true"
-          />
-          <span className="comparison-status-copy">
-            {compatible ? (
-              <>
-                <span className="sample-desktop">
-                  Payout units, execution versions and limit policy align.
-                </span>
-                <strong className="sample-phone">
-                  These runs can be compared
-                </strong>
-              </>
-            ) : (
-              <strong>
-                Incompatible comparison. Differences are withheld.
-              </strong>
-            )}
-            <small className="ui-label">
-              {changes.charAt(0).toUpperCase() + changes.slice(1)}
-            </small>
-          </span>
-          <ChevronDownIcon className="comparison-inspect-arrow" />
-        </button>
-        {!compatible && (
-          <ul className="comparison-issues" role="status">
-            {match.issues.map((issue) => (
-              <li key={issue}>{issue}</li>
-            ))}
-          </ul>
-        )}
-      </div>
       {compatible && rangeBars.length > 0 && (
         <section className="ui-panel sample-chart">
           <div className="ui-panel-header">
@@ -573,6 +602,14 @@ export function CompareRuns({
     selection?.saved.filter(({ id }) => id !== baseline?.id) ?? [];
   const other = choices.find(({ id }) => id === otherId);
   const owner = selection?.owner;
+  const match = result
+    ? compatibility(
+        result.baseline.identity,
+        result.compared.identity,
+        result.baseline.analysis,
+        result.compared.analysis,
+      )
+    : null;
   const compare = useCallback(async () => {
     if (!owner || !baseline || !other || request.current) return;
     const controller = new AbortController();
@@ -698,6 +735,13 @@ export function CompareRuns({
           )}
         </form>
       )}
+      <ComparisonStatus
+        match={match}
+        onInspect={() => {
+          onInspectDifferences?.();
+          openInspector();
+        }}
+      />
       {busy && (
         <div className="ui-panel sample-loading" role="status">
           Verifying both runs…
@@ -724,14 +768,11 @@ export function CompareRuns({
           )}
         </div>
       )}
-      {result && (
+      {result && match && (
         <Comparison
           baseline={result.baseline}
           compared={result.compared}
-          onInspect={() => {
-            onInspectDifferences?.();
-            openInspector();
-          }}
+          match={match}
         />
       )}
     </section>

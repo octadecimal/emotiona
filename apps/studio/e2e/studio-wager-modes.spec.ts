@@ -711,9 +711,7 @@ test("carries Buy Free Spins from Preview Generate through Analyze, Export, and 
     .getByRole("button", { name: "Sessions" })
     .click();
   const sessions = analyze.getByRole("region", { name: "Sessions" });
-  await expect(
-    sessions.getByText("100 independent sessions · 100× per paid round"),
-  ).toBeVisible();
+  await expect(sessions.getByText("100× a round")).toBeVisible();
   await sessions.getByLabel("Rounds per session").selectOption("10");
   const sampled = page.waitForResponse(
     (answer) =>

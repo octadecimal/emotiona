@@ -1646,7 +1646,7 @@ export function ParameterSweep({
   const referenceValue = center
     ? pointMetricValue(center, effectiveMetric, effectiveSource, featureContext)
     : undefined;
-  const inspectedPoint = rows[clampedInspected];
+  const inspectedPoint = rows[displayedIndex];
   const inspectedMetricValue = inspectedPoint
     ? pointMetricValue(
         inspectedPoint,
@@ -1856,7 +1856,7 @@ export function ParameterSweep({
     study &&
     inspectedPoint?.status === "succeeded" &&
     inspectedPoint.resultDigest &&
-    clampedInspected !== centerIndex &&
+    displayedIndex !== centerIndex &&
     !stale,
   );
   const unavailableReason =
@@ -1870,10 +1870,10 @@ export function ParameterSweep({
         : study && inspectedPoint && !editing
           ? {
               label:
-                clampedInspected === centerIndex
+                displayedIndex === centerIndex
                   ? "Current value"
                   : "Adopt " + pointValueLabel(inspectedPoint),
-              onClick: () => adopt(inspectedPoint, clampedInspected),
+              onClick: () => adopt(inspectedPoint, displayedIndex),
               disabled: !canAdopt,
             }
           : { label: "Run sweep", onClick: run, disabled: !canRun },
@@ -1884,7 +1884,7 @@ export function ParameterSweep({
       study,
       inspectedPoint,
       editing,
-      clampedInspected,
+      displayedIndex,
       centerIndex,
       adopt,
       canAdopt,
@@ -1894,10 +1894,14 @@ export function ParameterSweep({
   );
   useAnalyzeViewActions(draft, "Parameter Sweep", actions);
 
-  function inspect(index: number) {
+  function selectPoint(index: number) {
     setFollowPoint(false);
     requestInspectorTab("point");
     setInspectedIndex(index);
+  }
+
+  function inspect(index: number) {
+    selectPoint(index);
     openInspector();
   }
 
@@ -2469,7 +2473,7 @@ export function ParameterSweep({
                             " " +
                             pointValueLabel(point)
                           }
-                          aria-pressed={index === clampedInspected}
+                          aria-pressed={index === displayedIndex}
                           aria-describedby={issueId}
                           onClick={(event) => {
                             event.stopPropagation();
@@ -2540,7 +2544,7 @@ export function ParameterSweep({
               )}
               {inspectedPoint && (
                 <p className="analysis-call" aria-live="polite">
-                  {pointLabel(clampedInspected, rows.length, centerIndex)} (
+                  {pointLabel(displayedIndex, rows.length, centerIndex)} (
                   {pointValueLabel(inspectedPoint)}) · {metricLabel}{" "}
                   {formatMetricValue(inspectedMetricValue, unit)}
                   {referenceValue !== undefined &&
@@ -2561,14 +2565,14 @@ export function ParameterSweep({
                     type="range"
                     min={0}
                     max={rows.length - 1}
-                    value={clampedInspected}
+                    value={displayedIndex}
                     aria-valuetext={
-                      pointLabel(clampedInspected, rows.length, centerIndex) +
+                      pointLabel(displayedIndex, rows.length, centerIndex) +
                       " " +
                       pointValueLabel(inspectedPoint)
                     }
                     onChange={(event) =>
-                      setInspectedIndex(event.currentTarget.valueAsNumber)
+                      selectPoint(event.currentTarget.valueAsNumber)
                     }
                   />
                 </label>
@@ -2597,7 +2601,7 @@ export function ParameterSweep({
                     key={index}
                     point={point}
                     label={pointLabel(index, rows.length, centerIndex)}
-                    selected={index === clampedInspected}
+                    selected={index === displayedIndex}
                     hasFeatures={featureContext.hasFeatureData}
                     isMultiFeature={featureContext.isMultiFeature}
                     onSelect={() => inspect(index)}

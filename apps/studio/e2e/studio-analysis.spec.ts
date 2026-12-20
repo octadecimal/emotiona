@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { randomBytes } from "node:crypto";
 import {
   closePhonePanelSheet,
@@ -9,6 +9,63 @@ import {
 } from "./studio-panels";
 
 test.use({ storageState: { cookies: [], origins: [] } });
+
+async function expectSampleSetupFits(page: Page, setup: Locator) {
+  const viewport = page.viewportSize();
+  if (!viewport) throw new Error("The test needs a fixed viewport.");
+  const widths = isPhoneViewport(page) ? [viewport.width] : [1280, 1150];
+  try {
+    for (const width of widths) {
+      await page.setViewportSize({ width, height: viewport.height });
+      const size = await setup.getByRole("combobox").boundingBox();
+      const seed = setup.getByRole("textbox", { name: "Sample seed" });
+      expect(size).not.toBeNull();
+      expect(
+        await seed.evaluate((input: HTMLInputElement, picker) => {
+          const box = input.closest("label")!.getBoundingClientRect();
+          const container = input.form!.getBoundingClientRect();
+          const style = getComputedStyle(input);
+          const canvas = document.createElement("canvas");
+          const context = canvas.getContext("2d")!;
+          context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+          const width =
+            input.clientWidth -
+            parseFloat(style.paddingLeft) -
+            parseFloat(style.paddingRight);
+          return {
+            fits: width >= context.measureText(input.placeholder).width,
+            separates:
+              picker.x + picker.width <= box.left + 1 ||
+              picker.y + picker.height <= box.top + 1,
+            contained:
+              box.left >= container.left - 1 &&
+              box.right <= container.right + 1,
+          };
+        }, size!),
+        `Sample setup at ${width}px`,
+      ).toEqual({ fits: true, separates: true, contained: true });
+      if (isPhoneViewport(page)) {
+        const source = setup.getByRole("group", { name: "Sample source" });
+        const track = await source.boundingBox();
+        const natural = await source
+          .getByRole("button", { name: "Natural" })
+          .boundingBox();
+        const final = await source
+          .getByRole("button", { name: "Final" })
+          .boundingBox();
+        expect(track).not.toBeNull();
+        expect(natural).not.toBeNull();
+        expect(final).not.toBeNull();
+        expect(Math.abs(natural!.width - final!.width)).toBeLessThan(2);
+        expect(natural!.width + final!.width).toBeGreaterThan(
+          track!.width * 0.95,
+        );
+      }
+    }
+  } finally {
+    if (!isPhoneViewport(page)) await page.setViewportSize(viewport);
+  }
+}
 
 async function createRun(page: Page, owner: string, cap: string) {
   const id = randomBytes(16).toString("hex");
@@ -533,9 +590,16 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
     exact: true,
   });
   await expect(sessions.getByText("No sample yet")).toBeVisible();
+  await expectSampleSetupFits(page, sessions);
   await expect(runSample).toHaveClass(/button-primary/u);
-  if (!isPhoneViewport(page))
+  if (!isPhoneViewport(page)) {
     await expect(review).toHaveClass(/button-secondary/u);
+    await expect(
+      utilityPanel(page, "Session replay").getByRole("region", {
+        name: "Selected run",
+      }),
+    ).toContainText("Retained seeds");
+  }
   expect(sampleSeeds).toHaveLength(0);
   const seed = "1".repeat(64);
   await sessions.getByLabel("Sample seed").fill(seed);
@@ -591,6 +655,7 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
     return sessions;
   }
   let setup = await sessionSetup();
+  await expectSampleSetupFits(page, setup);
   await setup.getByRole("button", { name: "Run again", exact: true }).click();
   await expect.poll(() => ranks.innerText()).toBe(naturalRanks);
   expect(sampleSeeds).toHaveLength(2);
@@ -614,6 +679,7 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   await navigation.getByRole("button", { name: "Convergence" }).click();
   const convergence = analyze.getByRole("region", { name: "Convergence" });
   await expect(convergence.getByText("No sample yet")).toBeVisible();
+  await expectSampleSetupFits(page, convergence);
   await expect(runSample).toHaveClass(/button-primary/u);
   await convergence.getByLabel("Sample seed").fill(seed);
   await convergence.getByLabel("Maximum sample size").selectOption("1000");
@@ -648,6 +714,15 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
     ).toHaveAttribute("aria-pressed", "true");
   }
   await closePhonePanelSheet(page);
+  if (isPhoneViewport(page))
+    await convergence.getByRole("button", { name: "Edit", exact: true }).tap();
+  const checkpointSetup = page.getByRole("dialog", { name: "Sample setup" });
+  await expectSampleSetupFits(
+    page,
+    isPhoneViewport(page) ? checkpointSetup : convergence,
+  );
+  if (isPhoneViewport(page))
+    await checkpointSetup.getByRole("button", { name: "Close" }).tap();
   expect(sampleSeeds).toHaveLength(4);
   if (isPhoneViewport(page)) {
     await page.getByRole("button", { name: "New sample", exact: true }).tap();
@@ -684,12 +759,20 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
   });
   await expect(compareAction).toHaveClass(/button-primary/u);
   await compareAction.click();
+  const comparisonStatus = comparison
+    .getByRole("status")
+    .filter({ hasText: /align|withheld|can be compared/u });
+  await expect(comparisonStatus).toContainText(
+    isPhoneViewport(page)
+      ? "These runs can be compared"
+      : "Payout units, execution versions and limit policy align.",
+  );
+  await expect(comparisonStatus).toContainText(
+    "Same math, plan and search inputs",
+  );
+  await expect(comparisonStatus.getByRole("button")).toHaveCount(0);
   await expect(
-    comparison.getByText(
-      isPhoneViewport(page)
-        ? "These runs can be compared"
-        : "Payout units, execution versions and limit policy align.",
-    ),
+    comparison.getByRole("button", { name: "What differs" }),
   ).toBeVisible();
   await expect(
     comparison.getByRole("row", { name: /Natural RTP/u }),
@@ -734,9 +817,14 @@ test("analyzes a real targeted run and preserves its inspector across widths", a
     .getByLabel("Other run", { exact: true })
     .selectOption(secondRun.id);
   await compareAction.click();
-  await expect(
-    comparison.getByText("Configured payout caps differ."),
-  ).toBeVisible();
+  await expect(comparisonStatus).toContainText(
+    "Incompatible comparison. Differences are withheld.",
+  );
+  await expect(comparisonStatus).toContainText(
+    "Configured payout caps differ.",
+  );
+  await expect(comparisonStatus).toContainText(/changed/u);
+  await expect(comparisonStatus.getByRole("status")).toHaveCount(0);
   await expect(
     comparison.getByRole("row", { name: /Natural RTP/u }),
   ).not.toContainText(" pp");

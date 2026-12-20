@@ -1,4 +1,11 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GenerationSelectionProvider } from "../runs/selection";
@@ -149,9 +156,11 @@ function SweepAction({
 function SweepHarness({
   draft,
   onState,
+  onOpenInspector = noop,
 }: {
   draft: ReturnType<typeof createStudioDraft<LinesDraft>>;
   onState?: (state: ParameterSweepInspectorState) => void;
+  onOpenInspector?: () => void;
 }) {
   const host = useStageInspectorHost(noop, noop);
   return (
@@ -160,7 +169,7 @@ function SweepHarness({
         <StageInspectorScopeProvider
           stageId="analyze"
           active
-          openInspector={noop}
+          openInspector={onOpenInspector}
           closeInspector={noop}
         >
           <SweepAction draft={draft} />
@@ -1087,6 +1096,7 @@ it.each(["running point selection", "reproduction progress"] as const)(
     );
     const user = userEvent.setup();
     const inspectorState = signal<ParameterSweepInspectorState | null>(null);
+    const onOpenInspector = vi.fn();
     function Inspector() {
       const state = useStudioValue(inspectorState);
       return (
@@ -1099,7 +1109,11 @@ it.each(["running point selection", "reproduction progress"] as const)(
     }
     render(
       <>
-        <SweepHarness draft={draft} onState={inspectorState.set} />
+        <SweepHarness
+          draft={draft}
+          onState={inspectorState.set}
+          onOpenInspector={onOpenInspector}
+        />
         <Inspector />
       </>,
     );
@@ -1107,54 +1121,115 @@ it.each(["running point selection", "reproduction progress"] as const)(
       screen.getByRole("combobox", { name: "Parameter" }),
       "grid-effects:limit",
     );
+    if (scenario === "running point selection") {
+      let finishPoint: (() => void) | undefined;
+      vi.mocked(runSweepPoint).mockImplementation(
+        ({ point, index, publish }) => {
+          const completed = pointResult(point);
+          if (index !== 1) return Promise.resolve(completed);
+          publish({ ...completed, status: "running", cursor: 25 });
+          return new Promise((resolve) => {
+            finishPoint = () => resolve(completed);
+          });
+        },
+      );
+      await user.click(screen.getByRole("button", { name: "Run sweep" }));
+      const table = within(
+        screen.getByRole("table", { name: "Sensitivity comparison" }),
+      );
+      const lower = table.getByRole("button", { name: /^Lower/u });
+      const active = table.getByRole("button", { name: /^Point 2/u });
+      try {
+        await screen.findByText("Point 2 of 5");
+        await waitFor(() =>
+          expect(active).toHaveAttribute("aria-pressed", "true"),
+        );
+        expect(active.closest("tr")).toHaveAttribute("data-selected", "true");
+        expect(lower).toHaveAttribute("aria-pressed", "false");
+        expect(inspectorState.get()?.inspectedIndex).toBe(1);
+        const chart = within(
+          screen.getByRole("group", { name: /Natural RTP.*by value/u }),
+        );
+        expect(
+          chart.getByRole("button", { pressed: true }),
+        ).toHaveAccessibleName(
+          `Inspect ${inspectorState.get()?.rows[1]?.valueLabel}`,
+        );
+        await user.click(screen.getByText("Sweep evidence", { exact: true }));
+        const slider = screen.getByRole<HTMLInputElement>("slider", {
+          name: "Inspect sweep point",
+        });
+        expect(slider).toHaveValue("1");
+        expect(slider).toHaveAttribute(
+          "aria-valuetext",
+          expect.stringMatching(/^Point 2/u),
+        );
+        expect(
+          screen.getByRole("button", { name: "Inspecting" }).closest("li"),
+        ).toHaveTextContent("Point 2");
+        fireEvent.change(slider, { target: { value: "0" } });
+        expect(lower).toHaveAttribute("aria-pressed", "true");
+        expect(lower.closest("tr")).toHaveAttribute("data-selected", "true");
+        expect(active).toHaveAttribute("aria-pressed", "false");
+        expect(inspectorState.get()?.inspectedIndex).toBe(0);
+        expect(slider).toHaveAttribute(
+          "aria-valuetext",
+          expect.stringMatching(/^Lower/u),
+        );
+        expect(
+          screen.getByRole("button", { name: "Inspecting" }).closest("li"),
+        ).toHaveTextContent("Lower");
+        expect(
+          chart.getByRole("button", { pressed: true }),
+        ).toHaveAccessibleName(
+          `Inspect ${inspectorState.get()?.rows[0]?.valueLabel}`,
+        );
+        expect(onOpenInspector).not.toHaveBeenCalled();
+      } finally {
+        await act(() => {
+          finishPoint?.();
+          return Promise.resolve();
+        });
+      }
+      await screen.findByText("Sweep finished.");
+      expect(lower).toHaveAttribute("aria-pressed", "true");
+      return;
+    }
     await user.click(screen.getByRole("button", { name: "Run sweep" }));
     await screen.findByText("Sweep finished.");
     const tabs = screen.getByRole("group", { name: "Sweep inspector" });
     await user.click(within(tabs).getByRole("button", { name: "Sweep" }));
 
-    if (scenario === "running point selection") {
-      await user.click(
-        within(
-          screen.getByRole("table", { name: "Sensitivity comparison" }),
-        ).getByRole("button", { name: /^Lower/u }),
+    let publishProgress: ((result: PointResult) => void) | undefined;
+    let finish: (() => void) | undefined;
+    vi.mocked(runSweepPoint).mockImplementation(
+      ({ point, publish }) =>
+        new Promise((resolve) => {
+          publishProgress = publish;
+          finish = () => resolve(pointResult(point));
+        }),
+    );
+    await user.click(screen.getByRole("button", { name: /^Reproduce/u }));
+    const progress = screen.getByRole("progressbar");
+    try {
+      expect(progress).toHaveAttribute("max", "64");
+      expect(progress).toHaveAttribute("value", "0");
+      await waitFor(() => expect(publishProgress).toBeTypeOf("function"));
+      act(() =>
+        publishProgress?.({
+          value: "3",
+          valueLabel: "3 repeats",
+          status: "running",
+          cursor: 17,
+        }),
       );
-      expect(
-        within(
-          screen.getByRole("group", { name: "Sweep inspector" }),
-        ).getByRole("button", { name: "Point" }),
-      ).toHaveAttribute("aria-pressed", "true");
-    } else {
-      let publishProgress: ((result: PointResult) => void) | undefined;
-      let finish: (() => void) | undefined;
-      vi.mocked(runSweepPoint).mockImplementation(
-        ({ point, publish }) =>
-          new Promise((resolve) => {
-            publishProgress = publish;
-            finish = () => resolve(pointResult(point));
-          }),
-      );
-      await user.click(screen.getByRole("button", { name: /^Reproduce/u }));
-      const progress = screen.getByRole("progressbar");
-      try {
-        expect(progress).toHaveAttribute("max", "64");
-        expect(progress).toHaveAttribute("value", "0");
-        await waitFor(() => expect(publishProgress).toBeTypeOf("function"));
-        act(() =>
-          publishProgress?.({
-            value: "3",
-            valueLabel: "3 repeats",
-            status: "running",
-            cursor: 17,
-          }),
-        );
-        expect(progress).toHaveAttribute("value", "17");
-      } finally {
-        await act(() => {
-          finish?.();
-          return Promise.resolve();
-        });
-      }
-      expect(screen.queryByRole("progressbar")).toBeNull();
+      expect(progress).toHaveAttribute("value", "17");
+    } finally {
+      await act(() => {
+        finish?.();
+        return Promise.resolve();
+      });
     }
+    expect(screen.queryByRole("progressbar")).toBeNull();
   },
 );
